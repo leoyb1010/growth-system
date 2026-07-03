@@ -1,6 +1,14 @@
 {
-  "latestVersion": "1.23.0",
+  "latestVersion": "1.23.1",
   "releases": [
+    {
+      "version": "1.23.1",
+      "date": "2026-07-03",
+      "title": "AI 调用记录用量 token（便于对账 LLM 账单）",
+      "changes": [
+        { "type": "improve", "module": "AI·计量", "desc": "AI 模型调用此前只记录次数、不记录 token 用量，无法与账单核对。现落库每次调用的 prompt/completion/total token（对当前及历史成功调用生效于新发生的调用），便于按用量对账。" }
+      ]
+    },
     {
       "version": "1.23.0",
       "date": "2026-07-03",

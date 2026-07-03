@@ -159,6 +159,8 @@ async function call(systemPrompt, userPrompt, options = {}) {
 
     // DeepSeek Reasoner 返回 reasoning_content + content
     const content = choice.message?.content || '';
+    // 把用量(token)写回 options，供 callWithLog 落库对账（不改变返回值，字符串调用方不受影响）
+    if (options && typeof options === 'object') options.__usage = response.data?.usage || null;
     markSuccess();
     return content;
   } catch (err) {
@@ -190,6 +192,7 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
       provider: LLM_CONFIG.provider,
       success: true,
       latencyMs: Date.now() - startedAt,
+      usage: options.__usage, // DeepSeek 返回的 token 用量，落库供账单对账
       requestHash,
     });
     return content;
