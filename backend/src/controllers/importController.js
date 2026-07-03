@@ -19,7 +19,15 @@ async function importExcel(req, res) {
 
     // 辅助函数：宽松的 sheet 名称匹配
     function matchSheet(sheetLower, keywords) {
-      return keywords.some(k => sheetLower.includes(k.toLowerCase()));
+      return keywords.some(k => {
+        const kk = k.toLowerCase();
+        // 单字母关键词（A/B/C/D/E 表）必须前缀锚定：只有 sheet 名以该字母开头且后接边界(表/-/_/空格/数字/结尾)才算，
+        // 否则 'Data' 含 'a'、'Sheet1' 含 'e' 会被误判成核心指标/季度成果导入。
+        if (kk.length === 1) {
+          return new RegExp(`^${kk}([-_ 表]|\\d|$)`).test(sheetLower);
+        }
+        return sheetLower.includes(kk);
+      });
     }
     function matchHeader(headersLower, keywords) {
       return keywords.some(k => headersLower.some(h => h.includes(k.toLowerCase())));
@@ -86,24 +94,37 @@ async function importExcel(req, res) {
  */
 async function importKpis(rows, headers, deptMap, results, transaction) {
   let count = 0;
+  let updated = 0;
   for (const row of rows) {
     if (!row[0]) continue;
     const deptName = row[0];
     const deptId = deptMap[deptName];
     if (!deptId) continue;
 
-    await Kpi.create({
-      dept_id: deptId,
-      quarter: row[1] || 'Q1',
-      year: parseInt(row[2]) || 2026,
-      indicator_name: row[3] || '',
+    const quarter = row[1] || 'Q1';
+    const year = parseInt(row[2]) || new Date().getFullYear();
+    const indicatorName = row[3] || '';
+    const payload = {
       target: parseFloat(row[4]) || 0,
       actual: parseFloat(row[5]) || 0,
-      unit: row[6] || '万元'
-    }, { transaction });
-    count++;
+      unit: row[6] || '万元',
+    };
+
+    // 去重(upsert)：同 (dept_id, quarter, year, indicator_name) 已存在则更新，
+    // 否则重复导入同一文件会把所有 KPI 行翻倍。配套 migration 加了唯一部分索引兜底。
+    const existing = await Kpi.findOne({
+      where: { dept_id: deptId, quarter, year, indicator_name: indicatorName },
+      transaction,
+    });
+    if (existing) {
+      await existing.update(payload, { transaction });
+      updated++;
+    } else {
+      await Kpi.create({ dept_id: deptId, quarter, year, indicator_name: indicatorName, ...payload }, { transaction });
+      count++;
+    }
   }
-  results.sheets.push({ name: '核心指标', imported: count });
+  results.sheets.push({ name: '核心指标', imported: count, updated });
 }
 
 /**

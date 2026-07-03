@@ -1,8 +1,36 @@
 const cron = require('node-cron');
+const { Op } = require('sequelize');
 const { generateWeeklyReportData } = require('./weeklyReportService');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
-const { WeeklyReport } = require('../models');
+const { WeeklyReport, RefreshToken, AiResultCache, AiUserDigest, AiUserDigestItem, AuditLog } = require('../models');
 const moment = require('moment');
+
+/**
+ * 每日清理：控制只增不减的表无限增长（refresh_tokens / ai_result_cache / ai digest / audit_logs）。
+ * 全部按保留策略硬删除，均为非 paranoid 表。用 Sequelize + Op 保持 SQLite/Postgres 双方言可移植。
+ */
+async function runDailyCleanup() {
+  const now = Date.now();
+  const daysAgo = (n) => new Date(now - n * 24 * 60 * 60 * 1000);
+  const stats = {};
+  try {
+    // refresh_tokens：已撤销的、或过期超过 7 天的（保留近 7 天已撤销行用于重放检测）
+    stats.refresh_tokens = await RefreshToken.destroy({
+      where: { [Op.or]: [{ revoked: true }, { expires_at: { [Op.lt]: daysAgo(7) } }] },
+    });
+    // ai_result_cache：已过期
+    stats.ai_result_cache = await AiResultCache.destroy({ where: { expires_at: { [Op.lt]: new Date(now) } } });
+    // AI 个人摘要：保留 90 天（先删子项再删主表）
+    stats.ai_user_digest_items = await AiUserDigestItem.destroy({ where: { created_at: { [Op.lt]: daysAgo(90) } } });
+    stats.ai_user_digests = await AiUserDigest.destroy({ where: { created_at: { [Op.lt]: daysAgo(90) } } });
+    // 审计日志：保留 365 天
+    stats.audit_logs = await AuditLog.destroy({ where: { created_at: { [Op.lt]: daysAgo(365) } } });
+    console.log('[' + new Date().toISOString() + '] 每日清理完成:', JSON.stringify(stats));
+  } catch (err) {
+    console.error('[' + new Date().toISOString() + '] 每日清理失败:', err.message);
+  }
+  return stats;
+}
 
 /**
  * 初始化定时任务
@@ -13,17 +41,29 @@ function initCronJobs() {
   cron.schedule('0 18 * * 5', async () => {
     console.log('[' + new Date().toISOString() + '] 开始自动生成周报...');
     try {
-      const weekStart = moment().subtract(7, 'days').startOf('week').add(1, 'days').toDate();
-      const weekEnd = moment().subtract(1, 'days').endOf('week').add(1, 'days').toDate();
+      // 与手动生成口径一致(weeklyReportController.resolveWeeklyReportRange 的默认区间)：
+      // 上一个完整 ISO 周(周一~周日，全部为已过去日期)。
+      // 旧写法用 moment 默认周(周日起)且 endOf('week').add(1) 会把本周六日算进去 → 14 天窗口且含 2 天未来日期。
+      const weekStart = moment().subtract(1, 'week').startOf('isoWeek').toDate();
+      const weekEnd = moment().subtract(1, 'week').endOf('isoWeek').toDate();
 
       const reportData = await generateWeeklyReportData(weekStart, weekEnd);
 
-      await WeeklyReport.create({
-        week_start: reportData.week_start,
-        week_end: reportData.week_end,
-        content_json: reportData,
-        generated_at: new Date()
+      // 同一周已有报告则原地更新，避免自动生成堆积重复行（与手动生成口径一致）
+      const existingReport = await WeeklyReport.findOne({
+        where: { week_start: reportData.week_start, week_end: reportData.week_end },
+        order: [['generated_at', 'DESC']],
       });
+      if (existingReport) {
+        await existingReport.update({ content_json: reportData, generated_at: new Date() });
+      } else {
+        await WeeklyReport.create({
+          week_start: reportData.week_start,
+          week_end: reportData.week_end,
+          content_json: reportData,
+          generated_at: new Date()
+        });
+      }
 
       // 自动推送到飞书
       const pushResult = await sendWeeklyReportToFeishu(reportData);
@@ -42,7 +82,20 @@ function initCronJobs() {
     timezone: 'Asia/Shanghai'
   });
 
-  console.log('定时任务已启动：每周五 18:00 自动生成周报');
+  // 每天 03:30 清理过期/无用数据
+  cron.schedule('30 3 * * *', () => {
+    console.log('[' + new Date().toISOString() + '] 开始每日清理...');
+    runDailyCleanup();
+  }, { scheduled: true, timezone: 'Asia/Shanghai' });
+
+  // 启动后延迟 2 分钟先跑一次，清掉历史积压（如 refresh_tokens 4990 行中大量已撤销/过期），
+  // 延迟以避开部署重启时的启动负载。
+  setTimeout(() => {
+    console.log('[' + new Date().toISOString() + '] 启动后首次清理...');
+    runDailyCleanup();
+  }, 2 * 60 * 1000);
+
+  console.log('定时任务已启动：每周五 18:00 自动生成周报 + 每日 03:30 数据清理');
 }
 
 module.exports = { initCronJobs };

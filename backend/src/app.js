@@ -66,7 +66,9 @@ const limiter = rateLimit({
   max: 1000, // 每个IP最多1000请求
   message: { code: 429, data: null, message: '请求过于频繁，请稍后再试' }
 });
-app.use(limiter);
+// 只对 /api 限流：静态资源(/assets、index.html)、SPA 回退、/health 不应消耗 API 配额，
+// 否则同办公室多人经隧道同 IP 出口、频繁刷新时会误伤把 API 打成 429。
+app.use('/api', limiter);
 
 // 限流 - 登录接口：防暴力破解
 const loginLimiter = rateLimit({
@@ -164,6 +166,10 @@ app.get('/health', async (req, res) => {
 // 前端静态文件托管（Vite 构建产物）
 // 注意：此逻辑与根目录 proxy-server.js 重复。TODO：统一静态文件服务位置，消除双写。
 const frontendBuildPath = path.join(__dirname, '../../frontend/build');
+// index.html 路径 + 是否存在只在启动时判定一次并缓存：构建产物变更由部署流程重启进程来刷新，
+// 无需每个请求都同步 fs.existsSync（SPA 回退是热路径）。
+const indexHtmlPath = path.join(frontendBuildPath, 'index.html');
+const indexHtmlExists = require('fs').existsSync(indexHtmlPath);
 
 // /assets/* — Vite 带 content hash 的文件（如 index-_NPr1ogI.js），可长缓存 1 年
 // CF 边缘缓存 + 浏览器强缓存 = 静态资源秒开
@@ -193,12 +199,11 @@ app.use(express.static(frontendBuildPath, {
 
 // index.html 不缓存，确保每次都获取最新的 JS hash
 app.get('/', (req, res) => {
-  const indexPath = path.join(frontendBuildPath, 'index.html');
-  if (require('fs').existsSync(indexPath)) {
+  if (indexHtmlExists) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(indexPath);
+    res.sendFile(indexHtmlPath);
   } else {
     res.status(404).send('Frontend not built');
   }
@@ -208,12 +213,11 @@ app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/weekly-reports/')) {
     return next();
   }
-  const indexPath = path.join(frontendBuildPath, 'index.html');
-  if (require('fs').existsSync(indexPath)) {
+  if (indexHtmlExists) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(indexPath);
+    res.sendFile(indexHtmlPath);
   } else {
     next();
   }
@@ -341,7 +345,7 @@ async function startServer() {
         if (!writable) {
           console.error('❌❌❌ 致命错误：数据库只读（SQLITE_READONLY）！');
           console.error('❌ 这通常是因为 pm2 restart 没有释放旧连接。');
-          console.error('❌ 解决方法：pm2 delete growth-system && cd backend && DB_DIALECT=sqlite NODE_ENV=development pm2 start src/app.js --name growth-system');
+          console.error('❌ 解决方法：在仓库根目录运行 ./start-prod.sh（它会 pm2 delete + start，避免 restart 复用只读连接）。');
           process.exit(1);
         }
         console.log('[DB] ✅ SQLite 写入测试通过');

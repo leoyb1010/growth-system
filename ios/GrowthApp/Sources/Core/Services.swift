@@ -35,8 +35,14 @@ enum API {
     }
 
     // MARK: 指标 KPI / 业绩
-    static func kpis() async throws -> [KpiItem] {
-        try await APIClient.shared.request("/kpis", as: [KpiItem].self)
+    /// 默认拉取「当前季度 + 当前年」，与 Web 一致；不带参数会把四个季度混排(含 GMV 重复多次)。
+    /// 调用方可显式传 quarter/year 查看其他周期。
+    static func kpis(quarter: String? = nil, year: Int? = nil) async throws -> [KpiItem] {
+        let cal = Calendar.current
+        let now = Date()
+        let q = quarter ?? "Q\((cal.component(.month, from: now) - 1) / 3 + 1)"
+        let y = year ?? cal.component(.year, from: now)
+        return try await APIClient.shared.request("/kpis", query: ["quarter": q, "year": String(y)], as: [KpiItem].self)
     }
     static func performances() async throws -> [PerformanceItem] {
         try await APIClient.shared.request("/performances", as: [PerformanceItem].self)

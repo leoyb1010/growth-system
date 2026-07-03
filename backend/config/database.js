@@ -22,7 +22,21 @@ if (dialect === 'sqlite') {
       min: 0,
       acquire: 30000,
       idle: 10000
-    }
+    },
+    hooks: {
+      // 每个新连接（含连接池里为事务新建的连接）都设 PRAGMA，而不是只在启动时对默认连接设一次，
+      // 保证所有连接都是 WAL + synchronous=NORMAL（synchronous 是连接级设置，必须逐连接设）。
+      // busy_timeout：node-sqlite3 会给每个连接一个 1000ms 的默认下限（实测事务连接也是 1000ms，
+      // 不是 0ms），已能避免并发写立即抛 SQLITE_BUSY；这里再尝试抬高到 5000ms（该栈下驱动可能仍钉在
+      // 1000ms，属尽力而为，不影响非 0 的安全下限）。
+      afterConnect: (connection) => new Promise((resolve, reject) => {
+        try { connection.configure('busyTimeout', 5000); } catch (_) { /* 老版本驱动忽略 */ }
+        connection.exec(
+          'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+          (err) => (err ? reject(err) : resolve())
+        );
+      }),
+    },
   });
 } else {
   const isProduction = process.env.NODE_ENV === 'production';

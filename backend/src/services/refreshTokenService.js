@@ -71,15 +71,22 @@ async function verifyAndRotateRefreshToken(token) {
   const userId = stored.user_id;
   const existing = refreshLocks.get(userId);
   if (existing) {
-    // 已有进行中的轮转，等待前一个完成
+    // 已有进行中的轮转：等它完成后「重试本请求」，而不是直接拒绝。
+    // 直接 return null 会误杀「双端登录各自持有的另一枚有效 token」——
+    // 前一个轮转只撤销了它自己那枚 token，本请求持有的 token 可能仍有效。
     await existing;
-    return null; // 前一个请求已轮转完毕，本次 token 已失效
+    return verifyAndRotateRefreshToken(token);
   }
   const lock = acquireRefreshLock(userId);
   try {
-    // 重新查询：可能已被前一个并发请求处理
-    const recheck = await RefreshToken.findOne({ where: { token: tokenHash, revoked: false } });
+    // 重新查询本请求对应的那一行(按主键，兼容 hash / legacy 明文两种存储)：
+    // 只有该行确实已被前一个并发请求轮转(revoked)时才拒绝。
+    const recheck = await RefreshToken.findOne({ where: { id: stored.id, revoked: false } });
     if (!recheck) return null;
+    if (new Date(recheck.expires_at) < new Date()) {
+      await recheck.update({ revoked: true });
+      return null;
+    }
 
     // 轮转：旧 token 失效，生成新的
     await recheck.update({ revoked: true });

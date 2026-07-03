@@ -240,11 +240,14 @@ async function computeDerivedSignals(pageData, currentObject) {
         return null;
       }
     };
-    const lastUpdate = p.updated_at && safeMoment(p.updated_at)?.isValid() ? safeMoment(p.updated_at) : null;
+    // safeMoment 内含正则替换，构造成本不低；每个字段只构造一次后复用，别在条件和取值里各构造一遍。
+    const updatedMoment = p.updated_at ? safeMoment(p.updated_at) : null;
+    const lastUpdate = updatedMoment && updatedMoment.isValid() ? updatedMoment : null;
     const staleDays = lastUpdate ? now.diff(lastUpdate, 'days') : 999;
 
     // dueInDays
-    const dueDate = p.due_date && safeMoment(p.due_date)?.isValid() ? safeMoment(p.due_date) : null;
+    const dueMoment = p.due_date ? safeMoment(p.due_date) : null;
+    const dueDate = dueMoment && dueMoment.isValid() ? dueMoment : null;
     const dueInDays = dueDate ? dueDate.diff(now, 'days') : null;
 
     // progressRisk

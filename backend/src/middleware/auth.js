@@ -150,9 +150,11 @@ async function injectAccessContext(req, res, next) {
   // 向后兼容：同时设 req.deptFilter
   req.deptFilter = scopeConfig.type === 'all' ? null : user.dept_id;
 
-  // 袁博组（type=manager）权限隔离：仅 admin 可见
-  // dept_manager / dept_staff 的 deptFilter 如果命中 manager 组，不暴露
-  req.managerDeptIds = []; // 运行时填充，供 controller 使用
+  // 数据可见性模型：scope='all' 的角色(super_admin / supervisor / cps_admin 等)按定义可见全部部门(含
+  // type=manager 的袁博组)；scope='department' 的角色只能看自己 dept_id。因此对 type=manager 部门的隔离
+  // 只对 dept-scoped 用户有意义(而他们本就看不到其他部门)。若未来要让某个 all-scope 角色也排除袁博组，
+  // 需在 buildScopeWhere 里对该角色显式追加 dept_id NOT IN (managerDeptIds)——这是产品语义决策，不在此默认施加。
+  // （移除了此前永不填充、且无任何 controller 读取的 req.managerDeptIds 死占位，避免误导。）
 
   next();
 }

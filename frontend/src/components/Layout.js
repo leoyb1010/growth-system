@@ -105,11 +105,17 @@ function AppLayout() {
   const aiAssistant = useAIAssistant();
   const aiContext = useAIContext();
 
-  // 定期刷新角标
+  // 定期刷新角标：后台标签页暂停轮询、回到前台立即刷新一次并恢复。
+  // 避免后台标签页每 60s 空跑一次（每次触发后端 4 条无索引表查询）。
   useEffect(() => {
-    aiAssistant.refreshBadge(aiContext.currentPage);
-    const timer = setInterval(() => aiAssistant.refreshBadge(aiContext.currentPage), 60000);
-    return () => clearInterval(timer);
+    let timer = null;
+    const tick = () => aiAssistant.refreshBadge(aiContext.currentPage);
+    const start = () => { if (!timer) { tick(); timer = setInterval(tick, 60000); } };
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+    const onVisibility = () => { document.hidden ? stop() : start(); };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
   }, [aiContext.currentPage]);
 
   // 处理 AI 动作

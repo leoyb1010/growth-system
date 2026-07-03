@@ -37,6 +37,12 @@ function displayUnit(unit) {
   return unit || '';
 }
 
+// GMV 拆分行判定：indicator 含 GMV 但不是汇总行「GMV」(如「私域（语培）GMV」「学习会员GMV」)。
+// 铁律：部门级/整体 GMV 聚合只认汇总行 indicator === 'GMV'，拆分行不得重复计入。
+function isGmvSplitIndicator(ind) {
+  return !!ind && ind !== 'GMV' && String(ind).includes('GMV');
+}
+
 function round(value, digits = 0) {
   const n = Number(value || 0);
   if (!Number.isFinite(n)) return 0;
@@ -224,7 +230,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const excludeDeptIds = isAdmin ? [] : managerDeptIds;
 
   // 1. 本周数据摘要（对比上周）
-  const kpiWhere = { quarter: quarterLabel };
+  // 必须带 year：kpis 表跨年会有同 quarter 的历史行，只按 quarter 过滤会混入其他年份数据。
+  const kpiWhere = { quarter: quarterLabel, year: currentYear };
   if (deptFilter) kpiWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) kpiWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const currentKpis = await Kpi.findAll({
@@ -368,6 +375,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 优先从 KPI 数据中提取完成率低于时间进度的指标
   const currentTimeProgress = getQuarterTimeProgress(quarterLabel, currentYear);
   kpiSummary.forEach(k => {
+    // GMV 拆分行由汇总行「GMV」代表，跳过避免同一部门 GMV 预警重复列出(汇总+私域+学习会员三条)
+    if (isGmvSplitIndicator(k.indicator)) return;
     if (k.completion_rate < currentTimeProgress * SEVERE_WARNING_TIME_RATIO && k.completion_rate < SEVERE_WARNING_MAX_RATE) {
       severeWarnings.push({
         dept_id: k.dept_id,
@@ -549,8 +558,11 @@ function generateWeekConclusion(kpiSummary, riskList, severeWarnings, updatedPro
   const conclusions = [];
   
   // 1. 整体完成率判断（基于时间进度）
-  const totalTarget = kpiSummary.reduce((s, k) => s + parseFloat(k.target || 0), 0);
-  const totalActual = kpiSummary.reduce((s, k) => s + parseFloat(k.actual || 0), 0);
+  // 只对「金额类」指标(万元)做整体汇总：不同单位(个/人/次/%)不可与金额相加；
+  // 且排除 GMV 拆分行(私域/学习会员等)避免与汇总行「GMV」重复计入 → 分母虚高、完成率失真。
+  const moneyKpis = kpiSummary.filter(k => k.unit === '万元' && !isGmvSplitIndicator(k.indicator));
+  const totalTarget = moneyKpis.reduce((s, k) => s + parseFloat(k.target || 0), 0);
+  const totalActual = moneyKpis.reduce((s, k) => s + parseFloat(k.actual || 0), 0);
   const totalRate = totalTarget > 0 ? (totalActual / totalTarget * 100) : 0;
   
   const overallStatus = getProgressStatus(totalRate, timeProgress);

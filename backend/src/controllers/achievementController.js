@@ -14,15 +14,19 @@ function getOperator(req) {
  */
 async function getAchievements(req, res) {
   try {
-    const { quarter, priority, owner_name, dept_id, include_next_quarter } = req.query;
+    const { quarter, year, priority, owner_name, dept_id, include_next_quarter } = req.query;
     const where = {};
 
-    if (quarter) where.quarter = quarter;
+    if (quarter) {
+      where.quarter = quarter;
+      // achievements 无 month 列，按 quarter 过滤必须带 year，否则 2027 起同季度跨年数据混入。
+      where.year = year ? parseInt(year) : new Date().getFullYear();
+    }
     if (priority) where.priority = priority;
     if (owner_name) {
-      // 转义 LIKE 通配符，防止用户输入 % 和 _ 绕过搜索（与 projectController 保持一致）
-      const safe = String(owner_name).replace(/[%_]/g, '\\$&');
-      where.owner_name = { [Op.like]: `%${safe}%` };
+      // SQLite 默认 LIKE 无 ESCAPE 子句，`\%` 转义会变字面反斜杠导致含 % / _ 的关键词搜不到；
+      // 直接用通配语义，关键词仍参数化传入无注入风险。
+      where.owner_name = { [Op.like]: `%${String(owner_name)}%` };
     }
     if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
       return error(res, '无权查看其他部门数据', 403, 403);

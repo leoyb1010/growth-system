@@ -32,6 +32,14 @@ async function generate(context, type = 'brief') {
   try {
     const dataSummary = promptBuilder.formatDataSummary(context);
     const role = mapRole(context.currentUser.role);
+
+    // 命中缓存直接返回，避免每次生成简报都同步阻塞一次最长 30s 的 LLM 调用。键含 type(brief/agenda/summary)。
+    const cacheKey = createCacheKey('weekly_brief', {
+      userId: context.currentUser?.id, role, type, page: context.currentPage, dataSummary,
+    });
+    const cached = await getCached(cacheKey);
+    if (cached) return cached;
+
     const { systemPrompt, userPrompt } = promptBuilder.buildPrompt({
       mode: 'briefing_meeting',
       page: context.currentPage,
@@ -41,7 +49,7 @@ async function generate(context, type = 'brief') {
 
     const llmOutput = await llmProvider.call(systemPrompt, userPrompt);
 
-    return formatBriefingResponse({
+    const response = formatBriefingResponse({
       type,
       title: type === 'agenda' ? '周会议程' : type === 'summary' ? '管理层摘要' : '本周简报',
       content: llmOutput,
@@ -52,6 +60,8 @@ async function generate(context, type = 'brief') {
       ],
       rawAnalysis: llmOutput
     });
+    await setCached(cacheKey, 'weekly_brief', response, TASK_CACHE_TTL['weekly_brief'] || 300);
+    return response;
   } catch (err) {
     console.error('AI 简报生成 LLM 调用失败:', err.message);
     return formatBriefingResponse({

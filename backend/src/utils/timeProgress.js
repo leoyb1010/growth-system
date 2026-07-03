@@ -52,6 +52,9 @@ function getQuarterTimeProgress(quarter, year, now) {
  */
 function getYearTimeProgress(year, now) {
   const current = now || new Date();
+  // 兜底：漏传/非法 year 时用当前年，避免 new Date(undefined,...) → NaN 进度 → 预警状态恒为「严重」
+  if (year === undefined || year === null || Number.isNaN(Number(year))) year = current.getFullYear();
+  year = Number(year);
   if (current.getFullYear() < year) return 0;
   if (current.getFullYear() > year) return 100;
 

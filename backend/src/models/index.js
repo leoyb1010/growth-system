@@ -49,7 +49,7 @@ const User = sequelize.define('User', {
 }, {
   tableName: 'users',
   timestamps: false,
-  paranoid: false // 使用 deleted_at 手动管理
+  paranoid: false // users 表无 deleted_at 列：不做软删，账号「删除」实为通过 status 字段禁用(status='disabled'/'active')
 });
 
 // A表：核心指标
@@ -61,7 +61,9 @@ const Kpi = sequelize.define('Kpi', {
   indicator_name: { type: DataTypes.STRING(100), allowNull: false }, // GMV / 净利润
   target: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
   actual: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
-  unit: { type: DataTypes.STRING(20), allowNull: false, defaultValue: '万元' }
+  unit: { type: DataTypes.STRING(20), allowNull: false, defaultValue: '万元' },
+  // 生产库存在该列(REFERENCES users)但当前无业务逻辑使用，历史行全 NULL；此处声明以对齐 schema，暂不启用。
+  owner_user_id: { type: DataTypes.INTEGER, allowNull: true }
 }, {
   tableName: 'kpis',
   timestamps: true,
@@ -155,6 +157,7 @@ const MonthlyTask = sequelize.define('MonthlyTask', {
   highlights: { type: DataTypes.TEXT, allowNull: true }, // 亮点与问题
   next_month_plan: { type: DataTypes.TEXT, allowNull: true }, // 下月跟进
   quarter: { type: DataTypes.ENUM('Q1', 'Q2', 'Q3', 'Q4'), allowNull: false },
+  year: { type: DataTypes.INTEGER, allowNull: true }, // 跨年过滤用；历史行由迁移从 month 前4位回填，新行由 beforeValidate 从 month 派生
   creator_id: { type: DataTypes.INTEGER, allowNull: true },
   updater_id: { type: DataTypes.INTEGER, allowNull: true },
 }, {
@@ -163,7 +166,15 @@ const MonthlyTask = sequelize.define('MonthlyTask', {
   updatedAt: 'updated_at',
   createdAt: 'created_at',
   paranoid: true,
-  deletedAt: 'deleted_at'
+  deletedAt: 'deleted_at',
+  hooks: {
+    // year 始终以 month(形如 2026-04)为准派生，保证与 month 一致(month 为必填)；无法解析时回退当前年。
+    beforeValidate: (row) => {
+      const y = row.month ? parseInt(String(row.month).slice(0, 4), 10) : NaN;
+      if (Number.isFinite(y)) row.year = y;
+      else if (row.year === undefined || row.year === null) row.year = new Date().getFullYear();
+    },
+  },
 });
 
 // E表：季度成果沉淀
@@ -172,6 +183,7 @@ const Achievement = sequelize.define('Achievement', {
   dept_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: Department, key: 'id' } },
   project_id: { type: DataTypes.INTEGER, allowNull: true, references: { model: Project, key: 'id' } }, // 关联项目（可空）
   quarter: { type: DataTypes.ENUM('Q1', 'Q2', 'Q3', 'Q4'), allowNull: false },
+  year: { type: DataTypes.INTEGER, allowNull: true }, // 跨年过滤用；历史行由迁移从 completed_at/created_at 回填，新行由 beforeValidate 设置
   owner_name: { type: DataTypes.STRING(50), allowNull: false },
   achievement_type: { type: DataTypes.STRING(50), allowNull: false }, // 成果类型
   project_name: { type: DataTypes.STRING(200), allowNull: false }, // 项目/工作名称
@@ -192,7 +204,16 @@ const Achievement = sequelize.define('Achievement', {
   updatedAt: 'updated_at',
   createdAt: 'created_at',
   paranoid: true,
-  deletedAt: 'deleted_at'
+  deletedAt: 'deleted_at',
+  hooks: {
+    // 保证 year 始终有值：优先 completed_at 的年份，否则当前年。
+    beforeValidate: (row) => {
+      if (row.year === undefined || row.year === null) {
+        const src = row.completed_at ? new Date(row.completed_at) : null;
+        row.year = (src && !Number.isNaN(src.getTime())) ? src.getFullYear() : new Date().getFullYear();
+      }
+    },
+  },
 });
 
 // 周报表
@@ -414,6 +435,12 @@ MonthlyTask.belongsTo(Project, { foreignKey: 'project_id' });
 
 Project.hasMany(Achievement, { foreignKey: 'project_id', as: 'Achievements' });
 Achievement.belongsTo(Project, { foreignKey: 'project_id' });
+
+// 说明（#48）：核心业务外键（dept_id / project_id 及 CPS/ASO 各链路）均已建立 association，供 include 使用。
+// 而「所有权/审计」类逻辑外键（creator_id / updater_id / owner_user_id / action_owner_user_id / operator_id
+// / refresh_tokens.user_id 等，多数指向 users）刻意不建 Sequelize association：它们从不参与 include，
+// 且同一模型多个指向 User 的外键需各自起别名，容易与现有查询产生别名冲突。完整性由应用层保证
+// （departmentController 删除前 User.count、projectController 级联软删等），当前孤儿扫描为 0。
 
 // 行动项表
 const ActionItem = sequelize.define('ActionItem', {

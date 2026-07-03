@@ -65,4 +65,114 @@ module.exports = [
       }
     },
   },
+
+  // ----------------------------------------------------------------
+  // 001_add_year_to_monthly_tasks_achievements
+  // monthly_tasks / achievements 缺 year 列，只按 quarter 过滤会跨年混数据。
+  // 加列后回填：monthly_tasks 从 month(形如 2026-04)前4位；achievements 从 completed_at，
+  // 否则 created_at，最后兜底当前年。回填 UPDATE 用 year IS NULL 守卫，幂等可重放。
+  // ----------------------------------------------------------------
+  {
+    id: '001_add_year_to_monthly_tasks_achievements',
+    description: 'monthly_tasks / achievements 增加 year 列并回填（跨年季度过滤正确性）',
+    async up(sequelize, h) {
+      // monthly_tasks.year
+      await h.addColumnIfMissing(sequelize, 'monthly_tasks', 'year', 'INTEGER');
+      if (await h.tableExists(sequelize, 'monthly_tasks')) {
+        await sequelize.query(
+          "UPDATE monthly_tasks SET year = CAST(substr(month,1,4) AS INTEGER) " +
+          "WHERE year IS NULL AND month IS NOT NULL AND length(month) >= 4 AND substr(month,1,4) GLOB '[0-9][0-9][0-9][0-9]'"
+        );
+        await sequelize.query(
+          "UPDATE monthly_tasks SET year = CAST(strftime('%Y', created_at) AS INTEGER) " +
+          "WHERE year IS NULL AND created_at IS NOT NULL"
+        );
+      }
+      // achievements.year
+      await h.addColumnIfMissing(sequelize, 'achievements', 'year', 'INTEGER');
+      if (await h.tableExists(sequelize, 'achievements')) {
+        await sequelize.query(
+          "UPDATE achievements SET year = CAST(strftime('%Y', completed_at) AS INTEGER) " +
+          "WHERE year IS NULL AND completed_at IS NOT NULL"
+        );
+        await sequelize.query(
+          "UPDATE achievements SET year = CAST(strftime('%Y', created_at) AS INTEGER) " +
+          "WHERE year IS NULL AND created_at IS NOT NULL"
+        );
+      }
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 002_kpis_unique_index
+  // kpis 表零唯一约束，去重仅靠应用层 findOne-then-create，存在竞态且重复导入会翻倍。
+  // 加部分唯一索引(WHERE deleted_at IS NULL，避免软删行阻塞重建)。
+  // 前置校验：生产库当前无 (dept_id,quarter,year,indicator_name) 重复，可安全建立。
+  // ----------------------------------------------------------------
+  {
+    id: '002_kpis_unique_index',
+    description: 'kpis 增加 (dept_id,quarter,year,indicator_name) 唯一部分索引（防重复/竞态）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'kpis'))) return;
+      const dialect = h.getDialect(sequelize);
+      const idxName = 'uniq_kpis_dept_quarter_year_indicator';
+      if (await h.indexExists(sequelize, idxName)) return;
+      if (dialect === 'sqlite') {
+        await sequelize.query(
+          `CREATE UNIQUE INDEX IF NOT EXISTS ${idxName} ` +
+          `ON kpis (dept_id, quarter, year, indicator_name) WHERE deleted_at IS NULL`
+        );
+      } else {
+        await sequelize.query(
+          `CREATE UNIQUE INDEX IF NOT EXISTS ${idxName} ` +
+          `ON kpis (dept_id, quarter, year, indicator_name) WHERE deleted_at IS NULL`
+        );
+      }
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 003_clean_aso_invalid_stat_date
+  // 一次性清理 ASO 日指标表里 stat_date='Invalid date' 的脏行（历史上「总计/汇总」行被误导入）。
+  // 例外说明：本 runner 原则是「只增不删」，但这些行是 stat_date 非法的损坏数据，
+  //   既无法进入任何有效时间序列，又占用唯一索引槽阻塞正常重导；根因已在 asoImportService 拦截。
+  //   仅删除 stat_date 明确非法(非 YYYY-MM-DD)的行，幂等（重放时已无匹配行）。
+  // ----------------------------------------------------------------
+  {
+    id: '003_clean_aso_invalid_stat_date',
+    description: "清理 aso_daily_keyword_metrics 中 stat_date 非法的脏行（一次性数据修复）",
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'aso_daily_keyword_metrics'))) return;
+      await sequelize.query(
+        "DELETE FROM aso_daily_keyword_metrics " +
+        "WHERE stat_date IS NULL OR stat_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'"
+      );
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 004_soft_delete_orphan_children
+  // 一次性把「父项目已软删、但自身仍活跃」的月度任务/成果软删，
+  // 与新加的 deleteProject 级联软删口径对齐（历史上父删子未删遗留的孤儿）。
+  // 只做软删(设 deleted_at)，可逆；幂等（重放时已无匹配行）。
+  // ----------------------------------------------------------------
+  {
+    id: '004_soft_delete_orphan_children',
+    description: '软删父项目已删除的孤儿月度任务/成果（对齐级联删除口径）',
+    async up(sequelize, h) {
+      const now = "datetime('now')";
+      if (await h.tableExists(sequelize, 'monthly_tasks') && await h.tableExists(sequelize, 'projects')) {
+        await sequelize.query(
+          `UPDATE monthly_tasks SET deleted_at = ${now} ` +
+          `WHERE deleted_at IS NULL AND project_id IN (SELECT id FROM projects WHERE deleted_at IS NOT NULL)`
+        );
+      }
+      if (await h.tableExists(sequelize, 'achievements') && await h.tableExists(sequelize, 'projects')) {
+        await sequelize.query(
+          `UPDATE achievements SET deleted_at = ${now} ` +
+          `WHERE deleted_at IS NULL AND project_id IN (SELECT id FROM projects WHERE deleted_at IS NOT NULL)`
+        );
+      }
+    },
+  },
 ];

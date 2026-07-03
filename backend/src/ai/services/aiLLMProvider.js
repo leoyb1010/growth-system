@@ -7,6 +7,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const { logAICall } = require('../../services/aiCallLogService');
 const { parseStructuredJSON } = require('../utils/aiOutputParser');
+const { notifyAdmin } = require('../../services/adminAlertService');
 
 const LLM_CONFIG = {
   provider: process.env.AI_LLM_PROVIDER || 'deepseek',
@@ -39,6 +40,8 @@ function markSuccess() {
 function classifyError(err) {
   const status = err.response?.status || null;
   if (status === 401 || status === 403) return { reason: 'auth_failed', status, available: false };
+  // 402 余额不足：保持 available:true（充值后下次调用会 markSuccess 自动恢复；标记不可用则无自动恢复路径会永久降级）
+  if (status === 402) return { reason: 'insufficient_balance', status, available: true };
   if (status === 429) return { reason: 'rate_limited', status, available: true };
   if (status >= 500) return { reason: 'upstream_error', status, available: true };
   if (status) return { reason: 'http_error', status, available: true };
@@ -51,6 +54,8 @@ function friendlyReason(reason, status) {
   switch (reason) {
     case 'auth_failed':
       return `LLM API Key 鉴权失败${suffix}，请更换 AI_LLM_API_KEY`;
+    case 'insufficient_balance':
+      return `LLM 账户余额不足${suffix}，请充值后恢复 AI 功能`;
     case 'rate_limited':
       return `LLM 请求被限流${suffix}，已降级为规则分析`;
     case 'upstream_error':
@@ -70,6 +75,18 @@ function markFailure(err) {
   lastStatus.lastCheckedAt = new Date().toISOString();
   lastStatus.lastError = failure.reason;
   lastStatus.lastHttpStatus = failure.status;
+
+  // 致命计费/鉴权错误：主动告警（节流+best-effort），避免 AI 在生产静默烧失败无人知晓。
+  if (failure.reason === 'insufficient_balance' || failure.reason === 'auth_failed') {
+    const title = failure.reason === 'insufficient_balance'
+      ? `LLM 账户余额不足 (${failure.status})`
+      : `LLM API Key 鉴权失败 (${failure.status})`;
+    notifyAdmin(
+      `llm_${failure.reason}`,
+      title,
+      'AI 功能正在生产环境静默失败，已降级为规则分析。请尽快充值 / 更换 API Key。'
+    ).catch(() => {});
+  }
   return failure;
 }
 
@@ -270,7 +287,25 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
       let fullContent = '';
       const stream = response.data;
 
+      // chunk 级空闲超时：axios 的 timeout 只覆盖「建立响应」，不管建立后 SSE 中途停滞。
+      // 每收到一个 chunk 就重置计时；超过 IDLE_MS 无数据则销毁流并 reject，避免请求无限挂起。
+      const IDLE_MS = 45000;
+      let idleTimer = null;
+      let settled = false;
+      const clearIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } };
+      const resetIdle = () => {
+        clearIdle();
+        idleTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          try { stream.destroy(); } catch (_) { /* ignore */ }
+          reject(new Error('LLM 流式响应空闲超时（上游中途停滞）'));
+        }, IDLE_MS);
+      };
+      resetIdle();
+
       stream.on('data', (chunk) => {
+        resetIdle();
         const text = chunk.toString();
         // 解析 SSE 格式: data: {...}\n\n
         const lines = text.split('\n').filter(l => l.startsWith('data: '));
@@ -291,10 +326,16 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
       });
 
       stream.on('end', () => {
+        if (settled) return;
+        settled = true;
+        clearIdle();
         resolve(fullContent);
       });
 
       stream.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearIdle();
         reject(err);
       });
     });

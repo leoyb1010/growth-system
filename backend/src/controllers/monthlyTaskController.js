@@ -14,11 +14,15 @@ function getOperator(req) {
  */
 async function getMonthlyTasks(req, res) {
   try {
-    const { month, quarter, dept_id, status } = req.query;
+    const { month, quarter, year, dept_id, status } = req.query;
     const where = {};
 
     if (month) where.month = month;
-    if (quarter) where.quarter = quarter;
+    if (quarter) {
+      where.quarter = quarter;
+      // 只按 quarter 过滤时补 year，避免 2027 起同季度跨年数据混入；month 已含年份则无需再限定。
+      if (!month) where.year = year ? parseInt(year) : new Date().getFullYear();
+    }
     if (status) where.status = status;
     if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
       return error(res, '无权查看其他部门数据', 403, 403);

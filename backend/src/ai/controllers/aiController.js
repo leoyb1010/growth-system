@@ -457,8 +457,8 @@ async function executeAction(req, res) {
       username: req.access?.username,
     };
 
-    // 审计日志
-    await logAudit('ai_actions', null, 'execute', currentUser.username || currentUser.id, null, {
+    // 审计日志（operator 必须是 { id, name } 对象；传字符串会导致 operator_id/name 落空、整条审计静默丢失）
+    await logAudit('ai_actions', null, 'execute', { id: currentUser.id, name: currentUser.username }, null, {
       actionKey,
       params: params || {},
       ip: req.ip,

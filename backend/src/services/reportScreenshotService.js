@@ -7,13 +7,18 @@ const puppeteer = require('puppeteer');
 const path = require('path');
 
 let browserInstance = null;
+let browserLaunchPromise = null;
 
 /**
  * 获取或启动浏览器实例（复用，避免每次截图都启动）
  * macOS 优先使用本机 Chrome，fallback 到 puppeteer 自带 Chromium
+ * 单飞锁：并发调用共享同一个 launch promise，避免各自 launch 一个 Chrome 导致先启动的实例泄漏。
  */
 async function getBrowser() {
-  if (!browserInstance || !browserInstance.isConnected()) {
+  if (browserInstance && browserInstance.isConnected()) return browserInstance;
+  if (browserLaunchPromise) return browserLaunchPromise;
+
+  browserLaunchPromise = (async () => {
     const needsNoSandbox = process.env.PUPPETEER_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0);
     const launchOptions = {
       headless: 'new',
@@ -32,8 +37,16 @@ async function getBrowser() {
     }
 
     browserInstance = await puppeteer.launch(launchOptions);
+    return browserInstance;
+  })();
+
+  try {
+    return await browserLaunchPromise;
+  } finally {
+    // 无论成功失败都清掉 promise 引用：成功后由上面的 isConnected 分支复用实例；
+    // 失败则下次调用重新 launch。
+    browserLaunchPromise = null;
   }
-  return browserInstance;
 }
 
 /**

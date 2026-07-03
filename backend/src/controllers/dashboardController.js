@@ -37,6 +37,7 @@ async function getDashboard(req, res) {
     // ===== 空态/季度回退逻辑 =====
     // 检查当前季度是否有数据，无数据则回退到最近有数据的季度
     let effectiveQuarter = currentQuarter;
+    let effectiveYear = currentYear;
     let quarterFallback = false;
     if (mode === 'quarter') {
       const currentQuarterCount = await Project.count({ where: { quarter: currentQuarter, year: currentYear, ...deptFilter } });
@@ -52,6 +53,7 @@ async function getDashboard(req, res) {
           const kCount = await Kpi.count({ where: { quarter: q, year: searchYear, ...deptFilter } });
           if (pCount > 0 || kCount > 0) {
             effectiveQuarter = q;
+            effectiveYear = searchYear; // 关键：回退到上一年 Q4 时后续查询/时间进度必须跟着用该年，否则卡片全空、进度错算
             quarterFallback = true;
             break;
           }
@@ -81,7 +83,7 @@ async function getDashboard(req, res) {
       }));
     } else {
       kpis = await Kpi.findAll({
-        where: { quarter: effectiveQuarter, year: currentYear, ...deptFilter },
+        where: { quarter: effectiveQuarter, year: effectiveYear, ...deptFilter },
         include: [{ model: Department, attributes: ['id', 'name'] }]
       });
       kpis = kpis.map(k => ({
@@ -113,8 +115,8 @@ async function getDashboard(req, res) {
 
     const calcRate = (actual, target) => target > 0 ? parseFloat(((actual / target) * 100).toFixed(2)) : 0;
 
-    // 计算当前时间进度
-    const quarterTimeProgress = getQuarterTimeProgress(effectiveQuarter, currentYear);
+    // 计算当前时间进度（回退季度时用 effectiveYear，否则 Q1→上年Q4 会用错年份的进度）
+    const quarterTimeProgress = getQuarterTimeProgress(effectiveQuarter, effectiveYear);
     const yearTimeProgress = getYearTimeProgress(currentYear);
     const activeTimeProgress = mode === 'year' ? yearTimeProgress : quarterTimeProgress;
 
@@ -152,23 +154,17 @@ async function getDashboard(req, res) {
 
     // ========== 2. 风险项目数 ==========
     const riskProjects = await Project.count({
-      where: { status: '风险', quarter: effectiveQuarter, ...deptFilter }
+      where: { status: '风险', quarter: effectiveQuarter, year: effectiveYear, ...deptFilter }
     });
 
     // ========== 3. 本周待收口事项数 ==========
+    // weekEnd 供后面「本周关注/待收口」复用；待收口计数直接用下方 dueThisWeek(findAll) 的 length，
+    // 不再单独发一条 count 查询（原来是同条件的重复查询）。
     const weekEnd = moment().endOf('isoWeek').format('YYYY-MM-DD');
-    const dueThisWeekProjects = await Project.count({
-      where: {
-        due_date: { [Op.lte]: weekEnd },
-        status: { [Op.ne]: '完成' },
-        quarter: effectiveQuarter,
-        ...deptFilter
-      }
-    });
 
     // ========== 4. 重点工作状态分布 ==========
     const projectStatusStats = await Project.findAll({
-      where: { quarter: effectiveQuarter, ...deptFilter },
+      where: { quarter: effectiveQuarter, year: effectiveYear, ...deptFilter },
       attributes: ['status', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
       group: ['status']
     });
@@ -191,7 +187,7 @@ async function getDashboard(req, res) {
 
     // ========== 6. 最近更新项目 Top 10 ==========
     const recentProjects = await Project.findAll({
-      where: { quarter: effectiveQuarter, ...deptFilter },
+      where: { quarter: effectiveQuarter, year: effectiveYear, ...deptFilter },
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'DESC']],
       limit: 10
@@ -258,6 +254,7 @@ async function getDashboard(req, res) {
           const records = await modelMap[table].findAll({
             where: { id: { [Op.in]: ids } },
             attributes: ['id', 'dept_id'],
+            paranoid: false, // 删除类审计记录对应的行已软删，不加此项会查不到 dept_id → 部门过滤把「今日删除」变更吞掉
           });
           records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
         } catch (e) { /* 静默 */ }
@@ -273,6 +270,7 @@ async function getDashboard(req, res) {
         due_date: { [Op.lte]: weekEnd },
         status: { [Op.ne]: '完成' },
         quarter: effectiveQuarter,
+        year: effectiveYear,
         ...deptFilter
       },
       include: [{ model: Department, attributes: ['name'] }]
@@ -288,7 +286,7 @@ async function getDashboard(req, res) {
     // 长期未更新（>3天）
     const staleDate = moment().subtract(3, 'days').toDate();
     const staleProjects = await Project.count({
-      where: { updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, quarter: effectiveQuarter, ...deptFilter }
+      where: { updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, quarter: effectiveQuarter, year: effectiveYear, ...deptFilter }
     });
     if (staleProjects > 0) {
       weekFocus.push({ type: 'stale', text: `${staleProjects}项重点工作超过3天未更新`, count: staleProjects });
@@ -312,7 +310,7 @@ async function getDashboard(req, res) {
         total_profit_status: totalProfitStatus,
         dept_cards: deptKpiCards,
         risk_project_count: riskProjects,
-        due_this_week_count: dueThisWeekProjects
+        due_this_week_count: dueThisWeek.length
       },
       quarter_comparison: quarterComparison,
       project_status_distribution: projectStatusStats.map(s => ({

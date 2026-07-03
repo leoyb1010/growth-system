@@ -112,6 +112,12 @@ async function importDailyMetrics(filePath, opts = {}) {
       const keyword = await ensureKeyword(product.id, keywordStr, keywordType);
 
       const statDate = formatDate(getCell(raw, ['stat_date', '日期']) || opts.stat_date);
+      // 校验日期合法：parseBusinessDate 对「总计/汇总」等非日期行会返回 'Invalid date'，
+      // 不拦截会写入 stat_date='Invalid date' 脏行并占用唯一索引槽(历史上已产生 5 行脏数据)。
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
+        errors.push(`行 ${success + skip + 1}: 日期无效(${getCell(raw, ['stat_date', '日期']) || opts.stat_date || '(空)'})，已跳过`);
+        skip++; continue;
+      }
       // 移除日期晚于今天的限制（系统调整 3.0）
       // if (statDate > todayString()) { errors.push(`${keywordStr}: 日期不能晚于今天`); skip++; continue; }
 
@@ -152,7 +158,24 @@ async function importDailyMetrics(filePath, opts = {}) {
       const derived = asoCalc.buildDerivedDailyFields(sanitized);
 
       const where = { stat_date: statDate, product_id: product.id, keyword_id: keyword.id };
-      let row = await AsoDailyKeywordMetric.findOne({ where });
+      // paranoid:false：把软删除行也查出来，否则命中软删行时会误判为「不存在」→ create 撞唯一索引
+      // (stat_date,product_id,keyword_id) → 该键位永久无法重导(历史上 62 个键位受影响)。
+      let row = await AsoDailyKeywordMetric.findOne({ where, paranoid: false });
+
+      if (row && row.deleted_at) {
+        // 管理员已删除的错误数据：快照留痕 → 硬删除 → 重建（避免 restore 复活旧数据）
+        await AsoSnapshot.create({
+          record_type: 'aso_daily_keyword_metric',
+          record_id: row.id,
+          version: row.version,
+          payload_json: JSON.stringify(row.toJSON()),
+          changed_by: opts.uploader_id,
+          changed_by_name: opts.uploader_name,
+          change_reason: 'hard_delete_before_reimport',
+        });
+        await row.destroy({ force: true });
+        row = null;
+      }
 
       if (row) {
         await AsoSnapshot.create({

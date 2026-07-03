@@ -66,10 +66,11 @@ async function globalSearch(req, res) {
       return success(res, []);
     }
     const keyword = q.trim();
-    // 转义 LIKE 通配符，防止用户输入 % 和 _ 绕过搜索（与 projectController 保持一致）
-    const safe = keyword.replace(/[%_]/g, '\\$&');
-    // SQLite 不支持 ILIKE，使用 LIKE（SQLite 对 ASCII 默认大小写不敏感）
-    const likeQuery = { [Op.like]: `%${safe}%` };
+    // 注意：SQLite 默认 LIKE 不带 ESCAPE 子句，之前的 `\%` 转义会变成字面反斜杠，
+    // 反而导致「含 % 或 _ 的关键词搜不到」。这里直接用通配语义(% / _ 视为通配符)；
+    // 关键词仍作为参数传入 Op.like，无 SQL 注入风险。
+    // SQLite 不支持 ILIKE，使用 LIKE（对 ASCII 默认大小写不敏感）
+    const likeQuery = { [Op.like]: `%${keyword}%` };
 
     // 使用 access 权限上下文构建数据范围
     const projectScope = buildScopeWhere(req.access, 'project');

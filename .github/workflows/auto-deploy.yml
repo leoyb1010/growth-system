@@ -70,6 +70,12 @@ jobs:
           if [ "$ok" != "1" ]; then
             echo "❌ 多次 fetch 仍失败，中止部署（线上旧服务不受影响）"; exit 1
           fi
+          # 本机既是开发机又是生产机：reset --hard 会静默清掉未提交的本地改动。
+          # 先把「已跟踪文件的未提交修改」stash 起来留个找回点（不含 -u，避免动到 untracked 产物）。
+          if ! git diff --quiet; then
+            git stash push -m "pre-deploy $(date +%Y%m%d_%H%M%S)" || echo "⚠️ pre-deploy stash 失败(已忽略)"
+            echo "📦 已 stash 未提交改动，可用 git stash list 找回"
+          fi
           git reset --hard origin/main
           echo "✅ 工作区已对齐 origin/main: $(git rev-parse HEAD)"
 
@@ -115,7 +121,8 @@ jobs:
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           if [ -z "$JWT_SECRET" ]; then echo "❌ backend/.env 缺少 JWT_SECRET，中止部署"; exit 1; fi
           "$PM2" delete "$PM2_APP" 2>/dev/null || true
-          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env
+          # --max-memory-restart 500M：内存泄漏/异常膨胀时自动重启兜底
+          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
 
       # ------------------------------------------------------------------
       # 7) 健康检查；失败 → 自动回滚代码到部署前 commit 并重启。
@@ -147,13 +154,15 @@ jobs:
           git -c credential.helper='store --file /Users/leo/.git-credentials-growth-system' \
               reset --hard "${{ steps.rollback.outputs.prev_sha }}"
 
-          # 回滚后重建前端 + 重启（回滚目标是已验证过的旧版本，理应能起来）
+          # 回滚后重装依赖 + 重建前端 + 重启（回滚目标是已验证过的旧版本，理应能起来）。
+          # 后端依赖也要重装：若回滚跨越了 package.json 变更，缺依赖会导致后端起不来。
+          npm install --prefix backend || echo "⚠️ 回滚后端依赖安装告警"
           ( cd frontend && npm install && npm run build ) || echo "⚠️ 回滚构建告警"
           set -a; . backend/.env; set +a
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           "$PM2" delete "$PM2_APP" 2>/dev/null || true
-          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env
+          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
           "$PM2" save
 
           sleep 5

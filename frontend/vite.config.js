@@ -40,6 +40,17 @@ export default defineConfig({
   build: {
     outDir: 'build',
     sourcemap: false,
-    chunkSizeWarningLimit: 1300,
+    // 拆分大型第三方库为独立 vendor chunk：业务代码变更时浏览器不必重下 antd/react/echarts，
+    // 提升缓存命中；也把原来 1.24MB 的单体 entry 拆开。
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-antd': ['antd', '@ant-design/icons'],
+          'vendor-echarts': ['echarts', 'echarts-for-react'],
+        },
+      },
+    },
+    chunkSizeWarningLimit: 900,
   },
 });

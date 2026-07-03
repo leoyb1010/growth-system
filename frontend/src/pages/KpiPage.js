@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Drawer, Descriptions, Table, Tabs, Popconfirm, Empty } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
-import ReactECharts from 'echarts-for-react';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import * as echarts from 'echarts/core';
+import { BarChart, GaugeChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+// 按需引入：本页用柱状图 + 仪表盘，避免全量 echarts 打进 entry。
+echarts.use([BarChart, GaugeChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -453,7 +459,7 @@ function KpiPage() {
                         均值 {avgRate.toFixed(0)}%
                       </span>
                     </div>
-                    <ReactECharts option={getBarOptionByIndicator(name, items)} style={{ height: 200 }} />
+                    <ReactEChartsCore echarts={echarts} option={getBarOptionByIndicator(name, items)} style={{ height: 200 }} />
                   </Card>
                 </Col>
               );
@@ -475,7 +481,7 @@ function KpiPage() {
                     hoverable
                     onClick={() => showDetail(item)}
                   >
-                    <ReactECharts option={getGaugeOption(item)} style={{ height: 110 }} />
+                    <ReactEChartsCore echarts={echarts} option={getGaugeOption(item)} style={{ height: 110 }} />
                     <div style={{ fontSize: 11, fontWeight: 600, color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.Department?.name}·{item.indicator_name}
                     </div>

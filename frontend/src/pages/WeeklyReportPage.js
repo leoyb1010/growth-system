@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid } from 'antd';
 import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, CopyOutlined, PictureOutlined } from '@ant-design/icons';
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
@@ -236,18 +236,24 @@ function WeeklyReportPage() {
     }
   };
 
-  // 编辑辅助：深层更新 editData
-  const updateEditField = (path, value) => {
+  // 编辑辅助：只沿 path 做结构化浅拷贝更新 editData。
+  // 旧实现每次按键都 JSON.parse(JSON.stringify(prev)) 深拷贝整份周报 JSON，编辑大周报时明显卡顿。
+  // useCallback 稳定引用，配合 EditableCell 的 React.memo 减少重渲染。
+  const updateEditField = useCallback((path, value) => {
     setEditData(prev => {
-      const next = JSON.parse(JSON.stringify(prev));
+      if (!prev) return prev;
+      const next = Array.isArray(prev) ? [...prev] : { ...prev };
       let obj = next;
       for (let i = 0; i < path.length - 1; i++) {
-        obj = obj[path[i]];
+        const key = path[i];
+        const child = obj[key];
+        obj[key] = Array.isArray(child) ? [...child] : { ...(child || {}) };
+        obj = obj[key];
       }
       obj[path[path.length - 1]] = value;
       return next;
     });
-  };
+  }, []);
 
   // ===== 导出功能 =====
 

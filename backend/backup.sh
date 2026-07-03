@@ -50,7 +50,7 @@ VERIFY_INTEGRITY=$(sqlite3 "${TEMP_RESTORE}" "PRAGMA integrity_check;" 2>&1)
 
 if [[ "${VERIFY_INTEGRITY}" != *"ok"* ]]; then
   echo "[${TIMESTAMP}] FATAL: 备份验证失败(integrity_check): ${VERIFY_INTEGRITY}" >&2
-  rm -f "${TEMP_RESTORE}"
+  rm -f "${TEMP_RESTORE}" "${TEMP_RESTORE}-shm" "${TEMP_RESTORE}-wal"
   exit 1
 fi
 
@@ -60,7 +60,7 @@ DB_TABLE_COUNT=$(sqlite3 "${DB_FILE}" "SELECT COUNT(*) FROM sqlite_master WHERE 
 
 if [ "${BACKUP_TABLE_COUNT}" != "${DB_TABLE_COUNT}" ]; then
   echo "[${TIMESTAMP}] FATAL: 备份表数量(${BACKUP_TABLE_COUNT})与原库(${DB_TABLE_COUNT})不一致" >&2
-  rm -f "${TEMP_RESTORE}"
+  rm -f "${TEMP_RESTORE}" "${TEMP_RESTORE}-shm" "${TEMP_RESTORE}-wal"
   exit 1
 fi
 
@@ -76,15 +76,16 @@ echo "[${TIMESTAMP}] ✅ 备份成功: ${BACKUP_FILE} (${BACKUP_SIZE} bytes, 源
 # manual: 保留30天
 case "${MODE}" in
   daily)
-    find "${BACKUP_DIR}" -name "growth_system_daily_*.sqlite" -mtime +7 -delete 2>/dev/null
+    # 用 .sqlite* 通配：一并清理可能遗留的 -shm/-wal 孤儿文件
+    find "${BACKUP_DIR}" -name "growth_system_daily_*.sqlite*" -mtime +7 -delete 2>/dev/null
     echo "[${TIMESTAMP}] 已清理7天前的daily备份"
     ;;
   weekly)
-    find "${BACKUP_DIR}" -name "growth_system_weekly_*.sqlite" -mtime +28 -delete 2>/dev/null
+    find "${BACKUP_DIR}" -name "growth_system_weekly_*.sqlite*" -mtime +28 -delete 2>/dev/null
     echo "[${TIMESTAMP}] 已清理4周前的weekly备份"
     ;;
   manual)
-    find "${BACKUP_DIR}" -name "growth_system_manual_*.sqlite" -mtime +30 -delete 2>/dev/null
+    find "${BACKUP_DIR}" -name "growth_system_manual_*.sqlite*" -mtime +30 -delete 2>/dev/null
     echo "[${TIMESTAMP}] 已清理30天前的manual备份"
     ;;
   predeploy)
@@ -93,13 +94,44 @@ case "${MODE}" in
     KEEP="${PREDEPLOY_KEEP:-20}"
     ls -1t "${BACKUP_DIR}"/growth_system_predeploy_*.sqlite 2>/dev/null \
       | tail -n +$((KEEP + 1)) \
-      | while IFS= read -r old; do rm -f "${old}"; done
+      | while IFS= read -r old; do rm -f "${old}" "${old}-shm" "${old}-wal"; done
     echo "[${TIMESTAMP}] 已保留最近 ${KEEP} 份 predeploy 备份"
     ;;
   *)
     echo "[${TIMESTAMP}] 未知模式 '${MODE}'，跳过清理（仅生成备份）" >&2
     ;;
 esac
+
+# ====== 异地/异盘副本（opt-in，最重要的抗风险手段）======
+# 所有备份默认都在生产同一块磁盘上，磁盘损坏会连备份一起丢。配置以下任一环境变量即可自动外发本次备份：
+#   BACKUP_RSYNC_DEST   —— rsync 目标(如 user@host:/path 或 /Volumes/外置盘/growth-backups 或 ~/Library/Mobile Documents/... 的 iCloud 目录)
+#   BACKUP_RCLONE_REMOTE—— rclone 远端(如 mydrive:growth-backups)，需已 rclone config 好
+# best-effort：外发失败只告警，不影响本地备份成功。
+if [ -n "${BACKUP_RSYNC_DEST:-}" ]; then
+  if command -v rsync >/dev/null 2>&1; then
+    if rsync -a "${BACKUP_FILE}" "${BACKUP_RSYNC_DEST}/" 2>/dev/null; then
+      echo "[${TIMESTAMP}] ✅ 已 rsync 异地副本 -> ${BACKUP_RSYNC_DEST}"
+    else
+      echo "[${TIMESTAMP}] ⚠️  rsync 异地副本失败(已忽略) -> ${BACKUP_RSYNC_DEST}" >&2
+    fi
+  else
+    echo "[${TIMESTAMP}] ⚠️  未安装 rsync，跳过异地副本" >&2
+  fi
+fi
+if [ -n "${BACKUP_RCLONE_REMOTE:-}" ]; then
+  if command -v rclone >/dev/null 2>&1; then
+    if rclone copy "${BACKUP_FILE}" "${BACKUP_RCLONE_REMOTE}" 2>/dev/null; then
+      echo "[${TIMESTAMP}] ✅ 已 rclone 异地副本 -> ${BACKUP_RCLONE_REMOTE}"
+    else
+      echo "[${TIMESTAMP}] ⚠️  rclone 异地副本失败(已忽略) -> ${BACKUP_RCLONE_REMOTE}" >&2
+    fi
+  else
+    echo "[${TIMESTAMP}] ⚠️  未安装 rclone，跳过异地副本" >&2
+  fi
+fi
+if [ -z "${BACKUP_RSYNC_DEST:-}" ] && [ -z "${BACKUP_RCLONE_REMOTE:-}" ]; then
+  echo "[${TIMESTAMP}] 提示：未配置异地副本(BACKUP_RSYNC_DEST / BACKUP_RCLONE_REMOTE)，备份仅存本机磁盘。"
+fi
 
 # 输出本次备份文件路径到 stdout 末行，便于部署脚本捕获用于回滚
 echo "BACKUP_PATH=${BACKUP_FILE}"

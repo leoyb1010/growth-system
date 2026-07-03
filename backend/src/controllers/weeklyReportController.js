@@ -44,13 +44,23 @@ async function generateReport(req, res) {
       cpsChannelId: req.dataScope?.type === 'cps_channel' ? req.dataScope.value : null,
     });
 
-    // 保存到数据库
-    const report = await WeeklyReport.create({
-      week_start: reportData.week_start,
-      week_end: reportData.week_end,
-      content_json: reportData,
-      generated_at: new Date()
+    // 保存到数据库：同一周(week_start, week_end)已有报告则「原地更新」，不再每次都 create 新行。
+    // 旧实现每次生成都 insert，导致单周堆积几十份重复；原地更新还能保持 report id 稳定，
+    // 让 report_assets / png_url / pdf_url 继续绑定到有效的报告，不会指向失效的旧 id。
+    let report = await WeeklyReport.findOne({
+      where: { week_start: reportData.week_start, week_end: reportData.week_end },
+      order: [['generated_at', 'DESC']],
     });
+    if (report) {
+      await report.update({ content_json: reportData, generated_at: new Date() });
+    } else {
+      report = await WeeklyReport.create({
+        week_start: reportData.week_start,
+        week_end: reportData.week_end,
+        content_json: reportData,
+        generated_at: new Date()
+      });
+    }
 
     // 异步推送飞书（不阻塞响应）
     sendWeeklyReportToFeishu(reportData).catch(err => {
@@ -82,10 +92,16 @@ async function getReports(req, res) {
 
     // 部门过滤：admin 看全部，其他只看本部门相关内容
     const deptFilter = req.deptFilter || null;
+    // 部门名请求级只查一次，传给循环内的过滤函数，避免每份报告都 findByPk 同一个部门（N+1）。
+    let deptNameHint;
+    if (deptFilter) {
+      const dept = await Department.findByPk(deptFilter);
+      deptNameHint = dept ? dept.name : '';
+    }
     const visibleReports = [];
     for (const r of reports) {
       if (deptFilter) {
-        const filtered = await filterReportContentForDept(r.content_json, deptFilter);
+        const filtered = await filterReportContentForDept(r.content_json, deptFilter, deptNameHint);
         if (!filtered.hasData) continue;
       }
       const item = {
@@ -126,9 +142,12 @@ async function getLatestReport(req, res) {
     let visibleContent = report.content_json;
 
     if (deptFilter) {
+      // 部门名只查一次传入，避免循环里对同一部门重复 findByPk（N+1）
+      const dept = await Department.findByPk(deptFilter);
+      const deptNameHint = dept ? dept.name : '';
       report = null;
       for (const candidate of reports) {
-        const filtered = await filterReportContentForDept(candidate.content_json, deptFilter);
+        const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint);
         if (filtered.hasData) {
           report = candidate;
           visibleContent = filtered.content;
@@ -450,12 +469,15 @@ function getOutOfScopeDeptData(content, deptId, deptName = '') {
  * 优先按 dept_id 过滤（新数据），fallback dept_name（老数据兼容）
  * 过滤 kpi_summary, project_progress, risk_and_warnings, next_week_key_work, new_achievements 中的部门数据
  */
-async function filterReportContentForDept(content, deptId) {
+async function filterReportContentForDept(content, deptId, deptNameHint) {
   if (!content) return { content: null, hasData: false };
 
-  // 动态获取部门名称，不再硬编码
-  const dept = await Department.findByPk(deptId);
-  const deptName = dept ? dept.name : '';
+  // 部门名可由调用方传入(deptNameHint)，避免在报告列表循环里对同一部门重复 findByPk（N+1）。
+  let deptName = deptNameHint;
+  if (deptName === undefined) {
+    const dept = await Department.findByPk(deptId);
+    deptName = dept ? dept.name : '';
+  }
 
   const filtered = { ...content };
 

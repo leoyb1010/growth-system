@@ -1,7 +1,14 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Row, Col, Card, Table, Tag, Button, message, Progress, Segmented, Drawer, Input, Badge, Spin, Empty, Tooltip } from 'antd';
 import { WarningOutlined, FileTextOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined, ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, ThunderboltOutlined, RocketOutlined, CheckCircleOutlined, FlagOutlined, UserOutlined, RobotOutlined, ProfileOutlined, StarOutlined, BarChartOutlined, CalendarOutlined } from '@ant-design/icons';
-import ReactECharts from 'echarts-for-react';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import * as echarts from 'echarts/core';
+import { PieChart } from 'echarts/charts';
+import { TooltipComponent, LegendComponent, GraphicComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+// 按需引入：本页只用一个环形饼图(含 tooltip/legend/中心文字 graphic)，
+// 避免全量 echarts-for-react 打进 entry(约 500KB raw)。
+echarts.use([PieChart, TooltipComponent, LegendComponent, GraphicComponent, CanvasRenderer]);
 import { useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import { can, getCanonicalRole } from '../permissions/ability';
@@ -34,11 +41,16 @@ function DashboardPage() {
   const [todayStale, setTodayStale] = useState([]);
   const [todayProjects, setTodayProjects] = useState([]);
 
+  // 只有驾驶舱数据依赖 viewMode(季度/全年)；切换视图时重新拉取。
   useEffect(() => {
     fetchDashboard();
+  }, [viewMode]);
+
+  // 长期未更新项目、AI 个人摘要与 viewMode 无关，只在挂载时拉取一次，避免切换视图重复请求。
+  useEffect(() => {
     fetchStaleProjects();
     fetchAiDigest();
-  }, [viewMode]);
+  }, []);
 
   const fetchDashboard = async () => {
     setLoading(true);
@@ -751,7 +763,7 @@ function DashboardPage() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>
           <PanelCard title="重点工作状态分布" subtitle="系统自动统计">
-            <ReactECharts option={statusChartOption} style={{ height: 260 }} />
+            <ReactEChartsCore echarts={echarts} option={statusChartOption} style={{ height: 260 }} />
           </PanelCard>
         </Col>
         <Col xs={24} lg={12}>

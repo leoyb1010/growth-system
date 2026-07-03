@@ -254,11 +254,9 @@ router.post('/push/test', ...auth, pushController.testPush);
 // 渠道录入接口 (cps_channel_user 专属，只操作自己渠道)
 router.post('/cps/channel-entry', ...auth, requirePermission('cps.channel_upload'), applyDataScope('cps_metric'), cpsController.upsertMetric);
 // 渠道 Excel 导入 (cps_channel_user 专属，自动锁定自己渠道)
-router.post('/cps/channel-import', ...auth, requirePermission('cps.channel_upload'), applyDataScope('cps_metric'), (req, res, next) => {
-  req.body.forced_channel_id = req.dataScope?.value;
-  req.body.source = 'channel_excel_import';
-  next();
-}, cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
+// 注意：渠道锁/来源标记由 cpsController.importMetrics 在 multer 解析后按 dataScope 强制，
+// 不在此处预写 req.body（会被 multer 重建 multipart body 抹掉，且给客户端留了越权可乘之机）。
+router.post('/cps/channel-import', ...auth, requirePermission('cps.channel_upload'), applyDataScope('cps_metric'), cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
 
 // ==================== AI 助手 ====================
 // 流式接口额外限流必须在 aiRoutes 之前挂载，否则被 aiRoutes 先拦截

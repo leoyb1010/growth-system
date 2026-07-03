@@ -78,11 +78,12 @@ async function getProjects(req, res) {
     if (req.deptFilter) where.dept_id = req.deptFilter;
     else if (dept_id) where.dept_id = parseInt(dept_id);
     if (search) {
-      // 转义 LIKE 通配符，防止用户输入 % 和 _ 绕过搜索
-      const safe = String(search).replace(/[%_]/g, '\\$&');
+      // SQLite 默认 LIKE 无 ESCAPE 子句，`\%` 转义会变字面反斜杠导致含 % / _ 的关键词搜不到；
+      // 直接用通配语义，关键词仍参数化传入无注入风险。
+      const kw = String(search);
       where[Op.or] = [
-        { name: { [Op.like]: `%${safe}%` } },
-        { owner_name: { [Op.like]: `%${safe}%` } }
+        { name: { [Op.like]: `%${kw}%` } },
+        { owner_name: { [Op.like]: `%${kw}%` } }
       ];
     }
 
@@ -100,16 +101,25 @@ async function getProjects(req, res) {
     });
 
     // 添加预警标记
-    // 计算当前季度时间进度
+    // 时间进度必须按「每个项目自身的 (quarter, year)」计算：
+    // 用当前季度一刀切会拿 Q3 的时间进度去评判 Q2/去年 的项目，导致预警状态错误。
     const nowForTP = new Date();
     const monthForTP = nowForTP.getMonth() + 1;
     const currentQuarterForTP = monthForTP <= 3 ? 'Q1' : monthForTP <= 6 ? 'Q2' : monthForTP <= 9 ? 'Q3' : 'Q4';
-    const quarterTimeProgress = getQuarterTimeProgress(currentQuarterForTP, nowForTP.getFullYear());
+    const tpCache = {};
+    const timeProgressFor = (quarter, year) => {
+      const q = quarter || currentQuarterForTP;
+      const y = Number(year) || nowForTP.getFullYear();
+      const key = `${y}-${q}`;
+      if (tpCache[key] === undefined) tpCache[key] = getQuarterTimeProgress(q, y);
+      return tpCache[key];
+    };
 
     const result = projects.map(p => {
       const data = p.toJSON();
-      // 严重预警：完成率落后于时间进度 且非完成状态
-      const progressStatus = getProgressStatus(data.progress_pct, quarterTimeProgress);
+      const projTimeProgress = timeProgressFor(data.quarter, data.year);
+      // 严重预警：完成率落后于（该项目所属季度的）时间进度 且非完成状态
+      const progressStatus = getProgressStatus(data.progress_pct, projTimeProgress);
       data.severe_warning = progressStatus === 'behind' && data.status !== '完成';
       data.progress_status = data.status === '完成' ? 'ahead' : progressStatus;
       // 风险标记
@@ -120,7 +130,7 @@ async function getProjects(req, res) {
         data.is_due_soon = daysUntil >= 0 && daysUntil <= 7;
         data.days_until_due = daysUntil;
       }
-      data.time_progress = quarterTimeProgress;
+      data.time_progress = projTimeProgress;
       return data;
     });
 
@@ -322,7 +332,12 @@ async function deleteProject(req, res) {
     if (isBlocked) return;
 
     const oldValues = project.toJSON();
-    await project.destroy();
+    // 级联软删：项目删除时同步软删其名下活跃的月度任务/成果，否则孤儿子记录仍会计入统计。
+    await Project.sequelize.transaction(async (t) => {
+      await MonthlyTask.destroy({ where: { project_id: id }, transaction: t });
+      await Achievement.destroy({ where: { project_id: id }, transaction: t });
+      await project.destroy({ transaction: t });
+    });
     await logAudit('projects', id, 'delete', getOperator(req), oldValues, null);
     success(res, null, '项目删除成功');
   } catch (err) {

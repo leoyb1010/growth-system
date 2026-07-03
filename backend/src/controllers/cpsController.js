@@ -268,15 +268,22 @@ async function getMetricSnapshots(req, res) {
 async function importMetrics(req, res) {
   try {
     if (!req.file) return error(res, '请上传Excel文件', 400, 400);
+    // 安全：渠道范围用户的渠道锁与来源标记必须由服务端在 multer 解析之后强制。
+    // 早期实现把 forced_channel_id 写在 multer 之前的中间件里，会被 multipart body 重建抹掉，
+    // 且 controller 里 `req.body.forced_channel_id ||` 让客户端表单字段优先 → 渠道用户可越权写任意渠道。
+    // 这里对 cps_channel 范围一律用其自身渠道，忽略客户端传入字段。
+    const channelScoped = isCpsChannelScope(req);
+    const ownChannelId = channelScoped ? Number(req.dataScope?.value || req.user?.cps_channel_id) : null;
+    if (channelScoped && !ownChannelId) return error(res, '当前账号未绑定CPS渠道', 403, 403);
     try {
       const result = await cpsImportService.importFromExcel(req.file.path, {
         stat_date: req.body.stat_date,
         uploader_id: req.user?.id,
         uploader_name: req.user?.name || req.user?.username,
         auto_create_dim: req.body.auto_create_dim !== 'false',
-        forced_channel_id: req.body.forced_channel_id || (isCpsChannelScope(req) ? req.dataScope.value : null),
+        forced_channel_id: channelScoped ? ownChannelId : (req.body.forced_channel_id || null),
         default_product_id: req.body.default_product_id || null,
-        source: req.body.source || 'admin_excel_import',
+        source: channelScoped ? 'channel_excel_import' : (req.body.source || 'admin_excel_import'),
       });
       return success(res, result);
     } finally {
