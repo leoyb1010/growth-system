@@ -1,13 +1,33 @@
 {
-  "latestVersion": "1.23.3",
+  "latestVersion": "1.23.4",
   "releases": [
+    {
+      "version": "1.23.4",
+      "date": "2026-07-04",
+      "title": "修复：应用图标在深色标签/程序坞出现白色边角",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "品牌",
+          "desc": "favicon 与 PWA 图标此前是圆角蓝底+白色四角，在深色浏览器标签、macOS 程序坞/PWA 标题栏里会露出白色边角。现改为圆角+透明四角，在任意背景下都干净贴合；苹果触摸图标与自适应(maskable)图标维持满幅蓝不变。"
+        }
+      ]
+    },
     {
       "version": "1.23.3",
       "date": "2026-07-04",
       "title": "品牌视觉：全新 LeoBms 图标 + 克制空态插画",
       "changes": [
-        { "type": "improve", "module": "品牌", "desc": "更换全套应用图标为 LeoBms 专属标识(蓝底白色「增长上行」几何标),替换了此前占位的第三方(有道)商标;登录页、注册页、侧边栏品牌标识统一为同一枚 mark。iOS 应用图标与 AI 入口标记同步更换,去掉了原卡通头像与发光描边,统一克制风格。" },
-        { "type": "improve", "module": "体验", "desc": "为项目页、周报未生成、页面异常兜底新增克制的线性插画空态(编辑化、单色描边、主色点缀),替换原灰色默认占位;其余低频/良性空态维持简洁不加图,保持一致的克制观感。" }
+        {
+          "type": "improve",
+          "module": "品牌",
+          "desc": "更换全套应用图标为 LeoBms 专属标识(蓝底白色「增长上行」几何标),替换了此前占位的第三方(有道)商标;登录页、注册页、侧边栏品牌标识统一为同一枚 mark。iOS 应用图标与 AI 入口标记同步更换,去掉了原卡通头像与发光描边,统一克制风格。"
+        },
+        {
+          "type": "improve",
+          "module": "体验",
+          "desc": "为项目页、周报未生成、页面异常兜底新增克制的线性插画空态(编辑化、单色描边、主色点缀),替换原灰色默认占位;其余低频/良性空态维持简洁不加图,保持一致的克制观感。"
+        }
       ]
     },
     {
@@ -15,7 +35,11 @@
       "date": "2026-07-04",
       "title": "修复：首页「部门利润完成率」在利润指标录在管理部门时不显示",
       "changes": [
-        { "type": "fix", "module": "驾驶舱·指标", "desc": "净利润是公司级单一指标，本季度(Q3/Q4)录在了管理部门(袁博)名下；而首页 KPI 卡片刻意排除管理部门，导致「部门利润完成率」整条丢失、显示为空(指标页正常可见)。现首页总利润改为汇总全部含「利润」的指标、不受部门类型限制，无论利润挂在哪个部门都能正确显示。GMV 及各组卡片逻辑不变。" }
+        {
+          "type": "fix",
+          "module": "驾驶舱·指标",
+          "desc": "净利润是公司级单一指标，本季度(Q3/Q4)录在了管理部门(袁博)名下；而首页 KPI 卡片刻意排除管理部门，导致「部门利润完成率」整条丢失、显示为空(指标页正常可见)。现首页总利润改为汇总全部含「利润」的指标、不受部门类型限制，无论利润挂在哪个部门都能正确显示。GMV 及各组卡片逻辑不变。"
+        }
       ]
     },
     {
@@ -23,7 +47,11 @@
       "date": "2026-07-03",
       "title": "AI 调用记录用量 token（便于对账 LLM 账单）",
       "changes": [
-        { "type": "improve", "module": "AI·计量", "desc": "AI 模型调用此前只记录次数、不记录 token 用量，无法与账单核对。现落库每次调用的 prompt/completion/total token（对当前及历史成功调用生效于新发生的调用），便于按用量对账。" }
+        {
+          "type": "improve",
+          "module": "AI·计量",
+          "desc": "AI 模型调用此前只记录次数、不记录 token 用量，无法与账单核对。现落库每次调用的 prompt/completion/total token（对当前及历史成功调用生效于新发生的调用），便于按用量对账。"
+        }
       ]
     },
     {
@@ -31,18 +59,66 @@
       "date": "2026-07-03",
       "title": "全面 review 修复：安全加固 + 跨年数据正确性 + AI/性能优化 + 运维稳健性",
       "changes": [
-        { "type": "fix", "module": "安全·CPS", "desc": "渠道导入(渠道账号专属)的渠道锁此前被上传解析清掉，客户端可绕过写入其它渠道数据。现由服务端在解析后强制锁定为账号自身渠道，忽略客户端传入的渠道字段，杜绝越权写入。" },
-        { "type": "fix", "module": "驾驶舱·跨年", "desc": "季度回退(如年初回看上一年 Q4)后，KPI 卡片/风险/待收口/时间进度此前仍按当前年查询导致卡片空、进度错。现全程使用回退命中的年份，数据一致。" },
-        { "type": "fix", "module": "指标/项目/周报·跨年", "desc": "多处仅按季度过滤、不带年份的统计(驾驶舱、周报、月度工作、季度成果)补齐年份条件；月度工作/季度成果新增年份字段并回填历史数据。避免 2027 年起同季度跨年数据互相混入。" },
-        { "type": "fix", "module": "周报", "desc": "「整体完成率」此前把不同单位指标(万元/个/%)混加、且把 GMV 拆分行与汇总行重复计入，完成率失真；现只对金额类指标汇总且排除拆分行。自动周报时间窗从含未来日期的 14 天纠正为「上一个完整自然周」，与手动生成口径一致。同一周重复生成不再堆叠新记录，改为原地更新。" },
-        { "type": "fix", "module": "指标·导入", "desc": "Excel 导入核心指标此前重复导入同一文件会把 KPI 行翻倍；现按(部门+季度+年+指标)去重更新，并加数据库唯一约束兜底。sheet 识别不再因英文表名含单字母被误判归类。" },
-        { "type": "fix", "module": "业务导出", "desc": "业绩导出的预警状态此前因缺少年份参数恒为「严重」，现修正为按当年时间进度正确判定。" },
-        { "type": "fix", "module": "ASO·导入", "desc": "非日期的汇总行不再被写成「Invalid date」脏数据(并清理了历史脏行)；被删除过的关键词键位此前无法重导，现可正常覆盖重建。" },
-        { "type": "fix", "module": "登录·多端", "desc": "同一账号双端并发刷新登录态时，另一端持有的有效凭证此前会被误判失效；现能正确各自续期，减少「莫名被登出」。" },
-        { "type": "improve", "module": "AI 助手", "desc": "今日判断/风险分析/本周简报接入结果缓存：数据不变时秒开，不再每次打开都同步等待最长 30 秒的模型调用。模型账户余额不足/鉴权失败时改为主动告警(飞书)而非静默失败。" },
-        { "type": "improve", "module": "性能", "desc": "接口限流不再把静态资源/健康检查计入配额，减少多人同网络刷新被误限流；驾驶舱首页与指标页图表按需加载，入口体积大幅下降；周报编辑输入不再卡顿；后台标签页停止无意义轮询。" },
-        { "type": "improve", "module": "运维·稳健性", "desc": "新增每 5 分钟健康探针(异常飞书告警)、每日自动清理过期令牌/缓存、备份支持异地副本与自动轮转日志、部署失败回滚更完整、进程内存护栏。整体不改变使用方式，仅提升稳定性。" },
-        { "type": "improve", "module": "iOS", "desc": "指标页此前把四个季度数据混排展示，现默认只显示当前季度，与网页端一致。" }
+        {
+          "type": "fix",
+          "module": "安全·CPS",
+          "desc": "渠道导入(渠道账号专属)的渠道锁此前被上传解析清掉，客户端可绕过写入其它渠道数据。现由服务端在解析后强制锁定为账号自身渠道，忽略客户端传入的渠道字段，杜绝越权写入。"
+        },
+        {
+          "type": "fix",
+          "module": "驾驶舱·跨年",
+          "desc": "季度回退(如年初回看上一年 Q4)后，KPI 卡片/风险/待收口/时间进度此前仍按当前年查询导致卡片空、进度错。现全程使用回退命中的年份，数据一致。"
+        },
+        {
+          "type": "fix",
+          "module": "指标/项目/周报·跨年",
+          "desc": "多处仅按季度过滤、不带年份的统计(驾驶舱、周报、月度工作、季度成果)补齐年份条件；月度工作/季度成果新增年份字段并回填历史数据。避免 2027 年起同季度跨年数据互相混入。"
+        },
+        {
+          "type": "fix",
+          "module": "周报",
+          "desc": "「整体完成率」此前把不同单位指标(万元/个/%)混加、且把 GMV 拆分行与汇总行重复计入，完成率失真；现只对金额类指标汇总且排除拆分行。自动周报时间窗从含未来日期的 14 天纠正为「上一个完整自然周」，与手动生成口径一致。同一周重复生成不再堆叠新记录，改为原地更新。"
+        },
+        {
+          "type": "fix",
+          "module": "指标·导入",
+          "desc": "Excel 导入核心指标此前重复导入同一文件会把 KPI 行翻倍；现按(部门+季度+年+指标)去重更新，并加数据库唯一约束兜底。sheet 识别不再因英文表名含单字母被误判归类。"
+        },
+        {
+          "type": "fix",
+          "module": "业务导出",
+          "desc": "业绩导出的预警状态此前因缺少年份参数恒为「严重」，现修正为按当年时间进度正确判定。"
+        },
+        {
+          "type": "fix",
+          "module": "ASO·导入",
+          "desc": "非日期的汇总行不再被写成「Invalid date」脏数据(并清理了历史脏行)；被删除过的关键词键位此前无法重导，现可正常覆盖重建。"
+        },
+        {
+          "type": "fix",
+          "module": "登录·多端",
+          "desc": "同一账号双端并发刷新登录态时，另一端持有的有效凭证此前会被误判失效；现能正确各自续期，减少「莫名被登出」。"
+        },
+        {
+          "type": "improve",
+          "module": "AI 助手",
+          "desc": "今日判断/风险分析/本周简报接入结果缓存：数据不变时秒开，不再每次打开都同步等待最长 30 秒的模型调用。模型账户余额不足/鉴权失败时改为主动告警(飞书)而非静默失败。"
+        },
+        {
+          "type": "improve",
+          "module": "性能",
+          "desc": "接口限流不再把静态资源/健康检查计入配额，减少多人同网络刷新被误限流；驾驶舱首页与指标页图表按需加载，入口体积大幅下降；周报编辑输入不再卡顿；后台标签页停止无意义轮询。"
+        },
+        {
+          "type": "improve",
+          "module": "运维·稳健性",
+          "desc": "新增每 5 分钟健康探针(异常飞书告警)、每日自动清理过期令牌/缓存、备份支持异地副本与自动轮转日志、部署失败回滚更完整、进程内存护栏。整体不改变使用方式，仅提升稳定性。"
+        },
+        {
+          "type": "improve",
+          "module": "iOS",
+          "desc": "指标页此前把四个季度数据混排展示，现默认只显示当前季度，与网页端一致。"
+        }
       ]
     },
     {
@@ -50,9 +126,21 @@
       "date": "2026-06-29",
       "title": "修复：全年部门 GMV 把拆分行重复计入，运营组与部门总计偏差",
       "changes": [
-        { "type": "fix", "module": "驾驶舱·指标", "desc": "运营组 GMV = 私域（语培）GMV + 学习会员GMV，库里同时存了汇总行「GMV」和两条拆分行。驾驶舱全年/季度的部门 GMV 卡片此前用模糊匹配并按最后命中赋值，运营组会取到某条拆分行而非汇总行，导致运营组全年 GMV 与部门 GMV 总计都不对。现统一只认部门级汇总行「GMV」，拆分行只作明细。修复后部门 GMV 全年总计=7092.80(目标)/4951.56(实绩)" },
-        { "type": "fix", "module": "周报", "desc": "周报「部门 GMV」合计与「各组 GMV」此前把运营组的汇总行与两条拆分行一起求和/重复列出，部门 GMV 虚高。现仅汇总行进入合计与各组展示，拆分行归入「其他业务指标」，不再重复" },
-        { "type": "fix", "module": "经营预测", "desc": "清理分组产值的金额指标配置中对不上的死项，明确分组产值只取部门级汇总指标(GMV/净利润)、不含拆分行，避免后续误改引入重复计算" }
+        {
+          "type": "fix",
+          "module": "驾驶舱·指标",
+          "desc": "运营组 GMV = 私域（语培）GMV + 学习会员GMV，库里同时存了汇总行「GMV」和两条拆分行。驾驶舱全年/季度的部门 GMV 卡片此前用模糊匹配并按最后命中赋值，运营组会取到某条拆分行而非汇总行，导致运营组全年 GMV 与部门 GMV 总计都不对。现统一只认部门级汇总行「GMV」，拆分行只作明细。修复后部门 GMV 全年总计=7092.80(目标)/4951.56(实绩)"
+        },
+        {
+          "type": "fix",
+          "module": "周报",
+          "desc": "周报「部门 GMV」合计与「各组 GMV」此前把运营组的汇总行与两条拆分行一起求和/重复列出，部门 GMV 虚高。现仅汇总行进入合计与各组展示，拆分行归入「其他业务指标」，不再重复"
+        },
+        {
+          "type": "fix",
+          "module": "经营预测",
+          "desc": "清理分组产值的金额指标配置中对不上的死项，明确分组产值只取部门级汇总指标(GMV/净利润)、不含拆分行，避免后续误改引入重复计算"
+        }
       ]
     },
     {
@@ -60,7 +148,11 @@
       "date": "2026-06-29",
       "title": "修复：KPI 目标可重复录入导致目标总计虚高、完成度错乱",
       "changes": [
-        { "type": "fix", "module": "指标与目标", "desc": "拓展组 Q1 GMV 被重复录入了两条(目标分别 941.55/914.55,均未真正删除),年累计把两条都算进去导致 GMV 目标总计虚高、完成度偏低。已清掉重复条目;并给新建 KPI 加去重防护:同一部门+季度+年+指标若已存在,禁止重复创建并提示去编辑,杜绝再发生" }
+        {
+          "type": "fix",
+          "module": "指标与目标",
+          "desc": "拓展组 Q1 GMV 被重复录入了两条(目标分别 941.55/914.55,均未真正删除),年累计把两条都算进去导致 GMV 目标总计虚高、完成度偏低。已清掉重复条目;并给新建 KPI 加去重防护:同一部门+季度+年+指标若已存在,禁止重复创建并提示去编辑,杜绝再发生"
+        }
       ]
     },
     {
@@ -68,7 +160,11 @@
       "date": "2026-06-26",
       "title": "修复：新建项目保存到非当前季度后「消失」的问题",
       "changes": [
-        { "type": "fix", "module": "项目推进", "desc": "项目列表默认按当前季度过滤,若新建/编辑时把「所属季度」选成了别的季度(如当前 Q2 却选了 Q3),保存后会被季度过滤掉、看起来像消失了(数据其实在)。现在保存后会自动切换到该项目所属季度并提示,不再误以为丢失" }
+        {
+          "type": "fix",
+          "module": "项目推进",
+          "desc": "项目列表默认按当前季度过滤,若新建/编辑时把「所属季度」选成了别的季度(如当前 Q2 却选了 Q3),保存后会被季度过滤掉、看起来像消失了(数据其实在)。现在保存后会自动切换到该项目所属季度并提示,不再误以为丢失"
+        }
       ]
     },
     {
@@ -76,7 +172,11 @@
       "date": "2026-06-24",
       "title": "视觉去 AI 感：清除全站 110 处 emoji，统一改用图标",
       "changes": [
-        { "type": "improve", "module": "视觉", "desc": "清除全站页面/卡片标题里散落的 110 处 emoji(👤📝🔴💤⏰📊🚀等)——这是最明显的'AI/廉价'信号;驾驶舱快捷入口的 emoji 改为统一的 Ant Design 图标,整体更克制、专业、一致" }
+        {
+          "type": "improve",
+          "module": "视觉",
+          "desc": "清除全站页面/卡片标题里散落的 110 处 emoji(👤📝🔴💤⏰📊🚀等)——这是最明显的'AI/廉价'信号;驾驶舱快捷入口的 emoji 改为统一的 Ant Design 图标,整体更克制、专业、一致"
+        }
       ]
     },
     {
@@ -84,8 +184,16 @@
       "date": "2026-06-24",
       "title": "视觉精修：原生中文字体栈 + 分层柔和阴影 + 组件令牌统一",
       "changes": [
-        { "type": "improve", "module": "视觉", "desc": "字体栈改为原生系统字体(PingFang/微软雅黑优先),去掉未加载的 Inter,中文渲染更清晰一致;数字启用等宽(tnum)" },
-        { "type": "improve", "module": "视觉", "desc": "antd 主题统一精修:分层柔和阴影(去纯黑投影、统一 slate 冷调)、圆角体系一致化、Tabs/Segmented/Tag/Modal/Tooltip/Menu 组件令牌统一,整体观感更高级、更一致(零结构改动)" }
+        {
+          "type": "improve",
+          "module": "视觉",
+          "desc": "字体栈改为原生系统字体(PingFang/微软雅黑优先),去掉未加载的 Inter,中文渲染更清晰一致;数字启用等宽(tnum)"
+        },
+        {
+          "type": "improve",
+          "module": "视觉",
+          "desc": "antd 主题统一精修:分层柔和阴影(去纯黑投影、统一 slate 冷调)、圆角体系一致化、Tabs/Segmented/Tag/Modal/Tooltip/Menu 组件令牌统一,整体观感更高级、更一致(零结构改动)"
+        }
       ]
     },
     {
@@ -93,7 +201,11 @@
       "date": "2026-06-24",
       "title": "修复：管理驾驶舱「经营预测」入口按钮未显示",
       "changes": [
-        { "type": "fix", "module": "驾驶舱", "desc": "管理员/部门负责人首页(管理驾驶舱/部门仪表盘)的头部缺少「经营预测」入口按钮(此前只加在了成员版工作台),现已在「全年」切换与「今日更新」之间补上" }
+        {
+          "type": "fix",
+          "module": "驾驶舱",
+          "desc": "管理员/部门负责人首页(管理驾驶舱/部门仪表盘)的头部缺少「经营预测」入口按钮(此前只加在了成员版工作台),现已在「全年」切换与「今日更新」之间补上"
+        }
       ]
     },
     {
@@ -101,12 +213,36 @@
       "date": "2026-06-24",
       "title": "驾驶舱经营预测(自然季度+部门分组) · 每日提醒弹窗 · 本周页重构 · 周/月/季度合并",
       "changes": [
-        { "type": "feat", "module": "经营预测", "desc": "驾驶舱新增「经营预测」页(从总览「全年」旁进入):自然季度口径 run-rate(本季收官=实际流速与目标按时间进度加权)+历史环比+自定义因子(情景/季度环比/季节系数/事件加成);GMV/净利润等指标四季度投影图+达成率+区间+置信" },
-        { "type": "feat", "module": "预测分组", "desc": "预测按部门分组:各部门 KPI 即该组产值(项目滚动进部门 KPI),给出各部门本年度产值预测;并联动 CPS 真实日流速作为业务级佐证" },
-        { "type": "feat", "module": "每日提醒", "desc": "新增每日提醒弹窗:按归属(管理员全局/经理本部门/成员本人)聚合 风险项目+进度未更新(>3天)+动作项临期逾期+我负责的CPS预警,每日首次打开提醒一次,关闭后当天不再弹" },
-        { "type": "improve", "module": "本周页", "desc": "本周页重构:去Tab、按「需立即处理/进度未更新/本周已更新/下周重点」分桶杜绝同一项目重复出现,每区显式规则,更清晰严谨" },
-        { "type": "improve", "module": "导航", "desc": "本周/月度/季度三个菜单合并为「周｜月｜季度」一个入口(内含子tab),月/季度低频不再单独占位;经营预测从左侧菜单移到驾驶舱入口" },
-        { "type": "feat", "module": "iOS", "desc": "iOS 同步:经营预测页(四季度投影+达成率+部门分组+CPS联动)、每日提醒弹窗(每日首次打开一次)" }
+        {
+          "type": "feat",
+          "module": "经营预测",
+          "desc": "驾驶舱新增「经营预测」页(从总览「全年」旁进入):自然季度口径 run-rate(本季收官=实际流速与目标按时间进度加权)+历史环比+自定义因子(情景/季度环比/季节系数/事件加成);GMV/净利润等指标四季度投影图+达成率+区间+置信"
+        },
+        {
+          "type": "feat",
+          "module": "预测分组",
+          "desc": "预测按部门分组:各部门 KPI 即该组产值(项目滚动进部门 KPI),给出各部门本年度产值预测;并联动 CPS 真实日流速作为业务级佐证"
+        },
+        {
+          "type": "feat",
+          "module": "每日提醒",
+          "desc": "新增每日提醒弹窗:按归属(管理员全局/经理本部门/成员本人)聚合 风险项目+进度未更新(>3天)+动作项临期逾期+我负责的CPS预警,每日首次打开提醒一次,关闭后当天不再弹"
+        },
+        {
+          "type": "improve",
+          "module": "本周页",
+          "desc": "本周页重构:去Tab、按「需立即处理/进度未更新/本周已更新/下周重点」分桶杜绝同一项目重复出现,每区显式规则,更清晰严谨"
+        },
+        {
+          "type": "improve",
+          "module": "导航",
+          "desc": "本周/月度/季度三个菜单合并为「周｜月｜季度」一个入口(内含子tab),月/季度低频不再单独占位;经营预测从左侧菜单移到驾驶舱入口"
+        },
+        {
+          "type": "feat",
+          "module": "iOS",
+          "desc": "iOS 同步:经营预测页(四季度投影+达成率+部门分组+CPS联动)、每日提醒弹窗(每日首次打开一次)"
+        }
       ]
     },
     {
@@ -114,11 +250,31 @@
       "date": "2026-06-21",
       "title": "CPS 经营预测(新签情景模拟) · iOS 预测/录入升级 · APNs 推送",
       "changes": [
-        { "type": "feat", "module": "CPS预测", "desc": "新增「预测」页签：把实收拆为续费地板(稳)+新签弹性(波动源)，给出本季度/下季度/本半年度/本年度的中性值+区间(P25~P75)+置信度，方法为稳健均值+阻尼趋势，不做短期增速暴力外推" },
-        { "type": "feat", "module": "新签情景", "desc": "新增新签 What-if 情景模拟：可拨动新签强度(停投/腰斩/维持/加投)、设定N天后恢复、续费延迟衰减，实时看对各周期结果的缺口(Δ金额与百分比)及实际→预测分叉图" },
-        { "type": "feat", "module": "AI解读", "desc": "新增预测 AI 解读：统计出数字、AI 出风险与建议(关键因子/分周期解读/情景解读/动作项)，无 LLM 时规则降级，结果按维度+情景缓存" },
-        { "type": "feat", "module": "iOS", "desc": "iOS 新增经营预测页(4周期卡+新签情景滑块+分叉图+渠道筛选)与渠道日报录入页，对齐 Web 能力" },
-        { "type": "feat", "module": "消息推送", "desc": "新增 APNs 推送地基：设备注册、CPS 预警触发推送(严格按数据范围，渠道用户仅收本渠道)；未配置凭证时优雅空跑不影响其它功能" }
+        {
+          "type": "feat",
+          "module": "CPS预测",
+          "desc": "新增「预测」页签：把实收拆为续费地板(稳)+新签弹性(波动源)，给出本季度/下季度/本半年度/本年度的中性值+区间(P25~P75)+置信度，方法为稳健均值+阻尼趋势，不做短期增速暴力外推"
+        },
+        {
+          "type": "feat",
+          "module": "新签情景",
+          "desc": "新增新签 What-if 情景模拟：可拨动新签强度(停投/腰斩/维持/加投)、设定N天后恢复、续费延迟衰减，实时看对各周期结果的缺口(Δ金额与百分比)及实际→预测分叉图"
+        },
+        {
+          "type": "feat",
+          "module": "AI解读",
+          "desc": "新增预测 AI 解读：统计出数字、AI 出风险与建议(关键因子/分周期解读/情景解读/动作项)，无 LLM 时规则降级，结果按维度+情景缓存"
+        },
+        {
+          "type": "feat",
+          "module": "iOS",
+          "desc": "iOS 新增经营预测页(4周期卡+新签情景滑块+分叉图+渠道筛选)与渠道日报录入页，对齐 Web 能力"
+        },
+        {
+          "type": "feat",
+          "module": "消息推送",
+          "desc": "新增 APNs 推送地基：设备注册、CPS 预警触发推送(严格按数据范围，渠道用户仅收本渠道)；未配置凭证时优雅空跑不影响其它功能"
+        }
       ]
     },
     {
@@ -126,12 +282,36 @@
       "date": "2026-06-13",
       "title": "生产部署安全地基 · 周报按项目插图 · 项目360关联视图",
       "changes": [
-        { "type": "feat", "module": "周报配图", "desc": "周报支持按项目插入图片（截图/图表/进展照片）+ 整报封面图：拖拽上传、自动压缩、图注、是否进导出、删除；图片存库随备份，受数据范围隔离" },
-        { "type": "improve", "module": "周报导出", "desc": "周报 PNG 升级 2x 高清渲染并等待图片解码，贴 PPT/文档更清晰；导出含每个项目的配图" },
-        { "type": "feat", "module": "数据关联", "desc": "新增项目360关联视图 API：一个项目一眼看到其动作项/风险/季度成果/月度任务/更新日志" },
-        { "type": "improve", "module": "部署安全", "desc": "自动部署加护栏：部署前自动备份数据库、跑迁移、构建/迁移失败不重启、健康检查失败自动回滚，git 拉取带重试抗网络抖动" },
-        { "type": "improve", "module": "数据库迁移", "desc": "引入幂等只增不改的迁移 Runner（启动时先于 sync 执行），schema 变更可重放可回退，保护累积已久的生产数据" },
-        { "type": "fix", "module": "权限安全", "desc": "数据范围 where 收敛为单一事实源 buildScopeWhere，全路径复用杜绝越权，修正中间件 case 顺序脆弱性（行为不变，11项测试钉死语义）" }
+        {
+          "type": "feat",
+          "module": "周报配图",
+          "desc": "周报支持按项目插入图片（截图/图表/进展照片）+ 整报封面图：拖拽上传、自动压缩、图注、是否进导出、删除；图片存库随备份，受数据范围隔离"
+        },
+        {
+          "type": "improve",
+          "module": "周报导出",
+          "desc": "周报 PNG 升级 2x 高清渲染并等待图片解码，贴 PPT/文档更清晰；导出含每个项目的配图"
+        },
+        {
+          "type": "feat",
+          "module": "数据关联",
+          "desc": "新增项目360关联视图 API：一个项目一眼看到其动作项/风险/季度成果/月度任务/更新日志"
+        },
+        {
+          "type": "improve",
+          "module": "部署安全",
+          "desc": "自动部署加护栏：部署前自动备份数据库、跑迁移、构建/迁移失败不重启、健康检查失败自动回滚，git 拉取带重试抗网络抖动"
+        },
+        {
+          "type": "improve",
+          "module": "数据库迁移",
+          "desc": "引入幂等只增不改的迁移 Runner（启动时先于 sync 执行），schema 变更可重放可回退，保护累积已久的生产数据"
+        },
+        {
+          "type": "fix",
+          "module": "权限安全",
+          "desc": "数据范围 where 收敛为单一事实源 buildScopeWhere，全路径复用杜绝越权，修正中间件 case 顺序脆弱性（行为不变，11项测试钉死语义）"
+        }
       ]
     },
     {
@@ -139,9 +319,21 @@
       "date": "2026-05-31",
       "title": "首屏提速（HTTP 压缩）· Agent 网关安全加固",
       "changes": [
-        { "type": "improve", "module": "首屏性能", "desc": "后端启用 gzip 响应压缩，前端入口包传输体积由 1.24MB 降至约 397KB（约 3.1x），首屏 JS 下载提速约 3 倍；缺依赖时优雅降级不阻断启动" },
-        { "type": "fix", "module": "Agent 安全", "desc": "Agent 公开端点（inbound / bind-complete）补齐专用限流（15 次/分钟/IP），防 6 位绑定码暴力枚举与匿名刷库" },
-        { "type": "fix", "module": "Agent 幂等", "desc": "Agent inbound 新增 message_id 幂等保护，重复投递直接幂等返回上次结果，避免重复建草稿或重复写入" }
+        {
+          "type": "improve",
+          "module": "首屏性能",
+          "desc": "后端启用 gzip 响应压缩，前端入口包传输体积由 1.24MB 降至约 397KB（约 3.1x），首屏 JS 下载提速约 3 倍；缺依赖时优雅降级不阻断启动"
+        },
+        {
+          "type": "fix",
+          "module": "Agent 安全",
+          "desc": "Agent 公开端点（inbound / bind-complete）补齐专用限流（15 次/分钟/IP），防 6 位绑定码暴力枚举与匿名刷库"
+        },
+        {
+          "type": "fix",
+          "module": "Agent 幂等",
+          "desc": "Agent inbound 新增 message_id 幂等保护，重复投递直接幂等返回上次结果，避免重复建草稿或重复写入"
+        }
       ]
     },
     {
@@ -149,12 +341,36 @@
       "date": "2026-05-31",
       "title": "Agent 业务输入网关 · AI Agent 对接 · 静态资源缓存提速",
       "changes": [
-        { "type": "feat", "module": "Agent 网关", "desc": "新增 Agent 业务输入网关：外部 AI Agent 可通过标准化 API 查询和写入业务数据，支持意图识别、数据解析、执行确认和回滚" },
-        { "type": "feat", "module": "Agent 管理", "desc": "新增 Agent 管理页面（/agent），支持查看 Agent 调用记录、审批执行和权限控制" },
-        { "type": "feat", "module": "Agent 认证", "desc": "Agent 调用走独立认证链路，支持 Bearer Token + 身份校验，与用户登录态解耦" },
-        { "type": "feat", "module": "Agent 技能包", "desc": "新增 agent-skill/ 目录，提供 Agent 技能描述文件（growth-agent-skill.json）和接入文档" },
-        { "type": "improve", "module": "静态资源", "desc": "Vite /assets 静态文件长缓存（365d + immutable），index.html no-cache，页面加载提速 3-4x" },
-        { "type": "fix", "module": "CDN 缓存", "desc": "修复 CRA→Vite 迁移后 /static 路径不存在导致所有 JS 请求返回 index.html 的致命问题" }
+        {
+          "type": "feat",
+          "module": "Agent 网关",
+          "desc": "新增 Agent 业务输入网关：外部 AI Agent 可通过标准化 API 查询和写入业务数据，支持意图识别、数据解析、执行确认和回滚"
+        },
+        {
+          "type": "feat",
+          "module": "Agent 管理",
+          "desc": "新增 Agent 管理页面（/agent），支持查看 Agent 调用记录、审批执行和权限控制"
+        },
+        {
+          "type": "feat",
+          "module": "Agent 认证",
+          "desc": "Agent 调用走独立认证链路，支持 Bearer Token + 身份校验，与用户登录态解耦"
+        },
+        {
+          "type": "feat",
+          "module": "Agent 技能包",
+          "desc": "新增 agent-skill/ 目录，提供 Agent 技能描述文件（growth-agent-skill.json）和接入文档"
+        },
+        {
+          "type": "improve",
+          "module": "静态资源",
+          "desc": "Vite /assets 静态文件长缓存（365d + immutable），index.html no-cache，页面加载提速 3-4x"
+        },
+        {
+          "type": "fix",
+          "module": "CDN 缓存",
+          "desc": "修复 CRA→Vite 迁移后 /static 路径不存在导致所有 JS 请求返回 index.html 的致命问题"
+        }
       ]
     },
     {
@@ -162,12 +378,36 @@
       "date": "2026-05-29",
       "title": "AI修复 · 推理模型token预算 · 全链路降级 · CPS越权修复 · 缓存提速",
       "changes": [
-        { "type": "fix", "module": "AI基础层", "desc": "修复升级到推理型模型deepseek-v4-flash后结构化输出被token预算截断导致AI失效：默认max_tokens提至2048，CPS分析/备会提至4000，项目诊断/个人提醒提至2500，ASO提至3000" },
-        { "type": "fix", "module": "CPS/ASO AI", "desc": "LLM调用失败时优雅降级为规则分析，不再把错误抛给前端" },
-        { "type": "fix", "module": "CPS AI安全", "desc": "修复CPS AI接口忽略数据范围的越权问题，渠道账号现强制只分析本渠道数据" },
-        { "type": "improve", "module": "CPS/ASO AI", "desc": "AI分析结果接入5分钟缓存，重复分析由约25秒降至毫秒级返回" },
-        { "type": "fix", "module": "项目管理", "desc": "修复项目页因Space组件未导入导致的运行时报错" },
-        { "type": "improve", "module": "配置健壮性", "desc": "后端启动加载backend/.env，消除pm2环境变量与.env漂移导致的Key/配置不一致" }
+        {
+          "type": "fix",
+          "module": "AI基础层",
+          "desc": "修复升级到推理型模型deepseek-v4-flash后结构化输出被token预算截断导致AI失效：默认max_tokens提至2048，CPS分析/备会提至4000，项目诊断/个人提醒提至2500，ASO提至3000"
+        },
+        {
+          "type": "fix",
+          "module": "CPS/ASO AI",
+          "desc": "LLM调用失败时优雅降级为规则分析，不再把错误抛给前端"
+        },
+        {
+          "type": "fix",
+          "module": "CPS AI安全",
+          "desc": "修复CPS AI接口忽略数据范围的越权问题，渠道账号现强制只分析本渠道数据"
+        },
+        {
+          "type": "improve",
+          "module": "CPS/ASO AI",
+          "desc": "AI分析结果接入5分钟缓存，重复分析由约25秒降至毫秒级返回"
+        },
+        {
+          "type": "fix",
+          "module": "项目管理",
+          "desc": "修复项目页因Space组件未导入导致的运行时报错"
+        },
+        {
+          "type": "improve",
+          "module": "配置健壮性",
+          "desc": "后端启动加载backend/.env，消除pm2环境变量与.env漂移导致的Key/配置不一致"
+        }
       ]
     },
     {
@@ -175,11 +415,31 @@
       "date": "2026-05-29",
       "title": "AI旁路增强 · 个人提醒 · 项目诊断 · 备会分析",
       "changes": [
-        { "type": "feat", "module": "AI个人提醒", "desc": "新增我的AI提醒，基于项目风险、进度滞后、KPI偏差、待办临期和闭环缺口生成内部提醒，默认不发送邮件" },
-        { "type": "feat", "module": "项目AI诊断", "desc": "项目诊断新增结构化输出：根因、建议动作、风险候选、周报素材和会议追问，写入业务对象仍需用户确认" },
-        { "type": "feat", "module": "AI备会分析", "desc": "新增独立AI经营分析/备会材料接口和前端弹窗，不覆盖正式自定义周报" },
-        { "type": "improve", "module": "AI基础层", "desc": "统一LLM文本/JSON调用包装，接入AI调用日志、短TTL缓存和JSON解析失败降级" },
-        { "type": "fix", "module": "CPS AI", "desc": "修复CPS AI控制器调用不存在的provider方法问题，统一走结构化AI调用" }
+        {
+          "type": "feat",
+          "module": "AI个人提醒",
+          "desc": "新增我的AI提醒，基于项目风险、进度滞后、KPI偏差、待办临期和闭环缺口生成内部提醒，默认不发送邮件"
+        },
+        {
+          "type": "feat",
+          "module": "项目AI诊断",
+          "desc": "项目诊断新增结构化输出：根因、建议动作、风险候选、周报素材和会议追问，写入业务对象仍需用户确认"
+        },
+        {
+          "type": "feat",
+          "module": "AI备会分析",
+          "desc": "新增独立AI经营分析/备会材料接口和前端弹窗，不覆盖正式自定义周报"
+        },
+        {
+          "type": "improve",
+          "module": "AI基础层",
+          "desc": "统一LLM文本/JSON调用包装，接入AI调用日志、短TTL缓存和JSON解析失败降级"
+        },
+        {
+          "type": "fix",
+          "module": "CPS AI",
+          "desc": "修复CPS AI控制器调用不存在的provider方法问题，统一走结构化AI调用"
+        }
       ]
     },
     {
@@ -209,9 +469,21 @@
       "date": "2026-05-25",
       "title": "周报默认周期修复 · 周一复盘上周进展",
       "changes": [
-        { "type": "fix", "module": "周报生成", "desc": "未指定日期时默认生成上一完整自然周，匹配周一部门会复盘上周工作的使用场景" },
-        { "type": "fix", "module": "重点工作进展", "desc": "重点工作进展优先按项目更新日志 update_date 归属到周报周期，避免周一编辑下周重点导致上周进展被 Project.updated_at 覆盖后丢失" },
-        { "type": "test", "module": "周报日期", "desc": "新增默认周报周期单元测试，覆盖上一完整 ISO 周和显式日期范围" }
+        {
+          "type": "fix",
+          "module": "周报生成",
+          "desc": "未指定日期时默认生成上一完整自然周，匹配周一部门会复盘上周工作的使用场景"
+        },
+        {
+          "type": "fix",
+          "module": "重点工作进展",
+          "desc": "重点工作进展优先按项目更新日志 update_date 归属到周报周期，避免周一编辑下周重点导致上周进展被 Project.updated_at 覆盖后丢失"
+        },
+        {
+          "type": "test",
+          "module": "周报日期",
+          "desc": "新增默认周报周期单元测试，覆盖上一完整 ISO 周和显式日期范围"
+        }
       ]
     },
     {
@@ -219,10 +491,26 @@
       "date": "2026-05-17",
       "title": "周报会议文档复制优化 · 在线文档粘贴友好版",
       "changes": [
-        { "type": "improve", "module": "周报复制", "desc": "重做「复制会议文档」富文本模板，改为标题、段落、短表和项目块结构，减少粘贴到在线文档后的横向滚动和宽表错位" },
-        { "type": "improve", "module": "重点工作", "desc": "重点工作进展、风险预警、下周重点、新增成果从五列表格改为部门/项目块列表，长文本不再被挤成窄列" },
-        { "type": "improve", "module": "纯文本兜底", "desc": "剪贴板纯文本兜底改为会议文档结构化文本，不再使用 Markdown 宽表，富文本复制受限时仍可直接粘贴阅读" },
-        { "type": "safety", "module": "导出兼容", "desc": "PNG、Word、Markdown 导出路径保持不变，仅优化会议文档复制入口" }
+        {
+          "type": "improve",
+          "module": "周报复制",
+          "desc": "重做「复制会议文档」富文本模板，改为标题、段落、短表和项目块结构，减少粘贴到在线文档后的横向滚动和宽表错位"
+        },
+        {
+          "type": "improve",
+          "module": "重点工作",
+          "desc": "重点工作进展、风险预警、下周重点、新增成果从五列表格改为部门/项目块列表，长文本不再被挤成窄列"
+        },
+        {
+          "type": "improve",
+          "module": "纯文本兜底",
+          "desc": "剪贴板纯文本兜底改为会议文档结构化文本，不再使用 Markdown 宽表，富文本复制受限时仍可直接粘贴阅读"
+        },
+        {
+          "type": "safety",
+          "module": "导出兼容",
+          "desc": "PNG、Word、Markdown 导出路径保持不变，仅优化会议文档复制入口"
+        }
       ]
     },
     {
@@ -230,10 +518,26 @@
       "date": "2026-05-17",
       "title": "周报复制到会议文档 · 富文本粘贴输出",
       "changes": [
-        { "type": "feat", "module": "周报导出", "desc": "新增「复制会议文档」按钮，将已保存周报复制为text/html富文本和text/plain兜底文本，可直接粘贴到在线文档" },
-        { "type": "improve", "module": "在线文档样式", "desc": "会议文档模板使用内联样式和表格布局，避免复杂CSS在飞书、腾讯文档、Notion、Google Docs等平台粘贴后错乱" },
-        { "type": "fix", "module": "历史周报", "desc": "历史周报弹窗导出/复制统一读取content内容，避免导出空结构" },
-        { "type": "safety", "module": "编辑流程", "desc": "复制会议文档保持生成→编辑→保存→复制逻辑；编辑中提示先保存，防止复制未确认内容" }
+        {
+          "type": "feat",
+          "module": "周报导出",
+          "desc": "新增「复制会议文档」按钮，将已保存周报复制为text/html富文本和text/plain兜底文本，可直接粘贴到在线文档"
+        },
+        {
+          "type": "improve",
+          "module": "在线文档样式",
+          "desc": "会议文档模板使用内联样式和表格布局，避免复杂CSS在飞书、腾讯文档、Notion、Google Docs等平台粘贴后错乱"
+        },
+        {
+          "type": "fix",
+          "module": "历史周报",
+          "desc": "历史周报弹窗导出/复制统一读取content内容，避免导出空结构"
+        },
+        {
+          "type": "safety",
+          "module": "编辑流程",
+          "desc": "复制会议文档保持生成→编辑→保存→复制逻辑；编辑中提示先保存，防止复制未确认内容"
+        }
       ]
     },
     {
@@ -241,14 +545,46 @@
       "date": "2026-05-17",
       "title": "安全边界修复 · 周报权限加固 · Vite构建升级",
       "changes": [
-        { "type": "security", "module": "周报权限", "desc": "周报列表、详情、PNG导出按部门数据范围过滤；禁止部门用户保存全局HTML和文件链接，防止跨部门数据泄露与覆盖" },
-        { "type": "security", "module": "周报截图", "desc": "Puppeteer截图模板统一HTML转义，禁用页面脚本和外部资源请求，降低服务端渲染XSS/SSRF风险" },
-        { "type": "security", "module": "认证", "desc": "Refresh Token迁移到HttpOnly SameSite Cookie，前端Access Token改为内存态，并兼容旧localStorage refreshToken平滑迁移" },
-        { "type": "security", "module": "Excel导出", "desc": "Excel写出统一拦截= + - @开头的公式型字符串，防止导出文件公式注入" },
-        { "type": "fix", "module": "项目推进", "desc": "修复归档校验使用当前年份而非项目年份、quick-update返回旧数据、成员项目scope引用不存在字段的问题" },
-        { "type": "fix", "module": "数据模型", "desc": "修复Project/MonthlyTask/Achievement外键引用模型名与实际表名不一致导致的写入异常" },
-        { "type": "chore", "module": "前端构建", "desc": "前端从react-scripts迁移到Vite，保持build输出目录不变，开发依赖审计降为0漏洞" },
-        { "type": "test", "module": "后端测试", "desc": "新增node:test单元测试，覆盖Excel公式注入防护与周报跨部门数据检测" }
+        {
+          "type": "security",
+          "module": "周报权限",
+          "desc": "周报列表、详情、PNG导出按部门数据范围过滤；禁止部门用户保存全局HTML和文件链接，防止跨部门数据泄露与覆盖"
+        },
+        {
+          "type": "security",
+          "module": "周报截图",
+          "desc": "Puppeteer截图模板统一HTML转义，禁用页面脚本和外部资源请求，降低服务端渲染XSS/SSRF风险"
+        },
+        {
+          "type": "security",
+          "module": "认证",
+          "desc": "Refresh Token迁移到HttpOnly SameSite Cookie，前端Access Token改为内存态，并兼容旧localStorage refreshToken平滑迁移"
+        },
+        {
+          "type": "security",
+          "module": "Excel导出",
+          "desc": "Excel写出统一拦截= + - @开头的公式型字符串，防止导出文件公式注入"
+        },
+        {
+          "type": "fix",
+          "module": "项目推进",
+          "desc": "修复归档校验使用当前年份而非项目年份、quick-update返回旧数据、成员项目scope引用不存在字段的问题"
+        },
+        {
+          "type": "fix",
+          "module": "数据模型",
+          "desc": "修复Project/MonthlyTask/Achievement外键引用模型名与实际表名不一致导致的写入异常"
+        },
+        {
+          "type": "chore",
+          "module": "前端构建",
+          "desc": "前端从react-scripts迁移到Vite，保持build输出目录不变，开发依赖审计降为0漏洞"
+        },
+        {
+          "type": "test",
+          "module": "后端测试",
+          "desc": "新增node:test单元测试，覆盖Excel公式注入防护与周报跨部门数据检测"
+        }
       ]
     },
     {
@@ -256,19 +592,71 @@
       "date": "2026-05-11",
       "title": "周报仪表盘升级 · ASO/CPS业务速览 · 新UI组件库 · 看板视觉重设计",
       "changes": [
-        { "type": "feat", "module": "周报业务速览", "desc": "周报新增「重点业务速览」section：ASO优化和WPS投流数据自动聚合，含周环比delta、7日趋势、关键词变化、退款率预警" },
-        { "type": "feat", "module": "ASO周报", "desc": "周报ASO卡片：优化词/T1/T3到榜/消耗四个MiniMetric + T3趋势Sparkline + 新到T1/T3关键词Tag展示" },
-        { "type": "feat", "module": "CPS周报", "desc": "周报CPS卡片：实收/签约/退款率/预警四个MiniMetric + 实收趋势Sparkline + 退款率超5%自动红色告警" },
-        { "type": "feat", "module": "周报结论增强", "desc": "generateWeekConclusion/extractKeyChanges接入ASO/CPS数据，退款率超阈值、T3关键词变化自动写入结论和关键变化" },
-        { "type": "feat", "module": "UI组件", "desc": "新增4个通用UI组件：DeltaPill(涨跌药丸) / MiniMetric(迷你指标) / SectionHeader(分区头) / Sparkline(迷你趋势图)" },
-        { "type": "improve", "module": "周报视觉", "desc": "结论区升级：渐变背景+左侧色条+阴影；关键变化改为标签化(Tag+borderLeft)；KPI执行指标卡片化" },
-        { "type": "improve", "module": "驾驶舱视觉", "desc": "Dashboard KPI卡片：底部大数字水印+渐变进度条+图标圆角背景；状态饼图中心显示项目总数" },
-        { "type": "improve", "module": "ASO看板", "desc": "AsoDashboardTab重构：AsoKpiCard组件化+DeltaPill替换旧DeltaTag+关键词变化KeywordChangeBlock+useCallback优化" },
-        { "type": "improve", "module": "CPS看板", "desc": "CpsDashboardTab重构：getTopChannels渠道排行+getChannelAmounts聚合+同比对比(compareWhere)+趋势双轴优化" },
-        { "type": "fix", "module": "周报生成", "desc": "周报默认日期改为上一完整自然周(isoWeek)，避免周一生成时纳入未来日期；传入ASO/CPS权限控制includeAso/includeCps" },
-        { "type": "fix", "module": "EditableCell", "desc": "EditableCell重构为React.memo，显式接收editing/onChange/cellStyle props，修复非编辑模式渲染异常" },
-        { "type": "fix", "module": "ASO关键词变化", "desc": "asoDashboardService新增getKeywordChanges/getKeywordSet/diffKeywordNames，计算周内关键词进出T1/T3变化" },
-        { "type": "fix", "module": "CPS渠道排行", "desc": "cpsDashboardService新增getTopChannels/getChannelAmounts，支持Top5渠道金额排行+同比delta" }
+        {
+          "type": "feat",
+          "module": "周报业务速览",
+          "desc": "周报新增「重点业务速览」section：ASO优化和WPS投流数据自动聚合，含周环比delta、7日趋势、关键词变化、退款率预警"
+        },
+        {
+          "type": "feat",
+          "module": "ASO周报",
+          "desc": "周报ASO卡片：优化词/T1/T3到榜/消耗四个MiniMetric + T3趋势Sparkline + 新到T1/T3关键词Tag展示"
+        },
+        {
+          "type": "feat",
+          "module": "CPS周报",
+          "desc": "周报CPS卡片：实收/签约/退款率/预警四个MiniMetric + 实收趋势Sparkline + 退款率超5%自动红色告警"
+        },
+        {
+          "type": "feat",
+          "module": "周报结论增强",
+          "desc": "generateWeekConclusion/extractKeyChanges接入ASO/CPS数据，退款率超阈值、T3关键词变化自动写入结论和关键变化"
+        },
+        {
+          "type": "feat",
+          "module": "UI组件",
+          "desc": "新增4个通用UI组件：DeltaPill(涨跌药丸) / MiniMetric(迷你指标) / SectionHeader(分区头) / Sparkline(迷你趋势图)"
+        },
+        {
+          "type": "improve",
+          "module": "周报视觉",
+          "desc": "结论区升级：渐变背景+左侧色条+阴影；关键变化改为标签化(Tag+borderLeft)；KPI执行指标卡片化"
+        },
+        {
+          "type": "improve",
+          "module": "驾驶舱视觉",
+          "desc": "Dashboard KPI卡片：底部大数字水印+渐变进度条+图标圆角背景；状态饼图中心显示项目总数"
+        },
+        {
+          "type": "improve",
+          "module": "ASO看板",
+          "desc": "AsoDashboardTab重构：AsoKpiCard组件化+DeltaPill替换旧DeltaTag+关键词变化KeywordChangeBlock+useCallback优化"
+        },
+        {
+          "type": "improve",
+          "module": "CPS看板",
+          "desc": "CpsDashboardTab重构：getTopChannels渠道排行+getChannelAmounts聚合+同比对比(compareWhere)+趋势双轴优化"
+        },
+        {
+          "type": "fix",
+          "module": "周报生成",
+          "desc": "周报默认日期改为上一完整自然周(isoWeek)，避免周一生成时纳入未来日期；传入ASO/CPS权限控制includeAso/includeCps"
+        },
+        {
+          "type": "fix",
+          "module": "EditableCell",
+          "desc": "EditableCell重构为React.memo，显式接收editing/onChange/cellStyle props，修复非编辑模式渲染异常"
+        },
+        {
+          "type": "fix",
+          "module": "ASO关键词变化",
+          "desc": "asoDashboardService新增getKeywordChanges/getKeywordSet/diffKeywordNames，计算周内关键词进出T1/T3变化"
+        },
+        {
+          "type": "fix",
+          "module": "CPS渠道排行",
+          "desc": "cpsDashboardService新增getTopChannels/getChannelAmounts，支持Top5渠道金额排行+同比delta"
+        }
       ]
     },
     {
@@ -276,10 +664,26 @@
       "date": "2026-05-11",
       "title": "周报编辑修复 + 下周重点隐藏功能 + KPI指标模糊匹配",
       "changes": [
-        { "type": "fix", "module": "周报编辑", "desc": "修复编辑模式下文字无法输入：addRowSpan浅拷贝导致value/onChange数据源脱节，改为items[origIdx]直接读取editData" },
-        { "type": "feat", "module": "周报隐藏", "desc": "下周重点工作新增隐藏按钮（EyeInvisibleOutlined），与重点工作进展一致的隐藏/恢复交互，导出（MD/HTML/PNG/Word）同步过滤隐藏项" },
-        { "type": "fix", "module": "KPI匹配", "desc": "KPI指标名从精确匹配改为模糊匹配（=== 'GMV' → includes('GMV')，=== '净利润' → includes('利润')），兼容指标名变体" },
-        { "type": "fix", "module": "周报导出", "desc": "reportScreenshotService/weeklyReportService/generateMarkdown/generateDocHtml四个导出路径统一过滤_hidden项" }
+        {
+          "type": "fix",
+          "module": "周报编辑",
+          "desc": "修复编辑模式下文字无法输入：addRowSpan浅拷贝导致value/onChange数据源脱节，改为items[origIdx]直接读取editData"
+        },
+        {
+          "type": "feat",
+          "module": "周报隐藏",
+          "desc": "下周重点工作新增隐藏按钮（EyeInvisibleOutlined），与重点工作进展一致的隐藏/恢复交互，导出（MD/HTML/PNG/Word）同步过滤隐藏项"
+        },
+        {
+          "type": "fix",
+          "module": "KPI匹配",
+          "desc": "KPI指标名从精确匹配改为模糊匹配（=== 'GMV' → includes('GMV')，=== '净利润' → includes('利润')），兼容指标名变体"
+        },
+        {
+          "type": "fix",
+          "module": "周报导出",
+          "desc": "reportScreenshotService/weeklyReportService/generateMarkdown/generateDocHtml四个导出路径统一过滤_hidden项"
+        }
       ]
     },
     {
@@ -287,23 +691,91 @@
       "date": "2026-05-09",
       "title": "安全深度加固 · ExcelJS替换xlsx · 密码策略 · Refresh Token哈希 · 数据范围重构",
       "changes": [
-        { "type": "security", "module": "Excel解析", "desc": "xlsx库替换为ExcelJS(safeExcel封装)，防止原型污染和公式注入攻击，全面sanitize单元格值" },
-        { "type": "security", "module": "密码策略", "desc": "密码最低8位+字母数字混合+弱密码黑名单，前后端同步校验，新建用户默认强制首次改密" },
-        { "type": "security", "module": "Refresh Token", "desc": "Refresh Token存储改为SHA-256哈希，不再明文入库；向后兼容旧token平滑迁移" },
-        { "type": "security", "module": "首次改密", "desc": "must_change_password=true时拦截所有API（仅允许改密/登出），前端弹窗不可关闭强制改密" },
-        { "type": "security", "module": "Token撤销", "desc": "密码修改/重置/用户禁用/删除时自动revokeAllUserTokens，强制其他设备重新登录" },
-        { "type": "security", "module": "上传校验", "desc": "新增ensureExcelFile中间件：强制校验文件扩展名(.xlsx/.csv)，multer错误友好提示" },
-        { "type": "security", "module": "Nginx加固", "desc": "添加X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy安全头" },
-        { "type": "security", "module": "Docker", "desc": "Dockerfile添加USER node非root运行+chown" },
-        { "type": "security", "module": "JWT密钥", "desc": "README示例JWT_SECRET改用openssl rand动态生成" },
-        { "type": "fix", "module": "数据范围", "desc": "行动项/风险台账重构scope过滤：自建buildActionItemScopeWhere/buildRiskScopeWhere替代req.dataScope.where直传" },
-        { "type": "fix", "module": "AI落地", "desc": "AI materializeActions/materializeRisks新增validateAssignmentScope，防止跨部门/跨项目越权指派" },
-        { "type": "fix", "module": "AI上下文", "desc": "aiContextService按资源类型分建scopeWhere(project/kpi/performance)，self模式非project不加owner过滤" },
-        { "type": "fix", "module": "导入", "desc": "importController修复results变量名错误+finally块清理临时文件" },
-        { "type": "fix", "module": "ASO日期", "desc": "asoImportService新增formatDate统一处理Excel序列号日期/中文日期/Date对象" },
-        { "type": "improve", "module": "前端认证", "desc": "401响应自动尝试refresh token续期+并发请求去重(refreshPromise)+PASSWORD_CHANGE_REQUIRED事件监听" },
-        { "type": "improve", "module": "文件格式", "desc": "全局统一接受.xlsx/.csv，移除过时.xls格式支持" },
-        { "type": "improve", "module": ".gitignore", "desc": "新增*.sqlite.*和backend/backups/排除规则" }
+        {
+          "type": "security",
+          "module": "Excel解析",
+          "desc": "xlsx库替换为ExcelJS(safeExcel封装)，防止原型污染和公式注入攻击，全面sanitize单元格值"
+        },
+        {
+          "type": "security",
+          "module": "密码策略",
+          "desc": "密码最低8位+字母数字混合+弱密码黑名单，前后端同步校验，新建用户默认强制首次改密"
+        },
+        {
+          "type": "security",
+          "module": "Refresh Token",
+          "desc": "Refresh Token存储改为SHA-256哈希，不再明文入库；向后兼容旧token平滑迁移"
+        },
+        {
+          "type": "security",
+          "module": "首次改密",
+          "desc": "must_change_password=true时拦截所有API（仅允许改密/登出），前端弹窗不可关闭强制改密"
+        },
+        {
+          "type": "security",
+          "module": "Token撤销",
+          "desc": "密码修改/重置/用户禁用/删除时自动revokeAllUserTokens，强制其他设备重新登录"
+        },
+        {
+          "type": "security",
+          "module": "上传校验",
+          "desc": "新增ensureExcelFile中间件：强制校验文件扩展名(.xlsx/.csv)，multer错误友好提示"
+        },
+        {
+          "type": "security",
+          "module": "Nginx加固",
+          "desc": "添加X-Content-Type-Options/X-Frame-Options/Referrer-Policy/Permissions-Policy安全头"
+        },
+        {
+          "type": "security",
+          "module": "Docker",
+          "desc": "Dockerfile添加USER node非root运行+chown"
+        },
+        {
+          "type": "security",
+          "module": "JWT密钥",
+          "desc": "README示例JWT_SECRET改用openssl rand动态生成"
+        },
+        {
+          "type": "fix",
+          "module": "数据范围",
+          "desc": "行动项/风险台账重构scope过滤：自建buildActionItemScopeWhere/buildRiskScopeWhere替代req.dataScope.where直传"
+        },
+        {
+          "type": "fix",
+          "module": "AI落地",
+          "desc": "AI materializeActions/materializeRisks新增validateAssignmentScope，防止跨部门/跨项目越权指派"
+        },
+        {
+          "type": "fix",
+          "module": "AI上下文",
+          "desc": "aiContextService按资源类型分建scopeWhere(project/kpi/performance)，self模式非project不加owner过滤"
+        },
+        {
+          "type": "fix",
+          "module": "导入",
+          "desc": "importController修复results变量名错误+finally块清理临时文件"
+        },
+        {
+          "type": "fix",
+          "module": "ASO日期",
+          "desc": "asoImportService新增formatDate统一处理Excel序列号日期/中文日期/Date对象"
+        },
+        {
+          "type": "improve",
+          "module": "前端认证",
+          "desc": "401响应自动尝试refresh token续期+并发请求去重(refreshPromise)+PASSWORD_CHANGE_REQUIRED事件监听"
+        },
+        {
+          "type": "improve",
+          "module": "文件格式",
+          "desc": "全局统一接受.xlsx/.csv，移除过时.xls格式支持"
+        },
+        {
+          "type": "improve",
+          "module": ".gitignore",
+          "desc": "新增*.sqlite.*和backend/backups/排除规则"
+        }
       ]
     },
     {
@@ -311,12 +783,36 @@
       "date": "2026-05-09",
       "title": "ASO系统调整 3.0 · 事件总线全局同步 + 督导角色 + 日期限制移除",
       "changes": [
-        { "type": "feat", "module": "ASO事件总线", "desc": "全局 asoBus 事件同步：所有 ASO Tab 监听 products:changed / daily-metrics:changed，跨组件数据实时刷新" },
-        { "type": "feat", "module": "督导角色", "desc": "新增 supervisor（督导）角色：只读权限，覆盖全部模块 .read + ai.use + export.data，前后端同步" },
-        { "type": "feat", "module": "ASO导入", "desc": "移除日期不能晚于今天的限制，支持补录历史数据和提前录入未来计划" },
-        { "type": "fix", "module": "ASO产品", "desc": "产品查找优先级修正：先按名称精确匹配，再按编码降级查找，避免重名产品被错误合并" },
-        { "type": "fix", "module": "ASO看板", "desc": "产品选择从多选改为单选，看板参数从数组改为单个 product_id" },
-        { "type": "fix", "module": "ASO管理", "desc": "AdminTab 关键词分页对齐，loadAll 传入 page/pageSize 参数" }
+        {
+          "type": "feat",
+          "module": "ASO事件总线",
+          "desc": "全局 asoBus 事件同步：所有 ASO Tab 监听 products:changed / daily-metrics:changed，跨组件数据实时刷新"
+        },
+        {
+          "type": "feat",
+          "module": "督导角色",
+          "desc": "新增 supervisor（督导）角色：只读权限，覆盖全部模块 .read + ai.use + export.data，前后端同步"
+        },
+        {
+          "type": "feat",
+          "module": "ASO导入",
+          "desc": "移除日期不能晚于今天的限制，支持补录历史数据和提前录入未来计划"
+        },
+        {
+          "type": "fix",
+          "module": "ASO产品",
+          "desc": "产品查找优先级修正：先按名称精确匹配，再按编码降级查找，避免重名产品被错误合并"
+        },
+        {
+          "type": "fix",
+          "module": "ASO看板",
+          "desc": "产品选择从多选改为单选，看板参数从数组改为单个 product_id"
+        },
+        {
+          "type": "fix",
+          "module": "ASO管理",
+          "desc": "AdminTab 关键词分页对齐，loadAll 传入 page/pageSize 参数"
+        }
       ]
     },
     {
@@ -324,12 +820,36 @@
       "date": "2026-05-09",
       "title": "ASO系统调整 2.0 · 批量导入 + 关键词覆盖重构 + 日报模版对齐",
       "changes": [
-        { "type": "feat", "module": "ASO导入", "desc": "新增关键词字典批量导入，支持从 Excel 一键录入关键词及初始指标" },
-        { "type": "feat", "module": "ASO重构", "desc": "重构“关键词覆盖”板块为“基准指标管理”，支持覆盖数/排名等 8 个核心字段的手动更新与批量导入" },
-        { "type": "feat", "module": "ASO日报", "desc": "对齐《日报模版.xlsx》标准，支持 15 个字段映射（分类/计划量级/实际量级/波动等）" },
-        { "type": "fix", "module": "ASO管理", "desc": "修复新增产品后列表不刷新的问题，强化“先选产品，再上传”的导入交互引导" },
-        { "type": "fix", "module": "DB结构", "desc": "手动补齐 Kpis 表 owner_user_id 字段，修复 AI 驾驶舱上下文关联报错" },
-        { "type": "improve", "module": "UI布局", "desc": "优化首页驾驶舱各组指标卡片宽度（xl=6→8），确保 3 个指标时也能填满行宽" }
+        {
+          "type": "feat",
+          "module": "ASO导入",
+          "desc": "新增关键词字典批量导入，支持从 Excel 一键录入关键词及初始指标"
+        },
+        {
+          "type": "feat",
+          "module": "ASO重构",
+          "desc": "重构“关键词覆盖”板块为“基准指标管理”，支持覆盖数/排名等 8 个核心字段的手动更新与批量导入"
+        },
+        {
+          "type": "feat",
+          "module": "ASO日报",
+          "desc": "对齐《日报模版.xlsx》标准，支持 15 个字段映射（分类/计划量级/实际量级/波动等）"
+        },
+        {
+          "type": "fix",
+          "module": "ASO管理",
+          "desc": "修复新增产品后列表不刷新的问题，强化“先选产品，再上传”的导入交互引导"
+        },
+        {
+          "type": "fix",
+          "module": "DB结构",
+          "desc": "手动补齐 Kpis 表 owner_user_id 字段，修复 AI 驾驶舱上下文关联报错"
+        },
+        {
+          "type": "improve",
+          "module": "UI布局",
+          "desc": "优化首页驾驶舱各组指标卡片宽度（xl=6→8），确保 3 个指标时也能填满行宽"
+        }
       ]
     },
     {
@@ -337,14 +857,46 @@
       "date": "2026-05-08",
       "title": "ASO产品种子+导入增强 / CPS权限修正+默认产品 / 看板重建",
       "changes": [
-        { "type": "feat", "module": "ASO", "desc": "启动时自动种子词典/echo/翻译官默认产品，支持中文名标准化映射（网易有道词典→词典）" },
-        { "type": "feat", "module": "ASO", "desc": "导入模板下载端点 /aso/template/daily-import，一键下载标准XLSX模板" },
-        { "type": "feat", "module": "ASO", "desc": "导入支持前端选择默认产品（Excel无产品列时使用），稳定code生成防重复创建" },
-        { "type": "feat", "module": "ASO", "desc": "看板改为日期选择器+DeltaTag涨跌指示，支持排名变化和量级变化对比" },
-        { "type": "fix", "module": "CPS权限", "desc": "cps_channel_user数据范围强制切换为cps_channel，用户创建/更新时校验渠道必绑" },
-        { "type": "fix", "module": "CPS导入", "desc": "支持default_product_id参数（Excel无产品列时可指定默认产品），不再静默跳过" },
-        { "type": "fix", "module": "CPS渠道", "desc": "导入结果区分0成功提示；CpsMetricsTab渠道用户自动锁过滤+isCpsChannelUser兼容主角色+cps_role" },
-        { "type": "enhance", "module": "权限", "desc": "ability.js新增isCpsChannelUser导出，兼容role=cps_channel_user和cps_role=channel_user双模式" }
+        {
+          "type": "feat",
+          "module": "ASO",
+          "desc": "启动时自动种子词典/echo/翻译官默认产品，支持中文名标准化映射（网易有道词典→词典）"
+        },
+        {
+          "type": "feat",
+          "module": "ASO",
+          "desc": "导入模板下载端点 /aso/template/daily-import，一键下载标准XLSX模板"
+        },
+        {
+          "type": "feat",
+          "module": "ASO",
+          "desc": "导入支持前端选择默认产品（Excel无产品列时使用），稳定code生成防重复创建"
+        },
+        {
+          "type": "feat",
+          "module": "ASO",
+          "desc": "看板改为日期选择器+DeltaTag涨跌指示，支持排名变化和量级变化对比"
+        },
+        {
+          "type": "fix",
+          "module": "CPS权限",
+          "desc": "cps_channel_user数据范围强制切换为cps_channel，用户创建/更新时校验渠道必绑"
+        },
+        {
+          "type": "fix",
+          "module": "CPS导入",
+          "desc": "支持default_product_id参数（Excel无产品列时可指定默认产品），不再静默跳过"
+        },
+        {
+          "type": "fix",
+          "module": "CPS渠道",
+          "desc": "导入结果区分0成功提示；CpsMetricsTab渠道用户自动锁过滤+isCpsChannelUser兼容主角色+cps_role"
+        },
+        {
+          "type": "enhance",
+          "module": "权限",
+          "desc": "ability.js新增isCpsChannelUser导出，兼容role=cps_channel_user和cps_role=channel_user双模式"
+        }
       ]
     },
     {
@@ -352,8 +904,16 @@
       "date": "2026-05-08",
       "title": "CPS渠道用户Excel批量导入",
       "changes": [
-        { "type": "feat", "module": "CPS渠道", "desc": "cps_channel_user角色新增Excel批量导入能力，后端自动强制归属本渠道，前端CpsChannelEntryTab增加导入按钮" },
-        { "type": "security", "module": "CPS渠道", "desc": "forced_channel_id由后端从dataScope取，前端无法伪造，applyDataScope双重保障" }
+        {
+          "type": "feat",
+          "module": "CPS渠道",
+          "desc": "cps_channel_user角色新增Excel批量导入能力，后端自动强制归属本渠道，前端CpsChannelEntryTab增加导入按钮"
+        },
+        {
+          "type": "security",
+          "module": "CPS渠道",
+          "desc": "forced_channel_id由后端从dataScope取，前端无法伪造，applyDataScope双重保障"
+        }
       ]
     },
     {
@@ -361,15 +921,51 @@
       "date": "2026-05-08",
       "title": "权限完善 + 导出增强 + dataScope修复 + ASO/预警修正",
       "changes": [
-        { "type": "enhance", "module": "CPS权限", "desc": "cps_channel_user角色新增cps.read权限，可查看自己的渠道数据" },
-        { "type": "enhance", "module": "CPS导出", "desc": "导出支持渠道/产品/来源筛选+dataScope数据范围控制，渠道用户仅导出自己数据" },
-        { "type": "enhance", "module": "用户管理", "desc": "创建用户支持aso_role/email/mobile/status/must_change_password全字段；UserPage新增ASO角色颜色标签" },
-        { "type": "fix", "module": "dataScope", "desc": "actionItem/riskRegister聚合统计补充dataScope部门过滤，解决跨部门数据泄露" },
-        { "type": "fix", "module": "CPS看板", "desc": "预警数跟随看板时间窗口过滤，不再统计窗口外的历史遗留open事件" },
-        { "type": "fix", "module": "ASO看板", "desc": "T1-2排名改用current_rank[1,2]判断（替代不存在is_t1字段），修复到榜词数始终为0" },
-        { "type": "fix", "module": "ASO导入", "desc": "每行独立解析产品，支持同一Excel多产品混合导入" },
-        { "type": "fix", "module": "CPS明细", "desc": "CpsMetricsTab区分403权限拒绝与网络异常，避免空态误导" },
-        { "type": "fix", "module": "auth", "desc": "dataScope self模式移除action_item表（改用自己的控制器逻辑），避免重复过滤" }
+        {
+          "type": "enhance",
+          "module": "CPS权限",
+          "desc": "cps_channel_user角色新增cps.read权限，可查看自己的渠道数据"
+        },
+        {
+          "type": "enhance",
+          "module": "CPS导出",
+          "desc": "导出支持渠道/产品/来源筛选+dataScope数据范围控制，渠道用户仅导出自己数据"
+        },
+        {
+          "type": "enhance",
+          "module": "用户管理",
+          "desc": "创建用户支持aso_role/email/mobile/status/must_change_password全字段；UserPage新增ASO角色颜色标签"
+        },
+        {
+          "type": "fix",
+          "module": "dataScope",
+          "desc": "actionItem/riskRegister聚合统计补充dataScope部门过滤，解决跨部门数据泄露"
+        },
+        {
+          "type": "fix",
+          "module": "CPS看板",
+          "desc": "预警数跟随看板时间窗口过滤，不再统计窗口外的历史遗留open事件"
+        },
+        {
+          "type": "fix",
+          "module": "ASO看板",
+          "desc": "T1-2排名改用current_rank[1,2]判断（替代不存在is_t1字段），修复到榜词数始终为0"
+        },
+        {
+          "type": "fix",
+          "module": "ASO导入",
+          "desc": "每行独立解析产品，支持同一Excel多产品混合导入"
+        },
+        {
+          "type": "fix",
+          "module": "CPS明细",
+          "desc": "CpsMetricsTab区分403权限拒绝与网络异常，避免空态误导"
+        },
+        {
+          "type": "fix",
+          "module": "auth",
+          "desc": "dataScope self模式移除action_item表（改用自己的控制器逻辑），避免重复过滤"
+        }
       ]
     },
     {
@@ -377,12 +973,36 @@
       "date": "2026-05-08",
       "title": "ASO苹果商店优化模块上线 + CPS预警手动触发 + 数据范围修正",
       "changes": [
-        { "type": "feat", "module": "ASO模块", "desc": "全新ASO（App Store Optimization）模块上线：10张独立表+23个API+6个前端Tab（看板/关键词/投放计划/日导入/元数据/管理）" },
-        { "type": "feat", "module": "ASO权限", "desc": "三独立ASO角色（aso_admin/aso_ops/aso_viewer）+权限叠加体系+菜单可见控制" },
-        { "type": "feat", "module": "CPS预警", "desc": "新增手动触发预警检查按钮（ThunderboltOutlined），管理员可即时生成最新预警" },
-        { "type": "fix", "module": "CPS数据范围", "desc": "渠道用户数据范围改为显式where处理，避免mergeDataScope中dept_id等无关字段污染CPS表查询" },
-        { "type": "fix", "module": "数据库同步", "desc": "生产环境启用sequelize.sync(force:false)，确保新模块表自动创建（之前生产环境跳过sync）" },
-        { "type": "fix", "module": "CPS预警加载", "desc": "CpsAlertsTab错误处理增强：区分API错误和网络异常，显示具体错误信息" }
+        {
+          "type": "feat",
+          "module": "ASO模块",
+          "desc": "全新ASO（App Store Optimization）模块上线：10张独立表+23个API+6个前端Tab（看板/关键词/投放计划/日导入/元数据/管理）"
+        },
+        {
+          "type": "feat",
+          "module": "ASO权限",
+          "desc": "三独立ASO角色（aso_admin/aso_ops/aso_viewer）+权限叠加体系+菜单可见控制"
+        },
+        {
+          "type": "feat",
+          "module": "CPS预警",
+          "desc": "新增手动触发预警检查按钮（ThunderboltOutlined），管理员可即时生成最新预警"
+        },
+        {
+          "type": "fix",
+          "module": "CPS数据范围",
+          "desc": "渠道用户数据范围改为显式where处理，避免mergeDataScope中dept_id等无关字段污染CPS表查询"
+        },
+        {
+          "type": "fix",
+          "module": "数据库同步",
+          "desc": "生产环境启用sequelize.sync(force:false)，确保新模块表自动创建（之前生产环境跳过sync）"
+        },
+        {
+          "type": "fix",
+          "module": "CPS预警加载",
+          "desc": "CpsAlertsTab错误处理增强：区分API错误和网络异常，显示具体错误信息"
+        }
       ]
     },
     {
@@ -390,16 +1010,56 @@
       "date": "2026-05-07",
       "title": "安全兜底 + 性能优化 + 缓存修复 + DataFrame增强",
       "changes": [
-        { "type": "security", "module": "数据库", "desc": "生产环境移除默认明文密码，JWT密钥统一来源移除硬编码fallback" },
-        { "type": "security", "module": "项目更新", "desc": "乐观锁(updated_at校验)防止并发编辑覆盖，冲突返回409提示刷新重试" },
-        { "type": "perf", "module": "仪表盘", "desc": "今日变更批量查询替代N+1，同表ID聚合后单次SQL返回" },
-        { "type": "fix", "module": "CDN缓存", "desc": "/static强制Cache-Control: no-store，根治Cloudflare边缘缓存致chunk版本不一致" },
-        { "type": "fix", "module": "CPS看板", "desc": "按日快捷选择从近7天修正为仅当天；趋势图按日不限数据集" },
-        { "type": "fix", "module": "CPS录入", "desc": "upsertMetric事务化：快照创建+数据更新原子提交，异常自动回滚" },
-        { "type": "fix", "module": "AI落地", "desc": "AI生成action/risk字段长度截断+枚举值白名单校验，防止脏数据入库" },
-        { "type": "fix", "module": "Excel导入", "desc": "逐sheet独立事务：单sheet失败不影响其他sheet，适配大数据量分批导入" },
-        { "type": "feat", "module": "变更日志", "desc": "changelog API 内存缓存，避免每次请求读磁盘" },
-        { "type": "chore", "module": "前端", "desc": "dayjs 全局中文locale配置；移除app.js中未使用bcryptjs引入" }
+        {
+          "type": "security",
+          "module": "数据库",
+          "desc": "生产环境移除默认明文密码，JWT密钥统一来源移除硬编码fallback"
+        },
+        {
+          "type": "security",
+          "module": "项目更新",
+          "desc": "乐观锁(updated_at校验)防止并发编辑覆盖，冲突返回409提示刷新重试"
+        },
+        {
+          "type": "perf",
+          "module": "仪表盘",
+          "desc": "今日变更批量查询替代N+1，同表ID聚合后单次SQL返回"
+        },
+        {
+          "type": "fix",
+          "module": "CDN缓存",
+          "desc": "/static强制Cache-Control: no-store，根治Cloudflare边缘缓存致chunk版本不一致"
+        },
+        {
+          "type": "fix",
+          "module": "CPS看板",
+          "desc": "按日快捷选择从近7天修正为仅当天；趋势图按日不限数据集"
+        },
+        {
+          "type": "fix",
+          "module": "CPS录入",
+          "desc": "upsertMetric事务化：快照创建+数据更新原子提交，异常自动回滚"
+        },
+        {
+          "type": "fix",
+          "module": "AI落地",
+          "desc": "AI生成action/risk字段长度截断+枚举值白名单校验，防止脏数据入库"
+        },
+        {
+          "type": "fix",
+          "module": "Excel导入",
+          "desc": "逐sheet独立事务：单sheet失败不影响其他sheet，适配大数据量分批导入"
+        },
+        {
+          "type": "feat",
+          "module": "变更日志",
+          "desc": "changelog API 内存缓存，避免每次请求读磁盘"
+        },
+        {
+          "type": "chore",
+          "module": "前端",
+          "desc": "dayjs 全局中文locale配置；移除app.js中未使用bcryptjs引入"
+        }
       ]
     },
     {
