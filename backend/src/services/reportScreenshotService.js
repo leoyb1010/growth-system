@@ -239,9 +239,28 @@ function buildReportHtml(content, assets = null) {
   topCardsHtml += `<div class="metric-card"><div class="metric-label">下周重点</div><div class="metric-value">${keyWorkItems.length}</div><div class="metric-sub">已填写重点工作</div></div>`;
   topCardsHtml += `</div>`;
 
-  // 部门指标行（row2 + row3 紧凑内联）
+  // 部门级 KPI 汇总（新报告口径：去净利润、合并分组、带较上周）
   let deptMetricsHtml = '';
-  if (grouped && (grouped.row2?.length || grouped.row3?.length)) {
+  const deptSum = content.kpi_dept_summary;
+  if (deptSum && Array.isArray(deptSum.departments) && deptSum.departments.length) {
+    const rc = (r) => (r >= 90 ? '#16A34A' : r >= 60 ? '#F59E0B' : '#DC2626');
+    const pill = 'display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px';
+    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#16A34A' : '#DC2626'};font-size:11px">${v >= 0 ? '▲+' : '▼'}${v}${unit || ''}</span>`;
+    const t = deptSum.total_gmv || {};
+    deptMetricsHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">`;
+    deptMetricsHtml += `<span style="${pill}"><span style="color:#6B7280">部门 GMV 合计</span><span style="font-weight:700;color:${rc(t.rate)}">${escapeHtml(t.rate ?? 0)}%</span><span style="color:#9CA3AF">· ${escapeHtml(t.actual ?? 0)}万</span>${wowTag(t.wow_actual_delta, '万')}</span>`;
+    if (deptSum.time_progress != null) deptMetricsHtml += `<span style="${pill}"><span style="color:#6B7280">时间进度</span><span style="font-weight:700;color:#3B5AFB">${escapeHtml(deptSum.time_progress)}%</span></span>`;
+    deptMetricsHtml += `</div>`;
+    deptSum.departments.forEach((d) => {
+      deptMetricsHtml += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:rgba(0,0,0,0.015);border-radius:8px;margin-bottom:6px">`;
+      deptMetricsHtml += `<span style="font-weight:700;font-size:13px;min-width:52px">${escapeHtml(d.dept_name || '-')}</span>`;
+      if (d.gmv) deptMetricsHtml += `<span style="${pill}"><span style="color:#6B7280">GMV</span><span style="font-weight:700;color:${rc(d.gmv.rate)}">${escapeHtml(d.gmv.rate ?? 0)}%</span><span style="color:#9CA3AF">· ${escapeHtml(d.gmv.actual ?? 0)}万</span>${wowTag(d.gmv.wow_actual_delta, '万')}</span>`;
+      (d.others || []).forEach((o) => {
+        deptMetricsHtml += `<span style="${pill}"><span style="color:#6B7280">${escapeHtml(o.indicator || '-')}</span><span style="font-weight:700;color:${rc(o.rate)}">${escapeHtml(o.rate ?? 0)}%</span>${wowTag(o.wow_actual_delta, o.unit || '')}</span>`;
+      });
+      deptMetricsHtml += `</div>`;
+    });
+  } else if (grouped && (grouped.row2?.length || grouped.row3?.length)) {
     deptMetricsHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:rgba(0,0,0,0.02);border-radius:8px;margin-bottom:16px">`;
     (grouped.row2 || []).forEach(k => {
       const color = k.completion_rate >= 90 ? '#16A34A' : k.completion_rate >= 60 ? '#F59E0B' : '#DC2626';

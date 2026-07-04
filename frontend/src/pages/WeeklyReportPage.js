@@ -589,7 +589,7 @@ function WeeklyReportPage() {
         kpi_summary.forEach(k => { md += `| ${k.dept_name} | ${k.indicator} | ${k.completion_rate}% | ${k.target} | ${k.actual} | ${k.unit} |\n`; });
       }
     } else { md += `暂无数据\n`; }
-    md += `\n## 一、重点业务速览\n\n`;
+    md += `\n## 重点业务速览\n\n`;
     if (business?.aso?.enabled) {
       if (business.aso.has_data) {
         const aso = business.aso;
@@ -716,7 +716,7 @@ td.text-cell { white-space: pre-wrap; }
       }
     } else { html += `<p>暂无数据</p>`; }
 
-    html += `<h2>一、重点业务速览</h2><div class="business-row">`;
+    html += `<h2>重点业务速览</h2><div class="business-row">`;
     if (business?.aso?.enabled) {
       const aso = business.aso;
       html += `<div class="business-card"><h3>ASO 优化</h3>`;
@@ -1329,7 +1329,82 @@ td.text-cell { white-space: pre-wrap; }
     cps: data.cps_summary,
   };
 
+  // 部门级 KPI 汇总渲染（新报告口径：去净利润、合并分组、带较上周）
+  const renderDeptScorecard = (dept, data, compact) => {
+    const t = dept.total_gmv || {};
+    const tp = dept.time_progress;
+    const rateColor = (r) => (r >= 90 ? '#16A34A' : r >= 60 ? '#F59E0B' : '#DC2626');
+    const wow = (v, unit = '万') => {
+      if (v == null) return null;
+      const up = v >= 0;
+      return <span style={{ color: up ? '#16A34A' : '#DC2626', fontSize: compact ? 11 : 12 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
+    };
+    return (
+      <div style={{ marginBottom: 20 }}>
+        <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+          <Col xs={24} sm={12} md={8}>
+            <div className="surface-card" style={{ position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' }}>
+              <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate) }} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>部门 GMV 合计</div>
+                <div style={{ width: 34, height: 34, borderRadius: 10, background: `${rateColor(t.rate)}14`, color: rateColor(t.rate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChartOutlined /></div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
+                <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{t.rate}</span>
+                <span style={{ fontSize: 13, color: 'var(--text-3)' }}>%</span>
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>实际 {t.actual}万{t.wow_actual_delta != null && <> · 较上周 {wow(t.wow_actual_delta)}</>}</div>
+            </div>
+          </Col>
+          {tp != null && (
+            <Col xs={24} sm={12} md={8}>
+              <div className="surface-card" style={{ position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' }}>
+                <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: '#3B5AFB' }} />
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>季度时间进度</div>
+                  <div style={{ width: 34, height: 34, borderRadius: 10, background: '#3B5AFB14', color: '#3B5AFB', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ScheduleOutlined /></div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
+                  <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: '#3B5AFB' }}>{tp}</span>
+                  <span style={{ fontSize: 13, color: 'var(--text-3)' }}>%</span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{data.week_start} · {data.week_end}</div>
+              </div>
+            </Col>
+          )}
+        </Row>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {dept.departments.map((d) => (
+            <div key={d.dept_id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 8 }}>
+              <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>{d.dept_name}</span>
+              {d.gmv && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
+                  <span style={{ color: '#6B7280' }}>GMV</span>
+                  <span style={{ fontWeight: 700, color: rateColor(d.gmv.rate) }}>{d.gmv.rate}%</span>
+                  <span style={{ color: '#9CA3AF' }}>· {d.gmv.actual}万</span>
+                  {wow(d.gmv.wow_actual_delta)}
+                </span>
+              )}
+              {(d.others || []).map((o) => (
+                <span key={o.indicator} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
+                  <span style={{ color: '#6B7280' }}>{o.indicator}</span>
+                  <span style={{ fontWeight: 700, color: rateColor(o.rate) }}>{o.rate}%</span>
+                  {o.wow_actual_delta != null && o.wow_actual_delta !== 0 && wow(o.wow_actual_delta, o.unit || '')}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   const renderExecutiveMetrics = (data, compact) => {
+    // 优先渲染部门级汇总（新报告：去净利润、合并分组、带较上周）；旧报告降级到 grouped
+    const deptSum = data.kpi_dept_summary;
+    if (deptSum && Array.isArray(deptSum.departments) && deptSum.departments.length) {
+      return renderDeptScorecard(deptSum, data, compact);
+    }
     const grouped = data.kpi_summary_grouped || {};
     const row1 = Array.isArray(grouped.row1) ? grouped.row1 : [];
     const row2 = Array.isArray(grouped.row2) ? grouped.row2 : [];

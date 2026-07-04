@@ -49,6 +49,216 @@ function round(value, digits = 0) {
   return Number(n.toFixed(digits));
 }
 
+// 归一化指标名用于周环比匹配：去掉括号口径与空白，容忍「私域GMV → 私域（语培）GMV」这类改名。
+function normIndicator(ind) {
+  return String(ind || '').replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, '').trim();
+}
+
+/**
+ * 部门级 KPI 汇总（经营会口径）。
+ * - 去掉「净利润/利润」：这里的利润是推算值，非财务口径，部门会不展示。
+ * - GMV 合并分组：优先部门汇总行 indicator==='GMV'，缺失则由拆分行(私域/学习会员)求和兜底。
+ * - 其它部门级指标(高意向客户/客诉率/新订单量/订单总量等)保留为次要。
+ * - 周环比：与上一份周报的 kpi_summary 快照比（KPI 是季度累计，上周实际值只存在上份周报里）。
+ */
+function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) {
+  const rollup = (rows) => {
+    const byDept = new Map();
+    (rows || []).forEach((k) => {
+      const id = k.dept_id;
+      if (!byDept.has(id)) byDept.set(id, { dept_id: id, dept_name: k.dept_name, gmvRollup: [], gmvSplit: [], others: [] });
+      const d = byDept.get(id);
+      const ind = k.indicator;
+      if (ind === 'GMV') d.gmvRollup.push(k);
+      else if (isGmvSplitIndicator(ind)) d.gmvSplit.push(k);
+      else if (String(ind).includes('利润')) { /* 净利润：推算值，部门会剔除 */ }
+      else d.others.push(k);
+    });
+    const result = new Map();
+    for (const [id, d] of byDept) {
+      const gmvRows = d.gmvRollup.length ? d.gmvRollup : d.gmvSplit; // 汇总优先，缺失分组求和兜底
+      let gmv = null;
+      if (gmvRows.length) {
+        const actual = gmvRows.reduce((s, k) => s + (Number(k.actual) || 0), 0);
+        const target = gmvRows.reduce((s, k) => s + (Number(k.target) || 0), 0);
+        gmv = { actual, target, rate: target > 0 ? Math.round((actual / target) * 100) : 0, unit: '万元' };
+      }
+      result.set(id, {
+        dept_id: id, dept_name: d.dept_name, gmv,
+        others: d.others.map((k) => ({ indicator: k.indicator, actual: Number(k.actual) || 0, target: Number(k.target) || 0, rate: k.completion_rate, unit: k.unit })),
+      });
+    }
+    return result;
+  };
+
+  const cur = rollup(kpiSummary);
+  const prev = rollup(prevKpiSummary);
+
+  const departments = [];
+  for (const [id, d] of cur) {
+    const p = prev.get(id);
+    let gmv = d.gmv;
+    if (gmv) {
+      const pg = p && p.gmv;
+      gmv = { ...gmv, wow_actual_delta: pg ? round(gmv.actual - pg.actual, 0) : null, wow_rate_delta: pg ? gmv.rate - pg.rate : null, status: getProgressStatus(gmv.rate, timeProgress) };
+    }
+    const pOthers = p ? new Map(p.others.map((o) => [normIndicator(o.indicator), o])) : new Map();
+    const others = d.others.map((o) => {
+      const po = pOthers.get(normIndicator(o.indicator));
+      return { ...o, wow_actual_delta: po ? round(o.actual - po.actual, 1) : null, wow_rate_delta: po ? o.rate - po.rate : null, status: getProgressStatus(o.rate, timeProgress) };
+    });
+    departments.push({ dept_id: id, dept_name: d.dept_name, gmv, others });
+  }
+  departments.sort((a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99));
+
+  const totalActual = departments.reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0);
+  const totalTarget = departments.reduce((s, d) => s + (d.gmv ? d.gmv.target : 0), 0);
+  const prevVals = [...prev.values()];
+  const prevTotalActual = prevVals.reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0);
+  const hasPrev = prevVals.some((d) => d.gmv);
+
+  return {
+    time_progress: timeProgress,
+    departments,
+    total_gmv: {
+      actual: round(totalActual, 0), target: round(totalTarget, 0),
+      rate: totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0,
+      wow_actual_delta: hasPrev ? round(totalActual - prevTotalActual, 0) : null,
+    },
+  };
+}
+
+// 把部门级数据整理成喂给 LLM 的结构化文本（不含净利润）。
+function formatDeptSummaryForPrompt(deptSummary, projectProgress = [], riskList = [], businessSummary = {}) {
+  const lines = [];
+  const tg = deptSummary.total_gmv;
+  if (tg && tg.actual) {
+    lines.push(`部门 GMV 合计：${tg.actual} 万（完成率 ${tg.rate}%${tg.wow_actual_delta != null ? `，较上周 ${tg.wow_actual_delta >= 0 ? '+' : ''}${tg.wow_actual_delta} 万` : ''}）`);
+  }
+  (deptSummary.departments || []).forEach((d) => {
+    const seg = [`【${d.dept_name}】`];
+    if (d.gmv) seg.push(`GMV ${d.gmv.actual} 万 / 完成率 ${d.gmv.rate}%${d.gmv.wow_actual_delta != null ? `（较上周 ${d.gmv.wow_actual_delta >= 0 ? '+' : ''}${d.gmv.wow_actual_delta} 万 / ${d.gmv.wow_rate_delta >= 0 ? '+' : ''}${d.gmv.wow_rate_delta}pct）` : ''}`);
+    (d.others || []).forEach((o) => {
+      seg.push(`${o.indicator} ${o.actual}${o.unit || ''} / 完成率 ${o.rate}%${o.status === 'behind' ? '（低于时间进度）' : ''}${o.wow_actual_delta != null ? `（较上周 ${o.wow_actual_delta >= 0 ? '+' : ''}${o.wow_actual_delta}）` : ''}`);
+    });
+    lines.push(seg.join('；'));
+  });
+  lines.push(`时间进度：${deptSummary.time_progress}%`);
+  lines.push(`风险项目：${riskList.length} 个`);
+  if (projectProgress.length) {
+    const top = projectProgress.slice(0, 6).map((p) => `${p.dept_name}·${p.name}（进度${p.progress_pct ?? '?'}%${p.status ? '，' + p.status : ''}）`);
+    lines.push(`本周有进展项目（${projectProgress.length} 个）：${top.join('、')}`);
+  }
+  const cps = businessSummary.cps;
+  if (cps && cps.enabled && cps.has_data && cps.delta && Math.abs(cps.delta.actual_amount || 0) > 0) {
+    lines.push(`CPS 投流实收较上周 ${cps.delta.actual_amount >= 0 ? '+' : ''}${Math.round(cps.delta.actual_amount)} 元`);
+  }
+  const aso = businessSummary.aso;
+  if (aso && aso.enabled && aso.has_data && aso.delta && Math.abs(aso.delta.t3_keywords || 0) > 0) {
+    lines.push(`ASO 到榜 T3 关键词较上周 ${aso.delta.t3_keywords >= 0 ? '+' : ''}${aso.delta.t3_keywords} 个`);
+  }
+  return lines.join('\n');
+}
+
+// 规则降级版结论（部门口径、无净利润），LLM 不可用时使用。
+function generateDeptRuleConclusion(deptSummary, riskList = [], projectProgress = []) {
+  const parts = [];
+  const tg = deptSummary.total_gmv;
+  if (tg && tg.actual) {
+    let s = `本周部门 GMV 合计 ${tg.actual} 万`;
+    if (tg.wow_actual_delta != null) s += `，较上周${tg.wow_actual_delta >= 0 ? '增加' : '减少'} ${Math.abs(tg.wow_actual_delta)} 万`;
+    parts.push(s + '。');
+  }
+  const behind = [];
+  (deptSummary.departments || []).forEach((d) => {
+    if (d.gmv && d.gmv.status === 'behind') behind.push(`${d.dept_name} GMV 完成率 ${d.gmv.rate}%`);
+    (d.others || []).forEach((o) => { if (o.status === 'behind') behind.push(`${d.dept_name}${o.indicator} ${o.rate}%`); });
+  });
+  if (behind.length) parts.push(`需重点关注：${behind.join('、')}，低于时间进度。`);
+  parts.push(riskList.length ? `当前有 ${riskList.length} 个风险项目。` : '风险项目 0 个。');
+  if (projectProgress.length === 0) parts.push('本周无项目更新，请各负责人及时录入进展。');
+  return parts.join('');
+}
+
+// 生成本周结论：优先 LLM（经营视角），失败/未配置降级规则版。
+async function generateAIConclusion(deptSummary, projectProgress, riskList, businessSummary) {
+  const ruleFallback = generateDeptRuleConclusion(deptSummary, riskList, projectProgress);
+  let llm;
+  try { llm = require('../ai/services/aiLLMProvider'); } catch (e) { return { text: ruleFallback, source: 'rule' }; }
+  if (!llm.isAvailable()) return { text: ruleFallback, source: 'rule' };
+  try {
+    const dataText = formatDeptSummaryForPrompt(deptSummary, projectProgress, riskList, businessSummary);
+    const systemPrompt = [
+      '你是增长业务的经营分析助手。基于给定的部门级周度数据，写一段面向部门经营会的本周结论。',
+      '要求：中文；总共 3 段以内，每段 1-3 句；',
+      '第一段讲整体达成与增长（用部门 GMV 与环比），第二段点出需要加力的部门指标（低于时间进度的），第三段一句给下周着力点或收尾（可结合项目里程碑与风险）。',
+      '口径是部门级，不要出现分组/拆分指标名（如私域、学习会员）。',
+      '严禁提及“净利润”“利润”或任何利润数字——那是推算值、非财务口径。',
+      '客观、简练、不夸张，不用 markdown，不用 emoji，不用标题。',
+    ].join('');
+    const userPrompt = `本周（部门经营）数据：\n${dataText}\n\n请直接输出本周结论正文。`;
+    const text = await llm.chatText({ systemPrompt, userPrompt, taskType: 'weekly_conclusion' });
+    const clean = String(text || '').trim();
+    if (!clean) return { text: ruleFallback, source: 'rule' };
+    return { text: clean, source: 'ai' };
+  } catch (e) {
+    console.error('周报 AI 结论生成失败，降级规则版:', e.message);
+    return { text: ruleFallback, source: 'rule' };
+  }
+}
+
+// 关键变化：部门口径、按重要性排序、去净利润、含项目趋势。返回数组（供前端逐条编辑），排序后取 Top N。
+// type 对齐前端配色 dotMap：risk/deviation/progress/achieved。
+function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], businessSummary = {}) {
+  const items = [];
+  const W = { risk: 0, deviation: 1, growth: 2, milestone: 3, steady: 4 };
+
+  riskList.forEach((p) => items.push({ w: W.risk, type: 'risk', text: `${p.dept_name}·${p.name} 状态为风险` }));
+
+  (deptSummary.departments || []).forEach((d) => {
+    if (d.gmv && d.gmv.status === 'behind') items.push({ w: W.deviation, type: 'deviation', text: `${d.dept_name} GMV 完成率 ${d.gmv.rate}%，低于时间进度` });
+    (d.others || []).forEach((o) => {
+      if (o.status === 'behind') {
+        const flat = o.wow_rate_delta === 0 ? '，连续两周未动' : '';
+        items.push({ w: W.deviation, type: 'deviation', text: `${d.dept_name} ${o.indicator} 完成率 ${o.rate}%，低于时间进度${flat}` });
+      }
+    });
+  });
+
+  (deptSummary.departments || []).forEach((d) => {
+    if (d.gmv && d.gmv.wow_actual_delta != null && d.gmv.wow_actual_delta >= 50) {
+      items.push({ w: W.growth, type: 'achieved', text: `${d.dept_name} GMV 环比 +${d.gmv.wow_actual_delta} 万（${d.gmv.actual} 万 / ${d.gmv.rate}%）` });
+    }
+  });
+
+  (projectProgress || []).forEach((p) => {
+    const pct = Number(p.progress_pct) || 0;
+    if (pct >= PROJECT_HIGH_PROGRESS_PCT) items.push({ w: W.milestone, type: 'progress', text: `${p.dept_name}·${p.name} 进度达 ${pct}%` });
+  });
+
+  (deptSummary.departments || []).forEach((d) => {
+    (d.others || []).forEach((o) => {
+      if (o.status !== 'behind' && o.wow_actual_delta != null && o.wow_actual_delta > 0) {
+        items.push({ w: W.steady, type: 'progress', text: `${d.dept_name} ${o.indicator} 环比 +${o.wow_actual_delta}${o.unit || ''}` });
+      }
+    });
+  });
+
+  const cps = businessSummary.cps;
+  if (cps && cps.enabled && cps.has_data && cps.delta && Math.abs(cps.delta.actual_amount || 0) > 0) {
+    const up = cps.delta.actual_amount >= 0;
+    items.push({ w: up ? W.growth : W.deviation, type: up ? 'achieved' : 'deviation', text: `CPS 投流实收较上周${up ? '增加' : '减少'} ${Math.abs(Math.round(cps.delta.actual_amount))} 元` });
+  }
+  const aso = businessSummary.aso;
+  if (aso && aso.enabled && aso.has_data && aso.delta && Math.abs(aso.delta.t3_keywords || 0) > 0) {
+    const up = aso.delta.t3_keywords >= 0;
+    items.push({ w: W.steady, type: 'progress', text: `ASO 到榜 T3 关键词较上周${up ? '增加' : '减少'} ${Math.abs(aso.delta.t3_keywords)} 个` });
+  }
+
+  items.sort((a, b) => a.w - b.w);
+  return items.slice(0, 8).map((i) => ({ type: i.type, text: i.text }));
+}
+
 function deltaValue(current, compare, digits = 0) {
   return round(Number(current || 0) - Number(compare || 0), digits);
 }
@@ -256,7 +466,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 仅汇总行「GMV」进入部门GMV合计与各组GMV，拆分行(私域/学习会员等)归入 Row3，避免重复计入
   const gmvKpis = kpiSummary.filter(k => k.indicator === 'GMV');
   const profitKpis = kpiSummary.filter(k => k.indicator.includes('利润'));
-  const otherKpis = kpiSummary.filter(k => k.indicator !== 'GMV' && !k.indicator.includes('利润'));
+  // 其它业务指标：排除 GMV 汇总行、利润(推算值不展示)、以及 GMV 拆分行(私域/学习会员，部门口径下并入 GMV)
+  const otherKpis = kpiSummary.filter(k => k.indicator !== 'GMV' && !k.indicator.includes('利润') && !isGmvSplitIndicator(k.indicator));
 
   // 计算部门汇总 GMV 和利润
   const totalGmvTarget = gmvKpis.reduce((s, k) => s + (k.target || 0), 0);
@@ -271,12 +482,24 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const kpiSummaryGrouped = {
     time_progress: reportTimeProgress,
     row1: [
+      // 只保留部门 GMV；部门利润是推算值，经营会不展示（去净利润）
       { label: '部门 GMV', rate: totalGmvRate, target: totalGmvTarget, actual: totalGmvActual, unit: '万元', indicator: 'GMV' },
-      { label: '部门利润', rate: totalProfitRate, target: totalProfitTarget, actual: totalProfitActual, unit: '万元', indicator: '利润' },
     ].filter(item => item.target > 0 || item.actual > 0),
     row2: gmvKpis.map(k => ({ label: `${k.dept_name} GMV`, ...k })),
     row3: otherKpis.map(k => ({ label: `${k.dept_name} · ${k.indicator}`, ...k })),
   };
+
+  // 部门级 KPI 汇总 + 周环比（经营会口径：去净利润、合并分组）。
+  // 周环比取上一份已生成周报的 kpi_summary 快照（KPI 是季度累计，上周实际值只存于上份周报）。
+  let prevKpiSummary = [];
+  try {
+    const prevReport = await WeeklyReport.findOne({
+      where: { week_end: { [Op.lt]: weekStartStr } },
+      order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
+    });
+    prevKpiSummary = (prevReport && prevReport.content_json && prevReport.content_json.kpi_summary) || [];
+  } catch (e) { /* 无上周或读取失败 → 无环比，不影响生成 */ }
+  const kpiDeptSummary = buildDeptKpiSummary(kpiSummary, prevKpiSummary, reportTimeProgress);
 
   // 按部门排序：袁博(3) → 拓展(1) → 运营(2)
   const sortByDept = (a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99);
@@ -519,14 +742,20 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
 
   const businessSummary = await buildBusinessSummary(weekStartStr, weekEndStr, options);
 
+  // 本周结论：AI 经营视角草稿（部门口径、无净利润），LLM 不可用时降级规则版。
+  const aiConclusion = await generateAIConclusion(kpiDeptSummary, projectProgress, riskList, businessSummary);
+  // 关键变化：部门口径、按重要性排序、去净利润、含项目趋势。
+  const keyChanges = buildKeyChanges(kpiDeptSummary, projectProgress, riskList, businessSummary);
+
   return {
     week_start: weekStartStr,
     week_end: weekEndStr,
     generated_at: moment().format('YYYY-MM-DD HH:mm:ss'),
-    // ===== 新增：本周结论（规则驱动） =====
-    week_conclusion: generateWeekConclusion(kpiSummary, riskList, severeWarnings, projectProgress, reportTimeProgress, businessSummary),
-    // ===== 新增：关键变化 =====
-    key_changes: extractKeyChanges(kpiSummary, projectProgress, riskList, reportTimeProgress, businessSummary),
+    // 本周结论：AI 草稿 / 规则降级
+    week_conclusion: aiConclusion.text,
+    week_conclusion_source: aiConclusion.source,
+    // 关键变化（排序瘦身、去净利润、含项目趋势）
+    key_changes: keyChanges,
     summary: {
       kpi_summary: kpiSummary,
       total_updated_projects: projectProgress.length,
@@ -537,6 +766,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     },
     kpi_summary: kpiSummary,
     kpi_summary_grouped: kpiSummaryGrouped,
+    kpi_dept_summary: kpiDeptSummary,
     project_progress: projectProgress,
     risk_and_warnings: {
       risk_projects: riskList,

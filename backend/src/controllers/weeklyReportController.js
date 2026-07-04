@@ -496,6 +496,18 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
     };
   }
 
+  // 过滤部门级 KPI 汇总(kpi_dept_summary)：只保留当前部门，并按其重算 GMV 合计（避免向部门用户泄漏其它部门数据）
+  if (filtered.kpi_dept_summary && Array.isArray(filtered.kpi_dept_summary.departments)) {
+    const depts = filtered.kpi_dept_summary.departments.filter(d => d.dept_id === deptId || d.dept_name === deptName);
+    const ta = depts.reduce((s, d) => s + (d.gmv ? (d.gmv.actual || 0) : 0), 0);
+    const tt = depts.reduce((s, d) => s + (d.gmv ? (d.gmv.target || 0) : 0), 0);
+    filtered.kpi_dept_summary = {
+      ...filtered.kpi_dept_summary,
+      departments: depts,
+      total_gmv: { actual: ta, target: tt, rate: tt > 0 ? Math.round((ta / tt) * 100) : 0, wow_actual_delta: null },
+    };
+  }
+
   // 过滤项目进展
   if (filtered.project_progress) {
     filtered.project_progress = filtered.project_progress.filter(p =>
@@ -580,8 +592,12 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
 
 function regenerateConclusion(data) {
   const parts = [];
-  // 排除 GMV 拆分行(如 私域（语培）GMV/学习会员GMV)，避免与汇总行「GMV」重复计入整体完成率
-  const kpis = (data.kpi_summary || []).filter(k => !(k.indicator && k.indicator.includes('GMV') && k.indicator !== 'GMV'));
+  // 整体完成率只按「金额类 GMV 汇总行」算：去净利润(推算值)、去 GMV 拆分行、去非金额单位，避免混单位/重复计入
+  const kpis = (data.kpi_summary || []).filter(k =>
+    k.unit === '万元'
+    && !(k.indicator && k.indicator.includes('利润'))
+    && !(k.indicator && k.indicator.includes('GMV') && k.indicator !== 'GMV')
+  );
   const totalTarget = kpis.reduce((s, k) => s + parseFloat(k.target || 0), 0);
   const totalActual = kpis.reduce((s, k) => s + parseFloat(k.actual || 0), 0);
   const totalRate = totalTarget > 0 ? (totalActual / totalTarget * 100) : 0;
