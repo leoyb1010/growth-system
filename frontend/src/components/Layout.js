@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Layout, Menu, Button, Avatar, Dropdown, Badge, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
+import brandMark from '../assets/brand/brand-mark.png';
 import {
   DashboardOutlined,
   BellOutlined,
@@ -273,10 +274,13 @@ function AppLayout() {
       {!isMobile && (
         <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" width={200}
           style={{ overflow: 'auto', height: '100vh', position: 'sticky', top: 0 }}>
-          <div style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-            <h3 style={{ margin: 0, fontSize: collapsed ? 11 : 14, color: '#fff', whiteSpace: 'nowrap', lineHeight: 1.3, textAlign: 'center', fontWeight: 600, letterSpacing: '0.5px' }}>
-              {collapsed ? `v${appVersion}` : `LeoBMS-(v${appVersion})`}
-            </h3>
+          <div style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <img src={brandMark} alt="LeoBms" style={{ width: 26, height: 26, borderRadius: 6, flexShrink: 0 }} />
+            {!collapsed && (
+              <h3 style={{ margin: 0, fontSize: 14, color: '#fff', whiteSpace: 'nowrap', lineHeight: 1.3, fontWeight: 600, letterSpacing: '0.5px' }}>
+                LeoBMS <span style={{ opacity: 0.5, fontWeight: 400, fontSize: 12 }}>v{appVersion}</span>
+              </h3>
+            )}
           </div>
           <Menu
             mode="inline"

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Result, Button } from 'antd';
+import errorCrash from '../assets/illustrations/error-crash.png';
 
 /**
  * 全局错误边界
@@ -42,7 +43,7 @@ class ErrorBoundary extends React.Component {
       return (
         <div style={{ padding: '48px 24px', display: 'flex', justifyContent: 'center' }}>
           <Result
-            status="error"
+            icon={<img src={errorCrash} alt="" style={{ width: 200, maxWidth: '60%', height: 'auto', opacity: 0.96 }} />}
             title="页面出了点问题"
             subTitle="抱歉，页面遇到了一个错误。你可以尝试恢复或刷新页面。"
             extra={[

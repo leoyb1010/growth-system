@@ -45,19 +45,14 @@ struct FloatingAIOverlay: View {
         Button { vm.open = true } label: {
             ZStack(alignment: .topTrailing) {
                 ZStack {
-                    // 用品牌 logo 作为悬浮按钮：圆形裁切 + 蓝色发光描边，边缘干净
+                    // 悬浮按钮：品牌 mark 圆形裁切。去掉蓝色发光描边与 primary 发光阴影(去 AI 感)，
+                    // 仅保留一层克制的中性投影用于悬浮立体感。
                     Image("AILogo")
                         .resizable()
                         .scaledToFill()
                         .frame(width: 60, height: 60)
                         .clipShape(Circle())
-                        .overlay(
-                            Circle().strokeBorder(
-                                LinearGradient(colors: [Theme.primaryLight, Theme.primary], startPoint: .top, endPoint: .bottom),
-                                lineWidth: 2)
-                        )
-                        .shadow(color: Theme.primary.opacity(0.55), radius: 14, x: 0, y: 5)
-                        .shadow(color: .black.opacity(0.25), radius: 4, x: 0, y: 2)
+                        .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
                 }
                 // 已移除红色数字徽标（按用户要求，悬浮按钮不显示任何提醒数字）
             }

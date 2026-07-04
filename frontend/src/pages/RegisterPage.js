@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Result, Button, Grid } from 'antd';
+import brandMark from '../assets/brand/brand-mark.png';
 
 const { useBreakpoint } = Grid;
 
@@ -41,13 +42,11 @@ function RegisterPage() {
             bottom: -60, left: -80,
           }} />
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'center' }}>
-            <div style={{
+            <img src={brandMark} alt="LeoBms" style={{
               width: 56, height: 56, borderRadius: 14,
-              background: 'rgba(59, 90, 251, 0.2)',
-              border: '1px solid rgba(59, 90, 251, 0.3)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              margin: '0 auto 24px', fontSize: 24, color: '#3B5AFB',
-            }}></div>
+              margin: '0 auto 24px', display: 'block',
+              boxShadow: '0 6px 18px rgba(59, 90, 251, 0.3)',
+            }} />
             <h1 style={{ color: '#FFFFFF', fontSize: 32, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
               增长业务管理系统
             </h1>

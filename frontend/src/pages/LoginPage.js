@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Form, Input, Button, message, Grid } from 'antd';
-import { UserOutlined, LockOutlined, RocketOutlined, BarChartOutlined, FileTextOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { UserOutlined, LockOutlined, RocketOutlined, BarChartOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useAuth } from '../hooks/useAuth';
+import brandMark from '../assets/brand/brand-mark.png';
 
 const { useBreakpoint } = Grid;
 
@@ -67,15 +68,11 @@ function LoginPage() {
 
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'left', maxWidth: 380 }}>
             {/* 品牌标识 */}
-            <div style={{
+            <img src={brandMark} alt="LeoBms" style={{
               width: 52, height: 52, borderRadius: 12,
-              background: 'linear-gradient(135deg, #3B5AFB 0%, #2B4AE0 100%)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
               marginBottom: 32,
               boxShadow: '0 8px 24px rgba(59, 90, 251, 0.3)',
-            }}>
-              <SafetyCertificateOutlined style={{ fontSize: 26, color: '#fff' }} />
-            </div>
+            }} />
 
             <h1 style={{
               color: '#FFFFFF', fontSize: 30, fontWeight: 700,
@@ -127,15 +124,11 @@ function LoginPage() {
         {/* 移动端顶部标题 */}
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 32 }}>
-            <div style={{
+            <img src={brandMark} alt="LeoBms" style={{
               width: 48, height: 48, borderRadius: 12,
-              background: 'linear-gradient(135deg, #3B5AFB 0%, #2B4AE0 100%)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              margin: '0 auto 16px',
+              margin: '0 auto 16px', display: 'block',
               boxShadow: '0 4px 12px rgba(59, 90, 251, 0.25)',
-            }}>
-              <SafetyCertificateOutlined style={{ fontSize: 22, color: '#fff' }} />
-            </div>
+            }} />
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#111827' }}>
               增长业务管理系统
             </h1>

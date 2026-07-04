@@ -4,6 +4,7 @@ import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined,
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import { fetchWeeklyOperatingBrief } from '../services/aiService';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
+import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import Sparkline from '../components/ui/Sparkline';
@@ -2015,7 +2016,7 @@ td.text-cell { white-space: pre-wrap; }
               {renderReportContent(currentReport.content || currentReport)}
             </div>
           ) : (
-            <Empty description="暂无周报，点击上方按钮生成" />
+            <EmptyState variant="report" description="暂无周报，点击上方按钮生成" />
           )}
         </Tabs.TabPane>
         <Tabs.TabPane tab="历史周报" key="history">

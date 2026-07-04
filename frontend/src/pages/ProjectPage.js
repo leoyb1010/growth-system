@@ -7,6 +7,7 @@ import { can } from '../permissions/ability';
 import moment from 'moment';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
+import EmptyState from '../components/EmptyState';
 import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
@@ -319,7 +320,7 @@ function ProjectPage() {
     <Row gutter={[16, 16]}>
       {data.length === 0 && (
         <Col span={24}>
-          <Empty description="暂无项目数据" />
+          <EmptyState variant="projects" description="暂无项目数据" />
         </Col>
       )}
       {data.map(item => {
