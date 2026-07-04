@@ -144,8 +144,13 @@ async function getDashboard(req, res) {
     const totalGmvActual = deptKpiCards.reduce((s, d) => s + d.gmv_actual, 0);
     const totalGmvRate = calcRate(totalGmvActual, totalGmvTarget);
 
-    const totalProfitTarget = deptKpiCards.reduce((s, d) => s + d.profit_target, 0);
-    const totalProfitActual = deptKpiCards.reduce((s, d) => s + d.profit_actual, 0);
+    // 部门利润总计：净利润是公司级单一指标，可能被录在管理部门(如袁博 type=manager)名下——
+    // 首页 KPI 卡片刻意排除管理部门(不显示其独立 GMV/利润卡)，若总利润只从 team 部门卡片求和，
+    // 某季度利润挂在管理部门时「部门利润完成率」会整条丢失、显示为空(2026 Q3/Q4 净利润即录在袁博)。
+    // 故总利润改为汇总本次范围内所有含「利润」的 KPI(dept-scoped 用户的 kpis 已按其部门过滤，不越权)。
+    const profitKpis = kpis.filter(k => k.indicator_name && k.indicator_name.includes('利润'));
+    const totalProfitTarget = profitKpis.reduce((s, k) => s + (Number(k.target) || 0), 0);
+    const totalProfitActual = profitKpis.reduce((s, k) => s + (Number(k.actual) || 0), 0);
     const totalProfitRate = calcRate(totalProfitActual, totalProfitTarget);
 
     // 总体状态用时间进度判断
