@@ -981,9 +981,6 @@ td.text-cell { white-space: pre-wrap; }
       if (qCards.length) quarterlyHtml += `<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0 0;margin:10px 0 18px 0;table-layout:fixed"><tr>${qCards.join('')}</tr></table>`;
     }
 
-    const keyChangeHtml = Array.isArray(key_changes) && key_changes.length
-      ? `<div style="margin:12px 0 18px 0">${key_changes.map(c => `<div style="font-size:13px;line-height:1.7;color:#374151;padding:6px 10px;margin:4px 0;background:#F9FAFB;border-left:3px solid ${c.type === 'risk' ? '#DC2626' : c.type === 'achieved' ? '#16A34A' : '#3B5AFB'}">${docText(c.text)}</div>`).join('')}</div>`
-      : '';
     const sectionNumbers = ['一', '二', '三', '四', '五', '六', '七', '八'];
     let sectionIndex = 0;
     const nextSection = (title, subtitle = '') => {
@@ -1002,8 +999,6 @@ td.text-cell { white-space: pre-wrap; }
         <div style="font-size:13px;font-weight:700;color:#1E40AF;margin-bottom:6px">本周核心结论</div>
         <div style="font-size:14px;color:#111827;line-height:1.8">${docText(conclusion)}</div>
       </div>` : ''}
-
-      ${keyChangeHtml}
 
       <table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0 18px 0">
         <tr>
@@ -1192,11 +1187,6 @@ td.text-cell { white-space: pre-wrap; }
       lines.push('本周核心结论');
       lines.push(meetingDocPlainValue(conclusion));
     }
-    if (keyChanges.length) {
-      addSection('本周关键变化');
-      keyChanges.forEach(item => lines.push(`- ${meetingDocPlainValue(item.text)}`));
-    }
-
     addSection('本周数据摘要');
     if (grouped?.time_progress != null) lines.push(`季度时间进度 ${grouped.time_progress}%`);
     if (kpiRows.length) {
@@ -1291,12 +1281,6 @@ td.text-cell { white-space: pre-wrap; }
       return meetingDocSection(`${sectionNumber}、${title}`);
     };
 
-    const keyChangeHtml = keyChanges.length
-      ? `${nextSection('本周关键变化')}
-        <ul style="margin:4px 0 16px 22px;padding:0;line-height:1.75">
-          ${keyChanges.map(item => `<li style="margin:2px 0;color:#222">${docText(item.text)}</li>`).join('')}
-        </ul>`
-      : '';
 
     const businessHtml = [];
     if (business?.aso?.enabled) {
@@ -1319,8 +1303,6 @@ td.text-cell { white-space: pre-wrap; }
 
       ${conclusion ? `<h2 style="font-size:18px;font-weight:700;line-height:1.45;margin:18px 0 8px 0;color:#111827">本周核心结论</h2>
         <p style="margin:0 0 14px 0;line-height:1.85;color:#222">${docText(conclusion)}</p>` : ''}
-
-      ${keyChangeHtml}
 
       ${nextSection('本周数据摘要')}
       ${grouped?.time_progress != null ? `<p style="margin:0 0 8px 0;line-height:1.7;color:#374151">季度时间进度 ${docEsc(grouped.time_progress)}%</p>` : ''}
@@ -1359,10 +1341,18 @@ td.text-cell { white-space: pre-wrap; }
     cps: data.cps_summary,
   };
 
-  // 部门级 KPI 汇总渲染（新报告口径：去净利润、合并分组、带较上周）
+  // 周报所属季度标签（按周起始日）：跨月/跨季也以上周所在季度为准
+  const reportQuarterLabel = (data) => {
+    const mth = parseInt(String(data.week_start || '').slice(5, 7), 10);
+    return mth ? `Q${Math.ceil(mth / 3)}` : '';
+  };
+
+  // 部门级 KPI 汇总渲染：口径=所属季度累计（明确标注），跨月周在同一行内加「N月新增」小标识，不新开区域
   const renderDeptScorecard = (dept, data, compact) => {
     const t = dept.total_gmv || {};
     const tp = dept.time_progress;
+    const qLabel = reportQuarterLabel(data);
+    const quarterEnded = tp === 100;
     const rateColor = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
     const wow = (v, unit = '万') => {
       if (v == null) return null;
@@ -1370,36 +1360,75 @@ td.text-cell { white-space: pre-wrap; }
       // 红涨绿跌：增长(好)=红，下降=绿
       return <span style={{ color: up ? '#DC2626' : '#16A34A', fontSize: compact ? 11 : 12 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
     };
+    // 预估利润（推算口径，季度累计）：从 kpi_summary 汇总
+    const profitRows = (data.kpi_summary || []).filter(k => String(k.indicator || '').includes('利润'));
+    const profitTarget = profitRows.reduce((s, k) => s + (Number(k.target) || 0), 0);
+    const profitActual = Math.round(profitRows.reduce((s, k) => s + (Number(k.actual) || 0), 0));
+    const profitRate = profitTarget > 0 ? Math.round((profitActual / profitTarget) * 100) : 0;
+    // 跨月周：上月部门/分组 GMV 新增（内嵌小标识用）
+    const mrk = data.monthly_recap?.kpi?.has_data ? data.monthly_recap.kpi : null;
+    const mLabel = data.monthly_recap?.label || '上月';
+    const monthIncOfDept = (deptId) => {
+      if (!mrk) return null;
+      const hit = (mrk.departments || []).find(x => x.dept_id === deptId);
+      return hit ? hit.gmv_inc : null;
+    };
+    const monthChip = (inc) => (inc == null ? null : (
+      <span style={{ fontSize: compact ? 10 : 11, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 4, padding: '1px 6px' }}>{mLabel} +{inc}万</span>
+    ));
+    const cardStyle = { position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' };
     return (
       <div style={{ marginBottom: 20 }}>
         <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
           <Col xs={24} sm={12} md={8}>
-            <div className="surface-card" style={{ position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' }}>
+            <div className="surface-card" style={cardStyle}>
               <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate) }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>部门 GMV 合计</div>
+                <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>部门 GMV 合计 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计</span></div>
                 <div style={{ width: 34, height: 34, borderRadius: 10, background: `${rateColor(t.rate)}14`, color: rateColor(t.rate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChartOutlined /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{t.rate}</span>
                 <span style={{ fontSize: 13, color: 'var(--text-3)' }}>%</span>
+                {quarterEnded && <span style={{ fontSize: 11, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 4, padding: '1px 6px' }}>{qLabel} 收官</span>}
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>实际 {t.actual}万{t.wow_actual_delta != null && <> · 较上周 {wow(t.wow_actual_delta)}</>}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-3)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                <span>实际 {t.actual}万 / 目标 {t.target}万</span>
+                {t.wow_actual_delta != null && <span>较上周 {wow(t.wow_actual_delta)}</span>}
+                {mrk && monthChip(mrk.total_gmv_inc)}
+              </div>
             </div>
           </Col>
+          {profitRows.length > 0 && (
+            <Col xs={24} sm={12} md={8}>
+              <div className="surface-card" style={cardStyle}>
+                <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(profitRate) }} />
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                  <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>预估利润 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计 · 推算</span></div>
+                  <div style={{ width: 34, height: 34, borderRadius: 10, background: `${rateColor(profitRate)}14`, color: rateColor(profitRate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><DollarOutlined /></div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
+                  <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(profitRate) }}>{profitRate}</span>
+                  <span style={{ fontSize: 13, color: 'var(--text-3)' }}>%</span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-3)' }}>实际 {profitActual}万 / 目标 {Math.round(profitTarget)}万</div>
+              </div>
+            </Col>
+          )}
           {tp != null && (
             <Col xs={24} sm={12} md={8}>
-              <div className="surface-card" style={{ position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' }}>
+              <div className="surface-card" style={cardStyle}>
                 <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: '#3B5AFB' }} />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>季度时间进度</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600 }}>{qLabel} 时间进度</div>
                   <div style={{ width: 34, height: 34, borderRadius: 10, background: '#3B5AFB14', color: '#3B5AFB', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ScheduleOutlined /></div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                   <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: '#3B5AFB' }}>{tp}</span>
                   <span style={{ fontSize: 13, color: 'var(--text-3)' }}>%</span>
+                  {quarterEnded && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>已收官</span>}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{data.week_start} · {data.week_end}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-3)' }}>报告周 {data.week_start} ~ {data.week_end}</div>
               </div>
             </Col>
           )}
@@ -1410,10 +1439,11 @@ td.text-cell { white-space: pre-wrap; }
               <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>{d.dept_name}</span>
               {d.gmv && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                  <span style={{ color: '#6B7280' }}>GMV</span>
+                  <span style={{ color: '#6B7280' }}>GMV·{qLabel}累计</span>
                   <span style={{ fontWeight: 700, color: rateColor(d.gmv.rate) }}>{d.gmv.rate}%</span>
                   <span style={{ color: '#9CA3AF' }}>· {d.gmv.actual}万</span>
                   {wow(d.gmv.wow_actual_delta)}
+                  {monthChip(monthIncOfDept(d.dept_id))}
                 </span>
               )}
               {(d.others || []).map((o) => (
@@ -1421,6 +1451,12 @@ td.text-cell { white-space: pre-wrap; }
                   <span style={{ color: '#6B7280' }}>{o.indicator}</span>
                   <span style={{ fontWeight: 700, color: rateColor(o.rate) }}>{o.rate}%</span>
                   {o.wow_actual_delta != null && o.wow_actual_delta !== 0 && wow(o.wow_actual_delta, o.unit || '')}
+                </span>
+              ))}
+              {/* 跨月周：本部门分组的上月新增，小标识内嵌本行 */}
+              {mrk && (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name)).map(g => (
+                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 5, background: '#FFF7ED', border: '1px solid #FED7AA', fontSize: compact ? 10 : 11, color: '#9A3412' }}>
+                  {String(g.label).split('·').pop().trim()} {mLabel} +{g.inc}万
                 </span>
               ))}
             </div>
@@ -1550,6 +1586,29 @@ td.text-cell { white-space: pre-wrap; }
     const cps = business?.cps;
     if (!aso?.enabled && !cps?.enabled) return null;
 
+    // 跨月/跨季周：全月/全季数据以单行小字内嵌卡片，不新开区域；两者数据一致时合并只显一条
+    const mA = data.monthly_recap?.aso?.has_data ? data.monthly_recap.aso : null;
+    const qA = data.quarterly_recap?.aso?.has_data ? data.quarterly_recap.aso : null;
+    const mC = data.monthly_recap?.cps?.has_data ? data.monthly_recap.cps : null;
+    const qC = data.quarterly_recap?.cps?.has_data ? data.quarterly_recap.cps : null;
+    const mLabel = data.monthly_recap?.label || '上月';
+    const qLbl = data.quarterly_recap?.label || '上季';
+    const asoSame = mA && qA && qA.current?.optimized_keywords === mA.current?.optimized_keywords && qA.current?.t3_keywords === mA.current?.t3_keywords && qA.current?.total_cost === mA.current?.total_cost;
+    const cpsSame = mC && qC && qC.current?.actual_amount === mC.current?.actual_amount && qC.current?.actual_count === mC.current?.actual_count;
+    const recapLine = (label, text) => (
+      <div key={label} style={{ marginTop: 6, fontSize: compact ? 11 : 12, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 6, padding: '3px 8px', display: 'inline-block' }}>
+        <b>{label}</b>　{text}
+      </div>
+    );
+    const asoText = (a) => `优化词 ${a.current?.optimized_keywords || 0} · T3 ${a.current?.t3_keywords || 0} · 消耗 ¥${fmtMoney(a.current?.total_cost)}${a.delta?.t3_keywords ? `（T3 环比 ${a.delta.t3_keywords >= 0 ? '+' : ''}${a.delta.t3_keywords}）` : ''}`;
+    const cpsText = (c) => `实收 ¥${fmtMoney(c.current?.actual_amount)} · 签约 ${c.current?.actual_count || 0} 单 · 新签 ${c.current?.new_sign || 0} · 续费 ${c.current?.renewal || 0}${c.delta?.actual_amount ? `（实收环比 ${c.delta.actual_amount >= 0 ? '+' : '-'}¥${fmtMoney(Math.abs(c.delta.actual_amount))}）` : ''}`;
+    const asoRecapLines = asoSame
+      ? [recapLine(`${mLabel}全月/${qLbl}全季`, asoText(mA))]
+      : [mA && recapLine(`${mLabel}全月`, asoText(mA)), qA && recapLine(`${qLbl}全季`, asoText(qA))].filter(Boolean);
+    const cpsRecapLines = cpsSame
+      ? [recapLine(`${mLabel}全月/${qLbl}全季`, cpsText(mC))]
+      : [mC && recapLine(`${mLabel}全月`, cpsText(mC)), qC && recapLine(`${qLbl}全季`, cpsText(qC))].filter(Boolean);
+
     return (
       <div style={{ marginBottom: 22 }}>
         <SectionHeader
@@ -1583,6 +1642,7 @@ td.text-cell { white-space: pre-wrap; }
                         新到 T1：{aso.keyword_changes.new_t1.slice(0, 4).map(word => <Tag key={word} color="success" style={{ margin: '0 4px 4px 0' }}>{word}</Tag>)}
                       </div>
                     )}
+                    {asoRecapLines}
                   </>
                 ) : (
                   <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-3)', background: 'var(--bg-muted)', borderRadius: 10 }}>暂无可用于周报的 ASO 数据</div>
@@ -1616,6 +1676,7 @@ td.text-cell { white-space: pre-wrap; }
                           {cps.day_over_day.current_date} 对比 {cps.day_over_day.compare_date}：签约 {fmtSignedCount(cps.day_over_day.actual_count_delta)} 单，退款 {fmtSignedCount(cps.day_over_day.refund_count_delta)} 笔。
                         </div>
                       )}
+                      {cpsRecapLines}
                     </>
                 ) : (
                   <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-3)', background: 'var(--bg-muted)', borderRadius: 10 }}>暂无可用于周报的 CPS 投流数据</div>
@@ -1624,194 +1685,6 @@ td.text-cell { white-space: pre-wrap; }
             </Col>
           )}
         </Row>
-      </div>
-    );
-  };
-
-  // 红涨绿跌增量标记（增长=红/好，下降=绿）
-  const incTag = (v, unit = '万', compact) => {
-    if (v == null) return null;
-    const up = v >= 0;
-    return <span style={{ color: up ? '#DC2626' : '#16A34A', fontSize: compact ? 11 : 12 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
-  };
-  const recapRateColor = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
-
-  // 上月全月数据回顾（跨月/每月第一份周报时后端补充 monthly_recap）：核心结论 + 部门/分组 GMV 本月新增 + ASO/CPS 全月
-  const renderMonthlyRecap = (data, compact) => {
-    const m = data.monthly_recap;
-    if (!m) return null;
-    const aso = m.aso;
-    const cps = m.cps;
-    const asoShow = aso?.enabled && aso?.has_data;
-    const cpsShow = cps?.enabled && cps?.has_data;
-    const kpi = m.kpi;
-    const kpiShow = kpi?.has_data;
-    if (!asoShow && !cpsShow && !kpiShow) return null;
-    const cmpMonth = m.compare_period?.start ? `${parseInt(m.compare_period.start.slice(5, 7), 10)}月` : '上月';
-    return (
-      <div style={{ marginBottom: 22 }}>
-        <SectionHeader
-          title={`上月全月数据 · ${m.label}`}
-          subtitle={`${m.period?.start} ~ ${m.period?.end} · 环比 ${cmpMonth}（跨月周自动补充完整月度）`}
-          icon={<ScheduleOutlined style={{ color: '#3B5AFB' }} />}
-        />
-        {m.conclusion?.text && (
-          <div style={{ background: '#F0F4FF', border: '1px solid #C7D7FE', borderRadius: 8, padding: compact ? '10px 12px' : '12px 16px', margin: '0 0 12px 0', color: '#1E3A8A', lineHeight: 1.7, fontSize: compact ? 12 : 13 }}>
-            {m.conclusion.text}
-          </div>
-        )}
-        {kpiShow && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 8, marginBottom: (kpi.groups || []).length ? 8 : 0 }}>
-              <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 92 }}>部门 GMV 本月新增</span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                <span style={{ color: '#6B7280' }}>合计</span>
-                <span style={{ fontWeight: 700, color: '#111827' }}>+{kpi.total_gmv_inc}万</span>
-                {incTag(kpi.total_gmv_inc_mom, '万', compact)}
-              </span>
-              {(kpi.departments || []).map((d) => (
-                <span key={d.dept_id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                  <span style={{ color: '#6B7280' }}>{d.dept_name}</span>
-                  <span style={{ fontWeight: 700, color: '#111827' }}>+{d.gmv_inc}万</span>
-                  {incTag(d.gmv_inc_mom, '万', compact)}
-                </span>
-              ))}
-            </div>
-            {(kpi.groups || []).length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 8 }}>
-                <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>分组</span>
-                {kpi.groups.map((g) => (
-                  <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                    <span style={{ color: '#6B7280' }}>{g.label}</span>
-                    <span style={{ fontWeight: 700, color: '#111827' }}>+{g.inc}万</span>
-                    {incTag(g.inc_mom, '万', compact)}
-                  </span>
-                ))}
-              </div>
-            )}
-            {kpi.approximate && (
-              <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 6 }}>* 部门/分组 GMV 为周报快照差分近似值</div>
-            )}
-          </div>
-        )}
-        {(asoShow || cpsShow) && (
-        <Row gutter={[12, 12]}>
-          {asoShow && (
-            <Col xs={24} lg={12}>
-              <div className="surface-card-secondary" style={{ padding: compact ? 12 : 16, height: '100%' }}>
-                <SectionHeader title="ASO 优化 · 全月" subtitle={`环比 ${cmpMonth}`} icon={<TrophyOutlined style={{ color: '#3B5AFB' }} />} color="#111827" />
-                <Row gutter={[8, 8]}>
-                  <Col xs={12} sm={6}><MiniMetric label="优化词" value={aso.current?.optimized_keywords || 0} delta={aso.delta?.optimized_keywords} /></Col>
-                  <Col xs={12} sm={6}><MiniMetric label="T1 到榜" value={aso.current?.t1_keywords || 0} delta={aso.delta?.t1_keywords} color="#3B5AFB" /></Col>
-                  <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={aso.current?.t3_keywords || 0} delta={aso.delta?.t3_keywords} color="#16A34A" /></Col>
-                  <Col xs={12} sm={6}><MiniMetric label="消耗" value={`¥${fmtMoney(aso.current?.total_cost)}`} delta={aso.delta?.total_cost} /></Col>
-                </Row>
-              </div>
-            </Col>
-          )}
-          {cpsShow && (
-            <Col xs={24} lg={12}>
-              <div className="surface-card-secondary" style={{ padding: compact ? 12 : 16, height: '100%' }}>
-                <SectionHeader title="CPS 投流 · 全月" subtitle={`环比 ${cmpMonth}`} icon={<DollarOutlined style={{ color: '#16A34A' }} />} color="#111827" />
-                <Row gutter={[8, 8]}>
-                  <Col xs={12} sm={6}><MiniMetric label="实收" value={`¥${fmtMoney(cps.current?.actual_amount)}`} delta={cps.delta?.actual_amount} color="#16A34A" /></Col>
-                  <Col xs={12} sm={6}><MiniMetric label="签约" value={fmtCompact(cps.current?.actual_count)} suffix="单" delta={cps.delta?.actual_count} /></Col>
-                  <Col xs={12} sm={6}><MiniMetric label="新签" value={fmtCompact(cps.current?.new_sign)} suffix="单" delta={cps.delta?.new_sign} /></Col>
-                  <Col xs={12} sm={6}><MiniMetric label="续费" value={fmtCompact(cps.current?.renewal)} suffix="单" delta={cps.delta?.renewal} /></Col>
-                </Row>
-              </div>
-            </Col>
-          )}
-        </Row>
-        )}
-      </div>
-    );
-  };
-
-  // 季度全季数据回顾（跨季度/季末月第一份周报时后端补充 quarterly_recap）：核心结论 + 部门/分组完成率 + QoQ + ASO/CPS 全季
-  const renderQuarterlyRecap = (data, compact) => {
-    const q = data.quarterly_recap;
-    if (!q) return null;
-    const kpi = q.kpi;
-    const aso = q.aso;
-    const cps = q.cps;
-    const asoShow = aso?.enabled && aso?.has_data;
-    const cpsShow = cps?.enabled && cps?.has_data;
-    const kpiShow = kpi?.has_data;
-    if (!kpiShow && !asoShow && !cpsShow) return null;
-    const tg = kpi?.total_gmv || {};
-    return (
-      <div style={{ marginBottom: 22 }}>
-        <SectionHeader
-          title={`本季度回顾 · ${q.label}`}
-          subtitle={`${q.period?.start} ~ ${q.period?.end} · 环比 ${q.compare_quarter?.label}（跨季度周自动补充完整季度）`}
-          icon={<TrophyOutlined style={{ color: '#3B5AFB' }} />}
-        />
-        {q.conclusion?.text && (
-          <div style={{ background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 8, padding: compact ? '10px 12px' : '12px 16px', margin: '0 0 12px 0', color: '#9A3412', lineHeight: 1.7, fontSize: compact ? 12 : 13 }}>
-            {q.conclusion.text}
-          </div>
-        )}
-        {kpiShow && (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 92 }}>部门 GMV 合计</span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                <span style={{ fontWeight: 700, color: recapRateColor(tg.rate) }}>{tg.rate}%</span>
-                <span style={{ color: '#9CA3AF' }}>· {tg.actual}万</span>
-                {incTag(tg.wow_actual_delta, '万', compact)}
-              </span>
-              {(kpi.departments || []).map((d) => (
-                <span key={d.dept_id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                  <span style={{ color: '#6B7280' }}>{d.dept_name}</span>
-                  {d.gmv && <><span style={{ fontWeight: 700, color: recapRateColor(d.gmv.rate) }}>{d.gmv.rate}%</span><span style={{ color: '#9CA3AF' }}>· {d.gmv.actual}万</span>{incTag(d.gmv.wow_actual_delta, '万', compact)}</>}
-                </span>
-              ))}
-            </div>
-            {(kpi.groups || []).length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 8 }}>
-                <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>分组</span>
-                {kpi.groups.map((g) => (
-                  <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 5, background: '#fff', border: '1px solid #E5E7EB', fontSize: compact ? 11 : 12 }}>
-                    <span style={{ color: '#6B7280' }}>{g.label}</span>
-                    <span style={{ fontWeight: 700, color: recapRateColor(g.rate) }}>{g.rate}%</span>
-                    <span style={{ color: '#9CA3AF' }}>· {g.actual}万</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {(asoShow || cpsShow) && (
-          <Row gutter={[12, 12]}>
-            {asoShow && (
-              <Col xs={24} lg={12}>
-                <div className="surface-card-secondary" style={{ padding: compact ? 12 : 16, height: '100%' }}>
-                  <SectionHeader title="ASO 优化 · 全季" subtitle={`环比 ${q.compare_quarter?.label}`} icon={<TrophyOutlined style={{ color: '#3B5AFB' }} />} color="#111827" />
-                  <Row gutter={[8, 8]}>
-                    <Col xs={12} sm={6}><MiniMetric label="优化词" value={aso.current?.optimized_keywords || 0} delta={aso.delta?.optimized_keywords} /></Col>
-                    <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={aso.current?.t3_keywords || 0} delta={aso.delta?.t3_keywords} color="#16A34A" /></Col>
-                    <Col xs={12} sm={6}><MiniMetric label="总量" value={fmtCompact(aso.current?.total_volume)} delta={aso.delta?.total_volume} /></Col>
-                    <Col xs={12} sm={6}><MiniMetric label="消耗" value={`¥${fmtMoney(aso.current?.total_cost)}`} delta={aso.delta?.total_cost} /></Col>
-                  </Row>
-                </div>
-              </Col>
-            )}
-            {cpsShow && (
-              <Col xs={24} lg={12}>
-                <div className="surface-card-secondary" style={{ padding: compact ? 12 : 16, height: '100%' }}>
-                  <SectionHeader title="CPS 投流 · 全季" subtitle={`环比 ${q.compare_quarter?.label}`} icon={<DollarOutlined style={{ color: '#16A34A' }} />} color="#111827" />
-                  <Row gutter={[8, 8]}>
-                    <Col xs={12} sm={6}><MiniMetric label="实收" value={`¥${fmtMoney(cps.current?.actual_amount)}`} delta={cps.delta?.actual_amount} color="#16A34A" /></Col>
-                    <Col xs={12} sm={6}><MiniMetric label="签约" value={fmtCompact(cps.current?.actual_count)} suffix="单" delta={cps.delta?.actual_count} /></Col>
-                    <Col xs={12} sm={6}><MiniMetric label="新签" value={fmtCompact(cps.current?.new_sign)} suffix="单" delta={cps.delta?.new_sign} /></Col>
-                    <Col xs={12} sm={6}><MiniMetric label="续费" value={fmtCompact(cps.current?.renewal)} suffix="单" delta={cps.delta?.renewal} /></Col>
-                  </Row>
-                </div>
-              </Col>
-            )}
-          </Row>
-        )}
       </div>
     );
   };
@@ -1873,64 +1746,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {renderExecutiveMetrics(data, compact)}
 
-        {/* 关键变化 — 紧凑网格布局 */}
-        {Array.isArray(data.key_changes) && data.key_changes.length > 0 && (
-          <div style={{ marginBottom: 20 }}>
-            <SectionHeader
-              title="本周关键变化"
-              subtitle={`${data.key_changes.length} 条 · 红色优先处理`}
-              icon={<WarningOutlined style={{ color: '#F59E0B' }} />}
-            />
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-              gap: 6,
-            }}>
-              {data.key_changes.map((c, idx) => {
-                const dotMap = {
-                  risk: { label: '风险', color: '#DC2626', textColor: '#991B1B' },
-                  deviation: { label: '偏差', color: '#F59E0B', textColor: '#92400E' },
-                  progress: { label: '进展', color: '#16A34A', textColor: '#14532D' },
-                  achieved: { label: '达成', color: '#3B5AFB', textColor: '#1E3A8A' },
-                };
-                const cfg = dotMap[c.type] || { label: '事项', color: '#9CA3AF', textColor: '#111827' };
-                return (
-                  <div key={idx} style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: compact ? '4px 8px' : '6px 10px',
-                    borderRadius: 6,
-                    fontSize: compact ? 11 : 12,
-                    background: 'rgba(0,0,0,0.02)',
-                  }}>
-                    <Tooltip title={cfg.label}>
-                      <span style={{
-                        display: 'inline-block',
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background: cfg.color,
-                        flexShrink: 0,
-                      }} />
-                    </Tooltip>
-                    {editing && !compact ? (
-                      <Input value={c.text} onChange={e => updateEditField(['key_changes', idx, 'text'], e.target.value)} style={{ flex: 1, fontSize: 12 }} size="small" />
-                    ) : (
-                      <span style={{ color: cfg.textColor, fontWeight: 500, lineHeight: 1.4 }}>{c.text}</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
         {renderBusinessSummary(data, compact)}
-
-        {renderMonthlyRecap(data, compact)}
-
-        {renderQuarterlyRecap(data, compact)}
 
         {/* 摘要卡片行 */}
         <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
