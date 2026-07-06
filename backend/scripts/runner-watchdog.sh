@@ -27,8 +27,13 @@ if [ -f "${BACKEND_DIR}/.env" ]; then
   FEISHU_WEBHOOK_URL="$(grep -E '^FEISHU_WEBHOOK_URL=' "${BACKEND_DIR}/.env" | head -1 | cut -d= -f2- | tr -d '"'"'"'' | tr -d '\r')"
 fi
 
-# GitHub token（gh 存在 keyring）。cron 下若取不到，后续 API 失败 → fail-safe 跳过。
-GH_TOKEN_VAL="$(${GH_BIN} auth token 2>/dev/null || true)"
+# GitHub token：优先 backend/.env 的 RUNNER_WATCHDOG_GH_TOKEN（cron 可读），
+# 兜底 gh keyring（交互 shell 可用，cron 下 Keychain 不可达会拿不到）。
+GH_TOKEN_VAL=""
+if [ -f "${BACKEND_DIR}/.env" ]; then
+  GH_TOKEN_VAL="$(grep -E '^RUNNER_WATCHDOG_GH_TOKEN=' "${BACKEND_DIR}/.env" | head -1 | cut -d= -f2- | tr -d '"'"'"'' | tr -d '\r')"
+fi
+[ -z "${GH_TOKEN_VAL}" ] && GH_TOKEN_VAL="$(${GH_BIN} auth token 2>/dev/null || true)"
 
 # 监控清单：repo|runnerName|launchdLabel|listenerDir
 RUNNERS=(
@@ -50,7 +55,8 @@ get_status() {
   # 输出 runner 的 GitHub 侧 status(online/offline)；任何失败输出空串
   local repo="$1" name="$2"
   [ -z "${GH_TOKEN_VAL}" ] && { echo ""; return 0; }
-  curl -s --noproxy '*' --max-time 10 \
+  # -L：仓库改名后 API 返回 301，需跟随重定向（chinabridge 踩过）
+  curl -sL --noproxy '*' --max-time 10 \
     -H "Authorization: Bearer ${GH_TOKEN_VAL}" -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/${repo}/actions/runners" 2>/dev/null \
   | python3 -c '

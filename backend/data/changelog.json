@@ -1,6 +1,23 @@
 {
-  "latestVersion": "1.27.0",
+  "latestVersion": "1.27.1",
   "releases": [
+    {
+      "version": "1.27.1",
+      "date": "2026-07-06",
+      "title": "上线复查修正：runner 看门狗修复 + 测试脚本",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "运维·看门狗",
+          "desc": "runner 看门狗在 cron 环境下取不到 GitHub token（keyring 不可达）导致失明——改为优先从 backend/.env 读 RUNNER_WATCHDOG_GH_TOKEN；仓库改名后 API 301 重定向导致个别 runner 状态未知——curl 加 -L 跟随。现 4 个 runner 在 cron 环境下均可正常探活。"
+        },
+        {
+          "type": "fix",
+          "module": "开发·测试",
+          "desc": "npm test 显式设 NODE_ENV=test，避免被 v1.27.0 强化后的默认密钥启动拦截误伤（生产不受影响）。"
+        }
+      ]
+    },
     {
       "version": "1.27.0",
       "date": "2026-07-06",
