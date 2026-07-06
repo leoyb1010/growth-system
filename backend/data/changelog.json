@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.25.0",
+  "latestVersion": "1.25.1",
   "releases": [
+    {
+      "version": "1.25.1",
+      "date": "2026-07-04",
+      "title": "热修：周报生成点击后报错(moment is not defined)",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "周报",
+          "desc": "修复上月全月数据板块因误用未引入的日期库导致「点击生成周报后白屏/报错 moment is not defined」的问题。"
+        }
+      ]
+    },
     {
       "version": "1.25.0",
       "date": "2026-07-04",

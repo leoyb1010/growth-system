@@ -1540,7 +1540,7 @@ td.text-cell { white-space: pre-wrap; }
     const asoShow = aso?.enabled && aso?.has_data;
     const cpsShow = cps?.enabled && cps?.has_data;
     if (!asoShow && !cpsShow) return null;
-    const cmpMonth = m.compare_period?.start ? moment(m.compare_period.start).format('M月') : '上月';
+    const cmpMonth = m.compare_period?.start ? `${parseInt(m.compare_period.start.slice(5, 7), 10)}月` : '上月';
     return (
       <div style={{ marginBottom: 22 }}>
         <SectionHeader
