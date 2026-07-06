@@ -166,7 +166,7 @@ function generateDeptRuleConclusion(deptSummary, riskList = [], projectProgress 
   const tg = deptSummary.total_gmv;
   if (tg && tg.actual) {
     let s = `本周部门 GMV 合计 ${tg.actual} 万`;
-    if (tg.wow_actual_delta != null) s += `，较上周${tg.wow_actual_delta >= 0 ? '增加' : '减少'} ${Math.abs(tg.wow_actual_delta)} 万`;
+    if (tg.wow_actual_delta) s += `，较上周${tg.wow_actual_delta > 0 ? '增加' : '减少'} ${Math.abs(tg.wow_actual_delta)} 万`;
     parts.push(s + '。');
   }
   const behind = [];
