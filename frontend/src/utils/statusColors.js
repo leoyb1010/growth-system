@@ -24,17 +24,17 @@ export const getProgressColor = (pct) => {
   return '#DC2626';
 };
 
-// 完成率颜色（基于时间进度对比）
+// 完成率颜色（基于时间进度对比）—— 中国惯例 红达标/绿未达标：达标(好)=红，接近=橙，落后=绿
 export const getCompletionColor = (rate, timeProgress) => {
   if (timeProgress !== undefined && timeProgress !== null) {
-    if (rate >= timeProgress + 5) return '#16A34A';
+    if (rate >= timeProgress + 5) return '#DC2626';
     if (rate >= timeProgress - 5) return '#F59E0B';
-    return '#DC2626';
+    return '#16A34A';
   }
   // 降级：无时间进度时用硬阈值
-  if (rate >= 90) return '#16A34A';
+  if (rate >= 90) return '#DC2626';
   if (rate >= 60) return '#F59E0B';
-  return '#DC2626';
+  return '#16A34A';
 };
 
 // 优先级颜色

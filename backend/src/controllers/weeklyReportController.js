@@ -508,6 +508,34 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
     };
   }
 
+  // 过滤月度回顾 KPI（部门/分组 GMV 增量）：仅保留本部门，重算合计，避免向部门用户泄漏其它部门数据
+  if (filtered.monthly_recap && filtered.monthly_recap.kpi && filtered.monthly_recap.kpi.has_data) {
+    const mk = filtered.monthly_recap.kpi;
+    const depts = (mk.departments || []).filter(d => d.dept_id === deptId || d.dept_name === deptName);
+    const groups = (mk.groups || []).filter(g => deptName && g.label && g.label.includes(deptName));
+    const ti = depts.reduce((s, d) => s + (d.gmv_inc || 0), 0);
+    filtered.monthly_recap = {
+      ...filtered.monthly_recap,
+      kpi: { ...mk, departments: depts, groups, total_gmv_inc: Math.round(ti * 10) / 10, total_gmv_inc_mom: null },
+    };
+  }
+
+  // 过滤季度回顾 KPI：仅保留本部门，重算 GMV 合计
+  if (filtered.quarterly_recap && filtered.quarterly_recap.kpi && filtered.quarterly_recap.kpi.has_data) {
+    const qk = filtered.quarterly_recap.kpi;
+    const depts = (qk.departments || []).filter(d => d.dept_id === deptId || d.dept_name === deptName);
+    const groups = (qk.groups || []).filter(g => deptName && g.label && g.label.includes(deptName));
+    const ta = depts.reduce((s, d) => s + (d.gmv ? (d.gmv.actual || 0) : 0), 0);
+    const tt = depts.reduce((s, d) => s + (d.gmv ? (d.gmv.target || 0) : 0), 0);
+    filtered.quarterly_recap = {
+      ...filtered.quarterly_recap,
+      kpi: {
+        ...qk, departments: depts, groups,
+        total_gmv: { actual: Math.round(ta), target: Math.round(tt), rate: tt > 0 ? Math.round((ta / tt) * 100) : 0, wow_actual_delta: null },
+      },
+    };
+  }
+
   // 过滤项目进展
   if (filtered.project_progress) {
     filtered.project_progress = filtered.project_progress.filter(p =>

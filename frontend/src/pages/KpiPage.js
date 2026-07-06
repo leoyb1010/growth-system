@@ -118,17 +118,18 @@ function KpiPage() {
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
 
+  // 完成率达成配色（中国惯例 红达标/绿未达标）：达标(好)=红，接近=黄，落后=绿
   const getCompletionColor = (rate, timeProgress) => {
     if (timeProgress !== undefined && timeProgress !== null) {
       // 基于时间进度判断颜色
-      if (rate >= timeProgress + 5) return '#52c41a';
+      if (rate >= timeProgress + 5) return '#f5222d';
       if (rate >= timeProgress - 5) return '#faad14';
-      return '#ff4d4f';
+      return '#52c41a';
     }
     // 降级：无时间进度时用硬阈值
-    if (rate >= 90) return '#52c41a';
+    if (rate >= 90) return '#f5222d';
     if (rate >= 60) return '#faad14';
-    return '#ff4d4f';
+    return '#52c41a';
   };
 
   // 按部门和指标分组
@@ -394,8 +395,8 @@ function KpiPage() {
                             borderRadius: 4,
                             flexShrink: 0,
                             lineHeight: '18px',
-                            background: (item.progress_status || 'error') === 'success' ? '#f6ffed' : (item.progress_status || 'error') === 'warning' ? '#fffbe6' : '#fff2f0',
-                            color: (item.progress_status || 'error') === 'success' ? '#52c41a' : (item.progress_status || 'error') === 'warning' ? '#faad14' : '#ff4d4f',
+                            background: (item.progress_status || 'error') === 'success' ? '#fff2f0' : (item.progress_status || 'error') === 'warning' ? '#fffbe6' : '#f6ffed',
+                            color: (item.progress_status || 'error') === 'success' ? '#f5222d' : (item.progress_status || 'error') === 'warning' ? '#faad14' : '#52c41a',
                           }}>
                             {item.progress_label || (item.completion_rate >= 90 ? '达标' : item.completion_rate >= 60 ? '追赶' : '落后')}
                           </span>

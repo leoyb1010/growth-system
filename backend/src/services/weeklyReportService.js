@@ -420,9 +420,147 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
  * @param {Date} weekStart - 本周开始日期
  * @param {Date} weekEnd - 本周结束日期
  */
+// ===== 月度/季度 KPI 重建辅助 =====
+// KPI 是「季度累计」值(Kpi 表按 quarter 存)，无按月存储。月度部门/分组 GMV 由「周报快照差分」重建：
+// 某月增量 = 月末快照累计 − 月初(上月末)快照累计；仅当两快照同季度才差分，跨季度(即该月为季首月)则用月末累计本身。
+
+function quarterOf(dateStr) {
+  const m = moment(dateStr);
+  return { q: `Q${m.quarter()}`, qNum: m.quarter(), year: m.year() };
+}
+
+// 快照行归一 key：dept_id + 归一化指标名（容忍口径改名）。
+function snapKey(row) {
+  return `${row.dept_id}|${normIndicator(row.indicator)}`;
+}
+
+// 取指定日期界内最近一份周报快照的 kpi_summary（按 scope 过滤），返回 {week_end, quarter, year, rows} 或 null。
+async function loadReportKpiSnapshot(cutoffDateStr, inclusive, scopePred) {
+  try {
+    const where = { week_end: inclusive ? { [Op.lte]: cutoffDateStr } : { [Op.lt]: cutoffDateStr } };
+    const rep = await WeeklyReport.findOne({ where, order: [['week_end', 'DESC'], ['generated_at', 'DESC']] });
+    if (!rep || !rep.content_json || !Array.isArray(rep.content_json.kpi_summary)) return null;
+    const rows = rep.content_json.kpi_summary.filter(scopePred);
+    const qi = quarterOf(rep.week_end);
+    return { week_end: rep.week_end, quarter: qi.q, year: qi.year, rows };
+  } catch (e) {
+    console.error('读取周报快照失败:', e.message);
+    return null;
+  }
+}
+
+// 构造「较早快照 → 较晚快照」的增量 Map(key → {dept_id,dept_name,indicator,unit,inc})。跨季度(sameQuarter=false)时增量=较晚累计本身。去利润。
+function buildIncrementMap(laterRows, earlierRows, sameQuarter) {
+  const earlier = new Map();
+  if (sameQuarter && Array.isArray(earlierRows)) earlierRows.forEach(r => earlier.set(snapKey(r), Number(r.actual) || 0));
+  const out = new Map();
+  (laterRows || []).forEach(r => {
+    if (String(r.indicator).includes('利润')) return; // 净利润：推算值，剔除
+    out.set(snapKey(r), {
+      dept_id: r.dept_id,
+      dept_name: r.dept_name,
+      indicator: r.indicator,
+      unit: r.unit,
+      inc: round((Number(r.actual) || 0) - (sameQuarter ? (earlier.get(snapKey(r)) || 0) : 0), 1),
+    });
+  });
+  return out;
+}
+
+// 从增量 Map 汇出各部门 GMV 增量（汇总行 GMV 优先，缺失则由拆分行求和兜底）。
+function deptGmvIncrements(incMap) {
+  const byDept = new Map();
+  for (const v of incMap.values()) {
+    if (v.indicator !== 'GMV' && !isGmvSplitIndicator(v.indicator)) continue;
+    if (!byDept.has(v.dept_id)) byDept.set(v.dept_id, { dept_id: v.dept_id, dept_name: v.dept_name, rollup: null, split: 0 });
+    const d = byDept.get(v.dept_id);
+    if (v.indicator === 'GMV') d.rollup = (d.rollup || 0) + v.inc;
+    else d.split += v.inc;
+  }
+  const res = new Map();
+  for (const [id, d] of byDept) res.set(id, { dept_id: id, dept_name: d.dept_name, gmv_inc: round(d.rollup != null ? d.rollup : d.split, 1) });
+  return res;
+}
+
+// 月度 KPI 回顾：部门 GMV 本月新增 + 环比上月新增 + 分组(拆分行)明细。基于周报快照差分。
+async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
+  const scopePred = scope.pred;
+  const mStart = moment(recapMonthMoment).startOf('month').format('YYYY-MM-DD');
+  const pmStart = moment(recapMonthMoment).subtract(1, 'month').startOf('month').format('YYYY-MM-DD');
+  const mEnd = moment(recapMonthMoment).endOf('month').format('YYYY-MM-DD');
+
+  // 三份快照：本月末(≤mEnd)、上月末(<mStart)、上上月末(<pmStart)
+  const [endSnap, startSnap, prevStartSnap] = await Promise.all([
+    loadReportKpiSnapshot(mEnd, true, scopePred),
+    loadReportKpiSnapshot(mStart, false, scopePred),
+    loadReportKpiSnapshot(pmStart, false, scopePred),
+  ]);
+
+  if (!endSnap || !endSnap.rows.length) {
+    return { has_data: false, reason: '缺少本月末周报快照，无法重建月度业务数据' };
+  }
+
+  const sameQ = (a, b) => !!(a && b && a.quarter === b.quarter && a.year === b.year);
+  const thisMap = buildIncrementMap(endSnap.rows, startSnap ? startSnap.rows : null, sameQ(endSnap, startSnap));
+  const lastMap = (startSnap && prevStartSnap)
+    ? buildIncrementMap(startSnap.rows, prevStartSnap.rows, sameQ(startSnap, prevStartSnap))
+    : null;
+
+  const thisDept = deptGmvIncrements(thisMap);
+  const lastDept = lastMap ? deptGmvIncrements(lastMap) : null;
+
+  const departments = [...thisDept.values()].map(d => {
+    const prev = lastDept ? lastDept.get(d.dept_id) : null;
+    return { dept_id: d.dept_id, dept_name: d.dept_name, gmv_inc: d.gmv_inc, gmv_inc_mom: prev ? round(d.gmv_inc - prev.gmv_inc, 1) : null };
+  }).sort((a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99));
+
+  const totalInc = round(departments.reduce((s, d) => s + (d.gmv_inc || 0), 0), 1);
+  const totalIncMom = (lastDept && departments.every(d => d.gmv_inc_mom != null))
+    ? round(departments.reduce((s, d) => s + (d.gmv_inc_mom || 0), 0), 1) : null;
+
+  // 分组明细：GMV 拆分行(私域/学习会员等)本月新增 + 环比
+  const groups = [];
+  for (const v of thisMap.values()) {
+    if (!isGmvSplitIndicator(v.indicator)) continue;
+    const prev = lastMap ? lastMap.get(snapKey(v)) : null;
+    groups.push({ label: `${v.dept_name} · ${v.indicator}`, inc: v.inc, inc_mom: prev ? round(v.inc - prev.inc, 1) : null });
+  }
+
+  return {
+    has_data: true,
+    approximate: true, // 基于周报快照差分，为近似值
+    total_gmv_inc: totalInc,
+    total_gmv_inc_mom: totalIncMom,
+    departments,
+    groups,
+    snapshot_dates: { month_end: endSnap.week_end, month_start: startSnap ? startSnap.week_end : null },
+  };
+}
+
+// 月度规则结论（无 LLM，去净利润）。
+function generateMonthlyRuleConclusion(label, kpiRecap, aso, cps) {
+  const parts = [];
+  if (kpiRecap && kpiRecap.has_data) {
+    let s = `${label}部门 GMV 合计新增 ${kpiRecap.total_gmv_inc} 万`;
+    if (kpiRecap.total_gmv_inc_mom != null) s += `，环比上月${kpiRecap.total_gmv_inc_mom >= 0 ? '增加' : '减少'} ${Math.abs(kpiRecap.total_gmv_inc_mom)} 万`;
+    const deptSeg = (kpiRecap.departments || []).filter(d => d.gmv_inc).map(d => `${d.dept_name} +${d.gmv_inc} 万`);
+    if (deptSeg.length) s += `（${deptSeg.join('、')}）`;
+    parts.push(s + '。');
+  }
+  if (aso && aso.has_data && aso.delta && Math.abs(aso.delta.t3_keywords || 0) > 0) {
+    parts.push(`ASO 到榜 T3 关键词较上月${aso.delta.t3_keywords >= 0 ? '增加' : '减少'} ${Math.abs(aso.delta.t3_keywords)} 个。`);
+  }
+  if (cps && cps.has_data && cps.delta && Math.abs(cps.delta.actual_amount || 0) > 0) {
+    parts.push(`CPS 投流实收较上月${cps.delta.actual_amount >= 0 ? '增加' : '减少'} ${Math.abs(Math.round(cps.delta.actual_amount))} 元。`);
+  }
+  if (!parts.length) parts.push(`${label}暂无可对比的完整月度业务数据。`);
+  if (kpiRecap && kpiRecap.approximate) parts.push('（部门/分组 GMV 为周报快照差分近似值）');
+  return parts.join('');
+}
+
 // 上月全月数据回顾（跨月/每月第一份周报时补充）：整月 ASO/CPS + 月环比(对上上月)。
 // 只放数据、不含工作小结；数据缺失如实标注 has_data=false，不假装完整。
-async function buildMonthlyRecap(recapMonthMoment, options = {}) {
+async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
   const mStart = moment(recapMonthMoment).startOf('month').format('YYYY-MM-DD');
   const mEnd = moment(recapMonthMoment).endOf('month').format('YYYY-MM-DD');
   const pmStart = moment(recapMonthMoment).subtract(1, 'month').startOf('month').format('YYYY-MM-DD');
@@ -492,7 +630,175 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}) {
     recap.cps = { enabled: false, has_data: false };
   }
 
+  // 部门/分组 GMV 月度数据（周报快照差分重建）+ 月度核心结论（规则版，无 LLM）
+  if (scope) {
+    recap.kpi = await buildMonthlyKpiRecap(recapMonthMoment, scope);
+  } else {
+    recap.kpi = { has_data: false, reason: '无部门范围上下文' };
+  }
+  recap.conclusion = {
+    text: generateMonthlyRuleConclusion(recap.label, recap.kpi, recap.aso, recap.cps),
+    source: 'rule',
+  };
+
   return recap;
+}
+
+// 判定本周报是否触发「季度回顾」：即所回顾的自然月是某季度的末月(3/6/9/12月)，则该季度刚完整结束。
+// 返回 {quarter,qNum,year, start,end, prevQuarter,prevYear, prevStart,prevEnd, label} 或 null。
+function resolveRecapQuarter(recapMonthMoment) {
+  if (!recapMonthMoment) return null;
+  const m = moment(recapMonthMoment);
+  const monthIdx = m.month(); // 0-based：2/5/8/11 = Mar/Jun/Sep/Dec
+  if (![2, 5, 8, 11].includes(monthIdx)) return null;
+  const qNum = m.quarter();
+  const year = m.year();
+  const qStartM = moment(m).startOf('quarter');
+  const qEndM = moment(m).endOf('quarter');
+  const pqStartM = moment(qStartM).subtract(1, 'quarter').startOf('quarter');
+  const pqEndM = moment(qStartM).subtract(1, 'day');
+  return {
+    quarter: `Q${qNum}`, qNum, year,
+    label: `Q${qNum}`,
+    start: qStartM.format('YYYY-MM-DD'), end: qEndM.format('YYYY-MM-DD'),
+    prevQuarter: `Q${pqStartM.quarter()}`, prevYear: pqStartM.year(),
+    prevStart: pqStartM.format('YYYY-MM-DD'), prevEnd: pqEndM.format('YYYY-MM-DD'),
+  };
+}
+
+// 季度全季数据回顾（跨季度/季末月的第一份周报时补充）。
+// 部门/分组 KPI 直接查 Kpi 历史季度行(季末即最终累计，口径干净)；QoQ 对上一季度；ASO/CPS 全季 + 季环比。去净利润。
+async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
+  const recap = {
+    quarter: qInfo.quarter, label: qInfo.label, year: qInfo.year,
+    period: { start: qInfo.start, end: qInfo.end },
+    compare_quarter: { label: qInfo.prevQuarter, year: qInfo.prevYear, start: qInfo.prevStart, end: qInfo.prevEnd },
+  };
+
+  // 1) 部门/分组 KPI —— 直接查 Kpi 表(本季 + 上季)，复用 buildDeptKpiSummary(时间进度=100，季末口径)。
+  try {
+    const where = { quarter: qInfo.quarter, year: qInfo.year };
+    const prevWhere = { quarter: qInfo.prevQuarter, year: qInfo.prevYear };
+    if (scope && scope.deptFilter) { where.dept_id = scope.deptFilter; prevWhere.dept_id = scope.deptFilter; }
+    else if (scope && scope.excludeDeptIds && scope.excludeDeptIds.length) {
+      where.dept_id = { [Op.notIn]: scope.excludeDeptIds };
+      prevWhere.dept_id = { [Op.notIn]: scope.excludeDeptIds };
+    }
+    const [curKpis, prevKpis] = await Promise.all([Kpi.findAll({ where }), Kpi.findAll({ where: prevWhere })]);
+    const toSummary = (rows) => rows.map(kpi => ({
+      dept_id: kpi.dept_id,
+      dept_name: (options.deptMap && options.deptMap[kpi.dept_id]) || '未知部门',
+      indicator: kpi.indicator_name,
+      target: fmtNum(kpi.target, kpi.unit),
+      actual: fmtNum(kpi.actual, kpi.unit),
+      completion_rate: kpi.target > 0 ? Math.round((kpi.actual / kpi.target) * 100) : 0,
+      unit: displayUnit(kpi.unit),
+    }));
+    const curSummary = toSummary(curKpis);
+    const prevSummary = toSummary(prevKpis);
+    // 季末视角：时间进度=100，wow_* 实为 QoQ(本季−上季)
+    const deptSummary = buildDeptKpiSummary(curSummary, prevSummary, 100);
+    // 分组明细：各组 GMV(汇总行 + 拆分行)完成率
+    const groups = curSummary
+      .filter(k => k.indicator === 'GMV' || isGmvSplitIndicator(k.indicator))
+      .map(k => ({ label: `${k.dept_name} · ${k.indicator}`, actual: k.actual, target: k.target, rate: k.completion_rate, unit: k.unit }));
+    recap.kpi = {
+      has_data: curSummary.length > 0,
+      total_gmv: deptSummary.total_gmv,     // {actual,target,rate,wow_actual_delta(=QoQ)}
+      departments: deptSummary.departments, // 含 gmv{...status} + others
+      groups,
+    };
+  } catch (err) {
+    console.error('季度回顾 KPI 聚合失败:', err.message);
+    recap.kpi = { has_data: false, error: '季度 KPI 读取失败' };
+  }
+
+  // 2) ASO 全季 + 季环比
+  if (options.includeAso) {
+    try {
+      const [cur, prev] = await Promise.all([
+        asoDashboardService.getDashboard({ start_date: qInfo.start, end_date: qInfo.end }),
+        asoDashboardService.getDashboard({ start_date: qInfo.prevStart, end_date: qInfo.prevEnd }),
+      ]);
+      const current = normalizeAsoSummary(cur);
+      const compare = normalizeAsoSummary(prev);
+      recap.aso = {
+        enabled: true,
+        has_data: current.optimized_keywords > 0 || current.total_volume > 0 || (Array.isArray(cur?.trend) && cur.trend.length > 0),
+        current, compare,
+        delta: {
+          optimized_keywords: deltaValue(current.optimized_keywords, compare.optimized_keywords),
+          t3_keywords: deltaValue(current.t3_keywords, compare.t3_keywords),
+          total_volume: deltaValue(current.total_volume, compare.total_volume),
+          total_cost: deltaValue(current.total_cost, compare.total_cost, 2),
+          t3_rate_pt: deltaRate(current.t3_rate, compare.t3_rate),
+        },
+      };
+    } catch (err) {
+      console.error('季度回顾 ASO 聚合失败:', err.message);
+      recap.aso = { enabled: true, has_data: false, error: 'ASO 季度数据读取失败' };
+    }
+  } else {
+    recap.aso = { enabled: false, has_data: false };
+  }
+
+  // 3) CPS 全季 + 季环比
+  if (options.includeCps) {
+    try {
+      const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
+      const [cur, prev] = await Promise.all([
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: qInfo.start, end_date: qInfo.end, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: qInfo.prevStart, end_date: qInfo.prevEnd, granularity: 'day' }),
+      ]);
+      const current = normalizeCpsSummary(cur);
+      const compare = normalizeCpsSummary(prev);
+      recap.cps = {
+        enabled: true,
+        has_data: current.actual_amount > 0 || current.actual_count > 0,
+        current, compare,
+        delta: {
+          actual_amount: deltaValue(current.actual_amount, compare.actual_amount, 2),
+          actual_count: deltaValue(current.actual_count, compare.actual_count),
+          new_sign: deltaValue(current.new_sign, compare.new_sign),
+          renewal: deltaValue(current.renewal, compare.renewal),
+          refund_count: deltaValue(current.refund_count, compare.refund_count),
+        },
+      };
+    } catch (err) {
+      console.error('季度回顾 CPS 聚合失败:', err.message);
+      recap.cps = { enabled: true, has_data: false, error: 'CPS 季度数据读取失败' };
+    }
+  } else {
+    recap.cps = { enabled: false, has_data: false };
+  }
+
+  recap.conclusion = { text: generateQuarterlyRuleConclusion(recap), source: 'rule' };
+  return recap;
+}
+
+// 季度规则结论（无 LLM，去净利润）。
+function generateQuarterlyRuleConclusion(recap) {
+  const parts = [];
+  const kpi = recap.kpi;
+  if (kpi && kpi.has_data && kpi.total_gmv && (kpi.total_gmv.actual || kpi.total_gmv.target)) {
+    const tg = kpi.total_gmv;
+    let s = `${recap.label} 部门 GMV 合计 ${tg.actual} 万（完成率 ${tg.rate}%`;
+    if (tg.wow_actual_delta != null) s += `，环比上季度${tg.wow_actual_delta >= 0 ? '增加' : '减少'} ${Math.abs(tg.wow_actual_delta)} 万`;
+    s += '）';
+    const deptSeg = (kpi.departments || []).filter(d => d.gmv).map(d => `${d.dept_name} ${d.gmv.actual}万/${d.gmv.rate}%`);
+    if (deptSeg.length) s += `。${deptSeg.join('、')}`;
+    parts.push(s + '。');
+    const behind = (kpi.departments || []).filter(d => d.gmv && d.gmv.status === 'behind').map(d => d.dept_name);
+    if (behind.length) parts.push(`未达季度目标：${behind.join('、')}。`);
+  }
+  if (recap.aso && recap.aso.has_data && recap.aso.delta && Math.abs(recap.aso.delta.t3_keywords || 0) > 0) {
+    parts.push(`ASO 全季到榜 T3 关键词较上季${recap.aso.delta.t3_keywords >= 0 ? '增加' : '减少'} ${Math.abs(recap.aso.delta.t3_keywords)} 个。`);
+  }
+  if (recap.cps && recap.cps.has_data && recap.cps.delta && Math.abs(recap.cps.delta.actual_amount || 0) > 0) {
+    parts.push(`CPS 全季投流实收较上季${recap.cps.delta.actual_amount >= 0 ? '增加' : '减少'} ${Math.abs(Math.round(recap.cps.delta.actual_amount))} 元。`);
+  }
+  if (!parts.length) parts.push(`${recap.label} 暂无可对比的完整季度业务数据。`);
+  return parts.join('');
 }
 
 // 判定本周报是否为"某自然月结束后的第一份周报"，是则返回该刚结束的自然月(moment)，否则 null。
@@ -830,9 +1136,18 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
 
   const businessSummary = await buildBusinessSummary(weekStartStr, weekEndStr, options);
 
-  // 跨月/每月第一份周报：补充上个自然月的全月数据回顾(ASO/CPS + 月环比)，避免跨月当周月度数据不完整。
+  // 跨月/每月第一份周报：补充上个自然月的全月数据回顾(部门/分组 GMV + 月度结论 + ASO/CPS + 月环比)，避免跨月当周月度数据不完整。
+  // 季末月(3/6/9/12)的第一份周报：再补一份整季度回顾(部门/分组完成率 + 季度结论 + QoQ + ASO/CPS 全季)。
+  const excludeSet = new Set(excludeDeptIds);
+  const recapScope = {
+    deptFilter,
+    excludeDeptIds,
+    pred: (row) => (!deptFilter || row.dept_id === deptFilter) && !excludeSet.has(row.dept_id),
+  };
   const recapMonthMoment = resolveRecapMonth(weekEndStr);
-  const monthlyRecap = recapMonthMoment ? await buildMonthlyRecap(recapMonthMoment, options) : null;
+  const monthlyRecap = recapMonthMoment ? await buildMonthlyRecap(recapMonthMoment, options, recapScope) : null;
+  const quarterInfo = resolveRecapQuarter(recapMonthMoment);
+  const quarterlyRecap = quarterInfo ? await buildQuarterlyRecap(quarterInfo, { ...options, deptMap }, recapScope) : null;
 
   // 本周结论：AI 经营视角草稿（部门口径、无净利润），LLM 不可用时降级规则版。
   const aiConclusion = await generateAIConclusion(kpiDeptSummary, projectProgress, riskList, businessSummary);
@@ -871,6 +1186,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     aso_summary: businessSummary.aso,
     cps_summary: businessSummary.cps,
     monthly_recap: monthlyRecap,
+    quarterly_recap: quarterlyRecap,
   };
 }
 

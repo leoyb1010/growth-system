@@ -102,7 +102,7 @@ function buildReportHtml(content, assets = null) {
     next_week_key_work, next_week_focus, new_achievements,
     week_conclusion, key_changes, management_comment,
     week_start, week_end, generated_at,
-    business_summary, aso_summary, cps_summary, monthly_recap
+    business_summary, aso_summary, cps_summary, monthly_recap, quarterly_recap
   } = content;
 
   // 插图：{ byProject: { [projectId]: [{dataUrl, caption}] }, cover: [...] }
@@ -243,9 +243,9 @@ function buildReportHtml(content, assets = null) {
   let deptMetricsHtml = '';
   const deptSum = content.kpi_dept_summary;
   if (deptSum && Array.isArray(deptSum.departments) && deptSum.departments.length) {
-    const rc = (r) => (r >= 90 ? '#16A34A' : r >= 60 ? '#F59E0B' : '#DC2626');
+    const rc = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A'); // 红达标/绿未达标
     const pill = 'display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px';
-    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#16A34A' : '#DC2626'};font-size:11px">${v >= 0 ? '▲+' : '▼'}${v}${unit || ''}</span>`;
+    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#DC2626' : '#16A34A'};font-size:11px">${v >= 0 ? '▲+' : '▼'}${v}${unit || ''}</span>`;
     const t = deptSum.total_gmv || {};
     deptMetricsHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">`;
     deptMetricsHtml += `<span style="${pill}"><span style="color:#6B7280">部门 GMV 合计</span><span style="font-weight:700;color:${rc(t.rate)}">${escapeHtml(t.rate ?? 0)}%</span><span style="color:#9CA3AF">· ${escapeHtml(t.actual ?? 0)}万</span>${wowTag(t.wow_actual_delta, '万')}</span>`;
@@ -263,12 +263,12 @@ function buildReportHtml(content, assets = null) {
   } else if (grouped && (grouped.row2?.length || grouped.row3?.length)) {
     deptMetricsHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:rgba(0,0,0,0.02);border-radius:8px;margin-bottom:16px">`;
     (grouped.row2 || []).forEach(k => {
-      const color = k.completion_rate >= 90 ? '#16A34A' : k.completion_rate >= 60 ? '#F59E0B' : '#DC2626';
+      const color = k.completion_rate >= 90 ? '#DC2626' : k.completion_rate >= 60 ? '#F59E0B' : '#16A34A';
       const shortLabel = (k.label || '').replace(' GMV', '');
       deptMetricsHtml += `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px"><span style="color:#6B7280">${escapeHtml(shortLabel)}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
     });
     (grouped.row3 || []).forEach(k => {
-      const color = k.completion_rate >= 90 ? '#16A34A' : k.completion_rate >= 60 ? '#F59E0B' : '#DC2626';
+      const color = k.completion_rate >= 90 ? '#DC2626' : k.completion_rate >= 60 ? '#F59E0B' : '#16A34A';
       deptMetricsHtml += `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px"><span style="color:#6B7280">${escapeHtml(k.label || '-')}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
     });
     deptMetricsHtml += `</div>`;
@@ -276,7 +276,7 @@ function buildReportHtml(content, assets = null) {
     // 兜底：旧数据
     deptMetricsHtml = `<div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:rgba(0,0,0,0.02);border-radius:8px;margin-bottom:16px">`;
     kpi_summary.forEach(k => {
-      const color = k.completion_rate >= 90 ? '#16A34A' : k.completion_rate >= 60 ? '#F59E0B' : '#DC2626';
+      const color = k.completion_rate >= 90 ? '#DC2626' : k.completion_rate >= 60 ? '#F59E0B' : '#16A34A';
       deptMetricsHtml += `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px"><span style="color:#6B7280">${escapeHtml(k.dept_name || '-')}·${escapeHtml(k.indicator || '-')}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
     });
     deptMetricsHtml += `</div>`;
@@ -397,17 +397,36 @@ function buildReportHtml(content, assets = null) {
     businessHtml += `</div></div>`;
   }
 
-  // 上月全月数据回顾（跨月/每月第一份周报时后端补充）
+  // 上月全月数据回顾（跨月/每月第一份周报时后端补充）：核心结论 + 部门/分组 GMV 本月新增 + ASO/CPS 全月
+  const recapPill = 'display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px';
+  const incMoM = (v) => (v == null) ? '' : `<span style="color:${v >= 0 ? '#DC2626' : '#16A34A'};font-size:11px">${v >= 0 ? '▲+' : '▼'}${v}万</span>`;
+  const rcq = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
   let monthlyRecapHtml = '';
   const mr = monthly_recap;
-  if (mr && ((mr.aso?.enabled && mr.aso?.has_data) || (mr.cps?.enabled && mr.cps?.has_data))) {
+  const mrKpiShow = mr?.kpi?.has_data;
+  if (mr && (mrKpiShow || (mr.aso?.enabled && mr.aso?.has_data) || (mr.cps?.enabled && mr.cps?.has_data))) {
     const cmpMonth = mr.compare_period?.start ? `${parseInt(mr.compare_period.start.slice(5, 7), 10)}月` : '上月';
     const d = (v, isMoney) => {
       if (v == null || v === 0) return '';
       const up = v >= 0;
-      return `<div style="font-size:10px;color:${up ? '#16A34A' : '#DC2626'};margin-top:3px">较${cmpMonth} ${up ? '+' : '-'}${isMoney ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}</div>`;
+      return `<div style="font-size:10px;color:${up ? '#DC2626' : '#16A34A'};margin-top:3px">较${cmpMonth} ${up ? '+' : '-'}${isMoney ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}</div>`;
     };
-    monthlyRecapHtml = `<div class="section"><div class="section-title">上月全月数据 · ${escapeHtml(mr.label)}（${escapeHtml(mr.period?.start)} ~ ${escapeHtml(mr.period?.end)} · 环比${cmpMonth}）</div><div class="business-row">`;
+    monthlyRecapHtml = `<div class="section"><div class="section-title">上月全月数据 · ${escapeHtml(mr.label)}（${escapeHtml(mr.period?.start)} ~ ${escapeHtml(mr.period?.end)} · 环比${cmpMonth}）</div>`;
+    if (mr.conclusion?.text) monthlyRecapHtml += `<div class="conclusion-box" style="margin:0 0 12px 0">${escapeHtml(mr.conclusion.text)}</div>`;
+    if (mrKpiShow) {
+      const mk = mr.kpi;
+      monthlyRecapHtml += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px"><span style="font-weight:700;font-size:13px;min-width:92px">部门 GMV 本月新增</span>`;
+      monthlyRecapHtml += `<span style="${recapPill}"><span style="color:#6B7280">合计</span><span style="font-weight:700;color:#111827">+${escapeHtml(mk.total_gmv_inc)}万</span>${incMoM(mk.total_gmv_inc_mom)}</span>`;
+      (mk.departments || []).forEach(dep => { monthlyRecapHtml += `<span style="${recapPill}"><span style="color:#6B7280">${escapeHtml(dep.dept_name)}</span><span style="font-weight:700;color:#111827">+${escapeHtml(dep.gmv_inc)}万</span>${incMoM(dep.gmv_inc_mom)}</span>`; });
+      monthlyRecapHtml += `</div>`;
+      if ((mk.groups || []).length) {
+        monthlyRecapHtml += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px"><span style="font-weight:700;font-size:13px;min-width:52px">分组</span>`;
+        mk.groups.forEach(g => { monthlyRecapHtml += `<span style="${recapPill}"><span style="color:#6B7280">${escapeHtml(g.label)}</span><span style="font-weight:700;color:#111827">+${escapeHtml(g.inc)}万</span>${incMoM(g.inc_mom)}</span>`; });
+        monthlyRecapHtml += `</div>`;
+      }
+      if (mk.approximate) monthlyRecapHtml += `<div style="font-size:10px;color:#9CA3AF;margin-bottom:8px">* 部门/分组 GMV 为周报快照差分近似值</div>`;
+    }
+    monthlyRecapHtml += `<div class="business-row">`;
     if (mr.aso?.enabled && mr.aso?.has_data) {
       const a = mr.aso;
       monthlyRecapHtml += `<div class="business-card"><div class="business-title">ASO 优化 · 全月</div><div class="mini-grid">
@@ -427,6 +446,56 @@ function buildReportHtml(content, assets = null) {
       </div></div>`;
     }
     monthlyRecapHtml += `</div></div>`;
+  }
+
+  // 季度全季数据回顾（跨季度/季末月第一份周报时后端补充）：核心结论 + 部门/分组完成率 + QoQ + ASO/CPS 全季
+  let quarterlyRecapHtml = '';
+  const qr = quarterly_recap;
+  if (qr && (qr.kpi?.has_data || (qr.aso?.enabled && qr.aso?.has_data) || (qr.cps?.enabled && qr.cps?.has_data))) {
+    const qcmp = qr.compare_quarter?.label || '上季';
+    const qd = (v, isMoney) => {
+      if (v == null || v === 0) return '';
+      const up = v >= 0;
+      return `<div style="font-size:10px;color:${up ? '#DC2626' : '#16A34A'};margin-top:3px">较${qcmp} ${up ? '+' : '-'}${isMoney ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}</div>`;
+    };
+    quarterlyRecapHtml = `<div class="section"><div class="section-title">本季度回顾 · ${escapeHtml(qr.label)}（${escapeHtml(qr.period?.start)} ~ ${escapeHtml(qr.period?.end)} · 环比${qcmp}）</div>`;
+    if (qr.conclusion?.text) quarterlyRecapHtml += `<div class="conclusion-box" style="margin:0 0 12px 0;background:#FFF7ED;border-color:#FED7AA;color:#9A3412">${escapeHtml(qr.conclusion.text)}</div>`;
+    if (qr.kpi?.has_data) {
+      const qk = qr.kpi;
+      const tg = qk.total_gmv || {};
+      quarterlyRecapHtml += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px"><span style="font-weight:700;font-size:13px;min-width:92px">部门 GMV 合计</span>`;
+      quarterlyRecapHtml += `<span style="${recapPill}"><span style="font-weight:700;color:${rcq(tg.rate)}">${escapeHtml(tg.rate ?? 0)}%</span><span style="color:#9CA3AF">· ${escapeHtml(tg.actual ?? 0)}万</span>${incMoM(tg.wow_actual_delta)}</span>`;
+      (qk.departments || []).forEach(dep => {
+        if (!dep.gmv) return;
+        quarterlyRecapHtml += `<span style="${recapPill}"><span style="color:#6B7280">${escapeHtml(dep.dept_name)}</span><span style="font-weight:700;color:${rcq(dep.gmv.rate)}">${escapeHtml(dep.gmv.rate ?? 0)}%</span><span style="color:#9CA3AF">· ${escapeHtml(dep.gmv.actual ?? 0)}万</span>${incMoM(dep.gmv.wow_actual_delta)}</span>`;
+      });
+      quarterlyRecapHtml += `</div>`;
+      if ((qk.groups || []).length) {
+        quarterlyRecapHtml += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px"><span style="font-weight:700;font-size:13px;min-width:52px">分组</span>`;
+        qk.groups.forEach(g => { quarterlyRecapHtml += `<span style="${recapPill}"><span style="color:#6B7280">${escapeHtml(g.label)}</span><span style="font-weight:700;color:${rcq(g.rate)}">${escapeHtml(g.rate ?? 0)}%</span><span style="color:#9CA3AF">· ${escapeHtml(g.actual ?? 0)}万</span></span>`; });
+        quarterlyRecapHtml += `</div>`;
+      }
+    }
+    quarterlyRecapHtml += `<div class="business-row">`;
+    if (qr.aso?.enabled && qr.aso?.has_data) {
+      const a = qr.aso;
+      quarterlyRecapHtml += `<div class="business-card"><div class="business-title">ASO 优化 · 全季</div><div class="mini-grid">
+        <div class="mini-metric"><div class="mini-label">优化词</div><div class="mini-value">${escapeHtml(a.current?.optimized_keywords || 0)}</div>${qd(a.delta?.optimized_keywords)}</div>
+        <div class="mini-metric"><div class="mini-label">T3 到榜</div><div class="mini-value">${escapeHtml(a.current?.t3_keywords || 0)}</div>${qd(a.delta?.t3_keywords)}</div>
+        <div class="mini-metric"><div class="mini-label">总量</div><div class="mini-value">${escapeHtml(a.current?.total_volume || 0)}</div>${qd(a.delta?.total_volume)}</div>
+        <div class="mini-metric"><div class="mini-label">消耗</div><div class="mini-value">¥${fmtMoney(a.current?.total_cost)}</div>${qd(a.delta?.total_cost, true)}</div>
+      </div></div>`;
+    }
+    if (qr.cps?.enabled && qr.cps?.has_data) {
+      const c = qr.cps;
+      quarterlyRecapHtml += `<div class="business-card" style="border-left-color:#16A34A"><div class="business-title">CPS 投流 · 全季</div><div class="mini-grid">
+        <div class="mini-metric"><div class="mini-label">实收</div><div class="mini-value">¥${fmtMoney(c.current?.actual_amount)}</div>${qd(c.delta?.actual_amount, true)}</div>
+        <div class="mini-metric"><div class="mini-label">签约</div><div class="mini-value">${escapeHtml(c.current?.actual_count || 0)}</div>${qd(c.delta?.actual_count)}</div>
+        <div class="mini-metric"><div class="mini-label">新签</div><div class="mini-value">${escapeHtml(c.current?.new_sign || 0)}</div>${qd(c.delta?.new_sign)}</div>
+        <div class="mini-metric"><div class="mini-label">续费</div><div class="mini-value">${escapeHtml(c.current?.renewal || 0)}</div>${qd(c.delta?.renewal)}</div>
+      </div></div>`;
+    }
+    quarterlyRecapHtml += `</div></div>`;
   }
 
   // 封面/整报级配图画廊
@@ -462,6 +531,8 @@ function buildReportHtml(content, assets = null) {
   ${businessHtml}
 
   ${monthlyRecapHtml}
+
+  ${quarterlyRecapHtml}
 
   <div class="section">
     <div class="section-title">一、重点工作进展（更新 ${visibleProjects.length} 项）</div>

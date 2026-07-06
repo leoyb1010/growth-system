@@ -504,7 +504,7 @@ function DashboardPage() {
       {/* ===== 区块1：主要指标（部门级 GMV + 利润） ===== */}
       <Row gutter={[16, 16]} style={{ marginBottom: 12 }}>
         {primaryKpiCards.map((card, idx) => {
-          const cardColor = card.status === 'success' ? '#16A34A' : card.status === 'warning' ? '#F59E0B' : '#DC2626';
+          const cardColor = card.status === 'success' ? '#DC2626' : card.status === 'warning' ? '#F59E0B' : '#16A34A';
           return (
             <Col xs={24} sm={12} key={idx}>
               <Card className="surface-card hover-lift" bodyStyle={{ padding: 26 }} style={{ '--stagger-index': idx, position: 'relative', overflow: 'hidden' }}>
@@ -558,7 +558,7 @@ function DashboardPage() {
                     <span className="metric-value count-up-value" style={{ fontSize: 24 }}>{card.value}</span>
                     <span className="subtle-text" style={{ fontSize: 12 }}>{card.suffix}</span>
                   </div>
-                  <Progress percent={Math.min(parseFloat(card.value), 100)} strokeColor={card.status === 'success' ? '#16A34A' : card.status === 'warning' ? '#F59E0B' : '#DC2626'} trailColor="#F1F5F9" showInfo={false} strokeWidth={5} style={{ marginBottom: 6 }} />
+                  <Progress percent={Math.min(parseFloat(card.value), 100)} strokeColor={card.status === 'success' ? '#DC2626' : card.status === 'warning' ? '#F59E0B' : '#16A34A'} trailColor="#F1F5F9" showInfo={false} strokeWidth={5} style={{ marginBottom: 6 }} />
                   <div className="subtle-text" style={{ fontSize: 11 }}>{card.hint}</div>
                 </Card>
               </Col>
