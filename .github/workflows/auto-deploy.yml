@@ -20,6 +20,8 @@ env:
 jobs:
   deploy:
     runs-on: self-hosted
+    # job 级超时：某一步僵死(如 npm 卡在死网络)时，避免默认 360 分钟堵住 concurrency 队列
+    timeout-minutes: 20
     steps:
       # ------------------------------------------------------------------
       # 1) 记录回滚点：当前已上线的 commit SHA。后续任何环节失败都能回到这里。
@@ -56,6 +58,7 @@ jobs:
       #    注意：reset --hard 只清掉 runner 工作区的临时改动，不碰数据库（DB 在 backend/ 下
       #    且 .gitignore 已忽略），生产数据安全。
       - name: Pull latest code
+        timeout-minutes: 5
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy

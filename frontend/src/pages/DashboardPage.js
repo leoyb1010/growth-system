@@ -721,7 +721,7 @@ function DashboardPage() {
                   {p.progress_status === 'behind' && p.status !== '风险' && !p.is_due_soon && <Tag color="default" style={{ margin: 0, fontSize: 11 }}>落后</Tag>}
                   <span style={{ flex: 1, fontSize: 13, color: '#111827', fontWeight: 500 }}>{p.name}</span>
                   <span className="subtle-text" style={{ fontSize: 11 }}>{p.owner_name}</span>
-                  <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={p.progress_pct >= 80 ? '#16A34A' : p.progress_pct >= 60 ? '#F59E0B' : '#DC2626'} />
+                  <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />
                 </div>
               ));
             })()}

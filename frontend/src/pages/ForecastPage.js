@@ -58,7 +58,7 @@ function IndicatorCard({ ind }) {
   return (
     <Card size="small" style={{ marginBottom: 12 }} title={
       <span>{ind.name} <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
-        {att != null && <Tag style={{ marginLeft: 8 }} color={att >= (b.time_progress_pct || 0) ? 'success' : 'warning'}>本季达成 {att}%</Tag>}
+        {att != null && <Tag style={{ marginLeft: 8 }} color={att >= (b.time_progress_pct || 0) ? 'error' : 'success'}>本季达成 {att}%</Tag>}
       </span>
     } extra={<span style={{ fontSize: 11, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>

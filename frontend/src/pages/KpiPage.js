@@ -296,7 +296,7 @@ function KpiPage() {
               // 年度时间进度
               const yearTP = ((new Date().getMonth() * 30 + new Date().getDate()) / 365 * 100).toFixed(2);
               const tpNum = parseFloat(yearTP);
-              const statusColor = totalRate >= tpNum + 5 ? '#16A34A' : totalRate >= tpNum - 5 ? '#F59E0B' : '#DC2626';
+              const statusColor = getCompletionColor(totalRate, tpNum);
               const statusLabel = totalRate >= tpNum + 5 ? '超前' : totalRate >= tpNum - 5 ? '正常' : '落后';
               return (
                 <Col xs={24} sm={12} lg={8} key={idx}>
@@ -306,7 +306,7 @@ function KpiPage() {
                         <div style={{ fontSize: 15, fontWeight: 600, color: '#111827' }}>{item.indicator}</div>
                         <div style={{ fontSize: 12, color: '#6B7280' }}>{item.dept}</div>
                       </div>
-                      <Tag color={totalRate >= tpNum + 5 ? 'success' : totalRate >= tpNum - 5 ? 'warning' : 'error'}>{statusLabel} {totalRate}%</Tag>
+                      <Tag color={totalRate >= tpNum + 5 ? 'error' : totalRate >= tpNum - 5 ? 'warning' : 'success'}>{statusLabel} {totalRate}%</Tag>
                     </div>
                     <Progress percent={Math.min(totalRate, 100)} strokeColor={statusColor} trailColor="#F1F5F9" showInfo={false} strokeWidth={8} style={{ marginBottom: 12 }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#6B7280', marginBottom: 8 }}>
@@ -319,7 +319,7 @@ function KpiPage() {
                         return (
                           <div key={q} style={{ textAlign: 'center', background: '#F8FAFC', borderRadius: 6, padding: '6px 4px' }}>
                             <div style={{ fontSize: 11, fontWeight: 600, color: '#334155' }}>{q}</div>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: qd ? (qd.completion_rate >= 90 ? '#16A34A' : qd.completion_rate >= 60 ? '#F59E0B' : '#DC2626') : '#D1D5DB' }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: qd ? getCompletionColor(qd.completion_rate) : '#D1D5DB' }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
