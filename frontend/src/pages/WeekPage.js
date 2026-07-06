@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Tag, Progress, Tooltip, Spin, Empty, Input, message, Drawer, Checkbox, Collapse } from 'antd';
 import { ClockCircleOutlined, EditOutlined, QuestionCircleOutlined, RobotOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
-import moment from 'moment';
+import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor } from '../utils/constants';
@@ -24,7 +24,7 @@ function WeekPage() {
   const [quickSyncAchievement, setQuickSyncAchievement] = useState(false);
 
   const getWeekRange = () => {
-    const today = moment();
+    const today = dayjs();
     const monday = today.clone().subtract(today.isoWeekday() - 1, 'days').startOf('day');
     const sunday = monday.clone().add(6, 'days');
     return { start: monday, end: sunday, label: `${monday.format('M/D')} ~ ${sunday.format('M/D')}` };
@@ -113,7 +113,7 @@ function WeekPage() {
     const reasons = actionReasons(p);
     if (reasons.length) { needAction.push({ ...p, _reasons: reasons }); return; }
     if (staleIds.has(p.id) && p.status !== '完成') { notUpdated.push(p); return; }
-    if (p.updated_at && moment(p.updated_at).isSameOrAfter(weekRange.start)) { updatedThisWeek.push(p); return; }
+    if (p.updated_at && dayjs(p.updated_at).isSameOrAfter(weekRange.start)) { updatedThisWeek.push(p); return; }
     steady.push(p);
   });
   // 严重度排序
@@ -158,7 +158,7 @@ function WeekPage() {
           <div style={{ fontSize: 12, color: '#6B7280', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginBottom: 6 }}>{item.weekly_progress}</div>
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #F1F5F9' }}>
-          <span className="subtle-text" style={{ fontSize: 11 }}>{item.updated_at ? `更新于 ${moment(item.updated_at).fromNow()}` : '尚未更新'}</span>
+          <span className="subtle-text" style={{ fontSize: 11 }}>{item.updated_at ? `更新于 ${dayjs(item.updated_at).fromNow()}` : '尚未更新'}</span>
           {isDeptManager && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
         </div>
       </Card>
@@ -268,7 +268,7 @@ function WeekPage() {
                       <Tag color={ac.tag} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{ac.label}</Tag>
                       <span style={{ fontSize: 13, color: '#111827' }}>{TABLE_LABEL[c.table_name] || c.table_name}</span>
                       {c.operator_name && <span className="subtle-text" style={{ fontSize: 11 }}>by {c.operator_name}</span>}
-                      <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{moment(c.created_at).format('HH:mm')}</span>
+                      <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{dayjs(c.created_at).format('HH:mm')}</span>
                     </div>
                   );
                 })}

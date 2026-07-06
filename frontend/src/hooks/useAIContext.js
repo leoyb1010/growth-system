@@ -4,7 +4,7 @@
  */
 import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import moment from 'moment';
+import dayjs from 'dayjs';
 
 // 路由 → 页面映射（精确匹配优先）
 const ROUTE_PAGE_MAP = {
@@ -61,8 +61,8 @@ export function useAIContext() {
     }
 
     // 当前周范围
-    const monday = moment().startOf('isoWeek');
-    const sunday = moment(monday).add(6, 'days');
+    const monday = dayjs().startOf('isoWeek');
+    const sunday = dayjs(monday).add(6, 'days');
     currentObject.weekRange = `${monday.format('YYYY-MM-DD')}~${sunday.format('YYYY-MM-DD')}`;
 
     // 页面语义描述

@@ -228,6 +228,7 @@ async function getExportableAssetsGrouped(reportId) {
     const item = {
       dataUrl: `data:${a.mime_type};base64,${a.data_base64}`,
       caption: a.caption || '',
+      dept_id: a.dept_id,
     };
     if (a.section === 'cover' || a.project_id == null) {
       cover.push(item);

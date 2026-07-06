@@ -63,8 +63,8 @@ function KeywordChangeBlock({ changes }) {
     <Card size="small" title="关键词变化" style={{ marginTop: 12 }}>
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
-          <Space wrap>{newT1.map(word => <Tag color="success" key={word}>{word}</Tag>)}</Space>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
+          <Space wrap>{newT1.map(word => <Tag color="red" key={word}>{word}</Tag>)}</Space>
           {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
@@ -73,8 +73,8 @@ function KeywordChangeBlock({ changes }) {
           {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
-          <Space wrap>{lostT3.map(word => <Tag color="error" key={word}>{word}</Tag>)}</Space>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
+          <Space wrap>{lostT3.map(word => <Tag color="green" key={word}>{word}</Tag>)}</Space>
           {!lostT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
       </Row>

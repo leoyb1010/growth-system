@@ -12,7 +12,7 @@ echarts.use([PieChart, TooltipComponent, LegendComponent, GraphicComponent, Canv
 import { useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import { can, getCanonicalRole } from '../permissions/ability';
-import moment from 'moment';
+import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor } from '../utils/constants';
@@ -246,7 +246,7 @@ function DashboardPage() {
             <span>{tableLabel}</span>
             {c.operator_name && <span className="subtle-text" style={{ marginLeft: 4 }}>by {c.operator_name}</span>}
           </div>
-          <div className="subtle-text" style={{ fontSize: 11, marginTop: 2 }}>{moment(c.created_at).format('HH:mm')}</div>
+          <div className="subtle-text" style={{ fontSize: 11, marginTop: 2 }}>{dayjs(c.created_at).format('HH:mm')}</div>
         </div>
       </div>
     );
@@ -415,7 +415,7 @@ function DashboardPage() {
 
         {/* 今日更新 Drawer（成员版） */}
         <Drawer
-          title={<span><EditOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />快速更新 · {moment().format('M月D日')}</span>}
+          title={<span><EditOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />快速更新 · {dayjs().format('M月D日')}</span>}
           open={todayDrawerVisible}
           onClose={() => setTodayDrawerVisible(false)}
           width={720}
@@ -629,7 +629,7 @@ function DashboardPage() {
                 if (!seen.has(key)) { seen.add(key); reminders.push(r); }
               };
               // 今日到期
-              const todayDue = (data.recent_projects || []).filter(p => p.is_due_soon && p.due_date && moment().diff(moment(p.due_date), 'days') === 0 && p.status !== '完成');
+              const todayDue = (data.recent_projects || []).filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成');
               if (todayDue.length > 0) addReminder({ type: 'due_today', text: `${todayDue.length}个项目今日到期`, count: todayDue.length });
               // 本周到期
               const dueSoon = data.due_soon_projects || [];
@@ -790,7 +790,7 @@ function DashboardPage() {
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
       <Drawer
-        title={<span><ClockCircleOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />今日更新 · {moment().format('M月D日 dddd')}</span>}
+        title={<span><ClockCircleOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />今日更新 · {dayjs().format('M月D日 dddd')}</span>}
         open={todayDrawerVisible}
         onClose={() => setTodayDrawerVisible(false)}
         width={720}

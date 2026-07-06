@@ -3,7 +3,7 @@ import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, messag
 import { PlusOutlined, EditOutlined, DeleteOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
-import moment from 'moment';
+import dayjs from 'dayjs';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -20,7 +20,7 @@ function NextWeekFocusPage() {
 
   // 计算下周的日期范围
   const getNextWeekRange = () => {
-    const today = moment();
+    const today = dayjs();
     const dayOfWeek = today.isoWeekday(); // 1=周一, 7=周日
     const nextMonday = today.clone().add(8 - dayOfWeek, 'days');
     const nextSunday = nextMonday.clone().add(6, 'days');
@@ -51,7 +51,7 @@ function NextWeekFocusPage() {
         due_date: nextWeek.end,
         status: values.status || '进行中',
         progress_pct: values.progress_pct || 0,
-        quarter: values.quarter || (moment().quarter() <= 4 ? `Q${moment().quarter()}` : 'Q4'),
+        quarter: values.quarter || (dayjs().quarter() <= 4 ? `Q${dayjs().quarter()}` : 'Q4'),
       };
       if (editingRecord) {
         await api.put(`/projects/${editingRecord.id}`, payload);
@@ -80,7 +80,7 @@ function NextWeekFocusPage() {
     return map[status] || 'default';
   };
 
-  const currentQuarter = moment().quarter();
+  const currentQuarter = dayjs().quarter();
   const defaultQuarter = `Q${currentQuarter}`;
 
   return (

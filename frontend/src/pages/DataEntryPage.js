@@ -7,7 +7,6 @@ import {
 } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
-import moment from 'moment';
 import dayjs from 'dayjs';
 
 const { TabPane } = Tabs;
@@ -21,10 +20,10 @@ function DataEntryPage() {
   const [taskForm] = Form.useForm();
   const [achievementForm] = Form.useForm();
 
-  const currentQuarter = moment().quarter();
+  const currentQuarter = dayjs().quarter();
   const quarterMap = { 1: 'Q1', 2: 'Q2', 3: 'Q3', 4: 'Q4' };
   const defaultQuarter = quarterMap[currentQuarter] || 'Q2';
-  const currentMonth = moment().format('YYYY-MM');
+  const currentMonth = dayjs().format('YYYY-MM');
 
   const handleSubmit = async (endpoint, form, values, extraTransform = null) => {
     try {

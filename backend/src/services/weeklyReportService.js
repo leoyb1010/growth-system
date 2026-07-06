@@ -832,6 +832,36 @@ function resolveRecapMonth(weekEndStr) {
   return null;
 }
 
+// 漏周补发兜底：主路径(纯日期判定)判为「本周不含月度回顾」时，检查「上一个自然月」的月度回顾是否已存在于任何已存周报中，
+// 若从未出现过(如那个周五 cron 停机漏跑)则补设为上一个自然月。幂等：已出现过就不补，不与主路径重复触发。
+// 异常一律降级(退回纯日期行为)，绝不 throw 打断整报。
+async function resolveRecapMonthWithBackfill(weekEndStr) {
+  const primary = resolveRecapMonth(weekEndStr);
+  if (primary) return primary;
+  try {
+    // 候选月 = 本周所在月的上一个自然月（此刻应已完整结束、理应早有回顾）。
+    const candidate = moment(weekEndStr).startOf('month').subtract(1, 'month').startOf('month');
+    const candidateStr = candidate.format('YYYY-MM');
+    // 只在候选月已完整结束(其月末早于本周末)时才考虑补发，避免边界误触。
+    if (!candidate.endOf('month').isBefore(moment(weekEndStr))) return null;
+    // 仅扫描候选月结束之后的周报即可覆盖「该月回顾本应出现的所有周报」，量有界、成本低。
+    const since = moment(weekEndStr).startOf('month').subtract(1, 'month').endOf('month').format('YYYY-MM-DD');
+    const reports = await WeeklyReport.findAll({
+      where: { week_end: { [Op.gt]: since } },
+      attributes: ['content_json'],
+      order: [['week_end', 'DESC']],
+    });
+    const already = reports.some(r => r.content_json
+      && r.content_json.monthly_recap
+      && r.content_json.monthly_recap.month === candidateStr);
+    if (already) return null;
+    return moment(weekEndStr).startOf('month').subtract(1, 'month').startOf('month');
+  } catch (err) {
+    console.error('月度回顾漏周补发检测失败，退回纯日期判定:', err.message);
+    return null;
+  }
+}
+
 async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, isAdmin = true, options = {}) {
   const weekStartStr = moment(weekStart).format('YYYY-MM-DD');
   const weekEndStr = moment(weekEnd).format('YYYY-MM-DD');
@@ -990,12 +1020,27 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
 
   // 同部门同名项目去重（保留 id 最大的一份）：团队跨季度会「重建」同名新项目(如 Q3 新建 ASO项目/鸿蒙有礼)，
   // 旧项目若本周也有编辑或下周重点未清空，会导致周报里新旧两份同时出现。id 更大 = 更新建的当季项目。
+  // 保留优先级：① 未完成且未隐藏(在办可见) > ② updated_at 更新 > ③ id 更大。
+  // 各调用方对缺失字段(如无 updated_at / 无 status)均退化到下一级判据，保持既有正常去重不回归。
+  const dedupeActiveScore = (it) => (String(it.status || '') !== '完成' && !it._hidden ? 1 : 0);
+  const dedupeUpdatedTs = (it) => {
+    const t = it.updated_at ? moment(it.updated_at).valueOf() : NaN;
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  // it 是否比 prev 更该保留。
+  const dedupePreferred = (it, prev) => {
+    const as = dedupeActiveScore(it), ap = dedupeActiveScore(prev);
+    if (as !== ap) return as > ap;
+    const us = dedupeUpdatedTs(it), up = dedupeUpdatedTs(prev);
+    if (us !== up) return us > up;
+    return (Number(it.id) || 0) > (Number(prev.id) || 0);
+  };
   const dedupeProjects = (items) => {
     const byKey = new Map();
     (items || []).forEach((it) => {
       const key = `${it.dept_id}|${String(it.name || '').trim()}`;
       const prev = byKey.get(key);
-      if (!prev || (Number(it.id) || 0) > (Number(prev.id) || 0)) byKey.set(key, it);
+      if (!prev || dedupePreferred(it, prev)) byKey.set(key, it);
     });
     return (items || []).filter((it) => byKey.get(`${it.dept_id}|${String(it.name || '').trim()}`) === it);
   };
@@ -1185,7 +1230,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     excludeDeptIds,
     pred: (row) => (!deptFilter || row.dept_id === deptFilter) && !excludeSet.has(row.dept_id),
   };
-  const recapMonthMoment = resolveRecapMonth(weekEndStr);
+  const recapMonthMoment = await resolveRecapMonthWithBackfill(weekEndStr);
   const monthlyRecap = recapMonthMoment ? await buildMonthlyRecap(recapMonthMoment, options, recapScope) : null;
   const quarterInfo = resolveRecapQuarter(recapMonthMoment);
   const quarterlyRecap = quarterInfo ? await buildQuarterlyRecap(quarterInfo, { ...options, deptMap }, recapScope) : null;

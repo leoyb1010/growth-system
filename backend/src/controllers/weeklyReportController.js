@@ -48,7 +48,7 @@ async function generateReport(req, res) {
     // 也不能把单部门数据推送到全员飞书群或毒化后续快照差分。只返回经部门过滤的预览数据，不落库、不推送。
     if (deptFilter) {
       const preview = await filterReportContentForDept(reportData, deptFilter);
-      return success(res, { id: null, ...(preview.content || reportData) }, '周报预览生成成功');
+      return success(res, { id: null, preview: true, ...(preview.content || reportData) }, '周报预览生成成功');
     }
 
     // 保存到数据库：同一周(week_start, week_end)已有报告则「原地更新」，不再每次都 create 新行。
@@ -369,10 +369,8 @@ async function exportReportPng(req, res) {
     try {
       const { getExportableAssetsGrouped } = require('./reportAssetController');
       assets = await getExportableAssetsGrouped(report.id);
-      // 封面插图(section==='cover' || project_id==null)无部门归属，且分组结果未带 dept_id，
-      // 会把别部门上传的封面图带进部门用户导出；部门口径下保守剔除整组封面(仅 project 级本部门插图保留)。
       if (deptFilter && assets && assets.cover && assets.cover.length) {
-        assets = { ...assets, cover: [] };
+        assets.cover = assets.cover.filter(c => c.dept_id === deptFilter);
       }
     } catch (assetErr) {
       console.warn('加载周报插图失败（降级为无图导出）:', assetErr.message);

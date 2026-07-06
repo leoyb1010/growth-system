@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Tag, Progress, Spin, Empty, Input, message, Badge, Drawer } from 'antd';
 import { ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, WarningOutlined, FormOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
-import moment from 'moment';
+import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor } from '../utils/constants';
@@ -17,7 +17,7 @@ function TodayPage() {
   const [quickEditItem, setQuickEditItem] = useState(null);
   const [quickProgress, setQuickProgress] = useState('');
 
-  const today = moment().format('YYYY年M月D日 dddd');
+  const today = dayjs().format('YYYY年M月D日 dddd');
 
   useEffect(() => { fetchAllData(); }, []);
 
@@ -57,7 +57,7 @@ function TodayPage() {
   // 今日到期项目
   const todayDueProjects = projects.filter(p => {
     if (!p.due_date || p.status === '完成') return false;
-    return moment().diff(moment(p.due_date), 'days') >= 0 && moment().diff(moment(p.due_date), 'days') <= 0;
+    return dayjs().diff(dayjs(p.due_date), 'days') >= 0 && dayjs().diff(dayjs(p.due_date), 'days') <= 0;
   });
 
   // 长期未更新项目 — 分级：7天/10天/14天/14天以上
@@ -86,7 +86,7 @@ function TodayPage() {
           <Tag color={actionConfig.tag} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{actionConfig.label}</Tag>
           <span style={{ fontSize: 13, color: '#111827' }}>{tableLabel}</span>
           {c.operator_name && <span className="subtle-text" style={{ fontSize: 11 }}>by {c.operator_name}</span>}
-          <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{moment(c.created_at).format('HH:mm')}</span>
+          <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{dayjs(c.created_at).format('HH:mm')}</span>
         </div>
       );
     });

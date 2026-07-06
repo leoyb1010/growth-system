@@ -4,7 +4,7 @@ import { PlusOutlined, EditOutlined, DeleteOutlined, WarningOutlined, EyeOutline
 import { api, useAuth } from '../hooks/useAuth';
 import { fetchAIAnalyze } from '../services/aiService';
 import { can } from '../permissions/ability';
-import moment from 'moment';
+import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import EmptyState from '../components/EmptyState';
@@ -61,7 +61,7 @@ function ProjectPage() {
   const { departments } = useDepartments();
 
   const getNextWeekRange = () => {
-    const today = moment();
+    const today = dayjs();
     const dayOfWeek = today.isoWeekday();
     const nextMonday = today.clone().add(8 - dayOfWeek, 'days');
     const nextSunday = nextMonday.clone().add(6, 'days');
@@ -128,7 +128,7 @@ function ProjectPage() {
     // 字段白名单，防止脏数据导致白屏
     const safeMoment = (v) => {
       if (!v) return undefined;
-      const m = moment(v);
+      const m = dayjs(v);
       return m.isValid() ? m : undefined;
     };
     form.setFieldsValue({
@@ -455,12 +455,12 @@ function ProjectPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   {item.updated_at && (
                     <span className="subtle-text" style={{ fontSize: 11 }}>
-                      {moment(item.updated_at).fromNow()}
+                      {dayjs(item.updated_at).fromNow()}
                     </span>
                   )}
                   {/* 长期未更新提醒 — 替代纯"7天内到期"逻辑 */}
                   {item.updated_at && (() => {
-                    const daysSince = moment().diff(moment(item.updated_at), 'days');
+                    const daysSince = dayjs().diff(dayjs(item.updated_at), 'days');
                     if (daysSince >= 14 && item.status !== '完成') return <Tag color="error" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
                     if (daysSince >= 10 && item.status !== '完成') return <Tag color="orange" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
                     if (daysSince >= 7 && item.status !== '完成') return <Tag color="default" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
@@ -541,7 +541,7 @@ function ProjectPage() {
                   const draft = JSON.parse(saved);
                   const safeMoment = (v) => {
                     if (!v) return undefined;
-                    const m = moment(v);
+                    const m = dayjs(v);
                     return m.isValid() ? m : undefined;
                   };
                   form.setFieldsValue({
@@ -682,7 +682,7 @@ function ProjectPage() {
                         </Descriptions.Item>
                       )}
                       <Descriptions.Item label="上次更新" span={1}>
-                        <span style={{ fontSize: 12, color: '#6B7280' }}>{detailRecord.updated_at ? moment(detailRecord.updated_at).fromNow() : '-'}</span>
+                        <span style={{ fontSize: 12, color: '#6B7280' }}>{detailRecord.updated_at ? dayjs(detailRecord.updated_at).fromNow() : '-'}</span>
                       </Descriptions.Item>
                       <Descriptions.Item label="状态标记" span={1}>
                         <span>
@@ -773,8 +773,8 @@ function ProjectPage() {
               onOk: () => {
                 // 保存草稿（日期转字符串）
                 const draft = { ...values };
-                if (draft.due_date && moment.isMoment(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
-                if (draft.action_due_date && moment.isMoment(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
+                if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
+                if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
                 localStorage.setItem(PROJECT_DRAFT_KEY, JSON.stringify(draft));
                 setModalVisible(false);
                 setEditingRecord(null);
@@ -794,8 +794,8 @@ function ProjectPage() {
             if (!editingRecord) {
               try {
                 const draft = { ...allValues };
-                if (draft.due_date && moment.isMoment(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
-                if (draft.action_due_date && moment.isMoment(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
+                if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
+                if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
                 localStorage.setItem(PROJECT_DRAFT_KEY, JSON.stringify(draft));
               } catch (e) { /* ignore */ }
             }
@@ -1037,7 +1037,7 @@ function ProjectPage() {
         {selectedDateLogs.map((log, idx) => (
           <div key={log.id} style={{ marginBottom: 16, padding: 16, background: '#F8FAFC', borderRadius: 8 }}>
             <div style={{ fontWeight: 600, fontSize: 13, color: '#334155', marginBottom: 8 }}>
-              第 {idx + 1} 条更新 <span className="subtle-text" style={{ fontWeight: 400 }}>{moment(log.created_at).format('HH:mm')}</span>
+              第 {idx + 1} 条更新 <span className="subtle-text" style={{ fontWeight: 400 }}>{dayjs(log.created_at).format('HH:mm')}</span>
             </div>
             {log.progress_content && (
               <div style={{ marginBottom: 8 }}>

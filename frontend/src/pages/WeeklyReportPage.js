@@ -156,7 +156,11 @@ function WeeklyReportPage() {
     try {
       const res = await api.post('/weekly-reports/generate', {});
       if (res.code === 0) {
-        message.success('周报生成成功');
+        if (res.data?.preview) {
+          message.success('已生成本部门预览（不落库，刷新即失）');
+        } else {
+          message.success('周报生成成功');
+        }
         setCurrentReport(res.data);
         fetchReports();
       } else {
@@ -845,6 +849,8 @@ td.text-cell { white-space: pre-wrap; }
   // 部门级 KPI 汇总渲染：口径=所属季度累计（明确标注），跨月周在同一行内加「N月新增」小标识，不新开区域
   const renderDeptScorecard = (dept, data, compact) => {
     const t = dept.total_gmv || {};
+    const tRateDisplay = t.rate == null ? '-' : t.rate;
+    const tActualDisplay = t.actual == null ? '-' : t.actual;
     const tp = dept.time_progress;
     const qLabel = reportQuarterLabel(data);
     const quarterEnded = tp === 100;
@@ -885,12 +891,12 @@ td.text-cell { white-space: pre-wrap; }
                 <div style={{ width: 34, height: 34, borderRadius: 10, background: `${rateColor(t.rate)}14`, color: rateColor(t.rate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChartOutlined /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
-                <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{t.rate}</span>
+                <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{tRateDisplay}</span>
                 <span style={{ fontSize: 13, color: 'var(--text-3)' }}>%</span>
                 {quarterEnded && <span style={{ fontSize: 11, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 4, padding: '1px 6px' }}>{qLabel} 收官</span>}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-3)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                <span>实际 {t.actual}万 / 目标 {t.target}万</span>
+                <span>实际 {tActualDisplay}万 / 目标 {t.target}万</span>
                 {t.wow_actual_delta != null && <span>较上周 {wow(t.wow_actual_delta)}</span>}
                 {mrk && monthChip(mrk.total_gmv_inc)}
               </div>
@@ -1581,7 +1587,9 @@ td.text-cell { white-space: pre-wrap; }
       {currentReport?.id && (
         <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
       )}
-      <Button icon={<FileImageOutlined />} onClick={handleExportPng}>PNG</Button>
+      {currentReport?.id && (
+        <Button icon={<FileImageOutlined />} onClick={handleExportPng}>PNG</Button>
+      )}
       <Button icon={<FileWordOutlined />} onClick={() => handleExportDoc()}>Word</Button>
       <Button icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown()}>MD</Button>
     </>

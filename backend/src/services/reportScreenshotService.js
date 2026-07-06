@@ -9,6 +9,26 @@ const path = require('path');
 let browserInstance = null;
 let browserLaunchPromise = null;
 
+// 轻量并发信号量：限制同时渲染的 page 数量，避免晨会多人同点导致内存尖峰
+const MAX_CONCURRENT_RENDERS = 2;
+let activeRenders = 0;
+const renderWaitQueue = [];
+function acquireRenderSlot() {
+  if (activeRenders < MAX_CONCURRENT_RENDERS) {
+    activeRenders++;
+    return Promise.resolve();
+  }
+  return new Promise(resolve => renderWaitQueue.push(resolve));
+}
+function releaseRenderSlot() {
+  const next = renderWaitQueue.shift();
+  if (next) {
+    next();
+  } else {
+    activeRenders--;
+  }
+}
+
 /**
  * 获取或启动浏览器实例（复用，避免每次截图都启动）
  * macOS 优先使用本机 Chrome，fallback 到 puppeteer 自带 Chromium
@@ -55,10 +75,11 @@ async function getBrowser() {
  * @returns {Promise<Buffer>} PNG 图片 Buffer
  */
 async function generateReportPng(content, assets = null) {
-  const browser = await getBrowser();
-  const page = await browser.newPage();
-
+  await acquireRenderSlot();
+  let page = null;
   try {
+    const browser = await getBrowser();
+    page = await browser.newPage();
     const html = buildReportHtml(content, assets);
     await page.setJavaScriptEnabled(false);
     await page.setRequestInterception(true);
@@ -89,7 +110,11 @@ async function generateReportPng(content, assets = null) {
 
     return screenshot;
   } finally {
-    await page.close();
+    try {
+      if (page) await page.close();
+    } finally {
+      releaseRenderSlot();
+    }
   }
 }
 
