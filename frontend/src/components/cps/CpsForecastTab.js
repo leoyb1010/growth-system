@@ -41,7 +41,7 @@ function ConfidenceBadge({ level }) {
 
 function ForecastCard({ h, scenarioActive }) {
   const deltaNeg = (h.delta?.amount || 0) < 0;
-  const deltaColor = (h.delta?.amount || 0) === 0 ? 'var(--text-3)' : deltaNeg ? COLORS.error : COLORS.success;
+  const deltaColor = (h.delta?.amount || 0) === 0 ? 'var(--text-3)' : deltaNeg ? COLORS.success : COLORS.error;
   return (
     <div className="surface-card-secondary" style={{ padding: 18, height: '100%', position: 'relative', overflow: 'hidden' }}>
       <div style={{ position: 'absolute', top: 0, right: 0, width: 56, height: 4, background: COLORS.primary }} />
@@ -206,7 +206,7 @@ function CpsForecastTab({ channelId }) {
               </Tooltip></Space>}>
             <Row gutter={[20, 12]} align="middle">
               <Col xs={24} md={10}>
-                <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.error : factor > 100 ? COLORS.success : 'var(--text-1)' }}>{factor}%</b></div>
+                <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.success : factor > 100 ? COLORS.error : 'var(--text-1)' }}>{factor}%</b></div>
                 <Segmented size="small" options={FACTOR_PRESETS} value={factor} onChange={setFactor} style={{ marginBottom: 8 }} />
                 <Slider min={0} max={300} step={10} value={factor} onChange={setFactor} marks={{ 0: '0', 100: '维持', 200: '2x', 300: '3x' }} />
               </Col>
@@ -250,7 +250,7 @@ function CpsForecastTab({ channelId }) {
             <span>连续数据 {data?.data_days} 天</span>
             <span>· 续费日均 ¥{fmtMoney(model.renewal_daily)}</span>
             <span>· 新签日均 ¥{fmtMoney(model.newsign_daily)}</span>
-            <Tag color={model.renewal_share_pct >= 60 ? 'green' : 'gold'}>续费占比 {model.renewal_share_pct}%</Tag>
+            <Tag color={model.renewal_share_pct >= 60 ? 'red' : 'gold'}>续费占比 {model.renewal_share_pct}%</Tag>
             <span>· 日波动 ¥{fmtMoney(model.daily_volatility)}</span>
             <span>· 趋势 R² {model.trend_r2}</span>
           </div>

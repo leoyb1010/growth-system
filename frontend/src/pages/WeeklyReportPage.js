@@ -1355,8 +1355,8 @@ td.text-cell { white-space: pre-wrap; }
     const quarterEnded = tp === 100;
     const rateColor = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
     const wow = (v, unit = '万') => {
-      if (v == null) return null;
-      const up = v >= 0;
+      if (v == null || v === 0) return null;
+      const up = v > 0;
       // 红涨绿跌：增长(好)=红，下降=绿
       return <span style={{ color: up ? '#DC2626' : '#16A34A', fontSize: compact ? 11 : 12 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
     };
@@ -1373,7 +1373,7 @@ td.text-cell { white-space: pre-wrap; }
       const hit = (mrk.departments || []).find(x => x.dept_id === deptId);
       return hit ? hit.gmv_inc : null;
     };
-    const monthChip = (inc) => (inc == null ? null : (
+    const monthChip = (inc) => (!inc ? null : (
       <span style={{ fontSize: compact ? 10 : 11, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 4, padding: '1px 6px' }}>{mLabel} +{inc}万</span>
     ));
     const cardStyle = { position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' };
@@ -1631,15 +1631,15 @@ td.text-cell { white-space: pre-wrap; }
                     <Row gutter={[8, 8]}>
                       <Col xs={12} sm={6}><MiniMetric label="优化词" value={aso.current?.optimized_keywords || 0} delta={aso.delta?.optimized_keywords} /></Col>
                       <Col xs={12} sm={6}><MiniMetric label="T1 到榜" value={aso.current?.t1_keywords || 0} delta={aso.delta?.t1_keywords} color="#3B5AFB" /></Col>
-                      <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={aso.current?.t3_keywords || 0} delta={aso.delta?.t3_keywords} color="#16A34A" /></Col>
+                      <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={aso.current?.t3_keywords || 0} delta={aso.delta?.t3_keywords} color="#DC2626" /></Col>
                       <Col xs={12} sm={6}><MiniMetric label="消耗" value={`¥${fmtMoney(aso.current?.total_cost)}`} delta={aso.delta?.total_cost} /></Col>
                     </Row>
                     <div style={{ marginTop: 10 }}>
-                      <Sparkline data={(aso.trend_7d || []).map(item => item.t3_keywords)} color="#16A34A" height={compact ? 30 : 44} tooltipName="T3 到榜" />
+                      <Sparkline data={(aso.trend_7d || []).map(item => item.t3_keywords)} color="#3B5AFB" height={compact ? 30 : 44} tooltipName="T3 到榜" />
                     </div>
                     {!!aso.keyword_changes?.new_t1?.length && (
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-2)' }}>
-                        新到 T1：{aso.keyword_changes.new_t1.slice(0, 4).map(word => <Tag key={word} color="success" style={{ margin: '0 4px 4px 0' }}>{word}</Tag>)}
+                        新到 T1：{aso.keyword_changes.new_t1.slice(0, 4).map(word => <Tag key={word} color="red" style={{ margin: '0 4px 4px 0' }}>{word}</Tag>)}
                       </div>
                     )}
                     {asoRecapLines}
@@ -1663,13 +1663,13 @@ td.text-cell { white-space: pre-wrap; }
                 {cps.has_data ? (
                   <>
                       <Row gutter={[8, 8]}>
-                        <Col xs={12} sm={6}><MiniMetric label="实收" value={`¥${fmtMoney(cps.current?.actual_amount)}`} delta={cps.delta?.actual_amount} color="#16A34A" /></Col>
+                        <Col xs={12} sm={6}><MiniMetric label="实收" value={`¥${fmtMoney(cps.current?.actual_amount)}`} delta={cps.delta?.actual_amount} color="#DC2626" /></Col>
                         <Col xs={12} sm={6}><MiniMetric label="签约" value={fmtCompact(cps.current?.actual_count)} suffix="单" delta={cps.delta?.actual_count} /></Col>
                         <Col xs={12} sm={6}><MiniMetric label="较前一日" value={cps.day_over_day?.current_date ? fmtSignedMoney(cps.day_over_day?.actual_amount_delta) : '暂无'} delta={cps.day_over_day?.actual_amount_delta_pct ?? undefined} deltaSuffix="%" /></Col>
                         <Col xs={12} sm={6}><MiniMetric label="预警" value={cps.current?.alert_count || 0} alert={(cps.current?.alert_count || 0) > 0} /></Col>
                       </Row>
                       <div style={{ marginTop: 10 }}>
-                        <Sparkline data={(cps.trend_7d || []).map(item => item.amount)} color="#16A34A" height={compact ? 30 : 44} tooltipName="实收" />
+                        <Sparkline data={(cps.trend_7d || []).map(item => item.amount)} color="#3B5AFB" height={compact ? 30 : 44} tooltipName="实收" />
                       </div>
                       {cps.day_over_day?.current_date && (
                         <div style={{ marginTop: 8, color: 'var(--text-3)', fontSize: 12 }}>

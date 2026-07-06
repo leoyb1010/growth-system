@@ -254,7 +254,7 @@ function buildReportHtml(content, assets = null) {
     // 跨月周：上月部门/分组新增（内嵌小标识）
     const mrk = (monthly_recap && monthly_recap.kpi && monthly_recap.kpi.has_data) ? monthly_recap.kpi : null;
     const mLabel = (monthly_recap && monthly_recap.label) || '上月';
-    const monthChip = (inc) => (inc == null) ? '' : `<span style="font-size:10px;color:#9A3412;background:#FFF7ED;border:1px solid #FED7AA;border-radius:4px;padding:1px 6px">${escapeHtml(mLabel)} +${escapeHtml(inc)}万</span>`;
+    const monthChip = (inc) => (!inc) ? '' : `<span style="font-size:10px;color:#9A3412;background:#FFF7ED;border:1px solid #FED7AA;border-radius:4px;padding:1px 6px">${escapeHtml(mLabel)} +${escapeHtml(inc)}万</span>`;
     // 预估利润（推算，季度累计）
     const profitRows = (kpi_summary || []).filter(k => String(k.indicator || '').includes('利润'));
     const pTarget = profitRows.reduce((s, k) => s + (Number(k.target) || 0), 0);

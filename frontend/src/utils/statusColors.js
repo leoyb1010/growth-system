@@ -19,9 +19,9 @@ export const getStatusStyle = (status) => STATUS_COLORS[status] || defaultStatus
 
 // 进度条颜色（保留用于项目进度条，基于项目自身进度）
 export const getProgressColor = (pct) => {
-  if (pct >= 80) return '#16A34A';
+  if (pct >= 80) return '#DC2626';
   if (pct >= 60) return '#F59E0B';
-  return '#DC2626';
+  return '#16A34A';
 };
 
 // 完成率颜色（基于时间进度对比）—— 中国惯例 红达标/绿未达标：达标(好)=红，接近=橙，落后=绿

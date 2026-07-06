@@ -21,10 +21,11 @@ export const defaultStatusColor = { tag: 'default', border: '#9CA3AF', dot: 'gra
 export const getStatusStyle = (status) => STATUS_COLORS[status] || defaultStatusColor;
 
 // 进度色映射
+// 红=进度好/绿=进度差（中国惯例）
 export const getProgressColor = (pct) => {
-  if (pct >= 80) return '#16A34A';
+  if (pct >= 80) return '#DC2626';
   if (pct >= 60) return '#F59E0B';
-  return '#DC2626';
+  return '#16A34A';
 };
 
 // 管理优先级排序权重（越小越靠前）

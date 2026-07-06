@@ -234,7 +234,7 @@ function KpiPage() {
       axisLine: {
         lineStyle: {
           width: 10,
-          color: [[0.6, '#ff4d4f'], [0.8, '#faad14'], [1, '#52c41a']],
+          color: [[0.6, '#52c41a'], [0.8, '#faad14'], [1, '#f5222d']],
         }
       },
       pointer: { width: 4, length: '60%' },
@@ -454,8 +454,8 @@ function KpiPage() {
                       <span style={{ fontSize: 14, fontWeight: 600, color: '#262626' }}>{name}</span>
                       <span style={{
                         fontSize: 11, padding: '1px 6px', borderRadius: 4, marginLeft: 'auto',
-                        background: avgRate >= 90 ? '#f6ffed' : avgRate >= (items[0]?.time_progress || 60) - 5 ? '#fffbe6' : '#fff2f0',
-                        color: avgRate >= 90 ? '#52c41a' : avgRate >= (items[0]?.time_progress || 60) - 5 ? '#faad14' : '#ff4d4f',
+                        background: avgRate >= 90 ? '#fff2f0' : avgRate >= (items[0]?.time_progress || 60) - 5 ? '#fffbe6' : '#f6ffed',
+                        color: avgRate >= 90 ? '#f5222d' : avgRate >= (items[0]?.time_progress || 60) - 5 ? '#faad14' : '#52c41a',
                       }}>
                         均值 {avgRate.toFixed(0)}%
                       </span>

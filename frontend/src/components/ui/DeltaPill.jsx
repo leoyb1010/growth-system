@@ -30,10 +30,11 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
     );
   }
 
-  const positive = inverse ? n < 0 : n > 0;
-  const color = positive ? 'var(--color-success)' : 'var(--color-error)';
-  const bg = positive ? 'var(--color-success-light)' : 'var(--color-error-light)';
-  const Icon = positive ? ArrowUpOutlined : ArrowDownOutlined;
+  // 红涨绿跌（中国惯例）：按方向着色——上涨=红、下跌=绿，与好坏无关（inverse 仅保留兼容，不再影响颜色）
+  const up = n > 0;
+  const color = up ? 'var(--color-error)' : 'var(--color-success)';
+  const bg = up ? 'var(--color-error-light)' : 'var(--color-success-light)';
+  const Icon = up ? ArrowUpOutlined : ArrowDownOutlined;
 
   return (
     <span style={{ ...baseStyle, background: bg, color }}>

@@ -104,8 +104,8 @@ function DayOverDayCard({ data }) {
         {currentDate} 对比 {compareDate}
       </div>
       <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-        <MiniStat label="实收变化" value={fmtSignedMoney(data?.actual_amount_delta)} color={(Number(data?.actual_amount_delta) || 0) >= 0 ? COLORS.success : COLORS.error} />
-        <MiniStat label="签约变化" value={`${fmtSignedCount(data?.actual_count_delta)}单`} color={(Number(data?.actual_count_delta) || 0) >= 0 ? COLORS.success : COLORS.error} />
+        <MiniStat label="实收变化" value={fmtSignedMoney(data?.actual_amount_delta)} color={(Number(data?.actual_amount_delta) || 0) >= 0 ? COLORS.error : COLORS.success} />
+        <MiniStat label="签约变化" value={`${fmtSignedCount(data?.actual_count_delta)}单`} color={(Number(data?.actual_count_delta) || 0) >= 0 ? COLORS.error : COLORS.success} />
         <MiniStat label="退款变化" value={`${fmtSignedCount(refundDelta)}笔`} color={refundColor} />
       </div>
     </div>

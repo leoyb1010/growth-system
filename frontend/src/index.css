@@ -562,12 +562,13 @@ video {
   margin-top: 4px;
 }
 
+/* 红涨绿跌（中国惯例） */
 .kpi-change.up {
-  color: var(--color-success);
+  color: var(--color-error);
 }
 
 .kpi-change.down {
-  color: var(--color-error);
+  color: var(--color-success);
 }
 
 /* 周报样式 */
