@@ -102,7 +102,7 @@ function buildReportHtml(content, assets = null) {
     next_week_key_work, next_week_focus, new_achievements,
     week_conclusion, key_changes, management_comment,
     week_start, week_end, generated_at,
-    business_summary, aso_summary, cps_summary
+    business_summary, aso_summary, cps_summary, monthly_recap
   } = content;
 
   // 插图：{ byProject: { [projectId]: [{dataUrl, caption}] }, cover: [...] }
@@ -397,6 +397,38 @@ function buildReportHtml(content, assets = null) {
     businessHtml += `</div></div>`;
   }
 
+  // 上月全月数据回顾（跨月/每月第一份周报时后端补充）
+  let monthlyRecapHtml = '';
+  const mr = monthly_recap;
+  if (mr && ((mr.aso?.enabled && mr.aso?.has_data) || (mr.cps?.enabled && mr.cps?.has_data))) {
+    const cmpMonth = mr.compare_period?.start ? `${parseInt(mr.compare_period.start.slice(5, 7), 10)}月` : '上月';
+    const d = (v, isMoney) => {
+      if (v == null || v === 0) return '';
+      const up = v >= 0;
+      return `<div style="font-size:10px;color:${up ? '#16A34A' : '#DC2626'};margin-top:3px">较${cmpMonth} ${up ? '+' : '-'}${isMoney ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}</div>`;
+    };
+    monthlyRecapHtml = `<div class="section"><div class="section-title">上月全月数据 · ${escapeHtml(mr.label)}（${escapeHtml(mr.period?.start)} ~ ${escapeHtml(mr.period?.end)} · 环比${cmpMonth}）</div><div class="business-row">`;
+    if (mr.aso?.enabled && mr.aso?.has_data) {
+      const a = mr.aso;
+      monthlyRecapHtml += `<div class="business-card"><div class="business-title">ASO 优化 · 全月</div><div class="mini-grid">
+        <div class="mini-metric"><div class="mini-label">优化词</div><div class="mini-value">${escapeHtml(a.current?.optimized_keywords || 0)}</div>${d(a.delta?.optimized_keywords)}</div>
+        <div class="mini-metric"><div class="mini-label">T1 到榜</div><div class="mini-value">${escapeHtml(a.current?.t1_keywords || 0)}</div>${d(a.delta?.t1_keywords)}</div>
+        <div class="mini-metric"><div class="mini-label">T3 到榜</div><div class="mini-value">${escapeHtml(a.current?.t3_keywords || 0)}</div>${d(a.delta?.t3_keywords)}</div>
+        <div class="mini-metric"><div class="mini-label">消耗</div><div class="mini-value">¥${fmtMoney(a.current?.total_cost)}</div>${d(a.delta?.total_cost, true)}</div>
+      </div></div>`;
+    }
+    if (mr.cps?.enabled && mr.cps?.has_data) {
+      const c = mr.cps;
+      monthlyRecapHtml += `<div class="business-card" style="border-left-color:#16A34A"><div class="business-title">CPS 投流 · 全月</div><div class="mini-grid">
+        <div class="mini-metric"><div class="mini-label">实收</div><div class="mini-value">¥${fmtMoney(c.current?.actual_amount)}</div>${d(c.delta?.actual_amount, true)}</div>
+        <div class="mini-metric"><div class="mini-label">签约</div><div class="mini-value">${escapeHtml(c.current?.actual_count || 0)}</div>${d(c.delta?.actual_count)}</div>
+        <div class="mini-metric"><div class="mini-label">新签</div><div class="mini-value">${escapeHtml(c.current?.new_sign || 0)}</div>${d(c.delta?.new_sign)}</div>
+        <div class="mini-metric"><div class="mini-label">续费</div><div class="mini-value">${escapeHtml(c.current?.renewal || 0)}</div>${d(c.delta?.renewal)}</div>
+      </div></div>`;
+    }
+    monthlyRecapHtml += `</div></div>`;
+  }
+
   // 封面/整报级配图画廊
   let coverHtml = '';
   if (coverAssets.length) {
@@ -428,6 +460,8 @@ function buildReportHtml(content, assets = null) {
   ${deptMetricsHtml}
 
   ${businessHtml}
+
+  ${monthlyRecapHtml}
 
   <div class="section">
     <div class="section-title">一、重点工作进展（更新 ${visibleProjects.length} 项）</div>

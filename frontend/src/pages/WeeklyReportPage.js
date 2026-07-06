@@ -2,7 +2,6 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid } from 'antd';
 import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, CopyOutlined, PictureOutlined } from '@ant-design/icons';
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
-import { fetchWeeklyOperatingBrief } from '../services/aiService';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
@@ -99,9 +98,6 @@ function WeeklyReportPage() {
   const [reports, setReports] = useState([]);
   const [currentReport, setCurrentReport] = useState(null);
   const [generating, setGenerating] = useState(false);
-  const [aiBriefLoading, setAiBriefLoading] = useState(false);
-  const [aiBrief, setAiBrief] = useState(null);
-  const [aiBriefVisible, setAiBriefVisible] = useState(false);
   const reportRef = useRef(null);
   const screens = Grid.useBreakpoint();
   const isMobile = screens.md === false || (typeof window !== 'undefined' && window.innerWidth < 768);
@@ -170,23 +166,6 @@ function WeeklyReportPage() {
       message.error(typeof err === 'string' ? err : '生成周报失败，请稍后重试');
     } finally {
       setGenerating(false);
-    }
-  };
-
-  const handleGenerateAiBrief = async () => {
-    setAiBriefLoading(true);
-    try {
-      const res = await fetchWeeklyOperatingBrief({ currentPage: 'weekly_reports' });
-      if (res.code === 0) {
-        setAiBrief(res.data);
-        setAiBriefVisible(true);
-      } else {
-        message.error(res.message || 'AI 备会分析生成失败');
-      }
-    } catch (err) {
-      message.error('AI 备会分析生成失败');
-    } finally {
-      setAiBriefLoading(false);
     }
   };
 
@@ -316,89 +295,6 @@ function WeeklyReportPage() {
     link.href = URL.createObjectURL(blob);
     link.click();
     message.success('Word 文档导出成功');
-  };
-
-  const copyPlainTextFallback = async (text) => {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.left = '-9999px';
-    textarea.style.top = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const copied = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return copied;
-  };
-
-  const copyHtmlSelectionFallback = (html) => {
-    const fragmentMatch = html.match(/<!--StartFragment-->([\s\S]*?)<!--EndFragment-->/);
-    const fragment = fragmentMatch ? fragmentMatch[1] : html;
-    const container = document.createElement('div');
-    container.setAttribute('contenteditable', 'true');
-    container.style.position = 'fixed';
-    container.style.left = '-9999px';
-    container.style.top = '0';
-    container.style.width = '860px';
-    container.innerHTML = fragment;
-    document.body.appendChild(container);
-
-    const selection = window.getSelection();
-    if (!selection) {
-      document.body.removeChild(container);
-      return false;
-    }
-    const range = document.createRange();
-    range.selectNodeContents(container);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    const copied = document.execCommand('copy');
-    selection.removeAllRanges();
-    document.body.removeChild(container);
-    return copied;
-  };
-
-  const handleCopyMeetingDoc = async (content) => {
-    if (!content && editing) {
-      message.warning('当前周报还在编辑中，请先保存后再复制到会议文档');
-      return;
-    }
-
-    const c = content || currentReport?.content || currentReport;
-    if (!c) return;
-
-    const html = generateMeetingDocEditorHtml(c);
-    const plainText = generateMeetingDocEditorPlainText(c);
-
-    try {
-      if (navigator.clipboard?.write && window.ClipboardItem) {
-        await navigator.clipboard.write([
-          new window.ClipboardItem({
-            'text/html': new Blob([html], { type: 'text/html' }),
-            'text/plain': new Blob([plainText], { type: 'text/plain' }),
-          })
-        ]);
-      } else if (!copyHtmlSelectionFallback(html)) {
-        await copyPlainTextFallback(plainText);
-        message.warning('当前浏览器不支持富文本复制，已复制会议文档纯文本');
-        return;
-      }
-      message.success('已复制为会议文档富文本，可直接粘贴到在线文档');
-    } catch (err) {
-      try {
-        await copyPlainTextFallback(plainText);
-        message.warning('富文本复制受限，已复制会议文档纯文本');
-      } catch (fallbackErr) {
-        console.error('复制会议文档失败:', err, fallbackErr);
-        message.error('复制失败，请检查浏览器剪贴板权限');
-      }
-    }
   };
 
   // ===== 兼容旧周报：management_comment 合并到 week_conclusion =====
@@ -608,6 +504,23 @@ function WeeklyReportPage() {
         md += `| ¥${fmtMoney(cps.current?.actual_amount)} | ${cps.current?.actual_count || 0} | ${fmtCpsDayOverDay(cps)} | ${cps.current?.refund_count || 0} | ${cps.current?.alert_count || 0} |\n\n`;
       } else {
         md += `### CPS 投流\n\n本周暂无 CPS 投流数据\n\n`;
+      }
+    }
+
+    const mrMd = content.monthly_recap;
+    if (mrMd && ((mrMd.aso?.enabled && mrMd.aso?.has_data) || (mrMd.cps?.enabled && mrMd.cps?.has_data))) {
+      const cmp = mrMd.compare_period?.start ? `${parseInt(mrMd.compare_period.start.slice(5, 7), 10)}月` : '上月';
+      const dd = (v, money) => (v == null || v === 0) ? '' : `（较${cmp} ${v >= 0 ? '+' : '-'}${money ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}）`;
+      md += `\n## 上月全月数据 · ${mrMd.label}（${mrMd.period?.start} ~ ${mrMd.period?.end} · 环比${cmp}）\n\n`;
+      if (mrMd.aso?.enabled && mrMd.aso?.has_data) {
+        const a = mrMd.aso;
+        md += `### ASO 优化 · 全月\n\n| 优化词 | T1 到榜 | T3 到榜 | 消耗 |\n|---:|---:|---:|---:|\n`;
+        md += `| ${a.current?.optimized_keywords || 0}${dd(a.delta?.optimized_keywords)} | ${a.current?.t1_keywords || 0}${dd(a.delta?.t1_keywords)} | ${a.current?.t3_keywords || 0}${dd(a.delta?.t3_keywords)} | ¥${fmtMoney(a.current?.total_cost)}${dd(a.delta?.total_cost, true)} |\n\n`;
+      }
+      if (mrMd.cps?.enabled && mrMd.cps?.has_data) {
+        const c = mrMd.cps;
+        md += `### CPS 投流 · 全月\n\n| 实收 | 签约 | 新签 | 续费 |\n|---:|---:|---:|---:|\n`;
+        md += `| ¥${fmtMoney(c.current?.actual_amount)}${dd(c.delta?.actual_amount, true)} | ${c.current?.actual_count || 0}${dd(c.delta?.actual_count)} | ${c.current?.new_sign || 0}${dd(c.delta?.new_sign)} | ${c.current?.renewal || 0}${dd(c.delta?.renewal)} |\n\n`;
       }
     }
 
@@ -955,6 +868,25 @@ td.text-cell { white-space: pre-wrap; }
       </td>`);
     }
 
+    const monthlyRecapCards = [];
+    const mrW = content.monthly_recap;
+    const mrCmp = mrW?.compare_period?.start ? `${parseInt(mrW.compare_period.start.slice(5, 7), 10)}月` : '上月';
+    const mrDelta = (v, money) => (v == null || v === 0) ? '' : `<span style="font-size:11px;color:${v >= 0 ? '#16A34A' : '#DC2626'}">（较${mrCmp} ${v >= 0 ? '+' : '-'}${money ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}）</span>`;
+    if (mrW?.aso?.enabled && mrW.aso.has_data) {
+      const a = mrW.aso;
+      monthlyRecapCards.push(`<td style="width:50%;vertical-align:top;padding:12px;border:1px solid #E5E7EB;border-left:4px solid #3B5AFB;background:#FFFFFF">
+        <div style="font-size:15px;font-weight:700;color:#111827;margin-bottom:8px">ASO 优化 · 全月</div>
+        <div style="font-size:13px;line-height:1.9;color:#374151">优化词 <strong>${docEsc(a.current?.optimized_keywords || 0)}</strong>${mrDelta(a.delta?.optimized_keywords)} · T3 <strong>${docEsc(a.current?.t3_keywords || 0)}</strong>${mrDelta(a.delta?.t3_keywords)}<br/>消耗 <strong>¥${docEsc(fmtMoney(a.current?.total_cost))}</strong>${mrDelta(a.delta?.total_cost, true)}</div>
+      </td>`);
+    }
+    if (mrW?.cps?.enabled && mrW.cps.has_data) {
+      const c = mrW.cps;
+      monthlyRecapCards.push(`<td style="width:50%;vertical-align:top;padding:12px;border:1px solid #E5E7EB;border-left:4px solid #16A34A;background:#FFFFFF">
+        <div style="font-size:15px;font-weight:700;color:#111827;margin-bottom:8px">CPS 投流 · 全月</div>
+        <div style="font-size:13px;line-height:1.9;color:#374151">实收 <strong>¥${docEsc(fmtMoney(c.current?.actual_amount))}</strong>${mrDelta(c.delta?.actual_amount, true)} · 签约 <strong>${docEsc(c.current?.actual_count || 0)}</strong> 单${mrDelta(c.delta?.actual_count)}<br/>新签 <strong>${docEsc(c.current?.new_sign || 0)}</strong>${mrDelta(c.delta?.new_sign)} · 续费 <strong>${docEsc(c.current?.renewal || 0)}</strong>${mrDelta(c.delta?.renewal)}</div>
+      </td>`);
+    }
+
     const keyChangeHtml = Array.isArray(key_changes) && key_changes.length
       ? `<div style="margin:12px 0 18px 0">${key_changes.map(c => `<div style="font-size:13px;line-height:1.7;color:#374151;padding:6px 10px;margin:4px 0;background:#F9FAFB;border-left:3px solid ${c.type === 'risk' ? '#DC2626' : c.type === 'achieved' ? '#16A34A' : '#3B5AFB'}">${docText(c.text)}</div>`).join('')}</div>`
       : '';
@@ -991,6 +923,8 @@ td.text-cell { white-space: pre-wrap; }
       ${docTable(['指标', '完成率', '目标', '实际'], kpiRows, ['36%', '18%', '23%', '23%'])}
 
       ${businessCards.length ? `${nextSection('重点业务速览', 'ASO 与 CPS 投流 · 本周')}<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0 0;margin:10px 0 18px 0;table-layout:fixed"><tr>${businessCards.join('')}</tr></table>` : ''}
+
+      ${monthlyRecapCards.length ? `${nextSection(`上月全月数据 · ${mrW.label}`, `${mrW.period?.start} ~ ${mrW.period?.end} · 环比${mrCmp}`)}<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0 0;margin:10px 0 18px 0;table-layout:fixed"><tr>${monthlyRecapCards.join('')}</tr></table>` : ''}
 
       ${nextSection('重点工作进展', `更新 ${visibleProjects.length} 项`)}
       ${docTable(['部门', '项目名称', '本周进展', '进度', '状态'], projectRows, ['12%', '22%', '42%', '10%', '14%'])}
@@ -1597,6 +1531,55 @@ td.text-cell { white-space: pre-wrap; }
     );
   };
 
+  // 上月全月数据回顾（跨月/每月第一份周报时后端补充 monthly_recap）
+  const renderMonthlyRecap = (data, compact) => {
+    const m = data.monthly_recap;
+    if (!m) return null;
+    const aso = m.aso;
+    const cps = m.cps;
+    const asoShow = aso?.enabled && aso?.has_data;
+    const cpsShow = cps?.enabled && cps?.has_data;
+    if (!asoShow && !cpsShow) return null;
+    const cmpMonth = m.compare_period?.start ? moment(m.compare_period.start).format('M月') : '上月';
+    return (
+      <div style={{ marginBottom: 22 }}>
+        <SectionHeader
+          title={`上月全月数据 · ${m.label}`}
+          subtitle={`${m.period?.start} ~ ${m.period?.end} · 环比 ${cmpMonth}（跨月周自动补充完整月度）`}
+          icon={<ScheduleOutlined style={{ color: '#3B5AFB' }} />}
+        />
+        <Row gutter={[12, 12]}>
+          {asoShow && (
+            <Col xs={24} lg={12}>
+              <div className="surface-card-secondary" style={{ padding: compact ? 12 : 16, height: '100%' }}>
+                <SectionHeader title="ASO 优化 · 全月" subtitle={`环比 ${cmpMonth}`} icon={<TrophyOutlined style={{ color: '#3B5AFB' }} />} color="#111827" />
+                <Row gutter={[8, 8]}>
+                  <Col xs={12} sm={6}><MiniMetric label="优化词" value={aso.current?.optimized_keywords || 0} delta={aso.delta?.optimized_keywords} /></Col>
+                  <Col xs={12} sm={6}><MiniMetric label="T1 到榜" value={aso.current?.t1_keywords || 0} delta={aso.delta?.t1_keywords} color="#3B5AFB" /></Col>
+                  <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={aso.current?.t3_keywords || 0} delta={aso.delta?.t3_keywords} color="#16A34A" /></Col>
+                  <Col xs={12} sm={6}><MiniMetric label="消耗" value={`¥${fmtMoney(aso.current?.total_cost)}`} delta={aso.delta?.total_cost} /></Col>
+                </Row>
+              </div>
+            </Col>
+          )}
+          {cpsShow && (
+            <Col xs={24} lg={12}>
+              <div className="surface-card-secondary" style={{ padding: compact ? 12 : 16, height: '100%' }}>
+                <SectionHeader title="CPS 投流 · 全月" subtitle={`环比 ${cmpMonth}`} icon={<DollarOutlined style={{ color: '#16A34A' }} />} color="#111827" />
+                <Row gutter={[8, 8]}>
+                  <Col xs={12} sm={6}><MiniMetric label="实收" value={`¥${fmtMoney(cps.current?.actual_amount)}`} delta={cps.delta?.actual_amount} color="#16A34A" /></Col>
+                  <Col xs={12} sm={6}><MiniMetric label="签约" value={fmtCompact(cps.current?.actual_count)} suffix="单" delta={cps.delta?.actual_count} /></Col>
+                  <Col xs={12} sm={6}><MiniMetric label="新签" value={fmtCompact(cps.current?.new_sign)} suffix="单" delta={cps.delta?.new_sign} /></Col>
+                  <Col xs={12} sm={6}><MiniMetric label="续费" value={fmtCompact(cps.current?.renewal)} suffix="单" delta={cps.delta?.renewal} /></Col>
+                </Row>
+              </div>
+            </Col>
+          )}
+        </Row>
+      </div>
+    );
+  };
+
   const renderReportContent = (content, compact = false) => {
     if (!content) return <Empty description="暂无周报数据" />;
     const data = editing && !compact ? editData : content;
@@ -1708,6 +1691,8 @@ td.text-cell { white-space: pre-wrap; }
         )}
 
         {renderBusinessSummary(data, compact)}
+
+        {renderMonthlyRecap(data, compact)}
 
         {/* 摘要卡片行 */}
         <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
@@ -2045,7 +2030,6 @@ td.text-cell { white-space: pre-wrap; }
       {currentReport?.id && (
         <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
       )}
-      <Button icon={<CopyOutlined />} onClick={() => handleCopyMeetingDoc()}>复制会议文档</Button>
       <Button icon={<FileImageOutlined />} onClick={handleExportPng}>PNG</Button>
       <Button icon={<FileWordOutlined />} onClick={() => handleExportDoc()}>Word</Button>
       <Button icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown()}>MD</Button>
@@ -2058,9 +2042,7 @@ td.text-cell { white-space: pre-wrap; }
         title="周报与复盘"
         subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"
         extra={[
-          <Button key="ai_operating" icon={<RobotOutlined />} loading={aiBriefLoading} onClick={handleGenerateAiBrief}>AI 备会分析</Button>,
           <Button key="ai_brief" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,
-          <Button key="ai_agenda" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.runAction('generate_agenda', 'weekly_reports')}>AI 周会议程</Button>,
           <Button key="gen" type="primary" icon={<FileTextOutlined />} onClick={handleGenerate} loading={generating}>
             生成周报
           </Button>,
@@ -2102,33 +2084,6 @@ td.text-cell { white-space: pre-wrap; }
       </Tabs>
 
       <Modal
-        title="AI 备会分析"
-        open={aiBriefVisible}
-        onCancel={() => setAiBriefVisible(false)}
-        width={isMobile ? 'calc(100vw - 24px)' : 820}
-        footer={[
-          <Button key="copy" icon={<CopyOutlined />} onClick={() => { navigator.clipboard?.writeText(aiBrief?.copy_material || aiBrief?.summary || ''); message.success('已复制备会素材'); }}>复制素材</Button>,
-          <Button key="close" type="primary" onClick={() => setAiBriefVisible(false)}>关闭</Button>,
-        ]}
-      >
-        <div style={{ color: '#6B7280', marginBottom: 12 }}>这是经营分析/备会辅助材料，不会覆盖正式周报。</div>
-        <Card size="small" style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>{aiBrief?.summary || '暂无摘要'}</div>
-          {aiBrief?.copy_material && <div style={{ whiteSpace: 'pre-wrap', color: '#374151' }}>{aiBrief.copy_material}</div>}
-        </Card>
-        {(aiBrief?.sections || []).map(section => (
-          <Card key={section.title} size="small" title={section.title} style={{ marginBottom: 12 }}>
-            {(section.items || []).map((item, idx) => <div key={idx} style={{ marginBottom: 6 }}>- {item}</div>)}
-          </Card>
-        ))}
-        {(aiBrief?.decision_topics || []).length > 0 && (
-          <Card size="small" title="会上拍板" style={{ marginBottom: 12 }}>
-            {aiBrief.decision_topics.map((item, idx) => <div key={idx} style={{ marginBottom: 6 }}>- {item}</div>)}
-          </Card>
-        )}
-      </Modal>
-
-      <Modal
         title={historyReport ? `周报：${historyReport.week_start} 至 ${historyReport.week_end}` : '周报详情'}
         open={historyModalVisible}
         onCancel={() => { setHistoryModalVisible(false); setHistoryReport(null); }}
@@ -2136,7 +2091,6 @@ td.text-cell { white-space: pre-wrap; }
         footer={[
           <Button key="close" onClick={() => { setHistoryModalVisible(false); setHistoryReport(null); }}>关闭</Button>,
           <Button key="png" icon={<FileImageOutlined />} onClick={() => { message.info('请在当前周报Tab中导出PNG'); }}>导出 PNG</Button>,
-          <Button key="copy" icon={<CopyOutlined />} onClick={() => handleCopyMeetingDoc(historyReport?.content || historyReport)}>复制会议文档</Button>,
           <Button key="word" icon={<FileWordOutlined />} onClick={() => handleExportDoc(historyReport?.content || historyReport)}>导出 Word</Button>,
           <Button key="md" icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)}>导出 MD</Button>,
         ]}

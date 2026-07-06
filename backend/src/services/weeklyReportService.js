@@ -420,6 +420,94 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
  * @param {Date} weekStart - 本周开始日期
  * @param {Date} weekEnd - 本周结束日期
  */
+// 上月全月数据回顾（跨月/每月第一份周报时补充）：整月 ASO/CPS + 月环比(对上上月)。
+// 只放数据、不含工作小结；数据缺失如实标注 has_data=false，不假装完整。
+async function buildMonthlyRecap(recapMonthMoment, options = {}) {
+  const mStart = moment(recapMonthMoment).startOf('month').format('YYYY-MM-DD');
+  const mEnd = moment(recapMonthMoment).endOf('month').format('YYYY-MM-DD');
+  const pmStart = moment(recapMonthMoment).subtract(1, 'month').startOf('month').format('YYYY-MM-DD');
+  const pmEnd = moment(recapMonthMoment).subtract(1, 'month').endOf('month').format('YYYY-MM-DD');
+  const recap = {
+    month: moment(recapMonthMoment).format('YYYY-MM'),
+    label: moment(recapMonthMoment).format('M月'),
+    period: { start: mStart, end: mEnd },
+    compare_period: { start: pmStart, end: pmEnd },
+  };
+
+  if (options.includeAso) {
+    try {
+      const [cur, prev] = await Promise.all([
+        asoDashboardService.getDashboard({ start_date: mStart, end_date: mEnd }),
+        asoDashboardService.getDashboard({ start_date: pmStart, end_date: pmEnd }),
+      ]);
+      const current = normalizeAsoSummary(cur);
+      const compare = normalizeAsoSummary(prev);
+      recap.aso = {
+        enabled: true,
+        has_data: current.optimized_keywords > 0 || current.total_volume > 0 || (Array.isArray(cur?.trend) && cur.trend.length > 0),
+        current, compare,
+        delta: {
+          optimized_keywords: deltaValue(current.optimized_keywords, compare.optimized_keywords),
+          t1_keywords: deltaValue(current.t1_keywords, compare.t1_keywords),
+          t3_keywords: deltaValue(current.t3_keywords, compare.t3_keywords),
+          total_volume: deltaValue(current.total_volume, compare.total_volume),
+          total_cost: deltaValue(current.total_cost, compare.total_cost, 2),
+          t3_rate_pt: deltaRate(current.t3_rate, compare.t3_rate),
+        },
+      };
+    } catch (err) {
+      console.error('月度回顾 ASO 聚合失败:', err.message);
+      recap.aso = { enabled: true, has_data: false, error: 'ASO 月度数据读取失败' };
+    }
+  } else {
+    recap.aso = { enabled: false, has_data: false };
+  }
+
+  if (options.includeCps) {
+    try {
+      const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
+      const [cur, prev] = await Promise.all([
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: mStart, end_date: mEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: pmStart, end_date: pmEnd, granularity: 'day' }),
+      ]);
+      const current = normalizeCpsSummary(cur);
+      const compare = normalizeCpsSummary(prev);
+      recap.cps = {
+        enabled: true,
+        has_data: current.actual_amount > 0 || current.actual_count > 0,
+        current, compare,
+        delta: {
+          actual_amount: deltaValue(current.actual_amount, compare.actual_amount, 2),
+          actual_count: deltaValue(current.actual_count, compare.actual_count),
+          new_sign: deltaValue(current.new_sign, compare.new_sign),
+          renewal: deltaValue(current.renewal, compare.renewal),
+          refund_count: deltaValue(current.refund_count, compare.refund_count),
+        },
+      };
+    } catch (err) {
+      console.error('月度回顾 CPS 聚合失败:', err.message);
+      recap.cps = { enabled: true, has_data: false, error: 'CPS 月度数据读取失败' };
+    }
+  } else {
+    recap.cps = { enabled: false, has_data: false };
+  }
+
+  return recap;
+}
+
+// 判定本周报是否为"某自然月结束后的第一份周报"，是则返回该刚结束的自然月(moment)，否则 null。
+// 规则：本周结束日所在月的 1 号落在 (上周结束日, 本周结束日] 区间内 → 上一个自然月刚完整结束、本周是其后第一份周报。
+// 对齐周界/跨月两种情况都能恰好命中一次(每月第一份周报)。
+function resolveRecapMonth(weekEndStr) {
+  const weekEndM = moment(weekEndStr);
+  const prevWeekEndM = moment(weekEndStr).subtract(7, 'days');
+  const firstOfCurMonth = moment(weekEndStr).startOf('month');
+  if (firstOfCurMonth.isAfter(prevWeekEndM) && firstOfCurMonth.isSameOrBefore(weekEndM)) {
+    return moment(weekEndStr).subtract(1, 'month').startOf('month');
+  }
+  return null;
+}
+
 async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, isAdmin = true, options = {}) {
   const weekStartStr = moment(weekStart).format('YYYY-MM-DD');
   const weekEndStr = moment(weekEnd).format('YYYY-MM-DD');
@@ -742,6 +830,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
 
   const businessSummary = await buildBusinessSummary(weekStartStr, weekEndStr, options);
 
+  // 跨月/每月第一份周报：补充上个自然月的全月数据回顾(ASO/CPS + 月环比)，避免跨月当周月度数据不完整。
+  const recapMonthMoment = resolveRecapMonth(weekEndStr);
+  const monthlyRecap = recapMonthMoment ? await buildMonthlyRecap(recapMonthMoment, options) : null;
+
   // 本周结论：AI 经营视角草稿（部门口径、无净利润），LLM 不可用时降级规则版。
   const aiConclusion = await generateAIConclusion(kpiDeptSummary, projectProgress, riskList, businessSummary);
   // 关键变化：部门口径、按重要性排序、去净利润、含项目趋势。
@@ -778,6 +870,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     business_summary: businessSummary,
     aso_summary: businessSummary.aso,
     cps_summary: businessSummary.cps,
+    monthly_recap: monthlyRecap,
   };
 }
 
