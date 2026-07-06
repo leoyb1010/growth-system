@@ -58,13 +58,16 @@ jobs:
       #    注意：reset --hard 只清掉 runner 工作区的临时改动，不碰数据库（DB 在 backend/ 下
       #    且 .gitignore 已忽略），生产数据安全。
       - name: Pull latest code
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
           ok=0
           for attempt in 1 2 3 4 5; do
-            if git -c credential.helper='store --file /Users/leo/.git-credentials-growth-system' fetch origin main; then
+            # http.lowSpeed*: 单次 fetch 卡死(如 SSL 握手僵住)30s 内自行失败，
+            # 把机会留给重试循环——否则 git 自身超时(~5min)会吃光整个步骤预算(踩过)。
+            if git -c credential.helper='store --file /Users/leo/.git-credentials-growth-system' \
+                   -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30 fetch origin main; then
               ok=1; break
             fi
             echo "⏳ 第 $attempt 次 fetch 失败（疑似网络抖动），$((attempt*5))s 后重试…"
