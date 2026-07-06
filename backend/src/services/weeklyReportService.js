@@ -962,7 +962,19 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     });
   });
 
-  const projectProgress = Array.from(projectProgressById.values()).sort(sortByDept);
+  // 同部门同名项目去重（保留 id 最大的一份）：团队跨季度会「重建」同名新项目(如 Q3 新建 ASO项目/鸿蒙有礼)，
+  // 旧项目若本周也有编辑或下周重点未清空，会导致周报里新旧两份同时出现。id 更大 = 更新建的当季项目。
+  const dedupeProjects = (items) => {
+    const byKey = new Map();
+    (items || []).forEach((it) => {
+      const key = `${it.dept_id}|${String(it.name || '').trim()}`;
+      const prev = byKey.get(key);
+      if (!prev || (Number(it.id) || 0) > (Number(prev.id) || 0)) byKey.set(key, it);
+    });
+    return (items || []).filter((it) => byKey.get(`${it.dept_id}|${String(it.name || '').trim()}`) === it);
+  };
+
+  const projectProgress = dedupeProjects(Array.from(projectProgressById.values())).sort(sortByDept);
 
   // 3. 风险与预警
   // 风险项目：只认 status='风险'（risk_desc 是风险备注，不是风险声明）
@@ -1076,7 +1088,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     risk_desc: p.risk_desc,
     progress_pct: p.progress_pct,
     next_action: p.next_action,
-  })).sort(sortByDept);
+  }));
+  const weekAttentionDeduped = dedupeProjects(weekAttention).sort(sortByDept);
 
   const nextWeekKeyWork = focusProjects.map(p => ({
     id: p.id,
@@ -1087,7 +1100,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     next_week_focus: p.next_week_focus,
     progress_pct: p.progress_pct,
     status: p.status
-  })).sort(sortByDept);
+  }));
+  const nextWeekKeyWorkDeduped = dedupeProjects(nextWeekKeyWork).sort(sortByDept);
 
   // D表下月跟进非空事项
   const currentMonth = moment(weekStart).format('YYYY-MM');
@@ -1168,7 +1182,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       total_updated_projects: projectProgress.length,
       total_risk_projects: riskProjects.length,
       total_severe_warnings: severeWarnings.length,
-      total_next_week_key_work: focusProjects.length,
+      total_next_week_key_work: nextWeekKeyWorkDeduped.length,
       total_new_achievements: newAchievements.length
     },
     kpi_summary: kpiSummary,
@@ -1179,8 +1193,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       risk_projects: riskList,
       severe_warnings: severeWarnings
     },
-    next_week_key_work: nextWeekKeyWork,
-    week_attention: weekAttention,
+    next_week_key_work: nextWeekKeyWorkDeduped,
+    week_attention: weekAttentionDeduped,
     new_achievements: achievementList,
     business_summary: businessSummary,
     aso_summary: businessSummary.aso,
