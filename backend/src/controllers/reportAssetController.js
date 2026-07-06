@@ -126,6 +126,8 @@ async function uploadAsset(req, res) {
     }
     if (!buf || buf.length === 0) return error(res, '图片为空', 1, 400);
     if (buf.length > MAX_BYTES) return error(res, '单张图片不能超过 5MB', 1, 400);
+    // 归一化 base64：以解码后的字节重新编码，剔除非法字符，避免导出时被内插进 img src 造成属性注入
+    data_base64 = buf.toString('base64');
 
     const count = await ReportAsset.count({ where: { report_id: report.id } });
     if (count >= MAX_ASSETS_PER_REPORT) {

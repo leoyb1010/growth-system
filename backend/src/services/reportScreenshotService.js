@@ -248,13 +248,13 @@ function buildReportHtml(content, assets = null) {
   if (deptSum && Array.isArray(deptSum.departments) && deptSum.departments.length) {
     const rc = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A'); // 红达标/绿未达标
     const pill = 'display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:5px;background:#fff;border:1px solid #E5E7EB;font-size:12px';
-    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#DC2626' : '#16A34A'};font-size:11px">${v >= 0 ? '▲+' : '▼'}${v}${unit || ''}</span>`;
+    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#DC2626' : '#16A34A'};font-size:11px">${v >= 0 ? '▲+' : '▼'}${v}${escapeHtml(unit || '')}</span>`;
     const t = deptSum.total_gmv || {};
     const quarterEnded = deptSum.time_progress === 100;
     // 跨月周：上月部门/分组新增（内嵌小标识）
     const mrk = (monthly_recap && monthly_recap.kpi && monthly_recap.kpi.has_data) ? monthly_recap.kpi : null;
     const mLabel = (monthly_recap && monthly_recap.label) || '上月';
-    const monthChip = (inc) => (!inc) ? '' : `<span style="font-size:10px;color:#9A3412;background:#FFF7ED;border:1px solid #FED7AA;border-radius:4px;padding:1px 6px">${escapeHtml(mLabel)} +${escapeHtml(inc)}万</span>`;
+    const monthChip = (inc) => (!inc) ? '' : `<span style="font-size:10px;color:#9A3412;background:#FFF7ED;border:1px solid #FED7AA;border-radius:4px;padding:1px 6px">${escapeHtml(mLabel)} ${inc >= 0 ? '+' : ''}${escapeHtml(inc)}万</span>`;
     // 预估利润（推算，季度累计）
     const profitRows = (kpi_summary || []).filter(k => String(k.indicator || '').includes('利润'));
     const pTarget = profitRows.reduce((s, k) => s + (Number(k.target) || 0), 0);
@@ -276,8 +276,8 @@ function buildReportHtml(content, assets = null) {
         deptMetricsHtml += `<span style="${pill}"><span style="color:#6B7280">${escapeHtml(o.indicator || '-')}</span><span style="font-weight:700;color:${rc(o.rate)}">${escapeHtml(o.rate ?? 0)}%</span>${wowTag(o.wow_actual_delta, o.unit || '')}</span>`;
       });
       // 跨月周：本部门分组的上月新增
-      if (mrk) (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name)).forEach(g => {
-        deptMetricsHtml += `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:5px;background:#FFF7ED;border:1px solid #FED7AA;font-size:11px;color:#9A3412">${escapeHtml(String(g.label).split('·').pop().trim())} ${escapeHtml(mLabel)} +${escapeHtml(g.inc)}万</span>`;
+      if (mrk) (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name + ' · ')).forEach(g => {
+        deptMetricsHtml += `<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:5px;background:#FFF7ED;border:1px solid #FED7AA;font-size:11px;color:#9A3412">${escapeHtml(String(g.label).split('·').pop().trim())} ${escapeHtml(mLabel)} ${g.inc >= 0 ? '+' : ''}${escapeHtml(g.inc)}万</span>`;
       });
       deptMetricsHtml += `</div>`;
     });

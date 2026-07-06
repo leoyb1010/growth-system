@@ -8,7 +8,7 @@ const dashboardForecastService = require('../services/dashboardForecastService')
 async function getForecast(req, res) {
   try {
     const body = req.body || {};
-    const data = await dashboardForecastService.getForecast({ year: body.year, factors: body.factors });
+    const data = await dashboardForecastService.getForecast({ year: body.year, factors: body.factors, deptFilter: req.deptFilter || null });
     return success(res, data);
   } catch (err) {
     console.error('dashboard forecast error:', err);

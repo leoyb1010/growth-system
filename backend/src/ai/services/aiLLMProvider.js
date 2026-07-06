@@ -161,6 +161,14 @@ async function call(systemPrompt, userPrompt, options = {}) {
     const content = choice.message?.content || '';
     // 把用量(token)写回 options，供 callWithLog 落库对账（不改变返回值，字符串调用方不受影响）
     if (options && typeof options === 'object') options.__usage = response.data?.usage || null;
+    // HTTP 200 但内容为空 / 被 max_tokens 截断(推理模型先耗尽 reasoning_content token)：
+    // 这类"成功状态的静默失败"此前无任何告警。记录并飞书告警(节流)，但不改变返回行为，避免回归。
+    if (!content || choice.finish_reason === 'length') {
+      const usage = response.data?.usage || {};
+      const detail = `HTTP 200 但 content ${content ? '被截断' : '为空'}(finish_reason=${choice.finish_reason}, prompt_tokens=${usage.prompt_tokens ?? '?'}, completion_tokens=${usage.completion_tokens ?? '?'})。疑似 max_tokens 不足/推理模型截断。`;
+      console.warn('[LLM] ' + detail);
+      notifyAdmin('llm_empty_content', 'LLM 返回空/截断内容', detail).catch(() => {});
+    }
     markSuccess();
     return content;
   } catch (err) {

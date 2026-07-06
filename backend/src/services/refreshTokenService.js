@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
-const { RefreshToken } = require('../models');
+const { RefreshToken, sequelize } = require('../models');
 const { JWT_SECRET } = require('../utils/jwt');
 const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
 const REFRESH_EXPIRES_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -8,7 +8,7 @@ const REFRESH_EXPIRES_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 // 互斥锁：防止同一用户的 refresh token 并发轮转竞态
 const refreshLocks = new Map();
 function acquireRefreshLock(userId) {
-  if (refreshLocks.has(userId)) return refreshLocks.get(userId);
+  if (refreshLocks.has(userId)) return { promise: refreshLocks.get(userId), release: () => {} };
   let release;
   const lock = new Promise(resolve => { release = resolve; });
   refreshLocks.set(userId, lock);
@@ -88,19 +88,21 @@ async function verifyAndRotateRefreshToken(token) {
       return null;
     }
 
-    // 轮转：旧 token 失效，生成新的
-    await recheck.update({ revoked: true });
-
     const { User } = require('../models');
     const user = await User.findByPk(userId);
     if (!user || user.status !== 'active') return null;
 
+    // 轮转：旧 token 失效，生成新的。用事务包住撤销与创建，
+    // 避免中途抛错烧掉用户唯一有效的 refresh token。
     const newToken = crypto.randomBytes(64).toString('hex');
-    await RefreshToken.create({
-      user_id: user.id,
-      token: hashToken(newToken),
-      expires_at: new Date(Date.now() + REFRESH_EXPIRES_MS),
-      revoked: false
+    await sequelize.transaction(async (t) => {
+      await recheck.update({ revoked: true }, { transaction: t });
+      await RefreshToken.create({
+        user_id: user.id,
+        token: hashToken(newToken),
+        expires_at: new Date(Date.now() + REFRESH_EXPIRES_MS),
+        revoked: false
+      }, { transaction: t });
     });
 
     return { user, refreshToken: newToken };

@@ -434,12 +434,25 @@ function snapKey(row) {
   return `${row.dept_id}|${normIndicator(row.indicator)}`;
 }
 
+// 用某份历史周报做快照来源时，其 kpi_summary 取的是生成时刻的季度累计值。
+// controller 允许传任意 week_start/week_end 原地 update，重生成历史周报会把「当前累计」写进历史快照。
+// 生成日与 week_end 相隔过大(阈值：10 天)即视为「事后补生成」，其快照非当周口径，不可用于差分。
+const SNAPSHOT_STALE_MAX_DAYS = 10;
+
 // 取指定日期界内最近一份周报快照的 kpi_summary（按 scope 过滤），返回 {week_end, quarter, year, rows} 或 null。
 async function loadReportKpiSnapshot(cutoffDateStr, inclusive, scopePred) {
   try {
     const where = { week_end: inclusive ? { [Op.lte]: cutoffDateStr } : { [Op.lt]: cutoffDateStr } };
     const rep = await WeeklyReport.findOne({ where, order: [['week_end', 'DESC'], ['generated_at', 'DESC']] });
     if (!rep || !rep.content_json || !Array.isArray(rep.content_json.kpi_summary)) return null;
+    // 守卫：生成日口径不等于历史快照口径，间隔过大则丢弃，避免毒化月度/季度差分。
+    if (rep.generated_at) {
+      const staleDays = Math.abs(moment(rep.generated_at).diff(moment(rep.week_end), 'days'));
+      if (staleDays > SNAPSHOT_STALE_MAX_DAYS) {
+        console.error(`周报快照口径可疑(生成日与 week_end 相隔 ${staleDays} 天)，跳过：week_end=${rep.week_end}`);
+        return null;
+      }
+    }
     const rows = rep.content_json.kpi_summary.filter(scopePred);
     const qi = quarterOf(rep.week_end);
     return { week_end: rep.week_end, quarter: qi.q, year: qi.year, rows };
@@ -543,7 +556,7 @@ function generateMonthlyRuleConclusion(label, kpiRecap, aso, cps) {
   if (kpiRecap && kpiRecap.has_data) {
     let s = `${label}部门 GMV 合计新增 ${kpiRecap.total_gmv_inc} 万`;
     if (kpiRecap.total_gmv_inc_mom != null) s += `，环比上月${kpiRecap.total_gmv_inc_mom >= 0 ? '增加' : '减少'} ${Math.abs(kpiRecap.total_gmv_inc_mom)} 万`;
-    const deptSeg = (kpiRecap.departments || []).filter(d => d.gmv_inc).map(d => `${d.dept_name} +${d.gmv_inc} 万`);
+    const deptSeg = (kpiRecap.departments || []).filter(d => d.gmv_inc).map(d => `${d.dept_name} ${d.gmv_inc >= 0 ? '+' : ''}${d.gmv_inc} 万`);
     if (deptSeg.length) s += `（${deptSeg.join('、')}）`;
     parts.push(s + '。');
   }
@@ -632,7 +645,12 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
 
   // 部门/分组 GMV 月度数据（周报快照差分重建）+ 月度核心结论（规则版，无 LLM）
   if (scope) {
-    recap.kpi = await buildMonthlyKpiRecap(recapMonthMoment, scope);
+    try {
+      recap.kpi = await buildMonthlyKpiRecap(recapMonthMoment, scope);
+    } catch (err) {
+      console.error('月度回顾 KPI 差分失败:', err.message);
+      recap.kpi = { has_data: false, error: '月度 KPI 差分失败' };
+    }
   } else {
     recap.kpi = { has_data: false, reason: '无部门范围上下文' };
   }
@@ -891,7 +909,15 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       where: { week_end: { [Op.lt]: weekStartStr } },
       order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
     });
-    prevKpiSummary = (prevReport && prevReport.content_json && prevReport.content_json.kpi_summary) || [];
+    // KPI 是季度累计：跨季度后(如本周 Q3 第一份)上份周报是 Q2 整季累计，直接做差会得巨额负数。
+    // 仅当上份周报与本周报同季度才拿其快照做环比，否则视为无环比(口径与月度差分一致)。
+    if (prevReport && prevReport.week_end) {
+      const pq = quarterOf(prevReport.week_end);
+      const sameQuarter = pq.q === quarterLabel && pq.year === currentYear;
+      if (sameQuarter) {
+        prevKpiSummary = (prevReport.content_json && prevReport.content_json.kpi_summary) || [];
+      }
+    }
   } catch (e) { /* 无上周或读取失败 → 无环比，不影响生成 */ }
   const kpiDeptSummary = buildDeptKpiSummary(kpiSummary, prevKpiSummary, reportTimeProgress);
 
@@ -988,7 +1014,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     include: [{ model: Department, attributes: ['name'] }]
   });
 
-  const riskList = riskProjects.map(p => ({
+  // 同部门同名项目去重（新旧两个同名项目都为风险时避免两行 + 计数虚高），口径对齐其它列表。
+  const riskList = dedupeProjects(riskProjects.map(p => ({
     id: p.id,
     dept_id: p.dept_id,
     dept_name: p.Department?.name || '',
@@ -996,7 +1023,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     owner_name: p.owner_name,
     risk_desc: p.risk_desc,
     progress_pct: p.progress_pct
-  })).sort(sortByDept);
+  }))).sort(sortByDept);
 
   // 严重预警指标 — 优先从 KPI 数据提取，降级到 Performance 表
   let severeWarnings = [];
@@ -1180,7 +1207,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     summary: {
       kpi_summary: kpiSummary,
       total_updated_projects: projectProgress.length,
-      total_risk_projects: riskProjects.length,
+      total_risk_projects: riskList.length,
       total_severe_warnings: severeWarnings.length,
       total_next_week_key_work: nextWeekKeyWorkDeduped.length,
       total_new_achievements: newAchievements.length
@@ -1314,4 +1341,4 @@ function extractKeyChanges(kpiSummary, updatedProjects, riskList, timeProgress, 
   return changes;
 }
 
-module.exports = { generateWeeklyReportData };
+module.exports = { generateWeeklyReportData, generateMonthlyRuleConclusion, generateQuarterlyRuleConclusion };

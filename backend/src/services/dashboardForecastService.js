@@ -141,7 +141,9 @@ async function getForecast(params = {}) {
   const qProgress = getQuarterTimeProgress(cq, year, now) / 100;
   const ctx = { now, year, cq, cqIdx, qProgress, factors };
 
-  const rows = await Kpi.findAll({ where: { year }, attributes: ['indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id'], raw: true });
+  const kpiWhere = { year };
+  if (params.deptFilter) kpiWhere.dept_id = params.deptFilter;
+  const rows = await Kpi.findAll({ where: kpiWhere, attributes: ['indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id'], raw: true });
   const depts = await Department.findAll({ attributes: ['id', 'name'], raw: true });
   const deptName = new Map(depts.map((d) => [d.id, d.name]));
 
@@ -189,9 +191,10 @@ async function getForecast(params = {}) {
   const dept_groups = Array.from(deptMap.values()).sort((a, b) => b._total - a._total)
     .map(({ _total, ...g }) => g);
 
-  // CPS 联动
+  // CPS 联动：仅全量口径(非部门过滤)用户可见。部门用户已按 deptFilter 收窄产值预测，
+  // 不应再看到全公司 CPS 续费/新签流速(与 P1-3 数据隔离一致)。
   let cps_linkage = null;
-  try {
+  if (!params.deptFilter) try {
     const cf = await cpsForecastService.getForecast({});
     if (!cf.insufficient_data) {
       cps_linkage = {

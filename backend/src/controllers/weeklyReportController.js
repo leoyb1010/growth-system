@@ -44,6 +44,13 @@ async function generateReport(req, res) {
       cpsChannelId: req.dataScope?.type === 'cps_channel' ? req.dataScope.value : null,
     });
 
+    // 部门口径(非 admin 全量)：reportData 仅含本部门，绝不能覆盖全公司共享的周报行、
+    // 也不能把单部门数据推送到全员飞书群或毒化后续快照差分。只返回经部门过滤的预览数据，不落库、不推送。
+    if (deptFilter) {
+      const preview = await filterReportContentForDept(reportData, deptFilter);
+      return success(res, { id: null, ...(preview.content || reportData) }, '周报预览生成成功');
+    }
+
     // 保存到数据库：同一周(week_start, week_end)已有报告则「原地更新」，不再每次都 create 新行。
     // 旧实现每次生成都 insert，导致单周堆积几十份重复；原地更新还能保持 report id 稳定，
     // 让 report_assets / png_url / pdf_url 继续绑定到有效的报告，不会指向失效的旧 id。
@@ -362,6 +369,11 @@ async function exportReportPng(req, res) {
     try {
       const { getExportableAssetsGrouped } = require('./reportAssetController');
       assets = await getExportableAssetsGrouped(report.id);
+      // 封面插图(section==='cover' || project_id==null)无部门归属，且分组结果未带 dept_id，
+      // 会把别部门上传的封面图带进部门用户导出；部门口径下保守剔除整组封面(仅 project 级本部门插图保留)。
+      if (deptFilter && assets && assets.cover && assets.cover.length) {
+        assets = { ...assets, cover: [] };
+      }
     } catch (assetErr) {
       console.warn('加载周报插图失败（降级为无图导出）:', assetErr.message);
     }
@@ -464,6 +476,36 @@ function getOutOfScopeDeptData(content, deptId, deptName = '') {
   return out;
 }
 
+// 部门口径下按已过滤的月度回顾 kpi 重算结论文本（仅本部门 GMV，去掉其它部门明细）。
+function rebuildMonthlyConclusionForDept(label, kpiRecap) {
+  const parts = [];
+  if (kpiRecap && kpiRecap.has_data) {
+    let s = `${label}部门 GMV 合计新增 ${kpiRecap.total_gmv_inc} 万`;
+    const deptSeg = (kpiRecap.departments || []).filter(d => d.gmv_inc).map(d => `${d.dept_name} +${d.gmv_inc} 万`);
+    if (deptSeg.length) s += `（${deptSeg.join('、')}）`;
+    parts.push(s + '。');
+  }
+  if (!parts.length) parts.push(`${label}暂无可对比的完整月度业务数据。`);
+  if (kpiRecap && kpiRecap.approximate) parts.push('（部门/分组 GMV 为周报快照差分近似值）');
+  return parts.join('');
+}
+
+// 部门口径下按已过滤的季度回顾 kpi 重算结论文本（仅本部门 GMV，去掉其它部门明细）。
+function rebuildQuarterlyConclusionForDept(label, kpi) {
+  const parts = [];
+  if (kpi && kpi.has_data && kpi.total_gmv && (kpi.total_gmv.actual || kpi.total_gmv.target)) {
+    const tg = kpi.total_gmv;
+    let s = `${label} 部门 GMV 合计 ${tg.actual} 万（完成率 ${tg.rate}%）`;
+    const deptSeg = (kpi.departments || []).filter(d => d.gmv).map(d => `${d.dept_name} ${d.gmv.actual}万/${d.gmv.rate}%`);
+    if (deptSeg.length) s += `。${deptSeg.join('、')}`;
+    parts.push(s + '。');
+    const behind = (kpi.departments || []).filter(d => d.gmv && d.gmv.status === 'behind').map(d => d.dept_name);
+    if (behind.length) parts.push(`未达季度目标：${behind.join('、')}。`);
+  }
+  if (!parts.length) parts.push(`${label} 暂无可对比的完整季度业务数据。`);
+  return parts.join('');
+}
+
 /**
  * 根据部门过滤周报内容
  * 优先按 dept_id 过滤（新数据），fallback dept_name（老数据兼容）
@@ -489,10 +531,19 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
   }
 
   if (filtered.kpi_summary_grouped) {
+    const row2 = (filtered.kpi_summary_grouped.row2 || []).filter(k => itemBelongsToDept(k, deptId, deptName));
+    const row3 = (filtered.kpi_summary_grouped.row3 || []).filter(k => itemBelongsToDept(k, deptId, deptName));
+    // row1「部门 GMV」是全部门 GMV 合计(target/actual)，会向部门用户泄漏全公司口径；按已过滤 row2(本部门 GMV 汇总行)重算。
+    const gmvTarget = row2.reduce((s, k) => s + (parseFloat(k.target) || 0), 0);
+    const gmvActual = row2.reduce((s, k) => s + (parseFloat(k.actual) || 0), 0);
+    const row1 = [
+      { label: '部门 GMV', rate: gmvTarget > 0 ? Math.round((gmvActual / gmvTarget) * 100) : 0, target: gmvTarget, actual: gmvActual, unit: '万元', indicator: 'GMV' },
+    ].filter(item => item.target > 0 || item.actual > 0);
     filtered.kpi_summary_grouped = {
       ...filtered.kpi_summary_grouped,
-      row2: (filtered.kpi_summary_grouped.row2 || []).filter(k => itemBelongsToDept(k, deptId, deptName)),
-      row3: (filtered.kpi_summary_grouped.row3 || []).filter(k => itemBelongsToDept(k, deptId, deptName)),
+      row1,
+      row2,
+      row3,
     };
   }
 
@@ -512,11 +563,25 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
   if (filtered.monthly_recap && filtered.monthly_recap.kpi && filtered.monthly_recap.kpi.has_data) {
     const mk = filtered.monthly_recap.kpi;
     const depts = (mk.departments || []).filter(d => d.dept_id === deptId || d.dept_name === deptName);
-    const groups = (mk.groups || []).filter(g => deptName && g.label && g.label.includes(deptName));
+    const groups = (mk.groups || []).filter(g => deptName && g.label && g.label.startsWith(deptName + ' · '));
     const ti = depts.reduce((s, d) => s + (d.gmv_inc || 0), 0);
+    const filteredKpi = { ...mk, departments: depts, groups, total_gmv_inc: Math.round(ti * 10) / 10, total_gmv_inc_mom: null };
     filtered.monthly_recap = {
       ...filtered.monthly_recap,
-      kpi: { ...mk, departments: depts, groups, total_gmv_inc: Math.round(ti * 10) / 10, total_gmv_inc_mom: null },
+      kpi: filteredKpi,
+    };
+    // conclusion 文本由全量口径生成(含各部门 GMV 明细)，按已过滤 kpi 重算，避免向部门用户泄漏其它部门数字
+    if (filtered.monthly_recap.conclusion) {
+      filtered.monthly_recap.conclusion = {
+        ...filtered.monthly_recap.conclusion,
+        text: rebuildMonthlyConclusionForDept(filtered.monthly_recap.label, filteredKpi),
+      };
+    }
+  } else if (filtered.monthly_recap && filtered.monthly_recap.conclusion && filtered.monthly_recap.conclusion.text) {
+    // has_data 为 false 无法安全重算，但仍存在全量口径结论文本：直接清空，避免向部门用户泄漏其它部门数字
+    filtered.monthly_recap = {
+      ...filtered.monthly_recap,
+      conclusion: { ...filtered.monthly_recap.conclusion, text: '' },
     };
   }
 
@@ -524,15 +589,29 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
   if (filtered.quarterly_recap && filtered.quarterly_recap.kpi && filtered.quarterly_recap.kpi.has_data) {
     const qk = filtered.quarterly_recap.kpi;
     const depts = (qk.departments || []).filter(d => d.dept_id === deptId || d.dept_name === deptName);
-    const groups = (qk.groups || []).filter(g => deptName && g.label && g.label.includes(deptName));
+    const groups = (qk.groups || []).filter(g => deptName && g.label && g.label.startsWith(deptName + ' · '));
     const ta = depts.reduce((s, d) => s + (d.gmv ? (d.gmv.actual || 0) : 0), 0);
     const tt = depts.reduce((s, d) => s + (d.gmv ? (d.gmv.target || 0) : 0), 0);
+    const filteredKpi = {
+      ...qk, departments: depts, groups,
+      total_gmv: { actual: Math.round(ta), target: Math.round(tt), rate: tt > 0 ? Math.round((ta / tt) * 100) : 0, wow_actual_delta: null },
+    };
     filtered.quarterly_recap = {
       ...filtered.quarterly_recap,
-      kpi: {
-        ...qk, departments: depts, groups,
-        total_gmv: { actual: Math.round(ta), target: Math.round(tt), rate: tt > 0 ? Math.round((ta / tt) * 100) : 0, wow_actual_delta: null },
-      },
+      kpi: filteredKpi,
+    };
+    // conclusion 文本由全量口径生成(含各部门 GMV 明细)，按已过滤 kpi 重算，避免向部门用户泄漏其它部门数字
+    if (filtered.quarterly_recap.conclusion) {
+      filtered.quarterly_recap.conclusion = {
+        ...filtered.quarterly_recap.conclusion,
+        text: rebuildQuarterlyConclusionForDept(filtered.quarterly_recap.label, filteredKpi),
+      };
+    }
+  } else if (filtered.quarterly_recap && filtered.quarterly_recap.conclusion && filtered.quarterly_recap.conclusion.text) {
+    // has_data 为 false 无法安全重算，但仍存在全量口径结论文本：直接清空，避免向部门用户泄漏其它部门数字
+    filtered.quarterly_recap = {
+      ...filtered.quarterly_recap,
+      conclusion: { ...filtered.quarterly_recap.conclusion, text: '' },
     };
   }
 
@@ -587,6 +666,8 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
   if (filtered.summary) {
     filtered.summary = {
       ...filtered.summary,
+      // summary.kpi_summary 是全量 KPI 行完整拷贝，...filtered.summary 会原样带出全部门明细；替换为已过滤的 kpi_summary。
+      kpi_summary: filtered.summary.kpi_summary !== undefined ? (filtered.kpi_summary || []) : filtered.summary.kpi_summary,
       total_updated_projects: (filtered.project_progress || []).length,
       total_risk_projects: (filtered.risk_and_warnings?.risk_projects || []).length,
       total_severe_warnings: (filtered.risk_and_warnings?.severe_warnings || []).length,

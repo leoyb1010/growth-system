@@ -3,6 +3,8 @@ const { Op } = require('sequelize');
 const { generateWeeklyReportData } = require('./weeklyReportService');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
 const { WeeklyReport, RefreshToken, AiResultCache, AiUserDigest, AiUserDigestItem, AuditLog } = require('../models');
+const sequelize = require('../../config/database');
+const { notifyAdmin } = require('./adminAlertService');
 const moment = require('moment');
 
 /**
@@ -25,6 +27,15 @@ async function runDailyCleanup() {
     stats.ai_user_digests = await AiUserDigest.destroy({ where: { created_at: { [Op.lt]: daysAgo(90) } } });
     // 审计日志：保留 365 天
     stats.audit_logs = await AuditLog.destroy({ where: { created_at: { [Op.lt]: daysAgo(365) } } });
+    // WAL 收敛：大量删除后把 -wal 回写主库并截断，避免 WAL 长期膨胀（仅 SQLite）。
+    if (sequelize.getDialect && sequelize.getDialect() === 'sqlite') {
+      try {
+        await sequelize.query('PRAGMA wal_checkpoint(TRUNCATE);');
+        stats.wal_checkpoint = 'ok';
+      } catch (e) {
+        stats.wal_checkpoint = 'failed:' + e.message;
+      }
+    }
     console.log('[' + new Date().toISOString() + '] 每日清理完成:', JSON.stringify(stats));
   } catch (err) {
     console.error('[' + new Date().toISOString() + '] 每日清理失败:', err.message);
@@ -76,6 +87,8 @@ function initCronJobs() {
       console.log('[' + new Date().toISOString() + '] 周报自动生成成功');
     } catch (err) {
       console.error('[' + new Date().toISOString() + '] 周报自动生成失败:', err);
+      // 之前失败只写 pm2 日志、无外发，周五晚上没人看日志 → 静默漏发。补飞书告警。
+      notifyAdmin('weekly_report_cron_failed', '周报自动生成失败', String(err && err.message || err)).catch(() => {});
     }
   }, {
     scheduled: true,
