@@ -139,6 +139,48 @@ video {
   margin-bottom: 20px;
 }
 
+.ai-fab {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: var(--z-ai-fab, 1090);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.ai-fab-btn {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #3B5AFB 0%, #2B4AE0 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 20px rgba(59, 90, 251, 0.35);
+  transition: transform var(--duration-normal) var(--ease-default), box-shadow var(--duration-normal) var(--ease-default);
+}
+
+.ai-fab-btn:hover {
+  transform: scale(1.08);
+  box-shadow: 0 6px 28px rgba(59, 90, 251, 0.5);
+}
+
+.ai-fab-btn::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 18px;
+  border: 2px solid rgba(59, 90, 251, 0.3);
+  animation: aiFabPulse var(--ai-fab-pulse-duration, 0s) ease-in-out infinite;
+}
+
+@keyframes aiFabPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.08); opacity: 0; }
+}
+
 .page-header-actions {
   justify-content: flex-end;
 }
@@ -747,6 +789,7 @@ video {
   .surface-card { box-shadow: none !important; border: 1px solid #ddd !important; }
   .page-header-block { display: none !important; }
   .ant-btn { display: none !important; }
+  .ai-fab { display: none !important; }
   .weekly-report { padding: 20px !important; }
   .weekly-report th { position: static !important; }
 }
@@ -775,6 +818,10 @@ video {
     max-width: none;
     padding: 16px !important;
     border-radius: 12px;
+  }
+
+  .weekly-report-page {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .weekly-report h1 {
@@ -851,5 +898,25 @@ video {
 
   .page-title {
     font-size: 20px !important;
+  }
+
+  .ai-fab {
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ai-fab-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(59, 90, 251, 0.28);
+  }
+
+  .ai-fab-btn::after {
+    border-radius: 14px;
+  }
+
+  .ai-fab--compact {
+    opacity: 0.82;
   }
 }

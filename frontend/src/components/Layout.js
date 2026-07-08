@@ -66,25 +66,31 @@ function AppLayout() {
 
   // ===== 更新日志弹窗 =====
   const [changelogVisible, setChangelogVisible] = useState(false);
+  const [changelogPending, setChangelogPending] = useState(false);
+  const [changelogChecked, setChangelogChecked] = useState(false);
   const [changelogData, setChangelogData] = useState(null);
 
   useEffect(() => {
     // 检查用户是否已看过当前版本的更新日志
     const readVersion = localStorage.getItem('leobms_changelog_read');
-    if (readVersion === appVersion) return; // 已看过，不再弹
+    if (readVersion === appVersion) {
+      setChangelogChecked(true);
+      return; // 已看过，不再弹
+    }
 
     // 拉取 changelog
     api.get('/changelog').then(res => {
       if (res.code === 0 && res.data?.releases?.length > 0) {
         setChangelogData(res.data);
-        setChangelogVisible(true);
+        setChangelogPending(true);
       }
-    }).catch(() => { /* 静默 */ });
+    }).catch(() => { /* 静默 */ }).finally(() => setChangelogChecked(true));
   }, []);
 
   // ===== 每日提醒弹窗（每日首次打开弹一次，关闭后当天不再弹）=====
   const [reminderData, setReminderData] = useState(null);
   const [reminderVisible, setReminderVisible] = useState(false);
+  const [reminderPending, setReminderPending] = useState(false);
   const todayKey = new Date().toLocaleDateString('sv');  // YYYY-MM-DD（本地日历日）
 
   useEffect(() => {
@@ -92,10 +98,23 @@ function AppLayout() {
     api.get('/me/daily-reminders').then(res => {
       if (res.code === 0 && res.data?.count > 0) {
         setReminderData(res.data);
-        setReminderVisible(true);
+        setReminderPending(true);
       }
     }).catch(() => { /* 静默，提醒失败不打扰 */ });
   }, []);
+
+  useEffect(() => {
+    if (!changelogChecked || changelogVisible || reminderVisible) return;
+    if (changelogPending) {
+      setChangelogPending(false);
+      setChangelogVisible(true);
+      return;
+    }
+    if (reminderPending) {
+      setReminderPending(false);
+      setReminderVisible(true);
+    }
+  }, [changelogChecked, changelogPending, reminderPending, changelogVisible, reminderVisible]);
 
   const dismissReminder = () => {
     localStorage.setItem('leobms_reminder_dismissed', todayKey);
@@ -486,6 +505,7 @@ function AppLayout() {
       <AIFloatingButton
         badgeData={aiAssistant.badgeData}
         onClick={() => aiAssistant.openDrawer('free_ask')}
+        compact={isMobile && location.pathname.startsWith('/weekly-reports')}
       />
       <AIAssistantDrawer
         open={aiAssistant.open}

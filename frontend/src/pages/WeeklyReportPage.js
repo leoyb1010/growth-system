@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid } from 'antd';
-import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined } from '@ant-design/icons';
+import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown } from 'antd';
+import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined, MoreOutlined } from '@ant-design/icons';
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
 import EmptyState from '../components/EmptyState';
@@ -1583,20 +1583,42 @@ td.text-cell { white-space: pre-wrap; }
   ];
 
   const ExportButtons = () => (
-    <>
-      {currentReport?.id && (
-        <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
-      )}
-      {currentReport?.id && (
-        <Button icon={<FileImageOutlined />} onClick={handleExportPng}>PNG</Button>
-      )}
-      <Button icon={<FileWordOutlined />} onClick={() => handleExportDoc()}>Word</Button>
-      <Button icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown()}>MD</Button>
-    </>
+    isMobile ? (
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          items: [
+            { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
+            { key: 'png', icon: <FileImageOutlined />, label: '导出 PNG', disabled: !currentReport?.id },
+            { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
+            { key: 'md', icon: <FileMarkdownOutlined />, label: '导出 MD' },
+          ],
+          onClick: ({ key }) => {
+            if (key === 'images') setImagesDrawerOpen(true);
+            if (key === 'png') handleExportPng();
+            if (key === 'word') handleExportDoc();
+            if (key === 'md') handleExportMarkdown();
+          },
+        }}
+      >
+        <Button icon={<MoreOutlined />}>更多</Button>
+      </Dropdown>
+    ) : (
+      <>
+        {currentReport?.id && (
+          <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
+        )}
+        {currentReport?.id && (
+          <Button icon={<FileImageOutlined />} onClick={handleExportPng}>PNG</Button>
+        )}
+        <Button icon={<FileWordOutlined />} onClick={() => handleExportDoc()}>Word</Button>
+        <Button icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown()}>MD</Button>
+      </>
+    )
   );
 
   return (
-    <div className="app-page">
+    <div className="app-page weekly-report-page">
       <PageHeader
         title="周报与复盘"
         subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"

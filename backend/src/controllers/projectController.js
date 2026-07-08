@@ -18,23 +18,26 @@ function appendAndCondition(where, condition) {
 }
 
 /**
- * 按角色追加项目查询过滤条件
- * admin: 无额外限制
- * dept_manager: 本部门
- * dept_staff: 本部门 + 自己负责/创建的项目
+ * 按数据范围追加项目查询过滤条件。
+ * 以 req.access / req.dataScope 为准，避免用 roleLevel 二次推断造成 supervisor(all-scope) 被当成 self 过滤。
  */
 function applyProjectRoleFilter(where, req) {
   const { roleLevel, id, name } = req.user;
-  if (roleLevel === 0) return where; // admin
-  if (roleLevel === 1) {
-    // dept_manager: 已由 requireDeptAccess 限制 dept_id
+  const scopeType = req.dataScope?.type || req.access?.dataScopeType;
+  const userId = req.dataScope?.userId || req.access?.userId || id;
+
+  if (scopeType === 'all') return where;
+  if (scopeType === 'department') {
+    // department: 已由 req.deptFilter 限制 dept_id
     return where;
   }
-  // dept_staff: 只能看自己负责或创建的项目
+  if (!scopeType && roleLevel <= 1) return where; // 兼容未注入 access 的旧调用
+
+  // self: 只能看自己负责或创建的项目
   // V4: 优先用 owner_user_id，过渡期兼容 owner_name
   const orConditions = [
-    { owner_user_id: id },
-    { creator_id: id },
+    { owner_user_id: userId },
+    { creator_id: userId },
   ];
   if (name) orConditions.push({ owner_name: name }); // name 存在时才追加过渡兼容条件
   const roleCondition = { [Op.or]: orConditions };
@@ -162,8 +165,8 @@ async function createProject(req, res) {
   try {
     const data = req.body;
 
-    if (!data.dept_id || !data.name || !data.quarter) {
-      return error(res, '部门、项目名称和季度不能为空');
+    if (!data.dept_id || !data.type || !data.name || !data.owner_name || !data.quarter) {
+      return error(res, '部门、项目类型、项目名称、负责人和季度不能为空', 1, 400);
     }
 
     if (req.deptFilter && req.deptFilter !== parseInt(data.dept_id)) {
@@ -679,4 +682,17 @@ async function syncProjectData(project, opts = {}) {
   }
 }
 
-module.exports = { getProjects, createProject, updateProject, deleteProject, getProjectStats, getStaleProjects, quickUpdateProject, getProjectUpdateLogs, getProjectRelations };
+module.exports = {
+  getProjects,
+  createProject,
+  updateProject,
+  deleteProject,
+  getProjectStats,
+  getStaleProjects,
+  quickUpdateProject,
+  getProjectUpdateLogs,
+  getProjectRelations,
+  __private: {
+    applyProjectRoleFilter,
+  },
+};
