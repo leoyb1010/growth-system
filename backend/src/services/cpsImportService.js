@@ -2,7 +2,7 @@ const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { Op } = require('sequelize');
 const { CpsChannel, CpsProduct, CpsDailyMetric, CpsDailyMetricSnapshot, CpsUploadLog } = require('../models');
 const cpsCalc = require('./cpsCalcService');
-const { safeCode } = require('../utils/cpsCode');
+const { uniqueCode } = require('../utils/cpsCode');
 const { parseBusinessDate } = require('../utils/businessDate');
 
 function norm(v) {
@@ -79,12 +79,14 @@ async function importFromExcel(filePath, opts = {}) {
 
   if (autoCreate) {
     for (const name of needChannels.values()) {
-      const ch = await CpsChannel.create({ code: safeCode(name, 'ch'), name, status: 'active' });
+      const code = await uniqueCode(name, 'ch', async (c) => !!(await CpsChannel.findOne({ where: { code: c } })));
+      const ch = await CpsChannel.create({ code, name, status: 'active' });
       channels.push(ch);
       created_channels.push({ id: ch.id, code: ch.code, name: ch.name });
     }
     for (const name of needProducts.values()) {
-      const pr = await CpsProduct.create({ code: safeCode(name, 'pr'), name, unit_price: 0, status: 'active' });
+      const code = await uniqueCode(name, 'pr', async (c) => !!(await CpsProduct.findOne({ where: { code: c } })));
+      const pr = await CpsProduct.create({ code, name, unit_price: 0, status: 'active' });
       products.push(pr);
       created_products.push({ id: pr.id, code: pr.code, name: pr.name });
     }

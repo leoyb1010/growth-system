@@ -1,6 +1,6 @@
 const { CpsChannel, CpsProduct, CpsAlertRule } = require('../models');
 const { success, error } = require('../utils/response');
-const { safeCode, isUniqueConstraintError } = require('../utils/cpsCode');
+const { uniqueCode, isUniqueConstraintError } = require('../utils/cpsCode');
 
 async function getChannels(req, res) {
   try {
@@ -14,7 +14,7 @@ async function createChannel(req, res) {
     const { code: inputCode, name, contact_name, contact_info, commission_rate } = req.body || {};
     if (!name || !String(name).trim()) return error(res, '渠道名称必填', 400, 400);
 
-    const finalCode = safeCode(inputCode || name, 'ch');
+    const finalCode = await uniqueCode(inputCode || name, 'ch', async (c) => !!(await CpsChannel.findOne({ where: { code: c } })));
     const ch = await CpsChannel.create({
       code: finalCode,
       name: String(name).trim(),
@@ -64,7 +64,7 @@ async function createProduct(req, res) {
     const { code: inputCode, name, product_type, unit_price } = req.body || {};
     if (!name || !String(name).trim()) return error(res, '产品名称必填', 400, 400);
 
-    const finalCode = safeCode(inputCode || name, 'pr');
+    const finalCode = await uniqueCode(inputCode || name, 'pr', async (c) => !!(await CpsProduct.findOne({ where: { code: c } })));
     const p = await CpsProduct.create({
       code: finalCode,
       name: String(name).trim(),
