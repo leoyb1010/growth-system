@@ -868,8 +868,11 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const lastWeekStart = moment(weekStart).subtract(7, 'days').format('YYYY-MM-DD');
   const lastWeekEnd = moment(weekEnd).subtract(7, 'days').format('YYYY-MM-DD');
 
-  const currentQuarter = moment(weekStart).quarter();
-  const currentYear = moment(weekStart).year();
+  // 季度锚定以【week_end】为准：跨季周(如 06-29~07-05，周一二在 Q2、周三起在 Q3)属于新季度，
+  // 主数据应显示新季度(Q3)累计，上季度只以「收官回顾」(quarterly_recap)形式出现。
+  // 此前锚定 week_start 导致进入新季度后最新周报仍满篇上季度数据。
+  const currentQuarter = moment(weekEnd).quarter();
+  const currentYear = moment(weekEnd).year();
   const quarterLabel = `Q${currentQuarter}`;
 
   // 预加载部门映射表，避免硬编码 dept_id → dept_name
@@ -941,10 +944,12 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     });
     // KPI 是季度累计：跨季度后(如本周 Q3 第一份)上份周报是 Q2 整季累计，直接做差会得巨额负数。
     // 仅当上份周报与本周报同季度才拿其快照做环比，否则视为无环比(口径与月度差分一致)。
-    // 注意快照的季度口径跟随其【week_start】(生成时按 week_start 的季度查 Kpi)：
-    // 跨季周(如 06-29~07-05，start=Q2/end=Q3)的 kpi_summary 是 Q2 累计，用 week_end 判季会误判为 Q3。
-    if (prevReport && prevReport.week_start) {
-      const pq = quarterOf(prevReport.week_start);
+    // 快照的季度口径与生成锚定一致(都按 week_end 判季)：跨季周(06-29~07-05, end=Q3)生成的
+    // kpi_summary 是 Q3 累计，用 week_end 判季才能与本周报(Q3)正确匹配。
+    // 注意：锚定规则切换前生成的历史周报(按 week_start 锚定)可能数据季度与 week_end 判季不符，
+    // 需在切换后重生成最近一份跨季周报（cron 周五原地更新会自动覆盖）。
+    if (prevReport && prevReport.week_end) {
+      const pq = quarterOf(prevReport.week_end);
       const sameQuarter = pq.q === quarterLabel && pq.year === currentYear;
       if (sameQuarter) {
         prevKpiSummary = (prevReport.content_json && prevReport.content_json.kpi_summary) || [];

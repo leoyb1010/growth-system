@@ -201,8 +201,18 @@ function buildReportHtml(content, assets = null) {
   // —— 图形辅助（纯内联 SVG/CSS，渲染环境禁 JS）——
   // 状态色 → 同色系浅轨道（meter 规范：未填充轨道用同 ramp 的浅一档，而非中性灰）
   const STATUS_TRACK = { '#DC2626': '#FEE2E2', '#F59E0B': '#FEF3C7', '#16A34A': '#DCFCE7', '#3B5AFB': '#DBEAFE' };
-  // 完成率配色（红达标/绿落后，与页面 rc 同阈值）
-  const rc = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
+  // 完成率配色（红达标/绿落后）。有时间进度时按相对口径：超前 5 点=红(达标)、±5 点=橙、落后=绿——
+  // 否则季度初完成率必然很低，硬阈值会满屏绿色"落后"造成误读；无时间进度时退回硬阈值。
+  const rcHard = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
+  const rcVs = (r, tp) => {
+    const rate = Number(r) || 0;
+    if (tp == null || !Number.isFinite(Number(tp))) return rcHard(rate);
+    const t = Number(tp);
+    if (rate >= t + 5) return '#DC2626';
+    if (rate >= t - 5) return '#F59E0B';
+    return '#16A34A';
+  };
+  const rc = rcHard;
   // 项目进度配色（与前端 getProgressColor 同阈值）
   const pc = (p) => (p >= 80 ? '#DC2626' : p >= 60 ? '#F59E0B' : '#16A34A');
 
@@ -371,8 +381,8 @@ function buildReportHtml(content, assets = null) {
   // —— 经营看板：三大卡(进度环) + 部门横向目标条 ——（部门级口径，红达标/绿落后）
   let boardHtml = '';
   const deptSum = content.kpi_dept_summary;
-  // 周报所属季度标签（按周起始日）
-  const qMonth = parseInt(String(week_start || '').slice(5, 7), 10);
+  // 周报所属季度标签（按周结束日：跨季周属于新季度，与后端生成锚定一致）
+  const qMonth = parseInt(String(week_end || '').slice(5, 7), 10);
   const qLabel = qMonth ? `Q${Math.ceil(qMonth / 3)}` : '';
   if (deptSum && Array.isArray(deptSum.departments) && deptSum.departments.length) {
     const tp = deptSum.time_progress;
@@ -390,8 +400,8 @@ function buildReportHtml(content, assets = null) {
     const pRate = pTarget > 0 ? Math.round((pActual / pTarget) * 100) : 0;
     const finChip = quarterEnded ? `<span class="chip-month" style="vertical-align:middle">${escapeHtml(qLabel)} 收官</span>` : '';
 
-    const gmvColor = rc(t.rate ?? 0);
-    const profitColor = rc(pRate);
+    const gmvColor = rcVs(t.rate ?? 0, tp);
+    const profitColor = rcVs(pRate, tp);
     let hero = `<div class="hero-row">`;
     hero += `<div class="hero-card">${ringSvg(t.rate, gmvColor, tp)}<div><div class="hero-label">部门 GMV 合计 · ${escapeHtml(qLabel)} 季度累计</div><div class="hero-value" style="color:${gmvColor}">${escapeHtml(t.rate ?? 0)}%${finChip ? ' ' + finChip : ''}</div><div class="hero-sub">实际 ${escapeHtml(t.actual ?? 0)}万 / 目标 ${escapeHtml(t.target ?? 0)}万 ${wowTag(t.wow_actual_delta, '万')} ${mrk ? monthChip(mrk.total_gmv_inc) : ''}</div></div></div>`;
     if (profitRows.length) hero += `<div class="hero-card">${ringSvg(pRate, profitColor, tp)}<div><div class="hero-label">预估利润 · ${escapeHtml(qLabel)} 季度累计 · 推算</div><div class="hero-value" style="color:${profitColor}">${escapeHtml(pRate)}%</div><div class="hero-sub">实际 ${escapeHtml(pActual)}万 / 目标 ${escapeHtml(Math.round(pTarget))}万</div></div></div>`;
@@ -404,13 +414,13 @@ function buildReportHtml(content, assets = null) {
       const dInc = mrk ? ((mrk.departments || []).find(x => x.dept_id === d.dept_id) || {}).gmv_inc : null;
       let extras = '';
       (d.others || []).forEach((o) => {
-        extras += `<span class="pill"><span style="color:#6B7280">${escapeHtml(o.indicator || '-')}</span><span style="font-weight:700;color:${rc(o.rate)}">${escapeHtml(o.rate ?? 0)}%</span>${wowTag(o.wow_actual_delta, o.unit || '')}</span>`;
+        extras += `<span class="pill"><span style="color:#6B7280">${escapeHtml(o.indicator || '-')}</span><span style="font-weight:700;color:${rcVs(o.rate, tp)}">${escapeHtml(o.rate ?? 0)}%</span>${wowTag(o.wow_actual_delta, o.unit || '')}</span>`;
       });
       if (mrk) (mrk.groups || []).filter(gp => String(gp.label || '').startsWith(d.dept_name + ' · ')).forEach(gp => {
         extras += `<span class="chip-month">${escapeHtml(String(gp.label).split('·').pop().trim())} ${escapeHtml(mLabel)} ${gp.inc >= 0 ? '+' : ''}${escapeHtml(gp.inc)}万</span>`;
       });
       if (g) {
-        const color = rc(g.rate ?? 0);
+        const color = rcVs(g.rate ?? 0, tp);
         deptRows += `<div class="dept-row">`
           + `<span class="dept-name">${escapeHtml(d.dept_name || '-')}</span>`
           + `<div class="dept-bar">${barHtml(g.rate, color, tp)}</div>`

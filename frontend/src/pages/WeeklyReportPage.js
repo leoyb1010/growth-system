@@ -840,9 +840,9 @@ td.text-cell { white-space: pre-wrap; }
     cps: data.cps_summary,
   };
 
-  // 周报所属季度标签（按周起始日）：跨月/跨季也以上周所在季度为准
+  // 周报所属季度标签（按周结束日）：跨季周(如 06-29~07-05)属于新季度，与后端生成锚定一致
   const reportQuarterLabel = (data) => {
-    const mth = parseInt(String(data.week_start || '').slice(5, 7), 10);
+    const mth = parseInt(String(data.week_end || '').slice(5, 7), 10);
     return mth ? `Q${Math.ceil(mth / 3)}` : '';
   };
 
