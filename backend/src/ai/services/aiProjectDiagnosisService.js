@@ -75,7 +75,7 @@ async function diagnose(context) {
       user: context.currentUser,
       taskType: 'project_diagnosis',
       fallback: null,
-      maxTokens: 2500,
+      maxTokens: 4096,
     });
 
     const result = formatAIResponse({

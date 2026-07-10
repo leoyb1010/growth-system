@@ -941,8 +941,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     });
     // KPI 是季度累计：跨季度后(如本周 Q3 第一份)上份周报是 Q2 整季累计，直接做差会得巨额负数。
     // 仅当上份周报与本周报同季度才拿其快照做环比，否则视为无环比(口径与月度差分一致)。
-    if (prevReport && prevReport.week_end) {
-      const pq = quarterOf(prevReport.week_end);
+    // 注意快照的季度口径跟随其【week_start】(生成时按 week_start 的季度查 Kpi)：
+    // 跨季周(如 06-29~07-05，start=Q2/end=Q3)的 kpi_summary 是 Q2 累计，用 week_end 判季会误判为 Q3。
+    if (prevReport && prevReport.week_start) {
+      const pq = quarterOf(prevReport.week_start);
       const sameQuarter = pq.q === quarterLabel && pq.year === currentYear;
       if (sameQuarter) {
         prevKpiSummary = (prevReport.content_json && prevReport.content_json.kpi_summary) || [];

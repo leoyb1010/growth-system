@@ -167,6 +167,8 @@ async function call(systemPrompt, userPrompt, options = {}) {
       const usage = response.data?.usage || {};
       const detail = `HTTP 200 但 content ${content ? '被截断' : '为空'}(finish_reason=${choice.finish_reason}, prompt_tokens=${usage.prompt_tokens ?? '?'}, completion_tokens=${usage.completion_tokens ?? '?'})。疑似 max_tokens 不足/推理模型截断。`;
       console.warn('[LLM] ' + detail);
+      // 写回标记，callWithLog 据此把「空内容」落库为失败(此前记 success=1，监控口径失明)
+      if (options && typeof options === 'object') options.__truncated = detail;
       notifyAdmin('llm_empty_content', 'LLM 返回空/截断内容', detail).catch(() => {});
     }
     markSuccess();
@@ -194,13 +196,17 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
 
   try {
     const content = await call(systemPrompt, userPrompt, options);
+    // 空内容=实际失败(截断到空/推理耗尽)，落库 success=0 让统计可见；
+    // 非空但被截断的记 success=1 并带 errorMessage 标注，便于排查。
+    const emptyContent = !content;
     await logAICall({
       userId: options.userId,
       taskType,
       provider: LLM_CONFIG.provider,
-      success: true,
+      success: !emptyContent,
       latencyMs: Date.now() - startedAt,
       usage: options.__usage, // DeepSeek 返回的 token 用量，落库供账单对账
+      errorMessage: options.__truncated || undefined,
       requestHash,
     });
     return content;

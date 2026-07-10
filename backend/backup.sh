@@ -109,10 +109,13 @@ esac
 # best-effort：外发失败只告警，不影响本地备份成功。
 if [ -n "${BACKUP_RSYNC_DEST:-}" ]; then
   if command -v rsync >/dev/null 2>&1; then
-    if rsync -a "${BACKUP_FILE}" "${BACKUP_RSYNC_DEST}/" 2>/dev/null; then
+    # 不吞 stderr：cron 下写 iCloud 目录会被 macOS TCC 拦(Operation not permitted)，
+    # 之前 2>/dev/null 把根因吞掉导致连败多日无人知。真实报错进日志。
+    RSYNC_ERR=$(rsync -a "${BACKUP_FILE}" "${BACKUP_RSYNC_DEST}/" 2>&1) && RSYNC_OK=1 || RSYNC_OK=0
+    if [ "${RSYNC_OK}" = "1" ]; then
       echo "[${TIMESTAMP}] ✅ 已 rsync 异地副本 -> ${BACKUP_RSYNC_DEST}"
     else
-      echo "[${TIMESTAMP}] ⚠️  rsync 异地副本失败(已忽略) -> ${BACKUP_RSYNC_DEST}" >&2
+      echo "[${TIMESTAMP}] ⚠️  rsync 异地副本失败(已忽略) -> ${BACKUP_RSYNC_DEST} | ${RSYNC_ERR}" >&2
     fi
   else
     echo "[${TIMESTAMP}] ⚠️  未安装 rsync，跳过异地副本" >&2

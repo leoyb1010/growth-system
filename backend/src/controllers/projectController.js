@@ -65,6 +65,19 @@ function canModifyProject(project, req) {
 }
 
 /**
+ * 校验项目【只读】权限：与写权限分离。
+ * canModifyProject 按 roleLevel 硬编码，supervisor(全量只读角色，roleLevel=2) 会被误挡——
+ * 其数据范围是 all 但既非 owner 也非 creator，导致详情抽屉的更新日志/关联接口恒 403。
+ * 读权限按数据范围判定：all 放行；department 校验本部门；其余退回 owner/creator 匹配。
+ */
+function canReadProject(project, req) {
+  const scopeType = req.dataScope && req.dataScope.type;
+  if (scopeType === 'all') return true;
+  if (scopeType === 'department') return project.dept_id === req.user.dept_id;
+  return canModifyProject(project, req);
+}
+
+/**
  * 获取重点工作列表
  * GET /api/projects?quarter=Q1&status=进行中&dept_id=1
  */
@@ -536,7 +549,7 @@ async function getProjectUpdateLogs(req, res) {
       return error(res, '无权查看其他部门数据', 403, 403);
     }
 
-    if (!canModifyProject(project, req)) {
+    if (!canReadProject(project, req)) {
       return error(res, '无权查看此项目日志', 403, 403);
     }
 
@@ -555,7 +568,7 @@ async function getProjectUpdateLogs(req, res) {
 /**
  * 项目 360 视图：一个项目 + 其关联的动作项 / 风险 / 季度成果 / 月度任务 / 更新日志。
  * 用于「从项目一眼看到它的全部关联」，打通跨模块数据关联。
- * 鉴权与 getProjectUpdateLogs 完全一致（deptFilter + canModifyProject），不放大可见范围。
+ * 鉴权与 getProjectUpdateLogs 完全一致（deptFilter + canReadProject 只读口径），不放大可见范围。
  * GET /api/projects/:id/relations
  */
 async function getProjectRelations(req, res) {
@@ -569,7 +582,7 @@ async function getProjectRelations(req, res) {
     if (req.deptFilter && req.deptFilter !== project.dept_id) {
       return error(res, '无权查看其他部门数据', 403, 403);
     }
-    if (!canModifyProject(project, req)) {
+    if (!canReadProject(project, req)) {
       return error(res, '无权查看此项目', 403, 403);
     }
 

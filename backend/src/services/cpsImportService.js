@@ -2,7 +2,20 @@ const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { Op } = require('sequelize');
 const { CpsChannel, CpsProduct, CpsDailyMetric, CpsDailyMetricSnapshot, CpsUploadLog } = require('../models');
 const cpsCalc = require('./cpsCalcService');
-const { uniqueCode } = require('../utils/cpsCode');
+const { uniqueCode, isUniqueConstraintError } = require('../utils/cpsCode');
+
+// 并发防护：两个同时含相同新维度的上传可能都探测到同一空闲 code(TOCTOU)，
+// create 冲突时重新探测再试，最多 2 次，仍冲突才抛给上层。
+async function createWithUniqueCode(Model, name, prefix, buildRow) {
+  for (let attempt = 0; ; attempt++) {
+    const code = await uniqueCode(name, prefix, async (c) => !!(await Model.findOne({ where: { code: c } })));
+    try {
+      return await Model.create(buildRow(code));
+    } catch (e) {
+      if (!isUniqueConstraintError(e) || attempt >= 2) throw e;
+    }
+  }
+}
 const { parseBusinessDate } = require('../utils/businessDate');
 
 function norm(v) {
@@ -79,14 +92,12 @@ async function importFromExcel(filePath, opts = {}) {
 
   if (autoCreate) {
     for (const name of needChannels.values()) {
-      const code = await uniqueCode(name, 'ch', async (c) => !!(await CpsChannel.findOne({ where: { code: c } })));
-      const ch = await CpsChannel.create({ code, name, status: 'active' });
+      const ch = await createWithUniqueCode(CpsChannel, name, 'ch', (code) => ({ code, name, status: 'active' }));
       channels.push(ch);
       created_channels.push({ id: ch.id, code: ch.code, name: ch.name });
     }
     for (const name of needProducts.values()) {
-      const code = await uniqueCode(name, 'pr', async (c) => !!(await CpsProduct.findOne({ where: { code: c } })));
-      const pr = await CpsProduct.create({ code, name, unit_price: 0, status: 'active' });
+      const pr = await createWithUniqueCode(CpsProduct, name, 'pr', (code) => ({ code, name, unit_price: 0, status: 'active' }));
       products.push(pr);
       created_products.push({ id: pr.id, code: pr.code, name: pr.name });
     }

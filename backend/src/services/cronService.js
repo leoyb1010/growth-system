@@ -8,6 +8,44 @@ const { notifyAdmin } = require('./adminAlertService');
 const moment = require('moment');
 
 /**
+ * 异地副本兜底(应用内执行)：把 backend/backups 下最新的 daily 备份复制到 iCloud 目录。
+ * 背景：系统 crontab 里的 rsync 因 macOS TCC 无权写 iCloud(cron 无用户会话授权)连败多日；
+ * 本 node 进程由用户会话拉起，有权限。幂等：目标已存在同名同大小文件则跳过。失败告警(飞书)。
+ */
+const OFFSITE_DIR = process.env.BACKUP_OFFSITE_DIR
+  || require('path').join(require('os').homedir(), 'Library/Mobile Documents/com~apple~CloudDocs/growth-backups');
+async function syncLatestBackupOffsite() {
+  const fs = require('fs');
+  const path = require('path');
+  try {
+    const backupDir = path.join(__dirname, '../../backups');
+    const files = fs.readdirSync(backupDir)
+      .filter(f => /^growth_system_(daily|weekly)_.*\.sqlite$/.test(f))
+      .map(f => ({ f, m: fs.statSync(path.join(backupDir, f)).mtimeMs }))
+      .sort((a, b) => b.m - a.m);
+    if (!files.length) return 'no_backup_found';
+    const latest = files[0].f;
+    const src = path.join(backupDir, latest);
+    const dest = path.join(OFFSITE_DIR, latest);
+    fs.mkdirSync(OFFSITE_DIR, { recursive: true });
+    if (fs.existsSync(dest) && fs.statSync(dest).size === fs.statSync(src).size) return 'already_synced:' + latest;
+    fs.copyFileSync(src, dest);
+    // 简单保留策略：异地目录只留最近 14 份，避免 iCloud 无限膨胀
+    const remote = fs.readdirSync(OFFSITE_DIR)
+      .filter(f => /^growth_system_(daily|weekly)_.*\.sqlite$/.test(f))
+      .map(f => ({ f, m: fs.statSync(path.join(OFFSITE_DIR, f)).mtimeMs }))
+      .sort((a, b) => b.m - a.m);
+    for (const r of remote.slice(14)) { try { fs.unlinkSync(path.join(OFFSITE_DIR, r.f)); } catch (_) {} }
+    console.log('[' + new Date().toISOString() + '] 异地副本已同步: ' + latest);
+    return 'copied:' + latest;
+  } catch (e) {
+    console.error('[' + new Date().toISOString() + '] 异地副本同步失败:', e.message);
+    notifyAdmin('offsite_backup_failed', '异地备份副本同步失败', String(e.message)).catch(() => {});
+    return 'failed:' + e.message;
+  }
+}
+
+/**
  * 每日清理：控制只增不减的表无限增长（refresh_tokens / ai_result_cache / ai digest / audit_logs）。
  * 全部按保留策略硬删除，均为非 paranoid 表。用 Sequelize + Op 保持 SQLite/Postgres 双方言可移植。
  */
@@ -36,6 +74,9 @@ async function runDailyCleanup() {
         stats.wal_checkpoint = 'failed:' + e.message;
       }
     }
+    // 异地副本兜底：cron 直接 rsync 到 iCloud 目录会被 macOS TCC 拦截(实测连败多日)，
+    // 而本进程(pm2/node，用户会话上下文)可以写。把最新 daily 备份复制到 iCloud，幂等(同名跳过)。
+    stats.offsite = await syncLatestBackupOffsite();
     console.log('[' + new Date().toISOString() + '] 每日清理完成:', JSON.stringify(stats));
   } catch (err) {
     console.error('[' + new Date().toISOString() + '] 每日清理失败:', err.message);
@@ -58,7 +99,13 @@ function initCronJobs() {
       const weekStart = moment().subtract(1, 'week').startOf('isoWeek').toDate();
       const weekEnd = moment().subtract(1, 'week').endOf('isoWeek').toDate();
 
-      const reportData = await generateWeeklyReportData(weekStart, weekEnd);
+      // cron 是系统/管理员上下文，必须与管理员手动生成对齐传 options——
+      // 否则 includeAso/includeCps 落 false，ASO/CPS 板块(含月度/季度回顾内小节)全部
+      // 变成 enabled:false 占位，原地 update 会把手动生成的富版本降级覆盖。
+      const reportData = await generateWeeklyReportData(weekStart, weekEnd, null, true, {
+        includeAso: true,
+        includeCps: true,
+      });
 
       // 同一周已有报告则原地更新，避免自动生成堆积重复行（与手动生成口径一致）
       const existingReport = await WeeklyReport.findOne({
