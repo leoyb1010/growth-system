@@ -432,7 +432,8 @@ function buildReportHtml(content, assets = null) {
         deptRows += `<div class="dept-row"><span class="dept-name">${escapeHtml(d.dept_name || '-')}</span><div class="dept-extra">${extras}</div></div>`;
       }
     });
-    boardHtml = `<div class="board"><div class="board-title">经营看板 · ${escapeHtml(qLabel)} 季度累计</div>${hero}${deptRows}</div>`;
+    const gmvNote = `<div style="margin-top:8px;font-size:10.5px;color:#9CA3AF">口径：部门 GMV 目标不含「学习会员」（参考业务，计入实际、不计入目标）；CPS 计入拓展组 GMV。</div>`;
+    boardHtml = `<div class="board"><div class="board-title">经营看板 · ${escapeHtml(qLabel)} 季度累计</div>${hero}${deptRows}${gmvNote}</div>`;
   } else if (grouped && (grouped.row2?.length || grouped.row3?.length)) {
     boardHtml = `<div class="board"><div style="display:flex;flex-wrap:wrap;gap:6px">`;
     (grouped.row2 || []).forEach(k => {
