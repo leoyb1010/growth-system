@@ -79,7 +79,8 @@ async function getDashboard(req, res) {
         dept_id: k.dept_id,
         indicator_name: k.indicator_name,
         target: parseFloat(k.get('target')),
-        actual: parseFloat(k.get('actual'))
+        actual: parseFloat(k.get('actual')),
+        unit: '万元'
       }));
     } else {
       kpis = await Kpi.findAll({
@@ -90,7 +91,8 @@ async function getDashboard(req, res) {
         dept_id: k.dept_id,
         indicator_name: k.indicator_name,
         target: parseFloat(k.target),
-        actual: parseFloat(k.actual)
+        actual: parseFloat(k.actual),
+        unit: k.unit || '万元'
       }));
     }
 
@@ -156,6 +158,34 @@ async function getDashboard(req, res) {
     // 总体状态用时间进度判断
     const totalGmvStatus = getProgressColorKey(totalGmvRate, activeTimeProgress);
     const totalProfitStatus = getProgressColorKey(totalProfitRate, activeTimeProgress);
+
+    // ========== 首页「重点业务指标」卡片（替代原「各组指标」）==========
+    // 按业务线(而非部门)展示的关键指标。配置化，改这里即可增删。
+    // 数据源 kpis 已按用户权限过滤(dept-scoped 用户只见本部门指标)，不越权；本部门无该指标则不显示该卡。
+    const BUSINESS_INDICATORS = [
+      { key: 'cps', title: 'CPS', indicator: 'CPS GMV', reference: false },
+      { key: 'study_member', title: '学习会员', indicator: '学习会员GMV', reference: true }, // 参考目标(不背目标)
+      { key: 'private', title: '私域（语培）', indicator: '私域（语培）GMV', reference: false },
+    ];
+    const businessCards = BUSINESS_INDICATORS.map(cfg => {
+      // 同名指标可能跨部门多行(理论上唯一)，稳妥求和
+      const rows = kpis.filter(k => k.indicator_name === cfg.indicator);
+      if (!rows.length) return null; // 权限范围内无此指标 → 不显示
+      const target = rows.reduce((s, k) => s + (Number(k.target) || 0), 0);
+      const actual = rows.reduce((s, k) => s + (Number(k.actual) || 0), 0);
+      const rate = calcRate(actual, target);
+      return {
+        key: cfg.key,
+        title: cfg.title,
+        indicator: cfg.indicator,
+        target,
+        actual,
+        unit: rows[0].unit || '万元',
+        reference: cfg.reference,
+        rate: cfg.reference ? null : rate, // 参考指标不显示完成率(不背目标)
+        status: cfg.reference ? 'default' : getProgressColorKey(rate, activeTimeProgress),
+      };
+    }).filter(Boolean);
 
     // ========== 2. 风险项目数 ==========
     const riskProjects = await Project.count({
@@ -313,7 +343,8 @@ async function getDashboard(req, res) {
         total_profit_target: totalProfitTarget,
         total_profit_actual: totalProfitActual,
         total_profit_status: totalProfitStatus,
-        dept_cards: deptKpiCards,
+        business_cards: businessCards, // 首页「重点业务指标」(CPS/学习会员/私域)，替代原「各组指标」
+        dept_cards: deptKpiCards,      // 保留返回(其它页/兼容用)，首页不再展示
         risk_project_count: riskProjects,
         due_this_week_count: dueThisWeek.length
       },

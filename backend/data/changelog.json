@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.29.0",
+  "latestVersion": "1.29.1",
   "releases": [
+    {
+      "version": "1.29.1",
+      "date": "2026-07-20",
+      "title": "首页「各组指标」改为「重点业务指标」",
+      "changes": [
+        {
+          "type": "improvement",
+          "module": "首页",
+          "desc": "首页次要指标区从『各组 GMV/利润』改为按业务线展示『重点业务指标』：CPS（完成率）、学习会员（参考口径，展示实际值）、私域（语培）（完成率）。顶部部门 GMV/利润总卡与其余内容不变。业务线清单在后端 dashboardController 配置化，便于增删。"
+        }
+      ]
+    },
     {
       "version": "1.29.0",
       "date": "2026-07-20",

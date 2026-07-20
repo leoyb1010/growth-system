@@ -163,28 +163,23 @@ function DashboardPage() {
       icon: <DollarOutlined style={{ fontSize: 20, color: '#16A34A' }} />,
     },
   ];
-  // 次指标：各组 GMV + 利润
-  const secondaryKpiCards = (data.kpi_cards?.dept_cards || []).flatMap((dept, idx) => {
-    const cards = [];
-    // 各组 GMV
-    cards.push({
-      title: `${dept.dept_name} GMV`, value: `${dept.gmv_rate}%`, suffix: '完成率',
-      hint: `目标 ${dept.gmv_target.toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${dept.gmv_actual.toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
-      status: dept.gmv_status || 'error',
-      icon: <FundOutlined style={{ fontSize: 18, color: '#7C3AED' }} />,
+  // 次指标：重点业务指标（CPS / 学习会员 / 私域），替代原「各组指标」
+  const bizIconColor = { cps: '#7C3AED', study_member: '#0891B2', private: '#DB2777' };
+  const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  const secondaryKpiCards = (data.kpi_cards?.business_cards || []).map((b) => {
+    const isRef = b.reference || b.rate == null; // 参考指标(学习会员)：不背目标，展示实际值而非完成率
+    const unit = b.unit || '万元';
+    return {
+      title: b.title,
+      value: isRef ? `${fmt(b.actual)} ${unit}` : `${b.rate}%`,
+      suffix: isRef ? '实际·参考' : '完成率',
+      hint: isRef
+        ? `目标 ${fmt(b.target)} ${unit}（参考） · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`
+        : `目标 ${fmt(b.target)} ${unit} · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`,
+      status: b.status || 'error',
+      icon: <FundOutlined style={{ fontSize: 18, color: bizIconColor[b.key] || '#7C3AED' }} />,
       isSecondary: true,
-    });
-    // 各组利润（如有数据）
-    if (dept.profit_target > 0 || dept.profit_actual > 0) {
-      cards.push({
-        title: `${dept.dept_name} 利润`, value: `${dept.profit_rate}%`, suffix: '完成率',
-        hint: `目标 ${dept.profit_target.toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${dept.profit_actual.toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
-        status: dept.profit_status || 'error',
-        icon: <RiseOutlined style={{ fontSize: 18, color: '#0891B2' }} />,
-        isSecondary: true,
-      });
-    }
-    return cards;
+    };
   });
 
   // 工作状态分布饼图 — 品牌色系（克制配色）
@@ -538,14 +533,14 @@ function DashboardPage() {
         })}
       </Row>
 
-      {/* ===== 区块1.5：各组指标（次要） ===== */}
+      {/* ===== 区块1.5：重点业务指标（次要） ===== */}
       {secondaryKpiCards.length > 0 && (
         <>
           <div style={{ fontSize: 13, color: '#8c8c8c', fontWeight: 600, marginBottom: 8, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <FlagOutlined style={{ fontSize: 14, color: '#7C3AED' }} /> 各组指标
+            <FlagOutlined style={{ fontSize: 14, color: '#7C3AED' }} /> 重点业务指标
           </div>
           <Row gutter={[12, 12]} style={{ marginBottom: 24 }}>
-            {secondaryKpiCards.filter(card => card.title !== '广告组 GMV').map((card, idx) => (
+            {secondaryKpiCards.map((card, idx) => (
               <Col xs={24} sm={12} xl={8} key={idx}>
                 <Card className="surface-card-secondary hover-lift" bodyStyle={{ padding: 16 }} style={{ '--stagger-index': idx + 2 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
