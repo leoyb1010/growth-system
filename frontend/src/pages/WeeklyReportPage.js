@@ -99,6 +99,7 @@ function WeeklyReportPage() {
   const [reports, setReports] = useState([]);
   const [currentReport, setCurrentReport] = useState(null);
   const [generating, setGenerating] = useState(false);
+  const [exportingPng, setExportingPng] = useState(false);
   const reportRef = useRef(null);
   const screens = Grid.useBreakpoint();
   const isMobile = screens.md === false || (typeof window !== 'undefined' && window.innerWidth < 768);
@@ -254,6 +255,8 @@ function WeeklyReportPage() {
       message.error('无周报数据，无法导出');
       return;
     }
+    if (exportingPng) return; // 防连点：一次导出未完成前忽略后续点击（后端 puppeteer 有并发上限，连点只会排队堆积）
+    setExportingPng(true);
     try {
       message.loading({ content: '正在生成 PNG（后端渲染中）...', key: 'png_export', duration: 0 });
       const token = getAccessToken();
@@ -284,6 +287,8 @@ function WeeklyReportPage() {
     } catch (err) {
       console.error('PNG导出失败:', err);
       message.error({ content: `导出 PNG 失败: ${err.message || '未知错误'}`, key: 'png_export' });
+    } finally {
+      setExportingPng(false);
     }
   };
 
@@ -1589,7 +1594,7 @@ td.text-cell { white-space: pre-wrap; }
         menu={{
           items: [
             { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
-            { key: 'png', icon: <FileImageOutlined />, label: '导出 PNG', disabled: !currentReport?.id },
+            { key: 'png', icon: <FileImageOutlined />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
             { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
             { key: 'md', icon: <FileMarkdownOutlined />, label: '导出 MD' },
           ],
@@ -1609,7 +1614,7 @@ td.text-cell { white-space: pre-wrap; }
           <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
         )}
         {currentReport?.id && (
-          <Button icon={<FileImageOutlined />} onClick={handleExportPng}>PNG</Button>
+          <Button icon={<FileImageOutlined />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng}>PNG</Button>
         )}
         <Button icon={<FileWordOutlined />} onClick={() => handleExportDoc()}>Word</Button>
         <Button icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown()}>MD</Button>

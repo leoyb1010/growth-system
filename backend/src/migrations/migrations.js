@@ -175,4 +175,38 @@ module.exports = [
       }
     },
   },
+
+  // ----------------------------------------------------------------
+  // 005_core_table_indexes
+  // 核心业务表(周报/项目/日志)此前零索引，全部按排序/过滤列全表扫。表体量还小时无感，
+  // 但均为只增表。补齐高频查询用的非唯一索引。全部 IF NOT EXISTS + indexExists 守卫，幂等、可重放。
+  // ----------------------------------------------------------------
+  {
+    id: '005_core_table_indexes',
+    description: '核心表补索引：weekly_reports/projects/project_update_logs/audit_logs/ai_call_logs',
+    async up(sequelize, h) {
+      // [表, 索引名, 列数组]。表/列均先探测存在再建，兼容最小化的测试库与部分迁移中的库。
+      const idx = [
+        ['weekly_reports', 'idx_weekly_reports_generated_at', ['generated_at']],
+        ['weekly_reports', 'idx_weekly_reports_week', ['week_start', 'week_end']],
+        ['projects', 'idx_projects_dept_quarter_year', ['dept_id', 'quarter', 'year']],
+        ['projects', 'idx_projects_updated_at', ['updated_at']],
+        ['projects', 'idx_projects_status', ['status']],
+        ['project_update_logs', 'idx_pul_project_date', ['project_id', 'update_date']],
+        ['audit_logs', 'idx_audit_logs_created_at', ['created_at']],
+        ['ai_call_logs', 'idx_ai_call_logs_created_at', ['created_at']],
+      ];
+      for (const [table, name, cols] of idx) {
+        if (!(await h.tableExists(sequelize, table))) continue;
+        if (await h.indexExists(sequelize, name)) continue;
+        // 所有列都存在才建索引，缺任一列则跳过（避免在不完整 schema 上 CREATE INDEX 报错中止迁移）
+        let allCols = true;
+        for (const c of cols) {
+          if (!(await h.columnExists(sequelize, table, c))) { allCols = false; break; }
+        }
+        if (!allCols) continue;
+        await sequelize.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${table} (${cols.join(', ')})`);
+      }
+    },
+  },
 ];

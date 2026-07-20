@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
 
 const AuthContext = createContext(null);
@@ -49,11 +49,27 @@ const api = axios.create({
   withCredentials: true,
 });
 
-// 请求拦截器：自动附加 Token
+// 长任务接口（LLM 生成周报 / puppeteer 截图 / AI / 预测 / Excel 导入）耗时远超普通接口，
+// 全局 10s 会误报"网络错误"。这些 URL 命中时放宽到 120s；其余保持 10s；显式传的 timeout 优先。
+const LONG_TIMEOUT_MS = 120000;
+const LONG_TIMEOUT_PATTERNS = [
+  /\/weekly-reports\/generate/,
+  /\/weekly-reports\/[^/]+\/(png|pdf|export)/,
+  /\/ai\//,
+  /\/dashboard\/forecast/,
+  /\/(import|export)(\/|$)/,
+];
+
+// 请求拦截器：自动附加 Token + 长任务超时分级
 api.interceptors.request.use(
   (config) => {
     if (accessToken) {
       config.headers.Authorization = `Bearer ${accessToken}`;
+    }
+    // 仅在调用方未显式指定 timeout（即仍是默认 10s）时按 URL 放宽，尊重显式覆盖
+    const url = config.url || '';
+    if ((config.timeout == null || config.timeout === 10000) && LONG_TIMEOUT_PATTERNS.some((re) => re.test(url))) {
+      config.timeout = LONG_TIMEOUT_MS;
     }
     return config;
   },
@@ -136,7 +152,8 @@ export function AuthProvider({ children }) {
   // 注：accessToken, api, refreshAccessToken, clearStoredAuth 均为模块级变量，
   // 在组件生命周期内稳定不变，空依赖数组是有意为之的挂载时一次性初始化。
 
-  const login = async (username, password) => {
+  // useCallback：稳定引用，避免作为 context value 一部分时每次渲染变新引用触发全树重渲染
+  const login = useCallback(async (username, password) => {
     const res = await api.post('/auth/login', { username, password });
     if (res.code === 0) {
       setAccessToken(res.data.token);
@@ -146,13 +163,13 @@ export function AuthProvider({ children }) {
       setUser(res.data.user);
     }
     return res;
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     api.post('/auth/logout').catch(() => {});
     clearStoredAuth();
     setUser(null);
-  };
+  }, []);
 
   const role = user?.role || 'dept_staff';
   const roleLevel = user?.roleLevel ?? 2;
@@ -160,8 +177,15 @@ export function AuthProvider({ children }) {
   const isDeptManager = roleLevel <= 1;
   const isDeptStaff = roleLevel === 2;
 
+  // useMemo：value 仅在真正相关的状态变化时重建，消除"任意 state 变化→全树重渲染"。
+  // api/login/logout 引用稳定，依赖只剩 user 派生量与 loading。
+  const contextValue = useMemo(
+    () => ({ user, login, logout, isAdmin, isDeptManager, isDeptStaff, role, roleLevel, loading, api }),
+    [user, login, logout, isAdmin, isDeptManager, isDeptStaff, role, roleLevel, loading]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAdmin, isDeptManager, isDeptStaff, role, roleLevel, loading, api }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

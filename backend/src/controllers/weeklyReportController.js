@@ -108,8 +108,9 @@ async function getReports(req, res) {
     const visibleReports = [];
     for (const r of reports) {
       if (deptFilter) {
-        const filtered = await filterReportContentForDept(r.content_json, deptFilter, deptNameHint);
-        if (!filtered.hasData) continue;
+        // 列表只需判定「本部门是否有数据」，不返回 content——用轻量 deptHasData 判定，
+        // 避免对每份 12-23KB JSON 跑 186 行的全量重建过滤(原实现 20 份串行深过滤)。
+        if (!deptHasData(r.content_json, deptFilter, deptNameHint)) continue;
       }
       const item = {
         id: r.id,
@@ -153,10 +154,12 @@ async function getLatestReport(req, res) {
       const dept = await Department.findByPk(deptFilter);
       const deptNameHint = dept ? dept.name : '';
       report = null;
+      // 先用轻量 deptHasData 找到「本部门有数据」的第一份(最多 50 次廉价判定)，
+      // 只对命中的那一份做一次全量过滤取 content——原实现最坏要跑 50 次全量深过滤。
       for (const candidate of reports) {
-        const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint);
-        if (filtered.hasData) {
+        if (deptHasData(candidate.content_json, deptFilter, deptNameHint)) {
           report = candidate;
+          const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint);
           visibleContent = filtered.content;
           break;
         }
@@ -447,6 +450,19 @@ function itemBelongsToDept(item, deptId, deptName) {
   // 当部门重命名时可能失效，应迁移到 dept_id 整数匹配（需要清洗历史数据）。
   if (itemDeptName && deptName && String(itemDeptName) === String(deptName)) return true;
   return false;
+}
+
+// 轻量判定：某份周报的 content 里本部门是否有任何数据（口径与 filterReportContentForDept 的 hasData 完全一致：
+// kpi_summary / project_progress / risk_projects / next_week_key_work / new_achievements 五数组任一含本部门行）。
+// 用于列表/latest 接口快速筛选，避免对每份大 JSON 做全量重建过滤。
+function deptHasData(content, deptId, deptName) {
+  if (!content) return false;
+  const has = (arr) => Array.isArray(arr) && arr.some((it) => itemBelongsToDept(it, deptId, deptName));
+  return has(content.kpi_summary)
+    || has(content.project_progress)
+    || has(content.risk_and_warnings && content.risk_and_warnings.risk_projects)
+    || has(content.next_week_key_work)
+    || has(content.new_achievements);
 }
 
 function collectOutOfScopeItems(items, deptId, deptName, pathLabel, out) {

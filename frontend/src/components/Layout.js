@@ -130,7 +130,8 @@ function AppLayout() {
   useEffect(() => {
     let timer = null;
     const tick = () => aiAssistant.refreshBadge(aiContext.currentPage);
-    const start = () => { if (!timer) { tick(); timer = setInterval(tick, 60000); } };
+    // 角标(AI 未读)非实时刚需，3 分钟一次即可；配合后端已补的表索引，后台轮询压力大幅下降。
+    const start = () => { if (!timer) { tick(); timer = setInterval(tick, 180000); } };
     const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
     const onVisibility = () => { document.hidden ? stop() : start(); };
     if (!document.hidden) start();
