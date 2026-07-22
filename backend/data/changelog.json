@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.29.2",
+  "latestVersion": "1.29.3",
   "releases": [
+    {
+      "version": "1.29.3",
+      "date": "2026-07-20",
+      "title": "修复：发新版后旧标签页点子页面报「加载失败」（chunk 失配自愈）",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "前端·稳定性",
+          "desc": "发布新版后，仍开着旧页面的用户点进 CPS/ASO 等子页面会报 Failed to fetch dynamically imported module（旧构建的 JS 分片已被新构建替换）。现所有懒加载页面在遇到该错误时自动刷新一次拉取最新版本（含防无限刷新保护），用户无感恢复。遇到该提示时手动刷新（Cmd/Ctrl+Shift+R）也可立即恢复。"
+        }
+      ]
+    },
     {
       "version": "1.29.2",
       "date": "2026-07-20",

@@ -8,29 +8,47 @@ import RegisterPage from './pages/RegisterPage';
 import PrivateRoute from './components/PrivateRoute';
 import ErrorBoundary from './components/ErrorBoundary';
 
+// 懒加载 + 版本失配自愈：发新版后旧 chunk 被删，仍开着旧标签页的用户点进懒加载路由会
+// 报「Failed to fetch dynamically imported module」。此时自动刷新一次(index.html 为 no-store，
+// 刷新即拿到最新 chunk hash)；10 秒内已刷过还失败则交给 ErrorBoundary，避免真·网络故障时无限刷新。
+function lazyWithReload(factory) {
+  return React.lazy(() =>
+    factory().catch((err) => {
+      const KEY = 'chunk_reload_at';
+      const last = Number(sessionStorage.getItem(KEY) || 0);
+      if (Date.now() - last > 10000) {
+        sessionStorage.setItem(KEY, String(Date.now()));
+        window.location.reload();
+        return new Promise(() => {}); // 挂起，等待 reload 接管
+      }
+      throw err;
+    })
+  );
+}
+
 // 代码分割：懒加载页面组件
-const DashboardPage = React.lazy(() => import('./pages/DashboardPage'));
-const TodayPage = React.lazy(() => import('./pages/TodayPage'));
-const WeekPage = React.lazy(() => import('./pages/WeekPage'));
-const WorkPage = React.lazy(() => import('./pages/WorkPage'));
-const ForecastPage = React.lazy(() => import('./pages/ForecastPage'));
-const KpiPage = React.lazy(() => import('./pages/KpiPage'));
-const ProjectPage = React.lazy(() => import('./pages/ProjectPage'));
-const PerformancePage = React.lazy(() => import('./pages/PerformancePage'));
-const MonthlyTaskPage = React.lazy(() => import('./pages/MonthlyTaskPage'));
-const AchievementPage = React.lazy(() => import('./pages/AchievementPage'));
-const SettlementPage = React.lazy(() => import('./pages/SettlementPage'));
-const WeeklyReportPage = React.lazy(() => import('./pages/WeeklyReportPage'));
-const DataEntryPage = React.lazy(() => import('./pages/DataEntryPage'));
-const UserPage = React.lazy(() => import('./pages/UserPage'));
-const DepartmentPage = React.lazy(() => import('./pages/DepartmentPage'));
-const AuditLogPage = React.lazy(() => import('./pages/AuditLogPage'));
-const ArchivePage = React.lazy(() => import('./pages/ArchivePage'));
-const ActionItemsPage = React.lazy(() => import('./pages/ActionItemsPage'));
-const RiskRegisterPage = React.lazy(() => import('./pages/RiskRegisterPage'));
-const CpsPage = React.lazy(() => import('./pages/CpsPage'));
-const AsoPage = React.lazy(() => import('./pages/AsoPage'));
-const AgentAdminPage = React.lazy(() => import('./pages/AgentAdminPage'));
+const DashboardPage = lazyWithReload(() => import('./pages/DashboardPage'));
+const TodayPage = lazyWithReload(() => import('./pages/TodayPage'));
+const WeekPage = lazyWithReload(() => import('./pages/WeekPage'));
+const WorkPage = lazyWithReload(() => import('./pages/WorkPage'));
+const ForecastPage = lazyWithReload(() => import('./pages/ForecastPage'));
+const KpiPage = lazyWithReload(() => import('./pages/KpiPage'));
+const ProjectPage = lazyWithReload(() => import('./pages/ProjectPage'));
+const PerformancePage = lazyWithReload(() => import('./pages/PerformancePage'));
+const MonthlyTaskPage = lazyWithReload(() => import('./pages/MonthlyTaskPage'));
+const AchievementPage = lazyWithReload(() => import('./pages/AchievementPage'));
+const SettlementPage = lazyWithReload(() => import('./pages/SettlementPage'));
+const WeeklyReportPage = lazyWithReload(() => import('./pages/WeeklyReportPage'));
+const DataEntryPage = lazyWithReload(() => import('./pages/DataEntryPage'));
+const UserPage = lazyWithReload(() => import('./pages/UserPage'));
+const DepartmentPage = lazyWithReload(() => import('./pages/DepartmentPage'));
+const AuditLogPage = lazyWithReload(() => import('./pages/AuditLogPage'));
+const ArchivePage = lazyWithReload(() => import('./pages/ArchivePage'));
+const ActionItemsPage = lazyWithReload(() => import('./pages/ActionItemsPage'));
+const RiskRegisterPage = lazyWithReload(() => import('./pages/RiskRegisterPage'));
+const CpsPage = lazyWithReload(() => import('./pages/CpsPage'));
+const AsoPage = lazyWithReload(() => import('./pages/AsoPage'));
+const AgentAdminPage = lazyWithReload(() => import('./pages/AgentAdminPage'));
 
 // 页面加载 Spinner
 const PageLoading = () => (
