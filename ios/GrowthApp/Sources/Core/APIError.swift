@@ -12,8 +12,14 @@ struct APIError: Error, LocalizedError {
     var isUnauthorized: Bool { httpStatus == 401 }
     var requiresPasswordChange: Bool { errorType == "PASSWORD_CHANGE_REQUIRED" }
 
+    /// 传输层失败（断网 / 超时 / DNS / 服务不可达）：没拿到任何 HTTP 响应。
+    /// 与「服务端明确拒绝」区分开——前者不能当作登录失效。
+    var isNetworkFailure: Bool { code == Self.networkCode && httpStatus == -1 }
+
+    private static let networkCode = -1
+
     static func network(_ underlying: Error) -> APIError {
-        APIError(code: -1, message: underlying.localizedDescription, httpStatus: -1, errorType: nil)
+        APIError(code: networkCode, message: underlying.localizedDescription, httpStatus: -1, errorType: nil)
     }
     static let decoding = APIError(code: -2, message: "数据解析失败", httpStatus: -1, errorType: nil)
 }

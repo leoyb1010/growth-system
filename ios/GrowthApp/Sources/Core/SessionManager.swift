@@ -4,7 +4,7 @@ import SwiftUI
 /// 全局会话状态：登录态、当前用户、登出。驱动根视图在 登录 / 主界面 间切换。
 @MainActor
 final class SessionManager: ObservableObject {
-    enum State { case loading, loggedOut, needsPasswordChange, loggedIn }
+    enum State { case loading, loggedOut, offline, needsPasswordChange, loggedIn }
 
     @Published var state: State = .loading
     @Published var user: CurrentUser?
@@ -21,13 +21,18 @@ final class SessionManager: ObservableObject {
         guard await TokenStore.shared.hasSession else {
             state = .loggedOut; return
         }
+        state = .loading
         do {
             let me = try await API.me()
             user = me
             state = (me.must_change_password == true) ? .needsPasswordChange : .loggedIn
             if state == .loggedIn { PushManager.shared.requestAndRegister() }
+        } catch let e as APIError where e.isNetworkFailure {
+            // 断网/服务不可达：令牌仍然有效，不能把用户踢回登录页（否则一进电梯就要重登）。
+            // 停在可重试的离线态，恢复网络后重试即可继续原会话。
+            state = .offline
         } catch {
-            // me 失败（刷新也失败时 APIClient 会触发 onUnauthorized）
+            // 服务端明确拒绝（401 且刷新失败等）。此时 APIClient 已清空 Keychain 并触发 onUnauthorized。
             state = .loggedOut
         }
     }

@@ -44,7 +44,51 @@ struct KpiCards: Decodable {
     @FlexibleInt var due_this_week_count: Int
     let total_gmv_status: String?
     let total_profit_status: String?
+    /// 首页「重点业务指标」(CPS / 学习会员 / 私域)，后端 v1.29.1 起返回，替代原「各组指标」。
+    let business_cards: [BusinessCard]?
+    /// 后端仍返回，首页不再作为主展示（与 Web 对齐）。
     let dept_cards: [DeptCard]?
+}
+
+/// 重点业务指标卡。`reference == true`（学习会员）表示只背参考目标、不背考核目标，
+/// 后端此时把 `rate` 置为 null —— 展示实际值而非完成率，与 Web DashboardPage 一致。
+struct BusinessCard: Decodable, Identifiable {
+    let key: String
+    let title: String
+    let indicator: String?
+    @FlexibleDouble var target: Double
+    @FlexibleDouble var actual: Double
+    let unit: String?
+    let reference: Bool?
+    let rate: Double?
+    let status: String?
+    var id: String { key }
+
+    /// 参考指标（不背目标）：后端 rate 为 null。两者任一成立都按参考口径展示。
+    var isReference: Bool { (reference ?? false) || rate == nil }
+    var unitText: String { unit ?? "万元" }
+
+    enum CodingKeys: String, CodingKey {
+        case key, title, indicator, target, actual, unit, reference, rate, status
+    }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        key = (try? c.decode(String.self, forKey: .key)) ?? UUID().uuidString
+        title = (try? c.decode(String.self, forKey: .title)) ?? "—"
+        indicator = try? c.decode(String.self, forKey: .indicator)
+        _target = (try? c.decode(FlexibleDouble.self, forKey: .target)) ?? .init(wrappedValue: 0)
+        _actual = (try? c.decode(FlexibleDouble.self, forKey: .actual)) ?? .init(wrappedValue: 0)
+        unit = try? c.decode(String.self, forKey: .unit)
+        reference = try? c.decode(Bool.self, forKey: .reference)
+        // rate 为 null 表示「参考指标、不背目标」，必须与 0% 区分开。
+        // FlexibleDouble 解不出时会兜底成 0，所以这里先显式判 null。
+        if (try? c.decodeNil(forKey: .rate)) == true {
+            rate = nil
+        } else {
+            rate = (try? c.decode(FlexibleDouble.self, forKey: .rate))?.wrappedValue
+        }
+        status = try? c.decode(String.self, forKey: .status)
+    }
 }
 
 struct DeptCard: Decodable, Identifiable {

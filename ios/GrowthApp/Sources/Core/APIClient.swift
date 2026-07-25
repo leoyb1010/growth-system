@@ -11,9 +11,9 @@ final class APIClient {
     private let session: URLSession
     private let decoder = JSONDecoder()
 
-    /// 刷新单飞：并发 401 共享同一次刷新
-    private var refreshTask: Task<Void, Error>?
-    private let refreshLock = NSLock()
+    /// 刷新单飞：并发 401 共享同一次刷新。
+    /// 用 actor 而非 NSLock —— 锁不能跨 await 持有（Swift 6 下是硬错误）。
+    private let refreshCoordinator = RefreshCoordinator()
 
     /// 登出回调（刷新失败时由上层跳登录）
     var onUnauthorized: (() -> Void)?
@@ -120,19 +120,7 @@ final class APIClient {
     // MARK: - 刷新（单飞）
 
     private func refreshIfNeeded() async throws {
-        refreshLock.lock()
-        if let task = refreshTask {
-            refreshLock.unlock()
-            try await task.value
-            return
-        }
-        let task = Task { try await self.performRefresh() }
-        refreshTask = task
-        refreshLock.unlock()
-        defer {
-            refreshLock.lock(); refreshTask = nil; refreshLock.unlock()
-        }
-        try await task.value
+        try await refreshCoordinator.run { try await self.performRefresh() }
     }
 
     private func performRefresh() async throws {
@@ -215,6 +203,24 @@ final class APIClient {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+}
+
+/// 刷新单飞协调器：同一时刻只跑一次刷新，并发调用方共享同一个 Task 的结果。
+/// actor 的串行执行保证了 task 读写不会竞态，且不需要跨 await 持锁。
+private actor RefreshCoordinator {
+    private var inFlight: Task<Void, Error>?
+
+    func run(_ operation: @escaping @Sendable () async throws -> Void) async throws {
+        // 已有刷新在跑 → 复用它的结果，不再发第二次刷新请求。
+        if let inFlight {
+            try await inFlight.value
+            return
+        }
+        let task = Task { try await operation() }
+        inFlight = task
+        defer { inFlight = nil }
+        try await task.value
     }
 }
 

@@ -7,8 +7,9 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    # 与系统整体版本(backend/frontend package.json + changelog.latestVersion)保持一致
+    MARKETING_VERSION: "1.29.4"
+    CURRENT_PROJECT_VERSION: "2"
     SWIFT_VERSION: "5.9"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic

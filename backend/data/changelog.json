@@ -1,6 +1,48 @@
 {
-  "latestVersion": "1.29.3",
+  "latestVersion": "1.29.4",
   "releases": [
+    {
+      "version": "1.29.4",
+      "date": "2026-07-26",
+      "title": "iOS App：修复无法连线上、部门名不显示、断网被踢登录；首页补齐重点业务指标",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "iOS·连接",
+          "desc": "默认服务器地址还是占位符 REPLACE-WITH-YOUR-TUNNEL-DOMAIN，新装的 App 根本连不上后端，必须手工去「我的→服务器设置」改。现已内置正式隧道域名，装上即可直接登录。"
+        },
+        {
+          "type": "fix",
+          "module": "iOS·账号",
+          "desc": "「我的」页面从不显示部门名。后端关联字段序列化为 Department（大写，与 Web 一致），iOS 按小写 department 解析，永远取不到值。现已对齐。"
+        },
+        {
+          "type": "fix",
+          "module": "iOS·登录态",
+          "desc": "断网或服务不可达时，App 会把用户直接踢回登录页要求重新登录（令牌其实还有效）。现改为停在可重试的离线页，网络恢复后点「重试」即可回到原会话，不用重登。"
+        },
+        {
+          "type": "feature",
+          "module": "iOS·首页",
+          "desc": "补齐 v1.29.1 的首页「重点业务指标」(CPS / 学习会员 / 私域)，此前 iOS 仍只显示旧版「各部门达成」，与 Web 首页不一致。学习会员按参考口径展示实际值、不显示完成率，与 Web 同口径。"
+        },
+        {
+          "type": "fix",
+          "module": "iOS·周报",
+          "desc": "重复导出周报 PNG 会拿到缓存里的旧图（后端未设 no-store）。现与 Web 一样加时间戳打散缓存，每次导出都是最新图。"
+        },
+        {
+          "type": "fix",
+          "module": "iOS·推送",
+          "desc": "APNs device token 只存在内存里，冷启动后若未等到系统回调就退出登录，设备不会被注销，会继续收到上一个账号的推送。现已持久化，退出登录必定注销。"
+        },
+        {
+          "type": "fix",
+          "module": "iOS·稳定性",
+          "desc": "网络层令牌刷新用 NSLock 跨 await 持锁（Swift 6 下为编译错误），改为 actor 单飞协调器；编译告警清零。"
+        }
+      ]
+    },
     {
       "version": "1.29.3",
       "date": "2026-07-20",

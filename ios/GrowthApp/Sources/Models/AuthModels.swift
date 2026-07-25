@@ -18,7 +18,9 @@ struct CurrentUser: Decodable, Identifiable {
     let aso_role: String?
     let status: String?
     let must_change_password: Bool?
-    let department: Department?
+    /// 后端 Sequelize 关联无 as 别名，序列化键为模型名 `Department`（大写），
+    /// 与 Web 端 `user.Department?.name` 一致。曾误写成小写导致部门名永远取不到。
+    let Department: Department?
 
     var displayRole: String {
         switch role {

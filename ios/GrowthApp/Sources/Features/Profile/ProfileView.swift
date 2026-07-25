@@ -41,7 +41,7 @@ struct ProfileView: View {
                     Text(session.user?.name ?? "—").font(.title3.weight(.bold))
                     HStack(spacing: 6) {
                         StatusTag(session.user?.displayRole ?? "", color: Theme.primary)
-                        if let dept = session.user?.department?.name { Text(dept).font(.caption).foregroundStyle(Theme.textSecondary) }
+                        if let dept = session.user?.Department?.name { Text(dept).font(.caption).foregroundStyle(Theme.textSecondary) }
                     }
                     Text("@\(session.user?.username ?? "")").font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
@@ -120,5 +120,5 @@ struct ProfileView: View {
     }
 
     private var initials: String { String((session.user?.name ?? "U").prefix(1)) }
-    private var appVersion: String { "v" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0") }
+    private var appVersion: String { "v" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "—") }
 }

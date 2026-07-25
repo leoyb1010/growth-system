@@ -30,7 +30,10 @@ final class WeeklyReportVM: ObservableObject {
         guard let id = content?.id else { return }
         exporting = true; error = nil
         do {
-            let data = try await APIClient.shared.downloadData("/weekly-reports/\(id)/png")
+            // 后端未对 PNG 设 no-store，重复导出会命中 URLSession 缓存拿到旧图。
+            // 与 Web(WeeklyReportPage 的 ?t=Date.now()) 同样加时间戳打散缓存。
+            let ts = String(Int(Date().timeIntervalSince1970 * 1000))
+            let data = try await APIClient.shared.downloadData("/weekly-reports/\(id)/png", query: ["t": ts])
             if let img = UIImage(data: data) { shareImage = img }
             else { error = "PNG 生成异常" }
         } catch let e as APIError { error = e.message }

@@ -36,6 +36,9 @@ struct DashboardView: View {
                             modeSwitch
                             if let cards = d.kpi_cards { heroSection(cards) }
                             if let b = vm.badge { badgeStrip(b) }
+                            if let cards = d.kpi_cards, let biz = cards.business_cards, !biz.isEmpty {
+                                businessSection(biz, timeProgress: d.time_progress)
+                            }
                             if let cards = d.kpi_cards, let depts = cards.dept_cards, !depts.isEmpty { deptSection(depts) }
                             if let dist = d.project_status_distribution, !dist.isEmpty { statusSection(dist) }
                             if let focus = d.week_focus?.items, !focus.isEmpty { weekFocus(focus) }
@@ -101,6 +104,75 @@ struct DashboardView: View {
         }.frame(maxWidth: .infinity).padding(.vertical, 10)
         .background(Theme.bgCard).clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
+    }
+
+    /// 重点业务指标（CPS / 学习会员 / 私域）。与 Web DashboardPage 的次指标行同口径：
+    /// 参考指标(学习会员)不背目标 → 展示实际值，不展示完成率。
+    private func businessSection(_ cards: [BusinessCard], timeProgress: Double) -> some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionTitle(text: "重点业务指标")
+                ForEach(cards) { b in
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10).fill(bizColor(b.key).opacity(0.14))
+                                .frame(width: 38, height: 38)
+                            Image(systemName: "chart.line.uptrend.xyaxis")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(bizColor(b.key))
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(b.title).font(.subheadline.weight(.semibold))
+                                if b.isReference {
+                                    Text("参考").font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(Theme.textTertiary.opacity(0.15))
+                                        .clipShape(Capsule())
+                                        .foregroundStyle(Theme.textSecondary)
+                                }
+                            }
+                            Text("目标 \(bizNum(b.target)) \(b.unitText)\(b.isReference ? "（参考）" : "") · 实际 \(bizNum(b.actual)) \(b.unitText) · 时间进度 \(Fmt.pct(timeProgress))")
+                                .font(.caption2).foregroundStyle(Theme.textTertiary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            if let rate = b.rate, !b.isReference {
+                                Text(Fmt.pct(rate)).font(.headline.weight(.bold))
+                                    .foregroundStyle(Theme.rateColor(rate))
+                                Text("完成率").font(.caption2).foregroundStyle(Theme.textTertiary)
+                            } else {
+                                Text(bizNum(b.actual)).font(.headline.weight(.bold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                Text(b.unitText).font(.caption2).foregroundStyle(Theme.textTertiary)
+                            }
+                        }
+                    }
+                    if b.id != cards.last?.id { Divider() }
+                }
+            }
+        }
+    }
+
+    /// 重点业务指标的数值本身单位就是「万元」，不能再走 Fmt.money 的万/亿换算
+    /// （否则 12000 万元会显示成「1.2万 万元」）。与 Web 一致：千分位 + 整数 + 单独带单位。
+    private func bizNum(_ v: Double) -> String {
+        Self.bizNumFormatter.string(from: NSNumber(value: v)) ?? String(Int(v))
+    }
+    private static let bizNumFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        return f
+    }()
+
+    private func bizColor(_ key: String) -> Color {
+        switch key {
+        case "cps": return Theme.purple
+        case "study_member": return Theme.teal
+        case "private": return Theme.pink
+        default: return Theme.primary
+        }
     }
 
     private func deptSection(_ depts: [DeptCard]) -> some View {

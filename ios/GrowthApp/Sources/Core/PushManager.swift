@@ -6,7 +6,17 @@ import UserNotifications
 @MainActor
 final class PushManager: NSObject, ObservableObject {
     static let shared = PushManager()
-    private var lastToken: String?
+
+    /// APNs token 落 UserDefaults：登出时必须能注销设备，否则该设备会继续收到
+    /// 上一个账号的推送。只存在内存里的话，冷启动后未等到 APNs 回调就登出会漏注销。
+    private static let tokenKey = "growth.apnsDeviceToken"
+    private var lastToken: String? {
+        get { UserDefaults.standard.string(forKey: Self.tokenKey) }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: Self.tokenKey) }
+            else { UserDefaults.standard.removeObject(forKey: Self.tokenKey) }
+        }
+    }
 
     /// 登录成功后调用：请求通知授权并注册远程通知。
     func requestAndRegister() {

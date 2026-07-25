@@ -32,10 +32,57 @@ struct RootView: View {
             }
         case .loggedOut:
             LoginView()
+        case .offline:
+            OfflineRetryView()
         case .needsPasswordChange:
             ChangePasswordView(forced: true)
         case .loggedIn:
             MainTabView()
         }
+    }
+}
+
+/// 连不上服务时的可重试页面。登录态仍在（令牌未失效），恢复网络后重试即可回到原会话，
+/// 不需要重新登录。也提供退出入口，便于换账号或切服务器。
+struct OfflineRetryView: View {
+    @EnvironmentObject var session: SessionManager
+    @State private var retrying = false
+    @State private var showSettings = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(Theme.warning)
+            Text("连不上服务器").font(.headline)
+            Text("网络异常或服务暂时不可达。\n登录状态仍保留，恢复后重试即可。")
+                .font(.subheadline).foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+
+            Button {
+                retrying = true
+                Task { await session.bootstrap(); retrying = false }
+            } label: {
+                HStack(spacing: 8) {
+                    if retrying { ProgressView().tint(.white) }
+                    Text(retrying ? "重试中…" : "重试")
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(retrying)
+
+            HStack(spacing: 16) {
+                Button("服务器设置") { showSettings = true }
+                Button("退出登录") { Task { await session.logout() } }
+                    .tint(Theme.danger)
+            }
+            .font(.footnote)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bgLayout)
+        .sheet(isPresented: $showSettings) { ServerSettingsView() }
     }
 }

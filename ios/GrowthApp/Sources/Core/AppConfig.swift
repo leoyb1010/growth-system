@@ -2,9 +2,9 @@ import Foundation
 
 /// 全局配置。baseURL 指向线上 Cloudflare 隧道域名；可在「我的→设置」里切换以便联调。
 enum AppConfig {
-    /// 默认线上 API 根地址。⚠️ 上线前替换为你的实际隧道域名（必须 HTTPS，满足 ATS）。
-    /// 例如：https://growth.yourdomain.com
-    static let defaultBaseURL = "https://REPLACE-WITH-YOUR-TUNNEL-DOMAIN"
+    /// 默认线上 API 根地址（Cloudflare 隧道，HTTPS 满足 ATS）。
+    /// 联调其它环境请在 App「我的 → 服务器设置」里切换，不要改这里。
+    static let defaultBaseURL = "https://growth.leoyuan.top"
 
     /// 当前生效的 baseURL（可被用户在设置里覆盖，存 UserDefaults）。
     static var baseURL: String {

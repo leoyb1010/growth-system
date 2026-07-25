@@ -39,13 +39,11 @@ xcodegen generate              # 新增的 ForecastView/ChannelEntryView/PushMan
 open GrowthApp.xcodeproj
 ```
 
-### 2. 配置后端地址（重要）
-编辑 `GrowthApp/Sources/Core/AppConfig.swift`，把占位符改成你的生产隧道域名：
-```swift
-static let defaultBaseURL = "https://你的Cloudflare隧道域名"   // 默认值是占位符 REPLACE-WITH-YOUR-TUNNEL-DOMAIN
-```
-> 必须是 **HTTPS**（满足 iOS ATS）。也可装上后在 App「我的 → 服务器设置」里切换。
-> **覆盖安装会保留 UserDefaults**：若这台 iPhone 之前在 App 内设过服务器地址，覆盖后通常仍生效，可不用改默认值。
+### 2. 配置后端地址
+**默认已内置生产隧道域名 `https://growth.leoyuan.top`，无需任何修改即可登录。**（v1.29.4 起；此前是占位符，装上连不上后端。）
+
+需要连别的环境时，不要改代码——装上后在 App「我的 → 服务器设置」里切换即可。地址必须是 **HTTPS**（满足 iOS ATS）。
+> **覆盖安装会保留 UserDefaults**：若这台 iPhone 之前在 App 内设过服务器地址，覆盖后仍以那个地址为准。要回到默认值请在「服务器设置」里清掉。
 
 ### 3. 签名（账号相关）
 选中 `GrowthApp` target → **Signing & Capabilities** → 勾 **Automatically manage signing**，**Team** 选你的 Apple ID（免费个人账号即可真机调试）。
@@ -60,7 +58,12 @@ static let defaultBaseURL = "https://你的Cloudflare隧道域名"   // 默认�
 
 ## 验证记录
 - 一期：`xcodebuild` 对 **iphonesimulator** 与 **iphoneos（arm64 真机 SDK）** 均 **BUILD SUCCEEDED**；模拟器安装 + 启动 + 登录页渲染正常
-- v1.21.0 新增文件：已通过 `swiftc -parse` 语法校验；**完整 `xcodebuild` 编译需在装有 Xcode 的机器上跑**（开发机仅 Command Line Tools）。后端 `/cps/forecast`、`/cps/channel-entry`、`/push/devices` 均已在生产 v1.21.0 联调通过
+- v1.21.0 新增文件：已通过 `swiftc -parse` 语法校验。后端 `/cps/forecast`、`/cps/channel-entry`、`/push/devices` 均已在生产 v1.21.0 联调通过
+- v1.29.4（开发机 Xcode 26.6，已可完整编译）：
+  - `xcodebuild` 对 **iphonesimulator** **BUILD SUCCEEDED**，**0 error / 0 warning**（原 5 条 NSLock 跨 await 告警已消除）
+  - 模拟器（iPhone 17 Pro / iOS 26）安装 + 启动 + 登录页渲染正常，无崩溃
+  - 生产 API 连通性实测：`https://growth.leoyuan.top/api/auth/login` 与 `/api/auth/me` 均返回预期的 `{code,data,message}` 封装
+  - ⚠️ 未做**登录后**的真机/模拟器端到端联调（无测试账号），`business_cards` 等改动是按后端 `dashboardController.js` 与 Web `DashboardPage.js` 的实际字段对齐实现的
 
 ## 工程结构
 ```
