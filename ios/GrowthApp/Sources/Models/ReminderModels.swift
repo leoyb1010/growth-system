@@ -20,7 +20,8 @@ struct ReminderGroup: Decodable, Identifiable {
     let title: String?
     var count: Int
     let items: [ReminderItem]?
-    var id: String { type ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case type, title, count, items }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -28,6 +29,8 @@ struct ReminderGroup: Decodable, Identifiable {
         title = try? c.decode(String.self, forKey: .title)
         count = c.decodeFlexInt(.count)
         items = try? c.decode([ReminderItem].self, forKey: .items)
+    
+        id = type ?? UUID().uuidString
     }
 }
 

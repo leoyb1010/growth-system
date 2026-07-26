@@ -31,7 +31,7 @@ struct UsersAdminView: View {
     var body: some View {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     ForEach(filtered) { u in
                         CardView {
                             VStack(alignment: .leading, spacing: 8) {

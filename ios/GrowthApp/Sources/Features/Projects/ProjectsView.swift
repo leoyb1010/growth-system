@@ -39,7 +39,9 @@ struct ProjectsView: View {
         NavigationStack {
             ScrollView {
                 LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
-                    VStack(spacing: 14) {
+                    // /projects 后端没有分页参数，返回的是全量列表；
+                    // 用 LazyVStack 让离屏行不参与构建（每行都是带阴影的 CardView，急切构建代价不小）。
+                    LazyVStack(spacing: 14) {
                         filterChips
                         ForEach(vm.sorted) { p in
                             NavigationLink { ProjectDetailView(projectId: p.id) } label: {

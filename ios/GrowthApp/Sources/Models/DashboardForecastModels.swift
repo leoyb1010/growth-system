@@ -28,7 +28,8 @@ struct DashQuarterPoint: Decodable, Identifiable {
     var value: Double
     let is_actual: Bool?
     let is_current: Bool?
-    var id: String { quarter ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case quarter, value, is_actual, is_current }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -36,6 +37,7 @@ struct DashQuarterPoint: Decodable, Identifiable {
         value = c.decodeFlexDouble(.value)
         is_actual = try? c.decode(Bool.self, forKey: .is_actual)
         is_current = try? c.decode(Bool.self, forKey: .is_current)
+        id = quarter ?? UUID().uuidString
     }
 }
 
@@ -43,13 +45,16 @@ struct DashDeptGroup: Decodable, Identifiable {
     let dept_id: Int?
     let dept_name: String?
     let indicators: [DashDeptIndicator]?
-    var id: Int { dept_id ?? Int.random(in: 1...99999) }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case dept_id, dept_name, indicators }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         dept_id = try? c.decode(Int.self, forKey: .dept_id)
         dept_name = try? c.decode(String.self, forKey: .dept_name)
         indicators = try? c.decode([DashDeptIndicator].self, forKey: .indicators)
+        // 同上：避免随机兜底与真实 dept_id 碰撞。
+        id = dept_id.map(String.init) ?? "name:\(dept_name ?? "?")"
     }
 }
 
@@ -58,7 +63,8 @@ struct DashDeptIndicator: Decodable, Identifiable {
     let unit: String?
     var full_year: Double
     let confidence: String?
-    var id: String { name ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case name, unit, full_year, confidence }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -66,6 +72,7 @@ struct DashDeptIndicator: Decodable, Identifiable {
         unit = try? c.decode(String.self, forKey: .unit)
         full_year = c.decodeFlexDouble(.full_year)
         confidence = try? c.decode(String.self, forKey: .confidence)
+        id = name ?? UUID().uuidString
     }
 }
 
@@ -75,7 +82,8 @@ struct DashIndicator: Decodable, Identifiable {
     let basis: DashBasis?
     let horizons: [DashHorizon]?
     let quarter_projection: [DashQuarterPoint]?
-    var id: String { name ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -84,6 +92,7 @@ struct DashIndicator: Decodable, Identifiable {
         basis = try? c.decode(DashBasis.self, forKey: .basis)
         horizons = try? c.decode([DashHorizon].self, forKey: .horizons)
         quarter_projection = try? c.decode([DashQuarterPoint].self, forKey: .quarter_projection)
+        id = name ?? UUID().uuidString
     }
 }
 
@@ -109,7 +118,8 @@ struct DashHorizon: Decodable, Identifiable {
     let label: String?
     var p25: Double, p50: Double, p75: Double
     let confidence: String?
-    var id: String { key ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case key, label, p25, p50, p75, confidence }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -119,6 +129,7 @@ struct DashHorizon: Decodable, Identifiable {
         p50 = c.decodeFlexDouble(.p50)
         p75 = c.decodeFlexDouble(.p75)
         confidence = try? c.decode(String.self, forKey: .confidence)
+        id = key ?? UUID().uuidString
     }
 }
 

@@ -30,12 +30,14 @@ struct AsoSummary: Decodable {
 struct AsoTrendPoint: Decodable, Identifiable {
     let date: String?
     @FlexibleInt var t3_keywords: Int
-    var id: String { date ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case date, t3_keywords }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         date = try? c.decode(String.self, forKey: .date)
         _t3_keywords = (try? c.decode(FlexibleInt.self, forKey: .t3_keywords)) ?? .init(wrappedValue: 0)
+        id = date ?? UUID().uuidString
     }
 }
 struct AsoKeywordChanges: Decodable {
@@ -107,25 +109,31 @@ struct CpsTrendPoint: Decodable, Identifiable {
     let date: String?
     @FlexibleDouble var amount: Double
     @FlexibleInt var count: Int
-    var id: String { date ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case date, amount, count }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         date = try? c.decode(String.self, forKey: .date)
         _amount = (try? c.decode(FlexibleDouble.self, forKey: .amount)) ?? .init(wrappedValue: 0)
         _count = (try? c.decode(FlexibleInt.self, forKey: .count)) ?? .init(wrappedValue: 0)
+        id = date ?? UUID().uuidString
     }
 }
 struct CpsChannelRank: Decodable, Identifiable {
     let channel_id: Int?
     let channel_name: String?
     @FlexibleDouble var actual_amount: Double
-    var id: Int { channel_id ?? Int.random(in: 1...99999) }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case channel_id, channel_name, actual_amount }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         channel_id = try? c.decode(Int.self, forKey: .channel_id)
         channel_name = try? c.decode(String.self, forKey: .channel_name)
         _actual_amount = (try? c.decode(FlexibleDouble.self, forKey: .actual_amount)) ?? .init(wrappedValue: 0)
+        // 用字符串复合键：原来的 Int.random 兜底会与真实 channel_id 碰撞，
+        // 碰撞后 ForEach 会把两行当成同一行，直接少渲染一条。
+        id = channel_id.map(String.init) ?? "name:\(channel_name ?? "?")"
     }
 }

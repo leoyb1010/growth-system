@@ -18,12 +18,17 @@ final class ReportImagesVM: ObservableObject {
         loading = false
     }
 
-    func upload(image: UIImage, projectId: Int?, section: String) async {
+    /// 收原始 Data 而不是 UIImage：缩放/编码/base64 全在后台做（见 ImagePipeline），
+    /// 主线程不再因为一张 12MP 照片卡住几百毫秒。
+    func upload(data: Data, projectId: Int?, section: String) async {
         uploading = true; error = nil
-        // 压缩到最大边 1600，JPEG 质量 0.85，控制体积
-        let resized = image.resized(maxDimension: 1600)
-        guard let data = resized.jpegData(compressionQuality: 0.85) else { uploading = false; return }
-        let base64 = data.base64EncodedString()
+        guard let base64 = await ImagePipeline.prepareUpload(data) else {
+            // 原来这里是 `guard ... else { uploading = false; return }` —— 静默失败，
+            // 用户选完图什么都不发生，也不知道为什么。
+            error = "图片处理失败，请换一张试试"
+            uploading = false
+            return
+        }
         do {
             _ = try await API.uploadAsset(reportId: reportId, projectId: projectId, section: section, base64: base64, mime: "image/jpeg", caption: nil)
             await load()
@@ -97,9 +102,13 @@ struct ReportImagesView: View {
             .onChange(of: pickerItem) { newItem in
                 guard let newItem else { return }
                 Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self), let img = UIImage(data: data) {
+                    // loadTransferable 本来给的就是 Data，此前多绕一次 UIImage(data:)——
+                    // 既在主线程整张解码，又让失败时无声无息（if let 直接落空）。
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
                         let pid = selectedScope == "cover" ? nil : Int(selectedScope)
-                        await vm.upload(image: img, projectId: pid, section: selectedScope == "cover" ? "cover" : "project")
+                        await vm.upload(data: data, projectId: pid, section: selectedScope == "cover" ? "cover" : "project")
+                    } else {
+                        vm.error = "读取所选照片失败"
                     }
                     pickerItem = nil
                 }
@@ -127,33 +136,58 @@ struct ReportImagesView: View {
     }
 }
 
-/// 带鉴权的异步图片（附件 raw 需要 Bearer）
+/// 带鉴权的异步图片（附件 raw 需要 Bearer）。
+///
+/// 相比原实现修了三点：
+///   · 走 ImageCache——原来每次视图出现都重新下载 + 重新解码，而它在 LazyVGrid 里，
+///     滚动时 cell 复用会反复触发；
+///   · 按显示尺寸解码，不再把原图整张解进内存；
+///   · 失败不再是永久转圈（原来 `try?` 落空后 image 恒为 nil，ProgressView 转到天荒地老），
+///     改为可点击重试的占位。
 struct AuthAsyncImage: View {
     let path: String
-    @State private var image: UIImage?
+    /// 展示尺寸（pt）。按 3x 屏换算成像素上限解码。
+    var displayMaxPoints: CGFloat = 110
+
+    private enum Phase: Equatable { case loading, loaded(UIImage), failed }
+    @State private var phase: Phase = .loading
+
     var body: some View {
         Group {
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
-            else { Rectangle().fill(Theme.bgLayout).overlay(ProgressView()) }
-        }
-        .clipped()
-        .task {
-            // path 形如 /api/weekly-reports/:id/assets/:assetId/raw → 去掉 /api 前缀给 downloadData
-            let apiPath = path.hasPrefix("/api") ? String(path.dropFirst(4)) : path
-            if let data = try? await APIClient.shared.downloadData(apiPath), let img = UIImage(data: data) {
-                image = img
+            switch phase {
+            case .loaded(let img):
+                Image(uiImage: img).resizable().scaledToFill()
+            case .loading:
+                Rectangle().fill(Theme.bgLayout).overlay(ProgressView())
+            case .failed:
+                Button {
+                    phase = .loading
+                    Task { await load() }
+                } label: {
+                    Rectangle().fill(Theme.bgLayout).overlay(
+                        VStack(spacing: 4) {
+                            Image(systemName: "photo.badge.exclamationmark")
+                                .foregroundStyle(Theme.textTertiary)
+                            Text("加载失败，点击重试").font(.caption2).foregroundStyle(Theme.textTertiary)
+                        }
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("图片加载失败，点击重试")
             }
         }
+        .clipped()
+        .task { await load() }
     }
-}
 
-extension UIImage {
-    func resized(maxDimension: CGFloat) -> UIImage {
-        let maxSide = max(size.width, size.height)
-        guard maxSide > maxDimension else { return self }
-        let scale = maxDimension / maxSide
-        let newSize = CGSize(width: size.width * scale, height: size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: newSize)
-        return renderer.image { _ in draw(in: CGRect(origin: .zero, size: newSize)) }
+    private func load() async {
+        // path 形如 /api/weekly-reports/:id/assets/:assetId/raw → 去掉 /api 前缀给 downloadData
+        let apiPath = path.hasPrefix("/api") ? String(path.dropFirst(4)) : path
+        let px = Int(displayMaxPoints * UIScreen.main.scale)
+        if let img = await ImageCache.shared.image(path: apiPath, maxPixel: px) {
+            phase = .loaded(img)
+        } else if !Task.isCancelled {
+            phase = .failed
+        }
     }
 }

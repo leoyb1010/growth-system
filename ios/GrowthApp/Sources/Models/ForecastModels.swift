@@ -82,7 +82,8 @@ struct ForecastHorizon: Decodable, Identifiable {
     let scenario: ForecastBand?
     let delta: ForecastDelta?
     let breakdown: ForecastBreakdown?
-    var id: String { key ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case key, label, confidence, projected_days, actual_to_date, baseline, scenario, delta, breakdown }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -95,6 +96,8 @@ struct ForecastHorizon: Decodable, Identifiable {
         scenario = try? c.decode(ForecastBand.self, forKey: .scenario)
         delta = try? c.decode(ForecastDelta.self, forKey: .delta)
         breakdown = try? c.decode(ForecastBreakdown.self, forKey: .breakdown)
+    
+        id = key ?? UUID().uuidString
     }
 }
 
@@ -103,7 +106,8 @@ struct ForecastWeek: Decodable, Identifiable {
     let actual: Double?    // 历史实际（未来为 null）
     let baseline: Double?  // 基准预测（历史为 null）
     let scenario: Double?  // 情景预测（历史为 null）
-    var id: String { week ?? UUID().uuidString }
+    /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     enum CodingKeys: String, CodingKey { case week, actual, baseline, scenario }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -111,6 +115,8 @@ struct ForecastWeek: Decodable, Identifiable {
         actual = try? c.decode(Double.self, forKey: .actual)
         baseline = try? c.decode(Double.self, forKey: .baseline)
         scenario = try? c.decode(Double.self, forKey: .scenario)
+    
+        id = week ?? UUID().uuidString
     }
 }
 

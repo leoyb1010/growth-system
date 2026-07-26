@@ -22,7 +22,7 @@ struct RiskListView: View {
                 if vm.risks.isEmpty {
                     EmptyHint(icon: "checkmark.shield", text: "暂无风险项").padding(.top, 60)
                 } else {
-                    VStack(spacing: 12) {
+                    LazyVStack(spacing: 12) {
                         ForEach(vm.risks) { r in
                             CardView {
                                 VStack(alignment: .leading, spacing: 8) {
@@ -59,7 +59,7 @@ struct RiskListView: View {
 enum ProjectFilterKind {
     case risk      // 状态=风险（与驾驶舱 risk_project_count 口径一致）
     case dueSoon   // 7天内到期且未完成（与 due_this_week_count 同口径，宽松到7天）
-    case stale     // 久未更新（>=7天）
+    case stale     // 久未更新（>=3天，与后端 /dashboard/top3 的 staleDate 阈值一致；注释原写 7 天，与实现不符）
     case all
 
     var title: String {
@@ -93,18 +93,28 @@ final class FilteredProjectsVM: ObservableObject {
     }
 }
 
+/// 这两个格式化器原来是**每次调用现建**，而调用点在 ForEach 内部（每行每次重绘各建一个），
+/// DateFormatter 的构造相当昂贵。提为 static，与 ChannelEntryView 里已有的正确写法一致。
+/// 用 en_US_POSIX 固定语言环境，避免用户切到非公历时解析失败。
+private enum DateParse {
+    static let ymd: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.current
+        return f
+    }()
+    static let iso = ISO8601DateFormatter()
+}
+
 func daysUntil(_ dateStr: String?) -> Int? {
     guard let s = dateStr else { return nil }
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
-    guard let d = f.date(from: String(s.prefix(10))) else { return nil }
+    guard let d = DateParse.ymd.date(from: String(s.prefix(10))) else { return nil }
     return Calendar.current.dateComponents([.day], from: Date(), to: d).day
 }
 func staleDays(_ dateStr: String?) -> Int {
     guard let s = dateStr else { return 999 }
-    let f = ISO8601DateFormatter()
-    let d = f.date(from: s) ?? {
-        let g = DateFormatter(); g.dateFormat = "yyyy-MM-dd"; return g.date(from: String(s.prefix(10)))
-    }()
+    let d = DateParse.iso.date(from: s) ?? DateParse.ymd.date(from: String(s.prefix(10)))
     guard let date = d else { return 999 }
     return Calendar.current.dateComponents([.day], from: date, to: Date()).day ?? 999
 }
@@ -117,7 +127,7 @@ struct FilteredProjectsView: View {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
                 let list = vm.filtered(kind)
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {
                     if list.isEmpty {
                         EmptyHint(icon: "checkmark.circle", text: "没有\(kind.title)").padding(.top, 40)
                     }
