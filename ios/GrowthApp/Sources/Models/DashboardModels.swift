@@ -11,7 +11,9 @@ struct DashboardData: Decodable {
     let recent_projects: [ProjectBrief]?
     let due_soon_projects: [ProjectBrief]?
     let today_changes: [TodayChange]?
-    let week_focus: WeekFocus?
+    /// 后端返回的是**数组**（dashboardController.js:301 建 `const weekFocus = []`，:369 直接返回）。
+    /// 曾误建模成对象 `WeekFocus { items }`，`try?` 吞掉类型错误 → 恒为 nil → 本周关注卡从来没渲染过。
+    let week_focus: [WeekFocusItem]?
 
     enum CodingKeys: String, CodingKey {
         case current_quarter, effective_quarter, quarter_fallback, view_mode, time_progress
@@ -29,7 +31,7 @@ struct DashboardData: Decodable {
         recent_projects = try? c.decode([ProjectBrief].self, forKey: .recent_projects)
         due_soon_projects = try? c.decode([ProjectBrief].self, forKey: .due_soon_projects)
         today_changes = try? c.decode([TodayChange].self, forKey: .today_changes)
-        week_focus = try? c.decode(WeekFocus.self, forKey: .week_focus)
+        week_focus = try? c.decode([WeekFocusItem].self, forKey: .week_focus)
     }
 }
 
@@ -145,11 +147,20 @@ struct TodayChange: Decodable, Identifiable {
     let created_at: String?
 }
 
-struct WeekFocus: Decodable {
-    let items: [WeekFocusItem]?
-}
+/// 本周关注条目。后端形如 `{type, text, count}`（dashboardController.js:314/319/327）。
 struct WeekFocusItem: Decodable, Identifiable {
-    var id: String { (type ?? "") + (text ?? "") }
+    /// 解码时定死一次。原实现是计算属性，每次读取都重算，会打乱 ForEach 的 diff。
+    let id: String
     let type: String?
     let text: String?
+    let count: Int?
+
+    enum CodingKeys: String, CodingKey { case type, text, count }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        type = try? c.decode(String.self, forKey: .type)
+        text = try? c.decode(String.self, forKey: .text)
+        count = try? c.decode(Int.self, forKey: .count)
+        id = (type ?? "") + "|" + (text ?? "")
+    }
 }

@@ -20,8 +20,7 @@ final class DashForecastVM: ObservableObject {
     func load() async {
         loading = (forecast == nil); error = nil
         do { forecast = try await API.dashboardForecast(factors()) }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 

@@ -16,8 +16,7 @@ final class DashboardVM: ObservableObject {
         do {
             data = try await d
             badge = await b
-        } catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        } catch let err { error = err.userFacingMessage }
         loading = false
     }
 }
@@ -41,7 +40,7 @@ struct DashboardView: View {
                             }
                             if let cards = d.kpi_cards, let depts = cards.dept_cards, !depts.isEmpty { deptSection(depts) }
                             if let dist = d.project_status_distribution, !dist.isEmpty { statusSection(dist) }
-                            if let focus = d.week_focus?.items, !focus.isEmpty { weekFocus(focus) }
+                            if let focus = d.week_focus, !focus.isEmpty { weekFocus(focus) }
                             if let changes = d.today_changes, !changes.isEmpty { todayChanges(changes) }
                             if let due = d.due_soon_projects, !due.isEmpty { dueSoon(due) }
                             Color.clear.frame(height: 80)
@@ -264,8 +263,16 @@ struct DashboardView: View {
         }
     }
 
+    /// 后端实际只产出三种 type（dashboardController.js:314/319/327）：
+    /// due_soon(本周到期) / deviation(GMV 落后于时间进度) / stale(超 3 天未更新)。
+    /// 此前映射的 risk/progress 后端从未返回过——那张卡本身也从没渲染过，故一并纠正。
     private func focusColor(_ t: String?) -> Color {
-        switch t { case "risk": return Theme.danger; case "progress": return Theme.success; case "deviation": return Theme.warning; default: return Theme.primary }
+        switch t {
+        case "due_soon": return Theme.warning
+        case "deviation": return Theme.danger
+        case "stale": return Theme.textSecondary
+        default: return Theme.primary
+        }
     }
     private func actionLabel(_ a: String?) -> String {
         switch a { case "create": return "新增了"; case "update": return "更新了"; case "delete": return "删除了"; default: return "操作了" }

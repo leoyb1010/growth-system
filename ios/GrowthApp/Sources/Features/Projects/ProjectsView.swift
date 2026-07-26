@@ -11,8 +11,7 @@ final class ProjectsVM: ObservableObject {
     func load() async {
         loading = projects.isEmpty; error = nil
         do { projects = try await API.projects() }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 

@@ -9,7 +9,7 @@ final class UsersVM: ObservableObject {
     @Published var toast: String?
     func load() async {
         loading = users.isEmpty; error = nil
-        do { users = try await API.users() } catch let e as APIError { error = e.message } catch let e { error = e.localizedDescription }
+        do { users = try await API.users() } catch let err { error = err.userFacingMessage }
         loading = false
     }
     func toggle(_ u: ManagedUser) async {
@@ -112,7 +112,7 @@ struct DeptsAdminView: View {
     }
     private func load() async {
         loading = depts.isEmpty; error = nil
-        do { depts = try await API.departments() } catch let e as APIError { error = e.message } catch let e { error = e.localizedDescription }
+        do { depts = try await API.departments() } catch let err { error = err.userFacingMessage }
         loading = false
     }
 }
@@ -150,7 +150,7 @@ struct AuditLogView: View {
     }
     private func load() async {
         loading = logs.isEmpty; error = nil
-        do { logs = try await API.auditLogs() } catch let e as APIError { error = e.message } catch let e { error = e.localizedDescription }
+        do { logs = try await API.auditLogs() } catch let err { error = err.userFacingMessage }
         loading = false
     }
     private func actionColor(_ a: String?) -> Color {

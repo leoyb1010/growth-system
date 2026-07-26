@@ -13,16 +13,14 @@ final class WeeklyReportVM: ObservableObject {
     func loadLatest() async {
         loading = (content == nil); error = nil
         do { content = try await API.latestReport() }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 
     func generate() async {
         generating = true; error = nil
         do { content = try await API.generateReport() }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         generating = false
     }
 
@@ -36,8 +34,7 @@ final class WeeklyReportVM: ObservableObject {
             let data = try await APIClient.shared.downloadData("/weekly-reports/\(id)/png", query: ["t": ts])
             if let img = UIImage(data: data) { shareImage = img }
             else { error = "PNG 生成异常" }
-        } catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        } catch let err { error = err.userFacingMessage }
         exporting = false
     }
 }
@@ -53,6 +50,7 @@ struct WeeklyReportView: View {
                 LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }) {
                     if let c = vm.content {
                         VStack(spacing: 16) {
+                            if c.preview { previewBanner }
                             headerCard(c)
                             if let conclusion = c.week_conclusion, !conclusion.isEmpty {
                                 CardView { VStack(alignment: .leading, spacing: 6) {
@@ -117,6 +115,28 @@ struct WeeklyReportView: View {
                 Text("📅 \(c.week_start ?? "") 至 \(c.week_end ?? "")").font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
+    }
+
+    /// 部门口径周报只生成预览、不入库，配图与导出按钮会因此不可用。
+    /// 不说明的话用户会以为已经保存成功。
+    private var previewBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "eye.circle.fill")
+                .foregroundStyle(Theme.warning)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("预览模式").font(.subheadline.weight(.semibold))
+                Text("部门口径周报仅生成预览，不会入库，因此无法配图或导出 PNG。需要正式周报请联系管理员生成。")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Theme.warning.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radiusSmall)
+                .strokeBorder(Theme.warning.opacity(0.35))
+        )
     }
 
     private func projectRow(_ p: ReportProject) -> some View {

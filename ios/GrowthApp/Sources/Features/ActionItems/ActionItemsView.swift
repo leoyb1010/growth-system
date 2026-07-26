@@ -7,7 +7,7 @@ final class ActionItemsVM: ObservableObject {
     @Published var error: String?
     func load() async {
         loading = items.isEmpty; error = nil
-        do { items = try await API.actionItems() } catch let e as APIError { error = e.message } catch let e { error = e.localizedDescription }
+        do { items = try await API.actionItems() } catch let err { error = err.userFacingMessage }
         loading = false
     }
 }

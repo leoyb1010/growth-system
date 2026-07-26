@@ -12,21 +12,43 @@ final class ProjectDetailVM: ObservableObject {
     func load() async {
         loading = (relations == nil); error = nil
         do { relations = try await API.projectRelations(projectId) }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 
-    func quickUpdate(progress: Int?, status: String?, weeklyProgress: String?) async -> String? {
+    /// 保存结果。`.conflict` 表示乐观锁撞车——此时不该关闭编辑面板，
+    /// 而是就地刷新拿到新的 updated_at，让用户在最新数据上重做一次。
+    enum SaveResult {
+        case success
+        case conflict(String)
+        case failure(String)
+    }
+
+    func quickUpdate(progress: Int?, status: String?, weeklyProgress: String?) async -> SaveResult {
         saving = true; defer { saving = false }
         var fields: [String: AnyCodable] = [:]
         if let progress { fields["progress_pct"] = AnyCodable(progress) }
         if let status { fields["status"] = AnyCodable(status) }
         if let weeklyProgress, !weeklyProgress.isEmpty { fields["weekly_progress"] = AnyCodable(weeklyProgress) }
-        guard !fields.isEmpty else { return nil }
-        do { try await API.quickUpdateProject(projectId, fields: fields); await load(); return nil }
-        catch let e as APIError { return e.message }
-        catch let err { return err.localizedDescription }
+        guard !fields.isEmpty else { return .success }
+
+        // 乐观锁令牌取自当前已加载的项目，服务端给什么就回什么，不做任何格式化。
+        let token = relations?.project.updated_at
+        do {
+            try await API.quickUpdateProject(projectId, fields: fields, updatedAt: token)
+            await load()
+            return .success
+        } catch let e as APIError {
+            if e.httpStatus == 409 {
+                await load()   // 拉最新版本，用户可在新数据上重试
+                return .conflict(e.message)
+            }
+            return .failure(e.message)
+        } catch let err {
+            // 取消（userFacingMessage 为 nil）不当作失败展示，静默收场。
+            guard let msg = err.userFacingMessage else { return .success }
+            return .failure(msg)
+        }
     }
 }
 
@@ -143,6 +165,7 @@ struct QuickUpdateSheet: View {
     @State private var status: String
     @State private var weeklyProgress: String = ""
     @State private var error: String?
+    @State private var isConflict = false
 
     private let statuses = ["未启动", "进行中", "合作中", "阻塞中", "风险", "完成"]
 
@@ -166,7 +189,15 @@ struct QuickUpdateSheet: View {
                 Section("追加本周进展（可选）") {
                     TextEditor(text: $weeklyProgress).frame(minHeight: 80)
                 }
-                if let error { Section { Text(error).foregroundStyle(Theme.danger).font(.caption) } }
+                if let error {
+                    Section {
+                        Text(error).foregroundStyle(isConflict ? Theme.warning : Theme.danger).font(.caption)
+                        if isConflict {
+                            Text("已为你载入最新数据，再点一次「保存」即可按你的修改提交。")
+                                .font(.caption2).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                }
             }
             .navigationTitle("更新项目")
             .navigationBarTitleDisplayMode(.inline)
@@ -175,8 +206,15 @@ struct QuickUpdateSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         Task {
-                            let err = await vm.quickUpdate(progress: Int(progress), status: status, weeklyProgress: weeklyProgress)
-                            if let err { error = err } else { dismiss() }
+                            switch await vm.quickUpdate(progress: Int(progress), status: status, weeklyProgress: weeklyProgress) {
+                            case .success:
+                                dismiss()
+                            case .conflict(let msg):
+                                // 别人先改了：保留用户的输入，只刷新版本号，让他确认后再提交一次。
+                                isConflict = true; error = msg
+                            case .failure(let msg):
+                                isConflict = false; error = msg
+                            }
                         }
                     }.disabled(vm.saving)
                 }

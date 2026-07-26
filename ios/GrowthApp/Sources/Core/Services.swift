@@ -98,8 +98,14 @@ enum API {
     static func projectRelations(_ id: Int) async throws -> ProjectRelations {
         try await APIClient.shared.request("/projects/\(id)/relations", as: ProjectRelations.self)
     }
-    static func quickUpdateProject(_ id: Int, fields: [String: AnyCodable]) async throws {
-        _ = try await APIClient.shared.send("/projects/\(id)/quick-update", method: "PUT", body: fields)
+    /// 快速更新项目。
+    /// ⚠️ `updatedAt` 必须原样回传服务端给的值：后端 projectController.js:493-496 用它做乐观锁，
+    /// 缺这个字段直接 400（「缺少 updated_at 参数，无法验证数据版本」）。
+    /// Web 端同样从记录里取原值回传（frontend/src/pages/ProjectPage.js:203）。
+    static func quickUpdateProject(_ id: Int, fields: [String: AnyCodable], updatedAt: String?) async throws {
+        var body = fields
+        if let updatedAt { body["updated_at"] = AnyCodable(updatedAt) }
+        _ = try await APIClient.shared.send("/projects/\(id)/quick-update", method: "PUT", body: body)
     }
 
     // MARK: Weekly Reports

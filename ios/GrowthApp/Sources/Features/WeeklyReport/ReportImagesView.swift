@@ -14,8 +14,7 @@ final class ReportImagesVM: ObservableObject {
     func load() async {
         loading = assets.isEmpty; error = nil
         do { assets = try await API.reportAssets(reportId) }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 
@@ -28,8 +27,7 @@ final class ReportImagesVM: ObservableObject {
         do {
             _ = try await API.uploadAsset(reportId: reportId, projectId: projectId, section: section, base64: base64, mime: "image/jpeg", caption: nil)
             await load()
-        } catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        } catch let err { error = err.userFacingMessage }
         uploading = false
     }
 

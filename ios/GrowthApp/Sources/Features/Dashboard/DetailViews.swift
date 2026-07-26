@@ -9,8 +9,7 @@ final class RiskListVM: ObservableObject {
     func load() async {
         loading = risks.isEmpty; error = nil
         do { risks = try await API.risks() }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 }
@@ -78,8 +77,7 @@ final class FilteredProjectsVM: ObservableObject {
     func load() async {
         loading = all.isEmpty; error = nil
         do { all = try await API.projects(quarter: quarter) }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
     func filtered(_ kind: ProjectFilterKind) -> [Project] {

@@ -67,6 +67,12 @@ final class APIClient {
         let (data, resp): (Data, URLResponse)
         do {
             (data, resp) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let e as URLError where e.code == .cancelled {
+            // 取消不是网络故障。SwiftUI 的 .task 在视图消失时会取消请求，
+            // 若当成 APIError.network，用户切回该 Tab 会看到一屏写着「已取消」的错误页。
+            throw CancellationError()
         } catch {
             throw APIError.network(error)
         }
@@ -153,7 +159,12 @@ final class APIClient {
     func downloadData(_ path: String, query: [String: String]? = nil, retryOn401: Bool = true) async throws -> Data {
         guard let url = makeURL(path, query: query) else { throw APIError.decoding }
         let req = await authorizedRequest(url, method: "GET", body: nil)
-        let (data, resp) = try await session.data(for: req)
+        let (data, resp): (Data, URLResponse)
+        do {
+            (data, resp) = try await session.data(for: req)
+        } catch let e as URLError where e.code == .cancelled {
+            throw CancellationError()   // 取消不是下载失败
+        }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
         if status == 401, retryOn401 {
             try await refreshIfNeeded()

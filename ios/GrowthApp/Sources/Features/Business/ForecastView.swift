@@ -43,8 +43,7 @@ final class ForecastVM: ObservableObject {
     func load() async {
         loading = (forecast == nil); error = nil
         do { forecast = try await API.cpsForecast(query: query()) }
-        catch let e as APIError { error = e.message }
-        catch let err { error = err.localizedDescription }
+        catch let err { error = err.userFacingMessage }
         loading = false
     }
 

@@ -10,6 +10,11 @@ struct WeeklyReportSummary: Decodable, Identifiable {
 /// 周报内容（content_json）——只取 App 展示需要的字段，宽松解析。
 struct WeeklyReportContent: Decodable {
     let id: Int?
+    /// 部门口径用户点「生成」时，后端只返回预览、**不落库**
+    /// （weeklyReportController.js:48-51 返回 `{id: null, preview: true, ...}`，
+    /// 避免单部门数据覆盖全公司共享的周报行或推送到全员群）。
+    /// 此时 id 为 nil，配图与导出 PNG 都无法使用——必须明确告诉用户，否则他以为已保存。
+    let preview: Bool
     let week_start: String?
     let week_end: String?
     let week_conclusion: String?
@@ -17,13 +22,14 @@ struct WeeklyReportContent: Decodable {
     let new_achievements: [ReportAchievement]?
 
     enum CodingKeys: String, CodingKey {
-        case id, content, week_start, week_end, week_conclusion, project_progress, new_achievements
+        case id, preview, content, week_start, week_end, week_conclusion, project_progress, new_achievements
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // 后端可能返回 { id, ...content } 或 { id, content: {...} }
         let inner = (try? c.decode(InnerContent.self, forKey: .content))
         id = try? c.decode(Int.self, forKey: .id)
+        preview = (try? c.decode(Bool.self, forKey: .preview)) ?? false
         week_start = (try? c.decode(String.self, forKey: .week_start)) ?? inner?.week_start
         week_end = (try? c.decode(String.self, forKey: .week_end)) ?? inner?.week_end
         week_conclusion = (try? c.decode(String.self, forKey: .week_conclusion)) ?? inner?.week_conclusion
