@@ -59,6 +59,17 @@ open GrowthApp.xcodeproj
 ## 验证记录
 - 一期：`xcodebuild` 对 **iphonesimulator** 与 **iphoneos（arm64 真机 SDK）** 均 **BUILD SUCCEEDED**；模拟器安装 + 启动 + 登录页渲染正常
 - v1.21.0 新增文件：已通过 `swiftc -parse` 语法校验。后端 `/cps/forecast`、`/cps/channel-entry`、`/push/devices` 均已在生产 v1.21.0 联调通过
+- v1.29.6：
+  - `xcodebuild` 对 **iphonesimulator** **BUILD SUCCEEDED**，开启 `SWIFT_STRICT_CONCURRENCY=targeted` 后 **0 error / 0 warning**
+  - iPhone 17 Pro 模拟器全新安装 + 启动 + 登录页渲染正常，版本号显示 1.29.6
+  - 权限表与后端 `middleware/auth.js` 做了**逐条机器比对**：10 个角色、161 条权限完全一致（脚本见提交记录）
+  - ⚠️ **本机 `xcodebuild test` 跑不起来**：测试 bundle 能正常编译产出 `GrowthAppTests.xctest`，
+    但运行阶段一直停在测试运行器握手，不产出任何用例输出（与 Claude 的模拟器集成报的
+    `xcode-select` 未指向 Xcode.app 是同一类环境问题，需 `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` 后复验）。
+    因此本轮改用**独立可执行**直接编译真实源码（Ability / JSONValue / 各 Models）执行等价断言，
+    30 条全部通过（角色 Tab 集合、渠道账号无 ai.use、监督者只读、week_focus 数组、
+    参考指标 rate=null 不被兜底成 0、大写 Department、周报 preview、JSONValue 编码数组/字典）。
+    XCTest 用例已入库（`GrowthAppTests/`），在 Xcode 图形界面或环境正常的机器上可直接运行。
 - v1.29.4（开发机 Xcode 26.6，已可完整编译）：
   - `xcodebuild` 对 **iphonesimulator** **BUILD SUCCEEDED**，**0 error / 0 warning**（原 5 条 NSLock 跨 await 告警已消除）
   - 模拟器（iPhone 17 Pro / iOS 26）安装 + 启动 + 登录页渲染正常，无崩溃

@@ -47,13 +47,21 @@ final class ForecastVM: ObservableObject {
         loading = false
     }
 
-    /// 拖动滑块时防抖，避免每一步都打接口
-    func scheduleReload() {
+    /// 唯一的重载入口。**所有**控件都走它，不要再直接写 `Task { await vm.load() }`。
+    ///
+    /// 之前 7 个控件里只有 1 个用了防抖，其余各自 spawn 一个不可取消的 Task：
+    /// 快速拨动菜单/滑块会同时飞出多个请求，最终显示哪一个由网络延迟决定而不是用户意图。
+    /// 现在任一时刻只存在一个 reloadTask，旧的先 cancel，这个问题从结构上消失。
+    ///
+    /// - Parameter debounce: 连续变化的控件（滑块）传 350ms；离散控件（菜单/开关）传 0。
+    func reload(debounceMs: UInt64 = 0) {
         reloadTask?.cancel()
-        reloadTask = Task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
+        reloadTask = Task { [weak self] in
+            if debounceMs > 0 {
+                try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
+            }
             if Task.isCancelled { return }
-            await load()
+            await self?.load()
         }
     }
 }
@@ -63,7 +71,7 @@ struct ForecastView: View {
 
     var body: some View {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }) {
                 if vm.forecast?.insufficient_data == true {
                     EmptyHint(icon: "chart.line.flattrend.xyaxis", text: vm.forecast?.message ?? "连续日数据不足，无法预测")
                 } else {
@@ -78,9 +86,9 @@ struct ForecastView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
-                    Button("全部渠道") { vm.selChannel = nil; Task { await vm.load() } }
+                    Button("全部渠道") { vm.selChannel = nil; vm.reload() }
                     ForEach(vm.channels) { ch in
-                        Button(ch.name) { vm.selChannel = ch.id; Task { await vm.load() } }
+                        Button(ch.name) { vm.selChannel = ch.id; vm.reload() }
                     }
                 } label: {
                     Label(vm.channels.first(where: { $0.id == vm.selChannel })?.name ?? "全部渠道", systemImage: "line.3.horizontal.decrease.circle")
@@ -120,7 +128,7 @@ struct ForecastView: View {
                 }
                 HStack(spacing: 8) {
                     ForEach([("停投", 0.0), ("腰斩", 50.0), ("维持", 100.0), ("加投", 150.0)], id: \.0) { item in
-                        Button(item.0) { vm.factor = item.1; Task { await vm.load() } }
+                        Button(item.0) { vm.factor = item.1; vm.reload() }
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(vm.factor == item.1 ? Theme.primary.opacity(0.14) : Theme.bgLayout)
@@ -128,17 +136,17 @@ struct ForecastView: View {
                             .clipShape(Capsule())
                     }
                 }
-                Slider(value: $vm.factor, in: 0...300, step: 10) { editing in if !editing { Task { await vm.load() } } }
+                Slider(value: $vm.factor, in: 0...300, step: 10) { editing in if !editing { vm.reload() } }
                     .tint(Theme.primary)
 
                 Divider()
 
                 Toggle(isOn: $vm.recover) { Text("设定恢复").font(.subheadline) }
-                    .onChange(of: vm.recover) { _ in Task { await vm.load() } }
+                    .onChange(of: vm.recover) { _ in vm.reload() }
                 if vm.recover {
                     Stepper("\(vm.recoverDays) 天后恢复到正常", value: $vm.recoverDays, in: 1...180, step: 1)
                         .font(.caption)
-                        .onChange(of: vm.recoverDays) { _ in vm.scheduleReload() }
+                        .onChange(of: vm.recoverDays) { _ in vm.reload(debounceMs: 350) }
                 }
 
                 HStack {
@@ -148,7 +156,7 @@ struct ForecastView: View {
                 }
                 Text("连包特性：今天的新签是未来续费来源，新签走弱续费地板会延迟下塌。")
                     .font(.caption2).foregroundStyle(Theme.textTertiary)
-                Slider(value: $vm.decay, in: 0...20, step: 1) { editing in if !editing { Task { await vm.load() } } }
+                Slider(value: $vm.decay, in: 0...20, step: 1) { editing in if !editing { vm.reload() } }
                     .tint(Theme.warning)
             }
         }

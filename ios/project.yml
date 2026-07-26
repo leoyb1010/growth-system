@@ -8,18 +8,41 @@ options:
 settings:
   base:
     # 与系统整体版本(backend/frontend package.json + changelog.latestVersion)保持一致
-    MARKETING_VERSION: "1.29.5"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "1.29.6"
+    CURRENT_PROJECT_VERSION: "4"
     SWIFT_VERSION: "5.9"
+    # 语言模式仍是 5，所以下面这些只是告警不是错误；先把并发问题暴露出来逐步收敛。
+    # 不用 complete：多出来的诊断大多只能靠 @unchecked Sendable 消音，不是真修。
+    SWIFT_STRICT_CONCURRENCY: targeted
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 targets:
+  # 单元测试。ios/.gitignore 已排除 GrowthApp.xcodeproj，只有 project.yml 入库，
+  # 任何人 xcodegen generate 都会得到同样的工程，不会破坏别人的 checkout。
+  GrowthAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: GrowthAppTests
+    dependencies:
+      - target: GrowthApp
+    settings:
+      base:
+        # 纯逻辑测试（权限表 / 解码），不驱动界面。
+        # 不挂宿主 App：挂上之后 xcodebuild test 要先把整个 SwiftUI App 拉起来并等它就绪，
+        # 实测会一直停在启动阶段不产出任何测试输出。GENERATE_INFOPLIST_FILE 让它自带 plist。
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.growthsystem.app.tests
+
   GrowthApp:
     type: application
     platform: iOS
+    scheme:
+      testTargets:
+        - GrowthAppTests
     sources:
       - path: GrowthApp/Sources
       - path: GrowthApp/Resources

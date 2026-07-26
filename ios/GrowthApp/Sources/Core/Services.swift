@@ -66,18 +66,18 @@ enum API {
         try await APIClient.shared.request("/cps/products", as: [CpsDictItem].self)
     }
     /// 渠道日报录入（channel_id 由后端按数据范围强制注入，无需前端传）
-    static func cpsChannelEntry(_ body: [String: AnyCodable]) async throws -> CpsEntryResult {
+    static func cpsChannelEntry(_ body: [String: JSONValue]) async throws -> CpsEntryResult {
         try await APIClient.shared.request("/cps/channel-entry", method: "POST", body: body, as: CpsEntryResult.self)
     }
 
     // MARK: 推送（APNs 设备注册）
     static func registerDevice(token: String, bundleId: String?, env: String) async throws {
-        var body: [String: AnyCodable] = ["token": AnyCodable(token), "platform": AnyCodable("ios"), "app_env": AnyCodable(env)]
-        if let bundleId { body["bundle_id"] = AnyCodable(bundleId) }
+        var body: [String: JSONValue] = ["token": JSONValue(token), "platform": .string("ios"), "app_env": JSONValue(env)]
+        if let bundleId { body["bundle_id"] = JSONValue(bundleId) }
         _ = try await APIClient.shared.send("/push/devices", method: "POST", body: body)
     }
     static func unregisterDevice(token: String) async throws {
-        _ = try await APIClient.shared.send("/push/devices", method: "DELETE", body: ["token": AnyCodable(token)])
+        _ = try await APIClient.shared.send("/push/devices", method: "DELETE", body: ["token": JSONValue(token)])
     }
 
     // MARK: 月度 / 成果
@@ -102,9 +102,9 @@ enum API {
     /// ⚠️ `updatedAt` 必须原样回传服务端给的值：后端 projectController.js:493-496 用它做乐观锁，
     /// 缺这个字段直接 400（「缺少 updated_at 参数，无法验证数据版本」）。
     /// Web 端同样从记录里取原值回传（frontend/src/pages/ProjectPage.js:203）。
-    static func quickUpdateProject(_ id: Int, fields: [String: AnyCodable], updatedAt: String?) async throws {
+    static func quickUpdateProject(_ id: Int, fields: [String: JSONValue], updatedAt: String?) async throws {
         var body = fields
-        if let updatedAt { body["updated_at"] = AnyCodable(updatedAt) }
+        if let updatedAt { body["updated_at"] = JSONValue(updatedAt) }
         _ = try await APIClient.shared.send("/projects/\(id)/quick-update", method: "PUT", body: body)
     }
 
@@ -125,13 +125,13 @@ enum API {
         try await APIClient.shared.request("/weekly-reports/\(id)/assets", as: [ReportAsset].self)
     }
     static func uploadAsset(reportId: Int, projectId: Int?, section: String, base64: String, mime: String, caption: String?) async throws -> ReportAsset {
-        var body: [String: AnyCodable] = [
-            "section": AnyCodable(section),
-            "data_base64": AnyCodable(base64),
-            "mime_type": AnyCodable(mime),
+        var body: [String: JSONValue] = [
+            "section": JSONValue(section),
+            "data_base64": JSONValue(base64),
+            "mime_type": JSONValue(mime),
         ]
-        if let projectId { body["project_id"] = AnyCodable(projectId) }
-        if let caption { body["caption"] = AnyCodable(caption) }
+        if let projectId { body["project_id"] = JSONValue(projectId) }
+        if let caption { body["caption"] = JSONValue(caption) }
         return try await APIClient.shared.request("/weekly-reports/\(reportId)/assets", method: "POST", body: body, as: ReportAsset.self)
     }
     static func deleteAsset(reportId: Int, assetId: Int) async throws {
@@ -179,18 +179,5 @@ struct ListWrap<T: Decodable>: Decodable {
 
 struct EmptyBody: Encodable {}
 
-/// 可编码的任意值（用于动态 body）
-struct AnyCodable: Encodable {
-    let value: Any
-    init(_ v: Any) { value = v }
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.singleValueContainer()
-        switch value {
-        case let v as Int: try c.encode(v)
-        case let v as Double: try c.encode(v)
-        case let v as Bool: try c.encode(v)
-        case let v as String: try c.encode(v)
-        default: try c.encodeNil()
-        }
-    }
-}
+// AnyCodable 已被 Core/JSONValue.swift 取代：它内部是 `Any`（非 Sendable），
+// 且遇到不认识的类型会静默 encodeNil()，等于把数组/字典变成 null 发给服务端。

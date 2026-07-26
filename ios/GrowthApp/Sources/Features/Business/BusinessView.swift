@@ -24,30 +24,62 @@ final class BusinessVM: ObservableObject {
 
 struct BusinessView: View {
     @EnvironmentObject var session: SessionManager
+    @Environment(\.ability) private var ability
     @StateObject private var vm = BusinessVM()
     @State private var seg = 0
 
-    private var canAso: Bool { let u = session.user; return u?.isAdmin == true || u?.aso_role != nil }
-    private var canCps: Bool { let u = session.user; return u?.isAdmin == true || u?.cps_role != nil || u?.role == "cps_channel_user" }
+    /// 本页可见的业务段。此前这里定义了 canAso/canCps 却从未使用，
+    /// 两段对所有人无条件渲染——没权限的角色只会看到两屏 403。
+    private enum Segment: Hashable { case aso, cps }
+    private var segments: [Segment] {
+        var s: [Segment] = []
+        if ability.can(.asoRead) { s.append(.aso) }
+        if ability.can(.cpsRead) { s.append(.cps) }
+        return s
+    }
+    private var current: Segment? {
+        let s = segments
+        guard !s.isEmpty else { return nil }
+        return s[min(seg, s.count - 1)]
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Segmented(items: ["ASO 优化", "CPS 投流"], selection: $seg)
-                    if seg == 0 {
+                    // 只有一段可见时不显示切换器——一个选项的分段控件是噪音。
+                    if segments.count > 1 {
+                        Segmented(items: segments.map(label), selection: $seg)
+                    }
+                    switch current {
+                    case .aso:
                         LoadStateView(isLoading: vm.loadingAso, error: vm.errAso, retry: { Task { await vm.loadAso() } }) { asoContent }
-                    } else {
+                    case .cps:
                         LoadStateView(isLoading: vm.loadingCps, error: vm.errCps, retry: { Task { await vm.loadCps() } }) { cpsContent }
+                    case nil:
+                        EmptyHint(icon: "lock", text: "当前账号没有重点业务模块的查看权限")
                     }
                     Color.clear.frame(height: 80)
                 }.padding(16)
             }
             .background(Theme.bgLayout)
             .navigationTitle("重点业务")
-            .refreshable { if seg == 0 { await vm.loadAso() } else { await vm.loadCps() } }
-            .task { await vm.loadAso() }
-            .onChange(of: seg) { s in Task { if s == 1 && vm.cps == nil { await vm.loadCps() } } }
+            .refreshable { await loadCurrent() }
+            .task { await loadCurrent() }
+            .onChange(of: seg) { _ in Task { await loadCurrent() } }
+        }
+    }
+
+    private func label(_ s: Segment) -> String {
+        switch s { case .aso: return "ASO 优化"; case .cps: return "CPS 投流" }
+    }
+
+    /// 只加载当前这一段，且已有数据就不重复拉。
+    private func loadCurrent() async {
+        switch current {
+        case .aso: if vm.aso == nil { await vm.loadAso() }
+        case .cps: if vm.cps == nil { await vm.loadCps() }
+        case nil: break
         }
     }
 
@@ -104,7 +136,10 @@ struct BusinessView: View {
                     }
                 }
             }.buttonStyle(.plain)
-            if session.user?.cps_channel_id != nil || session.user?.role == "cps_channel_user" {
+            // 与 routes/index.js:255 实际校验的权限一致（cps.channel_upload）。
+            // 原来按 cps_channel_id/role 判断，会漏掉靠 cps_role=ops 叠加拿到上传权限、
+            // 但没有绑定 channel_id 的用户。
+            Gated([.cpsChannelUpload]) {
                 NavigationLink(destination: ChannelEntryView()) {
                     CardView(padding: 14) {
                         HStack(spacing: 12) {

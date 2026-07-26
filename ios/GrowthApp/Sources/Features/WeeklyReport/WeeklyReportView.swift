@@ -41,6 +41,7 @@ final class WeeklyReportVM: ObservableObject {
 
 struct WeeklyReportView: View {
     @StateObject private var vm = WeeklyReportVM()
+    @Environment(\.ability) private var ability
     @State private var showShare = false
     @State private var showImages = false
 
@@ -87,13 +88,17 @@ struct WeeklyReportView: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if vm.content?.id != nil {
                         Button { showImages = true } label: { Image(systemName: "photo.on.rectangle") }
+                            .gatedAction(.weeklyReportUpdate, ability)
                         Button { Task { await vm.exportPng(); if vm.shareImage != nil { showShare = true } } } label: {
                             if vm.exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
                         }.disabled(vm.exporting)
                     }
+                    // department_member 没有 weekly_report.generate，此前点了必然 403。
                     Button { Task { await vm.generate() } } label: {
                         if vm.generating { ProgressView() } else { Image(systemName: "arrow.clockwise") }
-                    }.disabled(vm.generating)
+                    }
+                    .disabled(vm.generating)
+                    .gatedAction(.weeklyReportGenerate, ability)
                 }
             }
             .sheet(isPresented: $showShare) {

@@ -26,10 +26,10 @@ final class ProjectDetailVM: ObservableObject {
 
     func quickUpdate(progress: Int?, status: String?, weeklyProgress: String?) async -> SaveResult {
         saving = true; defer { saving = false }
-        var fields: [String: AnyCodable] = [:]
-        if let progress { fields["progress_pct"] = AnyCodable(progress) }
-        if let status { fields["status"] = AnyCodable(status) }
-        if let weeklyProgress, !weeklyProgress.isEmpty { fields["weekly_progress"] = AnyCodable(weeklyProgress) }
+        var fields: [String: JSONValue] = [:]
+        if let progress { fields["progress_pct"] = JSONValue(progress) }
+        if let status { fields["status"] = JSONValue(status) }
+        if let weeklyProgress, !weeklyProgress.isEmpty { fields["weekly_progress"] = JSONValue(weeklyProgress) }
         guard !fields.isEmpty else { return .success }
 
         // 乐观锁令牌取自当前已加载的项目，服务端给什么就回什么，不做任何格式化。
@@ -54,6 +54,7 @@ final class ProjectDetailVM: ObservableObject {
 
 struct ProjectDetailView: View {
     @StateObject private var vm: ProjectDetailVM
+    @Environment(\.ability) private var ability
     @State private var showUpdate = false
     init(projectId: Int) { _vm = StateObject(wrappedValue: ProjectDetailVM(projectId: projectId)) }
 
@@ -78,6 +79,7 @@ struct ProjectDetailView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button { showUpdate = true } label: { Label("更新", systemImage: "square.and.pencil") }
                     .disabled(vm.relations == nil)
+                    .gatedAction(.projectQuickUpdate, ability)   // supervisor 是只读角色
             }
         }
         .sheet(isPresented: $showUpdate) {

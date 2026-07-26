@@ -35,18 +35,18 @@ final class ChannelEntryVM: ObservableObject {
     func submit() async {
         guard let pid = productId else { toastOK = false; toast = "请先选择产品"; return }
         saving = true; toast = nil
-        let body: [String: AnyCodable] = [
-            "stat_date": AnyCodable(df.string(from: date)),
-            "product_id": AnyCodable(pid),
-            "unit_price": AnyCodable(unitPrice),
-            "new_sign_count": AnyCodable(newSign),
-            "new_terminate_count": AnyCodable(newTerminate),
-            "new_refund_count": AnyCodable(newRefund),
-            "renewal_count": AnyCodable(renewal),
-            "renewal_refund_count": AnyCodable(renewalRefund),
-            "after_sale_refund_count": AnyCodable(afterSaleRefund),
-            "complaint_count": AnyCodable(complaint),
-            "source": AnyCodable("channel_entry"),
+        let body: [String: JSONValue] = [
+            "stat_date": JSONValue(df.string(from: date)),
+            "product_id": JSONValue(pid),
+            "unit_price": JSONValue(unitPrice),
+            "new_sign_count": JSONValue(newSign),
+            "new_terminate_count": JSONValue(newTerminate),
+            "new_refund_count": JSONValue(newRefund),
+            "renewal_count": JSONValue(renewal),
+            "renewal_refund_count": JSONValue(renewalRefund),
+            "after_sale_refund_count": JSONValue(afterSaleRefund),
+            "complaint_count": JSONValue(complaint),
+            "source": .string("channel_entry"),
         ]
         do {
             let r = try await API.cpsChannelEntry(body)

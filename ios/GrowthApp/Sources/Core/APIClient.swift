@@ -5,18 +5,25 @@ import Foundation
 /// - 解析 { code, data, message } 封装，code != 0 抛 APIError
 /// - 401 自动用 refresh_token 刷新并重放原请求（单飞，避免并发刷新风暴）
 /// - 暴露 SSE 流式接口供 AI 问答使用
-final class APIClient {
+/// `Sendable`：全部存储属性要么本身 Sendable（URLSession / actor），
+/// 要么被 @MainActor 隔离（onUnauthorized）。JSONDecoder 在 Swift 5.9 还不是 Sendable，
+/// 故不再作为存储属性持有——按需现建，相对一次网络往返其构造成本可忽略。
+final class APIClient: Sendable {
     static let shared = APIClient()
 
     private let session: URLSession
-    private let decoder = JSONDecoder()
 
     /// 刷新单飞：并发 401 共享同一次刷新。
     /// 用 actor 而非 NSLock —— 锁不能跨 await 持有（Swift 6 下是硬错误）。
     private let refreshCoordinator = RefreshCoordinator()
 
-    /// 登出回调（刷新失败时由上层跳登录）
-    var onUnauthorized: (() -> Void)?
+    /// 登出回调（刷新失败时由上层跳登录）。
+    ///
+    /// `@MainActor` 隔离而不是加锁：写入方（SessionManager.init）与读取方
+    /// （handleUnauthorized 里的 MainActor.run）本来就都在主线程，靠隔离即可消除竞态，
+    /// 且不需要引入常驻消费任务——那种写法一旦消费者没起来，强制登出会静默失效，
+    /// token 过期后用户会卡在一个永远刷不出数据的界面里，比原来的竞态更难查。
+    @MainActor var onUnauthorized: (() -> Void)?
 
     private init() {
         let cfg = URLSessionConfiguration.default
@@ -92,10 +99,10 @@ final class APIClient {
 
         let env: APIEnvelope<T>
         do {
-            env = try decoder.decode(APIEnvelope<T>.self, from: data)
+            env = try JSONDecoder().decode(APIEnvelope<T>.self, from: data)
         } catch {
             // 非标准封装（极少数）→ 尝试直接解码 T
-            if let direct = try? decoder.decode(T.self, from: data) { return direct }
+            if let direct = try? JSONDecoder().decode(T.self, from: data) { return direct }
             throw decodeError(data: data, status: status)
         }
 
@@ -117,7 +124,7 @@ final class APIClient {
     }
 
     private func decodeError(data: Data, status: Int) -> APIError {
-        if let env = try? decoder.decode(APIEnvelope<EmptyResponse>.self, from: data) {
+        if let env = try? JSONDecoder().decode(APIEnvelope<EmptyResponse>.self, from: data) {
             return APIError(code: env.code, message: env.message ?? "请求失败", httpStatus: status, errorType: env.error_type)
         }
         return APIError(code: -1, message: "请求失败(\(status))", httpStatus: status, errorType: nil)
@@ -142,7 +149,7 @@ final class APIClient {
         let (data, resp) = try await session.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
         guard status == 200,
-              let env = try? decoder.decode(APIEnvelope<RefreshResult>.self, from: data),
+              let env = try? JSONDecoder().decode(APIEnvelope<RefreshResult>.self, from: data),
               env.code == 0, let result = env.data else {
             throw APIError(code: 401, message: "刷新失败", httpStatus: status, errorType: nil)
         }
@@ -187,16 +194,25 @@ final class APIClient {
                     var req = await authorizedRequest(url, method: "POST", body: try JSONEncoder().encode(AnyEncodable(body)))
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
-                    let (bytes, resp) = try await session.bytes(for: req)
-                    let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                    if status == 401 {
+                    // 401 时只重试一次，并且**重新读取重试后的状态码**。
+                    // 原实现的三个问题：① 重试时又发了第三次请求（session.bytes(for:) 调了两次）；
+                    // ② status 始终是第一次响应的值，重试仍 401 时会被当成成功，
+                    //    于是 for-await 立刻结束 → 用户看到一个空回答，没有任何错误；
+                    // ③ 第一次那条 401 的 bytes 流从未消费也未取消。
+                    let bodyData = req.httpBody
+                    var (bytes, resp) = try await session.bytes(for: req)
+                    if (resp as? HTTPURLResponse)?.statusCode == 401 {
+                        bytes.task.cancel()          // 放掉第一条没用的连接
                         try await refreshIfNeeded()
-                        // 刷新后重建请求重试一次
-                        req = await authorizedRequest(url, method: "POST", body: req.httpBody)
+                        req = await authorizedRequest(url, method: "POST", body: bodyData)
                         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                        (bytes, resp) = try await session.bytes(for: req)
                     }
-                    let lines = status == 401 ? try await session.bytes(for: req).0.lines : bytes.lines
-                    for try await line in lines {
+                    let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                    guard (200...299).contains(status) else {
+                        throw APIError(code: -1, message: "AI 服务返回异常(\(status))", httpStatus: status, errorType: nil)
+                    }
+                    for try await line in bytes.lines {
                         guard line.hasPrefix("data:") else { continue }
                         let json = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
                         guard let d = json.data(using: .utf8),

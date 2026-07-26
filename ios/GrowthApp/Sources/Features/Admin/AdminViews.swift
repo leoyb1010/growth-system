@@ -22,6 +22,7 @@ final class UsersVM: ObservableObject {
 
 struct UsersAdminView: View {
     @StateObject private var vm = UsersVM()
+    @Environment(\.ability) private var ability
     @State private var search = ""
     var filtered: [ManagedUser] {
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -47,12 +48,18 @@ struct UsersAdminView: View {
                                     if let aso = u.aso_role { StatusTag("ASO:\(aso)", color: Theme.purple) }
                                     Spacer()
                                 }
+                                // username == "admin" 的判断保留：它忠实镜像了服务端
+                                // userController.js:215「不能禁用超级管理员账号」的真实守卫。
+                                // 权限门控是另一层——supervisor 有 user.read 但没有 user.disable /
+                                // user.reset_password，此前这两个按钮对它是必然 403。
                                 if u.username != "admin" {
                                     HStack(spacing: 10) {
                                         Button(u.isActive ? "禁用" : "启用") { Task { await vm.toggle(u) } }
                                             .font(.caption).buttonStyle(.bordered).tint(u.isActive ? Theme.danger : Theme.success)
+                                            .gatedAction(.userDisable, ability)
                                         Button("重置密码") { Task { await vm.resetPwd(u) } }
                                             .font(.caption).buttonStyle(.bordered).tint(Theme.warning)
+                                            .gatedAction(.userResetPassword, ability)
                                     }
                                 }
                             }

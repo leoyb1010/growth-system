@@ -49,7 +49,7 @@ struct DashboardView: View {
                 }
             }
             .background(Theme.bgLayout)
-            .navigationTitle(session.user?.isAdmin == true ? "经营驾驶舱" : "我的工作台")
+            .navigationTitle(session.user?.isSuperAdmin == true ? "经营驾驶舱" : "我的工作台")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink(destination: DashboardForecastView()) {

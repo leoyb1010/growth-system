@@ -11,7 +11,9 @@ struct ProfileView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     profileCard
-                    if session.user?.isAdmin == true { adminSection }
+                    // 三项各自门控。原来一个 isAdmin 全包，导致 supervisor（有 user.read
+                    // 和 audit.read，但 roleLevel != 0）完全看不到本该能看的用户管理和审计日志。
+                    Gated([.userRead, .departmentRead, .auditRead]) { adminSection }
                     moreModules
                     appearanceCard
                     accountSection
@@ -54,11 +56,17 @@ struct ProfileView: View {
         CardView {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "系统管理")
-                NavigationLink { UsersAdminView() } label: { row("用户管理", "person.2.fill", Theme.primary) }
-                Divider()
-                NavigationLink { DeptsAdminView() } label: { row("部门管理", "building.2.fill", Theme.teal) }
-                Divider()
-                NavigationLink { AuditLogView() } label: { row("审计日志", "doc.plaintext.fill", Theme.warning) }
+                Gated([.userRead]) {
+                    NavigationLink { UsersAdminView() } label: { row("用户管理", "person.2.fill", Theme.primary) }
+                    Divider()
+                }
+                Gated([.departmentRead]) {
+                    NavigationLink { DeptsAdminView() } label: { row("部门管理", "building.2.fill", Theme.teal) }
+                    Divider()
+                }
+                Gated([.auditRead]) {
+                    NavigationLink { AuditLogView() } label: { row("审计日志", "doc.plaintext.fill", Theme.warning) }
+                }
             }
         }
     }
@@ -67,13 +75,21 @@ struct ProfileView: View {
         CardView {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "业务模块")
-                NavigationLink { MonthlyAchievementView() } label: { row("沉淀（月度 / 成果）", "tray.full.fill", Theme.purple) }
-                Divider()
-                NavigationLink { RiskListView() } label: { row("风险台账", "exclamationmark.triangle.fill", Theme.danger) }
-                Divider()
-                NavigationLink { ActionItemsView() } label: { row("动作项", "checklist", Theme.success) }
-                Divider()
-                NavigationLink { WeeklyReportView() } label: { row("周报与复盘", "doc.text.fill", Theme.primary) }
+                Gated([.monthlyTaskRead, .achievementRead]) {
+                    NavigationLink { MonthlyAchievementView() } label: { row("沉淀（月度 / 成果）", "tray.full.fill", Theme.purple) }
+                    Divider()
+                }
+                Gated([.riskRead]) {
+                    NavigationLink { RiskListView() } label: { row("风险台账", "exclamationmark.triangle.fill", Theme.danger) }
+                    Divider()
+                }
+                Gated([.actionItemRead]) {
+                    NavigationLink { ActionItemsView() } label: { row("动作项", "checklist", Theme.success) }
+                    Divider()
+                }
+                Gated([.weeklyReportRead]) {
+                    NavigationLink { WeeklyReportView() } label: { row("周报与复盘", "doc.text.fill", Theme.primary) }
+                }
             }
         }
     }

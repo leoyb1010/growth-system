@@ -24,12 +24,16 @@ final class DashForecastVM: ObservableObject {
         loading = false
     }
 
-    func scheduleReload() {
+    /// 唯一重载入口。任一时刻只有一个在飞的请求，避免多个并发结果按网络延迟互相覆盖。
+    /// 离散控件（分段选择）传 0；连续控件（滑块）传 350。
+    func reload(debounceMs: UInt64 = 0) {
         reloadTask?.cancel()
-        reloadTask = Task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
+        reloadTask = Task { [weak self] in
+            if debounceMs > 0 {
+                try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
+            }
             if Task.isCancelled { return }
-            await load()
+            await self?.load()
         }
     }
 }
@@ -39,7 +43,7 @@ struct DashboardForecastView: View {
 
     var body: some View {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }) {
                 content
             }
             Color.clear.frame(height: 40)
@@ -77,7 +81,7 @@ struct DashboardForecastView: View {
                     Text("情景").font(.caption).foregroundStyle(Theme.textSecondary)
                     Picker("情景", selection: $vm.scenario) {
                         Text("保守").tag("conservative"); Text("中性").tag("neutral"); Text("乐观").tag("optimistic")
-                    }.pickerStyle(.segmented).onChange(of: vm.scenario) { _ in Task { await vm.load() } }
+                    }.pickerStyle(.segmented).onChange(of: vm.scenario) { _ in vm.reload() }
                 }
                 sliderRow(title: "季度环比增速", value: $vm.growth, range: -50...100, step: 5, suffix: "%")
                 sliderRow(title: "季节系数", value: $vm.season, range: 50...150, step: 5, suffix: "%", display: { String(format: "%.2f×", $0 / 100) })
@@ -94,7 +98,7 @@ struct DashboardForecastView: View {
                 Text(display?(value.wrappedValue) ?? "\(value.wrappedValue > 0 ? "+" : "")\(Int(value.wrappedValue))\(suffix)")
                     .font(.caption.weight(.semibold)).foregroundStyle(Theme.textPrimary)
             }
-            Slider(value: value, in: range, step: step) { editing in if !editing { Task { await vm.load() } } }.tint(Theme.primary)
+            Slider(value: value, in: range, step: step) { editing in if !editing { vm.reload() } }.tint(Theme.primary)
         }
     }
 

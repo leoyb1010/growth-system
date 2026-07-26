@@ -7,7 +7,9 @@ final class SessionManager: ObservableObject {
     enum State { case loading, loggedOut, offline, needsPasswordChange, loggedIn }
 
     @Published var state: State = .loading
-    @Published var user: CurrentUser?
+    /// 权限集随 user 一起算好存起来——在 body 里反复 new 一个 Set 是白费。
+    @Published var user: CurrentUser? { didSet { ability = Ability(user: user) } }
+    @Published private(set) var ability: Ability = .empty
     @Published var loginError: String?
 
     init() {
