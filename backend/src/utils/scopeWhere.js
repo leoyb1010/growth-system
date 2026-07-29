@@ -61,6 +61,11 @@ function buildScopeWhere(resourceType, scope) {
       }
       if (['cps', 'cps_metric', 'cps_alert'].includes(resourceType)) {
         where.channel_id = value;
+        // 产品级白名单：在渠道范围之上再收窄到指定产品（如只看「三合一」系列）。
+        // 为空 = 不额外限制，保持既有渠道账号行为不变。cps_alert 同样有 product_id 列。
+        if (Array.isArray(scope.productIds) && scope.productIds.length) {
+          where.product_id = { [Op.in]: scope.productIds };
+        }
       } else {
         where.dept_id = deptId;
       }

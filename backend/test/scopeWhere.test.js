@@ -71,3 +71,37 @@ test('缺失 scope：抛错', () => {
   assert.throws(() => buildScopeWhere('project', null), /数据范围未初始化/);
   assert.throws(() => buildScopeWhere('project', {}), /数据范围未初始化/);
 });
+
+// ==================== CPS 产品级白名单（渠道只读观察者） ====================
+// 场景：给外部渠道开「只看某系列产品签约量」的账号，范围必须是 渠道 ∩ 产品白名单。
+
+test('cps_channel + 产品白名单：渠道与产品两层过滤同时生效', () => {
+  const w = buildScopeWhere('cps_metric', { type: 'cps_channel', value: 1, deptId: 3, userId: 42, productIds: [20, 21, 23] });
+  assert.strictEqual(w.channel_id, 1);
+  assert.deepStrictEqual(w.product_id[Op.in], [20, 21, 23]);
+});
+
+test('cps_channel 产品白名单为空/缺失：不额外限制（既有渠道账号行为不变）', () => {
+  for (const productIds of [undefined, null, []]) {
+    const w = buildScopeWhere('cps_metric', { type: 'cps_channel', value: 1, deptId: 3, userId: 42, productIds });
+    assert.strictEqual(w.channel_id, 1);
+    assert.strictEqual(w.product_id, undefined, `productIds=${JSON.stringify(productIds)} 不应产生产品过滤`);
+  }
+});
+
+test('cps_channel + 白名单：预警资源同样按产品收窄', () => {
+  const w = buildScopeWhere('cps_alert', { type: 'cps_channel', value: 1, deptId: 3, userId: 42, productIds: [20] });
+  assert.strictEqual(w.channel_id, 1);
+  assert.deepStrictEqual(w.product_id[Op.in], [20]);
+});
+
+test('产品白名单不会渗漏到非 CPS 资源', () => {
+  const w = buildScopeWhere('project', { type: 'cps_channel', value: 1, deptId: 3, userId: 42, productIds: [20] });
+  assert.strictEqual(w.product_id, undefined);
+  assert.strictEqual(w.dept_id, 3);
+});
+
+test('产品白名单对 all 范围无效（管理员不受影响）', () => {
+  const w = buildScopeWhere('cps_metric', { type: 'all', value: null, deptId: 3, userId: 42, productIds: [20] });
+  assert.deepStrictEqual(w, {});
+});

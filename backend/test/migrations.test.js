@@ -73,7 +73,7 @@ test('生产对账：已有完整 V4 列的库不被改动且数据保留', asyn
     await sequelize.query("INSERT INTO users (id, username, name, role) VALUES (1, 'admin', '管理员', 'super_admin')");
     await sequelize.query("INSERT INTO projects (id, name) VALUES (1, '存量项目')");
 
-    const colsBefore = (await sequelize.query('PRAGMA table_info(users)'))[0].length;
+    const colsBefore = (await sequelize.query('PRAGMA table_info(users)'))[0].map(c => c.name);
 
     await runMigrations(sequelize);
 
@@ -83,9 +83,15 @@ test('生产对账：已有完整 V4 列的库不被改动且数据保留', asyn
     const [projects] = await sequelize.query('SELECT name FROM projects WHERE id = 1');
     assert.strictEqual(projects[0].name, '存量项目');
 
-    // 列数没变（没有重复加列、没有删列）
-    const colsAfter = (await sequelize.query('PRAGMA table_info(users)'))[0].length;
-    assert.strictEqual(colsAfter, colsBefore, '已有 V4 列的库列数不应变化');
+    // 已有的 V4 列一列不少、一列不重复；新增列只允许是后续迁移显式声明的那些。
+    // （006 给 users 加了 cps_product_ids：CPS 渠道账号的产品级白名单）
+    const colsAfter = (await sequelize.query('PRAGMA table_info(users)'))[0].map(c => c.name);
+    for (const c of colsBefore) {
+      assert.ok(colsAfter.includes(c), `原有列 ${c} 不应丢失`);
+    }
+    assert.strictEqual(new Set(colsAfter).size, colsAfter.length, '不应出现重复列');
+    const added = colsAfter.filter(c => !colsBefore.includes(c));
+    assert.deepStrictEqual(added, ['cps_product_ids'], '除已知迁移外不应新增列');
   } finally {
     await sequelize.close();
     fs.rmSync(dbp, { force: true });

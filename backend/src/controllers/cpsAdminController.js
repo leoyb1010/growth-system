@@ -1,10 +1,25 @@
+const { Op } = require('sequelize');
 const { CpsChannel, CpsProduct, CpsAlertRule } = require('../models');
 const { success, error } = require('../utils/response');
 const { uniqueCode, isUniqueConstraintError } = require('../utils/cpsCode');
 
+// 字典接口(渠道/产品下拉)此前对任何持 cps.read 的账号都返回全量，会把完整渠道名单与产品目录
+// 暴露给外部渠道账号。这里按账号自身的数据范围收敛：渠道账号只见自己渠道，
+// 有产品白名单的账号只见被授权产品。管理/运营(scope=all 且无白名单)行为不变。
+function ownChannelId(req) {
+  return req.access?.dataScopeType === 'cps_channel' ? Number(req.access.dataScopeValue) || null : null;
+}
+function allowedProductIds(req) {
+  const ids = req.access?.cpsProductIds;
+  return Array.isArray(ids) && ids.length ? ids : null;
+}
+
 async function getChannels(req, res) {
   try {
-    const rows = await CpsChannel.findAll({ order: [['id', 'ASC']] });
+    const where = {};
+    const own = ownChannelId(req);
+    if (own) where.id = own;
+    const rows = await CpsChannel.findAll({ where, order: [['id', 'ASC']] });
     return success(res, rows);
   } catch (err) { return error(res, err.message || '获取渠道失败'); }
 }
@@ -54,7 +69,10 @@ async function updateChannel(req, res) {
 
 async function getProducts(req, res) {
   try {
-    const rows = await CpsProduct.findAll({ order: [['id', 'ASC']] });
+    const where = {};
+    const allowed = allowedProductIds(req);
+    if (allowed) where.id = { [Op.in]: allowed };
+    const rows = await CpsProduct.findAll({ where, order: [['id', 'ASC']] });
     return success(res, rows);
   } catch (err) { return error(res, err.message || '获取产品失败'); }
 }

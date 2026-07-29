@@ -209,4 +209,20 @@ module.exports = [
       }
     },
   },
+
+  // ----------------------------------------------------------------
+  // 006_users_cps_product_scope
+  // CPS 数据范围此前只能精确到「渠道」(cps_channel_id)。新增产品白名单列，
+  // 用于把某个渠道账号进一步收窄到该渠道下的指定产品(如只看「三合一」系列)。
+  // 存 JSON 数组字符串，如 "[20,21,23]"；NULL/空 = 不额外限制(保持既有行为)。
+  // 纯新增可空列 → 对现有账号零影响。
+  // ----------------------------------------------------------------
+  {
+    id: '006_users_cps_product_scope',
+    description: 'users 新增 cps_product_ids：CPS 渠道账号的产品级白名单',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'users'))) return;
+      await h.addColumnIfMissing(sequelize, 'users', 'cps_product_ids', 'TEXT');
+    },
+  },
 ];

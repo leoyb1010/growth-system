@@ -45,6 +45,8 @@ const User = sequelize.define('User', {
   cps_channel_id: { type: DataTypes.INTEGER, allowNull: true },
   cps_role: { type: DataTypes.STRING(20), allowNull: true },
   aso_role: { type: DataTypes.STRING(20), allowNull: true },
+  // CPS 产品级白名单：JSON 数组字符串如 "[20,21,23]"。为空 = 不额外限制(渠道内全部产品)
+  cps_product_ids: { type: DataTypes.TEXT, allowNull: true },
   // token版本号，修改后强制重登录
 }, {
   tableName: 'users',

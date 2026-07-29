@@ -44,6 +44,8 @@ const ROLE_PERMISSIONS = {
   cps_admin: ['cps.read', 'cps.write', 'cps.admin', 'agent.use'],
   cps_ops: ['cps.read', 'cps.write', 'agent.use'],
   cps_channel_user: ['cps.read', 'cps.channel_upload', 'cps.channel_read_own', 'agent.use'],
+  // 渠道只读观察者：只能查询授权产品的签约数据，无录入/导入/导出（与后端 ROLE_PERMISSIONS 保持一致）
+  cps_channel_viewer: ['cps.read', 'cps.channel_read_own'],
   aso_admin: ['aso.read', 'aso.write', 'aso.admin', 'agent.use'],
   aso_ops: ['aso.read', 'aso.write', 'agent.use'],
   aso_viewer: ['aso.read', 'agent.use'],
@@ -181,5 +183,13 @@ export function isCpsChannelUser(user) {
   return user?.role === 'cps_channel_user' || user?.cps_role === 'channel_user';
 }
 
-const ability = { can, getCanonicalRole, getPermissions, useAbility, canSeeMenu, isCpsChannelUser, MENU_PERMISSIONS };
+/**
+ * 判断用户是否为 CPS 渠道「只读观察者」
+ * 该角色只能查询后台授权产品的签约数量，无任何写入能力，且金额字段由后端脱敏
+ */
+export function isCpsChannelViewer(user) {
+  return user?.role === 'cps_channel_viewer';
+}
+
+const ability = { can, getCanonicalRole, getPermissions, useAbility, canSeeMenu, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
 export default ability;

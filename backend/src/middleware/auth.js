@@ -32,6 +32,9 @@ const ROLE_PERMISSIONS = {
   cps_admin: [ 'cps.read', 'cps.write', 'cps.admin', 'ai.use', 'agent.use' ],
   cps_ops: [ 'cps.read', 'cps.write', 'ai.use', 'agent.use' ],
   cps_channel_user: [ 'cps.read', 'cps.channel_upload', 'cps.channel_read_own', 'agent.use' ],
+  // 渠道只读观察者：仅查询自己渠道的数据，不能录入/导入/导出，且可再按 cps_product_ids 收窄到指定产品、
+  // 由 cpsController 屏蔽全部金额字段（只看订单数）。用于给外部渠道开「只看某系列产品签约量」的账号。
+  cps_channel_viewer: [ 'cps.read', 'cps.channel_read_own' ],
   aso_admin: [ 'aso.read', 'aso.write', 'aso.admin', 'ai.use', 'agent.use' ],
   aso_ops: [ 'aso.read', 'aso.write', 'ai.use', 'agent.use' ],
   aso_viewer: [ 'aso.read', 'ai.use', 'agent.use' ],
@@ -70,6 +73,7 @@ const ROLE_COMPAT = {
   cps_admin: 'cps_admin',
   cps_ops: 'cps_ops',
   cps_channel_user: 'cps_channel_user',
+  cps_channel_viewer: 'cps_channel_viewer',
   aso_admin: 'aso_admin',
   aso_ops: 'aso_ops',
   aso_viewer: 'aso_viewer',
@@ -83,6 +87,7 @@ const DATA_SCOPE_MAP = {
   cps_admin: { type: 'all', value: null },
   cps_ops: { type: 'all', value: null },
   cps_channel_user: { type: 'cps_channel', value: null },
+  cps_channel_viewer: { type: 'cps_channel', value: null },
   aso_admin: { type: 'all', value: null },
   aso_ops: { type: 'all', value: null },
   aso_viewer: { type: 'all', value: null },
@@ -135,6 +140,18 @@ async function injectAccessContext(req, res, next) {
     dataScopeValue = user.cps_channel_id;
   }
 
+  // CPS 产品级白名单：存 JSON 数组字符串，仅在渠道范围内生效（对非 cps_channel 范围的角色无意义）。
+  // 解析失败或为空一律视为「不额外限制」，绝不因脏数据把范围放大或收成空集之外的语义。
+  let cpsProductIds = [];
+  if (scopeConfig.type === 'cps_channel' && user.cps_product_ids) {
+    try {
+      const parsed = JSON.parse(user.cps_product_ids);
+      if (Array.isArray(parsed)) cpsProductIds = parsed.map(Number).filter(Number.isFinite);
+    } catch (e) {
+      console.warn(`用户 ${user.id} 的 cps_product_ids 解析失败，按不限制处理:`, user.cps_product_ids);
+    }
+  }
+
   req.access = {
     userId: user.id,
     username: user.username || user.name,
@@ -145,6 +162,9 @@ async function injectAccessContext(req, res, next) {
     dataScopeValue,
     deptId: user.dept_id,
     deptIds: user.dept_id ? [user.dept_id] : [], // 预留 custom 多部门
+    cpsProductIds,
+    // 只读观察者：接口层屏蔽全部金额字段，只返回订单数
+    cpsCountOnly: canonicalRole === 'cps_channel_viewer',
   };
 
   // 向后兼容：同时设 req.deptFilter
@@ -180,7 +200,7 @@ async function authenticate(req, res, next) {
   // 从数据库获取用户最新状态，防止禁用用户的旧 token 继续访问
   try {
     const dbUser = await User.findByPk(decoded.id, {
-      attributes: ['id', 'username', 'name', 'role', 'dept_id', 'status', 'must_change_password', 'token_version', 'cps_channel_id', 'cps_role', 'aso_role'],
+      attributes: ['id', 'username', 'name', 'role', 'dept_id', 'status', 'must_change_password', 'token_version', 'cps_channel_id', 'cps_role', 'aso_role', 'cps_product_ids'],
       include: [{ model: Department, attributes: ['id', 'name'] }]
     });
 
@@ -229,6 +249,7 @@ async function authenticate(req, res, next) {
       cps_channel_id: dbUser.cps_channel_id,
       cps_role: dbUser.cps_role,
       aso_role: dbUser.aso_role,
+      cps_product_ids: dbUser.cps_product_ids,
       name: dbUser.name,
       username: dbUser.username,
       status: dbUser.status,
@@ -270,8 +291,8 @@ function applyDataScope(resourceType) {
       return error(res, '权限上下文未初始化', 403, 403);
     }
 
-    const { dataScopeType, dataScopeValue, deptId, userId } = req.access;
-    const scope = { type: dataScopeType, value: dataScopeValue, deptId, userId };
+    const { dataScopeType, dataScopeValue, deptId, userId, cpsProductIds, cpsCountOnly } = req.access;
+    const scope = { type: dataScopeType, value: dataScopeValue, deptId, userId, productIds: cpsProductIds };
 
     // 统一从单一事实源 buildScopeWhere 构造 where：
     // auth / ai / export 全路径复用同一逻辑，杜绝某条路径漏过滤造成越权。
@@ -288,6 +309,8 @@ function applyDataScope(resourceType) {
       value: dataScopeValue,
       deptId,
       userId,
+      productIds: cpsProductIds,
+      countOnly: cpsCountOnly,
       where: scopeWhere
     };
 

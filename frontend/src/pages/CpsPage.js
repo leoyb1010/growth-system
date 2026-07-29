@@ -2,7 +2,7 @@ import React from 'react';
 import { Tabs } from 'antd';
 import { BarChartOutlined, AlertOutlined, SettingOutlined, EditOutlined, TableOutlined, AimOutlined } from '@ant-design/icons';
 import { useAuth } from '../hooks/useAuth';
-import { can, isCpsChannelUser } from '../permissions/ability';
+import { can, isCpsChannelUser, isCpsChannelViewer } from '../permissions/ability';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import CpsDashboardTab from '../components/cps/CpsDashboardTab';
@@ -18,6 +18,19 @@ function CpsPage() {
   const cpsRole = user?.cps_role;
   const channelId = user?.cps_channel_id;
   const isChannelUser = isCpsChannelUser(user);
+  const isViewer = isCpsChannelViewer(user);
+
+  // 渠道只读观察者：只能查自己渠道下被授权产品的签约数据，无录入、无预测、无导出
+  if (isViewer) {
+    return (
+      <div>
+        <PageHeader title="连包投流" subtitle="签约数据查询（只读）" />
+        <PanelCard>
+          <CpsMetricsTab channelId={channelId} readOnly countOnly />
+        </PanelCard>
+      </div>
+    );
+  }
 
   // 渠道账号：极简视图——只看自己的明细 + 录入
   if (isChannelUser) {

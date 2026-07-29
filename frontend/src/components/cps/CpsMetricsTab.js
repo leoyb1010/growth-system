@@ -8,12 +8,13 @@ import { fmtMoney, fmtRate } from '../../utils/cpsFormat';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 
-function CpsMetricsTab({ channelId }) {
+function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const { user } = useAuth();
   const role = user?.role || 'dept_staff';
   const cpsRole = user?.cps_role;
-  const canWrite = can(role, 'cps.write', cpsRole) || can(role, 'cps.channel_upload', cpsRole);
-  const isChannelUser = isCpsChannelUser(user);
+  // readOnly 由调用方(只读观察者视图)强制置为只读；否则按权限判断
+  const canWrite = !readOnly && (can(role, 'cps.write', cpsRole) || can(role, 'cps.channel_upload', cpsRole));
+  const isChannelUser = isCpsChannelUser(user) || readOnly;
 
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState(null); // null | 'forbidden' | 'error'
@@ -99,7 +100,14 @@ function CpsMetricsTab({ channelId }) {
         </Popconfirm>
       </Space>
     ) : null }
-  ];
+  ].filter(col => {
+    // countOnly(渠道只读观察者)：后端已脱敏金额字段，前端同步隐藏金额/单价列与空操作列，
+    // 避免出现一整排「-」。保留全部订单数类列。
+    if (!countOnly) return true;
+    if (col.key === 'actions') return false;
+    const key = String(col.dataIndex || '');
+    return !/(_amount|unit_price)/.test(key);
+  });
 
   const handleEdit = (record) => {
     setEditingRecord(record);

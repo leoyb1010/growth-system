@@ -43,6 +43,44 @@ function isCpsChannelScope(req) {
   return req.dataScope?.type === 'cps_channel';
 }
 
+// ============ 渠道只读观察者(cps_channel_viewer)的三层约束 ============
+// 该角色用于给外部渠道开「只看指定产品签约量」的账号：渠道范围 → 产品白名单 → 金额脱敏。
+
+// 1) 产品白名单：在渠道范围之上再收窄。返回 null 表示不额外限制(既有渠道账号行为不变)。
+function scopedProductIds(req) {
+  const ids = req.dataScope?.productIds;
+  return Array.isArray(ids) && ids.length ? ids : null;
+}
+
+// 2) 超出「查询签约数」范围的能力(预测/导出/快照)对只读观察者一律拒绝
+function isCountOnly(req) {
+  return !!(req.dataScope?.countOnly || req.access?.cpsCountOnly);
+}
+function denyCountOnly(req, res) {
+  if (!isCountOnly(req)) return false;
+  error(res, '当前账号仅可查询授权产品的签约数据，无权使用该功能', 403, 403);
+  return true;
+}
+
+// 3) 金额脱敏：只读观察者只能看订单数，递归剔除响应里所有金额/单价字段。
+//    白名单式做不到(响应结构多层且各服务不一)，故用键名黑名单递归过滤，新增金额字段也会被自动挡住。
+const AMOUNT_KEY_RE = /(_amount$|^amount$|unit_price|price$|revenue|income|gmv)/i;
+function maskAmounts(data) {
+  if (Array.isArray(data)) return data.map(maskAmounts);
+  if (data && typeof data === 'object' && !(data instanceof Date)) {
+    const out = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (AMOUNT_KEY_RE.test(k)) continue;
+      out[k] = maskAmounts(v);
+    }
+    return out;
+  }
+  return data;
+}
+function maybeMask(req, data) {
+  return isCountOnly(req) ? maskAmounts(data) : data;
+}
+
 function assertMetricScope(req, rowOrPayload) {
   if (!isCpsChannelScope(req)) return null;
   const ownChannelId = Number(req.dataScope.value || req.user?.cps_channel_id);
@@ -79,8 +117,13 @@ async function getDashboard(req, res) {
     if (isCpsChannelScope(req)) {
       scopedQuery.channel_ids = String(req.dataScope.value);
     }
+    // 产品白名单账号：强制覆盖前端传入的 product_ids，避免越权查看未授权产品
+    const allowedProducts = scopedProductIds(req);
+    if (allowedProducts) {
+      scopedQuery.product_ids = allowedProducts.join(',');
+    }
     const data = await cpsDashboardService.getDashboard(scopedQuery);
-    return success(res, data);
+    return success(res, maybeMask(req, data));
   } catch (err) {
     console.error('CPS dashboard error:', err);
     return error(res, err.message || '获取CPS看板失败');
@@ -89,6 +132,7 @@ async function getDashboard(req, res) {
 
 async function getForecast(req, res) {
   try {
+    if (denyCountOnly(req, res)) return; // 预测含收入口径，超出只读观察者授权范围
     const q = req.query || {};
     const scopedQuery = {
       channel_ids: q.channel_ids,
@@ -123,6 +167,11 @@ async function getMetrics(req, res) {
     if (isCpsChannelScope(req)) {
       where.channel_id = req.dataScope.value;
     }
+    // 产品白名单账号：强制覆盖前端传入的 product_ids
+    const allowedProducts = scopedProductIds(req);
+    if (allowedProducts) {
+      where.product_id = { [Op.in]: allowedProducts };
+    }
 
     const result = await CpsDailyMetric.findAndCountAll({
       where,
@@ -135,7 +184,7 @@ async function getMetrics(req, res) {
     });
 
     const rows = result.rows.map(row => cpsCalc.attachRates(row.toJSON()));
-    return success(res, { rows, total: result.count, page, pageSize });
+    return success(res, maybeMask(req, { rows, total: result.count, page, pageSize }));
   } catch (err) {
     console.error('CPS getMetrics error:', err);
     return error(res, err.message || '获取CPS明细失败');
@@ -260,6 +309,19 @@ async function deleteMetric(req, res) {
 
 async function getMetricSnapshots(req, res) {
   try {
+    if (denyCountOnly(req, res)) return; // 快照含金额历史，只读观察者不开放
+
+    // 安全修复：此前直接按 :id 返回快照，未校验该明细是否属于当前账号的数据范围，
+    // 渠道账号只要猜 id 即可读到其他渠道的快照。改为先取宿主明细并校验范围。
+    const metric = await CpsDailyMetric.findByPk(req.params.id);
+    if (!metric) return error(res, '数据不存在', 404, 404);
+    const scopeError = assertMetricScope(req, metric);
+    if (scopeError) return error(res, scopeError, 403, 403);
+    const allowedProducts = scopedProductIds(req);
+    if (allowedProducts && !allowedProducts.includes(Number(metric.product_id))) {
+      return error(res, '无权查看该产品的数据', 403, 403);
+    }
+
     const rows = await CpsDailyMetricSnapshot.findAll({ where: { metric_id: req.params.id }, order: [['created_at', 'DESC']] });
     return success(res, rows);
   } catch (err) { return error(res, err.message || '获取快照失败'); }
@@ -296,6 +358,7 @@ async function importMetrics(req, res) {
 
 async function exportMetrics(req, res) {
   try {
+    if (denyCountOnly(req, res)) return; // 导出含全字段(金额)，只读观察者不开放
     const buffer = await cpsExportService.exportToExcel(req.query, req.dataScope);
     res.setHeader('Content-Disposition', `attachment; filename="cps_metrics_${Date.now()}.xlsx"`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -316,6 +379,11 @@ async function getAlerts(req, res) {
     if (isCpsChannelScope(req)) {
       where.channel_id = req.dataScope.value;
     }
+    // 产品白名单账号：预警同样只看授权产品
+    const allowedProducts = scopedProductIds(req);
+    if (allowedProducts) {
+      where.product_id = { [Op.in]: allowedProducts };
+    }
 
     const rows = await CpsAlertEvent.findAll({
       where, include: [
@@ -324,7 +392,7 @@ async function getAlerts(req, res) {
       ],
       order: [['created_at', 'DESC']], limit: Number(req.query.limit) || 100,
     });
-    return success(res, rows);
+    return success(res, maybeMask(req, rows.map(r => r.toJSON())));
   } catch (err) {
     console.error('CPS getAlerts error:', err);
     return error(res, err.message || '获取预警失败');
