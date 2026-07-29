@@ -6,6 +6,21 @@ const { validateCpsUserPayload } = require('../middleware/auth');
 const { validatePasswordStrength } = require('../utils/passwordPolicy');
 const { revokeAllUserTokens } = require('../services/refreshTokenService');
 
+// CPS 产品白名单：入库统一存 JSON 数组字符串；空数组/空值一律存 null（= 不额外限制）。
+// 返回 INVALID 表示格式非法，由调用方转 400——绝不静默丢弃，否则会把「限制」误存成「不限制」。
+const INVALID = Symbol('invalid_cps_product_ids');
+function normalizeCpsProductIds(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let arr = raw;
+  if (typeof raw === 'string') {
+    try { arr = JSON.parse(raw); } catch (e) { return INVALID; }
+  }
+  if (!Array.isArray(arr)) return INVALID;
+  const ids = arr.map(Number).filter(Number.isFinite).map(n => Math.trunc(n)).filter(n => n > 0);
+  if (ids.length !== arr.length) return INVALID;
+  return ids.length ? JSON.stringify([...new Set(ids)]) : null;
+}
+
 /**
  * 获取用户列表（管理员）
  * GET /api/users
@@ -30,11 +45,14 @@ async function getUsers(req, res) {
  */
 async function createUser(req, res) {
   try {
-    const { username, name, role, dept_id, cps_channel_id, cps_role, aso_role, email, mobile, status, must_change_password, password } = req.body;
+    const { username, name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, email, mobile, status, must_change_password, password } = req.body;
 
     if (!username || !name || !password) {
       return error(res, '用户名、姓名和密码不能为空');
     }
+
+    const productScope = normalizeCpsProductIds(cps_product_ids);
+    if (productScope === INVALID) return error(res, 'CPS产品白名单格式不正确，应为产品ID数组', 400, 400);
 
     const passwordError = validatePasswordStrength(password);
     if (passwordError) return error(res, passwordError);
@@ -56,6 +74,7 @@ async function createUser(req, res) {
       cps_channel_id: cps_channel_id || null,
       cps_role: cps_role || null,
       aso_role: aso_role || null,
+      cps_product_ids: productScope,
       email: email || null,
       mobile: mobile || null,
       status: status || 'active',
@@ -84,7 +103,7 @@ async function createUser(req, res) {
 async function updateUser(req, res) {
   try {
     const { id } = req.params;
-    const { name, role, dept_id, cps_channel_id, cps_role, aso_role, email, mobile, status, must_change_password } = req.body;
+    const { name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, email, mobile, status, must_change_password } = req.body;
 
     const user = await User.findByPk(id);
     if (!user) {
@@ -94,11 +113,19 @@ async function updateUser(req, res) {
     const cpsValidationError = validateCpsUserPayload(req.body);
     if (cpsValidationError) return error(res, cpsValidationError, 400, 400);
 
+    // 未传该字段时保持原值不动（避免编辑其他信息时把产品白名单清空导致权限意外放大）
+    let productScope;
+    if (cps_product_ids !== undefined) {
+      productScope = normalizeCpsProductIds(cps_product_ids);
+      if (productScope === INVALID) return error(res, 'CPS产品白名单格式不正确，应为产品ID数组', 400, 400);
+    }
+
     const oldValues = user.toJSON();
     const updateData = { name, role, dept_id };
     if (cps_channel_id !== undefined) updateData.cps_channel_id = cps_channel_id || null;
     if (cps_role !== undefined) updateData.cps_role = cps_role || null;
     if (aso_role !== undefined) updateData.aso_role = aso_role || null;
+    if (productScope !== undefined) updateData.cps_product_ids = productScope;
     if (email !== undefined) updateData.email = email || null;
     if (mobile !== undefined) updateData.mobile = mobile || null;
     if (status !== undefined) updateData.status = status;

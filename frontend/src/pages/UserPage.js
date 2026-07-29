@@ -6,6 +6,18 @@ import DepartmentSelect from '../components/DepartmentSelect';
 
 const { Option } = Select;
 
+// 后端以 JSON 数组字符串存储（如 "[20,21,23]"），表单用数组。空值一律回落为空数组=不限制。
+function parseProductIds(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
 const ROLE_MAP = {
   admin: { label: '超级管理员', color: 'red' },
   super_admin: { label: '超级管理员', color: 'red' },
@@ -16,6 +28,7 @@ const ROLE_MAP = {
   cps_admin: { label: 'CPS管理员', color: 'purple' },
   cps_ops: { label: 'CPS运营', color: 'cyan' },
   cps_channel_user: { label: 'CPS渠道录入', color: 'orange' },
+  cps_channel_viewer: { label: 'CPS渠道只读', color: 'gold' },
   aso_admin: { label: 'ASO管理员', color: 'magenta' },
   aso_ops: { label: 'ASO运营', color: 'geekblue' },
   aso_viewer: { label: 'ASO查看者', color: 'green' },
@@ -38,16 +51,25 @@ function UserPage() {
   const [form] = Form.useForm();
   const [resetPwdForm] = Form.useForm();
   const [cpsChannels, setCpsChannels] = useState([]);
+  const [cpsProducts, setCpsProducts] = useState([]);
 
   useEffect(() => {
     fetchUsers();
     loadCpsChannels();
+    loadCpsProducts();
   }, []);
 
   const loadCpsChannels = async () => {
     try {
       const res = await api.get('/cps/channels');
       if (res.code === 0) setCpsChannels(res.data || []);
+    } catch {}
+  };
+
+  const loadCpsProducts = async () => {
+    try {
+      const res = await api.get('/cps/products');
+      if (res.code === 0) setCpsProducts(res.data || []);
     } catch {}
   };
 
@@ -171,7 +193,7 @@ function UserPage() {
       width: 260,
       render: (_, record) => (
         <Space size="small">
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditingUser(record); form.setFieldsValue(record); setModalVisible(true); }}>
+          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
             编辑
           </Button>
           <Button type="link" size="small" icon={<KeyOutlined />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }}>
@@ -276,6 +298,7 @@ function UserPage() {
                   <Option value="cps_admin">CPS管理员</Option>
                   <Option value="cps_ops">CPS运营</Option>
                   <Option value="cps_channel_user">CPS渠道录入</Option>
+                  <Option value="cps_channel_viewer">CPS渠道只读</Option>
                   <Option value="aso_admin">ASO管理员</Option>
                   <Option value="aso_ops">ASO运营</Option>
                   <Option value="aso_viewer">ASO查看者</Option>
@@ -303,6 +326,19 @@ function UserPage() {
               <Form.Item name="cps_channel_id" label="绑定CPS渠道">
                 <Select allowClear placeholder="选择渠道">
                   {(cpsChannels || []).map(c => <Option key={c.id} value={c.id}>{c.name}</Option>)}
+                </Select>
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={24}>
+              <Form.Item
+                name="cps_product_ids"
+                label="CPS产品白名单"
+                tooltip="仅对绑定了CPS渠道的账号生效。留空 = 可见该渠道全部产品；选定后该账号只能查询所选产品的数据"
+              >
+                <Select mode="multiple" allowClear placeholder="留空表示不限制（该渠道全部产品）" optionFilterProp="children">
+                  {(cpsProducts || []).map(p => <Option key={p.id} value={p.id}>{p.name}</Option>)}
                 </Select>
               </Form.Item>
             </Col>
