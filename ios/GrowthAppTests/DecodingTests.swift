@@ -158,4 +158,129 @@ final class DecodingTests: XCTestCase {
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(obj["updated_at"] as? String, "2026-07-20T11:22:33.000Z")
     }
+
+    // MARK: v1.30 —— CPS 金额脱敏（服务端把金额键整个删掉）
+
+    /// 关键区分：金额键缺失必须解成 nil，**不能兜成 0**。
+    /// 兜成 0 会让渠道只读账号看到「实收 ¥0」，把"无权限"读成"零收入"。
+    func testMaskedAmountsDecodeToNilNotZero() throws {
+        let masked = try decode(CpsMetrics.self, """
+        {"actual_count": 42, "effective_count": 40, "new_sign": 30, "renewal": 12,
+         "refund_rate": 1.5, "complaint_rate": 0.2, "complaints": 1}
+        """)
+        XCTAssertNil(masked.actual_amount, "键缺失要是 nil，兜 0 会被显示成零收入")
+        XCTAssertNil(masked.effective_amount)
+        XCTAssertEqual(masked.actual_count, 42, "订单数照常可见")
+
+        let full = try decode(CpsMetrics.self, """
+        {"actual_count": 42, "actual_amount": "12345.67", "effective_count": 40,
+         "effective_amount": 12000, "new_sign": 30, "renewal": 12,
+         "refund_rate": 1.5, "complaint_rate": 0.2, "complaints": 1}
+        """)
+        XCTAssertEqual(full.actual_amount ?? 0, 12345.67, accuracy: 0.001, "DECIMAL 字符串仍要解出来")
+        XCTAssertEqual(full.effective_amount, 12000)
+    }
+
+    func testMaskedTrendAndRankAndDoD() throws {
+        let trend = try decode([CpsTrendPoint].self, #"[{"date":"2026-07-29","count":7}]"#)
+        XCTAssertNil(trend.first?.amount, "趋势金额被剥离时应为 nil，界面据此改画单数")
+        XCTAssertEqual(trend.first?.count, 7)
+
+        let rank = try decode(CpsChannelRank.self, #"{"channel_id":3,"channel_name":"渠道A"}"#)
+        XCTAssertNil(rank.actual_amount, "渠道排行只有金额一个维度，nil 时整卡不渲染")
+
+        let dod = try decode(CpsDoD.self, #"{"current_date":"2026-07-29","compare_date":"2026-07-28","actual_count_delta":-3}"#)
+        XCTAssertNil(dod.actual_amount_delta)
+        XCTAssertEqual(dod.actual_count_delta, -3, "无金额时日环比靠单数说话")
+    }
+
+    // MARK: v1.31 —— 目标达成概率
+
+    func testAchievementDecodes() throws {
+        let ind = try decode(DashIndicator.self, """
+        {"name":"GMV","unit":"元",
+         "achievement":{
+           "current_quarter":{"target":1000000,"prob_pct":63.42,"gap":-52000},
+           "full_year":{"target":5000000,"prob_pct":31.5,"gap":880000}},
+         "quarter_projection":[
+           {"quarter":"Q1","value":900000,"p25":null,"p75":null,"target":800000,"is_actual":true,"is_current":false},
+           {"quarter":"Q3","value":1100000,"p25":880000,"p75":1320000,"target":1000000,"is_actual":false,"is_current":true}]}
+        """)
+        let fy = try XCTUnwrap(ind.achievement?.full_year)
+        XCTAssertEqual(fy.prob_pct, 31.5)
+        XCTAssertEqual(fy.gap, 880000, "gap>0 是缺口")
+        XCTAssertEqual(ind.achievement?.current_quarter?.gap, -52000, "gap<0 是富余")
+
+        let proj = try XCTUnwrap(ind.quarter_projection)
+        XCTAssertNil(proj[0].p25, "已完成季度没有置信区间，后端给 null")
+        XCTAssertEqual(proj[1].p25, 880000)
+        XCTAssertEqual(proj[1].p75, 1320000)
+        XCTAssertEqual(proj[0].target, 800000, "target 是新增字段，之前整个没解")
+    }
+
+    /// target<=0 时后端整个 achievement 子对象为 null —— 不能崩，且 UI 该隐藏。
+    func testAchievementAbsentIsTolerated() throws {
+        let ind = try decode(DashIndicator.self,
+                             #"{"name":"参考指标","achievement":{"current_quarter":null,"full_year":null}}"#)
+        XCTAssertNil(ind.achievement?.full_year)
+        let old = try decode(DashIndicator.self, #"{"name":"旧后端没有这个字段"}"#)
+        XCTAssertNil(old.achievement, "对接旧后端不能崩")
+    }
+
+    /// 指标页「预计收官」用的是 current_quarter_close（本季 P50），不是 full_year。
+    /// 拿全年值去比季度目标会得出荒谬结论，这两个字段都必须解出来。
+    func testDeptIndicatorHasQuarterCloseAndFullYear() throws {
+        let g = try decode(DashDeptGroup.self, """
+        {"dept_id":7,"dept_name":"运营组","indicators":[
+          {"name":"GMV","unit":"元","current_quarter_close":320000,"full_year":1250000,
+           "confidence":"medium","attainment_pct":88.5}]}
+        """)
+        let ind = try XCTUnwrap(g.indicators?.first)
+        XCTAssertEqual(ind.current_quarter_close, 320000)
+        XCTAssertEqual(ind.full_year, 1250000)
+        XCTAssertEqual(ind.attainment_pct, 88.5)
+
+        let map = MetricsVM.buildMap(try decode(DashForecast.self, """
+        {"dept_groups":[{"dept_id":7,"dept_name":"运营组","indicators":[
+          {"name":"GMV","current_quarter_close":320000,"full_year":1,"confidence":"high"}]}]}
+        """))
+        XCTAssertEqual(map["7||GMV"]?.close, 320000, "键必须是 dept_id||indicator_name，与 web 一致")
+        XCTAssertNil(map["7||不存在"], "对不上就不显示标签，不能张冠李戴")
+    }
+
+    // MARK: factors 编码 —— growth 0 与 null 是两种语义
+
+    /// 后端 normalizeFactors：null → 用历史环比增速；0 → 强制增速归零。
+    /// iOS 曾无条件传 0，等于滑块没动就把历史增长抹平，和 web 数字对不上。
+    func testNeutralFactorsOmitGlobalGrowth() throws {
+        let data = try JSONEncoder().encode(DashForecastBody(factors: .neutral))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let factors = try XCTUnwrap(obj["factors"] as? [String: Any])
+        XCTAssertNil(factors["global_growth"], "nil 必须整键省略，让后端走历史增速")
+        XCTAssertEqual(factors["scenario"] as? String, "neutral")
+        XCTAssertEqual(factors["season_factor"] as? Double, 1)
+
+        let explicit = DashFactors(scenario: "optimistic", global_growth: 12, season_factor: 1.1, event_pct: 5)
+        let obj2 = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(DashForecastBody(factors: explicit))) as? [String: Any])
+        XCTAssertEqual((obj2["factors"] as? [String: Any])?["global_growth"] as? Double, 12,
+                       "用户真的拖了滑块时必须照原值发出去")
+    }
+
+    // MARK: 登录 vs /auth/me 的部门键拼写
+
+    /// `/auth/login` 手搓对象用小写 `department`，`/auth/me` 走 Sequelize 用大写 `Department`。
+    /// 只认大写会让登录后部门名一直空着，直到重启才出现。
+    func testCurrentUserAcceptsBothDepartmentSpellings() throws {
+        let fromMe = try decode(CurrentUser.self,
+            #"{"id":1,"username":"u","name":"张三","role":"admin","Department":{"id":2,"name":"增长组"}}"#)
+        XCTAssertEqual(fromMe.Department?.name, "增长组")
+
+        let fromLogin = try decode(CurrentUser.self,
+            #"{"id":1,"username":"u","name":"张三","role":"admin","department":{"id":2,"name":"增长组"}}"#)
+        XCTAssertEqual(fromLogin.Department?.name, "增长组", "登录响应的小写键也必须认")
+
+        let none = try decode(CurrentUser.self, #"{"id":1,"username":"u","name":"张三","role":"admin"}"#)
+        XCTAssertNil(none.Department)
+    }
 }

@@ -18,9 +18,34 @@ struct CurrentUser: Decodable, Identifiable {
     let aso_role: String?
     let status: String?
     let must_change_password: Bool?
-    /// 后端 Sequelize 关联无 as 别名，序列化键为模型名 `Department`（大写），
-    /// 与 Web 端 `user.Department?.name` 一致。曾误写成小写导致部门名永远取不到。
+    /// ⚠️ 两个端点拼写不一样，必须都认：
+    ///   · `/auth/me` 走 Sequelize toJSON，键是模型名 `Department`（大写）；
+    ///   · `/auth/login` 是 authController 手搓的对象，键是 `department`（小写）。
+    /// 只认大写会让「登录后」部门名一直空着，直到重启走 bootstrap 才出现。
     let Department: Department?
+
+    enum CodingKeys: String, CodingKey {
+        case id, username, name, role, roleLevel, dept_id
+        case cps_channel_id, cps_role, aso_role, status, must_change_password
+        case Department, department
+    }
+
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        username = try c.decode(String.self, forKey: .username)
+        name = try c.decode(String.self, forKey: .name)
+        role = try c.decode(String.self, forKey: .role)
+        roleLevel = try? c.decode(Int.self, forKey: .roleLevel)
+        dept_id = try? c.decode(Int.self, forKey: .dept_id)
+        cps_channel_id = try? c.decode(Int.self, forKey: .cps_channel_id)
+        cps_role = try? c.decode(String.self, forKey: .cps_role)
+        aso_role = try? c.decode(String.self, forKey: .aso_role)
+        status = try? c.decode(String.self, forKey: .status)
+        must_change_password = try? c.decode(Bool.self, forKey: .must_change_password)
+        Department = (try? c.decode(GrowthApp.Department.self, forKey: .Department))
+            ?? (try? c.decode(GrowthApp.Department.self, forKey: .department))
+    }
 
     /// 角色别名统一走 RoleTable.canonical，不再各处各抄一份映射表。
     var displayRole: String {

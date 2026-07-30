@@ -22,6 +22,12 @@ struct APIError: Error, LocalizedError {
         APIError(code: networkCode, message: underlying.localizedDescription, httpStatus: -1, errorType: nil)
     }
     static let decoding = APIError(code: -2, message: "数据解析失败", httpStatus: -1, errorType: nil)
+
+    /// 客户端本地校验失败，请求根本没发出去。
+    /// 用于让 `StatusButton` 这类靠 throw 判定成败的组件收到失败信号。
+    static func local(_ message: String) -> APIError {
+        APIError(code: -3, message: message, httpStatus: -1, errorType: nil)
+    }
 }
 
 extension Error {

@@ -32,8 +32,12 @@ final class ChannelEntryVM: ObservableObject {
         if let p = products.first(where: { $0.id == id }), p.unit_price > 0 { unitPrice = p.unit_price }
     }
 
-    func submit() async {
-        guard let pid = productId else { toastOK = false; toast = "请先选择产品"; return }
+    /// 抛错让三态按钮切 failure；错误文案仍然照旧进 toast。
+    func submit() async throws {
+        guard let pid = productId else {
+            toastOK = false; toast = "请先选择产品"
+            throw APIError.local("请先选择产品")
+        }
         saving = true; toast = nil
         let body: [String: JSONValue] = [
             "stat_date": JSONValue(df.string(from: date)),
@@ -48,16 +52,18 @@ final class ChannelEntryVM: ObservableObject {
             "complaint_count": JSONValue(complaint),
             "source": .string("channel_entry"),
         ]
+        defer { saving = false }
         do {
             let r = try await API.cpsChannelEntry(body)
             toastOK = true
             toast = "已提交！有效签约 \(r.effective_count)，有效收入 ¥\(Fmt.money(r.effective_amount))"
         } catch let e as APIError {
             toastOK = false; toast = e.message
+            throw e
         } catch {
             toastOK = false; toast = "提交失败"
+            throw error
         }
-        saving = false
     }
 }
 
@@ -112,12 +118,8 @@ struct ChannelEntryView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Button { Task { await vm.submit() } } label: {
-                    HStack { if vm.saving { ProgressView().tint(.white) }; Text(vm.saving ? "提交中…" : "提交数据").fontWeight(.semibold) }
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent).tint(Theme.primary).controlSize(.large)
-                .disabled(vm.saving)
+                StatusButton(title: "提交数据", successText: "已提交", failureText: "提交失败",
+                             icon: "paperplane.fill") { try await vm.submit() }
 
                 Color.clear.frame(height: 30)
             }.padding(16)

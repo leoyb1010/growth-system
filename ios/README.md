@@ -22,6 +22,29 @@
 - **CPS 渠道日报录入**：手机端上报当日签约/退款/客诉（接 `/cps/channel-entry`，channel_id 由后端按数据范围强制注入）
 - **APNs 推送注册**：登录后申请通知授权并上报 device token（接 `/push/devices`）；登出注销。**需在 Xcode 启用 Push Notifications 能力 + 后端配 `APNS_*` 凭证才会真实下发；未配则空跑、不影响其它功能**
 
+## 已实现（v1.33.0 新增：追平 Web v1.30–v1.32）
+- **动效体系**：`Design/Motion.swift` 是与 Web `components/ui/motion/` 一一对应的原子层——三态按钮、过冲落定数字、分步进度条、骨架屏、内容交接帧、流水式进场、扩散环、卡片扫光、数值提交反馈、首屏 stagger。全部 transform/opacity，零新依赖。
+  - **改动效先读 `Motion.swift` 的文件头**：三条硬约束（不做布局重算 / 参数只走 Motion tokens / Reduce Motion 必须直达终值）和两个故意的例外都写在那里。
+  - 新增原子必须在 Reduce Motion 下降级，且两条分支的终值是同一个表达式。
+- **经营预测**：全年达成概率大卡（含本季概率与缺口/富余）、四季度置信区间图（p25–p75 区间带 + 实际/预测/目标三线）、驾驶舱速览卡、指标页「预计收官 P50」微标签。色阶阈值与 Web `probColor()` 一致（≥70 绿 / ≥40 黄 / 其余红）。
+- **渠道只读观察者**（`cps_channel_viewer`）：金额字段由服务端整键删除，客户端把「缺失」与「零」严格区分——金额位显示「无金额权限」、趋势图改画签约单数、渠道排行整卡不渲染、藏掉必然 403 的预测入口。`Ability.cpsCountOnly` 镜像后端 `req.access.cpsCountOnly`。
+
+> ⚠️ **`FlexibleDouble` 会把解不出的值兜成 0**。服务端可能删键或给 null 的字段（金额、p25/p75、attainment_pct）必须用 `decodeFlexDoubleOptional`，否则「无权限」和「缺数据」都会显示成 0，这是会误导决策的。
+
+## 测试
+```bash
+xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+```
+34 个单元测试，分三组：
+- `AbilityTests` —— 权限表对齐 `backend/src/middleware/auth.js` 的护栏，后端加角色/改权限这里就该红。
+- `DecodingTests` —— 后端真实响应形状的解码断言。这个 App 的主要失效模式是**静默解码失败**（逐字段 `try?` + 兜默认值），表现是卡片空白而不是报错。
+- `RenderTests` —— 用 `ImageRenderer` 离屏渲染新组件，断言「渲染得出来」且「不是纯色」。守的是**静止态**：动效前那一帧就必须已经可读。
+  想人工过目渲染结果时，把 PNG 落盘目录传进测试进程：
+  ```bash
+  xcrun simctl spawn booted launchctl setenv GROWTHAPP_RENDER_DUMP /tmp/render
+  ```
+
 ## 在真机上运行（需一台装有完整 Xcode 的 Mac）
 
 > ⚠️ **真机部署/签名必须有完整 Xcode**（App Store 安装）。只有 Command Line Tools 无法 `xcodebuild`、无法签名、无法装真机——这是 Apple 的硬性要求，没有命令行绕过。

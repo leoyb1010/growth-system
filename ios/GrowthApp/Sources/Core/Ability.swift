@@ -133,6 +133,10 @@ enum RoleTable {
         "cps_ops":          [.cpsRead, .cpsWrite, .aiUse, .agentUse],
         // 注意：渠道账号**没有** ai.use —— 悬浮 AI 球对它是必然 403。
         "cps_channel_user": [.cpsRead, .cpsChannelUpload, .cpsChannelReadOwn, .agentUse],
+        // 渠道只读观察者（v1.30.0）：只能看自己渠道的订单数，不能录入/导出。
+        // 没有 agent.use、没有 ai.use —— 比 cps_channel_user 还窄一档。
+        // 服务端还会剥掉全部金额字段，见下面的 cpsCountOnly。
+        "cps_channel_viewer": [.cpsRead, .cpsChannelReadOwn],
         "aso_admin":        [.asoRead, .asoWrite, .asoAdmin, .aiUse, .agentUse],
         "aso_ops":          [.asoRead, .asoWrite, .aiUse, .agentUse],
         "aso_viewer":       [.asoRead, .aiUse, .agentUse],
@@ -184,15 +188,25 @@ struct Ability: Equatable {
 
     private let permissions: Set<Perm>
 
-    init(permissions: Set<Perm>) { self.permissions = permissions }
+    /// 镜像后端 `req.access.cpsCountOnly`（auth.js:166）。
+    /// 为真时服务端会从响应里**删掉**全部金额键（cpsController.maskAmounts），
+    /// 客户端必须把"键缺失"渲染成「无权限」而不是 0 —— 否则 ¥0 会被读成"零收入"。
+    /// 同时 /cps/forecast、快照、导出三个端点对它直接 403，入口要藏掉。
+    let cpsCountOnly: Bool
+
+    init(permissions: Set<Perm>, cpsCountOnly: Bool = false) {
+        self.permissions = permissions
+        self.cpsCountOnly = cpsCountOnly
+    }
 
     /// 主角色权限 ∪ CPS 叠加 ∪ ASO 叠加。与 auth.js:97-120 injectAccessContext 同算法。
     init(user: CurrentUser?) {
-        guard let user else { permissions = []; return }
+        guard let user else { permissions = []; cpsCountOnly = false; return }
         var set = Set(RoleTable.base[RoleTable.canonical(user.role)] ?? [])
         if let r = user.cps_role, let extra = RoleTable.cpsOverlay[r] { set.formUnion(extra) }
         if let r = user.aso_role, let extra = RoleTable.asoOverlay[r] { set.formUnion(extra) }
         permissions = set
+        cpsCountOnly = RoleTable.canonical(user.role) == "cps_channel_viewer"
     }
 
     func can(_ p: Perm) -> Bool { permissions.contains(p) }
