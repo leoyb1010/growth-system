@@ -43,6 +43,25 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// iPad 上把主导航升级成「可切换侧栏」。
+///
+/// `.tabViewStyle(.sidebarAdaptable)` 是 iOS 18 API，用 `#available` 运行时门控：
+/// iPadOS 16/17 与 iPhone 落回现有 TabView，行为一字不变，**不需要第二套导航代码**
+/// （手搓 NavigationSplitView 要 5h，还会在进出分屏时重建视图树、丢掉 tab 内的导航状态）。
+///
+/// 已用探针 App 在 iPad Pro 13"/iPadOS 26 上实测：对旧式 `.tabItem` 内容同样生效，
+/// 5 个 tab 正确出现在顶部悬浮 pill 里，左端多一个侧栏展开按钮——**展开与否由用户自己决定**，
+/// 比强制侧栏更稳妥。iPhone 上 sidebarAdaptable 按 Apple 定义就退化成普通 tab bar。
+private struct SidebarAdaptableStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.tabViewStyle(.sidebarAdaptable)
+        } else {
+            content
+        }
+    }
+}
+
 struct MainTabView: View {
     @EnvironmentObject var session: SessionManager
     @StateObject private var reminderMgr = ReminderManager()
@@ -73,6 +92,7 @@ struct MainTabView: View {
                 }
             }
             .tint(Theme.primary)
+            .modifier(SidebarAdaptableStyle())
 
             // 全局悬浮 AI（覆盖在 Tab 之上）。
             // 所有 /ai/* 路由要 ai.use，渠道账号没有——对它显示这个球只会点出 403。

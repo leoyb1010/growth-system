@@ -62,10 +62,13 @@ xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp -sdk iphonesimulator -
 另外底部 TabBar 的形态在 iPadOS 16/17 与 18+ 不同（前者底部有栏、后者是顶部悬浮 pill），
 `FloatingAI` 的避让高度靠运行时 `#available(iOS 18, *)` 分档——改那里要在两个大版本的 iPad 模拟器上各看一次。
 
+**主导航**：`MainTabView` 用 `.tabViewStyle(.sidebarAdaptable)`（iOS 18 API，`#available` 运行时门控），iPad 上 pill 左端会多一个侧栏展开按钮，**展开与否由用户决定**；iPadOS 16/17 与 iPhone 落回普通 TabView，行为不变。已用探针 App 在 iPad Pro 13"/iPadOS 26 实测对旧式 `.tabItem` 生效。刻意没有手搓 `NavigationSplitView`——那要多一套导航代码，且进出分屏时 size class 切换会重建视图树、丢掉 tab 内的导航状态。
+
 已知未做（按投入产出比排序，需要时再排期）：
-- **regular 宽度改 `NavigationSplitView` 侧栏**（约 5h）。已验证 iOS 16 可行。没做的原因：会改动导航架构、且进出分屏时 size class 切换会重建视图树丢失 tab 内导航状态；而 iPadOS 18 起 `TabView` 已自动渲染成顶部悬浮 pill，边际收益比在 iPadOS 16/17 时代小了很多。将来抬到 iOS 18 可以用 `.tabViewStyle(.sidebarAdaptable)` 近乎免费拿到。
-- 项目列表↔详情双栏、预测页「参数在左图在右」两栏、指标/业务的分段改并排。
+- 项目列表↔详情真双栏（列表常驻 + 详情并排）、预测页「参数在左图在右」两栏、指标/业务的分段改并排。
 - regular 下把图表隐藏的 X 轴放回来（需要抽稀刻度，避免标签重叠）。
+- 多窗口（`UIApplicationSceneManifest`）：`SessionManager` 是 App 层单实例，两窗口天然共享登录态；但若验证下来需要任何跨窗口状态同步机制就该放弃。
+- **登录后的界面尚未在 iPad 上做端到端目视核对**（需要账号）。已验证到组件级：36 个单测含三档宽度矩阵与像素级列宽断言，双设备实装启动无崩溃。
 
 ## 测试
 ```bash

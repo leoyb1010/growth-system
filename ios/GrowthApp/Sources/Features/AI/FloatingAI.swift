@@ -138,6 +138,7 @@ final class AIChatVM: ObservableObject {
 struct AIChatPanel: View {
     @StateObject private var vm = AIChatVM()
     @Environment(\.dismiss) var dismiss
+    @Environment(\.horizontalSizeClass) private var hClass
 
     var body: some View {
         NavigationStack {
@@ -183,7 +184,9 @@ struct AIChatPanel: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
-        .presentationDetents([.large, .medium])
+        // 同 DashDetailSheet：iPad 上 sheet 是居中浮窗，系统会挑 .medium，
+        // 对话面板在那个尺寸下只剩几行可见。regular 宽度下只给 .large。
+        .presentationDetents(hClass == .regular ? [.large] : [.large, .medium])
         .presentationDragIndicator(.visible)
     }
 

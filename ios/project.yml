@@ -63,7 +63,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: "增长系统"
-        INFOPLIST_KEY_NSCameraUsageDescription: "用于为周报项目拍摄配图"
+        # 相机权限声明已删除：全仓没有任何拍照代码（零 UIImagePickerController / AVCapture），
+        # 选图只走 iOS 16 原生 PhotosPicker，而 PhotosPicker 拍不了照。
+        # 声明一个用不到的相机权限，只会让权限清单看起来更可怕、并在审核时被问。
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "用于为周报项目选择配图"
         INFOPLIST_KEY_NSFaceIDUsageDescription: "用于解锁应用并保护登录凭证"
     info:
