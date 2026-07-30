@@ -31,6 +31,32 @@
 
 > ⚠️ **`FlexibleDouble` 会把解不出的值兜成 0**。服务端可能删键或给 null 的字段（金额、p25/p75、attainment_pct）必须用 `decodeFlexDoubleOptional`，否则「无权限」和「缺数据」都会显示成 0，这是会误导决策的。
 
+## iPad（v1.34.0）
+
+这个 target 的 `TARGETED_DEVICE_FAMILY` 一直是 `"1,2"`，**它从第一天就能装到 iPad 上当原生应用**——只是此前朝向锁死竖屏、布局全按 iPhone 窄屏写。v1.34.0 起 iPad 支持全部四个朝向（iPhone 仍只竖屏，见 project.yml 的 `INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad/_iPhone`）。
+
+大屏布局全部走 `Design/Adaptive.swift`：
+
+| 用法 | 场景 | 效果 |
+|------|------|------|
+| `.contentColumn()` | 数据页、卡片流 | regular 下夹到 `Layout.contentMax`(1080) 并居中 |
+| `.readableColumn()` | 长文本、详情页 | 夹到 680，控制每行字数 |
+| `.formColumn()` | 登录、录入表单 | 夹到 420 |
+| `.adaptiveTiles(minimum:)` | 瓷砖网格 | 系统按宽度算列数，取代写死的 `.flexible()` 对 |
+| `.heroTiles()` | 驾驶舱大卡 | 同上，**另有宽度上限**，否则卡片被拉成信箱条 |
+| `.chartFrame(_:)` | 所有图表 | regular 下按比例加高，避免宽高比失控 |
+
+**三条规矩：**
+
+1. **判断依据一律用 `horizontalSizeClass`，不要用 `UIDevice.userInterfaceIdiom`。** iPad 进入 Split View / Stage Manager 后宽度会变 compact，那时就该退回单列——看 idiom 会在分屏下给出错误答案。
+2. **新增页面必须挂列宽约束。** 不挂的后果是内容在 13" 横屏铺满约 1300pt，正文一行 80+ 个中文字。二级页面（push/sheet 进去的）最容易漏，而它们恰好是长文本最集中的地方。
+3. **图表高度不能写死。** 宽度在 iPad 上会翻两三倍，高度不动则趋势线被压平——一段 33% 的增长看起来几乎水平，属于会让人低估波动的缺陷，不只是难看。
+
+已知未做（按投入产出比排序，需要时再排期）：
+- **regular 宽度改 `NavigationSplitView` 侧栏**（约 5h）。已验证 iOS 16 可行。没做的原因：会改动导航架构、且进出分屏时 size class 切换会重建视图树丢失 tab 内导航状态；而 iPadOS 18 起 `TabView` 已自动渲染成顶部悬浮 pill，边际收益比在 iPadOS 16/17 时代小了很多。将来抬到 iOS 18 可以用 `.tabViewStyle(.sidebarAdaptable)` 近乎免费拿到。
+- 项目列表↔详情双栏、预测页「参数在左图在右」两栏、指标/业务的分段改并排。
+- regular 下把图表隐藏的 X 轴放回来（需要抽稀刻度，避免标签重叠）。
+
 ## 测试
 ```bash
 xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp \

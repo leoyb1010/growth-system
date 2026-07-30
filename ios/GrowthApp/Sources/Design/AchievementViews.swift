@@ -194,7 +194,7 @@ struct QuarterBandChart: View {
                     }
                 }
             }
-            .frame(height: 168)
+            .chartFrame(168)
             // ⚠️ 必须显式给出分类域。Swift Charts 的类别轴按 mark 的出现顺序建域，
             // 而这里 AreaMark(置信带，只含未完成季度) 排在实际线之前，
             // 结果 X 轴会排成 Q3 Q4 Q1 Q2 —— 时间轴直接颠倒。

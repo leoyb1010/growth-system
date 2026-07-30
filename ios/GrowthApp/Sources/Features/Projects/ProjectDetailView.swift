@@ -68,7 +68,7 @@ struct ProjectDetailView: View {
                         if let items = rel.action_items, !items.isEmpty { actionItems(items) }
                         if let risks = rel.risks, !risks.isEmpty { risksSection(risks) }
                         if let achs = rel.achievements, !achs.isEmpty { achievements(achs) }
-                    }.padding(16)
+                    }.padding(16).readableColumn()
                 }
             }
         }

@@ -48,7 +48,7 @@ struct MetricsView: View {
                         if seg == 0 { kpiList } else { perfList }
                     }
                     Color.clear.frame(height: 80)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
             .background(Theme.bgLayout)
             .navigationTitle("指标与目标")
@@ -58,7 +58,9 @@ struct MetricsView: View {
     }
 
     private var kpiList: some View {
-        VStack(spacing: 12) {
+        // 网格而不是纵向堆叠：iPhone 390pt 下 320 的最小宽只排得下 1 列（行为不变），
+        // iPad 1080pt 自动 3 列，一屏从 5 条变成 15 条，与 web 的 lg={8} 对齐。
+        LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 12) {
             if vm.kpis.isEmpty { EmptyHint(icon: "target", text: "暂无 KPI 数据") }
             ForEach(Array(vm.kpis.enumerated()), id: \.element.id) { idx, k in
                 CardView {
@@ -106,7 +108,7 @@ struct MetricsView: View {
     }
 
     private var perfList: some View {
-        VStack(spacing: 12) {
+        LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 12) {
             if vm.perfs.isEmpty { EmptyHint(icon: "chart.bar", text: "暂无业绩数据") }
             ForEach(vm.perfs) { p in
                 CardView {

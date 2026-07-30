@@ -60,7 +60,7 @@ struct BusinessView: View {
                         EmptyHint(icon: "lock", text: "当前账号没有重点业务模块的查看权限")
                     }
                     Color.clear.frame(height: 80)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
             .background(Theme.bgLayout)
             .navigationTitle("重点业务")
@@ -87,7 +87,7 @@ struct BusinessView: View {
     private var asoContent: some View {
         VStack(spacing: 14) {
             if let s = vm.aso?.summary {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     StatTile(label: "优化词", value: "\(s.optimized_keywords)", color: Theme.primary, icon: "magnifyingglass")
                     StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "\(Int(s.t3_rate))%", color: Theme.success, icon: "trophy")
                     StatTile(label: "T1-2 到榜", value: "\(s.t1_2_keywords)", sub: "\(Int(s.t1_2_rate))%", color: Theme.warning, icon: "star")
@@ -104,7 +104,7 @@ struct BusinessView: View {
                             AreaMark(x: .value("日期", p.date ?? ""), y: .value("T3", p.t3_keywords))
                                 .foregroundStyle(LinearGradient(colors: [Theme.success.opacity(0.2), .clear], startPoint: .top, endPoint: .bottom))
                                 .interpolationMethod(.catmullRom)
-                        }.frame(height: 160).chartXAxis(.hidden)
+                        }.chartFrame(160).chartXAxis(.hidden)
                     }
                 }
             }
@@ -171,7 +171,7 @@ struct BusinessView: View {
                 }.buttonStyle(.plain)
             }
             if let t = vm.cps?.total {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     if let amount = t.actual_amount {
                         StatTile(label: "实收金额", value: "¥\(Fmt.money(amount))", color: Theme.success, icon: "creditcard")
                     } else {
@@ -218,7 +218,7 @@ struct BusinessView: View {
                             BarMark(x: .value("日期", p.date ?? ""),
                                     y: .value(hasAmount ? "实收" : "单数", hasAmount ? (p.amount ?? 0) : Double(p.count)))
                                 .foregroundStyle(Theme.heroGradient).cornerRadius(3)
-                        }.frame(height: 150).chartXAxis(.hidden)
+                        }.chartFrame(150).chartXAxis(.hidden)
                     }
                 }
             }

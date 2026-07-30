@@ -27,6 +27,7 @@ struct HeroMetric: View {
     let target: Double
     var icon: String = "chart.line.uptrend.xyaxis"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hClass
     @State private var filled = false
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -50,7 +51,10 @@ struct HeroMetric: View {
                 }.frame(height: 6).padding(.top, 2)
             }.padding(16)
         }
-        .frame(height: 130)
+        // regular 宽度下卡片能到 360pt 宽，130pt 高就是 2.8:1；
+        // 抬到 158 回到接近 iPhone 的 1.33:1 观感。不用 aspectRatio：
+        // 卡内是固定高度的图标+34pt数字+说明+进度条约 132pt，按比例收缩会裁掉内容。
+        .frame(height: hClass == .regular ? 158 : 130)
         .sheen()
         .shadow(color: Theme.rateColor(rate).opacity(0.25), radius: 12, x: 0, y: 6)
         .onAppear {
@@ -179,6 +183,10 @@ struct LoadStateView<Content: View>: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 200)
+            // 骨架屏也要走同一个列宽。不加的话大屏上骨架铺满、内容被夹到 1080，
+            // 加载完成那一瞬间内容会向内塌一截 —— 骨架屏本来就是为了让这一帧不跳。
+            // 与页面上已有的 contentColumn 叠加是幂等的（两次上限相同）。
+            .contentColumn()
             .accessibilityLabel("加载中")
         } else if let error {
             VStack(spacing: 12) {

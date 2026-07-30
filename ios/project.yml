@@ -8,8 +8,8 @@ options:
 settings:
   base:
     # 与系统整体版本(backend/frontend package.json + changelog.latestVersion)保持一致
-    MARKETING_VERSION: "1.33.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.34.0"
+    CURRENT_PROJECT_VERSION: "7"
     SWIFT_VERSION: "5.9"
     # 语言模式仍是 5，所以下面这些只是告警不是错误；先把并发问题暴露出来逐步收敛。
     # 不用 complete：多出来的诊断大多只能靠 @unchecked Sendable 消音，不是真修。
@@ -51,7 +51,17 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.growthsystem.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
+        # TARGETED_DEVICE_FAMILY 默认 "1,2" —— 这个 App 一直就能装到 iPad 上当原生应用，
+        # 只是此前朝向锁死竖屏，于是 iPad 用户拿到的是一个不能转、内容拉满屏宽的版本。
+        #
+        # 朝向按设备分开写：
+        #   · iPhone 仍只支持竖屏（横屏下这些数据页没有验证过，不在本次范围）；
+        #   · iPad 支持全部四个朝向 —— 管理层就是横屏看数据。
+        # 顺带消掉 Release 构建那条 "All interface orientations must be supported
+        # unless the app requires full screen" 警告：该警告只对 iPad-capable target 触发，
+        # 且我们不打算声明 UIRequiresFullScreen（要保留 Split View / Stage Manager）。
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: "增长系统"
         INFOPLIST_KEY_NSCameraUsageDescription: "用于为周报项目拍摄配图"
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "用于为周报项目选择配图"

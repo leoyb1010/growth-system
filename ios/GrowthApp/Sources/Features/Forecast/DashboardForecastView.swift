@@ -67,10 +67,15 @@ struct DashboardForecastView: View {
                     Text("时间进度 \(Int(f.quarter_time_progress_pct))%").font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
                 // 达成概率 Hero 提到最前：先回答"能不能达成"，再给过程数字。
-                ForEach(Array(heroes(f).enumerated()), id: \.element.0.id) { idx, pair in
-                    AchieveHero(name: pair.0.name ?? "—", unit: pair.0.unit,
-                                fullYear: pair.1, currentQuarter: pair.0.achievement?.current_quarter)
-                        .staggerIn(idx)
+                // 用自适应网格而不是纵向堆叠：这几张卡内容很短（一个百分比 + 一行目标/缺口），
+                // 在 iPad 上各占一整行的话内容全挤在左侧、右边大片空白。
+                // 并排后还有个额外好处：多个指标的达成概率能同屏对比。
+                LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 14) {
+                    ForEach(Array(heroes(f).enumerated()), id: \.element.0.id) { idx, pair in
+                        AchieveHero(name: pair.0.name ?? "—", unit: pair.0.unit,
+                                    fullYear: pair.1, currentQuarter: pair.0.achievement?.current_quarter)
+                            .staggerIn(idx)
+                    }
                 }
                 ForEach(Array((f.indicators ?? []).enumerated()), id: \.element.id) { idx, ind in
                     IndicatorCardView(ind: ind).staggerIn(idx)
@@ -80,7 +85,7 @@ struct DashboardForecastView: View {
                 Text("* KPI 为季度快照口径，本季已过越多越准；越靠后的季度越依赖外推与因素假设，请按“情景参考”看待。")
                     .font(.caption2).foregroundStyle(Theme.textTertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.padding(16)
+        }.padding(16).contentColumn()
     }
 
     /// 只有后端算出全年概率的指标才做 Hero（target<=0 时 achievement 整个为 null）。
@@ -196,7 +201,7 @@ private struct IndicatorCardView: View {
                         Text("实际\(Int(b.current_actual))/目标\(Int(b.current_target))").font(.caption2).foregroundStyle(Theme.textTertiary)
                     }
                 }
-                let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+                let cols: [GridItem] = .adaptiveTiles(minimum: 88, spacing: 8)
                 LazyVGrid(columns: cols, spacing: 8) {
                     ForEach(ind.horizons ?? []) { h in
                         let cf = conf(h.confidence)

@@ -45,6 +45,7 @@ struct LoginView: View {
                     .disabled(loading || username.isEmpty || password.isEmpty)
                 }
                 .padding(.horizontal, 28)
+                .formColumn()   // iPad 横屏下 1310pt 宽的输入框
                 Spacer()
                 Button("服务器设置") { showSettings = true }
                     .font(.caption).foregroundStyle(.white.opacity(0.8))

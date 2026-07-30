@@ -65,73 +65,75 @@ struct WeeklyReportView: View {
     @State private var showImages = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }) {
-                    if let c = vm.content {
-                        VStack(spacing: 16) {
-                            if c.preview { previewBanner }
-                            headerCard(c)
-                            if let conclusion = c.week_conclusion, !conclusion.isEmpty {
-                                CardView { VStack(alignment: .leading, spacing: 6) {
-                                    SectionTitle(text: "本周核心结论")
-                                    Text(conclusion).font(.subheadline)
-                                }}
-                            }
-                            if let projects = c.project_progress, !projects.isEmpty {
-                                CardView { VStack(alignment: .leading, spacing: 10) {
-                                    SectionTitle(text: "重点工作进展（\(projects.count)）")
-                                    ForEach(projects) { p in projectRow(p) }
-                                }}
-                            }
-                            if let achs = c.new_achievements, !achs.isEmpty {
-                                CardView { VStack(alignment: .leading, spacing: 8) {
-                                    SectionTitle(text: "新增成果（\(achs.count)）")
-                                    ForEach(achs) { a in
-                                        VStack(alignment: .leading) {
-                                            Text(a.project_name ?? a.achievement_type ?? "成果").font(.subheadline).bold()
-                                            if let q = a.quantified_result { Text(q).font(.caption).foregroundStyle(Theme.textSecondary) }
-                                        }.frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }}
-                            }
-                        }.padding(16)
-                    } else {
-                        emptyState
-                    }
+        // ⚠️ 这里**没有** NavigationStack：本页唯一入口是 ProfileView 里的 NavigationLink，
+        // 已经在别人的栈里了。原先自带一层栈会造成嵌套：iPad 上外层栏被 tab pill 占住，
+        // 「周报」标题掉出导航栏、降级成内容区顶部一行小字，两个 toolbar 按钮被上提去和 pill 抢同一行。
+        // 同目录的 ActionItemsView / MonthlyAchievementView 都是不自带栈的正确写法。
+        ScrollView {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }) {
+                if let c = vm.content {
+                    VStack(spacing: 16) {
+                        if c.preview { previewBanner }
+                        headerCard(c)
+                        if let conclusion = c.week_conclusion, !conclusion.isEmpty {
+                            CardView { VStack(alignment: .leading, spacing: 6) {
+                                SectionTitle(text: "本周核心结论")
+                                Text(conclusion).font(.subheadline)
+                            }}
+                        }
+                        if let projects = c.project_progress, !projects.isEmpty {
+                            CardView { VStack(alignment: .leading, spacing: 10) {
+                                SectionTitle(text: "重点工作进展（\(projects.count)）")
+                                ForEach(projects) { p in projectRow(p) }
+                            }}
+                        }
+                        if let achs = c.new_achievements, !achs.isEmpty {
+                            CardView { VStack(alignment: .leading, spacing: 8) {
+                                SectionTitle(text: "新增成果（\(achs.count)）")
+                                ForEach(achs) { a in
+                                    VStack(alignment: .leading) {
+                                        Text(a.project_name ?? a.achievement_type ?? "成果").font(.subheadline).bold()
+                                        if let q = a.quantified_result { Text(q).font(.caption).foregroundStyle(Theme.textSecondary) }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }}
+                        }
+                    }.padding(16).readableColumn()
+                } else {
+                    emptyState
                 }
             }
-            .background(Theme.bgLayout)
-            .overlay(alignment: .center) { if vm.generating { generatingOverlay } }
-            .animation(Motion.standard, value: vm.generating)
-            .navigationTitle("周报")
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if vm.content?.id != nil {
-                        Button { showImages = true } label: { Image(systemName: "photo.on.rectangle") }
-                            .gatedAction(.weeklyReportUpdate, ability)
-                        Button { Task { await vm.exportPng(); if vm.shareImage != nil { showShare = true } } } label: {
-                            if vm.exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
-                        }.disabled(vm.exporting)
-                    }
-                    // department_member 没有 weekly_report.generate，此前点了必然 403。
-                    Button { Task { try? await vm.generate() } } label: {
-                        if vm.generating { ProgressView() } else { Image(systemName: "arrow.clockwise") }
-                    }
-                    .disabled(vm.generating)
-                    .gatedAction(.weeklyReportGenerate, ability)
-                }
-            }
-            .sheet(isPresented: $showShare) {
-                if let img = vm.shareImage { ShareSheet(items: [img]) }
-            }
-            .sheet(isPresented: $showImages) {
-                if let id = vm.content?.id {
-                    ReportImagesView(reportId: id, projects: vm.content?.project_progress ?? [])
-                }
-            }
-            .task { if vm.content == nil { await vm.loadLatest() } }
         }
+        .background(Theme.bgLayout)
+        .overlay(alignment: .center) { if vm.generating { generatingOverlay } }
+        .animation(Motion.standard, value: vm.generating)
+        .navigationTitle("周报")
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if vm.content?.id != nil {
+                    Button { showImages = true } label: { Image(systemName: "photo.on.rectangle") }
+                        .gatedAction(.weeklyReportUpdate, ability)
+                    Button { Task { await vm.exportPng(); if vm.shareImage != nil { showShare = true } } } label: {
+                        if vm.exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
+                    }.disabled(vm.exporting)
+                }
+                // department_member 没有 weekly_report.generate，此前点了必然 403。
+                Button { Task { try? await vm.generate() } } label: {
+                    if vm.generating { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                }
+                .disabled(vm.generating)
+                .gatedAction(.weeklyReportGenerate, ability)
+            }
+        }
+        .sheet(isPresented: $showShare) {
+            if let img = vm.shareImage { ShareSheet(items: [img]) }
+        }
+        .sheet(isPresented: $showImages) {
+            if let id = vm.content?.id {
+                ReportImagesView(reportId: id, projects: vm.content?.project_progress ?? [])
+            }
+        }
+        .task { if vm.content == nil { await vm.loadLatest() } }
     }
 
     private func headerCard(_ c: WeeklyReportContent) -> some View {

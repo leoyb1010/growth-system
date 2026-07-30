@@ -122,7 +122,7 @@ struct ChannelEntryView: View {
                              icon: "paperplane.fill") { try await vm.submit() }
 
                 Color.clear.frame(height: 30)
-            }.padding(16)
+            }.padding(16).readableColumn()
         }
         .background(Theme.bgLayout)
         .navigationTitle("日报录入")

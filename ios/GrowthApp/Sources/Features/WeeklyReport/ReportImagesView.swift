@@ -86,7 +86,7 @@ struct ReportImagesView: View {
                     if currentAssets.isEmpty {
                         Text("该位置暂无配图").foregroundStyle(Theme.textSecondary).padding(.top, 40)
                     } else {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 12)], spacing: 12) {
                             ForEach(currentAssets) { asset in
                                 assetCell(asset)
                             }
@@ -118,8 +118,12 @@ struct ReportImagesView: View {
 
     private func assetCell(_ asset: ReportAsset) -> some View {
         VStack(spacing: 6) {
-            AuthAsyncImage(path: asset.url)
-                .frame(height: 110).frame(maxWidth: .infinity)
+            // 4:3 而不是写死 110pt 高：格子在 iPad 上会更宽，
+            // 固定高会把 scaledToFill 的图裁成一条认不出内容的横带。
+            // displayMaxPoints 同步抬到 200，否则 220px 解码铺 1290px 是糊的。
+            AuthAsyncImage(path: asset.url, displayMaxPoints: 200)
+                .aspectRatio(4.0 / 3.0, contentMode: .fill)
+                .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             HStack {
                 if let c = asset.caption, !c.isEmpty { Text(c).font(.caption2).lineLimit(1) }

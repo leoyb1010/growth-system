@@ -135,6 +135,97 @@ final class RenderTests: XCTestCase {
     // 每个原子都是 `if reduceMotion { 状态 = 终值 } else { withAnimation { 状态 = 终值 } }`，
     // 两条分支的终值是同一个表达式，不存在只在动画里才正确的值。
 
+
+    // MARK: iPad / 大屏尺寸
+    //
+    // 这个 App 的 TARGETED_DEVICE_FAMILY 一直是 "1,2"，也就是它一直能装到 iPad 上。
+    // 但所有布局都按 iPhone 竖屏写的，13" iPad 横屏实测：概率卡进度条被拉到 1300pt、
+    // 置信区间图宽高比 8:1（33% 的增长被压成水平线）、步骤条节点间是 1300pt 的连线。
+    //
+    // horizontalSizeClass 是**可写**环境键（accessibilityReduceMotion 不是），
+    // 所以这里能把三档真实场景都跑到：iPhone、iPad 分屏(compact)、iPad 横屏(regular)。
+
+    /// 三档尺寸：名字、宽度、size class。iPad 分屏后宽度会变 compact，
+    /// 那时必须退回单列布局 —— 看 UIDevice.idiom 会在分屏下给出错误答案，所以生产代码看 size class。
+    private static let widthMatrix: [(tag: String, width: CGFloat, sizeClass: UserInterfaceSizeClass)] = [
+        ("iphone", 390, .compact),
+        ("ipad-split", 507, .compact),
+        ("ipad-land", 1366, .regular),
+    ]
+
+    private func quarterPoints() throws -> [DashQuarterPoint] {
+        try JSONDecoder().decode([DashQuarterPoint].self, from: Data("""
+        [{"quarter":"Q1","value":900000,"p25":null,"p75":null,"target":800000,"is_actual":true,"is_current":false},
+         {"quarter":"Q2","value":950000,"p25":null,"p75":null,"target":900000,"is_actual":true,"is_current":false},
+         {"quarter":"Q3","value":1100000,"p25":880000,"p75":1320000,"target":1000000,"is_actual":false,"is_current":true},
+         {"quarter":"Q4","value":1200000,"p25":984000,"p75":1416000,"target":1100000,"is_actual":false,"is_current":false}]
+        """.utf8))
+    }
+
+    /// 三档尺寸下关键视图都要渲染得出内容。宽度变化最容易把内容挤没或撑爆。
+    func testKeyViewsRenderAcrossWidthMatrix() throws {
+        let points = try quarterPoints()
+        for m in Self.widthMatrix {
+            try assertHasContent(
+                AchieveHero(name: "GMV", unit: "元", fullYear: band(31.5, gap: 880000), currentQuarter: band(63))
+                    .padding(16).contentColumn()
+                    .environment(\.horizontalSizeClass, m.sizeClass),
+                CGSize(width: m.width, height: 220), "w-hero-\(m.tag)")
+
+            try assertHasContent(
+                QuarterBandChart(points: points, unit: "元")
+                    .padding(16).contentColumn()
+                    .environment(\.horizontalSizeClass, m.sizeClass),
+                CGSize(width: m.width, height: 420), "w-chart-\(m.tag)")
+
+            try assertHasContent(
+                HeroMetric(label: "GMV 完成率", rate: 72, actual: 3_600_000, target: 5_000_000)
+                    .padding(16).contentColumn()
+                    .environment(\.horizontalSizeClass, m.sizeClass),
+                CGSize(width: m.width, height: 220), "w-hero-metric-\(m.tag)")
+        }
+    }
+
+    /// 宽度约束必须**真的生效**：regular 宽度下内容被夹在中间，两侧留出背景。
+    ///
+    /// 取样点 x=80 是关键：不加 contentColumn 时，卡片从 padding(16) 处铺到 1350pt，
+    /// x=80 落在卡片上（白色）；加了之后内容宽 1080 居中，左边距 143 + padding 16，
+    /// 卡片从 x≈159 才开始，x=80 仍是背景色。所以这一个像素就能区分改没改对。
+    func testContentColumnActuallyConstrainsOnRegularWidth() throws {
+        let view = AchieveHero(name: "GMV", unit: "元", fullYear: band(72), currentQuarter: nil)
+            .padding(16).contentColumn()
+
+        let constrained = try render(view.environment(\.horizontalSizeClass, .regular),
+                                     CGSize(width: 1366, height: 200), "constrain-regular")
+        XCTAssertTrue(try samePixel(constrained, CGPoint(x: 8, y: 100), CGPoint(x: 80, y: 100)),
+                      "regular 宽度下 x=80 应仍是背景色——内容没有被夹住居中")
+
+        // compact 下必须完全不生效：iPhone 的观感不能因为这次改动有任何变化。
+        let full = try render(view.environment(\.horizontalSizeClass, .compact),
+                             CGSize(width: 1366, height: 200), "constrain-compact")
+        XCTAssertFalse(try samePixel(full, CGPoint(x: 8, y: 100), CGPoint(x: 80, y: 100)),
+                       "compact 下不该有额外边距，x=80 应落在卡片上")
+    }
+
+    /// 取两点像素比较是否同色。
+    private func samePixel(_ image: UIImage, _ a: CGPoint, _ b: CGPoint) throws -> Bool {
+        let cg = try XCTUnwrap(image.cgImage)
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8,
+                                          bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // render 时 scale = 2，逻辑点要换算成像素。
+        func px(_ p: CGPoint) -> [UInt8] {
+            let x = min(max(Int(p.x * 2), 0), w - 1)
+            let y = min(max(Int(p.y * 2), 0), h - 1)
+            let i = (y * w + x) * 4
+            return Array(buf[i..<(i + 4)])
+        }
+        return px(a) == px(b)
+    }
+
     /// StepProgress 的步数是 0 也不能崩（空数组直接不渲染，但不能抛）。
     func testStepProgressEmptyIsSafe() throws {
         let image = try render(StepProgress(steps: [], current: 0),

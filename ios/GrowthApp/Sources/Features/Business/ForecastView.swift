@@ -109,7 +109,7 @@ struct ForecastView: View {
             Text("* 预测为统计模型推演，越长周期不确定性越大；本年度等长周期请按“情景参考”看待。")
                 .font(.caption2).foregroundStyle(Theme.textTertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(16)
+        }.padding(16).contentColumn()
     }
 
     // MARK: 新签情景
@@ -192,7 +192,7 @@ struct ForecastView: View {
 
     // MARK: 周期卡
     private var horizonGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+        LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
             ForEach(vm.forecast?.horizons ?? []) { h in
                 HorizonCard(h: h, scenarioActive: vm.scenarioActive)
             }
@@ -234,7 +234,7 @@ struct ForecastView: View {
                                 }
                             }
                         }
-                        .frame(height: 200)
+                        .chartFrame(200)
                         .chartXAxis(.hidden)
                         chartLegend
                     }
