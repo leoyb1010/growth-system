@@ -49,7 +49,7 @@ function ForecastCard({ h, scenarioActive }) {
         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}>{h.label}</span>
         <ConfidenceBadge level={h.confidence} />
       </div>
-      <div style={{ fontSize: 26, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.baseline.p50)}</div>
+      <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 26, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.baseline.p50)}</div>
       <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>中性区间 ¥{fmtMoney(h.baseline.p25)} ~ ¥{fmtMoney(h.baseline.p75)}</div>
       <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 6 }}>
         已落袋 ¥{fmtMoney(h.actual_to_date)} · 待预测 {h.projected_days} 天
@@ -58,7 +58,7 @@ function ForecastCard({ h, scenarioActive }) {
         <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border-soft)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <span style={{ fontSize: 12, color: 'var(--text-2)' }}>情景预测</span>
-            <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.scenario.p50)}</span>
+            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.scenario.p50)}</span>
           </div>
           <div style={{ marginTop: 4, textAlign: 'right', fontSize: 13, fontWeight: 700, color: deltaColor }}>
             {deltaNeg ? '▼' : (h.delta.amount > 0 ? '▲' : '')} ¥{fmtMoney(Math.abs(h.delta.amount))}（{fmtPct(h.delta.pct)}）

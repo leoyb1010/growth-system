@@ -483,6 +483,178 @@ video {
   animation-delay: calc(var(--stagger-index, 0) * 60ms);
 }
 
+/* ===== Motion 原子层（leotexiao 融合，v1.32） =====
+   约束：仅 transform/opacity/width(进度类)；全部受下方 prefers-reduced-motion 降级。 */
+:root {
+  --ease-glide: cubic-bezier(0.65, 0, 0.35, 1);   /* Tab Pill Glide */
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);   /* Elastic settle */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* 轻过冲 */
+}
+
+/* --- 026 Squish Button：主 CTA 按压手感（覆盖 AntD primary） --- */
+.ant-btn {
+  transition: transform 0.15s var(--ease-settle), box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.ant-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* --- 053 Switch Spring：开关旋钮过冲 --- */
+.ant-switch .ant-switch-handle {
+  transition: all 0.3s var(--ease-spring) !important;
+}
+
+/* --- 006 Accordion Spring：Collapse 展开顺滑 --- */
+.ant-collapse .ant-collapse-content {
+  transition: height 0.35s var(--ease-settle) !important;
+}
+.ant-collapse .ant-collapse-arrow {
+  transition: transform 0.3s var(--ease-settle) !important;
+}
+
+/* --- 005 Tab Pill Glide：AntD Tabs 墨条 + Segmented 滑块统一 glide 缓动 --- */
+.ant-tabs .ant-tabs-ink-bar {
+  transition: width 0.4s var(--ease-glide), left 0.4s var(--ease-glide) !important;
+}
+.ant-segmented .ant-segmented-thumb {
+  transition: transform 0.4s var(--ease-glide), width 0.4s var(--ease-glide) !important;
+}
+
+/* --- 057/066 StatusButton：idle → loading → success 三态按钮 --- */
+.status-btn .status-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+}
+.status-btn[data-state='loading'] .status-btn-icon::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: currentColor;
+  animation: statusSpin 0.7s linear infinite;
+}
+.status-btn[data-state='success'] {
+  background: var(--color-success) !important;
+  border-color: var(--color-success) !important;
+  color: #fff !important;
+}
+.status-btn[data-state='error'] {
+  background: var(--color-error) !important;
+  border-color: var(--color-error) !important;
+  color: #fff !important;
+}
+.status-btn .status-check {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: checkDraw 0.4s var(--ease-settle) 0.05s forwards;
+}
+@keyframes statusSpin { to { transform: rotate(1turn); } }
+@keyframes checkDraw { to { stroke-dashoffset: 0; } }
+
+/* --- 058/071 Pulse Badge：风险红点扩散环（只给 behind/风险态用） --- */
+.pulse-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-error);
+  flex-shrink: 0;
+}
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--color-error);
+  animation: pulseRing 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes pulseRing {
+  0% { transform: scale(1); opacity: 0.55; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+
+/* --- 068 Skeleton to Content：骨架屏溶解成真实内容的交接帧 --- */
+.content-resolve {
+  animation: contentResolve 0.45s var(--ease-settle) both;
+}
+@keyframes contentResolve {
+  from { opacity: 0; transform: translateY(4px) scale(0.995); filter: saturate(0.6); }
+  to { opacity: 1; transform: translateY(0) scale(1); filter: saturate(1); }
+}
+
+/* --- 090 Activity Ledger：新事件锐利进场（今日更新流/审计日志） --- */
+.ledger-item-enter {
+  animation: ledgerEnter 0.35s var(--ease-settle) both;
+  animation-delay: calc(var(--stagger-index, 0) * 40ms);
+}
+@keyframes ledgerEnter {
+  from { opacity: 0; transform: translateX(-10px); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* --- 083 State Diff：数值更新时新值提交的交接闪帧 --- */
+.value-commit {
+  animation: valueCommit 0.5s var(--ease-settle);
+}
+@keyframes valueCommit {
+  0% { opacity: 0.35; transform: translateY(3px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* --- 116 Sheen Sweep：驾驶舱大卡 hover 扫光（伪元素 transform，不动布局） --- */
+.sheen-card {
+  position: relative;
+  overflow: hidden;
+}
+.sheen-card::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.35) 50%, transparent 60%);
+  transform: translateX(-120%) skewX(-12deg);
+  pointer-events: none;
+}
+.sheen-card:hover::after {
+  transition: transform 0.7s var(--ease-glide);
+  transform: translateX(280%) skewX(-12deg);
+}
+
+/* --- 064 Step Progress：多步任务进度（导入/生成流程） --- */
+.step-track { display: flex; align-items: center; gap: 0; }
+.step-node {
+  width: 22px; height: 22px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700;
+  background: var(--bg-subtle); color: var(--text-3);
+  border: 2px solid var(--border-soft);
+  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease, transform 0.3s var(--ease-spring);
+  flex-shrink: 0;
+}
+.step-node[data-active='true'] {
+  background: var(--color-primary); border-color: var(--color-primary); color: #fff;
+  transform: scale(1.12);
+}
+.step-node[data-done='true'] {
+  background: var(--color-success); border-color: var(--color-success); color: #fff;
+  transform: scale(1);
+}
+.step-connector { flex: 1; height: 2px; background: var(--border-soft); position: relative; overflow: hidden; min-width: 24px; }
+.step-connector::after {
+  content: ''; position: absolute; inset: 0; background: var(--color-success);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform 0.45s var(--ease-glide);
+}
+.step-connector[data-done='true']::after { transform: scaleX(1); }
+
 /* ===== prefers-reduced-motion 降级 ===== */
 @media (prefers-reduced-motion: reduce) {
   *,

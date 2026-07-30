@@ -19,8 +19,9 @@ import { getStatusStyle, getProgressColor } from '../utils/constants';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import { fetchPersonalDigest } from '../services/aiService';
-import useCountUp from '../hooks/useCountUp';
+import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import ForecastGlance from '../components/ui/ForecastGlance';
+import StatusButton from '../components/ui/motion/StatusButton';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
@@ -111,13 +112,18 @@ function DashboardPage() {
       const res = await api.post('/weekly-reports/generate', {});
       if (res.code === 0) {
         message.success('周报生成成功，可在周报与复盘页面查看');
-        navigate('/weekly-reports');
+        // 延迟跳转，让 StatusButton 的成功对勾有落定时间
+        setTimeout(() => navigate('/weekly-reports'), 900);
       } else {
         message.error(res.message || '生成周报失败');
+        throw new Error(res.message || 'fail');
       }
     } catch (err) {
-      console.error('生成周报失败:', err);
-      message.error(typeof err === 'string' ? err : '生成周报失败，请稍后重试');
+      if (!(err instanceof Error && err.message)) {
+        console.error('生成周报失败:', err);
+        message.error(typeof err === 'string' ? err : '生成周报失败，请稍后重试');
+      }
+      throw err; // 让 StatusButton 进入 error 态
     }
   };
 
@@ -234,7 +240,7 @@ function DashboardPage() {
     const tableLabel = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' }[c.table_name] || c.table_name;
     const actionConfig = { create: { label: '新增', color: '#16A34A', tag: 'success' }, update: { label: '更新', color: '#3B5AFB', tag: 'processing' }, delete: { label: '删除', color: '#DC2626', tag: 'error' } }[c.action] || { label: c.action, color: '#9CA3AF', tag: 'default' };
     return (
-      <div key={c.id || idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', borderBottom: idx < total - 1 ? '1px solid #F1F5F9' : 'none' }}>
+      <div key={c.id || idx} className="ledger-item-enter" style={{ '--stagger-index': Math.min(idx, 12), display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', borderBottom: idx < total - 1 ? '1px solid #F1F5F9' : 'none' }}>
         <div style={{ width: 6, height: 6, borderRadius: '50%', background: actionConfig.color, marginTop: 7, flexShrink: 0 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13, color: '#111827', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -491,7 +497,7 @@ function DashboardPage() {
           <Button key="forecast" type="primary" ghost icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>经营预测</Button>,
           <Button key="today" type="primary" ghost icon={<ClockCircleOutlined />} onClick={openTodayDrawer}>今日更新</Button>,
           <Button key="ai" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')}>AI 分析</Button>,
-          can(role, 'weekly_report.generate') && <Button key="report" type="primary" icon={<FileTextOutlined />} onClick={handleGenerateReport}>生成周报</Button>,
+          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<FileTextOutlined />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败">生成周报</StatusButton>,
         ]}
       />
 
@@ -503,7 +509,7 @@ function DashboardPage() {
           const cardColor = card.status === 'success' ? '#DC2626' : card.status === 'warning' ? '#F59E0B' : '#16A34A';
           return (
             <Col xs={24} sm={12} key={idx}>
-              <Card className="surface-card hover-lift" bodyStyle={{ padding: 26 }} style={{ '--stagger-index': idx, position: 'relative', overflow: 'hidden' }}>
+              <Card className="surface-card hover-lift sheen-card" bodyStyle={{ padding: 26 }} style={{ '--stagger-index': idx, position: 'relative', overflow: 'hidden' }}>
                 <div style={{
                   position: 'absolute',
                   right: -12,
@@ -597,9 +603,10 @@ function DashboardPage() {
             width: 36, height: 36, borderRadius: 10,
             background: 'rgba(220, 38, 38, 0.1)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            flexShrink: 0,
+            flexShrink: 0, position: 'relative',
           }}>
             <AlertOutlined style={{ fontSize: 18, color: '#DC2626' }} />
+            <span className="pulse-dot" style={{ position: 'absolute', top: -2, right: -2 }} />
           </div>
           <div style={{ flex: 1 }}>
             <span style={{ fontSize: 14, fontWeight: 600, color: '#991B1B' }}>
@@ -892,14 +899,14 @@ function DashboardPage() {
 export default DashboardPage;
 
 /**
- * KPI 数字组件 — 带数字滚动动画
- * 必须是独立组件才能使用 useCountUp hook
+ * KPI 数字组件 — 数字过冲落定动画（Confidence Settle）
+ * 必须是独立组件才能使用 hook
  */
 function KpiValue({ value, loaded, suffix }) {
-  const animatedValue = useCountUp(Math.round(value), 800, loaded);
+  const settled = useSettleNumber(loaded ? Math.round(value) : 0, { duration: 1000 });
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-      <span className="metric-value count-up-value" style={{ fontSize: 36 }}>{animatedValue}%</span>
+      <span className="metric-value count-up-value" style={{ fontSize: 36 }}>{settled}%</span>
       <span className="subtle-text" style={{ fontSize: 14 }}>{suffix}</span>
     </div>
   );

@@ -3,7 +3,7 @@ import { Button, Skeleton } from 'antd';
 import { RiseOutlined, AimOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../hooks/useAuth';
-import useCountUp from '../../hooks/useCountUp';
+import useSettleNumber from './motion/useSettleNumber';
 import PanelCard from './PanelCard';
 
 const fmt = (v, unit) => {
@@ -17,7 +17,7 @@ const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信' };
 function GlanceItem({ ind, index }) {
   const fy = ind.achievement?.full_year;
   const prob = Math.round(fy?.prob_pct ?? 0);
-  const shown = useCountUp(prob, 900);
+  const shown = useSettleNumber(prob, { duration: 1100 });
   const closeQ = ind.horizons?.[0];
   const yearH = ind.horizons?.[3];
   const color = probColor(prob);

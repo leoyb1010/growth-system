@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Spin, Empty, Button, Result } from 'antd';
 
 /**
  * 统一异步状态组件
  * 处理 loading / error / empty / data 四种状态
+ * loading → data 切换时给内容一个 resolve 交接帧（leotexiao 068 Skeleton to Content）
  *
  * @param {Object} props
  * @param {boolean} props.loading - 是否加载中
@@ -23,6 +24,14 @@ function AsyncState({
   onRetry,
   emptyExtra,
 }) {
+  // 只有"从 loading 变为内容"的那一次渲染加 resolve 动画；直接带数据挂载不加，避免多余动画
+  const wasLoadingRef = useRef(loading);
+  const [resolveKey, setResolveKey] = useState(0);
+  useEffect(() => {
+    if (wasLoadingRef.current && !loading && !error && !empty) setResolveKey((k) => k + 1);
+    wasLoadingRef.current = loading;
+  }, [loading, error, empty]);
+
   // 1. 加载状态
   if (loading) {
     return (
@@ -61,6 +70,7 @@ function AsyncState({
   }
 
   // 4. 正常内容
+  if (resolveKey > 0) return <div key={resolveKey} className="content-resolve">{children}</div>;
   return children;
 }
 

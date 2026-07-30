@@ -7,7 +7,7 @@ import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { api } from '../hooks/useAuth';
-import useCountUp from '../hooks/useCountUp';
+import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 
@@ -35,7 +35,8 @@ function HorizonChip({ h, unit }) {
   return (
     <div className="fc-chip" style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
+      {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
+      <div key={h.p50} className="value-commit" style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
       <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{fmt(h.p25)}~{fmt(h.p75)}</div>
       <div style={{ marginTop: 3 }}><ConfBadge level={h.confidence} /></div>
     </div>
@@ -43,15 +44,15 @@ function HorizonChip({ h, unit }) {
 }
 
 /**
- * 达成概率 Hero：全年达成概率大数字(滚动) + 弹性进度条(预测/目标) + 缺口提示。
- * 动效：数字 rAF 滚动(useCountUp) + 进度条 cubic-bezier(0.16,1,0.3,1) 平滑落位，均为 transform/width 过渡，
- * 且受全局 prefers-reduced-motion 降级保护。
+ * 达成概率 Hero：全年达成概率大数字(过冲落定) + 弹性进度条(预测/目标) + 缺口提示。
+ * 动效：Confidence Settle(数字冲过目标再弹回落定) + 进度条 cubic-bezier(0.16,1,0.3,1) 平滑落位，
+ * 均为 transform/width 过渡，且受全局 prefers-reduced-motion 降级保护。
  */
 function AchievementHero({ ind }) {
   const fy = ind.achievement?.full_year;
   const cq = ind.achievement?.current_quarter;
   const prob = Math.round(fy?.prob_pct ?? 0);
-  const shown = useCountUp(prob, 900);
+  const shown = useSettleNumber(prob, { duration: 1100 });
   const yearP50 = ind.horizons?.[3]?.p50 || 0;
   const fillPct = fy?.target > 0 ? Math.min(100, (yearP50 / fy.target) * 100) : 0;
   const [fill, setFill] = useState(0);
@@ -67,7 +68,7 @@ function AchievementHero({ ind }) {
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 6 }}>
         <span style={{ fontSize: 40, lineHeight: 1.05, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{shown}%</span>
-        <span style={{ fontSize: 12, color: 'var(--text-2)' }}>预测 {fmt(yearP50, ind.unit)} / 目标 {fmt(fy.target, ind.unit)}</span>
+        <span key={`${yearP50}|${fy.target}`} className="value-commit" style={{ fontSize: 12, color: 'var(--text-2)' }}>预测 {fmt(yearP50, ind.unit)} / 目标 {fmt(fy.target, ind.unit)}</span>
       </div>
       <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 100, overflow: 'hidden', marginTop: 10 }}>
         <div style={{

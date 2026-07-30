@@ -9,6 +9,7 @@ import PanelCard from '../components/ui/PanelCard';
 import Sparkline from '../components/ui/Sparkline';
 import MiniMetric from '../components/ui/MiniMetric';
 import SectionHeader from '../components/ui/SectionHeader';
+import StepProgress from '../components/ui/motion/StepProgress';
 import { getProgressColor } from '../utils/statusColors';
 
 const { TextArea } = Input;
@@ -99,6 +100,7 @@ function WeeklyReportPage() {
   const [reports, setReports] = useState([]);
   const [currentReport, setCurrentReport] = useState(null);
   const [generating, setGenerating] = useState(false);
+  const [genStep, setGenStep] = useState(0);
   const [exportingPng, setExportingPng] = useState(false);
   const reportRef = useRef(null);
   const screens = Grid.useBreakpoint();
@@ -154,9 +156,13 @@ function WeeklyReportPage() {
 
   const handleGenerate = async () => {
     setGenerating(true);
+    setGenStep(0);
+    // 生成是单请求，无法拿到真实阶段——按典型耗时驱动步骤指示(仅视觉节奏，完成时立即置满)
+    const stepTimers = [setTimeout(() => setGenStep(1), 700), setTimeout(() => setGenStep(2), 1800)];
     try {
       const res = await api.post('/weekly-reports/generate', {});
       if (res.code === 0) {
+        setGenStep(3);
         if (res.data?.preview) {
           message.success('已生成本部门预览（不落库，刷新即失）');
         } else {
@@ -171,6 +177,7 @@ function WeeklyReportPage() {
       console.error('生成周报失败:', err);
       message.error(typeof err === 'string' ? err : '生成周报失败，请稍后重试');
     } finally {
+      stepTimers.forEach(clearTimeout);
       setGenerating(false);
     }
   };
@@ -1653,9 +1660,10 @@ td.text-cell { white-space: pre-wrap; }
             <div style={{ textAlign: 'center', padding: isMobile ? 36 : 80 }}>
               <Spin size="large" />
               <div style={{ marginTop: 16, color: '#6B7280', fontSize: 14 }}>正在生成周报...</div>
+              <StepProgress steps={['汇总数据', '整理内容', '排版输出']} current={genStep} style={{ maxWidth: 360, margin: '20px auto 0' }} />
             </div>
           ) : currentReport ? (
-            <div style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
+            <div className="content-resolve" style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
               {renderReportContent(currentReport.content || currentReport)}
             </div>
           ) : (

@@ -4,6 +4,7 @@ import { UploadOutlined, DownloadOutlined, InfoCircleOutlined } from '@ant-desig
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
+import StatusButton from '../ui/motion/StatusButton';
 
 const { Text, Paragraph } = Typography;
 
@@ -30,19 +31,22 @@ function AsoDailyImportTab() {
     return <Text type="secondary">当前账号无写入权限，仅管理员和运营可操作导入</Text>;
   }
 
-  const handleImport = () => {
+  // 返回 Promise 供 StatusButton 驱动三态：取消选择文件视为静默完成(resolve)
+  const handleImport = () => new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.xlsx,.csv';
+    let picked = false;
     input.onchange = async (e) => {
+      picked = true;
       const file = e.target.files[0];
-      if (!file) return;
+      if (!file) { resolve(); return; }
       const fd = new FormData();
       fd.append('file', file);
       if (selProductId) fd.append('default_product_id', selProductId);
       try {
         const res = await asoApi.importDailyMetrics(fd);
-        if (res.code !== 0) { message.error(res.message || '导入失败'); return; }
+        if (res.code !== 0) { message.error(res.message || '导入失败'); reject(new Error('fail')); return; }
 
         const result = res.data || {};
         let preview = [];
@@ -57,13 +61,17 @@ function AsoDailyImportTab() {
 
         if ((result.success || 0) === 0) {
           setDelayedResult(result);
+          reject(new Error('empty'));
           return;
         }
         message.success(`导入完成：成功 ${result.success || 0} 条，跳过 ${result.skip || 0} 条`);
-      } catch { message.error('导入失败'); }
+        resolve();
+      } catch { message.error('导入失败'); reject(new Error('fail')); }
     };
+    // 用户直接关掉文件选择框时 onchange 不触发：焦点回来后若未选文件则静默 resolve
+    window.addEventListener('focus', () => { setTimeout(() => { if (!picked) resolve(); }, 300); }, { once: true });
     input.click();
-  };
+  });
 
   const handleDownloadTemplate = async () => {
     try {
@@ -91,7 +99,7 @@ function AsoDailyImportTab() {
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
           </div>
-          <Button type="primary" icon={<UploadOutlined />} onClick={handleImport}>上传 Excel 导入</Button>
+          <StatusButton type="primary" icon={<UploadOutlined />} onClick={handleImport} successText="导入完成" errorText="导入失败">上传 Excel 导入</StatusButton>
           <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>下载标准模板</Button>
         </Space>
       </Card>
