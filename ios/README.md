@@ -22,6 +22,55 @@
 - **CPS 渠道日报录入**：手机端上报当日签约/退款/客诉（接 `/cps/channel-entry`，channel_id 由后端按数据范围强制注入）
 - **APNs 推送注册**：登录后申请通知授权并上报 device token（接 `/push/devices`）；登出注销。**需在 Xcode 启用 Push Notifications 能力 + 后端配 `APNS_*` 凭证才会真实下发；未配则空跑、不影响其它功能**
 
+## 已实现（v1.33.0 新增：追平 Web v1.30–v1.32）
+- **动效体系**：`Design/Motion.swift` 是与 Web `components/ui/motion/` 一一对应的原子层——三态按钮、过冲落定数字、分步进度条、骨架屏、内容交接帧、流水式进场、扩散环、卡片扫光、数值提交反馈、首屏 stagger。全部 transform/opacity，零新依赖。
+  - **改动效先读 `Motion.swift` 的文件头**：三条硬约束（不做布局重算 / 参数只走 Motion tokens / Reduce Motion 必须直达终值）和两个故意的例外都写在那里。
+  - 新增原子必须在 Reduce Motion 下降级，且两条分支的终值是同一个表达式。
+- **经营预测**：全年达成概率大卡（含本季概率与缺口/富余）、四季度置信区间图（p25–p75 区间带 + 实际/预测/目标三线）、驾驶舱速览卡、指标页「预计收官 P50」微标签。色阶阈值与 Web `probColor()` 一致（≥70 绿 / ≥40 黄 / 其余红）。
+- **渠道只读观察者**（`cps_channel_viewer`）：金额字段由服务端整键删除，客户端把「缺失」与「零」严格区分——金额位显示「无金额权限」、趋势图改画签约单数、渠道排行整卡不渲染、藏掉必然 403 的预测入口。`Ability.cpsCountOnly` 镜像后端 `req.access.cpsCountOnly`。
+
+> ⚠️ **`FlexibleDouble` 会把解不出的值兜成 0**。服务端可能删键或给 null 的字段（金额、p25/p75、attainment_pct）必须用 `decodeFlexDoubleOptional`，否则「无权限」和「缺数据」都会显示成 0，这是会误导决策的。
+
+## iPad（v1.34.0）
+
+这个 target 的 `TARGETED_DEVICE_FAMILY` 一直是 `"1,2"`，**它从第一天就能装到 iPad 上当原生应用**——只是此前朝向锁死竖屏、布局全按 iPhone 窄屏写。v1.34.0 起 iPad 支持全部四个朝向（iPhone 仍只竖屏，见 project.yml 的 `INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad/_iPhone`）。
+
+大屏布局全部走 `Design/Adaptive.swift`：
+
+| 用法 | 场景 | 效果 |
+|------|------|------|
+| `.contentColumn()` | 数据页、卡片流 | regular 下夹到 `Layout.contentMax`(1080) 并居中 |
+| `.readableColumn()` | 长文本、详情页 | 夹到 680，控制每行字数 |
+| `.formColumn()` | 登录、录入表单 | 夹到 420 |
+| `.adaptiveTiles(minimum:)` | 瓷砖网格 | 系统按宽度算列数，取代写死的 `.flexible()` 对 |
+| `.heroTiles()` | 驾驶舱大卡 | 同上，**另有宽度上限**，否则卡片被拉成信箱条 |
+| `.chartFrame(_:)` | 所有图表 | regular 下按比例加高，避免宽高比失控 |
+
+**三条规矩：**
+
+1. **判断依据一律用 `horizontalSizeClass`，不要用 `UIDevice.userInterfaceIdiom`。** iPad 进入 Split View / Stage Manager 后宽度会变 compact，那时就该退回单列——看 idiom 会在分屏下给出错误答案。
+2. **新增页面必须挂列宽约束。** 不挂的后果是内容在 13" 横屏铺满约 1300pt，正文一行 80+ 个中文字。二级页面（push/sheet 进去的）最容易漏，而它们恰好是长文本最集中的地方。
+3. **图表高度不能写死。** 宽度在 iPad 上会翻两三倍，高度不动则趋势线被压平——一段 33% 的增长看起来几乎水平，属于会让人低估波动的缺陷，不只是难看。
+
+已知未做（按投入产出比排序，需要时再排期）：
+- **regular 宽度改 `NavigationSplitView` 侧栏**（约 5h）。已验证 iOS 16 可行。没做的原因：会改动导航架构、且进出分屏时 size class 切换会重建视图树丢失 tab 内导航状态；而 iPadOS 18 起 `TabView` 已自动渲染成顶部悬浮 pill，边际收益比在 iPadOS 16/17 时代小了很多。将来抬到 iOS 18 可以用 `.tabViewStyle(.sidebarAdaptable)` 近乎免费拿到。
+- 项目列表↔详情双栏、预测页「参数在左图在右」两栏、指标/业务的分段改并排。
+- regular 下把图表隐藏的 X 轴放回来（需要抽稀刻度，避免标签重叠）。
+
+## 测试
+```bash
+xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+```
+34 个单元测试，分三组：
+- `AbilityTests` —— 权限表对齐 `backend/src/middleware/auth.js` 的护栏，后端加角色/改权限这里就该红。
+- `DecodingTests` —— 后端真实响应形状的解码断言。这个 App 的主要失效模式是**静默解码失败**（逐字段 `try?` + 兜默认值），表现是卡片空白而不是报错。
+- `RenderTests` —— 用 `ImageRenderer` 离屏渲染新组件，断言「渲染得出来」且「不是纯色」。守的是**静止态**：动效前那一帧就必须已经可读。
+  想人工过目渲染结果时，把 PNG 落盘目录传进测试进程：
+  ```bash
+  xcrun simctl spawn booted launchctl setenv GROWTHAPP_RENDER_DUMP /tmp/render
+  ```
+
 ## 在真机上运行（需一台装有完整 Xcode 的 Mac）
 
 > ⚠️ **真机部署/签名必须有完整 Xcode**（App Store 安装）。只有 Command Line Tools 无法 `xcodebuild`、无法签名、无法装真机——这是 Apple 的硬性要求，没有命令行绕过。

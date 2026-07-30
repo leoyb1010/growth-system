@@ -43,6 +43,7 @@ final class AbilityTests: XCTestCase {
             ("cps_admin",        nil,  nil, [.business, .profile]),
             ("cps_ops",          nil,  nil, [.business, .profile]),
             ("cps_channel_user", nil,  nil, [.business, .profile]),
+            ("cps_channel_viewer", nil, nil, [.business, .profile]),
             ("aso_admin",        nil,  nil, [.business, .profile]),
             ("aso_ops",          nil,  nil, [.business, .profile]),
             ("aso_viewer",       nil,  nil, [.business, .profile]),
@@ -109,6 +110,27 @@ final class AbilityTests: XCTestCase {
         XCTAssertTrue(a.can(.projectCreate), "叠加 CPS 角色后不应丢失部门负责人的权限")
         XCTAssertTrue(a.can(.cpsWrite))
         XCTAssertTrue(a.can(.cpsChannelUpload))
+    }
+
+    /// 渠道只读观察者（v1.30.0）：比 cps_channel_user 还窄一档。
+    /// 若这里变绿而 UI 仍显示录入入口，就是 BusinessView 的门控漏了。
+    func testChannelViewerIsReadOnlyAndCountOnly() throws {
+        let a = Ability(user: try user(role: "cps_channel_viewer"))
+        XCTAssertTrue(a.can(.cpsRead))
+        XCTAssertTrue(a.can(.cpsChannelReadOwn))
+        XCTAssertFalse(a.can(.cpsChannelUpload), "只读观察者不能录入日报")
+        XCTAssertFalse(a.can(.cpsWrite))
+        XCTAssertFalse(a.can(.exportData), "导出含金额全字段，后端对它 403")
+        XCTAssertFalse(a.can(.aiUse))
+        XCTAssertFalse(a.can(.agentUse), "比 cps_channel_user 还少 agent.use")
+        XCTAssertTrue(a.cpsCountOnly, "必须置位，否则金额缺失会被当成 0 渲染")
+    }
+
+    /// countOnly 只对这一个角色成立——别的角色误置位会把金额藏起来。
+    func testCountOnlyIsExclusiveToChannelViewer() throws {
+        for role in ["admin", "supervisor", "cps_admin", "cps_ops", "cps_channel_user", "dept_manager"] {
+            XCTAssertFalse(Ability(user: try user(role: role)).cpsCountOnly, "\(role) 不该是仅计数")
+        }
     }
 
     func testEmptyAbilityForNilUser() {

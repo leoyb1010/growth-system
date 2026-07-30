@@ -14,7 +14,9 @@ final class DashForecastVM: ObservableObject {
     private var reloadTask: Task<Void, Never>?
 
     func factors() -> DashFactors {
-        DashFactors(scenario: scenario, global_growth: growth, season_factor: season / 100, event_pct: event)
+        // growth == 0 → 传 nil，让后端用历史环比增速（与 web buildFactors 同语义）。
+        DashFactors(scenario: scenario, global_growth: growth == 0 ? nil : growth,
+                    season_factor: season / 100, event_pct: event)
     }
 
     func load() async {
@@ -64,13 +66,31 @@ struct DashboardForecastView: View {
                     Spacer()
                     Text("时间进度 \(Int(f.quarter_time_progress_pct))%").font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
-                ForEach(f.indicators ?? []) { ind in IndicatorCardView(ind: ind) }
+                // 达成概率 Hero 提到最前：先回答"能不能达成"，再给过程数字。
+                // 用自适应网格而不是纵向堆叠：这几张卡内容很短（一个百分比 + 一行目标/缺口），
+                // 在 iPad 上各占一整行的话内容全挤在左侧、右边大片空白。
+                // 并排后还有个额外好处：多个指标的达成概率能同屏对比。
+                LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 14) {
+                    ForEach(Array(heroes(f).enumerated()), id: \.element.0.id) { idx, pair in
+                        AchieveHero(name: pair.0.name ?? "—", unit: pair.0.unit,
+                                    fullYear: pair.1, currentQuarter: pair.0.achievement?.current_quarter)
+                            .staggerIn(idx)
+                    }
+                }
+                ForEach(Array((f.indicators ?? []).enumerated()), id: \.element.id) { idx, ind in
+                    IndicatorCardView(ind: ind).staggerIn(idx)
+                }
                 if let groups = f.dept_groups, !groups.isEmpty { deptGroupsCard(groups) }
                 if let cps = f.cps_linkage { cpsLinkageCard(cps) }
                 Text("* KPI 为季度快照口径，本季已过越多越准；越靠后的季度越依赖外推与因素假设，请按“情景参考”看待。")
                     .font(.caption2).foregroundStyle(Theme.textTertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.padding(16)
+        }.padding(16).contentColumn()
+    }
+
+    /// 只有后端算出全年概率的指标才做 Hero（target<=0 时 achievement 整个为 null）。
+    private func heroes(_ f: DashForecast) -> [(DashIndicator, DashAchieveBand)] {
+        (f.indicators ?? []).compactMap { ind in ind.achievement?.full_year.map { (ind, $0) } }
     }
 
     private var factorCard: some View {
@@ -181,7 +201,7 @@ private struct IndicatorCardView: View {
                         Text("实际\(Int(b.current_actual))/目标\(Int(b.current_target))").font(.caption2).foregroundStyle(Theme.textTertiary)
                     }
                 }
-                let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+                let cols: [GridItem] = .adaptiveTiles(minimum: 88, spacing: 8)
                 LazyVGrid(columns: cols, spacing: 8) {
                     ForEach(ind.horizons ?? []) { h in
                         let cf = conf(h.confidence)
@@ -193,25 +213,11 @@ private struct IndicatorCardView: View {
                     }
                 }
                 if let proj = ind.quarter_projection, !proj.isEmpty {
-                    quarterBars(proj)
+                    // 置信区间图取代原来的等宽柱：柱子只能表达点估计，
+                    // 而后端 v1.31 已经给出 p25/p75，把不确定性画出来才是这张图的价值。
+                    QuarterBandChart(points: proj, unit: ind.unit)
                 }
             }
         }
-    }
-
-    @ViewBuilder private func quarterBars(_ proj: [DashQuarterPoint]) -> some View {
-        let maxV = max(1.0, proj.map { abs($0.value) }.max() ?? 1.0)
-        HStack(alignment: .bottom, spacing: 8) {
-            ForEach(proj) { p in
-                VStack(spacing: 2) {
-                    Text(money(p.value, nil)).font(.system(size: 9)).foregroundStyle(Theme.textSecondary)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill((p.is_actual == true ? Theme.primary : p.is_current == true ? Theme.warning : Theme.textTertiary))
-                        .opacity(p.is_actual == true ? 1 : 0.55)
-                        .frame(height: max(3, CGFloat(abs(p.value) / maxV) * 46))
-                    Text("\(p.quarter ?? "")\(p.is_actual == true ? "·实" : p.is_current == true ? "·本季" : "")").font(.system(size: 9)).foregroundStyle(Theme.textTertiary)
-                }.frame(maxWidth: .infinity)
-            }
-        }.frame(height: 78).padding(.top, 2)
     }
 }

@@ -26,19 +26,47 @@ struct DashForecast: Decodable {
 struct DashQuarterPoint: Decodable, Identifiable {
     let quarter: String?
     var value: Double
+    /// 置信区间上下沿。已完成季度后端返回 null（实际值没有区间），所以是可选。
+    let p25: Double?
+    let p75: Double?
+    var target: Double
     let is_actual: Bool?
     let is_current: Bool?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case quarter, value, is_actual, is_current }
+    enum CodingKeys: String, CodingKey { case quarter, value, p25, p75, target, is_actual, is_current }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         quarter = try? c.decode(String.self, forKey: .quarter)
         value = c.decodeFlexDouble(.value)
+        p25 = c.decodeFlexDoubleOptional(.p25)
+        p75 = c.decodeFlexDoubleOptional(.p75)
+        target = c.decodeFlexDouble(.target)
         is_actual = try? c.decode(Bool.self, forKey: .is_actual)
         is_current = try? c.decode(Bool.self, forKey: .is_current)
         id = quarter ?? UUID().uuidString
     }
+}
+
+/// 目标达成概率（v1.31.0）。后端 achieveProb() 正态近似：σ = p50·u/0.674。
+/// target<=0 时后端整个返回 null，所以两个周期都是可选。
+struct DashAchieveBand: Decodable {
+    var target: Double
+    var prob_pct: Double
+    /// >0 是预计缺口，<0 是预计富余（与后端注释同向）。
+    var gap: Double
+    enum CodingKeys: String, CodingKey { case target, prob_pct, gap }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        target = c.decodeFlexDouble(.target)
+        prob_pct = c.decodeFlexDouble(.prob_pct)
+        gap = c.decodeFlexDouble(.gap)
+    }
+}
+
+struct DashAchievement: Decodable {
+    let current_quarter: DashAchieveBand?
+    let full_year: DashAchieveBand?
 }
 
 struct DashDeptGroup: Decodable, Identifiable {
@@ -61,17 +89,23 @@ struct DashDeptGroup: Decodable, Identifiable {
 struct DashDeptIndicator: Decodable, Identifiable {
     let name: String?
     let unit: String?
+    /// 本季收官 P50（horizons[0]）。指标页「预计收官」标签用的就是这个，
+    /// 不是 full_year —— KPI 行是季度口径，拿全年值去比季度目标会得出荒谬结论。
+    var current_quarter_close: Double
     var full_year: Double
     let confidence: String?
+    let attainment_pct: Double?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case name, unit, full_year, confidence }
+    enum CodingKeys: String, CodingKey { case name, unit, current_quarter_close, full_year, confidence, attainment_pct }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try? c.decode(String.self, forKey: .name)
         unit = try? c.decode(String.self, forKey: .unit)
+        current_quarter_close = c.decodeFlexDouble(.current_quarter_close)
         full_year = c.decodeFlexDouble(.full_year)
         confidence = try? c.decode(String.self, forKey: .confidence)
+        attainment_pct = c.decodeFlexDoubleOptional(.attainment_pct)
         id = name ?? UUID().uuidString
     }
 }
@@ -82,9 +116,10 @@ struct DashIndicator: Decodable, Identifiable {
     let basis: DashBasis?
     let horizons: [DashHorizon]?
     let quarter_projection: [DashQuarterPoint]?
+    let achievement: DashAchievement?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection }
+    enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection, achievement }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try? c.decode(String.self, forKey: .name)
@@ -92,6 +127,7 @@ struct DashIndicator: Decodable, Identifiable {
         basis = try? c.decode(DashBasis.self, forKey: .basis)
         horizons = try? c.decode([DashHorizon].self, forKey: .horizons)
         quarter_projection = try? c.decode([DashQuarterPoint].self, forKey: .quarter_projection)
+        achievement = try? c.decode(DashAchievement.self, forKey: .achievement)
         id = name ?? UUID().uuidString
     }
 }
@@ -151,8 +187,15 @@ struct DashCpsLinkage: Decodable {
 // 请求体（factors 为嵌套对象，用 Encodable 结构体）
 struct DashFactors: Encodable {
     var scenario: String
-    var global_growth: Double
+    /// ⚠️ 必须可空。后端 normalizeFactors 把 null 当作「不覆盖，用历史 QoQ 增速」，
+    /// 而 0 是「强制季度环比 = 0%」——两者结果差很远。
+    /// Web 传的是 `growth === 0 ? null : growth`，iOS 早先无条件传 0，
+    /// 等于滑块没动就已经把历史增长抹平，两端数字对不上。nil 时 Swift 会省略该键。
+    var global_growth: Double?
     var season_factor: Double
     var event_pct: Double
+
+    /// 驾驶舱速览用的默认因子：与 web `api.post('/dashboard/forecast', { factors: {} })` 等价。
+    static let neutral = DashFactors(scenario: "neutral", global_growth: nil, season_factor: 1, event_pct: 0)
 }
 struct DashForecastBody: Encodable { let factors: DashFactors }

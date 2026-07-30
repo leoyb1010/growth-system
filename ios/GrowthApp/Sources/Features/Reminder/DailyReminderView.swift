@@ -81,7 +81,7 @@ struct DailyReminderView: View {
                         }
                     }
                     Color.clear.frame(height: 20)
-                }.padding(16)
+                }.padding(16).readableColumn()
             }
             .background(Theme.bgLayout)
             .navigationTitle("今日提醒 · \(reminders.count) 项")

@@ -22,7 +22,7 @@ struct ProfileView: View {
                         Text("退出登录").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
                     }.buttonStyle(.bordered).tint(Theme.danger)
                     Color.clear.frame(height: 80)
-                }.padding(16)
+                }.padding(16).readableColumn()
             }
             .background(Theme.bgLayout)
             .navigationTitle("我的")

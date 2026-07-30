@@ -60,7 +60,7 @@ struct BusinessView: View {
                         EmptyHint(icon: "lock", text: "当前账号没有重点业务模块的查看权限")
                     }
                     Color.clear.frame(height: 80)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
             .background(Theme.bgLayout)
             .navigationTitle("重点业务")
@@ -87,7 +87,7 @@ struct BusinessView: View {
     private var asoContent: some View {
         VStack(spacing: 14) {
             if let s = vm.aso?.summary {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     StatTile(label: "优化词", value: "\(s.optimized_keywords)", color: Theme.primary, icon: "magnifyingglass")
                     StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "\(Int(s.t3_rate))%", color: Theme.success, icon: "trophy")
                     StatTile(label: "T1-2 到榜", value: "\(s.t1_2_keywords)", sub: "\(Int(s.t1_2_rate))%", color: Theme.warning, icon: "star")
@@ -104,7 +104,7 @@ struct BusinessView: View {
                             AreaMark(x: .value("日期", p.date ?? ""), y: .value("T3", p.t3_keywords))
                                 .foregroundStyle(LinearGradient(colors: [Theme.success.opacity(0.2), .clear], startPoint: .top, endPoint: .bottom))
                                 .interpolationMethod(.catmullRom)
-                        }.frame(height: 160).chartXAxis(.hidden)
+                        }.chartFrame(160).chartXAxis(.hidden)
                     }
                 }
             }
@@ -123,19 +123,35 @@ struct BusinessView: View {
     // MARK: CPS
     private var cpsContent: some View {
         VStack(spacing: 14) {
-            NavigationLink(destination: ForecastView()) {
-                CardView(padding: 14) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "chart.line.uptrend.xyaxis").font(.title3).foregroundStyle(Theme.primary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("经营预测").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
-                            Text("季度 / 半年 / 年度预测 + 新签情景模拟").font(.caption2).foregroundStyle(Theme.textSecondary)
+            // 只读观察者点进去必然 403（cpsController.js:135 denyCountOnly，预测含收入口径）。
+            // 藏掉入口，而不是让人撞一次错误页。
+            if !ability.cpsCountOnly {
+                NavigationLink(destination: ForecastView()) {
+                    CardView(padding: 14) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "chart.line.uptrend.xyaxis").font(.title3).foregroundStyle(Theme.primary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("经营预测").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                                Text("季度 / 半年 / 年度预测 + 新签情景模拟").font(.caption2).foregroundStyle(Theme.textSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textTertiary)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textTertiary)
                     }
+                }.buttonStyle(.plain)
+            }
+            if ability.cpsCountOnly {
+                // 说清楚为什么没有金额，否则会被当成数据缺失去找运维。
+                HStack(spacing: 8) {
+                    Image(systemName: "eye.slash").font(.caption).foregroundStyle(Theme.warning)
+                    Text("当前为渠道只读视图：仅展示订单数，金额字段不在授权范围内。")
+                        .font(.caption2).foregroundStyle(Theme.textSecondary)
                 }
-            }.buttonStyle(.plain)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.warning.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+            }
             // 与 routes/index.js:255 实际校验的权限一致（cps.channel_upload）。
             // 原来按 cps_channel_id/role 判断，会漏掉靠 cps_role=ops 叠加拿到上传权限、
             // 但没有绑定 channel_id 的用户。
@@ -155,8 +171,12 @@ struct BusinessView: View {
                 }.buttonStyle(.plain)
             }
             if let t = vm.cps?.total {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    StatTile(label: "实收金额", value: "¥\(Fmt.money(t.actual_amount))", color: Theme.success, icon: "creditcard")
+                LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
+                    if let amount = t.actual_amount {
+                        StatTile(label: "实收金额", value: "¥\(Fmt.money(amount))", color: Theme.success, icon: "creditcard")
+                    } else {
+                        StatTile(label: "实收金额", value: "—", sub: "无金额权限", color: Theme.textTertiary, icon: "eye.slash")
+                    }
                     StatTile(label: "签约单数", value: "\(t.actual_count)", color: Theme.primary, icon: "doc.text")
                     StatTile(label: "退款率", value: "\(String(format: "%.1f", t.refund_rate))%", color: Theme.warning, icon: "arrow.uturn.backward")
                     StatTile(label: "客诉率", value: "\(String(format: "%.1f", t.complaint_rate))%", color: Theme.danger, icon: "exclamationmark.bubble")
@@ -167,8 +187,14 @@ struct BusinessView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("较前一日").font(.caption).foregroundStyle(Theme.textSecondary)
-                            Text(Fmt.signedMoney(dod.actual_amount_delta)).font(.title3.weight(.bold))
-                                .foregroundStyle(dod.actual_amount_delta >= 0 ? Theme.success : Theme.danger)
+                            if let d = dod.actual_amount_delta {
+                                Text(Fmt.signedMoney(d)).font(.title3.weight(.bold))
+                                    .foregroundStyle(d >= 0 ? Theme.success : Theme.danger)
+                            } else {
+                                // 无金额权限时，日环比只能靠单数说话。
+                                Text("\(Fmt.signed(dod.actual_count_delta)) 单").font(.title3.weight(.bold))
+                                    .foregroundStyle(dod.actual_count_delta >= 0 ? Theme.success : Theme.danger)
+                            }
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 4) {
@@ -183,17 +209,21 @@ struct BusinessView: View {
                 StatTile(label: "渠道数", value: "\(vm.cps?.channel_count ?? 0)", color: Theme.primary, icon: "point.3.connected.trianglepath.dotted")
             }
             if let trend = vm.cps?.trend, trend.count > 1 {
+                // 金额被脱敏时改画签约单数：同一张图换口径，比留一张空图有用。
+                let hasAmount = trend.contains { $0.amount != nil }
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionTitle(text: "实收金额趋势")
+                        SectionTitle(text: hasAmount ? "实收金额趋势" : "签约单数趋势")
                         Chart(trend) { p in
-                            BarMark(x: .value("日期", p.date ?? ""), y: .value("实收", p.amount))
+                            BarMark(x: .value("日期", p.date ?? ""),
+                                    y: .value(hasAmount ? "实收" : "单数", hasAmount ? (p.amount ?? 0) : Double(p.count)))
                                 .foregroundStyle(Theme.heroGradient).cornerRadius(3)
-                        }.frame(height: 150).chartXAxis(.hidden)
+                        }.chartFrame(150).chartXAxis(.hidden)
                     }
                 }
             }
-            if let top = vm.cps?.top_channels, !top.isEmpty {
+            if let top = vm.cps?.top_channels, !top.isEmpty, top.contains(where: { $0.actual_amount != nil }) {
+                // 渠道排行只有金额一个维度，脱敏后整张卡无信息量，直接不渲染。
                 CardView {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: "渠道排行")
@@ -201,7 +231,7 @@ struct BusinessView: View {
                             HStack {
                                 Text(ch.channel_name ?? "渠道\(ch.channel_id ?? 0)").font(.subheadline)
                                 Spacer()
-                                Text("¥\(Fmt.money(ch.actual_amount))").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.success)
+                                Text("¥\(Fmt.money(ch.actual_amount ?? 0))").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.success)
                             }
                         }
                     }

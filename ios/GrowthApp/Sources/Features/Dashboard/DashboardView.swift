@@ -5,6 +5,7 @@ import Charts
 final class DashboardVM: ObservableObject {
     @Published var data: DashboardData?
     @Published var badge: BadgeSummary?
+    @Published var forecast: DashForecast?
     @Published var loading = false
     @Published var error: String?
     @Published var mode = "quarter"
@@ -13,9 +14,12 @@ final class DashboardVM: ObservableObject {
         loading = (data == nil); error = nil
         async let d = API.dashboard(mode: mode)
         async let b = try? API.badge()
+        // 速览卡是附加信息：失败就不显示，绝不能让它把整个驾驶舱拖进错误态。
+        async let f = try? API.dashboardForecast(.neutral)
         do {
             data = try await d
             badge = await b
+            forecast = await f
         } catch let err { error = err.userFacingMessage }
         loading = false
     }
@@ -25,6 +29,7 @@ struct DashboardView: View {
     @EnvironmentObject var session: SessionManager
     @StateObject private var vm = DashboardVM()
     @State private var detail: DashDetail?
+    @State private var showForecast = false
 
     var body: some View {
         NavigationStack {
@@ -38,13 +43,16 @@ struct DashboardView: View {
                             if let cards = d.kpi_cards, let biz = cards.business_cards, !biz.isEmpty {
                                 businessSection(biz, timeProgress: d.time_progress)
                             }
+                            if let inds = vm.forecast?.indicators, !inds.isEmpty {
+                                ForecastGlanceCard(indicators: inds, onTap: { showForecast = true })
+                            }
                             if let cards = d.kpi_cards, let depts = cards.dept_cards, !depts.isEmpty { deptSection(depts) }
                             if let dist = d.project_status_distribution, !dist.isEmpty { statusSection(dist) }
                             if let focus = d.week_focus, !focus.isEmpty { weekFocus(focus) }
                             if let changes = d.today_changes, !changes.isEmpty { todayChanges(changes) }
                             if let due = d.due_soon_projects, !due.isEmpty { dueSoon(due) }
                             Color.clear.frame(height: 80)
-                        }.padding(16)
+                        }.padding(16).contentColumn()
                     }
                 }
             }
@@ -60,6 +68,7 @@ struct DashboardView: View {
             .refreshable { await vm.load() }
             .task { if vm.data == nil { await vm.load() } }
             .sheet(item: $detail) { DashDetailSheet(kind: $0, quarter: vm.data?.effective_quarter) }
+            .navigationDestination(isPresented: $showForecast) { DashboardForecastView() }
         }
     }
 
@@ -72,12 +81,16 @@ struct DashboardView: View {
     }
 
     private func heroSection(_ c: KpiCards) -> some View {
+        // 用带上限的自适应网格取代写死的两两 HStack：
+        // iPhone 仍是每行 2 张（170..360 的档位在 390pt 宽下只能排 2 列），
+        // iPad 横屏自动排 3 列且单卡不超过 360pt —— 否则两张卡各分 518pt，
+        // 配 130pt 高就是 4:1 的信箱条，34pt 的数字缩在左上角。
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
+            LazyVGrid(columns: .heroTiles(), spacing: 12) {
                 HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, icon: "dollarsign.circle")
                 HeroMetric(label: "利润完成率", rate: c.total_profit_rate, actual: c.total_profit_actual, target: c.total_profit_target, icon: "chart.pie")
             }
-            HStack(spacing: 12) {
+            LazyVGrid(columns: .heroTiles(), spacing: 12) {
                 Button { detail = .risks } label: {
                     StatTile(label: "风险项目", value: "\(c.risk_project_count)", sub: c.risk_project_count > 0 ? "点击查看" : "一切正常", color: c.risk_project_count > 0 ? Theme.danger : Theme.success, icon: "exclamationmark.triangle.fill")
                 }.pressable()
@@ -97,9 +110,15 @@ struct DashboardView: View {
     }
     private func badgePill(_ label: String, _ n: Int, _ color: Color, _ icon: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.caption).foregroundStyle(color)
+            // 只有真的有高风险项才呼吸。0 的时候安静，否则整条常年在动，警示就贬值了。
+            if n > 0 && color == Theme.danger {
+                PulseDot(color: color, size: 6)
+            } else {
+                Image(systemName: icon).font(.caption).foregroundStyle(color)
+            }
             Text(label).font(.caption).foregroundStyle(Theme.textSecondary)
-            Text("\(n)").font(.subheadline.weight(.bold)).foregroundStyle(color)
+            SettleNumberText(value: Double(n), format: { "\(Int($0))" },
+                             font: .subheadline.weight(.bold), color: color)
         }.frame(maxWidth: .infinity).padding(.vertical, 10)
         .background(Theme.bgCard).clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
@@ -208,6 +227,10 @@ struct DashboardView: View {
                         .annotation(position: .trailing) { Text("\(item.count)").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary) }
                 }
                 .frame(height: max(110, CGFloat(dist.count) * 38))
+                // 横条图不能跟着变宽：1080pt 的内容列会把单条拉成 1016×25pt 的丝带（40:1）。
+                // 限死绘图区宽度，条长回到能比长短的比例，右边空出来也不亏——
+                // 这张卡本来就有「查看全部」的钻取入口。
+                .chartPlotStyle { $0.frame(maxWidth: 520) }
                 .chartXAxis(.hidden)
             }
         }
@@ -232,13 +255,15 @@ struct DashboardView: View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "📋 今日动态")
-                ForEach(changes.prefix(8)) { c in
+                // 流水式进场：新条目从左滑入并逐条错开，读起来像"事件在发生"而不是一屏静态列表。
+                ForEach(Array(changes.prefix(8).enumerated()), id: \.element.id) { idx, c in
                     HStack(spacing: 8) {
                         Circle().fill(Theme.primary.opacity(0.6)).frame(width: 6, height: 6)
                         Text(c.operator_name ?? "某人").font(.caption.weight(.semibold))
                         Text("\(actionLabel(c.action)) \(tableLabel(c.table_name))").font(.caption).foregroundStyle(Theme.textSecondary)
                         Spacer()
                     }
+                    .ledgerEnter(idx)
                 }
             }
         }
@@ -298,9 +323,16 @@ enum DashDetail: Identifiable {
 struct DashDetailSheet: View {
     let kind: DashDetail
     var quarter: String? = nil
+    @Environment(\.horizontalSizeClass) private var hClass
     var body: some View {
         NavigationStack {
             FilteredProjectsView(kind: kind.filterKind, quarter: quarter)
-        }.presentationDetents([.large, .medium]).presentationDragIndicator(.visible)
+        }
+        // iPad 上 sheet 是居中浮窗而不是从底部升起的半屏，系统会挑 .medium，
+        // 实测在 834pt 宽机型上只有约 575×370pt —— 20 条列表只露 5 行。
+        // 后果不只是难看：总览卡上写「风险项目 7」，点进去只看见 5 条，
+        // 会被当成数据不一致去找运维。regular 宽度下只给 .large。
+        .presentationDetents(hClass == .regular ? [.large] : [.large, .medium])
+        .presentationDragIndicator(.visible)
     }
 }

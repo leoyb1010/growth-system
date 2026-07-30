@@ -16,22 +16,7 @@ struct CardView<Content: View>: View {
     }
 }
 
-// MARK: - 数字滚动
-
-struct CountUpText: View {
-    let value: Double
-    var format: (Double) -> String = { Fmt.pct($0) }
-    var font: Font = .system(size: 30, weight: .bold, design: .rounded)
-    var color: Color = Theme.textPrimary
-    @State private var shown: Double = 0
-    var body: some View {
-        Text(format(shown))
-            .font(font).foregroundStyle(color)
-            .monospacedDigit()
-            .onAppear { withAnimation(.easeOut(duration: 0.8)) { shown = value } }
-            .onChange(of: value) { v in withAnimation(.easeOut(duration: 0.5)) { shown = v } }
-    }
-}
+// 数字滚动统一走 Design/Motion.swift 的 SettleNumberText（过冲落定曲线）。
 
 // MARK: - 渐变指标大卡（Hero）
 
@@ -41,6 +26,9 @@ struct HeroMetric: View {
     let actual: Double
     let target: Double
     var icon: String = "chart.line.uptrend.xyaxis"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hClass
+    @State private var filled = false
     var body: some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.gradient(for: rate))
@@ -50,19 +38,28 @@ struct HeroMetric: View {
                     Text(label).font(.subheadline.weight(.semibold))
                     Spacer()
                 }.foregroundStyle(.white.opacity(0.95))
-                CountUpText(value: rate, format: { Fmt.pct($0) }, font: .system(size: 34, weight: .heavy, design: .rounded), color: .white)
+                SettleNumberText(value: rate, format: { Fmt.pct($0) }, font: .system(size: 34, weight: .heavy, design: .rounded), color: .white)
                 Text("\(Fmt.money(actual)) / \(Fmt.money(target))")
                     .font(.caption).foregroundStyle(.white.opacity(0.85))
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.25)).frame(height: 6)
-                        Capsule().fill(.white).frame(width: geo.size.width * min(rate,100)/100, height: 6)
+                        // 用 scaleX 铺开而不是插值 frame(width:)，避免每帧触发布局。
+                        Capsule().fill(.white).frame(width: geo.size.width, height: 6)
+                            .scaleEffect(x: filled ? min(rate, 100) / 100 : 0, y: 1, anchor: .leading)
                     }
                 }.frame(height: 6).padding(.top, 2)
             }.padding(16)
         }
-        .frame(height: 130)
+        // regular 宽度下卡片能到 360pt 宽，130pt 高就是 2.8:1；
+        // 抬到 158 回到接近 iPhone 的 1.33:1 观感。不用 aspectRatio：
+        // 卡内是固定高度的图标+34pt数字+说明+进度条约 132pt，按比例收缩会裁掉内容。
+        .frame(height: hClass == .regular ? 158 : 130)
+        .sheen()
         .shadow(color: Theme.rateColor(rate).opacity(0.25), radius: 12, x: 0, y: 6)
+        .onAppear {
+            if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.08)) { filled = true } }
+        }
     }
 }
 
@@ -176,15 +173,28 @@ struct LoadStateView<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         if isLoading {
-            VStack(spacing: 12) { ProgressView().controlSize(.large); Text("加载中…").font(.caption).foregroundStyle(Theme.textTertiary) }
-                .frame(maxWidth: .infinity, minHeight: 200)
+            // 骨架屏而不是转圈：先给出版式，内容到位时是"填充"而非"替换"，观感上快得多。
+            VStack(spacing: 14) {
+                ForEach(0..<3, id: \.self) { _ in
+                    SkeletonView(lines: 3)
+                        .background(Theme.bgCard)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 200)
+            // 骨架屏也要走同一个列宽。不加的话大屏上骨架铺满、内容被夹到 1080，
+            // 加载完成那一瞬间内容会向内塌一截 —— 骨架屏本来就是为了让这一帧不跳。
+            // 与页面上已有的 contentColumn 叠加是幂等的（两次上限相同）。
+            .contentColumn()
+            .accessibilityLabel("加载中")
         } else if let error {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.icloud").font(.system(size: 36)).foregroundStyle(Theme.textTertiary)
                 Text(error).font(.subheadline).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
                 if let retry { Button(action: retry) { Text("重试").font(.subheadline.weight(.semibold)) }.buttonStyle(.borderedProminent).tint(Theme.primary) }
             }.frame(maxWidth: .infinity, minHeight: 220).padding()
-        } else { content }
+        } else { content.contentResolve() }
     }
 }
 
@@ -205,7 +215,7 @@ struct PressableStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(Motion.quick, value: configuration.isPressed)
     }
 }
 extension View { func pressable() -> some View { buttonStyle(PressableStyle()) } }
@@ -224,7 +234,7 @@ struct Segmented: View {
                     .padding(.vertical, 8).frame(maxWidth: .infinity)
                     .background(ZStack { if active { RoundedRectangle(cornerRadius: 10).fill(Theme.heroGradient).matchedGeometryEffect(id: "seg", in: ns) } })
                     .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { selection = i } }
+                    .onTapGesture { withAnimation(Motion.quick) { selection = i } }
             }
         }.padding(4).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: 14))
     }

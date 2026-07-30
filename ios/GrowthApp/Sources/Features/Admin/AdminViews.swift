@@ -67,7 +67,7 @@ struct UsersAdminView: View {
                     }
                     if filtered.isEmpty { EmptyHint(icon: "person.2", text: "没有用户") }
                     Color.clear.frame(height: 40)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
         }
         .background(Theme.bgLayout)
@@ -109,7 +109,7 @@ struct DeptsAdminView: View {
                         }
                     }
                     if depts.isEmpty { EmptyHint(icon: "building.2", text: "没有部门") }
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
         }
         .background(Theme.bgLayout)
@@ -147,7 +147,7 @@ struct AuditLogView: View {
                     }
                     if logs.isEmpty { EmptyHint(icon: "doc.plaintext", text: "暂无审计记录") }
                     Color.clear.frame(height: 40)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
         }
         .background(Theme.bgLayout)

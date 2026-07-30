@@ -50,7 +50,7 @@ struct ProjectsView: View {
                         }
                         if vm.sorted.isEmpty { EmptyHint(icon: "folder", text: "没有匹配的项目") }
                         Color.clear.frame(height: 80)
-                    }.padding(16)
+                    }.padding(16).contentColumn()
                 }
             }
             .background(Theme.bgLayout)

@@ -46,9 +46,12 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct MainTabView: View {
     @EnvironmentObject var session: SessionManager
     @StateObject private var reminderMgr = ReminderManager()
+    @State private var tab: AppTab = .dashboard
 
     init() {
-        // TabBar 外观：毛玻璃 + 选中主色
+        // TabBar 外观：毛玻璃 + 选中主色。
+        // 只对 iPhone 有效——iPadOS 18 起 TabView 渲染成顶部悬浮 pill，没有 UITabBar，
+        // 这段在 iPad 上不起作用（留着不碍事，删了 iPhone 会掉观感）。
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
         UITabBar.appearance().scrollEdgeAppearance = appearance
@@ -60,11 +63,13 @@ struct MainTabView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TabView {
-                ForEach(visibleTabs) { tab in
-                    view(for: tab)
-                        .tabItem { Label(tab.title, systemImage: tab.icon) }
-                        .tag(tab)
+            // selection 之前是缺的，于是下面那些 .tag(tab) 全是死代码，还带来一个真 bug：
+            // visibleTabs 因 session.ability 变化重算时，选中项会复位到第一个 tab。
+            TabView(selection: $tab) {
+                ForEach(visibleTabs) { t in
+                    view(for: t)
+                        .tabItem { Label(t.title, systemImage: t.icon) }
+                        .tag(t)
                 }
             }
             .tint(Theme.primary)

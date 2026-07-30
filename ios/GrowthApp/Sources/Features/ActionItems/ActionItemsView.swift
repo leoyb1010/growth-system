@@ -37,7 +37,7 @@ struct ActionItemsView: View {
                     }
                     if vm.items.isEmpty { EmptyHint(icon: "checklist", text: "暂无动作项") }
                     Color.clear.frame(height: 40)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
         }
         .background(Theme.bgLayout)

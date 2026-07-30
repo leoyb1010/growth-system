@@ -11,14 +11,17 @@ struct KpiItem: Decodable, Identifiable {
     let progress_label: String?
     let progress_status: String?
     let quarter: String?
+    /// 预测收官标签要按 dept_id||indicator_name 对齐 dept_groups，Department 可能缺失所以单独解。
+    let dept_id: Int?
     let Department: Department?
 
     enum CodingKeys: String, CodingKey {
-        case id, indicator_name, unit, target, actual, completion_rate, time_progress, progress_label, progress_status, quarter, Department
+        case id, indicator_name, unit, target, actual, completion_rate, time_progress, progress_label, progress_status, quarter, dept_id, Department
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.decodeFlexInt(.id)
+        dept_id = try? c.decode(Int.self, forKey: .dept_id)
         indicator_name = (try? c.decode(String.self, forKey: .indicator_name)) ?? "—"
         unit = try? c.decode(String.self, forKey: .unit)
         _target = (try? c.decode(FlexibleDouble.self, forKey: .target)) ?? .init(wrappedValue: 0)

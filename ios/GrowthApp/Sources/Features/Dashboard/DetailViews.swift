@@ -37,7 +37,7 @@ struct RiskListView: View {
                             }
                         }
                         Color.clear.frame(height: 40)
-                    }.padding(16)
+                    }.padding(16).contentColumn()
                 }
             }
         }
@@ -148,7 +148,7 @@ struct FilteredProjectsView: View {
                         }.pressable()
                     }
                     Color.clear.frame(height: 40)
-                }.padding(16)
+                }.padding(16).contentColumn()
             }
         }
         .background(Theme.bgLayout)

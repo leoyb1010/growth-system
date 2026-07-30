@@ -6,6 +6,7 @@ final class WeeklyReportVM: ObservableObject {
     @Published var content: WeeklyReportContent?
     @Published var loading = false
     @Published var generating = false
+    @Published var genStep = 0
     @Published var error: String?
     @Published var shareImage: UIImage?
     @Published var exporting = false
@@ -17,11 +18,29 @@ final class WeeklyReportVM: ObservableObject {
         loading = false
     }
 
-    func generate() async {
-        generating = true; error = nil
+    /// 生成周报的步骤名，与 web WeeklyReportPage 的 StepProgress 一致。
+    static let genSteps = ["汇总数据", "整理内容", "排版输出"]
+
+    /// 抛错而不是只记 error：三态按钮要靠 throw 切到 failure 态。
+    /// 调用方要么 `try await`（按钮），要么 `try?`（工具栏图标，错误已经进 vm.error）。
+    func generate() async throws {
+        generating = true; error = nil; genStep = 0
+        // 后端是一次调用，这里按耗时推进步骤（与 web 的 genStep 同为演出型进度）。
+        // 真正的完成信号仍然只有请求返回，不会提前走到最后一步。
+        let ticker = Task { [weak self] in
+            for step in 1..<Self.genSteps.count {
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                if Task.isCancelled { return }
+                self?.genStep = step
+            }
+        }
+        defer { ticker.cancel(); generating = false }
         do { content = try await API.generateReport() }
-        catch let err { error = err.userFacingMessage }
-        generating = false
+        catch let err {
+            error = err.userFacingMessage
+            throw err
+        }
+        genStep = Self.genSteps.count
     }
 
     func exportPng() async {
@@ -46,71 +65,75 @@ struct WeeklyReportView: View {
     @State private var showImages = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }) {
-                    if let c = vm.content {
-                        VStack(spacing: 16) {
-                            if c.preview { previewBanner }
-                            headerCard(c)
-                            if let conclusion = c.week_conclusion, !conclusion.isEmpty {
-                                CardView { VStack(alignment: .leading, spacing: 6) {
-                                    SectionTitle(text: "本周核心结论")
-                                    Text(conclusion).font(.subheadline)
-                                }}
-                            }
-                            if let projects = c.project_progress, !projects.isEmpty {
-                                CardView { VStack(alignment: .leading, spacing: 10) {
-                                    SectionTitle(text: "重点工作进展（\(projects.count)）")
-                                    ForEach(projects) { p in projectRow(p) }
-                                }}
-                            }
-                            if let achs = c.new_achievements, !achs.isEmpty {
-                                CardView { VStack(alignment: .leading, spacing: 8) {
-                                    SectionTitle(text: "新增成果（\(achs.count)）")
-                                    ForEach(achs) { a in
-                                        VStack(alignment: .leading) {
-                                            Text(a.project_name ?? a.achievement_type ?? "成果").font(.subheadline).bold()
-                                            if let q = a.quantified_result { Text(q).font(.caption).foregroundStyle(Theme.textSecondary) }
-                                        }.frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }}
-                            }
-                        }.padding(16)
-                    } else {
-                        emptyState
-                    }
+        // ⚠️ 这里**没有** NavigationStack：本页唯一入口是 ProfileView 里的 NavigationLink，
+        // 已经在别人的栈里了。原先自带一层栈会造成嵌套：iPad 上外层栏被 tab pill 占住，
+        // 「周报」标题掉出导航栏、降级成内容区顶部一行小字，两个 toolbar 按钮被上提去和 pill 抢同一行。
+        // 同目录的 ActionItemsView / MonthlyAchievementView 都是不自带栈的正确写法。
+        ScrollView {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }) {
+                if let c = vm.content {
+                    VStack(spacing: 16) {
+                        if c.preview { previewBanner }
+                        headerCard(c)
+                        if let conclusion = c.week_conclusion, !conclusion.isEmpty {
+                            CardView { VStack(alignment: .leading, spacing: 6) {
+                                SectionTitle(text: "本周核心结论")
+                                Text(conclusion).font(.subheadline)
+                            }}
+                        }
+                        if let projects = c.project_progress, !projects.isEmpty {
+                            CardView { VStack(alignment: .leading, spacing: 10) {
+                                SectionTitle(text: "重点工作进展（\(projects.count)）")
+                                ForEach(projects) { p in projectRow(p) }
+                            }}
+                        }
+                        if let achs = c.new_achievements, !achs.isEmpty {
+                            CardView { VStack(alignment: .leading, spacing: 8) {
+                                SectionTitle(text: "新增成果（\(achs.count)）")
+                                ForEach(achs) { a in
+                                    VStack(alignment: .leading) {
+                                        Text(a.project_name ?? a.achievement_type ?? "成果").font(.subheadline).bold()
+                                        if let q = a.quantified_result { Text(q).font(.caption).foregroundStyle(Theme.textSecondary) }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }}
+                        }
+                    }.padding(16).readableColumn()
+                } else {
+                    emptyState
                 }
             }
-            .background(Theme.bgLayout)
-            .navigationTitle("周报")
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if vm.content?.id != nil {
-                        Button { showImages = true } label: { Image(systemName: "photo.on.rectangle") }
-                            .gatedAction(.weeklyReportUpdate, ability)
-                        Button { Task { await vm.exportPng(); if vm.shareImage != nil { showShare = true } } } label: {
-                            if vm.exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
-                        }.disabled(vm.exporting)
-                    }
-                    // department_member 没有 weekly_report.generate，此前点了必然 403。
-                    Button { Task { await vm.generate() } } label: {
-                        if vm.generating { ProgressView() } else { Image(systemName: "arrow.clockwise") }
-                    }
-                    .disabled(vm.generating)
-                    .gatedAction(.weeklyReportGenerate, ability)
-                }
-            }
-            .sheet(isPresented: $showShare) {
-                if let img = vm.shareImage { ShareSheet(items: [img]) }
-            }
-            .sheet(isPresented: $showImages) {
-                if let id = vm.content?.id {
-                    ReportImagesView(reportId: id, projects: vm.content?.project_progress ?? [])
-                }
-            }
-            .task { if vm.content == nil { await vm.loadLatest() } }
         }
+        .background(Theme.bgLayout)
+        .overlay(alignment: .center) { if vm.generating { generatingOverlay } }
+        .animation(Motion.standard, value: vm.generating)
+        .navigationTitle("周报")
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if vm.content?.id != nil {
+                    Button { showImages = true } label: { Image(systemName: "photo.on.rectangle") }
+                        .gatedAction(.weeklyReportUpdate, ability)
+                    Button { Task { await vm.exportPng(); if vm.shareImage != nil { showShare = true } } } label: {
+                        if vm.exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
+                    }.disabled(vm.exporting)
+                }
+                // department_member 没有 weekly_report.generate，此前点了必然 403。
+                Button { Task { try? await vm.generate() } } label: {
+                    if vm.generating { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                }
+                .disabled(vm.generating)
+                .gatedAction(.weeklyReportGenerate, ability)
+            }
+        }
+        .sheet(isPresented: $showShare) {
+            if let img = vm.shareImage { ShareSheet(items: [img]) }
+        }
+        .sheet(isPresented: $showImages) {
+            if let id = vm.content?.id {
+                ReportImagesView(reportId: id, projects: vm.content?.project_progress ?? [])
+            }
+        }
+        .task { if vm.content == nil { await vm.loadLatest() } }
     }
 
     private func headerCard(_ c: WeeklyReportContent) -> some View {
@@ -163,7 +186,24 @@ struct WeeklyReportView: View {
         VStack(spacing: 12) {
             Image(systemName: "doc.text").font(.largeTitle).foregroundStyle(Theme.textSecondary)
             Text("还没有周报").foregroundStyle(Theme.textSecondary)
-            Button("生成本周周报") { Task { await vm.generate() } }.buttonStyle(.borderedProminent)
+            StatusButton(title: "生成本周周报", successText: "已生成", icon: "sparkles",
+                         fullWidth: false) { try await vm.generate() }
+                .gatedAction(.weeklyReportGenerate, ability)
         }.frame(maxWidth: .infinity, minHeight: 300)
+    }
+
+    /// 生成期间的步骤条。压在内容上方而不是替换内容——刷新时旧周报还能继续看。
+    private var generatingOverlay: some View {
+        VStack(spacing: 10) {
+            Text("正在生成周报…").font(.caption).foregroundStyle(Theme.textSecondary)
+            StepProgress(steps: WeeklyReportVM.genSteps, current: vm.genStep)
+                .frame(maxWidth: 300)
+        }
+        .padding(16)
+        .background(Theme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .shadow(color: Theme.cardShadowStrong, radius: 18, y: 8)
+        .padding(.horizontal, 24)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 }

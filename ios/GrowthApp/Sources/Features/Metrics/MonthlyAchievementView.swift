@@ -27,7 +27,7 @@ struct MonthlyAchievementView: View {
                     if seg == 0 { monthlyList } else { achList }
                 }
                 Color.clear.frame(height: 40)
-            }.padding(16)
+            }.padding(16).contentColumn()
         }
         .background(Theme.bgLayout)
         .navigationTitle("沉淀")

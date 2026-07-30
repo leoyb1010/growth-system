@@ -19,6 +19,7 @@ final class FloatingAIVM: ObservableObject {
 /// 覆盖在整个 App 之上的悬浮球 + 展开聊天面板
 struct FloatingAIOverlay: View {
     @StateObject private var vm = FloatingAIVM()
+    @Environment(\.horizontalSizeClass) private var hClass
     @State private var offset = CGSize.zero
     @State private var drag = CGSize.zero
 
@@ -29,16 +30,40 @@ struct FloatingAIOverlay: View {
                 bubble
                     .offset(x: offset.width + drag.width, y: offset.height + drag.height)
                     .padding(.trailing, 18)
-                    .padding(.bottom, 96) // 避开 TabBar
+                    // iPhone 的 TabBar 在底部，要避开约 96pt。
+                    // iPad 从 iPadOS 18 起 TabView 渲染成**顶部悬浮 pill**、底部没有 TabBar，
+                    // 96pt 在那里避的是空气 —— 球会莫名悬在离底边一大截的位置。
+                    .padding(.bottom, hClass == .regular ? 24 : 96)
                     .gesture(
                         DragGesture()
                             .onChanged { drag = $0.translation }
-                            .onEnded { _ in offset.width += drag.width; offset.height += drag.height; drag = .zero }
+                            .onEnded { _ in
+                                // 必须夹住：偏移原来是无界累加，一把甩出去球就再也点不到了
+                                // （offset 是 @State，不持久化，只能杀进程重开）。
+                                offset = clamped(CGSize(width: offset.width + drag.width,
+                                                        height: offset.height + drag.height),
+                                                 in: geo.size)
+                                drag = .zero
+                            }
                     )
             }
+            // 旋转/进出分屏会改变可用尺寸。原来不重新夹，横屏拖到右下角再转竖屏，
+            // 球就落到屏幕外了 —— iPad 解锁四个朝向之后这条路是走得通的。
+            .onChange(of: geo.size) { newSize in offset = clamped(offset, in: newSize) }
         }
         .ignoresSafeArea(.keyboard)
         .sheet(isPresented: $vm.open) { AIChatPanel() }
+    }
+
+    /// 球锚在右下角，正偏移会把它推出屏幕，所以有效范围是 [-(可用距离), 0]。
+    /// 留 8pt 余量，别让球贴死在边上。
+    private func clamped(_ o: CGSize, in size: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return o }
+        let bubble: CGFloat = 60
+        let maxLeft = max(0, size.width - bubble - 26)                                  // 18 trailing + 8 余量
+        let maxUp = max(0, size.height - bubble - (hClass == .regular ? 32 : 104) - 8)
+        return CGSize(width: min(0, max(-maxLeft, o.width)),
+                      height: min(0, max(-maxUp, o.height)))
     }
 
     private var bubble: some View {
