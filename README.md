@@ -79,52 +79,53 @@ LeoBMS（**Leo Business Management System**）是一套**部门级业务数据�
 
 ## 技术栈
 
-- **前端**：React 18 + Vite + Ant Design 5 + ECharts 5 + html-to-image
+- **前端**：React 18 + Vite + Ant Design 5 + ECharts 5 + 自研动效体系（transform/opacity，遵守 prefers-reduced-motion）
 - **后端**：Node.js + Express 4 + Sequelize ORM + DeepSeek LLM + SQLITE_READONLY 自愈
-- **数据库**：PostgreSQL 14+ / SQLite（本地开发 + 生产）
+- **数据库**：SQLite（生产 · WAL 模式）/ PostgreSQL 14+（迁移与探测均双方言兼容）
 - **认证**：短期 Access Token + HttpOnly Refresh Cookie + bcrypt + token_version 校验
+- **权限**：RBAC 角色矩阵 + 数据范围（全部/部门/本人/CPS 渠道）+ CPS/ASO 独立叠加角色 + CPS 产品级白名单
 - **AI**：DeepSeek Chat + 规则引擎 + 结构化 JSON 输出 + 个人提醒/项目诊断/备会分析 + SSE 流式输出
-- **部署**：Docker + Docker Compose / 本地 Mac + Cloudflare Tunnel
+- **周报出图**：服务端 Puppeteer 渲染 PNG（保证跨端一致，不依赖浏览器环境）
+- **移动端**：Web PWA + 原生 iOS App（SwiftUI，XcodeGen 管理工程）
+- **部署**：本机即生产机 · pm2 托管 · GitHub Actions self-hosted runner 推送即部署 · Cloudflare Tunnel 对外
 
 ## 快速开始
 
-### 方式一：Docker 一键部署（推荐）
+> **端口约定**：生产固定使用 **58931**（Cloudflare Tunnel 已按此端口配置，改端口会导致外网访问中断）。下方命令默认读取 `backend/.env` 中的 `PORT`。
+
+### 方式一：生产启动（本机即生产机）
 
 ```bash
-# 1. 克隆项目
-cd growth-system
-
-# 2. 启动所有服务（PostgreSQL + 后端 + 前端 Nginx）
-docker-compose up -d
-
-# 3. 查看服务状态
-docker-compose ps
-
-# 4. 访问系统
-# 前端：http://localhost
-# 后端 API：http://localhost:3001
-# 健康检查：http://localhost:3001/health
-```
-
-### 方式二：本地开发
-
-#### 一键启动（推荐 · 前后端同端口 3001）
-
-```bash
-# 1. 安装依赖
+# 1. 安装依赖（部署后如有依赖变更必须执行）
 cd backend && npm install && cd ../frontend && npm install
 
 # 2. 构建前端
 cd frontend && npm run build
 
-# 3. 一键启动（后端托管前端静态文件 + API，同端口 3001）
-./start.sh
+# 3. 启动生产进程（pm2 托管）
+./start-prod.sh
 
-# 4. 访问 http://localhost:3001
-# 外网：配合 cloudflared tunnel --url http://localhost:3001
+# 4. 访问
+# 本机：http://localhost:58931
+# 外网：https://growth.leoyuan.top（Cloudflare Tunnel）
+# 健康检查：http://localhost:58931/api/changelog
 ```
 
-> **架构说明**：后端 Express 同时托管前端 build 产物和 API，SPA 路由回退到 index.html，无需额外代理或 serve 进程。
+> **务必用 `./start-prod.sh` 而不是 `pm2 restart`**：该脚本走 `pm2 delete` + `pm2 start`，可避免 SQLite 在 restart 后偶发 `SQLITE_READONLY`。
+
+### 方式二：本地开发
+
+```bash
+# 一键启动（后端同时托管前端 build 产物 + API，同端口）
+./start.sh
+
+# 前后端分离调试：前端 3000 走 Vite HMR，代理到后端
+cd frontend && npm start
+```
+
+> **架构说明**：后端 Express 同时托管前端 build 产物和 API，SPA 路由回退到 index.html，无需额外 Nginx 或 serve 进程。
+>
+> **Docker**：仓库保留了 `docker-compose.yml`（PostgreSQL 方案），但当前生产未使用，仅供另起环境时参考。
 
 #### 前后端分离开发模式
 
@@ -241,15 +242,26 @@ growth-system/
 
 ## 核心功能
 
-### 1. 五大业务模块
+### 1. 五大管理模块（管理闭环底座）
 
 | 模块 | 对应表 | 核心功能 |
 |------|--------|----------|
-| A - 核心指标 | kpis | 按部门×季度管理 GMV/净利润，后端硬计算完成率 |
-| B - 重点工作 | projects | 项目追踪、进度可视化、风险标红、严重预警、行内编辑、管理优先排序 [v3.0] |
+| A - 核心指标 | kpis | 按部门×季度管理 GMV/净利润，后端硬计算完成率；GMV 汇总行按构成自动派生 [v1.29] |
+| B - 重点工作 | projects | 项目追踪、进度可视化、风险标红、严重预警、行内编辑、管理优先排序 |
 | C - 业务线业绩 | performances | Q1-Q4 目标/完成追踪、后端硬计算预警状态 |
 | D - 月度工作 | monthly_tasks | 按月筛选、完成度追踪、下月跟进 |
 | E - 季度成果 | achievements | 成果沉淀、跨季度复用、优先级筛选 |
+
+### 1.1 业务专项模块
+
+| 模块 | 说明 |
+|------|------|
+| 连包投流（CPS） | 渠道×产品日报录入/Excel 导入、看板、预警、经营预测（续费地板 + 新签弹性 + What-if 情景）；支持渠道账号与**渠道只读观察者**（产品级白名单 + 金额脱敏）[v1.30] |
+| ASO 优化 | 苹果商店关键词排名追踪、日指标导入、竞品/基线对比、活动计划 |
+| 经营预测 | 自然季度口径的部门/分组产值预测，含目标达成概率与四季度置信区间图 [v1.31] |
+| AI 助手 | 今日判断、风险分析、周报简报、项目诊断、个人提醒；规则引擎兜底，LLM 只负责表达 |
+| Agent 网关 | 供外部 agent 写入业务数据的鉴权网关（Token + 幂等 + 限流 + 草稿确认） |
+| iOS App | SwiftUI 原生端，覆盖首页指标、项目更新、预测、CPS 录入、APNs 推送 |
 
 ### 2. 管理驾驶舱（Dashboard）[v3.2 重构]
 
@@ -434,48 +446,125 @@ growth-system/
 | ai_user_digest_items | AI 个人提醒明细 [v1.18.0] |
 | ai_feedback | AI 反馈记录 [v1.18.0] |
 
-## 部署到 Ubuntu 服务器
+## 生产部署与运维
+
+### 自动部署（push main 即上线）
+
+生产机上常驻一个 GitHub Actions **self-hosted runner**，`push` 到 `main` 会自动触发 `.github/workflows/auto-deploy.yml`：
+
+```
+记录回滚点 → 部署前 DB 备份 → git fetch/reset --hard origin/main（先 stash 本地未提交改动）
+→ npm install（前后端）→ 前端构建 → 执行 DB 迁移 → pm2 delete+start → 健康检查
+→ 任一步失败自动回滚到上一个提交并重启
+```
+
+要点：
+
+- **同一目录既是开发目录也是生产目录**，`reset --hard` 前会自动 `git stash` 已跟踪文件的未提交改动，可用 `git stash list` 找回
+- 健康检查探测 `/api/changelog`，失败即回滚，线上不会停在半残状态
+- 部署失败时**线上旧服务不受影响**（拉代码阶段失败则完全没动过）
+- 网络受限环境下 runner 需要能访问 github.com。若 runner 直连不通，给 git 配一条只对 GitHub 生效的代理即可（runner 与本人同用户，共用 `~/.gitconfig`，无需重启 runner）：
+  ```bash
+  git config --global http.https://github.com/.proxy http://127.0.0.1:7890
+  ```
+
+### 手动查看与回滚
 
 ```bash
-# 1. 将项目上传到服务器
-scp -r growth-system user@VM-1-48-ubuntu:/opt/
-
-# 2. 服务器上执行
-cd /opt/growth-system
-docker-compose up -d
-
-# 3. 查看日志
-docker-compose logs -f backend
-docker-compose logs -f frontend
-
-# 4. 更新部署
-docker-compose down
-git pull  # 或上传新版本
-docker-compose up -d --build
+pm2 list                      # 进程状态
+pm2 logs growth-system        # 实时日志
+gh run list --limit 5         # 最近几次部署结果
+gh run view <run-id> --log-failed   # 失败原因
 ```
+
+### 数据备份
+
+`backend/backup.sh` 通过 crontab 定时执行（daily 保留 7 天、weekly 保留 4 周），每次部署前也会自动备份一次：
+
+```bash
+./backend/backup.sh           # 手动备份
+ls backend/backups/           # 查看备份文件
+```
+
+> SQLite 处于 WAL 模式，备份脚本使用 `.backup` 而非直接 `cp`，保证快照一致性。
 
 ## 注意事项
 
-1. **生产环境部署前**：
-   - 修改 `JWT_SECRET` 为强密码
-   - 修改数据库密码
-   - 关闭 `sequelize.sync({ alter: true })`，改用迁移脚本
-   - 配置 HTTPS
+1. **每次上线必须同时改两处版本号**：`backend/package.json`、`frontend/package.json` 的 `version`，以及 `backend/data/changelog.json`（`latestVersion` + 新增 releases 条目）。**只改 package.json 不写 changelog 的话，用户端不会弹更新提示**，新功能上线了也没人知道。
+   > `changelog.json` 中的中文描述内请用 `「」` 而非 ASCII 双引号，否则会截断 JSON 字符串。改完用 `node -e 'require("./backend/data/changelog.json")'` 校验。
 
-2. **数据备份**：
+2. **生产环境安全基线**：
+   - `JWT_SECRET` 使用强随机值，轮换后所有人需重新登录
+   - 数据库迁移只走 `backend/src/migrations/`（只增不改不删、幂等可重放），不依赖 `sequelize.sync({ alter: true })`
+   - 对外经 Cloudflare Tunnel 提供 HTTPS，源站只监听本机
+
+3. **数据备份与恢复**：
    ```bash
-   # 备份数据库
-   docker exec growth-db pg_dump -U growth growth_system > backup.sql
-   
-   # 恢复数据库
-   docker exec -i growth-db psql -U growth growth_system < backup.sql
+   ./backend/backup.sh                   # 手动备份（daily 保留 7 天 / weekly 保留 4 周）
+   ls backend/backups/                   # 查看备份
+
+   # 恢复：停服 → 覆盖库文件（含 -wal/-shm）→ 重启
+   pm2 stop growth-system
+   cp backend/backups/growth_system_daily_YYYYMMDD.sqlite backend/growth_system.sqlite
+   rm -f backend/growth_system.sqlite-wal backend/growth_system.sqlite-shm
+   ./start-prod.sh
    ```
 
-3. **周报 PNG 生成**：
-   - 使用 html-to-image 在前端生成，宽度固定 1200px
-   - 如需服务端生成，可配置 puppeteer（已包含在依赖中）
+4. **周报 PNG 生成**：已由前端 html-to-image 迁移到**服务端 Puppeteer 渲染**，保证不同浏览器/设备导出结果一致；首次生成会启动 Chromium，冷启动略慢属正常。
+
+5. **权限变更即时生效**：`authenticate` 每次请求都从数据库读最新角色，改权限后无需重新登录；但前端菜单按登录时缓存的用户信息渲染，**需要刷新页面**才会看到新增入口。
 
 ## 版本更新日志
+
+> 下列 v1.20 及之后按**版本族**归并记录要点。逐版本的完整条目见应用内「更新日志」或 `backend/data/changelog.json`。
+
+### v1.32.0 — 2026-07-30 · 全站交互动效体系
+
+> 耗时操作改三态按钮（待触发 → 进行中 → 完成/失败），周报生成加分步进度条；达成概率、完成率等关键数字改「过冲落定」动画；页签/开关/折叠改顺滑缓动，驾驶舱大卡加扫光，风险提示点带扩散环。全部基于 transform/opacity，零新依赖，系统开启「减弱动态效果」时自动降级。
+
+### v1.31.0 — 2026-07-30 · 经营预测：达成概率 + 置信区间图
+
+> 新增目标达成概率（本季/全年概率 + 缺口）与四季度置信区间图（实际/预测/目标同图）；驾驶舱加预测速览卡、指标卡加「预计收官」微标签。修复预测引擎 5 处算错：季度初 run-rate 暴涨、历史年份锚点错误、跳季环比配对失真、CPS 续费净额负值污染基线、CPS 锚点日东八区凌晨错移。CPS 预测加入周内效应系数。
+
+### v1.30.x — 2026-07-29 · 连包投流「渠道只读观察者」
+
+> 新增账号类型：在渠道范围之上再加**产品级白名单**，并在接口层屏蔽全部金额/单价字段（只返回订单数），无录入/导入/导出/预测权限，适合给外部渠道开「只看某系列产品签约量」的账号；用户管理界面可直接配置。同时修复两个既有越权：数据快照接口未校验所属渠道（猜 id 可读他人数据）、渠道/产品字典接口对任何账号返回全量名单。
+
+### v1.29.x — 2026-07-20 ~ 07-26 · GMV 口径重构 + iOS App 修复
+
+> GMV 汇总行改为**按构成自动派生**（拓展组 = CPS + B端兜底价 + 其他新形态；运营组 = 私域 + 学习会员），目标/实际采用非对称口径（实际全计入、目标不含参考业务）；首页「各组指标」改为「重点业务指标」。iOS App 密集修复：连不上线上、部门名不显示、断网被踢登录、「更新项目」从未成功、本周关注卡从未渲染、部门周报静默不入库；补齐按角色权限门控与首屏重点指标，选图不再阻塞主线程。另修复发新版后旧标签页点子页面报「加载失败」（chunk 失配自愈）。
+
+### v1.28.x — 2026-07-10 ~ 07-20 · 周报 PNG 视觉重构 + 读取提速
+
+> 周报导出图片全面重做：进度环、部门条形、趋势线、本周关注全图形化。修复季度锚定按周结束日判定（跨季周不再满篇上季度数据）、完成率配色改为相对时间进度。性能侧补齐核心表索引、消除前端全树重渲染，周报打开明显提速。
+
+### v1.27.x — 2026-07-06 ~ 07-10 · 全面代码审查修复（三轮）
+
+> 数据隔离与越权加固（周报部门数据隔离、越权写改只读预览）、跨季周报与环比修正、预测区间收窄、自动周报降级修复、异地备份兜底、runner 看门狗；CPS 产品/渠道编码自动避让冲突修复新增失败；月度回顾漏周补发、moment 清退。
+
+### v1.26.x — 2026-07-06 · 周报月度/季度回顾 + 全局配色规范
+
+> 周报纳入上月数据（核心结论/部门/分组）并新增季度回顾；开头收紧为三卡、月/季数据改内嵌标识；全局统一「红涨绿跌」与完成率红达标配色，修复空环比显示「▲+0万」；PNG 导出补齐头部三卡并加防缓存。
+
+### v1.24.0 ~ v1.25.1 — 2026-07-04 · 周报部门级口径 + AI 结论
+
+> 周报升级为部门级口径，新增 AI 结论与「KPI 较上周」对比；跨月自动补全上月数据；精简会议按钮。
+
+### v1.23.x — 2026-07-03 ~ 07-04 · 全面 review 修复 + 品牌视觉
+
+> 59 项审查发现全部修复：安全加固、跨年数据正确性、AI 与性能优化、运维稳健性；AI 调用开始记录用量 token 便于对账 LLM 账单。品牌侧启用全新 LeoBms 图标与克制空态插画，修复深色标签页图标白边、利润指标录在管理部门时首页不显示完成率。
+
+### v1.22.x — 2026-06-24 ~ 06-29 · 驾驶舱经营预测 + 视觉去 AI 感
+
+> 新增驾驶舱经营预测（自然季度口径 + 部门分组）、每日提醒弹窗、本周页重构、周/月/季度三个入口合并。视觉侧清除全站 110 处 emoji 改用图标、原生中文字体栈 + 分层柔和阴影 + 组件令牌统一。修复：全年部门 GMV 把拆分行重复计入导致总计虚高、KPI 目标可重复录入、新建项目存到非当前季度后「消失」。
+
+### v1.21.0 — 2026-06-21 · CPS 经营预测 + iOS 升级 + APNs
+
+> CPS 预测采用「续费地板 + 新签弹性」分解，支持新签停投情景模拟（What-if）与 AI 解读；iOS 端补齐预测页与渠道录入；接入 APNs 推送（需自备证书）。
+
+### v1.20.0 — 2026-06-13 · 生产部署安全地基
+
+> 建立 self-hosted runner 自动部署链路（回滚点 + 部署前备份 + 健康检查 + 失败自动回滚）；周报支持按项目插图；新增项目 360 关联视图。
 
 ### v1.19.1 — 2026-05-31 · 首屏提速（HTTP 压缩）· Agent 网关安全加固
 
