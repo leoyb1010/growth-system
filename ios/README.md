@@ -52,6 +52,16 @@
 2. **新增页面必须挂列宽约束。** 不挂的后果是内容在 13" 横屏铺满约 1300pt，正文一行 80+ 个中文字。二级页面（push/sheet 进去的）最容易漏，而它们恰好是长文本最集中的地方。
 3. **图表高度不能写死。** 宽度在 iPad 上会翻两三倍，高度不动则趋势线被压平——一段 33% 的增长看起来几乎水平，属于会让人低估波动的缺陷，不只是难看。
 
+**改 iPad 相关的东西要在 iPad 上构建一次**（这条路径在 v1.34.0 之前从来没被构建或运行过）：
+
+```bash
+xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' build
+```
+
+三种形态都要看：**全屏横屏**（regular，多列）、**Slide Over / 1/3 分屏**（compact，必须完全退回 iPhone 单列）、**Stage Manager 窄窗口**。
+另外底部 TabBar 的形态在 iPadOS 16/17 与 18+ 不同（前者底部有栏、后者是顶部悬浮 pill），
+`FloatingAI` 的避让高度靠运行时 `#available(iOS 18, *)` 分档——改那里要在两个大版本的 iPad 模拟器上各看一次。
+
 已知未做（按投入产出比排序，需要时再排期）：
 - **regular 宽度改 `NavigationSplitView` 侧栏**（约 5h）。已验证 iOS 16 可行。没做的原因：会改动导航架构、且进出分屏时 size class 切换会重建视图树丢失 tab 内导航状态；而 iPadOS 18 起 `TabView` 已自动渲染成顶部悬浮 pill，边际收益比在 iPadOS 16/17 时代小了很多。将来抬到 iOS 18 可以用 `.tabViewStyle(.sidebarAdaptable)` 近乎免费拿到。
 - 项目列表↔详情双栏、预测页「参数在左图在右」两栏、指标/业务的分段改并排。

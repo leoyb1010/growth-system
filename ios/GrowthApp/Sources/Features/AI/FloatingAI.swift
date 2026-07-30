@@ -30,10 +30,7 @@ struct FloatingAIOverlay: View {
                 bubble
                     .offset(x: offset.width + drag.width, y: offset.height + drag.height)
                     .padding(.trailing, 18)
-                    // iPhone 的 TabBar 在底部，要避开约 96pt。
-                    // iPad 从 iPadOS 18 起 TabView 渲染成**顶部悬浮 pill**、底部没有 TabBar，
-                    // 96pt 在那里避的是空气 —— 球会莫名悬在离底边一大截的位置。
-                    .padding(.bottom, hClass == .regular ? 24 : 96)
+                    .padding(.bottom, tabBarClearance)
                     .gesture(
                         DragGesture()
                             .onChanged { drag = $0.translation }
@@ -55,13 +52,25 @@ struct FloatingAIOverlay: View {
         .sheet(isPresented: $vm.open) { AIChatPanel() }
     }
 
+    /// 底部要给 TabBar 留多少空间。
+    ///
+    /// ⚠️ 不能只看 size class：**iPadOS 16/17 的 iPad 仍然是底部 TabBar**，
+    /// 只有 iPadOS 18 起 TabView 才渲染成顶部悬浮 pill、底部空出来。
+    /// 只按 regular 就给 24pt 的话，老 iPadOS 上球会压住 TabBar。
+    /// deploymentTarget 是 16.0，所以这里必须是运行时 #available 而不是编译期判断。
+    private var tabBarClearance: CGFloat {
+        guard hClass == .regular else { return 96 }   // iPhone、以及 iPad 分屏后的窄窗口
+        if #available(iOS 18, *) { return 24 }        // 顶部悬浮 pill，底部无栏
+        return 96                                     // iPadOS 16/17：底部仍有 TabBar
+    }
+
     /// 球锚在右下角，正偏移会把它推出屏幕，所以有效范围是 [-(可用距离), 0]。
     /// 留 8pt 余量，别让球贴死在边上。
     private func clamped(_ o: CGSize, in size: CGSize) -> CGSize {
         guard size.width > 0, size.height > 0 else { return o }
         let bubble: CGFloat = 60
-        let maxLeft = max(0, size.width - bubble - 26)                                  // 18 trailing + 8 余量
-        let maxUp = max(0, size.height - bubble - (hClass == .regular ? 32 : 104) - 8)
+        let maxLeft = max(0, size.width - bubble - 26)                 // 18 trailing + 8 余量
+        let maxUp = max(0, size.height - bubble - tabBarClearance - 8)
         return CGSize(width: min(0, max(-maxLeft, o.width)),
                       height: min(0, max(-maxUp, o.height)))
     }
