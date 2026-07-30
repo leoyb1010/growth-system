@@ -20,6 +20,7 @@ import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import { fetchPersonalDigest } from '../services/aiService';
 import useCountUp from '../hooks/useCountUp';
+import ForecastGlance from '../components/ui/ForecastGlance';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
@@ -561,6 +562,9 @@ function DashboardPage() {
           </Row>
         </>
       )}
+
+      {/* ===== 经营预测速览 ===== */}
+      <ForecastGlance />
 
       {/* 季度回退提示 */}
       {showQuarterFallback && (

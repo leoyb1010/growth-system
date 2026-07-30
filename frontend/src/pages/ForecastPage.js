@@ -1,9 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse, message } from 'antd';
-import { InfoCircleOutlined, ThunderboltOutlined, RiseOutlined, ApartmentOutlined } from '@ant-design/icons';
+import { InfoCircleOutlined, ThunderboltOutlined, RiseOutlined, ApartmentOutlined, AimOutlined } from '@ant-design/icons';
+import ReactEChartsCore from 'echarts-for-react/lib/core';
+import * as echarts from 'echarts/core';
+import { LineChart, BarChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 import { api } from '../hooks/useAuth';
+import useCountUp from '../hooks/useCountUp';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
+
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
 const COLORS = { primary: '#3B5AFB', success: '#16A34A', warning: '#F59E0B', error: '#DC2626', purple: '#8B5CF6', muted: '#9CA3AF' };
 const CONF = { high: { label: '高置信', color: COLORS.success }, medium: { label: '中置信', color: COLORS.warning }, low: { label: '低·情景参考', color: COLORS.muted } };
@@ -16,6 +24,8 @@ const fmt = (v, unit) => {
   return unit ? `${s}${unit}` : s;
 };
 
+const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : COLORS.error);
+
 function ConfBadge({ level }) {
   const c = CONF[level] || CONF.low;
   return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: `${c.color}1A`, padding: '2px 8px', borderRadius: 6 }}>{c.label}</span>;
@@ -23,7 +33,7 @@ function ConfBadge({ level }) {
 
 function HorizonChip({ h, unit }) {
   return (
-    <div style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
+    <div className="fc-chip" style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
       <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
       <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{fmt(h.p25)}~{fmt(h.p75)}</div>
@@ -32,44 +42,108 @@ function HorizonChip({ h, unit }) {
   );
 }
 
-// 季度投影迷你柱图（实际/本季/预测）
-function QuarterBars({ proj, unit }) {
-  const max = Math.max(1, ...proj.map(p => Math.abs(p.value)));
+/**
+ * 达成概率 Hero：全年达成概率大数字(滚动) + 弹性进度条(预测/目标) + 缺口提示。
+ * 动效：数字 rAF 滚动(useCountUp) + 进度条 cubic-bezier(0.16,1,0.3,1) 平滑落位，均为 transform/width 过渡，
+ * 且受全局 prefers-reduced-motion 降级保护。
+ */
+function AchievementHero({ ind }) {
+  const fy = ind.achievement?.full_year;
+  const cq = ind.achievement?.current_quarter;
+  const prob = Math.round(fy?.prob_pct ?? 0);
+  const shown = useCountUp(prob, 900);
+  const yearP50 = ind.horizons?.[3]?.p50 || 0;
+  const fillPct = fy?.target > 0 ? Math.min(100, (yearP50 / fy.target) * 100) : 0;
+  const [fill, setFill] = useState(0);
+  useEffect(() => { const t = requestAnimationFrame(() => setFill(fillPct)); return () => cancelAnimationFrame(t); }, [fillPct]);
+  if (!fy) return null;
+  const color = probColor(prob);
+  const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计富余 ${fmt(-fy.gap, ind.unit)}`;
   return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', height: 86, marginTop: 4 }}>
-      {proj.map(p => {
-        const hgt = Math.max(3, (Math.abs(p.value) / max) * 56);
-        const color = p.is_actual ? COLORS.primary : p.is_current ? COLORS.warning : COLORS.muted;
-        return (
-          <div key={p.quarter} style={{ flex: 1, textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
-            <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 2 }}>{fmt(p.value)}</div>
-            <div style={{ height: hgt, background: color, opacity: p.is_actual ? 1 : 0.55, borderRadius: 4 }} />
-            <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 3 }}>{p.quarter}{p.is_actual ? '·实' : p.is_current ? '·本季' : ''}</div>
-          </div>
-        );
-      })}
+    <div className="surface-card-secondary" style={{ padding: '16px 18px', height: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}><AimOutlined style={{ color, marginRight: 6 }} />{ind.name} · 全年目标达成概率</span>
+        {cq && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>本季 {Math.round(cq.prob_pct)}%</span>}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 6 }}>
+        <span style={{ fontSize: 40, lineHeight: 1.05, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{shown}%</span>
+        <span style={{ fontSize: 12, color: 'var(--text-2)' }}>预测 {fmt(yearP50, ind.unit)} / 目标 {fmt(fy.target, ind.unit)}</span>
+      </div>
+      <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 100, overflow: 'hidden', marginTop: 10 }}>
+        <div style={{
+          height: '100%', width: `${fill}%`, borderRadius: 100,
+          background: `linear-gradient(90deg, ${color}99, ${color})`,
+          transition: 'width .9s cubic-bezier(.16,1,.3,1)',
+        }} />
+      </div>
+      <div style={{ fontSize: 11, color: fy.gap > 0 ? COLORS.error : COLORS.success, marginTop: 8, fontWeight: 600 }}>{gapText}</div>
     </div>
   );
 }
 
-function IndicatorCard({ ind }) {
+/**
+ * 四季度投影图（ECharts）：已完成季度实线、未来虚线、P25~P75 置信带(堆叠面积法)、目标 MarkLine。
+ * 与 CPS 预测 Tab 的"实际→预测分叉图"视觉统一。
+ */
+function QuarterChart({ ind }) {
+  const proj = ind.quarter_projection || [];
+  const option = useMemo(() => {
+    const quarters = proj.map((p) => p.quarter);
+    const actualLine = proj.map((p) => (p.is_actual || p.is_current ? p.value : null));
+    const forecastLine = proj.map((p, i) => (!p.is_actual ? p.value : (proj[i + 1] && !proj[i + 1].is_actual ? p.value : null)));
+    const lower = proj.map((p) => (p.p25 != null ? p.p25 : p.value));
+    const bandH = proj.map((p) => (p.p25 != null && p.p75 != null ? p.p75 - p.p25 : 0));
+    const targets = proj.map((p) => p.target || null);
+    return {
+      animationDuration: 600,
+      animationEasing: 'cubicOut',
+      grid: { left: 8, right: 12, top: 28, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params) => {
+          const p = proj[params[0]?.dataIndex];
+          if (!p) return '';
+          const lines = [`<b>${p.quarter}</b>${p.is_actual ? ' · 实际' : p.is_current ? ' · 本季(收官预测)' : ' · 预测'}`, `值：${fmt(p.value, ind.unit)}`];
+          if (p.p25 != null) lines.push(`区间：${fmt(p.p25)} ~ ${fmt(p.p75)}`);
+          if (p.target > 0) lines.push(`目标：${fmt(p.target, ind.unit)}`);
+          return lines.join('<br/>');
+        },
+      },
+      legend: { top: 0, itemWidth: 14, itemHeight: 8, textStyle: { fontSize: 10, color: '#9CA3AF' }, data: ['实际', '预测', '季度目标'] },
+      xAxis: { type: 'category', data: quarters, axisLine: { lineStyle: { color: '#E5E7EB' } }, axisLabel: { fontSize: 10, color: '#9CA3AF' }, axisTick: { show: false } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(229,231,235,.5)', type: 'dashed' } }, axisLabel: { fontSize: 10, color: '#9CA3AF', formatter: (v) => fmt(v) } },
+      series: [
+        // 置信带：透明下沿 + 堆叠差值面积
+        { name: '_lower', type: 'line', data: lower, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
+        { name: '_band', type: 'line', data: bandH, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false }, areaStyle: { color: 'rgba(59,90,251,0.10)' } },
+        { name: '实际', type: 'line', data: actualLine, symbol: 'circle', symbolSize: 7, itemStyle: { color: COLORS.primary }, lineStyle: { width: 2.5, color: COLORS.primary } },
+        { name: '预测', type: 'line', data: forecastLine, symbol: 'circle', symbolSize: 6, itemStyle: { color: COLORS.warning }, lineStyle: { width: 2, type: 'dashed', color: COLORS.warning } },
+        { name: '季度目标', type: 'line', data: targets, symbol: 'rect', symbolSize: 5, itemStyle: { color: COLORS.muted }, lineStyle: { width: 1, type: 'dotted', color: COLORS.muted } },
+      ],
+    };
+  }, [proj, ind.unit]);
+  if (!proj.length) return null;
+  return <ReactEChartsCore echarts={echarts} option={option} style={{ height: 190 }} notMerge lazyUpdate />;
+}
+
+function IndicatorCard({ ind, index = 0 }) {
   const b = ind.basis || {};
   const att = b.attainment_pct;
+  const behind = att != null && att < (b.time_progress_pct || 0);
   return (
-    <Card size="small" style={{ marginBottom: 12 }} title={
+    <Card size="small" className="fc-card" style={{ marginBottom: 12, '--stagger-index': index }} title={
       <span>{ind.name} <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
-        {att != null && <Tag style={{ marginLeft: 8 }} color={att >= (b.time_progress_pct || 0) ? 'error' : 'success'}>本季达成 {att}%</Tag>}
+        {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'error' : 'success'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
       </span>
     } extra={<span style={{ fontSize: 11, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>
-        <Col xs={24} lg={14}>
+        <Col xs={24} lg={10}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {ind.horizons.map(h => <HorizonChip key={h.key} h={h} unit={ind.unit} />)}
           </div>
         </Col>
-        <Col xs={24} lg={10}>
-          <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 2 }}>四季度投影</div>
-          {ind.quarter_projection && <QuarterBars proj={ind.quarter_projection} unit={ind.unit} />}
+        <Col xs={24} lg={14}>
+          <QuarterChart ind={ind} />
         </Col>
       </Row>
     </Card>
@@ -83,11 +157,14 @@ function ForecastPage() {
   const [growth, setGrowth] = useState(0);
   const [season, setSeason] = useState(100);
   const [event, setEvent] = useState(0);
+  const firstLoad = useRef(true);
 
-  const buildFactors = useCallback(() => ({ scenario, global_growth: growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
+  // growth=0 时传 null：让后端回退到"历史季度环比"基准；滑杆只在用户主动调整时才覆盖
+  const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
 
   const fetchForecast = useCallback(async () => {
-    setLoading(true);
+    // 首屏用 Spin；因子调整时保留旧数据平滑过渡，避免整页闪烁
+    if (firstLoad.current) setLoading(true);
     try {
       const res = await api.post('/dashboard/forecast', { factors: buildFactors() });
       if (res.code === 0) setData(res.data);
@@ -95,6 +172,7 @@ function ForecastPage() {
       message.error('获取经营预测失败');
     } finally {
       setLoading(false);
+      firstLoad.current = false;
     }
   }, [buildFactors]);
 
@@ -102,6 +180,7 @@ function ForecastPage() {
 
   const primary = useMemo(() => (data?.indicators || []).filter(i => PRIMARY.includes(i.name)), [data]);
   const others = useMemo(() => (data?.indicators || []).filter(i => !PRIMARY.includes(i.name)), [data]);
+  const heroes = useMemo(() => primary.filter(i => i.achievement?.full_year), [primary]);
 
   return (
     <div className="app-page">
@@ -143,16 +222,23 @@ function ForecastPage() {
               <span>· 年度时间进度 {data.year_time_progress_pct}%</span>
             </div>
 
-            {primary.map(ind => <IndicatorCard key={ind.name} ind={ind} />)}
+            {/* 目标达成概率 Hero */}
+            {heroes.length > 0 && (
+              <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+                {heroes.map(ind => <Col xs={24} md={24 / Math.min(heroes.length, 2)} key={ind.name}><AchievementHero ind={ind} /></Col>)}
+              </Row>
+            )}
+
+            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} />)}
 
             {/* 各部门产值预测（分组） */}
             {(data.dept_groups || []).length > 0 && (
               <PanelCard title={<span><ApartmentOutlined style={{ color: COLORS.primary, marginRight: 6 }} />各部门产值预测</span>}
                 subtitle="各部门 KPI 即该组产值（项目滚动进部门 KPI）· 按本年度合计排序" style={{ marginBottom: 12 }}>
                 <Row gutter={[12, 12]}>
-                  {data.dept_groups.map(g => (
+                  {data.dept_groups.map((g, gi) => (
                     <Col xs={24} sm={12} lg={8} key={g.dept_id}>
-                      <div className="surface-card-secondary" style={{ padding: 14, height: '100%' }}>
+                      <div className="surface-card-secondary list-item-enter" style={{ padding: 14, height: '100%', '--stagger-index': gi }}>
                         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: 'var(--text-1)' }}>{g.dept_name}</div>
                         {g.indicators.map(ind => (
                           <div key={ind.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderTop: '1px dashed var(--border-soft)' }}>
@@ -179,7 +265,7 @@ function ForecastPage() {
                 subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ¥${fmt(data.cps_linkage.renewal_daily)}/新签日均 ¥${fmt(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
-                    <div key={h.key} style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
+                    <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
                       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
                       <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>¥{fmt(h.p50)}</div>
                       <ConfBadge level={h.confidence} />
@@ -190,7 +276,7 @@ function ForecastPage() {
             )}
 
             <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-3)' }}>
-              * KPI 为季度快照口径：本季已过 {data.quarter_time_progress_pct}%，置信较高；越靠后的季度越依赖外推与因素假设，请按"情景参考"看待。
+              * KPI 为季度快照口径：本季已过 {data.quarter_time_progress_pct}%，置信较高；越靠后的季度越依赖外推与因素假设，请按"情景参考"看待。达成概率基于预测区间的正态近似，仅供决策参考。
             </div>
           </>
         )}

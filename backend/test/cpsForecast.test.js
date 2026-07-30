@@ -2,7 +2,37 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { _internal } = require('../src/services/cpsForecastService');
-const { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence } = _internal;
+const { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors } = _internal;
+
+test('weekdayFactors 识别周内效应且均值归一', () => {
+  // 4 周数据：周一~周五 100，周六周日 40
+  const series = [];
+  for (let i = 0; i < 28; i++) {
+    const d = new Date(Date.UTC(2026, 5, 1 + i)); // 2026-06-01 是周一
+    const dow = d.getUTCDay();
+    series.push({ date: d.toISOString().slice(0, 10), actual_amount: dow === 0 || dow === 6 ? 40 : 100 });
+  }
+  const f = weekdayFactors(series);
+  assert.ok(f, '样本充足应输出系数');
+  const mean = f.reduce((s, v) => s + v, 0) / 7;
+  assert.ok(Math.abs(mean - 1) < 0.01, '系数均值归一');
+  assert.ok(f[6] < f[1], '周六系数低于周二');
+});
+
+test('weekdayFactors 样本不足回退 null', () => {
+  const series = [{ date: '2026-06-01', actual_amount: 100 }, { date: '2026-06-02', actual_amount: 100 }];
+  assert.equal(weekdayFactors(series), null);
+});
+
+test('projectDay 应用周内系数(无系数时行为不变)', () => {
+  const base = { newsign_daily: 100, renewal_daily: 200, newsign_slope: 0, r2: 0.5 };
+  const sc = normalizeScenario({}, '2026-06-20');
+  const plain = projectDay(1, '2026-06-21', base, sc);
+  assert.equal(plain.baseline, 300, '无 weekday_factors 时不变');
+  const wf = Array(7).fill(1); wf[0] = 0.5; // 周日砍半 (2026-06-21 是周日)
+  const withWf = projectDay(1, '2026-06-21', { ...base, weekday_factors: wf }, sc);
+  assert.equal(withWf.baseline, 150, '周日系数 0.5 → 300×0.5');
+});
 
 test('trimmedMean 去掉极端值后更稳健', () => {
   // 10 个 100 + 一个 100000 离群，截尾均值应接近 100

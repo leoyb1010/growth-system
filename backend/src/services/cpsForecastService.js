@@ -97,6 +97,25 @@ function linearFit(values) {
 function round2(v) { return Number((Number(v) || 0).toFixed(2)); }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+// 周内效应：按周几估计日流水相对系数(均值归一)。样本不足或波动异常时回退 1。
+// 只用于逐日投影的"日内分布"，对整季/整年合计近似中性(系数均值≈1)，主要提升周级曲线贴合度。
+function weekdayFactors(series) {
+  const buckets = Array.from({ length: 7 }, () => []);
+  for (const r of series) {
+    const v = Number(r.actual_amount);
+    if (!Number.isFinite(v) || v < 0) continue;
+    buckets[parseDate(r.date).getUTCDay()].push(v);
+  }
+  const overall = trimmedMean(series.map((r) => r.actual_amount).filter((v) => v >= 0));
+  if (!(overall > 0)) return null;
+  const factors = buckets.map((b) => (b.length >= 3 ? clamp(trimmedMean(b) / overall, 0.5, 1.6) : 1));
+  // 全部回退 1 时视为无效，不输出
+  if (factors.every((f) => f === 1)) return null;
+  // 均值归一，保证长周期合计不被系数整体偏移
+  const mean = factors.reduce((s, f) => s + f, 0) / 7;
+  return factors.map((f) => Number((f / mean).toFixed(4)));
+}
+
 /* ----------------------- 维度过滤（含数据范围） ----------------------- */
 function parseIds(value) {
   if (!value) return [];
@@ -272,14 +291,16 @@ function normalizeScenario(scenario = {}, asOf) {
 // 返回某日的 { baseline, scenario }（净实收）
 // 情景只作用于"目标产品线那部分份额"：share=1 即作用于全部(默认)，share<1 即只动选中的产品线。
 function projectDay(k, dateStr, model, scenario) {
+  // 周内效应：按该日周几微调日流水(系数均值归一，周期合计近似不变)
+  const wf = model.weekday_factors ? model.weekday_factors[parseDate(dateStr).getUTCDay()] : 1;
   // 新签：基准 = 截尾日均 + 阻尼趋势；阻尼累积 (1-φ^k)/(1-φ) 会饱和，防止爆炸。
   // 趋势贡献再封顶 ±35% 日均，避免把 7-14 天短期斜率过度外推成长期幻觉。
   const damped = (1 - DAMP ** k) / (1 - DAMP);
   // 用绝对值,保证 clamp 上下界正确(防新签日均为负时 [-cap,cap] 反转)
   const trendCap = Math.abs(0.35 * model.newsign_daily);
   const trendAdj = clamp(model.newsign_slope * damped, -trendCap, trendCap);
-  const newsignBase = Math.max(0, model.newsign_daily + trendAdj);
-  const renewalBase = model.renewal_daily;
+  const newsignBase = Math.max(0, (model.newsign_daily + trendAdj) * wf);
+  const renewalBase = model.renewal_daily * wf;
 
   const nShare = model.newsign_target_share ?? 1;   // 目标产品线占新签的份额
   const rShare = model.renewal_target_share ?? 1;   // 目标产品线占续费的份额
@@ -324,8 +345,10 @@ function gradeConfidence({ actualShare, projectedDays, dataDays, r2 }) {
 async function getForecast(params = {}) {
   const filters = { channel_ids: params.channel_ids, product_ids: params.product_ids };
 
-  // 锚点日：默认取该维度下最新有数据的日期，否则昨天
-  const yesterday = toDateStr(new Date(Date.now() - MS_DAY));
+  // 锚点日：默认取该维度下最新有数据的日期，否则昨天。
+  // "昨天"用本地日历(与看板/录入口径一致)，避免 UTC 在东八区 0-8 点把日期错移一天。
+  const nowLocal = new Date();
+  const yesterday = normalizeDate(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 1));
   const latestRow = await CpsDailyMetric.findOne({
     where: buildWhere(filters, '1970-01-01', yesterday),
     attributes: [[fn('MAX', col('stat_date')), 'd']],
@@ -355,9 +378,10 @@ async function getForecast(params = {}) {
   const modelSeries = med > 0 ? series.filter((r) => r.actual_amount <= med * 3 && r.actual_amount >= 0) : series;
   const dataDays = modelSeries.length;
 
-  // 取尾部子窗口算基准（稳健截尾均值）
-  const newsign_daily = trimmedMean(modelSeries.slice(-NEWSIGN_WINDOW).map((r) => r.newsign_net));
-  const renewal_daily = trimmedMean(modelSeries.slice(-RENEWAL_WINDOW).map((r) => r.renewal_net));
+  // 取尾部子窗口算基准（稳健截尾均值）。净额可能为负(退款>毛额的异常日)，
+  // 基准只取非负值，避免异常退款日把日均地板拉低。
+  const newsign_daily = trimmedMean(modelSeries.slice(-NEWSIGN_WINDOW).map((r) => Math.max(0, r.newsign_net)));
+  const renewal_daily = trimmedMean(modelSeries.slice(-RENEWAL_WINDOW).map((r) => Math.max(0, r.renewal_net)));
 
   // 趋势：对新签净额拟合（续费当稳），阻尼后纳入投影
   const fit = linearFit(modelSeries.slice(-NEWSIGN_WINDOW).map((r) => r.newsign_net));
@@ -377,6 +401,7 @@ async function getForecast(params = {}) {
     renewal_daily,
     newsign_slope: fit.slope,
     r2: fit.r2,
+    weekday_factors: weekdayFactors(modelSeries),
     newsign_target_share: totalNew > 0 ? clamp(tgtNew / totalNew, 0, 1) : (targetIds.length ? 0 : 1),
     renewal_target_share: totalRen > 0 ? clamp(tgtRen / totalRen, 0, 1) : (targetIds.length ? 0 : 1),
   };
@@ -497,5 +522,5 @@ async function getForecast(params = {}) {
 module.exports = {
   getForecast,
   // 导出纯函数便于单测
-  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence },
+  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors },
 };

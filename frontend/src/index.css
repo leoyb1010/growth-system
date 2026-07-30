@@ -468,6 +468,21 @@ video {
   box-shadow: 0 0 0 2px rgba(59, 90, 251, 0.1) !important;
 }
 
+/* ===== 经营预测页微动效（transform/box-shadow only，reduced-motion 全局降级已覆盖） ===== */
+.fc-chip {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+.fc-chip:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.fc-card {
+  animation: cardEnter var(--duration-normal) var(--ease-default) both;
+  animation-delay: calc(var(--stagger-index, 0) * 60ms);
+}
+
 /* ===== prefers-reduced-motion 降级 ===== */
 @media (prefers-reduced-motion: reduce) {
   *,

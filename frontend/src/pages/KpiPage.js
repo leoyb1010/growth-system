@@ -34,6 +34,25 @@ function KpiPage() {
   const [annualKpis, setAnnualKpis] = useState([]);
   const [annualModalVisible, setAnnualModalVisible] = useState(false);
   const [annualForm] = Form.useForm();
+  // 预测收官微标签：dept_id||indicator_name → { close, confidence }（仅当前季度视图展示）
+  const [forecastMap, setForecastMap] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.post('/dashboard/forecast', { factors: {} })
+      .then((res) => {
+        if (!alive || res.code !== 0) return;
+        const map = {};
+        (res.data?.dept_groups || []).forEach((g) => {
+          (g.indicators || []).forEach((ind) => {
+            map[`${g.dept_id}||${ind.name}`] = { close: ind.current_quarter_close, confidence: ind.confidence };
+          });
+        });
+        setForecastMap(map);
+      })
+      .catch(() => { /* 预测失败静默，不影响指标页主流程 */ });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => { fetchData(); fetchPerformances(); }, [filters]);
 
@@ -415,6 +434,22 @@ function KpiPage() {
                           <span style={{ fontSize: 15, fontWeight: 600, color: cfg.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{Number(item.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
                           <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>{item.unit}</span>
                         </div>
+                        {(() => {
+                          // 预测收官微标签：仅当前季度视图 + 有预测数据（分组预测只覆盖金额类指标）
+                          if (filters.quarter !== currentQuarter || filters.year !== now.getFullYear()) return null;
+                          const fc = forecastMap?.[`${item.dept_id}||${item.indicator_name}`];
+                          if (!fc || !(fc.close > 0)) return null;
+                          const hit = Number(item.target) > 0 ? fc.close >= Number(item.target) : null;
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 4 }}>
+                              <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>预计收官</span>
+                              <span style={{ fontSize: 13, fontWeight: 600, color: hit == null ? '#8c8c8c' : hit ? '#16A34A' : '#F59E0B', whiteSpace: 'nowrap' }}>
+                                {Number(fc.close).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                              </span>
+                              <span style={{ fontSize: 10, color: '#bfbfbf', flexShrink: 0 }}>{item.unit} · P50</span>
+                            </div>
+                          );
+                        })()}
                       </div>
                       {isDeptManager && (
                         <div style={{ marginTop: 10, display: 'flex', gap: 8, borderTop: '1px solid #f5f5f5', paddingTop: 10 }}>

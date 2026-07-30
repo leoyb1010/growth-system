@@ -50,11 +50,15 @@ function normalizeFactors(f = {}) {
 }
 
 function historicalQoQ(perQ, completedQs) {
-  const actuals = completedQs.map((q) => num(perQ[q]?.actual)).filter((a) => a > 0);
-  if (actuals.length < 2) return 0;
+  // 只取"相邻季度"配对求环比：中间缺数的季度(如 Q2 无值)不允许把 Q1→Q3 当作一个环比
   const rates = [];
-  for (let i = 1; i < actuals.length; i++) {
-    if (actuals[i - 1] > 0) rates.push((actuals[i] - actuals[i - 1]) / actuals[i - 1]);
+  for (let i = 1; i < completedQs.length; i++) {
+    const prevIdx = QUARTERS.indexOf(completedQs[i - 1]);
+    const curIdx = QUARTERS.indexOf(completedQs[i]);
+    if (curIdx - prevIdx !== 1) continue;
+    const prev = num(perQ[completedQs[i - 1]]?.actual);
+    const cur = num(perQ[completedQs[i]]?.actual);
+    if (prev > 0 && cur > 0) rates.push((cur - prev) / prev);
   }
   if (!rates.length) return 0;
   const avg = rates.reduce((s, r) => s + r, 0) / rates.length;
@@ -65,6 +69,25 @@ function gradeConf(actualShare, projectedQuarters) {
   if (actualShare >= 0.85) return 'high';
   if (projectedQuarters >= 3 || actualShare < 0.2) return 'low';
   return 'medium';
+}
+
+// 标准正态 CDF（Abramowitz-Stegun 近似，误差 <7.5e-8）
+function normCdf(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp(-z * z / 2);
+  const p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - p : p;
+}
+
+// 达成概率：band 的 p25/p75 视作四分位 → σ = p50·u/0.674；P(X≥target) 正态近似。
+// 返回 { prob_pct, gap }：gap>0 为预计缺口(万元同单位)，gap<0 为预计富余。
+function achieveProb(p50, u, target) {
+  if (!(target > 0)) return null;
+  const sigma = (p50 * u) / 0.674;
+  let prob;
+  if (sigma <= 0) prob = p50 >= target ? 1 : 0;
+  else prob = normCdf((p50 - target) / sigma);
+  return { prob_pct: round2(clamp(prob, 0, 1) * 100), gap: round2(target - p50) };
 }
 
 // 核心：把某指标的 perQ(每季 {target,actual}) 投影成 4 周期 + basis
@@ -81,7 +104,10 @@ function projectIndicator(name, unit, perQ, ctx) {
   let closeQ;
   if (t <= 0 && a <= 0) closeQ = 0;
   else {
-    const runRate = qProgress > 0.02 ? a / qProgress : (a > 0 ? a / 0.02 : t);
+    // 季度极早期(前 ~5%)run-rate = a/进度 会把头几天的偶发值放大几十倍。
+    // 进度地板 0.05 + 权重地板不变，使早期收官以目标为主、run-rate 只做微调。
+    const effProgress = Math.max(qProgress, 0.05);
+    const runRate = a > 0 ? a / effProgress : t;
     const w = clamp(qProgress, 0.1, 1);
     closeQ = w * runRate + (1 - w) * t;
   }
@@ -107,6 +133,8 @@ function projectIndicator(name, unit, perQ, ctx) {
   const futureQs = QUARTERS.filter((q) => getQuarterTimeProgress(q, year, now) < 100).length;
   const cqUnc = clamp((1 - qProgress) * 0.25, 0.02, 0.25);
   const band = (p50, u) => ({ p25: round2(Math.max(0, p50 * (1 - u))), p50: round2(p50), p75: round2(p50 * (1 + u)) });
+  const yearTarget = QUARTERS.reduce((s, q) => s + num(perQ[q]?.target), 0);
+  const yearUnc = clamp(0.05 + futureQs * 0.06, 0.05, 0.4);
 
   return {
     name, unit,
@@ -117,14 +145,23 @@ function projectIndicator(name, unit, perQ, ctx) {
       hist_qoq_pct: round2(histG), applied_growth_pct: round2(baseGrowthPct), completed_quarters: completedQs,
     },
     quarter_projection: QUARTERS.map((q) => ({
-      quarter: q, value: round2(projByQ[q]), is_actual: getQuarterTimeProgress(q, year, now) >= 100, is_current: q === cq,
+      quarter: q, value: round2(projByQ[q]),
+      p25: getQuarterTimeProgress(q, year, now) >= 100 ? null : round2(Math.max(0, num(projByQ[q]) * (1 - (q === cq ? cqUnc : 0.18)))),
+      p75: getQuarterTimeProgress(q, year, now) >= 100 ? null : round2(num(projByQ[q]) * (1 + (q === cq ? cqUnc : 0.18))),
+      target: round2(num(perQ[q]?.target)),
+      is_actual: getQuarterTimeProgress(q, year, now) >= 100, is_current: q === cq,
     })),
     horizons: [
       { key: 'current_quarter', label: '本季度', ...band(closeQ, cqUnc), confidence: gradeConf(qProgress >= 1 ? 1 : qProgress, 1) },
       { key: 'next_quarter', label: '下季度', ...band(nextQ, 0.18), confidence: 'medium' },
       { key: 'half_year', label: '本半年度', ...band(halfTotal, half.includes(cq) ? cqUnc + 0.05 : 0.15), confidence: gradeConf(yearActualShare, futureQs) },
-      { key: 'full_year', label: '本年度', ...band(yearTotal, clamp(0.05 + futureQs * 0.06, 0.05, 0.4)), confidence: gradeConf(yearActualShare, futureQs) },
+      { key: 'full_year', label: '本年度', ...band(yearTotal, yearUnc), confidence: gradeConf(yearActualShare, futureQs) },
     ],
+    // 目标达成概率：本季 vs 本季目标、全年 vs 全年目标(四季目标合计)
+    achievement: {
+      current_quarter: achieveProb(closeQ, cqUnc, t) && { target: round2(t), ...achieveProb(closeQ, cqUnc, t) },
+      full_year: achieveProb(yearTotal, yearUnc, yearTarget) && { target: round2(yearTarget), ...achieveProb(yearTotal, yearUnc, yearTarget) },
+    },
     year_actual_share: round2(yearActualShare),
     _closeQ: closeQ, _yearTotal: yearTotal,
   };
@@ -135,11 +172,16 @@ function emptyPerQ() { return {}; }
 async function getForecast(params = {}) {
   const now = new Date();
   const year = Number(params.year) || now.getFullYear();
-  const cq = currentQuarterOf(now);
+  // year 与 now 解耦：查历史年份时锚到该年 12/31(全部季度已完成)，查未来年份锚到该年 1/1。
+  // 否则会把"今年的当前季度/时间进度"错误套在其他年份的 KPI 上。
+  const anchor = year === now.getFullYear() ? now
+    : year < now.getFullYear() ? new Date(year, 11, 31, 23, 59, 59)
+      : new Date(year, 0, 1);
+  const cq = currentQuarterOf(anchor);
   const cqIdx = QUARTERS.indexOf(cq);
   const factors = normalizeFactors(params.factors);
-  const qProgress = getQuarterTimeProgress(cq, year, now) / 100;
-  const ctx = { now, year, cq, cqIdx, qProgress, factors };
+  const qProgress = getQuarterTimeProgress(cq, year, anchor) / 100;
+  const ctx = { now: anchor, year, cq, cqIdx, qProgress, factors };
 
   const kpiWhere = { year };
   if (params.deptFilter) kpiWhere.dept_id = params.deptFilter;
@@ -216,4 +258,4 @@ async function getForecast(params = {}) {
   };
 }
 
-module.exports = { getForecast, _internal: { normalizeFactors, historicalQoQ, currentQuarterOf, projectIndicator } };
+module.exports = { getForecast, _internal: { normalizeFactors, historicalQoQ, currentQuarterOf, projectIndicator, normCdf, achieveProb } };
