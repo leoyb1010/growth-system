@@ -20,7 +20,11 @@ const cpsForecastService = require('./cpsForecastService');
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
 const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
 // 金额类(产值)指标，用于分组产值预测。只取部门级汇总指标，不含 GMV 拆分行(私域/学习会员等)，避免与「GMV」汇总行重复计入分组产值
-const MONEY_INDICATORS = ['GMV', '净利润'];
+// 参与「分组产值」预测的金额指标。只放彼此不重叠的口径：
+//  - 'GMV'：各部门 GMV 汇总行（拓展组为构成派生、运营组为手工录入）
+//  - '学习会员GMV'：独立业务线，不并入任何部门 GMV 汇总行，故可与 'GMV' 并列而不重复计入
+// 切勿加入已被并进某部门 GMV 的拆分行（如 CPS GMV / 私域（语培）GMV），否则分组产值会重复计算。
+const MONEY_INDICATORS = ['GMV', '净利润', '学习会员GMV'];
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function round2(v) { return Number((Number(v) || 0).toFixed(2)); }

@@ -3,6 +3,7 @@ const moment = require('moment');
 const { Op } = require('sequelize');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
 const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
+const { DEPT_TOTAL_EXTRA_INDICATORS, sumExtraGmvIndicators } = require('../utils/gmvComposition');
 const asoDashboardService = require('./asoDashboardService');
 const cpsDashboardService = require('./cpsDashboardService');
 
@@ -39,8 +40,13 @@ function displayUnit(unit) {
 
 // GMV 拆分行判定：indicator 含 GMV 但不是汇总行「GMV」(如「私域（语培）GMV」「学习会员GMV」)。
 // 铁律：部门级/整体 GMV 聚合只认汇总行 indicator === 'GMV'，拆分行不得重复计入。
+// GMV 拆分行：已被并入某个部门 GMV 汇总行的明细指标（如私域（语培）GMV），单独展示会与汇总重复。
+// 注意：DEPT_TOTAL_EXTRA_INDICATORS（学习会员GMV）是**独立业务线**、不属于任何部门汇总行，
+// 因此不算拆分行——它要作为独立一行展示并单独计入部门总计。
 function isGmvSplitIndicator(ind) {
-  return !!ind && ind !== 'GMV' && String(ind).includes('GMV');
+  if (!ind || ind === 'GMV') return false;
+  if (DEPT_TOTAL_EXTRA_INDICATORS.includes(String(ind))) return false;
+  return String(ind).includes('GMV');
 }
 
 function round(value, digits = 0) {
@@ -910,13 +916,21 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // KPI 分层分组：Row1 部门级 GMV+利润，Row2 各组 GMV，Row3 其他业务指标
   // 仅汇总行「GMV」进入部门GMV合计与各组GMV，拆分行(私域/学习会员等)归入 Row3，避免重复计入
   const gmvKpis = kpiSummary.filter(k => k.indicator === 'GMV');
+  const extraGmvKpis = kpiSummary.filter(k => DEPT_TOTAL_EXTRA_INDICATORS.includes(k.indicator));
   const profitKpis = kpiSummary.filter(k => k.indicator.includes('利润'));
-  // 其它业务指标：排除 GMV 汇总行、利润(推算值不展示)、以及 GMV 拆分行(私域/学习会员，部门口径下并入 GMV)
-  const otherKpis = kpiSummary.filter(k => k.indicator !== 'GMV' && !k.indicator.includes('利润') && !isGmvSplitIndicator(k.indicator));
+  // 其它业务指标：排除 GMV 汇总行、独立 GMV 业务线(已在 Row2 单列)、利润(推算值不展示)、
+  // 以及 GMV 拆分行(私域等，已并入所属部门的 GMV 汇总行)
+  const otherKpis = kpiSummary.filter(k => k.indicator !== 'GMV'
+    && !DEPT_TOTAL_EXTRA_INDICATORS.includes(k.indicator)
+    && !k.indicator.includes('利润')
+    && !isGmvSplitIndicator(k.indicator));
 
   // 计算部门汇总 GMV 和利润
-  const totalGmvTarget = gmvKpis.reduce((s, k) => s + (k.target || 0), 0);
-  const totalGmvActual = gmvKpis.reduce((s, k) => s + (k.actual || 0), 0);
+  // 部门 GMV 总计 = 各部门 GMV 汇总行 + 独立业务线(学习会员GMV)。学习会员不并入任何部门的
+  // GMV 汇总行，若不叠加会整块漏计；kpiSummary 已按数据范围过滤，不会越权计入其它部门。
+  const extraGmv = sumExtraGmvIndicators(kpiSummary);
+  const totalGmvTarget = gmvKpis.reduce((s, k) => s + (k.target || 0), 0) + extraGmv.target;
+  const totalGmvActual = gmvKpis.reduce((s, k) => s + (k.actual || 0), 0) + extraGmv.actual;
   const totalGmvRate = totalGmvTarget > 0 ? Math.round((totalGmvActual / totalGmvTarget) * 100) : 0;
 
   const totalProfitTarget = profitKpis.reduce((s, k) => s + (k.target || 0), 0);
@@ -930,7 +944,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       // 只保留部门 GMV；部门利润是推算值，经营会不展示（去净利润）
       { label: '部门 GMV', rate: totalGmvRate, target: totalGmvTarget, actual: totalGmvActual, unit: '万元', indicator: 'GMV' },
     ].filter(item => item.target > 0 || item.actual > 0),
-    row2: gmvKpis.map(k => ({ label: `${k.dept_name} GMV`, ...k })),
+    // Row2：各部门 GMV + 独立业务线(学习会员GMV 不隶属任何部门，直接用指标名作标签)
+    row2: gmvKpis.map(k => ({ label: `${k.dept_name} GMV`, ...k }))
+      .concat(extraGmvKpis.map(k => ({ label: k.indicator, ...k }))),
     row3: otherKpis.map(k => ({ label: `${k.dept_name} · ${k.indicator}`, ...k })),
   };
 
