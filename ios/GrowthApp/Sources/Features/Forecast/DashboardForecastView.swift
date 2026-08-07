@@ -77,6 +77,13 @@ struct DashboardForecastView: View {
                             .staggerIn(idx)
                     }
                 }
+                // 达标路径(v1.37.0):只列有全年缺口的指标,"要达标需要什么"
+                let gapInds = (f.indicators ?? []).filter { ($0.path_to_target?.gap ?? 0) > 0 }
+                if !gapInds.isEmpty { PathToTargetCard(indicators: gapInds) }
+
+                // AI 经营诊断(v1.37.0)
+                Gated([.aiUse]) { DiagnosisCard(vm: vm) }
+
                 ForEach(Array((f.indicators ?? []).enumerated()), id: \.element.id) { idx, ind in
                     IndicatorCardView(ind: ind).staggerIn(idx)
                 }
@@ -175,6 +182,126 @@ struct DashboardForecastView: View {
     }
 }
 
+/// 达标路径卡（v1.37.0）：全年目标 − 预计收官 = 缺口,及补缺所需力度
+private struct PathToTargetCard: View {
+    let indicators: [DashIndicator]
+
+    private func wan(_ v: Double) -> String {
+        abs(v) >= 10000 ? String(format: "%.1f亿", v / 10000) : "\(Int(v))万"
+    }
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(text: "达标路径 · 要达标需要什么")
+                ForEach(indicators) { ind in
+                    if let p = ind.path_to_target {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text(ind.name ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                                Text("缺口 \(wan(p.gap))").font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                    .background(Theme.danger.opacity(0.14)).foregroundStyle(Theme.danger).clipShape(Capsule())
+                                Spacer()
+                                Text("目标 \(wan(p.year_target)) / 预计 \(wan(p.projected_total))")
+                                    .font(.caption2).foregroundStyle(Theme.textTertiary)
+                            }
+                            if let req = p.required_qoq_pct {
+                                Text("📈 剩余季度环比需达 \(String(format: "%.1f", req))%（当前外推 \(String(format: "%.1f", p.applied_qoq_pct ?? 0))%）")
+                                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                            }
+                            if let need = p.required_current_quarter {
+                                Text("🎯 已是 Q4：本季还需完成 \(wan(need))").font(.caption).foregroundStyle(Theme.textSecondary)
+                            }
+                            if let daily = p.required_daily_uplift, daily > 0 {
+                                Text("💰 折合日均增量 ¥\(Fmt.money(daily))/日（剩余 \(p.days_left ?? 0) 天）")
+                                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                            }
+                            if let lines = p.line_contributions, !lines.isEmpty {
+                                Text("🧩 " + lines.compactMap { l in l.name.map { "\($0) 补 \(wan(l.needed_extra))" } }.joined(separator: "、"))
+                                    .font(.caption2).foregroundStyle(Theme.textTertiary)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.bgLayout)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// AI 经营诊断卡（v1.37.0）：按需触发,结论+归因+行动建议
+private struct DiagnosisCard: View {
+    @ObservedObject var vm: DashForecastVM
+    @State private var diagnosis: ForecastDiagnosis?
+    @State private var loading = false
+    @State private var errorText: String?
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SectionTitle(text: "AI 经营诊断")
+                    Spacer()
+                    Button {
+                        Task { await run() }
+                    } label: {
+                        if loading { ProgressView().controlSize(.small) }
+                        else { Text(diagnosis == nil ? "开始诊断" : "重新诊断").font(.caption.weight(.semibold)) }
+                    }
+                    .buttonStyle(.bordered).tint(Theme.primary)
+                    .disabled(loading)
+                }
+                if let e = errorText {
+                    Text(e).font(.caption).foregroundStyle(Theme.danger)
+                } else if let d = diagnosis {
+                    if let c = d.conclusion {
+                        Text(c).font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                    }
+                    if let causes = d.causes, !causes.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("归因").font(.caption2.weight(.bold)).foregroundStyle(Theme.textSecondary)
+                            ForEach(causes, id: \.self) { Text("· \($0)").font(.caption2).foregroundStyle(Theme.textSecondary) }
+                        }
+                    }
+                    if let actions = d.actions, !actions.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("行动建议").font(.caption2.weight(.bold)).foregroundStyle(Theme.textSecondary)
+                            ForEach(actions) { a in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.title ?? "—").font(.caption.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                                    if let desc = a.description, !desc.isEmpty {
+                                        Text(desc).font(.caption2).foregroundStyle(Theme.textSecondary)
+                                    }
+                                }
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Theme.bgLayout)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                    Text(d.generated_by == "ai" ? "AI 生成 · 已结合实时预测/告警/达标路径" : "规则诊断（AI 暂不可用）")
+                        .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                } else {
+                    Text("点击「开始诊断」,AI 将结合预测、告警与达标路径给出行动建议")
+                        .font(.caption2).foregroundStyle(Theme.textTertiary)
+                }
+            }
+        }
+    }
+
+    private func run() async {
+        loading = true; errorText = nil
+        do { diagnosis = try await API.forecastDiagnosis(vm.factors()) }
+        catch let err { errorText = err.userFacingMessage }
+        loading = false
+    }
+}
+
 private struct IndicatorCardView: View {
     let ind: DashIndicator
     private func conf(_ c: String?) -> (String, Color) {
@@ -195,6 +322,16 @@ private struct IndicatorCardView: View {
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background((att >= (ind.basis?.time_progress_pct ?? 0) ? Theme.success : Theme.warning).opacity(0.14))
                             .foregroundStyle(att >= (ind.basis?.time_progress_pct ?? 0) ? Theme.success : Theme.warning).clipShape(Capsule())
+                    }
+                    if ind.basis?.applied_model == "cps_daily" {
+                        Text("日流速").font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Theme.teal.opacity(0.14)).foregroundStyle(Theme.teal).clipShape(Capsule())
+                    }
+                    if ind.basis?.season_source == "prev_year_actual" {
+                        Text("季节校准").font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Theme.primary.opacity(0.12)).foregroundStyle(Theme.primary).clipShape(Capsule())
                     }
                     Spacer()
                     if let b = ind.basis {

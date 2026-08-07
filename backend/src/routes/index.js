@@ -34,6 +34,7 @@ const aiRoutes = require('../ai/routes/aiRoutes');
 const agentRoutes = require('./agentRoutes');
 const cpsAiController = require('../ai/controllers/cpsAiController');
 const asoAiController = require('../ai/controllers/asoAiController');
+const forecastAiController = require('../ai/controllers/forecastAiController');
 const fileRoutes = require('./fileRoutes');
 const asoController = require('../controllers/asoController');
 const asoAdminController = require('../controllers/asoAdminController');
@@ -247,6 +248,8 @@ router.post('/cps/alerts/:id/ack', ...auth, requirePermission('cps.write'), appl
 router.post('/cps/ai/daily-insight', ...auth, requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.dailyInsight);
 router.post('/cps/ai/period-analysis', ...auth, requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.periodAnalysis);
 router.post('/cps/ai/forecast-insight', ...auth, requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.forecastInsight);
+// 经营预测 AI 诊断(二期):结论+归因+可落地行动(可 materialize 成行动项);dashboard 数据范围收窄
+router.post('/ai/forecast-diagnosis', ...auth, requirePermission('ai.use'), applyDataScope('dashboard'), forecastAiController.forecastDiagnosis);
 
 // 设备推送（APNs）：登录用户注册/注销自己的设备 token；test 仅给自己发
 router.post('/push/devices', ...auth, pushController.registerDevice);
@@ -266,6 +269,7 @@ router.put('/me/notification-preference', ...auth, notificationController.update
 router.get('/forecast/alerts', ...auth, requirePermission('dashboard.read'), forecastAlertController.getAlerts);
 router.post('/forecast/alerts/:id/ack', ...auth, requirePermission('dashboard.read'), forecastAlertController.ackAlert);
 router.get('/forecast/snapshots', ...auth, requirePermission('dashboard.read'), forecastAlertController.getSnapshots);
+router.get('/forecast/accuracy', ...auth, requirePermission('dashboard.read'), forecastAlertController.getAccuracy);
 // 规则管理与手动触发：仅管理员
 router.get('/forecast/alert-rules', ...auth, requireAdmin, forecastAlertController.getRules);
 router.post('/forecast/alert-rules', ...auth, requireAdmin, forecastAlertController.upsertRule);

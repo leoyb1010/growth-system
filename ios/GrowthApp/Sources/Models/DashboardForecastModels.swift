@@ -117,9 +117,11 @@ struct DashIndicator: Decodable, Identifiable {
     let horizons: [DashHorizon]?
     let quarter_projection: [DashQuarterPoint]?
     let achievement: DashAchievement?
+    /// 达标路径反解（v1.37.0：有全年目标的正向指标才有）
+    let path_to_target: DashPathToTarget?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection, achievement }
+    enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection, achievement, path_to_target }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try? c.decode(String.self, forKey: .name)
@@ -128,7 +130,103 @@ struct DashIndicator: Decodable, Identifiable {
         horizons = try? c.decode([DashHorizon].self, forKey: .horizons)
         quarter_projection = try? c.decode([DashQuarterPoint].self, forKey: .quarter_projection)
         achievement = try? c.decode(DashAchievement.self, forKey: .achievement)
+        path_to_target = try? c.decode(DashPathToTarget.self, forKey: .path_to_target)
         id = name ?? UUID().uuidString
+    }
+}
+
+/// 达标路径（v1.37.0）：反解"要达标需要什么"。gap>0 才有展示价值。
+struct DashPathToTarget: Decodable {
+    var year_target: Double
+    var projected_total: Double
+    var gap: Double
+    let required_qoq_pct: Double?
+    let applied_qoq_pct: Double?
+    let required_current_quarter: Double?
+    let required_daily_uplift: Double?
+    let cps_daily_uplift_ref: Double?
+    let days_left: Int?
+    let model: String?
+    let needed_quarters: [DashNeededQuarter]?
+    let line_contributions: [DashLineContribution]?
+    enum CodingKeys: String, CodingKey {
+        case year_target, projected_total, gap, required_qoq_pct, applied_qoq_pct,
+             required_current_quarter, required_daily_uplift, cps_daily_uplift_ref,
+             days_left, model, needed_quarters, line_contributions
+    }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        year_target = c.decodeFlexDouble(.year_target)
+        projected_total = c.decodeFlexDouble(.projected_total)
+        gap = c.decodeFlexDouble(.gap)
+        required_qoq_pct = c.decodeFlexDoubleOptional(.required_qoq_pct)
+        applied_qoq_pct = c.decodeFlexDoubleOptional(.applied_qoq_pct)
+        required_current_quarter = c.decodeFlexDoubleOptional(.required_current_quarter)
+        required_daily_uplift = c.decodeFlexDoubleOptional(.required_daily_uplift)
+        cps_daily_uplift_ref = c.decodeFlexDoubleOptional(.cps_daily_uplift_ref)
+        days_left = try? c.decode(Int.self, forKey: .days_left)
+        model = try? c.decode(String.self, forKey: .model)
+        needed_quarters = try? c.decode([DashNeededQuarter].self, forKey: .needed_quarters)
+        line_contributions = try? c.decode([DashLineContribution].self, forKey: .line_contributions)
+    }
+}
+
+struct DashNeededQuarter: Decodable, Identifiable {
+    let quarter: String?
+    var value: Double
+    let id: String
+    enum CodingKeys: String, CodingKey { case quarter, value }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        quarter = try? c.decode(String.self, forKey: .quarter)
+        value = c.decodeFlexDouble(.value)
+        id = quarter ?? UUID().uuidString
+    }
+}
+
+struct DashLineContribution: Decodable, Identifiable {
+    let name: String?
+    var share_pct: Double
+    var needed_extra: Double
+    let id: String
+    enum CodingKeys: String, CodingKey { case name, share_pct, needed_extra }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        name = try? c.decode(String.self, forKey: .name)
+        share_pct = c.decodeFlexDouble(.share_pct)
+        needed_extra = c.decodeFlexDouble(.needed_extra)
+        id = name ?? UUID().uuidString
+    }
+}
+
+// AI 经营诊断（接 POST /ai/forecast-diagnosis）
+struct ForecastDiagnosis: Decodable {
+    let conclusion: String?
+    let causes: [String]?
+    let actions: [DiagnosisAction]?
+    let generated_by: String?
+    enum CodingKeys: String, CodingKey { case conclusion, causes, actions, generated_by }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        conclusion = try? c.decode(String.self, forKey: .conclusion)
+        causes = try? c.decode([String].self, forKey: .causes)
+        actions = try? c.decode([DiagnosisAction].self, forKey: .actions)
+        generated_by = try? c.decode(String.self, forKey: .generated_by)
+    }
+}
+
+struct DiagnosisAction: Decodable, Identifiable {
+    let title: String?
+    let description: String?
+    let priority: String?
+    let id: String
+    enum CodingKeys: String, CodingKey { case title, description, priority }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        title = try? c.decode(String.self, forKey: .title)
+        description = try? c.decode(String.self, forKey: .description)
+        priority = try? c.decode(String.self, forKey: .priority)
+        id = title ?? UUID().uuidString
     }
 }
 
@@ -138,7 +236,11 @@ struct DashBasis: Decodable {
     var applied_growth_pct: Double
     var time_progress_pct: Double
     let attainment_pct: Double?
-    enum CodingKeys: String, CodingKey { case current_actual, current_target, applied_growth_pct, time_progress_pct, attainment_pct }
+    /// v1.37.0:qoq(默认) / cps_daily(日流速模型覆盖)
+    let applied_model: String?
+    /// v1.37.0:none / prev_year_actual(上年同季推导季节系数)
+    let season_source: String?
+    enum CodingKeys: String, CodingKey { case current_actual, current_target, applied_growth_pct, time_progress_pct, attainment_pct, applied_model, season_source }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         current_actual = c.decodeFlexDouble(.current_actual)
@@ -146,6 +248,8 @@ struct DashBasis: Decodable {
         applied_growth_pct = c.decodeFlexDouble(.applied_growth_pct)
         time_progress_pct = c.decodeFlexDouble(.time_progress_pct)
         attainment_pct = try? c.decode(Double.self, forKey: .attainment_pct)
+        applied_model = try? c.decode(String.self, forKey: .applied_model)
+        season_source = try? c.decode(String.self, forKey: .season_source)
     }
 }
 

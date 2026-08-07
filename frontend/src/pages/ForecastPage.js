@@ -11,6 +11,7 @@ import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import ForecastAlertBanner from '../components/ForecastAlertPanel';
+import { PathToTargetPanel, AiDiagnosisCard, ModelBadges } from '../components/ForecastInsightPanel';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -150,6 +151,7 @@ function IndicatorCard({ ind, index = 0, wow }) {
       <span>{ind.name} <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
         {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'error' : 'success'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
         <WowTag wow={wow} />
+        <ModelBadges ind={ind} />
       </span>
     } extra={<span style={{ fontSize: 11, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>
@@ -278,6 +280,10 @@ function ForecastPage() {
                 {heroes.map(ind => <Col xs={24} md={24 / Math.min(heroes.length, 2)} key={ind.name}><AchievementHero ind={ind} /></Col>)}
               </Row>
             )}
+
+            {/* 达标路径(反解) + AI 诊断 */}
+            <PathToTargetPanel indicators={data.indicators} />
+            <AiDiagnosisCard factors={buildFactors()} />
 
             {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} wow={wowMap[ind.name]} />)}
 

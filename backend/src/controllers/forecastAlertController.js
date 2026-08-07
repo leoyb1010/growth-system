@@ -112,6 +112,27 @@ async function sendDigestNow(req, res) {
   } catch (err) { return error(res, err.message || '发送周报失败'); }
 }
 
+/** GET /forecast/accuracy?indicator=&scope_type=&scope_id=&year= 预测准确率回测(MAPE) */
+async function getAccuracy(req, res) {
+  try {
+    const { indicator, scope_type, scope_id, year } = req.query || {};
+    if (!indicator) return error(res, 'indicator 必填', 400, 400);
+    const params = { indicator: String(indicator), year: Number(year) || new Date().getFullYear() };
+    if (isAdmin(req)) {
+      params.scope_type = scope_type ? String(scope_type) : 'company';
+      params.scope_id = Number(scope_id) || 0;
+    } else if (req.user?.dept_id) {
+      // 部门用户固定收窄到本部门(防越权探测公司级回测)
+      params.scope_type = 'dept';
+      params.scope_id = req.user.dept_id;
+    } else {
+      return success(res, { quarters: [], overall_mape_pct: null, samples: 0 });
+    }
+    const { getAccuracy: run } = require('../services/forecastAccuracyService');
+    return success(res, await run(params));
+  } catch (err) { return error(res, err.message || '获取预测准确率失败'); }
+}
+
 /* ---------------- 快照 ---------------- */
 /** GET /forecast/snapshots?indicator=&scope_type=&scope_id=&days=30 历史快照（趋势/较上周） */
 async function getSnapshots(req, res) {
@@ -143,4 +164,4 @@ async function getSnapshots(req, res) {
   } catch (err) { return error(res, err.message || '获取预测快照失败'); }
 }
 
-module.exports = { getRules, upsertRule, deleteRule, getAlerts, ackAlert, checkNow, sendDigestNow, getSnapshots };
+module.exports = { getRules, upsertRule, deleteRule, getAlerts, ackAlert, checkNow, sendDigestNow, getSnapshots, getAccuracy };

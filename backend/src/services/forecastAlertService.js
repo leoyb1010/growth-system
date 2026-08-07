@@ -18,10 +18,12 @@ const { todayString } = require('../utils/businessDate');
 
 const LEVEL_RANK = { info: 0, warning: 1, critical: 2 };
 
-// 反向指标（越低越好）：达成概率/下修/缺口模型都按「越高越好」近似，
-// 对这类指标必然产生方向相反的误报（上线首日客诉率即误报 2 条），整行跳过告警评估。
-// 反向指标的正式支持（方向感知的达成概率）排在二期。
-const INVERSE_INDICATORS = ['客诉率'];
+// 反向指标（越低越好）清单来自预测引擎的方向配置（单一事实源）。
+// 二期起达成概率已方向感知（P(X≤target)），prob_year 告警对反向指标恢复有效；
+// 但 p50 下修/缺口扩大的"恶化方向"语义相反（下修=改善），趋势类指标仍跳过。
+const { INDICATOR_DIRECTIONS } = require('./dashboardForecastService');
+const INVERSE_INDICATORS = Object.keys(INDICATOR_DIRECTIONS).filter((k) => INDICATOR_DIRECTIONS[k] === 'lower_better');
+const TREND_METRICS = ['p50_year_drop_pct', 'gap_widen_pct'];
 
 const DEFAULT_RULES = [
   { code: 'FC_PROB_YEAR_CRIT', name: '全年达成概率告急', metric: 'prob_year', operator: '<=', threshold_value: 40, level: 'critical', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 40%，需要立即干预' },
@@ -245,8 +247,7 @@ async function evaluateForDate(date) {
 
   const events = [];
   for (const snap of snaps) {
-    // 反向指标不参与告警评估（模型方向不适用，必误报）
-    if (INVERSE_INDICATORS.includes(snap.indicator)) continue;
+    const isInverse = INVERSE_INDICATORS.includes(snap.indicator);
     // 7 日前同位快照（惰性加载，一个行最多查一次）
     let prev; let prevLoaded = false;
     const loadPrev = async () => {
@@ -258,6 +259,8 @@ async function evaluateForDate(date) {
     };
 
     for (const [metric, metricRules] of byMetric) {
+      // 反向指标：prob_year 已方向感知可用;下修/缺口扩大方向相反,跳过
+      if (isInverse && TREND_METRICS.includes(metric)) continue;
       const needsPrev = metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct' || metric === 'cps_renewal_drop_pct';
       const m = computeMetric(metric, snap, needsPrev ? await loadPrev() : null);
       if (!m) continue;

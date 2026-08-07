@@ -29,6 +29,10 @@ enum API {
     static func dashboardForecast(_ factors: DashFactors) async throws -> DashForecast {
         try await APIClient.shared.request("/dashboard/forecast", method: "POST", body: DashForecastBody(factors: factors), as: DashForecast.self)
     }
+    /// AI 经营诊断（v1.37.0：结论+归因+行动建议,AI 不可用时后端回退规则诊断）
+    static func forecastDiagnosis(_ factors: DashFactors) async throws -> ForecastDiagnosis {
+        try await APIClient.shared.request("/ai/forecast-diagnosis", method: "POST", body: DashForecastBody(factors: factors), as: ForecastDiagnosis.self)
+    }
     /// 每日提醒（按当前用户归属）
     static func dailyReminders() async throws -> DailyReminders {
         try await APIClient.shared.request("/me/daily-reminders", as: DailyReminders.self)

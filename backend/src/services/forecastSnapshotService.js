@@ -9,7 +9,9 @@ const dashboardForecastService = require('./dashboardForecastService');
 const cpsForecastService = require('./cpsForecastService');
 const { todayString } = require('../utils/businessDate');
 
-const MODEL_VERSION = 'v1';
+// v2(1.37.0):季节因子/CPS 日模型覆盖/方向感知概率上线,预测口径变化。
+// 版本号变更让告警的 7 日对比自动跳过跨版本快照,防止把模型升级误报成"预测下修"。
+const MODEL_VERSION = 'v2';
 // CPS 快照的指标名（快照/告警/前端共用，勿随意改，改了历史对比会断档）
 const CPS_INDICATOR = 'CPS实收';
 
