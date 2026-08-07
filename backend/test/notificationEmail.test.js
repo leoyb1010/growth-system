@@ -7,9 +7,38 @@ const assert = require('node:assert/strict');
 const emailService = require('../src/services/emailService');
 const { _internal: notifInternal } = require('../src/services/notificationService');
 
-test('emailService 未配置 SMTP 时 isConfigured=false', () => {
-  // 测试环境不应配置 SMTP;若本机 env 里真配了,跳过该断言避免误报
-  if (!process.env.SMTP_HOST) assert.equal(emailService.isConfigured(), false);
+test('emailService 未配置任何提供方时 isConfigured=false', () => {
+  // 测试环境不应配置邮件凭证;若本机 env 里真配了,跳过该断言避免误报
+  if (!process.env.SMTP_HOST && !process.env.CLAW_MAIL_APIKEY) {
+    assert.equal(emailService.isConfigured(), false);
+    assert.equal(emailService.provider(), null);
+  }
+});
+
+test('提供方选择:claw 优先于 SMTP', () => {
+  const path = require.resolve('../src/services/emailService');
+  const saved = { CLAW_MAIL_APIKEY: process.env.CLAW_MAIL_APIKEY, CLAW_MAIL_USER: process.env.CLAW_MAIL_USER, SMTP_HOST: process.env.SMTP_HOST, SMTP_USER: process.env.SMTP_USER, SMTP_PASS: process.env.SMTP_PASS };
+  try {
+    process.env.CLAW_MAIL_APIKEY = 'ck_test_x';
+    process.env.CLAW_MAIL_USER = 'bot@claw.163.com';
+    process.env.SMTP_HOST = 'smtp.example.com';
+    process.env.SMTP_USER = 'u';
+    process.env.SMTP_PASS = 'p';
+    delete require.cache[path];
+    const svc = require(path);
+    assert.equal(svc.provider(), 'claw', '两者都配置时 claw 优先');
+    assert.equal(svc.isConfigured(), true);
+
+    delete process.env.CLAW_MAIL_APIKEY;
+    delete process.env.CLAW_MAIL_USER;
+    delete require.cache[path];
+    const svc2 = require(path);
+    assert.equal(svc2.provider(), 'smtp', '仅 SMTP 时回退 smtp');
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    delete require.cache[path];
+    require(path); // 恢复模块缓存为真实 env 状态,避免影响后续测试
+  }
 });
 
 test('emailService.sendMail 无收件人直接空跑,不触库不报错', async () => {

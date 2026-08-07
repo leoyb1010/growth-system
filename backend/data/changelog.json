@@ -1,6 +1,15 @@
 {
-  "latestVersion": "1.36.1",
+  "latestVersion": "1.36.2",
   "releases": [
+    {
+      "version": "1.36.2",
+      "date": "2026-08-08",
+      "title": "邮件通道接入 Claw 智能体邮箱 API,POPO 凭证生效",
+      "changes": [
+        { "type": "feature", "module": "通知中枢", "desc": "邮件发送支持双提供方:Claw 智能体邮箱 API(HTTPS,官方 SDK,适配 WS 型账号)优先,通用 SMTP 兜底;实弹发信验证通过,预测告警与周一经营预测周报的邮件通道正式可用" },
+        { "type": "improve", "module": "通知中枢", "desc": "POPO 机器人凭证已在生产配置并验证(token 获取成功);用户在「通知偏好」或由管理员补录邮箱后即可接收 POPO 私聊与邮件通知" }
+      ]
+    },
     {
       "version": "1.36.1",
       "date": "2026-08-07",

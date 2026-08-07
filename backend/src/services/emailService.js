@@ -1,5 +1,5 @@
 /**
- * 邮件服务（通用 SMTP，nodemailer）
+ * 邮件服务（双提供方：Claw 智能体邮箱 API / 通用 SMTP）
  * ------------------------------------------------------------------
  * 设计（与 apnsService 同模式）：
  *  - 凭证全部走环境变量，各机 .env 自维护，代码不内置任何密钥。
@@ -7,13 +7,14 @@
  *    绝不影响调用方主流程。
  *  - 发送 best-effort：失败只落日志与 EmailLog，不抛出。
  *
- * 需要的环境变量：
- *  SMTP_HOST     SMTP 服务器（如 smtp.exmail.qq.com）
- *  SMTP_PORT     端口（465=SSL / 587=STARTTLS，默认 465）
- *  SMTP_SECURE   'true'|'false'，默认按端口 465 推断
- *  SMTP_USER     登录账号
- *  SMTP_PASS     登录密码/授权码
- *  MAIL_FROM     发件人（默认取 SMTP_USER），如 "增长系统 <ops@example.com>"
+ * 提供方选择（claw 优先）：
+ *  1) Claw（网易智能体邮箱 @clawemail/node-sdk，HTTPS API，只连 claw.163.com；
+ *     WS 型账号无 SMTP 授权码，只能走此 API。SDK 已做供应链审查：仅 axios/form-data 依赖）
+ *     CLAW_MAIL_APIKEY  ck_live_... API Key
+ *     CLAW_MAIL_USER    发信账号，如 bot@claw.163.com
+ *  2) SMTP（nodemailer，任意支持授权码的邮箱）
+ *     SMTP_HOST / SMTP_PORT（465=SSL，默认）/ SMTP_SECURE / SMTP_USER / SMTP_PASS
+ *     MAIL_FROM 发件人（默认取 SMTP_USER）
  */
 const { EmailLog } = require('../models');
 
@@ -26,12 +27,38 @@ const CFG = {
   user: process.env.SMTP_USER || '',
   pass: process.env.SMTP_PASS || '',
   from: process.env.MAIL_FROM || process.env.SMTP_USER || '',
+  clawApiKey: process.env.CLAW_MAIL_APIKEY || '',
+  clawUser: process.env.CLAW_MAIL_USER || '',
 };
 
 let transporter = null;
+let clawClient = null;
 
-function isConfigured() {
+function clawConfigured() {
+  return !!(CFG.clawApiKey && CFG.clawUser);
+}
+function smtpConfigured() {
   return !!(CFG.host && CFG.user && CFG.pass);
+}
+function isConfigured() {
+  return clawConfigured() || smtpConfigured();
+}
+// 当前生效的提供方（供测试与状态排查）
+function provider() {
+  return clawConfigured() ? 'claw' : smtpConfigured() ? 'smtp' : null;
+}
+
+function getClawClient() {
+  if (clawClient) return clawClient;
+  // 延迟 require：未配置 claw 的环境不加载 SDK
+  const { MailClient } = require('@clawemail/node-sdk');
+  clawClient = new MailClient({
+    apiKey: CFG.clawApiKey,
+    user: CFG.clawUser,
+    timeout: 15000,
+    logger: null, // 只用 HTTP 发信，不开 WS 日志
+  });
+  return clawClient;
 }
 
 function getTransporter() {
@@ -71,22 +98,32 @@ async function sendMail({ to, subject, html, text, template }) {
   if (!toList.length) return { ok: false, skipped: true };
   const toStr = toList.join(', ');
   if (!isConfigured()) {
-    await logEmail(toStr, subject, template, 'skipped', 'SMTP 未配置');
+    await logEmail(toStr, subject, template, 'skipped', '邮件提供方未配置(claw/SMTP 均缺凭证)');
     return { ok: false, skipped: true };
   }
   try {
-    await getTransporter().sendMail({
-      from: CFG.from,
-      to: toStr,
-      subject,
-      html: html || undefined,
-      text: text || (html ? undefined : ''),
-    });
-    await logEmail(toStr, subject, template, 'sent', null);
+    if (clawConfigured()) {
+      // Claw HTTPS API：from 恒为 CLAW_MAIL_USER 账号自身
+      await getClawClient().mail.send({
+        to: toList,
+        subject,
+        body: html || text || '',
+        html: !!html,
+      });
+    } else {
+      await getTransporter().sendMail({
+        from: CFG.from,
+        to: toStr,
+        subject,
+        html: html || undefined,
+        text: text || (html ? undefined : ''),
+      });
+    }
+    await logEmail(toStr, subject, `${provider()}:${template || ''}`, 'sent', null);
     return { ok: true };
   } catch (err) {
     console.error('[邮件] 发送失败(已忽略):', err.message);
-    await logEmail(toStr, subject, template, 'failed', err.message);
+    await logEmail(toStr, subject, `${provider()}:${template || ''}`, 'failed', err.message);
     return { ok: false, error: err.message };
   }
 }
@@ -122,4 +159,4 @@ function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], 
   </div>`;
 }
 
-module.exports = { isConfigured, sendMail, renderBasicEmail, _config: CFG };
+module.exports = { isConfigured, provider, sendMail, renderBasicEmail, _config: CFG };
