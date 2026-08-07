@@ -75,6 +75,8 @@ struct ProfileView: View {
         CardView {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "业务模块")
+                NavigationLink { NotificationInboxView() } label: { row("通知中心", "bell.badge.fill", Theme.warning) }
+                Divider()
                 Gated([.monthlyTaskRead, .achievementRead]) {
                     NavigationLink { MonthlyAchievementView() } label: { row("沉淀（月度 / 成果）", "tray.full.fill", Theme.purple) }
                     Divider()

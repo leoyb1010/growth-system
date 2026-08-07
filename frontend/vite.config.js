@@ -32,7 +32,8 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:58931',
+        // 默认打本机生产端口；联调隔离后端时用 VITE_PROXY_TARGET 覆盖（仅 dev server 生效）
+        target: process.env.VITE_PROXY_TARGET || 'http://localhost:58931',
         changeOrigin: true,
       },
     },

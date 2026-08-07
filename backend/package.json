@@ -1,6 +1,6 @@
 {
   "name": "growth-system-backend",
-  "version": "1.35.0",
+  "version": "1.36.0",
   "description": "增长组业务管理系统后端",
   "main": "src/app.js",
   "scripts": {
@@ -23,6 +23,7 @@
     "moment": "^2.29.4",
     "multer": "^1.4.5-lts.1",
     "node-cron": "^3.0.3",
+    "nodemailer": "^6.9.13",
     "pg": "^8.11.3",
     "pg-hstore": "^2.3.4",
     "puppeteer": "^24.43.0",

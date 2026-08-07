@@ -3,7 +3,7 @@ const moment = require('moment');
 const { Op } = require('sequelize');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
 const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
-const { DEPT_TOTAL_EXTRA_INDICATORS, sumExtraGmvIndicators } = require('../utils/gmvComposition');
+const { DEPT_TOTAL_EXTRA_INDICATORS, sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
 const asoDashboardService = require('./asoDashboardService');
 const cpsDashboardService = require('./cpsDashboardService');
 
@@ -117,11 +117,18 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
   }
   departments.sort((a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99));
 
-  const totalActual = departments.reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0);
-  const totalTarget = departments.reduce((s, d) => s + (d.gmv ? d.gmv.target : 0), 0);
+  // 部门 GMV 合计（2026-08-07 目标公式）= 拓展组 GMV + 学习会员GMV：
+  // 运营组移出合计（目标与实际同口径），各部门明细 departments 仍完整展示；
+  // 学习会员GMV 是独立业务线（在上面的 rollup 里落在 others），此处从原始行单独叠加进合计。
+  const inTotal = departments.filter((d) => isDeptInGmvTotal(d.dept_id));
+  const extraCur = sumExtraGmvIndicators(kpiSummary);
+  const extraPrev = sumExtraGmvIndicators(prevKpiSummary);
+  const totalActual = inTotal.reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0) + extraCur.actual;
+  const totalTarget = inTotal.reduce((s, d) => s + (d.gmv ? d.gmv.target : 0), 0) + extraCur.target;
   const prevVals = [...prev.values()];
-  const prevTotalActual = prevVals.reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0);
-  const hasPrev = prevVals.some((d) => d.gmv);
+  const prevTotalActual = prevVals.filter((d) => isDeptInGmvTotal(d.dept_id))
+    .reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0) + extraPrev.actual;
+  const hasPrev = prevVals.some((d) => d.gmv) || extraPrev.actual > 0 || extraPrev.target > 0;
 
   return {
     time_progress: timeProgress,
@@ -533,9 +540,20 @@ async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
     return { dept_id: d.dept_id, dept_name: d.dept_name, gmv_inc: d.gmv_inc, gmv_inc_mom: prev ? round(d.gmv_inc - prev.gmv_inc, 1) : null };
   }).sort((a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99));
 
-  const totalInc = round(departments.reduce((s, d) => s + (d.gmv_inc || 0), 0), 1);
-  const totalIncMom = (lastDept && departments.every(d => d.gmv_inc_mom != null))
-    ? round(departments.reduce((s, d) => s + (d.gmv_inc_mom || 0), 0), 1) : null;
+  // 合计（2026-08-07 目标公式）= 拓展组 GMV 增量 + 学习会员GMV 增量。
+  // 运营组增量不进合计（departments 明细仍完整展示）；学习会员是独立业务线，
+  // 不在 deptGmvIncrements（只认汇总行 GMV）里，需从增量 Map 单独叠加。
+  const extraIncOf = (map) => {
+    if (!map) return 0;
+    let s = 0;
+    for (const v of map.values()) if (DEPT_TOTAL_EXTRA_INDICATORS.includes(v.indicator)) s += v.inc;
+    return s;
+  };
+  const inTotalDepts = departments.filter(d => isDeptInGmvTotal(d.dept_id));
+  const totalInc = round(inTotalDepts.reduce((s, d) => s + (d.gmv_inc || 0), 0) + extraIncOf(thisMap), 1);
+  const totalIncMom = (lastDept && inTotalDepts.every(d => d.gmv_inc_mom != null))
+    ? round(inTotalDepts.reduce((s, d) => s + (d.gmv_inc_mom || 0), 0) + (extraIncOf(thisMap) - extraIncOf(lastMap)), 1)
+    : null;
 
   // 分组明细：GMV 拆分行(私域/学习会员等)本月新增 + 环比
   const groups = [];
@@ -926,11 +944,12 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     && !isGmvSplitIndicator(k.indicator));
 
   // 计算部门汇总 GMV 和利润
-  // 部门 GMV 总计 = 各部门 GMV 汇总行 + 独立业务线(学习会员GMV)。学习会员不并入任何部门的
-  // GMV 汇总行，若不叠加会整块漏计；kpiSummary 已按数据范围过滤，不会越权计入其它部门。
+  // 部门 GMV 总计（2026-08-07 目标公式）= 拓展组 GMV + 学习会员GMV，运营组 GMV 移出总计
+  // （目标与实际同口径），Row2 各组明细仍完整展示；kpiSummary 已按数据范围过滤，不会越权计入。
   const extraGmv = sumExtraGmvIndicators(kpiSummary);
-  const totalGmvTarget = gmvKpis.reduce((s, k) => s + (k.target || 0), 0) + extraGmv.target;
-  const totalGmvActual = gmvKpis.reduce((s, k) => s + (k.actual || 0), 0) + extraGmv.actual;
+  const inTotalGmvKpis = gmvKpis.filter(k => isDeptInGmvTotal(k.dept_id));
+  const totalGmvTarget = inTotalGmvKpis.reduce((s, k) => s + (k.target || 0), 0) + extraGmv.target;
+  const totalGmvActual = inTotalGmvKpis.reduce((s, k) => s + (k.actual || 0), 0) + extraGmv.actual;
   const totalGmvRate = totalGmvTarget > 0 ? Math.round((totalGmvActual / totalGmvTarget) * 100) : 0;
 
   const totalProfitTarget = profitKpis.reduce((s, k) => s + (k.target || 0), 0);

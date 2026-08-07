@@ -2,7 +2,9 @@
  * GMV 口径构成配置 + 部门 GMV 汇总行系统派生。
  * ------------------------------------------------------------------
  * 背景（业务口径，2026-08 与业务方重新确认，修订了 2026-07 的旧口径）：
- *  - 【部门 GMV 总计】= 拓展组 GMV + 运营组 GMV + 学习会员 GMV，三者互不重叠。
+ *  - 【部门 GMV 总计 / 公司 GMV 目标公式】= 拓展组 GMV + 学习会员 GMV（2026-08-07 二次修订）。
+ *    运营组 GMV 完全移出总计——目标与实际都不计入（同口径，完成率才真实可比），
+ *    但运营组自身的 GMV 卡片/行仍单独展示。见 DEPT_TOTAL_EXCLUDED_DEPT_IDS。
  *  - 【拓展组 GMV】由构成行系统派生（CPS + B端兜底价 + 其他新形态），目标/实际口径一致。
  *    CPS 业务归属拓展组，但数据仍记在运营组名下(dept_id=2)——构成按【指标名】拉取，
  *    不受该行所在部门约束（这是跨部门引用的唯一来源，业务方要求 CPS 行保留在运营组）。
@@ -34,6 +36,15 @@ const GMV_COMPOSITION = {
 // 【独立业务线】不隶属于任何部门 GMV 汇总行、但要计入「部门 GMV 总计」的指标。
 // 加在这里的指标必须确保没有同时被并进某个部门的 GMV 行，否则会重复计入。
 const DEPT_TOTAL_EXTRA_INDICATORS = ['学习会员GMV'];
+
+// 【移出总计的部门】这些部门的 GMV 汇总行不计入「部门 GMV 总计」（目标与实际都不计入）。
+// 2026-08-07 业务方确认：总计公式 = 拓展组 GMV + 学习会员 GMV，运营组(2)不背目标也不进总盘。
+// 消费方（驾驶舱总计/周报合计/月季回顾/经营预测公司级 GMV）统一用 isDeptInGmvTotal 过滤。
+const DEPT_TOTAL_EXCLUDED_DEPT_IDS = [2];
+
+function isDeptInGmvTotal(deptId) {
+  return !DEPT_TOTAL_EXCLUDED_DEPT_IDS.includes(Number(deptId));
+}
 
 /**
  * 从一批 KPI 行中汇总「独立业务线」的目标/实际，供各处计算部门 GMV 总计时叠加。
@@ -105,6 +116,6 @@ function isDerivedGmvRow(deptId, indicatorName) {
 }
 
 module.exports = {
-  GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS,
-  recomputeDeptGmvRollup, isDerivedGmvRow, sumExtraGmvIndicators, round2,
+  GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_EXCLUDED_DEPT_IDS,
+  recomputeDeptGmvRollup, isDerivedGmvRow, sumExtraGmvIndicators, isDeptInGmvTotal, round2,
 };

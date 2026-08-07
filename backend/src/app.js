@@ -1,6 +1,8 @@
 // 从 backend/.env 加载环境变量（置于最顶部，确保 config/database、aiLLMProvider 等在 require 时即可读到）
 // override:true 让 backend/.env 成为唯一配置真源，避免 pm2 在首次启动时烤死的旧变量（如失效的 API Key）与 .env 漂移
-require('dotenv').config({ path: require('path').resolve(__dirname, '../.env'), override: true });
+// DOTENV_PATH：测试/隔离实例可指定替代 env 文件（如本机并行起验证实例），未设置时行为不变。
+// override:true 保证 .env 始终赢过 pm2 残留环境，勿改。
+require('dotenv').config({ path: process.env.DOTENV_PATH || require('path').resolve(__dirname, '../.env'), override: true });
 
 const express = require('express');
 const cors = require('cors');
@@ -14,6 +16,7 @@ const { sequelize, Department, User } = require('./models');
 const routes = require('./routes');
 const { initCronJobs } = require('./services/cronService');
 const { initCpsCron } = require('./services/cpsCronService');
+const { initForecastCron } = require('./services/forecastCronService');
 const { dbWriteGuard, dbReadOnlyGuard, checkDbWritable, periodicCheck } = require('./middleware/dbHealthCheck');
 
 const app = express();
@@ -391,6 +394,7 @@ async function startServer() {
     // 启动定时任务
     initCronJobs();
     initCpsCron();
+    initForecastCron();
 
     app.listen(PORT, () => {
       console.log(`增长组业务管理系统后端服务已启动，端口: ${PORT}`);

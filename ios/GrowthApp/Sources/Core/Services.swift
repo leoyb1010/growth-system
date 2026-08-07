@@ -70,6 +70,28 @@ enum API {
         try await APIClient.shared.request("/cps/channel-entry", method: "POST", body: body, as: CpsEntryResult.self)
     }
 
+    // MARK: 通知中枢（站内通知 + 偏好，v1.36.0）
+    static func notifications(unreadOnly: Bool = false) async throws -> NotificationList {
+        try await APIClient.shared.request("/notifications",
+            query: ["unread_only": unreadOnly ? "1" : "0", "limit": "50"], as: NotificationList.self)
+    }
+    static func unreadNotificationCount() async throws -> Int {
+        try await APIClient.shared.request("/notifications/unread-count", as: UnreadCountData.self).count
+    }
+    static func markNotificationRead(_ id: Int) async throws {
+        _ = try await APIClient.shared.send("/notifications/\(id)/read", method: "POST", body: EmptyBody())
+    }
+    static func markAllNotificationsRead() async throws {
+        _ = try await APIClient.shared.send("/notifications/read-all", method: "POST", body: EmptyBody())
+    }
+    static func notificationPreference() async throws -> NotificationPreferenceData {
+        try await APIClient.shared.request("/me/notification-preference", as: NotificationPreferenceData.self)
+    }
+    @discardableResult
+    static func updateNotificationPreference(_ body: [String: JSONValue]) async throws -> NotificationPreferenceData {
+        try await APIClient.shared.request("/me/notification-preference", method: "PUT", body: body, as: NotificationPreferenceData.self)
+    }
+
     // MARK: 推送（APNs 设备注册）
     static func registerDevice(token: String, bundleId: String?, env: String) async throws {
         var body: [String: JSONValue] = ["token": JSONValue(token), "platform": .string("ios"), "app_env": JSONValue(env)]

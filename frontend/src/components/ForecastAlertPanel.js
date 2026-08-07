@@ -1,0 +1,235 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
+import { AlertOutlined, SettingOutlined, PlayCircleOutlined, CheckOutlined } from '@ant-design/icons';
+import { api } from '../hooks/useAuth';
+
+const LEVEL_TAG = { warning: { color: 'warning', label: '预警' }, critical: { color: 'error', label: '告急' }, info: { color: 'blue', label: '提示' } };
+const METRIC_OPTIONS = [
+  { value: 'prob_year', label: '全年达成概率(%)' },
+  { value: 'p50_year_drop_pct', label: '全年预测7日下修(%)' },
+  { value: 'gap_widen_pct', label: '缺口7日扩大(占全年目标%)' },
+  { value: 'cps_renewal_drop_pct', label: 'CPS续费日均7日下滑(%)' },
+  { value: 'data_stale_days', label: 'CPS数据断更天数' },
+];
+const SCOPE_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'company', label: '仅公司级' },
+  { value: 'dept', label: '仅部门级' },
+  { value: 'cps', label: '仅CPS' },
+];
+
+/** 告警规则管理弹窗（admin）：表格 + 编辑 + 立即检测 */
+function RulesModal({ open, onClose, onChecked }) {
+  const [rules, setRules] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [editRule, setEditRule] = useState(null); // null=关闭, {}=新建, {...}=编辑
+  const [checking, setChecking] = useState(false);
+  const [form] = Form.useForm();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.get('/forecast/alert-rules');
+      if (res.code === 0) setRules(res.data || []);
+    } catch { message.error('获取规则失败'); }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { if (open) load(); }, [open, load]);
+
+  const openEditor = (rule) => {
+    setEditRule(rule || {});
+    form.setFieldsValue(rule ? { ...rule, threshold_value: Number(rule.threshold_value) } : {
+      code: '', name: '', level: 'warning', metric: 'prob_year', operator: '<=', threshold_value: 60,
+      scope_type: 'all', cooldown_days: 7, enabled: true, remark: '',
+    });
+  };
+
+  const handleSave = async (values) => {
+    try {
+      const res = await api.post('/forecast/alert-rules', { ...values, id: editRule?.id });
+      if (res.code === 0) { message.success('已保存'); setEditRule(null); load(); }
+      else message.error(res.message || '保存失败');
+    } catch (err) { message.error(err.message || '保存失败'); }
+  };
+
+  const handleDelete = async (id) => {
+    try {
+      const res = await api.delete(`/forecast/alert-rules/${id}`);
+      if (res.code === 0) { message.success('已删除'); load(); }
+      else message.error(res.message || '删除失败');
+    } catch (err) { message.error(err.message || '删除失败'); }
+  };
+
+  const handleCheckNow = async () => {
+    setChecking(true);
+    try {
+      const res = await api.post('/forecast/alerts/check-now');
+      if (res.code === 0) {
+        message.success(`检测完成：快照 ${res.data.snapshots_saved} 行，新告警 ${res.data.new_alerts} 条`);
+        onChecked && onChecked();
+      } else message.error(res.message || '检测失败');
+    } catch (err) { message.error(err.message || '检测失败'); }
+    setChecking(false);
+  };
+
+  const columns = [
+    { title: '规则', dataIndex: 'name', render: (v, r) => <span>{v}<div style={{ fontSize: 11, color: '#9CA3AF' }}>{r.code}</div></span> },
+    { title: '条件', render: (r) => <span style={{ fontSize: 12 }}>{(METRIC_OPTIONS.find((m) => m.value === r.metric)?.label) || r.metric} {r.operator} {Number(r.threshold_value)}</span> },
+    { title: '级别', dataIndex: 'level', width: 70, render: (v) => <Tag color={LEVEL_TAG[v]?.color}>{LEVEL_TAG[v]?.label || v}</Tag> },
+    { title: '范围', dataIndex: 'scope_type', width: 80, render: (v) => SCOPE_OPTIONS.find((s) => s.value === v)?.label || v },
+    { title: '冷却', dataIndex: 'cooldown_days', width: 60, render: (v) => `${v}天` },
+    { title: '启用', dataIndex: 'enabled', width: 60, render: (v) => (v ? <Tag color="success">开</Tag> : <Tag>关</Tag>) },
+    {
+      title: '操作', width: 110, render: (r) => (
+        <Space size={4}>
+          <Button size="small" type="link" onClick={() => openEditor(r)}>编辑</Button>
+          <Popconfirm title="确认删除该规则？" onConfirm={() => handleDelete(r.id)}>
+            <Button size="small" type="link" danger>删除</Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <Modal title={<span><SettingOutlined style={{ marginRight: 8 }} />预测告警规则</span>}
+      open={open} onCancel={onClose} footer={null} width={760}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+        <Button size="small" onClick={() => openEditor(null)}>新建规则</Button>
+        <Tooltip title="立即生成今日快照并评估全部规则（冷却期内不会重复告警）">
+          <Button size="small" type="primary" ghost icon={<PlayCircleOutlined />} loading={checking} onClick={handleCheckNow}>立即检测</Button>
+        </Tooltip>
+      </div>
+      <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false} />
+
+      <Modal title={editRule?.id ? '编辑规则' : '新建规则'} open={editRule != null} onCancel={() => setEditRule(null)}
+        onOk={() => form.submit()} okText="保存" destroyOnClose>
+        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
+          <Space.Compact block>
+            <Form.Item name="code" label="代码" rules={[{ required: true, message: '必填' }]} style={{ flex: 1, marginRight: 8 }}>
+              <Input placeholder="FC_XXX" disabled={!!editRule?.id} />
+            </Form.Item>
+            <Form.Item name="name" label="名称" rules={[{ required: true, message: '必填' }]} style={{ flex: 1 }}>
+              <Input />
+            </Form.Item>
+          </Space.Compact>
+          <Form.Item name="metric" label="指标" rules={[{ required: true }]}>
+            <Select options={METRIC_OPTIONS} />
+          </Form.Item>
+          <Space.Compact block>
+            <Form.Item name="operator" label="比较" style={{ width: 90, marginRight: 8 }}>
+              <Select options={['<=', '<', '>=', '>', '=='].map((v) => ({ value: v, label: v }))} />
+            </Form.Item>
+            <Form.Item name="threshold_value" label="阈值" rules={[{ required: true, message: '必填' }]} style={{ flex: 1, marginRight: 8 }}>
+              <InputNumber style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="cooldown_days" label="冷却(天)" style={{ width: 100 }}>
+              <InputNumber min={1} max={90} style={{ width: '100%' }} />
+            </Form.Item>
+          </Space.Compact>
+          <Space.Compact block>
+            <Form.Item name="level" label="级别" style={{ flex: 1, marginRight: 8 }}>
+              <Select options={[{ value: 'warning', label: '预警' }, { value: 'critical', label: '告急' }]} />
+            </Form.Item>
+            <Form.Item name="scope_type" label="作用范围" style={{ flex: 1, marginRight: 8 }}>
+              <Select options={SCOPE_OPTIONS} />
+            </Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked" style={{ width: 70 }}>
+              <Switch />
+            </Form.Item>
+          </Space.Compact>
+          <Form.Item name="remark" label="备注" style={{ marginBottom: 0 }}>
+            <Input.TextArea rows={2} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Modal>
+  );
+}
+
+/**
+ * 预测页顶部告警横幅：开放告警列表（可确认）+ admin 规则入口。
+ * 无告警时渲染 null，不占空间。
+ */
+function ForecastAlertBanner({ isAdmin }) {
+  const [alerts, setAlerts] = useState([]);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get('/forecast/alerts', { params: { status: 'open', limit: 20 } });
+      if (res.code === 0) setAlerts(res.data || []);
+    } catch { /* 静默 */ }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleAck = async (id) => {
+    try {
+      const res = await api.post(`/forecast/alerts/${id}/ack`);
+      if (res.code === 0) { setAlerts((prev) => prev.filter((a) => a.id !== id)); }
+      else message.error(res.message || '确认失败');
+    } catch (err) { message.error(err.message || '确认失败'); }
+  };
+
+  const adminExtra = isAdmin && (
+    <Button size="small" type="text" icon={<SettingOutlined />} onClick={() => setRulesOpen(true)}>规则</Button>
+  );
+
+  if (!alerts.length) {
+    // 无告警也给 admin 一个规则入口（低调放右上）
+    return isAdmin ? (
+      <>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>{adminExtra}</div>
+        <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} onChecked={load} />
+      </>
+    ) : null;
+  }
+
+  const hasCritical = alerts.some((a) => a.level === 'critical');
+  const shown = expanded ? alerts : alerts.slice(0, 3);
+
+  return (
+    <>
+      <Alert
+        type={hasCritical ? 'error' : 'warning'}
+        showIcon
+        icon={<AlertOutlined />}
+        style={{ marginBottom: 12 }}
+        message={
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontWeight: 700 }}>预测告警 {alerts.length} 条{hasCritical ? '（含告急）' : ''}</span>
+            <span>{adminExtra}</span>
+          </div>
+        }
+        description={
+          <div>
+            {shown.map((a) => (
+              <div key={a.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', borderTop: '1px dashed rgba(0,0,0,0.06)' }}>
+                <Tag color={LEVEL_TAG[a.level]?.color} style={{ margin: 0, flexShrink: 0 }}>{LEVEL_TAG[a.level]?.label || a.level}</Tag>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{a.title}</div>
+                  <div style={{ fontSize: 12, color: '#6B7280', marginTop: 2 }}>{a.message}</div>
+                  {a.suggestion && <div style={{ fontSize: 12, color: '#3B5AFB', marginTop: 2 }}>💡 {a.suggestion}</div>}
+                </div>
+                <Tooltip title="确认（已知悉，从横幅移除）">
+                  <Button size="small" type="text" icon={<CheckOutlined />} onClick={() => handleAck(a.id)} />
+                </Tooltip>
+              </div>
+            ))}
+            {alerts.length > 3 && (
+              <Button size="small" type="link" onClick={() => setExpanded(!expanded)} style={{ paddingLeft: 0 }}>
+                {expanded ? '收起' : `展开全部 ${alerts.length} 条`}
+              </Button>
+            )}
+          </div>
+        }
+      />
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} onChecked={load} />
+    </>
+  );
+}
+
+export default ForecastAlertBanner;

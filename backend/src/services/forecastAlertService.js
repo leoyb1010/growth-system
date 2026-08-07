@@ -1,0 +1,311 @@
+/**
+ * 预测主动告警：对每日预测快照评估规则（含 7 日前对比），命中则建事件并多通道分发。
+ * ------------------------------------------------------------------
+ *  - 规则结构对齐 CpsAlertRule；触发判断复用 cpsAlertService.shouldTrigger。
+ *  - 冷却期去重：同 (rule_code, scope, indicator) 在 cooldown_days 内不重复告警
+ *    （预测类条件会连续成立数周，按日去重会每天刷屏）。
+ *  - 同一 metric 同一行按 level 从高到低只触发一条（概率<=40 时不再重复报"<=60"）。
+ *  - 建议文案：规则文案兜底，LLM 润色 best-effort（失败静默回退，与全站 AI 降级哲学一致）。
+ *  - 收件人按数据范围收窄（照 cpsAlertService.notifyAlert 防越权模式）：
+ *    管理员收全部；dept scope 额外发给该部门经理；公司级/CPS 级不发部门用户。
+ */
+const { Op } = require('sequelize');
+const { ForecastAlertRule, ForecastAlertEvent, ForecastSnapshot, User } = require('../models');
+const { shouldTrigger } = require('./cpsAlertService');
+const { findSnapshotAtOrBefore, CPS_INDICATOR } = require('./forecastSnapshotService');
+const notificationService = require('./notificationService');
+const { todayString } = require('../utils/businessDate');
+
+const LEVEL_RANK = { info: 0, warning: 1, critical: 2 };
+
+const DEFAULT_RULES = [
+  { code: 'FC_PROB_YEAR_CRIT', name: '全年达成概率告急', metric: 'prob_year', operator: '<=', threshold_value: 40, level: 'critical', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 40%，需要立即干预' },
+  { code: 'FC_PROB_YEAR_LOW', name: '全年达成概率偏低', metric: 'prob_year', operator: '<=', threshold_value: 60, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 60%' },
+  { code: 'FC_P50_YEAR_DROP', name: '全年预测显著下修', metric: 'p50_year_drop_pct', operator: '>=', threshold_value: 5, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年预测 P50 较 7 日前下修超 5%' },
+  { code: 'FC_GAP_WIDEN', name: '全年缺口扩大', metric: 'gap_widen_pct', operator: '>=', threshold_value: 3, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年预计缺口较 7 日前扩大超过全年目标的 3%' },
+  { code: 'FC_CPS_RENEWAL_DROP', name: 'CPS 续费流速下滑', metric: 'cps_renewal_drop_pct', operator: '>=', threshold_value: 15, level: 'warning', scope_type: 'cps', cooldown_days: 7, remark: 'CPS 续费净日均较 7 日前下滑超 15%，连包地板松动' },
+  { code: 'FC_DATA_STALE', name: 'CPS 数据断更', metric: 'data_stale_days', operator: '>=', threshold_value: 3, level: 'warning', scope_type: 'cps', cooldown_days: 3, remark: 'CPS 日数据超过 3 天未更新，预测已不可信' },
+];
+
+/** 启动时补齐默认规则（只建缺失的 code，不覆盖管理员已调过的阈值） */
+async function ensureDefaultRules() {
+  for (const r of DEFAULT_RULES) {
+    try {
+      const exists = await ForecastAlertRule.findOne({ where: { code: r.code }, attributes: ['id'], raw: true });
+      if (!exists) await ForecastAlertRule.create(r);
+    } catch (e) { console.error(`[预测告警] 默认规则 ${r.code} 初始化失败:`, e.message); }
+  }
+}
+
+// 方言安全：DATEONLY 在 sqlite 是 'YYYY-MM-DD' 字符串，Postgres 可能是 Date 对象
+function dateStr(v) {
+  if (!v) return null;
+  if (v instanceof Date) {
+    return [v.getFullYear(), String(v.getMonth() + 1).padStart(2, '0'), String(v.getDate()).padStart(2, '0')].join('-');
+  }
+  return String(v).slice(0, 10);
+}
+function addDaysStr(value, days) {
+  const d = new Date(`${dateStr(value)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function daysBetweenStr(a, b) {
+  return Math.round((new Date(`${dateStr(b)}T00:00:00Z`) - new Date(`${dateStr(a)}T00:00:00Z`)) / 86400000);
+}
+function num(v) { return v == null ? null : Number(v); }
+function fmtAmount(v, unit) {
+  const n = Number(v) || 0;
+  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
+  return unit ? `${s}${unit}` : s;
+}
+function scopeLabel(snap, deptNameMap) {
+  if (snap.scope_type === 'dept') return deptNameMap.get(snap.scope_id) || `部门${snap.scope_id}`;
+  if (snap.scope_type === 'cps') return 'CPS';
+  return '公司';
+}
+
+/**
+ * 对某快照行计算某 metric 的当前值。返回 {value, extra} 或 null（不适用）。
+ * prev 为 7 日前（或更早最近一次）的同位快照，可能为 null。
+ */
+function computeMetric(metric, snap, prev) {
+  const parsed = (() => { try { return JSON.parse(snap.horizons_json || '{}'); } catch (e) { return {}; } })();
+  // 口径护栏：模型/口径版本变更后(如 GMV 目标公式调整)，跨版本的 7 日对比无意义，
+  // 会把"口径切换"误报成"预测下修/缺口扩大"。版本不一致时对比类指标一律不适用。
+  const prevMismatch = !!(prev && prev.model_version && snap.model_version && prev.model_version !== snap.model_version);
+  if (prevMismatch && (metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct' || metric === 'cps_renewal_drop_pct')) {
+    return null;
+  }
+  switch (metric) {
+    case 'prob_year': {
+      const v = num(snap.prob_year);
+      return v == null ? null : { value: v };
+    }
+    case 'p50_year_drop_pct': {
+      const cur = num(snap.p50_year); const old = num(prev?.p50_year);
+      if (cur == null || !(old > 0)) return null;
+      return { value: ((old - cur) / old) * 100, extra: { old, cur, prevDate: dateStr(prev.snapshot_date) } };
+    }
+    case 'gap_widen_pct': {
+      const curGap = num(snap.gap_year); const oldGap = num(prev?.gap_year);
+      const p50 = num(snap.p50_year);
+      if (curGap == null || oldGap == null || p50 == null) return null;
+      const target = curGap + p50; // gap = target - p50 → target 可回推
+      if (!(target > 0)) return null;
+      return { value: ((curGap - oldGap) / target) * 100, extra: { oldGap, curGap, target, prevDate: dateStr(prev.snapshot_date) } };
+    }
+    case 'cps_renewal_drop_pct': {
+      if (snap.indicator !== CPS_INDICATOR) return null;
+      const cur = num(parsed.model?.renewal_daily);
+      const prevParsed = (() => { try { return JSON.parse(prev?.horizons_json || '{}'); } catch (e) { return {}; } })();
+      const old = num(prevParsed.model?.renewal_daily);
+      if (cur == null || !(old > 0)) return null;
+      return { value: ((old - cur) / old) * 100, extra: { old, cur, prevDate: dateStr(prev.snapshot_date) } };
+    }
+    case 'data_stale_days': {
+      if (snap.indicator !== CPS_INDICATOR || !parsed.as_of) return null;
+      return { value: daysBetweenStr(parsed.as_of, snap.snapshot_date), extra: { as_of: parsed.as_of } };
+    }
+    default:
+      return null;
+  }
+}
+
+// 规则文案（LLM 不可用时的兜底建议）
+function ruleMessage(rule, snap, m, deptNameMap) {
+  const label = scopeLabel(snap, deptNameMap);
+  const unit = snap.unit || '';
+  const v2 = (x) => Number(x).toFixed(1);
+  switch (rule.metric) {
+    case 'prob_year':
+      return {
+        message: `${label}·${snap.indicator} 全年目标达成概率 ${v2(m.value)}%（阈值${rule.operator}${Number(rule.threshold_value)}）。全年预测 P50 ${fmtAmount(snap.p50_year, unit)}，预计缺口 ${fmtAmount(snap.gap_year, unit)}。`,
+        suggestion: '建议：①核对本季实际录入是否完整 ②在预测页用达成概率与缺口定位落后的部门/指标 ③对缺口最大的业务线制定追赶动作并生成行动项跟踪。',
+      };
+    case 'p50_year_drop_pct':
+      return {
+        message: `${label}·${snap.indicator} 全年预测 P50 较 ${m.extra.prevDate} 下修 ${v2(m.value)}%（${fmtAmount(m.extra.old, unit)} → ${fmtAmount(m.extra.cur, unit)}）。`,
+        suggestion: '建议：确认近 7 天实际数据是否异常（漏录/退款/掉量），若为真实下滑，尽快归因到部门与业务线并调整投入。',
+      };
+    case 'gap_widen_pct':
+      return {
+        message: `${label}·${snap.indicator} 全年预计缺口较 ${m.extra.prevDate} 扩大 ${fmtAmount(m.extra.curGap - m.extra.oldGap, unit)}（现缺口 ${fmtAmount(m.extra.curGap, unit)}，占全年目标 ${v2((m.extra.curGap / m.extra.target) * 100)}%）。`,
+        suggestion: '建议：缺口在持续扩大而非一次性波动，需上会讨论追赶方案或调整目标口径。',
+      };
+    case 'cps_renewal_drop_pct':
+      return {
+        message: `CPS 续费净日均较 ${m.extra.prevDate} 下滑 ${v2(m.value)}%（${fmtAmount(m.extra.old, '元')}/日 → ${fmtAmount(m.extra.cur, '元')}/日）。续费是"不投也跑得动"的底盘，底盘松动影响所有周期预测。`,
+        suggestion: '建议：查看 CPS 看板按渠道/产品拆分定位下滑来源，确认是退款异常还是续约率真实走低。',
+      };
+    case 'data_stale_days':
+      return {
+        message: `CPS 日数据已 ${Math.round(m.value)} 天未更新（最新数据日 ${m.extra.as_of}），当前预测基于过期数据，置信度不可靠。`,
+        suggestion: '建议：提醒渠道运营尽快补录/导入 CPS 日数据；数据恢复后预测自动回到可信状态。',
+      };
+    default:
+      return { message: `${label}·${snap.indicator} ${rule.metric}=${v2(m.value)}，阈值${rule.operator}${Number(rule.threshold_value)}`, suggestion: rule.remark || '' };
+  }
+}
+
+// LLM 润色建议：best-effort，失败/超时/未配置一律返回 null 用规则文案
+async function aiSuggestion(rule, snap, m, baseText) {
+  try {
+    const llm = require('../ai/services/aiLLMProvider');
+    if (!llm.isAvailable()) return null;
+    const out = await llm.chat({
+      json: true,
+      taskType: 'forecast_alert_suggestion',
+      systemPrompt: '你是业绩增长系统的经营分析助手。基于给出的预测告警上下文，输出 JSON {"suggestion": "..."}：一段 80~160 字的中文行动建议，具体、可执行、面向管理层，不要复述告警本身。',
+      prompt: JSON.stringify({
+        rule: { name: rule.name, metric: rule.metric, threshold: Number(rule.threshold_value) },
+        indicator: snap.indicator, scope: snap.scope_type,
+        metric_value: m.value, extra: m.extra || {},
+        p50_year: num(snap.p50_year), gap_year: num(snap.gap_year), prob_year: num(snap.prob_year),
+        base_suggestion: baseText,
+      }),
+      fallback: null,
+      maxTokens: 1200,
+      timeout: 15000,
+      temperature: 0.3,
+    });
+    const s = out && typeof out.suggestion === 'string' ? out.suggestion.trim() : '';
+    return s.length >= 20 ? s : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// 收件人：管理员全收；dept scope 追加该部门经理（防越权：其余 scope 不发部门用户）
+async function resolveRecipients(evt) {
+  const or = [{ role: { [Op.in]: ['admin', 'super_admin'] } }];
+  if (evt.scope_type === 'dept' && evt.scope_id) {
+    or.push({ role: { [Op.in]: ['dept_manager', 'dept'] }, dept_id: evt.scope_id });
+  }
+  const users = await User.findAll({ where: { status: 'active', [Op.or]: or }, attributes: ['id'], raw: true });
+  return users.map((u) => u.id);
+}
+
+async function notifyEvent(evt) {
+  try {
+    const userIds = await resolveRecipients(evt);
+    if (!userIds.length) return;
+    await notificationService.notify(userIds, {
+      type: 'forecast_alert',
+      level: evt.level === 'critical' ? 'critical' : 'warning',
+      title: evt.title,
+      body: evt.message,
+      link: '/forecast',
+      data: { alert_id: evt.id, indicator: evt.indicator, scope_type: evt.scope_type, scope_id: evt.scope_id },
+      collapseId: `fc_${evt.rule_code}_${evt.scope_type}_${evt.scope_id}_${evt.indicator}`,
+      email: {
+        subject: `【增长系统·预测告警】${evt.title}`,
+        html: require('./emailService').renderBasicEmail({
+          title: evt.title,
+          level: evt.level === 'critical' ? 'critical' : 'warning',
+          paragraphs: [evt.message, evt.suggestion ? `建议：${evt.suggestion.replace(/^建议[:：]\s*/, '')}` : ''].filter(Boolean),
+        }),
+      },
+    });
+  } catch (e) {
+    console.error('[预测告警] 分发失败(已忽略):', e.message);
+  }
+}
+
+/**
+ * 评估某日（默认今天）的快照。快照需已生成（由 cron 先跑 takeDailySnapshots）。
+ * 返回本次新建的事件数组。
+ */
+async function evaluateForDate(date) {
+  const day = date || todayString();
+  const compareDate = addDaysStr(day, -7);
+  const rules = await ForecastAlertRule.findAll({ where: { enabled: true }, raw: true });
+  if (!rules.length) return [];
+  const snaps = await ForecastSnapshot.findAll({ where: { snapshot_date: day }, raw: true });
+  if (!snaps.length) return [];
+
+  const { Department } = require('../models');
+  const depts = await Department.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => []);
+  const deptNameMap = new Map(depts.map((d) => [d.id, d.name]));
+
+  // 同一 metric 按 level 从高到低排：高级别命中后同行跳过低级别（避免 <=40 与 <=60 双报）
+  const byMetric = new Map();
+  for (const r of rules) {
+    if (!byMetric.has(r.metric)) byMetric.set(r.metric, []);
+    byMetric.get(r.metric).push(r);
+  }
+  for (const list of byMetric.values()) {
+    list.sort((a, b) => (LEVEL_RANK[b.level] ?? 0) - (LEVEL_RANK[a.level] ?? 0));
+  }
+
+  const events = [];
+  for (const snap of snaps) {
+    // 7 日前同位快照（惰性加载，一个行最多查一次）
+    let prev; let prevLoaded = false;
+    const loadPrev = async () => {
+      if (!prevLoaded) {
+        prev = await findSnapshotAtOrBefore({ scope_type: snap.scope_type, scope_id: snap.scope_id, indicator: snap.indicator, date: compareDate });
+        prevLoaded = true;
+      }
+      return prev;
+    };
+
+    for (const [metric, metricRules] of byMetric) {
+      const needsPrev = metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct' || metric === 'cps_renewal_drop_pct';
+      const m = computeMetric(metric, snap, needsPrev ? await loadPrev() : null);
+      if (!m) continue;
+
+      for (const rule of metricRules) {
+        // scope 过滤：all 通吃；company/dept/cps 只作用于对应 scope_type
+        if (rule.scope_type !== 'all' && rule.scope_type !== snap.scope_type) continue;
+        if (!shouldTrigger(m.value, rule.operator, rule.threshold_value)) continue;
+
+        try {
+          // 冷却期去重（任意状态都算已告过）
+          const since = new Date(Date.now() - Math.max(1, rule.cooldown_days || 7) * 86400000);
+          const exists = await ForecastAlertEvent.findOne({
+            where: {
+              rule_code: rule.code, scope_type: snap.scope_type, scope_id: snap.scope_id,
+              indicator: snap.indicator, created_at: { [Op.gte]: since },
+            },
+            attributes: ['id'], raw: true,
+          });
+          if (exists) break; // 冷却中：同 metric 的更低级别规则也不用再看
+
+          const text = ruleMessage(rule, snap, m, deptNameMap);
+          const polished = await aiSuggestion(rule, snap, m, text.suggestion);
+          const evt = await ForecastAlertEvent.create({
+            rule_id: rule.id,
+            rule_code: rule.code,
+            level: rule.level,
+            snapshot_date: day,
+            scope_type: snap.scope_type,
+            scope_id: snap.scope_id,
+            indicator: snap.indicator,
+            metric,
+            metric_value: Number(m.value.toFixed(4)),
+            threshold_value: rule.threshold_value,
+            title: `[${rule.name}] ${scopeLabel(snap, deptNameMap)} · ${snap.indicator}`,
+            message: text.message,
+            suggestion: polished || text.suggestion,
+            status: 'open',
+          });
+          events.push(evt);
+          notifyEvent(evt).catch((e) => console.error('[预测告警] notify 未捕获(已忽略):', e?.message));
+        } catch (e) {
+          console.error(`[预测告警] rule ${rule.code} on ${snap.indicator} 失败:`, e.message);
+        }
+        break; // 同 metric 高级别已命中，跳过低级别
+      }
+    }
+  }
+  if (events.length) console.log(`[预测告警] ${day} 新建 ${events.length} 条告警`);
+  return events;
+}
+
+module.exports = {
+  ensureDefaultRules,
+  evaluateForDate,
+  DEFAULT_RULES,
+  _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr },
+};

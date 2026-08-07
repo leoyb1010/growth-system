@@ -50,8 +50,19 @@ final class PushManager: NSObject, ObservableObject {
     }
 }
 
-/// SwiftUI App 的 UIKit 适配器：接收 APNs 注册回调。
-final class AppDelegate: NSObject, UIApplicationDelegate {
+extension Notification.Name {
+    /// 用户点了系统推送横幅 → 打开站内通知中心（MainTabView 监听并弹 sheet）
+    static let growthOpenNotificationInbox = Notification.Name("growthOpenNotificationInbox")
+}
+
+/// SwiftUI App 的 UIKit 适配器：接收 APNs 注册回调 + 推送点击深链。
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
     func application(_ application: UIApplication,
                      didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { @MainActor in PushManager.shared.didRegister(deviceToken: deviceToken) }
@@ -59,5 +70,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFailToRegisterForRemoteNotificationsWithError error: Error) {
         print("APNs 注册失败:", error.localizedDescription)
+    }
+
+    /// 前台也展示横幅（此前前台收到推送无任何可见反馈）。
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .badge])
+    }
+
+    /// 点击推送 → 进入站内通知中心（业务详情统一在通知中心内二跳，避免为每种 type 维护路由表）。
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        NotificationCenter.default.post(name: .growthOpenNotificationInbox, object: nil)
+        completionHandler()
     }
 }

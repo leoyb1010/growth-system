@@ -38,6 +38,7 @@ import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
 import AIFloatingButton from './ai/AIFloatingButton';
 import AIAssistantDrawer from './ai/AIAssistantDrawer';
+import NotificationCenter from './NotificationCenter';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import packageInfo from '../../package.json';
@@ -371,6 +372,9 @@ function AppLayout() {
                 style={{ fontSize: 16 }}
               />
             </Tooltip>
+
+            {/* 通知中心（铃铛 + 未读角标 + 抽屉） */}
+            <NotificationCenter />
 
             {/* 录入指引 — department_manager 及以上可见 */}
             {can(role, 'project.create') && (

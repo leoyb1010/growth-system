@@ -15,6 +15,7 @@
  */
 const { Kpi, Department } = require('../models');
 const { getQuarterTimeProgress, getYearTimeProgress } = require('../utils/timeProgress');
+const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS } = require('../utils/gmvComposition');
 const cpsForecastService = require('./cpsForecastService');
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
@@ -197,12 +198,27 @@ async function getForecast(params = {}) {
   const byIndicator = new Map();
   // 分组级：按 (dept, indicator) 聚合
   const byDeptInd = new Map();
+  const addToIndicator = (name, unit, quarter, target, actual) => {
+    if (!byIndicator.has(name)) byIndicator.set(name, { unit: unit || '', perQ: emptyPerQ() });
+    const gi = byIndicator.get(name);
+    if (!gi.perQ[quarter]) gi.perQ[quarter] = { target: 0, actual: 0 };
+    gi.perQ[quarter].target += num(target);
+    gi.perQ[quarter].actual += num(actual);
+  };
   for (const r of rows) {
-    if (!byIndicator.has(r.indicator_name)) byIndicator.set(r.indicator_name, { unit: r.unit || '', perQ: emptyPerQ() });
-    const gi = byIndicator.get(r.indicator_name);
-    if (!gi.perQ[r.quarter]) gi.perQ[r.quarter] = { target: 0, actual: 0 };
-    gi.perQ[r.quarter].target += num(r.target);
-    gi.perQ[r.quarter].actual += num(r.actual);
+    // 公司级(无 deptFilter)的「GMV」口径 = 2026-08-07 目标公式：拓展组 GMV + 学习会员GMV。
+    //  - 运营组等被移出总计的部门，其 GMV 汇总行不进公司级'GMV'聚合(分组产值预测仍保留其视图)；
+    //  - 学习会员GMV 额外并入'GMV'(同时保留自身指标卡)。
+    // 部门视图(deptFilter)不套用该公式：部门经理仍看自己完整的 GMV。
+    const companyView = !params.deptFilter;
+    if (companyView && r.indicator_name === 'GMV' && !isDeptInGmvTotal(r.dept_id)) {
+      // 不进公司级'GMV'，但仍参与下方分组产值聚合
+    } else {
+      addToIndicator(r.indicator_name, r.unit, r.quarter, r.target, r.actual);
+    }
+    if (companyView && DEPT_TOTAL_EXTRA_INDICATORS.includes(r.indicator_name)) {
+      addToIndicator('GMV', '万元', r.quarter, r.target, r.actual);
+    }
 
     if (MONEY_INDICATORS.includes(r.indicator_name)) {
       const key = `${r.dept_id}||${r.indicator_name}`;

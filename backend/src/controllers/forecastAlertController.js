@@ -1,0 +1,146 @@
+/**
+ * 预测告警：规则 CRUD（admin）+ 事件列表/确认 + 手动触发 + 快照查询。
+ * 数据范围：admin 全量；部门用户仅本部门 scope（与 dashboard 的 deptFilter 口径一致）。
+ */
+const { Op } = require('sequelize');
+const { ForecastAlertRule, ForecastAlertEvent, ForecastSnapshot } = require('../models');
+const { success, error } = require('../utils/response');
+const { takeDailySnapshots } = require('../services/forecastSnapshotService');
+const { evaluateForDate } = require('../services/forecastAlertService');
+const { sendWeeklyDigest } = require('../services/forecastDigestService');
+const { todayString } = require('../utils/businessDate');
+
+const VALID_METRICS = ['prob_year', 'p50_year_drop_pct', 'gap_widen_pct', 'cps_renewal_drop_pct', 'data_stale_days'];
+
+function isAdmin(req) { return ['admin', 'super_admin'].includes(req.user?.role); }
+
+// 非 admin 只能看本部门 scope 的行；无部门则什么都看不到
+function scopeWhereFor(req) {
+  if (isAdmin(req)) return {};
+  if (req.user?.dept_id) return { scope_type: 'dept', scope_id: req.user.dept_id };
+  return { id: -1 };
+}
+
+/* ---------------- 规则（admin） ---------------- */
+async function getRules(req, res) {
+  try {
+    const rows = await ForecastAlertRule.findAll({ order: [['id', 'ASC']] });
+    return success(res, rows);
+  } catch (err) { return error(res, err.message || '获取预测告警规则失败'); }
+}
+
+async function upsertRule(req, res) {
+  try {
+    const { id, code, name, level, metric, operator, threshold_value, scope_type, cooldown_days, enabled, remark } = req.body || {};
+    if (!code || !name || !metric) return error(res, 'code/name/metric 必填', 400, 400);
+    if (!VALID_METRICS.includes(metric)) return error(res, `metric 仅支持: ${VALID_METRICS.join(', ')}`, 400, 400);
+    const fields = {
+      code, name,
+      level: level || 'warning',
+      metric,
+      operator: operator || '<=',
+      threshold_value: Number(threshold_value) || 0,
+      scope_type: scope_type || 'all',
+      cooldown_days: Math.max(1, parseInt(cooldown_days, 10) || 7),
+      remark: remark || null,
+    };
+    let rule;
+    if (id) {
+      rule = await ForecastAlertRule.findByPk(id);
+      if (!rule) return error(res, '规则不存在', 404, 404);
+      await rule.update({ ...fields, enabled: enabled !== undefined ? !!enabled : rule.enabled });
+    } else {
+      rule = await ForecastAlertRule.create({ ...fields, enabled: enabled !== undefined ? !!enabled : true });
+    }
+    return success(res, rule, id ? '更新成功' : '创建成功');
+  } catch (err) { return error(res, err.message || '保存预测告警规则失败'); }
+}
+
+async function deleteRule(req, res) {
+  try {
+    const rule = await ForecastAlertRule.findByPk(req.params.id);
+    if (!rule) return error(res, '规则不存在', 404, 404);
+    await rule.destroy();
+    return success(res, true, '已删除');
+  } catch (err) { return error(res, err.message || '删除规则失败'); }
+}
+
+/* ---------------- 事件 ---------------- */
+/** GET /forecast/alerts?status=open&limit=50 */
+async function getAlerts(req, res) {
+  try {
+    const { status, limit } = req.query || {};
+    const where = { ...scopeWhereFor(req) };
+    if (status && status !== 'all') where.status = String(status);
+    const rows = await ForecastAlertEvent.findAll({
+      where,
+      order: [['created_at', 'DESC']],
+      limit: Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200),
+    });
+    return success(res, rows);
+  } catch (err) { return error(res, err.message || '获取预测告警失败'); }
+}
+
+/** POST /forecast/alerts/:id/ack */
+async function ackAlert(req, res) {
+  try {
+    const row = await ForecastAlertEvent.findOne({ where: { id: Number(req.params.id), ...scopeWhereFor(req) } });
+    if (!row) return error(res, '告警不存在或无权操作', 404, 404);
+    if (row.status === 'open') {
+      await row.update({ status: 'ack', ack_by: req.user.id, ack_by_name: req.user.name || req.user.username, ack_at: new Date() });
+    }
+    return success(res, row, '已确认');
+  } catch (err) { return error(res, err.message || '确认告警失败'); }
+}
+
+/** POST /forecast/alerts/check-now（admin，验证/补跑用）：快照+评估一步到位 */
+async function checkNow(req, res) {
+  try {
+    const day = todayString();
+    const snap = await takeDailySnapshots(day);
+    const events = await evaluateForDate(day);
+    return success(res, { date: day, snapshots_saved: snap.saved, snapshot_errors: snap.errors, new_alerts: events.length });
+  } catch (err) { return error(res, err.message || '手动检测失败'); }
+}
+
+/** POST /forecast/digest/send-now（admin，验证邮件/飞书链路用） */
+async function sendDigestNow(req, res) {
+  try {
+    await takeDailySnapshots(todayString());
+    const r = await sendWeeklyDigest(todayString());
+    return success(res, r);
+  } catch (err) { return error(res, err.message || '发送周报失败'); }
+}
+
+/* ---------------- 快照 ---------------- */
+/** GET /forecast/snapshots?indicator=&scope_type=&scope_id=&days=30 历史快照（趋势/较上周） */
+async function getSnapshots(req, res) {
+  try {
+    const { indicator, scope_type, scope_id, days } = req.query || {};
+    const range = Math.min(Math.max(parseInt(days, 10) || 30, 1), 180);
+    const since = new Date(Date.now() - range * 86400000).toISOString().slice(0, 10);
+    const where = { snapshot_date: { [Op.gte]: since } };
+
+    if (isAdmin(req)) {
+      if (scope_type) where.scope_type = String(scope_type);
+      if (scope_id !== undefined && scope_id !== '') where.scope_id = Number(scope_id) || 0;
+    } else if (req.user?.dept_id) {
+      // 部门用户固定收窄到本部门，忽略传参（防越权探测公司级/他部门快照）
+      where.scope_type = 'dept';
+      where.scope_id = req.user.dept_id;
+    } else {
+      return success(res, []);
+    }
+    if (indicator) where.indicator = String(indicator);
+
+    const rows = await ForecastSnapshot.findAll({
+      where,
+      attributes: ['snapshot_date', 'scope_type', 'scope_id', 'indicator', 'unit', 'p50_quarter', 'p50_year', 'prob_quarter', 'prob_year', 'gap_year', 'confidence'],
+      order: [['snapshot_date', 'ASC']],
+      raw: true,
+    });
+    return success(res, rows);
+  } catch (err) { return error(res, err.message || '获取预测快照失败'); }
+}
+
+module.exports = { getRules, upsertRule, deleteRule, getAlerts, ackAlert, checkNow, sendDigestNow, getSnapshots };

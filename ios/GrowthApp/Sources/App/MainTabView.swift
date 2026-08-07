@@ -66,6 +66,7 @@ struct MainTabView: View {
     @EnvironmentObject var session: SessionManager
     @StateObject private var reminderMgr = ReminderManager()
     @State private var tab: AppTab = .dashboard
+    @State private var showNotificationInbox = false
 
     init() {
         // TabBar 外观：毛玻璃 + 选中主色。
@@ -106,6 +107,13 @@ struct MainTabView: View {
             if let r = reminderMgr.reminders {
                 DailyReminderView(reminders: r, onClose: { reminderMgr.dismiss() })
             }
+        }
+        // 点击系统推送横幅 → 弹站内通知中心（AppDelegate 深链转发）
+        .onReceive(NotificationCenter.default.publisher(for: .growthOpenNotificationInbox)) { _ in
+            showNotificationInbox = true
+        }
+        .sheet(isPresented: $showNotificationInbox) {
+            NavigationStack { NotificationInboxView() }
         }
     }
 

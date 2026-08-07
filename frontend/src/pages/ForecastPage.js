@@ -6,10 +6,11 @@ import * as echarts from 'echarts/core';
 import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { api } from '../hooks/useAuth';
+import { api, useAuth } from '../hooks/useAuth';
 import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
+import ForecastAlertBanner from '../components/ForecastAlertPanel';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -127,7 +128,20 @@ function QuarterChart({ ind }) {
   return <ReactEChartsCore echarts={echarts} option={option} style={{ height: 190 }} notMerge lazyUpdate />;
 }
 
-function IndicatorCard({ ind, index = 0 }) {
+// "较上周"箭头：日快照对比,预测上修绿/下修红,|Δ|<0.5% 视为持平
+function WowTag({ wow }) {
+  if (!wow || wow.pct == null) return null;
+  const flat = Math.abs(wow.pct) < 0.5;
+  const color = flat ? 'default' : wow.pct > 0 ? 'success' : 'error';
+  const arrow = flat ? '≈' : wow.pct > 0 ? '↑' : '↓';
+  return (
+    <Tooltip title={`全年预测 P50 较 ${wow.from} 快照:${fmt(wow.oldP50)} → ${fmt(wow.newP50)}`}>
+      <Tag color={color} style={{ marginLeft: 6 }}>较上周 {arrow} {flat ? '持平' : `${Math.abs(wow.pct).toFixed(1)}%`}</Tag>
+    </Tooltip>
+  );
+}
+
+function IndicatorCard({ ind, index = 0, wow }) {
   const b = ind.basis || {};
   const att = b.attainment_pct;
   const behind = att != null && att < (b.time_progress_pct || 0);
@@ -135,6 +149,7 @@ function IndicatorCard({ ind, index = 0 }) {
     <Card size="small" className="fc-card" style={{ marginBottom: 12, '--stagger-index': index }} title={
       <span>{ind.name} <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
         {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'error' : 'success'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
+        <WowTag wow={wow} />
       </span>
     } extra={<span style={{ fontSize: 11, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>
@@ -159,6 +174,37 @@ function ForecastPage() {
   const [season, setSeason] = useState(100);
   const [event, setEvent] = useState(0);
   const firstLoad = useRef(true);
+  const { user } = useAuth();
+  const isAdmin = ['admin', 'super_admin'].includes(user?.role);
+
+  // "较上周"数据:拉近 14 天快照,取每个指标最新一行 vs ≥7 天前最近一行。
+  // 后端对部门用户强制收窄到本部门 scope,传参会被忽略,无越权面。
+  const [wowMap, setWowMap] = useState({});
+  useEffect(() => {
+    const params = { days: 14, ...(isAdmin ? { scope_type: 'company', scope_id: 0 } : {}) };
+    api.get('/forecast/snapshots', { params }).then((res) => {
+      if (res.code !== 0 || !Array.isArray(res.data)) return;
+      const byInd = new Map();
+      for (const r of res.data) {
+        if (!byInd.has(r.indicator)) byInd.set(r.indicator, []);
+        byInd.get(r.indicator).push(r); // 已按 snapshot_date ASC 返回
+      }
+      const map = {};
+      for (const [name, rows] of byInd) {
+        const latest = rows[rows.length - 1];
+        if (!latest || latest.p50_year == null) continue;
+        const cutoff = new Date(new Date(latest.snapshot_date).getTime() - 7 * 86400000).toISOString().slice(0, 10);
+        const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null);
+        const prev = prevRows[prevRows.length - 1];
+        if (!prev || !(Number(prev.p50_year) > 0)) continue;
+        map[name] = {
+          pct: ((Number(latest.p50_year) - Number(prev.p50_year)) / Number(prev.p50_year)) * 100,
+          from: prev.snapshot_date, oldP50: Number(prev.p50_year), newP50: Number(latest.p50_year),
+        };
+      }
+      setWowMap(map);
+    }).catch(() => { /* 快照未生成时静默,不影响主预测 */ });
+  }, [isAdmin]);
 
   // growth=0 时传 null：让后端回退到"历史季度环比"基准；滑杆只在用户主动调整时才覆盖
   const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
@@ -186,6 +232,9 @@ function ForecastPage() {
   return (
     <div className="app-page">
       <PageHeader title="经营预测" subtitle="自然季度口径（Q1–Q4）· 本季度流速 + 历史环比 + 可调因素 · 结合各部门产值分组" />
+
+      {/* 主动预测告警横幅（每日 09:30 自动检测;admin 可管理规则/立即检测） */}
+      <ForecastAlertBanner isAdmin={isAdmin} />
 
       <Card size="small" style={{ marginBottom: 16, background: 'var(--bg-muted)' }}
         title={<span><ThunderboltOutlined style={{ color: COLORS.warning, marginRight: 6 }} />影响因素
@@ -230,7 +279,7 @@ function ForecastPage() {
               </Row>
             )}
 
-            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} />)}
+            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} wow={wowMap[ind.name]} />)}
 
             {/* 各部门产值预测（分组） */}
             {(data.dept_groups || []).length > 0 && (
@@ -258,7 +307,7 @@ function ForecastPage() {
             )}
 
             {others.length > 0 && (
-              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} />) }]} />
+              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} />) }]} />
             )}
 
             {data.cps_linkage && (

@@ -2,7 +2,7 @@ const cron = require('node-cron');
 const { Op } = require('sequelize');
 const { generateWeeklyReportData } = require('./weeklyReportService');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
-const { WeeklyReport, RefreshToken, AiResultCache, AiUserDigest, AiUserDigestItem, AuditLog } = require('../models');
+const { WeeklyReport, RefreshToken, AiResultCache, AiUserDigest, AiUserDigestItem, AuditLog, EmailLog, Notification } = require('../models');
 const sequelize = require('../../config/database');
 const { notifyAdmin } = require('./adminAlertService');
 const moment = require('moment');
@@ -65,6 +65,17 @@ async function runDailyCleanup() {
     stats.ai_user_digests = await AiUserDigest.destroy({ where: { created_at: { [Op.lt]: daysAgo(90) } } });
     // 审计日志：保留 365 天
     stats.audit_logs = await AuditLog.destroy({ where: { created_at: { [Op.lt]: daysAgo(365) } } });
+    // 邮件日志：保留 90 天
+    stats.email_logs = await EmailLog.destroy({ where: { created_at: { [Op.lt]: daysAgo(90) } } });
+    // 站内通知：已读 90 天后删；未读也最多留 180 天（防长期不登录用户的通知无限堆积）
+    stats.notifications = await Notification.destroy({
+      where: {
+        [Op.or]: [
+          { read_at: { [Op.lt]: daysAgo(90) } },
+          { created_at: { [Op.lt]: daysAgo(180) } },
+        ],
+      },
+    });
     // WAL 收敛：大量删除后把 -wal 回写主库并截断，避免 WAL 长期膨胀（仅 SQLite）。
     if (sequelize.getDialect && sequelize.getDialect() === 'sqlite') {
       try {
@@ -123,12 +134,29 @@ function initCronJobs() {
         });
       }
 
-      // 自动推送到飞书
+      // 自动推送到飞书（配了 webhook 才走；办公 IM 已切 POPO，此为兜底）
       const pushResult = await sendWeeklyReportToFeishu(reportData);
       if (pushResult.success) {
         console.log('[' + new Date().toISOString() + '] 飞书推送成功');
       } else {
         console.log('[' + new Date().toISOString() + '] 飞书推送跳过:', pushResult.reason);
+      }
+
+      // POPO 周报摘要（主 IM 通道；best-effort，未配置自动跳过）
+      try {
+        const popoService = require('./popoService');
+        const s = reportData.summary || {};
+        const kpiLines = (reportData.kpi_summary || []).slice(0, 6)
+          .map(k => `${k.dept_name}·${k.indicator}: ${k.completion_rate}%`).join('；');
+        const r = await popoService.sendToAdmin(
+          `增长组周报 ${reportData.week_start} ~ ${reportData.week_end}`,
+          `本周更新项目 ${s.total_updated_projects || 0} · 风险项目 ${s.total_risk_projects || 0} · 严重预警 ${s.total_severe_warnings || 0} · 新增成果 ${s.total_new_achievements || 0}`
+          + (kpiLines ? `\nKPI 完成率：${kpiLines}` : '')
+          + '\n详细内容请登录系统查看'
+        );
+        console.log('[' + new Date().toISOString() + '] POPO 周报推送:', r.ok ? '成功' : (r.skipped ? '未配置跳过' : '失败'));
+      } catch (e) {
+        console.error('[' + new Date().toISOString() + '] POPO 周报推送失败(已忽略):', e.message);
       }
 
       console.log('[' + new Date().toISOString() + '] 周报自动生成成功');

@@ -1,0 +1,68 @@
+/**
+ * 主动预测定时任务：
+ *  - 每日 09:30 生成预测快照 + 评估告警（CPS 预警在 09:00，错峰）
+ *  - 每周一 09:00 经营预测周报（先确保当日快照存在）
+ *  - 启动补偿（照 cpsCronService 模式）：部署/宕机错过定时点时，启动后补跑一次；
+ *    快照 upsert 幂等 + 告警冷却期去重，重复跑无副作用。
+ *  - FORECAST_CRON_ENABLED=false 可整体关闭。
+ */
+const cron = require('node-cron');
+const { takeDailySnapshots, hasSnapshotForDate } = require('./forecastSnapshotService');
+const { evaluateForDate, ensureDefaultRules } = require('./forecastAlertService');
+const { sendWeeklyDigest } = require('./forecastDigestService');
+const { todayString } = require('../utils/businessDate');
+
+async function runDailyForecastJob() {
+  const day = todayString();
+  await takeDailySnapshots(day);
+  const events = await evaluateForDate(day);
+  return { day, alerts: events.length };
+}
+
+function initForecastCron() {
+  if (String(process.env.FORECAST_CRON_ENABLED).toLowerCase() === 'false') {
+    console.log('[预测 Cron] FORECAST_CRON_ENABLED=false，已禁用');
+    return;
+  }
+
+  // 默认告警规则补种（异步 best-effort，不阻塞启动）
+  ensureDefaultRules().catch((e) => console.error('[预测 Cron] 默认规则补种失败:', e.message));
+
+  // 每日 09:30 快照 + 告警
+  cron.schedule('30 9 * * *', async () => {
+    console.log('[预测 Cron] 开始每日快照与告警评估...');
+    try {
+      const r = await runDailyForecastJob();
+      console.log(`[预测 Cron] 完成：${r.day}，新告警 ${r.alerts} 条`);
+    } catch (err) {
+      console.error('[预测 Cron] 每日任务失败:', err.message);
+    }
+  }, { timezone: 'Asia/Shanghai' });
+
+  // 每周一 09:00 经营预测周报（先补当日快照，保证周报数据是新鲜的）
+  cron.schedule('0 9 * * 1', async () => {
+    console.log('[预测 Cron] 开始周一经营预测周报...');
+    try {
+      await takeDailySnapshots(todayString());
+      await sendWeeklyDigest(todayString());
+    } catch (err) {
+      console.error('[预测 Cron] 周报任务失败:', err.message);
+    }
+  }, { timezone: 'Asia/Shanghai' });
+
+  // 启动补偿：当天还没有快照则补跑（延迟 3 分钟避开启动/迁移负载，且排在 CPS 补偿(90s)之后）
+  setTimeout(async () => {
+    try {
+      if (await hasSnapshotForDate(todayString())) return;
+      console.log('[预测 Cron] 启动补偿：当日尚无快照，补跑...');
+      const r = await runDailyForecastJob();
+      console.log(`[预测 Cron] 启动补偿完成：${r.day}，新告警 ${r.alerts} 条`);
+    } catch (err) {
+      console.error('[预测 Cron] 启动补偿失败:', err.message);
+    }
+  }, 3 * 60 * 1000);
+
+  console.log('[预测 Cron] 定时任务已注册（每日 09:30 快照告警 + 周一 09:00 周报 + 启动补偿）');
+}
+
+module.exports = { initForecastCron, runDailyForecastJob };

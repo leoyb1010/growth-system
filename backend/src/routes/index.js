@@ -28,6 +28,8 @@ const cpsController = require('../controllers/cpsController');
 const cpsAdminController = require('../controllers/cpsAdminController');
 const pushController = require('../controllers/pushController');
 const reminderController = require('../controllers/reminderController');
+const notificationController = require('../controllers/notificationController');
+const forecastAlertController = require('../controllers/forecastAlertController');
 const aiRoutes = require('../ai/routes/aiRoutes');
 const agentRoutes = require('./agentRoutes');
 const cpsAiController = require('../ai/controllers/cpsAiController');
@@ -250,6 +252,26 @@ router.post('/cps/ai/forecast-insight', ...auth, requirePermission('ai.use'), ap
 router.post('/push/devices', ...auth, pushController.registerDevice);
 router.delete('/push/devices', ...auth, pushController.unregisterDevice);
 router.post('/push/test', ...auth, pushController.testPush);
+
+// ==================== 通知中枢（本人资源，无需额外权限） ====================
+router.get('/notifications', ...auth, notificationController.getNotifications);
+router.get('/notifications/unread-count', ...auth, notificationController.getUnreadCount);
+router.post('/notifications/:id/read', ...auth, notificationController.markRead);
+router.post('/notifications/read-all', ...auth, notificationController.markAllRead);
+router.get('/me/notification-preference', ...auth, notificationController.getPreference);
+router.put('/me/notification-preference', ...auth, notificationController.updatePreference);
+
+// ==================== 预测告警与快照 ====================
+// 事件/快照：登录即可读，控制器内按 admin/部门收窄数据范围（防越权）
+router.get('/forecast/alerts', ...auth, requirePermission('dashboard.read'), forecastAlertController.getAlerts);
+router.post('/forecast/alerts/:id/ack', ...auth, requirePermission('dashboard.read'), forecastAlertController.ackAlert);
+router.get('/forecast/snapshots', ...auth, requirePermission('dashboard.read'), forecastAlertController.getSnapshots);
+// 规则管理与手动触发：仅管理员
+router.get('/forecast/alert-rules', ...auth, requireAdmin, forecastAlertController.getRules);
+router.post('/forecast/alert-rules', ...auth, requireAdmin, forecastAlertController.upsertRule);
+router.delete('/forecast/alert-rules/:id', ...auth, requireAdmin, forecastAlertController.deleteRule);
+router.post('/forecast/alerts/check-now', ...auth, requireAdmin, forecastAlertController.checkNow);
+router.post('/forecast/digest/send-now', ...auth, requireAdmin, forecastAlertController.sendDigestNow);
 
 // 渠道录入接口 (cps_channel_user 专属，只操作自己渠道)
 router.post('/cps/channel-entry', ...auth, requirePermission('cps.channel_upload'), applyDataScope('cps_metric'), cpsController.upsertMetric);

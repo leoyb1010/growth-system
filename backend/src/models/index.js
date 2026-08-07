@@ -953,6 +953,119 @@ AgentOperationEffect.belongsTo(AgentOperationDraft, { foreignKey: 'draft_id' });
 WeeklyReport.hasMany(ReportAsset, { foreignKey: 'report_id', as: 'Assets' });
 ReportAsset.belongsTo(WeeklyReport, { foreignKey: 'report_id' });
 
+// ==================== 通知中枢与主动预测模块 ====================
+// 站内通知：每条通知一行，多通道分发的"必达"落点（邮件/推送为 best-effort 扇出）
+const Notification = sequelize.define('Notification', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
+  type: { type: DataTypes.STRING(50), allowNull: false, defaultValue: 'system' }, // forecast_alert / cps_alert / digest / system
+  level: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'info' }, // info / warning / critical
+  title: { type: DataTypes.STRING(255), allowNull: false },
+  body: { type: DataTypes.TEXT, allowNull: true },
+  link: { type: DataTypes.STRING(255), allowNull: true }, // 前端路由，如 /forecast
+  data_json: { type: DataTypes.TEXT, allowNull: true },
+  read_at: { type: DataTypes.DATE, allowNull: true },
+}, {
+  tableName: 'notifications', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ fields: ['user_id', 'read_at'] }, { fields: ['user_id', 'created_at'] }],
+});
+
+// 通知偏好：每用户一行。email 为空回退 users.email；录入邮箱即默认接收（email_enabled 默认开）。
+// popo_enabled：POPO 机器人私聊通道，receiver 即生效邮箱（POPO 账号=公司邮箱）。
+const NotificationPreference = sequelize.define('NotificationPreference', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  user_id: { type: DataTypes.INTEGER, allowNull: false, unique: true, references: { model: User, key: 'id' } },
+  email: { type: DataTypes.STRING(100), allowNull: true },
+  email_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  popo_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  push_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  digest_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true }, // 周一经营预测周报
+  min_level: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'info' }, // info=全收 / warning / critical
+}, { tableName: 'notification_preferences', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
+// 预测快照：每日定时计算留痕，供 7 日对比告警、趋势图与（二期）准确率回测。
+// scope_id 用 NOT NULL DEFAULT 0（0=公司级/CPS 全量）：SQLite 唯一索引中 NULL 互不相等，
+// 若允许 NULL 则同一天的公司级快照会重复插入，幂等 upsert 失效。
+const ForecastSnapshot = sequelize.define('ForecastSnapshot', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  snapshot_date: { type: DataTypes.DATEONLY, allowNull: false },
+  scope_type: { type: DataTypes.STRING(16), allowNull: false }, // company / dept / cps
+  scope_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 }, // dept 时为 dept_id，其余 0
+  indicator: { type: DataTypes.STRING(100), allowNull: false },
+  unit: { type: DataTypes.STRING(20), allowNull: true },
+  year: { type: DataTypes.INTEGER, allowNull: false },
+  p50_quarter: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
+  p50_year: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
+  prob_quarter: { type: DataTypes.DECIMAL(6, 2), allowNull: true },
+  prob_year: { type: DataTypes.DECIMAL(6, 2), allowNull: true },
+  gap_year: { type: DataTypes.DECIMAL(18, 2), allowNull: true }, // >0 缺口 <0 富余
+  confidence: { type: DataTypes.STRING(16), allowNull: true },
+  horizons_json: { type: DataTypes.TEXT, allowNull: true },
+  model_version: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'v1' },
+}, {
+  tableName: 'forecast_snapshots', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [
+    { unique: true, fields: ['snapshot_date', 'scope_type', 'scope_id', 'indicator'] },
+    { fields: ['scope_type', 'indicator', 'snapshot_date'] },
+  ],
+});
+
+// 预测告警规则：结构对齐 CpsAlertRule。cooldown_days 区别于 CPS 的按日去重——
+// 预测类条件（如达成概率低）会连续成立数周，冷却期内不重复告警，避免每天刷屏。
+const ForecastAlertRule = sequelize.define('ForecastAlertRule', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  code: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+  name: { type: DataTypes.STRING(100), allowNull: false },
+  level: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'warning' },
+  metric: { type: DataTypes.STRING(64), allowNull: false }, // prob_year / p50_year_drop_pct / gap_widen / data_stale_days / cps_renewal_drop_pct
+  operator: { type: DataTypes.STRING(16), allowNull: false, defaultValue: '<=' },
+  threshold_value: { type: DataTypes.DECIMAL(15, 6), allowNull: false, defaultValue: 0 },
+  scope_type: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'all' }, // all / company / dept / cps
+  cooldown_days: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 7 },
+  enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, { tableName: 'forecast_alert_rules', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
+const ForecastAlertEvent = sequelize.define('ForecastAlertEvent', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  rule_id: { type: DataTypes.INTEGER, allowNull: true },
+  rule_code: { type: DataTypes.STRING(64), allowNull: false },
+  level: { type: DataTypes.STRING(32), allowNull: false },
+  snapshot_date: { type: DataTypes.DATEONLY, allowNull: true },
+  scope_type: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'company' },
+  scope_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  indicator: { type: DataTypes.STRING(100), allowNull: true },
+  metric: { type: DataTypes.STRING(64), allowNull: true },
+  metric_value: { type: DataTypes.DECIMAL(15, 6), allowNull: true },
+  threshold_value: { type: DataTypes.DECIMAL(15, 6), allowNull: true },
+  title: { type: DataTypes.STRING(255), allowNull: false },
+  message: { type: DataTypes.TEXT, allowNull: false },
+  suggestion: { type: DataTypes.TEXT, allowNull: true },
+  status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'open' }, // open / ack
+  ack_by: { type: DataTypes.INTEGER, allowNull: true },
+  ack_by_name: { type: DataTypes.STRING(100), allowNull: true },
+  ack_at: { type: DataTypes.DATE, allowNull: true },
+}, {
+  tableName: 'forecast_alert_events', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ fields: ['status', 'created_at'] }, { fields: ['rule_code', 'scope_type', 'scope_id', 'indicator', 'created_at'] }],
+});
+
+// 邮件发送日志：排查"邮件没收到"用。status: sent / failed / skipped(未配置SMTP)
+const EmailLog = sequelize.define('EmailLog', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  to_address: { type: DataTypes.STRING(255), allowNull: false },
+  subject: { type: DataTypes.STRING(255), allowNull: false },
+  template: { type: DataTypes.STRING(64), allowNull: true },
+  status: { type: DataTypes.STRING(16), allowNull: false },
+  error: { type: DataTypes.TEXT, allowNull: true },
+}, { tableName: 'email_logs', timestamps: true, createdAt: 'created_at', updatedAt: false });
+
+Notification.belongsTo(User, { foreignKey: 'user_id' });
+User.hasMany(Notification, { foreignKey: 'user_id', as: 'Notifications' });
+NotificationPreference.belongsTo(User, { foreignKey: 'user_id' });
+User.hasOne(NotificationPreference, { foreignKey: 'user_id', as: 'NotificationPreference' });
+ForecastAlertEvent.belongsTo(ForecastAlertRule, { foreignKey: 'rule_id', as: 'rule' });
+
 module.exports = {
   sequelize,
   Department,
@@ -996,5 +1109,11 @@ module.exports = {
   AgentIdentity,
   AgentRequest,
   AgentOperationDraft,
-  AgentOperationEffect
+  AgentOperationEffect,
+  Notification,
+  NotificationPreference,
+  ForecastSnapshot,
+  ForecastAlertRule,
+  ForecastAlertEvent,
+  EmailLog
 };
