@@ -18,6 +18,11 @@ const { todayString } = require('../utils/businessDate');
 
 const LEVEL_RANK = { info: 0, warning: 1, critical: 2 };
 
+// 反向指标（越低越好）：达成概率/下修/缺口模型都按「越高越好」近似，
+// 对这类指标必然产生方向相反的误报（上线首日客诉率即误报 2 条），整行跳过告警评估。
+// 反向指标的正式支持（方向感知的达成概率）排在二期。
+const INVERSE_INDICATORS = ['客诉率'];
+
 const DEFAULT_RULES = [
   { code: 'FC_PROB_YEAR_CRIT', name: '全年达成概率告急', metric: 'prob_year', operator: '<=', threshold_value: 40, level: 'critical', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 40%，需要立即干预' },
   { code: 'FC_PROB_YEAR_LOW', name: '全年达成概率偏低', metric: 'prob_year', operator: '<=', threshold_value: 60, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 60%' },
@@ -240,6 +245,8 @@ async function evaluateForDate(date) {
 
   const events = [];
   for (const snap of snaps) {
+    // 反向指标不参与告警评估（模型方向不适用，必误报）
+    if (INVERSE_INDICATORS.includes(snap.indicator)) continue;
     // 7 日前同位快照（惰性加载，一个行最多查一次）
     let prev; let prevLoaded = false;
     const loadPrev = async () => {
@@ -307,5 +314,6 @@ module.exports = {
   ensureDefaultRules,
   evaluateForDate,
   DEFAULT_RULES,
+  INVERSE_INDICATORS,
   _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr },
 };

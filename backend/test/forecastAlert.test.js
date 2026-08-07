@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { _internal: alertInternal, DEFAULT_RULES } = require('../src/services/forecastAlertService');
+const { _internal: alertInternal, DEFAULT_RULES, INVERSE_INDICATORS } = require('../src/services/forecastAlertService');
 const { _internal: snapInternal, CPS_INDICATOR } = require('../src/services/forecastSnapshotService');
 const { shouldTrigger } = require('../src/services/cpsAlertService');
 
@@ -67,6 +67,10 @@ test('computeMetric 口径护栏:model_version 不一致时对比类指标不适
   // 同版本正常计算
   const same = computeMetric('p50_year_drop_pct', { p50_year: 95, model_version: 'v1', horizons_json: '{}' }, prev);
   assert.ok(Math.abs(same.value - 5) < 1e-9);
+});
+
+test('反向指标(客诉率)不参与告警评估——越低越好,概率模型方向不适用', () => {
+  assert.ok(INVERSE_INDICATORS.includes('客诉率'), '客诉率必须在反向指标清单内(上线首日曾误报 2 条)');
 });
 
 test('computeMetric 容忍损坏的 horizons_json', () => {
