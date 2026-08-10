@@ -17,6 +17,10 @@ const LLM_CONFIG = {
   // v4-flash 等推理模型会先消耗 reasoning_content token，800 对结构化 JSON 易截断导致 content 为空，默认放宽到 2048
   maxTokens: parseInt(process.env.AI_LLM_MAX_TOKENS) || 2048,
   temperature: parseFloat(process.env.AI_LLM_TEMPERATURE) || 0.5,
+  // 2026-08-10:业务场景不需要推理,全局关闭思考(实测 reasoning_effort='none' 使
+  // v4-flash 思考长度归零、正文直出,彻底根治"思考螺旋烧光 max_tokens 正文为空"告警。
+  // 需要恢复推理时设 AI_LLM_REASONING_EFFORT=default(不发送该参数)或 low/high。
+  reasoningEffort: process.env.AI_LLM_REASONING_EFFORT || 'none',
 };
 
 const lastStatus = {
@@ -139,6 +143,9 @@ async function call(systemPrompt, userPrompt, options = {}) {
     temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature,
   };
 
+  const effort = options.reasoningEffort || LLM_CONFIG.reasoningEffort;
+  if (effort && effort !== 'default') requestBody.reasoning_effort = effort;
+
   if (options.responseFormat) {
     requestBody.response_format = options.responseFormat;
   }
@@ -239,9 +246,11 @@ async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user 
   ].filter(Boolean).join('\n');
 
   const requestOptions = { ...options };
-  if (requestOptions.responseFormat !== false) {
-    requestOptions.responseFormat = requestOptions.responseFormat || { type: 'json_object' };
-  }
+  // 默认**不再**强制 response_format=json_object:v4-flash 推理模型 + json_object 会偶发
+  // "思考螺旋"——把 max_tokens(实测 8192 也不够)全部烧在 reasoning 上,content 为空
+  // (2026-08-10 两次生产告警,personal_digest)。CPS 系列调用一直显式关闭该参数,历史零故障。
+  // JSON 约束靠系统提示词 + parseStructuredJSON 的容错提取;调用方仍可显式传 responseFormat 开启。
+  if (requestOptions.responseFormat === false) delete requestOptions.responseFormat;
 
   const output = await callWithLog(jsonSystemPrompt, userPrompt || prompt, {
     ...requestOptions,
@@ -286,6 +295,8 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
     temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature,
     stream: true,
   };
+  const streamEffort = options.reasoningEffort || LLM_CONFIG.reasoningEffort;
+  if (streamEffort && streamEffort !== 'default') requestBody.reasoning_effort = streamEffort;
 
   const url = `${LLM_CONFIG.baseUrl}/v1/chat/completions`;
 

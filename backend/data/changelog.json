@@ -1,6 +1,14 @@
 {
-  "latestVersion": "1.41.2",
+  "latestVersion": "1.41.3",
   "releases": [
+    {
+      "version": "1.41.3",
+      "date": "2026-08-10",
+      "title": "修复:全局关闭 LLM 推理模式,根治 AI 偶发空结果",
+      "changes": [
+        { "type": "fix", "module": "AI", "desc": "deepseek-v4-flash 推理模式会偶发「思考螺旋」把输出额度全部烧在思考上导致正文为空(当日两次告警,8192 额度也不够)。业务场景不需要推理,已全局关闭思考(reasoning_effort=none):实测同任务从 11~69 秒偶发失败降至 2 秒内稳定返回;JSON 输出不再强制 response_format,与 CPS 系列的已验证模式统一" }
+      ]
+    },
     {
       "version": "1.41.2",
       "date": "2026-08-10",
