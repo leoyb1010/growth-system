@@ -1,6 +1,14 @@
 {
-  "latestVersion": "1.41.0",
+  "latestVersion": "1.41.1",
   "releases": [
+    {
+      "version": "1.41.1",
+      "date": "2026-08-10",
+      "title": "文案:日报中的「pp」改为「个百分点」",
+      "changes": [
+        { "type": "improve", "module": "通知中枢", "desc": "日报经营数据中的落后幅度单位由「pp」改为「个百分点」(如「落后 1 个百分点」),更易读" }
+      ]
+    },
     {
       "version": "1.41.0",
       "date": "2026-08-10",

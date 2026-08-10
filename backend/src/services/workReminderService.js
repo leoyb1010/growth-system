@@ -331,8 +331,8 @@ function cpsOpsKpiBlock(u, ctx) {
   const push = (label, v) => {
     if (!v || (v.t <= 0 && v.a <= 0)) return;
     const r = pct(v.a, v.t);
-    lines.push(`${label} ${fmtWan(v.a)}/${fmtWan(v.t)}(完成 ${r}% vs 进度 ${ctx.tp}%)${r >= ctx.tp ? '✅' : `⚠️落后 ${ctx.tp - r}pp`}`);
-    if (r < ctx.tp) signals.push({ sev: 2, text: `${label}完成 ${r}% 落后时间进度 ${ctx.tp - r}pp` });
+    lines.push(`${label} ${fmtWan(v.a)}/${fmtWan(v.t)}(完成 ${r}% vs 进度 ${ctx.tp}%)${r >= ctx.tp ? '✅' : `⚠️落后 ${ctx.tp - r} 个百分点`}`);
+    if (r < ctx.tp) signals.push({ sev: 2, text: `${label}完成 ${r}% 落后时间进度 ${ctx.tp - r} 个百分点` });
   };
   push('CPS GMV', sumInd('CPS GMV'));
   push('学习会员GMV', sumInd('学习会员GMV'));
@@ -403,7 +403,7 @@ function companyKpiBlock(u, ctx) {
   const r = pct(a, t);
   if (t > 0 || a > 0) {
     lines.push(`部门GMV总计 ${fmtWan(a)}/${fmtWan(t)}(完成 ${r}% vs 进度 ${ctx.tp}%)${r >= ctx.tp ? '✅' : '⚠️'}`);
-    if (r < ctx.tp) signals.push({ sev: 2, text: `GMV 总计完成 ${r}% 落后时间进度 ${ctx.tp - r}pp` });
+    if (r < ctx.tp) signals.push({ sev: 2, text: `GMV 总计完成 ${r}% 落后时间进度 ${ctx.tp - r} 个百分点` });
     for (const k of gmv) {
       const rr = pct(k.actual, k.target);
       lines.push(`  · ${ctx.deptName.get(k.dept_id) || '部门' + k.dept_id} ${fmtWan(k.actual)}/${fmtWan(k.target)}(${rr}%)${rr >= ctx.tp ? '✅' : '⚠️落后'}`);
@@ -427,8 +427,8 @@ function deptKpiBlock(u, ctx) {
   const ks = ctx.kpis.filter((k) => k.dept_id === u.dept_id && (Number(k.target) > 0 || Number(k.actual) > 0));
   for (const k of ks.slice(0, 5)) {
     const rr = pct(k.actual, k.target);
-    lines.push(`${k.indicator_name} ${fmtWan(k.actual)}/${fmtWan(k.target)}(完成 ${rr}% vs 进度 ${ctx.tp}%)${rr >= ctx.tp ? '✅' : `⚠️落后 ${ctx.tp - rr}pp`}`);
-    if (k.indicator_name === 'GMV' && rr < ctx.tp) signals.push({ sev: 2, text: `${ctx.deptName.get(u.dept_id) || '本部门'}GMV 完成 ${rr}% 落后时间进度 ${ctx.tp - rr}pp` });
+    lines.push(`${k.indicator_name} ${fmtWan(k.actual)}/${fmtWan(k.target)}(完成 ${rr}% vs 进度 ${ctx.tp}%)${rr >= ctx.tp ? '✅' : `⚠️落后 ${ctx.tp - rr} 个百分点`}`);
+    if (k.indicator_name === 'GMV' && rr < ctx.tp) signals.push({ sev: 2, text: `${ctx.deptName.get(u.dept_id) || '本部门'}GMV 完成 ${rr}% 落后时间进度 ${ctx.tp - rr} 个百分点` });
   }
   return { lines, signals };
 }

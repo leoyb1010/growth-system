@@ -104,7 +104,7 @@ test('cpsOpsKpiBlock:三行经营数据,落后即⚠️并产信号;本部门收
   };
   const b = cpsOpsKpiBlock({ id: 8, role: 'dept_staff', dept_id: 2, cps_role: 'admin' }, ctx);
   assert.equal(b.lines.length, 3);
-  assert.ok(b.lines[0].includes('CPS GMV') && b.lines[0].includes('⚠️落后 1pp'));
+  assert.ok(b.lines[0].includes('CPS GMV') && b.lines[0].includes('⚠️落后 1 个百分点'));
   assert.ok(b.lines[1].includes('学习会员GMV') && b.lines[1].includes('✅'));
   assert.ok(b.lines[2].includes('运营组GMV总览') && b.lines[2].includes('213%'));
   assert.ok(!b.lines.some((l) => l.includes('1976')), '不得泄露他部门数据');
