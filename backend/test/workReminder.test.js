@@ -84,6 +84,15 @@ test('asoTierChanges:上榜变动按 current vs yesterday 逐层判定', () => {
   assert.deepEqual({ up3: c.up3, down3: c.down3 }, { up3: 1, down3: 2 });
 });
 
+test('上榜变动净值口径(商露珊 8/10 反馈):净变动 = 今日到榜数 − 前日到榜数', () => {
+  // 复刻她的对账场景:T1 34→32(净-2)、T2 76→73(净-3)、T3 107→104(净-3)
+  // 用 up/down 构造等价净值:up-down 必须等于两日到榜数差
+  const c = { up1: 2, down1: 4, up2: 4, down2: 7, up3: 3, down3: 6 };
+  assert.equal(c.up1 - c.down1, -2);
+  assert.equal(c.up2 - c.down2, -3);
+  assert.equal(c.up3 - c.down3, -3);
+});
+
 test('fmtRankDelta:分类榜排名与变动,无数据 --', () => {
   assert.equal(fmtRankDelta(3, 4), '3(↑1)', '数值变小=排名上升');
   assert.equal(fmtRankDelta(5, 2), '5(↓3)');

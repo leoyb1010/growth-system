@@ -299,7 +299,10 @@ async function asoBlock(u, ctx) {
 
     lines.push(`  昨日量级:${ydVol.toLocaleString()}｜7日均:${Math.round(avg7v).toLocaleString()} ${avg7v > 0 ? (ydVol >= avg7v ? '✅高于均值' : '❌低于均值') : ''}`);
     lines.push(`  优化词:${ts.optimized}个｜T3到榜${ts.t3}(${pp(ts.t3)}%)｜T2到榜${ts.t2}(${pp(ts.t2)}%)｜T1到榜${ts.t1}(${pp(ts.t1)}%)`);
-    lines.push(`  上榜变动:T1(+${tc.up1}/-${tc.down1}),T2(+${tc.up2}/-${tc.down2}),T3(+${tc.up3}/-${tc.down3})`);
+    // 上榜变动按净值展示(商露珊 2026-08-10 反馈:每层一个带符号净数,与前日到榜数直接对账);
+    // 预警仍按"掉出数"(gross)判定——她的预警规格明确写的是掉出数量
+    const net = (n) => { const v = tc[`up${n}`] - tc[`down${n}`]; return v > 0 ? `+${v}` : `${v}`; };
+    lines.push(`  上榜变动:T1(${net(1)}),T2(${net(2)}),T3(${net(3)})`);
     lines.push(`  分类榜排名:${rank}`);
 
     // 预警仅命中输出
