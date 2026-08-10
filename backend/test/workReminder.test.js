@@ -1,16 +1,16 @@
 /**
- * 每日工作提醒推送:纯函数层测试(不触库)
+ * 每日工作日报(v1.40.0 职责装配版):纯函数层测试(不触库)
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { EXCLUDED_ROLES, _internal } = require('../src/services/workReminderService');
-const { buildSummary, buildPopoText, buildEmailHtml, projectScope } = _internal;
+const { projectScope, roleBadge, cpsFlowLines, fmtWan, pct } = _internal;
 
-test('督导(supervisor)在推送排除清单内', () => {
+test('督导(supervisor)在推送排除清单内,其余角色人人必发', () => {
   assert.ok(EXCLUDED_ROLES.includes('supervisor'));
-  assert.ok(!EXCLUDED_ROLES.includes('dept_staff'), '普通员工必须收到推送');
-  assert.ok(!EXCLUDED_ROLES.includes('cps_channel_user'), '渠道账号仍推送(其 CPS 预警),仅弹窗豁免');
+  assert.ok(!EXCLUDED_ROLES.includes('dept_staff'), '普通员工必须收到日报');
+  assert.ok(!EXCLUDED_ROLES.includes('cps_channel_user'), '渠道账号收本渠道日报');
 });
 
 test('projectScope 归属范围:管理员全局/经理本部门/员工仅本人', () => {
@@ -19,58 +19,38 @@ test('projectScope 归属范围:管理员全局/经理本部门/员工仅本人'
   assert.equal(mgr.dept_id, 5, '部门经理限本部门');
   const staff = projectScope({ id: 3, role: 'dept_staff', dept_id: 5 });
   assert.ok(!staff.dept_id, '普通员工不能拿到整个部门范围');
-  const orKeys = Object.getOwnPropertySymbols(staff);
-  assert.equal(orKeys.length, 1, '员工范围应是 owner/creator/action_owner 的 OR 条件');
+  assert.equal(Object.getOwnPropertySymbols(staff).length, 1, '员工范围应是 owner/creator/action_owner 的 OR 条件');
 });
 
-test('buildSummary 计数行+最多3条示例+引导语', () => {
-  const s = buildSummary({
-    count: 6,
-    groups: [
-      { type: 'risk', title: '风险项目', count: 2, items: [{ name: '项目A' }, { name: '项目B' }] },
-      { type: 'stale', title: '进度未更新（超3天）', count: 3, items: [{ name: '项目C', days: 5 }, { name: '项目D', days: 4 }, { name: '项目E', days: 4 }] },
-      { type: 'action_due', title: '动作项临期/逾期', count: 1, items: [{ name: '跟进客户X', overdue: true }] },
-    ],
-  });
-  assert.ok(s.includes('风险项目 2、进度未更新（超3天） 3、动作项临期/逾期 1'), '计数行');
-  const sampleLines = s.split('\n').filter((l) => l.startsWith('·'));
-  assert.equal(sampleLines.length, 3, '最多 3 条示例');
-  assert.ok(s.includes('项目A') && s.includes('项目C（5天未更新）'));
-  assert.ok(!s.includes('跟进客户X'), '超出 3 条的示例不展示(计数行已含)');
-  assert.ok(s.includes('登录系统查看全部明细'));
+test('roleBadge 职责标签因人而异,专属业务在前', () => {
+  assert.equal(roleBadge({ role: 'dept_manager', dept_id: 1, aso_role: 'admin' }, '拓展组'), 'ASO 负责人 · 拓展组经理');
+  assert.equal(roleBadge({ role: 'dept_staff', cps_role: 'admin' }), 'CPS 运营');
+  assert.equal(roleBadge({ role: 'admin' }), '管理员·全局视角');
+  assert.equal(roleBadge({ role: 'admin', cps_role: 'admin' }), '管理员·全局视角', '管理员不重复挂 CPS 标签(全局已含)');
+  assert.equal(roleBadge({ role: 'cps_channel_user' }), '渠道伙伴');
+  assert.equal(roleBadge({ role: 'dept_staff' }), '成员');
 });
 
-test('buildPopoText 分组结构化排版:图标标题+缩进条目+每组截断', () => {
-  const reminders = {
-    date: '2026-08-10', count: 7,
-    groups: [
-      { type: 'risk', title: '风险项目', count: 2, items: [{ name: '项目A', dept: '拓展组' }, { name: '项目B' }] },
-      { type: 'stale', title: '进度未更新（超3天）', count: 5, items: [1, 2, 3, 4, 5].map((i) => ({ name: `项目${i}`, days: i + 3 })) },
-    ],
-  };
-  const s = buildPopoText(reminders);
-  assert.ok(s.startsWith('📋 今日工作提醒 · 7 项需关注'), '标题行');
-  assert.ok(s.includes('🔴 风险项目（2）'), '分组图标+计数');
-  assert.ok(s.includes('    · 项目A｜拓展组'), '条目缩进+备注');
-  assert.ok(s.includes('    · 项目1｜4天未更新'));
-  assert.ok(s.includes('…等 5 项'), '每组超 4 条截断');
-  assert.ok(s.length < 3000, 'POPO 3000 字内');
+test('cpsFlowLines 昨日流水+构成+均值对比与信号', () => {
+  const rows = [{ actual_amount: 100, new_sign_amount: 30, renewal_amount: 80 }];
+  const rows7 = Array.from({ length: 7 }, () => ({ actual_amount: 200 }));
+  const r = cpsFlowLines(rows, rows7);
+  assert.ok(r.hasData);
+  assert.ok(r.lines[0].includes('昨日实收 ¥100'), '实收金额');
+  assert.ok(r.lines[0].includes('⚠️低 50%'), '低于均值要给百分比');
+  assert.ok(r.lines[1].includes('新签 ¥30') && r.lines[1].includes('续费 ¥80'), '构成拆分');
+  assert.equal(r.signals.length, 1, '低于均值 20% 以上触发信号');
+  assert.equal(r.signals[0].sev, 2);
+  // 高于均值:无信号
+  const good = cpsFlowLines([{ actual_amount: 300, new_sign_amount: 0, renewal_amount: 0 }], rows7);
+  assert.equal(good.signals.length, 0);
+  // 空数据
+  assert.equal(cpsFlowLines([], []).hasData, false);
 });
 
-test('buildEmailHtml 分区渲染+换行不压平', () => {
-  const html = buildEmailHtml({
-    date: '2026-08-10', count: 1,
-    groups: [{ type: 'action_due', title: '动作项临期/逾期', count: 1, items: [{ name: '跟进客户X', overdue: true }] }],
-  });
-  assert.ok(html.includes('动作项临期/逾期（1）'));
-  assert.ok(html.includes('跟进客户X'));
-  assert.ok(html.includes('已逾期'));
-  assert.ok(html.includes('<ul'), '分区应为列表结构而非纯段落');
-});
-
-test('buildSummary 超长条目名截断,防 POPO 3000 字上限', () => {
-  const longName = 'x'.repeat(200);
-  const s = buildSummary({ count: 1, groups: [{ type: 'risk', title: '风险项目', count: 1, items: [{ name: longName }] }] });
-  const line = s.split('\n').find((l) => l.startsWith('·'));
-  assert.ok(line.length < 60, `单条示例应截断到 40 字内(实际 ${line.length})`);
+test('fmtWan/pct 数字格式', () => {
+  assert.equal(fmtWan(1976.15), '1976万');
+  assert.equal(fmtWan(12345), '1.2亿');
+  assert.equal(pct(748, 1976), 38);
+  assert.equal(pct(10, 0), 0, '无目标不除零');
 });
