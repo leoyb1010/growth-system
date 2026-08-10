@@ -111,19 +111,14 @@ test('applyCpsDailyOverride:元→万元覆盖+达成概率重算+日均增量�
   assert.ok(proj.path_to_target.days_left > 100 && proj.path_to_target.days_left < 150, '8/14 到年末约 139 天');
 });
 
-test('applyCompositionCheck:分歧>10% 降置信并留痕,≤10% 不动', () => {
+test('applyCompositionCheck:2026-08-10 派生退役后构成清单为空,校验自然空转', () => {
+  // GMV 构成配置已清空(全部指标独立手工),交叉校验没有可比对象 → 必须不动任何置信/不留痕。
+  // 若未来恢复构成配置,此测试应改回"分歧>10% 降置信"的断言。
   const mk = (name, fy) => ({ name, horizons: [{ key: 'half_year', p50: fy / 2, confidence: 'medium' }, { key: 'full_year', p50: fy, confidence: 'medium' }], basis: {} });
-  const set1 = [mk('GMV', 1000), mk('CPS GMV', 900), mk('学习会员GMV', 400)]; // 构成 1300 vs 1000 → 30%
+  const set1 = [mk('GMV', 1000), mk('CPS GMV', 900), mk('学习会员GMV', 400)];
   applyCompositionCheck(set1);
-  const gmv1 = set1[0];
-  assert.equal(gmv1.basis.composition_check.diverged, true);
-  assert.equal(gmv1.horizons.find((h) => h.key === 'full_year').confidence, 'low');
-  assert.ok(gmv1.basis.composition_note.includes('分歧'));
-
-  const set2 = [mk('GMV', 1000), mk('CPS GMV', 700), mk('学习会员GMV', 350)]; // 1050 vs 1000 → 5%
-  applyCompositionCheck(set2);
-  assert.equal(set2[0].basis.composition_check.diverged, false);
-  assert.equal(set2[0].horizons.find((h) => h.key === 'full_year').confidence, 'medium', '≤10% 不降置信');
+  assert.equal(set1[0].basis.composition_check, undefined, '无构成配置不产出校验结果');
+  assert.equal(set1[0].horizons.find((h) => h.key === 'full_year').confidence, 'medium', '置信不被改动');
 });
 
 test('准确率回测:季度区间与完结判断', () => {

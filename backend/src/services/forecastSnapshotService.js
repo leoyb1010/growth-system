@@ -9,9 +9,10 @@ const dashboardForecastService = require('./dashboardForecastService');
 const cpsForecastService = require('./cpsForecastService');
 const { todayString } = require('../utils/businessDate');
 
-// v2(1.37.0):季节因子/CPS 日模型覆盖/方向感知概率上线,预测口径变化。
-// 版本号变更让告警的 7 日对比自动跳过跨版本快照,防止把模型升级误报成"预测下修"。
-const MODEL_VERSION = 'v2';
+// v3(1.39.0):GMV 总计口径改为 拓展组+运营组(学习会员移出公司级'GMV'聚合)。
+// v2(1.37.0):季节因子/CPS 日模型覆盖/方向感知概率。
+// 版本号变更让告警的 7 日对比自动跳过跨版本快照,防止把口径切换误报成"预测下修"。
+const MODEL_VERSION = 'v3';
 // CPS 快照的指标名（快照/告警/前端共用，勿随意改，改了历史对比会断档）
 const CPS_INDICATOR = 'CPS实收';
 

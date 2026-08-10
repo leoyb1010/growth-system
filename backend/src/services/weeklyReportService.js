@@ -38,11 +38,10 @@ function displayUnit(unit) {
   return unit || '';
 }
 
-// GMV 拆分行判定：indicator 含 GMV 但不是汇总行「GMV」(如「私域（语培）GMV」「学习会员GMV」)。
-// 铁律：部门级/整体 GMV 聚合只认汇总行 indicator === 'GMV'，拆分行不得重复计入。
-// GMV 拆分行：已被并入某个部门 GMV 汇总行的明细指标（如私域（语培）GMV），单独展示会与汇总重复。
-// 注意：DEPT_TOTAL_EXTRA_INDICATORS（学习会员GMV）是**独立业务线**、不属于任何部门汇总行，
-// 因此不算拆分行——它要作为独立一行展示并单独计入部门总计。
+// GMV 类独立指标判定：indicator 含 GMV 但不是汇总行「GMV」(如「学习会员GMV」「CPS GMV」)。
+// 2026-08-10 口径：不再存在"拆分行并入汇总"的关系——这些一律是独立手工指标,
+// 不计入部门总计;本判定仅用于展示层归类(月度明细分组等),不得用于任何求和兜底。
+// 铁律不变：部门级/整体 GMV 聚合只认汇总行 indicator === 'GMV'。
 function isGmvSplitIndicator(ind) {
   if (!ind || ind === 'GMV') return false;
   if (DEPT_TOTAL_EXTRA_INDICATORS.includes(String(ind))) return false;
@@ -75,14 +74,15 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
       if (!byDept.has(id)) byDept.set(id, { dept_id: id, dept_name: k.dept_name, gmvRollup: [], gmvSplit: [], others: [] });
       const d = byDept.get(id);
       const ind = k.indicator;
+      // 2026-08-10 口径：GMV 类独立指标(学习会员/CPS 等)不再是"拆分行",归入 others 独立展示
       if (ind === 'GMV') d.gmvRollup.push(k);
-      else if (isGmvSplitIndicator(ind)) d.gmvSplit.push(k);
       else if (String(ind).includes('利润')) { /* 净利润：推算值，部门会剔除 */ }
       else d.others.push(k);
     });
     const result = new Map();
     for (const [id, d] of byDept) {
-      const gmvRows = d.gmvRollup.length ? d.gmvRollup : d.gmvSplit; // 汇总优先，缺失分组求和兜底
+      // 只认汇总行,不再用独立指标求和兜底(独立指标与部门 GMV 无构成关系,兜底会算错)
+      const gmvRows = d.gmvRollup;
       let gmv = null;
       if (gmvRows.length) {
         const actual = gmvRows.reduce((s, k) => s + (Number(k.actual) || 0), 0);
@@ -493,18 +493,15 @@ function buildIncrementMap(laterRows, earlierRows, sameQuarter) {
   return out;
 }
 
-// 从增量 Map 汇出各部门 GMV 增量（汇总行 GMV 优先，缺失则由拆分行求和兜底）。
+// 从增量 Map 汇出各部门 GMV 增量。2026-08-10 口径：只认汇总行 indicator==='GMV',
+// 不再用独立 GMV 类指标求和兜底(它们与部门 GMV 无构成关系)。
 function deptGmvIncrements(incMap) {
-  const byDept = new Map();
-  for (const v of incMap.values()) {
-    if (v.indicator !== 'GMV' && !isGmvSplitIndicator(v.indicator)) continue;
-    if (!byDept.has(v.dept_id)) byDept.set(v.dept_id, { dept_id: v.dept_id, dept_name: v.dept_name, rollup: null, split: 0 });
-    const d = byDept.get(v.dept_id);
-    if (v.indicator === 'GMV') d.rollup = (d.rollup || 0) + v.inc;
-    else d.split += v.inc;
-  }
   const res = new Map();
-  for (const [id, d] of byDept) res.set(id, { dept_id: id, dept_name: d.dept_name, gmv_inc: round(d.rollup != null ? d.rollup : d.split, 1) });
+  for (const v of incMap.values()) {
+    if (v.indicator !== 'GMV') continue;
+    const prev = res.get(v.dept_id);
+    res.set(v.dept_id, { dept_id: v.dept_id, dept_name: v.dept_name, gmv_inc: round((prev?.gmv_inc || 0) + v.inc, 1) });
+  }
   return res;
 }
 
@@ -936,12 +933,11 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const gmvKpis = kpiSummary.filter(k => k.indicator === 'GMV');
   const extraGmvKpis = kpiSummary.filter(k => DEPT_TOTAL_EXTRA_INDICATORS.includes(k.indicator));
   const profitKpis = kpiSummary.filter(k => k.indicator.includes('利润'));
-  // 其它业务指标：排除 GMV 汇总行、独立 GMV 业务线(已在 Row2 单列)、利润(推算值不展示)、
-  // 以及 GMV 拆分行(私域等，已并入所属部门的 GMV 汇总行)
+  // 其它业务指标：排除 GMV 汇总行与利润(推算值不展示)。
+  // 2026-08-10 口径：GMV 类独立指标(学习会员/CPS 等)不再是拆分行,作为独立指标在此展示。
   const otherKpis = kpiSummary.filter(k => k.indicator !== 'GMV'
     && !DEPT_TOTAL_EXTRA_INDICATORS.includes(k.indicator)
-    && !k.indicator.includes('利润')
-    && !isGmvSplitIndicator(k.indicator));
+    && !k.indicator.includes('利润'));
 
   // 计算部门汇总 GMV 和利润
   // 部门 GMV 总计（2026-08-07 目标公式）= 拓展组 GMV + 学习会员GMV，运营组 GMV 移出总计
