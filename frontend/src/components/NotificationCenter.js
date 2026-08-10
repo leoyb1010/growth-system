@@ -8,6 +8,7 @@ const TYPE_LABEL = {
   forecast_alert: { label: '预测告警', color: 'volcano' },
   cps_alert: { label: 'CPS', color: 'purple' },
   digest: { label: '周报', color: 'blue' },
+  work_reminder: { label: '工作提醒', color: 'green' },
   system: { label: '系统', color: 'default' },
 };
 const LEVEL_DOT = { info: '#3B5AFB', warning: '#F59E0B', critical: '#DC2626' };

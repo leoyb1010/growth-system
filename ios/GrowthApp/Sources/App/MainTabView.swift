@@ -67,6 +67,7 @@ struct MainTabView: View {
     @StateObject private var reminderMgr = ReminderManager()
     @State private var tab: AppTab = .dashboard
     @State private var showNotificationInbox = false
+    @State private var showNotifyOnboarding = false
 
     init() {
         // TabBar 外观：毛玻璃 + 选中主色。
@@ -114,6 +115,20 @@ struct MainTabView: View {
         }
         .sheet(isPresented: $showNotificationInbox) {
             NavigationStack { NotificationInboxView() }
+        }
+        // 通知录入引导（v1.38.0）：内部角色未录邮箱 → 每次启动弹偏好页,录入后条件不满足即不再弹。
+        // 督导(supervisor)与 CPS 渠道账号豁免;用户下滑关闭 = 「稍后」,下次启动再提醒。
+        .task { await checkNotifyOnboarding() }
+        .sheet(isPresented: $showNotifyOnboarding) { NotificationPrefsView() }
+    }
+
+    private func checkNotifyOnboarding() async {
+        guard let u = session.user else { return }
+        let exempt = ["supervisor", "cps_channel_user"]
+        if exempt.contains(u.role) || u.cps_role == "channel_user" { return }
+        guard let pref = try? await API.notificationPreference() else { return }
+        if (pref.effectiveEmail ?? "").isEmpty {
+            showNotifyOnboarding = true
         }
     }
 

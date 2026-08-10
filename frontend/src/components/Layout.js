@@ -104,18 +104,58 @@ function AppLayout() {
     }).catch(() => { /* 静默，提醒失败不打扰 */ });
   }, []);
 
+  // ===== 通知录入引导弹窗（v1.38.0）=====
+  // 内部角色未录邮箱(=POPO 账号) → 每次登录都弹,直到录入生效（条件驱动,换设备也不重复弹）。
+  // 督导与 CPS 渠道账号豁免;「稍后」只静默本次会话。
+  const ONBOARD_EXEMPT_ROLES = ['supervisor', 'cps_channel_user'];
+  const [onboardChecked, setOnboardChecked] = useState(false);
+  const [onboardPending, setOnboardPending] = useState(false);
+  const [onboardVisible, setOnboardVisible] = useState(false);
+  const [onboardSaving, setOnboardSaving] = useState(false);
+  const [onboardForm] = Form.useForm();
+
   useEffect(() => {
-    if (!changelogChecked || changelogVisible || reminderVisible) return;
+    if (!user?.role || ONBOARD_EXEMPT_ROLES.includes(user.role) || (user.cps_role === 'channel_user')) {
+      setOnboardChecked(true);
+      return;
+    }
+    api.get('/me/notification-preference').then(res => {
+      if (res.code === 0 && !res.data?.effective_email) setOnboardPending(true);
+    }).catch(() => { /* 静默 */ }).finally(() => setOnboardChecked(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.role]);
+
+  const handleOnboardSave = async (values) => {
+    setOnboardSaving(true);
+    try {
+      const res = await api.put('/me/notification-preference', { email: values.email });
+      if (res.code === 0) {
+        if (res.data?.popo_test?.ok) message.success('已录入,POPO 已连通 ✅ 测试消息已发到你的 POPO');
+        else if (res.data?.popo_test?.code === 65611) message.warning('邮箱已保存;还需在 POPO 里添加本系统机器人才能收到私聊(邮件通道已生效)');
+        else message.success('已录入,通知通道已生效');
+        setOnboardVisible(false);
+      } else message.error(res.message || '保存失败');
+    } catch (err) { message.error(err.message || '保存失败'); }
+    setOnboardSaving(false);
+  };
+
+  useEffect(() => {
+    if (!changelogChecked || !onboardChecked || changelogVisible || onboardVisible || reminderVisible) return;
     if (changelogPending) {
       setChangelogPending(false);
       setChangelogVisible(true);
+      return;
+    }
+    if (onboardPending) {
+      setOnboardPending(false);
+      setOnboardVisible(true);
       return;
     }
     if (reminderPending) {
       setReminderPending(false);
       setReminderVisible(true);
     }
-  }, [changelogChecked, changelogPending, reminderPending, changelogVisible, reminderVisible]);
+  }, [changelogChecked, onboardChecked, changelogPending, onboardPending, reminderPending, changelogVisible, onboardVisible, reminderVisible]);
 
   const dismissReminder = () => {
     localStorage.setItem('leobms_reminder_dismissed', todayKey);
@@ -584,6 +624,36 @@ function AppLayout() {
             </div>
           </div>
         ))}
+      </Modal>
+
+      {/* 通知录入引导弹窗:未录邮箱的内部用户每次登录弹,录入后条件不满足即永不再弹 */}
+      <Modal
+        title={<span><BellOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />开通工作提醒推送</span>}
+        open={onboardVisible}
+        onCancel={() => setOnboardVisible(false)}
+        footer={[
+          <Button key="later" onClick={() => setOnboardVisible(false)}>稍后(下次登录再提醒)</Button>,
+          <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()}>保存并开通</Button>,
+        ]}
+        maskClosable={false}
+        width={480}
+      >
+        <div style={{ fontSize: 13, color: '#4B5563', lineHeight: 1.8, marginBottom: 12 }}>
+          录入你的<b>公司邮箱(即 POPO 账号)</b>后,系统会在每个工作日 9:40 把<b>你负责的工作提醒</b>
+          (风险项目/进度断更/行动项临期/业务预警)推送到你的 POPO 和邮箱,重要告警实时推送。只需录入一次。
+        </div>
+        <Form form={onboardForm} onFinish={handleOnboardSave} layout="vertical">
+          <Form.Item name="email" label="公司邮箱" rules={[
+            { required: true, message: '请输入邮箱' },
+            { type: 'email', message: '邮箱格式不正确' },
+          ]}>
+            <Input placeholder="name@corp.netease.com" autoFocus />
+          </Form.Item>
+        </Form>
+        <div style={{ fontSize: 12, color: '#9CA3AF' }}>
+          💡 要收到 POPO 私聊,请先在 POPO 里搜索并添加本系统机器人;未添加也不影响邮件与站内通知。
+          保存后可在顶栏铃铛 → ⚙️ 通知偏好中随时调整通道开关。
+        </div>
       </Modal>
 
       <Modal

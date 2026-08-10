@@ -97,6 +97,7 @@ private struct NotificationRow: View {
         case "forecast_alert": return ("预测告警", Theme.warning)
         case "cps_alert": return ("CPS", Theme.purple)
         case "digest": return ("周报", Theme.primary)
+        case "work_reminder": return ("工作提醒", Theme.success)
         default: return ("系统", Theme.textTertiary)
         }
     }

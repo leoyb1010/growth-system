@@ -263,6 +263,7 @@ router.post('/notifications/:id/read', ...auth, notificationController.markRead)
 router.post('/notifications/read-all', ...auth, notificationController.markAllRead);
 router.get('/me/notification-preference', ...auth, notificationController.getPreference);
 router.put('/me/notification-preference', ...auth, notificationController.updatePreference);
+router.post('/notifications/work-reminders/push-now', ...auth, requireAdmin, notificationController.pushWorkRemindersNow);
 
 // ==================== 预测告警与快照 ====================
 // 事件/快照：登录即可读，控制器内按 admin/部门收窄数据范围（防越权）

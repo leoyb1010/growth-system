@@ -86,7 +86,9 @@ async function getPreference(req, res) {
   }
 }
 
-/** PUT /me/notification-preference 更新偏好（幂等 upsert） */
+/** PUT /me/notification-preference 更新偏好（幂等 upsert）。
+ * 新录/变更邮箱时自动试发一条 POPO 欢迎消息,结果随响应返回（popo_test）:
+ * ok=true 表示已连通;code=65611 表示还没在 POPO 添加机器人（邮箱照常保存,不阻塞）。 */
 async function updatePreference(req, res) {
   try {
     const body = req.body || {};
@@ -104,12 +106,51 @@ async function updatePreference(req, res) {
       patch.min_level = body.min_level;
     }
     const existing = await NotificationPreference.findOne({ where: { user_id: req.user.id } });
+    const prevEmail = existing?.email || '';
     if (existing) await existing.update(patch);
     else await NotificationPreference.create({ user_id: req.user.id, ...PREF_DEFAULTS, ...patch });
-    return getPreference(req, res);
+
+    // 邮箱新录/变更 → best-effort 试发 POPO 欢迎消息验证可达性
+    let popoTest = null;
+    const newEmail = patch.email;
+    if (newEmail && newEmail !== prevEmail) {
+      const popoService = require('../services/popoService');
+      if (popoService.isConfigured()) {
+        popoTest = await popoService.sendTextSafe({
+          receiver: newEmail,
+          content: `【增长系统】通知已开通 ✅\n${req.user.name || req.user.username},你好!此后工作提醒、预测告警等将通过 POPO 推送给你。可在系统「通知偏好」中随时调整。`,
+        });
+      }
+    }
+
+    // 复用 getPreference 的返回体,附加 popo_test
+    const row = await NotificationPreference.findOne({ where: { user_id: req.user.id } });
+    const fallbackEmail = await accountEmail(req.user.id);
+    return success(res, {
+      email: row.email || '',
+      effective_email: (row.email || fallbackEmail || ''),
+      email_enabled: !!row.email_enabled,
+      popo_enabled: !!row.popo_enabled,
+      push_enabled: !!row.push_enabled,
+      digest_enabled: !!row.digest_enabled,
+      min_level: row.min_level || 'info',
+      exists: true,
+      popo_test: popoTest,
+    });
   } catch (err) {
     return error(res, err.message || '保存通知偏好失败');
   }
 }
 
-module.exports = { getNotifications, getUnreadCount, markRead, markAllRead, getPreference, updatePreference };
+/** POST /notifications/work-reminders/push-now（admin）:手动触发当日工作提醒推送(当日去重,幂等) */
+async function pushWorkRemindersNow(req, res) {
+  try {
+    const { pushDailyWorkReminders } = require('../services/workReminderService');
+    const stats = await pushDailyWorkReminders();
+    return success(res, stats);
+  } catch (err) {
+    return error(res, err.message || '手动推送失败');
+  }
+}
+
+module.exports = { getNotifications, getUnreadCount, markRead, markAllRead, getPreference, updatePreference, pushWorkRemindersNow };

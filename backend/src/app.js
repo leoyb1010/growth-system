@@ -17,6 +17,7 @@ const routes = require('./routes');
 const { initCronJobs } = require('./services/cronService');
 const { initCpsCron } = require('./services/cpsCronService');
 const { initForecastCron } = require('./services/forecastCronService');
+const { initWorkReminderCron } = require('./services/workReminderService');
 const { dbWriteGuard, dbReadOnlyGuard, checkDbWritable, periodicCheck } = require('./middleware/dbHealthCheck');
 
 const app = express();
@@ -395,6 +396,7 @@ async function startServer() {
     initCronJobs();
     initCpsCron();
     initForecastCron();
+    initWorkReminderCron();
 
     app.listen(PORT, () => {
       console.log(`增长组业务管理系统后端服务已启动，端口: ${PORT}`);
