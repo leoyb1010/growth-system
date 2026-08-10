@@ -154,7 +154,10 @@ ${JSON.stringify(ruleItems)}`,
       user: currentUser,
       taskType: 'personal_digest',
       fallback: null,
-      maxTokens: 4096,
+      // v4-flash 推理模型先耗思考 token:4096 曾被全部吃光致正文为空(2026-08-10 告警),
+      // 且 30s 默认超时当天多次触发。放宽到 8192 + 60s,失败仍走规则版兜底。
+      maxTokens: 8192,
+      timeout: 60000,
     });
   } catch (err) {
     console.error('AI 个人提醒润色失败:', err.message);

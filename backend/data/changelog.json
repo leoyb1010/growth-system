@@ -1,6 +1,14 @@
 {
-  "latestVersion": "1.40.0",
+  "latestVersion": "1.40.1",
   "releases": [
+    {
+      "version": "1.40.1",
+      "date": "2026-08-10",
+      "title": "修复:AI 个人摘要被推理模型截断",
+      "changes": [
+        { "type": "fix", "module": "AI", "desc": "AI 个人摘要(登录侧边栏)偶发空结果:deepseek-v4-flash 推理模型先消耗思考 token,4096 上限被全部吃光导致正文为空,且 30 秒超时偶发触发。已放宽到 8192 token + 60 秒;失败时仍自动回退规则版摘要,用户无感" }
+      ]
+    },
     {
       "version": "1.40.0",
       "date": "2026-08-10",
