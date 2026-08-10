@@ -18,8 +18,10 @@ const cron = require('node-cron');
 const { Op } = require('sequelize');
 const moment = require('moment');
 const {
-  User, Project, Department, ActionItem, CpsAlertEvent, CpsChannel, Kpi, CpsDailyMetric, Notification,
+  User, Project, Department, ActionItem, CpsAlertEvent, CpsChannel, CpsProduct, Kpi, CpsDailyMetric, Notification,
+  AsoProduct, AsoDailyKeywordMetric, AsoProductBaselineMetric,
 } = require('../models');
+const { attachRates } = require('./cpsCalcService');
 const notificationService = require('./notificationService');
 const { getQuarterTimeProgress } = require('../utils/timeProgress');
 const { isDeptInGmvTotal } = require('../utils/gmvComposition');
@@ -170,25 +172,48 @@ async function buildRunContext() {
     order: [['created_at', 'DESC']],
   }).catch(() => []);
 
-  // CPS 昨日流水 + 近7日日均（含渠道维度,渠道账号收窄用）
+  // CPS 昨日流水 + 近7日日均（含渠道/产品维度,渠道账号收窄与新签质量分析用）
   const yd = moment().subtract(1, 'day').format('YYYY-MM-DD');
+  ctx.yd = yd;
   ctx.cpsYesterday = await CpsDailyMetric.findAll({
     where: { stat_date: yd, deleted_at: null },
-    attributes: ['channel_id', 'actual_amount', 'new_sign_amount', 'renewal_amount'],
+    attributes: ['channel_id', 'product_id', 'actual_amount', 'new_sign_amount', 'renewal_amount',
+      'new_sign_count', 'new_terminate_count', 'new_refund_count'],
     raw: true,
   }).catch(() => []);
+  ctx.cpsChannelName = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((c) => [c.id, c.name]));
+  ctx.cpsProductName = new Map((await CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((p) => [p.id, p.name]));
   ctx.cps7 = await CpsDailyMetric.findAll({
     where: { stat_date: { [Op.gte]: moment().subtract(7, 'day').format('YYYY-MM-DD'), [Op.lt]: moment().format('YYYY-MM-DD') }, deleted_at: null },
     attributes: ['channel_id', 'actual_amount'],
     raw: true,
   }).catch(() => []);
 
-  // ASO 看板（有 aso 角色的人才需要,惰性）
-  ctx.getAso = async () => {
-    if (ctx._aso !== undefined) return ctx._aso;
-    try { ctx._aso = await require('./asoDashboardService').getDashboard({}); }
-    catch (e) { ctx._aso = null; }
-    return ctx._aso;
+  // ASO 分产品日数据（有 aso 角色的人才需要,惰性一次加载）
+  ctx.getAsoDaily = async () => {
+    if (ctx._asoDaily !== undefined) return ctx._asoDaily;
+    try {
+      const d7start = moment(yd).subtract(6, 'day').format('YYYY-MM-DD');
+      const products = await AsoProduct.findAll({ where: { status: 'active' }, attributes: ['id', 'code', 'name'], order: [['id', 'ASC']], raw: true });
+      const ydRows = await AsoDailyKeywordMetric.findAll({
+        where: { stat_date: yd },
+        attributes: ['product_id', 'keyword_id', 'current_rank', 'yesterday_rank', 'today_volume', 'cost_amount'],
+        raw: true,
+      });
+      const weekRows = await AsoDailyKeywordMetric.findAll({
+        where: { stat_date: { [Op.between]: [d7start, yd] } },
+        attributes: ['product_id', 'today_volume', 'cost_amount'],
+        raw: true,
+      });
+      const baselines = await AsoProductBaselineMetric.findAll({
+        where: { stat_date: { [Op.lte]: yd } },
+        attributes: ['product_id', 'stat_date', 'category_rank'],
+        order: [['stat_date', 'DESC']],
+        raw: true,
+      });
+      ctx._asoDaily = { products, ydRows, weekRows, baselines };
+    } catch (e) { ctx._asoDaily = null; }
+    return ctx._asoDaily;
   };
   // 预测（公司级/部门级,惰性+缓存）
   ctx.getForecast = async (deptFilter) => {
@@ -206,27 +231,144 @@ async function buildRunContext() {
 /* ================= 业务模块（每个返回 {icon, heading, lines[], signals[]}） ================= */
 // signal: {sev, text} —— sev 越小越严重:1 风险/逾期 2 经营落后/量级异常 3 停滞 4 预警 5 临期
 
-async function asoBlock(u, ctx) {
-  const d = await ctx.getAso();
-  if (!d || !d.summary) return null;
-  const s = d.summary;
-  const tr = (d.trend || []).slice(-8);
-  const ydRow = tr[tr.length - 1];
-  const avg7 = tr.slice(0, 7).reduce((x, r) => x + (Number(r.total_volume) || 0), 0) / Math.max(tr.slice(0, 7).length, 1);
-  const ydVol = Number(ydRow?.total_volume) || 0;
-  const kc = d.keyword_changes || {};
-  const lines = [
-    `在优化关键词 ${s.optimized_keywords} 个:T3 到榜 ${s.t3_keywords}(${Math.round((s.t3_rate || 0) * 100)}%)· T1-2 ${s.t1_2_keywords}(${Math.round((s.t1_2_rate || 0) * 100)}%)`,
-    `昨日量级 ${ydVol.toLocaleString()} · 7日均 ${Math.round(avg7).toLocaleString()}${ydVol >= avg7 ? '(✅高于均值)' : '(⚠️低于均值)'}`,
-    `累计消耗 ${fmtYuan(s.total_cost)}${ydRow?.avg_rank != null ? ` · 平均排名 ${ydRow.avg_rank}` : ''}`,
-  ];
-  if ((kc.new_t3 || []).length || (kc.lost_t3 || []).length) {
-    lines.push(`关键词变动:新进T3 ${(kc.new_t3 || []).length} 个 · 掉出T3 ${(kc.lost_t3 || []).length} 个${(kc.lost_t3 || []).length ? '⚠️' : ''}`);
+/* ---- ASO 分产品统计(纯函数,可单测) ---- */
+// T1/T2/T3 为累计口径:T1=第1名、T2=前2名、T3=前3名(排名需≥1)
+function asoTierStats(rows) {
+  const inTier = (r, n) => Number(r) >= 1 && Number(r) <= n;
+  return {
+    optimized: new Set(rows.map((r) => r.keyword_id)).size,
+    t1: rows.filter((r) => inTier(r.current_rank, 1)).length,
+    t2: rows.filter((r) => inTier(r.current_rank, 2)).length,
+    t3: rows.filter((r) => inTier(r.current_rank, 3)).length,
+  };
+}
+// 上榜变动:current_rank vs yesterday_rank 逐词比较,{upN, downN}
+function asoTierChanges(rows) {
+  const inTier = (r, n) => Number(r) >= 1 && Number(r) <= n;
+  const out = {};
+  for (const n of [1, 2, 3]) {
+    let up = 0, down = 0;
+    for (const r of rows) {
+      const now = inTier(r.current_rank, n);
+      const was = inTier(r.yesterday_rank, n);
+      if (now && !was) up++;
+      else if (!now && was) down++;
+    }
+    out[`up${n}`] = up; out[`down${n}`] = down;
   }
+  return out;
+}
+// 分类榜排名格式:3(↑1)/3(↓2)/3(持平)/--
+function fmtRankDelta(cur, prev) {
+  if (cur == null) return '--';
+  if (prev == null) return `${cur}`;
+  const d = Number(prev) - Number(cur); // 数值变小=排名上升
+  return `${cur}(${d > 0 ? `↑${d}` : d < 0 ? `↓${-d}` : '持平'})`;
+}
+
+/**
+ * ASO 业务块(商露珊需求版):词典/Echo/翻译官三产品独立输出——
+ * 昨日量级|7日均±、优化词+T1/T2/T3 到榜及占比、上榜变动、分类榜排名、
+ * 预警仅命中输出(掉T3≥5 或 掉T1≥3;昨日消耗较7日均涨≥20%)。
+ */
+async function asoBlock(u, ctx) {
+  const d = await ctx.getAsoDaily();
+  if (!d || !d.products.length) return null;
+  const DISPLAY = { dict: '有道词典', echo: 'Echo', translator: '有道翻译官' };
+  const lines = [];
   const signals = [];
-  if (avg7 > 0 && ydVol < avg7 * 0.8) signals.push({ sev: 2, text: `ASO 昨日量级低于 7 日均值 ${Math.round((1 - ydVol / avg7) * 100)}%` });
-  if ((kc.lost_t3 || []).length) signals.push({ sev: 4, text: `${kc.lost_t3.length} 个关键词掉出 T3` });
-  return { icon: '🍎', heading: 'ASO 业务(你负责的重点)', lines, signals };
+
+  for (const p of d.products) {
+    const name = DISPLAY[p.code] || p.name;
+    const rows = d.ydRows.filter((r) => r.product_id === p.id);
+    lines.push(`【${name}】`);
+    if (!rows.length) { lines.push('  昨日量级:--(当日无数据)'); continue; }
+
+    const ydVol = rows.reduce((s, r) => s + (Number(r.today_volume) || 0), 0);
+    const week = d.weekRows.filter((r) => r.product_id === p.id);
+    const avg7v = week.reduce((s, r) => s + (Number(r.today_volume) || 0), 0) / 7;
+    const ydCost = rows.reduce((s, r) => s + (Number(r.cost_amount) || 0), 0);
+    const avg7c = week.reduce((s, r) => s + (Number(r.cost_amount) || 0), 0) / 7;
+
+    const ts = asoTierStats(rows);
+    const tc = asoTierChanges(rows);
+    const pp = (n) => (ts.optimized > 0 ? Math.round((n / ts.optimized) * 100) : 0);
+
+    const bl = d.baselines.filter((b) => b.product_id === p.id);
+    const rank = fmtRankDelta(bl[0]?.category_rank ?? null, bl[1]?.category_rank ?? null);
+
+    lines.push(`  昨日量级:${ydVol.toLocaleString()}｜7日均:${Math.round(avg7v).toLocaleString()} ${avg7v > 0 ? (ydVol >= avg7v ? '✅高于均值' : '❌低于均值') : ''}`);
+    lines.push(`  优化词:${ts.optimized}个｜T3到榜${ts.t3}(${pp(ts.t3)}%)｜T2到榜${ts.t2}(${pp(ts.t2)}%)｜T1到榜${ts.t1}(${pp(ts.t1)}%)`);
+    lines.push(`  上榜变动:T1(+${tc.up1}/-${tc.down1}),T2(+${tc.up2}/-${tc.down2}),T3(+${tc.up3}/-${tc.down3})`);
+    lines.push(`  分类榜排名:${rank}`);
+
+    // 预警仅命中输出
+    if (tc.down3 >= 5 || tc.down1 >= 3) {
+      lines.push(`  ⚠️预警[批量掉榜]:昨日掉出 T3 ${tc.down3} 个 / T1 ${tc.down1} 个`);
+      signals.push({ sev: 2, text: `${name} 批量掉榜(掉T3 ${tc.down3}/掉T1 ${tc.down1})` });
+    }
+    if (avg7c > 0 && ydCost >= avg7c * 1.2) {
+      const upPct = Math.round((ydCost / avg7c - 1) * 100);
+      lines.push(`  ⚠️预警[成本异常]:昨日消耗 ${fmtYuan(ydCost)} 较 7 日均值上涨 ${upPct}%`);
+      signals.push({ sev: 2, text: `${name} 消耗较 7 日均值上涨 ${upPct}%` });
+    }
+  }
+  return { icon: '🍎', heading: 'ASO 业务(分产品)', lines, signals };
+}
+
+/**
+ * CPS 运营版经营 KPI 块(刘姿婷/苏泽鸿需求):CPS GMV、学习会员GMV、本部门 GMV 总览,
+ * 完成率 < 时间进度即⚠️并进结论。仅本部门,不跨部门。
+ */
+function cpsOpsKpiBlock(u, ctx) {
+  const lines = [];
+  const signals = [];
+  const sumInd = (name) => {
+    const ks = ctx.kpis.filter((k) => k.indicator_name === name);
+    if (!ks.length) return null;
+    return { t: ks.reduce((s, k) => s + Number(k.target), 0), a: ks.reduce((s, k) => s + Number(k.actual), 0) };
+  };
+  const push = (label, v) => {
+    if (!v || (v.t <= 0 && v.a <= 0)) return;
+    const r = pct(v.a, v.t);
+    lines.push(`${label} ${fmtWan(v.a)}/${fmtWan(v.t)}(完成 ${r}% vs 进度 ${ctx.tp}%)${r >= ctx.tp ? '✅' : `⚠️落后 ${ctx.tp - r}pp`}`);
+    if (r < ctx.tp) signals.push({ sev: 2, text: `${label}完成 ${r}% 落后时间进度 ${ctx.tp - r}pp` });
+  };
+  push('CPS GMV', sumInd('CPS GMV'));
+  push('学习会员GMV', sumInd('学习会员GMV'));
+  if (u.dept_id) {
+    const dk = ctx.kpis.find((k) => k.indicator_name === 'GMV' && k.dept_id === u.dept_id);
+    if (dk) push(`${ctx.deptName.get(u.dept_id) || '本部门'}GMV总览`, { t: Number(dk.target), a: Number(dk.actual) });
+  }
+  if (!lines.length) return null;
+  return { icon: '💰', heading: `业务经营(${ctx.quarter} 时间进度 ${ctx.tp}%)`, lines, signals };
+}
+
+/**
+ * 分渠道新签质量块(苏泽鸿需求):昨日出现新签的 渠道×SKU 汇报
+ * 新签解约率与新签退款率,任一 ≥25% 预警并进结论。
+ */
+function cpsNewSignQualityBlock(u, ctx) {
+  const channelScoped = isChannel(u) && u.cps_channel_id;
+  let rows = ctx.cpsYesterday.filter((r) => Number(r.new_sign_count) > 0);
+  if (channelScoped) rows = rows.filter((r) => r.channel_id === u.cps_channel_id);
+  if (!rows.length) return null;
+
+  const lines = [];
+  const signals = [];
+  const TH = 0.25;
+  for (const r of rows.slice(0, 6)) {
+    const rated = attachRates(r);
+    const ch = ctx.cpsChannelName.get(r.channel_id) || `渠道${r.channel_id}`;
+    const pd = ctx.cpsProductName.get(r.product_id) || `产品${r.product_id}`;
+    const tr = Number(rated.new_terminate_rate) || 0;
+    const rr = Number(rated.new_refund_rate) || 0;
+    const bad = tr >= TH || rr >= TH;
+    lines.push(`${ch} × ${pd}:新签 ${r.new_sign_count} 单 · 解约率 ${(tr * 100).toFixed(1)}%${tr >= TH ? '⚠️' : ''} · 退款率 ${(rr * 100).toFixed(1)}%${rr >= TH ? '⚠️' : ''}`);
+    if (bad) signals.push({ sev: 2, text: `${ch}×${pd} 新签${tr >= TH ? `解约率 ${(tr * 100).toFixed(0)}%` : ''}${tr >= TH && rr >= TH ? '、' : ''}${rr >= TH ? `退款率 ${(rr * 100).toFixed(0)}%` : ''}超 25% 阈值` });
+  }
+  if (rows.length > 6) lines.push(`…等 ${rows.length} 个渠道×SKU 有新签`);
+  return { icon: '🆕', heading: `新签质量(昨日 ${ctx.yd},分渠道)`, lines, signals };
 }
 
 function cpsFlowLines(rows, rows7, label = '') {
@@ -367,7 +509,12 @@ async function buildDailyReport(u, ctx) {
   const blocks = [];
   // 专属业务置顶
   if (hasAso(u)) { const b = await asoBlock(u, ctx); if (b) blocks.push(b); }
+  if (!isAdminRole(u) && hasCpsOps(u)) { const b = cpsOpsKpiBlock(u, ctx); if (b) blocks.push(b); }
   if ((!isAdminRole(u) && hasCpsOps(u)) || isChannel(u)) { const b = cpsBlock(u, ctx); if (b) blocks.push(b); }
+  // 新签质量:CPS 运营/管理员看全部,渠道账号看本渠道(内部按 scope 收窄)
+  if (isAdminRole(u) || hasCpsOps(u) || isChannel(u)) {
+    const b = cpsNewSignQualityBlock(u, ctx); if (b) blocks.push(b);
+  }
 
   // 经营数据(管理员/经理)
   const biz = { icon: '💰', heading: null, lines: [], signals: [] };
@@ -508,5 +655,8 @@ module.exports = {
   pushDailyWorkReminders,
   initWorkReminderCron,
   EXCLUDED_ROLES,
-  _internal: { projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct },
+  _internal: {
+    projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct,
+    asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock,
+  },
 };

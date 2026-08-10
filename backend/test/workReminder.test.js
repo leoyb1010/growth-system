@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { EXCLUDED_ROLES, _internal } = require('../src/services/workReminderService');
-const { projectScope, roleBadge, cpsFlowLines, fmtWan, pct } = _internal;
+const { projectScope, roleBadge, cpsFlowLines, fmtWan, pct, asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock } = _internal;
 
 test('督导(supervisor)在推送排除清单内,其余角色人人必发', () => {
   assert.ok(EXCLUDED_ROLES.includes('supervisor'));
@@ -53,4 +53,86 @@ test('fmtWan/pct 数字格式', () => {
   assert.equal(fmtWan(12345), '1.2亿');
   assert.equal(pct(748, 1976), 38);
   assert.equal(pct(10, 0), 0, '无目标不除零');
+});
+
+test('asoTierStats:T1/T2/T3 累计口径(T1=第1名,T2=前2,T3=前3),无排名不计', () => {
+  const rows = [
+    { keyword_id: 1, current_rank: 1 },
+    { keyword_id: 2, current_rank: 2 },
+    { keyword_id: 3, current_rank: 3 },
+    { keyword_id: 4, current_rank: 9 },
+    { keyword_id: 5, current_rank: null },
+    { keyword_id: 6, current_rank: 0 },
+  ];
+  const s = asoTierStats(rows);
+  assert.equal(s.optimized, 6, '优化词=去重关键词数');
+  assert.equal(s.t1, 1);
+  assert.equal(s.t2, 2, 'T2 含第1名(累计)');
+  assert.equal(s.t3, 3);
+});
+
+test('asoTierChanges:上榜变动按 current vs yesterday 逐层判定', () => {
+  const rows = [
+    { current_rank: 1, yesterday_rank: 5 },   // 新进 T1/T2/T3
+    { current_rank: 4, yesterday_rank: 2 },   // 掉出 T2/T3(原第2,非T1)
+    { current_rank: 3, yesterday_rank: 3 },   // T3 内持平
+    { current_rank: null, yesterday_rank: 1 },// 掉出 T1/T2/T3
+  ];
+  const c = asoTierChanges(rows);
+  assert.deepEqual({ up1: c.up1, down1: c.down1 }, { up1: 1, down1: 1 });
+  assert.deepEqual({ up2: c.up2, down2: c.down2 }, { up2: 1, down2: 2 });
+  assert.deepEqual({ up3: c.up3, down3: c.down3 }, { up3: 1, down3: 2 });
+});
+
+test('fmtRankDelta:分类榜排名与变动,无数据 --', () => {
+  assert.equal(fmtRankDelta(3, 4), '3(↑1)', '数值变小=排名上升');
+  assert.equal(fmtRankDelta(5, 2), '5(↓3)');
+  assert.equal(fmtRankDelta(3, 3), '3(持平)');
+  assert.equal(fmtRankDelta(3, null), '3', '无前值只显示当前');
+  assert.equal(fmtRankDelta(null, 3), '--');
+});
+
+test('cpsOpsKpiBlock:三行经营数据,落后即⚠️并产信号;本部门收窄', () => {
+  const ctx = {
+    quarter: 'Q3', tp: 44, deptName: new Map([[2, '运营组']]),
+    kpis: [
+      { indicator_name: 'CPS GMV', dept_id: 2, target: 1666, actual: 718 },   // 43% 落后
+      { indicator_name: '学习会员GMV', dept_id: 2, target: 800, actual: 505 }, // 63% ✅
+      { indicator_name: 'GMV', dept_id: 2, target: 240, actual: 510 },         // 213% ✅
+      { indicator_name: 'GMV', dept_id: 1, target: 1976, actual: 748 },        // 他部门,不得出现
+    ],
+  };
+  const b = cpsOpsKpiBlock({ id: 8, role: 'dept_staff', dept_id: 2, cps_role: 'admin' }, ctx);
+  assert.equal(b.lines.length, 3);
+  assert.ok(b.lines[0].includes('CPS GMV') && b.lines[0].includes('⚠️落后 1pp'));
+  assert.ok(b.lines[1].includes('学习会员GMV') && b.lines[1].includes('✅'));
+  assert.ok(b.lines[2].includes('运营组GMV总览') && b.lines[2].includes('213%'));
+  assert.ok(!b.lines.some((l) => l.includes('1976')), '不得泄露他部门数据');
+  assert.equal(b.signals.length, 1, '仅落后的 CPS GMV 产信号');
+  assert.equal(b.signals[0].sev, 2);
+});
+
+test('cpsNewSignQualityBlock:有新签才汇报,解约/退款率≥25% 预警;渠道账号收窄', () => {
+  const ctx = {
+    yd: '2026-08-09',
+    cpsChannelName: new Map([[1, '山东谷本'], [2, '指尖']]),
+    cpsProductName: new Map([[10, '词典34.9']]),
+    cpsYesterday: [
+      { channel_id: 1, product_id: 10, new_sign_count: 20, new_terminate_count: 6, new_refund_count: 1 },  // 解约30%⚠️
+      { channel_id: 2, product_id: 10, new_sign_count: 10, new_terminate_count: 1, new_refund_count: 1 },  // 10% 正常
+      { channel_id: 2, product_id: 10, new_sign_count: 0, new_terminate_count: 0, new_refund_count: 0 },   // 无新签,不出现
+    ],
+  };
+  const b = cpsNewSignQualityBlock({ id: 8, role: 'dept_staff', cps_role: 'admin' }, ctx);
+  assert.equal(b.lines.length, 2, '仅有新签的行');
+  assert.ok(b.lines[0].includes('山东谷本 × 词典34.9') && b.lines[0].includes('解约率 30.0%⚠️'));
+  assert.ok(b.lines[1].includes('解约率 10.0%') && !b.lines[1].includes('⚠️'));
+  assert.equal(b.signals.length, 1);
+  assert.ok(b.signals[0].text.includes('解约率 30%'));
+  // 渠道账号只见本渠道
+  const bc = cpsNewSignQualityBlock({ id: 9, role: 'cps_channel_user', cps_channel_id: 2 }, ctx);
+  assert.equal(bc.lines.length, 1);
+  assert.ok(bc.lines[0].includes('指尖'));
+  // 全无新签 → 整块不出
+  assert.equal(cpsNewSignQualityBlock({ id: 8, role: 'dept_staff', cps_role: 'admin' }, { ...ctx, cpsYesterday: [] }), null);
 });
