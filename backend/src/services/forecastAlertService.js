@@ -197,6 +197,9 @@ async function notifyEvent(evt) {
   try {
     const userIds = await resolveRecipients(evt);
     if (!userIds.length) return;
+    const appUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/+$/, '');
+    const icon = evt.level === 'critical' ? '🚨' : '⚠️';
+    const suggestion = evt.suggestion ? evt.suggestion.replace(/^建议[:：]\s*/, '') : '';
     await notificationService.notify(userIds, {
       type: 'forecast_alert',
       level: evt.level === 'critical' ? 'critical' : 'warning',
@@ -205,12 +208,23 @@ async function notifyEvent(evt) {
       link: '/forecast',
       data: { alert_id: evt.id, indicator: evt.indicator, scope_type: evt.scope_type, scope_id: evt.scope_id },
       collapseId: `fc_${evt.rule_code}_${evt.scope_type}_${evt.scope_id}_${evt.indicator}`,
+      popo: {
+        content: [
+          `${icon} ${evt.title}`,
+          '——————————————',
+          evt.message,
+          suggestion ? `💡 建议：${suggestion}` : '',
+          appUrl ? `▶ 查看与确认：${appUrl}/forecast` : '▶ 登录系统预测页查看与确认',
+        ].filter(Boolean).join('\n'),
+      },
       email: {
         subject: `【增长系统·预测告警】${evt.title}`,
         html: require('./emailService').renderBasicEmail({
           title: evt.title,
           level: evt.level === 'critical' ? 'critical' : 'warning',
-          paragraphs: [evt.message, evt.suggestion ? `建议：${evt.suggestion.replace(/^建议[:：]\s*/, '')}` : ''].filter(Boolean),
+          paragraphs: [evt.message, suggestion ? `💡 建议：${suggestion}` : ''].filter(Boolean),
+          ctaUrl: appUrl ? `${appUrl}/forecast` : undefined,
+          ctaText: '查看预测与确认告警',
         }),
       },
     });

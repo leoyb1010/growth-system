@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { EXCLUDED_ROLES, _internal } = require('../src/services/workReminderService');
-const { buildSummary, projectScope } = _internal;
+const { buildSummary, buildPopoText, buildEmailHtml, projectScope } = _internal;
 
 test('督导(supervisor)在推送排除清单内', () => {
   assert.ok(EXCLUDED_ROLES.includes('supervisor'));
@@ -38,6 +38,34 @@ test('buildSummary 计数行+最多3条示例+引导语', () => {
   assert.ok(s.includes('项目A') && s.includes('项目C（5天未更新）'));
   assert.ok(!s.includes('跟进客户X'), '超出 3 条的示例不展示(计数行已含)');
   assert.ok(s.includes('登录系统查看全部明细'));
+});
+
+test('buildPopoText 分组结构化排版:图标标题+缩进条目+每组截断', () => {
+  const reminders = {
+    date: '2026-08-10', count: 7,
+    groups: [
+      { type: 'risk', title: '风险项目', count: 2, items: [{ name: '项目A', dept: '拓展组' }, { name: '项目B' }] },
+      { type: 'stale', title: '进度未更新（超3天）', count: 5, items: [1, 2, 3, 4, 5].map((i) => ({ name: `项目${i}`, days: i + 3 })) },
+    ],
+  };
+  const s = buildPopoText(reminders);
+  assert.ok(s.startsWith('📋 今日工作提醒 · 7 项需关注'), '标题行');
+  assert.ok(s.includes('🔴 风险项目（2）'), '分组图标+计数');
+  assert.ok(s.includes('    · 项目A｜拓展组'), '条目缩进+备注');
+  assert.ok(s.includes('    · 项目1｜4天未更新'));
+  assert.ok(s.includes('…等 5 项'), '每组超 4 条截断');
+  assert.ok(s.length < 3000, 'POPO 3000 字内');
+});
+
+test('buildEmailHtml 分区渲染+换行不压平', () => {
+  const html = buildEmailHtml({
+    date: '2026-08-10', count: 1,
+    groups: [{ type: 'action_due', title: '动作项临期/逾期', count: 1, items: [{ name: '跟进客户X', overdue: true }] }],
+  });
+  assert.ok(html.includes('动作项临期/逾期（1）'));
+  assert.ok(html.includes('跟进客户X'));
+  assert.ok(html.includes('已逾期'));
+  assert.ok(html.includes('<ul'), '分区应为列表结构而非纯段落');
 });
 
 test('buildSummary 超长条目名截断,防 POPO 3000 字上限', () => {

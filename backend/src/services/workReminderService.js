@@ -127,7 +127,20 @@ async function buildRemindersForUser(user) {
   return { date: moment().format('YYYY-MM-DD'), count, groups };
 }
 
-/** 汇总文案：一行计数 + 最多 3 个具体条目（长内容截断,防 POPO 3000 字/邮件过长） */
+const GROUP_ICON = { risk: '🔴', stale: '⏸', action_due: '⏰', cps_alert: '📉' };
+const GROUP_EMAIL_COLOR = { risk: '#DC2626', stale: '#F59E0B', action_due: '#3B5AFB', cps_alert: '#8B5CF6' };
+const APP_URL = (process.env.APP_PUBLIC_URL || '').replace(/\/+$/, '');
+
+// 条目备注（各通道共用）：断更天数/逾期/渠道等上下文
+function itemNote(g, it) {
+  if (g.type === 'stale' && it.days) return `${it.days}天未更新`;
+  if (g.type === 'action_due') return it.overdue ? '已逾期' : '临期';
+  if (g.type === 'cps_alert' && it.channel) return it.channel;
+  if (g.type === 'risk' && it.dept) return it.dept;
+  return '';
+}
+
+/** 站内摘要：一行计数 + 最多 3 个具体条目（通知抽屉 line-clamp 场景,保持紧凑） */
 function buildSummary(reminders) {
   const counts = reminders.groups.map((g) => `${g.title} ${g.count}`).join('、');
   const samples = [];
@@ -139,6 +152,45 @@ function buildSummary(reminders) {
     if (samples.length >= 3) break;
   }
   return `${counts}${samples.length ? `\n${samples.join('\n')}` : ''}\n登录系统查看全部明细`;
+}
+
+/** POPO 排版文本：分组标题+图标+缩进条目（纯文本内做结构,不依赖富文本接口） */
+function buildPopoText(reminders) {
+  const DIV = '——————————————';
+  const weekday = ['日', '一', '二', '三', '四', '五', '六'][new Date().getDay()];
+  const lines = [`📋 今日工作提醒 · ${reminders.count} 项需关注`, `${reminders.date}（周${weekday}）`, DIV];
+  for (const g of reminders.groups) {
+    lines.push(`${GROUP_ICON[g.type] || '▪'} ${g.title}（${g.count}）`);
+    for (const it of g.items.slice(0, 4)) {
+      const note = itemNote(g, it);
+      lines.push(`    · ${String(it.name || '').slice(0, 40)}${note ? `｜${note}` : ''}`);
+    }
+    if (g.count > 4) lines.push(`    …等 ${g.count} 项`);
+  }
+  lines.push(DIV);
+  lines.push(APP_URL ? `▶ 处理入口：${APP_URL}` : '▶ 登录系统查看明细与处理');
+  return lines.join('\n');
+}
+
+/** 邮件 HTML：分区列表 + 处理按钮（配了 APP_PUBLIC_URL 才有按钮） */
+function buildEmailHtml(reminders) {
+  const emailService = require('./emailService');
+  return emailService.renderBasicEmail({
+    title: `今日工作提醒 · ${reminders.count} 项需关注（${reminders.date}）`,
+    level: reminders.groups.some((g) => g.type === 'risk') ? 'warning' : 'info',
+    paragraphs: ['以下是系统按你的负责范围汇总的今日待关注事项：'],
+    sections: reminders.groups.map((g) => ({
+      heading: `${g.title}（${g.count}）`,
+      color: GROUP_EMAIL_COLOR[g.type],
+      items: g.items.slice(0, 6).map((it) => ({
+        text: String(it.name || '').slice(0, 60),
+        note: itemNote(g, it),
+      })).concat(g.count > 6 ? [{ text: `…等 ${g.count} 项`, note: '' }] : []),
+    })),
+    ctaUrl: APP_URL || undefined,
+    ctaText: '打开系统处理',
+    footerNote: '每个工作日 9:40 自动发送;可在系统「通知偏好」中调整通道或退订。',
+  });
 }
 
 /**
@@ -173,6 +225,12 @@ async function pushDailyWorkReminders() {
         body: buildSummary(reminders),
         link: '/week',
         collapseId: `work_reminder_${u.id}`,
+        // 分通道排版:POPO 结构化文本、邮件分区 HTML(站内保持紧凑摘要)
+        popo: { content: buildPopoText(reminders) },
+        email: {
+          subject: `【增长系统】今日工作提醒 · ${reminders.count} 项需关注`,
+          html: buildEmailHtml(reminders),
+        },
       });
       // 站内落了才算推送成功;用户 min_level 设为"仅预警及以上"时 info 级提醒被其偏好过滤,单独计数
       if (r.inapp > 0) stats.pushed++;
@@ -208,4 +266,4 @@ function initWorkReminderCron() {
   console.log('[工作提醒] 定时任务已注册（工作日 09:40 + 启动补偿）');
 }
 
-module.exports = { buildRemindersForUser, pushDailyWorkReminders, initWorkReminderCron, EXCLUDED_ROLES, _internal: { buildSummary, projectScope } };
+module.exports = { buildRemindersForUser, pushDailyWorkReminders, initWorkReminderCron, EXCLUDED_ROLES, _internal: { buildSummary, buildPopoText, buildEmailHtml, itemNote, projectScope } };

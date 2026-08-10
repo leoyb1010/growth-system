@@ -147,10 +147,58 @@ async function sendToAdmin(title, detail) {
   return sendTextSafe({ receiver: CFG.adminReceiver, content: `【${title}】\n${detail || ''}` });
 }
 
+/**
+ * 卡片消息（2026-08-10 实测契约）：msgType='card'，message={templateUuid, variables?}。
+ * 模板需在 POPO 开放平台后台创建，uuid 由运维配置；variables 的字段名以真实模板为准
+ * （探测时服务端接受 variables 键，未见字段名报错，待首个真实模板联调确认）。
+ * 未配置模板时调用方应回退 sendTextSafe。
+ */
+async function sendCard({ receiver, templateUuid, variables }, retryOnTokenError = true) {
+  if (!isConfigured()) { const e = new Error('POPO 未配置'); e.skipped = true; throw e; }
+  const to = String(receiver || '').trim();
+  if (!to) throw new TypeError('receiver 必填');
+  if (!templateUuid) throw new TypeError('templateUuid 必填');
+
+  const accessToken = await getAccessToken();
+  const resp = await axios.post(`${API()}/im/send-msg`, {
+    receiver: to,
+    msgType: 'card',
+    message: { templateUuid, ...(variables ? { variables } : {}) },
+  }, {
+    headers: { 'Content-Type': 'application/json', 'Open-Access-Token': accessToken },
+    timeout: 10000,
+  });
+  const body = resp.data || {};
+  if (retryOnTokenError && (body.errcode === TOKEN_EXPIRED || body.errcode === TOKEN_INVALID)) {
+    tokenCache = null;
+    return sendCard({ receiver, templateUuid, variables }, false);
+  }
+  if (body.errcode !== 0) {
+    const err = new Error(`POPO 卡片发送失败(errcode=${body.errcode})`);
+    err.popoCode = body.errcode;
+    throw err;
+  }
+  return { errcode: 0 };
+}
+
+/** 卡片 best-effort 版：失败脱敏记日志不抛出，调用方可据 ok=false 回退文本。 */
+async function sendCardSafe(args) {
+  if (!isConfigured()) return { ok: false, skipped: true };
+  try {
+    await sendCard(args);
+    return { ok: true };
+  } catch (e) {
+    console.error(`[POPO] 卡片发送失败 receiver=${maskReceiver(args?.receiver)} code=${e.popoCode ?? e.message}`);
+    return { ok: false, code: e.popoCode };
+  }
+}
+
 module.exports = {
   isConfigured,
   sendText,
   sendTextSafe,
+  sendCard,
+  sendCardSafe,
   sendToAdmin,
   _internal: { truncateText, maskReceiver, _resetTokenCache: () => { tokenCache = null; } },
   _config: CFG,

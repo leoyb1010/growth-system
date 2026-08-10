@@ -7,10 +7,11 @@
  *  - 同 throttleKey 节流（默认 30 分钟，进程内 Map，与 adminAlertService 同模式）。
  *
  * event: {
- *   type: 'forecast_alert' | 'cps_alert' | 'digest' | 'system',
+ *   type: 'forecast_alert' | 'cps_alert' | 'digest' | 'work_reminder' | 'system',
  *   level: 'info' | 'warning' | 'critical',
  *   title, body, link, data,            // data 会 JSON 序列化进 data_json / 推送 payload
  *   email: { subject, html } | null,    // 不传则按 title/body 生成极简邮件
+ *   popo: { content } | null,           // 通道专属排版文本;不传则回退 【title】\nbody
  *   collapseId,                         // APNs 折叠
  *   throttleKey,                        // 传了才节流
  * }
@@ -119,7 +120,7 @@ async function notify(userIds, event) {
     // 对方未添加机器人时 65611 → popoService 内部按预期失败跳过，不影响其他通道。
     const popoReceivers = [...new Set(targets.filter((r) => r.popo_enabled && r.email).map((r) => r.email))];
     if (popoReceivers.length && popoService.isConfigured()) {
-      const popoText = `【${event.title}】${event.body ? `\n${event.body}` : ''}`;
+      const popoText = event.popo?.content || `【${event.title}】${event.body ? `\n${event.body}` : ''}`;
       for (const to of popoReceivers) {
         // eslint-disable-next-line no-await-in-loop
         const r = await popoService.sendTextSafe({ receiver: to, content: popoText });
