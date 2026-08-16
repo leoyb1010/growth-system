@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown } from 'antd';
-import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined, MoreOutlined } from '@ant-design/icons';
+import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch } from 'antd';
+import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined, MoreOutlined, LayoutOutlined } from '@ant-design/icons';
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
 import EmptyState from '../components/EmptyState';
@@ -115,6 +115,11 @@ function WeeklyReportPage() {
   const [saving, setSaving] = useState(false);
   const [imagesDrawerOpen, setImagesDrawerOpen] = useState(false);
 
+  // 导出图区块显隐（与后端 reportDataAdapter.SECTION_KEYS 保持一致）
+  const [sectionsOpen, setSectionsOpen] = useState(false);
+  const [sectionsDraft, setSectionsDraft] = useState(null);
+  const [savingSections, setSavingSections] = useState(false);
+
   // 表格单元格样式
   const cellStyle = { whiteSpace: 'pre-wrap', wordBreak: 'break-word' };
 
@@ -214,6 +219,50 @@ function WeeklyReportPage() {
   const handleCancelEdit = () => {
     setEditData(null);
     setEditing(false);
+  };
+
+  // ===== 导出图区块显隐 =====
+  // 与后端 src/services/reportDataAdapter.js 的 SECTION_KEYS/SECTION_LABELS 对应，改动需同步两处。
+  const PNG_SECTIONS = [
+    { key: 'headline', label: '顶部季度概览', hint: '季度累计、完成率、本周新增' },
+    { key: 'summary', label: '本周经营摘要', hint: '一段结论 + 4 个完成率' },
+    { key: 'primary', label: '主要指标', hint: '部门 GMV、部门预估利润大卡' },
+    { key: 'secondary', label: '其他业务指标', hint: '各组 GMV、学习会员、CPS GMV 等明细表' },
+    { key: 'highlights', label: '本周业务表现', hint: '总量 / 结构 / 业务三条' },
+    { key: 'cps', label: 'CPS 业务速览', hint: '实收、客单价、Top 渠道' },
+    { key: 'works', label: '重点工作汇报', hint: '默认 4 项，本周进展与下周安排' },
+    { key: 'nextFocus', label: '下周汇报重点', hint: '页脚一行' },
+  ];
+
+  const openSections = () => {
+    const saved = (currentReport?.content || currentReport)?.png_sections || {};
+    const draft = {};
+    PNG_SECTIONS.forEach(s => { draft[s.key] = saved[s.key] !== false; });
+    setSectionsDraft(draft);
+    setSectionsOpen(true);
+  };
+
+  const handleSaveSections = async () => {
+    if (!currentReport?.id || !sectionsDraft) return;
+    setSavingSections(true);
+    try {
+      // 基于当前(可能正在编辑的)内容写回，避免覆盖未保存的正文改动
+      const base = (editing && editData) ? editData : (currentReport.content || currentReport);
+      const nextContent = { ...base, png_sections: sectionsDraft };
+      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent });
+      if (res.code === 0) {
+        message.success('导出区块已保存，下次导出 PNG 生效');
+        setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
+        if (editing) setEditData(nextContent);
+        setSectionsOpen(false);
+      } else {
+        message.error(res.message || '保存失败');
+      }
+    } catch (err) {
+      message.error('保存失败，请稍后重试');
+    } finally {
+      setSavingSections(false);
+    }
   };
 
   const handleSaveEdit = async () => {
@@ -1601,12 +1650,14 @@ td.text-cell { white-space: pre-wrap; }
         menu={{
           items: [
             { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
+            { key: 'sections', icon: <LayoutOutlined />, label: '导出区块', disabled: !currentReport?.id },
             { key: 'png', icon: <FileImageOutlined />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
             { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
             { key: 'md', icon: <FileMarkdownOutlined />, label: '导出 MD' },
           ],
           onClick: ({ key }) => {
             if (key === 'images') setImagesDrawerOpen(true);
+            if (key === 'sections') openSections();
             if (key === 'png') handleExportPng();
             if (key === 'word') handleExportDoc();
             if (key === 'md') handleExportMarkdown();
@@ -1619,6 +1670,11 @@ td.text-cell { white-space: pre-wrap; }
       <>
         {currentReport?.id && (
           <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
+        )}
+        {currentReport?.id && (
+          <Tooltip title="选择导出图里显示哪些区块">
+            <Button icon={<LayoutOutlined />} onClick={openSections}>区块</Button>
+          </Tooltip>
         )}
         {currentReport?.id && (
           <Button icon={<FileImageOutlined />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng}>PNG</Button>
@@ -1700,6 +1756,37 @@ td.text-cell { white-space: pre-wrap; }
         reportId={currentReport?.id}
         projects={(getContent()?.project_progress) || []}
       />
+
+      {/* 导出图区块显隐配置：勾掉的区块不进 PNG，版式自动收缩 */}
+      <Modal
+        title="导出区块"
+        open={sectionsOpen}
+        onCancel={() => setSectionsOpen(false)}
+        onOk={handleSaveSections}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={savingSections}
+        width={520}
+      >
+        <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 14 }}>
+          选择导出 PNG 时要显示的区块。关掉的区块整块不出现，排版会自动收紧，不会留空白。
+        </div>
+        {PNG_SECTIONS.map(s => (
+          <div
+            key={s.key}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 0', borderBottom: '1px solid var(--border-1)' }}
+          >
+            <div style={{ paddingRight: 16 }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>{s.label}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>{s.hint}</div>
+            </div>
+            <Switch
+              checked={sectionsDraft ? sectionsDraft[s.key] !== false : true}
+              onChange={(v) => setSectionsDraft(prev => ({ ...(prev || {}), [s.key]: v }))}
+            />
+          </div>
+        ))}
+      </Modal>
     </div>
   );
 }

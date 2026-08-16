@@ -193,26 +193,36 @@ function midBlock(){
           + (big ? '<div class="num" style="margin-top:6px;color:' + (s.tone ? c(s.tone) : 'inherit') + '">' : '<div style="font-weight:600;font-size:19px;margin-top:5px">')
           + esc(s.value) + '</div></div>'; }).join('') + '</div>';
   }
-  return '<div class="pad row" style="padding-top:32px;gap:40px">'
-    + '<div style="width:412px"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
+  /* 左右两栏可各自单独关闭：只留一栏时该栏占满整行，不留空洞 */
+  var hasHl = D.highlights && D.highlights.length;
+  var hasCps = cps && cps.stats1 && cps.stats1.length;
+  var left = hasHl
+    ? ('<div style="' + (hasCps ? 'width:412px' : 'flex:1') + '"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
     + D.highlights.map(function(h){ return '<div class="cell" style="padding:16px 0">'
         + '<div class="sp" style="align-items:baseline"><div class="cap" style="letter-spacing:.08em">' + esc(h.kind) + '</div>'
         + '<div style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
         + '<div style="font-weight:600;font-size:16px;margin-top:6px">' + esc(h.title) + '</div>'
         + '<div style="font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px">' + esc(h.desc) + '</div></div>'; }).join('')
-    + '</div></div>'
-    + '<div style="flex:1"><div class="sp rule" style="align-items:baseline"><div class="h2">CPS 业务速览</div>'
+    + '</div></div>')
+    : '';
+  var right = hasCps
+    ? ('<div style="flex:1"><div class="sp rule" style="align-items:baseline"><div class="h2">CPS 业务速览</div>'
     + '<div class="lbl">投流实收口径　·　' + esc(cps.range) + '</div></div>'
-    + statRow(cps.stats1, true) + statRow(cps.stats2, false)
-    + '<div style="padding-top:18px"><div class="sp" style="font-size:13px;color:var(--muted2)"><span>Top 渠道实收</span><span>渠道以首字母简称展示</span></div>'
-    + '<div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">'
-    + cps.channels.map(function(ch){ return '<div style="display:flex;align-items:center;gap:16px">'
-        + '<div style="width:66px;font-size:15px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
-        + '<div style="flex:1;height:8px;background:var(--track);border-radius:4px;position:relative">'
-        + '<div style="position:absolute;inset:0 auto 0 0;border-radius:4px;width:' + ch.w + '%;background:var(--navy)"></div></div>'
-        + '<div style="width:84px;text-align:right;font-size:14px;color:var(--muted2)">占比 ' + esc(ch.share) + '</div>'
-        + '<div style="width:72px;text-align:right;font-weight:600;font-size:16px">' + esc(ch.v) + '</div></div>'; }).join('')
-    + '</div></div></div></div>';
+    + statRow(cps.stats1, true) + (cps.stats2 && cps.stats2.length ? statRow(cps.stats2, false) : '')
+    + (cps.channels && cps.channels.length
+      ? ('<div style="padding-top:18px"><div class="sp" style="font-size:13px;color:var(--muted2)"><span>Top 渠道实收</span><span>渠道以首字母简称展示</span></div>'
+        + '<div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">'
+        + cps.channels.map(function(ch){ return '<div style="display:flex;align-items:center;gap:16px">'
+            + '<div style="width:66px;font-size:15px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
+            + '<div style="flex:1;height:8px;background:var(--track);border-radius:4px;position:relative">'
+            + '<div style="position:absolute;inset:0 auto 0 0;border-radius:4px;width:' + ch.w + '%;background:var(--navy)"></div></div>'
+            + '<div style="width:84px;text-align:right;font-size:14px;color:var(--muted2)">占比 ' + esc(ch.share) + '</div>'
+            + '<div style="width:72px;text-align:right;font-weight:600;font-size:16px">' + esc(ch.v) + '</div></div>'; }).join('')
+        + '</div></div>')
+      : '')
+    + '</div>')
+    : '';
+  return '<div class="pad row" style="padding-top:32px;gap:40px">' + left + right + '</div>';
 }
 
 function works(){
@@ -242,8 +252,21 @@ function footer(){
     + '<div>' + esc(m.footnoteLeft) + '</div><div>' + esc(m.footnoteRight) + '</div></div>';
 }
 
+/* 模块显隐：后端按用户在周报页勾选的区块决定给不给数据，无数据的模块整体跳过，
+   版式自然收缩、不留空洞（与 README「删除或调整顺序即可」的约定一致）。 */
+function has(v){ return Array.isArray(v) ? v.length > 0 : !!v; }
+var MODULES = [
+  [header,   function(){ return !!D.headline; }],
+  [summary,  function(){ return D.summary && (D.summary.text || has(D.summary.stats)); }],
+  [primary,  function(){ return has(D.primary); }],
+  [secondary,function(){ return has(D.secondary); }],
+  [midBlock, function(){ return has(D.highlights) || (D.cps && has(D.cps.stats1)); }],
+  [works,    function(){ return has(D.works); }],
+  [footer,   function(){ return true; }]
+];
 document.getElementById('report').innerHTML =
-  header() + summary() + primary() + secondary() + midBlock() + works() + footer();
+  MODULES.filter(function(m){ try { return m[1](); } catch(e){ return false; } })
+         .map(function(m){ return m[0](); }).join('');
 document.body.dataset.ready = '1';   // Puppeteer 可等待此标记后截图
 </script>
 </body>

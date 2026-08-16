@@ -120,6 +120,21 @@ const PINYIN_INITIAL = {
   杭: 'H', 州: 'Z', 普: 'P', 推: 'T', 中: 'Z', 文: 'W', 测: 'C', 试: 'S',
   渠: 'Q', 道: 'D', 科: 'K', 大: 'D', 讯: 'X', 飞: 'F',
 };
+/** 客单价 = 实收金额 / 签约单数（元） */
+function avgPrice(amount, count) {
+  const a = num(amount), n = num(count);
+  if (a === null || !n) return DASH;
+  return `${(a / n).toFixed(1)}元`;
+}
+
+/** 日均实收：优先按 trend_7d 的有效天数摊，退化为按 7 天 */
+function dailyAvg(trend, amount) {
+  const a = num(amount);
+  if (a === null) return DASH;
+  const days = Array.isArray(trend) ? trend.filter(d => d && num(d.amount) !== null).length : 0;
+  return yuanToWan(a / (days || 7));
+}
+
 /** 周内首日 / 末日实收，取 trend_7d 两端（无数据则「—」） */
 function firstLastAmount(trend) {
   const list = Array.isArray(trend) ? trend.filter(d => d && num(d.amount) !== null) : [];
@@ -331,9 +346,10 @@ function buildReportData(content, opts = {}) {
       tag: cpsWowPct === null ? '独立口径' : (cpsWowPct >= 0 ? '环比回升' : '环比回落'),
       tone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
       title: `CPS 实收环比 ${cpsWowPct === null ? DASH : signedPct(cpsWowPct)}`,
+      // 同样不提客诉/退款率（口径不可靠，见 stats2 处说明）
       desc: `本周实收 ${yuanToWan(cpsCur.actual_amount)}，签约 ${group(cpsCur.actual_count)} 单，`
-        + `客诉 ${group(cpsCur.complaints) === DASH ? 0 : group(cpsCur.complaints)}，`
-        + `退款率 ${num(cpsCur.refund_rate) === null ? DASH : (num(cpsCur.refund_rate) * 100).toFixed(2) + '%'}。`,
+        + `客单价 ${avgPrice(cpsCur.actual_amount, cpsCur.actual_count)}，`
+        + `上周实收 ${yuanToWan(cpsCmp.actual_amount)}。`,
     });
   } else if (firstText('deviation')) {
     highlights.push({ kind: '业务表现', tag: '关注', tone: 'behind', title: '需关注项', desc: firstText('deviation') });
@@ -355,10 +371,14 @@ function buildReportData(content, opts = {}) {
       },
       { label: '本周签约金额', value: yuanToWan(cpsCur.effective_amount) },
     ],
+    // 刻意不展示「客诉」与「退款率」：
+    //  · complaint_count 全库从未录入(恒为 0)，显示 0 是虚假的准确；
+    //  · refund_rate = (新签退款+续费退款)/(新签+续费)，分子漏掉了体量最大的售后退款，
+    //    实测低估近 8 倍(3.02% vs 含售后 26.8%)。口径修好前不进汇报。
     stats2: [
-      { label: '签约', value: `${group(cpsCur.actual_count)} 单` },
-      { label: '客诉', value: group(cpsCur.complaints) === DASH ? '0' : group(cpsCur.complaints) },
-      { label: '退款率', value: num(cpsCur.refund_rate) === null ? DASH : `${(num(cpsCur.refund_rate) * 100).toFixed(2)}%` },
+      { label: '签约单数', value: `${group(cpsCur.actual_count)} 单` },
+      { label: '客单价', value: avgPrice(cpsCur.actual_amount, cpsCur.actual_count) },
+      { label: '日均实收', value: dailyAvg(cps.trend_7d, cpsCur.actual_amount) },
       { label: '首日 / 末日实收', value: firstLastAmount(cps.trend_7d) },
     ],
     channels: channels.map(ch => ({
@@ -370,8 +390,9 @@ function buildReportData(content, opts = {}) {
   };
 
   // ===== works（重点工作）=====
-  const progressList = Array.isArray(c.project_progress) ? c.project_progress : [];
-  const nextList = Array.isArray(c.next_week_key_work) ? c.next_week_key_work : [];
+  // 尊重周报页编辑态的「隐藏」标记(_hidden)：用户在页面上隐掉的条目不进导出图
+  const progressList = (Array.isArray(c.project_progress) ? c.project_progress : []).filter(p => !p._hidden);
+  const nextList = (Array.isArray(c.next_week_key_work) ? c.next_week_key_work : []).filter(p => !p._hidden);
   const nextById = new Map();
   nextList.forEach(p => {
     if (p.id != null) nextById.set(String(p.id), p.next_week_focus);
@@ -406,11 +427,52 @@ function buildReportData(content, opts = {}) {
   const focusItems = nextList.slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);
   const nextFocus = focusItems.length ? focusItems.join('　·　') : DASH;
 
-  return { meta, headline, summary, primary, secondary, highlights, cps: cpsBlock, works, nextFocus };
+  // ===== 模块显隐 =====
+  // 用户在周报页勾掉的区块不给数据 → 模板整块跳过，版式自然收缩。
+  // 配置随 content_json 一起保存（PUT /weekly-reports/:id/content），因此导出 PNG 时自动生效。
+  const sections = normalizeSections(c.png_sections);
+  const out = {
+    meta,
+    headline: sections.headline ? headline : null,
+    summary: sections.summary ? summary : { text: '', stats: [] },
+    primary: sections.primary ? primary : [],
+    secondary: sections.secondary ? secondary : [],
+    highlights: sections.highlights ? highlights : [],
+    cps: sections.cps ? cpsBlock : { range: '', stats1: [], stats2: [], channels: [] },
+    works: sections.works ? works : [],
+    nextFocus: sections.nextFocus ? nextFocus : '',
+  };
+  // headline 是版式骨架（含标题条），关掉时仍需给模板一个空壳避免取值报错
+  if (!out.headline) out.headline = { quarterLabel: '', quarterValue: DASH, quarterUnit: '', quarterGoal: '', completion: DASH, completionValue: 0, gapText: '', gapTone: 'muted', kpis: [] };
+  return out;
+}
+
+/** 可切换的区块清单（顺序即渲染顺序，供前端生成勾选项） */
+const SECTION_KEYS = ['headline', 'summary', 'primary', 'secondary', 'highlights', 'cps', 'works', 'nextFocus'];
+const SECTION_LABELS = {
+  headline: '顶部季度概览',
+  summary: '本周经营摘要',
+  primary: '主要指标',
+  secondary: '其他业务指标',
+  highlights: '本周业务表现',
+  cps: 'CPS 业务速览',
+  works: '重点工作汇报',
+  nextFocus: '下周汇报重点',
+};
+
+/** 缺省全开；只认已知 key，未知项忽略，避免脏配置把区块整片关掉 */
+function normalizeSections(raw) {
+  const out = {};
+  SECTION_KEYS.forEach(k => { out[k] = true; });
+  if (raw && typeof raw === 'object') {
+    SECTION_KEYS.forEach(k => { if (raw[k] === false) out[k] = false; });
+  }
+  return out;
 }
 
 module.exports = {
   buildReportData,
+  SECTION_KEYS, SECTION_LABELS, normalizeSections,
   // 导出内部工具便于单测
-  _internal: { toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan },
+  _internal: { toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan, avgPrice, dailyAvg },
 };

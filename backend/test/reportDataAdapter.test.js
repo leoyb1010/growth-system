@@ -170,3 +170,63 @@ test('空 content 不抛异常（导出链路不能因缺数据整体失败）',
   assert.ok(d.meta && d.headline && Array.isArray(d.secondary));
   assert.strictEqual(d.headline.quarterValue, '—');
 });
+
+// ==================== 区块显隐 & CPS 简化 ====================
+
+test('默认全部区块都出，未配置时不受影响', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  assert.ok(d.secondary.length > 0);
+  assert.ok(d.cps.stats1.length > 0);
+  assert.ok(d.works.length > 0);
+  assert.ok(d.nextFocus);
+});
+
+test('png_sections 关掉的区块不给数据（模板据此整块跳过）', () => {
+  const c = sampleContent();
+  c.png_sections = { secondary: false, cps: false, highlights: false };
+  const d = buildReportData(c, { reportId: 124 });
+  assert.deepStrictEqual(d.secondary, [], '其他业务指标应为空');
+  assert.deepStrictEqual(d.cps.stats1, [], 'CPS 速览应为空');
+  assert.deepStrictEqual(d.highlights, [], '本周业务表现应为空');
+  // 未关的区块不受影响
+  assert.ok(d.primary.length > 0, '主要指标应保留');
+  assert.ok(d.works.length > 0, '重点工作应保留');
+});
+
+test('脏配置不会误关区块：未知 key 忽略，非 false 值视为开启', () => {
+  const c = sampleContent();
+  c.png_sections = { 不存在的区块: false, secondary: 'yes', works: 0 };
+  const d = buildReportData(c, { reportId: 124 });
+  assert.ok(d.secondary.length > 0, "非 false 值不应关闭区块");
+  assert.ok(d.works.length > 0);
+});
+
+test('CPS 速览不再出现客诉与退款率（口径不可靠，已下线）', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  const labels = d.cps.stats2.map(s => s.label);
+  assert.ok(!labels.includes('客诉'), '客诉字段全库未录入，不得展示');
+  assert.ok(!labels.includes('退款率'), '退款率漏算售后退款，不得展示');
+  assert.deepStrictEqual(labels, ['签约单数', '客单价', '日均实收', '首日 / 末日实收']);
+  // 业务表现文案里同样不能出现
+  const cpsHl = d.highlights.find(h => h.kind === '业务表现');
+  assert.ok(!/客诉|退款率/.test(cpsHl.desc), '业务表现文案不得提及客诉/退款率');
+});
+
+test('客单价与日均实收按可用天数计算', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  const byLabel = Object.fromEntries(d.cps.stats2.map(s => [s.label, s.value]));
+  // 1825053 / 43956 ≈ 41.5 元
+  assert.strictEqual(byLabel['客单价'], '41.5元');
+  // trend_7d 只有 2 天有效 → 按 2 天摊：1825053/2 = 91.25 万
+  assert.strictEqual(byLabel['日均实收'], '91.3万');
+  assert.strictEqual(byLabel['首日 / 末日实收'], '28.1万 / 19.8万');
+});
+
+test('周报页隐藏的条目(_hidden)不进导出图', () => {
+  const c = sampleContent();
+  c.project_progress = c.project_progress.map(p =>
+    p.name === '学习会员平台化' ? { ...p, _hidden: true } : p);
+  const d = buildReportData(c, { reportId: 124 });
+  assert.ok(!d.works.some(w => w.name === '学习会员平台化'), '被隐藏的项目不得出现');
+  assert.strictEqual(d.works.length, 1);
+});
