@@ -91,6 +91,48 @@ function loadTemplate() {
  * 把周报数据注入模板：在 </head> 前插入 window.__REPORT_DATA__。
  * JSON 中的 `<` 需转义，避免出现 </script> 提前闭合脚本标签（注入型渲染事故）。
  */
+/**
+ * 服务端静态渲染模板（不依赖浏览器执行脚本）
+ * ------------------------------------------------------------------
+ * 模板本体是「内联数据 + 内联脚本拼字符串」。若把它原样塞进页面 iframe，会被站点的
+ * CSP(script-src 'self') 拦掉内联脚本 → #report 永远是空的 → 页面一片空白。
+ *
+ * 因此这里用 Node 的 vm 执行模板自带的那段渲染脚本（同一份代码，不复制逻辑），
+ * 取出它生成的 HTML，回填进 #report 并移除脚本块，产出一份纯静态 HTML。
+ * 页面预览与 Puppeteer 截图都用它 —— 既避开 CSP，又保证两边逐字节同源。
+ */
+function renderTemplateStatic(content, opts = {}) {
+  const vm = require('vm');
+  const data = buildReportData(content, opts);
+  const tpl = loadTemplate();
+
+  const m = tpl.match(/<script>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error('周报模板缺少渲染脚本');
+
+  // 最小 DOM 垫片：模板只用到 getElementById('report').innerHTML 与 body.dataset.ready
+  let rendered = '';
+  const reportEl = { set innerHTML(v) { rendered = v; }, get innerHTML() { return rendered; } };
+  const sandbox = {
+    window: { __REPORT_DATA__: data },
+    document: {
+      getElementById: (id) => (id === 'report' ? reportEl : null),
+      body: { dataset: {} },
+    },
+    console: { log() {}, warn() {}, error() {} },
+  };
+  sandbox.window.document = sandbox.document;
+  vm.createContext(sandbox);
+  // 1 秒足够（纯字符串拼接），超时即抛错走兜底，避免模板写坏拖垮导出
+  vm.runInContext(m[1], sandbox, { timeout: 1000 });
+
+  if (!rendered) throw new Error('周报模板渲染结果为空');
+
+  return tpl
+    .replace(/<script>[\s\S]*?<\/script>/, '')            // 去掉脚本块，静态 HTML 不需要
+    .replace('<div id="report"></div>', `<div id="report">${rendered}</div>`)
+    .replace('</head>', '</head>');
+}
+
 function buildTemplateHtml(content, opts = {}) {
   const data = buildReportData(content, opts);
   // `<` 必须转义，否则数据里出现 </script> 会提前闭合脚本标签；
@@ -122,10 +164,11 @@ async function generateReportPng(content, assets = null, opts = {}) {
     // 新版模板：单文件 HTML + 内联 JS 渲染，数据经 window.__REPORT_DATA__ 注入。
     // 旧版 buildReportHtml（服务端拼串、无 JS）保留作兜底：模板文件缺失或渲染异常时不至于出不了图。
     const useTemplate = opts.useTemplate !== false && templateExists();
-    const html = useTemplate ? buildTemplateHtml(content, opts) : buildReportHtml(content, assets);
+    // 静态渲染：HTML 已含完整内容，浏览器无需执行任何脚本
+    const html = useTemplate ? renderTemplateStatic(content, opts) : buildReportHtml(content, assets);
 
-    // 新模板依赖内联 JS 渲染，必须开启 JS；旧模板是纯静态串，关掉更安全。
-    await page.setJavaScriptEnabled(!!useTemplate);
+    // 两条路径的 HTML 都是服务端渲染好的静态串，一律禁用 JS（更快，也杜绝模板脚本出错导致空图）
+    await page.setJavaScriptEnabled(false);
     await page.setRequestInterception(true);
     page.on('request', request => {
       // 只放行主文档；插图走 data:base64（内联，非网络请求），不受此影响。
@@ -137,10 +180,6 @@ async function generateReportPng(content, assets = null, opts = {}) {
     await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
-    // 新模板：等待其渲染完成标记（document.body.dataset.ready === '1'）
-    if (useTemplate) {
-      await page.waitForFunction(() => document.body && document.body.dataset.ready === '1', { timeout: 10000 });
-    }
     // 等待字体渲染完成
     await page.evaluate(() => document.fonts.ready);
     // 等待内联图片解码完成，避免截图时图片半渲染
@@ -753,4 +792,4 @@ async function closeBrowser() {
   }
 }
 
-module.exports = { generateReportPng, closeBrowser, buildReportHtml, buildTemplateHtml };
+module.exports = { generateReportPng, closeBrowser, buildReportHtml, buildTemplateHtml, renderTemplateStatic };

@@ -368,11 +368,11 @@ async function previewReport(req, res) {
       content = filtered.content;
     }
 
-    const { buildTemplateHtml } = require('../services/reportScreenshotService');
+    const { renderTemplateStatic } = require('../services/reportScreenshotService');
     const { buildReportData } = require('../services/reportDataAdapter');
     const opts = { reportId: report.id };
     return success(res, {
-      html: buildTemplateHtml(content, opts),
+      html: renderTemplateStatic(content, opts),   // 静态 HTML：不含脚本，可安全放进受 CSP 约束的 iframe
       data: buildReportData(content, opts),  // 供编辑面板回显当前生效值
     });
   } catch (err) {
