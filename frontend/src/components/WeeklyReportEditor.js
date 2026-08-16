@@ -44,6 +44,31 @@ const FIELD_GROUPS = [
     ],
   },
   {
+    key: 'keyChanges', title: '本周关键变化', repeat: 'keyChanges', fields: [
+      [['text'], '内容', true],
+    ],
+  },
+  {
+    key: 'nextWeekItems', title: '下周重点工作', repeat: 'nextWeekItems', fields: [
+      [['name'], '项目', false],
+      [['owner'], '负责人', false],
+      [['focus'], '下周安排', true],
+    ],
+  },
+  {
+    key: 'attentionItems', title: '本周关注与风险', repeat: 'attentionItems', fields: [
+      [['name'], '项目', false],
+      [['tag'], '标记', false],
+      [['desc'], '说明', true],
+    ],
+  },
+  {
+    key: 'achievementItems', title: '新增成果', repeat: 'achievementItems', fields: [
+      [['name'], '项目', false],
+      [['desc'], '成果说明', true],
+    ],
+  },
+  {
     key: 'nextFocus', title: '下周汇报重点', fields: [
       [['nextFocus'], '一行摘要', true],
     ],

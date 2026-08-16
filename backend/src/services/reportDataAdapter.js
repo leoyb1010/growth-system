@@ -246,58 +246,66 @@ function buildReportData(content, opts = {}) {
   };
 
   // ===== primary（固定 2 项：部门 GMV / 部门预估利润）=====
-  const mkPrimary = (name, target, actual, rate, wow, unit = '万') => ({
+  const mkPrimary = (name, target, actual, rate, deltas, unit = '万') => ({
     name,
     goal: wan(target, unit),
     pct: pct(rate),
     value: Math.round(num(rate) ?? 0),
     gap: gapText(rate, TP, { full: true }),
     tone: toneOf(rate, TP),
-    wk: wow == null ? DASH : signedWan(wow, unit),
-    last: DASH,    // content_json 无上周增量口径
-    month: DASH,   // content_json 无本月累计快照（monthly_recap 为空时）
+    // 三个增量全部来自 KPI 修改历史还原（见 kpiHistoryService），还原不出才留「—」
+    wk: (deltas && deltas.wow_actual_delta) == null ? DASH : signedWan(deltas.wow_actual_delta, unit),
+    last: (deltas && deltas.last_week_delta) == null ? DASH : signedWan(deltas.last_week_delta, unit),
+    month: (deltas && deltas.month_to_date_delta) == null ? DASH : signedWan(deltas.month_to_date_delta, unit),
     quarter: wan(actual, unit),
+  });
+
+  // 各行的三个增量(本周/上周/本月累计)索引，供主要指标与其他指标共用
+  const deptWow = new Map();      // dept_id -> {三个增量}
+  const otherWow = new Map();     // `${dept_id}::${indicator}` -> {三个增量}
+  let profitDeltas = null;
+  (deptSummary.departments || []).forEach(d => {
+    if (!d || d.dept_id == null) return;
+    if (d.gmv) deptWow.set(d.dept_id, d.gmv);
+    (d.others || []).forEach(o => {
+      if (o && o.indicator) otherWow.set(`${d.dept_id}::${o.indicator}`, o);
+      if (o && String(o.indicator).includes('利润')) profitDeltas = o;
+    });
   });
 
   const primary = [];
   const gmvRow1 = rowsOf('row1').find(r => r.indicator === 'GMV');
   if (gmvRow1 || totalGmv.actual != null) {
     primary.push(mkPrimary('部门 GMV', totalGmv.target ?? gmvRow1?.target,
-      totalGmv.actual ?? gmvRow1?.actual, gmvRate ?? gmvRow1?.rate, totalGmv.wow_actual_delta));
+      totalGmv.actual ?? gmvRow1?.actual, gmvRate ?? gmvRow1?.rate, totalGmv));
   }
   if (profitKpi) {
-    primary.push(mkPrimary('部门预估利润', profitKpi.target, profitKpi.actual, num(profitKpi.completion_rate), null));
+    // 净利润常挂在管理部门(不在 departments 列表里)，此时用 kpi_deltas 兜底取该行增量
+    const pd = profitDeltas || (c.kpi_deltas && c.kpi_deltas[`${profitKpi.dept_id}|${profitKpi.indicator}`]) || null;
+    primary.push(mkPrimary('部门预估利润', profitKpi.target, profitKpi.actual, num(profitKpi.completion_rate), pd));
   }
 
   // ===== secondary（其他业务指标）=====
   const secondary = [];
-  const pushSecondary = (row, wow) => {
+  const pushSecondary = (row, deltas) => {
     const rate = num(row.completion_rate);
     const unit = row.unit === '万元' ? '万' : (row.unit || '');
+    const d = deltas || {};
     secondary.push({
       name: row.label || `${row.dept_name || ''} ${row.indicator}`.trim(),
       value: Math.round(rate ?? 0),
       pct: pct(rate),
       gap: gapText(rate, TP),
       tone: toneOf(rate, TP),
-      wk: wow == null ? DASH : signedWithUnit(wow, unit),
-      last: DASH,
-      month: DASH,
+      wk: d.wow_actual_delta == null ? DASH : signedWithUnit(d.wow_actual_delta, unit),
+      last: d.last_week_delta == null ? DASH : signedWithUnit(d.last_week_delta, unit),
+      month: d.month_to_date_delta == null ? DASH : signedWithUnit(d.month_to_date_delta, unit),
       quarter: withUnit(row.actual, unit),
       goal: withUnit(row.target, unit),
     });
   };
 
   // 环比增量：部门 GMV 汇总行取 departments[].gmv，其余指标取 departments[].others[]
-  const deptWow = new Map();      // dept_id -> wow
-  const otherWow = new Map();     // `${dept_id}::${indicator}` -> wow
-  (deptSummary.departments || []).forEach(d => {
-    if (!d || d.dept_id == null) return;
-    if (d.gmv) deptWow.set(d.dept_id, num(d.gmv.wow_actual_delta));
-    (d.others || []).forEach(o => {
-      if (o && o.indicator) otherWow.set(`${d.dept_id}::${o.indicator}`, num(o.wow_actual_delta));
-    });
-  });
   rowsOf('row2').forEach(r => pushSecondary(r, deptWow.get(r.dept_id)));
   // 其他业务指标（学习会员 / CPS GMV / 订单量等，均为独立口径，不计入部门 GMV 总计）
   rowsOf('row3').forEach(r => pushSecondary(r, otherWow.get(`${r.dept_id}::${r.indicator}`)));
@@ -410,9 +418,8 @@ function buildReportData(content, opts = {}) {
     p, i,
     score: (nextOf(p) ? 2 : 0) + (String(p.weekly_progress || '').trim() ? 1 : 0),
   }));
+  // 全量展示本周有进展的项目，不再截断（此前固定 4 条会把真实项目挡在报告外）
   const works = scored
-    .sort((a, b) => b.score - a.score || a.i - b.i)
-    .slice(0, 4)
     .sort((a, b) => a.i - b.i)
     .map(({ p }) => ({
       name: oneLine(p.name, 22),
@@ -422,6 +429,50 @@ function buildReportData(content, opts = {}) {
       now: oneLine(p.weekly_progress),
       next: oneLine(nextOf(p)),
     }));
+
+  // ===== 下周重点工作（完整列表，此前整块缺失）=====
+  const nextWeekItems = nextList.map(p => ({
+    name: oneLine(p.name, 26),
+    owner: p.owner_name || DASH,
+    dept: p.dept_name || '',
+    progress: p.progress_pct == null ? DASH : `${Math.round(num(p.progress_pct) ?? 0)}%`,
+    focus: oneLine(p.next_week_focus, 80),
+  }));
+
+  // ===== 本周关注（需要决策/风险/临期）=====
+  const attentionItems = (Array.isArray(c.week_attention) ? c.week_attention : [])
+    .filter(p => !p._hidden)
+    .map(p => ({
+      name: oneLine(p.name, 26),
+      owner: p.owner_name || DASH,
+      status: p.status || '',
+      tag: p.decision_needed ? '待决策' : (p.status === '风险' ? '风险' : (p.priority || '关注')),
+      tone: p.decision_needed || p.status === '风险' ? 'behind' : 'near',
+      desc: oneLine(p.risk_desc || p.next_action, 70),
+    }));
+
+  // ===== 风险与预警 =====
+  const rw = c.risk_and_warnings || {};
+  const riskItems = []
+    .concat((rw.risk_projects || []).map(p => ({ name: oneLine(p.name, 26), owner: p.owner_name || DASH, tag: '风险', tone: 'behind', desc: oneLine(p.risk_desc || p.next_action, 70) })))
+    .concat((rw.severe_warnings || []).map(p => ({ name: oneLine(p.indicator || p.name, 26), owner: p.dept_name || DASH, tag: '严重预警', tone: 'behind', desc: oneLine(p.text || p.desc, 70) })));
+
+  // ===== 新增成果 =====
+  const achievementItems = (Array.isArray(c.new_achievements) ? c.new_achievements : [])
+    .filter(a => !a._hidden)
+    .map(a => ({
+      name: oneLine(a.project_name || a.name, 26),
+      owner: a.owner_name || DASH,
+      type: a.achievement_type || '',
+      desc: oneLine(a.quantified_result, 70),
+    }));
+
+  // ===== 关键变化 =====
+  const CHANGE_TONE = { achieved: 'ahead', progress: 'near', deviation: 'behind' };
+  const keyChanges = (Array.isArray(c.key_changes) ? c.key_changes : []).map(k => ({
+    tone: CHANGE_TONE[k.type] || 'muted',
+    text: oneLine(k.text, 90),
+  }));
 
   // ===== nextFocus =====
   const focusItems = nextList.slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);
@@ -440,6 +491,10 @@ function buildReportData(content, opts = {}) {
     highlights: sections.highlights ? highlights : [],
     cps: sections.cps ? cpsBlock : { range: '', stats1: [], stats2: [], channels: [] },
     works: sections.works ? works : [],
+    nextWeekItems: sections.nextWeekItems ? nextWeekItems : [],
+    attentionItems: sections.attentionItems ? attentionItems.concat(riskItems) : [],
+    achievementItems: sections.achievementItems ? achievementItems : [],
+    keyChanges: sections.keyChanges ? keyChanges : [],
     nextFocus: sections.nextFocus ? nextFocus : '',
   };
   // headline 是版式骨架（含标题条），关掉时仍需给模板一个空壳避免取值报错
@@ -474,7 +529,7 @@ function applyOverrides(base, ov) {
 }
 
 /** 可切换的区块清单（顺序即渲染顺序，供前端生成勾选项） */
-const SECTION_KEYS = ['headline', 'summary', 'primary', 'secondary', 'highlights', 'cps', 'works', 'nextFocus'];
+const SECTION_KEYS = ['headline', 'summary', 'primary', 'secondary', 'highlights', 'cps', 'keyChanges', 'works', 'nextWeekItems', 'attentionItems', 'achievementItems', 'nextFocus'];
 const SECTION_LABELS = {
   headline: '顶部季度概览',
   summary: '本周经营摘要',
@@ -482,7 +537,11 @@ const SECTION_LABELS = {
   secondary: '其他业务指标',
   highlights: '本周业务表现',
   cps: 'CPS 业务速览',
+  keyChanges: '本周关键变化',
   works: '重点工作汇报',
+  nextWeekItems: '下周重点工作',
+  attentionItems: '本周关注与风险',
+  achievementItems: '新增成果',
   nextFocus: '下周汇报重点',
 };
 

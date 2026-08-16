@@ -989,6 +989,57 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   }
   const kpiDeptSummary = buildDeptKpiSummary(kpiSummary, prevKpiSummary, reportTimeProgress);
 
+  // 「上周增量」与「本月累计增量」同样从 KPI 修改历史还原（口径与本周增量完全一致）。
+  // 四个时点：上上周初 / 上周初(=本周初) / 本月初 / 本周末。
+  //   本周增量 = 本周末 − 本周初；上周增量 = 本周初 − 上周初；本月累计 = 本周末 − 本月初。
+  // 任一端还原不出来 → 该项留空显示「—」，不编造。
+  try {
+    const { getKpiActualsAsOf } = require('./kpiHistoryService');
+    const scope = { year: currentYear, quarter: quarterLabel };
+    const atWeekStart = new Date(`${weekStartStr}T00:00:00`);
+    const atPrevWeekStart = new Date(atWeekStart.getTime() - 7 * 86400000);
+    const atWeekEnd = new Date(`${weekEndStr}T23:59:59`);
+    const atMonthStart = new Date(`${weekEndStr.slice(0, 7)}-01T00:00:00`);
+
+    const [vPrevWeekStart, vWeekStart, vMonthStart, vWeekEnd] = await Promise.all([
+      getKpiActualsAsOf(atPrevWeekStart, scope),
+      getKpiActualsAsOf(atWeekStart, scope),
+      getKpiActualsAsOf(atMonthStart, scope),
+      getKpiActualsAsOf(atWeekEnd, scope),
+    ]);
+    const diff = (a, b) => (a == null || b == null ? null : Math.round((a - b) * 100) / 100);
+
+    // 按 (dept_id, indicator) 建索引，回填到 kpi_dept_summary 的对应行
+    const byKey = new Map();
+    kpiSummary.forEach((k) => {
+      const id = k.kpi_id ?? k.id;
+      byKey.set(`${k.dept_id}|${k.indicator}`, {
+        last_week_delta: diff(vWeekStart.get(id), vPrevWeekStart.get(id)),
+        month_to_date_delta: diff(vWeekEnd.get(id), vMonthStart.get(id)),
+      });
+    });
+    const attach = (deptId, indicator, target) => {
+      const extra = byKey.get(`${deptId}|${indicator}`);
+      if (extra && target) Object.assign(target, extra);
+    };
+    (kpiDeptSummary.departments || []).forEach((d) => {
+      attach(d.dept_id, 'GMV', d.gmv);
+      (d.others || []).forEach((o) => attach(d.dept_id, o.indicator, o));
+    });
+    // 部门 GMV 合计：把各部门 GMV 行的两项增量相加（任一部门缺失则整体留空）
+    const gmvRows = (kpiDeptSummary.departments || []).map((d) => d.gmv).filter(Boolean);
+    const sumOrNull = (field) => {
+      if (!gmvRows.length || gmvRows.some((g) => g[field] == null)) return null;
+      return Math.round(gmvRows.reduce((s, g) => s + g[field], 0) * 100) / 100;
+    };
+    if (kpiDeptSummary.total_gmv) {
+      kpiDeptSummary.total_gmv.last_week_delta = sumOrNull('last_week_delta');
+      kpiDeptSummary.total_gmv.month_to_date_delta = sumOrNull('month_to_date_delta');
+    }
+  } catch (e) {
+    console.warn('还原上周/本月累计增量失败，相关列留空:', e.message);
+  }
+
   // 按部门排序：袁博(3) → 拓展(1) → 运营(2)
   const sortByDept = (a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99);
 

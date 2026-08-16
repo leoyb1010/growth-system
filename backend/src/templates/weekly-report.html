@@ -228,7 +228,7 @@ function midBlock(){
 function works(){
   return '<div class="pad" style="padding-top:32px">'
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">重点工作汇报</div>'
-    + '<div class="lbl">本周进展与下周安排　·　默认展示 ' + D.works.length + ' 项</div></div>'
+    + '<div class="lbl">本周进展与下周安排　·　共 ' + D.works.length + ' 项</div></div>'
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
     + '<div style="width:238px">项目 / 负责人</div><div style="width:128px">当前阶段</div><div style="width:132px">当前进度</div>'
     + '<div style="flex:1">本周进展</div><div style="flex:1">下周安排</div></div>'
@@ -242,6 +242,60 @@ function works(){
         + '<div style="flex:1;padding-right:26px;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.now) + '</div>'
         + '<div style="flex:1;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.next) + '</div></div>'; }).join('')
     + '</div>';
+}
+
+/* ---- 本周关键变化：规则引擎抽出的达成/进展/偏差 ---- */
+function keyChanges(){
+  return '<div class="pad" style="padding-top:30px">'
+    + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关键变化</div>'
+    + '<div class="lbl">共 ' + D.keyChanges.length + ' 条</div></div>'
+    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 34px;padding-top:14px">'
+    + D.keyChanges.map(function(k){ return '<div style="display:flex;gap:10px;align-items:flex-start">'
+        + '<span style="width:5px;height:5px;border-radius:50%;background:' + c(k.tone) + ';margin-top:8px;flex:none"></span>'
+        + '<span style="font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
+    + '</div></div>';
+}
+
+/* ---- 下周重点工作：完整列表 ---- */
+function nextWeekWorks(){
+  return '<div class="pad" style="padding-top:30px">'
+    + '<div class="sp rule" style="align-items:baseline"><div class="h2">下周重点工作</div>'
+    + '<div class="lbl">共 ' + D.nextWeekItems.length + ' 项</div></div>'
+    + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
+    + '<div style="width:280px">项目 / 负责人</div><div style="width:90px">进度</div><div style="flex:1">下周安排</div></div>'
+    + D.nextWeekItems.map(function(w){ return '<div class="row cell" style="align-items:flex-start;padding:13px 0">'
+        + '<div style="width:280px;padding-right:22px"><div style="font-weight:600;font-size:15px">' + esc(w.name) + '</div>'
+        + '<div class="lbl" style="margin-top:4px">' + esc(w.owner) + (w.dept ? '　·　' + esc(w.dept) : '') + '</div></div>'
+        + '<div style="width:90px;font-size:14px;color:var(--muted)">' + esc(w.progress) + '</div>'
+        + '<div style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(w.focus) + '</div></div>'; }).join('')
+    + '</div>';
+}
+
+/* ---- 本周关注与风险 ---- */
+function attention(){
+  return '<div class="pad" style="padding-top:30px">'
+    + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关注与风险</div>'
+    + '<div class="lbl">共 ' + D.attentionItems.length + ' 项</div></div>'
+    + '<div style="padding-top:6px">'
+    + D.attentionItems.map(function(a){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
+        + '<div style="width:280px;padding-right:22px"><div style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
+        + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + '</div></div>'
+        + '<div style="width:96px"><span style="font-size:12px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
+        + '<div style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
+    + '</div></div>';
+}
+
+/* ---- 新增成果 ---- */
+function achievements(){
+  return '<div class="pad" style="padding-top:30px">'
+    + '<div class="sp rule" style="align-items:baseline"><div class="h2">新增成果</div>'
+    + '<div class="lbl">共 ' + D.achievementItems.length + ' 项</div></div>'
+    + '<div style="padding-top:6px">'
+    + D.achievementItems.map(function(a){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
+        + '<div style="width:280px;padding-right:22px"><div style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
+        + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + (a.type ? '　·　' + esc(a.type) : '') + '</div></div>'
+        + '<div style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
+    + '</div></div>';
 }
 
 function footer(){
@@ -261,7 +315,11 @@ var MODULES = [
   [primary,  function(){ return has(D.primary); }],
   [secondary,function(){ return has(D.secondary); }],
   [midBlock, function(){ return has(D.highlights) || (D.cps && has(D.cps.stats1)); }],
+  [keyChanges, function(){ return has(D.keyChanges); }],
   [works,    function(){ return has(D.works); }],
+  [nextWeekWorks, function(){ return has(D.nextWeekItems); }],
+  [attention, function(){ return has(D.attentionItems); }],
+  [achievements, function(){ return has(D.achievementItems); }],
   [footer,   function(){ return true; }]
 ];
 document.getElementById('report').innerHTML =

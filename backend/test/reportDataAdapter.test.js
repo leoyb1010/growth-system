@@ -139,23 +139,38 @@ test('项目不超过 4 个时全部展示，保持原始顺序', () => {
   assert.strictEqual(d.works.find(w => w.name === '无下周安排项目').next, '—');
 });
 
-test('项目超过 4 个时，优先选「有下周安排」的，避免整行占位符', () => {
+test('项目全量展示，不得截断（曾固定只出 4 条，把真实项目挡在报告外）', () => {
   const c = sampleContent();
-  // 前 4 个都没有下周安排，第 5 个有 → 它必须被选进来
-  c.project_progress = [
-    { id: 11, name: '无安排A', owner_name: '甲', progress_pct: 10, weekly_progress: 'a' },
-    { id: 12, name: '无安排B', owner_name: '甲', progress_pct: 10, weekly_progress: 'b' },
-    { id: 13, name: '无安排C', owner_name: '甲', progress_pct: 10, weekly_progress: 'c' },
-    { id: 14, name: '无安排D', owner_name: '甲', progress_pct: 10, weekly_progress: 'd' },
-    { id: 2, name: '学习会员平台化', owner_name: '袁博', progress_pct: 60, weekly_progress: '1、尚未上线' },
-  ];
+  c.project_progress = Array.from({ length: 9 }, (_, i) => ({
+    id: 100 + i, name: `项目${i + 1}`, owner_name: '甲', progress_pct: 10, weekly_progress: `进展${i + 1}`,
+  }));
   const d = buildReportData(c, { reportId: 124 });
-  assert.strictEqual(d.works.length, 4);
-  const names = d.works.map(w => w.name);
-  assert.ok(names.includes('学习会员平台化'), '有下周安排的项目必须入选');
-  assert.ok(!names.includes('无安排D'), '应挤掉一个无下周安排的项目');
-  // 入选后仍按原始顺序排列，避免每周顺序跳动
-  assert.deepStrictEqual(names, ['无安排A', '无安排B', '无安排C', '学习会员平台化']);
+  assert.strictEqual(d.works.length, 9, '有几项就出几项');
+  assert.deepStrictEqual(d.works.map(w => w.name), c.project_progress.map(p => p.name), '顺序与来源一致');
+});
+
+test('周报承载全部内容区块，不得整块丢失', () => {
+  const c = sampleContent();
+  c.next_week_key_work = Array.from({ length: 19 }, (_, i) => ({ id: i, name: `下周${i}`, next_week_focus: `安排${i}` }));
+  c.week_attention = [{ id: 1, name: '关注项', owner_name: '甲', status: '风险', risk_desc: '说明' }];
+  c.new_achievements = [{ id: 1, project_name: '成果项', owner_name: '甲', quantified_result: '结果' }];
+  c.key_changes = [{ type: 'achieved', text: '变化一' }, { type: 'deviation', text: '变化二' }];
+  const d = buildReportData(c, { reportId: 124 });
+  assert.strictEqual(d.nextWeekItems.length, 19, '下周重点工作应全量承载');
+  assert.strictEqual(d.attentionItems.length, 1, '本周关注不得丢失');
+  assert.strictEqual(d.achievementItems.length, 1, '新增成果不得丢失');
+  assert.strictEqual(d.keyChanges.length, 2, '关键变化不得丢失');
+});
+
+test('三个增量列(本周/上周/本月累计)全部来自 KPI 历史，不再固定留空', () => {
+  const c = sampleContent();
+  c.kpi_dept_summary.total_gmv.last_week_delta = 41.32;
+  c.kpi_dept_summary.total_gmv.month_to_date_delta = 54.37;
+  const d = buildReportData(c, { reportId: 124 });
+  const gmv = d.primary.find(p => p.name === '部门 GMV');
+  assert.strictEqual(gmv.wk, '+164万');
+  assert.strictEqual(gmv.last, '+41万', '上周增量必须显示');
+  assert.strictEqual(gmv.month, '+54万', '本月累计必须显示');
 });
 
 test('页脚口径说明不得声称学习会员计入部门 GMV 目标', () => {

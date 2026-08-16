@@ -1659,7 +1659,7 @@ td.text-cell { white-space: pre-wrap; }
         menu={{
           items: [
             { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
-            { key: 'customize', icon: <EditOutlined />, label: '自定义内容', disabled: !currentReport?.id },
+            { key: 'customize', icon: <EditOutlined />, label: '编辑内容', disabled: !currentReport?.id },
             { key: 'sections', icon: <LayoutOutlined />, label: '导出区块', disabled: !currentReport?.id },
             { key: 'png', icon: <FileImageOutlined />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
             { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
@@ -1681,11 +1681,6 @@ td.text-cell { white-space: pre-wrap; }
       <>
         {currentReport?.id && (
           <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
-        )}
-        {currentReport?.id && (
-          <Tooltip title="自定义周报上的文案，保存后预览与 PNG 同步生效">
-            <Button icon={<EditOutlined />} onClick={() => setEditorOpen(true)}>自定义内容</Button>
-          </Tooltip>
         )}
         {currentReport?.id && (
           <Tooltip title="选择导出图里显示哪些区块">
@@ -1713,7 +1708,7 @@ td.text-cell { white-space: pre-wrap; }
           </Button>,
           isAdmin && currentReport && !editing && (
             <Tooltip key="edit" title="编辑周报内容、补充结论和复盘">
-              <Button icon={<EditOutlined />} onClick={handleStartEdit}>编辑</Button>
+              <Button icon={<EditOutlined />} onClick={() => setEditorOpen(true)}>编辑内容</Button>
             </Tooltip>
           ),
           isAdmin && editing && (
