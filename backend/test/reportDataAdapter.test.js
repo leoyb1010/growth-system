@@ -230,3 +230,56 @@ test('周报页隐藏的条目(_hidden)不进导出图', () => {
   assert.ok(!d.works.some(w => w.name === '学习会员平台化'), '被隐藏的项目不得出现');
   assert.strictEqual(d.works.length, 1);
 });
+
+// ==================== 内容自定义（png_overrides）====================
+
+test('自定义只覆盖显式指定的字段，其余保持派生值', () => {
+  const c = sampleContent();
+  c.png_overrides = {
+    meta: { title: '自定义标题' },
+    summary: { text: '自定义摘要' },
+  };
+  const d = buildReportData(c, { reportId: 124 });
+  assert.strictEqual(d.meta.title, '自定义标题');
+  assert.strictEqual(d.summary.text, '自定义摘要');
+  // 同对象内未改写的字段必须保留
+  assert.strictEqual(d.meta.issue, '第 124 期');
+  assert.ok(d.summary.stats.length > 0, '摘要小指标不应被改写清空');
+});
+
+test('数组自定义按下标合并，不影响其它条目，也不截断列表', () => {
+  const c = sampleContent();
+  const before = buildReportData(c, { reportId: 124 });
+  c.png_overrides = { works: [{ now: '改写第一条' }] };
+  const d = buildReportData(c, { reportId: 124 });
+  assert.strictEqual(d.works.length, before.works.length, '不得因只写一条就截断列表');
+  assert.strictEqual(d.works[0].now, '改写第一条');
+  assert.strictEqual(d.works[0].next, before.works[0].next, '同条目其它字段保持派生');
+  assert.strictEqual(d.works[1].now, before.works[1].now, '其它条目不受影响');
+});
+
+test('自定义不得改动指标数值（数值只能改源数据）', () => {
+  const c = sampleContent();
+  const before = buildReportData(c, { reportId: 124 });
+  c.png_overrides = { summary: { text: 'x' }, works: [{ now: 'y' }] };
+  const d = buildReportData(c, { reportId: 124 });
+  assert.strictEqual(d.headline.quarterValue, before.headline.quarterValue);
+  assert.deepStrictEqual(d.secondary, before.secondary);
+  assert.deepStrictEqual(d.primary, before.primary);
+});
+
+test('空或脏的 png_overrides 不影响派生结果', () => {
+  const base = buildReportData(sampleContent(), { reportId: 124 });
+  for (const ov of [null, undefined, {}, 'not-an-object', 123]) {
+    const c = { ...sampleContent(), png_overrides: ov };
+    assert.deepStrictEqual(buildReportData(c, { reportId: 124 }), base, `png_overrides=${JSON.stringify(ov)} 不应改变结果`);
+  }
+});
+
+test('自定义与区块开关可叠加：关掉的区块即便有改写也不出现', () => {
+  const c = sampleContent();
+  c.png_sections = { works: false };
+  c.png_overrides = { works: [{ now: '改写但该区块已关闭' }] };
+  const d = buildReportData(c, { reportId: 124 });
+  assert.deepStrictEqual(d.works, [], '区块关闭优先于内容改写');
+});

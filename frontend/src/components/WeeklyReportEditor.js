@@ -1,0 +1,184 @@
+import React, { useEffect, useState } from 'react';
+import { Drawer, Input, Button, Space, message, Collapse, Tag } from 'antd';
+import { api } from '../hooks/useAuth';
+
+const { TextArea } = Input;
+
+/**
+ * 周报内容自定义面板
+ * ------------------------------------------------------------------
+ * 编辑的是「渲染结果的文案」，写入 content_json.png_overrides，由后端适配层叠加在
+ * 派生数据之上。因此：改完保存 → 预览与导出 PNG 同步生效，两者永远一致。
+ *
+ * 只开放文案类字段。指标数值一律由 KPI 派生、不给手改 —— GMV 口径已因手改出过多次事故，
+ * 数值要改请去「核心指标」页改源数据，周报会自动跟着变。
+ */
+
+// [路径, 标签, 是否多行]。路径与 reportDataAdapter 输出的数据契约一一对应。
+const FIELD_GROUPS = [
+  {
+    key: 'meta', title: '标题与页脚', fields: [
+      [['meta', 'title'], '报告标题', false],
+      [['meta', 'footnoteRight'], '页脚口径说明', true],
+    ],
+  },
+  {
+    key: 'summary', title: '本周经营摘要', fields: [
+      [['summary', 'text'], '摘要正文', true],
+    ],
+  },
+  {
+    key: 'highlights', title: '本周业务表现', repeat: 'highlights', fields: [
+      [['title'], '标题', false],
+      [['desc'], '说明', true],
+      [['tag'], '角标', false],
+    ],
+  },
+  {
+    key: 'works', title: '重点工作汇报', repeat: 'works', fields: [
+      [['name'], '项目', false],
+      [['stage'], '当前阶段', false],
+      [['owner'], '负责人', false],
+      [['now'], '本周进展', true],
+      [['next'], '下周安排', true],
+    ],
+  },
+  {
+    key: 'nextFocus', title: '下周汇报重点', fields: [
+      [['nextFocus'], '一行摘要', true],
+    ],
+  },
+];
+
+function getAt(obj, path) {
+  return path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+function setAt(obj, path, value) {
+  const next = Array.isArray(obj) ? [...obj] : { ...(obj || {}) };
+  let cur = next;
+  for (let i = 0; i < path.length - 1; i++) {
+    const k = path[i];
+    const child = cur[k];
+    cur[k] = Array.isArray(child) ? [...child] : { ...(child || {}) };
+    cur = cur[k];
+  }
+  cur[path[path.length - 1]] = value;
+  return next;
+}
+
+function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSaved }) {
+  const [draft, setDraft] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) setDraft(content?.png_overrides || {});
+  }, [open, content]);
+
+  // 当前生效值：有改写取改写，否则取派生值（让用户看到的就是图上的字）
+  const effective = (path) => {
+    const ov = getAt(draft, path);
+    return ov !== undefined && ov !== null ? ov : (getAt(rendered, path) ?? '');
+  };
+
+  const onChange = (path, value) => setDraft(prev => setAt(prev, path, value));
+
+  const resetField = (path) => {
+    setDraft(prev => {
+      const next = JSON.parse(JSON.stringify(prev || {}));
+      let cur = next;
+      for (let i = 0; i < path.length - 1; i++) {
+        if (cur == null) return prev;
+        cur = cur[path[i]];
+      }
+      if (cur && typeof cur === 'object') delete cur[path[path.length - 1]];
+      return next;
+    });
+  };
+
+  const handleSave = async () => {
+    if (!reportId) return;
+    setSaving(true);
+    try {
+      const nextContent = { ...(content || {}), png_overrides: draft };
+      const res = await api.put(`/weekly-reports/${reportId}/content`, { content_json: nextContent });
+      if (res.code === 0) {
+        message.success('已保存，预览与导出 PNG 同步更新');
+        if (onSaved) onSaved(nextContent);
+        onClose();
+      } else {
+        message.error(res.message || '保存失败');
+      }
+    } catch (e) {
+      message.error('保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renderField = (basePath, [rel, label, multi]) => {
+    const path = [...basePath, ...rel];
+    const overridden = getAt(draft, path) !== undefined && getAt(draft, path) !== null;
+    const C = multi ? TextArea : Input;
+    return (
+      <div key={path.join('.')} style={{ marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>
+            {label}
+            {overridden && <Tag color="orange" style={{ marginLeft: 8, transform: 'scale(.9)' }}>已自定义</Tag>}
+          </span>
+          {overridden && (
+            <Button type="link" size="small" onClick={() => resetField(path)} style={{ padding: 0, height: 'auto' }}>
+              恢复自动生成
+            </Button>
+          )}
+        </div>
+        <C
+          value={effective(path)}
+          autoSize={multi ? { minRows: 2, maxRows: 6 } : undefined}
+          onChange={e => onChange(path, e.target.value)}
+        />
+      </div>
+    );
+  };
+
+  const items = FIELD_GROUPS.map(g => {
+    let body;
+    if (g.repeat) {
+      const list = Array.isArray(rendered?.[g.repeat]) ? rendered[g.repeat] : [];
+      body = list.length
+        ? list.map((item, i) => (
+            <div key={i} style={{ padding: '12px 0', borderTop: i ? '1px solid var(--border-1)' : 'none' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 8 }}>第 {i + 1} 条</div>
+              {g.fields.map(f => renderField([g.repeat, i], f))}
+            </div>
+          ))
+        : <div style={{ color: 'var(--text-3)', fontSize: 13 }}>该区块当前无内容（可能已在「区块」中关闭）</div>;
+    } else {
+      body = g.fields.map(f => renderField([], f));
+    }
+    return { key: g.key, label: g.title, children: body };
+  });
+
+  return (
+    <Drawer
+      title="自定义周报内容"
+      open={open}
+      onClose={onClose}
+      width={560}
+      extra={
+        <Space>
+          <Button onClick={onClose}>取消</Button>
+          <Button type="primary" loading={saving} onClick={handleSave}>保存</Button>
+        </Space>
+      }
+    >
+      <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 16, lineHeight: 1.7 }}>
+        这里改的是周报上的**文案**，保存后预览和导出 PNG 同步生效。
+        指标数值由核心指标自动计算、不在此处修改；要改数值请到「核心指标」页改源数据。
+      </div>
+      <Collapse items={items} defaultActiveKey={['summary', 'works']} />
+    </Drawer>
+  );
+}
+
+export default WeeklyReportEditor;

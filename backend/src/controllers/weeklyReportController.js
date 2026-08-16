@@ -344,6 +344,43 @@ async function saveReportFiles(req, res) {
  * 导出周报 PNG（后端 puppeteer 截图）
  * GET /api/weekly-reports/:id/png
  */
+/**
+ * 周报预览：返回与导出 PNG 完全相同的渲染结果
+ * GET /api/weekly-reports/:id/preview  →  { html, data }
+ *
+ * 页面用它做「所见即所得」预览（前端塞进 iframe srcdoc），PNG 用同一个模板+同一份数据渲染，
+ * 因此页面看到的和导出的图永远一致，不存在两套版式各自漂移的问题。
+ * 数据范围过滤与导出接口完全一致，不会绕过部门隔离。
+ */
+async function previewReport(req, res) {
+  try {
+    const { id } = req.params;
+    const report = await WeeklyReport.findByPk(id);
+    if (!report) return error(res, '周报不存在');
+
+    let content = report.content_json;
+    if (!content) return error(res, '周报内容为空');
+
+    const deptFilter = req.deptFilter || null;
+    if (deptFilter) {
+      const filtered = await filterReportContentForDept(content, deptFilter);
+      if (!filtered.hasData) return error(res, '无权查看该周报', 403, 403);
+      content = filtered.content;
+    }
+
+    const { buildTemplateHtml } = require('../services/reportScreenshotService');
+    const { buildReportData } = require('../services/reportDataAdapter');
+    const opts = { reportId: report.id };
+    return success(res, {
+      html: buildTemplateHtml(content, opts),
+      data: buildReportData(content, opts),  // 供编辑面板回显当前生效值
+    });
+  } catch (err) {
+    console.error('周报预览失败:', err);
+    return error(res, '周报预览失败', 1, 500);
+  }
+}
+
 async function exportReportPng(req, res) {
   try {
     const { id } = req.params;
@@ -382,6 +419,7 @@ async function exportReportPng(req, res) {
     // reportId 用于新模板的期号与页脚署名；content 与取数逻辑均不变
     const pngBuffer = await generateReportPng(content, assets, { reportId: report.id });
 
+
     // 质检：空图检测
     if (!pngBuffer || pngBuffer.length < 5000) {
       return error(res, 'PNG 生成异常（空白图），请稍后重试', 1, 500);
@@ -401,6 +439,7 @@ async function exportReportPng(req, res) {
 }
 
 module.exports = {
+  previewReport,
   generateReport,
   getReports,
   getLatestReport,

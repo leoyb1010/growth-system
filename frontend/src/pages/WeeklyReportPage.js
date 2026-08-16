@@ -3,6 +3,8 @@ import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col,
 import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined, MoreOutlined, LayoutOutlined } from '@ant-design/icons';
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
+import WeeklyReportCanvas from '../components/WeeklyReportCanvas';
+import WeeklyReportEditor from '../components/WeeklyReportEditor';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -114,6 +116,11 @@ function WeeklyReportPage() {
   const [editData, setEditData] = useState(null);
   const [saving, setSaving] = useState(false);
   const [imagesDrawerOpen, setImagesDrawerOpen] = useState(false);
+
+  // 新版预览 / 内容自定义
+  const [previewKey, setPreviewKey] = useState(0);      // 保存后 +1 触发预览重取
+  const [renderedData, setRenderedData] = useState(null); // 当前生效的渲染数据（供编辑面板回显）
+  const [editorOpen, setEditorOpen] = useState(false);
 
   // 导出图区块显隐（与后端 reportDataAdapter.SECTION_KEYS 保持一致）
   const [sectionsOpen, setSectionsOpen] = useState(false);
@@ -254,6 +261,7 @@ function WeeklyReportPage() {
         message.success('导出区块已保存，下次导出 PNG 生效');
         setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
         if (editing) setEditData(nextContent);
+        setPreviewKey(k => k + 1);
         setSectionsOpen(false);
       } else {
         message.error(res.message || '保存失败');
@@ -273,6 +281,7 @@ function WeeklyReportPage() {
       if (res.code === 0) {
         message.success('周报内容保存成功');
         setCurrentReport(prev => ({ ...prev, content: editData, ...editData }));
+        setPreviewKey(k => k + 1);
         setEditing(false);
         setEditData(null);
       } else {
@@ -1650,6 +1659,7 @@ td.text-cell { white-space: pre-wrap; }
         menu={{
           items: [
             { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
+            { key: 'customize', icon: <EditOutlined />, label: '自定义内容', disabled: !currentReport?.id },
             { key: 'sections', icon: <LayoutOutlined />, label: '导出区块', disabled: !currentReport?.id },
             { key: 'png', icon: <FileImageOutlined />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
             { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
@@ -1657,6 +1667,7 @@ td.text-cell { white-space: pre-wrap; }
           ],
           onClick: ({ key }) => {
             if (key === 'images') setImagesDrawerOpen(true);
+            if (key === 'customize') setEditorOpen(true);
             if (key === 'sections') openSections();
             if (key === 'png') handleExportPng();
             if (key === 'word') handleExportDoc();
@@ -1670,6 +1681,11 @@ td.text-cell { white-space: pre-wrap; }
       <>
         {currentReport?.id && (
           <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
+        )}
+        {currentReport?.id && (
+          <Tooltip title="自定义周报上的文案，保存后预览与 PNG 同步生效">
+            <Button icon={<EditOutlined />} onClick={() => setEditorOpen(true)}>自定义内容</Button>
+          </Tooltip>
         )}
         {currentReport?.id && (
           <Tooltip title="选择导出图里显示哪些区块">
@@ -1719,9 +1735,21 @@ td.text-cell { white-space: pre-wrap; }
               <StepProgress steps={['汇总数据', '整理内容', '排版输出']} current={genStep} style={{ maxWidth: 360, margin: '20px auto 0' }} />
             </div>
           ) : currentReport ? (
-            <div className="content-resolve" style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
-              {renderReportContent(currentReport.content || currentReport)}
-            </div>
+            /* 预览与导出 PNG 用同一模板+同一份数据渲染，所见即所得 */
+            currentReport.id ? (
+              <div className="content-resolve" style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
+                <WeeklyReportCanvas
+                  reportId={currentReport.id}
+                  refreshKey={previewKey}
+                  onLoaded={setRenderedData}
+                />
+              </div>
+            ) : (
+              /* 部门口径是不落库的预览（无 id），无法走服务端渲染，保留原有明细视图 */
+              <div className="content-resolve" style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
+                {renderReportContent(currentReport.content || currentReport)}
+              </div>
+            )
           ) : (
             <EmptyState variant="report" description="暂无周报，点击上方按钮生成" />
           )}
@@ -1755,6 +1783,18 @@ td.text-cell { white-space: pre-wrap; }
         onClose={() => setImagesDrawerOpen(false)}
         reportId={currentReport?.id}
         projects={(getContent()?.project_progress) || []}
+      />
+
+      <WeeklyReportEditor
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        reportId={currentReport?.id}
+        rendered={renderedData}
+        content={currentReport?.content || currentReport}
+        onSaved={(nextContent) => {
+          setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
+          setPreviewKey(k => k + 1);
+        }}
       />
 
       {/* 导出图区块显隐配置：勾掉的区块不进 PNG，版式自动收缩 */}

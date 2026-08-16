@@ -174,6 +174,8 @@ router.get('/weekly-reports/latest', ...auth, requirePermission('weekly_report.r
 router.get('/weekly-reports/:id', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.getReportById);
 router.put('/weekly-reports/:id/content', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportContent);
 router.put('/weekly-reports/:id/html', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportHtml);
+// 预览：返回与导出 PNG 完全一致的渲染 HTML，前端塞进 iframe 做所见即所得
+router.get('/weekly-reports/:id/preview', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.previewReport);
 router.get('/weekly-reports/:id/png', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.exportReportPng);
 router.put('/weekly-reports/:id/files', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportFiles);
 

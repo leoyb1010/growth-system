@@ -444,7 +444,33 @@ function buildReportData(content, opts = {}) {
   };
   // headline 是版式骨架（含标题条），关掉时仍需给模板一个空壳避免取值报错
   if (!out.headline) out.headline = { quarterLabel: '', quarterValue: DASH, quarterUnit: '', quarterGoal: '', completion: DASH, completionValue: 0, gapText: '', gapTone: 'muted', kpis: [] };
-  return out;
+
+  // 用户在周报页做的自定义改写叠加在派生结果之上（数值仍由 KPI 派生，改写只覆盖被显式指定的字段）
+  return applyOverrides(out, c.png_overrides);
+}
+
+/**
+ * 把用户自定义内容合并进派生数据。
+ * - 只覆盖 override 中显式出现的字段，其余保持派生值（避免一次改写把整块钉死）。
+ * - 数组按下标合并：允许只改第 2 条的某个字段，不影响其它条目。
+ * - undefined / null 视为「未改写」，直接跳过。
+ */
+function applyOverrides(base, ov) {
+  if (!ov || typeof ov !== 'object') return base;
+  const merge = (b, o) => {
+    if (o === undefined || o === null) return b;
+    if (Array.isArray(b) && Array.isArray(o)) {
+      return b.map((item, i) => (i < o.length ? merge(item, o[i]) : item));
+    }
+    if (Array.isArray(b) || Array.isArray(o)) return Array.isArray(o) ? o : b;
+    if (b && typeof b === 'object' && o && typeof o === 'object') {
+      const out = { ...b };
+      Object.keys(o).forEach(k => { out[k] = merge(b[k], o[k]); });
+      return out;
+    }
+    return o;
+  };
+  return merge(base, ov);
 }
 
 /** 可切换的区块清单（顺序即渲染顺序，供前端生成勾选项） */
@@ -471,7 +497,7 @@ function normalizeSections(raw) {
 }
 
 module.exports = {
-  buildReportData,
+  buildReportData, applyOverrides,
   SECTION_KEYS, SECTION_LABELS, normalizeSections,
   // 导出内部工具便于单测
   _internal: { toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan, avgPrice, dailyAvg },

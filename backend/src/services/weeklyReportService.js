@@ -918,6 +918,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     const rate = kpi.target > 0 ? parseFloat(((kpi.actual / kpi.target) * 100).toFixed(0)) : 0;
     const dUnit = displayUnit(kpi.unit);
     return {
+      kpi_id: kpi.id,               // 供环比按行还原历史值（不参与展示）
       dept_id: kpi.dept_id,
       dept_name: deptMap[kpi.dept_id] || '未知部门',
       indicator: kpi.indicator_name,
@@ -966,27 +967,26 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   };
 
   // 部门级 KPI 汇总 + 周环比（经营会口径：去净利润、合并分组）。
-  // 周环比取上一份已生成周报的 kpi_summary 快照（KPI 是季度累计，上周实际值只存于上份周报）。
+  //
+  // 环比数据源 = KPI 数据本身，不再取「上一份周报的快照」。
+  // 旧做法(读 prevReport.content_json.kpi_summary)有硬伤：漏发一周→差值实际跨两周仍标「较上周」、
+  // 一周内重复生成/历史脏数据(14 天跨度、重复周)→基线取错、报告被删→环比失真。
+  // 现改为从 audit_logs 还原「上周同一周边界(本周 week_start 前一刻)」的 KPI 累计值，
+  // 锚点固定为自然周边界，与是否生成过上一份周报彻底解耦。
+  // 还原不出来的指标(如该季度中途才新建)→ 无环比，显示「—」，绝不拿别的数顶替。
   let prevKpiSummary = [];
   try {
-    const prevReport = await WeeklyReport.findOne({
-      where: { week_end: { [Op.lt]: weekStartStr } },
-      order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
-    });
-    // KPI 是季度累计：跨季度后(如本周 Q3 第一份)上份周报是 Q2 整季累计，直接做差会得巨额负数。
-    // 仅当上份周报与本周报同季度才拿其快照做环比，否则视为无环比(口径与月度差分一致)。
-    // 快照的季度口径与生成锚定一致(都按 week_end 判季)：跨季周(06-29~07-05, end=Q3)生成的
-    // kpi_summary 是 Q3 累计，用 week_end 判季才能与本周报(Q3)正确匹配。
-    // 注意：锚定规则切换前生成的历史周报(按 week_start 锚定)可能数据季度与 week_end 判季不符，
-    // 需在切换后重生成最近一份跨季周报（cron 周五原地更新会自动覆盖）。
-    if (prevReport && prevReport.week_end) {
-      const pq = quarterOf(prevReport.week_end);
-      const sameQuarter = pq.q === quarterLabel && pq.year === currentYear;
-      if (sameQuarter) {
-        prevKpiSummary = (prevReport.content_json && prevReport.content_json.kpi_summary) || [];
-      }
-    }
-  } catch (e) { /* 无上周或读取失败 → 无环比，不影响生成 */ }
+    const { getKpiActualsAsOf } = require('./kpiHistoryService');
+    const prevAt = new Date(`${weekStartStr}T00:00:00`);
+    const prevActuals = await getKpiActualsAsOf(prevAt, { year: currentYear, quarter: quarterLabel });
+    // 构造与 kpi_summary 同形的「上周快照」：仅把 actual 换成历史值，其余字段沿用当期，
+    // 这样 buildDeptKpiSummary 的分组/匹配逻辑完全不用改。
+    prevKpiSummary = kpiSummary
+      .filter((k) => prevActuals.get(k.kpi_id ?? k.id) != null)
+      .map((k) => ({ ...k, actual: prevActuals.get(k.kpi_id ?? k.id) }));
+  } catch (e) {
+    console.warn('还原上周 KPI 值失败，本期无环比:', e.message);
+  }
   const kpiDeptSummary = buildDeptKpiSummary(kpiSummary, prevKpiSummary, reportTimeProgress);
 
   // 按部门排序：袁博(3) → 拓展(1) → 运营(2)
