@@ -1080,9 +1080,18 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     });
   });
 
+  // 兜底窗口带「补录期」：团队实际是在周期结束后(通常下一个周五)才集中补写本周进展，
+  // 若只认 updated_at ∈ [周一, 周日]，这些补录条目会被整批漏掉——2026-08-03 那周就因此
+  // 只出了 4 个项目，而真正写了本周进展的 11 个项目(08-14 补录)全部落选。
+  // 因此把窗口延到 week_end + 7 天(且不超过当前时刻)，与「周五补录上周」的实际节奏对齐。
+  const SETTLEMENT_DAYS = 7;
+  const settlementEnd = new Date(Math.min(
+    moment(weekEnd).endOf('day').add(SETTLEMENT_DAYS, 'days').valueOf(),
+    Date.now()
+  ));
   const fallbackWhere = {
     ...projectScopeWhere,
-    updated_at: { [Op.between]: [weekStart, weekEnd] },
+    updated_at: { [Op.between]: [weekStart, settlementEnd] },
     weekly_progress: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] }
   };
   const loggedProjectIds = Array.from(projectProgressById.keys());
