@@ -1,0 +1,172 @@
+/**
+ * 周报模板数据适配层测试
+ * ------------------------------------------------------------------
+ * 适配层是纯映射，出错时不会抛异常、只会在图上显示错值，因此锁死关键不变量：
+ *  1. 语义色/差值文案统一按「完成率 − 时间进度」判定。
+ *  2. 缺失口径一律降级为「—」，绝不拿别的数顶替（曾经的口径事故都源于此）。
+ *  3. 部门 GMV 总计口径与 gmvComposition 现行口径一致：只取 total_gmv，不叠加独立指标。
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+const { buildReportData, _internal } = require('../src/services/reportDataAdapter');
+const { toneOf, gapText, channelAbbr, weekIndexInQuarter } = _internal;
+
+// 贴近真实 content_json 的最小样本（取自 2026-08-03 那周的真实形状）
+function sampleContent() {
+  return {
+    week_start: '2026-08-03',
+    week_end: '2026-08-09',
+    generated_at: '2026-08-14 18:00:03',
+    week_conclusion: '本周部门GMV合计1357万元，完成率61%。\n\n第二段不应进入摘要。',
+    key_changes: [{ type: 'deviation', text: '拓展组 GMV 完成率 41%，低于时间进度' }],
+    kpi_summary: [
+      { dept_id: 3, dept_name: '袁博', indicator: '净利润', target: 369, actual: 264, completion_rate: 72, unit: '万元' },
+      { dept_id: 2, dept_name: '运营组', indicator: 'CPS GMV', target: 1666, actual: 787, completion_rate: 47, unit: '万元' },
+      { dept_id: 2, dept_name: '运营组', indicator: '新订单量', target: 16, actual: 6.94, completion_rate: 43, unit: '万单' },
+    ],
+    kpi_summary_grouped: {
+      time_progress: 49,
+      row1: [{ label: '部门 GMV', rate: 61, target: 2216, actual: 1357, unit: '万元', indicator: 'GMV' }],
+      row2: [
+        { label: '拓展组 GMV', dept_id: 1, dept_name: '拓展组', indicator: 'GMV', target: 1976, actual: 817, completion_rate: 41, unit: '万元' },
+        { label: '运营组 GMV', dept_id: 2, dept_name: '运营组', indicator: 'GMV', target: 240, actual: 540, completion_rate: 225, unit: '万元' },
+      ],
+      row3: [
+        { label: '运营组 · 学习会员GMV', dept_id: 2, dept_name: '运营组', indicator: '学习会员GMV', target: 800, actual: 535, completion_rate: 67, unit: '万元' },
+      ],
+    },
+    kpi_dept_summary: {
+      time_progress: 49,
+      total_gmv: { actual: 1357, target: 2216, rate: 61, wow_actual_delta: 164 },
+      departments: [
+        { dept_id: 1, dept_name: '拓展组', gmv: { actual: 817, target: 1976, rate: 41, wow_actual_delta: 105 }, others: [] },
+        {
+          dept_id: 2, dept_name: '运营组', gmv: { actual: 540, target: 240, rate: 225, wow_actual_delta: 59 },
+          others: [{ indicator: '学习会员GMV', actual: 535, target: 800, rate: 67, unit: '万元', wow_actual_delta: 54 }],
+        },
+      ],
+    },
+    project_progress: [
+      { id: 1, name: '无下周安排项目', owner_name: '甲', status: '进行中', progress_pct: 30, weekly_progress: '等待反馈' },
+      { id: 2, name: '学习会员平台化', owner_name: '袁博', status: '进行中', progress_pct: 60, weekly_progress: '1、尚未上线' },
+    ],
+    next_week_key_work: [{ id: 2, name: '学习会员平台化', next_week_focus: '确认支付方式' }],
+    cps_summary: {
+      has_data: true,
+      period: { start: '2026-08-03', end: '2026-08-09' },
+      current: { actual_amount: 1825053, actual_count: 43956, complaints: 0, refund_rate: 0.0301, effective_amount: 2315000 },
+      compare: { actual_amount: 1883426.47 },
+      delta: { actual_amount: -58373.47 },
+      trend_7d: [{ amount: 281000 }, { amount: 198000 }],
+      top_channels: [
+        { channel_name: '山东谷本', amount: 986679.46 },
+        { channel_name: '深圳指尖', amount: 773061.84 },
+      ],
+    },
+  };
+}
+
+test('语义色按「完成率 − 时间进度」判定，边界稳定', () => {
+  assert.strictEqual(toneOf(61, 49), 'ahead');
+  assert.strictEqual(toneOf(49, 49), 'ahead', '恰好等于时间进度算达标');
+  assert.strictEqual(toneOf(43, 49), 'near', '落后 6 个点属接近');
+  assert.strictEqual(toneOf(41, 49), 'behind', '落后 8 个点属落后');
+  assert.strictEqual(toneOf(null, 49), 'muted');
+});
+
+test('差值文案：主要指标用完整表述，次要指标用短表述', () => {
+  assert.strictEqual(gapText(61, 49, { full: true }), '领先时间进度 12%');
+  assert.strictEqual(gapText(41, 49), '落后 8%');
+  assert.strictEqual(gapText(null, 49), '独立口径');
+});
+
+test('渠道名转首字母简称', () => {
+  assert.strictEqual(channelAbbr('山东谷本'), 'SDGB');
+  assert.strictEqual(channelAbbr('深圳指尖'), 'SZZJ');
+  assert.strictEqual(channelAbbr('杭州普推'), 'HZPT');
+});
+
+test('季度周序按周结束日归属', () => {
+  assert.strictEqual(weekIndexInQuarter('2026-08-09'), 6);
+  assert.strictEqual(weekIndexInQuarter('2026-07-01'), 1);
+});
+
+test('headline 直接取 total_gmv，不叠加任何独立指标（与现行 GMV 口径一致）', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  assert.strictEqual(d.headline.quarterValue, '1,357');
+  assert.strictEqual(d.headline.quarterGoal, '/ 目标 2,216万');
+  assert.strictEqual(d.headline.completion, '61%');
+  assert.strictEqual(d.headline.gapTone, 'ahead');
+  // 学习会员 535 万绝不能被加进季度累计
+  assert.ok(!d.headline.quarterValue.includes('1,892'), '独立指标不得并入部门 GMV 总计');
+});
+
+test('缺失口径降级为「—」，不编造数值', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  const gmv = d.primary.find(p => p.name === '部门 GMV');
+  assert.strictEqual(gmv.last, '—', 'content_json 无上周增量，必须留空');
+  assert.strictEqual(gmv.month, '—', 'content_json 无本月累计，必须留空');
+  assert.strictEqual(gmv.wk, '+164万');
+  assert.strictEqual(gmv.quarter, '1,357万');
+});
+
+test('次要指标的环比取自 departments 的 gmv / others，不应留空', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  const byName = Object.fromEntries(d.secondary.map(s => [s.name, s]));
+  assert.strictEqual(byName['拓展组 GMV'].wk, '+105万');
+  assert.strictEqual(byName['运营组 GMV'].wk, '+59万');
+  assert.strictEqual(byName['运营组 · 学习会员GMV'].wk, '+54万', '独立指标环比来自 others[]');
+});
+
+test('CPS 投流实收单列且不参与完成率', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  const row = d.secondary.find(s => s.name === 'CPS 投流实收');
+  assert.ok(row, 'CPS 投流实收应单独成行');
+  assert.strictEqual(row.pct, '—');
+  assert.strictEqual(row.gap, '独立口径');
+  assert.strictEqual(row.tone, 'muted');
+  assert.strictEqual(row.wk, '182.5万');
+});
+
+test('项目不超过 4 个时全部展示，保持原始顺序', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  assert.deepStrictEqual(d.works.map(w => w.name), ['无下周安排项目', '学习会员平台化']);
+  const item = d.works.find(w => w.name === '学习会员平台化');
+  assert.strictEqual(item.next, '确认支付方式');
+  assert.strictEqual(item.now, '尚未上线', '应剥离「1、」序号前缀并压成单行');
+  assert.strictEqual(d.works.find(w => w.name === '无下周安排项目').next, '—');
+});
+
+test('项目超过 4 个时，优先选「有下周安排」的，避免整行占位符', () => {
+  const c = sampleContent();
+  // 前 4 个都没有下周安排，第 5 个有 → 它必须被选进来
+  c.project_progress = [
+    { id: 11, name: '无安排A', owner_name: '甲', progress_pct: 10, weekly_progress: 'a' },
+    { id: 12, name: '无安排B', owner_name: '甲', progress_pct: 10, weekly_progress: 'b' },
+    { id: 13, name: '无安排C', owner_name: '甲', progress_pct: 10, weekly_progress: 'c' },
+    { id: 14, name: '无安排D', owner_name: '甲', progress_pct: 10, weekly_progress: 'd' },
+    { id: 2, name: '学习会员平台化', owner_name: '袁博', progress_pct: 60, weekly_progress: '1、尚未上线' },
+  ];
+  const d = buildReportData(c, { reportId: 124 });
+  assert.strictEqual(d.works.length, 4);
+  const names = d.works.map(w => w.name);
+  assert.ok(names.includes('学习会员平台化'), '有下周安排的项目必须入选');
+  assert.ok(!names.includes('无安排D'), '应挤掉一个无下周安排的项目');
+  // 入选后仍按原始顺序排列，避免每周顺序跳动
+  assert.deepStrictEqual(names, ['无安排A', '无安排B', '无安排C', '学习会员平台化']);
+});
+
+test('页脚口径说明不得声称学习会员计入部门 GMV 目标', () => {
+  const d = buildReportData(sampleContent(), { reportId: 124 });
+  assert.ok(!/目标含学习会员/.test(d.meta.footnoteRight), '与现行口径矛盾的旧文案不得复现');
+  assert.ok(/不计入/.test(d.meta.footnoteRight));
+  assert.strictEqual(d.meta.issue, '第 124 期');
+});
+
+test('空 content 不抛异常（导出链路不能因缺数据整体失败）', () => {
+  const d = buildReportData({}, {});
+  assert.ok(d.meta && d.headline && Array.isArray(d.secondary));
+  assert.strictEqual(d.headline.quarterValue, '—');
+});

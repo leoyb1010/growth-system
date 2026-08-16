@@ -379,7 +379,8 @@ async function exportReportPng(req, res) {
       console.warn('加载周报插图失败（降级为无图导出）:', assetErr.message);
     }
 
-    const pngBuffer = await generateReportPng(content, assets);
+    // reportId 用于新模板的期号与页脚署名；content 与取数逻辑均不变
+    const pngBuffer = await generateReportPng(content, assets, { reportId: report.id });
 
     // 质检：空图检测
     if (!pngBuffer || pngBuffer.length < 5000) {

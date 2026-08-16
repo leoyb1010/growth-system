@@ -69,22 +69,67 @@ async function getBrowser() {
   }
 }
 
+// ==================== 新版模板（单文件 HTML + 内联 JS 渲染）====================
+const fsSync = require('fs');
+const { buildReportData } = require('./reportDataAdapter');
+
+const TEMPLATE_PATH = path.join(__dirname, '../templates/weekly-report.html');
+let templateCache = null;
+
+function templateExists() {
+  try { return fsSync.existsSync(TEMPLATE_PATH); } catch (e) { return false; }
+}
+
+function loadTemplate() {
+  // 生产模板随部署更新，进程内缓存即可；开发期改模板需重启（与前端构建一致）
+  if (templateCache) return templateCache;
+  templateCache = fsSync.readFileSync(TEMPLATE_PATH, 'utf8');
+  return templateCache;
+}
+
+/**
+ * 把周报数据注入模板：在 </head> 前插入 window.__REPORT_DATA__。
+ * JSON 中的 `<` 需转义，避免出现 </script> 提前闭合脚本标签（注入型渲染事故）。
+ */
+function buildTemplateHtml(content, opts = {}) {
+  const data = buildReportData(content, opts);
+  // `<` 必须转义，否则数据里出现 </script> 会提前闭合脚本标签；
+  // U+2028/U+2029 在 JSON 中合法，但在 JS 源码里是换行符，直接内联会造成语法错误。
+  const json = JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  const inject = `<script>window.__REPORT_DATA__ = ${json};</script>\n</head>`;
+  const html = loadTemplate();
+  if (!html.includes('</head>')) throw new Error('周报模板缺少 </head>，无法注入数据');
+  return html.replace('</head>', inject);
+}
+
 /**
  * 生成周报 PNG
  * @param {Object} content - 周报 content_json 数据
+ * @param {Object} assets  - 插图（旧模板专用；新模板无插图位）
+ * @param {Object} opts    - { reportId, title, useTemplate }
  * @returns {Promise<Buffer>} PNG 图片 Buffer
  */
-async function generateReportPng(content, assets = null) {
+async function generateReportPng(content, assets = null, opts = {}) {
   await acquireRenderSlot();
   let page = null;
   try {
     const browser = await getBrowser();
     page = await browser.newPage();
-    const html = buildReportHtml(content, assets);
-    await page.setJavaScriptEnabled(false);
+
+    // 新版模板：单文件 HTML + 内联 JS 渲染，数据经 window.__REPORT_DATA__ 注入。
+    // 旧版 buildReportHtml（服务端拼串、无 JS）保留作兜底：模板文件缺失或渲染异常时不至于出不了图。
+    const useTemplate = opts.useTemplate !== false && templateExists();
+    const html = useTemplate ? buildTemplateHtml(content, opts) : buildReportHtml(content, assets);
+
+    // 新模板依赖内联 JS 渲染，必须开启 JS；旧模板是纯静态串，关掉更安全。
+    await page.setJavaScriptEnabled(!!useTemplate);
     await page.setRequestInterception(true);
     page.on('request', request => {
-      // 只放行主文档；插图走 data:base64（内联，非网络请求），不受此影响
+      // 只放行主文档；插图走 data:base64（内联，非网络请求），不受此影响。
+      // 模板与脚本全部内联，因此不存在需要放行的外部资源。
       if (request.resourceType() === 'document') return request.continue();
       return request.abort();
     });
@@ -92,6 +137,10 @@ async function generateReportPng(content, assets = null) {
     await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
+    // 新模板：等待其渲染完成标记（document.body.dataset.ready === '1'）
+    if (useTemplate) {
+      await page.waitForFunction(() => document.body && document.body.dataset.ready === '1', { timeout: 10000 });
+    }
     // 等待字体渲染完成
     await page.evaluate(() => document.fonts.ready);
     // 等待内联图片解码完成，避免截图时图片半渲染
@@ -704,4 +753,4 @@ async function closeBrowser() {
   }
 }
 
-module.exports = { generateReportPng, closeBrowser, buildReportHtml };
+module.exports = { generateReportPng, closeBrowser, buildReportHtml, buildTemplateHtml };

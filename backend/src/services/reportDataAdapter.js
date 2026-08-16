@@ -1,0 +1,416 @@
+/**
+ * 周报模板数据适配层
+ * ------------------------------------------------------------------
+ * 职责：把既有的周报 content_json（由 weeklyReportService 产出，本文件绝不改动其取数逻辑）
+ *      转换成新版周报模板 src/templates/weekly-report.html 的数据契约。
+ *
+ * 设计原则：
+ *  1. 纯函数、只读输入：不查库、不改 content，只做字段映射与格式化。
+ *  2. 缺字段就降级为「—」，绝不编造数值。content_json 里没有的口径（如上周增量、
+ *     本月累计快照）一律留空，宁可显示「—」也不能拿别的数糊上去。
+ *  3. 语义色统一按「完成率 − 时间进度」的差值判定，全站一个基准。
+ */
+
+// ---------- 语义色与文案 ----------
+// 差值(完成率 − 时间进度)：>=0 领先；>=-7 接近；否则落后。
+const NEAR_BAND = 7;
+
+function toneOf(rate, timeProgress) {
+  if (!Number.isFinite(rate) || !Number.isFinite(timeProgress)) return 'muted';
+  const d = rate - timeProgress;
+  if (d >= 0) return 'ahead';
+  if (d >= -NEAR_BAND) return 'near';
+  return 'behind';
+}
+
+/** 主要指标用完整表述（领先时间进度 12%），次要指标用短表述（落后 8%） */
+function gapText(rate, timeProgress, { full = false } = {}) {
+  if (!Number.isFinite(rate) || !Number.isFinite(timeProgress)) return '独立口径';
+  const d = Math.round(rate - timeProgress);
+  if (d >= 0) return full ? `领先时间进度 ${d}%` : `领先 ${d}%`;
+  return full ? `落后时间进度 ${-d}%` : `落后 ${-d}%`;
+}
+
+// ---------- 数值格式化 ----------
+const DASH = '—';
+
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** 千分位整数，如 1357 → "1,357" */
+function group(v) {
+  const n = num(v);
+  if (n === null) return DASH;
+  return Math.round(n).toLocaleString('en-US');
+}
+
+/** 金额（万元单位的原值）→ "1,357万" */
+function wan(v, unit = '万') {
+  const n = num(v);
+  if (n === null) return DASH;
+  return `${group(n)}${unit}`;
+}
+
+/** 带符号增量 → "+164万" / "−58万" */
+function signedWan(v, unit = '万') {
+  const n = num(v);
+  if (n === null) return DASH;
+  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+  return `${sign}${group(Math.abs(n))}${unit}`;
+}
+
+/** 元 → 万元，保留 1 位，如 1825053 → "182.5万" */
+function yuanToWan(v, digits = 1) {
+  const n = num(v);
+  if (n === null) return DASH;
+  return `${(n / 10000).toFixed(digits)}万`;
+}
+
+function pct(v) {
+  const n = num(v);
+  return n === null ? DASH : `${Math.round(n)}%`;
+}
+
+function signedPct(v, digits = 1) {
+  const n = num(v);
+  if (n === null) return DASH;
+  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+  return `${sign}${Math.abs(n).toFixed(digits)}%`;
+}
+
+/** 数量类指标按其单位输出，如 6.94 万单 */
+function withUnit(v, unit) {
+  const n = num(v);
+  if (n === null) return DASH;
+  const s = Math.abs(n) >= 100 ? group(n) : String(Number(n.toFixed(2)));
+  return `${s}${unit || ''}`;
+}
+
+function signedWithUnit(v, unit) {
+  const n = num(v);
+  if (n === null) return DASH;
+  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+  const a = Math.abs(n);
+  return `${sign}${a >= 100 ? group(a) : Number(a.toFixed(2))}${unit || ''}`;
+}
+
+// ---------- 周期辅助 ----------
+function quarterOf(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  return { quarter: `Q${Math.floor(d.getMonth() / 3) + 1}`, year: d.getFullYear() };
+}
+
+/** 该周属于本季度第几周（按周结束日归属季度，与周报季度锚定口径一致） */
+function weekIndexInQuarter(weekEnd) {
+  const q = quarterOf(weekEnd);
+  if (!q) return null;
+  const qStartMonth = (Number(q.quarter.slice(1)) - 1) * 3;
+  const qStart = new Date(q.year, qStartMonth, 1);
+  const end = new Date(`${weekEnd}T00:00:00`);
+  const days = Math.floor((end - qStart) / 86400000);
+  return Math.max(1, Math.floor(days / 7) + 1);
+}
+
+/** 渠道名 → 首字母简称：山东谷本 → SDGB */
+const PINYIN_INITIAL = {
+  山: 'S', 东: 'D', 谷: 'G', 本: 'B', 深: 'S', 圳: 'Z', 指: 'Z', 尖: 'J',
+  杭: 'H', 州: 'Z', 普: 'P', 推: 'T', 中: 'Z', 文: 'W', 测: 'C', 试: 'S',
+  渠: 'Q', 道: 'D', 科: 'K', 大: 'D', 讯: 'X', 飞: 'F',
+};
+/** 周内首日 / 末日实收，取 trend_7d 两端（无数据则「—」） */
+function firstLastAmount(trend) {
+  const list = Array.isArray(trend) ? trend.filter(d => d && num(d.amount) !== null) : [];
+  if (!list.length) return DASH;
+  return `${yuanToWan(list[0].amount)} / ${yuanToWan(list[list.length - 1].amount)}`;
+}
+
+function channelAbbr(name) {
+  const s = String(name || '').trim();
+  if (!s) return DASH;
+  if (/^[A-Za-z0-9\s]+$/.test(s)) return s.toUpperCase().replace(/\s+/g, '').slice(0, 6);
+  const letters = Array.from(s).map(ch => PINYIN_INITIAL[ch]).filter(Boolean).join('');
+  return letters || s.slice(0, 4);
+}
+
+// ---------- 主转换 ----------
+/**
+ * @param {object} content  周报 content_json（原样，不修改）
+ * @param {object} opts     { reportId, title }
+ * @returns {object} 模板数据契约（见 handoff/sample-data.json）
+ */
+function buildReportData(content, opts = {}) {
+  const c = content || {};
+  const grouped = c.kpi_summary_grouped || {};
+  const TP = num(grouped.time_progress) ?? 0;
+  const deptSummary = c.kpi_dept_summary || {};
+  const totalGmv = deptSummary.total_gmv || {};
+  const cps = c.cps_summary || (c.business_summary && c.business_summary.cps) || {};
+  const kpiRows = Array.isArray(c.kpi_summary) ? c.kpi_summary : [];
+  const q = quarterOf(c.week_end || c.week_start) || { quarter: 'Q?' };
+  const issueNo = opts.reportId != null ? `第 ${opts.reportId} 期` : '';
+
+  const findKpi = (predicate) => kpiRows.find(predicate) || null;
+  const rowsOf = (key) => (Array.isArray(grouped[key]) ? grouped[key] : []);
+
+  // ===== meta =====
+  const meta = {
+    title: opts.title || 'X 增长业务周报',
+    range: `${c.week_start || ''} – ${c.week_end || ''}`,
+    issue: issueNo,
+    quarterWeek: `${q.quarter} 第 ${weekIndexInQuarter(c.week_end) || '-'} 周`,
+    generatedAt: c.generated_at || '',
+    timeProgress: Math.round(TP),
+    footnoteLeft: `数据来源：growth-system 周报${opts.reportId != null ? ` #${opts.reportId}` : ''}　·　生成时间 ${c.generated_at || ''}`,
+    // 口径说明必须与 gmvComposition.js 的现行口径一致：部门 GMV 总计 = 各部门 GMV 汇总行，
+    // 学习会员/CPS GMV 等为独立业务指标，不计入总计。
+    footnoteRight: '部门 GMV 总计 = 各部门 GMV 汇总　·　学习会员 / CPS GMV 等为独立指标不计入　·　ASO 默认不在周报展示',
+  };
+
+  // ===== headline =====
+  const gmvRate = num(totalGmv.rate);
+  const cpsCur = cps.current || {};
+  const cpsCmp = cps.compare || {};
+  const cpsDelta = cps.delta || {};
+  const cpsWowPct = num(cpsCmp.actual_amount)
+    ? (num(cpsDelta.actual_amount) / num(cpsCmp.actual_amount)) * 100
+    : null;
+
+  const headline = {
+    quarterLabel: `${q.quarter} 部门 GMV 累计`,
+    quarterValue: group(totalGmv.actual),
+    quarterUnit: '万',
+    quarterGoal: `/ 目标 ${wan(totalGmv.target)}`,
+    completion: pct(gmvRate),
+    completionValue: Math.round(num(gmvRate) ?? 0),
+    gapText: gapText(gmvRate, TP, { full: true }),
+    gapTone: toneOf(gmvRate, TP),
+    kpis: [
+      {
+        label: '本周 GMV 新增',
+        value: signedWan(totalGmv.wow_actual_delta),
+        // content_json 未提供「上周增量」口径，不编造
+        sub: '本季累计 ' + wan(totalGmv.actual),
+        subTone: 'muted',
+      },
+      {
+        label: 'CPS 本周实收',
+        value: yuanToWan(cpsCur.actual_amount),
+        sub: cpsWowPct === null ? '环比 —' : `环比 ${signedPct(cpsWowPct)}`,
+        subTone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
+      },
+    ],
+  };
+
+  // ===== summary =====
+  const profitKpi = findKpi(k => String(k.indicator).includes('利润'));
+  const pickRate = (indicator) => {
+    const row = findKpi(k => k.indicator === indicator);
+    return row ? num(row.completion_rate) : null;
+  };
+  const opsGmvRow = rowsOf('row2').find(r => r.dept_id === 2) || null;
+
+  const statCandidates = [
+    profitKpi && { label: '预估利润完成率', rate: num(profitKpi.completion_rate) },
+    { label: 'CPS GMV 完成率', rate: pickRate('CPS GMV') },
+    { label: '新订单量完成率', rate: pickRate('新订单量') },
+    opsGmvRow && { label: '运营组 GMV 完成率', rate: num(opsGmvRow.completion_rate) },
+  ].filter(x => x && x.rate !== null);
+
+  const summary = {
+    // week_conclusion 由既有规则/AI 生成，此处只取首段作为摘要，不改写其内容
+    text: String(c.week_conclusion || '').split(/\n\s*\n/)[0].trim(),
+    stats: statCandidates.slice(0, 4).map(s => ({
+      label: s.label,
+      value: pct(s.rate),
+      note: gapText(s.rate, TP),
+      tone: toneOf(s.rate, TP),
+    })),
+  };
+
+  // ===== primary（固定 2 项：部门 GMV / 部门预估利润）=====
+  const mkPrimary = (name, target, actual, rate, wow, unit = '万') => ({
+    name,
+    goal: wan(target, unit),
+    pct: pct(rate),
+    value: Math.round(num(rate) ?? 0),
+    gap: gapText(rate, TP, { full: true }),
+    tone: toneOf(rate, TP),
+    wk: wow == null ? DASH : signedWan(wow, unit),
+    last: DASH,    // content_json 无上周增量口径
+    month: DASH,   // content_json 无本月累计快照（monthly_recap 为空时）
+    quarter: wan(actual, unit),
+  });
+
+  const primary = [];
+  const gmvRow1 = rowsOf('row1').find(r => r.indicator === 'GMV');
+  if (gmvRow1 || totalGmv.actual != null) {
+    primary.push(mkPrimary('部门 GMV', totalGmv.target ?? gmvRow1?.target,
+      totalGmv.actual ?? gmvRow1?.actual, gmvRate ?? gmvRow1?.rate, totalGmv.wow_actual_delta));
+  }
+  if (profitKpi) {
+    primary.push(mkPrimary('部门预估利润', profitKpi.target, profitKpi.actual, num(profitKpi.completion_rate), null));
+  }
+
+  // ===== secondary（其他业务指标）=====
+  const secondary = [];
+  const pushSecondary = (row, wow) => {
+    const rate = num(row.completion_rate);
+    const unit = row.unit === '万元' ? '万' : (row.unit || '');
+    secondary.push({
+      name: row.label || `${row.dept_name || ''} ${row.indicator}`.trim(),
+      value: Math.round(rate ?? 0),
+      pct: pct(rate),
+      gap: gapText(rate, TP),
+      tone: toneOf(rate, TP),
+      wk: wow == null ? DASH : signedWithUnit(wow, unit),
+      last: DASH,
+      month: DASH,
+      quarter: withUnit(row.actual, unit),
+      goal: withUnit(row.target, unit),
+    });
+  };
+
+  // 环比增量：部门 GMV 汇总行取 departments[].gmv，其余指标取 departments[].others[]
+  const deptWow = new Map();      // dept_id -> wow
+  const otherWow = new Map();     // `${dept_id}::${indicator}` -> wow
+  (deptSummary.departments || []).forEach(d => {
+    if (!d || d.dept_id == null) return;
+    if (d.gmv) deptWow.set(d.dept_id, num(d.gmv.wow_actual_delta));
+    (d.others || []).forEach(o => {
+      if (o && o.indicator) otherWow.set(`${d.dept_id}::${o.indicator}`, num(o.wow_actual_delta));
+    });
+  });
+  rowsOf('row2').forEach(r => pushSecondary(r, deptWow.get(r.dept_id)));
+  // 其他业务指标（学习会员 / CPS GMV / 订单量等，均为独立口径，不计入部门 GMV 总计）
+  rowsOf('row3').forEach(r => pushSecondary(r, otherWow.get(`${r.dept_id}::${r.indicator}`)));
+
+  // CPS 投流实收：非 KPI 口径，单独一行，不参与完成率
+  if (cps.has_data) {
+    secondary.push({
+      name: 'CPS 投流实收',
+      value: 0, pct: DASH, gap: '独立口径', tone: 'muted',
+      wk: yuanToWan(cpsCur.actual_amount),
+      last: yuanToWan(cpsCmp.actual_amount),
+      month: DASH,
+      quarter: DASH,
+      goal: DASH,
+    });
+  }
+
+  // ===== highlights（本周业务表现）=====
+  const changes = Array.isArray(c.key_changes) ? c.key_changes : [];
+  const firstText = (type) => {
+    const hit = changes.find(k => k.type === type);
+    return hit ? String(hit.text) : null;
+  };
+  const highlights = [];
+  highlights.push({
+    kind: '总量表现',
+    tag: gapText(gmvRate, TP),
+    tone: toneOf(gmvRate, TP),
+    title: `GMV 季度完成率 ${pct(gmvRate)}`,
+    desc: `季度累计 ${wan(totalGmv.actual)}，本周新增 ${signedWan(totalGmv.wow_actual_delta)}。`,
+  });
+  const structureDesc = rowsOf('row2')
+    .map(r => `${r.dept_name} GMV 完成率 ${pct(r.completion_rate)}`).join('，');
+  if (structureDesc) {
+    highlights.push({
+      kind: '结构表现',
+      tag: opsGmvRow && num(opsGmvRow.completion_rate) >= TP ? '贡献高位' : '结构分化',
+      tone: opsGmvRow && num(opsGmvRow.completion_rate) >= TP ? 'ahead' : 'near',
+      title: '各组贡献结构',
+      desc: `${structureDesc}。`,
+    });
+  }
+  if (cps.has_data) {
+    highlights.push({
+      kind: '业务表现',
+      tag: cpsWowPct === null ? '独立口径' : (cpsWowPct >= 0 ? '环比回升' : '环比回落'),
+      tone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
+      title: `CPS 实收环比 ${cpsWowPct === null ? DASH : signedPct(cpsWowPct)}`,
+      desc: `本周实收 ${yuanToWan(cpsCur.actual_amount)}，签约 ${group(cpsCur.actual_count)} 单，`
+        + `客诉 ${group(cpsCur.complaints) === DASH ? 0 : group(cpsCur.complaints)}，`
+        + `退款率 ${num(cpsCur.refund_rate) === null ? DASH : (num(cpsCur.refund_rate) * 100).toFixed(2) + '%'}。`,
+    });
+  } else if (firstText('deviation')) {
+    highlights.push({ kind: '业务表现', tag: '关注', tone: 'behind', title: '需关注项', desc: firstText('deviation') });
+  }
+
+  // ===== CPS 速览 =====
+  const channels = Array.isArray(cps.top_channels) ? cps.top_channels : [];
+  const maxAmount = channels.reduce((m, ch) => Math.max(m, num(ch.amount) || 0), 0);
+  const totalAmount = channels.reduce((s, ch) => s + (num(ch.amount) || 0), 0);
+  const cpsBlock = {
+    range: `${(cps.period && cps.period.start) || c.week_start || ''} – ${(cps.period && cps.period.end) || c.week_end || ''}`,
+    stats1: [
+      { label: '本周实收', value: yuanToWan(cpsCur.actual_amount) },
+      { label: '上周实收', value: yuanToWan(cpsCmp.actual_amount), tone: 'muted' },
+      {
+        label: '环比变化',
+        value: cpsWowPct === null ? DASH : signedPct(cpsWowPct),
+        tone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
+      },
+      { label: '本周签约金额', value: yuanToWan(cpsCur.effective_amount) },
+    ],
+    stats2: [
+      { label: '签约', value: `${group(cpsCur.actual_count)} 单` },
+      { label: '客诉', value: group(cpsCur.complaints) === DASH ? '0' : group(cpsCur.complaints) },
+      { label: '退款率', value: num(cpsCur.refund_rate) === null ? DASH : `${(num(cpsCur.refund_rate) * 100).toFixed(2)}%` },
+      { label: '首日 / 末日实收', value: firstLastAmount(cps.trend_7d) },
+    ],
+    channels: channels.map(ch => ({
+      name: channelAbbr(ch.channel_name),
+      v: yuanToWan(ch.amount),
+      w: maxAmount ? Math.round(((num(ch.amount) || 0) / maxAmount) * 100) : 0,
+      share: totalAmount ? `${Math.round(((num(ch.amount) || 0) / totalAmount) * 100)}%` : DASH,
+    })),
+  };
+
+  // ===== works（重点工作）=====
+  const progressList = Array.isArray(c.project_progress) ? c.project_progress : [];
+  const nextList = Array.isArray(c.next_week_key_work) ? c.next_week_key_work : [];
+  const nextById = new Map();
+  nextList.forEach(p => {
+    if (p.id != null) nextById.set(String(p.id), p.next_week_focus);
+    if (p.name) nextById.set(`n:${p.name}`, p.next_week_focus);
+  });
+  const oneLine = (s, max = 60) => {
+    const t = String(s || '').replace(/\s*\n+\s*/g, ' ').replace(/^\d+[、.]\s*/, '').trim();
+    if (!t) return DASH;
+    return t.length > max ? `${t.slice(0, max)}…` : t;
+  };
+  const nextOf = (p) => nextById.get(String(p.id)) ?? nextById.get(`n:${p.name}`);
+  // 版式固定 4 行：优先「本周有进展 且 有下周安排」的项目，避免整行「—」占位；
+  // 不足 4 项再用其余项目补齐，保持顺序稳定。
+  const scored = progressList.map((p, i) => ({
+    p, i,
+    score: (nextOf(p) ? 2 : 0) + (String(p.weekly_progress || '').trim() ? 1 : 0),
+  }));
+  const works = scored
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 4)
+    .sort((a, b) => a.i - b.i)
+    .map(({ p }) => ({
+      name: oneLine(p.name, 22),
+      stage: p.status || '进行中',
+      owner: p.owner_name || DASH,
+      progress: `${Math.round(num(p.progress_pct) ?? 0)}%`,
+      now: oneLine(p.weekly_progress),
+      next: oneLine(nextOf(p)),
+    }));
+
+  // ===== nextFocus =====
+  const focusItems = nextList.slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);
+  const nextFocus = focusItems.length ? focusItems.join('　·　') : DASH;
+
+  return { meta, headline, summary, primary, secondary, highlights, cps: cpsBlock, works, nextFocus };
+}
+
+module.exports = {
+  buildReportData,
+  // 导出内部工具便于单测
+  _internal: { toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan },
+};

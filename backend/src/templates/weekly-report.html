@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>X 增长业务周报</title>
+<style>
+  :root{
+    --navy:#0B2E6F; --ink:#0F172A; --ink2:#26303F; --muted:#5B6577; --muted2:#8A93A3;
+    --line:#E4E8EF; --line2:#F0F2F6; --line3:#C6CEDB; --bg:#F7F9FC; --bg2:#F6F8FB; --track:#EDEFF3;
+    --ahead:#C8332B;   /* 领先 / 增长 */
+    --near:#C67A16;    /* 接近时间进度 */
+    --behind:#12805C;  /* 落后 / 下降 */
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#fff;color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+  #report{width:1200px}
+  .pad{padding-left:56px;padding-right:56px}
+  .row{display:flex}
+  .sp{display:flex;justify-content:space-between}
+  .h2{font:600 21px/1 -apple-system,sans-serif}
+  .rule{border-bottom:2px solid var(--navy);padding-bottom:12px}
+  .lbl{font-size:13px;color:var(--muted)}
+  .cap{font-size:12px;color:var(--muted2)}
+  .num{font:600 26px/1.15 -apple-system,sans-serif}
+  .bar{position:relative;height:16px}
+  .bar .track{position:absolute;top:5px;left:0;right:0;height:6px;background:var(--track);border-radius:3px}
+  .bar .fill{position:absolute;top:5px;left:0;height:6px;border-radius:3px}
+  .bar .base{position:absolute;top:0;bottom:0;width:2px;background:var(--navy)}
+  .cell{border-bottom:1px solid var(--line2)}
+  .stage{display:inline-block;font-size:13px;font-weight:600;color:var(--navy);background:#EEF3FD;padding:5px 11px}
+</style>
+</head>
+<body>
+<div id="report"></div>
+
+<script>
+/* 数据入口：后端注入 window.__REPORT_DATA__（结构见 README.md / sample-data.json）
+   未注入时使用下方默认样例数据渲染。 */
+var SAMPLE = {
+  meta:{ title:"X 增长业务周报", range:"2026-08-03 – 2026-08-09", issue:"第 124 期", quarterWeek:"Q3 第 6 周",
+    generatedAt:"2026-08-14 18:00", timeProgress:49,
+    footnoteLeft:"数据来源：growth-system 周报 #124　·　生成时间 2026-08-14 18:00",
+    footnoteRight:"部门 GMV 目标含学习会员参考业务　·　ASO 默认不在周报展示" },
+  headline:{ quarterLabel:"Q3 部门 GMV 累计", quarterValue:"1,357", quarterUnit:"万", quarterGoal:"/ 目标 2,216万",
+    completion:"61%", completionValue:61, gapText:"领先时间进度 12%", gapTone:"ahead",
+    kpis:[ {label:"本周 GMV 新增",value:"+164万",sub:"较上周 −178万",subTone:"behind"},
+           {label:"CPS 本周实收",value:"182.5万",sub:"环比 −3.1%",subTone:"behind"} ] },
+  summary:{ text:"季度累计继续领先时间进度，本周 GMV 新增 164 万、增量较上周收窄；运营组保持主要贡献，拓展组与新订单量落后时间进度，CPS 实收环比小幅回落。",
+    stats:[ {label:"预估利润完成率",value:"72%",note:"领先 23%",tone:"ahead"},
+            {label:"CPS GMV 完成率",value:"47%",note:"落后 2%",tone:"near"},
+            {label:"新订单量完成率",value:"43%",note:"落后 6%",tone:"near"},
+            {label:"运营组 GMV 完成率",value:"225%",note:"贡献保持高位",tone:"ahead"} ] },
+  primary:[
+    {name:"部门 GMV",goal:"2,216万",pct:"61%",value:61,gap:"领先时间进度 12%",tone:"ahead",wk:"+164万",last:"+342万",month:"约 +506万",quarter:"1,357万"},
+    {name:"部门预估利润",goal:"369万",pct:"72%",value:72,gap:"领先时间进度 23%",tone:"ahead",wk:"+33万",last:"+91万",month:"约 +124万",quarter:"264万"}
+  ],
+  secondary:[
+    {name:"拓展组 GMV",value:41,pct:"41%",gap:"落后 8%",tone:"behind",wk:"+105万",last:"—",month:"—",quarter:"817万",goal:"1,976万"},
+    {name:"其他新形态 GMV",value:11,pct:"11%",gap:"落后 38%",tone:"behind",wk:"+29万",last:"—",month:"—",quarter:"—",goal:"—"},
+    {name:"运营组新订单量",value:43,pct:"43%",gap:"落后 6%",tone:"near",wk:"+0.05万单",last:"+1.48万单",month:"约 +1.53万单",quarter:"6.94万单",goal:"16.1万单"},
+    {name:"CPS GMV",value:47,pct:"47%",gap:"落后 2%",tone:"near",wk:"+105万",last:"+170万",month:"约 +275万",quarter:"787万",goal:"1,674万"},
+    {name:"CPS 投流实收",value:0,pct:"—",gap:"独立口径",tone:"muted",wk:"182.5万",last:"188.3万",month:"243.1万",quarter:"1,356.8万",goal:"—"}
+  ],
+  highlights:[
+    {kind:"总量表现",tag:"领先时间进度",tone:"ahead",title:"GMV 季度完成率 61%",desc:"季度累计 1,357 万，本周新增 164 万，上周新增 342 万，增量收窄。"},
+    {kind:"结构表现",tag:"贡献高位",tone:"ahead",title:"运营组贡献保持主要来源",desc:"运营组 GMV 完成率 225%，学习会员 GMV 完成率 67%，拓展组完成率 41%。"},
+    {kind:"业务表现",tag:"环比回落",tone:"behind",title:"CPS 实收环比 −3.1%",desc:"本周实收 182.5 万，签约 43,956 单，客诉 0，退款率 3.02%。"}
+  ],
+  cps:{ range:"2026-08-03 – 08-09",
+    stats1:[{label:"本周实收",value:"182.5万"},{label:"上周实收",value:"188.3万",tone:"muted"},{label:"环比变化",value:"−3.1%",tone:"behind"},{label:"本季累计实收",value:"1,356.8万"}],
+    stats2:[{label:"签约",value:"43,956 单"},{label:"客诉",value:"0"},{label:"退款率",value:"3.02%"},{label:"首日 / 末日实收",value:"28.1万 / 19.8万"}],
+    channels:[{name:"SDGB",v:"98.7万",w:100,share:"54%"},{name:"SZZJ",v:"77.3万",w:78,share:"42%"},{name:"HZPT",v:"6.5万",w:7,share:"4%"}] },
+  works:[
+    {name:"学习会员平台化",stage:"上线准备",owner:"袁博",progress:"60%",now:"域名备案与支付方案正在确认。",next:"确认支付方式、产品玩法和渠道投放逻辑。"},
+    {name:"华为 Nova17 预装业务",stage:"方案确认",owner:"袁博",progress:"60%",now:"本周等待鸿蒙方案确认。",next:"确认预装是否采用全量模式。"},
+    {name:"商务储备",stage:"合作评估",owner:"商露珊",progress:"40%",now:"新增同花顺权益合作平台建联，对方评估中。",next:"继续推进运营商、高意向 CPS 及品牌渠道沟通。"},
+    {name:"科大讯飞项目合作",stage:"合同推进",owner:"刘姿婷",progress:"40%",now:"补充协议进入法务修改与内部成本沟通。",next:"推进协议流程，为后续测试做好衔接。"}
+  ],
+  nextFocus:"GMV 增量变化　·　CPS 实收趋势　·　学习会员平台化上线节点　·　渠道合作进展"
+};
+
+var D = window.__REPORT_DATA__ || SAMPLE;
+var TP = (D.meta && D.meta.timeProgress) || 49;
+var TONE = { ahead:'var(--ahead)', near:'var(--near)', behind:'var(--behind)', muted:'var(--muted2)' };
+function c(t){ return TONE[t] || 'var(--ink)'; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>]/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[m]; }); }
+
+function header(){
+  var m = D.meta, h = D.headline;
+  return '<div style="background:var(--navy);color:#fff;padding:30px 56px 28px" class="sp">'
+    + '<div><div style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div>'
+    + '<div style="margin-top:11px;font-size:14px;color:#A9BFE6">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
+    + '<div style="text-align:right;font-size:13px;color:#A9BFE6;line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
+    + '<div>全部完成率对比 Q3 时间进度 ' + TP + '%</div></div></div>'
+
+    + '<div class="pad row" style="padding-top:30px">'
+    + '<div style="flex:1.15;padding-right:36px"><div class="lbl">' + esc(h.quarterLabel) + '</div>'
+    + '<div style="display:flex;align-items:baseline;gap:12px;margin-top:9px">'
+    + '<div style="font:600 46px/1 -apple-system,sans-serif">' + esc(h.quarterValue) + '<span style="font-size:20px;margin-left:3px">' + esc(h.quarterUnit) + '</span></div>'
+    + '<div style="font-size:15px;color:var(--muted2)">' + esc(h.quarterGoal) + '</div></div></div>'
+    + '<div style="flex:1.5;padding:0 36px;border-left:1px solid var(--line)">'
+    + '<div class="sp lbl"><span>季度完成率</span><span>时间进度 ' + TP + '%</span></div>'
+    + '<div style="display:flex;align-items:baseline;gap:14px;margin-top:9px"><div style="font:600 46px/1 -apple-system,sans-serif">' + esc(h.completion) + '</div>'
+    + '<div style="font-size:16px;font-weight:600;white-space:nowrap;color:' + c(h.gapTone) + '">' + esc(h.gapText) + '</div></div>'
+    + '<div class="bar" style="margin-top:14px"><div class="track"></div>'
+    + '<div class="fill" style="width:' + Math.min(h.completionValue,100) + '%;background:' + c(h.gapTone) + '"></div>'
+    + '<div class="base" style="left:' + TP + '%"></div></div></div>'
+    + '<div style="flex:1.35;padding-left:36px;border-left:1px solid var(--line);display:flex;gap:34px">'
+    + h.kpis.map(function(k){ return '<div><div class="lbl">' + esc(k.label) + '</div>'
+        + '<div style="font:600 30px/1.1 -apple-system,sans-serif;margin-top:9px">' + esc(k.value) + '</div>'
+        + '<div style="font-size:13px;font-weight:600;margin-top:7px;color:' + c(k.subTone) + '">' + esc(k.sub) + '</div></div>'; }).join('')
+    + '</div></div>';
+}
+
+function summary(){
+  var s = D.summary;
+  return '<div class="pad row" style="padding-top:28px;gap:38px">'
+    + '<div style="flex:1.45;border-left:3px solid var(--navy);padding-left:22px">'
+    + '<div style="font:600 13px/1 -apple-system,sans-serif;color:var(--navy);letter-spacing:.1em">本周经营摘要</div>'
+    + '<div style="margin-top:13px;font-size:17px;line-height:1.78;color:var(--ink2);text-wrap:pretty">' + esc(s.text) + '</div></div>'
+    + '<div style="flex:1;display:grid;grid-template-columns:1fr 1fr">'
+    + s.stats.map(function(t,i){
+        var top = i > 1, left = i % 2 === 1;
+        return '<div style="padding:' + (top ? '15px' : '0') + ' ' + (left ? '0' : '22px') + ' ' + (top ? '0' : '15px') + ' ' + (left ? '22px' : '0') + ';'
+          + (left ? 'border-left:1px solid var(--line);' : '') + (top ? '' : 'border-bottom:1px solid var(--line);') + '">'
+          + '<div class="lbl">' + esc(t.label) + '</div><div style="display:flex;align-items:baseline;gap:8px;margin-top:6px">'
+          + '<span style="font:600 25px/1.1 -apple-system,sans-serif">' + esc(t.value) + '</span>'
+          + '<span style="font-size:13px;font-weight:600;color:' + c(t.tone) + '">' + esc(t.note) + '</span></div></div>'; }).join('')
+    + '</div></div>';
+}
+
+function primary(){
+  return '<div class="pad" style="padding-top:34px">'
+    + '<div class="sp rule" style="align-items:baseline">'
+    + '<div style="display:flex;align-items:baseline;gap:14px"><div class="h2">主要指标</div>'
+    + '<div class="lbl">部门 GMV 与部门利润，对比 Q3 时间进度 ' + TP + '%</div></div>'
+    + '<div style="display:flex;align-items:center;gap:20px" class="cap">'
+    + ['ahead:领先时间进度','near:接近时间进度','behind:落后时间进度'].map(function(x){ var p = x.split(':');
+        return '<span style="display:inline-flex;align-items:center;gap:7px"><span style="width:18px;height:4px;border-radius:2px;background:' + c(p[0]) + '"></span>' + p[1] + '</span>'; }).join('')
+    + '</div></div>'
+    + '<div style="display:flex;gap:32px;padding-top:22px">'
+    + D.primary.map(function(m){
+        return '<div style="flex:1;background:var(--bg);padding:24px 28px">'
+        + '<div class="sp" style="align-items:baseline"><div style="font:600 19px/1 -apple-system,sans-serif">' + esc(m.name) + '</div>'
+        + '<div style="font-size:14px;color:var(--muted)">季度目标 ' + esc(m.goal) + '</div></div>'
+        + '<div style="display:flex;align-items:baseline;gap:16px;margin-top:16px">'
+        + '<div style="font:600 44px/1 -apple-system,sans-serif;color:' + c(m.tone) + '">' + esc(m.pct) + '</div>'
+        + '<div style="font-size:16px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div></div>'
+        + '<div class="bar" style="height:20px;margin-top:16px"><div class="track" style="top:7px;height:8px;background:#E7EBF2;border-radius:4px"></div>'
+        + '<div class="fill" style="top:7px;height:8px;border-radius:4px;width:' + Math.min(m.value,100) + '%;background:' + c(m.tone) + '"></div>'
+        + '<div class="base" style="left:' + TP + '%"></div></div>'
+        + '<div class="sp cap" style="margin-top:8px"><span>0</span><span style="color:var(--navy);font-weight:600">时间进度 ' + TP + '%</span><span>100%</span></div>'
+        + '<div style="display:flex;margin-top:20px;padding-top:18px;border-top:1px solid var(--line)">'
+        + [['本周',m.wk,1],['上周',m.last,0],['本月累计',m.month,0],['本季累计',m.quarter,0]].map(function(p){
+            return '<div style="flex:1"><div class="cap">' + p[0] + '</div>'
+              + (p[2] ? '<div style="font-weight:600;font-size:18px;margin-top:5px">' : '<div style="font-size:16px;color:var(--muted);margin-top:6px">')
+              + esc(p[1]) + '</div></div>'; }).join('')
+        + '</div></div>'; }).join('')
+    + '</div></div>';
+}
+
+function secondary(){
+  var BAR = 154;
+  var head = [['指标',180,'left'],['完成进度',180,'left'],['完成率',66,'right'],['对比时间进度',96,'right']];
+  return '<div class="pad" style="padding-top:32px">'
+    + '<div class="sp" style="align-items:baseline;border-bottom:1px solid var(--line3);padding-bottom:10px">'
+    + '<div style="font:600 17px/1 -apple-system,sans-serif;color:#3B4453">其他业务指标</div>'
+    + '<div class="cap">对比列为完成率与时间进度 ' + TP + '% 的差值　·　本月累计为周报快照差分近似值</div></div>'
+    + '<div class="row cap" style="padding:11px 0 9px;border-bottom:1px solid var(--line2)">'
+    + head.map(function(h){ return '<div style="width:' + h[1] + 'px;text-align:' + h[2] + '">' + h[0] + '</div>'; }).join('')
+    + ['本周','上周','本月累计','本季累计'].map(function(t){ return '<div style="flex:1;text-align:right">' + t + '</div>'; }).join('')
+    + '<div style="width:88px;text-align:right">季度目标</div></div>'
+    + D.secondary.map(function(m){
+        return '<div class="row cell" style="align-items:center;padding:13px 0">'
+        + '<div style="width:180px;font-weight:600;font-size:15px">' + esc(m.name) + '</div>'
+        + '<div style="width:180px;padding-right:26px"><div style="position:relative;height:16px">'
+        + '<div style="position:absolute;top:6px;left:0;right:26px;height:4px;background:var(--track);border-radius:2px"></div>'
+        + '<div style="position:absolute;top:6px;left:0;height:4px;border-radius:2px;width:' + (BAR * Math.min(m.value,100) / 100) + 'px;background:' + c(m.tone) + '"></div>'
+        + '<div style="position:absolute;top:0;bottom:0;left:' + (BAR * TP / 100) + 'px;width:1px;background:var(--navy);opacity:.6"></div></div></div>'
+        + '<div style="width:66px;text-align:right;font:600 17px/1 -apple-system,sans-serif">' + esc(m.pct) + '</div>'
+        + '<div style="width:96px;text-align:right;font-size:14px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div>'
+        + [m.wk,m.last,m.month,m.quarter].map(function(v,i){
+            return '<div style="flex:1;text-align:right;font-size:14px;' + (i === 0 ? 'font-weight:600' : 'color:var(--muted)') + '">' + esc(v) + '</div>'; }).join('')
+        + '<div style="width:88px;text-align:right;font-size:14px;color:var(--muted)">' + esc(m.goal) + '</div></div>'; }).join('')
+    + '<div class="cap" style="padding-top:10px">CPS 投流实收为独立口径，不参与 GMV 完成率计算</div></div>';
+}
+
+function midBlock(){
+  var cps = D.cps;
+  function statRow(list, big){
+    return '<div class="row" style="padding:' + (big ? '18px' : '16px') + ' 0;border-bottom:1px solid var(--line)">'
+      + list.map(function(s,i){ return '<div style="flex:' + (i === 3 ? 1.1 : 1) + '"><div class="lbl">' + esc(s.label) + '</div>'
+          + (big ? '<div class="num" style="margin-top:6px;color:' + (s.tone ? c(s.tone) : 'inherit') + '">' : '<div style="font-weight:600;font-size:19px;margin-top:5px">')
+          + esc(s.value) + '</div></div>'; }).join('') + '</div>';
+  }
+  return '<div class="pad row" style="padding-top:32px;gap:40px">'
+    + '<div style="width:412px"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
+    + D.highlights.map(function(h){ return '<div class="cell" style="padding:16px 0">'
+        + '<div class="sp" style="align-items:baseline"><div class="cap" style="letter-spacing:.08em">' + esc(h.kind) + '</div>'
+        + '<div style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
+        + '<div style="font-weight:600;font-size:16px;margin-top:6px">' + esc(h.title) + '</div>'
+        + '<div style="font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px">' + esc(h.desc) + '</div></div>'; }).join('')
+    + '</div></div>'
+    + '<div style="flex:1"><div class="sp rule" style="align-items:baseline"><div class="h2">CPS 业务速览</div>'
+    + '<div class="lbl">投流实收口径　·　' + esc(cps.range) + '</div></div>'
+    + statRow(cps.stats1, true) + statRow(cps.stats2, false)
+    + '<div style="padding-top:18px"><div class="sp" style="font-size:13px;color:var(--muted2)"><span>Top 渠道实收</span><span>渠道以首字母简称展示</span></div>'
+    + '<div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">'
+    + cps.channels.map(function(ch){ return '<div style="display:flex;align-items:center;gap:16px">'
+        + '<div style="width:66px;font-size:15px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
+        + '<div style="flex:1;height:8px;background:var(--track);border-radius:4px;position:relative">'
+        + '<div style="position:absolute;inset:0 auto 0 0;border-radius:4px;width:' + ch.w + '%;background:var(--navy)"></div></div>'
+        + '<div style="width:84px;text-align:right;font-size:14px;color:var(--muted2)">占比 ' + esc(ch.share) + '</div>'
+        + '<div style="width:72px;text-align:right;font-weight:600;font-size:16px">' + esc(ch.v) + '</div></div>'; }).join('')
+    + '</div></div></div></div>';
+}
+
+function works(){
+  return '<div class="pad" style="padding-top:32px">'
+    + '<div class="sp rule" style="align-items:baseline"><div class="h2">重点工作汇报</div>'
+    + '<div class="lbl">本周进展与下周安排　·　默认展示 ' + D.works.length + ' 项</div></div>'
+    + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
+    + '<div style="width:238px">项目 / 负责人</div><div style="width:128px">当前阶段</div><div style="width:132px">当前进度</div>'
+    + '<div style="flex:1">本周进展</div><div style="flex:1">下周安排</div></div>'
+    + D.works.map(function(w){ return '<div class="row cell" style="align-items:flex-start;padding:18px 0">'
+        + '<div style="width:238px;padding-right:22px"><div style="font-weight:600;font-size:16px">' + esc(w.name) + '</div>'
+        + '<div class="lbl" style="margin-top:5px">负责人 ' + esc(w.owner) + '</div></div>'
+        + '<div style="width:128px"><span class="stage">' + esc(w.stage) + '</span></div>'
+        + '<div style="width:132px;padding-right:24px"><div style="height:6px;background:var(--track);border-radius:3px;position:relative;margin-top:6px">'
+        + '<div style="position:absolute;inset:0 auto 0 0;border-radius:3px;width:' + esc(w.progress) + ';background:var(--navy)"></div></div>'
+        + '<div class="lbl" style="margin-top:7px">' + esc(w.progress) + '</div></div>'
+        + '<div style="flex:1;padding-right:26px;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.now) + '</div>'
+        + '<div style="flex:1;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.next) + '</div></div>'; }).join('')
+    + '</div>';
+}
+
+function footer(){
+  var m = D.meta;
+  return '<div style="margin:28px 56px 0;background:var(--bg2);padding:20px 26px;display:flex;gap:40px;font-size:13px;color:var(--muted);line-height:1.7">'
+    + '<div style="width:112px;flex:none;font-weight:600;color:var(--navy)">下周汇报重点</div><div style="flex:1">' + esc(D.nextFocus) + '</div></div>'
+    + '<div class="sp cap" style="margin:20px 56px 0;padding:16px 0 34px;border-top:1px solid var(--line)">'
+    + '<div>' + esc(m.footnoteLeft) + '</div><div>' + esc(m.footnoteRight) + '</div></div>';
+}
+
+document.getElementById('report').innerHTML =
+  header() + summary() + primary() + secondary() + midBlock() + works() + footer();
+document.body.dataset.ready = '1';   // Puppeteer 可等待此标记后截图
+</script>
+</body>
+</html>
