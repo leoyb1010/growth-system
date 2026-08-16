@@ -119,6 +119,8 @@ function WeeklyReportPage() {
 
   // 新版预览 / 内容自定义
   const [previewKey, setPreviewKey] = useState(0);      // 保存后 +1 触发预览重取
+  const [inlineEditing, setInlineEditing] = useState(false);  // 就地编辑开关
+  const [inlineDraft, setInlineDraft] = useState({});          // 就地编辑收集的改动(路径 → 文案)
   const [renderedData, setRenderedData] = useState(null); // 当前生效的渲染数据（供编辑面板回显）
   const [editorOpen, setEditorOpen] = useState(false);
 
@@ -270,6 +272,51 @@ function WeeklyReportPage() {
       message.error('保存失败，请稍后重试');
     } finally {
       setSavingSections(false);
+    }
+  };
+
+  // 就地编辑：画布回传「数据路径 → 新文案」，按路径写进 png_overrides
+  const handleInlineEdit = useCallback((path, text) => {
+    setInlineDraft(prev => (prev[path] === text ? prev : { ...prev, [path]: text }));
+  }, []);
+
+  const startInlineEdit = () => { setInlineDraft({}); setInlineEditing(true); };
+  const cancelInlineEdit = () => { setInlineDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1); };
+
+  const saveInlineEdit = async () => {
+    if (!currentReport?.id) return;
+    const paths = Object.keys(inlineDraft);
+    if (!paths.length) { setInlineEditing(false); message.info('没有改动'); return; }
+    setSaving(true);
+    try {
+      const base = currentReport.content || currentReport;
+      // 把扁平路径(如 works.2.now)展开成嵌套结构，合并进已有的 png_overrides
+      const ov = JSON.parse(JSON.stringify(base.png_overrides || {}));
+      paths.forEach(path => {
+        const keys = path.split('.');
+        let cur = ov;
+        keys.forEach((k, i) => {
+          if (i === keys.length - 1) { cur[k] = inlineDraft[path]; return; }
+          const nextIsIndex = /^\d+$/.test(keys[i + 1]);
+          if (cur[k] == null || typeof cur[k] !== 'object') cur[k] = nextIsIndex ? [] : {};
+          cur = cur[k];
+        });
+      });
+      const nextContent = { ...base, png_overrides: ov };
+      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent });
+      if (res.code === 0) {
+        message.success(`已保存 ${paths.length} 处修改，导出 PNG 同步生效`);
+        setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
+        setInlineDraft({});
+        setInlineEditing(false);
+        setPreviewKey(k => k + 1);
+      } else {
+        message.error(res.message || '保存失败');
+      }
+    } catch (e) {
+      message.error('保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1660,6 +1707,7 @@ td.text-cell { white-space: pre-wrap; }
           items: [
             { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
             { key: 'customize', icon: <EditOutlined />, label: '编辑内容', disabled: !currentReport?.id },
+            { key: 'customize_panel', icon: <LayoutOutlined />, label: '批量编辑（面板）', disabled: !currentReport?.id },
             { key: 'sections', icon: <LayoutOutlined />, label: '导出区块', disabled: !currentReport?.id },
             { key: 'png', icon: <FileImageOutlined />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
             { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
@@ -1667,7 +1715,8 @@ td.text-cell { white-space: pre-wrap; }
           ],
           onClick: ({ key }) => {
             if (key === 'images') setImagesDrawerOpen(true);
-            if (key === 'customize') setEditorOpen(true);
+            if (key === 'customize') startInlineEdit();
+            if (key === 'customize_panel') setEditorOpen(true);
             if (key === 'sections') openSections();
             if (key === 'png') handleExportPng();
             if (key === 'word') handleExportDoc();
@@ -1706,16 +1755,18 @@ td.text-cell { white-space: pre-wrap; }
           <Button key="gen" type="primary" icon={<FileTextOutlined />} onClick={handleGenerate} loading={generating}>
             生成周报
           </Button>,
-          isAdmin && currentReport && !editing && (
-            <Tooltip key="edit" title="编辑周报内容、补充结论和复盘">
-              <Button icon={<EditOutlined />} onClick={() => setEditorOpen(true)}>编辑内容</Button>
+          isAdmin && currentReport && !inlineEditing && (
+            <Tooltip key="edit" title="在报告上直接点文字修改">
+              <Button icon={<EditOutlined />} onClick={startInlineEdit}>编辑内容</Button>
             </Tooltip>
           ),
-          isAdmin && editing && (
-            <Button key="save" type="primary" icon={<SaveOutlined />} onClick={handleSaveEdit} loading={saving}>保存</Button>
+          isAdmin && inlineEditing && (
+            <Button key="save" type="primary" icon={<SaveOutlined />} onClick={saveInlineEdit} loading={saving}>
+              保存{Object.keys(inlineDraft).length ? `（${Object.keys(inlineDraft).length} 处）` : ''}
+            </Button>
           ),
-          isAdmin && editing && (
-            <Button key="cancel" icon={<CloseOutlined />} onClick={handleCancelEdit}>取消</Button>
+          isAdmin && inlineEditing && (
+            <Button key="cancel" icon={<CloseOutlined />} onClick={cancelInlineEdit}>取消</Button>
           ),
           currentReport && !editing && <ExportButtons key="export" />,
         ]}
@@ -1733,10 +1784,17 @@ td.text-cell { white-space: pre-wrap; }
             /* 预览与导出 PNG 用同一模板+同一份数据渲染，所见即所得 */
             currentReport.id ? (
               <div className="content-resolve" style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
+                {inlineEditing && (
+                  <div style={{ marginBottom: 14, padding: '10px 16px', background: '#EEF2FF', border: '1px solid #C7D2FE', borderRadius: 8, fontSize: 13, color: '#3730A3' }}>
+                    编辑中：直接点报告里带虚线框的文字即可修改，改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
+                  </div>
+                )}
                 <WeeklyReportCanvas
                   reportId={currentReport.id}
                   refreshKey={previewKey}
+                  editing={inlineEditing}
                   onLoaded={setRenderedData}
+                  onEdit={handleInlineEdit}
                 />
               </div>
             ) : (

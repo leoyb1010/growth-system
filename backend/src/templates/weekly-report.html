@@ -84,11 +84,14 @@ var TP = (D.meta && D.meta.timeProgress) || 49;
 var TONE = { ahead:'var(--ahead)', near:'var(--near)', behind:'var(--behind)', muted:'var(--muted2)' };
 function c(t){ return TONE[t] || 'var(--ink)'; }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>]/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[m]; }); }
+/* 可编辑标记：页面从 iframe 外部按 data-edit 找到这些节点并开启就地编辑（不用内联脚本，避开 CSP）。
+   值为数据契约里的路径，保存时原样写进 png_overrides。 */
+function ed(path){ return ' data-edit="' + esc(path) + '"'; }
 
 function header(){
   var m = D.meta, h = D.headline;
   return '<div style="background:var(--navy);color:#fff;padding:30px 56px 28px" class="sp">'
-    + '<div><div style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div>'
+    + '<div><div' + ed('meta.title') + ' style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div>'
     + '<div style="margin-top:11px;font-size:14px;color:#A9BFE6">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
     + '<div style="text-align:right;font-size:13px;color:#A9BFE6;line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
     + '<div>全部完成率对比 Q3 时间进度 ' + TP + '%</div></div></div>'
@@ -117,7 +120,7 @@ function summary(){
   return '<div class="pad row" style="padding-top:28px;gap:38px">'
     + '<div style="flex:1.45;border-left:3px solid var(--navy);padding-left:22px">'
     + '<div style="font:600 13px/1 -apple-system,sans-serif;color:var(--navy);letter-spacing:.1em">本周经营摘要</div>'
-    + '<div style="margin-top:13px;font-size:17px;line-height:1.78;color:var(--ink2);text-wrap:pretty">' + esc(s.text) + '</div></div>'
+    + '<div' + ed('summary.text') + ' style="margin-top:13px;font-size:17px;line-height:1.78;color:var(--ink2);text-wrap:pretty">' + esc(s.text) + '</div></div>'
     + '<div style="flex:1;display:grid;grid-template-columns:1fr 1fr">'
     + s.stats.map(function(t,i){
         var top = i > 1, left = i % 2 === 1;
@@ -198,11 +201,11 @@ function midBlock(){
   var hasCps = cps && cps.stats1 && cps.stats1.length;
   var left = hasHl
     ? ('<div style="' + (hasCps ? 'width:412px' : 'flex:1') + '"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
-    + D.highlights.map(function(h){ return '<div class="cell" style="padding:16px 0">'
+    + D.highlights.map(function(h,i){ return '<div class="cell" style="padding:16px 0">'
         + '<div class="sp" style="align-items:baseline"><div class="cap" style="letter-spacing:.08em">' + esc(h.kind) + '</div>'
-        + '<div style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
-        + '<div style="font-weight:600;font-size:16px;margin-top:6px">' + esc(h.title) + '</div>'
-        + '<div style="font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px">' + esc(h.desc) + '</div></div>'; }).join('')
+        + '<div' + ed('highlights.' + i + '.tag') + ' style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
+        + '<div' + ed('highlights.' + i + '.title') + ' style="font-weight:600;font-size:16px;margin-top:6px">' + esc(h.title) + '</div>'
+        + '<div' + ed('highlights.' + i + '.desc') + ' style="font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px">' + esc(h.desc) + '</div></div>'; }).join('')
     + '</div></div>')
     : '';
   var right = hasCps
@@ -232,15 +235,15 @@ function works(){
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
     + '<div style="width:238px">项目 / 负责人</div><div style="width:128px">当前阶段</div><div style="width:132px">当前进度</div>'
     + '<div style="flex:1">本周进展</div><div style="flex:1">下周安排</div></div>'
-    + D.works.map(function(w){ return '<div class="row cell" style="align-items:flex-start;padding:18px 0">'
-        + '<div style="width:238px;padding-right:22px"><div style="font-weight:600;font-size:16px">' + esc(w.name) + '</div>'
-        + '<div class="lbl" style="margin-top:5px">负责人 ' + esc(w.owner) + '</div></div>'
-        + '<div style="width:128px"><span class="stage">' + esc(w.stage) + '</span></div>'
+    + D.works.map(function(w,i){ return '<div class="row cell" style="align-items:flex-start;padding:18px 0">'
+        + '<div style="width:238px;padding-right:22px"><div' + ed('works.' + i + '.name') + ' style="font-weight:600;font-size:16px">' + esc(w.name) + '</div>'
+        + '<div class="lbl" style="margin-top:5px">负责人 <span' + ed('works.' + i + '.owner') + '>' + esc(w.owner) + '</span></div></div>'
+        + '<div style="width:128px"><span class="stage"' + ed('works.' + i + '.stage') + '>' + esc(w.stage) + '</span></div>'
         + '<div style="width:132px;padding-right:24px"><div style="height:6px;background:var(--track);border-radius:3px;position:relative;margin-top:6px">'
         + '<div style="position:absolute;inset:0 auto 0 0;border-radius:3px;width:' + esc(w.progress) + ';background:var(--navy)"></div></div>'
         + '<div class="lbl" style="margin-top:7px">' + esc(w.progress) + '</div></div>'
-        + '<div style="flex:1;padding-right:26px;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.now) + '</div>'
-        + '<div style="flex:1;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.next) + '</div></div>'; }).join('')
+        + '<div' + ed('works.' + i + '.now') + ' style="flex:1;padding-right:26px;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.now) + '</div>'
+        + '<div' + ed('works.' + i + '.next') + ' style="flex:1;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.next) + '</div></div>'; }).join('')
     + '</div>';
 }
 
@@ -250,9 +253,9 @@ function keyChanges(){
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关键变化</div>'
     + '<div class="lbl">共 ' + D.keyChanges.length + ' 条</div></div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 34px;padding-top:14px">'
-    + D.keyChanges.map(function(k){ return '<div style="display:flex;gap:10px;align-items:flex-start">'
+    + D.keyChanges.map(function(k,i){ return '<div style="display:flex;gap:10px;align-items:flex-start">'
         + '<span style="width:5px;height:5px;border-radius:50%;background:' + c(k.tone) + ';margin-top:8px;flex:none"></span>'
-        + '<span style="font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
+        + '<span' + ed('keyChanges.' + i + '.text') + ' style="font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
     + '</div></div>';
 }
 
@@ -263,11 +266,11 @@ function nextWeekWorks(){
     + '<div class="lbl">共 ' + D.nextWeekItems.length + ' 项</div></div>'
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
     + '<div style="width:280px">项目 / 负责人</div><div style="width:90px">进度</div><div style="flex:1">下周安排</div></div>'
-    + D.nextWeekItems.map(function(w){ return '<div class="row cell" style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div style="font-weight:600;font-size:15px">' + esc(w.name) + '</div>'
+    + D.nextWeekItems.map(function(w,i){ return '<div class="row cell" style="align-items:flex-start;padding:13px 0">'
+        + '<div style="width:280px;padding-right:22px"><div' + ed('nextWeekItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(w.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(w.owner) + (w.dept ? '　·　' + esc(w.dept) : '') + '</div></div>'
         + '<div style="width:90px;font-size:14px;color:var(--muted)">' + esc(w.progress) + '</div>'
-        + '<div style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(w.focus) + '</div></div>'; }).join('')
+        + '<div' + ed('nextWeekItems.' + i + '.focus') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(w.focus) + '</div></div>'; }).join('')
     + '</div>';
 }
 
@@ -277,11 +280,11 @@ function attention(){
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关注与风险</div>'
     + '<div class="lbl">共 ' + D.attentionItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
-    + D.attentionItems.map(function(a){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
+    + D.attentionItems.map(function(a,i){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
+        + '<div style="width:280px;padding-right:22px"><div' + ed('attentionItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + '</div></div>'
-        + '<div style="width:96px"><span style="font-size:12px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
-        + '<div style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
+        + '<div style="width:96px"><span' + ed('attentionItems.' + i + '.tag') + ' style="font-size:12px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
+        + '<div' + ed('attentionItems.' + i + '.desc') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
     + '</div></div>';
 }
 
@@ -291,19 +294,19 @@ function achievements(){
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">新增成果</div>'
     + '<div class="lbl">共 ' + D.achievementItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
-    + D.achievementItems.map(function(a){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
+    + D.achievementItems.map(function(a,i){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
+        + '<div style="width:280px;padding-right:22px"><div' + ed('achievementItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + (a.type ? '　·　' + esc(a.type) : '') + '</div></div>'
-        + '<div style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
+        + '<div' + ed('achievementItems.' + i + '.desc') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
     + '</div></div>';
 }
 
 function footer(){
   var m = D.meta;
   return '<div style="margin:28px 56px 0;background:var(--bg2);padding:20px 26px;display:flex;gap:40px;font-size:13px;color:var(--muted);line-height:1.7">'
-    + '<div style="width:112px;flex:none;font-weight:600;color:var(--navy)">下周汇报重点</div><div style="flex:1">' + esc(D.nextFocus) + '</div></div>'
+    + '<div style="width:112px;flex:none;font-weight:600;color:var(--navy)">下周汇报重点</div><div' + ed('nextFocus') + ' style="flex:1">' + esc(D.nextFocus) + '</div></div>'
     + '<div class="sp cap" style="margin:20px 56px 0;padding:16px 0 34px;border-top:1px solid var(--line)">'
-    + '<div>' + esc(m.footnoteLeft) + '</div><div>' + esc(m.footnoteRight) + '</div></div>';
+    + '<div>' + esc(m.footnoteLeft) + '</div><div' + ed('meta.footnoteRight') + '>' + esc(m.footnoteRight) + '</div></div>';
 }
 
 /* 模块显隐：后端按用户在周报页勾选的区块决定给不给数据，无数据的模块整体跳过，

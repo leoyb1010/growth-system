@@ -3,22 +3,27 @@ import { Spin, Empty } from 'antd';
 import { api } from '../hooks/useAuth';
 
 /**
- * 周报「所见即所得」预览
+ * 周报「所见即所得」画布
  * ------------------------------------------------------------------
- * 直接渲染后端 /weekly-reports/:id/preview 返回的 HTML —— 与导出 PNG 用的是
- * 同一个模板、同一份数据，因此页面看到的就是导出的图，不会出现两套版式各自漂移。
+ * 直接渲染后端 /weekly-reports/:id/preview 返回的 HTML —— 与导出 PNG 是同一个模板、
+ * 同一份数据、同一份产物，页面看到的就是导出的图。
  *
- * 用 iframe + srcDoc 承载：模板自带内联样式与渲染脚本，放进 iframe 才能与主站样式
- * 完全隔离（否则 antd 的全局样式会污染版式）。高度按内容自适应。
+ * 就地编辑：模板已给可改文案打上 data-edit="<数据路径>"。开启编辑后，由页面（iframe 外部）
+ * 把这些节点设为 contentEditable 并挂监听 —— 全程不往 iframe 里注入脚本，因此不受站点
+ * CSP(script-src 'self') 限制。改动按路径回传，最终写入 content_json.png_overrides。
+ *
+ * 用 iframe 承载是为了让模板的内联样式与主站 antd 样式完全隔离，避免版式被污染。
  */
-function WeeklyReportCanvas({ reportId, refreshKey = 0, onLoaded, scale = 'fit' }) {
+function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoaded, onEdit, scale = 'fit' }) {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
   const [height, setHeight] = useState(900);
+  const [ratio, setRatio] = useState(1);
   const iframeRef = useRef(null);
   const wrapRef = useRef(null);
-  const [ratio, setRatio] = useState(1);
+  const onEditRef = useRef(onEdit);
+  onEditRef.current = onEdit;
 
   useEffect(() => {
     if (!reportId) { setHtml(''); return; }
@@ -40,7 +45,7 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, onLoaded, scale = 'fit' 
     return () => { cancelled = true; };
   }, [reportId, refreshKey, onLoaded]);
 
-  // 模板固定 1200px 逻辑宽度；容器窄于此时整体等比缩放，保证小屏也能看全版式
+  // 模板固定 1200px 逻辑宽度；容器更窄时整体等比缩放，保证小屏也能看全版式
   const measure = useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
@@ -54,20 +59,73 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, onLoaded, scale = 'fit' 
     return () => window.removeEventListener('resize', measure);
   }, [measure]);
 
+  const syncHeight = useCallback(() => {
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc) return;
+    setHeight(Math.max(doc.body?.scrollHeight || 0, doc.documentElement?.scrollHeight || 0, 600));
+  }, []);
+
+  // 开启/关闭就地编辑：从 iframe 外部操作其 DOM（srcDoc 同源，无需注入脚本）
+  const applyEditMode = useCallback(() => {
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc || !doc.body) return;
+
+    // 编辑态的视觉提示样式（每次重建，避免重复插入）
+    const STYLE_ID = '__edit_style__';
+    const old = doc.getElementById(STYLE_ID);
+    if (old) old.remove();
+    if (editing) {
+      const st = doc.createElement('style');
+      st.id = STYLE_ID;
+      st.textContent = `
+        [data-edit]{ outline:1px dashed rgba(59,90,251,.45); outline-offset:2px; border-radius:3px; cursor:text; transition:background .15s }
+        [data-edit]:hover{ background:rgba(59,90,251,.07) }
+        [data-edit]:focus{ outline:2px solid #3B5AFB; background:#fff; }
+      `;
+      doc.head.appendChild(st);
+    }
+
+    doc.querySelectorAll('[data-edit]').forEach(el => {
+      el.contentEditable = editing ? 'true' : 'false';
+      if (editing) el.setAttribute('spellcheck', 'false');
+    });
+  }, [editing]);
+
+  // 事件挂在 body 上做委托：内容重渲染后依然有效
+  const bindEditHandlers = useCallback(() => {
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc || !doc.body || doc.body.__editBound) return;
+    doc.body.__editBound = true;
+
+    const commit = (el) => {
+      const path = el.getAttribute('data-edit');
+      if (!path) return;
+      const text = (el.innerText || '').replace(/ /g, ' ').trim();
+      if (onEditRef.current) onEditRef.current(path, text);
+    };
+    doc.body.addEventListener('blur', (e) => {
+      const el = e.target?.closest?.('[data-edit]');
+      if (el) { commit(el); syncHeight(); }
+    }, true);
+    // 单行字段回车即提交，不产生换行
+    doc.body.addEventListener('keydown', (e) => {
+      const el = e.target?.closest?.('[data-edit]');
+      if (el && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
+    }, true);
+    doc.body.addEventListener('input', syncHeight, true);
+  }, [syncHeight]);
+
   const handleLoad = () => {
     try {
-      const doc = iframeRef.current?.contentDocument;
-      if (!doc) return;
-      // 模板渲染完成后再量高度（脚本同步执行，onload 时已 ready）
-      const h = Math.max(
-        doc.body?.scrollHeight || 0,
-        doc.documentElement?.scrollHeight || 0,
-        600
-      );
-      setHeight(h);
+      syncHeight();
+      bindEditHandlers();
+      applyEditMode();
       measure();
-    } catch (e) { /* 跨域不会发生（srcDoc 同源），兜底忽略 */ }
+    } catch (e) { /* srcDoc 同源，理论不会失败；兜底忽略 */ }
   };
+
+  // 切换编辑态时即时生效，无需重新加载
+  useEffect(() => { applyEditMode(); }, [applyEditMode, html]);
 
   if (!reportId) return <Empty description="暂无周报" />;
   if (err) return <Empty description={`预览失败：${err}`} />;
@@ -83,10 +141,10 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, onLoaded, scale = 'fit' 
         <div style={{ height: height * ratio, overflow: 'hidden' }}>
           <iframe
             ref={iframeRef}
-            title="周报预览"
+            title="周报"
             srcDoc={html}
             onLoad={handleLoad}
-            sandbox="allow-same-origin allow-scripts"
+            sandbox="allow-same-origin"
             style={{
               width: 1200,
               height,
