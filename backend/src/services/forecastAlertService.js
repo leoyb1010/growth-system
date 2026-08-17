@@ -324,6 +324,28 @@ async function evaluateForDate(date) {
     }
   }
   if (events.length) console.log(`[预测告警] ${day} 新建 ${events.length} 条告警`);
+
+  // 自动关闭：本轮已不再命中规则的旧告警予以 resolve。
+  // 此前告警只增不减（实测全表 12 条全是 open、最早的两周前还挂着），
+  // 导致同一问题在周报里反复堆叠、越积越多。
+  try {
+    const stillFiring = new Set(events.map((e) => `${e.scope_type}|${e.scope_id}|${e.indicator}|${e.metric}`));
+    const stale = await ForecastAlertEvent.findAll({
+      where: { status: 'open', snapshot_date: { [Op.lt]: day } },
+      raw: true,
+    });
+    const toResolve = stale.filter((a) => !stillFiring.has(`${a.scope_type}|${a.scope_id}|${a.indicator}|${a.metric}`));
+    if (toResolve.length) {
+      // 表里没有 resolved_at 列，updated_at 即关闭时间（模型 timestamps 自动维护）
+      await ForecastAlertEvent.update(
+        { status: 'resolved' },
+        { where: { id: { [Op.in]: toResolve.map((a) => a.id) } } }
+      );
+      console.log(`[预测告警] ${day} 自动关闭 ${toResolve.length} 条已恢复/过期告警`);
+    }
+  } catch (e) {
+    console.error('[预测告警] 自动关闭失败(不影响新建):', e.message);
+  }
   return events;
 }
 

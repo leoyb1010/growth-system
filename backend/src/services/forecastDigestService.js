@@ -11,12 +11,28 @@ const emailService = require('./emailService');
 const { findSnapshotAtOrBefore, CPS_INDICATOR } = require('./forecastSnapshotService');
 const { todayString } = require('../utils/businessDate');
 
+const { INDICATOR_DIRECTIONS } = require('./dashboardForecastService');
+
+/**
+ * 主版面指标（业务方 2026-08-17 指定）：管理者只关心部门大盘，其余指标各自负责人跟进。
+ * 顺序即展示顺序，不再按预测数值大小排序——那会把「万元/万单/个/百分比」混在一起比大小，排序毫无意义。
+ */
+const CORE_INDICATORS = ['GMV', '净利润', 'CPS GMV'];
+const CORE_LABEL = { GMV: '部门 GMV', '净利润': '部门利润', 'CPS GMV': 'CPS GMV' };
+
+// 比率型指标（客诉率等）：不做万元换算、不说「富余/缺口」，那套说法只适用于金额/数量
+const RATIO_UNITS = ['百分比', '%'];
+function isRatio(unit) { return RATIO_UNITS.includes(String(unit || '')); }
+function isInverse(indicator) { return INDICATOR_DIRECTIONS[indicator] === 'lower_better'; }
+
 function num(v) { return v == null ? null : Number(v); }
 function fmtAmount(v, unit) {
   const n = Number(v) || 0;
+  if (isRatio(unit)) return `${Number(n.toFixed(2))}%`;
   const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
   return unit ? `${s}${unit}` : s;
 }
+const LEVEL_ORDER = { critical: 2, warning: 1, info: 0 };
 function addDaysStr(dateStr, days) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -28,21 +44,36 @@ async function buildDigest(date) {
   const day = date || todayString();
   const compareDate = addDaysStr(day, -7);
 
+  // 不按 p50 大小排序（跨单位比大小无意义），改为核心指标优先、其余保持稳定顺序
   const companySnaps = await ForecastSnapshot.findAll({
     where: { snapshot_date: day, scope_type: 'company' },
-    order: [['p50_year', 'DESC']],
+    order: [['indicator', 'ASC']],
     raw: true,
   });
   const cpsSnap = await ForecastSnapshot.findOne({
     where: { snapshot_date: day, scope_type: 'cps', indicator: CPS_INDICATOR },
     raw: true,
   });
-  const openAlerts = await ForecastAlertEvent.findAll({
+  // 告警去重：同一指标在「公司/部门」两个口径、多次快照下会各生成一条，
+  // 直接列出来就是同一件事重复四遍（实测 12 条 open 其实只有 3 个问题）。
+  // 这里按指标归并，只保留最新一条，并优先取公司口径。
+  const rawAlerts = await ForecastAlertEvent.findAll({
     where: { status: 'open' },
-    order: [['level', 'ASC'], ['created_at', 'DESC']],
-    limit: 10,
+    order: [['snapshot_date', 'DESC'], ['created_at', 'DESC']],
     raw: true,
   });
+  const alertByIndicator = new Map();
+  for (const a of rawAlerts) {
+    const prev = alertByIndicator.get(a.indicator);
+    if (!prev) { alertByIndicator.set(a.indicator, a); continue; }
+    // 同指标：日期新的优先；同日期时公司口径优先
+    const newer = String(a.snapshot_date) > String(prev.snapshot_date);
+    const betterScope = String(a.snapshot_date) === String(prev.snapshot_date)
+      && a.scope_type === 'company' && prev.scope_type !== 'company';
+    if (newer || betterScope) alertByIndicator.set(a.indicator, a);
+  }
+  const openAlerts = Array.from(alertByIndicator.values())
+    .sort((x, y) => (LEVEL_ORDER[y.level] ?? 0) - (LEVEL_ORDER[x.level] ?? 0));
 
   const indicators = [];
   for (const s of companySnaps) {
@@ -78,33 +109,148 @@ async function buildDigest(date) {
   return { date: day, indicators, cps, open_alerts: openAlerts };
 }
 
-function digestLines(d) {
-  const lines = [];
-  for (const i of d.indicators) {
-    const wow = i.wow_pct == null ? '' : `，较上周${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
-    const prob = i.prob_year == null ? '' : `，全年达成概率 ${Math.round(i.prob_year)}%`;
-    const gap = i.gap_year == null ? '' : (i.gap_year > 0 ? `，预计缺口 ${fmtAmount(i.gap_year, i.unit)}` : `，预计富余 ${fmtAmount(-i.gap_year, i.unit)}`);
-    lines.push(`${i.indicator}：全年预测 ${fmtAmount(i.p50_year, i.unit)}${prob}${gap}${wow}`);
+/** 单条指标的完整表述（用于主版面三条） */
+function coreLine(i) {
+  const label = CORE_LABEL[i.indicator] || i.indicator;
+  const prob = i.prob_year == null ? '' : `，达成概率 ${Math.round(i.prob_year)}%`;
+  let gap = '';
+  if (i.gap_year != null && !isRatio(i.unit)) {
+    gap = i.gap_year > 0 ? `，预计缺口 ${fmtAmount(i.gap_year, i.unit)}` : `，预计富余 ${fmtAmount(-i.gap_year, i.unit)}`;
   }
+  // 环比只在有意义的幅度上提示；反向指标的「下降」是好事，不加恶化色彩
+  let wow = '';
+  if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
+    wow = `，较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
+  }
+  return `${label}：全年预测 ${fmtAmount(i.p50_year, i.unit)}${prob}${gap}${wow}`;
+}
+
+/** 把指标分成「主版面三条」与「其余（小字）」 */
+function splitIndicators(d) {
+  const byName = new Map(d.indicators.map((i) => [i.indicator, i]));
+  const core = CORE_INDICATORS.map((k) => byName.get(k)).filter(Boolean);
+  const rest = d.indicators.filter((i) => !CORE_INDICATORS.includes(i.indicator));
+  return { core, rest };
+}
+
+/**
+ * 其余指标压成一行小字：只点名「明显有风险」的（达成概率偏低或本周大幅下修），
+ * 其余仅给个数量。管理者不需要逐条看各自负责人的指标。
+ */
+const REST_PROB_FLOOR = 60;      // 达成概率低于此值才点名
+const REST_DROP_PCT = 10;        // 本周下修超过此幅度才点名
+function restSummary(rest) {
+  if (!rest.length) return null;
+  const notable = rest.filter((i) => {
+    const lowProb = i.prob_year != null && i.prob_year < REST_PROB_FLOOR;
+    const bigDrop = i.wow_pct != null && !isInverse(i.indicator) && i.wow_pct <= -REST_DROP_PCT;
+    return lowProb || bigDrop;
+  });
+  if (!notable.length) return `其余 ${rest.length} 项指标本周无异常。`;
+  const names = notable.map((i) => {
+    const bits = [];
+    if (i.prob_year != null && i.prob_year < REST_PROB_FLOOR) bits.push(`达成概率 ${Math.round(i.prob_year)}%`);
+    if (i.wow_pct != null && i.wow_pct <= -REST_DROP_PCT) bits.push(`较上周 ${i.wow_pct}%`);
+    return `${i.indicator}（${bits.join('、')}）`;
+  });
+  return `其余 ${rest.length} 项指标中需留意：${names.join('；')}。由各指标负责人跟进。`;
+}
+
+/** 主版面正文（三条核心 + CPS 流速） */
+function digestLines(d) {
+  const { core } = splitIndicators(d);
+  const lines = core.map(coreLine);
   if (d.cps) {
-    lines.push(`CPS：续费净日均 ${fmtAmount(d.cps.renewal_daily, '元')}，新签净日均 ${fmtAmount(d.cps.newsign_daily, '元')}（数据截至 ${d.cps.as_of || '?'}）`);
+    lines.push(`CPS 流速：续费净日均 ${fmtAmount(d.cps.renewal_daily, '元')}，新签净日均 ${fmtAmount(d.cps.newsign_daily, '元')}（数据截至 ${d.cps.as_of || '?'}）`);
   }
   return lines;
 }
 
+/** 告警拆成「核心指标（要看）」与「其余（只报数量）」 */
+function splitAlerts(d) {
+  const primary = d.open_alerts.filter((a) => CORE_INDICATORS.includes(a.indicator));
+  const secondary = d.open_alerts.filter((a) => !CORE_INDICATORS.includes(a.indicator));
+  return { primary, secondary };
+}
+
 function renderEmailHtml(d) {
   const lines = digestLines(d);
-  const alertItems = d.open_alerts.map((a) => ({
+  const { rest } = splitIndicators(d);
+  const { primary, secondary } = splitAlerts(d);
+
+  // 主版面只放核心指标的告警；其余告警压成一行小字，不占版面
+  const alertItems = primary.map((a) => ({
     label: a.level === 'critical' ? '🔴 告急' : '🟡 预警',
     value: `${a.title}（${a.snapshot_date || ''}）`,
   }));
+
+  const notes = [];
+  const rs = restSummary(rest);
+  if (rs) notes.push(rs);
+  if (secondary.length) {
+    notes.push(`另有 ${secondary.length} 项非核心指标处于告警状态（${secondary.map((a) => a.indicator).join('、')}），详见系统内预测页。`);
+  }
+
   return emailService.renderBasicEmail({
     title: `经营预测周报 · ${d.date}`,
-    level: d.open_alerts.some((a) => a.level === 'critical') ? 'critical' : (d.open_alerts.length ? 'warning' : 'info'),
+    // 级别只看核心指标：非核心指标告急不再把整封邮件标红
+    level: primary.some((a) => a.level === 'critical') ? 'critical' : (primary.length ? 'warning' : 'info'),
     paragraphs: lines,
     items: alertItems,
-    footerNote: '每周一自动发送。可在系统「通知偏好」中退订邮件周报。',
+    footerNote: [...notes, '每周一自动发送。可在系统「通知偏好」中退订邮件周报。'].join(' '),
   });
+}
+
+/**
+ * POPO 专用排版：POPO 机器人只支持纯文本（msgType='text'），没有富文本能力，
+ * 因此用分段与缩进做层次，而不是把邮件那串行原样换行拼接（此前就是那样，读起来是一坨）。
+ */
+function renderImText(d) {
+  const { core, rest } = splitIndicators(d);
+  const { primary, secondary } = splitAlerts(d);
+  const out = [];
+
+  out.push(`经营预测周报 ${d.date}`);
+  out.push('');
+  out.push('▍核心指标');
+  core.forEach((i) => {
+    const label = CORE_LABEL[i.indicator] || i.indicator;
+    const prob = i.prob_year == null ? '—' : `${Math.round(i.prob_year)}%`;
+    out.push(`· ${label}`);
+    let detail = `    全年预测 ${fmtAmount(i.p50_year, i.unit)}　达成概率 ${prob}`;
+    if (i.gap_year != null && !isRatio(i.unit)) {
+      detail += i.gap_year > 0 ? `　缺口 ${fmtAmount(i.gap_year, i.unit)}` : `　富余 ${fmtAmount(-i.gap_year, i.unit)}`;
+    }
+    out.push(detail);
+    if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
+      out.push(`    较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`);
+    }
+  });
+
+  if (d.cps) {
+    out.push('');
+    out.push('▍CPS 流速');
+    out.push(`    续费净日均 ${fmtAmount(d.cps.renewal_daily, '元')}　新签净日均 ${fmtAmount(d.cps.newsign_daily, '元')}`);
+    out.push(`    数据截至 ${d.cps.as_of || '?'}`);
+  }
+
+  if (primary.length) {
+    out.push('');
+    out.push('▍需要关注');
+    primary.forEach((a) => {
+      out.push(`${a.level === 'critical' ? '[告急]' : '[预警]'} ${a.title}（${a.snapshot_date || ''}）`);
+    });
+  }
+
+  const tail = [];
+  const rs = restSummary(rest);
+  if (rs) tail.push(rs);
+  if (secondary.length) tail.push(`另有 ${secondary.length} 项非核心指标告警，详见系统内预测页。`);
+  if (tail.length) {
+    out.push('');
+    out.push('—— ' + tail.join(' '));
+  }
+  return out.join('\n');
 }
 
 /** 发送周报：站内+邮件走通知中枢（digest_enabled 控制），飞书走管理员 webhook */
@@ -116,7 +262,7 @@ async function sendWeeklyDigest(date) {
       return { skipped: true };
     }
     const lines = digestLines(d);
-    const body = lines.slice(0, 4).join('；');
+    const body = lines.join('；');   // 主版面已收敛为核心三条 + CPS，不再截断
 
     const res = await notificationService.notifyRoles(['admin', 'super_admin'], {
       type: 'digest',
@@ -131,8 +277,7 @@ async function sendWeeklyDigest(date) {
 
     // IM 广播（best-effort）：notifyAdmin 内部走 POPO(主) + 飞书(兜底)，均未配置时只记日志
     const { notifyAdmin } = require('./adminAlertService');
-    const feishuText = [...lines, d.open_alerts.length ? `开放告警 ${d.open_alerts.length} 条` : '无开放告警'].join('\n');
-    await notifyAdmin(`forecast_digest_${d.date}`, `经营预测周报 ${d.date}`, feishuText).catch(() => {});
+    await notifyAdmin(`forecast_digest_${d.date}`, `经营预测周报 ${d.date}`, renderImText(d)).catch(() => {});
 
     console.log(`[预测周报] ${d.date} 已发送: 站内${res.inapp} 邮件${res.emailed} 推送${res.pushed}`);
     return { ok: true, ...res };
@@ -142,4 +287,7 @@ async function sendWeeklyDigest(date) {
   }
 }
 
-module.exports = { buildDigest, sendWeeklyDigest, _internal: { digestLines, renderEmailHtml } };
+module.exports = {
+  buildDigest, sendWeeklyDigest,
+  _internal: { digestLines, renderEmailHtml, renderImText, splitIndicators, splitAlerts, restSummary, coreLine, CORE_INDICATORS },
+};

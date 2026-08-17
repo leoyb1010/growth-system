@@ -1041,7 +1041,7 @@ const ForecastAlertEvent = sequelize.define('ForecastAlertEvent', {
   title: { type: DataTypes.STRING(255), allowNull: false },
   message: { type: DataTypes.TEXT, allowNull: false },
   suggestion: { type: DataTypes.TEXT, allowNull: true },
-  status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'open' }, // open / ack
+  status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'open' }, // open / ack(人工确认) / resolved(本轮不再命中，自动关闭)
   ack_by: { type: DataTypes.INTEGER, allowNull: true },
   ack_by_name: { type: DataTypes.STRING(100), allowNull: true },
   ack_at: { type: DataTypes.DATE, allowNull: true },
