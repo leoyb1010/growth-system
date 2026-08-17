@@ -14,7 +14,7 @@ import { api } from '../hooks/useAuth';
  *
  * 用 iframe 承载是为了让模板的内联样式与主站 antd 样式完全隔离，避免版式被污染。
  */
-function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoaded, onEdit, onHide, scale = 'fit' }) {
+function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoaded, onEdit, onHide, onHideSection, scale = 'fit' }) {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
@@ -26,6 +26,8 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
   onEditRef.current = onEdit;
   const onHideRef = useRef(onHide);
   onHideRef.current = onHide;
+  const onHideSecRef = useRef(onHideSection);
+  onHideSecRef.current = onHideSection;
 
   useEffect(() => {
     if (!reportId) { setHtml(''); return; }
@@ -91,6 +93,15 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
         [data-item]:hover .__hidebtn{ opacity:1 }
         [data-item].__hidden{ opacity:.38 }
         [data-item].__hidden .__hidebtn{ opacity:1; color:#175CD3; background:#EFF8FF; border-color:#B2DDFF }
+        [data-section]{ position:relative }
+        [data-section]:hover{ outline:1px dashed rgba(59,90,251,.3); outline-offset:6px; border-radius:4px }
+        .__secbtn{ position:absolute; right:56px; top:10px; z-index:10;
+          font:600 12px/1 -apple-system,sans-serif; color:#344054; background:#fff;
+          border:1px solid #D0D5DD; border-radius:6px; padding:6px 11px; cursor:pointer;
+          box-shadow:0 1px 2px rgba(16,24,40,.06); opacity:0; transition:opacity .15s }
+        [data-section]:hover > .__secbtn{ opacity:1 }
+        [data-section].__sechidden{ opacity:.32 }
+        [data-section].__sechidden > .__secbtn{ opacity:1; color:#175CD3; background:#EFF8FF; border-color:#B2DDFF }
       `;
       doc.head.appendChild(st);
     }
@@ -98,6 +109,18 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
     doc.querySelectorAll('[data-edit]').forEach(el => {
       el.contentEditable = editing ? 'true' : 'false';
       if (editing) el.setAttribute('spellcheck', 'false');
+    });
+
+    // 每个栏目挂「隐藏本栏」按钮：整栏不进导出图（写回 png_sections）
+    doc.querySelectorAll('[data-section]').forEach(sec => {
+      const existing = sec.querySelector(':scope > .__secbtn');
+      if (!editing) { if (existing) existing.remove(); sec.classList.remove('__sechidden'); return; }
+      if (existing) return;
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = '__secbtn';
+      btn.textContent = '隐藏本栏';
+      sec.appendChild(btn);
     });
 
     // 每个条目挂一个「隐藏」按钮（仅编辑态可见，不会进导出图——导出走服务端渲染，没有这些按钮）
@@ -137,6 +160,22 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
     doc.body.addEventListener('input', syncHeight, true);
 
     // 「隐藏 / 恢复」这一条：只切换视觉与标记，真正写回在保存时统一提交
+    // 「隐藏本栏 / 显示本栏」：整栏开关
+    doc.body.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('.__secbtn');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const sec = btn.closest('[data-section]');
+      if (!sec) return;
+      const key = sec.getAttribute('data-section');
+      const nowHidden = !sec.classList.contains('__sechidden');
+      sec.classList.toggle('__sechidden', nowHidden);
+      btn.textContent = nowHidden ? '显示本栏' : '隐藏本栏';
+      if (onHideSecRef.current) onHideSecRef.current(key, nowHidden);
+      syncHeight();
+    }, true);
+
     doc.body.addEventListener('click', (e) => {
       const btn = e.target?.closest?.('.__hidebtn');
       if (!btn) return;

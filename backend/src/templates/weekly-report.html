@@ -89,6 +89,8 @@ function esc(s){ return String(s == null ? '' : s).replace(/[&<>]/g, function(m)
 function ed(path){ return ' data-edit="' + esc(path) + '"'; }
 /* 行级定位键：页面据此在编辑态给每条加「隐藏」按钮，隐藏后写回源数据的 _hidden */
 function it(k){ return k ? ' data-item="' + esc(k) + '"' : ''; }
+/* 区块定位键：页面据此在编辑态给整栏加「隐藏本栏」按钮，写回 png_sections */
+function sec(k){ return ' data-section="' + esc(k) + '"'; }
 
 function header(){
   var m = D.meta, h = D.headline;
@@ -119,7 +121,7 @@ function header(){
 
 function summary(){
   var s = D.summary;
-  return '<div class="pad row" style="padding-top:28px;gap:38px">'
+  return '<div class="pad row"' + sec('summary') + ' style="padding-top:28px;gap:38px">'
     + '<div style="flex:1.45;border-left:3px solid var(--navy);padding-left:22px">'
     + '<div style="font:600 13px/1 -apple-system,sans-serif;color:var(--navy);letter-spacing:.1em">本周经营摘要</div>'
     + '<div' + ed('summary.text') + ' style="margin-top:13px;font-size:17px;line-height:1.78;color:var(--ink2);text-wrap:pretty">' + esc(s.text) + '</div></div>'
@@ -135,7 +137,7 @@ function summary(){
 }
 
 function primary(){
-  return '<div class="pad" style="padding-top:34px">'
+  return '<div class="pad"' + sec('primary') + ' style="padding-top:34px">'
     + '<div class="sp rule" style="align-items:baseline">'
     + '<div style="display:flex;align-items:baseline;gap:14px"><div class="h2">主要指标</div>'
     + '<div class="lbl">部门 GMV 与部门利润，对比 Q3 时间进度 ' + TP + '%</div></div>'
@@ -167,7 +169,7 @@ function primary(){
 function secondary(){
   var BAR = 154;
   var head = [['指标',180,'left'],['完成进度',180,'left'],['完成率',66,'right'],['对比时间进度',96,'right']];
-  return '<div class="pad" style="padding-top:32px">'
+  return '<div class="pad"' + sec('secondary') + ' style="padding-top:32px">'
     + '<div class="sp" style="align-items:baseline;border-bottom:1px solid var(--line3);padding-bottom:10px">'
     + '<div style="font:600 17px/1 -apple-system,sans-serif;color:#3B4453">其他业务指标</div>'
     + '<div class="cap">对比列为完成率与时间进度 ' + TP + '% 的差值　·　本月累计为周报快照差分近似值</div></div>'
@@ -202,7 +204,7 @@ function midBlock(){
   var hasHl = D.highlights && D.highlights.length;
   var hasCps = cps && cps.stats1 && cps.stats1.length;
   var left = hasHl
-    ? ('<div style="' + (hasCps ? 'width:412px' : 'flex:1') + '"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
+    ? ('<div' + sec('highlights') + ' style="' + (hasCps ? 'width:412px' : 'flex:1') + '"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
     + D.highlights.map(function(h,i){ return '<div class="cell" style="padding:16px 0">'
         + '<div class="sp" style="align-items:baseline"><div class="cap" style="letter-spacing:.08em">' + esc(h.kind) + '</div>'
         + '<div' + ed('highlights.' + i + '.tag') + ' style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
@@ -211,7 +213,7 @@ function midBlock(){
     + '</div></div>')
     : '';
   var right = hasCps
-    ? ('<div style="flex:1"><div class="sp rule" style="align-items:baseline"><div class="h2">CPS 业务速览</div>'
+    ? ('<div' + sec('cps') + ' style="flex:1"><div class="sp rule" style="align-items:baseline"><div class="h2">CPS 业务速览</div>'
     + '<div class="lbl">投流实收口径　·　' + esc(cps.range) + '</div></div>'
     + statRow(cps.stats1, true) + (cps.stats2 && cps.stats2.length ? statRow(cps.stats2, false) : '')
     + (cps.channels && cps.channels.length
@@ -231,7 +233,7 @@ function midBlock(){
 }
 
 function works(){
-  return '<div class="pad" style="padding-top:32px">'
+  return '<div class="pad"' + sec('works') + ' style="padding-top:32px">'
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">重点工作汇报</div>'
     + '<div class="lbl">本周进展与下周安排　·　共 ' + D.works.length + ' 项</div></div>'
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
@@ -251,7 +253,7 @@ function works(){
 
 /* ---- 本周关键变化：规则引擎抽出的达成/进展/偏差 ---- */
 function keyChanges(){
-  return '<div class="pad" style="padding-top:30px">'
+  return '<div class="pad"' + sec('keyChanges') + ' style="padding-top:30px">'
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关键变化</div>'
     + '<div class="lbl">共 ' + D.keyChanges.length + ' 条</div></div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 34px;padding-top:14px">'
@@ -263,7 +265,7 @@ function keyChanges(){
 
 /* ---- 下周重点工作：完整列表 ---- */
 function nextWeekWorks(){
-  return '<div class="pad" style="padding-top:30px">'
+  return '<div class="pad"' + sec('nextWeekItems') + ' style="padding-top:30px">'
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">下周重点工作</div>'
     + '<div class="lbl">共 ' + D.nextWeekItems.length + ' 项</div></div>'
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
@@ -278,7 +280,7 @@ function nextWeekWorks(){
 
 /* ---- 本周关注与风险 ---- */
 function attention(){
-  return '<div class="pad" style="padding-top:30px">'
+  return '<div class="pad"' + sec('attentionItems') + ' style="padding-top:30px">'
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关注与风险</div>'
     + '<div class="lbl">共 ' + D.attentionItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
@@ -292,7 +294,7 @@ function attention(){
 
 /* ---- 新增成果 ---- */
 function achievements(){
-  return '<div class="pad" style="padding-top:30px">'
+  return '<div class="pad"' + sec('achievementItems') + ' style="padding-top:30px">'
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">新增成果</div>'
     + '<div class="lbl">共 ' + D.achievementItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
@@ -305,7 +307,7 @@ function achievements(){
 
 function footer(){
   var m = D.meta;
-  return '<div style="margin:28px 56px 0;background:var(--bg2);padding:20px 26px;display:flex;gap:40px;font-size:13px;color:var(--muted);line-height:1.7">'
+  return '<div' + sec('nextFocus') + ' style="margin:28px 56px 0;background:var(--bg2);padding:20px 26px;display:flex;gap:40px;font-size:13px;color:var(--muted);line-height:1.7">'
     + '<div style="width:112px;flex:none;font-weight:600;color:var(--navy)">下周汇报重点</div><div' + ed('nextFocus') + ' style="flex:1">' + esc(D.nextFocus) + '</div></div>'
     + '<div class="sp cap" style="margin:20px 56px 0;padding:16px 0 34px;border-top:1px solid var(--line)">'
     + '<div>' + esc(m.footnoteLeft) + '</div><div' + ed('meta.footnoteRight') + '>' + esc(m.footnoteRight) + '</div></div>';

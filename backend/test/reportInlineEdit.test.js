@@ -132,3 +132,29 @@ test('区块顺序：本周关注与风险 在 下周重点工作 之前', () =>
   assert.ok(a > -1 && n > -1, '两个区块都应存在');
   assert.ok(a < n, '本周关注与风险应排在下周重点工作之前');
 });
+
+// ==================== 整栏隐藏 ====================
+
+test('每个栏目都带 data-section 锚点，可整栏隐藏', () => {
+  const html = renderTemplateStatic(content(), { reportId: 1 });
+  const secs = [...html.matchAll(/data-section="([^"]+)"/g)].map(m => m[1]);
+  ['summary', 'primary', 'secondary', 'works', 'nextWeekItems', 'attentionItems', 'achievementItems', 'keyChanges']
+    .forEach(k => assert.ok(secs.includes(k), `栏目 ${k} 应可整栏隐藏`));
+});
+
+test('隐藏「其他业务指标」整栏：标题与全部行一起消失，其他栏不受影响', () => {
+  const on = renderTemplateStatic(content(), { reportId: 1 });
+  assert.ok(on.includes('其他业务指标'), '默认应展示');
+
+  const off = renderTemplateStatic({ ...content(), png_sections: { secondary: false } }, { reportId: 1 });
+  assert.ok(!off.includes('其他业务指标'), '隐藏后整栏标题不得残留');
+  assert.ok(off.length < on.length, '产物应变短');
+  assert.ok(off.includes('重点工作汇报'), '其他栏目不受影响');
+  const d = buildReportData({ ...content(), png_sections: { secondary: false } }, { reportId: 1 });
+  assert.deepStrictEqual(d.secondary, [], '该栏数据应为空');
+});
+
+test('整栏隐藏按钮只属于页面编辑态，不进导出产物', () => {
+  const html = renderTemplateStatic(content(), { reportId: 1 });
+  assert.ok(!html.includes('__secbtn'), '导出 HTML 不得含整栏隐藏按钮');
+});
