@@ -87,6 +87,8 @@ function esc(s){ return String(s == null ? '' : s).replace(/[&<>]/g, function(m)
 /* 可编辑标记：页面从 iframe 外部按 data-edit 找到这些节点并开启就地编辑（不用内联脚本，避开 CSP）。
    值为数据契约里的路径，保存时原样写进 png_overrides。 */
 function ed(path){ return ' data-edit="' + esc(path) + '"'; }
+/* 行级定位键：页面据此在编辑态给每条加「隐藏」按钮，隐藏后写回源数据的 _hidden */
+function it(k){ return k ? ' data-item="' + esc(k) + '"' : ''; }
 
 function header(){
   var m = D.meta, h = D.headline;
@@ -235,7 +237,7 @@ function works(){
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
     + '<div style="width:238px">项目 / 负责人</div><div style="width:128px">当前阶段</div><div style="width:132px">当前进度</div>'
     + '<div style="flex:1">本周进展</div><div style="flex:1">下周安排</div></div>'
-    + D.works.map(function(w,i){ return '<div class="row cell" style="align-items:flex-start;padding:18px 0">'
+    + D.works.map(function(w,i){ return '<div class="row cell"' + it(w._key) + ' style="align-items:flex-start;padding:18px 0">'
         + '<div style="width:238px;padding-right:22px"><div' + ed('works.' + i + '.name') + ' style="font-weight:600;font-size:16px">' + esc(w.name) + '</div>'
         + '<div class="lbl" style="margin-top:5px">负责人 <span' + ed('works.' + i + '.owner') + '>' + esc(w.owner) + '</span></div></div>'
         + '<div style="width:128px"><span class="stage"' + ed('works.' + i + '.stage') + '>' + esc(w.stage) + '</span></div>'
@@ -253,7 +255,7 @@ function keyChanges(){
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关键变化</div>'
     + '<div class="lbl">共 ' + D.keyChanges.length + ' 条</div></div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 34px;padding-top:14px">'
-    + D.keyChanges.map(function(k,i){ return '<div style="display:flex;gap:10px;align-items:flex-start">'
+    + D.keyChanges.map(function(k,i){ return '<div' + it(k._key) + ' style="display:flex;gap:10px;align-items:flex-start">'
         + '<span style="width:5px;height:5px;border-radius:50%;background:' + c(k.tone) + ';margin-top:8px;flex:none"></span>'
         + '<span' + ed('keyChanges.' + i + '.text') + ' style="font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
     + '</div></div>';
@@ -266,7 +268,7 @@ function nextWeekWorks(){
     + '<div class="lbl">共 ' + D.nextWeekItems.length + ' 项</div></div>'
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
     + '<div style="width:280px">项目 / 负责人</div><div style="width:90px">进度</div><div style="flex:1">下周安排</div></div>'
-    + D.nextWeekItems.map(function(w,i){ return '<div class="row cell" style="align-items:flex-start;padding:13px 0">'
+    + D.nextWeekItems.map(function(w,i){ return '<div class="row cell"' + it(w._key) + ' style="align-items:flex-start;padding:13px 0">'
         + '<div style="width:280px;padding-right:22px"><div' + ed('nextWeekItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(w.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(w.owner) + (w.dept ? '　·　' + esc(w.dept) : '') + '</div></div>'
         + '<div style="width:90px;font-size:14px;color:var(--muted)">' + esc(w.progress) + '</div>'
@@ -280,7 +282,7 @@ function attention(){
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关注与风险</div>'
     + '<div class="lbl">共 ' + D.attentionItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
-    + D.attentionItems.map(function(a,i){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
+    + D.attentionItems.map(function(a,i){ return '<div class="cell row"' + it(a._key) + ' style="align-items:flex-start;padding:13px 0">'
         + '<div style="width:280px;padding-right:22px"><div' + ed('attentionItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + '</div></div>'
         + '<div style="width:96px"><span' + ed('attentionItems.' + i + '.tag') + ' style="font-size:12px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
@@ -294,7 +296,7 @@ function achievements(){
     + '<div class="sp rule" style="align-items:baseline"><div class="h2">新增成果</div>'
     + '<div class="lbl">共 ' + D.achievementItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
-    + D.achievementItems.map(function(a,i){ return '<div class="cell row" style="align-items:flex-start;padding:13px 0">'
+    + D.achievementItems.map(function(a,i){ return '<div class="cell row"' + it(a._key) + ' style="align-items:flex-start;padding:13px 0">'
         + '<div style="width:280px;padding-right:22px"><div' + ed('achievementItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + (a.type ? '　·　' + esc(a.type) : '') + '</div></div>'
         + '<div' + ed('achievementItems.' + i + '.desc') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
@@ -320,8 +322,8 @@ var MODULES = [
   [midBlock, function(){ return has(D.highlights) || (D.cps && has(D.cps.stats1)); }],
   [keyChanges, function(){ return has(D.keyChanges); }],
   [works,    function(){ return has(D.works); }],
-  [nextWeekWorks, function(){ return has(D.nextWeekItems); }],
   [attention, function(){ return has(D.attentionItems); }],
+  [nextWeekWorks, function(){ return has(D.nextWeekItems); }],
   [achievements, function(){ return has(D.achievementItems); }],
   [footer,   function(){ return true; }]
 ];

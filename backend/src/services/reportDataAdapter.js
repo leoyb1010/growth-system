@@ -150,6 +150,15 @@ function channelAbbr(name) {
   return letters || s.slice(0, 4);
 }
 
+
+/**
+ * 源条目定位键：把渲染行映射回 content_json 里的源数组元素，用于「隐藏这一条」。
+ * 优先用业务 id（稳定，重排也不错位）；无 id 的（如 key_changes）退化为下标。
+ */
+function srcKey(list, item, index) {
+  return item && item.id != null ? `${list}#${item.id}` : `${list}@${index}`;
+}
+
 // ---------- 主转换 ----------
 /**
  * @param {object} content  周报 content_json（原样，不修改）
@@ -421,7 +430,8 @@ function buildReportData(content, opts = {}) {
   // 全量展示本周有进展的项目，不再截断（此前固定 4 条会把真实项目挡在报告外）
   const works = scored
     .sort((a, b) => a.i - b.i)
-    .map(({ p }) => ({
+    .map(({ p, i }) => ({
+      _key: srcKey('project_progress', p, i),
       name: oneLine(p.name, 22),
       stage: p.status || '进行中',
       owner: p.owner_name || DASH,
@@ -431,7 +441,8 @@ function buildReportData(content, opts = {}) {
     }));
 
   // ===== 下周重点工作（完整列表，此前整块缺失）=====
-  const nextWeekItems = nextList.map(p => ({
+  const nextWeekItems = nextList.map((p, i) => ({
+    _key: srcKey('next_week_key_work', p, i),
     name: oneLine(p.name, 26),
     owner: p.owner_name || DASH,
     dept: p.dept_name || '',
@@ -442,7 +453,8 @@ function buildReportData(content, opts = {}) {
   // ===== 本周关注（需要决策/风险/临期）=====
   const attentionItems = (Array.isArray(c.week_attention) ? c.week_attention : [])
     .filter(p => !p._hidden)
-    .map(p => ({
+    .map((p, i) => ({
+      _key: srcKey('week_attention', p, i),
       name: oneLine(p.name, 26),
       owner: p.owner_name || DASH,
       status: p.status || '',
@@ -454,13 +466,14 @@ function buildReportData(content, opts = {}) {
   // ===== 风险与预警 =====
   const rw = c.risk_and_warnings || {};
   const riskItems = []
-    .concat((rw.risk_projects || []).map(p => ({ name: oneLine(p.name, 26), owner: p.owner_name || DASH, tag: '风险', tone: 'behind', desc: oneLine(p.risk_desc || p.next_action, 70) })))
-    .concat((rw.severe_warnings || []).map(p => ({ name: oneLine(p.indicator || p.name, 26), owner: p.dept_name || DASH, tag: '严重预警', tone: 'behind', desc: oneLine(p.text || p.desc, 70) })));
+    .concat((rw.risk_projects || []).filter(p => !p._hidden).map((p, i) => ({ _key: srcKey('risk_and_warnings.risk_projects', p, i), name: oneLine(p.name, 26), owner: p.owner_name || DASH, tag: '风险', tone: 'behind', desc: oneLine(p.risk_desc || p.next_action, 70) })))
+    .concat((rw.severe_warnings || []).filter(p => !p._hidden).map((p, i) => ({ _key: srcKey('risk_and_warnings.severe_warnings', p, i), name: oneLine(p.indicator || p.name, 26), owner: p.dept_name || DASH, tag: '严重预警', tone: 'behind', desc: oneLine(p.text || p.desc, 70) })));
 
   // ===== 新增成果 =====
   const achievementItems = (Array.isArray(c.new_achievements) ? c.new_achievements : [])
     .filter(a => !a._hidden)
-    .map(a => ({
+    .map((a, i) => ({
+      _key: srcKey('new_achievements', a, i),
       name: oneLine(a.project_name || a.name, 26),
       owner: a.owner_name || DASH,
       type: a.achievement_type || '',
@@ -469,10 +482,14 @@ function buildReportData(content, opts = {}) {
 
   // ===== 关键变化 =====
   const CHANGE_TONE = { achieved: 'ahead', progress: 'near', deviation: 'behind' };
-  const keyChanges = (Array.isArray(c.key_changes) ? c.key_changes : []).map(k => ({
-    tone: CHANGE_TONE[k.type] || 'muted',
-    text: oneLine(k.text, 90),
-  }));
+  const keyChanges = (Array.isArray(c.key_changes) ? c.key_changes : [])
+    .map((k, i) => ({ ...k, _idx: i }))
+    .filter(k => !k._hidden)
+    .map(k => ({
+      _key: srcKey('key_changes', k, k._idx),
+      tone: CHANGE_TONE[k.type] || 'muted',
+      text: oneLine(k.text, 90),
+    }));
 
   // ===== nextFocus =====
   const focusItems = nextList.slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);

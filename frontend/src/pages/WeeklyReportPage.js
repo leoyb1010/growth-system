@@ -121,6 +121,7 @@ function WeeklyReportPage() {
   const [previewKey, setPreviewKey] = useState(0);      // 保存后 +1 触发预览重取
   const [inlineEditing, setInlineEditing] = useState(false);  // 就地编辑开关
   const [inlineDraft, setInlineDraft] = useState({});          // 就地编辑收集的改动(路径 → 文案)
+  const [hiddenDraft, setHiddenDraft] = useState({});          // 隐藏改动(源条目定位键 → 是否隐藏)
   const [renderedData, setRenderedData] = useState(null); // 当前生效的渲染数据（供编辑面板回显）
   const [editorOpen, setEditorOpen] = useState(false);
 
@@ -280,13 +281,19 @@ function WeeklyReportPage() {
     setInlineDraft(prev => (prev[path] === text ? prev : { ...prev, [path]: text }));
   }, []);
 
-  const startInlineEdit = () => { setInlineDraft({}); setInlineEditing(true); };
-  const cancelInlineEdit = () => { setInlineDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1); };
+  // 隐藏/恢复某一条：定位键形如 project_progress#12 或 key_changes@3
+  const handleInlineHide = useCallback((key, hidden) => {
+    setHiddenDraft(prev => ({ ...prev, [key]: hidden }));
+  }, []);
+
+  const startInlineEdit = () => { setInlineDraft({}); setHiddenDraft({}); setInlineEditing(true); };
+  const cancelInlineEdit = () => { setInlineDraft({}); setHiddenDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1); };
 
   const saveInlineEdit = async () => {
     if (!currentReport?.id) return;
     const paths = Object.keys(inlineDraft);
-    if (!paths.length) { setInlineEditing(false); message.info('没有改动'); return; }
+    const hideKeys = Object.keys(hiddenDraft);
+    if (!paths.length && !hideKeys.length) { setInlineEditing(false); message.info('没有改动'); return; }
     setSaving(true);
     try {
       const base = currentReport.content || currentReport;
@@ -302,12 +309,38 @@ function WeeklyReportPage() {
           cur = cur[k];
         });
       });
+      // 隐藏：写回源数组元素的 _hidden（沿用系统原有约定，导出与预览都会跳过）
       const nextContent = { ...base, png_overrides: ov };
+      hideKeys.forEach(key => {
+        const m = key.match(/^([\w.]+)([#@])(.+)$/);
+        if (!m) return;
+        const [, listPath, kind, ref] = m;
+        // 支持 risk_and_warnings.risk_projects 这类嵌套路径
+        const segs = listPath.split('.');
+        let parent = nextContent;
+        for (let i = 0; i < segs.length - 1; i++) {
+          parent[segs[i]] = Array.isArray(parent[segs[i]]) ? [...parent[segs[i]]] : { ...(parent[segs[i]] || {}) };
+          parent = parent[segs[i]];
+        }
+        const last = segs[segs.length - 1];
+        const list = parent[last];
+        if (!Array.isArray(list)) return;
+        const copy = list.map(x => ({ ...x }));
+        const idx = kind === '#'
+          ? copy.findIndex(x => String(x.id) === String(ref))
+          : Number(ref);
+        if (idx >= 0 && copy[idx]) copy[idx]._hidden = hiddenDraft[key];
+        parent[last] = copy;
+      });
       const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent });
       if (res.code === 0) {
-        message.success(`已保存 ${paths.length} 处修改，导出 PNG 同步生效`);
+        const parts = [];
+        if (paths.length) parts.push(`${paths.length} 处文案`);
+        if (hideKeys.length) parts.push(`${hideKeys.length} 处显隐`);
+        message.success(`已保存 ${parts.join(' + ')}，导出 PNG 同步生效`);
         setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
         setInlineDraft({});
+        setHiddenDraft({});
         setInlineEditing(false);
         setPreviewKey(k => k + 1);
       } else {
@@ -1762,7 +1795,7 @@ td.text-cell { white-space: pre-wrap; }
           ),
           isAdmin && inlineEditing && (
             <Button key="save" type="primary" icon={<SaveOutlined />} onClick={saveInlineEdit} loading={saving}>
-              保存{Object.keys(inlineDraft).length ? `（${Object.keys(inlineDraft).length} 处）` : ''}
+              保存{(Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length) ? `（${Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length} 处）` : ''}
             </Button>
           ),
           isAdmin && inlineEditing && (
@@ -1786,7 +1819,7 @@ td.text-cell { white-space: pre-wrap; }
               <div className="content-resolve" style={{ background: '#F5F7FB', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
                 {inlineEditing && (
                   <div style={{ marginBottom: 14, padding: '10px 16px', background: '#EEF2FF', border: '1px solid #C7D2FE', borderRadius: 8, fontSize: 13, color: '#3730A3' }}>
-                    编辑中：直接点报告里带虚线框的文字即可修改，改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
+                    编辑中：点带虚线框的文字可直接修改；鼠标移到某一条上会出现「隐藏」按钮，可把该条从导出图里去掉。改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
                   </div>
                 )}
                 <WeeklyReportCanvas
@@ -1795,6 +1828,7 @@ td.text-cell { white-space: pre-wrap; }
                   editing={inlineEditing}
                   onLoaded={setRenderedData}
                   onEdit={handleInlineEdit}
+                  onHide={handleInlineHide}
                 />
               </div>
             ) : (

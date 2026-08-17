@@ -14,7 +14,7 @@ import { api } from '../hooks/useAuth';
  *
  * 用 iframe 承载是为了让模板的内联样式与主站 antd 样式完全隔离，避免版式被污染。
  */
-function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoaded, onEdit, scale = 'fit' }) {
+function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoaded, onEdit, onHide, scale = 'fit' }) {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
@@ -24,6 +24,8 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
   const wrapRef = useRef(null);
   const onEditRef = useRef(onEdit);
   onEditRef.current = onEdit;
+  const onHideRef = useRef(onHide);
+  onHideRef.current = onHide;
 
   useEffect(() => {
     if (!reportId) { setHtml(''); return; }
@@ -81,6 +83,14 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
         [data-edit]{ outline:1px dashed rgba(59,90,251,.45); outline-offset:2px; border-radius:3px; cursor:text; transition:background .15s }
         [data-edit]:hover{ background:rgba(59,90,251,.07) }
         [data-edit]:focus{ outline:2px solid #3B5AFB; background:#fff; }
+        [data-item]{ position:relative }
+        [data-item]:hover{ background:rgba(59,90,251,.04) }
+        .__hidebtn{ position:absolute; right:-2px; top:6px; z-index:9;
+          font:600 12px/1 -apple-system,sans-serif; color:#B42318; background:#FEF3F2;
+          border:1px solid #FDA29B; border-radius:5px; padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
+        [data-item]:hover .__hidebtn{ opacity:1 }
+        [data-item].__hidden{ opacity:.38 }
+        [data-item].__hidden .__hidebtn{ opacity:1; color:#175CD3; background:#EFF8FF; border-color:#B2DDFF }
       `;
       doc.head.appendChild(st);
     }
@@ -88,6 +98,18 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
     doc.querySelectorAll('[data-edit]').forEach(el => {
       el.contentEditable = editing ? 'true' : 'false';
       if (editing) el.setAttribute('spellcheck', 'false');
+    });
+
+    // 每个条目挂一个「隐藏」按钮（仅编辑态可见，不会进导出图——导出走服务端渲染，没有这些按钮）
+    doc.querySelectorAll('[data-item]').forEach(row => {
+      const existing = row.querySelector(':scope > .__hidebtn');
+      if (!editing) { if (existing) existing.remove(); row.classList.remove('__hidden'); return; }
+      if (existing) return;
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = '__hidebtn';
+      btn.textContent = '隐藏';
+      row.appendChild(btn);
     });
   }, [editing]);
 
@@ -113,6 +135,22 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
       if (el && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
     }, true);
     doc.body.addEventListener('input', syncHeight, true);
+
+    // 「隐藏 / 恢复」这一条：只切换视觉与标记，真正写回在保存时统一提交
+    doc.body.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('.__hidebtn');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const row = btn.closest('[data-item]');
+      if (!row) return;
+      const key = row.getAttribute('data-item');
+      const nowHidden = !row.classList.contains('__hidden');
+      row.classList.toggle('__hidden', nowHidden);
+      btn.textContent = nowHidden ? '恢复显示' : '隐藏';
+      if (onHideRef.current) onHideRef.current(key, nowHidden);
+      syncHeight();
+    }, true);
   }, [syncHeight]);
 
   const handleLoad = () => {

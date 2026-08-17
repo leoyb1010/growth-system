@@ -80,3 +80,55 @@ test('改写后的文案会出现在最终产物里（预览与 PNG 同源）', 
     { ...content(), png_overrides: { summary: { text: '改写后的摘要' } } }, { reportId: 1 });
   assert.ok(html.includes('改写后的摘要'));
 });
+
+// ==================== 单条隐藏 & 区块顺序 ====================
+
+test('每个可隐藏条目都带 data-item 定位键，覆盖五个列表区块', () => {
+  const html = renderTemplateStatic(content(), { reportId: 1 });
+  const keys = [...html.matchAll(/data-item="([^"]+)"/g)].map(m => m[1]);
+  ['project_progress', 'next_week_key_work', 'week_attention', 'new_achievements', 'key_changes']
+    .forEach(list => assert.ok(keys.some(k => k.startsWith(list)), `${list} 应可逐条隐藏`));
+});
+
+test('定位键优先用业务 id，无 id 才退化为下标（避免重排后隐藏错条）', () => {
+  const html = renderTemplateStatic(content(), { reportId: 1 });
+  const keys = [...html.matchAll(/data-item="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(keys.some(k => /^project_progress#\d+$/.test(k)), '有 id 的应用 # 形式');
+  assert.ok(keys.some(k => /^key_changes@\d+$/.test(k)), '无 id 的用 @ 下标形式');
+});
+
+test('源条目标记 _hidden 后，该条不再进入报告与导出产物', () => {
+  const base = buildReportData(content(), { reportId: 1 });
+  const c = JSON.parse(JSON.stringify(content()));
+  const hiddenName = base.works[0].name;
+  c.project_progress[0]._hidden = true;
+  c.next_week_key_work[0]._hidden = true;
+  c.week_attention[0]._hidden = true;
+  c.new_achievements[0]._hidden = true;
+  c.key_changes[0]._hidden = true;
+
+  const d = buildReportData(c, { reportId: 1 });
+  assert.strictEqual(d.works.length, base.works.length - 1);
+  assert.strictEqual(d.nextWeekItems.length, base.nextWeekItems.length - 1);
+  assert.strictEqual(d.attentionItems.length, base.attentionItems.length - 1);
+  assert.strictEqual(d.achievementItems.length, base.achievementItems.length - 1);
+  assert.strictEqual(d.keyChanges.length, base.keyChanges.length - 1);
+  assert.ok(!d.works.some(w => w.name === hiddenName), '被隐藏的条目不得出现');
+
+  const html = renderTemplateStatic(c, { reportId: 1 });
+  assert.ok(!html.includes(hiddenName), '导出产物同样不得包含被隐藏条目');
+});
+
+test('隐藏按钮只属于页面编辑态，绝不进导出产物', () => {
+  const html = renderTemplateStatic(content(), { reportId: 1 });
+  assert.ok(!html.includes('__hidebtn'), '导出 HTML 不得含隐藏按钮');
+  assert.ok(!html.includes('contenteditable'), '导出 HTML 不得带可编辑属性');
+});
+
+test('区块顺序：本周关注与风险 在 下周重点工作 之前', () => {
+  const html = renderTemplateStatic(content(), { reportId: 1 });
+  const a = html.indexOf('本周关注与风险');
+  const n = html.indexOf('下周重点工作');
+  assert.ok(a > -1 && n > -1, '两个区块都应存在');
+  assert.ok(a < n, '本周关注与风险应排在下周重点工作之前');
+});
