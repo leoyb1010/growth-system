@@ -201,3 +201,147 @@
   .ticker-track { animation: none; }
   .heartbeat-ok { animation: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   指标带 · 设计方案 §4.1-2
+   六格一行，发丝线分格；窄屏按 3 / 2 列退化，不横向滚动。
+   ══════════════════════════════════════════════════════════════ */
+.metric-band {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.mb-cell {
+  min-width: 0;                 /* 关键：不给 0 的话等宽数字会把格子撑破，整页出横向滚动 */
+  overflow: hidden;
+  padding: 12px 13px 13px;
+  border-left: 1px solid var(--line);
+}
+.mb-cell:first-child { border-left: 0; }
+
+.mb-head {
+  display: flex; align-items: baseline; gap: 6px;
+  white-space: nowrap; min-width: 0;
+}
+.mb-label {
+  font-size: 12.5px; color: var(--dim);
+  overflow: hidden; text-overflow: ellipsis;
+}
+.mb-delta { font-family: var(--font-mono); font-size: 11.5px; flex: 0 0 auto; }
+.mb-delta-up   { color: var(--up); }
+.mb-delta-down { color: var(--down); }
+.mb-delta-flat { color: var(--faint); }
+
+.mb-value-row {
+  display: flex; align-items: baseline; gap: 4px;
+  margin-top: 5px; white-space: nowrap; min-width: 0;
+}
+.mb-value {
+  font-family: var(--font-mono);
+  font-size: clamp(22px, 2vw, 29px);
+  font-weight: 500; line-height: 1.1;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.mb-unit    { font-size: 12px; color: var(--faint); flex: 0 0 auto; }
+.mb-partial { font-size: 11px; color: var(--faint); flex: 0 0 auto; margin-left: 2px; }
+
+.mb-spark { margin-top: 7px; width: 100%; }
+
+.mb-rate { display: flex; align-items: center; gap: 7px; margin-top: 6px; }
+.mb-rate-track {
+  position: relative; flex: 1 1 auto; min-width: 0;
+  height: 4px; background: var(--sunk);
+}
+.mb-rate-track i { display: block; height: 100%; }
+/* 时间进度刻度 */
+.mb-rate-track b {
+  position: absolute; top: -3px; bottom: -3px; width: 1px;
+  background: var(--ink); opacity: .55;
+}
+.mb-rate-txt {
+  flex: 0 0 auto; font-family: var(--font-mono);
+  font-size: 11.5px; color: var(--dim); white-space: nowrap;
+}
+.mb-hint {
+  margin-top: 5px; font-size: 11.5px; color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+@media (max-width: 1320px) {
+  .metric-band { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mb-cell:nth-child(3n + 1) { border-left: 0; }
+  .mb-cell:nth-child(n + 4)  { border-top: 1px solid var(--line); }
+}
+@media (max-width: 720px) {
+  .metric-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mb-cell:nth-child(3n + 1) { border-left: 1px solid var(--line); }
+  .mb-cell:nth-child(2n + 1) { border-left: 0; }
+  .mb-cell:nth-child(n + 3)  { border-top: 1px solid var(--line); }
+}
+
+/* 区块小标题：发丝线上方的一行标签，替代原来的卡片标题 */
+.section-title {
+  font-size: 15px; font-weight: 600; color: var(--ink);
+  margin: 16px 0 8px;
+}
+.section-title-sub {
+  font-size: 12px; font-weight: 400; color: var(--faint); margin-left: 8px;
+}
+/* 无走势数据时的等高留白：不画基线，避免被读成「走势持平」 */
+.mb-spark-empty { height: 30px; }
+
+/* ══════════════════════════════════════════════════════════════
+   经营预测速览 · 设计方案 §4.1-3
+   半环（达成概率）+ 子弹图（实际/预测/目标同轨）
+   ══════════════════════════════════════════════════════════════ */
+.forecast-glance {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.fg-cell { min-width: 0; padding: 13px 15px 15px; border-left: 1px solid var(--line); }
+.fg-cell:first-child { border-left: 0; }
+
+.fg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fg-name { font-size: 15px; font-weight: 600; color: var(--ink); }
+.fg-conf { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+
+.fg-body { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+/* 图形可收缩，数字不被挤换行（方案 §5-2） */
+.fg-bullet { flex: 1 1 auto; min-width: 0; }
+
+.fg-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 14px;
+  margin-top: 7px; font-size: 11.5px; color: var(--dim);
+  white-space: nowrap;
+}
+.fg-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: -1px; }
+.fg-k-actual   { background: var(--ink); }
+.fg-k-forecast { background: var(--upWash); border: 1px solid var(--upSoft); }
+.fg-k-target   { background: var(--ink); width: 2px !important; height: 11px !important; }
+.fg-unit { color: var(--faint); }
+
+.fg-gap { margin-top: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.fg-short   { color: var(--down); font-weight: 600; }
+.fg-surplus { color: var(--up);   font-weight: 600; }
+
+@media (max-width: 900px) {
+  .forecast-glance { grid-template-columns: minmax(0, 1fr); }
+  .fg-cell { border-left: 0; }
+  .fg-cell + .fg-cell { border-top: 1px solid var(--line); }
+  .fg-body { flex-wrap: wrap; }
+}
+
+/* 告警条：左 3px 语义色 + 淡底，无圆角无阴影无渐变 */
+.alert-strip {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 14px; padding: 10px 14px;
+  background: var(--downWash);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--down);
+}
+.alert-strip-txt { flex: 1 1 auto; min-width: 0; font-size: 13.5px; color: var(--ink); }

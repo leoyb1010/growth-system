@@ -23,11 +23,27 @@ import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import ForecastGlance from '../components/ui/ForecastGlance';
 import StatusButton from '../components/ui/motion/StatusButton';
 import { resolveChartColors } from '../theme/chartColor';
+import MetricBand from '../components/ui/MetricBand';
+import { progressTokenName } from '../theme/tokens';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('quarter');
+
+  const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+  // ===== 指标带走势（设计方案 §4.1-2）=====
+  // 历史值由后端回放 audit_logs 得出，与经营预测同源；走势末点必然等于卡片当前值。
+  const [trend, setTrend] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.get(`/dashboard/trend?weeks=8&mode=${viewMode}`)
+      .then((res) => { if (alive && res?.code === 0) setTrend(res.data); })
+      .catch(() => { /* 取不到就不画走势线，不用假数据顶替 */ });
+    return () => { alive = false; };
+  }, [viewMode]);
+
   const [staleProjects, setStaleProjects] = useState([]);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [aiDigest, setAiDigest] = useState(null);
@@ -157,6 +173,61 @@ function DashboardPage() {
   // KPI 指标行 — 分主次两层
   const timeProgress = data.time_progress || 0;
   // 主指标：部门级 GMV + 利润
+  // 节奏差 = 完成率 − 时间进度，单位「个点」；正=快于进度
+  const paceGap = data.kpi_cards?.total_gmv_rate != null
+    ? Math.round((Number(data.kpi_cards.total_gmv_rate) - timeProgress) * 10) / 10
+    : null;
+  const staleCount = (data.week_focus || []).find((f) => f.type === 'stale')?.count ?? null;
+
+  const lastDelta = (arr) => (Array.isArray(arr) && arr.length >= 2
+    ? Math.round((arr[arr.length - 1] - arr[arr.length - 2]) * 10) / 10
+    : null);
+
+  const bandItems = [
+    {
+      key: 'gmv', label: '部门 GMV',
+      value: data.kpi_cards?.total_gmv_actual, unit: '万元',
+      delta: lastDelta(trend?.gmv), deltaUnit: '万',
+      series: trend?.gmv, partial: !!trend?.partial_last,
+      rate: data.kpi_cards?.total_gmv_rate, timeProgress,
+      tone: progressTokenName(data.kpi_cards?.total_gmv_rate),
+      hint: `目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万`,
+    },
+    {
+      key: 'profit', label: '部门利润',
+      value: data.kpi_cards?.total_profit_actual, unit: '万元',
+      delta: lastDelta(trend?.profit), deltaUnit: '万',
+      series: trend?.profit, partial: !!trend?.partial_last,
+      rate: data.kpi_cards?.total_profit_rate, timeProgress,
+      tone: progressTokenName(data.kpi_cards?.total_profit_rate),
+      hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万`,
+    },
+    {
+      key: 'pace', label: 'GMV 节奏差',
+      value: paceGap, unit: '个点',
+      tone: paceGap == null ? 'graphite' : paceGap >= 0 ? 'up' : paceGap >= -5 ? 'downSoft' : 'down',
+      hint: paceGap == null ? '—' : paceGap >= 0 ? '快于时间进度' : '慢于时间进度',
+    },
+    {
+      key: 'risk', label: '风险项目',
+      value: data.kpi_cards?.risk_project_count ?? 0, unit: '个',
+      tone: (data.kpi_cards?.risk_project_count || 0) > 0 ? 'down' : 'graphite',
+      hint: (data.kpi_cards?.risk_project_count || 0) > 0 ? '需要本周处置' : '当前无风险项',
+    },
+    {
+      key: 'due', label: '本周到期',
+      value: data.kpi_cards?.due_this_week_count ?? 0, unit: '个',
+      tone: (data.kpi_cards?.due_this_week_count || 0) > 0 ? 'downSoft' : 'graphite',
+      hint: '7 日内到期的重点工作',
+    },
+    {
+      key: 'stale', label: '超 3 天未更新',
+      value: staleCount ?? 0, unit: '个',
+      tone: (staleCount || 0) > 0 ? 'downSoft' : 'graphite',
+      hint: (staleCount || 0) > 0 ? '进度已断更' : '推进记录完整',
+    },
+  ];
+
   const primaryKpiCards = [
     {
       title: '部门 GMV', value: `${data.kpi_cards?.total_gmv_rate || 0}%`, suffix: '完成率',
@@ -173,7 +244,6 @@ function DashboardPage() {
   ];
   // 次指标：重点业务指标（CPS / 学习会员 / 私域），替代原「各组指标」
   const bizIconColor = { cps: 'var(--graphite)', study_member: 'var(--graphite)', private: 'var(--graphite)' };
-  const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
   const secondaryKpiCards = (data.kpi_cards?.business_cards || []).map((b) => {
     const isRef = b.reference || b.rate == null; // 参考指标(学习会员)：不背目标，展示实际值而非完成率
     const unit = b.unit || '万元';
@@ -187,6 +257,23 @@ function DashboardPage() {
       status: b.status || 'error',
       icon: <FundOutlined style={{ fontSize: 18, color: bizIconColor[b.key] || 'var(--graphite)' }} />,
       isSecondary: true,
+    };
+  });
+
+  // 重点业务指标也走指标带。参考指标（学习会员）不背目标，只给实际值不给完成率，
+  // 免得画出一条并不承诺的完成率条。
+  const secondaryBandItems = (data.kpi_cards?.business_cards || []).map((b) => {
+    const isRef = b.reference || b.rate == null;
+    const unit = b.unit || '万元';
+    return {
+      key: b.key || b.title,
+      label: b.title,
+      value: b.actual,
+      unit,
+      rate: isRef ? null : b.rate,
+      timeProgress,
+      tone: isRef ? 'graphite' : progressTokenName(b.rate),
+      hint: isRef ? `参考口径 · 目标 ${fmt(b.target)} ${unit}` : `目标 ${fmt(b.target)} ${unit}`,
     };
   });
 
@@ -268,7 +355,7 @@ function DashboardPage() {
     const items = (aiDigest?.items || []).slice(0, 4);
     if (!aiDigest?.enabled) return null;
     return (
-      <Card className="surface-card" styles={{ body: { padding: '10px 14px' } }} style={{ marginBottom: 16, border: '1px solid var(--upWash)', background: 'linear-gradient(180deg,var(--upWash) 0%,var(--panel) 100%)' }}>
+      <Card className="surface-card" styles={{ body: { padding: '10px 14px' } }} style={{ marginBottom: 16, border: '1px solid var(--upWash)', background: 'var(--upWash)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: items.length ? 8 : 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <RobotOutlined style={{ color: 'var(--up)' }} />
@@ -507,69 +594,14 @@ function DashboardPage() {
 
       {renderAiDigestCompact('AI 经营提醒')}
 
-      {/* ===== 区块1：主要指标（部门级 GMV + 利润） ===== */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 12 }}>
-        {primaryKpiCards.map((card, idx) => {
-          const cardColor = card.status === 'success' ? 'var(--up)' : card.status === 'warning' ? 'var(--downSoft)' : 'var(--down)';
-          return (
-            <Col xs={24} sm={12} key={idx}>
-              <Card className="surface-card hover-lift sheen-card" styles={{ body: { padding: 26 } }} style={{ '--stagger-index': idx, position: 'relative', overflow: 'hidden' }}>
-                <div style={{
-                  position: 'absolute',
-                  right: -12,
-                  bottom: -34,
-                  fontSize: 132,
-                  fontWeight: 900,
-                  color: `${cardColor}0D`,
-                  lineHeight: 1,
-                  pointerEvents: 'none',
-                }}>
-                  {Math.round(parseFloat(card.value) || 0)}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 18, position: 'relative' }}>
-                  <div>
-                    <div className="metric-label" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)' }}>{card.title}</div>
-                    <div className="subtle-text" style={{ fontSize: 12, marginTop: 2 }}>核心目标 · {modeLabel}</div>
-                  </div>
-                  <div style={{ width: 42, height: 42, borderRadius: 0, background: `${cardColor}14`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {card.icon}
-                  </div>
-                </div>
-                <KpiValue value={parseFloat(card.value)} loaded={dataLoaded} suffix={card.suffix} />
-                <Progress percent={Math.min(parseFloat(card.value), 100)} strokeColor={cardColor} trailColor="var(--sunk)" showInfo={false} size={[undefined, 6]} style={{ marginBottom: 10 }} />
-                <div className="subtle-text" style={{ fontSize: 12, position: 'relative' }}>{card.hint}</div>
-              </Card>
-            </Col>
-          );
-        })}
-      </Row>
+      {/* ===== 指标带（设计方案 §4.1-2）：六格，走势线独立整宽一行 ===== */}
+      <MetricBand items={bandItems} />
 
-      {/* ===== 区块1.5：重点业务指标（次要） ===== */}
+      {/* ===== 重点业务指标：CPS / 学习会员等，各自独立口径，不并入部门总计 ===== */}
       {secondaryKpiCards.length > 0 && (
         <>
-          <div style={{ fontSize: 13, color: 'var(--dim)', fontWeight: 600, marginBottom: 8, marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <FlagOutlined style={{ fontSize: 14, color: 'var(--graphite)' }} /> 重点业务指标
-          </div>
-          <Row gutter={[12, 12]} style={{ marginBottom: 24 }}>
-            {secondaryKpiCards.map((card, idx) => (
-              <Col xs={24} sm={12} xl={8} key={idx}>
-                <Card className="surface-card-secondary hover-lift" styles={{ body: { padding: 16 } }} style={{ '--stagger-index': idx + 2 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                    <div className="metric-label" style={{ fontSize: 12 }}>{card.title}</div>
-                    <div style={{ width: 30, height: 30, borderRadius: 0, background: 'var(--sunk)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {card.icon}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 6 }}>
-                    <span className="metric-value count-up-value" style={{ fontSize: 24 }}>{card.value}</span>
-                    <span className="subtle-text" style={{ fontSize: 12 }}>{card.suffix}</span>
-                  </div>
-                  <Progress percent={Math.min(parseFloat(card.value), 100)} strokeColor={card.status === 'success' ? 'var(--up)' : card.status === 'warning' ? 'var(--downSoft)' : 'var(--down)'} trailColor="var(--sunk)" showInfo={false} size={[undefined, 5]} style={{ marginBottom: 6 }} />
-                  <div className="subtle-text" style={{ fontSize: 11 }}>{card.hint}</div>
-                </Card>
-              </Col>
-            ))}
-          </Row>
+          <div className="section-title">重点业务指标</div>
+          <MetricBand items={secondaryBandItems} />
         </>
       )}
 
@@ -587,46 +619,19 @@ function DashboardPage() {
       )}
 
       {/* ===== 优先级1：今日风险 ===== */}
-      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--up)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <AlertOutlined style={{ fontSize: 16 }} /> 今日风险
-      </div>
+      <div className="section-title">今日风险</div>
 
       {riskCount > 0 && (
-        <div style={{
-          marginBottom: 16,
-          padding: '14px 20px',
-          background: 'linear-gradient(135deg, var(--upWash) 0%, var(--upWash) 100%)',
-          border: '1px solid var(--upSoft)',
-          borderLeft: '4px solid var(--up)',
-          borderRadius: 0,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-        }}>
-          <div style={{
-            width: 36, height: 36, borderRadius: 0,
-            background: 'rgba(220, 38, 38, 0.1)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            flexShrink: 0, position: 'relative',
-          }}>
-            <AlertOutlined style={{ fontSize: 18, color: 'var(--up)' }} />
-            <span className="pulse-dot" style={{ position: 'absolute', top: -2, right: -2 }} />
-          </div>
-          <div style={{ flex: 1 }}>
-            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--up)' }}>
-              当前有 {riskCount} 个风险项目需要关注
-            </span>
-          </div>
-          <Button type="primary" danger size="small" onClick={() => navigate('/projects')}>
-            查看详情 →
-          </Button>
+        <div className="alert-strip">
+          <span className="alert-strip-txt">当前有 {riskCount} 个风险项目需要关注</span>
+          <Button type="link" size="small" onClick={() => navigate('/projects')}>查看详情 →</Button>
         </div>
       )}
 
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col xs={24}>
           <PanelCard
-            title={<span><AlertOutlined style={{ color: 'var(--up)', marginRight: 8 }} />今日风险与提醒</span>}
+            title="今日风险与提醒"
             subtitle="到期、风险、偏差、待更新"
             extra={<Button type="link" size="small" onClick={openTodayDrawer}>查看详情 →</Button>}
           >

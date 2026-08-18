@@ -162,12 +162,12 @@ function KpiPage() {
 
   // 指标卡片颜色
   const indicatorColors = {
-    'GMV': { color: 'var(--up)', gradient: 'linear-gradient(135deg, var(--up) 0%, var(--upSoft) 100%)', icon: <FundOutlined /> },
-    '净利润': { color: 'var(--graphite)', gradient: 'linear-gradient(135deg, var(--graphite) 0%, var(--graphite) 100%)', icon: <DollarOutlined /> },
-    '新客数': { color: 'var(--graphite)', gradient: 'linear-gradient(135deg, var(--graphite) 0%, var(--graphite) 100%)', icon: <TeamOutlined /> },
-    '客单价': { color: 'var(--graphite)', gradient: 'linear-gradient(135deg, var(--graphite) 0%, var(--graphite) 100%)', icon: <RiseOutlined /> },
+    'GMV': { color: 'var(--up)', gradient: 'var(--up)', icon: <FundOutlined /> },
+    '净利润': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <DollarOutlined /> },
+    '新客数': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <TeamOutlined /> },
+    '客单价': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <RiseOutlined /> },
   };
-  const defaultColor = { color: 'var(--downSoft)', gradient: 'linear-gradient(135deg, var(--downSoft) 0%, var(--downSoft) 100%)', icon: <FundOutlined /> };
+  const defaultColor = { color: 'var(--downSoft)', gradient: 'var(--downSoft)', icon: <FundOutlined /> };
 
   // 按指标名分组生成独立柱状图
   const getBarOptionByIndicator = (indicatorName, items) => {

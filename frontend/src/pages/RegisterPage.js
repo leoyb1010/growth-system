@@ -20,7 +20,7 @@ function RegisterPage() {
       {!isMobile && (
         <div style={{
           flex: 1,
-          background: 'linear-gradient(160deg, var(--ink) 0%, var(--ink) 50%, var(--ink) 100%)',
+          background: 'var(--ink)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -32,13 +32,13 @@ function RegisterPage() {
           <div style={{
             position: 'absolute',
             width: 400, height: 400, borderRadius: '50%',
-            background: 'radial-gradient(circle, var(--upWash) 0%, transparent 70%)',
+            background: 'var(--upWash)',
             top: -80, right: -100,
           }} />
           <div style={{
             position: 'absolute',
             width: 300, height: 300, borderRadius: '50%',
-            background: 'radial-gradient(circle, var(--upWash) 0%, transparent 70%)',
+            background: 'var(--upWash)',
             bottom: -60, left: -80,
           }} />
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'center' }}>

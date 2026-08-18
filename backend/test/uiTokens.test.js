@@ -171,10 +171,10 @@ test('风险/落后走 --down，达成/完成走 --up（语义不得倒置）', 
   assert.strictEqual(pick('进行中'), 'var(--graphite)', '进行中必须是中性石墨');
   assert.strictEqual(pick('未启动'), 'var(--mute)', '未启动必须是静默灰');
 
-  // 达成概率越高越好
-  const fg = fs.readFileSync(path.join(SRC, 'components/ui/ForecastGlance.js'), 'utf8');
-  const m = /probColor = \(p\) => \(p >= 70 \? '(var\(--\w+\))'/.exec(fg);
-  assert.strictEqual(m && m[1], 'var(--up)', '高达成概率必须是达成红');
+  // 达成概率越高越好：半环仪表的取色阈值
+  const g = fs.readFileSync(path.join(SRC, 'components/ui/Gauge.jsx'), 'utf8');
+  const m = /toneOf = \(p\) => \(p >= 70 \? '(\w+)'/.exec(g);
+  assert.strictEqual(m && m[1], 'up', '高达成概率必须是达成红');
 });
 
 test('图表调色板按语义命名取色，不是按原色相', () => {
@@ -197,4 +197,24 @@ test('ECharts option 必须经 resolveChartColors（canvas 不认 CSS 变量）'
     }
   }
   assert.deepStrictEqual(bad, [], `图表 option 未解析 CSS 变量：\n${bad.join('\n')}`);
+});
+
+test('零圆角 / 零阴影 / 零渐变（圆点、遮罩、焦点环除外）', () => {
+  const bad = [];
+  for (const f of ALL_SRC) {
+    const src = fs.readFileSync(f, 'utf8');
+    const lines = src.split('\n');
+    lines.forEach((line, i) => {
+      const at = `${rel(f)}:${i + 1}`;
+      // 圆角：50% 是圆点/头像，属形状而非装饰，放行
+      if (/border-?[Rr]adius:\s*['"]?[1-9]/.test(line) && !/50%/.test(line)) bad.push(`${at} 圆角`);
+      // 渐变：mask-image 是裁切手段、骨架屏靠推移表达 loading，二者放行
+      // （放行标记允许写在上一行的注释里）
+      const ctx = `${lines[i - 1] || ''}\n${line}`;
+      if (/-gradient\(/.test(line) && !/mask-image|skeleton/i.test(ctx)) bad.push(`${at} 渐变`);
+      // 阴影：0 0 0 Npx 是焦点环/脉冲，属状态指示而非层次堆叠，放行
+      if (/box-?[Ss]hadow:\s*['"]?\d/.test(line) && !/box-?[Ss]hadow:\s*['"]?0 0 0/.test(line)) bad.push(`${at} 阴影`);
+    });
+  }
+  assert.deepStrictEqual(bad, [], `设计方案要求零圆角/零阴影/零渐变：\n${bad.join('\n')}`);
 });

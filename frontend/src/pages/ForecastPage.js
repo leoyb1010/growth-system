@@ -91,7 +91,7 @@ function AchievementHero({ ind }) {
       <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 0, overflow: 'hidden', marginTop: 10 }}>
         <div style={{
           height: '100%', width: `${fill}%`, borderRadius: 0,
-          background: `linear-gradient(90deg, ${color}99, ${color})`,
+          background: `${color}`,
           transition: 'width .9s cubic-bezier(.16,1,.3,1)',
         }} />
       </div>

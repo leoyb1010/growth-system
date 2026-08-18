@@ -82,23 +82,23 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
       const st = doc.createElement('style');
       st.id = STYLE_ID;
       st.textContent = `
-        [data-edit]{ outline:1px dashed var(--upWash); outline-offset:2px; border-radius:3px; cursor:text; transition:background .15s }
+        [data-edit]{ outline:1px dashed var(--upWash); outline-offset:2px; cursor:text; transition:background .15s }
         [data-edit]:hover{ background:var(--upWash) }
         [data-edit]:focus{ outline:2px solid var(--up); background:#fff; }
         [data-item]{ position:relative }
         [data-item]:hover{ background:var(--upWash) }
         .__hidebtn{ position:absolute; right:-2px; top:6px; z-index:9;
           font:600 12px/1 -apple-system,sans-serif; color:var(--up); background:var(--upWash);
-          border:1px solid var(--upSoft); border-radius:5px; padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
+          border:1px solid var(--upSoft); padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
         [data-item]:hover .__hidebtn{ opacity:1 }
         [data-item].__hidden{ opacity:.38 }
         [data-item].__hidden .__hidebtn{ opacity:1; color:var(--upSoft); background:var(--upWash); border-color:var(--upWash) }
         [data-section]{ position:relative }
-        [data-section]:hover{ outline:1px dashed var(--upWash); outline-offset:6px; border-radius:4px }
+        [data-section]:hover{ outline:1px dashed var(--upWash); outline-offset:6px }
         .__secbtn{ position:absolute; right:56px; top:10px; z-index:10;
           font:600 12px/1 -apple-system,sans-serif; color:var(--ink); background:#fff;
-          border:1px solid var(--line); border-radius:6px; padding:6px 11px; cursor:pointer;
-          box-shadow:0 1px 2px rgba(16,24,40,.06); opacity:0; transition:opacity .15s }
+          border:1px solid var(--line); padding:6px 11px; cursor:pointer;
+          opacity:0; transition:opacity .15s }
         [data-section]:hover > .__secbtn{ opacity:1 }
         [data-section].__sechidden{ opacity:.32 }
         [data-section].__sechidden > .__secbtn{ opacity:1; color:var(--upSoft); background:var(--upWash); border-color:var(--upWash) }

@@ -4,6 +4,7 @@ const { Op } = require('sequelize');
 const moment = require('moment');
 const { getQuarterTimeProgress, getYearTimeProgress, getProgressStatus, getWarningStatus, getProgressColorKey } = require('../utils/timeProgress');
 const dashboardForecastService = require('../services/dashboardForecastService');
+const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
 
 async function getForecast(req, res) {
@@ -381,6 +382,35 @@ async function getDashboard(req, res) {
 }
 
 /**
+ * 主控台指标带走势（只读）
+ * GET /api/dashboard/trend?weeks=8&mode=quarter
+ * ------------------------------------------------------------------
+ * 历史值由 audit_logs 回放得出，与经营预测同源；聚合口径与 getDashboard 完全一致，
+ * 因此走势末点必然等于卡片上的当前值。数据范围沿用 applyDataScope('dashboard')。
+ */
+async function getTrend(req, res) {
+  try {
+    const now = new Date();
+    const month = now.getMonth() + 1;
+    const quarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
+    const mode = req.query.mode === 'year' ? 'year' : 'quarter';
+    const weeks = Math.max(4, Math.min(16, parseInt(req.query.weeks, 10) || 8));
+
+    const data = await dashboardTrendService.getDashboardTrend({
+      weeks,
+      year: now.getFullYear(),
+      quarter,
+      mode,
+      deptId: req.deptFilter || null,
+    });
+    success(res, data);
+  } catch (err) {
+    console.error('获取主控台走势失败:', err);
+    error(res, '获取主控台走势失败', 1, 500);
+  }
+}
+
+/**
  * 获取今日数据变更
  * GET /api/dashboard/today-changes
  */
@@ -591,7 +621,7 @@ async function getWeekSummary(req, res) {
   }
 }
 
-module.exports = { getDashboard, getForecast, getTodayChanges, getWeekFocus, getWeekSummary, getTop3Priorities };
+module.exports = { getDashboard, getForecast, getTodayChanges, getWeekFocus, getWeekSummary, getTop3Priorities, getTrend };
 
 /**
  * 今日三件事

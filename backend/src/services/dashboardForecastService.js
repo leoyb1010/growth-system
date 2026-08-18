@@ -257,7 +257,14 @@ function projectIndicator(name, unit, perQ, ctx) {
     // 目标达成概率：本季 vs 本季目标、全年 vs 全年目标(四季目标合计)；方向感知(客诉率等反向指标按 P(X≤target))
     achievement: {
       current_quarter: achieveProb(closeQ, cqUnc, t, direction) && { target: round2(t), ...achieveProb(closeQ, cqUnc, t, direction) },
-      full_year: achieveProb(yearTotal, yearUnc, yearTarget, direction) && { target: round2(yearTarget), ...achieveProb(yearTotal, yearUnc, yearTarget, direction) },
+      // actual_ytd 是年内已确认的累计实际（已结季度实际之和 + 当季至今），
+      // 主控台的子弹图要把「实际 / 预测收官 / 目标」画在同一条轨上，缺它就少一维。
+      // 纯新增字段，不改动 target / prob_pct / gap 的既有含义。
+      full_year: achieveProb(yearTotal, yearUnc, yearTarget, direction) && {
+        target: round2(yearTarget),
+        actual_ytd: round2(actualSum),
+        ...achieveProb(yearTotal, yearUnc, yearTarget, direction),
+      },
     },
     year_actual_share: round2(yearActualShare),
     _closeQ: closeQ, _yearTotal: yearTotal,
@@ -294,9 +301,13 @@ function applyCpsDailyOverride(proj, cf) {
     const pr = achieveProb(p50, u, num(target));
     return pr && { target: round2(num(target)), ...pr };
   };
+  // CPS 走日流速模型重算概率，但 actual_ytd 与模型无关（它是已确认的累计实际），
+  // 必须原样带过来，否则 CPS GMV 的子弹图会丢掉"实际"那一维。
+  const ytd = proj.achievement?.full_year?.actual_ytd;
+  const fyNew = recompute(hY, proj.achievement?.full_year?.target);
   proj.achievement = {
     current_quarter: recompute(hQ, proj.achievement?.current_quarter?.target ?? proj.basis?.current_target),
-    full_year: recompute(hY, proj.achievement?.full_year?.target),
+    full_year: fyNew && ytd != null ? { ...fyNew, actual_ytd: ytd } : fyNew,
   };
 
   if (hQ) {

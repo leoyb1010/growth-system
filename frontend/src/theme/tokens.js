@@ -89,6 +89,15 @@ export function progressToken(pct) {
   return 'var(--down)';
 }
 
+/** 同样的阈值，但只返回令牌名（供需要拼 var(--x) 或传给 SVG 的场景） */
+export function progressTokenName(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return 'mute';
+  if (n >= 80) return 'up';
+  if (n >= 60) return 'upSoft';
+  return 'down';
+}
+
 /** 项目状态 → 令牌（只换取色，不改任何排序/阈值规则） */
 export const STATUS_TOKEN = {
   完成: 'var(--up)',

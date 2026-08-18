@@ -55,7 +55,7 @@ const fmtSignedCount = (value) => {
 
 function CpsKpiCard({ label, value, suffix, sub, delta, color, icon, alert = false, sparkline }) {
   return (
-    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%', borderColor: alert ? 'var(--upSoft)' : undefined, background: alert ? 'linear-gradient(135deg,#fff 0%,var(--upWash) 100%)' : undefined }}>
+    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%', borderColor: alert ? 'var(--upSoft)' : undefined, background: alert ? '#fff' : undefined }}>
       <div style={{ position: 'absolute', top: 0, right: 0, width: 58, height: 4, background: alert ? COLORS.error : color }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div>

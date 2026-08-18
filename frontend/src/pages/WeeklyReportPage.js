@@ -802,9 +802,9 @@ th, td { border: 1px solid var(--line); padding: 8px 12px; font-size: 13px; word
 th { background: var(--sunk); font-weight: 600; }
 td.text-cell { white-space: pre-wrap; }
 .risk { color: var(--down); font-weight: 600; }
-.conclusion-box { background: var(--upWash); border: 1px solid var(--upWash); border-radius: 8px; padding: 14px 18px; margin: 16px 0; color: var(--upSoft); line-height: 1.7; }
+.conclusion-box { background: var(--upWash); border: 1px solid var(--upWash); padding: 14px 18px; margin: 16px 0; color: var(--upSoft); line-height: 1.7; }
 .business-row { display: flex; gap: 12px; margin: 14px 0; }
-.business-card { flex: 1; border: 1px solid var(--line); border-left: 4px solid var(--up); border-radius: 10px; padding: 14px 16px; background: #fff; }
+.business-card { flex: 1; border: 1px solid var(--line); border-left: 4px solid var(--up); padding: 14px 16px; background: #fff; }
 .business-card h3 { margin: 0 0 10px 0; color: var(--ink); }
 .metric-line { font-size: 13px; line-height: 1.9; color: var(--ink); }
 .metric-line strong { color: var(--ink); }
@@ -1383,7 +1383,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 本周结论（可编辑，合并了管理评语） */}
         <div style={{
-          background: 'linear-gradient(135deg, var(--panel) 0%, var(--upWash) 100%)',
+          background: 'var(--panel)',
           border: '1px solid var(--line)',
           borderLeft: '4px solid var(--up)',
           borderRadius: 'var(--radius-card)',

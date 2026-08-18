@@ -49,7 +49,7 @@ function LoginPage() {
       {!isMobile && (
         <div style={{
           flex: 1,
-          background: 'linear-gradient(145deg, var(--ink) 0%, var(--ink) 100%)',
+          background: 'var(--ink)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -63,7 +63,7 @@ function LoginPage() {
             position: 'absolute',
             bottom: 0, left: 0, right: 0,
             height: 3,
-            background: 'linear-gradient(90deg, var(--up) 0%, var(--up) 50%, var(--upSoft) 100%)',
+            background: 'var(--up)',
           }} />
 
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'left', maxWidth: 380 }}>

@@ -237,7 +237,7 @@ export default function AIAssistantDrawer({
       {/* 自定义 Header — 品牌感更强 */}
       <div style={{
         padding: '16px 18px 12px',
-        background: 'linear-gradient(135deg, var(--up) 0%, var(--up) 100%)',
+        background: 'var(--up)',
         color: '#fff',
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -524,7 +524,7 @@ export default function AIAssistantDrawer({
                   background: 'var(--upWash)',
                   color: 'var(--ink)',
                   padding: '8px 12px',
-                  borderRadius: '12px 12px 12px 2px',
+                  borderRadius: 0,
                 }}>
                   {streamContent ? (
                     <AIMarkdownContent content={streamContent} compact />
@@ -545,7 +545,7 @@ export default function AIAssistantDrawer({
                   background: 'var(--upWash)',
                   color: 'var(--up)',
                   padding: '8px 12px',
-                  borderRadius: '12px 12px 12px 2px',
+                  borderRadius: 0,
                   fontSize: 13,
                 }}>
                   {streamError}

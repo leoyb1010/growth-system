@@ -1,56 +1,68 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Skeleton } from 'antd';
-import { RiseOutlined, AimOutlined } from '@ant-design/icons';
+import { RiseOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../hooks/useAuth';
-import useSettleNumber from './motion/useSettleNumber';
-import PanelCard from './PanelCard';
+import Gauge from './Gauge';
+import Bullet from './Bullet';
 
-const fmt = (v, unit) => {
+/**
+ * 经营预测速览（设计方案 §4.1-3）
+ * ------------------------------------------------------------------
+ * 每个指标一格：左半环给「全年达成概率」，右子弹图把「实际 / 预测收官 / 目标」
+ * 摞在同一条轨上——这是判断"照这个势头能不能收官"的最短路径，比三个数字并排更快读出结论。
+ * 取数不变，仍是 POST /dashboard/forecast 的中性情景；接口失败时整块静默隐藏。
+ */
+const wan = (v) => {
   const n = Number(v || 0);
-  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
-  return unit ? `${s}${unit}` : s;
+  return n.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
 };
-// 达成概率越高越好：高=达成红，中=浅绿，低=落后绿
-const probColor = (p) => (p >= 70 ? 'var(--up)' : p >= 40 ? 'var(--downSoft)' : 'var(--down)');
-const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信' };
+const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信·情景参考' };
 
-function GlanceItem({ ind, index }) {
+function GlanceItem({ ind }) {
   const fy = ind.achievement?.full_year;
-  const prob = Math.round(fy?.prob_pct ?? 0);
-  const shown = useSettleNumber(prob, { duration: 1100 });
-  const closeQ = ind.horizons?.[0];
+  const prob = fy?.prob_pct == null ? null : Math.round(fy.prob_pct);
   const yearH = ind.horizons?.[3];
-  const color = probColor(prob);
+  const closeQ = ind.horizons?.[0];
+  const unit = ind.unit || '万元';
+
+  const target = fy?.target ?? null;
+  const forecast = yearH?.p50 ?? null;
+  const actual = fy?.actual_ytd ?? null;
+  const gap = fy?.gap;
+
   return (
-    <div className="list-item-enter" style={{ '--stagger-index': index, flex: 1, minWidth: 200, padding: '12px 14px', background: 'var(--bg-muted)', borderRadius: 0 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-1)' }}>{ind.name}</span>
-        {yearH && <span style={{ fontSize: 10, color: 'var(--text-3)' }}>{CONF_LABEL[yearH.confidence] || ''}</span>}
+    <div className="fg-cell">
+      <div className="fg-head">
+        <span className="fg-name">{ind.name}</span>
+        <span className="fg-conf">{CONF_LABEL[yearH?.confidence] || ''}</span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 4 }}>
-        {fy ? (
-          <>
-            <span style={{ fontSize: 26, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{shown}%</span>
-            <span style={{ fontSize: 11, color: 'var(--text-3)' }}>全年达成概率</span>
-          </>
-        ) : (
-          <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)' }}>{fmt(yearH?.p50, ind.unit)}</span>
-        )}
-      </div>
-      <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 4 }}>
-        本季收官 {fmt(closeQ?.p50, ind.unit)} · 全年 {fmt(yearH?.p50, ind.unit)}
-        {fy && fy.gap > 0 && <span style={{ color: 'var(--down)', fontWeight: 600 }}> · 缺口 {fmt(fy.gap, ind.unit)}</span>}
-        {fy && fy.gap < 0 && <span style={{ color: 'var(--up)', fontWeight: 600 }}> · 富余 {fmt(-fy.gap, ind.unit)}</span>}
+
+      <div className="fg-body">
+        {prob != null && <Gauge value={prob} size={112} label="全年达成概率" />}
+
+        <div className="fg-bullet">
+          <Bullet
+            actual={actual} forecast={forecast} target={target}
+            label={ind.name} height={20}
+          />
+          <div className="fg-legend">
+            <span><i className="fg-k-actual" />实际 {wan(actual)}</span>
+            <span><i className="fg-k-forecast" />预测收官 {wan(forecast)}</span>
+            <span><i className="fg-k-target" />目标 {wan(target)}</span>
+            <span className="fg-unit">单位：{unit}</span>
+          </div>
+          <div className="fg-gap">
+            本季收官 {wan(closeQ?.p50)} {unit}
+            {gap > 0 && <b className="fg-short"> · 缺口 {wan(gap)} {unit}</b>}
+            {gap < 0 && <b className="fg-surplus"> · 富余 {wan(-gap)} {unit}</b>}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-/**
- * 经营预测速览卡：驾驶舱首页嵌入。中性因子调用预测接口，只展示 GMV/净利润的
- * 收官 P50 + 全年达成概率。接口失败时静默隐藏，不影响驾驶舱主流程。
- */
 function ForecastGlance() {
   const navigate = useNavigate();
   const [inds, setInds] = useState(null);
@@ -74,18 +86,22 @@ function ForecastGlance() {
   if (failed) return null;
 
   return (
-    <PanelCard
-      title={<span><AimOutlined style={{ color: 'var(--up)', marginRight: 8 }} />经营预测速览</span>}
-      subtitle="本季收官 + 全年目标达成概率（中性情景）"
-      extra={<Button type="link" size="small" icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>完整预测 →</Button>}
-      style={{ marginBottom: 24 }}
-    >
-      {!inds ? <Skeleton active paragraph={{ rows: 1 }} /> : (
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          {inds.map((ind, i) => <GlanceItem key={ind.name} ind={ind} index={i} />)}
+    <>
+      <div className="section-title" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <span>
+          经营预测速览
+          <span className="section-title-sub">中性情景 · 全年目标达成概率与收官预测</span>
+        </span>
+        <Button type="link" size="small" icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>
+          完整预测 →
+        </Button>
+      </div>
+      {!inds ? <Skeleton active paragraph={{ rows: 2 }} /> : (
+        <div className="forecast-glance">
+          {inds.map((ind) => <GlanceItem key={ind.name} ind={ind} />)}
         </div>
       )}
-    </PanelCard>
+    </>
   );
 }
 
