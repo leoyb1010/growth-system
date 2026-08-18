@@ -38,8 +38,9 @@ const ROLE_MAP = {
 };
 
 const STATUS_MAP = {
-  active: { label: '启用', color: 'var(--up)' },
-  disabled: { label: '停用', color: 'var(--down)' },
+  // 账号状态是"分类"，不是好坏：启用中性、停用静默、待激活浅绿（待办）
+  active: { label: '启用', color: 'var(--graphite)' },
+  disabled: { label: '停用', color: 'var(--mute)' },
   pending: { label: '待激活', color: 'var(--downSoft)' },
 };
 
@@ -225,21 +226,6 @@ function UserPage() {
   return (
     <div>
       {/* 统计卡 */}
-      <Row gutter={16} style={{ marginBottom: 20 }}>
-        <Col span={6}>
-          <Card size="small"><Statistic title="总用户数" value={totalUsers} prefix={<UserOutlined />} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: 'var(--down)' }} prefix={<CheckCircleOutlined />} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: 'var(--up)' }} prefix={<SafetyOutlined />} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card size="small"><Statistic title="停用账号" value={totalUsers - activeUsers} valueStyle={{ color: '#999' }} prefix={<StopOutlined />} /></Card>
-        </Col>
-      </Row>
-
       <PageHeader
         help="users"
         title="用户管理"
@@ -250,6 +236,20 @@ function UserPage() {
           </Button>
         }
       />
+      <Row gutter={16} style={{ marginBottom: 20 }}>
+        <Col span={6}>
+          <Card size="small"><Statistic title="总用户数" value={totalUsers} prefix={<UserOutlined />} /></Card>
+        </Col>
+        <Col span={6}>
+          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<CheckCircleOutlined />} /></Card>
+        </Col>
+        <Col span={6}>
+          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<SafetyOutlined />} /></Card>
+        </Col>
+        <Col span={6}>
+          <Card size="small"><Statistic title="停用账号" value={totalUsers - activeUsers} valueStyle={{ color: 'var(--faint)' }} prefix={<StopOutlined />} /></Card>
+        </Col>
+      </Row>
 
       <Table dataSource={users} columns={columns} rowKey="id" loading={loading} scroll={{ x: 'max-content' }} size="small" />
 

@@ -154,7 +154,9 @@ function AsoDashboardTab() {
   const [autoJumped, setAutoJumped] = useState(false);
   const [jumpedFrom, setJumpedFrom] = useState(null);
   useEffect(() => {
-    if (autoJumped || loading || !noDataToday) return;
+    // 必须等看板与趋势两份数据都到齐再判断，否则首帧 rangeTrend 还是空的就把 autoJumped 置真了
+    if (autoJumped || loading || data == null || trendData == null) return;
+    if (!noDataToday) { setAutoJumped(true); return; }
     const withData = [...rangeTrend].reverse().find((x) => (x.t3_keywords || 0) > 0 || (x.total_volume || 0) > 0);
     if (withData && withData.date && dayjs(withData.date).isBefore(selectedDate, 'day')) {
       setJumpedFrom(selectedDate.format('MM-DD'));
@@ -162,7 +164,7 @@ function AsoDashboardTab() {
     }
     setAutoJumped(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, noDataToday, rangeTrend]);
+  }, [loading, noDataToday, rangeTrend, data, trendData]);
 
   const trendOption = useMemo(() => {
     if (!rangeTrend.length) return null;
