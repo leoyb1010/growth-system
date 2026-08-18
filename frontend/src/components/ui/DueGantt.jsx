@@ -39,7 +39,7 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
     // 相邻刻度间距不足 9% 时丢掉后一个，避免标签压字
     .filter((d, i, arr) => i === 0 || d === 0 || posOf(d) - posOf(arr[i - 1]) > 9);
 
-  const label = (d) => (d === 0 ? '今天' : d > 0 ? `+${d}天` : `${d}天`);
+  const label = (d) => (d === 0 ? '今天' : d > 0 ? `+${d} 天` : `${d} 天`);
 
   return (
     <div className="gantt">

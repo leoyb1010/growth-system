@@ -1794,7 +1794,7 @@ td.text-cell { white-space: pre-wrap; }
   return (
     <div className="app-page weekly-report-page">
       <PageHeader help="weeklyReport"
-        title="周报与复盘"
+        title="周报复盘"
         subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"
         extra={[
           <Button key="ai_brief" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,

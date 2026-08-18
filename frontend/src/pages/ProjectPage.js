@@ -315,7 +315,7 @@ function ProjectPage() {
   return (
     <div className="app-page">
       <PageHeader help="projects"
-        title="项目推进"
+        title="重点工作"
         subtitle="项目数据的唯一维护入口 · 其他页面的项目信息均自动引用此处数据"
         extra={[
           <Select key="q" value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }}>
@@ -492,7 +492,7 @@ function ProjectPage() {
                         {detailRecord.due_date || '-'}
                         {detailRecord.days_until_due !== undefined && (
                           <Tag color={detailRecord.days_until_due < 0 ? 'var(--down)' : detailRecord.days_until_due <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginLeft: 8, fontSize: 11 }}>
-                            {detailRecord.days_until_due < 0 ? `逾期${Math.abs(detailRecord.days_until_due)}天` : detailRecord.days_until_due === 0 ? '今天到期' : `剩${detailRecord.days_until_due}天`}
+                            {detailRecord.days_until_due < 0 ? `逾期 ${Math.abs(detailRecord.days_until_due)} 天` : detailRecord.days_until_due === 0 ? '今天到期' : `剩 ${detailRecord.days_until_due} 天`}
                           </Tag>
                         )}
                       </Descriptions.Item>

@@ -27,7 +27,7 @@ function colOf(p) {
   return 'doing';
 }
 
-const dueText = (d) => (d == null ? '未设到期' : d < 0 ? `逾期${-d}天` : d === 0 ? '今天到期' : `${d}天后`);
+const dueText = (d) => (d == null ? '未设到期' : d < 0 ? `逾期 ${-d} 天` : d === 0 ? '今天到期' : `${d} 天后`);
 
 export default function ProjectKanban({ items = [], onSelect }) {
   const buckets = {};

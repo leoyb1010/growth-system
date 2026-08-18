@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, message, Tag, Table, Popconfirm, Space } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, message, Tag, Table, Popconfirm, Space , Empty} from 'antd';
 import { PlusOutlined, CheckCircleOutlined, ClockCircleOutlined, SyncOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
 import { fetchActionItems, createActionItem, updateActionItem, deleteActionItem } from '../services/actionItemService';
 import { api } from '../hooks/useAuth';
@@ -157,6 +157,7 @@ function ActionItemsPage() {
           <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新建行动项</Button>
         </Space>
         <Table
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有行动项。项目风险、AI 建议、指标异常都可以在这里落成一条「谁、什么时候、做完什么」" /> }}
           columns={columns}
           dataSource={data}
           rowKey="id"

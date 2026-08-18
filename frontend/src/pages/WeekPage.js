@@ -109,9 +109,9 @@ function WeekPage() {
     if (p.is_risk || p.status === '风险') r.push({ text: '风险', color: 'var(--down)' });
     const d = p.days_until_due;
     if (d !== undefined && d !== null && p.status !== '完成') {
-      if (d < 0) r.push({ text: `逾期${Math.abs(d)}天`, color: 'var(--down)' });
+      if (d < 0) r.push({ text: `逾期 ${Math.abs(d)} 天`, color: 'var(--down)' });
       else if (d === 0) r.push({ text: '今天到期', color: 'var(--downSoft)' });
-      else if (d <= 7) r.push({ text: `剩${d}天`, color: 'var(--downSoft)' });
+      else if (d <= 7) r.push({ text: `剩 ${d} 天`, color: 'var(--downSoft)' });
     }
     if (p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'var(--downSoft)' });
     return r;
@@ -262,7 +262,7 @@ function WeekPage() {
               <button type="button" className="wk-open-row" key={p.id}
                 onClick={() => (isDeptManager ? openQuickEdit(p) : navigate(`/projects?focus=${p.id}`))}>
                 <span className="wk-open-n">{p.name}</span>
-                <span className="wk-open-d">{p.days_since_update}天</span>
+                <span className="wk-open-d">{p.days_since_update} 天</span>
               </button>
             ))}
           </div>

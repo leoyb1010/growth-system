@@ -11,9 +11,9 @@ import { STATUS_COLORS } from '../../utils/constants';
  */
 const dueText = (d) => {
   if (d == null) return '—';
-  if (d < 0) return `逾期${-d}天`;
+  if (d < 0) return `逾期 ${-d} 天`;
   if (d === 0) return '今天';
-  return `${d}天`;
+  return `${d} 天`;
 };
 
 export default function ProjectList({ items = [], selectedId, onSelect, onToday }) {

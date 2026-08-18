@@ -154,22 +154,23 @@ function KpiPage() {
     key: item.id,
     name: item.indicator_name,
     dept: item.Department?.name || '—',
+    unit: item.unit || '',
     target: Number(item.target) || 0,
     actual: Number(item.actual) || 0,
     wow: wowMap[item.id] ?? null,
     _raw: item,
   })), [data, wowMap]);
 
-  // 合计行：目标与实际直接求和。注意这是"本视图内所有行"的合计，
-  // 与首页的「部门 GMV 总计」不是同一个口径（后者只算指定部门 + 指定拆分行）。
+  // 合计行只加万元行：万元 + 万单 + % 混加出来的数没有意义。
+  // 注意这与首页「部门 GMV 总计」也不是同一口径（后者只算指定部门 + 指定拆分行）。
   const kpiSummary = useMemo(() => {
-    if (!kpiRows.length) return null;
+    const money = kpiRows.filter((r) => /万元|万/.test(r.unit) && !/单|笔|%/.test(r.unit));
+    if (!money.length) return null;
     return {
-      name: '本视图合计',
-      target: kpiRows.reduce((s2, r) => s2 + r.target, 0),
-      actual: kpiRows.reduce((s2, r) => s2 + r.actual, 0),
-      wow: kpiRows.some((r) => r.wow != null)
-        ? kpiRows.reduce((s2, r) => s2 + (r.wow || 0), 0) : null,
+      name: `金额合计（${money.length} 项万元指标）`,
+      target: money.reduce((s2, r) => s2 + r.target, 0),
+      actual: money.reduce((s2, r) => s2 + r.actual, 0),
+      wow: money.some((r) => r.wow != null) ? money.reduce((s2, r) => s2 + (r.wow || 0), 0) : null,
     };
   }, [kpiRows]);
 

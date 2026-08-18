@@ -148,7 +148,7 @@ function DashboardPage() {
   // 兜底：data 为 null 时显示空状态而非卡死
   if (!data) return (
     <div className="app-page">
-      <PageHeader help="dashboard" title="总览" subtitle="数据加载异常" extra={[
+      <PageHeader help="dashboard" title="经营主控台" subtitle="数据加载异常" extra={[
         <Button key="retry" type="primary" onClick={() => { setData(null); fetchDashboard(); }}>重新加载</Button>
       ]} />
       <div style={{ textAlign: 'center', padding: 80, color: 'var(--faint)' }}>
@@ -164,9 +164,9 @@ function DashboardPage() {
 
   // 长期未更新项目分级
   const getStaleLevel = (days) => {
-    if (days >= 14) return { label: `${days}天`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
-    if (days >= 10) return { label: `${days}天`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
-    return { label: `${days}天`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
+    if (days >= 14) return { label: `${days} 天`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
+    if (days >= 10) return { label: `${days} 天`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
+    return { label: `${days} 天`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
   };
 
   // KPI 指标行 — 分主次两层
@@ -501,7 +501,7 @@ function DashboardPage() {
                 myProjects.filter(p => p.is_due_soon && !p.is_risk).forEach(p => todos.push({ text: `${p.name} 即将到期`, type: 'due' }));
                 // 待更新
                 const staleItems = staleProjects.filter(p => p.owner_name === user?.name);
-                staleItems.forEach(p => todos.push({ text: `${p.name} ${p.days_since_update}天未更新`, type: 'stale' }));
+                staleItems.forEach(p => todos.push({ text: `${p.name} ${p.days_since_update} 天未更新`, type: 'stale' }));
                 if (todos.length === 0) {
                   return <Empty description="暂无待办 " image={Empty.PRESENTED_IMAGE_SIMPLE} />;
                 }
@@ -609,7 +609,7 @@ function DashboardPage() {
     <div className="app-page">
       <PageHeader
         help="dashboard"
-        title={canonicalRole === 'super_admin' ? '管理驾驶舱' : '部门仪表盘'}
+        title={canonicalRole === 'super_admin' ? '经营主控台' : '部门主控台'}
         subtitle={`${data.current_year}年 · ${modeLabel} · 本周状态、待办事项与风险一览`}
         extra={[
           <Segmented

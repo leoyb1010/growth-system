@@ -160,7 +160,7 @@ function AchievementPage() {
   return (
     <div className="app-page">
       <PageHeader help="achievement"
-        title="季度成果沉淀"
+        title="季度成果"
         subtitle="来源于项目推进的季度成果记录"
         extra={[
           <Select key="q" placeholder="季度" allowClear value={filters.quarter || undefined} onChange={(v) => setFilters({ ...filters, quarter: v || '' })} style={{ width: 100 }}>

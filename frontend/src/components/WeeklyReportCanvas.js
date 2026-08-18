@@ -60,7 +60,14 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
   useEffect(() => {
     measure();
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    // 容器宽度会因为旁边的栏位（导出与分发右栏）挂载/隐藏而变化，这不触发 window resize；
+    // 不盯容器本身的话缩放比停在首帧的 1，报告会被右侧裁掉一截。
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && wrapRef.current) {
+      ro = new ResizeObserver(() => measure());
+      ro.observe(wrapRef.current);
+    }
+    return () => { window.removeEventListener('resize', measure); if (ro) ro.disconnect(); };
   }, [measure]);
 
   const syncHeight = useCallback(() => {

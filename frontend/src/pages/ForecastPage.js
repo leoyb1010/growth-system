@@ -107,7 +107,7 @@ function AchievementHero({ ind, base }) {
         </span>
       </div>
       <div className="fc-hero-track">
-        <i style={{ width: `${fill}%`, background: color, transition: 'width .9s cubic-bezier(.16,1,.3,1)' }} />
+        <i style={{ width: '100%', transformOrigin: 'left', transform: `scaleX(${fill / 100})`, background: color, transition: 'transform .9s cubic-bezier(.16,1,.3,1)' }} />
         <b style={{ left: `${Math.min(100, (fy.target > 0 ? 100 : 0))}%` }} />
       </div>
       <div className="fc-hero-gap" style={{ color: fy.gap > 0 ? 'var(--down)' : 'var(--up)' }}>{gapText}</div>

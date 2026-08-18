@@ -20,9 +20,9 @@ export function buildTickerItems(d) {
     out.push({ label, value, unit, tone });
   };
 
-  push('部门 GMV', wan(k.total_gmv_actual), '万', rateTone(k.total_gmv_rate));
+  push('部门 GMV', wan(k.total_gmv_actual), '万元', rateTone(k.total_gmv_rate));
   if (k.total_gmv_rate != null) push('GMV 完成率', `${Number(k.total_gmv_rate).toFixed(1)}`, '%', rateTone(k.total_gmv_rate));
-  push('净利润', wan(k.total_profit_actual), '万', rateTone(k.total_profit_rate));
+  push('净利润', wan(k.total_profit_actual), '万元', rateTone(k.total_profit_rate));
   if (k.total_profit_rate != null) push('利润完成率', `${Number(k.total_profit_rate).toFixed(1)}`, '%', rateTone(k.total_profit_rate));
   if (d.time_progress != null) push('时间进度', `${Number(d.time_progress).toFixed(1)}`, '%', null);
   if (k.risk_project_count) push('风险项目', k.risk_project_count, '个', 'down');

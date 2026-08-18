@@ -12,7 +12,7 @@ function SettlementPage() {
   return (
     <div className="app-page">
       <PageHeader help="settlement"
-        title="沉淀"
+        title="月度复盘"
         subtitle="月度复盘与季度成果沉淀"
       />
       <Tabs

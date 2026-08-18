@@ -78,7 +78,7 @@ function RulesModal({ open, onClose, onChecked }) {
     { title: '条件', render: (r) => <span style={{ fontSize: 12 }}>{(METRIC_OPTIONS.find((m) => m.value === r.metric)?.label) || r.metric} {r.operator} {Number(r.threshold_value)}</span> },
     { title: '级别', dataIndex: 'level', width: 70, render: (v) => <Tag color={LEVEL_TAG[v]?.color}>{LEVEL_TAG[v]?.label || v}</Tag> },
     { title: '范围', dataIndex: 'scope_type', width: 80, render: (v) => SCOPE_OPTIONS.find((s) => s.value === v)?.label || v },
-    { title: '冷却', dataIndex: 'cooldown_days', width: 60, render: (v) => `${v}天` },
+    { title: '冷却', dataIndex: 'cooldown_days', width: 60, render: (v) => `${v} 天` },
     { title: '启用', dataIndex: 'enabled', width: 60, render: (v) => (v ? <Tag color="var(--up)">开</Tag> : <Tag>关</Tag>) },
     {
       title: '操作', width: 110, render: (r) => (

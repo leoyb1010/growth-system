@@ -149,6 +149,21 @@ function AsoDashboardTab() {
   const keywordChanges = trendData?.keyword_changes || {};
   const noDataToday = !current.has_data;
 
+  // 今天还没导日报是常态（日报一般次日上传）。首次打开若今天为空，自动跳到最近有数据的一天，
+  // 并说明"已切到 X 日"，而不是让用户每天先看一整页空态。只自动跳一次，用户手选日期后不再干预。
+  const [autoJumped, setAutoJumped] = useState(false);
+  const [jumpedFrom, setJumpedFrom] = useState(null);
+  useEffect(() => {
+    if (autoJumped || loading || !noDataToday) return;
+    const withData = [...rangeTrend].reverse().find((x) => (x.t3_keywords || 0) > 0 || (x.total_volume || 0) > 0);
+    if (withData && withData.date && dayjs(withData.date).isBefore(selectedDate, 'day')) {
+      setJumpedFrom(selectedDate.format('MM-DD'));
+      setSelectedDate(dayjs(withData.date));
+    }
+    setAutoJumped(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, noDataToday, rangeTrend]);
+
   const trendOption = useMemo(() => {
     if (!rangeTrend.length) return null;
     return {
@@ -192,6 +207,7 @@ function AsoDashboardTab() {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--border-soft)' }}>
         <DatePicker value={selectedDate} onChange={v => setSelectedDate(v || dayjs())} allowClear={false} size="small" />
         <span style={{ fontSize: 12, color: 'var(--text-3)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
+        {jumpedFrom && <span style={{ fontSize: 12, color: 'var(--downSoft)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
         <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }}>
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>

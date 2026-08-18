@@ -53,16 +53,16 @@ export const formatRelativeTime = (time) => {
   if (diffMin < 1) return '刚刚';
   if (diffMin < 60) return `${diffMin}分钟前`;
   if (diffHour < 24) return `${diffHour}小时前`;
-  if (diffDay < 30) return `${diffDay}天前`;
+  if (diffDay < 30) return `${diffDay} 天前`;
   return `${Math.floor(diffDay / 30)}月前`;
 };
 
 // 截止日期标签
 export const formatDueLabel = (daysUntil) => {
   if (daysUntil === undefined || daysUntil === null) return null;
-  if (daysUntil < 0) return { text: `逾期${Math.abs(daysUntil)}天`, color: 'var(--down)' };
+  if (daysUntil < 0) return { text: `逾期 ${Math.abs(daysUntil)} 天`, color: 'var(--down)' };
   if (daysUntil === 0) return { text: '今天到期', color: 'var(--downSoft)' };
-  if (daysUntil <= 3) return { text: `剩${daysUntil}天`, color: 'var(--downSoft)' };
-  if (daysUntil <= 7) return { text: `剩${daysUntil}天`, color: 'var(--mute)' };
+  if (daysUntil <= 3) return { text: `剩 ${daysUntil} 天`, color: 'var(--downSoft)' };
+  if (daysUntil <= 7) return { text: `剩 ${daysUntil} 天`, color: 'var(--mute)' };
   return null;
 };

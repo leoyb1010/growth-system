@@ -31,7 +31,7 @@ function AsoPage() {
 
   return (
     <div>
-      <PageHeader help="aso" title="ASO 优化管理" subtitle="苹果商店关键词优化、排名追踪、量级计划、日报复盘与关键词覆盖管理" />
+      <PageHeader help="aso" title="ASO 优化" subtitle="苹果商店关键词优化、排名追踪、量级计划、日报复盘与关键词覆盖管理" />
       <PanelCard><Tabs defaultActiveKey="dashboard" items={tabItems} /></PanelCard>
     </div>
   );

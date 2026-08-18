@@ -31,7 +31,7 @@ export default function KpiTable({ rows = [], summary, timeProgress, unit = '万
         onClick={() => !isSum && onRow && onRow(r)}
         role={isSum ? undefined : 'button'} tabIndex={isSum ? undefined : 0}
         style={{ cursor: isSum ? 'default' : 'pointer' }}>
-        <span className="kt-name" title={r.name}>{r.name}</span>
+        <span className="kt-name" title={r.name}>{r.name}{r.unit && !isSum ? <em className="kt-unit">{r.unit}</em> : null}</span>
         <span className="kt-dept">{r.dept || '—'}</span>
         <span className="kt-num">{fmt(r.target)}</span>
         <span className="kt-num">{fmt(r.actual)}</span>
@@ -58,10 +58,10 @@ export default function KpiTable({ rows = [], summary, timeProgress, unit = '万
       <div className="kt-head">
         <span>指标名称</span>
         <span>归属</span>
-        <span className="kt-num">目标 / {unit}</span>
-        <span className="kt-num">实际 / {unit}</span>
+        <span className="kt-num">目标</span>
+        <span className="kt-num">实际</span>
         <span>完成率</span>
-        <span className="kt-num">较上周 / {unit}</span>
+        <span className="kt-num">较上周</span>
         <span className="kt-pace">节奏</span>
       </div>
       {rows.map((r) => line(r, false))}

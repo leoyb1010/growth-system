@@ -74,7 +74,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
             <span className="dc-peer-n">{p.name}</span>
             <span className="dc-peer-s">
               {p.days_until_due == null ? '未设到期'
-                : p.days_until_due < 0 ? `逾期${-p.days_until_due}天` : `${p.days_until_due}天后`}
+                : p.days_until_due < 0 ? `逾期 ${-p.days_until_due} 天` : `${p.days_until_due} 天后`}
               {' · '}{p.progress_pct ?? 0}%
             </span>
           </button>
