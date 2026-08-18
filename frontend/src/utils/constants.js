@@ -3,29 +3,33 @@
  * 所有模块共享的状态色、优先级、排序规则
  */
 
-// 状态色统一映射 — 系统级标准
+// 状态色统一映射 — 取自设计令牌（theme/tokens.js）
+// 2026-08 重构：语义收敛为「红=达成/增长、绿=落后/风险」，强度靠同色深浅，
+// 不再有蓝/黄/紫。只换取色，排序规则与阈值一律不动。
+// tag 用 antd 语义名（其色值已由 theme 映射到令牌）；border/dot 直接给令牌变量。
 export const STATUS_COLORS = {
-  '完成': { tag: 'success', border: '#16A34A', dot: 'green' },
-  '进行中': { tag: 'processing', border: '#3B5AFB', dot: 'blue' },
-  '合作中': { tag: 'geekblue', border: '#722ED1', dot: 'purple' },
-  '阻塞中': { tag: 'warning', border: '#F59E0B', dot: 'orange' },
-  '风险': { tag: 'error', border: '#DC2626', dot: 'red' },
-  '未启动': { tag: 'default', border: '#9CA3AF', dot: 'gray' },
+  '完成':   { tag: 'var(--up)',    border: 'var(--up)',       dot: 'var(--up)' },
+  '进行中': { tag: 'var(--graphite)',    border: 'var(--graphite)', dot: 'var(--graphite)' },
+  '合作中': { tag: 'var(--graphite)',    border: 'var(--graphite)', dot: 'var(--graphite)' },
+  '阻塞中': { tag: 'var(--downSoft)',    border: 'var(--downSoft)', dot: 'var(--downSoft)' },
+  '临期':   { tag: 'var(--downSoft)',    border: 'var(--downSoft)', dot: 'var(--downSoft)' },
+  '低进度': { tag: 'var(--downSoft)',    border: 'var(--downSoft)', dot: 'var(--downSoft)' },
+  '风险':   { tag: 'var(--down)',      border: 'var(--down)',     dot: 'var(--down)' },
+  '未启动': { tag: 'var(--graphite)',    border: 'var(--mute)',     dot: 'var(--mute)' },
   // Performance 专用
-  '正常': { tag: 'success', border: '#16A34A', dot: 'green' },
-  '预警': { tag: 'warning', border: '#F59E0B', dot: 'orange' },
-  '严重': { tag: 'error', border: '#DC2626', dot: 'red' },
+  '正常':   { tag: 'var(--up)',    border: 'var(--up)',       dot: 'var(--up)' },
+  '预警':   { tag: 'var(--downSoft)',    border: 'var(--downSoft)', dot: 'var(--downSoft)' },
+  '严重':   { tag: 'var(--down)',      border: 'var(--down)',     dot: 'var(--down)' },
 };
 
-export const defaultStatusColor = { tag: 'default', border: '#9CA3AF', dot: 'gray' };
+export const defaultStatusColor = { tag: 'var(--mute)', border: 'var(--mute)', dot: 'var(--mute)' };
 export const getStatusStyle = (status) => STATUS_COLORS[status] || defaultStatusColor;
 
-// 进度色映射
-// 红=进度好/绿=进度差（中国惯例）
+// 进度色：沿用既有「红涨绿跌」阈值（≥80 达成 / 60–80 接近 / <60 落后），只换色值来源
 export const getProgressColor = (pct) => {
-  if (pct >= 80) return '#DC2626';
-  if (pct >= 60) return '#F59E0B';
-  return '#16A34A';
+  if (pct >= 80) return 'var(--up)';
+  if (pct >= 60) return 'var(--upSoft)';
+  return 'var(--down)';
 };
 
 // 管理优先级排序权重（越小越靠前）

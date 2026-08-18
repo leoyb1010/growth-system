@@ -4,15 +4,16 @@ import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, FundOutlined, 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { BarChart, GaugeChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
+import { GridComponent, TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 // 按需引入：本页用柱状图 + 仪表盘，避免全量 echarts 打进 entry。
-echarts.use([BarChart, GaugeChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
+echarts.use([BarChart, GaugeChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';
+import { resolveChartColors } from '../theme/chartColor';
 
 const { Option } = Select;
 
@@ -141,14 +142,14 @@ function KpiPage() {
   const getCompletionColor = (rate, timeProgress) => {
     if (timeProgress !== undefined && timeProgress !== null) {
       // 基于时间进度判断颜色
-      if (rate >= timeProgress + 5) return '#f5222d';
-      if (rate >= timeProgress - 5) return '#faad14';
-      return '#52c41a';
+      if (rate >= timeProgress + 5) return 'var(--up)';
+      if (rate >= timeProgress - 5) return 'var(--downSoft)';
+      return 'var(--down)';
     }
     // 降级：无时间进度时用硬阈值
-    if (rate >= 90) return '#f5222d';
-    if (rate >= 60) return '#faad14';
-    return '#52c41a';
+    if (rate >= 90) return 'var(--up)';
+    if (rate >= 60) return 'var(--downSoft)';
+    return 'var(--down)';
   };
 
   // 按部门和指标分组
@@ -161,12 +162,12 @@ function KpiPage() {
 
   // 指标卡片颜色
   const indicatorColors = {
-    'GMV': { color: '#1677ff', gradient: 'linear-gradient(135deg, #1677ff 0%, #4096ff 100%)', icon: <FundOutlined /> },
-    '净利润': { color: '#eb2f96', gradient: 'linear-gradient(135deg, #eb2f96 0%, #f759ab 100%)', icon: <DollarOutlined /> },
-    '新客数': { color: '#722ed1', gradient: 'linear-gradient(135deg, #722ed1 0%, #9254de 100%)', icon: <TeamOutlined /> },
-    '客单价': { color: '#13c2c2', gradient: 'linear-gradient(135deg, #13c2c2 0%, #36cfc9 100%)', icon: <RiseOutlined /> },
+    'GMV': { color: 'var(--up)', gradient: 'linear-gradient(135deg, var(--up) 0%, var(--upSoft) 100%)', icon: <FundOutlined /> },
+    '净利润': { color: 'var(--graphite)', gradient: 'linear-gradient(135deg, var(--graphite) 0%, var(--graphite) 100%)', icon: <DollarOutlined /> },
+    '新客数': { color: 'var(--graphite)', gradient: 'linear-gradient(135deg, var(--graphite) 0%, var(--graphite) 100%)', icon: <TeamOutlined /> },
+    '客单价': { color: 'var(--graphite)', gradient: 'linear-gradient(135deg, var(--graphite) 0%, var(--graphite) 100%)', icon: <RiseOutlined /> },
   };
-  const defaultColor = { color: '#fa8c16', gradient: 'linear-gradient(135deg, #fa8c16 0%, #ffa940 100%)', icon: <FundOutlined /> };
+  const defaultColor = { color: 'var(--downSoft)', gradient: 'linear-gradient(135deg, var(--downSoft) 0%, var(--downSoft) 100%)', icon: <FundOutlined /> };
 
   // 按指标名分组生成独立柱状图
   const getBarOptionByIndicator = (indicatorName, items) => {
@@ -206,7 +207,7 @@ function KpiPage() {
           name: '目标',
           type: 'bar',
           data: items.map(d => parseFloat(d.target)),
-          itemStyle: { color: '#bfbfbf', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: 'var(--faint)', borderRadius: [4, 4, 0, 0] },
           barWidth: '30%',
           barGap: '20%',
         },
@@ -253,7 +254,7 @@ function KpiPage() {
       axisLine: {
         lineStyle: {
           width: 10,
-          color: [[0.6, '#52c41a'], [0.8, '#faad14'], [1, '#f5222d']],
+          color: [[0.6, 'var(--down)'], [0.8, 'var(--downSoft)'], [1, 'var(--up)']],
         }
       },
       pointer: { width: 4, length: '60%' },
@@ -266,7 +267,7 @@ function KpiPage() {
 
   return (
     <div className="app-page">
-      <PageHeader title="指标与目标" subtitle="核心指标 + 业务线业绩统一管理中心" />
+      <PageHeader help="kpi" title="指标与目标" subtitle="核心指标 + 业务线业绩统一管理中心" />
       <Tabs
         activeKey={mainTab}
         onChange={setMainTab}
@@ -279,7 +280,7 @@ function KpiPage() {
       />
       {mainTab === 'performance' ? <PerformancePage /> : mainTab === 'annual' ? (
       <>
-      <Card className="surface-card" bodyStyle={{ padding: '12px 16px' }} style={{ marginBottom: 20 }}>
+      <Card className="surface-card" styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 20 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>年度指标汇总</h2>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -319,16 +320,16 @@ function KpiPage() {
               const statusLabel = totalRate >= tpNum + 5 ? '超前' : totalRate >= tpNum - 5 ? '正常' : '落后';
               return (
                 <Col xs={24} sm={12} lg={8} key={idx}>
-                  <Card className="surface-card" style={{ borderRadius: 12, height: '100%' }} bodyStyle={{ padding: 20 }}>
+                  <Card className="surface-card" style={{ borderRadius: 0, height: '100%' }} styles={{ body: { padding: 20 } }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                       <div>
-                        <div style={{ fontSize: 15, fontWeight: 600, color: '#111827' }}>{item.indicator}</div>
-                        <div style={{ fontSize: 12, color: '#6B7280' }}>{item.dept}</div>
+                        <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
+                        <div style={{ fontSize: 12, color: 'var(--dim)' }}>{item.dept}</div>
                       </div>
-                      <Tag color={totalRate >= tpNum + 5 ? 'error' : totalRate >= tpNum - 5 ? 'warning' : 'success'}>{statusLabel} {totalRate}%</Tag>
+                      <Tag color={totalRate >= tpNum + 5 ? 'var(--up)' : totalRate >= tpNum - 5 ? 'var(--downSoft)' : 'var(--down)'}>{statusLabel} {totalRate}%</Tag>
                     </div>
-                    <Progress percent={Math.min(totalRate, 100)} strokeColor={statusColor} trailColor="#F1F5F9" showInfo={false} strokeWidth={8} style={{ marginBottom: 12 }} />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#6B7280', marginBottom: 8 }}>
+                    <Progress percent={Math.min(totalRate, 100)} strokeColor={statusColor} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--dim)', marginBottom: 8 }}>
                       <span>全年目标 {Number(item.totalTarget).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                       <span>全年完成 {Number(item.totalActual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                     </div>
@@ -336,9 +337,9 @@ function KpiPage() {
                       {['Q1', 'Q2', 'Q3', 'Q4'].map(q => {
                         const qd = item.quarters[q];
                         return (
-                          <div key={q} style={{ textAlign: 'center', background: '#F8FAFC', borderRadius: 6, padding: '6px 4px' }}>
-                            <div style={{ fontSize: 11, fontWeight: 600, color: '#334155' }}>{q}</div>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: qd ? getCompletionColor(qd.completion_rate) : '#D1D5DB' }}>
+                          <div key={q} style={{ textAlign: 'center', background: 'var(--sunk)', borderRadius: 0, padding: '6px 4px' }}>
+                            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: qd ? getCompletionColor(qd.completion_rate) : 'var(--line)' }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
@@ -355,7 +356,7 @@ function KpiPage() {
       </>
       ) : (
       <>
-      <Card className="surface-card" bodyStyle={{ padding: '12px 16px' }} style={{ marginBottom: 20 }}>
+      <Card className="surface-card" styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 20 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>核心指标管理</h2>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -379,7 +380,7 @@ function KpiPage() {
       {Object.entries(grouped).map(([dept, items]) => {
         return (
         <div key={dept} style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 16, fontWeight: 600, color: '#262626', marginBottom: 12, paddingBottom: 8, borderBottom: '2px solid #1677ff', display: 'inline-block' }}>
+          <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)', marginBottom: 12, paddingBottom: 8, borderBottom: '2px solid var(--up)', display: 'inline-block' }}>
             {dept}
           </div>
           <Row gutter={[16, 16]}>
@@ -389,14 +390,14 @@ function KpiPage() {
                 <Col xs={24} sm={12} md={8} lg={6} key={item.id}>
                   <Card
                     hoverable
-                    style={{ borderRadius: 12, overflow: 'hidden', border: 'none', height: '100%' }}
-                    bodyStyle={{ padding: 0, display: 'flex', flexDirection: 'column', height: '100%' }}
+                    style={{ borderRadius: 0, overflow: 'hidden', border: 'none', height: '100%' }}
+                    styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' } }}
                     onClick={() => showDetail(item)}
                   >
                     {/* 渐变头部 */}
                     <div style={{ background: cfg.gradient, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
                       <span style={{ color: '#fff', fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{item.indicator_name}</span>
-                      <div style={{ width: 28, height: 28, borderRadius: 6, background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 14, flexShrink: 0 }}>
+                      <div style={{ width: 28, height: 28, borderRadius: 0, background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 14, flexShrink: 0 }}>
                         {cfg.icon}
                       </div>
                     </div>
@@ -411,28 +412,28 @@ function KpiPage() {
                           <span style={{
                             fontSize: 11,
                             padding: '1px 6px',
-                            borderRadius: 4,
+                            borderRadius: 0,
                             flexShrink: 0,
                             lineHeight: '18px',
-                            background: (item.progress_status || 'error') === 'success' ? '#fff2f0' : (item.progress_status || 'error') === 'warning' ? '#fffbe6' : '#f6ffed',
-                            color: (item.progress_status || 'error') === 'success' ? '#f5222d' : (item.progress_status || 'error') === 'warning' ? '#faad14' : '#52c41a',
+                            background: (item.progress_status || 'error') === 'success' ? 'var(--upWash)' : (item.progress_status || 'error') === 'warning' ? 'var(--downWash)' : 'var(--downWash)',
+                            color: (item.progress_status || 'error') === 'success' ? 'var(--up)' : (item.progress_status || 'error') === 'warning' ? 'var(--downSoft)' : 'var(--down)',
                           }}>
                             {item.progress_label || (item.completion_rate >= 90 ? '达标' : item.completion_rate >= 60 ? '追赶' : '落后')}
                           </span>
                         </div>
-                        <Progress percent={Math.min(item.completion_rate, 100)} strokeColor={getCompletionColor(item.completion_rate, item.time_progress)} trailColor="#f0f0f0" showInfo={false} strokeWidth={6} />
+                        <Progress percent={Math.min(item.completion_rate, 100)} strokeColor={getCompletionColor(item.completion_rate, item.time_progress)} trailColor="var(--sunk)" showInfo={false} size={[undefined, 6]} />
                       </div>
                       {/* 目标/实际值 - 上下排列避免遮挡 */}
                       <div style={{ flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginBottom: 4 }}>
-                          <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>目标</span>
-                          <span style={{ fontSize: 15, fontWeight: 600, color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{Number(item.target).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                          <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>{item.unit}</span>
+                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>目标</span>
+                          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{Number(item.target).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>{item.unit}</span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                          <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>实际</span>
+                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>实际</span>
                           <span style={{ fontSize: 15, fontWeight: 600, color: cfg.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{Number(item.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                          <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>{item.unit}</span>
+                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>{item.unit}</span>
                         </div>
                         {(() => {
                           // 预测收官微标签：仅当前季度视图 + 有预测数据（分组预测只覆盖金额类指标）
@@ -442,17 +443,17 @@ function KpiPage() {
                           const hit = Number(item.target) > 0 ? fc.close >= Number(item.target) : null;
                           return (
                             <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 4 }}>
-                              <span style={{ fontSize: 11, color: '#8c8c8c', flexShrink: 0 }}>预计收官</span>
-                              <span style={{ fontSize: 13, fontWeight: 600, color: hit == null ? '#8c8c8c' : hit ? '#16A34A' : '#F59E0B', whiteSpace: 'nowrap' }}>
+                              <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>预计收官</span>
+                              <span style={{ fontSize: 13, fontWeight: 600, color: hit == null ? 'var(--dim)' : hit ? 'var(--down)' : 'var(--downSoft)', whiteSpace: 'nowrap' }}>
                                 {Number(fc.close).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                               </span>
-                              <span style={{ fontSize: 10, color: '#bfbfbf', flexShrink: 0 }}>{item.unit} · P50</span>
+                              <span style={{ fontSize: 10, color: 'var(--faint)', flexShrink: 0 }}>{item.unit} · P50</span>
                             </div>
                           );
                         })()}
                       </div>
                       {isDeptManager && (
-                        <div style={{ marginTop: 10, display: 'flex', gap: 8, borderTop: '1px solid #f5f5f5', paddingTop: 10 }}>
+                        <div style={{ marginTop: 10, display: 'flex', gap: 8, borderTop: '1px solid var(--sunk)', paddingTop: 10 }}>
                           <Button size="small" type="link" icon={<EditOutlined />} onClick={(e) => { e.stopPropagation(); handleEdit(item); }}>编辑</Button>
                           <Popconfirm title="确定删除该指标？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button size="small" type="link" danger icon={<DeleteOutlined />} onClick={(e) => e.stopPropagation()}>删除</Button></Popconfirm>
                         </div>
@@ -470,7 +471,7 @@ function KpiPage() {
       {/* 图表区 - 按指标分组，每个指标一个独立可视化卡片 */}
       {data.length > 0 && (
         <>
-          <div style={{ marginTop: 24, marginBottom: 12, fontSize: 15, fontWeight: 600, color: '#262626' }}>
+          <div style={{ marginTop: 24, marginBottom: 12, fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
             指标可视化
           </div>
           <Row gutter={[16, 16]}>
@@ -480,22 +481,22 @@ function KpiPage() {
               return (
                 <Col xs={24} sm={12} lg={8} key={name}>
                   <Card
-                    style={{ borderRadius: 12 }}
-                    bodyStyle={{ padding: '12px 12px 8px' }}
+                    style={{ borderRadius: 0 }}
+                    styles={{ body: { padding: '12px 12px 8px' } }}
                   >
                     {/* 指标标题行 */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      <div style={{ width: 4, height: 16, borderRadius: 2, background: cfg.color, flexShrink: 0 }} />
-                      <span style={{ fontSize: 14, fontWeight: 600, color: '#262626' }}>{name}</span>
+                      <div style={{ width: 4, height: 16, borderRadius: 0, background: cfg.color, flexShrink: 0 }} />
+                      <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{name}</span>
                       <span style={{
-                        fontSize: 11, padding: '1px 6px', borderRadius: 4, marginLeft: 'auto',
-                        background: avgRate >= 90 ? '#fff2f0' : avgRate >= (items[0]?.time_progress || 60) - 5 ? '#fffbe6' : '#f6ffed',
-                        color: avgRate >= 90 ? '#f5222d' : avgRate >= (items[0]?.time_progress || 60) - 5 ? '#faad14' : '#52c41a',
+                        fontSize: 11, padding: '1px 6px', borderRadius: 0, marginLeft: 'auto',
+                        background: avgRate >= 90 ? 'var(--upWash)' : avgRate >= (items[0]?.time_progress || 60) - 5 ? 'var(--downWash)' : 'var(--downWash)',
+                        color: avgRate >= 90 ? 'var(--up)' : avgRate >= (items[0]?.time_progress || 60) - 5 ? 'var(--downSoft)' : 'var(--down)',
                       }}>
                         均值 {avgRate.toFixed(0)}%
                       </span>
                     </div>
-                    <ReactEChartsCore echarts={echarts} option={getBarOptionByIndicator(name, items)} style={{ height: 200 }} />
+                    <ReactEChartsCore echarts={echarts} option={resolveChartColors(getBarOptionByIndicator(name, items))} style={{ height: 200 }} />
                   </Card>
                 </Col>
               );
@@ -503,7 +504,7 @@ function KpiPage() {
           </Row>
 
           {/* 完成率仪表盘 */}
-          <div style={{ marginTop: 20, marginBottom: 8, fontSize: 15, fontWeight: 600, color: '#262626' }}>
+          <div style={{ marginTop: 20, marginBottom: 8, fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
             各项指标完成率
           </div>
           <Row gutter={[12, 12]}>
@@ -512,16 +513,16 @@ function KpiPage() {
               return (
                 <Col xs={8} sm={6} md={4} lg={3} key={item.id}>
                   <Card
-                    style={{ borderRadius: 12, textAlign: 'center' }}
-                    bodyStyle={{ padding: '8px 4px 6px' }}
+                    style={{ borderRadius: 0, textAlign: 'center' }}
+                    styles={{ body: { padding: '8px 4px 6px' } }}
                     hoverable
                     onClick={() => showDetail(item)}
                   >
-                    <ReactEChartsCore echarts={echarts} option={getGaugeOption(item)} style={{ height: 110 }} />
-                    <div style={{ fontSize: 11, fontWeight: 600, color: '#262626', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <ReactEChartsCore echarts={echarts} option={resolveChartColors(getGaugeOption(item))} style={{ height: 110 }} />
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.Department?.name}·{item.indicator_name}
                     </div>
-                    <div style={{ fontSize: 10, color: '#8c8c8c' }}>
+                    <div style={{ fontSize: 10, color: 'var(--dim)' }}>
                       {Number(item.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })}/{Number(item.target).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                     </div>
                   </Card>
@@ -558,7 +559,7 @@ function KpiPage() {
                 {detailRecord.progress_label === '超前' ? '✓ 超前于时间进度' : detailRecord.progress_label === '正常' ? '与时间进度持平' : '落后于时间进度'}
               </div>
             </div>
-            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: '#fafafa', width: 100 }}>
+            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', width: 100 }}>
               <Descriptions.Item label="部门">{detailRecord.Department?.name}</Descriptions.Item>
               <Descriptions.Item label="指标">{detailRecord.indicator_name}</Descriptions.Item>
               <Descriptions.Item label="季度">{detailRecord.quarter}</Descriptions.Item>
@@ -643,7 +644,7 @@ function KpiPage() {
           <Form.Item name="unit" label="单位" initialValue="万元">
             <Input placeholder="如：万元、个、%" />
           </Form.Item>
-          <div style={{ marginBottom: 12, fontSize: 13, color: '#6B7280', fontWeight: 600 }}>各季度目标与完成值</div>
+          <div style={{ marginBottom: 12, fontSize: 13, color: 'var(--dim)', fontWeight: 600 }}>各季度目标与完成值</div>
           {['Q1', 'Q2', 'Q3', 'Q4'].map(q => (
             <Row gutter={16} key={q} style={{ marginBottom: 4 }}>
               <Col span={4} style={{ lineHeight: '32px', fontWeight: 600, textAlign: 'center' }}>{q}</Col>

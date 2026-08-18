@@ -16,7 +16,7 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
   };
 
   return (
-    <div style={{ borderTop: '1px solid #f0f0f0', padding: '10px 12px', background: '#fafafa' }}>
+    <div style={{ borderTop: '1px solid var(--line)', padding: '10px 12px', background: 'var(--sunk)' }}>
       {/* 推荐追问 */}
       {suggestedFollowUps.length > 0 && (
         <div style={{ marginBottom: 8 }}>
@@ -24,7 +24,7 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
             <Tag
               key={i}
               style={{ cursor: 'pointer', fontSize: 12, marginBottom: 4 }}
-              color="blue"
+              color="var(--graphite)"
               onClick={() => onSend(q)}
             >
               {q}
@@ -41,7 +41,7 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
         enterButton={<SendOutlined />}
         loading={loading}
         size="small"
-        style={{ borderRadius: 6 }}
+        style={{ borderRadius: 0 }}
       />
     </div>
   );

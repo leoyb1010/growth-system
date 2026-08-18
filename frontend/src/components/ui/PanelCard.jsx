@@ -7,10 +7,10 @@ const PanelCard = ({ title, extra, children, bodyStyle, ...rest }) => {
       className="surface-card"
       title={title}
       extra={extra}
-      bodyStyle={{
+      styles={{ body: {
         padding: 20,
         ...bodyStyle,
-      }}
+      } }}
       {...rest}
     >
       {children}

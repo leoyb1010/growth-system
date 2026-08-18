@@ -47,8 +47,8 @@ function AsoKeywordsTab() {
 
   const rankDelta = (v) => {
     if (v === null || v === undefined) return '-';
-    if (v > 0) return <Tag color="red">+{v}</Tag>;
-    if (v < 0) return <Tag color="green">{v}</Tag>;
+    if (v > 0) return <Tag color="var(--up)">+{v}</Tag>;
+    if (v < 0) return <Tag color="var(--down)">{v}</Tag>;
     return <Tag>0</Tag>;
   };
 

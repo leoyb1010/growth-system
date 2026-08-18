@@ -84,25 +84,25 @@ function MonthlyTaskPage() {
           <Card
             className="surface-card hover-lift"
             style={{ borderLeft: `4px solid ${getStatusStyle(item.status).border}` }}
-            bodyStyle={{ padding: 20 }}
+            styles={{ body: { padding: 20 } }}
             actions={[
               <EyeOutlined key="view" onClick={() => showDetail(item)} />,
               ...(isDeptManager ? [
                 <EditOutlined key="edit" onClick={() => handleEdit(item)} />,
-                <Popconfirm key="del" title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: '#DC2626', cursor: 'pointer' }} /></Popconfirm>
+                <Popconfirm key="del" title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
               ] : [])
             ]}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <div style={{ flex: 1, marginRight: 8 }}>
-                <div style={{ fontSize: 15, fontWeight: 600, color: '#111827', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.task}
                 </div>
                 <div className="subtle-text" style={{ fontSize: 12 }}>{item.category}</div>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 <Tag color={getStatusColor(item.status)}>{item.status}</Tag>
-                {item.needs_followup && <Tag color="error">需跟进</Tag>}
+                {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
               </div>
             </div>
 
@@ -126,7 +126,7 @@ function MonthlyTaskPage() {
 
   return (
     <div className="app-page">
-      <PageHeader
+      <PageHeader help="monthlyTask"
         title="月度重点工作"
         subtitle={`${filters.month} · 来源于项目推进的月度重点事项`}
         extra={[
@@ -161,20 +161,20 @@ function MonthlyTaskPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>部门</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>月份</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>负责人</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>类别</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>工作事项</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>完成度</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>状态</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>标记</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>操作</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>部门</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>月份</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>负责人</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>类别</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>工作事项</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>完成度</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>状态</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>标记</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>操作</th>
                 </tr>
               </thead>
               <tbody>
                 {data.map(item => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid #EEF2F7' }}>
+                  <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
                     <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.Department?.name}</td>
                     <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.month}</td>
                     <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.owner_name}</td>
@@ -183,7 +183,7 @@ function MonthlyTaskPage() {
                     <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.completion_rate}%</td>
                     <td style={{ padding: '10px 8px', fontSize: 13 }}><Tag color={getStatusColor(item.status)}>{item.status}</Tag></td>
                     <td style={{ padding: '10px 8px', fontSize: 13 }}>
-                      {item.needs_followup && <Tag color="error">需跟进</Tag>}
+                      {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
                     </td>
                     <td style={{ padding: '10px 8px', fontSize: 13 }}>
                       <Button type="link" icon={<EyeOutlined />} onClick={() => showDetail(item)}>详情</Button>
@@ -212,7 +212,7 @@ function MonthlyTaskPage() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
               <Tag color={getStatusColor(detailRecord.status)} style={{ fontSize: 14, padding: '2px 12px' }}>{detailRecord.status}</Tag>
-              {detailRecord.needs_followup && <Tag color="error" style={{ fontSize: 14, padding: '2px 12px' }}>需跟进</Tag>}
+              {detailRecord.needs_followup && <Tag color="var(--down)" style={{ fontSize: 14, padding: '2px 12px' }}>需跟进</Tag>}
               <Tag>{detailRecord.Department?.name}</Tag>
               <span className="subtle-text">{detailRecord.owner_name}</span>
               <span className="subtle-text" style={{ fontSize: 12 }}>{detailRecord.month}</span>
@@ -220,7 +220,7 @@ function MonthlyTaskPage() {
 
             <Progress percent={detailRecord.completion_rate} strokeColor={getCompletionColor(detailRecord.completion_rate)} style={{ marginBottom: 24 }} />
 
-            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: '#F8FAFC', width: 120 }}>
+            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', width: 120 }}>
               <Descriptions.Item label="工作类别">{detailRecord.category}</Descriptions.Item>
               <Descriptions.Item label="工作目标"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.goal || '-'}</div></Descriptions.Item>
               <Descriptions.Item label="实际完成"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.actual_result || '-'}</div></Descriptions.Item>

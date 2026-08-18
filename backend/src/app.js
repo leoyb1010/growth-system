@@ -67,7 +67,10 @@ app.set('trust proxy', 1);
 // 限流 - 全局默认
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15分钟
-  max: 1000, // 每个IP最多1000请求
+  // 每个IP最多1000请求。生产不设 RATE_LIMIT_MAX，取默认值，行为与此前一致；
+  // 只有本地验收实例（独立端口 + 独立库副本）才会把它调高，避免自动化验收
+  // 与真实用户共用配额。
+  max: Number(process.env.RATE_LIMIT_MAX) || 1000,
   message: { code: 429, data: null, message: '请求过于频繁，请稍后再试' }
 });
 // 只对 /api 限流：静态资源(/assets、index.html)、SPA 回退、/health 不应消耗 API 配额，

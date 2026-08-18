@@ -39,7 +39,7 @@ export default function EmptyState({ variant, image, description, size = 200, ex
         style={{ width: size, maxWidth: '72%', height: 'auto', opacity: 0.96, userSelect: 'none' }}
       />
       {description && (
-        <div style={{ marginTop: 12, color: '#6B7280', fontSize: 14, lineHeight: 1.6 }}>{description}</div>
+        <div style={{ marginTop: 12, color: 'var(--dim)', fontSize: 14, lineHeight: 1.6 }}>{description}</div>
       )}
       {extra && <div style={{ marginTop: 16 }}>{extra}</div>}
     </div>

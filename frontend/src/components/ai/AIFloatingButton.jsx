@@ -4,7 +4,7 @@ import { RobotOutlined } from '@ant-design/icons';
 
 /**
  * AI 悬浮按钮 - 固定右下角
- * V7: 更大、更醒目、品牌色脉冲+文字标签
+ * 单色矩形（--up），零圆角无投影；有未读时才脉冲。
  */
 export default function AIFloatingButton({ badgeData = {}, onClick, compact = false }) {
   const { totalBadge = 0 } = badgeData;
@@ -19,7 +19,7 @@ export default function AIFloatingButton({ badgeData = {}, onClick, compact = fa
       >
         <Badge count={totalBadge} overflowCount={99} offset={[-2, 2]}>
           <div className="ai-fab-btn">
-            <RobotOutlined style={{ fontSize: 24, color: '#fff' }} />
+            <RobotOutlined style={{ fontSize: 21, color: '#fff' }} />
           </div>
         </Badge>
       </div>

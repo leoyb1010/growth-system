@@ -24,7 +24,7 @@ function CpsPage() {
   if (isViewer) {
     return (
       <div>
-        <PageHeader title="连包投流" subtitle="签约数据查询（只读）" />
+        <PageHeader help="cps" title="连包投流" subtitle="签约数据查询（只读）" />
         <PanelCard>
           <CpsMetricsTab channelId={channelId} readOnly countOnly />
         </PanelCard>
@@ -40,7 +40,7 @@ function CpsPage() {
     ];
     return (
       <div>
-        <PageHeader title="连包投流" subtitle="渠道日报数据录入" />
+        <PageHeader help="cps" title="连包投流" subtitle="渠道日报数据录入" />
         <PanelCard><Tabs defaultActiveKey="entry" items={channelTabs} /></PanelCard>
       </div>
     );
@@ -59,7 +59,7 @@ function CpsPage() {
 
   return (
     <div>
-      <PageHeader title="连包投流" subtitle="CPS 渠道签约数据看板、明细、预警与字典管理" />
+      <PageHeader help="cps" title="连包投流" subtitle="CPS 渠道签约数据看板、明细、预警与字典管理" />
       <PanelCard><Tabs defaultActiveKey="dashboard" items={tabItems} /></PanelCard>
     </div>
   );

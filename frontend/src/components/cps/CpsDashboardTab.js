@@ -11,17 +11,21 @@ import DeltaPill from '../ui/DeltaPill';
 import SectionHeader from '../ui/SectionHeader';
 import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
+import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
-const COLORS = {
-  primary: '#3B5AFB',
-  success: '#16A34A',
-  warning: '#F59E0B',
-  error: '#DC2626',
-  cyan: '#0891B2',
-  muted: '#9CA3AF',
-};
+// 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
+const COLORS = lazyPalette({
+  // 按语义取色（不是按原来的色相）：达成=红、风险=绿、临期=浅绿、中性=石墨
+  primary: 'up',
+  success: 'up',
+  warning: 'downSoft',
+  error: 'down',
+  cyan: 'graphite',
+  purple: 'graphite',
+  muted: 'faint',
+});
 
 const QUICK_RANGES = [
   { label: '今日', value: 'today', range: () => [dayjs(), dayjs()], granularity: 'day' },
@@ -51,7 +55,7 @@ const fmtSignedCount = (value) => {
 
 function CpsKpiCard({ label, value, suffix, sub, delta, color, icon, alert = false, sparkline }) {
   return (
-    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%', borderColor: alert ? '#FECACA' : undefined, background: alert ? 'linear-gradient(135deg,#fff 0%,#FEF2F2 100%)' : undefined }}>
+    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%', borderColor: alert ? 'var(--upSoft)' : undefined, background: alert ? 'linear-gradient(135deg,#fff 0%,var(--upWash) 100%)' : undefined }}>
       <div style={{ position: 'absolute', top: 0, right: 0, width: 58, height: 4, background: alert ? COLORS.error : color }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div>
@@ -61,13 +65,13 @@ function CpsKpiCard({ label, value, suffix, sub, delta, color, icon, alert = fal
             {suffix ? <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{suffix}</span> : null}
           </div>
         </div>
-        <div style={{ width: 36, height: 36, borderRadius: 10, background: `${alert ? COLORS.error : color}14`, color: alert ? COLORS.error : color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: 36, height: 36, borderRadius: 0, background: `${alert ? COLORS.error : color}14`, color: alert ? COLORS.error : color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           {icon}
         </div>
       </div>
       <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, minHeight: 22 }}>
         {delta !== undefined ? <DeltaPill value={delta} size="sm" /> : null}
-        {sub ? <span style={{ fontSize: 11, color: alert ? '#991B1B' : 'var(--text-3)' }}>{sub}</span> : null}
+        {sub ? <span style={{ fontSize: 11, color: alert ? 'var(--down)' : 'var(--text-3)' }}>{sub}</span> : null}
       </div>
       {sparkline?.length ? <div style={{ marginTop: 12 }}><Sparkline data={sparkline} color={alert ? COLORS.error : color} height={34} tooltipName={label} /></div> : null}
     </div>
@@ -96,7 +100,7 @@ function DayOverDayCard({ data }) {
             )}
           </div>
         </div>
-        <div style={{ width: 36, height: 36, borderRadius: 10, background: `${COLORS.cyan}14`, color: COLORS.cyan, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: 36, height: 36, borderRadius: 0, background: `${COLORS.cyan}14`, color: COLORS.cyan, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <RiseOutlined />
         </div>
       </div>
@@ -130,8 +134,8 @@ function TopChannelsCard({ channels }) {
         <div key={ch.channel_id || idx} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: idx < channels.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
           <span style={{ width: 22, fontSize: 13, color: 'var(--text-2)' }}>{idx + 1}</span>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ch.channel_name}</span>
-          <div style={{ width: 90, height: 5, background: 'var(--bg-subtle)', borderRadius: 999 }}>
-            <div style={{ width: `${Math.min((Number(ch.amount || 0) / maxAmount) * 100, 100)}%`, height: '100%', background: COLORS.primary, borderRadius: 999 }} />
+          <div style={{ width: 90, height: 5, background: 'var(--bg-subtle)', borderRadius: 0 }}>
+            <div style={{ width: `${Math.min((Number(ch.amount || 0) / maxAmount) * 100, 100)}%`, height: '100%', background: COLORS.primary, borderRadius: 0 }} />
           </div>
           <span style={{ width: 72, textAlign: 'right', fontSize: 13, fontWeight: 700 }}>¥{fmtMoney(ch.amount)}</span>
           {ch.amount_delta_pct != null ? <DeltaPill value={ch.amount_delta_pct * 100} suffix="%" size="sm" /> : null}
@@ -233,7 +237,7 @@ function CpsDashboardTab({ channelId }) {
           type: 'value',
           name: '金额(万)',
           axisLabel: { color: COLORS.muted, formatter: value => (value / 10000).toFixed(0) },
-          splitLine: { lineStyle: { type: 'dashed', color: '#E5E7EB' } },
+          splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } },
         },
         { type: 'value', name: '笔数', axisLabel: { color: COLORS.muted }, splitLine: { show: false } },
       ],
@@ -249,8 +253,8 @@ function CpsDashboardTab({ channelId }) {
           lineStyle: { width: 2.5, color: COLORS.primary },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(59,90,251,0.22)' },
-              { offset: 1, color: 'rgba(59,90,251,0.02)' },
+              { offset: 0, color: 'var(--upWash)' },
+              { offset: 1, color: 'var(--upWash)' },
             ]),
           },
         },
@@ -289,7 +293,7 @@ function CpsDashboardTab({ channelId }) {
       </div>
 
       <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 13 }}>
-        <Tag color="blue">{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
+        <Tag color="var(--graphite)">{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
         共 {data?.total?.actual_count || 0} 单 · ¥{fmtMoney(data?.total?.actual_amount || 0)}
       </div>
 
@@ -311,7 +315,7 @@ function CpsDashboardTab({ channelId }) {
 
       {trendOption && (
         <Card size="small" title="实际收入与签约趋势" style={{ marginBottom: 16 }}>
-          <ReactEChartsCore key={granularity + (trend.length || 0)} echarts={echarts} option={trendOption} style={{ height: 280 }} notMerge />
+          <ReactEChartsCore key={granularity + (trend.length || 0)} echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 280 }} notMerge />
         </Card>
       )}
 
@@ -379,7 +383,7 @@ function CpsDashboardTab({ channelId }) {
   );
 }
 
-const miniBox = { background: 'var(--bg-muted)', border: '1px solid var(--border-soft)', borderRadius: 10, padding: 10, height: '100%' };
+const miniBox = { background: 'var(--bg-muted)', border: '1px solid var(--border-soft)', borderRadius: 0, padding: 10, height: '100%' };
 const miniTitle = { fontSize: 12, color: 'var(--text-2)', marginBottom: 6, fontWeight: 600 };
 
 export default CpsDashboardTab;

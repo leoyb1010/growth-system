@@ -161,6 +161,12 @@ export const MENU_PERMISSIONS = {
   '/risks': 'risk_register.read',
   '/cps': 'cps.read',
   '/aso': 'aso.read',
+  '/forecast': 'dashboard.read',
+  '/today': 'dashboard.read',
+  '/settlement': 'monthly_task.read',
+  '/data-entry': 'project.create',
+  '/performances': 'performance.read',
+  '/departments': 'user.read',
 };
 
 /**

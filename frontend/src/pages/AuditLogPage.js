@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import PageHeader from '../components/ui/PageHeader';
 import { Table, Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
 import { useAuth } from '../hooks/useAuth';
 import { HistoryOutlined } from '@ant-design/icons';
@@ -116,7 +117,7 @@ function AuditLogPage() {
 
   return (
     <div>
-      <Title level={4}><HistoryOutlined /> 审计日志</Title>
+      <PageHeader help="audit" title="审计日志" subtitle="全量写操作留痕，可按人、按对象、按时间回溯" />
       <Card style={{ marginTop: 16 }}>
         <Space style={{ marginBottom: 16 }}>
           <Select

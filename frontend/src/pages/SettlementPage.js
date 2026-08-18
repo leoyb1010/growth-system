@@ -11,7 +11,7 @@ import PageHeader from '../components/ui/PageHeader';
 function SettlementPage() {
   return (
     <div className="app-page">
-      <PageHeader
+      <PageHeader help="settlement"
         title="沉淀"
         subtitle="月度复盘与季度成果沉淀"
       />

@@ -110,7 +110,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
     >
       <Space direction="vertical" style={{ width: '100%' }} size="middle">
         <div>
-          <div style={{ marginBottom: 6, color: '#6B7280', fontSize: 13 }}>选择要配图的位置</div>
+          <div style={{ marginBottom: 6, color: 'var(--dim)', fontSize: 13 }}>选择要配图的位置</div>
           <Select
             style={{ width: '100%' }}
             value={scope}
@@ -131,12 +131,17 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
           <p style={{ margin: 0 }}>
             <PlusOutlined /> 点击或拖拽图片到此处上传
           </p>
-          <p style={{ color: '#9CA3AF', fontSize: 12, margin: '6px 0 0' }}>
+          <p style={{ color: 'var(--faint)', fontSize: 12, margin: '6px 0 0' }}>
             支持 PNG/JPEG/WebP/GIF，自动压缩到合适尺寸，单图 ≤ 5MB
           </p>
         </Upload.Dragger>
 
-        {uploading && <Spin tip="上传中…" />}
+        {uploading && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0' }}>
+            <Spin size="small" />
+            <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>上传中…</span>
+          </div>
+        )}
 
         <Spin spinning={loading}>
           {currentAssets.length === 0 ? (
@@ -150,16 +155,16 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                     display: 'flex',
                     gap: 12,
                     padding: 10,
-                    border: '1px solid #EEF0F4',
-                    borderRadius: 10,
-                    background: a.include_in_export ? '#fff' : '#FAFAFA',
+                    border: '1px solid var(--line)',
+                    borderRadius: 0,
+                    background: a.include_in_export ? '#fff' : 'var(--sunk)',
                   }}
                 >
                   <Image
                     src={`${apiBase}/api${a.url.replace(/^\/api/, '')}`}
                     width={120}
                     height={90}
-                    style={{ objectFit: 'cover', borderRadius: 6 }}
+                    style={{ objectFit: 'cover', borderRadius: 0 }}
                     fallback="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iOTAiPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9IiNmMGYwZjAiLz48L3N2Zz4="
                   />
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -171,10 +176,10 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                       onBlur={(e) => handleCaption(a, e.target.value)}
                     />
                     <Space size="small" wrap>
-                      <span style={{ fontSize: 12, color: '#9CA3AF' }}>
+                      <span style={{ fontSize: 12, color: 'var(--faint)' }}>
                         {a.width}×{a.height} · {Math.round((a.byte_size || 0) / 1024)}KB
                       </span>
-                      <Tag color={a.include_in_export ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+                      <Tag color={a.include_in_export ? 'var(--up)' : 'var(--mute)'} style={{ marginInlineEnd: 0 }}>
                         {a.include_in_export ? '进导出' : '不导出'}
                       </Tag>
                     </Space>

@@ -308,11 +308,12 @@ function ProjectPage() {
   const renderKanbanView = () => {
     const safeData = Array.isArray(data) ? data : [];
     const columns = [
-      { key: '未启动', label: '未启动', color: '#9CA3AF', bg: '#F9FAFB' },
-      { key: '进行中', label: '进行中', color: '#3B5AFB', bg: '#EFF6FF' },
-      { key: '合作中', label: '合作中', color: '#7C3AED', bg: '#F5F3FF' },
-      { key: '风险', label: '风险', color: '#DC2626', bg: '#FEF2F2' },
-      { key: '完成', label: '完成', color: '#16A34A', bg: '#F0FDF4' },
+      // 设计方案 §2.2 的状态映射
+      { key: '未启动', label: '未启动', color: 'var(--mute)',     bg: 'var(--sunk)' },
+      { key: '进行中', label: '进行中', color: 'var(--graphite)', bg: 'var(--sunk)' },
+      { key: '合作中', label: '合作中', color: 'var(--graphite)', bg: 'var(--sunk)' },
+      { key: '风险',   label: '风险',   color: 'var(--down)',     bg: 'var(--downWash)' },
+      { key: '完成',   label: '完成',   color: 'var(--up)',       bg: 'var(--upWash)' },
     ];
     return (
       <Row gutter={[12, 0]} style={{ overflowX: 'auto' }}>
@@ -320,7 +321,7 @@ function ProjectPage() {
           const items = data.filter(p => p.status === col.key);
           return (
             <Col key={col.key} style={{ minWidth: 220, flex: '1 1 0' }}>
-              <div style={{ background: col.bg, borderRadius: 10, padding: '12px 10px', minHeight: 300 }}>
+              <div style={{ background: col.bg, borderRadius: 0, padding: '12px 10px', minHeight: 300 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, padding: '0 4px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <div style={{ width: 8, height: 8, borderRadius: '50%', background: col.color }} />
@@ -329,7 +330,7 @@ function ProjectPage() {
                   <Tag style={{ margin: 0, fontSize: 11 }}>{items.length}</Tag>
                 </div>
                 {items.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: 24, color: '#C0C4CC', fontSize: 12 }}>暂无</div>
+                  <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', fontSize: 12 }}>暂无</div>
                 ) : items.map(item => {
                   const sc = getStatusStyle(item.status);
                   return (
@@ -337,20 +338,20 @@ function ProjectPage() {
                       key={item.id}
                       className="surface-card"
                       style={{ marginBottom: 8, borderLeft: `3px solid ${sc.border}` }}
-                      bodyStyle={{ padding: 12 }}
+                      styles={{ body: { padding: 12 } }}
                     >
-                      <div style={{ fontSize: 13, fontWeight: 600, color: '#111827', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                         <span className="subtle-text" style={{ fontSize: 11 }}>{item.owner_name}</span>
-                        {item.priority && item.priority !== '中' && <Tag color={item.priority === '高' ? 'red' : 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>{item.priority}</Tag>}
+                        {item.priority && item.priority !== '中' && <Tag color={item.priority === '高' ? 'var(--up)' : 'var(--mute)'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>{item.priority}</Tag>}
                       </div>
                       <Progress percent={item.progress_pct} strokeColor={getProgressColor(item.progress_pct)} size="small" style={{ marginBottom: 4 }} />
                       {/* 闭环字段 */}
-                      {(item.next_action || item.block_reason) && <div style={{ fontSize: 11, color: '#3B5AFB', marginTop: 4 }}>➡{item.next_action || item.block_reason}</div>}
-                      {item.decision_needed && <Tag color="orange" style={{ fontSize: 10, margin: 0, marginTop: 4 }}>需决策</Tag>}
+                      {(item.next_action || item.block_reason) && <div style={{ fontSize: 11, color: 'var(--up)', marginTop: 4 }}>➡{item.next_action || item.block_reason}</div>}
+                      {item.decision_needed && <Tag color="var(--graphite)" style={{ fontSize: 10, margin: 0, marginTop: 4 }}>需决策</Tag>}
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4, marginTop: 8 }}>
-                        <Tooltip title="查看"><EyeOutlined style={{ cursor: 'pointer', color: '#8C8C8C' }} onClick={() => showDetail(item)} /></Tooltip>
-                        {isDeptManager && <Tooltip title="更新"><FormOutlined style={{ cursor: 'pointer', color: '#3B5AFB' }} onClick={() => openTodayUpdate(item)} /></Tooltip>}
+                        <Tooltip title="查看"><EyeOutlined style={{ cursor: 'pointer', color: 'var(--dim)' }} onClick={() => showDetail(item)} /></Tooltip>
+                        {isDeptManager && <Tooltip title="更新"><FormOutlined style={{ cursor: 'pointer', color: 'var(--up)' }} onClick={() => openTodayUpdate(item)} /></Tooltip>}
                       </div>
                     </Card>
                   );
@@ -378,7 +379,7 @@ function ProjectPage() {
             <Card
               className="surface-card hover-lift"
               style={{ borderLeft: `3px solid ${sc.border}`, height: '100%' }}
-              bodyStyle={{ padding: 20 }}
+              styles={{ body: { padding: 20 } }}
               actions={[
                 <Tooltip key="view" title="查看"><EyeOutlined onClick={() => showDetail(item)} /></Tooltip>,
                 ...(isDeptManager ? [
@@ -386,13 +387,13 @@ function ProjectPage() {
                   ...(isMobile ? [
                     <Dropdown key="more" menu={{ items: [
                       { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => handleEdit(item) },
-                      { key: 'del', label: '删除', icon: <DeleteOutlined style={{ color: '#DC2626' }} />, danger: true, onClick: () => { Modal.confirm({ title: '确认删除', content: `确定删除项目「${item.name}」？`, okType: 'danger', onOk: () => handleDelete(item.id) }); } }
+                      { key: 'del', label: '删除', icon: <DeleteOutlined style={{ color: 'var(--up)' }} />, danger: true, onClick: () => { Modal.confirm({ title: '确认删除', content: `确定删除项目「${item.name}」？`, okType: 'danger', onOk: () => handleDelete(item.id) }); } }
                     ] }}>
                       <MoreOutlined />
                     </Dropdown>
                   ] : [
                     <Tooltip key="edit" title="编辑"><EditOutlined onClick={() => handleEdit(item)} /></Tooltip>,
-                    <Popconfirm key="del" title="确定删除该项目？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: '#DC2626', cursor: 'pointer' }} /></Popconfirm>
+                    <Popconfirm key="del" title="确定删除该项目？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: 'var(--up)', cursor: 'pointer' }} /></Popconfirm>
                   ])
                 ] : [])
               ]}
@@ -400,10 +401,10 @@ function ProjectPage() {
               {/* 项目名 + 类型 + 状态 */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
                 <div style={{ flex: 1, marginRight: 8 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: '#111827', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
                 </div>
                 <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                  {item.type === '下周重点' && <Tag color="purple" style={{ fontSize: 11 }}>下周</Tag>}
+                  {item.type === '下周重点' && <Tag color="var(--graphite)" style={{ fontSize: 11 }}>下周</Tag>}
                   <Tag color={sc.tag}>{item.status}</Tag>
                 </div>
               </div>
@@ -415,7 +416,7 @@ function ProjectPage() {
                   <span className="subtle-text" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
                     截止 {item.due_date}
                     {item.days_until_due !== undefined && (
-                      <Tag color={item.days_until_due < 0 ? 'error' : item.days_until_due <= 3 ? 'warning' : 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
+                      <Tag color={item.days_until_due < 0 ? 'var(--down)' : item.days_until_due <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
                         {item.days_until_due < 0 ? `逾期${Math.abs(item.days_until_due)}天` : item.days_until_due === 0 ? '今天到期' : `剩${item.days_until_due}天`}
                       </Tag>
                     )}
@@ -426,8 +427,8 @@ function ProjectPage() {
               {/* V4 闭环字段：优先级 + 需决策 */}
               {(item.priority !== '中' || item.decision_needed) && (
                 <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-                  {item.priority && item.priority !== '中' && <Tag color={item.priority === '高' ? 'red' : 'default'} style={{ fontSize: 11, lineHeight: '16px', padding: '0 6px', margin: 0 }}>{item.priority}优先</Tag>}
-                  {item.decision_needed && <Tag color="orange" style={{ fontSize: 11, lineHeight: '16px', padding: '0 6px', margin: 0 }}>需决策</Tag>}
+                  {item.priority && item.priority !== '中' && <Tag color={item.priority === '高' ? 'var(--up)' : 'var(--mute)'} style={{ fontSize: 11, lineHeight: '16px', padding: '0 6px', margin: 0 }}>{item.priority}优先</Tag>}
+                  {item.decision_needed && <Tag color="var(--graphite)" style={{ fontSize: 11, lineHeight: '16px', padding: '0 6px', margin: 0 }}>需决策</Tag>}
                 </div>
               )}
 
@@ -442,7 +443,7 @@ function ProjectPage() {
                       style={{ width: 70 }}
                       onPressEnter={() => handleProgressSave(item.id)}
                     />
-                    <span style={{ fontSize: 12, color: '#6B7280' }}>%</span>
+                    <span style={{ fontSize: 12, color: 'var(--dim)' }}>%</span>
                     <Button type="link" size="small" onClick={() => handleProgressSave(item.id)}>保存</Button>
                     <Button type="link" size="small" onClick={() => setEditingProgressId(null)}>取消</Button>
                   </div>
@@ -452,7 +453,7 @@ function ProjectPage() {
                       <Progress
                         percent={item.progress_pct}
                         strokeColor={getProgressColor(item.progress_pct)}
-                        trailColor="#F1F5F9"
+                        trailColor="var(--sunk)"
                         size="small"
                         style={{ marginBottom: 10 }}
                       />
@@ -465,7 +466,7 @@ function ProjectPage() {
                 <Tooltip title={isDeptManager ? '点击每日更新' : ''}>
                   <div
                     onClick={() => isDeptManager && openTodayUpdate(item)}
-                    style={{ background: '#F5F7FB', padding: '6px 10px', borderRadius: 8, fontSize: 12, color: '#6B7280', marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', cursor: isDeptManager ? 'pointer' : 'default' }}
+                    style={{ background: 'var(--sunk)', padding: '6px 10px', borderRadius: 0, fontSize: 12, color: 'var(--dim)', marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', cursor: isDeptManager ? 'pointer' : 'default' }}
                   >
                     {item.weekly_progress}
                   </div>
@@ -479,7 +480,7 @@ function ProjectPage() {
 
               {/* 下周重点工作摘要 */}
               {item.next_week_focus && (
-                <div style={{ background: '#F0F4FF', padding: '6px 10px', borderRadius: 8, fontSize: 12, color: '#3B5AFB', marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                <div style={{ background: 'var(--upWash)', padding: '6px 10px', borderRadius: 0, fontSize: 12, color: 'var(--up)', marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                   {item.next_week_focus}
                 </div>
               )}
@@ -493,13 +494,13 @@ function ProjectPage() {
 
               {/* V4 闭环字段：下一步动作/待解决 */}
               {(item.next_action || item.block_reason) && (
-                <div style={{ background: '#EFF6FF', padding: '6px 10px', borderRadius: 8, fontSize: 12, color: '#3B5AFB', marginTop: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                <div style={{ background: 'var(--upWash)', padding: '6px 10px', borderRadius: 0, fontSize: 12, color: 'var(--up)', marginTop: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                   ➡{item.next_action || item.block_reason}
                 </div>
               )}
 
               {/* 底部时间标签行 */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: '1px solid #F1F5F9' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--sunk)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   {item.updated_at && (
                     <span className="subtle-text" style={{ fontSize: 11 }}>
@@ -509,15 +510,15 @@ function ProjectPage() {
                   {/* 长期未更新提醒 — 替代纯"7天内到期"逻辑 */}
                   {item.updated_at && (() => {
                     const daysSince = dayjs().diff(dayjs(item.updated_at), 'days');
-                    if (daysSince >= 14 && item.status !== '完成') return <Tag color="error" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
-                    if (daysSince >= 10 && item.status !== '完成') return <Tag color="orange" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
+                    if (daysSince >= 14 && item.status !== '完成') return <Tag color="var(--down)" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
+                    if (daysSince >= 10 && item.status !== '完成') return <Tag color="var(--graphite)" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
                     if (daysSince >= 7 && item.status !== '完成') return <Tag color="default" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
                     return null;
                   })()}
                 </div>
                 <div style={{ display: 'flex', gap: 4 }}>
-                  {item.is_risk && <Tag color="error" style={{ margin: 0, fontSize: 11 }}><WarningOutlined /> 风险</Tag>}
-                  {item.is_due_soon && !item.is_risk && <Tag color="warning" style={{ margin: 0, fontSize: 11 }}>临期</Tag>}
+                  {item.is_risk && <Tag color="var(--down)" style={{ margin: 0, fontSize: 11 }}><WarningOutlined /> 风险</Tag>}
+                  {item.is_due_soon && !item.is_risk && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11 }}>临期</Tag>}
                 </div>
               </div>
             </Card>
@@ -530,7 +531,7 @@ function ProjectPage() {
   // ===== 表格视图 =====
   const columns = [
     { title: '部门', dataIndex: ['Department', 'name'], key: 'dept', width: 90 },
-    { title: '类型', dataIndex: 'type', key: 'type', width: 110, render: (t) => t === '下周重点' ? <Tag color="purple">下周</Tag> : t },
+    { title: '类型', dataIndex: 'type', key: 'type', width: 110, render: (t) => t === '下周重点' ? <Tag color="var(--graphite)">下周</Tag> : t },
     { title: '项目名称', dataIndex: 'name', key: 'name', width: 180 },
     { title: '负责人', dataIndex: 'owner_name', key: 'owner', width: 80 },
     { title: '进度', dataIndex: 'progress_pct', key: 'progress', width: 140, render: (pct) => <Progress percent={pct} strokeColor={getProgressColor(pct)} size="small" /> },
@@ -539,7 +540,7 @@ function ProjectPage() {
       if (!due) return '-';
       const daysLeft = r.days_until_due;
       const tag = daysLeft !== undefined
-        ? <Tag color={daysLeft < 0 ? 'error' : daysLeft <= 3 ? 'warning' : 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', marginLeft: 4 }}>
+        ? <Tag color={daysLeft < 0 ? 'var(--down)' : daysLeft <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', marginLeft: 4 }}>
             {daysLeft < 0 ? `逾期${Math.abs(daysLeft)}天` : daysLeft === 0 ? '今天' : `剩${daysLeft}天`}
           </Tag>
         : null;
@@ -559,7 +560,7 @@ function ProjectPage() {
 
   return (
     <div className="app-page">
-      <PageHeader
+      <PageHeader help="projects"
         title="项目推进"
         subtitle="项目数据的唯一维护入口 · 其他页面的项目信息均自动引用此处数据"
         extra={[
@@ -609,7 +610,7 @@ function ProjectPage() {
       />
 
       {/* 筛选栏：部门 + 状态标签 + 搜索 */}
-      <Card className="surface-card" bodyStyle={{ padding: '12px 16px' }} style={{ marginBottom: 16 }}>
+      <Card className="surface-card" styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <Select
           placeholder="选择部门"
@@ -627,7 +628,7 @@ function ProjectPage() {
             key={s}
             checked={filters.status === s}
             onChange={(checked) => setFilters({ ...filters, status: checked ? s : undefined })}
-            style={{ padding: '2px 10px', borderRadius: 4, border: '1px solid #E5E7EB', fontSize: 12 }}
+            style={{ padding: '2px 10px', borderRadius: 0, border: '1px solid var(--line)', fontSize: 12 }}
           >
             {s}
           </Tag.CheckableTag>
@@ -647,11 +648,11 @@ function ProjectPage() {
           <div className="ant-table-wrapper">
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr>{columns.map(c => <th key={c.key} style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>{c.title}</th>)}</tr>
+                <tr>{columns.map(c => <th key={c.key} style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{c.title}</th>)}</tr>
               </thead>
               <tbody>
                 {data.map(item => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid #EEF2F7' }}>
+                  <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
                     {columns.map(c => (
                       <td key={c.key} style={{ padding: '10px 8px', fontSize: 13 }}>
                         {c.render ? c.render(item[c.dataIndex], item) : (c.dataIndex instanceof Array ? item[c.dataIndex[0]]?.[c.dataIndex[1]] : item[c.dataIndex])}
@@ -695,25 +696,25 @@ function ProjectPage() {
                 children: (
                   <div>
                     {oppResult && (
-                      <div style={{ marginBottom: 20, padding: 14, background: 'var(--bg-muted, #F8FAFC)', borderRadius: 10, border: '1px solid var(--border-1, #E5E8EE)' }}>
+                      <div style={{ marginBottom: 20, padding: 14, background: 'var(--bg-muted, var(--sunk))', borderRadius: 0, border: '1px solid var(--border-1, var(--line))' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                           <span style={{ fontWeight: 600, fontSize: 14 }}>延展机会</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-3, #94A3B8)' }}>
+                          <span style={{ fontSize: 12, color: 'var(--text-3, var(--dim))' }}>
                             AI 基于本项目信息生成 · 仅供参考，需人工判断
                           </span>
                         </div>
                         {oppResult.insufficient && !oppResult.opportunities?.length ? (
-                          <div style={{ fontSize: 13, color: 'var(--text-3, #94A3B8)' }}>{oppResult.note}</div>
+                          <div style={{ fontSize: 13, color: 'var(--text-3, var(--dim))' }}>{oppResult.note}</div>
                         ) : (
                           (oppResult.opportunities || []).map((o, i) => (
-                            <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border-1, #E5E8EE)' : 'none' }}>
+                            <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border-1, var(--line))' : 'none' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                                <Tag color={o.confidence === 'high' ? 'green' : o.confidence === 'medium' ? 'blue' : 'default'} style={{ margin: 0 }}>
+                                <Tag color={o.confidence === 'high' ? 'var(--up)' : o.confidence === 'medium' ? 'var(--graphite)' : 'var(--mute)'} style={{ margin: 0 }}>
                                   {o.confidence === 'high' ? '依据充分' : o.confidence === 'medium' ? '方向成立' : '仅为线索'}
                                 </Tag>
                                 <span style={{ fontWeight: 600, fontSize: 14 }}>{o.title}</span>
                               </div>
-                              <div style={{ fontSize: 13, color: 'var(--text-2, #475569)', lineHeight: 1.7 }}>{o.rationale}</div>
+                              <div style={{ fontSize: 13, color: 'var(--text-2, var(--dim))', lineHeight: 1.7 }}>{o.rationale}</div>
                               {o.action && <div style={{ fontSize: 13, marginTop: 4 }}><b>建议动作：</b>{o.action}</div>}
                             </div>
                           ))
@@ -727,12 +728,12 @@ function ProjectPage() {
                       <span className="subtle-text">{detailRecord.owner_name}</span>
                     </div>
                     <Progress percent={detailRecord.progress_pct} strokeColor={getProgressColor(detailRecord.progress_pct)} style={{ marginBottom: 24 }} />
-                    <Descriptions column={2} bordered size="small" labelStyle={{ fontWeight: 600, background: '#F8FAFC', color: '#334155' }}>
+                    <Descriptions column={2} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', color: 'var(--ink)' }}>
                       <Descriptions.Item label="项目类型" span={1}>{detailRecord.type}</Descriptions.Item>
                       <Descriptions.Item label="预计完成" span={1}>
                         {detailRecord.due_date || '-'}
                         {detailRecord.days_until_due !== undefined && (
-                          <Tag color={detailRecord.days_until_due < 0 ? 'error' : detailRecord.days_until_due <= 3 ? 'warning' : 'default'} style={{ marginLeft: 8, fontSize: 11 }}>
+                          <Tag color={detailRecord.days_until_due < 0 ? 'var(--down)' : detailRecord.days_until_due <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginLeft: 8, fontSize: 11 }}>
                             {detailRecord.days_until_due < 0 ? `逾期${Math.abs(detailRecord.days_until_due)}天` : detailRecord.days_until_due === 0 ? '今天到期' : `剩${detailRecord.days_until_due}天`}
                           </Tag>
                         )}
@@ -747,30 +748,30 @@ function ProjectPage() {
                         <div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.next_week_focus || '-'}</div>
                       </Descriptions.Item>
                       <Descriptions.Item label="风险与问题" span={2}>
-                        <div style={{ whiteSpace: 'pre-wrap', color: detailRecord.risk_desc ? '#DC2626' : '#9CA3AF' }}>
+                        <div style={{ whiteSpace: 'pre-wrap', color: detailRecord.risk_desc ? 'var(--down)' : 'var(--faint)' }}>
                           {detailRecord.risk_desc || '无'}
                         </div>
                       </Descriptions.Item>
                       {/* V4 闭环字段 */}
                       <Descriptions.Item label="优先级" span={1}>
-                        <Tag color={detailRecord.priority === '高' ? 'red' : detailRecord.priority === '低' ? 'default' : 'blue'}>{detailRecord.priority || '中'}</Tag>
+                        <Tag color={detailRecord.priority === '高' ? 'var(--up)' : detailRecord.priority === '低' ? 'var(--mute)' : 'var(--graphite)'}>{detailRecord.priority || '中'}</Tag>
                       </Descriptions.Item>
                       <Descriptions.Item label="需决策" span={1}>
-                        <Tag color={detailRecord.decision_needed ? 'orange' : 'default'}>{detailRecord.decision_needed ? '是' : '否'}</Tag>
+                        <Tag color={detailRecord.decision_needed ? 'var(--downSoft)' : 'var(--mute)'}>{detailRecord.decision_needed ? '是' : '否'}</Tag>
                       </Descriptions.Item>
                       {(detailRecord.next_action || detailRecord.block_reason) && (
                         <Descriptions.Item label="下一步/待解决" span={2}>
-                          <div style={{ whiteSpace: 'pre-wrap', color: '#3B5AFB' }}>{detailRecord.next_action || detailRecord.block_reason}</div>
+                          <div style={{ whiteSpace: 'pre-wrap', color: 'var(--up)' }}>{detailRecord.next_action || detailRecord.block_reason}</div>
                         </Descriptions.Item>
                       )}
                       <Descriptions.Item label="上次更新" span={1}>
-                        <span style={{ fontSize: 12, color: '#6B7280' }}>{detailRecord.updated_at ? dayjs(detailRecord.updated_at).fromNow() : '-'}</span>
+                        <span style={{ fontSize: 12, color: 'var(--dim)' }}>{detailRecord.updated_at ? dayjs(detailRecord.updated_at).fromNow() : '-'}</span>
                       </Descriptions.Item>
                       <Descriptions.Item label="状态标记" span={1}>
                         <span>
-                          {detailRecord.is_risk && <Tag color="error" style={{ marginRight: 4 }}>风险</Tag>}
-                          {detailRecord.is_due_soon && <Tag color="warning" style={{ marginRight: 4 }}>临期</Tag>}
-                          {detailRecord.severe_warning && <Tag color="error">严重预警</Tag>}
+                          {detailRecord.is_risk && <Tag color="var(--down)" style={{ marginRight: 4 }}>风险</Tag>}
+                          {detailRecord.is_due_soon && <Tag color="var(--downSoft)" style={{ marginRight: 4 }}>临期</Tag>}
+                          {detailRecord.severe_warning && <Tag color="var(--down)">严重预警</Tag>}
                           {!detailRecord.is_risk && !detailRecord.is_due_soon && !detailRecord.severe_warning && <Tag>正常</Tag>}
                         </span>
                       </Descriptions.Item>
@@ -788,7 +789,7 @@ function ProjectPage() {
                       dateCellRender={(date) => {
                         const dateStr = date.format('YYYY-MM-DD');
                         const hasLog = updateLogs.some(l => l.update_date === dateStr);
-                        return hasLog ? <Badge dot color="#3B5AFB" style={{ position: 'absolute', top: 4, right: 4 }} /> : null;
+                        return hasLog ? <Badge dot color="var(--up)" style={{ position: 'absolute', top: 4, right: 4 }} /> : null;
                       }}
                       onSelect={(date) => {
                         const dateStr = date.format('YYYY-MM-DD');
@@ -815,7 +816,7 @@ function ProjectPage() {
         footer={<Button type="primary" onClick={() => setAiDiagnosisVisible(false)}>关闭</Button>}
         width={720}
       >
-        <div style={{ color: '#6B7280', marginBottom: 12 }}>以下为只读建议，不会自动修改项目或创建待办。</div>
+        <div style={{ color: 'var(--dim)', marginBottom: 12 }}>以下为只读建议，不会自动修改项目或创建待办。</div>
         <Card size="small" style={{ marginBottom: 12 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>{aiDiagnosis?.headline || '暂无诊断'}</div>
           {aiDiagnosis?.rawAnalysis?.diagnosis_summary && <div>{aiDiagnosis.rawAnalysis.diagnosis_summary}</div>}
@@ -823,14 +824,14 @@ function ProjectPage() {
         {(aiDiagnosis?.cards || []).map(card => (
           <Card key={card.id || card.title} size="small" title={card.title} style={{ marginBottom: 12 }}>
             <div style={{ whiteSpace: 'pre-wrap' }}>{card.description}</div>
-            {(card.meta?.meeting_questions || []).length > 0 && <div style={{ marginTop: 8, color: '#3B5AFB' }}>追问：{card.meta.meeting_questions.join('；')}</div>}
+            {(card.meta?.meeting_questions || []).length > 0 && <div style={{ marginTop: 8, color: 'var(--up)' }}>追问：{card.meta.meeting_questions.join('；')}</div>}
           </Card>
         ))}
         {(aiDiagnosis?.suggestedActions || []).length > 0 && (
           <Card size="small" title="可确认生成的建议">
             {aiDiagnosis.suggestedActions.map(action => (
               <div key={action.key} style={{ marginBottom: 8 }}>
-                <Tag color="processing">需确认</Tag>{action.label}
+                <Tag color="var(--graphite)">需确认</Tag>{action.label}
               </div>
             ))}
           </Card>
@@ -968,24 +969,24 @@ function ProjectPage() {
           <Form.Item name="next_action" label="下一步/待解决"><TextArea rows={2} placeholder="下一步要做什么、有什么阻塞..." /></Form.Item>
 
           {/* 同步选项 */}
-          <div style={{ background: '#F8FAFC', borderRadius: 8, padding: 12, marginTop: 8 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, color: '#334155' }}>同步选项</div>
+          <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, color: 'var(--ink)' }}>同步选项</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Form.Item name="sync_to_monthly" valuePropName="checked" initialValue={false} noStyle>
                 <Checkbox />
               </Form.Item>
-              <span style={{ fontSize: 13, color: '#334155' }}>同步进展到本月月度任务</span>
+              <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的月度任务「实际完成情况」中">
-                <QuestionCircleOutlined style={{ color: '#9CA3AF', cursor: 'help' }} />
+                <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Form.Item name="sync_to_achievement" valuePropName="checked" initialValue={false} noStyle>
                 <Checkbox />
               </Form.Item>
-              <span style={{ fontSize: 13, color: '#334155' }}>同步进展到本季季度成果</span>
+              <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的季度成果「成果描述」中">
-                <QuestionCircleOutlined style={{ color: '#9CA3AF', cursor: 'help' }} />
+                <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
             </div>
           </div>
@@ -1020,8 +1021,8 @@ function ProjectPage() {
             {/* 本周进展（只读） */}
             {todayUpdateItem.weekly_progress && (
               <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#334155' }}>本周进展</div>
-                <div style={{ background: '#F5F7FB', padding: '10px 12px', borderRadius: 8, fontSize: 13, color: '#374151', whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--ink)' }}>本周进展</div>
+                <div style={{ background: 'var(--sunk)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--ink)', whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto' }}>
                   {todayUpdateItem.weekly_progress}
                 </div>
               </div>
@@ -1030,8 +1031,8 @@ function ProjectPage() {
             {/* 风险与问题（只读） */}
             {todayUpdateItem.risk_desc && (
               <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#DC2626' }}>风险与问题</div>
-                <div style={{ background: '#FEF2F2', padding: '10px 12px', borderRadius: 8, fontSize: 13, color: '#991B1B', whiteSpace: 'pre-wrap' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--up)' }}>风险与问题</div>
+                <div style={{ background: 'var(--upWash)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--up)', whiteSpace: 'pre-wrap' }}>
                   {todayUpdateItem.risk_desc}
                 </div>
               </div>
@@ -1040,8 +1041,8 @@ function ProjectPage() {
             {/* 下周重点工作（只读） */}
             {todayUpdateItem.next_week_focus && (
               <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#3B5AFB' }}>下周重点工作</div>
-                <div style={{ background: '#F0F4FF', padding: '10px 12px', borderRadius: 8, fontSize: 13, color: '#1E40AF', whiteSpace: 'pre-wrap' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--up)' }}>下周重点工作</div>
+                <div style={{ background: 'var(--upWash)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--upSoft)', whiteSpace: 'pre-wrap' }}>
                   {todayUpdateItem.next_week_focus}
                 </div>
               </div>
@@ -1050,16 +1051,16 @@ function ProjectPage() {
             {/* 下一步/待解决（只读） */}
             {(todayUpdateItem.next_action || todayUpdateItem.block_reason) && (
               <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#3B5AFB' }}>➡下一步/待解决</div>
-                <div style={{ background: '#EFF6FF', padding: '10px 12px', borderRadius: 8, fontSize: 13, color: '#1E40AF', whiteSpace: 'pre-wrap' }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--up)' }}>➡下一步/待解决</div>
+                <div style={{ background: 'var(--upWash)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--upSoft)', whiteSpace: 'pre-wrap' }}>
                   {todayUpdateItem.next_action || todayUpdateItem.block_reason}
                 </div>
               </div>
             )}
 
             {/* 分隔线 */}
-            <div style={{ borderTop: '2px solid #E2E8F0', margin: '16px 0', paddingTop: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: '#111827' }}>
+            <div style={{ borderTop: '2px solid var(--line)', margin: '16px 0', paddingTop: 16 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: 'var(--ink)' }}>
                 ➕ 每日更新
                 <span className="subtle-text" style={{ fontWeight: 400, fontSize: 12, marginLeft: 8 }}>追加模式，不会覆盖已有内容</span>
               </div>
@@ -1073,15 +1074,15 @@ function ProjectPage() {
             </div>
 
             {/* 同步选项 */}
-            <div style={{ background: '#F8FAFC', borderRadius: 8, padding: 12, marginTop: 12 }}>
+            <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Checkbox
                   checked={todaySyncMonthly}
                   onChange={(e) => setTodaySyncMonthly(e.target.checked)}
                 />
-                <span style={{ fontSize: 13, color: '#334155' }}>同步进展到本月月度任务</span>
+                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
                 <Tooltip title="开启后，本次进展内容将追加到该项目关联的月度任务「实际完成情况」中">
-                  <QuestionCircleOutlined style={{ color: '#9CA3AF', cursor: 'help' }} />
+                  <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
                 </Tooltip>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1089,18 +1090,18 @@ function ProjectPage() {
                   checked={todaySyncAchievement}
                   onChange={(e) => setTodaySyncAchievement(e.target.checked)}
                 />
-                <span style={{ fontSize: 13, color: '#334155' }}>同步进展到本季季度成果</span>
+                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
                 <Tooltip title="开启后，本次进展内容将追加到该项目关联的季度成果「成果描述」中">
-                  <QuestionCircleOutlined style={{ color: '#9CA3AF', cursor: 'help' }} />
+                  <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
                 </Tooltip>
               </div>
             </div>
 
             {/* 工作目标（只读参考） */}
             {todayUpdateItem.goal && (
-              <div style={{ background: '#F8FAFC', borderRadius: 8, padding: 12, marginTop: 12, fontSize: 12 }}>
-                <span style={{ fontWeight: 600, color: '#334155' }}>工作目标：</span>
-                <span style={{ color: '#6B7280' }}>{todayUpdateItem.goal}</span>
+              <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 12, fontSize: 12 }}>
+                <span style={{ fontWeight: 600, color: 'var(--ink)' }}>工作目标：</span>
+                <span style={{ color: 'var(--dim)' }}>{todayUpdateItem.goal}</span>
               </div>
             )}
           </div>
@@ -1115,28 +1116,28 @@ function ProjectPage() {
         footer={null}
         width={480}
       >
-        {selectedDateLogs.length === 0 && <div style={{ textAlign: 'center', color: '#9CA3AF', padding: 24 }}>当日无更新记录</div>}
+        {selectedDateLogs.length === 0 && <div style={{ textAlign: 'center', color: 'var(--faint)', padding: 24 }}>当日无更新记录</div>}
         {selectedDateLogs.map((log, idx) => (
-          <div key={log.id} style={{ marginBottom: 16, padding: 16, background: '#F8FAFC', borderRadius: 8 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, color: '#334155', marginBottom: 8 }}>
+          <div key={log.id} style={{ marginBottom: 16, padding: 16, background: 'var(--sunk)', borderRadius: 0 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink)', marginBottom: 8 }}>
               第 {idx + 1} 条更新 <span className="subtle-text" style={{ fontWeight: 400 }}>{dayjs(log.created_at).format('HH:mm')}</span>
             </div>
             {log.progress_content && (
               <div style={{ marginBottom: 8 }}>
-                <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 4 }}>进展</div>
+                <div style={{ fontSize: 12, color: 'var(--dim)', marginBottom: 4 }}>进展</div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{log.progress_content}</div>
               </div>
             )}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
               {log.status && <Tag color={getStatusStyle(log.status).tag}>{log.status}</Tag>}
               {log.progress_pct !== null && <Tag>进度 {log.progress_pct}%</Tag>}
-              {log.risk_desc && <Tag color="error">风险</Tag>}
+              {log.risk_desc && <Tag color="var(--down)">风险</Tag>}
             </div>
             {log.risk_desc && (
-              <div style={{ marginTop: 8, fontSize: 12, color: '#DC2626', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
+              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--up)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
             )}
             {log.next_action && (
-              <div style={{ marginTop: 8, fontSize: 12, color: '#3B5AFB' }}>➡下一步：{log.next_action}</div>
+              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--up)' }}>➡下一步：{log.next_action}</div>
             )}
           </div>
         ))}

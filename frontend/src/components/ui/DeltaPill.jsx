@@ -15,7 +15,7 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
     alignItems: 'center',
     gap: 4,
     padding: isSmall ? '1px 6px' : '2px 8px',
-    borderRadius: 999,
+    borderRadius: 0,
     fontSize: isSmall ? 11 : 12,
     fontWeight: 600,
     lineHeight: isSmall ? '18px' : '20px',

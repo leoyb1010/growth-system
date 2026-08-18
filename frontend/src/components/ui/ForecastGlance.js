@@ -11,7 +11,8 @@ const fmt = (v, unit) => {
   const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
   return unit ? `${s}${unit}` : s;
 };
-const probColor = (p) => (p >= 70 ? '#16A34A' : p >= 40 ? '#F59E0B' : '#DC2626');
+// 达成概率越高越好：高=达成红，中=浅绿，低=落后绿
+const probColor = (p) => (p >= 70 ? 'var(--up)' : p >= 40 ? 'var(--downSoft)' : 'var(--down)');
 const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信' };
 
 function GlanceItem({ ind, index }) {
@@ -22,7 +23,7 @@ function GlanceItem({ ind, index }) {
   const yearH = ind.horizons?.[3];
   const color = probColor(prob);
   return (
-    <div className="list-item-enter" style={{ '--stagger-index': index, flex: 1, minWidth: 200, padding: '12px 14px', background: 'var(--bg-muted)', borderRadius: 10 }}>
+    <div className="list-item-enter" style={{ '--stagger-index': index, flex: 1, minWidth: 200, padding: '12px 14px', background: 'var(--bg-muted)', borderRadius: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-1)' }}>{ind.name}</span>
         {yearH && <span style={{ fontSize: 10, color: 'var(--text-3)' }}>{CONF_LABEL[yearH.confidence] || ''}</span>}
@@ -39,8 +40,8 @@ function GlanceItem({ ind, index }) {
       </div>
       <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 4 }}>
         本季收官 {fmt(closeQ?.p50, ind.unit)} · 全年 {fmt(yearH?.p50, ind.unit)}
-        {fy && fy.gap > 0 && <span style={{ color: '#DC2626', fontWeight: 600 }}> · 缺口 {fmt(fy.gap, ind.unit)}</span>}
-        {fy && fy.gap < 0 && <span style={{ color: '#16A34A', fontWeight: 600 }}> · 富余 {fmt(-fy.gap, ind.unit)}</span>}
+        {fy && fy.gap > 0 && <span style={{ color: 'var(--down)', fontWeight: 600 }}> · 缺口 {fmt(fy.gap, ind.unit)}</span>}
+        {fy && fy.gap < 0 && <span style={{ color: 'var(--up)', fontWeight: 600 }}> · 富余 {fmt(-fy.gap, ind.unit)}</span>}
       </div>
     </div>
   );
@@ -74,7 +75,7 @@ function ForecastGlance() {
 
   return (
     <PanelCard
-      title={<span><AimOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />经营预测速览</span>}
+      title={<span><AimOutlined style={{ color: 'var(--up)', marginRight: 8 }} />经营预测速览</span>}
       subtitle="本季收官 + 全年目标达成概率（中性情景）"
       extra={<Button type="link" size="small" icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>完整预测 →</Button>}
       style={{ marginBottom: 24 }}

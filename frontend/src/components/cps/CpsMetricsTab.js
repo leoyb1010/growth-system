@@ -73,13 +73,13 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '渠道', dataIndex: ['channel', 'name'], width: 90 },
     { title: '产品', dataIndex: ['product', 'name'], width: 90 },
     { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtMoney(v, { decimals: 2 }) },
-    { title: '新签', dataIndex: 'new_sign_count', width: 60, render: v => <Tag color="blue">{v}</Tag> },
+    { title: '新签', dataIndex: 'new_sign_count', width: 60, render: v => <Tag color="var(--graphite)">{v}</Tag> },
     { title: '新签金额', dataIndex: 'new_sign_amount', width: 90, render: v => fmtMoney(v) },
-    { title: '解约', dataIndex: 'new_terminate_count', width: 60, render: v => <Tag color="red">{v}</Tag> },
+    { title: '解约', dataIndex: 'new_terminate_count', width: 60, render: v => <Tag color="var(--down)">{v}</Tag> },
     { title: '解约率', dataIndex: 'new_terminate_rate', width: 70, render: v => fmtRate(v) },
     { title: '退款', dataIndex: 'new_refund_count', width: 60 },
     { title: '退款率', dataIndex: 'new_refund_rate', width: 70, render: v => fmtRate(v) },
-    { title: '续费', dataIndex: 'renewal_count', width: 60, render: v => <Tag color="green">{v}</Tag> },
+    { title: '续费', dataIndex: 'renewal_count', width: 60, render: v => <Tag color="var(--up)">{v}</Tag> },
     { title: '续费金额', dataIndex: 'renewal_amount', width: 90, render: v => fmtMoney(v) },
     { title: '续费退款', dataIndex: 'renewal_refund_count', width: 70 },
     { title: '售后', dataIndex: 'after_sale_refund_count', width: 60 },
@@ -88,7 +88,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '有效收入', dataIndex: 'effective_amount', width: 100, render: v => <strong>{fmtMoney(v)}</strong> },
     { title: '实际订单', dataIndex: 'actual_count', width: 70 },
     { title: '实际金额', dataIndex: 'actual_amount', width: 90, render: v => fmtMoney(v) },
-    { title: '客诉', dataIndex: 'complaint_count', width: 60, render: v => v > 0 ? <Tag color="volcano">{v}</Tag> : v },
+    { title: '客诉', dataIndex: 'complaint_count', width: 60, render: v => v > 0 ? <Tag color="var(--down)">{v}</Tag> : v },
     { title: '版本', dataIndex: 'version', width: 50 },
     { title: '来源', dataIndex: 'source', width: 80, render: v => <Tag>{v}</Tag> },
     { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => canWrite ? (
@@ -187,7 +187,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
                   <li>产品/渠道名称在系统中不存在且无法自动创建</li>
                 </ul>
                 {(result.errors || []).length > 0 && (
-                  <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: '#fff2f0', padding: 8, borderRadius: 4, fontSize: 12 }}>
+                  <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 12 }}>
                     {result.errors.slice(0, 10).join('\n')}
                   </pre>
                 )}
@@ -236,12 +236,12 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         )}
       </Row>
       {errorState === 'forbidden' && (
-        <div style={{ marginBottom: 16, padding: '12px 16px', background: '#fff7e6', borderRadius: 6, fontSize: 13, color: '#ad6800' }}>
+        <div style={{ marginBottom: 16, padding: '12px 16px', background: 'var(--downWash)', borderRadius: 0, fontSize: 13, color: 'var(--downSoft)' }}>
           当前账号无权查看该数据范围，请联系管理员
         </div>
       )}
       {errorState === 'error' && (
-        <div style={{ marginBottom: 16, padding: '12px 16px', background: '#fff2f0', borderRadius: 6, fontSize: 13, color: '#cf1322' }}>
+        <div style={{ marginBottom: 16, padding: '12px 16px', background: 'var(--upWash)', borderRadius: 0, fontSize: 13, color: 'var(--up)' }}>
           数据加载失败，请<Button type="link" size="small" onClick={fetchData} style={{ padding: 0 }}>重试</Button>
         </div>
       )}
@@ -330,9 +330,9 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           </div>
         )}
         {importResultModal?.errors?.length > 0 && (
-          <div style={{ marginBottom: 12, color: '#cf1322' }}>
+          <div style={{ marginBottom: 12, color: 'var(--up)' }}>
             失败 {importResultModal.errors.length} 行：
-            <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: '#fff2f0', padding: 8, borderRadius: 4 }}>
+            <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0 }}>
               {importResultModal.errors.join('\n')}
             </pre>
           </div>

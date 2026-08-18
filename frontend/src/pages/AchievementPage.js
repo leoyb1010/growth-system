@@ -100,7 +100,7 @@ function AchievementPage() {
     fetchArchives();
   };
 
-  const getPriorityColor = (p) => p === '高' ? '#DC2626' : p === '中' ? '#F59E0B' : '#9CA3AF';
+  const getPriorityColor = (p) => p === '高' ? 'var(--up)' : p === '中' ? 'var(--downSoft)' : 'var(--faint)';
   const getPriorityTag = (p) => p === '高' ? 'error' : p === '中' ? 'warning' : 'default';
 
   // 卡片视图
@@ -114,30 +114,30 @@ function AchievementPage() {
           <Card
             className="surface-card hover-lift"
             style={{ borderLeft: `4px solid ${getPriorityColor(item.priority)}` }}
-            bodyStyle={{ padding: 20 }}
+            styles={{ body: { padding: 20 } }}
             actions={[
               <EyeOutlined key="view" onClick={() => showDetail(item)} />,
               ...(isDeptManager ? [
                 <EditOutlined key="edit" onClick={() => handleEdit(item)} />,
-                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: '#DC2626', cursor: 'pointer' }} /></Popconfirm>
+                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
               ] : [])
             ]}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <div style={{ flex: 1, marginRight: 8 }}>
-                <div style={{ fontSize: 15, fontWeight: 600, color: '#111827', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.project_name}
                 </div>
                 <div className="subtle-text" style={{ fontSize: 12 }}>{item.achievement_type}</div>
               </div>
               <Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag>
-              {item.achievement_status === '草稿' && <Tag color="orange">草稿</Tag>}
+              {item.achievement_status === '草稿' && <Tag color="var(--graphite)">草稿</Tag>}
             </div>
 
             <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
               <Tag style={{ margin: 0 }}>{item.Department?.name || '-'}</Tag>
               <Tag style={{ margin: 0 }}>{item.owner_name}</Tag>
-              {item.include_next_quarter && <Tag color="success" style={{ margin: 0 }}>→ 下季</Tag>}
+              {item.include_next_quarter && <Tag color="var(--up)" style={{ margin: 0 }}>→ 下季</Tag>}
             </div>
 
             {item.quantified_result && (
@@ -159,7 +159,7 @@ function AchievementPage() {
 
   return (
     <div className="app-page">
-      <PageHeader
+      <PageHeader help="achievement"
         title="季度成果沉淀"
         subtitle="来源于项目推进的季度成果记录"
         extra={[
@@ -187,9 +187,9 @@ function AchievementPage() {
 
       {/* 成果录入引导 */}
       {data.length === 0 && (
-        <div style={{ marginBottom: 16, padding: '12px 20px', background: '#F0F4FF', border: '1px solid #C7D7FE', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ marginBottom: 16, padding: '12px 20px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 18 }}></span>
-          <span style={{ fontSize: 13, color: '#1E40AF' }}>
+          <span style={{ fontSize: 13, color: 'var(--upSoft)' }}>
             当前季度暂无成果记录。项目完成时会自动生成成果草稿，您也可以手动新增成果进行沉淀。
           </span>
           {isDeptManager && (
@@ -205,17 +205,17 @@ function AchievementPage() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>部门</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>项目</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>负责人</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>优先级</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>量化结果</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid #EEF2F7', fontWeight: 600, fontSize: 13, color: '#334155' }}>操作</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>部门</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>项目</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>负责人</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>优先级</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>量化结果</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>操作</th>
               </tr>
             </thead>
             <tbody>
               {data.map(item => (
-                <tr key={item.id} style={{ borderBottom: '1px solid #EEF2F7' }}>
+                <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
                   <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.Department?.name}</td>
                   <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.project_name}</td>
                   <td style={{ padding: '10px 8px', fontSize: 13 }}>{item.owner_name}</td>
@@ -249,15 +249,15 @@ function AchievementPage() {
               <Tag color={getPriorityTag(detailRecord.priority)} style={{ fontSize: 14, padding: '2px 12px' }}>{detailRecord.priority}优先级</Tag>
               <Tag>{detailRecord.Department?.name}</Tag>
               <span className="subtle-text">{detailRecord.owner_name}</span>
-              {detailRecord.include_next_quarter && <Tag color="success">纳入下季</Tag>}
+              {detailRecord.include_next_quarter && <Tag color="var(--up)">纳入下季</Tag>}
             </div>
 
-            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: '#F8FAFC', width: 120 }}>
+            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', width: 120 }}>
               <Descriptions.Item label="成果类型">{detailRecord.achievement_type}</Descriptions.Item>
               <Descriptions.Item label="季度">{detailRecord.quarter}</Descriptions.Item>
               <Descriptions.Item label="完成时间">{detailRecord.completed_at || '-'}</Descriptions.Item>
               <Descriptions.Item label="成果描述"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.description || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="量化结果"><div style={{ whiteSpace: 'pre-wrap', color: '#3B5AFB', fontWeight: 500 }}>{detailRecord.quantified_result || '-'}</div></Descriptions.Item>
+              <Descriptions.Item label="量化结果"><div style={{ whiteSpace: 'pre-wrap', color: 'var(--up)', fontWeight: 500 }}>{detailRecord.quantified_result || '-'}</div></Descriptions.Item>
               <Descriptions.Item label="业务价值"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.business_value || '-'}</div></Descriptions.Item>
               <Descriptions.Item label="可复用内容"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.reusable_content || '-'}</div></Descriptions.Item>
               <Descriptions.Item label="沉淀负责人">{detailRecord.archive_owner || '-'}</Descriptions.Item>
@@ -326,7 +326,7 @@ function AchievementPage() {
         ]}
         width={700}
       >
-        <div style={{ marginBottom: 16, color: '#6B7280', fontSize: 13 }}>
+        <div style={{ marginBottom: 16, color: 'var(--dim)', fontSize: 13 }}>
           归档会将当前季度的成果数据快照保存，方便后续回顾和对比。
         </div>
         <Table

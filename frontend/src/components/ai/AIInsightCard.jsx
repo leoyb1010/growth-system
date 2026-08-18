@@ -3,11 +3,12 @@ import { Tag, Button, Space } from 'antd';
 import AIMarkdownContent from './AIMarkdownContent';
 
 const TYPE_STYLE_MAP = {
-  danger: { bg: '#fff1f0', border: '#ffa39e', tag: 'error' },
-  warning: { bg: '#fff7e6', border: '#ffd591', tag: 'warning' },
-  info: { bg: '#e6f7ff', border: '#91d5ff', tag: 'processing' },
-  success: { bg: '#f6ffed', border: '#b7eb8f', tag: 'success' },
-  action: { bg: '#e6f7ff', border: '#91d5ff', tag: 'blue' },
+  // 洞察卡的四档：危险/预警走落后绿，信息中性，达成走增长红
+  danger:  { bg: 'var(--downWash)', border: 'var(--down)',     tag: 'var(--down)' },
+  warning: { bg: 'var(--downWash)', border: 'var(--downSoft)', tag: 'var(--downSoft)' },
+  info:    { bg: 'var(--sunk)',     border: 'var(--graphite)', tag: 'var(--graphite)' },
+  success: { bg: 'var(--upWash)',   border: 'var(--up)',       tag: 'var(--up)' },
+  action: { bg: 'var(--upWash)', border: 'var(--upSoft)', tag: 'var(--graphite)' },
 };
 
 /**
@@ -20,7 +21,7 @@ export default function AIInsightCard({ card, onAction }) {
     <div style={{
       background: style.bg,
       border: `1px solid ${style.border}`,
-      borderRadius: 8,
+      borderRadius: 0,
       padding: '12px 14px',
       marginBottom: 8,
     }}>

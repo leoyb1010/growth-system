@@ -12,11 +12,27 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import ForecastAlertBanner from '../components/ForecastAlertPanel';
 import { PathToTargetPanel, AiDiagnosisCard, ModelBadges } from '../components/ForecastInsightPanel';
+import { lazyPalette, resolveChartColors } from '../theme/chartColor';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
-const COLORS = { primary: '#3B5AFB', success: '#16A34A', warning: '#F59E0B', error: '#DC2626', purple: '#8B5CF6', muted: '#9CA3AF' };
-const CONF = { high: { label: '高置信', color: COLORS.success }, medium: { label: '中置信', color: COLORS.warning }, low: { label: '低·情景参考', color: COLORS.muted } };
+// 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
+const COLORS = lazyPalette({
+  // 按语义取色（不是按原来的色相）：达成=红、风险=绿、临期=浅绿、中性=石墨
+  primary: 'up',
+  success: 'up',
+  warning: 'downSoft',
+  error: 'down',
+  cyan: 'graphite',
+  purple: 'graphite',
+  muted: 'faint',
+});
+// color 用取值器：COLORS 是惰性调色板，若在模块加载时取值会把浅色主题的色定死。
+const CONF = {
+  high:   { label: '高置信',      get color() { return COLORS.success; } },
+  medium: { label: '中置信',      get color() { return COLORS.warning; } },
+  low:    { label: '低·情景参考', get color() { return COLORS.muted; } },
+};
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];
 const PRIMARY = ['GMV', '净利润'];
 
@@ -30,12 +46,12 @@ const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : 
 
 function ConfBadge({ level }) {
   const c = CONF[level] || CONF.low;
-  return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: `${c.color}1A`, padding: '2px 8px', borderRadius: 6 }}>{c.label}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: `${c.color}1A`, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
 }
 
 function HorizonChip({ h, unit }) {
   return (
-    <div className="fc-chip" style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
+    <div className="fc-chip" style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
       {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
       <div key={h.p50} className="value-commit" style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
@@ -72,9 +88,9 @@ function AchievementHero({ ind }) {
         <span style={{ fontSize: 40, lineHeight: 1.05, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{shown}%</span>
         <span key={`${yearP50}|${fy.target}`} className="value-commit" style={{ fontSize: 12, color: 'var(--text-2)' }}>预测 {fmt(yearP50, ind.unit)} / 目标 {fmt(fy.target, ind.unit)}</span>
       </div>
-      <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 100, overflow: 'hidden', marginTop: 10 }}>
+      <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 0, overflow: 'hidden', marginTop: 10 }}>
         <div style={{
-          height: '100%', width: `${fill}%`, borderRadius: 100,
+          height: '100%', width: `${fill}%`, borderRadius: 0,
           background: `linear-gradient(90deg, ${color}99, ${color})`,
           transition: 'width .9s cubic-bezier(.16,1,.3,1)',
         }} />
@@ -112,13 +128,13 @@ function QuarterChart({ ind }) {
           return lines.join('<br/>');
         },
       },
-      legend: { top: 0, itemWidth: 14, itemHeight: 8, textStyle: { fontSize: 10, color: '#9CA3AF' }, data: ['实际', '预测', '季度目标'] },
-      xAxis: { type: 'category', data: quarters, axisLine: { lineStyle: { color: '#E5E7EB' } }, axisLabel: { fontSize: 10, color: '#9CA3AF' }, axisTick: { show: false } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(229,231,235,.5)', type: 'dashed' } }, axisLabel: { fontSize: 10, color: '#9CA3AF', formatter: (v) => fmt(v) } },
+      legend: { top: 0, itemWidth: 14, itemHeight: 8, textStyle: { fontSize: 10, color: 'var(--faint)' }, data: ['实际', '预测', '季度目标'] },
+      xAxis: { type: 'category', data: quarters, axisLine: { lineStyle: { color: 'var(--line)' } }, axisLabel: { fontSize: 10, color: 'var(--faint)' }, axisTick: { show: false } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(229,231,235,.5)', type: 'dashed' } }, axisLabel: { fontSize: 10, color: 'var(--faint)', formatter: (v) => fmt(v) } },
       series: [
         // 置信带：透明下沿 + 堆叠差值面积
         { name: '_lower', type: 'line', data: lower, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
-        { name: '_band', type: 'line', data: bandH, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false }, areaStyle: { color: 'rgba(59,90,251,0.10)' } },
+        { name: '_band', type: 'line', data: bandH, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false }, areaStyle: { color: 'var(--upWash)' } },
         { name: '实际', type: 'line', data: actualLine, symbol: 'circle', symbolSize: 7, itemStyle: { color: COLORS.primary }, lineStyle: { width: 2.5, color: COLORS.primary } },
         { name: '预测', type: 'line', data: forecastLine, symbol: 'circle', symbolSize: 6, itemStyle: { color: COLORS.warning }, lineStyle: { width: 2, type: 'dashed', color: COLORS.warning } },
         { name: '季度目标', type: 'line', data: targets, symbol: 'rect', symbolSize: 5, itemStyle: { color: COLORS.muted }, lineStyle: { width: 1, type: 'dotted', color: COLORS.muted } },
@@ -126,7 +142,7 @@ function QuarterChart({ ind }) {
     };
   }, [proj, ind.unit]);
   if (!proj.length) return null;
-  return <ReactEChartsCore echarts={echarts} option={option} style={{ height: 190 }} notMerge lazyUpdate />;
+  return <ReactEChartsCore echarts={echarts} option={resolveChartColors(option)} style={{ height: 190 }} notMerge lazyUpdate />;
 }
 
 // "较上周"箭头：日快照对比,预测上修绿/下修红,|Δ|<0.5% 视为持平
@@ -149,7 +165,7 @@ function IndicatorCard({ ind, index = 0, wow }) {
   return (
     <Card size="small" className="fc-card" style={{ marginBottom: 12, '--stagger-index': index }} title={
       <span>{ind.name} <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
-        {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'error' : 'success'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
+        {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'var(--down)' : 'var(--up)'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
         <WowTag wow={wow} />
         <ModelBadges ind={ind} />
       </span>
@@ -233,7 +249,7 @@ function ForecastPage() {
 
   return (
     <div className="app-page">
-      <PageHeader title="经营预测" subtitle="自然季度口径（Q1–Q4）· 本季度流速 + 历史环比 + 可调因素 · 结合各部门产值分组" />
+      <PageHeader help="forecast" title="经营预测" subtitle="自然季度口径（Q1–Q4）· 本季度流速 + 历史环比 + 可调因素 · 结合各部门产值分组" />
 
       {/* 主动预测告警横幅（每日 09:30 自动检测;admin 可管理规则/立即检测） */}
       <ForecastAlertBanner isAdmin={isAdmin} />
@@ -269,7 +285,7 @@ function ForecastPage() {
         {!data ? <Empty description="暂无预测数据" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <Tag color="blue">锚点 {data.as_of}</Tag>
+              <Tag color="var(--graphite)">锚点 {data.as_of}</Tag>
               <span>本季 {data.current_quarter} · 时间进度 {data.quarter_time_progress_pct}%</span>
               <span>· 年度时间进度 {data.year_time_progress_pct}%</span>
             </div>
@@ -321,7 +337,7 @@ function ForecastPage() {
                 subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ¥${fmt(data.cps_linkage.renewal_daily)}/新签日均 ¥${fmt(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
-                    <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 8 }}>
+                    <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
                       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
                       <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>¥{fmt(h.p50)}</div>
                       <ConfBadge level={h.confidence} />

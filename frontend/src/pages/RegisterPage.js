@@ -13,14 +13,14 @@ function RegisterPage() {
     <div style={{
       height: '100vh',
       display: 'flex',
-      background: '#F5F7FB',
+      background: 'var(--sunk)',
       flexDirection: isMobile ? 'column' : 'row',
     }}>
       {/* 左侧品牌区 — 移动端隐藏 */}
       {!isMobile && (
         <div style={{
           flex: 1,
-          background: 'linear-gradient(160deg, #0F172A 0%, #1E293B 50%, #334155 100%)',
+          background: 'linear-gradient(160deg, var(--ink) 0%, var(--ink) 50%, var(--ink) 100%)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -32,22 +32,22 @@ function RegisterPage() {
           <div style={{
             position: 'absolute',
             width: 400, height: 400, borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(59, 90, 251, 0.12) 0%, transparent 70%)',
+            background: 'radial-gradient(circle, var(--upWash) 0%, transparent 70%)',
             top: -80, right: -100,
           }} />
           <div style={{
             position: 'absolute',
             width: 300, height: 300, borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(59, 90, 251, 0.08) 0%, transparent 70%)',
+            background: 'radial-gradient(circle, var(--upWash) 0%, transparent 70%)',
             bottom: -60, left: -80,
           }} />
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'center' }}>
             <img src={brandMark} alt="LeoBms" style={{
-              width: 56, height: 56, borderRadius: 14,
+              width: 56, height: 56, borderRadius: 0,
               margin: '0 auto 24px', display: 'block',
-              boxShadow: '0 6px 18px rgba(59, 90, 251, 0.3)',
+              boxShadow: 'none',
             }} />
-            <h1 style={{ color: '#FFFFFF', fontSize: 32, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
+            <h1 style={{ color: 'var(--panel)', fontSize: 32, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
               增长业务管理系统
             </h1>
             <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 15, marginTop: 16, lineHeight: 1.6 }}>
@@ -65,7 +65,7 @@ function RegisterPage() {
         justifyContent: 'center',
         alignItems: 'center',
         padding: isMobile ? '40px 24px' : '60px 64px',
-        background: '#FFFFFF',
+        background: 'var(--panel)',
         flex: isMobile ? 1 : undefined,
       }}>
         <Result

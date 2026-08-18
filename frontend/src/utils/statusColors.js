@@ -1,47 +1,52 @@
 // 全局状态色映射 - V3 系统级标准
 // 适用模块：Project / MonthlyTask / Achievement / Performance
 
+// 设计方案 §2.2 的状态映射：完成=--up(达成红)，进行中/合作中=--graphite(中性)，
+// 风险=--down(落后绿)，临期/阻塞/低进度=--downSoft，未启动=--mute。
+// tag 字段直接给具体令牌值（不再用 antd 预设色名），避免全站冒出多色标签。
 export const STATUS_COLORS = {
   // Project / MonthlyTask 状态
-  '完成': { tag: 'success', border: '#16A34A', dot: 'green', bg: '#F6FFED' },
-  '进行中': { tag: 'processing', border: '#3B5AFB', dot: 'blue', bg: '#F0F5FF' },
-  '风险': { tag: 'error', border: '#DC2626', dot: 'red', bg: '#FEF2F2' },
-  '未启动': { tag: 'default', border: '#9CA3AF', dot: 'gray', bg: '#F5F5F5' },
+  '完成':   { tag: 'var(--up)',        border: 'var(--up)',        dot: 'var(--up)',        bg: 'var(--upWash)' },
+  '进行中': { tag: 'var(--graphite)',  border: 'var(--graphite)',  dot: 'var(--graphite)',  bg: 'var(--sunk)' },
+  '合作中': { tag: 'var(--graphite)',  border: 'var(--graphite)',  dot: 'var(--graphite)',  bg: 'var(--sunk)' },
+  '风险':   { tag: 'var(--down)',      border: 'var(--down)',      dot: 'var(--down)',      bg: 'var(--downWash)' },
+  '阻塞中': { tag: 'var(--downSoft)',  border: 'var(--downSoft)',  dot: 'var(--downSoft)',  bg: 'var(--downWash)' },
+  '未启动': { tag: 'var(--mute)',      border: 'var(--mute)',      dot: 'var(--mute)',      bg: 'var(--sunk)' },
   // Performance 预警状态
-  '正常': { tag: 'success', border: '#16A34A', dot: 'green', bg: '#F6FFED' },
-  '预警': { tag: 'warning', border: '#F59E0B', dot: 'orange', bg: '#FFFBE6' },
-  '严重': { tag: 'error', border: '#DC2626', dot: 'red', bg: '#FEF2F2' },
+  '正常':   { tag: 'var(--up)',        border: 'var(--up)',        dot: 'var(--up)',        bg: 'var(--upWash)' },
+  '预警':   { tag: 'var(--downSoft)',  border: 'var(--downSoft)',  dot: 'var(--downSoft)',  bg: 'var(--downWash)' },
+  '严重':   { tag: 'var(--down)',      border: 'var(--down)',      dot: 'var(--down)',      bg: 'var(--downWash)' },
 };
 
-export const defaultStatusColor = { tag: 'default', border: '#9CA3AF', dot: 'gray', bg: '#F5F5F5' };
+export const defaultStatusColor = { tag: 'var(--mute)', border: 'var(--mute)', dot: 'var(--mute)', bg: 'var(--sunk)' };
 
 export const getStatusStyle = (status) => STATUS_COLORS[status] || defaultStatusColor;
 
 // 进度条颜色（保留用于项目进度条，基于项目自身进度）
 export const getProgressColor = (pct) => {
-  if (pct >= 80) return '#DC2626';
-  if (pct >= 60) return '#F59E0B';
-  return '#16A34A';
+  if (pct >= 80) return 'var(--up)';
+  if (pct >= 60) return 'var(--downSoft)';
+  return 'var(--down)';
 };
 
 // 完成率颜色（基于时间进度对比）—— 中国惯例 红达标/绿未达标：达标(好)=红，接近=橙，落后=绿
 export const getCompletionColor = (rate, timeProgress) => {
   if (timeProgress !== undefined && timeProgress !== null) {
-    if (rate >= timeProgress + 5) return '#DC2626';
-    if (rate >= timeProgress - 5) return '#F59E0B';
-    return '#16A34A';
+    if (rate >= timeProgress + 5) return 'var(--up)';
+    if (rate >= timeProgress - 5) return 'var(--downSoft)';
+    return 'var(--down)';
   }
   // 降级：无时间进度时用硬阈值
-  if (rate >= 90) return '#DC2626';
-  if (rate >= 60) return '#F59E0B';
-  return '#16A34A';
+  if (rate >= 90) return 'var(--up)';
+  if (rate >= 60) return 'var(--downSoft)';
+  return 'var(--down)';
 };
 
 // 优先级颜色
 export const PRIORITY_COLORS = {
-  '高': { tag: 'error', color: '#DC2626' },
-  '中': { tag: 'warning', color: '#F59E0B' },
-  '低': { tag: 'default', color: '#9CA3AF' },
+  '高': { tag: 'var(--up)',        color: 'var(--up)' },
+  '中': { tag: 'var(--downSoft)',  color: 'var(--downSoft)' },
+  '低': { tag: 'var(--mute)',      color: 'var(--faint)' },
 };
 
 // 管理优先级排序权重（数值越大越优先）

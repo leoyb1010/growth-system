@@ -34,7 +34,7 @@ function StatusTag({ value }) {
 }
 
 function IntentTag({ value }) {
-  return value ? <Tag color="blue">{INTENT_LABELS[value] || value}</Tag> : '-';
+  return value ? <Tag color="var(--graphite)">{INTENT_LABELS[value] || value}</Tag> : '-';
 }
 
 function MatchSummary({ value }) {
@@ -44,7 +44,7 @@ function MatchSummary({ value }) {
     return <span>命中「{c.name}」<Text type="secondary">（置信度 {Math.round((c.confidence || 0) * 100)}%）</Text></span>;
   }
   if (value.status === 'ambiguous') {
-    return <Space direction="vertical" size={2}>{(value.candidates || []).slice(0, 3).map(c => <Tag key={c.id} color="gold">{c.name} {Math.round((c.confidence || 0) * 100)}%</Tag>)}</Space>;
+    return <Space direction="vertical" size={2}>{(value.candidates || []).slice(0, 3).map(c => <Tag key={c.id} color="var(--graphite)">{c.name} {Math.round((c.confidence || 0) * 100)}%</Tag>)}</Space>;
   }
   if (value.message) return <Text type="secondary">{value.message}</Text>;
   return '-';
@@ -175,7 +175,7 @@ function AgentAdminPage() {
     { title: '操作类型', dataIndex: 'operation_type', width: 130, render: v => OPERATION_LABELS[v] || v },
     { title: '目标', width: 110, render: (_, r) => r.target_type ? `${r.target_type}#${r.target_id}` : '-' },
     { title: '确认预览', dataIndex: 'preview_text', ellipsis: true },
-    { title: '写入影响', dataIndex: 'Effects', width: 220, render: effects => (effects || []).length ? (effects || []).map(e => <Tag key={e.id} color={e.reverted_at ? 'magenta' : 'blue'}>{e.table_name}#{e.record_id}{e.reverted_at ? ' 已撤销' : ''}</Tag>) : '-' },
+    { title: '写入影响', dataIndex: 'Effects', width: 220, render: effects => (effects || []).length ? (effects || []).map(e => <Tag key={e.id} color={e.reverted_at ? 'var(--graphite)' : 'var(--graphite)'}>{e.table_name}#{e.record_id}{e.reverted_at ? ' 已撤销' : ''}</Tag>) : '-' },
     { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<RollbackOutlined />} disabled={r.status !== 'executed'} onClick={() => revertDraft(r.id)}>撤销</Button> },
   ];
 
@@ -184,7 +184,7 @@ function AgentAdminPage() {
     { title: '系统用户', dataIndex: 'User', width: 120, render: u => u?.name || u?.username || '-' },
     { title: 'Agent 类型', dataIndex: 'provider', width: 120 },
     { title: '外部用户', width: 180, render: (_, r) => r.external_username || r.external_user_id },
-    { title: '状态', dataIndex: 'status', width: 100, render: v => <Tag color={v === 'active' ? 'green' : 'default'}>{v === 'active' ? '已启用' : '已禁用'}</Tag> },
+    { title: '状态', dataIndex: 'status', width: 100, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v === 'active' ? '已启用' : '已禁用'}</Tag> },
     { title: '最近使用', dataIndex: 'last_used_at', width: 170, render: v => v ? new Date(v).toLocaleString('zh-CN') : '-' },
     { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<DeleteOutlined />} disabled={r.status !== 'active'} onClick={() => disableIdentity(r.id)}>禁用</Button> },
   ];

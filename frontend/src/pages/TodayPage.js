@@ -62,17 +62,17 @@ function TodayPage() {
 
   // 长期未更新项目 — 分级：7天/10天/14天/14天以上
   const getStaleLevel = (days) => {
-    if (days >= 14) return { label: `${days}天未更新`, level: 'critical', color: '#DC2626', bg: '#FEF2F2' };
-    if (days >= 10) return { label: `${days}天未更新`, level: 'warning', color: '#EA580C', bg: '#FFF7ED' };
-    if (days >= 7) return { label: `${days}天未更新`, level: 'caution', color: '#D97706', bg: '#FFFBEB' };
-    return { label: `${days}天未更新`, level: 'notice', color: '#6B7280', bg: '#F9FAFB' };
+    if (days >= 14) return { label: `${days}天未更新`, level: 'critical', color: 'var(--up)', bg: 'var(--upWash)' };
+    if (days >= 10) return { label: `${days}天未更新`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
+    if (days >= 7) return { label: `${days}天未更新`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
+    return { label: `${days}天未更新`, level: 'notice', color: 'var(--dim)', bg: 'var(--sunk)' };
   };
 
   // 今日变化渲染
   const renderTodayChanges = () => {
     if (todayChanges.length === 0) {
       return (
-        <div style={{ textAlign: 'center', padding: 40, color: '#9CA3AF' }}>
+        <div style={{ textAlign: 'center', padding: 40, color: 'var(--faint)' }}>
           <ClockCircleOutlined style={{ fontSize: 32, marginBottom: 8, display: 'block', opacity: 0.4 }} />
           <div style={{ fontSize: 13 }}>今日暂无数据变更</div>
         </div>
@@ -80,11 +80,11 @@ function TodayPage() {
     }
     return todayChanges.slice(0, 30).map((c, idx) => {
       const tableLabel = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' }[c.table_name] || c.table_name;
-      const actionConfig = { create: { label: '新增', tag: 'success' }, update: { label: '更新', tag: 'processing' }, delete: { label: '删除', tag: 'error' } }[c.action] || { label: c.action, tag: 'default' };
+      const actionConfig = { create: { label: '新增', tag: 'var(--graphite)' }, update: { label: '更新', tag: 'var(--graphite)' }, delete: { label: '删除', tag: 'var(--down)' } }[c.action] || { label: c.action, tag: 'var(--mute)' };
       return (
-        <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #F1F5F9' }}>
+        <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--sunk)' }}>
           <Tag color={actionConfig.tag} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{actionConfig.label}</Tag>
-          <span style={{ fontSize: 13, color: '#111827' }}>{tableLabel}</span>
+          <span style={{ fontSize: 13, color: 'var(--ink)' }}>{tableLabel}</span>
           {c.operator_name && <span className="subtle-text" style={{ fontSize: 11 }}>by {c.operator_name}</span>}
           <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{dayjs(c.created_at).format('HH:mm')}</span>
         </div>
@@ -96,7 +96,7 @@ function TodayPage() {
 
   return (
     <div className="app-page">
-      <PageHeader
+      <PageHeader help="today"
         title="今日更新"
         subtitle={`${today} · 日更新节奏 · 快速录入与提醒`}
         extra={[
@@ -107,30 +107,30 @@ function TodayPage() {
       {/* 今日提醒摘要 */}
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">今日到期</div>
-            <div className="metric-value" style={{ color: todayDueProjects.length > 0 ? '#DC2626' : '#16A34A' }}>{todayDueProjects.length}</div>
+            <div className="metric-value" style={{ color: todayDueProjects.length > 0 ? 'var(--up)' : 'var(--down)' }}>{todayDueProjects.length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>{todayDueProjects.length > 0 ? '需关注' : '无到期'}</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">风险项目</div>
-            <div className="metric-value" style={{ color: projects.filter(p => p.is_risk).length > 0 ? '#DC2626' : '#16A34A' }}>{projects.filter(p => p.is_risk).length}</div>
+            <div className="metric-value" style={{ color: projects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--up)' }}>{projects.filter(p => p.is_risk).length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>{projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">待更新</div>
-            <div className="metric-value" style={{ color: staleProjects.length > 0 ? '#F59E0B' : '#16A34A' }}>{staleProjects.length}</div>
+            <div className="metric-value" style={{ color: staleProjects.length > 0 ? 'var(--downSoft)' : 'var(--down)' }}>{staleProjects.length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>超3天未更新</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">数据变更</div>
-            <div className="metric-value" style={{ color: '#3B5AFB' }}>{todayChanges.length}</div>
+            <div className="metric-value" style={{ color: 'var(--up)' }}>{todayChanges.length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>条操作记录</div>
           </Card>
         </Col>
@@ -141,9 +141,9 @@ function TodayPage() {
         <Col xs={24} lg={14}>
           {/* 今日变更 */}
           <PanelCard
-            title={<span><ClockCircleOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />操作记录</span>}
+            title={<span><ClockCircleOutlined style={{ color: 'var(--up)', marginRight: 8 }} />操作记录</span>}
             subtitle="系统操作日志 · 非工作提醒"
-            extra={todayChanges.length > 0 && <Badge count={todayChanges.length} style={{ backgroundColor: '#9CA3AF' }} />}
+            extra={todayChanges.length > 0 && <Badge count={todayChanges.length} style={{ backgroundColor: 'var(--faint)' }} />}
             style={{ marginBottom: 16 }}
           >
             {renderTodayChanges()}
@@ -152,14 +152,14 @@ function TodayPage() {
           {/* 今日到期 */}
           {todayDueProjects.length > 0 && (
             <PanelCard
-              title={<span><AlertOutlined style={{ color: '#DC2626', marginRight: 8 }} />今日到期</span>}
+              title={<span><AlertOutlined style={{ color: 'var(--up)', marginRight: 8 }} />今日到期</span>}
               subtitle="来源于项目截止日期"
               style={{ marginBottom: 16 }}
             >
               {todayDueProjects.map(p => (
-                <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: '#FEF2F2', borderRadius: 8, marginBottom: 8 }}>
-                  <Tag color="error" style={{ margin: 0 }}>今日到期</Tag>
-                  <span style={{ flex: 1, fontWeight: 500, color: '#111827' }}>{p.name}</span>
+                <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: 'var(--upWash)', borderRadius: 0, marginBottom: 8 }}>
+                  <Tag color="var(--down)" style={{ margin: 0 }}>今日到期</Tag>
+                  <span style={{ flex: 1, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</span>
                   <span className="subtle-text">{p.owner_name}</span>
                 </div>
               ))}
@@ -171,23 +171,23 @@ function TodayPage() {
         <Col xs={24} lg={10}>
           {/* 今日待更新 */}
           <PanelCard
-            title={<span><ExclamationCircleOutlined style={{ color: '#F59E0B', marginRight: 8 }} />待更新项目</span>}
+            title={<span><ExclamationCircleOutlined style={{ color: 'var(--downSoft)', marginRight: 8 }} />待更新项目</span>}
             subtitle="超3天未更新 · 来源于项目推进"
             style={{ marginBottom: 16 }}
           >
             {staleProjects.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 24, color: '#9CA3AF' }}>所有项目均近期更新 </div>
+              <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)' }}>所有项目均近期更新 </div>
             ) : (
               staleProjects.map(p => {
                 const sl = getStaleLevel(p.days_since_update);
                 return (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: sl.bg, borderRadius: 8, marginBottom: 8 }}>
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: sl.bg, borderRadius: 0, marginBottom: 8 }}>
                     <span style={{ fontSize: 14 }}></span>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: '#111827' }}>{p.name}</div>
+                      <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
                       <div className="subtle-text" style={{ fontSize: 11 }}>{p.Department?.name} · {p.owner_name}</div>
                     </div>
-                    <Tag color={sl.level === 'critical' ? 'error' : sl.level === 'warning' ? 'orange' : 'warning'} style={{ fontSize: 11 }}>
+                    <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11 }}>
                       {sl.label}
                     </Tag>
                     {isAdmin && (
@@ -202,14 +202,14 @@ function TodayPage() {
           </PanelCard>
 
           {/* 快捷操作提示 */}
-          <PanelCard title={<span><FormOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />快捷操作</span>}>
-            <div style={{ fontSize: 13, color: '#6B7280', lineHeight: 2 }}>
+          <PanelCard title={<span><FormOutlined style={{ color: 'var(--up)', marginRight: 8 }} />快捷操作</span>}>
+            <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 2 }}>
               <div><strong>今日更新</strong>：查看变更、到期、待更新提醒</div>
               <div><strong>项目推进</strong>：维护项目进度、状态、风险（唯一填写入口）</div>
               <div><strong>本周管理</strong>：查看本周重点与风险汇总（自动生成）</div>
               <div><strong>周报与复盘</strong>：输出本周总结（自动生成，可补充管理评语）</div>
             </div>
-            <div style={{ marginTop: 12, padding: '8px 12px', background: '#F0F4FF', borderRadius: 8, fontSize: 12, color: '#3B5AFB' }}>
+            <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--upWash)', borderRadius: 0, fontSize: 12, color: 'var(--up)' }}>
               标注"自动生成"的内容来源于项目推进页的维护数据，无需重复填写
             </div>
           </PanelCard>

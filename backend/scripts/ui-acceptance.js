@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+/**
+ * 界面重构 · 运行时验收
+ * ------------------------------------------------------------------
+ * 设计稿验收清单里必须在真实浏览器里跑的几条：
+ *   · 1440 / 1280 / 914 三档宽度下 document.scrollWidth === clientWidth（无横向滚动）
+ *   · 深浅色切换后仍无横向滚动、且根节点令牌确实换了
+ *   · 页面无控制台报错
+ *
+ * 用法：node scripts/ui-acceptance.js [baseUrl]
+ * 默认 http://localhost:58931，需要服务在跑；登录态用后端签发的临时 token 注入。
+ */
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '../.env'), override: true });
+const puppeteer = require('puppeteer');
+
+const BASE = process.argv[2] || 'http://localhost:58931';
+const WIDTHS = [1440, 1280, 914];
+const ROUTES = [
+  '/', '/week', '/today', '/forecast',
+  '/projects', '/kpis', '/monthly-tasks', '/achievements', '/action-items', '/risks',
+  '/weekly-reports', '/settlement',
+  '/cps', '/aso',
+  '/data-entry', '/departments', '/users', '/audit-logs',
+];
+
+async function main() {
+  const { User, sequelize } = require('../src/models');
+  const { generateToken } = require('../src/utils/jwt');
+  const admin = await User.findOne({ where: { role: 'admin' } });
+  if (!admin) throw new Error('未找到管理员账号');
+  const token = generateToken({
+    id: admin.id, username: admin.username, role: admin.role,
+    dept_id: admin.dept_id, token_version: admin.token_version || 0,
+  });
+  await sequelize.close();
+
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const browser = await puppeteer.launch({
+    headless: 'new',
+    executablePath: require('fs').existsSync(chrome) ? chrome : undefined,
+    args: ['--disable-dev-shm-usage', '--disable-gpu'],
+  });
+
+  const failures = [];
+  const page = await browser.newPage();
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(String(e.message).slice(0, 160)));
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 160)); });
+
+  // 真实登录以拿到 HttpOnly refresh cookie —— 否则前端 bootstrap 会走 /auth/refresh 拿 400，
+  // 页面停在登录页，验收的就不是真实业务页面了。
+  // 账号口令从环境变量取，不写进仓库；未提供时降级为"未登录态验收"并明确标注。
+  // 登录态：用后端自签的短期 token 注入 localStorage（前端 bootstrap 就是从这里读的）。
+  // 注意 bootstrapAuth 成功后会 removeItem('token') 迁移到 Cookie 模式，token 只能用一次，
+  // 因此用 evaluateOnNewDocument 在每个文档加载前重新写入，保证逐页都是登录态。
+  // 全程只做 GET 浏览，不触发任何写入。
+  const userJson = JSON.stringify({
+    id: admin.id, username: admin.username, name: admin.name || admin.username,
+    role: admin.role, dept_id: admin.dept_id,
+  });
+  await page.evaluateOnNewDocument((t, u) => {
+    try {
+      localStorage.setItem('token', t);
+      localStorage.setItem('user', u);
+    } catch (e) { /* 无痕模式忽略 */ }
+  }, token, userJson);
+  const loggedIn = true;
+  console.log(`  登录态：每页注入自签 token（${admin.username} / ${admin.role}），只读浏览`);
+
+  // 未登录时 /auth/refresh 必然 400，这是预期行为，不计为页面缺陷。
+  // 429 是本脚本连打数十次整页加载撞到 AI 接口 20 次/分限流的产物，不是界面缺陷；
+  // 单独计数后在结尾汇报，避免淹没真正的问题。
+  const IGNORABLE = [/auth\/refresh/, /status of 401/, /status of 400/];
+  let throttled = 0;
+
+  for (const width of WIDTHS) {
+    await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
+    for (const route of ROUTES) {
+      consoleErrors.length = 0;
+      try {
+        await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle2', timeout: 25000 });
+      } catch (e) {
+        failures.push(`${width}px ${route} 加载失败: ${e.message.slice(0, 80)}`);
+        continue;
+      }
+      await new Promise((r) => setTimeout(r, 700));
+      const m = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        theme: document.documentElement.getAttribute('data-theme'),
+        up: getComputedStyle(document.documentElement).getPropertyValue('--up').trim(),
+        // 找出真正撑宽页面的元素，便于定位
+        shell: (() => {
+          const shell = document.querySelector('.app-shell');
+          if (!shell) return null;
+          const tb = document.querySelector('.topbar');
+          const rail = document.querySelector('.siderail');
+          return {
+            topbarH: tb ? Math.round(tb.getBoundingClientRect().height) : 0,
+            railW: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
+            hasLegend: !!document.querySelector('.siderail-legend'),
+            navOn: !!document.querySelector('.navitem-on'),
+          };
+        })(),
+        widest: (() => {
+          let worst = null;
+          document.querySelectorAll('*').forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.right > document.documentElement.clientWidth + 1) {
+              if (!worst || r.right > worst.right) {
+                worst = { right: Math.round(r.right), tag: el.tagName, cls: String(el.className || '').slice(0, 60) };
+              }
+            }
+          });
+          return worst;
+        })(),
+      }));
+      const overflow = m.scrollWidth - m.clientWidth;
+      if (overflow > 1) {
+        failures.push(`${width}px ${route} 横向溢出 ${overflow}px` +
+          (m.widest ? ` ← <${m.widest.tag} class="${m.widest.cls}"> 右边界 ${m.widest.right}` : ''));
+      }
+      if (!m.up) failures.push(`${width}px ${route} 令牌 --up 未注入`);
+      if (m.shell) {
+        if (m.shell.topbarH && Math.abs(m.shell.topbarH - 42) > 1) {
+          failures.push(`${width}px ${route} 顶栏高度应为 42px，实际 ${m.shell.topbarH}`);
+        }
+        if (width >= 1280 && m.shell.railW && Math.abs(m.shell.railW - 186) > 1) {
+          failures.push(`${width}px ${route} 侧栏宽度应为 186px，实际 ${m.shell.railW}`);
+        }
+        if (!m.shell.hasLegend) failures.push(`${width}px ${route} 侧栏底部图例缺失`);
+        if (!m.shell.navOn) failures.push(`${width}px ${route} 导航无选中态`);
+      } else {
+        failures.push(`${width}px ${route} 未渲染新骨架（.app-shell 缺失，可能停在登录页）`);
+      }
+      const before = consoleErrors.length;
+      const kept = consoleErrors.filter((e) => !/status of 429/.test(e));
+      throttled += before - kept.length;
+      const realErrors = kept.filter((e) => !(!loggedIn && IGNORABLE.some((re) => re.test(e))));
+      if (realErrors.length) {
+        failures.push(`${width}px ${route} 控制台报错: ${realErrors[0]}`);
+      }
+      console.log(`  ${overflow > 1 ? '✗' : '✓'} ${String(width).padStart(4)}px ${route.padEnd(18)} scrollWidth=${m.scrollWidth} client=${m.clientWidth} --up=${m.up || '(空)'}`);
+    }
+  }
+
+  // 深色切换验收
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
+  await page.evaluate(() => { try { localStorage.setItem('leobms_theme', 'dark'); } catch (e) {} });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await new Promise((r) => setTimeout(r, 600));
+  const dark = await page.evaluate(() => ({
+    theme: document.documentElement.getAttribute('data-theme'),
+    bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  }));
+  if (dark.theme !== 'dark') failures.push(`深色模式未生效（data-theme=${dark.theme}）`);
+  if (dark.bg && dark.bg.toUpperCase() !== '#0D0E10') failures.push(`深色 --bg 应为 #0D0E10，实际 ${dark.bg}`);
+  if (dark.overflow > 1) failures.push(`深色模式下横向溢出 ${dark.overflow}px`);
+  console.log(`  ${failures.length ? '' : '✓'} 深色模式 theme=${dark.theme} --bg=${dark.bg} 溢出=${dark.overflow}px`);
+
+  await browser.close();
+
+  console.log('');
+  if (throttled) {
+    console.log(`  提示：${throttled} 次 429 已忽略——脚本连打整页加载撞到 AI 接口 20 次/分限流，非界面缺陷。`);
+  }
+  if (failures.length) {
+    console.log(`❌ 验收未通过（${failures.length} 项）：`);
+    failures.forEach((f) => console.log('   - ' + f));
+    process.exit(1);
+  }
+  console.log('✅ 界面验收全部通过');
+}
+
+main().catch((e) => { console.error('验收脚本异常:', e.message); process.exit(1); });

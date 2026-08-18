@@ -106,7 +106,7 @@ function RiskRegisterPage() {
     { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: v => <Tag color={statusColors[v]}>{statusLabels[v] || v}</Tag> },
     { title: '关联项目', dataIndex: 'Project', key: 'project', width: 150, render: v => v?.name || '-' },
     { title: '负责人', dataIndex: 'Owner', key: 'owner', width: 100, render: v => v?.name || '-' },
-    { title: '检测方式', dataIndex: 'detected_by', key: 'detected_by', width: 100, render: v => v === 'ai' ? <Tag color="purple">AI</Tag> : <Tag>人工</Tag> },
+    { title: '检测方式', dataIndex: 'detected_by', key: 'detected_by', width: 100, render: v => v === 'ai' ? <Tag color="var(--graphite)">AI</Tag> : <Tag>人工</Tag> },
     { title: '操作', key: 'actions', width: 200, render: (_, record) => (
       <Space>
         <Button size="small" onClick={() => handleEdit(record)}>编辑</Button>
@@ -132,17 +132,17 @@ function RiskRegisterPage() {
 
   return (
     <div>
-      <PageHeader title="风险台账" subtitle="持续追踪项目、资源、质量、进度和 KPI 风险，避免风险只停留在会议里" />
+      <PageHeader help="risks" title="风险台账" subtitle="持续追踪项目、资源、质量、进度和 KPI 风险，避免风险只停留在会议里" />
       
       <Row gutter={16} style={{ marginBottom: 16 }}>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><FireOutlined style={{ fontSize: 24, color: '#ff4d4f' }} /><h3>{stats.critical}</h3><div>严重风险</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><FireOutlined style={{ fontSize: 24, color: 'var(--up)' }} /><h3>{stats.critical}</h3><div>严重风险</div></div></Card></PanelCard>
         </Col>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><AlertOutlined style={{ fontSize: 24, color: '#fa8c16' }} /><h3>{stats.high}</h3><div>高风险</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><AlertOutlined style={{ fontSize: 24, color: 'var(--downSoft)' }} /><h3>{stats.high}</h3><div>高风险</div></div></Card></PanelCard>
         </Col>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><SafetyOutlined style={{ fontSize: 24, color: '#1890ff' }} /><h3>{stats.open}</h3><div>开放中</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><SafetyOutlined style={{ fontSize: 24, color: 'var(--up)' }} /><h3>{stats.open}</h3><div>开放中</div></div></Card></PanelCard>
         </Col>
       </Row>
 

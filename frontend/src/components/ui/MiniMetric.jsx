@@ -7,9 +7,9 @@ export default function MiniMetric({ label, value, suffix, delta, deltaSuffix, c
     <div style={{
       minHeight: 72,
       padding: '10px 12px',
-      borderRadius: 10,
+      borderRadius: 0,
       background: alert ? 'var(--color-error-light)' : 'var(--bg-muted)',
-      border: `1px solid ${alert ? '#FECACA' : 'var(--border-soft)'}`,
+      border: `1px solid ${alert ? 'var(--upSoft)' : 'var(--border-soft)'}`,
     }}>
       <div style={{ fontSize: 11, color: 'var(--text-2)', marginBottom: 4, whiteSpace: 'nowrap' }}>{label}</div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0 }}>
@@ -19,7 +19,7 @@ export default function MiniMetric({ label, value, suffix, delta, deltaSuffix, c
         {suffix ? <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{suffix}</span> : null}
       </div>
       <div style={{ marginTop: 6 }}>
-        {alert ? <Tag color="error" style={{ margin: 0, fontSize: 11 }}>需关注</Tag> : delta !== undefined ? <DeltaPill value={delta} suffix={deltaSuffix} size="sm" /> : null}
+        {alert ? <Tag color="var(--down)" style={{ margin: 0, fontSize: 11 }}>需关注</Tag> : delta !== undefined ? <DeltaPill value={delta} suffix={deltaSuffix} size="sm" /> : null}
       </div>
     </div>
   );

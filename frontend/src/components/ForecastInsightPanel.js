@@ -18,7 +18,7 @@ export function PathToTargetPanel({ indicators }) {
   if (!rows.length) return null;
   return (
     <PanelCard
-      title={<span><AimOutlined style={{ color: '#3B5AFB', marginRight: 6 }} />达标路径 · 要达标需要什么</span>}
+      title={<span><AimOutlined style={{ color: 'var(--up)', marginRight: 6 }} />达标路径 · 要达标需要什么</span>}
       subtitle="按当前预测反解:全年目标 − 预计收官 = 缺口,以及补上缺口所需的力度"
       style={{ marginBottom: 12 }}
     >
@@ -28,13 +28,13 @@ export function PathToTargetPanel({ indicators }) {
           <div key={ind.name} className="surface-card-secondary" style={{ padding: '12px 16px', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 14, fontWeight: 700 }}>{ind.name}</span>
-              <Tag color="error">全年缺口 {fmtWan(p.gap)}</Tag>
+              <Tag color="var(--down)">全年缺口 {fmtWan(p.gap)}</Tag>
               <span style={{ fontSize: 12, color: 'var(--text-2)' }}>目标 {fmtWan(p.year_target)} / 预计 {fmtWan(p.projected_total)}</span>
             </div>
             <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
               {p.required_qoq_pct != null && (
                 <div>
-                  📈 剩余季度环比需达 <b style={{ color: '#DC2626' }}>{p.required_qoq_pct}%</b>
+                  📈 剩余季度环比需达 <b style={{ color: 'var(--up)' }}>{p.required_qoq_pct}%</b>
                   <span style={{ color: 'var(--text-3)' }}>(当前外推 {p.applied_qoq_pct}%)</span>
                   {p.needed_quarters?.length > 0 && (
                     <span style={{ color: 'var(--text-2)', marginLeft: 8 }}>
@@ -44,7 +44,7 @@ export function PathToTargetPanel({ indicators }) {
                 </div>
               )}
               {p.required_qoq_pct == null && p.feasible === null && p.model !== 'cps_daily' && (
-                <div style={{ color: '#DC2626' }}>⚠️ 所需环比超出可行区间(-99%~900%),按现有节奏无法追平,建议上会讨论目标口径</div>
+                <div style={{ color: 'var(--up)' }}>⚠️ 所需环比超出可行区间(-99%~900%),按现有节奏无法追平,建议上会讨论目标口径</div>
               )}
               {p.required_current_quarter != null && (
                 <div>🎯 已是 Q4:本季还需完成 <b>{fmtWan(p.required_current_quarter)}</b></div>
@@ -102,7 +102,7 @@ export function AiDiagnosisCard({ factors }) {
 
   return (
     <PanelCard
-      title={<span><RobotOutlined style={{ color: '#8B5CF6', marginRight: 6 }} />AI 经营诊断</span>}
+      title={<span><RobotOutlined style={{ color: 'var(--graphite)', marginRight: 6 }} />AI 经营诊断</span>}
       subtitle="结论 → 归因 → 可落地行动;AI 不可用时自动回退规则诊断"
       extra={<Button size="small" type="primary" ghost icon={<BulbOutlined />} loading={loading} onClick={run}>{data ? '重新诊断' : '开始诊断'}</Button>}
       style={{ marginBottom: 12 }}
@@ -125,9 +125,9 @@ export function AiDiagnosisCard({ factors }) {
                     <Button size="small" icon={<CheckCircleOutlined />} loading={materializing} onClick={materialize}>一键生成行动项</Button>
                   </div>
                   {data.actions.map((a, i) => (
-                    <div key={i} style={{ padding: '6px 10px', background: 'var(--bg-muted)', borderRadius: 8, marginBottom: 6 }}>
+                    <div key={i} style={{ padding: '6px 10px', background: 'var(--bg-muted)', borderRadius: 0, marginBottom: 6 }}>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>
-                        <Tag color={a.priority === 'high' ? 'error' : a.priority === 'medium' ? 'warning' : 'default'} style={{ marginRight: 6 }}>{a.priority}</Tag>
+                        <Tag color={a.priority === 'high' ? 'var(--down)' : a.priority === 'medium' ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginRight: 6 }}>{a.priority}</Tag>
                         {a.title}
                       </div>
                       {a.description && <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 2 }}>{a.description}</div>}
@@ -152,17 +152,17 @@ export function ModelBadges({ ind }) {
     <>
       {b.applied_model === 'cps_daily' && (
         <Tooltip title={`该指标用 CPS 日流速模型换算(数据截至 ${b.cps_as_of || '?'}),精度高于季度环比外推`}>
-          <Tag color="cyan" style={{ marginLeft: 6 }}>日流速模型</Tag>
+          <Tag color="var(--graphite)" style={{ marginLeft: 6 }}>日流速模型</Tag>
         </Tooltip>
       )}
       {b.season_source === 'prev_year_actual' && (
         <Tooltip title={`季节系数由上年同季实际自动推导:${Object.entries(b.season_ratios || {}).map(([q, v]) => `${q}×${v}`).join(' ')}`}>
-          <Tag color="geekblue" style={{ marginLeft: 6 }}>季节校准</Tag>
+          <Tag color="var(--graphite)" style={{ marginLeft: 6 }}>季节校准</Tag>
         </Tooltip>
       )}
       {cc && (
         <Tooltip title={cc.diverged ? b.composition_note : `构成法(${cc.components.join('+')})合计 ${cc.composed_p50} 万 vs 汇总法 ${cc.direct_p50} 万,分歧 ${cc.divergence_pct}%`}>
-          <Tag color={cc.diverged ? 'error' : 'success'} style={{ marginLeft: 6 }}>
+          <Tag color={cc.diverged ? 'var(--down)' : 'var(--up)'} style={{ marginLeft: 6 }}>
             构成校验{cc.diverged ? ` 分歧${cc.divergence_pct}%` : '一致'}
           </Tag>
         </Tooltip>

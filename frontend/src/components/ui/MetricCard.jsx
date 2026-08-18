@@ -18,7 +18,7 @@ const MetricCard = ({
   };
 
   return (
-    <Card className="surface-card hover-lift" bodyStyle={{ padding: 20 }}>
+    <Card className="surface-card hover-lift" styles={{ body: { padding: 20 } }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
         <div>
           <div className="metric-label">{title}</div>
@@ -29,7 +29,7 @@ const MetricCard = ({
           {hint ? <div style={{ marginTop: 8 }} className="subtle-text">{hint}</div> : null}
         </div>
         <Space direction="vertical" align="end" size={8}>
-          {status ? <Tag color={statusMap[status] || 'default'}>{status}</Tag> : null}
+          {status ? <Tag color={statusMap[status] || 'var(--mute)'}>{status}</Tag> : null}
           {extra || null}
         </Space>
       </div>

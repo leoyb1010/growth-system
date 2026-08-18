@@ -69,7 +69,7 @@ function DepartmentPage() {
     { title: '部门名称', dataIndex: 'name', key: 'name', width: 200 },
     {
       title: '用户数', dataIndex: 'user_count', key: 'user_count', width: 100,
-      render: (count) => <Tag color="blue">{count}</Tag>
+      render: (count) => <Tag color="var(--graphite)">{count}</Tag>
     },
     {
       title: '部门负责人', key: 'managers', width: 200,
@@ -77,7 +77,7 @@ function DepartmentPage() {
         const managers = (record.Users || []).filter(u => u.role === 'dept' || u.role === 'dept_manager');
         return managers.length > 0
           ? managers.map(m => <Tag key={m.id}>{m.name}</Tag>)
-          : <span style={{ color: '#9CA3AF' }}>未指定</span>;
+          : <span style={{ color: 'var(--faint)' }}>未指定</span>;
       }
     },
     {
@@ -102,7 +102,7 @@ function DepartmentPage() {
 
   return (
     <div>
-      <PageHeader
+      <PageHeader help="department"
         title="部门管理"
         subtitle="管理组织架构中的部门，支持新增、编辑和删除"
         extra={[
@@ -117,18 +117,18 @@ function DepartmentPage() {
 
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col xs={12} sm={8}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
-            <Statistic title="部门总数" value={data.length} prefix={<BankOutlined />} valueStyle={{ color: '#3B5AFB' }} />
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
+            <Statistic title="部门总数" value={data.length} prefix={<BankOutlined />} valueStyle={{ color: 'var(--up)' }} />
           </Card>
         </Col>
         <Col xs={12} sm={8}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
-            <Statistic title="总用户数" value={totalUsers} valueStyle={{ color: '#16A34A' }} />
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
+            <Statistic title="总用户数" value={totalUsers} valueStyle={{ color: 'var(--down)' }} />
           </Card>
         </Col>
         <Col xs={12} sm={8}>
-          <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
-            <Statistic title="平均每部门" value={data.length > 0 ? (totalUsers / data.length).toFixed(1) : 0} suffix="人" valueStyle={{ color: '#7C3AED' }} />
+          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
+            <Statistic title="平均每部门" value={data.length > 0 ? (totalUsers / data.length).toFixed(1) : 0} suffix="人" valueStyle={{ color: 'var(--graphite)' }} />
           </Card>
         </Col>
       </Row>

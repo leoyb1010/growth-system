@@ -11,7 +11,7 @@ const TYPE_LABEL = {
   work_reminder: { label: '工作提醒', color: 'green' },
   system: { label: '系统', color: 'default' },
 };
-const LEVEL_DOT = { info: '#3B5AFB', warning: '#F59E0B', critical: '#DC2626' };
+const LEVEL_DOT = { info: 'var(--up)', warning: 'var(--downSoft)', critical: 'var(--up)' };
 
 function timeAgo(iso) {
   if (!iso) return '';
@@ -194,14 +194,14 @@ function NotificationCenter() {
                   <List.Item onClick={() => handleClick(item)}
                     style={{ cursor: 'pointer', padding: '10px 4px', opacity: item.read_at ? 0.62 : 1, alignItems: 'flex-start' }}>
                     <div style={{ display: 'flex', gap: 10, width: '100%' }}>
-                      <span style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? '#D1D5DB' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
+                      <span style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? 'var(--line)' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 13, fontWeight: item.read_at ? 500 : 700, color: '#111827', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
+                          <span style={{ fontSize: 13, fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
                           <Tag color={t.color} style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>{t.label}</Tag>
                         </div>
-                        {item.body && <div style={{ fontSize: 12, color: '#6B7280', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
-                        <div style={{ fontSize: 11, color: '#9CA3AF', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
+                        {item.body && <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
+                        <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
                       </div>
                     </div>
                   </List.Item>

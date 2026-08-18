@@ -1,0 +1,109 @@
+/**
+ * LeoBMS 设计令牌（2026-08 界面重构）
+ * ------------------------------------------------------------------
+ * 唯一视觉事实来源。全站颜色只能从这里取，组件内不得写死色值。
+ *
+ * 语义规则（与仓库既有「红涨绿跌」一致，本次扩展为全站唯一语义色系）：
+ *   红(up)   = 达成 / 增长 / 正向
+ *   绿(down) = 落后 / 风险 / 下滑
+ *   强度靠同色系深浅表示，不引入第三种语义色。
+ *   中性用石墨灰(graphite) / 静默灰(mute)。
+ *   全站不出现蓝 / 黄 / 紫作为语义色。
+ *
+ * 实现方式：令牌挂在根节点 inline style（--bg:…;--panel:…），
+ * 子元素一律 var(--x, 兜底)；切主题只换根节点这一串，
+ * 不用 [data-theme=dark] 满仓覆盖（那会产生大量重复规则且易漏）。
+ */
+
+export const LIGHT = {
+  bg: '#F2F3F4',
+  panel: '#FFFFFF',
+  sunk: '#E9EAEC',
+  line: '#DADCDF',
+  ink: '#15171A',
+  dim: '#6B7076',
+  faint: '#9AA0A6',
+  up: '#B32619',
+  upSoft: '#D2695A',
+  upWash: 'rgba(179,38,25,.16)',
+  down: '#1B6F49',
+  downSoft: '#4E9E76',
+  downWash: 'rgba(27,111,73,.14)',
+  graphite: '#3A4048',
+  mute: '#C3C7CB',
+  hover: '#EBECEE',
+  sel: '#E7E9EB',
+};
+
+export const DARK = {
+  bg: '#0D0E10',
+  panel: '#14161A',
+  sunk: '#1E2126',
+  line: '#282C33',
+  ink: '#E9EAEC',
+  dim: '#8C9299',
+  faint: '#5D6268',
+  up: '#DE4C3C',
+  upSoft: '#A63426',
+  upWash: 'rgba(222,76,60,.20)',
+  down: '#3E9C72',
+  downSoft: '#2B6E51',
+  downWash: 'rgba(62,156,114,.18)',
+  graphite: '#9AA1A9',
+  mute: '#343A42',
+  hover: '#1A1E23',
+  sel: '#1C2027',
+};
+
+/** 字体栈：中文优先；数字/时间/ID 用等宽 */
+export const FONT_TEXT = "'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif";
+export const FONT_MONO = "'IBM Plex Mono','SFMono-Regular',Consolas,monospace";
+
+/** 字号（整体上调，中文优先） */
+export const FS = {
+  body: 15,
+  minor: 13.5,
+  label: 12.5,
+  axis: 11.5,
+  sectionTitle: 15,
+  pageTitle: 20,
+  reportBody: 15.5,
+};
+
+/** 动效：只用 transform / opacity；prefers-reduced-motion 全量降级 */
+export const EASE = 'cubic-bezier(.2,.8,.2,1)';
+
+/** 把令牌对象转成可直接挂在根节点的 inline style 串 */
+export function tokensToStyle(tokens) {
+  const style = {};
+  Object.entries(tokens).forEach(([k, v]) => { style[`--${k}`] = v; });
+  return style;
+}
+
+/** 进度色：沿用仓库既有规则 ≥80% 达成 / 60–80% 接近 / <60% 落后 */
+export function progressToken(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return 'var(--mute)';
+  if (n >= 80) return 'var(--up)';
+  if (n >= 60) return 'var(--upSoft)';
+  return 'var(--down)';
+}
+
+/** 项目状态 → 令牌（只换取色，不改任何排序/阈值规则） */
+export const STATUS_TOKEN = {
+  完成: 'var(--up)',
+  进行中: 'var(--graphite)',
+  合作中: 'var(--graphite)',
+  风险: 'var(--down)',
+  临期: 'var(--downSoft)',
+  阻塞中: 'var(--downSoft)',
+  低进度: 'var(--downSoft)',
+  未启动: 'var(--mute)',
+};
+
+/** 差值方向 → 令牌（正向增长为红，下滑为绿） */
+export function deltaToken(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n === 0) return 'var(--dim)';
+  return n > 0 ? 'var(--up)' : 'var(--down)';
+}

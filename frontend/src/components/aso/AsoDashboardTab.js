@@ -11,16 +11,20 @@ import DeltaPill from '../ui/DeltaPill';
 import SectionHeader from '../ui/SectionHeader';
 import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
+import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 
-const COLORS = {
-  primary: '#3B5AFB',
-  success: '#16A34A',
-  warning: '#F59E0B',
-  error: '#DC2626',
-  muted: '#9CA3AF',
-};
+const COLORS = lazyPalette({
+  // 按语义取色（不是按原来的色相）：达成=红、风险=绿、临期=浅绿、中性=石墨
+  primary: 'up',
+  success: 'up',
+  warning: 'downSoft',
+  error: 'down',
+  cyan: 'graphite',
+  purple: 'graphite',
+  muted: 'faint',
+});
 
 const fmtMoney = (value) => {
   const n = Number(value || 0);
@@ -40,7 +44,7 @@ function AsoKpiCard({ label, value, suffix, delta, inverse, color, icon, sparkli
             {suffix ? <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{suffix}</span> : null}
           </div>
         </div>
-        <div style={{ width: 36, height: 36, borderRadius: 10, background: `${color}14`, color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: 36, height: 36, borderRadius: 0, background: `${color}14`, color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           {icon}
         </div>
       </div>
@@ -64,17 +68,17 @@ function KeywordChangeBlock({ changes }) {
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
-          <Space wrap>{newT1.map(word => <Tag color="red" key={word}>{word}</Tag>)}</Space>
+          <Space wrap>{newT1.map(word => <Tag color="var(--up)" key={word}>{word}</Tag>)}</Space>
           {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
-          <Space wrap>{newT3.map(word => <Tag color="processing" key={word}>{word}</Tag>)}</Space>
+          <Space wrap>{newT3.map(word => <Tag color="var(--upSoft)" key={word}>{word}</Tag>)}</Space>
           {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
-          <Space wrap>{lostT3.map(word => <Tag color="green" key={word}>{word}</Tag>)}</Space>
+          <Space wrap>{lostT3.map(word => <Tag color="var(--down)" key={word}>{word}</Tag>)}</Space>
           {!lostT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
       </Row>
@@ -150,7 +154,7 @@ function AsoDashboardTab() {
       legend: { bottom: 0, data: ['T3 到榜', '总量级'] },
       grid: { left: 52, right: 40, top: 20, bottom: 48 },
       xAxis: { type: 'category', data: rangeTrend.map(item => String(item.date).slice(5)), axisLabel: { fontSize: 11, color: COLORS.muted } },
-      yAxis: { type: 'value', name: '词数/量级', splitLine: { lineStyle: { type: 'dashed', color: '#E5E7EB' } }, axisLabel: { color: COLORS.muted } },
+      yAxis: { type: 'value', name: '词数/量级', splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } }, axisLabel: { color: COLORS.muted } },
       series: [
         { name: 'T3 到榜', type: 'bar', data: rangeTrend.map(item => item.t3_keywords), barWidth: 16, itemStyle: { color: COLORS.success, borderRadius: [4, 4, 0, 0] } },
         { name: '总量级', type: 'line', data: rangeTrend.map(item => item.total_volume), smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4, color: COLORS.primary } },
@@ -227,7 +231,7 @@ function AsoDashboardTab() {
 
           {trendOption && (
             <Card size="small" title="近 7 天趋势" style={{ marginBottom: 12 }}>
-              <ReactEChartsCore echarts={echarts} option={trendOption} style={{ height: 260 }} notMerge />
+              <ReactEChartsCore echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 260 }} notMerge />
             </Card>
           )}
 

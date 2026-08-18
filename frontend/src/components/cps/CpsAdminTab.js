@@ -68,7 +68,7 @@ function CpsAdminTab() {
         { title: '联系人', dataIndex: 'contact_name', width: 100 },
         { title: '联系信息', dataIndex: 'contact_info', width: 160, ellipsis: true },
         { title: '佣金率', dataIndex: 'commission_rate', width: 80, render: v => v ? (Number(v) * 100).toFixed(2) + '%' : '-' },
-        { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
+        { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Space size="small">
@@ -84,7 +84,7 @@ function CpsAdminTab() {
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '类型', dataIndex: 'product_type', width: 80 },
         { title: '单价', dataIndex: 'unit_price', width: 80, render: v => Number(v).toFixed(2) },
-        { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
+        { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Button size="small" icon={<EditOutlined />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }} />
         ) }
@@ -97,7 +97,7 @@ function CpsAdminTab() {
         { title: '名称', dataIndex: 'name', width: 140 },
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
         { title: '条件', key: 'cond', width: 100, render: (_, r) => `${r.operator} ${fmtThreshold(r.metric, r.threshold_value)}` },
-        { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={v==='critical'?'red':'orange'}>{v}</Tag> },
+        { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={v==='critical'?'var(--up)':'var(--downSoft)'}>{v}</Tag> },
         { title: '启用', dataIndex: 'enabled', width: 60, render: v => v ? '' : '⛔' },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">

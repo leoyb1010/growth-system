@@ -86,7 +86,7 @@ function ArchivePage() {
     {
       title: '季度',
       dataIndex: 'quarter',
-      render: (v) => <Tag color="blue">{v}</Tag>
+      render: (v) => <Tag color="var(--graphite)">{v}</Tag>
     },
     {
       title: '年份',

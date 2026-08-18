@@ -51,8 +51,8 @@ class ErrorBoundary extends React.Component {
               <Button key="refresh" onClick={this.handleRefresh}>刷新</Button>,
             ]}
           >
-            <div style={{ textAlign: 'left', maxWidth: 600, margin: '0 auto', background: '#fef2f2', padding: 12, borderRadius: 8 }}>
-              <div style={{ color: '#dc2626', fontSize: 13, fontWeight: 500 }}>{errMsg}</div>
+            <div style={{ textAlign: 'left', maxWidth: 600, margin: '0 auto', background: 'var(--upWash)', padding: 12, borderRadius: 0 }}>
+              <div style={{ color: 'var(--up)', fontSize: 13, fontWeight: 500 }}>{errMsg}</div>
               {this.state.errorInfo?.componentStack && (
                 <pre style={{ color: '#666', fontSize: 11, whiteSpace: 'pre-wrap', marginTop: 4 }}>
                   {this.state.errorInfo.componentStack.slice(0, 500)}

@@ -108,8 +108,8 @@ function ActionItemsPage() {
   const columns = [
     { title: '标题', dataIndex: 'title', key: 'title', render: (text, record) => (
       <Space>
-        {record.created_by_ai && <Tag color="purple">AI建议</Tag>}
-        {!record.confirmed_by_user && <Tag color="warning">待确认</Tag>}
+        {record.created_by_ai && <Tag color="var(--graphite)">AI建议</Tag>}
+        {!record.confirmed_by_user && <Tag color="var(--downSoft)">待确认</Tag>}
         <span style={{ fontWeight: 600 }}>{text}</span>
       </Space>
     )},
@@ -132,17 +132,17 @@ function ActionItemsPage() {
 
   return (
     <div>
-      <PageHeader title="行动项" subtitle="承接 AI 建议、项目风险、KPI 异常和报告问题，推动管理动作闭环" />
+      <PageHeader help="actionItems" title="行动项" subtitle="承接 AI 建议、项目风险、KPI 异常和报告问题，推动管理动作闭环" />
       
       <Row gutter={16} style={{ marginBottom: 16 }}>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><ClockCircleOutlined style={{ fontSize: 24, color: '#faad14' }} /><h3>{stats.pending}</h3><div>待处理</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><ClockCircleOutlined style={{ fontSize: 24, color: 'var(--downSoft)' }} /><h3>{stats.pending}</h3><div>待处理</div></div></Card></PanelCard>
         </Col>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><SyncOutlined spin style={{ fontSize: 24, color: '#1890ff' }} /><h3>{stats.inProgress}</h3><div>进行中</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><SyncOutlined spin style={{ fontSize: 24, color: 'var(--up)' }} /><h3>{stats.inProgress}</h3><div>进行中</div></div></Card></PanelCard>
         </Col>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><CheckCircleOutlined style={{ fontSize: 24, color: '#52c41a' }} /><h3>{stats.done}</h3><div>已完成</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><CheckCircleOutlined style={{ fontSize: 24, color: 'var(--down)' }} /><h3>{stats.done}</h3><div>已完成</div></div></Card></PanelCard>
         </Col>
       </Row>
 

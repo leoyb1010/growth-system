@@ -71,7 +71,7 @@ function ImportPage() {
   return (
     <div>
       <h2>数据导入</h2>
-      <p style={{ color: '#8c8c8c' }}>上传现有的"部门追踪总表.xlsx"，系统将自动识别并导入 5 个模块的数据。</p>
+      <p style={{ color: 'var(--dim)' }}>上传现有的"部门追踪总表.xlsx"，系统将自动识别并导入 5 个模块的数据。</p>
 
       <Alert
         message="导入说明"

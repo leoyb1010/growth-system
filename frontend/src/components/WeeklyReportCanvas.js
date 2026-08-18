@@ -82,26 +82,26 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
       const st = doc.createElement('style');
       st.id = STYLE_ID;
       st.textContent = `
-        [data-edit]{ outline:1px dashed rgba(59,90,251,.45); outline-offset:2px; border-radius:3px; cursor:text; transition:background .15s }
-        [data-edit]:hover{ background:rgba(59,90,251,.07) }
-        [data-edit]:focus{ outline:2px solid #3B5AFB; background:#fff; }
+        [data-edit]{ outline:1px dashed var(--upWash); outline-offset:2px; border-radius:3px; cursor:text; transition:background .15s }
+        [data-edit]:hover{ background:var(--upWash) }
+        [data-edit]:focus{ outline:2px solid var(--up); background:#fff; }
         [data-item]{ position:relative }
-        [data-item]:hover{ background:rgba(59,90,251,.04) }
+        [data-item]:hover{ background:var(--upWash) }
         .__hidebtn{ position:absolute; right:-2px; top:6px; z-index:9;
-          font:600 12px/1 -apple-system,sans-serif; color:#B42318; background:#FEF3F2;
-          border:1px solid #FDA29B; border-radius:5px; padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
+          font:600 12px/1 -apple-system,sans-serif; color:var(--up); background:var(--upWash);
+          border:1px solid var(--upSoft); border-radius:5px; padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
         [data-item]:hover .__hidebtn{ opacity:1 }
         [data-item].__hidden{ opacity:.38 }
-        [data-item].__hidden .__hidebtn{ opacity:1; color:#175CD3; background:#EFF8FF; border-color:#B2DDFF }
+        [data-item].__hidden .__hidebtn{ opacity:1; color:var(--upSoft); background:var(--upWash); border-color:var(--upWash) }
         [data-section]{ position:relative }
-        [data-section]:hover{ outline:1px dashed rgba(59,90,251,.3); outline-offset:6px; border-radius:4px }
+        [data-section]:hover{ outline:1px dashed var(--upWash); outline-offset:6px; border-radius:4px }
         .__secbtn{ position:absolute; right:56px; top:10px; z-index:10;
-          font:600 12px/1 -apple-system,sans-serif; color:#344054; background:#fff;
-          border:1px solid #D0D5DD; border-radius:6px; padding:6px 11px; cursor:pointer;
+          font:600 12px/1 -apple-system,sans-serif; color:var(--ink); background:#fff;
+          border:1px solid var(--line); border-radius:6px; padding:6px 11px; cursor:pointer;
           box-shadow:0 1px 2px rgba(16,24,40,.06); opacity:0; transition:opacity .15s }
         [data-section]:hover > .__secbtn{ opacity:1 }
         [data-section].__sechidden{ opacity:.32 }
-        [data-section].__sechidden > .__secbtn{ opacity:1; color:#175CD3; background:#EFF8FF; border-color:#B2DDFF }
+        [data-section].__sechidden > .__secbtn{ opacity:1; color:var(--upSoft); background:var(--upWash); border-color:var(--upWash) }
       `;
       doc.head.appendChild(st);
     }
@@ -211,7 +211,10 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
     <div ref={wrapRef} style={{ width: '100%', position: 'relative', minHeight: loading ? 240 : undefined }}>
       {loading && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2, background: 'rgba(255,255,255,.6)' }}>
-          <Spin tip="正在渲染周报…" />
+          <div style={{ textAlign: 'center' }}>
+            <Spin />
+            <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--dim)' }}>正在渲染周报…</div>
+          </div>
         </div>
       )}
       {html && (

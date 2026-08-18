@@ -4,10 +4,11 @@ import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import { resolveChartColors } from '../../theme/chartColor';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
-export default function Sparkline({ data, color = '#3B5AFB', height = 36, tooltipName = '趋势' }) {
+export default function Sparkline({ data, color = 'var(--up)', height = 36, tooltipName = '趋势' }) {
   const values = useMemo(() => (Array.isArray(data) ? data.map(v => Number(v) || 0) : []), [data]);
   const option = useMemo(() => ({
     animation: false,
@@ -35,5 +36,5 @@ export default function Sparkline({ data, color = '#3B5AFB', height = 36, toolti
   }), [values, color, tooltipName]);
 
   if (!values.length) return null;
-  return <ReactEChartsCore echarts={echarts} option={option} style={{ height, width: '100%' }} notMerge />;
+  return <ReactEChartsCore echarts={echarts} option={resolveChartColors(option)} style={{ height, width: '100%' }} notMerge />;
 }

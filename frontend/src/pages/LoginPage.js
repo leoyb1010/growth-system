@@ -42,14 +42,14 @@ function LoginPage() {
     <div style={{
       height: '100vh',
       display: 'flex',
-      background: '#F5F7FB',
+      background: 'var(--sunk)',
       flexDirection: isMobile ? 'column' : 'row',
     }}>
       {/* 左侧品牌区 — 移动端隐藏 */}
       {!isMobile && (
         <div style={{
           flex: 1,
-          background: 'linear-gradient(145deg, #0F172A 0%, #1E293B 100%)',
+          background: 'linear-gradient(145deg, var(--ink) 0%, var(--ink) 100%)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -63,19 +63,19 @@ function LoginPage() {
             position: 'absolute',
             bottom: 0, left: 0, right: 0,
             height: 3,
-            background: 'linear-gradient(90deg, #3B5AFB 0%, #2B4AE0 50%, #1E3AB0 100%)',
+            background: 'linear-gradient(90deg, var(--up) 0%, var(--up) 50%, var(--upSoft) 100%)',
           }} />
 
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'left', maxWidth: 380 }}>
             {/* 品牌标识 */}
             <img src={brandMark} alt="LeoBms" style={{
-              width: 52, height: 52, borderRadius: 12,
+              width: 52, height: 52, borderRadius: 0,
               marginBottom: 32,
-              boxShadow: '0 8px 24px rgba(59, 90, 251, 0.3)',
+              boxShadow: 'none',
             }} />
 
             <h1 style={{
-              color: '#FFFFFF', fontSize: 30, fontWeight: 700,
+              color: 'var(--panel)', fontSize: 30, fontWeight: 700,
               margin: 0, letterSpacing: '-0.02em', lineHeight: 1.3,
             }}>
               增长业务<br />管理系统
@@ -93,10 +93,10 @@ function LoginPage() {
               {capabilities.map(item => (
                 <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{
-                    width: 36, height: 36, borderRadius: 8,
-                    background: 'rgba(59, 90, 251, 0.15)',
+                    width: 36, height: 36, borderRadius: 0,
+                    background: 'var(--upWash)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: '#6B8AFF', fontSize: 16, flexShrink: 0,
+                    color: 'var(--upSoft)', fontSize: 16, flexShrink: 0,
                   }}>
                     {item.icon}
                   </div>
@@ -118,21 +118,21 @@ function LoginPage() {
         flexDirection: 'column',
         justifyContent: 'center',
         padding: isMobile ? '40px 24px' : '60px 72px',
-        background: '#FFFFFF',
+        background: 'var(--panel)',
         flex: isMobile ? 1 : undefined,
       }}>
         {/* 移动端顶部标题 */}
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 32 }}>
             <img src={brandMark} alt="LeoBms" style={{
-              width: 48, height: 48, borderRadius: 12,
+              width: 48, height: 48, borderRadius: 0,
               margin: '0 auto 16px', display: 'block',
-              boxShadow: '0 4px 12px rgba(59, 90, 251, 0.25)',
+              boxShadow: 'none',
             }} />
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#111827' }}>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--ink)' }}>
               增长业务管理系统
             </h1>
-            <p style={{ color: '#6B7280', fontSize: 13, marginTop: 8 }}>
+            <p style={{ color: 'var(--dim)', fontSize: 13, marginTop: 8 }}>
               为经营管理而生的数据工作台
             </p>
           </div>
@@ -140,25 +140,26 @@ function LoginPage() {
 
         {!isMobile && (
           <div style={{ marginBottom: 40 }}>
-            <h2 style={{ margin: 0, fontSize: 26, fontWeight: 700, color: '#111827', letterSpacing: '-0.02em' }}>
+            <h2 style={{ margin: 0, fontSize: 26, fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em' }}>
               欢迎回来
             </h2>
-            <p style={{ color: '#6B7280', marginTop: 8, fontSize: 14 }}>
+            <p style={{ color: 'var(--dim)', marginTop: 8, fontSize: 14 }}>
               登录以访问增长业务管理系统
             </p>
           </div>
         )}
 
         <Form onFinish={handleSubmit} autoComplete="off" layout="vertical" requiredMark={false}>
-          <Form.Item name="username" label={<span style={{ fontWeight: 500, color: '#374151' }}>用户名</span>} rules={[{ required: true, message: '请输入用户名' }]}>
-            <Input prefix={<UserOutlined style={{ color: '#9CA3AF' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 8, height: 48 }} />
+          <Form.Item name="username" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>用户名</span>} rules={[{ required: true, message: '请输入用户名' }]}>
+            <Input prefix={<UserOutlined style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 0, height: 48 }} />
           </Form.Item>
-          <Form.Item name="password" label={<span style={{ fontWeight: 500, color: '#374151' }}>密码</span>} rules={[{ required: true, message: '请输入密码' }]}>
-            <Input.Password prefix={<LockOutlined style={{ color: '#9CA3AF' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 8, height: 48 }} />
+          <Form.Item name="password" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>密码</span>} rules={[{ required: true, message: '请输入密码' }]}>
+            <Input.Password prefix={<LockOutlined style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 0, height: 48 }} />
           </Form.Item>
           <Form.Item style={{ marginTop: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large"
-              style={{ height: 48, fontSize: 16, fontWeight: 600, borderRadius: 8, boxShadow: '0 2px 8px rgba(59, 90, 251, 0.25)' }}>
+              style={{ height: 48, fontSize: 16, fontWeight: 600, borderRadius: 0, boxShadow: 'none',
+ }}>
               登录
             </Button>
           </Form.Item>

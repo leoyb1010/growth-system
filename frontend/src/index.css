@@ -1,51 +1,92 @@
+@import './styles/shell.css';
+
+/* ==========================================================================
+   LeoBMS 设计令牌桥接层（2026-08 界面重构）
+   --------------------------------------------------------------------------
+   语义令牌（--bg/--panel/--ink/--up/--down/…）由 theme/ThemeProvider 在
+   <html> 的 inline style 上注入，切换深浅色只换那一串。
+
+   下面这一段把仓库里既有的旧变量名（--text-1、--color-primary、--bg-muted …）
+   全部**映射**到新令牌上：93 个文件、17k 行代码里的 var(--旧名) 无需逐个改写，
+   一处收口即可全站换肤，且不会漏掉任何一处。新代码请直接用语义令牌。
+
+   语义：红(--up)=达成/增长，绿(--down)=落后/风险，强度靠同色深浅；
+   全站不再有蓝/黄/紫作为语义色。
+   ========================================================================== */
 :root {
-  /* === 品牌色系 === */
-  --app-bg: #f5f7fb;
-  --card-bg: #ffffff;
-  --text-1: #111827;
-  --text-2: #6b7280;
-  --text-3: #9ca3af;
-  --border-soft: #e5e7eb;
-  --border-strong: #d1d5db;
-  --color-primary: #3B5AFB;
-  --color-primary-light: #eef2ff;
-  --color-primary-hover: #2B4AE0;
-  --color-primary-bg: #F0F4FF;
-  --color-success: #16A34A;
-  --color-success-light: #f0fdf4;
-  --color-warning: #F59E0B;
-  --color-warning-light: #fffbeb;
-  --color-error: #DC2626;
-  --color-error-light: #fef2f2;
-  --color-info: #3B82F6;
-  --color-info-light: #eff6ff;
+  /* --- 语义令牌兜底（ThemeProvider 未挂载时的静态回退，值同 tokens.js LIGHT） --- */
+  --bg: #F2F3F4;
+  --panel: #FFFFFF;
+  --sunk: #E9EAEC;
+  --line: #DADCDF;
+  --ink: #15171A;
+  --dim: #6B7076;
+  --faint: #9AA0A6;
+  --up: #B32619;
+  --upSoft: #D2695A;
+  --upWash: rgba(179,38,25,.16);
+  --down: #1B6F49;
+  --downSoft: #4E9E76;
+  --downWash: rgba(27,111,73,.14);
+  --graphite: #3A4048;
+  --mute: #C3C7CB;
+  --hover: #EBECEE;
+  --sel: #E7E9EB;
 
-  /* === 层级色（灰阶深度） === */
-  --bg-elevated: #ffffff;
-  --bg-sunken: #F5F7FB;
-  --bg-muted: #F9FAFB;
-  --bg-subtle: #F1F5F9;
+  /* --- 旧变量 → 新令牌映射（勿在新代码里使用旧名） --- */
+  --app-bg: var(--bg);
+  --card-bg: var(--panel);
+  --text-1: var(--ink);
+  --text-2: var(--dim);
+  --text-3: var(--faint);
+  --border-soft: var(--line);
+  --border-strong: var(--line);
+  --border-1: var(--line);
 
-  /* === 阴影（3级） === */
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 10px 30px rgba(15, 23, 42, 0.10);
-  --shadow-xl: 0 20px 60px rgba(15, 23, 42, 0.15);
-  --shadow-primary: 0 4px 16px rgba(59, 90, 251, 0.25);
-  --shadow-soft: var(--shadow-md);
-  --shadow-hover: var(--shadow-lg);
+  /* 主色即「达成红」：仅用于交互态（按钮/选中），与达成语义同色是设计稿的有意安排 */
+  --color-primary: var(--up);
+  --color-primary-light: var(--upWash);
+  --color-primary-hover: var(--upSoft);
+  --color-primary-bg: var(--upWash);
+  /* 达成=红、风险/落后=绿；不再有黄色警告与蓝色信息 */
+  --color-success: var(--up);
+  --color-success-light: var(--upWash);
+  --color-warning: var(--downSoft);
+  --color-warning-light: var(--downWash);
+  --color-error: var(--down);
+  --color-error-light: var(--downWash);
+  --color-info: var(--graphite);
+  --color-info-light: var(--sunk);
+
+  --bg-elevated: var(--panel);
+  --bg-sunken: var(--sunk);
+  --bg-muted: var(--sunk);
+  --bg-subtle: var(--hover);
+
+  /* 阴影：设计稿零阴影，唯一分隔是发丝线；只有弹层/抽屉保留 */
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: 0 8px 24px rgba(21,23,26,.12);
+  --shadow-xl: 0 20px 60px rgba(21,23,26,.18);
+  --shadow-primary: none;
+  --shadow-soft: none;
+  --shadow-hover: none;
   --shadow-modal: var(--shadow-xl);
-  --shadow-inline: var(--shadow-sm);
+  --shadow-inline: none;
 
-  /* === 圆角 === */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  /* 圆角：全站零圆角（矩形），保留变量名以免旧代码报错 */
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
   --radius-full: 9999px;
   --radius-card: var(--radius-xl);
   --radius-control: var(--radius-md);
   --radius-tag: var(--radius-sm);
+
+  /* === 字体栈（设计稿 2.3）=== */
+  --font-text: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 
   /* === 字号 === */
   --fs-xs: 12px;
@@ -104,8 +145,8 @@ body {
   margin: 0;
   background: var(--app-bg);
   color: var(--text-1);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", system-ui, sans-serif;
+  font-family: var(--font-text);
+  font-size: 15px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -151,28 +192,31 @@ video {
 
 .ai-fab-btn {
   position: relative;
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #3B5AFB 0%, #2B4AE0 100%);
+  width: 48px;
+  height: 48px;
+  /* 零圆角、单色、无渐变无投影：与全站一致，靠 1px 线与语义色立面 */
+  border-radius: 0;
+  background: var(--up);
+  border: 1px solid var(--up);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 20px rgba(59, 90, 251, 0.35);
+  box-shadow: none;
   transition: transform var(--duration-normal) var(--ease-default), box-shadow var(--duration-normal) var(--ease-default);
 }
 
 .ai-fab-btn:hover {
-  transform: scale(1.08);
-  box-shadow: 0 6px 28px rgba(59, 90, 251, 0.5);
+  background: var(--upSoft);
+  border-color: var(--upSoft);
+  box-shadow: none;
 }
 
 .ai-fab-btn::after {
   content: '';
   position: absolute;
   inset: -3px;
-  border-radius: 18px;
-  border: 2px solid rgba(59, 90, 251, 0.3);
+  border-radius: 0;
+  border: 2px solid var(--upWash);
   animation: aiFabPulse var(--ai-fab-pulse-duration, 0s) ease-in-out infinite;
 }
 
@@ -245,7 +289,7 @@ video {
 .soft-section {
   background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(226, 232, 240, 0.7);
-  border-radius: 16px;
+  border-radius: 0;
 }
 
 /* ===== 数据指标展示 ===== */
@@ -341,7 +385,7 @@ video {
 
 /* 骨架屏激活（实际使用时添加此类） */
 .skeleton-active {
-  background: linear-gradient(90deg, #f0f0f0 25%, #e8e8e8 50%, #f0f0f0 75%);
+  background: linear-gradient(90deg, var(--line) 25%, var(--line) 50%, var(--line) 75%);
   background-size: 200% 100%;
   animation: skeletonSlide 1.5s ease-in-out infinite;
   border-radius: var(--radius-sm);
@@ -427,7 +471,7 @@ video {
 }
 .value-changed {
   animation: valueChangeFlash 1.2s var(--ease-smooth) both;
-  border-radius: 4px;
+  border-radius: 0;
 }
 .value-changed.is-up   { animation-name: valueChangeFlashUp; }
 .value-changed.is-down { animation-name: valueChangeFlashDown; }
@@ -442,12 +486,12 @@ video {
 
 /* 风险脉冲：给需要持续提示的风险标记加柔和呼吸，吸引注意但不刺眼。 */
 @keyframes riskPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.0); }
-  50%      { box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.12); }
+  0%, 100% { box-shadow: 0 0 0 0 var(--upWash); }
+  50%      { box-shadow: 0 0 0 4px var(--upWash); }
 }
 .risk-pulse {
   animation: riskPulse 2s ease-in-out infinite;
-  border-radius: 6px;
+  border-radius: 0;
 }
 
 /* 进度条过渡增强 */
@@ -465,7 +509,7 @@ video {
 .ant-select-focused .ant-select-selector,
 .ant-picker-focused {
   border-color: var(--color-primary) !important;
-  box-shadow: 0 0 0 2px rgba(59, 90, 251, 0.1) !important;
+  box-shadow: 0 0 0 2px var(--upWash) !important;
 }
 
 /* ===== 经营预测页微动效（transform/box-shadow only，reduced-motion 全局降级已覆盖） ===== */
@@ -475,7 +519,7 @@ video {
 }
 .fc-chip:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  box-shadow: none;
 }
 
 .fc-card {
@@ -738,34 +782,34 @@ video {
 /* 数据条样式 */
 .progress-bar {
   height: 20px;
-  background: #f0f0f0;
-  border-radius: 10px;
+  background: var(--line);
+  border-radius: 0;
   overflow: hidden;
 }
 
 .progress-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #52c41a 0%, #73d13d 100%);
-  border-radius: 10px;
+  background: linear-gradient(90deg, var(--down) 0%, #73d13d 100%);
+  border-radius: 0;
   transition: width 0.3s ease;
 }
 
 .progress-bar-fill.warning {
-  background: linear-gradient(90deg, #faad14 0%, #ffc53d 100%);
+  background: linear-gradient(90deg, var(--downSoft) 0%, var(--downSoft) 100%);
 }
 
 .progress-bar-fill.danger {
-  background: linear-gradient(90deg, #ff4d4f 0%, #ff7875 100%);
+  background: linear-gradient(90deg, var(--up) 0%, var(--upSoft) 100%);
 }
 
 /* 风险行标红 */
 .risk-row {
-  background-color: #fff1f0 !important;
+  background-color: var(--upWash) !important;
 }
 
 /* 严重预警行 */
 .severe-warning-row {
-  background-color: #fff2e8 !important;
+  background-color: var(--downWash) !important;
 }
 
 /* KPI 卡片 */
@@ -840,7 +884,7 @@ video {
 
 .weekly-report th,
 .weekly-report td {
-  border: 1px solid #d9d9d9;
+  border: 1px solid var(--line);
   padding: 12px;
   text-align: left;
   word-break: break-word;
@@ -848,7 +892,7 @@ video {
 }
 
 .weekly-report th {
-  background: #fafafa;
+  background: var(--sunk);
   font-weight: 600;
   position: sticky;
   top: 0;
@@ -859,17 +903,17 @@ video {
   background: var(--color-error);
   color: #fff;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 0;
   font-size: 12px;
 }
 
 .weekly-report .footer {
   text-align: center;
-  color: #bfbfbf;
+  color: var(--faint);
   font-size: 12px;
   margin-top: 40px;
   padding-top: 20px;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--line);
 }
 
 /* 周报编辑态区分 */
@@ -887,23 +931,23 @@ video {
 
 .weekly-mobile-card {
   background: #fff;
-  border: 1px solid #E5E7EB;
-  border-left: 3px solid #CBD5E1;
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 0;
   padding: 12px;
   box-shadow: var(--shadow-sm);
 }
 
 .weekly-mobile-card.is-risk {
-  background: #FEF2F2;
-  border-color: #FECACA;
-  border-left-color: #DC2626;
+  background: var(--upWash);
+  border-color: var(--upSoft);
+  border-left-color: var(--up);
 }
 
 .weekly-mobile-card.is-warning {
-  background: #FFFBEB;
-  border-color: #FDE68A;
-  border-left-color: #F59E0B;
+  background: var(--downWash);
+  border-color: var(--downWash);
+  border-left-color: var(--downSoft);
 }
 
 .weekly-mobile-card-head {
@@ -919,7 +963,7 @@ video {
 }
 
 .weekly-mobile-title {
-  color: #111827;
+  color: var(--ink);
   font-size: 14px;
   font-weight: 700;
   line-height: 1.45;
@@ -956,14 +1000,14 @@ video {
 }
 
 .weekly-mobile-text {
-  color: #374151;
+  color: var(--ink);
   font-size: 13px;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
 .weekly-mobile-rate {
-  color: #DC2626;
+  color: var(--up);
   font-size: 18px;
   font-weight: 700;
   line-height: 1;
@@ -973,7 +1017,7 @@ video {
 /* 周报打印优化 */
 @media print {
   .app-page { padding: 0 !important; animation: none !important; }
-  .surface-card { box-shadow: none !important; border: 1px solid #ddd !important; }
+  .surface-card { box-shadow: none !important; border: 1px solid var(--line) !important; }
   .page-header-block { display: none !important; }
   .ant-btn { display: none !important; }
   .ai-fab { display: none !important; }
@@ -1004,7 +1048,7 @@ video {
     width: 100%;
     max-width: none;
     padding: 16px !important;
-    border-radius: 12px;
+    border-radius: 0;
   }
 
   .weekly-report-page {
@@ -1095,12 +1139,12 @@ video {
   .ai-fab-btn {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
-    box-shadow: 0 4px 16px rgba(59, 90, 251, 0.28);
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .ai-fab-btn::after {
-    border-radius: 14px;
+    border-radius: 0;
   }
 
   .ai-fab--compact {

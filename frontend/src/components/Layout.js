@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Layout, Menu, Button, Avatar, Dropdown, Badge, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
+import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
 import brandMark from '../assets/brand/brand-mark.png';
 import {
   DashboardOutlined,
@@ -33,6 +33,12 @@ import {
   AppleOutlined,
   ApiOutlined,
 } from '@ant-design/icons';
+import { useTheme } from '../theme/ThemeProvider';
+import { NAV_GROUPS, activeKeyOf } from './ui/navConfig';
+import Ticker from './ui/Ticker';
+import useTickerData from './ui/useTickerData';
+import Heartbeat from './ui/Heartbeat';
+import Clock from './ui/Clock';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
@@ -44,8 +50,24 @@ import useAIContext from '../hooks/useAIContext';
 import packageInfo from '../../package.json';
 const appVersion = packageInfo.version;
 
-const { Header, Sider, Content } = Layout;
 const { useBreakpoint } = Grid;
+
+/** 主题切换字形（内联 SVG，避免为两个图标引入新依赖） */
+const MoonGlyph = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z"
+      fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+  </svg>
+);
+const SunGlyph = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+    <circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    {[0, 45, 90, 135, 180, 225, 270, 315].map((d) => (
+      <line key={d} x1="8" y1="1.2" x2="8" y2="2.9" stroke="currentColor" strokeWidth="1.3"
+        strokeLinecap="round" transform={`rotate(${d} 8 8)`} />
+    ))}
+  </svg>
+);
 
 function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
@@ -165,12 +187,22 @@ function AppLayout() {
   // ===== AI 助手 =====
   const aiAssistant = useAIAssistant();
   const aiContext = useAIContext();
+  const lastBadgeAtRef = useRef(0);   // 角标上次取数时刻，用于跨路由节流
 
   // 定期刷新角标：后台标签页暂停轮询、回到前台立即刷新一次并恢复。
   // 避免后台标签页每 60s 空跑一次（每次触发后端 4 条无索引表查询）。
   useEffect(() => {
     let timer = null;
-    const tick = () => aiAssistant.refreshBadge(aiContext.currentPage);
+    const tick = () => {
+      // 这个 effect 依赖 currentPage，切一次页就会重跑一次。若每次都立即打一发，
+      // 用户一分钟内点过 20 个页面就会撞上后端 AI 接口 20 次/分的限流，角标报 429。
+      // 角标不是实时刚需，这里加一道最小间隔：距上次取数不足 30s 就跳过立即请求，
+      // 轮询节奏（3 分钟）不变。
+      const now = Date.now();
+      if (now - lastBadgeAtRef.current < 30000) return;
+      lastBadgeAtRef.current = now;
+      aiAssistant.refreshBadge(aiContext.currentPage);
+    };
     // 角标(AI 未读)非实时刚需，3 分钟一次即可；配合后端已补的表索引，后台轮询压力大幅下降。
     const start = () => { if (!timer) { tick(); timer = setInterval(tick, 180000); } };
     const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
@@ -314,6 +346,45 @@ function AppLayout() {
     { key: 'logout', label: '退出登录', icon: <LogoutOutlined />, danger: true }
   ];
 
+  // ========== 骨架状态：主题 / 数据条 / 导航角标 ==========
+  const { mode, toggle } = useTheme();
+  const tickerItems = useTickerData();
+  const activeKey = activeKeyOf(location.pathname);
+
+  // 侧栏按权限过滤：整组无可见项时该组连标题一起不渲染
+  const navGroups = useMemo(() => NAV_GROUPS
+    .map((g) => ({ ...g, items: g.items.filter((i) => canSeeMenu(role, i.key, cpsRole, asoRole)) }))
+    .filter((g) => g.items.length > 0), [role, cpsRole, asoRole]);
+
+  // 导航数字角标：复用已取的 dashboard/预警数据，为 0 或取不到时不显示（不显示 0）
+  const [navCounts, setNavCounts] = useState({});
+  useEffect(() => {
+    let alive = true;
+    Promise.allSettled([
+      api.get('/dashboard'),
+      can(role, 'dashboard.read') ? api.get('/forecast/alerts?status=open') : Promise.resolve(null),
+    ]).then(([dashRes, alertRes]) => {
+      if (!alive) return;
+      const next = {};
+      const d = dashRes.status === 'fulfilled' && dashRes.value?.code === 0 ? dashRes.value.data : null;
+      if (d) {
+        next.risk = d.kpi_cards?.risk_project_count || 0;
+        const stale = (d.week_focus || []).find((f) => f.type === 'stale');
+        next.stale = stale?.count || 0;
+      }
+      const a = alertRes.status === 'fulfilled' && alertRes.value?.code === 0 ? alertRes.value.data : null;
+      if (a) next.alerts = (Array.isArray(a) ? a : a.rows || a.list || []).length;
+      setNavCounts(next);
+    });
+    return () => { alive = false; };
+  }, [role]);
+
+  const badgeOf = (key) => {
+    if (!key) return 0;
+    const n = navCounts[key];
+    return n > 0 ? (n > 99 ? '99+' : n) : 0;
+  };
+
   const handleMenuClick = ({ key }) => {
     if (key === 'logout') {
       logout();
@@ -330,119 +401,127 @@ function AppLayout() {
   };
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      {/* ===== 桌面端侧边栏 ===== */}
-      {!isMobile && (
-        <Sider trigger={null} collapsible collapsed={collapsed} theme="dark" width={200}
-          style={{ overflow: 'auto', height: '100vh', position: 'sticky', top: 0 }}>
-          <div style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-            <img src={brandMark} alt="LeoBms" style={{ width: 26, height: 26, borderRadius: 6, flexShrink: 0 }} />
-            {!collapsed && (
-              <h3 style={{ margin: 0, fontSize: 14, color: '#fff', whiteSpace: 'nowrap', lineHeight: 1.3, fontWeight: 600, letterSpacing: '0.5px' }}>
-                LeoBMS <span style={{ opacity: 0.5, fontWeight: 400, fontSize: 12 }}>v{appVersion}</span>
-              </h3>
-            )}
-          </div>
-          <Menu
-            mode="inline"
-            theme="dark"
-            selectedKeys={[location.pathname === '/settlement' ? '/monthly-tasks' : location.pathname]}
-            items={menuItems}
-            onClick={({ key }) => navigate(key)}
-            style={{ borderRight: 0 }}
-          />
-        </Sider>
-      )}
+    <div className="app-shell">
+      {/* ═══════════ 顶栏 42px ═══════════ */}
+      <header className="topbar">
+        <div className="topbar-brand" onClick={() => navigate('/')} role="button" tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter') navigate('/'); }}>
+          <img src={brandMark} alt="" className="topbar-mark" />
+          <span className="topbar-name">LeoBMS</span>
+          <span className="topbar-ver">v{appVersion}</span>
+        </div>
 
-      {/* ===== 移动端 Drawer 菜单 ===== */}
-      {isMobile && (
-        <Drawer
-          title={`LeoBMS-(v${appVersion})`}
-          placement="left"
-          onClose={() => setMobileMenuOpen(false)}
-          open={mobileMenuOpen}
-          width={220}
-          bodyStyle={{ padding: 0 }}
-        >
-          <Menu
-            mode="inline"
-            selectedKeys={[location.pathname === '/settlement' ? '/monthly-tasks' : location.pathname]}
-            items={menuItems}
-            onClick={({ key }) => handleMenuClick({ key })}
-            style={{ borderRight: 0 }}
-          />
-        </Drawer>
-      )}
+        {/* 滚动数据条：取数失败或无权限时整条不渲染 */}
+        {!isMobile && <Ticker items={tickerItems} />}
 
-      <Layout>
-        <Header style={{
-          background: '#fff',
-          padding: isMobile ? '0 12px' : '0 24px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.1)'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* 移动端汉堡菜单 */}
-            {isMobile && (
-              <Button
-                type="text"
-                icon={<MenuUnfoldOutlined />}
-                onClick={() => setMobileMenuOpen(true)}
-              />
-            )}
-            {/* 桌面端折叠按钮 */}
-            {!isMobile && (
-              <Button
-                type="text"
-                icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                onClick={() => setCollapsed(!collapsed)}
-              />
-            )}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 12 }}>
-            {/* 全局搜索入口 */}
-            <Tooltip title="全局搜索">
-              <Button
-                type="text"
-                icon={<SearchOutlined />}
-                onClick={() => setSearchVisible(true)}
-                style={{ fontSize: 16 }}
-              />
-            </Tooltip>
-
-            {/* 通知中心（铃铛 + 未读角标 + 抽屉） */}
-            <NotificationCenter />
-
-            {/* 录入指引 — department_manager 及以上可见 */}
-            {can(role, 'project.create') && (
-              <Dropdown menu={{ items: dataEntryItems, onClick: handleMenuClick }} placement="bottomRight">
-                <Button type="primary" icon={<FormOutlined />} style={{ fontWeight: 600, fontSize: isMobile ? 12 : 14, padding: isMobile ? '0 8px' : undefined }}>
-                  录入指引
-                </Button>
-              </Dropdown>
-            )}
-            <Dropdown menu={{ items: userMenuItems, onClick: handleMenuClick }} placement="bottomRight">
-              <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 8 }}>
-                <Avatar icon={<UserOutlined />} size={isMobile ? 'small' : 'default'} />
-                {!isMobile && <span>{user?.name}</span>}
-                <Badge status={can(role, 'user.read') ? 'error' : 'processing'} />
-              </div>
+        <div className="topbar-right">
+          {isMobile && (
+            <button type="button" className="topbar-btn" aria-label="打开导航"
+              onClick={() => setMobileMenuOpen(true)}><MenuUnfoldOutlined /></button>
+          )}
+          <Heartbeat />
+          {!isMobile && <Clock />}
+          <Tooltip title="全局搜索">
+            <button type="button" className="topbar-btn" aria-label="全局搜索"
+              onClick={() => setSearchVisible(true)}><SearchOutlined /></button>
+          </Tooltip>
+          <NotificationCenter />
+          <Tooltip title={mode === 'dark' ? '切换到浅色' : '切换到深色'}>
+            <button type="button" className="topbar-btn" aria-label="切换主题" onClick={toggle}>
+              {mode === 'dark' ? <SunGlyph /> : <MoonGlyph />}
+            </button>
+          </Tooltip>
+          {can(role, 'project.create') && !isMobile && (
+            <Dropdown menu={{ items: dataEntryItems, onClick: handleMenuClick }} placement="bottomRight">
+              <button type="button" className="topbar-cta">录入</button>
             </Dropdown>
-          </div>
-        </Header>
+          )}
+          <Dropdown menu={{ items: userMenuItems, onClick: handleMenuClick }} placement="bottomRight">
+            <div className="topbar-user" role="button" tabIndex={0}>
+              <Avatar icon={<UserOutlined />} size={22} />
+              {!isMobile && <span className="topbar-username">{user?.name}</span>}
+            </div>
+          </Dropdown>
+        </div>
+      </header>
 
-        <Content style={{
-          margin: isMobile ? 8 : 20,
-          padding: 0,
-          background: 'var(--bg-muted, #F5F7FB)',
-          minHeight: 280
-        }}>
+      <div className="app-body">
+        {/* ═══════════ 侧栏 186px ═══════════ */}
+        {!isMobile && (
+          <nav className="siderail" aria-label="主导航">
+            <div className="siderail-scroll">
+              {navGroups.map((g) => (
+                <div className="navgroup" key={g.title}>
+                  <div className="navgroup-title">{g.title}</div>
+                  {g.items.map((it) => {
+                    const on = activeKey === it.key;
+                    const n = badgeOf(it.badge);
+                    return (
+                      <button
+                        type="button"
+                        key={it.key}
+                        className={on ? 'navitem navitem-on' : 'navitem'}
+                        aria-current={on ? 'page' : undefined}
+                        onClick={() => navigate(it.key)}
+                      >
+                        <span className="navitem-icon">{it.icon}</span>
+                        <span className="navitem-label">{it.label}</span>
+                        {n ? <span className={`navitem-badge navitem-badge-${it.badge}`}>{n}</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+            {/* 底部固定图例：全站语义色的唯一解释处 */}
+            <div className="siderail-legend">
+              <div className="legend-row"><i style={{ background: 'var(--up)' }} />达成 / 增长</div>
+              <div className="legend-row"><i style={{ background: 'var(--down)' }} />落后 / 下滑</div>
+              <div className="legend-note">深浅表示强度</div>
+            </div>
+          </nav>
+        )}
+
+        {/* ═══════════ 移动端导航抽屉 ═══════════ */}
+        {isMobile && (
+          <Drawer
+            title={`LeoBMS v${appVersion}`}
+            placement="left"
+            onClose={() => setMobileMenuOpen(false)}
+            open={mobileMenuOpen}
+            width={228}
+            styles={{ body: { padding: 0 } }}
+          >
+            <nav className="siderail siderail-drawer" aria-label="主导航">
+              <div className="siderail-scroll">
+                {navGroups.map((g) => (
+                  <div className="navgroup" key={g.title}>
+                    <div className="navgroup-title">{g.title}</div>
+                    {g.items.map((it) => {
+                      const on = activeKey === it.key;
+                      const n = badgeOf(it.badge);
+                      return (
+                        <button type="button" key={it.key}
+                          className={on ? 'navitem navitem-on' : 'navitem'}
+                          onClick={() => { navigate(it.key); setMobileMenuOpen(false); }}>
+                          <span className="navitem-icon">{it.icon}</span>
+                          <span className="navitem-label">{it.label}</span>
+                          {n ? <span className={`navitem-badge navitem-badge-${it.badge}`}>{n}</span> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </nav>
+          </Drawer>
+        )}
+
+        <main className="app-main">
           <Outlet />
-        </Content>
-      </Layout>
+        </main>
+      </div>
+
 
       {/* ===== 全局搜索弹窗 ===== */}
       <Modal
@@ -451,7 +530,7 @@ function AppLayout() {
         footer={null}
         title="全局搜索"
         width={isMobile ? '90%' : 600}
-        bodyStyle={{ padding: '12px 24px 24px' }}
+        styles={{ body: { padding: '12px 24px 24px' } }}
       >
         <Input.Search
           ref={searchInputRef}
@@ -477,7 +556,7 @@ function AppLayout() {
             renderItem={(item) => (
               <List.Item
                 onClick={() => handleSelectResult(item)}
-                style={{ cursor: 'pointer', padding: '10px 0', borderBottom: '1px solid #f0f0f0' }}
+                style={{ cursor: 'pointer', padding: '10px 0', borderBottom: '1px solid var(--line)' }}
                 className="search-result-item"
               >
                 <List.Item.Meta
@@ -574,10 +653,10 @@ function AppLayout() {
       <Modal
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ThunderboltOutlined style={{ color: '#3B5AFB' }} />
+            <ThunderboltOutlined style={{ color: 'var(--up)' }} />
             <span>LeoBMS 更新日志</span>
             {changelogData?.latestVersion && (
-              <Tag color="blue" style={{ marginLeft: 8 }}>v{changelogData.latestVersion}</Tag>
+              <Tag color="var(--graphite)" style={{ marginLeft: 8 }}>v{changelogData.latestVersion}</Tag>
             )}
           </div>
         }
@@ -594,19 +673,20 @@ function AppLayout() {
           <div key={release.version} style={{
             marginBottom: idx < changelogData.releases.length - 1 ? 20 : 0,
             paddingBottom: idx < changelogData.releases.length - 1 ? 20 : 0,
-            borderBottom: idx < changelogData.releases.length - 1 ? '1px solid #f0f0f0' : 'none'
+            borderBottom: idx < changelogData.releases.length - 1 ? '1px solid var(--line)' : 'none'
           }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 16, fontWeight: 600, color: '#1f1f1f' }}>v{release.version}</span>
+              <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>v{release.version}</span>
               <span style={{ fontSize: 12, color: '#999' }}>{release.date}</span>
               <span style={{ fontSize: 13, color: '#666', marginLeft: 4 }}>{release.title}</span>
             </div>
             <div style={{ paddingLeft: 4 }}>
               {release.changes?.map((change, cidx) => {
                 const typeConfig = {
-                  feature: { color: '#3B5AFB', label: '新增' },
-                  improve: { color: '#0891B2', label: '优化' },
-                  fix:     { color: '#DC2626', label: '修复' },
+                  // 三类靠同色深浅与中性灰区分，不引入第三种色相
+                  feature: { color: 'var(--up)', label: '新增' },
+                  improve: { color: 'var(--graphite)', label: '优化' },
+                  fix:     { color: 'var(--upSoft)', label: '修复' },
                 };
                 const cfg = typeConfig[change.type] || typeConfig.improve;
                 return (
@@ -628,7 +708,7 @@ function AppLayout() {
 
       {/* 通知录入引导弹窗:未录邮箱的内部用户每次登录弹,录入后条件不满足即永不再弹 */}
       <Modal
-        title={<span><BellOutlined style={{ color: '#3B5AFB', marginRight: 8 }} />开通工作提醒推送</span>}
+        title={<span><BellOutlined style={{ color: 'var(--up)', marginRight: 8 }} />开通工作提醒推送</span>}
         open={onboardVisible}
         onCancel={() => setOnboardVisible(false)}
         footer={[
@@ -638,7 +718,7 @@ function AppLayout() {
         maskClosable={false}
         width={480}
       >
-        <div style={{ fontSize: 13, color: '#4B5563', lineHeight: 1.8, marginBottom: 12 }}>
+        <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 1.8, marginBottom: 12 }}>
           录入你的<b>公司邮箱(即 POPO 账号)</b>后,系统会在每个工作日 9:40 把<b>你负责的工作提醒</b>
           (风险项目/进度断更/行动项临期/业务预警)推送到你的 POPO 和邮箱,重要告警实时推送。只需录入一次。
         </div>
@@ -650,14 +730,14 @@ function AppLayout() {
             <Input placeholder="name@corp.netease.com" autoFocus />
           </Form.Item>
         </Form>
-        <div style={{ fontSize: 12, color: '#9CA3AF' }}>
+        <div style={{ fontSize: 12, color: 'var(--faint)' }}>
           💡 要收到 POPO 私聊,请先在 POPO 里搜索并添加本系统机器人;未添加也不影响邮件与站内通知。
           保存后可在顶栏铃铛 → ⚙️ 通知偏好中随时调整通道开关。
         </div>
       </Modal>
 
       <Modal
-        title={<span><BellOutlined style={{ color: '#F59E0B', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
+        title={<span><BellOutlined style={{ color: 'var(--downSoft)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
         open={reminderVisible}
         onCancel={dismissReminder}
         maskClosable={false}
@@ -667,34 +747,34 @@ function AppLayout() {
         ]}
         width={560}
       >
-        <div style={{ fontSize: 12, color: '#9CA3AF', marginBottom: 12 }}>仅展示与你相关的待关注项 · 每日首次打开提醒一次</div>
+        <div style={{ fontSize: 12, color: 'var(--faint)', marginBottom: 12 }}>仅展示与你相关的待关注项 · 每日首次打开提醒一次</div>
         {(reminderData?.groups || []).map((g) => {
-          const color = { risk: '#DC2626', stale: '#F59E0B', action_due: '#3B5AFB', cps_alert: '#8B5CF6' }[g.type] || '#6B7280';
+          const color = { risk: 'var(--down)', stale: 'var(--downSoft)', action_due: 'var(--downSoft)', cps_alert: 'var(--down)' }[g.type] || 'var(--dim)';
           return (
             <div key={g.type} style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#111827' }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--ink)' }}>
                 <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: color, marginRight: 8 }} />
-                {g.title} <span style={{ color: '#9CA3AF', fontWeight: 400 }}>{g.count}</span>
+                {g.title} <span style={{ color: 'var(--faint)', fontWeight: 400 }}>{g.count}</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {g.items.slice(0, 6).map((it) => (
                   <div key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
-                    style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 6, background: '#F9FAFB' }}>
-                    <span style={{ fontSize: 13, color: '#111827', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
-                    {g.type === 'stale' && <Tag color="warning" style={{ margin: 0 }}>{it.days}天未更新</Tag>}
-                    {g.type === 'action_due' && <Tag color={it.overdue ? 'error' : 'warning'} style={{ margin: 0 }}>{it.overdue ? '已逾期' : '临期'}</Tag>}
-                    {g.type === 'cps_alert' && <Tag color="purple" style={{ margin: 0 }}>{it.level}</Tag>}
-                    {g.type === 'risk' && <Tag color="error" style={{ margin: 0 }}>风险</Tag>}
-                    {it.dept && <span style={{ fontSize: 11, color: '#9CA3AF' }}>{it.dept}</span>}
+                    style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)' }}>
+                    <span style={{ fontSize: 13, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
+                    {g.type === 'stale' && <Tag color="var(--downSoft)" style={{ margin: 0 }}>{it.days}天未更新</Tag>}
+                    {g.type === 'action_due' && <Tag color={it.overdue ? 'var(--down)' : 'var(--downSoft)'} style={{ margin: 0 }}>{it.overdue ? '已逾期' : '临期'}</Tag>}
+                    {g.type === 'cps_alert' && <Tag color="var(--down)" style={{ margin: 0 }}>{it.level}</Tag>}
+                    {g.type === 'risk' && <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag>}
+                    {it.dept && <span style={{ fontSize: 11, color: 'var(--faint)' }}>{it.dept}</span>}
                   </div>
                 ))}
-                {g.count > 6 && <div style={{ fontSize: 11, color: '#9CA3AF', paddingLeft: 10 }}>等 {g.count} 项…</div>}
+                {g.count > 6 && <div style={{ fontSize: 11, color: 'var(--faint)', paddingLeft: 10 }}>等 {g.count} 项…</div>}
               </div>
             </div>
           );
         })}
       </Modal>
-    </Layout>
+    </div>
   );
 }
 

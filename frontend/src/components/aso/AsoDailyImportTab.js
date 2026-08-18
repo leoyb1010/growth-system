@@ -121,7 +121,7 @@ function AsoDailyImportTab() {
           <li>缺少排名列 — 模板需包含"今日排名"或"当前排名"列</li>
         </ul>
         {delayedResult?.errors?.length > 0 && (
-          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: '#fff2f0', padding: 8, borderRadius: 4, fontSize: 12 }}>
+          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 12 }}>
             {delayedResult.errors.slice(0, 15).join('\n')}
           </pre>
         )}
@@ -146,9 +146,9 @@ function AsoDailyImportTab() {
           width={900}
         >
           {importResult.errors?.length > 0 && (
-            <div style={{ marginBottom: 12, color: '#cf1322' }}>
+            <div style={{ marginBottom: 12, color: 'var(--up)' }}>
               失败 {importResult.errors.length} 行：
-              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: '#fff2f0', padding: 8, borderRadius: 4, fontSize: 12 }}>
+              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 12 }}>
                 {importResult.errors.join('\n')}
               </pre>
             </div>
@@ -163,7 +163,7 @@ function AsoDailyImportTab() {
                   { title: '关键词', dataIndex: ['keyword', 'keyword'], width: 100 },
                   { title: '今日排名', dataIndex: 'current_rank', width: 80 },
                   { title: '量级', dataIndex: 'today_volume', width: 70 },
-                  { title: '标签', key: 'tag', width: 70, render: (_, r) => r.is_t3 ? <Tag color="green">T3</Tag> : r.is_t10 ? <Tag color="blue">T10</Tag> : '-' },
+                  { title: '标签', key: 'tag', width: 70, render: (_, r) => r.is_t3 ? <Tag color="var(--graphite)">T3</Tag> : r.is_t10 ? <Tag color="var(--graphite)">T10</Tag> : '-' },
                 ]}
               />
             </>

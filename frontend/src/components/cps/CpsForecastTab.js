@@ -8,15 +8,27 @@ import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, Ma
 import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi } from '../../services/cpsService';
 import SectionHeader from '../ui/SectionHeader';
+import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
-const COLORS = { primary: '#3B5AFB', success: '#16A34A', warning: '#F59E0B', error: '#DC2626', muted: '#9CA3AF' };
+// 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
+const COLORS = lazyPalette({
+  // 按语义取色（不是按原来的色相）：达成=红、风险=绿、临期=浅绿、中性=石墨
+  primary: 'up',
+  success: 'up',
+  warning: 'downSoft',
+  error: 'down',
+  cyan: 'graphite',
+  purple: 'graphite',
+  muted: 'faint',
+});
 
+// color 用取值器：COLORS 是惰性调色板，模块加载时取值会把浅色主题的色定死。
 const CONFIDENCE = {
-  high: { label: '高置信', color: COLORS.success, bg: '#DCFCE7' },
-  medium: { label: '中置信', color: COLORS.warning, bg: '#FEF3C7' },
-  low: { label: '低置信·情景参考', color: COLORS.muted, bg: '#F3F4F6' },
+  high:   { label: '高置信',          get color() { return COLORS.success; }, bg: 'var(--upWash)' },
+  medium: { label: '中置信',          get color() { return COLORS.warning; }, bg: 'var(--downWash)' },
+  low:    { label: '低置信·情景参考', get color() { return COLORS.muted; },   bg: 'var(--sunk)' },
 };
 
 const FACTOR_PRESETS = [
@@ -36,7 +48,7 @@ const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
 
 function ConfidenceBadge({ level }) {
   const c = CONFIDENCE[level] || CONFIDENCE.low;
-  return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: c.bg, padding: '2px 8px', borderRadius: 6 }}>{c.label}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: c.bg, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
 }
 
 function ForecastCard({ h, scenarioActive }) {
@@ -155,7 +167,7 @@ function CpsForecastTab({ channelId }) {
         name: '历史实际', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5,
         data: series.map(s => s.actual), connectNulls: false,
         lineStyle: { width: 2.5, color: COLORS.primary },
-        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(59,90,251,0.18)' }, { offset: 1, color: 'rgba(59,90,251,0.01)' }]) },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'var(--upWash)' }, { offset: 1, color: 'var(--upWash)' }]) },
         markLine: {
           symbol: 'none', silent: true,
           data: [{ xAxis: dates[lastActualIdx], label: { formatter: '今天', color: COLORS.muted, fontSize: 10 }, lineStyle: { type: 'dashed', color: COLORS.muted } }],
@@ -171,7 +183,7 @@ function CpsForecastTab({ channelId }) {
       legend: { bottom: 0, data: seriesArr.map(s => s.name) },
       grid: { left: 56, right: 24, top: 16, bottom: 44 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 10, color: COLORS.muted, rotate: dates.length > 18 ? 35 : 0 } },
-      yAxis: { type: 'value', name: '周实收(万)', axisLabel: { color: COLORS.muted, formatter: v => (v / 10000).toFixed(0) }, splitLine: { lineStyle: { type: 'dashed', color: '#E5E7EB' } } },
+      yAxis: { type: 'value', name: '周实收(万)', axisLabel: { color: COLORS.muted, formatter: v => (v / 10000).toFixed(0) }, splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } } },
       series: seriesArr,
     };
   }, [series, scenarioActive]);
@@ -246,11 +258,11 @@ function CpsForecastTab({ channelId }) {
 
           {/* 模型口径 */}
           <div style={{ marginBottom: 14, fontSize: 12, color: 'var(--text-2)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <Tag color="blue">锚点 {data?.as_of}</Tag>
+            <Tag color="var(--graphite)">锚点 {data?.as_of}</Tag>
             <span>连续数据 {data?.data_days} 天</span>
             <span>· 续费日均 ¥{fmtMoney(model.renewal_daily)}</span>
             <span>· 新签日均 ¥{fmtMoney(model.newsign_daily)}</span>
-            <Tag color={model.renewal_share_pct >= 60 ? 'red' : 'gold'}>续费占比 {model.renewal_share_pct}%</Tag>
+            <Tag color={model.renewal_share_pct >= 60 ? 'var(--up)' : 'var(--downSoft)'}>续费占比 {model.renewal_share_pct}%</Tag>
             <span>· 日波动 ¥{fmtMoney(model.daily_volatility)}</span>
             <span>· 趋势 R² {model.trend_r2}</span>
           </div>
@@ -263,7 +275,7 @@ function CpsForecastTab({ channelId }) {
                   {breakdownOpen ? <DownOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} /> : <RightOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} />}
                   <span>产品线拆分</span>
                   <Tag style={{ margin: 0 }}>{data.product_breakdown.length} 条</Tag>
-                  {targetProducts.length > 0 && <Tag color="red" style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
+                  {targetProducts.length > 0 && <Tag color="var(--graphite)" style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
                   <Tooltip title="按近窗净日均拆分各产品线。点「停此线」= 该线新签归零 + 续费按30%/月跑掉(可在上方继续调衰减)，看停掉这条线对各周期的影响。">
                     <InfoCircleOutlined style={{ color: 'var(--text-3)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
                 </div>
@@ -274,7 +286,7 @@ function CpsForecastTab({ channelId }) {
                     {(showAllProducts ? data.product_breakdown : data.product_breakdown.slice(0, 6)).map(p => {
                       const isTarget = targetProducts.includes(p.product_id);
                       return (
-                        <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-soft)', background: isTarget ? '#FEF2F2' : 'var(--bg-muted)' }}>
+                        <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 0, border: '1px solid var(--border-soft)', background: isTarget ? 'var(--upWash)' : 'var(--bg-muted)' }}>
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                             <div style={{ fontSize: 11, color: 'var(--text-3)' }}>日均 ¥{fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
@@ -309,7 +321,7 @@ function CpsForecastTab({ channelId }) {
 
           {chartOption && (
             <Card size="small" title="周实收：历史实际 → 预测分叉" style={{ marginBottom: 8 }}>
-              <ReactEChartsCore echarts={echarts} option={chartOption} style={{ height: 300 }} notMerge />
+              <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 300 }} notMerge />
             </Card>
           )}
           <div style={{ fontSize: 11, color: 'var(--text-3)' }}>

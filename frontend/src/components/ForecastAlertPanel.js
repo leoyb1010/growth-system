@@ -74,12 +74,12 @@ function RulesModal({ open, onClose, onChecked }) {
   };
 
   const columns = [
-    { title: '规则', dataIndex: 'name', render: (v, r) => <span>{v}<div style={{ fontSize: 11, color: '#9CA3AF' }}>{r.code}</div></span> },
+    { title: '规则', dataIndex: 'name', render: (v, r) => <span>{v}<div style={{ fontSize: 11, color: 'var(--faint)' }}>{r.code}</div></span> },
     { title: '条件', render: (r) => <span style={{ fontSize: 12 }}>{(METRIC_OPTIONS.find((m) => m.value === r.metric)?.label) || r.metric} {r.operator} {Number(r.threshold_value)}</span> },
     { title: '级别', dataIndex: 'level', width: 70, render: (v) => <Tag color={LEVEL_TAG[v]?.color}>{LEVEL_TAG[v]?.label || v}</Tag> },
     { title: '范围', dataIndex: 'scope_type', width: 80, render: (v) => SCOPE_OPTIONS.find((s) => s.value === v)?.label || v },
     { title: '冷却', dataIndex: 'cooldown_days', width: 60, render: (v) => `${v}天` },
-    { title: '启用', dataIndex: 'enabled', width: 60, render: (v) => (v ? <Tag color="success">开</Tag> : <Tag>关</Tag>) },
+    { title: '启用', dataIndex: 'enabled', width: 60, render: (v) => (v ? <Tag color="var(--up)">开</Tag> : <Tag>关</Tag>) },
     {
       title: '操作', width: 110, render: (r) => (
         <Space size={4}>
@@ -211,8 +211,8 @@ function ForecastAlertBanner({ isAdmin }) {
                 <Tag color={LEVEL_TAG[a.level]?.color} style={{ margin: 0, flexShrink: 0 }}>{LEVEL_TAG[a.level]?.label || a.level}</Tag>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{a.title}</div>
-                  <div style={{ fontSize: 12, color: '#6B7280', marginTop: 2 }}>{a.message}</div>
-                  {a.suggestion && <div style={{ fontSize: 12, color: '#3B5AFB', marginTop: 2 }}>💡 {a.suggestion}</div>}
+                  <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 2 }}>{a.message}</div>
+                  {a.suggestion && <div style={{ fontSize: 12, color: 'var(--up)', marginTop: 2 }}>💡 {a.suggestion}</div>}
                 </div>
                 <Tooltip title="确认（已知悉，从横幅移除）">
                   <Button size="small" type="text" icon={<CheckOutlined />} onClick={() => handleAck(a.id)} />

@@ -1,96 +1,90 @@
 /**
- * 统一视觉主题配置
- * 所有 Ant Design token 集中在此，自定义样式走 index.css 的 CSS 变量。
- * v1.22.2 视觉精修：原生字体栈(中文友好) + 分层柔和阴影 + 组件令牌统一化。
+ * Ant Design 主题：全部取自设计令牌（theme/tokens.js）
+ * ------------------------------------------------------------------
+ * 2026-08 界面重构：
+ *  · 语义色收敛为「红=达成/增长、绿=落后/风险」，不再有蓝/黄/紫
+ *  · 零圆角，唯一分隔是 1px 发丝线，不用阴影做层次（弹层/抽屉除外）
+ *  · 中文字体优先，字号整体上调
+ * antd 的 colorPrimary 也指向 --up：它只用于按钮/选中等交互态，
+ * 与「达成」语义同色是设计稿的有意安排，不是误用。
  */
-const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", system-ui, sans-serif';
+import { LIGHT, DARK, FONT_TEXT } from './tokens';
 
-export const appTheme = {
-  token: {
-    colorPrimary: '#3B5AFB',
-    colorSuccess: '#16A34A',
-    colorWarning: '#F59E0B',
-    colorError: '#DC2626',
-    colorInfo: '#3B5AFB',
+const FONT_STACK = FONT_TEXT;
 
-    colorText: '#111827',
-    colorTextSecondary: '#6B7280',
-    colorTextTertiary: '#9CA3AF',
-    colorBorder: '#E5E7EB',
-    colorBorderSecondary: '#F1F5F9',
-    colorBgLayout: '#F5F7FB',
-    colorBgContainer: '#FFFFFF',
-    colorBgElevated: '#FFFFFF',
+/** 由一套令牌生成 antd 主题（浅色/深色共用同一份映射，只换令牌源） */
+function buildTheme(T, { dark = false } = {}) {
+  return {
+    token: {
+      colorPrimary: T.up,
+      colorSuccess: T.up,      // 达成 = 红（与全站语义一致）
+      colorError: T.down,      // 风险/落后 = 绿
+      colorWarning: T.downSoft,
+      colorInfo: T.graphite,
 
-    fontFamily: FONT_STACK,
-    borderRadius: 8,
-    borderRadiusLG: 12,
-    borderRadiusSM: 6,
-    fontSize: 14,
-    controlHeight: 40,
-    lineWidth: 1,
-    wireframe: false,
+      colorText: T.ink,
+      colorTextSecondary: T.dim,
+      colorTextTertiary: T.faint,
+      colorBorder: T.line,
+      colorBorderSecondary: T.line,
+      colorBgLayout: T.bg,
+      colorBgContainer: T.panel,
+      colorBgElevated: T.panel,
+      colorFillSecondary: T.sunk,
+      colorFillTertiary: T.hover,
 
-    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03)',
-    boxShadowSecondary: '0 4px 16px rgba(15, 23, 42, 0.06)',
-    boxShadowTertiary: '0 1px 2px rgba(15, 23, 42, 0.04)',
-  },
-  components: {
-    Layout: {
-      bodyBg: '#F5F7FB',
-      headerBg: '#FFFFFF',
-      siderBg: '#0F172A',
-      triggerBg: '#0F172A',
+      fontFamily: FONT_STACK,
+      // 零圆角：设计稿的唯一分隔手段是发丝线
+      borderRadius: 0,
+      borderRadiusLG: 0,
+      borderRadiusSM: 0,
+      fontSize: 15,
+      fontSizeSM: 13.5,
+      fontSizeLG: 16,
+      controlHeight: 36,
+      lineWidth: 1,
+      wireframe: false,
+      boxShadow: 'none',
+      boxShadowSecondary: dark
+        ? '0 8px 24px rgba(0,0,0,.5)'
+        : '0 8px 24px rgba(21,23,26,.12)',
     },
-    Card: {
-      borderRadiusLG: 12,
-      paddingLG: 20,
-      boxShadowTertiary: '0 1px 3px rgba(15, 23, 42, 0.05)',
+    components: {
+      Layout: { bodyBg: T.bg, headerBg: T.panel, siderBg: T.panel },
+      Card: { colorBgContainer: T.panel, boxShadowTertiary: 'none' },
+      Table: {
+        headerBg: T.panel,
+        headerColor: T.dim,
+        rowHoverBg: T.hover,
+        borderColor: T.line,
+        headerSplitColor: 'transparent',
+      },
+      Button: { defaultBorderColor: T.line, primaryShadow: 'none', defaultShadow: 'none' },
+      Tabs: { itemSelectedColor: T.up, inkBarColor: T.up, itemHoverColor: T.up },
+      Segmented: { itemSelectedBg: T.sel, itemSelectedColor: T.ink },
+      Tag: { defaultBg: T.sunk, defaultColor: T.dim },
+      Modal: { contentBg: T.panel, headerBg: T.panel },
+      Drawer: { colorBgElevated: T.panel },
+      Tooltip: { colorBgSpotlight: T.ink, colorTextLightSolid: T.panel },
+      Menu: {
+        itemSelectedBg: T.sel,
+        itemSelectedColor: T.ink,
+        itemHoverBg: T.hover,
+        itemBorderRadius: 0,
+        subMenuItemBorderRadius: 0,
+      },
+      Progress: { defaultColor: T.up, remainingColor: T.sunk },
+      Input: { activeBorderColor: T.up, hoverBorderColor: T.upSoft },
+      Select: { optionSelectedBg: T.sel },
+      Switch: { colorPrimary: T.up },
+      // 未读数是「需要你注意」，不是「落后/风险」：走注意色而非 colorError(落后绿)
+      Badge: { colorError: T.up, colorBgContainer: T.panel },
+      Tag: { defaultBg: T.sunk, defaultColor: T.dim, borderRadiusSM: 0 },
     },
-    Button: {
-      borderRadius: 8,
-      controlHeight: 38,
-      fontWeight: 500,
-      primaryShadow: '0 1px 2px rgba(59, 90, 251, 0.12)',
-      defaultShadow: 'none',
-    },
-    Input: { borderRadius: 8, controlHeight: 40 },
-    Select: { borderRadius: 8, controlHeight: 40 },
-    Table: {
-      headerBg: '#F8FAFC',
-      borderColor: '#EEF2F7',
-      headerColor: '#334155',
-      headerSplitColor: '#EEF2F7',
-      rowHoverBg: '#F8FAFC',
-      cellPaddingBlock: 12,
-    },
-    Tabs: {
-      titleFontSize: 14,
-      inkBarColor: '#3B5AFB',
-      itemSelectedColor: '#3B5AFB',
-      itemHoverColor: '#3B5AFB',
-      horizontalItemGutter: 24,
-    },
-    Segmented: {
-      borderRadius: 8,
-      itemSelectedBg: '#FFFFFF',
-      itemSelectedColor: '#3B5AFB',
-      trackBg: '#EEF1F6',
-      itemActiveBg: '#FFFFFF',
-    },
-    Tag: { borderRadiusSM: 6, defaultBg: '#F1F5F9', defaultColor: '#475569' },
-    Modal: { borderRadiusLG: 14, headerBg: '#FFFFFF', titleFontSize: 16 },
-    Drawer: { borderRadiusLG: 0 },
-    Tooltip: { colorBgSpotlight: '#1E293B', borderRadius: 8 },
-    Progress: { defaultColor: '#3B5AFB' },
-    Menu: {
-      darkItemBg: '#0F172A',
-      darkSubMenuItemBg: '#111827',
-      darkItemSelectedBg: 'rgba(59, 90, 251, 0.18)',
-      darkItemSelectedColor: '#FFFFFF',
-      darkItemHoverBg: 'rgba(255,255,255,0.06)',
-      itemBorderRadius: 8,
-      itemMarginInline: 8,
-    },
-  },
-};
+  };
+}
+
+export const appTheme = buildTheme(LIGHT);
+export const appThemeDark = buildTheme(DARK, { dark: true });
+export { LIGHT, DARK };
+export default appTheme;

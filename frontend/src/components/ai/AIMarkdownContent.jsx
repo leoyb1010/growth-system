@@ -8,7 +8,7 @@ import ReactMarkdown from 'react-markdown';
 const markdownStyles = {
   fontSize: 13,
   lineHeight: 1.7,
-  color: '#595959',
+  color: 'var(--dim)',
   wordBreak: 'break-word',
 };
 
@@ -22,7 +22,7 @@ const components = {
   ),
   // 粗体
   strong: ({ children }) => (
-    <strong style={{ color: '#262626', fontWeight: 600 }}>{children}</strong>
+    <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>{children}</strong>
   ),
   // 列表
   ul: ({ children }) => (
@@ -36,33 +36,33 @@ const components = {
   ),
   // 标题（AI 输出中不常用但需兜底）
   h1: ({ children }) => (
-    <h1 style={{ fontSize: 16, fontWeight: 700, margin: '8px 0 4px', color: '#262626' }}>{children}</h1>
+    <h1 style={{ fontSize: 16, fontWeight: 700, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h1>
   ),
   h2: ({ children }) => (
-    <h2 style={{ fontSize: 15, fontWeight: 600, margin: '8px 0 4px', color: '#262626' }}>{children}</h2>
+    <h2 style={{ fontSize: 15, fontWeight: 600, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h2>
   ),
   h3: ({ children }) => (
-    <h3 style={{ fontSize: 14, fontWeight: 600, margin: '6px 0 4px', color: '#262626' }}>{children}</h3>
+    <h3 style={{ fontSize: 14, fontWeight: 600, margin: '6px 0 4px', color: 'var(--ink)' }}>{children}</h3>
   ),
   // 行内代码
   code: ({ inline, children, className }) => {
     if (inline) {
       return (
         <code style={{
-          background: '#f5f5f5',
+          background: 'var(--sunk)',
           padding: '1px 4px',
-          borderRadius: 3,
+          borderRadius: 0,
           fontSize: 12,
-          color: '#d4380d',
+          color: 'var(--up)',
         }}>{children}</code>
       );
     }
     // 代码块
     return (
       <pre style={{
-        background: '#f5f5f5',
+        background: 'var(--sunk)',
         padding: '8px 10px',
-        borderRadius: 6,
+        borderRadius: 0,
         fontSize: 12,
         overflowX: 'auto',
         margin: '6px 0',
@@ -73,16 +73,16 @@ const components = {
   },
   // 分割线
   hr: () => (
-    <hr style={{ border: 'none', borderTop: '1px solid #e8e8e8', margin: '8px 0' }} />
+    <hr style={{ border: 'none', borderTop: '1px solid var(--line)', margin: '8px 0' }} />
   ),
   // 引用
   blockquote: ({ children }) => (
     <blockquote style={{
-      borderLeft: '3px solid #1890ff',
+      borderLeft: '3px solid var(--up)',
       margin: '6px 0',
       padding: '2px 10px',
-      color: '#8c8c8c',
-      background: '#f0f5ff',
+      color: 'var(--dim)',
+      background: 'var(--upWash)',
       borderRadius: '0 4px 4px 0',
     }}>{children}</blockquote>
   ),

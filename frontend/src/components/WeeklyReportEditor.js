@@ -149,7 +149,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
           <span style={{ fontSize: 13, color: 'var(--text-2)' }}>
             {label}
-            {overridden && <Tag color="orange" style={{ marginLeft: 8, transform: 'scale(.9)' }}>已自定义</Tag>}
+            {overridden && <Tag color="var(--graphite)" style={{ marginLeft: 8, transform: 'scale(.9)' }}>已自定义</Tag>}
           </span>
           {overridden && (
             <Button type="link" size="small" onClick={() => resetField(path)} style={{ padding: 0, height: 'auto' }}>

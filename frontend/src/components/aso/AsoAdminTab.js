@@ -103,7 +103,7 @@ function AsoAdminTab() {
         { title: 'Bundle ID', dataIndex: 'bundle_id', width: 130, ellipsis: true },
         { title: '分类', dataIndex: 'category', width: 80 },
         { title: '负责人', dataIndex: 'owner_name', width: 80 },
-        { title: '状态', dataIndex: 'status', width: 70, render: v => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
+        { title: '状态', dataIndex: 'status', width: 70, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 80, render: (_, r) => (
           <Button size="small" icon={<EditOutlined />} onClick={() => { setEditProd(r); prodForm.setFieldsValue(r); setProdModal(true); }} />
         ) },
@@ -122,7 +122,7 @@ function AsoAdminTab() {
         { title: '分组', dataIndex: 'keyword_group', width: 80 },
         { title: '搜索指数', dataIndex: 'search_index', width: 80 },
         { title: '流行度', dataIndex: 'popularity', width: 70 },
-        { title: '状态', dataIndex: 'status', width: 70, render: v => <Tag color={v === 'active' ? 'green' : 'default'}>{v}</Tag> },
+        { title: '状态', dataIndex: 'status', width: 70, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 130, render: (_, r) => (
           <Space size="small">
             <Button size="small" icon={<EditOutlined />} onClick={() => { setEditKw(r); kwForm.setFieldsValue(r); setKwModal(true); }} />

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import PageHeader from '../components/ui/PageHeader';
 import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Card, Statistic, Popconfirm, Space } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, KeyOutlined, StopOutlined, CheckCircleOutlined, UserOutlined, SafetyOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
@@ -201,7 +202,7 @@ function UserPage() {
           </Button>
           {record.username !== 'admin' && (
             record.status === 'disabled' ? (
-              <Button type="link" size="small" icon={<CheckCircleOutlined />} style={{ color: '#52c41a' }} onClick={() => handleToggleStatus(record)}>
+              <Button type="link" size="small" icon={<CheckCircleOutlined />} style={{ color: 'var(--down)' }} onClick={() => handleToggleStatus(record)}>
                 启用
               </Button>
             ) : (
@@ -228,22 +229,26 @@ function UserPage() {
           <Card size="small"><Statistic title="总用户数" value={totalUsers} prefix={<UserOutlined />} /></Card>
         </Col>
         <Col span={6}>
-          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: '#52c41a' }} prefix={<CheckCircleOutlined />} /></Card>
+          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: 'var(--down)' }} prefix={<CheckCircleOutlined />} /></Card>
         </Col>
         <Col span={6}>
-          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: '#cf1322' }} prefix={<SafetyOutlined />} /></Card>
+          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: 'var(--up)' }} prefix={<SafetyOutlined />} /></Card>
         </Col>
         <Col span={6}>
           <Card size="small"><Statistic title="停用账号" value={totalUsers - activeUsers} valueStyle={{ color: '#999' }} prefix={<StopOutlined />} /></Card>
         </Col>
       </Row>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>用户管理</h2>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }}>
-          新增用户
-        </Button>
-      </div>
+      <PageHeader
+        help="users"
+        title="用户管理"
+        subtitle="账号、角色与叠加权限维护"
+        extra={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }}>
+            新增用户
+          </Button>
+        }
+      />
 
       <Table dataSource={users} columns={columns} rowKey="id" loading={loading} scroll={{ x: 'max-content' }} size="small" />
 
@@ -383,7 +388,7 @@ function UserPage() {
         onOk={() => resetPwdForm.submit()}
         onCancel={() => { setResetPwdModalVisible(false); setResetPwdUser(null); }}
       >
-        <div style={{ marginBottom: 16, padding: '8px 12px', background: '#fff7e6', borderRadius: 6, fontSize: 13, color: '#ad6800' }}>
+        <div style={{ marginBottom: 16, padding: '8px 12px', background: 'var(--downWash)', borderRadius: 0, fontSize: 13, color: 'var(--downSoft)' }}>
           管理员重置密码操作将被审计日志记录。重置后请通知用户尽快修改密码。
         </div>
         <Form form={resetPwdForm} onFinish={handleResetPassword} layout="vertical">

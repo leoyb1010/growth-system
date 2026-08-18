@@ -8,7 +8,8 @@ import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor } from '../utils/constants';
 
 const TABLE_LABEL = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' };
-const ACTION_CFG = { create: { label: '新增', tag: 'success' }, update: { label: '更新', tag: 'processing' }, delete: { label: '删除', tag: 'error' } };
+// 变更流的动作是中性事件，只有删除带风险语义
+const ACTION_CFG = { create: { label: '新增', tag: 'var(--graphite)' }, update: { label: '更新', tag: 'var(--graphite)' }, delete: { label: '删除', tag: 'var(--down)' } };
 
 function WeekPage() {
   const { isDeptManager } = useAuth();
@@ -131,18 +132,18 @@ function WeekPage() {
     .sort((a, b) => (b.days_since_update || 0) - (a.days_since_update || 0));
 
   const summary = [
-    { label: '需立即处理', value: needAction.length, color: needAction.length ? '#DC2626' : '#16A34A', sub: '风险/逾期/临期/落后' },
-    { label: '进度未更新', value: notUpdatedShow.length, color: notUpdatedShow.length ? '#F59E0B' : '#16A34A', sub: '超3天未更新' },
-    { label: '本周已更新', value: weekSummary?.updated_count ?? updatedThisWeek.length, color: '#3B5AFB', sub: '本周有进展' },
-    { label: '下周重点', value: nextWeekProjects.length, color: '#8B5CF6', sub: '已安排' },
+    { label: '需立即处理', value: needAction.length, color: needAction.length ? 'var(--up)' : 'var(--down)', sub: '风险/逾期/临期/落后' },
+    { label: '进度未更新', value: notUpdatedShow.length, color: notUpdatedShow.length ? 'var(--downSoft)' : 'var(--down)', sub: '超3天未更新' },
+    { label: '本周已更新', value: weekSummary?.updated_count ?? updatedThisWeek.length, color: 'var(--up)', sub: '本周有进展' },
+    { label: '下周重点', value: nextWeekProjects.length, color: 'var(--graphite)', sub: '已安排' },
   ];
 
   const renderProjectCard = (item) => {
     const sc = getStatusStyle(item.status);
     return (
-      <Card key={item.id} className="surface-card hover-lift" style={{ borderLeft: `3px solid ${sc.border}` }} bodyStyle={{ padding: 14 }}>
+      <Card key={item.id} className="surface-card hover-lift" style={{ borderLeft: `3px solid ${sc.border}` }} styles={{ body: { padding: 14 } }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1, #111827)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
+          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1, var(--ink))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
           <Tag color={sc.tag} style={{ flexShrink: 0, margin: 0 }}>{item.status}</Tag>
         </div>
         {item._reasons?.length > 0 && (
@@ -150,14 +151,14 @@ function WeekPage() {
             {item._reasons.map((r, i) => <Tag key={i} color={r.color} style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>{r.text}</Tag>)}
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#6B7280', marginBottom: 6 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--dim)', marginBottom: 6 }}>
           <span>{item.owner_name || '-'}{item.Department?.name ? ` · ${item.Department.name}` : ''}</span>
         </div>
-        <Progress percent={item.progress_pct} strokeColor={getProgressColor(item.progress_pct)} trailColor="#F1F5F9" size="small" style={{ marginBottom: 6 }} />
+        <Progress percent={item.progress_pct} strokeColor={getProgressColor(item.progress_pct)} trailColor="var(--sunk)" size="small" style={{ marginBottom: 6 }} />
         {item.weekly_progress && (
-          <div style={{ fontSize: 12, color: '#6B7280', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginBottom: 6 }}>{item.weekly_progress}</div>
+          <div style={{ fontSize: 12, color: 'var(--dim)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginBottom: 6 }}>{item.weekly_progress}</div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid #F1F5F9' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid var(--sunk)' }}>
           <span className="subtle-text" style={{ fontSize: 11 }}>{item.updated_at ? `更新于 ${dayjs(item.updated_at).fromNow()}` : '尚未更新'}</span>
           {isDeptManager && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
         </div>
@@ -173,7 +174,7 @@ function WeekPage() {
 
   return (
     <div className="app-page">
-      <PageHeader
+      <PageHeader help="week"
         title="本周管理"
         subtitle={`${weekRange.label} · 项目推进页数据的自动汇总，无需重复填写`}
         extra={[
@@ -187,7 +188,7 @@ function WeekPage() {
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         {summary.map((s, i) => (
           <Col xs={12} sm={6} key={i}>
-            <Card className="surface-card hover-lift" bodyStyle={{ padding: 16 }}>
+            <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
               <div className="metric-label">{s.label}</div>
               <div className="metric-value" style={{ color: s.color }}>{s.value}</div>
               <div className="subtle-text" style={{ fontSize: 11 }}>{s.sub}</div>
@@ -214,12 +215,12 @@ function WeekPage() {
         {notUpdatedShow.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所有项目均近期更新" /> : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {notUpdatedShow.map(p => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 8 }}>
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#111827', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                   <div className="subtle-text" style={{ fontSize: 11 }}>{p.Department?.name || '-'} · {p.owner_name || '-'}</div>
                 </div>
-                <Tag color="warning" style={{ margin: 0 }}>{p.days_since_update}天未更新</Tag>
+                <Tag color="var(--downSoft)" style={{ margin: 0 }}>{p.days_since_update}天未更新</Tag>
                 {isDeptManager && <Button type="link" size="small" onClick={() => openQuickEdit(p)}>每日更新</Button>}
               </div>
             ))}
@@ -258,15 +259,15 @@ function WeekPage() {
             key: 'changes',
             label: <span><ClockCircleOutlined style={{ marginRight: 6 }} />今日变化 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{todayChanges.length}</span></span>,
             children: todayChanges.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 24, color: '#9CA3AF' }}>今日暂无数据变更</div>
+              <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)' }}>今日暂无数据变更</div>
             ) : (
               <div>
                 {todayChanges.slice(0, 30).map((c, idx) => {
-                  const ac = ACTION_CFG[c.action] || { label: c.action, tag: 'default' };
+                  const ac = ACTION_CFG[c.action] || { label: c.action, tag: 'var(--mute)' };
                   return (
-                    <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #F1F5F9' }}>
+                    <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--sunk)' }}>
                       <Tag color={ac.tag} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{ac.label}</Tag>
-                      <span style={{ fontSize: 13, color: '#111827' }}>{TABLE_LABEL[c.table_name] || c.table_name}</span>
+                      <span style={{ fontSize: 13, color: 'var(--ink)' }}>{TABLE_LABEL[c.table_name] || c.table_name}</span>
                       {c.operator_name && <span className="subtle-text" style={{ fontSize: 11 }}>by {c.operator_name}</span>}
                       <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{dayjs(c.created_at).format('HH:mm')}</span>
                     </div>
@@ -297,16 +298,16 @@ function WeekPage() {
             </div>
             <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 13 }}>今日进展</div>
             <Input.TextArea rows={4} value={quickProgress} onChange={(e) => setQuickProgress(e.target.value)} placeholder="输入今日进展（追加模式，不会覆盖已有内容）..." />
-            <div style={{ marginTop: 16, background: '#F8FAFC', borderRadius: 8, padding: 12 }}>
+            <div style={{ marginTop: 16, background: 'var(--sunk)', borderRadius: 0, padding: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Checkbox checked={quickSyncMonthly} onChange={(e) => setQuickSyncMonthly(e.target.checked)} />
-                <span style={{ fontSize: 13, color: '#334155' }}>同步进展到本月月度任务</span>
-                <Tooltip title="开启后，本次进展将追加到该项目关联的月度任务「实际完成情况」中"><QuestionCircleOutlined style={{ color: '#9CA3AF', cursor: 'help' }} /></Tooltip>
+                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
+                <Tooltip title="开启后，本次进展将追加到该项目关联的月度任务「实际完成情况」中"><QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Checkbox checked={quickSyncAchievement} onChange={(e) => setQuickSyncAchievement(e.target.checked)} />
-                <span style={{ fontSize: 13, color: '#334155' }}>同步进展到本季季度成果</span>
-                <Tooltip title="开启后，本次进展将追加到该项目关联的季度成果「成果描述」中"><QuestionCircleOutlined style={{ color: '#9CA3AF', cursor: 'help' }} /></Tooltip>
+                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
+                <Tooltip title="开启后，本次进展将追加到该项目关联的季度成果「成果描述」中"><QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
               </div>
             </div>
           </div>

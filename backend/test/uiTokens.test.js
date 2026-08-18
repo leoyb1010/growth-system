@@ -1,0 +1,200 @@
+/**
+ * 界面重构 · 令牌与语义色验收（静态检查部分）
+ * ------------------------------------------------------------------
+ * 设计稿的验收清单里有几条是可以静态校验的，放进 CI 防回归：
+ *  1. 语义色只有红(达成/增长)与绿(落后/风险)，不得出现蓝/黄/紫作为语义色
+ *  2. 状态与进度取色必须走令牌变量，不得写死十六进制
+ *  3. 排序规则与阈值不得随取色一起被改动（业务行为不变）
+ *  4. 零圆角
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const FE = path.join(__dirname, '../../frontend/src');
+const read = (p) => fs.readFileSync(path.join(FE, p), 'utf8');
+
+test('设计令牌两套齐备，且深浅色键名一一对应', () => {
+  const src = read('theme/tokens.js');
+  const keys = (block) => [...block.matchAll(/^\s{2}([a-zA-Z]+):/gm)].map((m) => m[1]);
+  const light = src.slice(src.indexOf('export const LIGHT'), src.indexOf('export const DARK'));
+  const dark = src.slice(src.indexOf('export const DARK'), src.indexOf('FONT_TEXT'));
+  const lk = keys(light).sort(), dk = keys(dark).sort();
+  assert.deepStrictEqual(lk, dk, '深浅色令牌键必须完全对应，否则切主题会有变量落空');
+  ['up', 'down', 'ink', 'panel', 'line', 'sunk', 'graphite', 'mute'].forEach((k) => {
+    assert.ok(lk.includes(k), `缺少核心令牌 ${k}`);
+  });
+});
+
+test('状态色与进度色全部走令牌，不得写死色值', () => {
+  const src = read('utils/constants.js');
+  const statusBlock = src.slice(src.indexOf('export const STATUS_COLORS'), src.indexOf('getManagementPriority'));
+  assert.ok(!/#[0-9A-Fa-f]{6}/.test(statusBlock), '状态/进度取色不得出现硬编码十六进制');
+  assert.ok(/var\(--up\)/.test(statusBlock) && /var\(--down\)/.test(statusBlock), '须使用语义令牌');
+});
+
+test('不得出现蓝/黄/紫作为语义色（旧配色残留检查）', () => {
+  const forbidden = ['#3B5AFB', '#722ED1', '#F59E0B', '#16A34A', '#DC2626', 'geekblue', 'processing'];
+  const files = ['utils/constants.js', 'theme/index.js', 'theme/tokens.js'];
+  files.forEach((f) => {
+    const src = read(f);
+    forbidden.forEach((c) => {
+      assert.ok(!src.includes(c), `${f} 仍含旧语义色 ${c}`);
+    });
+  });
+});
+
+test('业务规则未被取色改动波及：管理优先级排序与阈值保持原样', () => {
+  const src = read('utils/constants.js');
+  assert.ok(/if \(item\.is_risk \|\| item\.status === '风险'\) return 0;/.test(src), '风险最优先的排序不得变');
+  assert.ok(/return 4;/.test(src));
+  assert.ok(/pct >= 80/.test(src) && /pct >= 60/.test(src), '进度阈值 80/60 不得变');
+});
+
+test('零圆角：圆角令牌全部为 0（--radius-full 除外，用于圆点）', () => {
+  const css = read('index.css');
+  const block = css.slice(css.indexOf('--radius-sm'), css.indexOf('--radius-full'));
+  assert.ok(!/[1-9]\d*px/.test(block), `圆角令牌应全为 0，实际：${block.trim()}`);
+});
+
+test('antd 主题零圆角且主色指向达成红', () => {
+  const src = read('theme/index.js');
+  assert.ok(/borderRadius: 0/.test(src));
+  assert.ok(/colorPrimary: T\.up/.test(src));
+  assert.ok(/colorError: T\.down/.test(src), '错误态应为「落后绿」，与全站语义一致');
+});
+
+test('主题手动切换、不跟随系统（经营台常年明亮环境，跟随系统会让红绿语义跳变）', () => {
+  const src = read('theme/ThemeProvider.jsx');
+  assert.ok(!/prefers-color-scheme/.test(src), '不得跟随系统配色');
+  assert.ok(/localStorage/.test(src), '用户选择须持久化');
+  assert.ok(/setProperty/.test(src), '令牌须挂到根节点 inline style');
+});
+
+test('旧变量已桥接到新令牌，存量代码无需逐个改写', () => {
+  const css = read('index.css');
+  ['--text-1: var(--ink)', '--card-bg: var(--panel)', '--color-primary: var(--up)', '--color-error: var(--down)']
+    .forEach((m) => assert.ok(css.includes(m), `缺少桥接：${m}`));
+});
+
+// ─────────────────────────────────────────────────────────────
+// 本页帮助（问号）覆盖率
+// ─────────────────────────────────────────────────────────────
+const PAGES_DIR = path.join(__dirname, '../../frontend/src/pages');
+const HELP_FILE = path.join(__dirname, '../../frontend/src/components/ui/pageHelp.js');
+
+test('帮助：PageHeader 提供问号按钮并渲染 pageHelp 内容', () => {
+  const src = fs.readFileSync(
+    path.join(__dirname, '../../frontend/src/components/ui/PageHeader.jsx'), 'utf8');
+  assert.ok(src.includes('QuestionCircleOutlined'), 'PageHeader 缺少问号图标');
+  assert.ok(src.includes('getPageHelp'), 'PageHeader 未接入 pageHelp');
+  assert.ok(src.includes('aria-label="本页操作说明"'), '问号按钮缺少无障碍标签');
+});
+
+test('帮助：所有 PageHeader 调用点都带 help，且 key 存在', () => {
+  const help = fs.readFileSync(HELP_FILE, 'utf8');
+  const known = new Set([...help.matchAll(/^\s{2}(\w+):\s*\{/gm)].map((m) => m[1]));
+  assert.ok(known.size >= 15, `帮助条目过少：${known.size}`);
+
+  const missing = [];
+  const unknown = [];
+  for (const f of fs.readdirSync(PAGES_DIR).filter((n) => /\.jsx?$/.test(n))) {
+    const src = fs.readFileSync(path.join(PAGES_DIR, f), 'utf8');
+    for (const m of src.matchAll(/<PageHeader([\s\S]{0,240}?)(\/>|>)/g)) {
+      const key = /help="([^"]+)"/.exec(m[1]);
+      if (!key) missing.push(f);
+      else if (!known.has(key[1])) unknown.push(`${f}:${key[1]}`);
+    }
+  }
+  assert.deepStrictEqual(missing, [], `PageHeader 未挂 help：${missing.join(', ')}`);
+  assert.deepStrictEqual(unknown, [], `help key 不存在：${unknown.join(', ')}`);
+});
+
+test('帮助：每条都有可执行步骤，不是空壳', () => {
+  const help = fs.readFileSync(HELP_FILE, 'utf8');
+  const blocks = [...help.matchAll(/^\s{2}(\w+):\s*\{([\s\S]*?)^\s{2}\},/gm)];
+  assert.ok(blocks.length >= 15, '帮助条目解析失败');
+  for (const [, key, body] of blocks) {
+    assert.ok(/title:\s*'[^']+'/.test(body), `${key} 缺少 title`);
+    const arr = /steps:\s*\[([\s\S]*?)\],/.exec(body);
+    const steps = arr ? (arr[1].match(/'/g) || []).length / 2 : 0;
+    assert.ok(steps >= 2, `${key} 步骤过少（${steps}）`);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
+// 语义色不得再被"按色相"映射反
+// ─────────────────────────────────────────────────────────────
+const SRC = path.join(__dirname, '../../frontend/src');
+
+function walk(dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, out);
+    else if (/\.(js|jsx|css)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+const ALL_SRC = walk(SRC);
+const rel = (p) => path.relative(SRC, p);
+
+test('全站不得残留硬编码十六进制色（令牌定义文件除外）', () => {
+  const allow = new Set(['theme/tokens.js', 'index.css']);
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (allow.has(rel(f))) continue;
+    const hits = (fs.readFileSync(f, 'utf8').match(/#[0-9a-fA-F]{6}\b/g) || []);
+    if (hits.length) bad.push(`${rel(f)}: ${[...new Set(hits)].join(',')}`);
+  }
+  assert.deepStrictEqual(bad, [], `硬编码色应改为 var(--token)：\n${bad.join('\n')}`);
+});
+
+test('不得再向 antd 传预设色名（会冒出多色标签）', () => {
+  const PRESET = /(?:color)=["'](geekblue|processing|purple|warning|gold|cyan|blue|volcano|success|error|orange|red|green|lime|magenta)["']/;
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    src.split('\n').forEach((line, i) => {
+      if (PRESET.test(line)) bad.push(`${rel(f)}:${i + 1}`);
+    });
+  }
+  assert.deepStrictEqual(bad, [], `应改为 color="var(--token)"：\n${bad.join('\n')}`);
+});
+
+test('风险/落后走 --down，达成/完成走 --up（语义不得倒置）', () => {
+  const src = fs.readFileSync(path.join(SRC, 'utils/statusColors.js'), 'utf8');
+  const pick = (k) => new RegExp(`'${k}':\\s*\\{[^}]*border: '(var\\(--\\w+\\))'`).exec(src)?.[1];
+  assert.strictEqual(pick('完成'), 'var(--up)', '完成必须是达成红');
+  assert.strictEqual(pick('风险'), 'var(--down)', '风险必须是落后绿');
+  assert.strictEqual(pick('进行中'), 'var(--graphite)', '进行中必须是中性石墨');
+  assert.strictEqual(pick('未启动'), 'var(--mute)', '未启动必须是静默灰');
+
+  // 达成概率越高越好
+  const fg = fs.readFileSync(path.join(SRC, 'components/ui/ForecastGlance.js'), 'utf8');
+  const m = /probColor = \(p\) => \(p >= 70 \? '(var\(--\w+\))'/.exec(fg);
+  assert.strictEqual(m && m[1], 'var(--up)', '高达成概率必须是达成红');
+});
+
+test('图表调色板按语义命名取色，不是按原色相', () => {
+  for (const f of ['components/cps/CpsDashboardTab.js', 'components/cps/CpsForecastTab.js', 'pages/ForecastPage.js', 'components/aso/AsoDashboardTab.js']) {
+    const src = fs.readFileSync(path.join(SRC, f), 'utf8');
+    const blk = /const COLORS = lazyPalette\(\{([\s\S]*?)\}\);/.exec(src);
+    assert.ok(blk, `${f} 未使用 lazyPalette`);
+    assert.match(blk[1], /success: 'up'/, `${f}: success 应取 up（达成红）`);
+    assert.match(blk[1], /error: 'down'/, `${f}: error 应取 down（落后绿）`);
+  }
+});
+
+test('ECharts option 必须经 resolveChartColors（canvas 不认 CSS 变量）', () => {
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/<ReactEChartsCore[^>]*?option=\{([^}]*(?:\}[^>]*?)??)\}/g)) {
+      if (!m[1].includes('resolveChartColors')) bad.push(`${rel(f)}: option={${m[1].slice(0, 40)}}`);
+    }
+  }
+  assert.deepStrictEqual(bad, [], `图表 option 未解析 CSS 变量：\n${bad.join('\n')}`);
+});

@@ -10,7 +10,7 @@ export default function AIEmptyState({ type = 'empty', onRetry }) {
     return (
       <div style={{ textAlign: 'center', padding: '40px 0' }}>
         <Spin size="large" />
-        <div style={{ marginTop: 12, color: '#8c8c8c', fontSize: 13 }}>AI 正在分析数据...</div>
+        <div style={{ marginTop: 12, color: 'var(--dim)', fontSize: 13 }}>AI 正在分析数据...</div>
       </div>
     );
   }
@@ -32,8 +32,8 @@ export default function AIEmptyState({ type = 'empty', onRetry }) {
 
   return (
     <div style={{ padding: '30px 0', textAlign: 'center' }}>
-      <RobotOutlined style={{ fontSize: 40, color: '#bfbfbf' }} />
-      <div style={{ marginTop: 12, color: '#8c8c8c', fontSize: 13 }}>
+      <RobotOutlined style={{ fontSize: 40, color: 'var(--faint)' }} />
+      <div style={{ marginTop: 12, color: 'var(--dim)', fontSize: 13 }}>
         选择一个模式开始分析
       </div>
     </div>
