@@ -41,6 +41,7 @@ const TASK_CACHE_TTL = {
   risk_analysis: 180,
   dashboard_insight: 300,
   project_diagnosis: 120,
+  project_opportunity: 86400,
   closure_review: 300
 };
 

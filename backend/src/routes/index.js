@@ -175,6 +175,29 @@ router.get('/weekly-reports/:id', ...auth, requirePermission('weekly_report.read
 router.put('/weekly-reports/:id/content', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportContent);
 router.put('/weekly-reports/:id/html', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportHtml);
 // 预览：返回与导出 PNG 完全一致的渲染 HTML，前端塞进 iframe 做所见即所得
+// 外部集成配置（前端读取；只暴露公开地址，不含任何密钥）
+router.get('/config/integrations', ...auth, (req, res) => {
+  const { success } = require('../utils/response');
+  return success(res, {
+    // 商机罗盘：独立部署的市场方向验证工具。未配置时前端隐藏入口。
+    compass_url: (process.env.COMPASS_URL || '').replace(/\/+$/, '') || null,
+  });
+});
+
+// 项目延展机会（手动触发；沿用项目的数据范围，跨部门关联仅对无部门限制者开放）
+router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
+  const { success, error } = require('../utils/response');
+  try {
+    const svc = require('../ai/services/aiOpportunityService');
+    const r = await svc.suggestOpportunities(Number(req.params.id), { deptFilter: req.deptFilter || null });
+    if (!r.ok) return error(res, r.message || '分析失败');
+    return success(res, r);
+  } catch (e) {
+    console.error('项目机会分析失败:', e);
+    return error(res, '分析失败，请稍后重试', 1, 500);
+  }
+});
+
 router.get('/weekly-reports/:id/preview', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.previewReport);
 router.get('/weekly-reports/:id/png', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.exportReportPng);
 router.put('/weekly-reports/:id/files', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportFiles);

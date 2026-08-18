@@ -11,7 +11,7 @@ import EmptyState from '../components/EmptyState';
 import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
-import { RobotOutlined } from '@ant-design/icons';
+import { RobotOutlined, BulbOutlined, CompassOutlined } from '@ant-design/icons';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -26,6 +26,11 @@ function ProjectPage() {
   const [modalVisible, setModalVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
+  // 延展机会：手动触发，不自动跑、不进周报（业务方要求保持克制）
+  const [oppLoading, setOppLoading] = useState(false);
+  const [oppResult, setOppResult] = useState(null);
+  // 商机罗盘（外部方向验证工具）；未配置地址时不显示入口
+  const [compassUrl, setCompassUrl] = useState(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [viewMode, setViewMode] = useState('card'); // card | table | kanban
   const [sortMode, setSortMode] = useState('priority'); // priority | time
@@ -161,12 +166,55 @@ function ProjectPage() {
 
   const showDetail = async (record) => {
     setDetailRecord(record);
+    setOppResult(null);
     setDrawerVisible(true);
     // 拉取更新日志
     try {
       const res = await api.get(`/projects/${record.id}/update-logs`);
       if (res.code === 0) setUpdateLogs(res.data);
     } catch (err) { /* ignore */ }
+  };
+
+  useEffect(() => {
+    api.get('/config/integrations')
+      .then(r => { if (r.code === 0) setCompassUrl(r.data?.compass_url || null); })
+      .catch(() => {});
+  }, []);
+
+  // 去商机罗盘验证市场方向。
+  // 只对「探索/拓新」类项目开放：罗盘的六维是「战区 × 生意假设」口径，回答"要不要进这个市场"，
+  // 对已在执行的具体合作（如某厂商预装）只会返回宏观读数，看着权威但没有信息量。
+  const canVerifyDirection = (r) => !!r && ['新客拓展', '其他'].includes(r.type) && r.status !== '完成';
+
+  const handleCompass = async (record) => {
+    if (!compassUrl || !record) return;
+    const hypothesis = [record.goal, record.name].filter(Boolean)[0] || record.name;
+    try {
+      await navigator.clipboard.writeText(hypothesis);
+      message.success('业务假设已复制，在罗盘里粘贴即可开始推演');
+    } catch (e) {
+      message.info('请在罗盘里手动填写业务假设');
+    }
+    window.open(compassUrl, '_blank', 'noopener');
+  };
+
+  const handleOpportunities = async (record) => {
+    if (!record?.id) return;
+    setOppLoading(true);
+    setOppResult(null);
+    try {
+      const res = await api.post(`/projects/${record.id}/opportunities`, {});
+      if (res.code === 0) {
+        setOppResult(res.data);
+        if (res.data?.insufficient) message.info(res.data.note || '当前信息不足以给出延展建议');
+      } else {
+        message.error(res.message || '分析失败');
+      }
+    } catch (e) {
+      message.error('分析失败，请稍后重试');
+    } finally {
+      setOppLoading(false);
+    }
   };
 
   const handleAiDiagnosis = async (record) => {
@@ -626,6 +674,14 @@ function ProjectPage() {
         extra={detailRecord ? (
           <Space>
             <Button icon={<RobotOutlined />} loading={aiDiagnosisLoading} onClick={() => handleAiDiagnosis(detailRecord)}>AI 诊断</Button>
+            <Tooltip title="基于本项目已录入的信息，分析可延展的业务机会">
+              <Button icon={<BulbOutlined />} loading={oppLoading} onClick={() => handleOpportunities(detailRecord)}>延展机会</Button>
+            </Tooltip>
+            {compassUrl && canVerifyDirection(detailRecord) && (
+              <Tooltip title="用商机罗盘验证这个方向的市场大盘（外部工具，仅适用于方向未定的拓新项目）">
+                <Button icon={<CompassOutlined />} onClick={() => handleCompass(detailRecord)}>方向验证</Button>
+              </Tooltip>
+            )}
             {isDeptManager && <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
           </Space>
         ) : null}
@@ -638,6 +694,32 @@ function ProjectPage() {
                 label: '项目信息',
                 children: (
                   <div>
+                    {oppResult && (
+                      <div style={{ marginBottom: 20, padding: 14, background: 'var(--bg-muted, #F8FAFC)', borderRadius: 10, border: '1px solid var(--border-1, #E5E8EE)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                          <span style={{ fontWeight: 600, fontSize: 14 }}>延展机会</span>
+                          <span style={{ fontSize: 12, color: 'var(--text-3, #94A3B8)' }}>
+                            AI 基于本项目信息生成 · 仅供参考，需人工判断
+                          </span>
+                        </div>
+                        {oppResult.insufficient && !oppResult.opportunities?.length ? (
+                          <div style={{ fontSize: 13, color: 'var(--text-3, #94A3B8)' }}>{oppResult.note}</div>
+                        ) : (
+                          (oppResult.opportunities || []).map((o, i) => (
+                            <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border-1, #E5E8EE)' : 'none' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                                <Tag color={o.confidence === 'high' ? 'green' : o.confidence === 'medium' ? 'blue' : 'default'} style={{ margin: 0 }}>
+                                  {o.confidence === 'high' ? '依据充分' : o.confidence === 'medium' ? '方向成立' : '仅为线索'}
+                                </Tag>
+                                <span style={{ fontWeight: 600, fontSize: 14 }}>{o.title}</span>
+                              </div>
+                              <div style={{ fontSize: 13, color: 'var(--text-2, #475569)', lineHeight: 1.7 }}>{o.rationale}</div>
+                              {o.action && <div style={{ fontSize: 13, marginTop: 4 }}><b>建议动作：</b>{o.action}</div>}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
                       <Badge color={getStatusStyle(detailRecord.status).dot} />
                       <Tag color={getStatusStyle(detailRecord.status).tag} style={{ fontSize: 14, padding: '2px 12px' }}>{detailRecord.status}</Tag>
