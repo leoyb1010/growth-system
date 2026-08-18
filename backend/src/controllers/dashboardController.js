@@ -6,6 +6,7 @@ const { getQuarterTimeProgress, getYearTimeProgress, getProgressStatus, getWarni
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
+const { readableDiffs } = require('../utils/auditDiff');
 
 async function getForecast(req, res) {
   try {
@@ -493,13 +494,44 @@ async function getTodayChanges(req, res) {
       changes = changes.filter(c => deptMap[`${c.table_name}_${c.record_id}`] === deptFilter);
     }
 
+    // 记录名：时间轴上要说清"改的是哪个项目/哪条指标"，不能只给 id
+    const nameModels = {
+      projects: Project, kpis: Kpi, performances: Performance,
+      monthly_tasks: require('../models').MonthlyTask,
+      achievements: require('../models').Achievement,
+    };
+    const nameFields = {
+      projects: 'name', kpis: 'indicator_name', performances: 'business_line',
+      monthly_tasks: 'content', achievements: 'content',
+    };
+    const idsByTable = {};
+    changes.forEach((c) => {
+      if (!nameModels[c.table_name]) return;
+      (idsByTable[c.table_name] = idsByTable[c.table_name] || []).push(c.record_id);
+    });
+    const nameMap = {};
+    for (const [table, ids] of Object.entries(idsByTable)) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const rows = await nameModels[table].findAll({
+          where: { id: { [Op.in]: ids } },
+          attributes: ['id', nameFields[table]],
+          raw: true,
+        });
+        rows.forEach((r) => { nameMap[`${table}_${r.id}`] = r[nameFields[table]]; });
+      } catch (e) { /* 字段缺失时留空，前端显示表名 */ }
+    }
+
     success(res, changes.map(c => ({
       id: c.id,
       table_name: c.table_name,
       record_id: c.record_id,
+      record_name: nameMap[`${c.table_name}_${c.record_id}`] || null,
       action: c.action,
       operator_name: c.operator_name,
       changed_fields: c.changed_fields,
+      // 可读的「旧值 → 新值」，白名单字段、最多 3 条；长文本只报"已更新"
+      diffs: readableDiffs(c.changed_fields),
       created_at: c.created_at
     })));
   } catch (err) {
@@ -647,10 +679,64 @@ async function getWeekSummary(req, res) {
       }
     });
 
+    // 周节奏条：本周每天的业务写入次数。
+    // 取自 audit_logs 而不是 projects.updated_at —— 后者只保留最后一次修改时刻，
+    // 同一天改三次也只算一次，画不出"哪天在推、哪天停摆"。
+    const BIZ_TABLES = ['projects', 'kpis', 'performances', 'monthly_tasks', 'achievements'];
+    const weekLogs = await AuditLog.findAll({
+      where: {
+        created_at: { [Op.between]: [weekStart, weekEnd] },
+        table_name: { [Op.in]: BIZ_TABLES },
+      },
+      attributes: ['id', 'table_name', 'record_id', 'created_at'],
+      raw: true,
+    });
+    // 部门范围收窄：与 today-changes 同一套做法，按记录归属过滤
+    let scopedLogs = weekLogs;
+    if (req.deptFilter) {
+      const models = {
+        projects: Project, kpis: Kpi, performances: Performance,
+        monthly_tasks: require('../models').MonthlyTask,
+        achievements: require('../models').Achievement,
+      };
+      const grouped = {};
+      weekLogs.forEach((l) => {
+        if (!models[l.table_name]) return;
+        (grouped[l.table_name] = grouped[l.table_name] || []).push(l.record_id);
+      });
+      const deptMap = {};
+      for (const [table, ids] of Object.entries(grouped)) {
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const rows = await models[table].findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'dept_id'], raw: true });
+          rows.forEach((r) => { deptMap[`${table}_${r.id}`] = r.dept_id; });
+        } catch (e) { /* 该表无 dept_id 时跳过 */ }
+      }
+      scopedLogs = weekLogs.filter((l) => deptMap[`${l.table_name}_${l.record_id}`] === req.deptFilter);
+    }
+    const byDay = {};
+    scopedLogs.forEach((l) => {
+      const k = moment(l.created_at).format('YYYY-MM-DD');
+      byDay[k] = (byDay[k] || 0) + 1;
+    });
+    const todayKey = moment().format('YYYY-MM-DD');
+    const dailyUpdates = Array.from({ length: 7 }, (_, i) => {
+      const d = moment(weekStart).add(i, 'days');
+      const key = d.format('YYYY-MM-DD');
+      return {
+        date: key,
+        weekday: ['一', '二', '三', '四', '五', '六', '日'][i],
+        count: byDay[key] || 0,
+        is_today: key === todayKey,
+        is_future: d.isAfter(moment(), 'day'),
+      };
+    });
+
     success(res, {
       updated_count: updatedThisWeek,
       completed_count: completedThisWeek,
       risk_count: riskThisWeek,
+      daily_updates: dailyUpdates,
       week_start: moment(weekStart).format('YYYY-MM-DD'),
       week_end: moment(weekEnd).format('YYYY-MM-DD')
     });

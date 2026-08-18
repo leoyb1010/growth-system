@@ -6,12 +6,18 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor } from '../utils/constants';
+import { useNavigate } from 'react-router-dom';
+import DecisionCard from '../components/ui/DecisionCard';
+import WeekCalendar from '../components/ui/WeekCalendar';
+import ChangeTimeline from '../components/ui/ChangeTimeline';
+import WeekRhythm from '../components/ui/WeekRhythm';
 
 const TABLE_LABEL = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' };
 // 变更流的动作是中性事件，只有删除带风险语义
 const ACTION_CFG = { create: { label: '新增', tag: 'var(--graphite)' }, update: { label: '更新', tag: 'var(--graphite)' }, delete: { label: '删除', tag: 'var(--down)' } };
 
 function WeekPage() {
+  const navigate = useNavigate();
   const { isDeptManager } = useAuth();
   const [loading, setLoading] = useState(true);
   const [weekSummary, setWeekSummary] = useState(null);
@@ -131,11 +137,12 @@ function WeekPage() {
     .filter(s => !needAction.some(p => p.id === s.id))
     .sort((a, b) => (b.days_since_update || 0) - (a.days_since_update || 0));
 
-  const summary = [
-    { label: '需立即处理', value: needAction.length, color: needAction.length ? 'var(--up)' : 'var(--down)', sub: '风险/逾期/临期/落后' },
-    { label: '进度未更新', value: notUpdatedShow.length, color: notUpdatedShow.length ? 'var(--downSoft)' : 'var(--down)', sub: '超3天未更新' },
-    { label: '本周已更新', value: weekSummary?.updated_count ?? updatedThisWeek.length, color: 'var(--up)', sub: '本周有进展' },
-    { label: '下周重点', value: nextWeekProjects.length, color: 'var(--graphite)', sub: '已安排' },
+  // 本周计量：数字右对齐、单位分离（方案 §3）。有待办用落后色，清零才是达成色。
+  const meters = [
+    { label: '需立即处理', value: needAction.length, unit: '个', color: needAction.length ? 'var(--down)' : 'var(--up)' },
+    { label: '超 3 天未更新', value: notUpdatedShow.length, unit: '个', color: notUpdatedShow.length ? 'var(--downSoft)' : 'var(--up)' },
+    { label: '本周已更新', value: weekSummary?.updated_count ?? updatedThisWeek.length, unit: '次', color: 'var(--ink)' },
+    { label: '下周重点', value: nextWeekProjects.length, unit: '个', color: 'var(--ink)' },
   ];
 
   const renderProjectCard = (item) => {
@@ -184,100 +191,98 @@ function WeekPage() {
         ]}
       />
 
-      {/* 摘要：每张卡 = 下方一个分区，口径一一对应 */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        {summary.map((s, i) => (
-          <Col xs={12} sm={6} key={i}>
-            <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-              <div className="metric-label">{s.label}</div>
-              <div className="metric-value" style={{ color: s.color }}>{s.value}</div>
-              <div className="subtle-text" style={{ fontSize: 11 }}>{s.sub}</div>
-            </Card>
-          </Col>
-        ))}
-      </Row>
+      {/* 周节奏条（§4.2 顶部）：本周哪天在推、哪天停摆 */}
+      <WeekRhythm days={weekSummary?.daily_updates || []} />
 
-      {/* 1. 需立即处理 */}
-      <PanelCard
-        title={<span>需立即处理 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{needAction.length}</span></span>}
-        subtitle="规则：处于风险状态、已逾期/7天内到期、或完成率落后于时间进度的项目"
-        style={{ marginBottom: 20 }}
-      >
-        {needAction.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本周无需立即处理的项目" /> : sectionGrid(needAction)}
-      </PanelCard>
+      <div className="week-split">
+        <div style={{ minWidth: 0 }}>
+          {/* ① 主决策区：本周必须解决的那一件 + 同级待解决窄栏 */}
+          <div className="section-title">
+            本周必须解决
+            <span className="section-title-sub">风险 / 逾期 / 临期 / 落后进度，按严重度排序</span>
+          </div>
+          <DecisionCard
+            item={needAction[0]}
+            peers={needAction.slice(1)}
+            onOpen={isDeptManager ? openQuickEdit : undefined}
+            onDetail={(p) => navigate(`/projects?focus=${p.id}`)}
+          />
 
-      {/* 2. 进度未更新 */}
-      <PanelCard
-        title={<span>进度未更新 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{notUpdatedShow.length}</span></span>}
-        subtitle="规则：未完成且超过 3 天没有更新进展的项目"
-        style={{ marginBottom: 20 }}
-      >
-        {notUpdatedShow.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所有项目均近期更新" /> : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {notUpdatedShow.map(p => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                  <div className="subtle-text" style={{ fontSize: 11 }}>{p.Department?.name || '-'} · {p.owner_name || '-'}</div>
-                </div>
-                <Tag color="var(--downSoft)" style={{ margin: 0 }}>{p.days_since_update}天未更新</Tag>
-                {isDeptManager && <Button type="link" size="small" onClick={() => openQuickEdit(p)}>每日更新</Button>}
+          {/* ② 今日变更时间轴：旧值 → 新值 */}
+          <div className="section-title">
+            今日变更
+            <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条</span>
+          </div>
+          <ChangeTimeline
+            items={todayChanges.slice(0, 20)}
+            onOpen={(c) => navigate(`/projects?focus=${c.record_id}`)}
+          />
+
+          {/* ③ 下周日程：横向 7 天 */}
+          <div className="section-title">
+            未来 7 天到期
+            <span className="section-title-sub">按到期日排布，空日置灰</span>
+          </div>
+          <WeekCalendar
+            start={dayjs().format('YYYY-MM-DD')}
+            items={weekProjects.filter((p) => p.due_date && p.status !== '完成')}
+            onOpen={(p) => navigate(`/projects?focus=${p.id}`)}
+          />
+        </div>
+
+        {/* 右栏：本周计量 + 未闭环清单 */}
+        <aside style={{ minWidth: 0 }}>
+          <div className="section-title">本周计量</div>
+          <div className="wk-meter">
+            {meters.map((m) => (
+              <div className="wk-meter-row" key={m.label}>
+                <span className="wk-meter-k">{m.label}</span>
+                <span>
+                  <span className="wk-meter-v" style={{ color: m.color }}>{m.value}</span>
+                  <span className="wk-meter-u">{m.unit}</span>
+                </span>
               </div>
             ))}
           </div>
-        )}
-      </PanelCard>
 
-      {/* 3. 本周已更新 */}
-      <PanelCard
-        title={<span>本周已更新 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{updatedThisWeek.length}</span></span>}
-        subtitle={`规则：本周（${weekRange.label}）有进展更新、且不在上面两类中的项目`}
-        style={{ marginBottom: 20 }}
-      >
-        {updatedThisWeek.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本周暂无新的进展更新" /> : sectionGrid(updatedThisWeek)}
-      </PanelCard>
+          <div className="wk-open">
+            <div className="wk-open-title">未闭环 · 超 3 天未更新 {notUpdatedShow.length}</div>
+            {notUpdatedShow.length === 0 ? (
+              <div className="wk-open-empty">所有项目近期都有更新</div>
+            ) : notUpdatedShow.slice(0, 10).map((p) => (
+              <button type="button" className="wk-open-row" key={p.id}
+                onClick={() => (isDeptManager ? openQuickEdit(p) : navigate(`/projects?focus=${p.id}`))}>
+                <span className="wk-open-n">{p.name}</span>
+                <span className="wk-open-d">{p.days_since_update}天</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+      </div>
 
-      {/* 4. 下周重点 */}
-      <PanelCard
-        title={<span>下周重点 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{nextWeekProjects.length}</span></span>}
-        subtitle="在项目推进页标记为「下周重点」的工作"
-        style={{ marginBottom: 20 }}
-      >
-        {nextWeekProjects.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无下周重点，请在项目推进页录入" /> : sectionGrid(nextWeekProjects)}
-      </PanelCard>
+      {/* 下周重点：在项目推进页标记的工作，单独一段 */}
+      {nextWeekProjects.length > 0 && (
+        <>
+          <div className="section-title">
+            下周重点
+            <span className="section-title-sub">在重点工作页标记为「下周重点」的工作 · {nextWeekProjects.length} 项</span>
+          </div>
+          {sectionGrid(nextWeekProjects)}
+        </>
+      )}
 
-      {/* 次要信息折叠：平稳进行中 + 今日变化 */}
-      <Collapse
-        ghost
-        items={[
-          {
-            key: 'steady',
-            label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{steady.length}</span></span>,
-            children: steady.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无" /> : sectionGrid(steady),
-          },
-          {
-            key: 'changes',
-            label: <span><ClockCircleOutlined style={{ marginRight: 6 }} />今日变化 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{todayChanges.length}</span></span>,
-            children: todayChanges.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)' }}>今日暂无数据变更</div>
-            ) : (
-              <div>
-                {todayChanges.slice(0, 30).map((c, idx) => {
-                  const ac = ACTION_CFG[c.action] || { label: c.action, tag: 'var(--mute)' };
-                  return (
-                    <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--sunk)' }}>
-                      <Tag color={ac.tag} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{ac.label}</Tag>
-                      <span style={{ fontSize: 13, color: 'var(--ink)' }}>{TABLE_LABEL[c.table_name] || c.table_name}</span>
-                      {c.operator_name && <span className="subtle-text" style={{ fontSize: 11 }}>by {c.operator_name}</span>}
-                      <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{dayjs(c.created_at).format('HH:mm')}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            ),
-          },
-        ]}
-      />
+      <div style={{ marginTop: 16 }}>
+        <Collapse
+          ghost
+          items={[
+            {
+              key: 'steady',
+              label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{steady.length}</span></span>,
+              children: steady.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无" /> : sectionGrid(steady),
+            },
+          ]}
+        />
+      </div>
 
       <Drawer
         title={quickEditItem ? `每日更新：${quickEditItem.name}` : '每日更新'}

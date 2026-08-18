@@ -252,7 +252,7 @@ function AchievementPage() {
               {detailRecord.include_next_quarter && <Tag color="var(--up)">纳入下季</Tag>}
             </div>
 
-            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', width: 120 }}>
+            <Descriptions column={1} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', width: 120 } }}>
               <Descriptions.Item label="成果类型">{detailRecord.achievement_type}</Descriptions.Item>
               <Descriptions.Item label="季度">{detailRecord.quarter}</Descriptions.Item>
               <Descriptions.Item label="完成时间">{detailRecord.completed_at || '-'}</Descriptions.Item>

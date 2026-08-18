@@ -145,6 +145,74 @@ async function main() {
     }
   }
 
+  // ── 交互验收：光看页面能加载不够，按钮点下去要真的到目的地 ──
+  // 这些是设计方案里明确要求"可点、可跳、可回写"的路径，逐条实点。
+  async function interaction(name, fn) {
+    try {
+      const ok = await fn();
+      console.log(`  ${ok ? '✓' : '✗'} 交互 · ${name}`);
+      if (!ok) failures.push(`交互失败：${name}`);
+    } catch (e) {
+      console.log(`  ✗ 交互 · ${name}（${String(e.message).slice(0, 60)}）`);
+      failures.push(`交互异常：${name} — ${String(e.message).slice(0, 80)}`);
+    }
+  }
+
+  await page.setViewport({ width: 1440, height: 900 });
+
+  await interaction('本周管理「查看详情」→ 打开重点工作详情抽屉', async () => {
+    await page.goto(`${BASE}/week`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1800));
+    const clicked = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.dc-btn')].find((x) => x.innerText.includes('查看详情'));
+      if (!b) return false;
+      b.click();
+      return true;
+    });
+    if (!clicked) return false;   // 无待处理项时该按钮不存在，属正常
+    await new Promise((r) => setTimeout(r, 2200));
+    return page.evaluate(() => location.pathname === '/projects' && !!document.querySelector('.ant-drawer-open'));
+  });
+
+  await interaction('每页问号 → 弹出本页操作说明', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1400));
+    // 版本更新日志会自动弹出，先关掉，否则点问号后页面上会有两个弹窗
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    await new Promise((r) => setTimeout(r, 500));
+    await page.evaluate(() => document.querySelector('[aria-label="本页操作说明"]')?.click());
+    await new Promise((r) => setTimeout(r, 900));
+    // 逐个弹窗找带步骤列表的那个，不能只看第一个
+    return page.evaluate(() => [...document.querySelectorAll('.ant-modal-wrap')]
+      .some((w) => w.style.display !== 'none' && w.querySelectorAll('ol li').length >= 2));
+  });
+
+  await interaction('主题切换 → 令牌与图表同步换色', async () => {
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+    await page.evaluate(() => document.querySelector('[aria-label="切换主题"]')?.click());
+    await new Promise((r) => setTimeout(r, 800));
+    const after = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+    // 切回去，免得影响后面的深色验收
+    await page.evaluate(() => document.querySelector('[aria-label="切换主题"]')?.click());
+    await new Promise((r) => setTimeout(r, 500));
+    return before && after && before !== after;
+  });
+
+  await interaction('侧栏导航 → 路由切换且选中态跟随', async () => {
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1200));
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.navitem')].find((x) => x.innerText.includes('指标与目标'));
+      if (b) b.click();
+    });
+    await new Promise((r) => setTimeout(r, 1600));
+    return page.evaluate(() => location.pathname === '/kpis'
+      && !!document.querySelector('.navitem-on')
+      && document.querySelector('.navitem-on').innerText.includes('指标与目标'));
+  });
+
   // 深色切换验收
   await page.setViewport({ width: 1440, height: 900 });
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });

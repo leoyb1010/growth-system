@@ -455,3 +455,212 @@
   .metric-band-dense .mb-cell:first-child { border-left: 0; }
   .metric-band-dense .mb-cell:nth-child(n + 4) { border-top: 0; }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   本周管理 · 设计方案 §4.2
+   三段三形态：主决策区 / 时间轴 / 日历带。禁止同形态方块堆叠。
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 周节奏条 ────────────────────────────── */
+.rhythm {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) auto;
+  align-items: end; gap: 0;
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 10px 12px; margin-bottom: 14px;
+}
+.rhythm-day {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 4px 0 3px; min-width: 0;
+}
+.rhythm-day-today { background: var(--sel); box-shadow: inset 0 2px 0 0 var(--up); }
+.rhythm-bars { display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+.rhythm-bars i {
+  display: block; width: 4px; height: 100%;
+  background: var(--sunk);
+}
+.rhythm-bars i.on { background: var(--up); }
+.rhythm-wd { font-size: 11.5px; color: var(--dim); }
+.rhythm-n  { font-family: var(--font-mono); font-size: 11px; color: var(--faint); }
+.rhythm-note {
+  align-self: center; padding-left: 12px;
+  font-size: 11.5px; color: var(--faint); white-space: nowrap;
+}
+
+/* ── 主决策区 ────────────────────────────── */
+.dc {
+  display: grid; grid-template-columns: minmax(0, 1fr) 210px;
+  background: var(--panel); border: 1px solid var(--line); margin-bottom: 16px;
+}
+.dc-empty {
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 26px 14px; text-align: center; font-size: 13px; color: var(--faint);
+  margin-bottom: 16px;
+}
+.dc-main { padding: 15px 17px 16px; min-width: 0; }
+
+.dc-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dc-tag {
+  font-size: 11.5px; color: #fff; padding: 1px 7px; line-height: 17px;
+}
+.dc-tag-plain { background: var(--sunk); color: var(--dim); }
+.dc-dept { font-size: 11.5px; color: var(--faint); }
+
+.dc-title {
+  margin: 8px 0 0; font-size: 22px; font-weight: 600; color: var(--ink);
+  line-height: 1.35; overflow-wrap: anywhere;
+}
+
+.dc-metric { display: flex; align-items: baseline; gap: 7px; margin-top: 9px; white-space: nowrap; }
+.dc-num {
+  font-family: var(--font-mono); font-size: 38px; font-weight: 500; line-height: 1;
+}
+.dc-num-unit { font-size: 12.5px; color: var(--dim); }
+
+.dc-prog { display: flex; align-items: center; gap: 9px; margin-top: 11px; }
+.dc-prog-track { flex: 1 1 auto; min-width: 0; height: 6px; background: var(--sunk); }
+.dc-prog-track i { display: block; height: 100%; }
+.dc-prog-txt { font-family: var(--font-mono); font-size: 12px; color: var(--dim); flex: 0 0 auto; }
+
+.dc-next { display: flex; gap: 9px; margin-top: 11px; font-size: 13px; line-height: 1.7; }
+.dc-next-k { flex: 0 0 auto; color: var(--faint); font-size: 12px; padding-top: 2px; }
+.dc-next-v { flex: 1 1 auto; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.dc-next-missing .dc-next-v { color: var(--down); }
+
+.dc-actions { display: flex; gap: 8px; margin-top: 13px; }
+.dc-btn {
+  height: 28px; padding: 0 13px; font-size: 12.5px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  font-family: inherit;
+}
+.dc-btn:hover { border-color: var(--up); color: var(--up); }
+.dc-btn-primary { background: var(--up); border-color: var(--up); color: #fff; }
+.dc-btn-primary:hover { background: var(--upSoft); border-color: var(--upSoft); color: #fff; }
+
+.dc-peers { border-left: 1px solid var(--line); padding: 13px 12px; min-width: 0; }
+.dc-peers-title { font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+.dc-peers-empty { font-size: 11.5px; color: var(--faint); }
+.dc-peer {
+  display: flex; align-items: flex-start; gap: 7px; width: 100%;
+  padding: 6px 0; border: 0; border-top: 1px solid var(--line);
+  background: transparent; cursor: pointer; text-align: left; font-family: inherit;
+}
+.dc-peer:first-of-type { border-top: 0; }
+.dc-peer:hover .dc-peer-n { color: var(--up); }
+.dc-peer i { width: 7px; height: 7px; flex: 0 0 7px; margin-top: 5px; display: block; }
+.dc-peer-n {
+  flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dc-peer-s { display: block; font-size: 11px; color: var(--faint); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .dc { grid-template-columns: minmax(0, 1fr); }
+  .dc-peers { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* ── 今日变更时间轴 ──────────────────────── */
+.tl { background: var(--panel); border: 1px solid var(--line); padding: 6px 14px 10px; }
+.tl-empty {
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 22px 14px; text-align: center; font-size: 12.5px; color: var(--faint);
+}
+.tl-row {
+  position: relative; display: grid;
+  grid-template-columns: 52px 9px minmax(0, 1fr) auto;
+  align-items: start; gap: 9px; padding: 9px 0;
+}
+.tl-row + .tl-row::before {
+  /* 连接线：接在上一个方点与本方点之间 */
+  content: ''; position: absolute; left: 65px; top: -9px; height: 18px;
+  width: 1px; background: var(--line);
+}
+.tl-time {
+  font-family: var(--font-mono); font-size: 11.5px; color: var(--faint);
+  padding-top: 2px; white-space: nowrap;
+}
+.tl-dot { width: 9px; height: 9px; margin-top: 5px; display: block; }
+.tl-body { min-width: 0; }
+.tl-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.tl-kind { font-size: 11px; color: var(--faint); }
+.tl-name {
+  font-size: 13px; color: var(--ink); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
+.tl-act, .tl-who { font-size: 11.5px; color: var(--faint); }
+.tl-diffs { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 3px; }
+.tl-diff { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.tl-diff b { font-weight: 400; color: var(--faint); margin-right: 5px; }
+.tl-diff s { color: var(--faint); text-decoration: line-through; }
+.tl-diff i { color: var(--faint); font-style: normal; margin: 0 4px; }
+.tl-diff u { color: var(--ink); text-decoration: none; font-family: var(--font-mono); }
+.tl-diff em { color: var(--dim); font-style: normal; }
+.tl-go {
+  flex: 0 0 auto; height: 22px; padding: 0 9px; font-size: 11.5px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+  cursor: pointer; font-family: inherit;
+}
+.tl-go:hover { border-color: var(--up); color: var(--up); }
+
+/* ── 下周日程带 ──────────────────────────── */
+.cal { background: var(--panel); border: 1px solid var(--line); padding: 10px 12px 11px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-day { min-width: 0; padding: 0 6px; border-left: 1px solid var(--line); }
+.cal-day:first-child { border-left: 0; }
+.cal-day-empty { background: var(--sunk); }
+.cal-head {
+  display: flex; align-items: baseline; gap: 5px; padding: 2px 0 6px;
+  font-size: 11.5px; color: var(--dim);
+}
+.cal-head b { font-weight: 600; color: var(--ink); }
+.cal-head span { color: var(--faint); font-family: var(--font-mono); }
+.cal-none { font-size: 11px; color: var(--faint); padding: 4px 0 6px; }
+.cal-item {
+  display: block; width: 100%; margin-bottom: 4px; padding: 4px 6px;
+  border: 0; border-left: 3px solid var(--mute); background: var(--hover);
+  font-size: 11.5px; color: var(--ink); text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit;
+}
+.cal-item:hover { background: var(--sel); }
+.cal-note { margin-top: 8px; font-size: 11.5px; color: var(--faint); }
+
+@media (max-width: 900px) {
+  .cal-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cal-day { border-top: 1px solid var(--line); padding-top: 6px; }
+  .cal-day:nth-child(4n + 1) { border-left: 0; }
+}
+
+/* ── 右栏：本周计量 + 未闭环 ─────────────── */
+.week-split {
+  display: grid; grid-template-columns: minmax(0, 1fr) 268px;
+  gap: 14px; margin-bottom: 16px;
+}
+@media (max-width: 1100px) { .week-split { grid-template-columns: minmax(0, 1fr); } }
+
+.wk-meter { background: var(--panel); border: 1px solid var(--line); }
+.wk-meter-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 9px 13px; border-top: 1px solid var(--line); white-space: nowrap;
+}
+.wk-meter-row:first-child { border-top: 0; }
+.wk-meter-k { font-size: 12.5px; color: var(--dim); }
+.wk-meter-v { font-family: var(--font-mono); font-size: 17px; color: var(--ink); }
+.wk-meter-u { font-size: 11px; color: var(--faint); margin-left: 3px; }
+
+.wk-open { background: var(--panel); border: 1px solid var(--line); margin-top: 14px; }
+.wk-open-title {
+  padding: 9px 13px 7px; font-size: 12.5px; color: var(--dim);
+  border-bottom: 1px solid var(--line);
+}
+.wk-open-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 9px;
+  width: 100%; padding: 8px 13px; border: 0; border-top: 1px solid var(--line);
+  background: transparent; cursor: pointer; text-align: left; font-family: inherit;
+}
+.wk-open-row:first-of-type { border-top: 0; }
+.wk-open-row:hover { background: var(--hover); }
+.wk-open-n {
+  flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wk-open-d { flex: 0 0 auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--down); }
+.wk-open-empty { padding: 16px 13px; font-size: 11.5px; color: var(--faint); text-align: center; }

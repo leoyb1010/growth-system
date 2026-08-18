@@ -559,7 +559,7 @@ function KpiPage() {
                 {detailRecord.progress_label === '超前' ? '✓ 超前于时间进度' : detailRecord.progress_label === '正常' ? '与时间进度持平' : '落后于时间进度'}
               </div>
             </div>
-            <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', width: 100 }}>
+            <Descriptions column={1} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', width: 100 } }}>
               <Descriptions.Item label="部门">{detailRecord.Department?.name}</Descriptions.Item>
               <Descriptions.Item label="指标">{detailRecord.indicator_name}</Descriptions.Item>
               <Descriptions.Item label="季度">{detailRecord.quarter}</Descriptions.Item>

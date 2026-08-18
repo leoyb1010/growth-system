@@ -175,7 +175,7 @@ function NextWeekFocusPage() {
         ) : null}
       >
         {detailRecord && (
-          <Descriptions column={1} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', width: 100 }}>
+          <Descriptions column={1} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', width: 100 } }}>
             <Descriptions.Item label="项目名称">{detailRecord.name}</Descriptions.Item>
             <Descriptions.Item label="部门">{detailRecord.Department?.name}</Descriptions.Item>
             <Descriptions.Item label="负责人">{detailRecord.owner_name}</Descriptions.Item>

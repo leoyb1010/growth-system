@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Tabs, Tooltip, Checkbox, Dropdown, Grid, Calendar, Popconfirm, Switch, Empty, Space } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, WarningOutlined, EyeOutlined, UnorderedListOutlined, AppstoreOutlined, FormOutlined, MoreOutlined, ColumnWidthOutlined, QuestionCircleOutlined, SearchOutlined } from '@ant-design/icons';
+import { useSearchParams } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import { fetchAIAnalyze } from '../services/aiService';
 import { can } from '../permissions/ability';
@@ -75,6 +76,22 @@ function ProjectPage() {
   const nextWeek = getNextWeekRange();
 
   useEffect(() => { fetchData(); }, [filters, sortMode, searchText]);
+
+  // 支持 ?focus=<项目id> 直达详情：本周管理、主控台的时间轴与日历带都靠它跳转。
+  // 只在数据到位后触发一次，命中后把参数清掉，避免用户关掉抽屉后刷新又弹开。
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const focusId = searchParams.get('focus');
+    if (!focusId || !data.length) return;
+    const hit = data.find((p) => String(p.id) === String(focusId));
+    if (hit) {
+      showDetail(hit);
+      const next = new URLSearchParams(searchParams);
+      next.delete('focus');
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, searchParams]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -728,7 +745,7 @@ function ProjectPage() {
                       <span className="subtle-text">{detailRecord.owner_name}</span>
                     </div>
                     <Progress percent={detailRecord.progress_pct} strokeColor={getProgressColor(detailRecord.progress_pct)} style={{ marginBottom: 24 }} />
-                    <Descriptions column={2} bordered size="small" labelStyle={{ fontWeight: 600, background: 'var(--sunk)', color: 'var(--ink)' }}>
+                    <Descriptions column={2} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', color: 'var(--ink)' } }}>
                       <Descriptions.Item label="项目类型" span={1}>{detailRecord.type}</Descriptions.Item>
                       <Descriptions.Item label="预计完成" span={1}>
                         {detailRecord.due_date || '-'}
