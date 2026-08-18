@@ -242,6 +242,29 @@ async function main() {
     return changed && hasExit;
   });
 
+  await interaction('今日更新抽屉：五步齐全 + 原值→新值 + 保存回执', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1800));
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    await new Promise((r) => setTimeout(r, 400));
+    const opened = await page.evaluate(() => {
+      const b = document.querySelector('.pl-act button');
+      if (!b) return false;
+      b.click();
+      return true;
+    });
+    if (!opened) return false;
+    await new Promise((r) => setTimeout(r, 1200));
+    return page.evaluate(() => {
+      const steps = document.querySelectorAll('.tu-step').length;
+      const cmp = !!document.querySelector('.tu-old') && !!document.querySelector('.tu-new');
+      const receipt = document.querySelectorAll('.tu-receipt li').length;
+      const statuses = document.querySelectorAll('.tu-st').length;
+      // 五步俱全、有原值→新值对比、回执至少列出三张表、状态五选一
+      return steps === 5 && cmp && receipt >= 3 && statuses === 5;
+    });
+  });
+
   await interaction('主题切换 → 令牌与图表同步换色', async () => {
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1500));

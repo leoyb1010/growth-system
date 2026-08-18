@@ -52,7 +52,8 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     cpsApi.getMetrics({ ...filters, page: pagination.page, pageSize: pagination.pageSize })
       .then(res => { if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
       .catch(err => {
-        if (err?.response?.status === 403) { setErrorState('forbidden'); }
+        // 同上：403 要从响应体的 code 判断，err.response 在这里永远是 undefined
+        if (Number(err?.code) === 403) { setErrorState('forbidden'); }
         else { setErrorState('error'); message.error('加载数据失败，请刷新重试'); }
       })
       .finally(() => setLoading(false));

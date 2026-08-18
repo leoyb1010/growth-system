@@ -32,7 +32,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
       const res = await reportAssetApi.list(reportId);
       setAssets(res.data?.data || []);
     } catch (e) {
-      message.error('加载配图失败：' + (e?.response?.data?.message || e.message));
+      message.error('加载配图失败：' + (e.message));
     } finally {
       setLoading(false);
     }
@@ -61,7 +61,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
       await load();
       onChanged && onChanged();
     } catch (e) {
-      message.error('上传失败：' + (e?.response?.data?.message || e.message));
+      message.error('上传失败：' + (e.message));
     } finally {
       setUploading(false);
     }

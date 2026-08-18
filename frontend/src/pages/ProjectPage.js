@@ -17,6 +17,7 @@ import ProjectKanban from '../components/ui/ProjectKanban';
 import ProjectList from '../components/ui/ProjectList';
 import ProjectFilterBar, { LENSES, matchLens } from '../components/ui/ProjectFilterBar';
 import AllProjectsModal from '../components/ui/AllProjectsModal';
+import TodayUpdateDrawer from '../components/ui/TodayUpdateDrawer';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -55,9 +56,6 @@ function ProjectPage() {
   // 每日更新
   const [todayUpdateVisible, setTodayUpdateVisible] = useState(false);
   const [todayUpdateItem, setTodayUpdateItem] = useState(null);
-  const [todayDailyInput, setTodayDailyInput] = useState('');
-  const [todaySyncMonthly, setTodaySyncMonthly] = useState(false);
-  const [todaySyncAchievement, setTodaySyncAchievement] = useState(false);
   // 更新日历
   const [updateLogs, setUpdateLogs] = useState([]);
   const [logModalVisible, setLogModalVisible] = useState(false);
@@ -157,7 +155,7 @@ function ProjectPage() {
       } else {
         fetchData();
       }
-    } catch (err) { message.error(err?.response?.data?.message || err?.message || '操作失败'); }
+    } catch (err) { message.error(err?.message || '操作失败'); }
   };
 
   const handleEdit = (record) => {
@@ -193,7 +191,7 @@ function ProjectPage() {
 
   const handleDelete = async (id) => {
     try { await api.delete(`/projects/${id}`); message.success('删除成功'); fetchData(); }
-    catch (err) { message.error(err?.response?.data?.message || err?.message || '删除失败'); }
+    catch (err) { message.error(err?.message || '删除失败'); }
   };
 
   // 弹层预览要拉最近更新；与详情抽屉复用同一个接口，避免两处取数口径不一致
@@ -295,7 +293,7 @@ function ProjectPage() {
       setEditingProgressId(null);
       fetchData();
     } catch (err) {
-      message.error(err?.response?.data?.message || err?.message || '更新失败');
+      message.error(err?.message || '更新失败');
     }
   };
 
@@ -310,41 +308,16 @@ function ProjectPage() {
       setQuickWeeklyProgress('');
       fetchData();
     } catch (err) {
-      message.error(err?.response?.data?.message || err?.message || '更新失败');
+      message.error(err?.message || '更新失败');
     }
   };
 
   // 打开"每日更新"
   const openTodayUpdate = (item) => {
     setTodayUpdateItem(item);
-    setTodayDailyInput('');
-    setTodaySyncMonthly(false);
-    setTodaySyncAchievement(false);
     setTodayUpdateVisible(true);
   };
 
-  // 提交"每日更新" — 追加模式，不覆盖
-  const handleTodayUpdate = async () => {
-    if (!todayUpdateItem || !todayDailyInput.trim()) return;
-    try {
-      // 后端 quickUpdate 会自动追加 [MM/DD] 前缀，前端只需传纯内容
-      await api.put(`/projects/${todayUpdateItem.id}/quick-update`, {
-        weekly_progress: todayDailyInput.trim(),
-        sync_to_monthly: todaySyncMonthly,
-        sync_to_achievement: todaySyncAchievement,
-        updated_at: todayUpdateItem.updated_at,
-      });
-      message.success('每日更新成功');
-      setTodayUpdateVisible(false);
-      setTodayUpdateItem(null);
-      setTodayDailyInput('');
-      setTodaySyncMonthly(false);
-      setTodaySyncAchievement(false);
-      fetchData();
-    } catch (err) {
-      message.error(err?.response?.data?.message || err?.message || '更新失败');
-    }
-  };
 
   // ===== 看板视图 — 按状态分组 =====
   const renderKanbanView = () => {
@@ -1029,120 +1002,13 @@ function ProjectPage() {
         </Form>
       </Modal>
 
-      {/* ===== 每日更新 Drawer ===== */}
-      <Drawer
-        title={todayUpdateItem ? `每日更新：${todayUpdateItem.name}` : '每日更新'}
+      {/* 今日更新抽屉（方案 §4.10 五步）：进度 → 状态 → 进展 → 风险 → 同步去向 */}
+      <TodayUpdateDrawer
         open={todayUpdateVisible}
-        onClose={() => { setTodayUpdateVisible(false); setTodayUpdateItem(null); setTodayDailyInput(''); setTodaySyncMonthly(false); setTodaySyncAchievement(false); }}
-        width={520}
-        extra={<Button type="primary" onClick={handleTodayUpdate} disabled={!todayDailyInput.trim()}>保存更新</Button>}
-      >
-        {todayUpdateItem && (
-          <div>
-            {/* 项目基本信息（只读） */}
-            <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <Tag color={getStatusStyle(todayUpdateItem.status).tag}>{todayUpdateItem.status}</Tag>
-              <Tag>{todayUpdateItem.Department?.name}</Tag>
-              <span className="subtle-text">{todayUpdateItem.owner_name}</span>
-              {todayUpdateItem.due_date && (
-                <span className="subtle-text" style={{ fontSize: 12 }}>截止 {todayUpdateItem.due_date}</span>
-              )}
-            </div>
-
-            {/* 进度（只读） */}
-            <div style={{ marginBottom: 16 }}>
-              <Progress percent={todayUpdateItem.progress_pct} strokeColor={getProgressColor(todayUpdateItem.progress_pct)} />
-            </div>
-
-            {/* 本周进展（只读） */}
-            {todayUpdateItem.weekly_progress && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--ink)' }}>本周进展</div>
-                <div style={{ background: 'var(--sunk)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--ink)', whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto' }}>
-                  {todayUpdateItem.weekly_progress}
-                </div>
-              </div>
-            )}
-
-            {/* 风险与问题（只读） */}
-            {todayUpdateItem.risk_desc && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--up)' }}>风险与问题</div>
-                <div style={{ background: 'var(--upWash)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--up)', whiteSpace: 'pre-wrap' }}>
-                  {todayUpdateItem.risk_desc}
-                </div>
-              </div>
-            )}
-
-            {/* 下周重点工作（只读） */}
-            {todayUpdateItem.next_week_focus && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--up)' }}>下周重点工作</div>
-                <div style={{ background: 'var(--upWash)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--upSoft)', whiteSpace: 'pre-wrap' }}>
-                  {todayUpdateItem.next_week_focus}
-                </div>
-              </div>
-            )}
-
-            {/* 下一步/待解决（只读） */}
-            {(todayUpdateItem.next_action || todayUpdateItem.block_reason) && (
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: 'var(--up)' }}>➡下一步/待解决</div>
-                <div style={{ background: 'var(--upWash)', padding: '10px 12px', borderRadius: 0, fontSize: 13, color: 'var(--upSoft)', whiteSpace: 'pre-wrap' }}>
-                  {todayUpdateItem.next_action || todayUpdateItem.block_reason}
-                </div>
-              </div>
-            )}
-
-            {/* 分隔线 */}
-            <div style={{ borderTop: '2px solid var(--line)', margin: '16px 0', paddingTop: 16 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10, color: 'var(--ink)' }}>
-                ➕ 每日更新
-                <span className="subtle-text" style={{ fontWeight: 400, fontSize: 12, marginLeft: 8 }}>追加模式，不会覆盖已有内容</span>
-              </div>
-              <Input.TextArea
-                rows={4}
-                value={todayDailyInput}
-                onChange={(e) => setTodayDailyInput(e.target.value)}
-                placeholder="输入今日进展，保存时自动追加 [日期] 前缀..."
-                autoFocus
-              />
-            </div>
-
-            {/* 同步选项 */}
-            <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <Checkbox
-                  checked={todaySyncMonthly}
-                  onChange={(e) => setTodaySyncMonthly(e.target.checked)}
-                />
-                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
-                <Tooltip title="开启后，本次进展内容将追加到该项目关联的月度任务「实际完成情况」中">
-                  <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
-                </Tooltip>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Checkbox
-                  checked={todaySyncAchievement}
-                  onChange={(e) => setTodaySyncAchievement(e.target.checked)}
-                />
-                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
-                <Tooltip title="开启后，本次进展内容将追加到该项目关联的季度成果「成果描述」中">
-                  <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
-                </Tooltip>
-              </div>
-            </div>
-
-            {/* 工作目标（只读参考） */}
-            {todayUpdateItem.goal && (
-              <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 12, fontSize: 12 }}>
-                <span style={{ fontWeight: 600, color: 'var(--ink)' }}>工作目标：</span>
-                <span style={{ color: 'var(--dim)' }}>{todayUpdateItem.goal}</span>
-              </div>
-            )}
-          </div>
-        )}
-      </Drawer>
+        item={todayUpdateItem}
+        onClose={() => { setTodayUpdateVisible(false); setTodayUpdateItem(null); }}
+        onSaved={fetchData}
+      />
 
       {/* 日期更新记录弹卡 */}
       <Modal

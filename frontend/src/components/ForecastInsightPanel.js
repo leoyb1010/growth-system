@@ -81,7 +81,8 @@ export function AiDiagnosisCard({ factors }) {
       if (res.code === 0) setData(res.data);
       else message.error(res.message || 'AI 诊断失败');
     } catch (err) {
-      message.error(err?.response?.status === 403 ? '当前账号无 AI 使用权限' : (err?.message || 'AI 诊断失败'));
+      // 拦截器 reject 的是响应体本身（{code,message}），不是 axios error，故读 err.code
+      message.error(Number(err?.code) === 403 ? '当前账号无 AI 使用权限' : (err?.message || 'AI 诊断失败'));
     }
     setLoading(false);
   };

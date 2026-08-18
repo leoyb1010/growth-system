@@ -112,7 +112,7 @@ function KpiPage() {
       annualForm.resetFields();
       fetchAnnualKpis();
     } catch (err) {
-      message.error(err?.response?.data?.message || err?.message || '年度指标创建失败');
+      message.error(err?.message || '年度指标创建失败');
     }
   };
 
@@ -122,7 +122,7 @@ function KpiPage() {
       if (editingRecord) { await api.put(`/kpis/${editingRecord.id}`, payload); message.success('更新成功'); }
       else { await api.post('/kpis', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
-    } catch (err) { message.error(err?.response?.data?.message || err?.message || '操作失败'); }
+    } catch (err) { message.error(err?.message || '操作失败'); }
   };
 
   const handleEdit = (record) => {
@@ -133,7 +133,7 @@ function KpiPage() {
 
   const handleDelete = async (id) => {
     try { await api.delete(`/kpis/${id}`); message.success('删除成功'); fetchData(); }
-    catch (err) { message.error(err?.response?.data?.message || err?.message || '删除失败'); }
+    catch (err) { message.error(err?.message || '删除失败'); }
   };
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
