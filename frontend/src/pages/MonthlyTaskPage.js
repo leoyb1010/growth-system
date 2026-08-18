@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Popconfirm, Empty } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Badge, Popconfirm, Empty } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, AppstoreOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
@@ -199,7 +200,7 @@ function MonthlyTaskPage() {
       )}
 
       {/* 详情抽屉 */}
-      <Drawer
+      <PanelModal
         title={detailRecord?.task || '工作详情'}
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
@@ -230,7 +231,7 @@ function MonthlyTaskPage() {
             </Descriptions>
           </div>
         )}
-      </Drawer>
+      </PanelModal>
 
       {/* 编辑弹窗 */}
       <Modal

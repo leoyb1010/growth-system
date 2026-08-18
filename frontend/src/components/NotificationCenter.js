@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button, Drawer, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
+import { Badge, Button, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
+import PanelModal from './ui/PanelModal';
 import { BellOutlined, SettingOutlined, CheckOutlined, MailOutlined } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
 
@@ -167,10 +168,9 @@ function NotificationCenter() {
         </Badge>
       </Tooltip>
 
-      <Drawer
+      <PanelModal
         title={<span><BellOutlined style={{ marginRight: 8 }} />通知中心{unread > 0 ? ` · ${unread} 条未读` : ''}</span>}
-        placement="right"
-        width={Math.min(420, typeof window !== 'undefined' ? window.innerWidth - 24 : 420)}
+        width={520}
         open={open}
         onClose={() => setOpen(false)}
         extra={
@@ -211,7 +211,7 @@ function NotificationCenter() {
             />
           )}
         </Spin>
-      </Drawer>
+      </PanelModal>
 
       <PreferenceModal open={prefOpen} onClose={() => setPrefOpen(false)} />
     </>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Drawer, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
@@ -348,7 +349,7 @@ function KpiPage() {
       )}
 
       {/* 详情抽屉 */}
-      <Drawer
+      <PanelModal
         title={detailRecord ? `${detailRecord.Department?.name} · ${detailRecord.indicator_name}` : '指标详情'}
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
@@ -391,7 +392,7 @@ function KpiPage() {
             </Descriptions>
           </div>
         )}
-      </Drawer>
+      </PanelModal>
 
       {/* 编辑弹窗 */}
       <Modal

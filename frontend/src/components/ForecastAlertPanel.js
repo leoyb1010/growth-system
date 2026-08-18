@@ -104,7 +104,7 @@ function RulesModal({ open, onClose, onChecked }) {
       <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false} />
 
       <Modal title={editRule?.id ? '编辑规则' : '新建规则'} open={editRule != null} onCancel={() => setEditRule(null)}
-        onOk={() => form.submit()} okText="保存" destroyOnClose>
+        onOk={() => form.submit()} okText="保存" destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
           <Space.Compact block>
             <Form.Item name="code" label="代码" rules={[{ required: true, message: '必填' }]} style={{ flex: 1, marginRight: 8 }}>

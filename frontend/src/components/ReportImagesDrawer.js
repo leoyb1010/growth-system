@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { Drawer, Select, Upload, Button, Image, Input, Switch, Popconfirm, Empty, Spin, message, Space, Tag } from 'antd';
+import { Select, Upload, Button, Image, Input, Switch, Popconfirm, Empty, Spin, message, Space, Tag } from 'antd';
+import PanelModal from './ui/PanelModal';
 import { PlusOutlined, DeleteOutlined, PictureOutlined } from '@ant-design/icons';
 import { reportAssetApi, fileToUploadPayload } from '../services/reportAssetService';
 
@@ -101,12 +102,12 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
   const apiBase = import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL || '';
 
   return (
-    <Drawer
+    <PanelModal
       title={<><PictureOutlined /> 周报配图</>}
       width={Math.min(720, typeof window !== 'undefined' ? window.innerWidth : 720)}
       open={open}
       onClose={onClose}
-      destroyOnClose
+      destroyOnHidden
     >
       <Space direction="vertical" style={{ width: '100%' }} size="middle">
         <div>
@@ -202,6 +203,6 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
           )}
         </Spin>
       </Space>
-    </Drawer>
+    </PanelModal>
   );
 }

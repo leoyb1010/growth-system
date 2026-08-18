@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Tag, Progress, Spin, Empty, Input, message, Badge, Drawer } from 'antd';
+import { Card, Row, Col, Button, Tag, Progress, Spin, Empty, Input, message, Badge } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, WarningOutlined, FormOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
@@ -126,38 +127,48 @@ function TodayPage() {
         今日项目更新表
         <span className="section-title-sub">未完成项目 {openProjects.length} 个 · 今日已更新 {updatedTodayIds.size} 个 · 超 3 天未更新 {staleProjects.length} 个</span>
       </div>
-      <div className="tp">
-        <div className="tp-head">
-          <span>项目</span><span>负责人</span><span>今日</span><span>距上次更新</span><span>状态 / 进度</span><span />
+      <div className="dl dl-today">
+        <div className="dl-head">
+          <span>项目 / 今日改了什么</span><span>负责人</span><span>状态</span><span>进度</span>
+          <span style={{ textAlign: 'right' }}>%</span><span style={{ textAlign: 'right' }}>距上次更新</span><span />
         </div>
-        {openProjects.length === 0 ? <div className="tp-none">没有进行中的项目</div> : openProjects.map((p) => {
+        {openProjects.length === 0 ? <div className="dl-empty">没有进行中的项目</div> : openProjects.map((p) => {
           const updatedToday = updatedTodayIds.has(p.id);
           const days = p.days_since_update ?? (p.updated_at ? dayjs().startOf('day').diff(dayjs(p.updated_at).startOf('day'), 'days') : null);
           const sl = days == null ? null : getStaleLevel(days);
           const change = changeByProject.get(p.id);
           return (
-            <div className={updatedToday ? 'tp-row tp-row-done' : days != null && days >= 3 ? 'tp-row tp-row-stale' : 'tp-row'} key={p.id}>
-              <span className="tp-name">
-                <b>{p.name}</b>
-                {change?.diffs?.length > 0 && (
-                  <em>{change.diffs.map((d) => d.longText ? `${d.label}已更新` : `${d.label} ${d.from}→${d.to}`).join(' · ')}</em>
-                )}
+            <div className="dl-row" key={p.id}>
+              <span className="dl-name" title={p.name}>
+                {/* 「今天已更新」做成名字前的一个红点，不再单占一列——那一列 12 行有 10 行是「—」 */}
+                {updatedToday ? <b className="dl-done-dot" title="今天已更新" /> : null}
+                {p.name}
               </span>
-              <span className="tp-owner">{p.owner_name || '—'}<em>{p.Department?.name || ''}</em></span>
-              <span className={updatedToday ? 'tp-mark tp-mark-yes' : 'tp-mark'}>{updatedToday ? '✓ 已更新' : '—'}</span>
-              <span className="tp-days" style={{ color: sl ? sl.color : 'var(--faint)' }}>
+              <span className="dl-owner" title={p.owner_name || ''}>{p.owner_name || '—'}</span>
+              <span className="dl-status">
+                <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}
+              </span>
+              <span className="dl-track" title={`进度 ${p.progress_pct ?? 0}%`}>
+                <i style={{ width: `${Math.max(0, Math.min(100, Number(p.progress_pct) || 0))}%`,
+                  background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />
+              </span>
+              <span className="dl-pct">{p.progress_pct ?? 0}%</span>
+              <span className="dl-days" style={{ color: sl ? sl.color : 'var(--faint)' }}>
                 {days == null ? '从未' : days === 0 ? '今天' : `${days} 天前`}
               </span>
-              <span className="tp-status">
-                <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}
-                <b>{p.progress_pct ?? 0}%</b>
-              </span>
-              <span className="tp-act">
+              <span className="dl-act">
                 {isAdmin && (
                   <button type="button" onClick={() => { setQuickEditItem(p); setQuickProgress(p.weekly_progress || ''); setQuickEditVisible(true); }}>
                     {updatedToday ? '再更新' : '更新'}
                   </button>
                 )}
+              </span>
+              {/* 副行：今天到底改了什么。没改过的行明说「今天还没更新」——
+                  这比整行刷成绿底有用得多：读的人要的是"该找谁补什么"，不是一屏色块。 */}
+              <span className={change?.diffs?.length ? 'dl-sub' : 'dl-sub dl-sub-none'}>
+                {change?.diffs?.length
+                  ? change.diffs.map((d) => d.longText ? `${d.label}已更新` : `${d.label} ${d.from}→${d.to}`).join(' · ')
+                  : (updatedToday ? '今天有更新记录' : '今天还没更新')}
               </span>
             </div>
           );
@@ -167,20 +178,20 @@ function TodayPage() {
       {todayDueProjects.length > 0 && (
         <>
           <div className="section-title">今日到期<span className="section-title-sub">来源于项目截止日期</span></div>
-          <div className="tp">
+          <div className="dl dl-today">
             {todayDueProjects.map((p) => (
-              <div className="tp-row tp-row-stale" key={p.id}>
-                <span className="tp-name"><b>{p.name}</b></span>
-                <span className="tp-owner">{p.owner_name || '—'}</span>
-                <span className="tp-mark" style={{ color: 'var(--down)' }}>今日到期</span>
-                <span /><span /><span />
+              <div className="dl-row" key={p.id}>
+                <span className="dl-name">{p.name}</span>
+                <span className="dl-owner">{p.owner_name || '—'}</span>
+                <span className="dl-mark" style={{ color: 'var(--down)' }}>今日到期</span>
+                <span /><span /><span /><span /><span />
               </div>
             ))}
           </div>
         </>
       )}
 
-      <Drawer
+      <PanelModal
         title={quickEditItem ? `快速更新：${quickEditItem.name}` : '快速更新'}
         open={quickEditVisible}
         onClose={() => { setQuickEditVisible(false); setQuickEditItem(null); setQuickProgress(''); }}
@@ -206,7 +217,7 @@ function TodayPage() {
             />
           </div>
         )}
-      </Drawer>
+      </PanelModal>
     </div>
   );
 }

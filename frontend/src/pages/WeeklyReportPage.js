@@ -42,13 +42,13 @@ const EditableCell = React.memo(function EditableCell({ editing, value, path, ro
 
 const fmtMoney = (value) => {
   const n = Number(value || 0);
-  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)}万`;
+  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)} 万元`;
   return n.toFixed(0);
 };
 
 const fmtCompact = (value) => {
   const n = Number(value || 0);
-  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)}万`;
+  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)} 万元`;
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
 
@@ -1458,7 +1458,7 @@ td.text-cell { white-space: pre-wrap; }
             />
             <div style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
               gap: 8,
             }}>
               {week_attention.map((p, idx) => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Drawer, Badge, Spin, Empty, Tooltip } from 'antd';
+import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Spin, Empty, Tooltip } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { WarningOutlined, FileTextOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined, ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, ThunderboltOutlined, RocketOutlined, CheckCircleOutlined, FlagOutlined, RobotOutlined, ProfileOutlined, StarOutlined, BarChartOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -190,7 +191,7 @@ function DashboardPage() {
       series: trend?.gmv, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_gmv_rate, timeProgress,
       tone: progressTokenName(data.kpi_cards?.total_gmv_rate),
-      hint: `目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万`,
+      hint: `目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
     },
     {
       key: 'profit', label: '部门利润',
@@ -199,7 +200,7 @@ function DashboardPage() {
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: progressTokenName(data.kpi_cards?.total_profit_rate),
-      hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万`,
+      hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
       // 用户反馈：「个点」看不懂。改成两根条直接对比（完成率 vs 时间进度），
@@ -245,7 +246,7 @@ function DashboardPage() {
       title: '部门利润', value: `${data.kpi_cards?.total_profit_rate || 0}%`, suffix: '完成率',
       hint: `目标 ${(data.kpi_cards?.total_profit_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_profit_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: data.kpi_cards?.total_profit_status || 'error',
-      icon: <DollarOutlined style={{ fontSize: 20, color: 'var(--down)' }} />,
+      icon: <DollarOutlined style={{ fontSize: 20, color: 'var(--graphite)' }} />,
     },
   ];
   // 次指标：重点业务指标（CPS / 学习会员 / 私域），替代原「各组指标」
@@ -275,31 +276,35 @@ function DashboardPage() {
       out.push({
         key: `dept-gmv-${d.dept_id}`, label: `${d.dept_name} GMV`,
         value: d.gmv_actual, unit: '万元', rate: d.gmv_rate, timeProgress,
-        tone: progressTokenName(d.gmv_rate), hint: `目标 ${fmt(d.gmv_target)} 万`,
+        tone: progressTokenName(d.gmv_rate), hint: `目标 ${fmt(d.gmv_target)} 万元`,
       });
     }
     if (d.profit_target > 0 || d.profit_actual > 0) {
       out.push({
         key: `dept-profit-${d.dept_id}`, label: `${d.dept_name}利润`,
         value: d.profit_actual, unit: '万元', rate: d.profit_rate, timeProgress,
-        tone: progressTokenName(d.profit_rate), hint: `目标 ${fmt(d.profit_target)} 万`,
+        tone: progressTokenName(d.profit_rate), hint: `目标 ${fmt(d.profit_target)} 万元`,
       });
     }
     return out;
   });
 
+  // 参考指标(学习会员)以前一律不给完成率，卡上只剩个孤零零的实际值。
+  // 有目标就算完成率，只在 hint 里标明「参考目标」——藏数字不等于说清口径。
   const secondaryBandItems = (data.kpi_cards?.business_cards || []).map((b) => {
-    const isRef = b.reference || b.rate == null;
     const unit = b.unit || '万元';
+    const hasRate = b.rate != null && Number(b.target) > 0;
     return {
       key: b.key || b.title,
       label: b.title,
       value: b.actual,
       unit,
-      rate: isRef ? null : b.rate,
+      rate: hasRate ? b.rate : null,
       timeProgress,
-      tone: isRef ? 'graphite' : progressTokenName(b.rate),
-      hint: isRef ? `参考口径 · 目标 ${fmt(b.target)} ${unit}` : `目标 ${fmt(b.target)} ${unit}`,
+      tone: hasRate ? progressTokenName(b.rate) : 'graphite',
+      hint: b.reference_note
+        ? `目标 ${fmt(b.target)} ${unit} · ${b.reference_note}`
+        : `目标 ${fmt(b.target)} ${unit}`,
     };
   });
 
@@ -442,8 +447,8 @@ function DashboardPage() {
             return [
               { title: '我负责的项目', value: myProjects.length, icon: <RocketOutlined style={{ fontSize: 20, color: 'var(--up)' }} />, color: 'var(--up)' },
               { title: '风险项目', value: riskCount, icon: <WarningOutlined style={{ fontSize: 20, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
-              { title: '即将到期', value: dueCount, icon: <ClockCircleOutlined style={{ fontSize: 20, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--down)' },
-              { title: '已完成', value: completedCount, icon: <CheckCircleOutlined style={{ fontSize: 20, color: 'var(--down)' }} />, color: 'var(--down)' },
+              { title: '即将到期', value: dueCount, icon: <ClockCircleOutlined style={{ fontSize: 20, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
+              { title: '已完成', value: completedCount, icon: <CheckCircleOutlined style={{ fontSize: 20, color: 'var(--up)' }} />, color: 'var(--up)' },
             ].map((card, idx) => (
               <Col xs={12} sm={12} xl={6} key={idx}>
                 <Card className="surface-card hover-lift" styles={{ body: { padding: 20 } }}>
@@ -523,7 +528,7 @@ function DashboardPage() {
                 {[
                   { label: '项目推进', icon: <RocketOutlined />, path: '/projects', color: 'var(--graphite)' },
                   { label: '月度任务', icon: <ProfileOutlined />, path: '/monthly-tasks', color: 'var(--graphite)' },
-                  { label: '季度成果', icon: <StarOutlined />, path: '/achievements', color: 'var(--down)' },
+                  { label: '季度成果', icon: <StarOutlined />, path: '/achievements', color: 'var(--graphite)' },
                   { label: '周报复盘', icon: <BarChartOutlined />, path: '/weekly-reports', color: 'var(--up)' },
                 ].map(item => (
                   <Card key={item.label} className="surface-card hover-lift" styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }} onClick={() => navigate(item.path)}>
@@ -537,7 +542,7 @@ function DashboardPage() {
         </Row>
 
         {/* 今日更新 Drawer（成员版） */}
-        <Drawer
+        <PanelModal
           title={<span><EditOutlined style={{ color: 'var(--up)', marginRight: 8 }} />快速更新 · {dayjs().format('M月D日')}</span>}
           open={todayDrawerVisible}
           onClose={() => setTodayDrawerVisible(false)}
@@ -599,7 +604,7 @@ function DashboardPage() {
               <div><strong>季度成果</strong>：录入和更新成果 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/achievements'); }}>前往 →</Button></div>
             </div>
           </div>
-        </Drawer>
+        </PanelModal>
       </div>
     );
   }
@@ -753,7 +758,7 @@ function DashboardPage() {
       </div>
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
-      <Drawer
+      <PanelModal
         title={<span><ClockCircleOutlined style={{ color: 'var(--up)', marginRight: 8 }} />今日更新 · {dayjs().format('M月D日 dddd')}</span>}
         open={todayDrawerVisible}
         onClose={() => setTodayDrawerVisible(false)}
@@ -848,7 +853,7 @@ function DashboardPage() {
             </div>
           </div>
         </div>
-      </Drawer>
+      </PanelModal>
 
     </div>
   );

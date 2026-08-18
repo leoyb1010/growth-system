@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Drawer, Typography, Divider, Tag, Button, Space, message, Modal, Alert } from 'antd';
+import { Typography, Divider, Tag, Button, Space, message, Modal, Alert } from 'antd';
+import PanelModal from '../ui/PanelModal';
 import { useNavigate } from 'react-router-dom';
 import { CloseOutlined, ReloadOutlined, CopyOutlined, DownOutlined, RightOutlined, ThunderboltOutlined, CheckCircleOutlined, ExclamationCircleOutlined, ArrowRightOutlined, RobotOutlined } from '@ant-design/icons';
 import AITabHeader from './AITabHeader';
@@ -221,18 +222,13 @@ export default function AIAssistantDrawer({
   };
 
   return (
-    <Drawer
+    <PanelModal
       title={null}
-      placement="right"
       onClose={onClose}
       open={open}
-      width={440}
+      width={560}
       closable={false}
-      styles={{
-        body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' },
-        header: { display: 'none' },
-        wrapper: {},
-      }}
+      className="ai-modal"
     >
       {/* 自定义 Header — 品牌感更强 */}
       <div style={{
@@ -574,6 +570,6 @@ export default function AIAssistantDrawer({
           }
         />
       )}
-    </Drawer>
+    </PanelModal>
   );
 }

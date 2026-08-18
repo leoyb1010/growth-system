@@ -194,7 +194,11 @@ async function getDashboard(req, res) {
         actual,
         unit: rows[0].unit || '万元',
         reference: cfg.reference,
-        rate: cfg.reference ? null : rate, // 参考指标不显示完成率(不背目标)
+        // 参考指标(学习会员)以前直接不给完成率，卡片上只剩一个孤零零的实际值，
+        // 用户问「为什么没有完成率」——有目标就该算。只是把它标成「参考目标」，
+        // 说明这不是承诺指标，而不是把数字藏起来。
+        rate: target > 0 ? rate : null,
+        reference_note: cfg.reference ? '参考目标，不作考核' : null,
         status: cfg.reference ? 'default' : getProgressColorKey(rate, activeTimeProgress),
       };
     }).filter(Boolean);

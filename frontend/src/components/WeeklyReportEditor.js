@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Drawer, Input, Button, Space, message, Collapse, Tag } from 'antd';
+import { Input, Button, Space, message, Collapse, Tag } from 'antd';
+import PanelModal from './ui/PanelModal';
 import { api } from '../hooks/useAuth';
 
 const { TextArea } = Input;
@@ -185,7 +186,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
   });
 
   return (
-    <Drawer
+    <PanelModal
       title="自定义周报内容"
       open={open}
       onClose={onClose}
@@ -202,7 +203,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
         指标数值由核心指标自动计算、不在此处修改；要改数值请到「核心指标」页改源数据。
       </div>
       <Collapse items={items} defaultActiveKey={['summary', 'works']} />
-    </Drawer>
+    </PanelModal>
   );
 }
 

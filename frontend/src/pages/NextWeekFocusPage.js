@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Drawer, Descriptions, Popconfirm } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Descriptions, Popconfirm } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
@@ -165,7 +166,7 @@ function NextWeekFocusPage() {
       </Row>
 
       {/* 详情抽屉 */}
-      <Drawer
+      <PanelModal
         title={detailRecord?.name || '工作详情'}
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
@@ -188,7 +189,7 @@ function NextWeekFocusPage() {
             <Descriptions.Item label="季度">{detailRecord.quarter}</Descriptions.Item>
           </Descriptions>
         )}
-      </Drawer>
+      </PanelModal>
 
       {/* 录入弹窗 */}
       <Modal

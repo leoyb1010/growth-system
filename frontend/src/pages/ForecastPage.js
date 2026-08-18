@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse, message } from 'antd';
+import FactorHelp from '../components/ui/FactorHelp';
 import { InfoCircleOutlined, ThunderboltOutlined, RiseOutlined, ApartmentOutlined, AimOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -40,7 +41,7 @@ const PRIMARY = ['GMV', '净利润'];
 
 const fmt = (v, unit) => {
   const n = Number(v || 0);
-  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
+  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)} 万元` : `${Math.round(n)}`;
   return unit ? `${s}${unit}` : s;
 };
 
@@ -216,6 +217,22 @@ function ForecastPage() {
   }, [isAdmin]);
 
   // growth=0 时传 null：让后端回退到"历史季度环比"基准；滑杆只在用户主动调整时才覆盖
+  // ── 影响因素的口径拆解（供问号与公式行使用）──────────────────────────
+  // 后端 basis 已经把历史环比与实际生效增速算好了，前端不再自己推一遍，
+  // 免得两处算法漂移（上一次预测比主控台乐观 6.6% 就是这么来的）。
+  const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
+  const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
+  const gmvBasis = data?.indicators?.find((i) => i.name === 'GMV')?.basis
+    || data?.indicators?.[0]?.basis || null;
+  const basisGrowth = gmvBasis?.hist_qoq_pct ?? null;
+  const appliedGrowth = (growth === 0 ? (basisGrowth ?? 0) : growth)
+    + SCENARIO_BIAS[scenario] + event;
+  const seasonSourceText = gmvBasis?.season_source === 'none' || !gmvBasis?.season_source
+    ? '历史季度不足，自动季节比未启用（按 1.00× 处理）'
+    : `自动季节比已启用（来源：${gmvBasis.season_source}）`;
+  const seasonAutoText = gmvBasis?.season_source && gmvBasis.season_source !== 'none'
+    ? '（另有自动季节比）' : '（自动季节比未启用）';
+
   const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
 
   // 中性基线：因素一动，每个数字旁都要能回答"较中性变了多少"，否则滑杆拨来拨去看不出差别
@@ -281,30 +298,61 @@ function ForecastPage() {
       <ForecastAlertBanner isAdmin={isAdmin} />
 
       <Card size="small" style={{ marginBottom: 16 }}
-        title={<span><ThunderboltOutlined style={{ color: COLORS.warning, marginRight: 6 }} />影响因素
+        title={<span><ThunderboltOutlined style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
           <Tooltip title="预测基准 = 本季度收官(实际流速与目标按时间进度加权) + 历史季度环比。下面的因素叠加在基准之上，实时重算。"><InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
         </span>}>
         <Row gutter={[20, 12]} align="middle">
           <Col xs={24} md={6}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>情景</div>
+            <div className="fc-flabel">情景
+              <FactorHelp title="情景"
+                formula="直接给「合计季度环比增速」加减 10 个百分点：乐观 +10、中性 0、保守 −10。它与下面的增速、事件是相加关系，不是相乘。"
+                idle="中性（+0）。"
+                range="乐观 / 中性 / 保守三档，粒度固定 ±10 个百分点；要更细的调整用旁边的增速滑杆。"
+                effect="全部指标、全部未来季度的预测值与达成概率，以及首页速览里的预测收官。" />
+            </div>
             <Segmented options={SCENARIOS} value={scenario} onChange={setScenario} block />
-            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>乐观/保守 = 增速 ±10%</div>
+            <div className="fc-fhint">乐观 / 保守 = 增速 ±10 个百分点</div>
           </Col>
           <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>季度环比增速：<b>{growth > 0 ? '+' : ''}{growth}%</b></div>
-            <Slider min={-50} max={100} step={5} value={growth} onChange={setGrowth} marks={{ '-50': '-50%', 0: '0', 100: '+100%' }} />
+            <div className="fc-flabel">季度环比增速：<b>{growth === 0 ? '未调整' : `${growth > 0 ? '+' : ''}${growth}%`}</b>
+              <FactorHelp title="季度环比增速"
+                formula="未来第 n 季 = 本季收官值 × (1 + 合计增速)ⁿ × 季节系数。这里设的值会「替换掉」系统自己算的历史环比。"
+                idle={`停在 0 = 未调整，此时用历史环比${basisGrowth != null ? `（当前 ${basisGrowth > 0 ? '+' : ''}${basisGrowth}%）` : ''}，而不是当成增速 0%。`}
+                range="−50% 到 +100%，步长 5%。负值表示预期逐季下滑。"
+                effect="越靠后的季度被放大得越厉害（指数），Q4 的敏感度远高于 Q3。" />
+            </div>
+            <Slider min={-50} max={100} step={5} value={growth} onChange={setGrowth} marks={{ '-50': '-50%', 0: '未调整', 100: '+100%' }} />
           </Col>
           <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>季节系数：<b>{(season / 100).toFixed(2)}×</b></div>
+            <div className="fc-flabel">季节系数：<b>{(season / 100).toFixed(2)}×</b>
+              <FactorHelp title="季节系数"
+                formula="乘在预测值上（不是加进增速）：预测 = … × 自动季节比 × 本系数。"
+                idle={`1.00×，即不额外调整。系统另有一道自动季节比：按去年同指标各季占比推算，需要至少 3 个已结季度；当前${seasonSourceText}。`}
+                range="0.50×–1.50×，步长 0.05。1.20× 表示比常规季节水平再高两成。"
+                effect="只影响未来季度的预测值，不改变已结季度的实际值，也不改变本季至今。" />
+            </div>
             <Slider min={50} max={150} step={5} value={season} onChange={setSeason} marks={{ 50: '0.5', 100: '1.0', 150: '1.5' }} />
           </Col>
           <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
-            <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>事件加成：<b>{event > 0 ? '+' : ''}{event}%</b>
-              <Tooltip title="已知的大促/政策/新渠道等一次性加成或拖累，叠加到未来季度。"><InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 4 }} /></Tooltip>
+            <div className="fc-flabel">事件加成：<b>{event > 0 ? '+' : ''}{event}%</b>
+              <FactorHelp title="事件加成"
+                formula="与情景、增速一起相加成「合计增速」，再按季数复利。"
+                idle="0%，即不考虑额外事件。"
+                range="−50% 到 +50%，步长 5%。已知的大促、政策变化、新渠道上线放正值；砍投放、渠道关停放负值。"
+                effect="和增速同一条路径，因此同样是越靠后的季度影响越大；如果这个事件只影响一个季度，用它会偏高，建议改用单指标增速覆盖。" />
             </div>
             <Slider min={-50} max={50} step={5} value={event} onChange={setEvent} marks={{ '-50': '-50%', 0: '0', 50: '+50%' }} />
           </Col>
         </Row>
+        {/* 把「这个增速到底是怎么来的」当场算给用户看，而不是让他们对着四个滑杆猜 */}
+        <div className="fc-formula">
+          <span>合计季度环比增速 =</span>
+          <b>{growth === 0 ? `历史环比 ${fmtPct(basisGrowth)}` : `手工增速 ${fmtPct(growth)}`}</b>
+          <i>+</i><b>情景 {fmtPct(SCENARIO_BIAS[scenario])}</b>
+          <i>+</i><b>事件 {fmtPct(event)}</b>
+          <i>=</i><b className="fc-formula-sum">{fmtPct(appliedGrowth)}</b>
+          <em>再乘季节系数 {(season / 100).toFixed(2)}×{seasonAutoText}</em>
+        </div>
       </Card>
 
       <Spin spinning={loading}>

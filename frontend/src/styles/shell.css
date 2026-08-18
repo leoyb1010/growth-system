@@ -197,10 +197,18 @@
   .app-main { padding: 12px 10px 28px; }
 }
 
-/* 系统开启「减弱动态效果」时全部停掉 */
+/* 系统开启「减弱动态效果」时全部停掉。
+   注意用 !important + 通配：动效令牌散落在各组件里，逐条列举一定会漏，
+   这里一刀切最可靠；0.01ms 而非 0 是为了让 transitionend / animationend 仍会触发。 */
 @media (prefers-reduced-motion: reduce) {
-  .ticker-track { animation: none; }
-  .heartbeat-ok { animation: none; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .ticker-track { animation: none !important; }
+  .heartbeat-ok { animation: none !important; }
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -450,9 +458,11 @@
 
 /* 次级指标带：项数不定（当前只有 CPS 与学习会员），按最小宽自适应排布，
    不强行摊成 6 等份——两项占满一整行会让数字之间空出大片无意义留白 */
-.metric-band-dense { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+/* auto-fit 而非 auto-fill：只有 4 张卡时 auto-fill 会保留空轨道，右边留一大片白。
+   auto-fit 让空轨道塌缩，卡片自动撑满整行。 */
+.metric-band-dense { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 @media (max-width: 1320px) {
-  .metric-band-dense { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .metric-band-dense { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
   .metric-band-dense .mb-cell:nth-child(3n + 1) { border-left: 1px solid var(--line); }
   .metric-band-dense .mb-cell:first-child { border-left: 0; }
   .metric-band-dense .mb-cell:nth-child(n + 4) { border-top: 0; }
@@ -646,36 +656,78 @@
    四季度分组柱 · 设计方案 §4.3
    ══════════════════════════════════════════════════════════════ */
 .qb { width: 100%; min-width: 0; }
-.qb-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.qb-col { min-width: 0; border-left: 1px solid var(--line); padding: 0 2px 8px; }
+/* 每季一格，但格子有上限：容器再宽柱子也不跟着变胖（旧版拉到 340px 宽像一堵墙）。
+   多出来的宽度变成格与格之间的留白，读起来是四组独立的季度，而不是一条连续色带。 */
+.qb-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 940px; margin: 0 auto;
+}
+.qb-col { min-width: 0; border-left: 1px solid var(--line); padding: 0 6px 0; }
 .qb-col:first-child { border-left: 0; }
 .qb-col-cur { background: var(--sel); }
-.qb-svg { width: 100%; height: 132px; display: block; }
 
-.qb-meta { padding: 6px 8px 0; border-top: 1px solid var(--line); }
-.qb-q { font-size: 12.5px; font-weight: 600; color: var(--dim); margin-bottom: 3px; }
+.qb-plot { position: relative; }
+/* 柱子定宽并居中：实际(实心)窄、预测(描边)宽，叠画时实际压在预测前面 */
+.qb-bar {
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+  transform-origin: bottom center; animation: qb-rise var(--t-slow) var(--ease) both;
+}
+@keyframes qb-rise { from { transform: translateX(-50%) scaleY(0); } to { transform: translateX(-50%) scaleY(1); } }
+.qb-bar-fc { width: 74px; background: var(--upWash); border: 1px solid var(--upSoft); z-index: 1; }
+.qb-bar-ac { width: 42px; background: var(--up); z-index: 3; }
+/* 柱顶数值：图里直接读数，不用回头对下面的表 */
+/* 数值不再挂在柱子上，而是按自己的数值定位（预测按 P75 上沿），z-index 压过误差棒 */
+.qb-val {
+  position: absolute; left: 50%; transform: translateX(-50%); margin-bottom: 4px;
+  font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink);
+  white-space: nowrap; z-index: 5; line-height: 1;
+}
+.qb-val-fc { color: var(--up); font-weight: 500; }
+.qb-val em { font-style: normal; font-size: 10.5px; margin-left: 3px; }
+/* 柱内标签：直接写「实际 / 预测」，省掉来回查图例 */
+.qb-tag {
+  position: absolute; left: 0; right: 0; bottom: 3px; text-align: center;
+  font-size: 10px; letter-spacing: .5px; color: var(--panel); pointer-events: none;
+}
+.qb-bar-fc > .qb-tag { color: var(--up); opacity: .75; }
+.qb-band { position: absolute; left: 50%; transform: translateX(-50%); width: 14px; z-index: 2; }
+.qb-band i, .qb-band u { position: absolute; left: 0; right: 0; height: 1.5px; background: var(--upSoft); }
+.qb-band i { top: 0; } .qb-band u { bottom: 0; }
+.qb-band::before {
+  content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1.5px;
+  transform: translateX(-50%); background: var(--upSoft);
+}
+.qb-target {
+  position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--graphite); z-index: 4;
+}
+.qb-target span {
+  position: absolute; right: 0; bottom: 2px; font-size: 10px; color: var(--dim);
+  background: var(--panel); padding: 0 3px; white-space: nowrap;
+}
+.qb-col-cur .qb-target span { background: var(--sel); }
+.qb-foot {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 7px 2px 8px; margin-top: 4px; border-top: 1px solid var(--line);
+}
+.qb-q { font-size: 12.5px; font-weight: 600; color: var(--dim); }
 .qb-q-cur { color: var(--up); }
-.qb-line {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-  font-size: 11.5px; color: var(--faint); line-height: 1.75; white-space: nowrap;
-}
-.qb-line b {
-  font-family: var(--font-mono); font-weight: 500; color: var(--ink);
-  overflow: hidden; text-overflow: ellipsis;
-}
-
+.qb-judge { font-size: 11px; color: var(--down); }
+.qb-judge-hit { color: var(--up); }
 .qb-legend {
-  display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px;
-  font-size: 11.5px; color: var(--dim); white-space: nowrap;
+  display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 2px 0;
+  font-size: 11px; color: var(--dim);
 }
 .qb-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
 .qb-k-actual   { background: var(--up); }
 .qb-k-forecast { background: var(--upWash); border: 1px solid var(--upSoft); }
 .qb-k-target   { height: 0 !important; border-top: 2px dashed var(--graphite); vertical-align: 3px !important; }
 .qb-k-band     { width: 2px !important; height: 12px !important; background: var(--upSoft); vertical-align: -2px !important; }
-.qb-unit { color: var(--faint); }
+.qb-unit { color: var(--faint); margin-left: auto; }
+@media (max-width: 1200px) {
+  .qb-bar-fc { width: 58px; } .qb-bar-ac { width: 32px; }
+  .qb-target span { font-size: 9.5px; }
+}
 
-/* 口径行：图下必须写清全年目标构成与缺口（方案 §4.3） */
 .qb-basis {
   margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line);
   font-size: 12px; color: var(--dim); line-height: 1.8;
@@ -761,52 +813,6 @@
 .pfb-all:hover { border-color: var(--up); color: var(--up); }
 
 /* ── 列表 ───────────────────────────────── */
-.pl { background: var(--panel); border: 1px solid var(--line); }
-.pl-empty {
-  background: var(--panel); border: 1px solid var(--line);
-  padding: 30px 14px; text-align: center; font-size: 13px; color: var(--faint);
-}
-.pl-head, .pl-row {
-  display: grid;
-  /* 名称列必须给最小宽，否则 1fr 被压到 0、中文竖排（方案 §5-1） */
-  grid-template-columns: 34px minmax(150px, 2.2fr) 84px minmax(104px, 1fr) 78px 68px 84px;
-  align-items: center; gap: 10px; padding: 0 12px;
-}
-.pl-head {
-  height: 32px; font-size: 11.5px; color: var(--faint);
-  border-bottom: 1px solid var(--line); white-space: nowrap;
-}
-.pl-row {
-  position: relative; height: 38px; cursor: pointer;
-  border-top: 1px solid var(--line);
-}
-.pl-row:first-of-type { border-top: 0; }
-.pl-row:hover { background: var(--hover); }
-.pl-row-risk { background: var(--downWash); }
-.pl-row-on { background: var(--sel); }
-.pl-row-on::before {
-  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--up);
-}
-.pl-idx { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); }
-.pl-name {
-  font-size: 13px; color: var(--ink); min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.pl-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
-.pl-status i { width: 7px; height: 7px; flex: 0 0 7px; display: block; }
-.pl-prog { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.pl-prog-track { flex: 1 1 auto; min-width: 0; height: 4px; background: var(--sunk); display: block; }
-.pl-prog-track i { display: block; height: 100%; }
-.pl-prog b { font-family: var(--font-mono); font-size: 11.5px; font-weight: 400; color: var(--dim); flex: 0 0 auto; }
-.pl-owner { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-due { font-family: var(--font-mono); font-size: 11.5px; text-align: right; white-space: nowrap; }
-.pl-act { text-align: right; }
-.pl-act button {
-  height: 22px; padding: 0 8px; font-size: 11.5px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-family: inherit;
-}
-.pl-act button:hover { border-color: var(--up); color: var(--up); }
-
 @media (max-width: 1000px) {
   .pl-head, .pl-row { grid-template-columns: 28px minmax(120px, 2fr) 72px minmax(80px, 1fr) 60px; }
   .pl-due, .pl-act { display: none; }   /* 窄屏做减法，不缩字号硬塞 */
@@ -944,7 +950,7 @@
 /* ══════════════════════════════════════════════════════════════
    今日更新抽屉 · 设计方案 §4.10
    ══════════════════════════════════════════════════════════════ */
-.tu-step { padding: 14px 0; border-top: 1px solid var(--line); }
+.tu-step { padding: 12px 0; border-top: 1px solid var(--line); }
 .tu-step:first-child { border-top: 0; padding-top: 2px; }
 .tu-step-h {
   display: flex; align-items: center; gap: 8px;
@@ -1484,3 +1490,177 @@
 .ant-empty-image { height: 28px; opacity: .6; }
 .ant-empty-description { font-size: 12.5px; color: var(--faint); }
 .kt-unit { font-style: normal; font-size: 10.5px; color: var(--faint); margin-left: 5px; }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   统一列表语法 .dl（data-list）
+   ─────────────────────────────────────────────────────────────────────
+   为什么重做：旧的 .pl / .tp 把「名称」列设成最大的 fr（2.2fr），
+   而项目名普遍只有 5-8 个字 —— 多出来的宽度全部变成名称格内部的死白，
+   屏幕越宽越难看。新语法有两条硬规则：
+     1) 名称列封顶（1.35fr），把多余宽度让给「进度条」这种越长越有用的图形；
+     2) 每行永远带一条副行，放真实内容（最新进展）。没有进展的行会明说
+        「尚无进展」—— 空白变成了可行动的信号，而不是排版事故。
+   密度：单行 44px / 带副行 58px；列间距 14px；数字一律等宽右对齐。
+   ═══════════════════════════════════════════════════════════════════════ */
+.dl { background: var(--panel); border: 1px solid var(--line); }
+.dl-head, .dl-row {
+  display: grid;
+  grid-template-columns:
+    var(--dl-lead, 30px)          /* 序号 */
+    minmax(190px, 1.35fr)         /* 名称（封顶，不再吃掉全部余量）*/
+    var(--dl-owner, 96px)         /* 负责人 */
+    var(--dl-status, 86px)        /* 状态 */
+    minmax(140px, 2.4fr)          /* 进度条：余量给它 */
+    46px                          /* 百分比 */
+    var(--dl-due, 88px)           /* 到期 */
+    var(--dl-act, 80px);          /* 操作 */
+  column-gap: 14px; align-items: center; padding: 0 14px;
+}
+.dl-head {
+  height: 34px; font-size: 11.5px; color: var(--faint);
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.dl-row {
+  position: relative; min-height: 58px; padding-top: 9px; padding-bottom: 9px;
+  grid-template-rows: auto auto; row-gap: 3px;
+  border-top: 1px solid var(--line); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.dl-row:first-of-type { border-top: 0; }
+.dl-row:hover { background: var(--hover); }
+.dl-row:focus-visible { outline: 2px solid var(--up); outline-offset: -2px; }
+.dl-row-on { background: var(--sel); }
+.dl-row-on::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--up);
+  transform: scaleY(0); transform-origin: center;
+  animation: dl-mark var(--t-fast) var(--ease) forwards;
+}
+@keyframes dl-mark { to { transform: scaleY(1); } }
+
+.dl-idx { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); }
+.dl-name { min-width: 0; font-size: 13.5px; color: var(--ink); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 副行：横跨名称→到期，装最新进展。列表的横向空间在这里被真正用掉 */
+.dl-sub {
+  grid-column: 2 / -2; grid-row: 2; min-width: 0;
+  font-size: 11.5px; color: var(--dim); line-height: 1.45;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dl-sub-none { color: var(--faint); }
+.dl-sub em { font-style: normal; color: var(--faint); }
+.dl-sub em::before { content: '·'; margin: 0 6px; color: var(--line); }
+
+.dl-owner { min-width: 0; font-size: 12.5px; color: var(--dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.dl-status i { width: 7px; height: 7px; flex: 0 0 7px; display: block; }
+.dl-track { height: 5px; background: var(--sunk); display: block; min-width: 0; overflow: hidden; }
+.dl-track i { display: block; height: 100%; transform-origin: left center;
+  animation: dl-grow var(--t-slow) var(--ease) both; }
+@keyframes dl-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.dl-pct { font-family: var(--font-mono); font-size: 12px; color: var(--ink); text-align: right; }
+.dl-pct-warn { color: var(--downSoft); cursor: help; }
+.dl-due { font-family: var(--font-mono); font-size: 12px; text-align: right; white-space: nowrap; color: var(--dim); }
+.dl-due-over { color: var(--down); }
+.dl-act { text-align: right; }
+.dl-act button {
+  height: 24px; padding: 0 9px; font-size: 11.5px; cursor: pointer; font-family: inherit;
+  border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.dl-act button:hover { border-color: var(--up); color: var(--up); }
+.dl-empty {
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 30px 14px; text-align: center; font-size: 13px; color: var(--faint);
+}
+/* 窄屏：先收起副行与序号，再收负责人 —— 保证进度条与到期日永远还在 */
+@media (max-width: 1280px) {
+  .dl-head, .dl-row { --dl-lead: 24px; --dl-owner: 82px; column-gap: 10px; }
+}
+@media (max-width: 1080px) {
+  .dl-head, .dl-row { grid-template-columns: minmax(150px, 1.3fr) 82px minmax(110px, 2fr) 44px 78px 76px; }
+  .dl-idx, .dl-status { display: none; }
+  .dl-sub { grid-column: 1 / -2; }
+}
+.dl-row-risk { background: var(--downWash); }
+/* 进度条上的时间进度刻度：石墨竖线 = 「今天该走到这儿」。与子弹图同一套语言。 */
+.dl-track { position: relative; }
+.dl-track u { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--graphite); opacity: .55; }
+
+/* 今日更新表：同一套 .dl 语法，只改列定义（没有序号与进度条这两列）。
+   刻意不再给整行刷 upWash/downWash —— 12 行全是「超 3 天未更新」时，
+   整屏会变成一片绿，既刺眼又没有区分度。信号收敛到「距上次更新」那一格。 */
+.dl-today .dl-head, .dl-today .dl-row {
+  grid-template-columns:
+    minmax(190px, 1.35fr)  /* 项目 + 今日改了什么 */
+    96px                   /* 负责人 */
+    86px                   /* 状态 */
+    minmax(140px, 2.4fr)   /* 进度条：与重点工作同一列宽比例 */
+    46px                   /* % */
+    88px                   /* 距上次更新 */
+    76px;                  /* 操作 */
+}
+.dl-today .dl-sub { grid-column: 1 / -2; }
+.dl-mark { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.dl-mark-yes { color: var(--up); font-weight: 600; }
+.dl-days { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+@media (max-width: 1080px) {
+  .dl-today .dl-head, .dl-today .dl-row {
+    grid-template-columns: minmax(150px, 1.3fr) 82px minmax(110px, 2fr) 44px 84px 72px;
+  }
+  .dl-today .dl-status { display: none; }
+}
+
+/* 「今天已更新」标记：名字前一个 5px 红点，比单开一列省 96px 且不会整列是「—」 */
+.dl-done-dot { display: inline-block; width: 5px; height: 5px; background: var(--up);
+  margin-right: 7px; vertical-align: 2px; }
+/* 柱子的生长区：顶部让出 TOP_ROOM 给柱顶数值，百分比高度按这块算 */
+.qb-area { position: absolute; left: 0; right: 0; bottom: 0; }
+
+/* ───────────── 统一弹出层 PanelModal ─────────────
+   要点：高度随内容，只有真的超高才滚动（78vh 封顶）；
+   从点击处放大出来 —— transform-origin 由组件按指针位置设到 .ant-modal-content 上。 */
+.panel-modal .ant-modal-content { padding: 0; }
+.panel-modal .ant-modal-header { margin: 0; padding: 14px 18px 12px; border-bottom: 1px solid var(--line); }
+.panel-modal .ant-modal-body { padding: 0; }
+.pm-head { padding-right: 24px; }
+.pm-title { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.35; }
+.pm-sub { margin-top: 3px; font-size: 12px; color: var(--dim); font-weight: 400; }
+.pm-body { padding: 16px 18px 18px; max-height: 78vh; overflow-y: auto; }
+.pm-foot {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 18px; border-top: 1px solid var(--line); background: var(--panel);
+}
+.pm-foot .pm-foot-note { flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: var(--faint); line-height: 1.5; text-align: left; }
+.pm-foot .pm-foot-note b { font-family: var(--font-mono); font-weight: 400; color: var(--dim); }
+/* 冲突提示占满整行，排在按钮之上 */
+.pm-foot .tu-conflict { flex: 1 0 100%; margin: 0 0 4px; order: -1; }
+/* 从按钮处生长：缩放 + 淡入，200ms 收工，不做位移弹跳 */
+.panel-modal .ant-modal-content { animation: pm-in var(--t-base) var(--ease) both; }
+@keyframes pm-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+/* AI 助手弹层：内部自带头/输入区，去掉 PanelModal 的内边距，给固定高度好承载对话流 */
+.ai-modal .pm-body { padding: 0; max-height: none; height: min(72vh, 640px); display: flex; flex-direction: column; }
+.ai-modal .ant-modal-header { display: none; }
+
+/* ───────────── 影响因素口径说明 ───────────── */
+.fc-flabel { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); margin-bottom: 6px; }
+.fc-flabel b { color: var(--ink); font-weight: 600; }
+.fc-fhint { font-size: 11px; color: var(--faint); margin-top: 4px; }
+.fh-icon { color: var(--faint); cursor: help; font-size: 12px; }
+.fh-icon:hover, .fh-icon:focus-visible { color: var(--up); }
+.fh { max-width: 340px; font-size: 12px; color: var(--dim); line-height: 1.65; }
+.fh-sec { margin-top: 9px; }
+.fh-sec:first-child { margin-top: 0; }
+.fh-sec > b { display: block; font-size: 11px; color: var(--faint); font-weight: 600; margin-bottom: 2px; }
+.fh-formula { color: var(--ink); }
+.fh-pop .ant-popover-inner { border: 1px solid var(--line); }
+/* 公式行：把「合计增速怎么来的」当场拆开，省得对着四个滑杆猜 */
+.fc-formula {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  margin-top: 14px; padding: 9px 12px; background: var(--sunk);
+  font-size: 12px; color: var(--dim);
+}
+.fc-formula b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.fc-formula i { font-style: normal; color: var(--faint); }
+.fc-formula-sum { color: var(--up) !important; font-weight: 600 !important; }
+.fc-formula em { font-style: normal; color: var(--faint); margin-left: auto; }

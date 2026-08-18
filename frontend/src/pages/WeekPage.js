@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Tag, Progress, Tooltip, Spin, Empty, Input, message, Drawer, Checkbox, Collapse } from 'antd';
+import { Card, Row, Col, Button, Tag, Progress, Tooltip, Spin, Empty, Input, message, Checkbox, Collapse } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { EditOutlined, QuestionCircleOutlined, RobotOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
@@ -293,7 +294,7 @@ function WeekPage() {
         />
       </div>
 
-      <Drawer
+      <PanelModal
         title={quickEditItem ? `每日更新：${quickEditItem.name}` : '每日更新'}
         open={quickEditVisible}
         onClose={() => { setQuickEditVisible(false); setQuickEditItem(null); setQuickProgress(''); }}
@@ -326,7 +327,7 @@ function WeekPage() {
             </div>
           </div>
         )}
-      </Drawer>
+      </PanelModal>
     </div>
   );
 }

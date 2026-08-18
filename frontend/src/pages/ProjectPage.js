@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, QuestionCircleOutlined , FormOutlined} from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
@@ -415,7 +416,7 @@ function ProjectPage() {
       />
 
       {/* 详情抽屉 */}
-      <Drawer
+      <PanelModal
         title={detailRecord?.name || '项目详情'}
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
@@ -565,7 +566,7 @@ function ProjectPage() {
             ]}
           />
         )}
-      </Drawer>
+      </PanelModal>
 
       <Modal
         title="项目 AI 诊断"

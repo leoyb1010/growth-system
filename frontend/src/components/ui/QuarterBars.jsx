@@ -1,21 +1,22 @@
 import React from 'react';
 
 /**
- * 四季度分组柱（设计方案 §4.3 主图）
+ * 四季度分组柱
  * ------------------------------------------------------------------
- * 为什么不用折线：折线会把「季度目标」连成一条曲线，但季度目标之间并没有连续性，
- * 连起来会读出根本不存在的"目标在上升/下降"的趋势；而实际与预测同处一条折线上时，
- * 已结季度与未来季度的可信度差异也被抹平了。
+ * 2026-08-18 重画。上一版的三个毛病（用户批注）：
+ *   1) 柱子横向拉满 —— SVG 用了 preserveAspectRatio="none"，1680px 下每根柱子
+ *      被拉到 340px 宽、132px 高，成了一堵墙；
+ *   2) 图里没有数字，要看下面的表再回头对柱子，等于靠比大小猜；
+ *   3) 四种色块只能去底部图例里查，读一次图要来回三趟。
  *
- * 每季一格：
- *   · 已结季度：实际实心柱（--ink）
- *   · 当前季：实际实心柱（至今）+ 收官预测描边柱，两者叠画在同一格，一眼看出还差多少
- *   · 未来季：预测描边柱（--upWash 填充 + --upSoft 边框）+ 柱内 P25–P75 分位带
- *   · 目标：每季一条独立虚线刻度，不连线
- * 当前季整格底色 --sel、季名 --up。
+ * 现在：柱子定宽（不随容器变胖），数值直接标在柱顶，目标线自带「目标 X」标签，
+ * 实际/预测在柱子旁边直接写字，不再依赖图例。
+ * 改用 div + CSS 而不是 SVG：文字不会被 viewBox 缩放糊掉，配色直接吃设计令牌。
+ *
+ * 保留的判断：不用折线。季度目标之间没有连续性，连成线会读出并不存在的趋势。
  */
-const H = 132;           // 绘图区高度
-const PAD_TOP = 10;
+const H = 176;            // 整格高度(px)
+const TOP_ROOM = 26;      // 顶部留给柱顶数值的空间；柱子只在下方 H-TOP_ROOM 里生长
 
 const fmtNum = (v) => (v == null ? '—'
   : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
@@ -24,9 +25,8 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
   if (!items.length) return null;
 
   const vals = items.flatMap((p) => [p.value, p.target, p.p75, p.p25]).filter((v) => v != null);
-  const max = Math.max(1, ...vals) * 1.12;
-  const y = (v) => PAD_TOP + (1 - (Number(v) || 0) / max) * (H - PAD_TOP);
-  const h = (v) => Math.max(0, H - y(v));
+  const max = Math.max(1, ...vals) * 1.1;
+  const pct = (v) => `${Math.max(0, Math.min(100, ((Number(v) || 0) / max) * 100))}%`;
 
   return (
     <div className="qb">
@@ -34,74 +34,81 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
         {items.map((p) => {
           const isCur = !!p.is_current;
           const isDone = !!p.is_actual;
-          // 当前季：实际是「至今」，预测是收官；两者同格叠画
           const actual = isDone ? p.value : (isCur ? currentActual : null);
           const forecast = isDone ? null : p.value;
+          // 因素调整后与中性基线的差
+          const bq = Array.isArray(baseItems) ? baseItems.find((x) => x.quarter === p.quarter) : null;
+          const delta = (!isDone && bq && bq.value != null) ? p.value - bq.value : null;
+          // 已结季用实际判；进行中/未来季只能用预测判，标签必须写明「预测」，
+          // 否则 Q3 至今 1,451 / 目标 2,216 却挂着「达标」，读的人会以为已经拿到了。
+          const judgeVal = isDone ? p.value : forecast;
+          const hitTarget = p.target > 0 && judgeVal != null && judgeVal >= p.target;
+          const judgeText = p.target > 0 && judgeVal != null
+            ? `${isDone ? '' : '预测'}${hitTarget ? '达标' : '未达标'}` : null;
 
           return (
             <div className={isCur ? 'qb-col qb-col-cur' : 'qb-col'} key={p.quarter}>
-              <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="qb-svg"
-                role="img" aria-label={`${p.quarter} ${isDone ? '实际' : '预测'} ${fmtNum(p.value)} ${unit}`}>
-                {/* 预测描边柱在后，实际实心柱在前，宽度错开以免完全遮挡 */}
-                {forecast != null && (
-                  <rect x="16" y={y(forecast)} width="68" height={h(forecast)}
-                    fill="var(--upWash)" stroke="var(--upSoft)" strokeWidth="1"
-                    vectorEffect="non-scaling-stroke" />
+              <div className="qb-plot" style={{ height: H }}>
+                {/* 柱子画在 .qb-area 里而不是直接挂 .qb-plot：绝对定位元素的百分比高度
+                    是按「包含块的 padding box」算的，直接给 .qb-plot 加 padding-top
+                    并不会把柱子压下来，最高的柱子仍会把数值顶出画布。 */}
+                <div className="qb-area" style={{ top: TOP_ROOM }}>
+                {/* 目标：本季独立虚线刻度，不与相邻季连线；标签直接挂在线上 */}
+                {p.target > 0 && (
+                  <div className="qb-target" style={{ bottom: pct(p.target) }}>
+                    <span>目标 {fmtNum(p.target)}</span>
+                  </div>
                 )}
-                {/* P25–P75 用误差棒而不是色块：色块会把预测柱整个包住，
-                    读起来像"柱子就是这个颜色"，看不出那是区间。 */}
+                {/* 预测：描边柱 + 柱顶数值 */}
+                {forecast != null && (
+                  <div className="qb-bar qb-bar-fc" style={{ height: pct(forecast) }}>
+                    <span className="qb-tag">预测</span>
+                  </div>
+                )}
+                {/* 预测数值单独定位在 max(P50, P75) 之上：误差棒的上沿比柱顶高，
+                    挂在柱顶会被竖线穿过去（上一版就是这个毛病）。 */}
+                {forecast != null && (
+                  <b className="qb-val qb-val-fc" style={{ bottom: pct(Math.max(forecast, p.p75 ?? 0)) }}>
+                    {fmtNum(forecast)}
+                    {delta != null && Math.abs(delta) >= 0.5 && (
+                      <em style={{ color: delta > 0 ? 'var(--up)' : 'var(--down)' }}>
+                        {delta > 0 ? '+' : ''}{fmtNum(delta)}
+                      </em>
+                    )}
+                  </b>
+                )}
+                {/* P25–P75 用误差棒：色块会把预测柱整个包住，读起来像柱子本身的颜色 */}
                 {p.p25 != null && p.p75 != null && (
-                  <g stroke="var(--upSoft)" strokeWidth="1.5" vectorEffect="non-scaling-stroke">
-                    <line x1="50" y1={y(p.p75)} x2="50" y2={y(p.p25)} />
-                    <line x1="38" y1={y(p.p75)} x2="62" y2={y(p.p75)} />
-                    <line x1="38" y1={y(p.p25)} x2="62" y2={y(p.p25)} />
-                  </g>
+                  <div className="qb-band" style={{ bottom: pct(p.p25), height: `calc(${pct(p.p75)} - ${pct(p.p25)})` }}>
+                    <i /><u />
+                  </div>
+                )}
+                {/* 实际：实心柱 + 柱顶数值 */}
+                {actual != null && (
+                  <div className="qb-bar qb-bar-ac" style={{ height: pct(actual) }}>
+                    <span className="qb-tag">{isCur ? '至今' : '实际'}</span>
+                  </div>
                 )}
                 {actual != null && (
-                  <rect x="30" y={y(actual)} width="40" height={h(actual)} fill="var(--up)" />
+                  <b className="qb-val" style={{ bottom: pct(actual) }}>{fmtNum(actual)}</b>
                 )}
-                {/* 目标：本季独立虚线刻度，不与相邻季连线 */}
-                {p.target > 0 && (
-                  <line x1="8" y1={y(p.target)} x2="92" y2={y(p.target)}
-                    stroke="var(--graphite)" strokeWidth="1.5" strokeDasharray="5 4"
-                    vectorEffect="non-scaling-stroke" />
+                </div>
+              </div>
+              <div className="qb-foot">
+                <span className={isCur ? 'qb-q qb-q-cur' : 'qb-q'}>{p.quarter}</span>
+                {judgeText && (
+                  <span className={hitTarget ? 'qb-judge qb-judge-hit' : 'qb-judge'}>{judgeText}</span>
                 )}
-              </svg>
-
-              <div className="qb-meta">
-                <div className={isCur ? 'qb-q qb-q-cur' : 'qb-q'}>{p.quarter}</div>
-                <div className="qb-line">
-                  <span>实际</span>
-                  <b>{actual == null ? '—' : fmtNum(actual)}{isCur && actual != null ? ' 至今' : ''}</b>
-                </div>
-                <div className="qb-line">
-                  <span>预测</span>
-                  <b>{isDone ? '—' : fmtNum(p.value)}
-                    {(() => {
-                      // 因素调整后：与中性基线的差
-                      const bq = Array.isArray(baseItems) ? baseItems.find((x) => x.quarter === p.quarter) : null;
-                      if (isDone || !bq || bq.value == null) return null;
-                      const d = p.value - bq.value;
-                      if (Math.abs(d) < 0.5) return null;
-                      return <em style={{ color: d > 0 ? 'var(--up)' : 'var(--down)' }}> {d > 0 ? '+' : ''}{fmtNum(d)}</em>;
-                    })()}
-                  </b>
-                </div>
-                <div className="qb-line">
-                  <span>目标</span>
-                  <b>{p.target > 0 ? fmtNum(p.target) : '—'}</b>
-                </div>
               </div>
             </div>
           );
         })}
       </div>
-
       <div className="qb-legend">
-        <span><i className="qb-k-actual" />实际</span>
-        <span><i className="qb-k-forecast" />预测</span>
-        <span><i className="qb-k-band" />P25–P75 区间</span>
-        <span><i className="qb-k-target" />季度目标</span>
+        <span><i className="qb-k-actual" />实心＝实际</span>
+        <span><i className="qb-k-forecast" />描边＝预测</span>
+        <span><i className="qb-k-band" />竖线＝P25–P75 区间</span>
+        <span><i className="qb-k-target" />虚线＝季度目标</span>
         <span className="qb-unit">单位：{unit} / 季</span>
       </div>
     </div>

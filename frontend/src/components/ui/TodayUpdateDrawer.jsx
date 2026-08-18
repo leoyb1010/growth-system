@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Drawer, Input, Slider, message } from 'antd';
+import { Input, Slider, message } from 'antd';
+import PanelModal from './PanelModal';
 import { api } from '../../hooks/useAuth';
 import { STATUS_COLORS } from '../../utils/constants';
 
 /**
- * 今日更新抽屉（设计方案 §4.10）
+ * 今日更新弹层（设计方案 §4.10；2026-08-18 由右侧抽屉改为按钮处弹出）
  * ------------------------------------------------------------------
  * 五步：进度 → 状态 → 本周进展 → 风险与问题 → 同步去向。
  * 底部固定保存回执，写清这一次保存会落到哪几张表、会出现在哪里；
@@ -108,31 +109,30 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
   const st = STATUS_COLORS[status] || {};
 
   return (
-    <Drawer
+    <PanelModal
       title={`今日更新 · ${item.name}`}
+      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}`}
       open={open}
       onClose={onClose}
-      width={520}
+      width={560}
       footer={
-        <div className="tu-foot">
+        <div className="pm-foot">
           {conflict && (
             <div className="tu-conflict">
               这条记录在你编辑期间被其他人改过（updated_at 已变）。
               直接保存会覆盖对方的修改，请先刷新页面拿到最新版本再改一次。
             </div>
           )}
-          <div className="tu-receipt">
-            <b>保存后写入</b>
-            <ul>{receipt.map((t) => <li key={t}>{t}</li>)}</ul>
-            <span>并出现在主控台「今日变更」与本周管理的变更时间轴中</span>
+          {/* 回执压成一行：弹层里它是脚注不是主体，原来的竖排列表在 560px 宽里
+              把弹层又拉高了 90px，而信息量并没有增加。 */}
+          <div className="pm-foot-note">
+            保存后写入 <b>{receipt.join(' / ')}</b>，并出现在主控台「今日变更」与本周管理的变更时间轴
           </div>
-          <div className="tu-btns">
-            <button type="button" className="tu-btn" onClick={onClose}>取消</button>
-            <button type="button" className="tu-btn tu-btn-primary"
-              disabled={!dirty || saving} onClick={save}>
-              {saving ? '保存中…' : '保存并留痕'}
-            </button>
-          </div>
+          <button type="button" className="tu-btn" onClick={onClose}>取消</button>
+          <button type="button" className="tu-btn tu-btn-primary"
+            disabled={!dirty || saving} onClick={save}>
+            {saving ? '保存中…' : '保存并留痕'}
+          </button>
         </div>
       }
     >
@@ -208,6 +208,6 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
           周报直接从项目数据取数，本次更新必然进入本周周报，无需勾选。
         </div>
       </div>
-    </Drawer>
+    </PanelModal>
   );
 }

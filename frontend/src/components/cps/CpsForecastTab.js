@@ -41,7 +41,7 @@ const FACTOR_PRESETS = [
 const fmtMoney = (value) => {
   const n = Number(value || 0);
   if (Math.abs(n) >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
-  if (Math.abs(n) >= 1e4) return `${(n / 1e4).toFixed(1)}万`;
+  if (Math.abs(n) >= 1e4) return `${(n / 1e4).toFixed(1)} 万元`;
   return n.toFixed(0);
 };
 const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
@@ -212,7 +212,7 @@ function CpsForecastTab({ channelId }) {
         <>
           {/* 新签情景模拟器 */}
           <Card size="small" style={{ marginBottom: 16, background: 'var(--bg-muted)' }}
-            title={<Space><ThunderboltOutlined style={{ color: COLORS.warning }} /><span>新签情景模拟</span>
+            title={<Space><ThunderboltOutlined style={{ color: 'var(--graphite)' }} /><span>新签情景模拟</span>
               <Tooltip title="续费(连包)是稳定地板，业务波动主要来自新签。拨动下面的新签强度，看它对各周期结果的冲击。">
                 <InfoCircleOutlined style={{ color: 'var(--text-3)' }} />
               </Tooltip></Space>}>
@@ -282,7 +282,7 @@ function CpsForecastTab({ channelId }) {
               )}>
               {breakdownOpen && (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
                     {(showAllProducts ? data.product_breakdown : data.product_breakdown.slice(0, 6)).map(p => {
                       const isTarget = targetProducts.includes(p.product_id);
                       return (

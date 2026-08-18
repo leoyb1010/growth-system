@@ -204,7 +204,7 @@ function UserPage() {
           </Button>
           {record.username !== 'admin' && (
             record.status === 'disabled' ? (
-              <Button type="link" size="small" icon={<CheckCircleOutlined />} style={{ color: 'var(--down)' }} onClick={() => handleToggleStatus(record)}>
+              <Button type="link" size="small" icon={<CheckCircleOutlined />} style={{ color: 'var(--dim)' }} onClick={() => handleToggleStatus(record)}>
                 启用
               </Button>
             ) : (

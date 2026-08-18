@@ -171,7 +171,7 @@ async function main() {
     });
     if (!clicked) return false;   // 无待处理项时该按钮不存在，属正常
     await new Promise((r) => setTimeout(r, 2200));
-    return page.evaluate(() => location.pathname === '/projects' && !!document.querySelector('.ant-drawer-open'));
+    return page.evaluate(() => location.pathname === '/projects' && !!document.querySelector('.panel-modal .ant-modal-content'));
   });
 
   await interaction('每页问号 → 弹出本页操作说明', async () => {
@@ -191,13 +191,13 @@ async function main() {
     await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1800));
     await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
-    const listOnly = await page.evaluate(() => !!document.querySelector('.pl') && !document.querySelector('.pk'));
+    const listOnly = await page.evaluate(() => !!document.querySelector('.dl') && !document.querySelector('.pk'));
     await page.evaluate(() => {
       const b = [...document.querySelectorAll('.pfb-view button')].find((x) => x.innerText.includes('看板'));
       if (b) b.click();
     });
     await new Promise((r) => setTimeout(r, 900));
-    const kanbanOnly = await page.evaluate(() => !!document.querySelector('.pk') && !document.querySelector('.pl'));
+    const kanbanOnly = await page.evaluate(() => !!document.querySelector('.pk') && !document.querySelector('.dl'));
     return listOnly && kanbanOnly;   // 两态必须互斥，不能同时挂在 DOM 上
   });
 
@@ -211,7 +211,7 @@ async function main() {
       const want = parseInt(lens.querySelector('.pfb-count').innerText, 10);
       lens.click();
       return new Promise((resolve) => setTimeout(() => {
-        const got = document.querySelectorAll('.pl-row').length;
+        const got = document.querySelectorAll('.dl-row').length;
         resolve(want === got);   // 标签上的数字必须等于筛出来的行数
       }, 700));
     });
@@ -242,13 +242,13 @@ async function main() {
     return changed && hasExit;
   });
 
-  await interaction('今日更新抽屉：五步齐全 + 原值→新值 + 保存回执', async () => {
+  await interaction('今日更新弹层：五步齐全 + 原值→新值 + 保存回执', async () => {
     await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1800));
     await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
     await new Promise((r) => setTimeout(r, 400));
     const opened = await page.evaluate(() => {
-      const b = document.querySelector('.pl-act button');
+      const b = document.querySelector('.dl-act button');
       if (!b) return false;
       b.click();
       return true;
@@ -258,10 +258,12 @@ async function main() {
     return page.evaluate(() => {
       const steps = document.querySelectorAll('.tu-step').length;
       const cmp = !!document.querySelector('.tu-old') && !!document.querySelector('.tu-new');
-      const receipt = document.querySelectorAll('.tu-receipt li').length;
+      // 回执由竖排 li 改成一行 pm-foot-note（弹层里它是脚注，竖排会把窗口又拉高 90px）
+      const receipt = (document.querySelector('.pm-foot-note')?.innerText || '');
+      const tables = ['projects', 'project_update_logs', 'audit_logs'].filter((t) => receipt.includes(t)).length;
       const statuses = document.querySelectorAll('.tu-st').length;
-      // 五步俱全、有原值→新值对比、回执至少列出三张表、状态五选一
-      return steps === 5 && cmp && receipt >= 3 && statuses === 5;
+      // 五步俱全、有原值→新值对比、回执写明三张落库表、状态五选一
+      return steps === 5 && cmp && tables === 3 && statuses === 5;
     });
   });
 
@@ -270,7 +272,7 @@ async function main() {
     // 但实际是选择器把 flex: 0 0 auto 套到了轨道上。逐页量一遍真实宽度。
     const pages = [
       { url: '/kpis', sel: '.kt-rate-track' },
-      { url: '/projects', sel: '.pl-prog-track' },
+      { url: '/projects', sel: '.dl-track' },
       { url: '/', sel: '.mb-rate-track' },
     ];
     for (const { url, sel } of pages) {

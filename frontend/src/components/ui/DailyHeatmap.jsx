@@ -10,7 +10,7 @@ import { api } from '../../hooks/useAuth';
  * 悬停显示日期与金额；底部图例低→高。
  */
 const WD = ['一', '二', '三', '四', '五', '六', '日'];
-const wanFmt = (v) => `${(v / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万`;
+const wanFmt = (v) => `${(v / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`;
 
 function level(v, max) {
   if (!v || !max) return 0;

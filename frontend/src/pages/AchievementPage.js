@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Drawer, Descriptions, Table, Space, Popconfirm, Empty } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Space, Popconfirm, Empty } from 'antd';
+import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, TrophyOutlined, AppstoreOutlined, UnorderedListOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
@@ -231,7 +232,7 @@ function AchievementPage() {
       )}
 
       {/* 详情抽屉 */}
-      <Drawer
+      <PanelModal
         title={detailRecord?.project_name || '成果详情'}
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
@@ -261,7 +262,7 @@ function AchievementPage() {
             </Descriptions>
           </div>
         )}
-      </Drawer>
+      </PanelModal>
 
       {/* 编辑弹窗 */}
       <Modal

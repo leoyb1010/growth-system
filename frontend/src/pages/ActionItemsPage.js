@@ -142,7 +142,7 @@ function ActionItemsPage() {
           <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><SyncOutlined spin style={{ fontSize: 24, color: 'var(--up)' }} /><h3>{stats.inProgress}</h3><div>进行中</div></div></Card></PanelCard>
         </Col>
         <Col span={8}>
-          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><CheckCircleOutlined style={{ fontSize: 24, color: 'var(--down)' }} /><h3>{stats.done}</h3><div>已完成</div></div></Card></PanelCard>
+          <PanelCard><Card size="small"><div style={{ textAlign: 'center' }}><CheckCircleOutlined style={{ fontSize: 24, color: 'var(--up)' }} /><h3>{stats.done}</h3><div>已完成</div></div></Card></PanelCard>
         </Col>
       </Row>
 
