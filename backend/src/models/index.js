@@ -170,10 +170,12 @@ const MonthlyTask = sequelize.define('MonthlyTask', {
   paranoid: true,
   deletedAt: 'deleted_at',
   hooks: {
-    // year 始终以 month(形如 2026-04)为准派生，保证与 month 一致(month 为必填)；无法解析时回退当前年。
+    // year 始终以 month(形如 2026-04)为准派生，保证与 month 一致(month 为必填)。
+    // 必须做合理性校验：month 传成 8 时 parseInt('8') = 8 也是有限数，
+    // 会把 year 静默写成 8，这行数据之后按季度查就再也查不出来了。
     beforeValidate: (row) => {
       const y = row.month ? parseInt(String(row.month).slice(0, 4), 10) : NaN;
-      if (Number.isFinite(y)) row.year = y;
+      if (Number.isFinite(y) && y >= 2000 && y <= 2199) row.year = y;
       else if (row.year === undefined || row.year === null) row.year = new Date().getFullYear();
     },
   },
