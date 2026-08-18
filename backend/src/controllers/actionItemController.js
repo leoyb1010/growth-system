@@ -52,9 +52,13 @@ async function canAccessActionItem(req, item) {
  */
 async function list(req, res) {
   try {
-    const { status, priority, owner_id, mine, overdue, page = 1, pageSize = 20, aggregate } = req.query;
+    const { status, priority, owner_id, mine, overdue, source_type, source_id, page = 1, pageSize = 20, aggregate } = req.query;
     const where = {};
     if (status) where.status = status;
+    // 按来源过滤：行动项挂在重点工作下面（source_type='project' + source_id=项目 id），
+    // 项目详情面板要能只取自己这一条线的待办。纯增量，不传就是原来的全量行为。
+    if (source_type) where.source_type = source_type;
+    if (source_id) where.source_id = parseInt(source_id);
     if (priority) where.priority = priority;
     if (owner_id) where.owner_id = parseInt(owner_id);
     if (mine === 'true' && req.user?.id) where.owner_id = req.user.id;

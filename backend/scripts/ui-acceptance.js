@@ -18,8 +18,10 @@ const BASE = process.argv[2] || 'http://localhost:58931';
 const WIDTHS = [1440, 1280, 914];
 const ROUTES = [
   '/', '/week', '/today', '/forecast',
-  '/projects', '/kpis', '/monthly-tasks', '/achievements', '/action-items', '/risks',
-  '/weekly-reports', '/settlement',
+  // /action-items、/risks、/settlement 已改为重定向（内容并入重点工作详情与月度重点），
+  // 不再是可渲染路由，从版式检查里移除；重定向本身由下面的交互检查覆盖。
+  '/projects', '/kpis', '/monthly-tasks', '/achievements',
+  '/weekly-reports',
   '/cps', '/aso',
   '/data-entry', '/departments', '/users', '/audit-logs',
 ];
@@ -305,6 +307,29 @@ async function main() {
     await page.evaluate(() => document.querySelector('[aria-label="切换主题"]')?.click());
     await new Promise((r) => setTimeout(r, 500));
     return before && after && before !== after;
+  });
+
+  await interaction('撤掉的三个入口 → 旧链接重定向而非 404', async () => {
+    const want = { '/settlement': '/monthly-tasks', '/risks': '/projects', '/action-items': '/projects' };
+    for (const [from, to] of Object.entries(want)) {
+      await page.goto(`${BASE}${from}`, { waitUntil: 'networkidle2', timeout: 25000 });
+      await new Promise((r) => setTimeout(r, 900));
+      const at = await page.evaluate(() => location.pathname);
+      if (at !== to) return false;
+    }
+    return true;
+  });
+
+  await interaction('项目详情 → 风险与行动页签存在', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1800));
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    await new Promise((r) => setTimeout(r, 400));
+    const ok = await page.evaluate(() => { const r = document.querySelector('.dl-row'); if (!r) return false; r.click(); return true; });
+    if (!ok) return false;
+    await new Promise((r) => setTimeout(r, 1200));
+    return page.evaluate(() => [...document.querySelectorAll('.panel-modal .ant-tabs-tab')]
+      .some((t) => t.innerText.includes('风险与行动')));
   });
 
   await interaction('侧栏导航 → 路由切换且选中态跟随', async () => {

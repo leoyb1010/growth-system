@@ -2,7 +2,7 @@ import React from 'react';
 import {
   DashboardOutlined, CalendarOutlined, ClockCircleOutlined, RiseOutlined,
   ProjectOutlined, BarChartOutlined, FormOutlined, StarOutlined,
-  CheckCircleOutlined, AlertOutlined, FileTextOutlined, ContainerOutlined,
+  FileTextOutlined,
   DollarOutlined, AppleOutlined,
   ImportOutlined, ApiOutlined, BankOutlined, TeamOutlined, HistoryOutlined, InboxOutlined,
 } from '@ant-design/icons';
@@ -33,10 +33,14 @@ export const NAV_GROUPS = [
       { key: '/kpis', icon: <BarChartOutlined />, label: '指标与目标', desc: '各部门季度目标与完成值' },
       { key: '/monthly-tasks', icon: <FormOutlined />, label: '月度重点', desc: '季度目标拆到本月要做的事' },
       { key: '/achievements', icon: <StarOutlined />, label: '季度成果', desc: '可复用的方法/工具/流程沉淀' },
-      { key: '/action-items', icon: <CheckCircleOutlined />, label: '行动项', desc: '待办：谁、什么时候、做完什么' },
-      { key: '/risks', icon: <AlertOutlined />, label: '风险台账', desc: '问题登记：项目风险的来源、等级、处置' },
       { key: '/weekly-reports', icon: <FileTextOutlined />, label: '周报复盘', desc: '自动生成的周报，可编辑后导出' },
-      { key: '/settlement', icon: <ContainerOutlined />, label: '月度复盘', desc: '月末结算：指标 vs 月度重点对照，沉淀成果' },
+      // 2026-08-18 撤掉三个独立入口：
+      //   · 行动项 / 风险台账 —— 它们从来就是「某一项重点工作」的附属，脱离项目单独看
+      //     既没有上下文也没人维护（生产库里两张表长期 0 条）。已收进项目详情的
+      //     「风险与行动」页签；跨项目的汇总看主控台风险区。
+      //   · 月度复盘 —— 它只是把「月度重点」和「季度成果」两个已有页面套了层 Tabs，
+      //     而这两个页面本身就在导航里，属于纯重复入口。
+      // 三条路由都保留并重定向，旧书签与历史链接不会 404。
     ],
   },
   {

@@ -64,6 +64,11 @@ function ProjectPage() {
   const [todayUpdateItem, setTodayUpdateItem] = useState(null);
   // 更新日历
   const [updateLogs, setUpdateLogs] = useState([]);
+  // 风险与行动项：以前各占一个独立导航页（且生产库里两张表都是 0 条），
+  // 现在收进它们真正属于的地方 —— 具体那一项重点工作。
+  const [projRisks, setProjRisks] = useState([]);
+  const [projActions, setProjActions] = useState([]);
+  const [raLoading, setRaLoading] = useState(false);
   const [logModalVisible, setLogModalVisible] = useState(false);
   const [selectedDateLogs, setSelectedDateLogs] = useState([]);
   const [selectedDate, setSelectedDate] = useState(null);
@@ -219,6 +224,21 @@ function ProjectPage() {
       const res = await api.get(`/projects/${record.id}/update-logs`);
       if (res.code === 0) setUpdateLogs(res.data);
     } catch (err) { /* ignore */ }
+    loadRisksAndActions(record.id);
+  };
+
+  // 这两条线并行拉，任一失败不拖累另一条（权限不同：风险台账与行动项是两套 permission）
+  const loadRisksAndActions = async (projectId) => {
+    setRaLoading(true);
+    setProjRisks([]); setProjActions([]);
+    const pick = (d) => (Array.isArray(d) ? d : (d?.list || d?.rows || []));
+    await Promise.all([
+      api.get(`/risk-register?project_id=${projectId}&pageSize=50`)
+        .then((r) => { if (r.code === 0) setProjRisks(pick(r.data)); }).catch(() => {}),
+      api.get(`/action-items?source_type=project&source_id=${projectId}&pageSize=50`)
+        .then((r) => { if (r.code === 0) setProjActions(pick(r.data)); }).catch(() => {}),
+    ]);
+    setRaLoading(false);
   };
 
   useEffect(() => {
@@ -480,63 +500,156 @@ function ProjectPage() {
                         )}
                       </div>
                     )}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
-                      <Badge color={getStatusStyle(detailRecord.status).dot} />
-                      <Tag color={getStatusStyle(detailRecord.status).tag} style={{ fontSize: 14, padding: '2px 12px' }}>{detailRecord.status}</Tag>
-                      <Tag>{detailRecord.Department?.name}</Tag>
-                      <span className="subtle-text">{detailRecord.owner_name}</span>
+                    {/* 头部：状态 + 归属 + 状态标记，一行读完 */}
+                    <div className="pd-top">
+                      <span className="pd-status">
+                        <i style={{ background: getStatusStyle(detailRecord.status).dot }} />
+                        {detailRecord.status}
+                      </span>
+                      <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>
+                        {detailRecord.owner_name || '未指派'}
+                        {detailRecord.Department?.name ? ` · ${detailRecord.Department.name}` : ''}
+                      </span>
+                      {detailRecord.is_risk && <span className="pd-flag" style={{ color: 'var(--down)' }}>风险</span>}
+                      {detailRecord.is_due_soon && <span className="pd-flag" style={{ color: 'var(--downSoft)' }}>临期</span>}
+                      {detailRecord.severe_warning && <span className="pd-flag" style={{ color: 'var(--down)' }}>严重预警</span>}
+                      {detailRecord.decision_needed && <span className="pd-flag" style={{ color: 'var(--downSoft)' }}>需决策</span>}
                     </div>
-                    <Progress percent={detailRecord.progress_pct} strokeColor={getProgressColor(detailRecord.progress_pct)} style={{ marginBottom: 24 }} />
-                    <Descriptions column={2} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', color: 'var(--ink)' } }}>
-                      <Descriptions.Item label="项目类型" span={1}>{detailRecord.type}</Descriptions.Item>
-                      <Descriptions.Item label="预计完成" span={1}>
-                        {detailRecord.due_date || '-'}
-                        {detailRecord.days_until_due !== undefined && (
-                          <Tag color={detailRecord.days_until_due < 0 ? 'var(--down)' : detailRecord.days_until_due <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginLeft: 8, fontSize: 11 }}>
-                            {detailRecord.days_until_due < 0 ? `逾期 ${Math.abs(detailRecord.days_until_due)} 天` : detailRecord.days_until_due === 0 ? '今天到期' : `剩 ${detailRecord.days_until_due} 天`}
-                          </Tag>
+
+                    {/* 进度条与列表同一套语言：条上带时间进度刻度，不用另学一遍 */}
+                    {(() => {
+                      const pct = Math.max(0, Math.min(100, Number(detailRecord.progress_pct) || 0));
+                      const tp = Number.isFinite(Number(detailRecord.time_progress)) ? Number(detailRecord.time_progress) : null;
+                      const color = detailRecord.status === '完成' ? 'var(--up)'
+                        : detailRecord.status === '未启动' ? 'var(--mute)'
+                        : (detailRecord.is_risk || detailRecord.progress_status === 'behind') ? 'var(--down)'
+                        : detailRecord.progress_status === 'ahead' ? 'var(--up)' : 'var(--upSoft)';
+                      return (
+                        <>
+                          <div className="pd-bar">
+                            <i style={{ width: `${pct}%`, background: color }} />
+                            {tp != null && tp > 0 && tp < 100 && detailRecord.status !== '完成'
+                              ? <u style={{ left: `${Math.min(100, tp)}%` }} /> : null}
+                          </div>
+                          <div className="pd-scale">
+                            <b>{pct}%</b>
+                            <span>{tp != null ? `时间进度 ${Math.round(tp)}%` : ''}</span>
+                          </div>
+                        </>
+                      );
+                    })()}
+
+                    {/* 事实压成一行：以前这四条各占一个表格格子，标签比值还长 */}
+                    <div className="pd-facts">
+                      <span>类型<b>{detailRecord.type || '—'}</b></span>
+                      <span>优先级<b>{detailRecord.priority || '中'}</b></span>
+                      <span>到期<b>{detailRecord.due_date || '—'}</b>
+                        {detailRecord.days_until_due != null && (
+                          <b className={detailRecord.days_until_due < 0 ? 'pd-over' : ''}>
+                            {detailRecord.days_until_due < 0 ? `（逾期 ${Math.abs(detailRecord.days_until_due)} 天）`
+                              : detailRecord.days_until_due === 0 ? '（今天）' : `（还剩 ${detailRecord.days_until_due} 天）`}
+                          </b>
                         )}
-                      </Descriptions.Item>
-                      <Descriptions.Item label="工作目标" span={2}>
-                        <div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.goal || '-'}</div>
-                      </Descriptions.Item>
-                      <Descriptions.Item label={detailRecord.type === '下周重点' ? '计划/进展' : '本周进展'} span={2}>
-                        <div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.weekly_progress || '-'}</div>
-                      </Descriptions.Item>
-                      <Descriptions.Item label="下周重点工作" span={2}>
-                        <div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.next_week_focus || '-'}</div>
-                      </Descriptions.Item>
-                      <Descriptions.Item label="风险与问题" span={2}>
-                        <div style={{ whiteSpace: 'pre-wrap', color: detailRecord.risk_desc ? 'var(--down)' : 'var(--faint)' }}>
-                          {detailRecord.risk_desc || '无'}
-                        </div>
-                      </Descriptions.Item>
-                      {/* V4 闭环字段 */}
-                      <Descriptions.Item label="优先级" span={1}>
-                        <Tag color={detailRecord.priority === '高' ? 'var(--up)' : detailRecord.priority === '低' ? 'var(--mute)' : 'var(--graphite)'}>{detailRecord.priority || '中'}</Tag>
-                      </Descriptions.Item>
-                      <Descriptions.Item label="需决策" span={1}>
-                        <Tag color={detailRecord.decision_needed ? 'var(--downSoft)' : 'var(--mute)'}>{detailRecord.decision_needed ? '是' : '否'}</Tag>
-                      </Descriptions.Item>
-                      {(detailRecord.next_action || detailRecord.block_reason) && (
-                        <Descriptions.Item label="下一步/待解决" span={2}>
-                          <div style={{ whiteSpace: 'pre-wrap', color: 'var(--up)' }}>{detailRecord.next_action || detailRecord.block_reason}</div>
-                        </Descriptions.Item>
-                      )}
-                      <Descriptions.Item label="上次更新" span={1}>
-                        <span style={{ fontSize: 12, color: 'var(--dim)' }}>{detailRecord.updated_at ? dayjs(detailRecord.updated_at).fromNow() : '-'}</span>
-                      </Descriptions.Item>
-                      <Descriptions.Item label="状态标记" span={1}>
-                        <span>
-                          {detailRecord.is_risk && <Tag color="var(--down)" style={{ marginRight: 4 }}>风险</Tag>}
-                          {detailRecord.is_due_soon && <Tag color="var(--downSoft)" style={{ marginRight: 4 }}>临期</Tag>}
-                          {detailRecord.severe_warning && <Tag color="var(--down)">严重预警</Tag>}
-                          {!detailRecord.is_risk && !detailRecord.is_due_soon && !detailRecord.severe_warning && <Tag>正常</Tag>}
-                        </span>
-                      </Descriptions.Item>
-                    </Descriptions>
+                      </span>
+                      <span>上次更新<b>{detailRecord.updated_at ? dayjs(detailRecord.updated_at).fromNow() : '—'}</b></span>
+                    </div>
+
+                    {/* 正文各占一节：这几段本来就是段落，塞进表格才要竖排换行 */}
+                    <div className="pd-sec">
+                      <h4>工作目标</h4>
+                      <p className={detailRecord.goal ? '' : 'pd-none'}>{detailRecord.goal || '未填写'}</p>
+                    </div>
+                    <div className="pd-sec">
+                      <h4>{detailRecord.type === '下周重点' ? '计划 / 进展' : '本周进展'}
+                        {detailRecord.updated_at && <em>{dayjs(detailRecord.updated_at).fromNow()}</em>}
+                      </h4>
+                      <p className={detailRecord.weekly_progress ? '' : 'pd-none'}>{detailRecord.weekly_progress || '尚无进展记录'}</p>
+                    </div>
+                    <div className="pd-sec">
+                      <h4>下周重点</h4>
+                      <p className={detailRecord.next_week_focus ? '' : 'pd-none'}>{detailRecord.next_week_focus || '未填写'}</p>
+                    </div>
+                    {(detailRecord.next_action || detailRecord.block_reason) && (
+                      <div className="pd-sec">
+                        <h4>{detailRecord.next_action ? '下一步' : '待解决'}</h4>
+                        <p>{detailRecord.next_action || detailRecord.block_reason}</p>
+                      </div>
+                    )}
+                    <div className="pd-sec pd-sec-risk">
+                      <h4>风险与问题</h4>
+                      <p className={detailRecord.risk_desc ? '' : 'pd-none'}>{detailRecord.risk_desc || '无'}</p>
+                    </div>
                   </div>
                 )
+              },
+              {
+                key: 'ra',
+                label: `风险与行动${(projRisks.length + projActions.length) > 0 ? ` (${projRisks.length + projActions.length})` : ''}`,
+                children: (
+                  <div>
+                    {raLoading && <div className="pd-ra-empty">读取中…</div>}
+                    {!raLoading && projRisks.length === 0 && projActions.length === 0 && (
+                      <div className="pd-ra-empty">
+                        这项工作还没有登记风险，也没有待办行动项。<br />
+                        用「今日更新」填写风险与问题时勾选「同时登记到风险台账」，这里就会出现。
+                      </div>
+                    )}
+                    {projRisks.length > 0 && (
+                      <div className="pd-sec">
+                        <h4>风险登记 {projRisks.length} 条</h4>
+                        {projRisks.map((rk) => (
+                          <div className="pd-ra-item" key={`r${rk.id}`}>
+                            <div className="pd-ra-h">
+                              <span className="pd-ra-lv" style={{
+                                color: rk.risk_level === 'high' ? 'var(--down)'
+                                  : rk.risk_level === 'medium' ? 'var(--downSoft)' : 'var(--mute)',
+                              }}>
+                                {rk.risk_level === 'high' ? '高' : rk.risk_level === 'medium' ? '中' : '低'}
+                              </span>
+                              <b>{rk.title}</b>
+                              <span style={{ fontSize: 11.5, color: rk.status === 'closed' ? 'var(--faint)' : 'var(--down)' }}>
+                                {rk.status === 'closed' ? '已关闭' : rk.status === 'mitigating' ? '处置中' : '未处理'}
+                              </span>
+                            </div>
+                            {rk.description && <div className="pd-ra-desc">{rk.description}</div>}
+                            <div className="pd-ra-meta">
+                              {rk.detected_by === 'ai' ? 'AI 识别' : '人工登记'}
+                              {rk.created_at ? ` · ${dayjs(rk.created_at).fromNow()}` : ''}
+                              {rk.mitigation_plan ? ` · 处置：${rk.mitigation_plan}` : ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {projActions.length > 0 && (
+                      <div className="pd-sec">
+                        <h4>行动项 {projActions.length} 条</h4>
+                        {projActions.map((ai) => (
+                          <div className="pd-ra-item" key={`a${ai.id}`}>
+                            <div className="pd-ra-h">
+                              <span className="pd-ra-lv" style={{
+                                color: ai.priority === 'high' ? 'var(--down)'
+                                  : ai.priority === 'medium' ? 'var(--downSoft)' : 'var(--mute)',
+                              }}>
+                                {ai.priority === 'high' ? '高' : ai.priority === 'medium' ? '中' : '低'}
+                              </span>
+                              <b>{ai.title}</b>
+                              <span style={{ fontSize: 11.5, color: ai.status === 'done' ? 'var(--up)' : 'var(--dim)' }}>
+                                {ai.status === 'done' ? '已完成' : ai.status === 'doing' ? '进行中' : '待开始'}
+                              </span>
+                            </div>
+                            {ai.description && <div className="pd-ra-desc">{ai.description}</div>}
+                            <div className="pd-ra-meta">
+                              {ai.owner_name || ai.Owner?.name || '未指派'}
+                              {ai.due_date ? ` · 截止 ${ai.due_date}` : ' · 无截止日'}
+                              {ai.created_by_ai ? ' · AI 建议' : ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ),
               },
               {
                 key: 'calendar',

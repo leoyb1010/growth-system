@@ -1670,3 +1670,54 @@
 .fc-formula i { font-style: normal; color: var(--faint); }
 .fc-formula-sum { color: var(--up) !important; font-weight: 600 !important; }
 .fc-formula em { font-style: normal; color: var(--faint); margin-left: auto; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   项目详情面板 .pd
+   ─────────────────────────────────────────────────────────────────
+   上一版用 antd Descriptions bordered：一张灰白相间的数据库记录表，
+   标签列被挤到 3 个字换行（「项目类型」竖成两行、「下周重点工作」三行），
+   而它真正承载的是几段正文。表格适合对齐的短值，不适合段落。
+   现在：事实压成一行元信息，正文各占一节，节标题是小字，内容才是主体。
+   ═══════════════════════════════════════════════════════════════════ */
+.pd-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pd-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); font-weight: 500; }
+.pd-status i { width: 8px; height: 8px; display: block; }
+.pd-flag { font-size: 11px; padding: 1px 7px; border: 1px solid currentColor; white-space: nowrap; }
+.pd-bar { margin: 12px 0 6px; position: relative; height: 6px; background: var(--sunk); }
+.pd-bar > i { display: block; height: 100%; transform-origin: left center;
+  animation: dl-grow var(--t-slow) var(--ease) both; }
+.pd-bar > u { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--graphite); opacity: .55; }
+.pd-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); }
+.pd-scale b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); font-size: 12px; }
+/* 事实行：类型 / 到期 / 优先级 / 上次更新 —— 一行读完，不占四个表格格子 */
+.pd-facts {
+  display: flex; flex-wrap: wrap; gap: 6px 18px;
+  margin: 14px 0 4px; padding: 9px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  font-size: 12px; color: var(--dim);
+}
+.pd-facts span { white-space: nowrap; }
+.pd-facts b { color: var(--ink); font-weight: 500; margin-left: 4px; }
+.pd-facts .pd-over { color: var(--down); }
+/* 正文节 */
+.pd-sec { margin-top: 16px; }
+.pd-sec > h4 {
+  margin: 0 0 5px; font-size: 11.5px; font-weight: 600; color: var(--faint);
+  letter-spacing: .3px; display: flex; align-items: baseline; gap: 8px;
+}
+.pd-sec > h4 em { font-style: normal; font-weight: 400; color: var(--mute); margin-left: auto; }
+.pd-sec > p {
+  margin: 0; font-size: 13px; color: var(--ink); line-height: 1.75; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pd-sec > p.pd-none { color: var(--faint); }
+.pd-sec-risk > p { color: var(--down); }
+/* 风险与行动 tab */
+.pd-ra-empty { padding: 22px 0; text-align: center; font-size: 12.5px; color: var(--faint); line-height: 1.8; }
+.pd-ra-item { padding: 11px 0; border-top: 1px solid var(--line); }
+.pd-ra-item:first-of-type { border-top: 0; }
+.pd-ra-h { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
+.pd-ra-h b { font-weight: 500; flex: 1 1 auto; min-width: 0; }
+.pd-ra-lv { font-size: 11px; padding: 1px 7px; border: 1px solid currentColor; white-space: nowrap; }
+.pd-ra-meta { margin-top: 3px; font-size: 11.5px; color: var(--faint); }
+.pd-ra-desc { margin-top: 4px; font-size: 12.5px; color: var(--dim); line-height: 1.7; white-space: pre-wrap; }
+.pd-ra-add { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }

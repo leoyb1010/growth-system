@@ -37,15 +37,12 @@ const ProjectPage = lazyWithReload(() => import('./pages/ProjectPage'));
 const PerformancePage = lazyWithReload(() => import('./pages/PerformancePage'));
 const MonthlyTaskPage = lazyWithReload(() => import('./pages/MonthlyTaskPage'));
 const AchievementPage = lazyWithReload(() => import('./pages/AchievementPage'));
-const SettlementPage = lazyWithReload(() => import('./pages/SettlementPage'));
 const WeeklyReportPage = lazyWithReload(() => import('./pages/WeeklyReportPage'));
 const DataEntryPage = lazyWithReload(() => import('./pages/DataEntryPage'));
 const UserPage = lazyWithReload(() => import('./pages/UserPage'));
 const DepartmentPage = lazyWithReload(() => import('./pages/DepartmentPage'));
 const AuditLogPage = lazyWithReload(() => import('./pages/AuditLogPage'));
 const ArchivePage = lazyWithReload(() => import('./pages/ArchivePage'));
-const ActionItemsPage = lazyWithReload(() => import('./pages/ActionItemsPage'));
-const RiskRegisterPage = lazyWithReload(() => import('./pages/RiskRegisterPage'));
 const CpsPage = lazyWithReload(() => import('./pages/CpsPage'));
 const AsoPage = lazyWithReload(() => import('./pages/AsoPage'));
 const AgentAdminPage = lazyWithReload(() => import('./pages/AgentAdminPage'));
@@ -100,15 +97,20 @@ function App() {
             <Route path="performances" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><PerformancePage /></Suspense></ErrorBoundary>} />
             <Route path="monthly-tasks" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><MonthlyTaskPage /></Suspense></ErrorBoundary>} />
             <Route path="achievements" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AchievementPage /></Suspense></ErrorBoundary>} />
-            <Route path="settlement" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><SettlementPage /></Suspense></ErrorBoundary>} />
+            {/* 月度复盘只是「月度重点 + 季度成果」的 Tabs 外壳，两个页面本身就在导航里，
+                属于纯重复入口。路由保留做重定向，旧书签与历史链接不会 404。 */}
+            <Route path="settlement" element={<Navigate to="/monthly-tasks" replace />} />
             <Route path="weekly-reports" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><WeeklyReportPage /></Suspense></ErrorBoundary>} />
             <Route path="data-entry" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><DataEntryPage /></Suspense></ErrorBoundary>} />
             <Route path="users" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><UserPage /></Suspense></ErrorBoundary>} />
             <Route path="departments" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><DepartmentPage /></Suspense></ErrorBoundary>} />
             <Route path="audit-logs" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AuditLogPage /></Suspense></ErrorBoundary>} />
             <Route path="archives" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ArchivePage /></Suspense></ErrorBoundary>} />
-            <Route path="action-items" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ActionItemsPage /></Suspense></ErrorBoundary>} />
-            <Route path="risks" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><RiskRegisterPage /></Suspense></ErrorBoundary>} />
+            {/* 行动项与风险台账收进「重点工作」的项目详情（风险与行动 页签）：
+                它们本来就是某一项工作的附属，脱离项目单独看没有上下文。
+                跨项目汇总在主控台风险区。路由保留重定向。 */}
+            <Route path="action-items" element={<Navigate to="/projects" replace />} />
+            <Route path="risks" element={<Navigate to="/projects" replace />} />
             <Route path="cps/*" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><CpsPage /></Suspense></ErrorBoundary>} />
             <Route path="aso/*" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AsoPage /></Suspense></ErrorBoundary>} />
             <Route path="agent-admin" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AgentAdminPage /></Suspense></ErrorBoundary>} />

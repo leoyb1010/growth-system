@@ -157,13 +157,13 @@ export const MENU_PERMISSIONS = {
   '/audit-logs': 'audit.read',
   '/agent-admin': 'agent.use',
   '/archives': 'archive.read',
-  '/action-items': 'action_item.read',
-  '/risks': 'risk_register.read',
+  // /action-items、/risks、/settlement 已改为重定向路由（内容分别并入
+  // 重点工作详情的「风险与行动」页签、月度重点），不再单独做权限门槛：
+  // 门槛留在重定向到的目标页上，否则旧链接会卡在一个空白的权限拒绝页。
   '/cps': 'cps.read',
   '/aso': 'aso.read',
   '/forecast': 'dashboard.read',
   '/today': 'dashboard.read',
-  '/settlement': 'monthly_task.read',
   '/data-entry': 'project.create',
   '/performances': 'performance.read',
   '/departments': 'user.read',
