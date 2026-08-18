@@ -5,6 +5,8 @@ const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
 const { getQuarterTimeProgress, getYearTimeProgress, getProgressLabel, getProgressColorKey } = require('../utils/timeProgress');
 const { recomputeDeptGmvRollup, isDerivedGmvRow } = require('../utils/gmvComposition');
+const { getKpiWeeklyDeltas } = require('../services/kpiHistoryService');
+const moment = require('moment');
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -224,4 +226,32 @@ async function getDashboardKpis(req, res) {
   }
 }
 
-module.exports = { getKpis, createKpi, updateKpi, deleteKpi, getDashboardKpis };
+
+/**
+ * 指标本周环比（只读）
+ * GET /api/kpis/weekly-delta?quarter=Q3&year=2026
+ * ------------------------------------------------------------------
+ * 「较上周」取自 audit_logs 回放出的两个时点差值，而不是周报快照——
+ * 周报是"当时怎么写的"，会被事后编辑；日志是流水，回放得到的是当时的真值。
+ * 任一端不可判定时该指标不给环比（返回 null），不编造。
+ */
+async function getWeeklyDelta(req, res) {
+  try {
+    const weekStart = moment().startOf('isoWeek').format('YYYY-MM-DD');
+    const weekEnd = moment().endOf('isoWeek').format('YYYY-MM-DD');
+    const filter = {};
+    if (req.query.year) filter.year = parseInt(req.query.year, 10);
+    if (req.query.quarter) filter.quarter = req.query.quarter;
+
+    const map = await getKpiWeeklyDeltas(weekStart, weekEnd, filter);
+    const out = {};
+    for (const [id, v] of map) out[id] = v.delta;
+    success(res, { week_start: weekStart, week_end: weekEnd, deltas: out });
+  } catch (err) {
+    console.error('获取指标周环比失败:', err);
+    error(res, '获取指标周环比失败', 1, 500);
+  }
+}
+
+module.exports = {
+  getWeeklyDelta, getKpis, createKpi, updateKpi, deleteKpi, getDashboardKpis };

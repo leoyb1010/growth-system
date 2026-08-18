@@ -118,6 +118,7 @@ router.post('/users/:id/disable', ...auth, requirePermission('user.disable'), us
 // ==================== A表：核心指标 ====================
 router.get('/kpis', ...auth, requirePermission('kpi.read'), applyDataScope('kpi'), kpiController.getKpis);
 router.get('/kpis/dashboard', ...auth, requirePermission('kpi.read'), applyDataScope('kpi'), kpiController.getDashboardKpis);
+router.get('/kpis/weekly-delta', ...auth, requirePermission('kpi.read'), applyDataScope('kpi'), kpiController.getWeeklyDelta);
 router.post('/kpis', ...auth, requirePermission('kpi.create'), applyDataScope('kpi'), kpiController.createKpi);
 router.put('/kpis/:id', ...auth, requirePermission('kpi.update'), applyDataScope('kpi'), kpiController.updateKpi);
 router.delete('/kpis/:id', ...auth, requirePermission('kpi.delete'), kpiController.deleteKpi);

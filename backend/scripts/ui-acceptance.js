@@ -265,6 +265,33 @@ async function main() {
     });
   });
 
+  await interaction('进度条轨道有实际宽度（防被 flex 压成 0）', async () => {
+    // 这类缺陷肉眼容易漏：条整根消失时看起来只是"这行没有进度"，
+    // 但实际是选择器把 flex: 0 0 auto 套到了轨道上。逐页量一遍真实宽度。
+    const pages = [
+      { url: '/kpis', sel: '.kt-rate-track' },
+      { url: '/projects', sel: '.pl-prog-track' },
+      { url: '/', sel: '.mb-rate-track' },
+    ];
+    for (const { url, sel } of pages) {
+      // eslint-disable-next-line no-await-in-loop
+      await page.goto(`${BASE}${url}`, { waitUntil: 'networkidle2', timeout: 25000 });
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, 1800));
+      // eslint-disable-next-line no-await-in-loop
+      const w = await page.evaluate((q) => {
+        const el = document.querySelector(q);
+        return el ? Math.round(el.getBoundingClientRect().width) : -1;
+      }, sel);
+      if (w === -1) continue;          // 该页当前无数据，不算失败
+      if (w < 40) {
+        console.log(`      ${url} ${sel} 宽度只有 ${w}px`);
+        return false;
+      }
+    }
+    return true;
+  });
+
   await interaction('主题切换 → 令牌与图表同步换色', async () => {
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1500));

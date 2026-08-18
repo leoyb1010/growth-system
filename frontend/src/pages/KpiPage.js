@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Drawer, Descriptions, Table, Tabs, Popconfirm, Empty } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
@@ -14,6 +14,8 @@ import PanelCard from '../components/ui/PanelCard';
 import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { resolveChartColors } from '../theme/chartColor';
+import QuarterCards from '../components/ui/QuarterCards';
+import KpiTable from '../components/ui/KpiTable';
 
 const { Option } = Select;
 
@@ -54,6 +56,16 @@ function KpiPage() {
       .catch(() => { /* 预测失败静默，不影响指标页主流程 */ });
     return () => { alive = false; };
   }, []);
+
+  // 「较上周」取自指标历史回放（audit_logs），不是周报快照
+  const [wowMap, setWowMap] = useState({});
+  useEffect(() => {
+    let alive = true;
+    api.get('/kpis/weekly-delta', { params: { quarter: filters.quarter, year: filters.year } })
+      .then((res) => { if (alive && res.code === 0) setWowMap(res.data?.deltas || {}); })
+      .catch(() => { /* 取不到就整列显示「—」，不编造 */ });
+    return () => { alive = false; };
+  }, [filters.quarter, filters.year]);
 
   useEffect(() => { fetchData(); fetchPerformances(); }, [filters]);
 
@@ -151,6 +163,66 @@ function KpiPage() {
     if (rate >= 60) return 'var(--downSoft)';
     return 'var(--down)';
   };
+
+  // ===== 明细表与四季度卡的数据（方案 §4.5）=====
+  // 时间进度：季度视图看本季，用于完成率条上的刻度与「节奏」列
+  const quarterTimeProgress = useMemo(() => {
+    const qIdx = { Q1: 0, Q2: 1, Q3: 2, Q4: 3 }[filters.quarter];
+    if (qIdx == null) return null;
+    const y = filters.year;
+    const start = new Date(y, qIdx * 3, 1);
+    const end = new Date(y, qIdx * 3 + 3, 1);
+    const now = new Date();
+    if (now <= start) return 0;
+    if (now >= end) return 100;
+    return ((now - start) / (end - start)) * 100;
+  }, [filters.quarter, filters.year]);
+
+  const kpiRows = useMemo(() => data.map((item) => ({
+    key: item.id,
+    name: item.indicator_name,
+    dept: item.Department?.name || '—',
+    target: Number(item.target) || 0,
+    actual: Number(item.actual) || 0,
+    wow: wowMap[item.id] ?? null,
+    _raw: item,
+  })), [data, wowMap]);
+
+  // 合计行：目标与实际直接求和。注意这是"本视图内所有行"的合计，
+  // 与首页的「部门 GMV 总计」不是同一个口径（后者只算指定部门 + 指定拆分行）。
+  const kpiSummary = useMemo(() => {
+    if (!kpiRows.length) return null;
+    return {
+      name: '本视图合计',
+      target: kpiRows.reduce((s2, r) => s2 + r.target, 0),
+      actual: kpiRows.reduce((s2, r) => s2 + r.actual, 0),
+      wow: kpiRows.some((r) => r.wow != null)
+        ? kpiRows.reduce((s2, r) => s2 + (r.wow || 0), 0) : null,
+    };
+  }, [kpiRows]);
+
+  // 四季度卡：同年四个季度的目标/实际，当前季带时间进度刻度
+  const [quarterCards, setQuarterCards] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const now2 = new Date();
+    const curQ = `Q${Math.ceil((now2.getMonth() + 1) / 3)}`;
+    Promise.all(['Q1', 'Q2', 'Q3', 'Q4'].map((q) =>
+      api.get('/kpis', { params: { quarter: q, year: filters.year } })
+        .then((res) => ({ q, rows: res.code === 0 ? (res.data || []) : [] }))
+        .catch(() => ({ q, rows: [] }))))
+      .then((all) => {
+        if (!alive) return;
+        setQuarterCards(all.map(({ q, rows }) => ({
+          quarter: q,
+          target: rows.reduce((x, r) => x + (Number(r.target) || 0), 0),
+          actual: rows.reduce((x, r) => x + (Number(r.actual) || 0), 0),
+          is_current: q === curQ && filters.year === now2.getFullYear(),
+          time_progress: q === curQ ? quarterTimeProgress : null,
+        })));
+      });
+    return () => { alive = false; };
+  }, [filters.year, quarterTimeProgress]);
 
   // 按部门和指标分组
   const grouped = {};
@@ -373,167 +445,21 @@ function KpiPage() {
       </div>
       </Card>
 
-      {/* 指标卡片 - 按部门分组 */}
-      {Object.keys(grouped).length === 0 && (
+      {/* 四季度卡（方案 §4.5 顶部） */}
+      <QuarterCards items={quarterCards} unit="万元" />
+
+      {/* 指标明细表：单位提到列名，完成率条带时间进度刻度 */}
+      {kpiRows.length === 0 ? (
         <Empty description="暂无指标数据，请先录入" />
+      ) : (
+        <KpiTable
+          rows={kpiRows}
+          summary={kpiSummary}
+          timeProgress={quarterTimeProgress}
+          unit="万"
+          onRow={(r) => showDetail(r._raw)}
+        />
       )}
-      {Object.entries(grouped).map(([dept, items]) => {
-        return (
-        <div key={dept} style={{ marginBottom: 24 }}>
-          <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)', marginBottom: 12, paddingBottom: 8, borderBottom: '2px solid var(--up)', display: 'inline-block' }}>
-            {dept}
-          </div>
-          <Row gutter={[16, 16]}>
-            {items.map(item => {
-              const cfg = indicatorColors[item.indicator_name] || defaultColor;
-              return (
-                <Col xs={24} sm={12} md={8} lg={6} key={item.id}>
-                  <Card
-                    hoverable
-                    style={{ borderRadius: 0, overflow: 'hidden', border: 'none', height: '100%' }}
-                    styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' } }}
-                    onClick={() => showDetail(item)}
-                  >
-                    {/* 渐变头部 */}
-                    <div style={{ background: cfg.gradient, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-                      <span style={{ color: '#fff', fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{item.indicator_name}</span>
-                      <div style={{ width: 28, height: 28, borderRadius: 0, background: 'rgba(255,255,255,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 14, flexShrink: 0 }}>
-                        {cfg.icon}
-                      </div>
-                    </div>
-                    {/* 数据区 */}
-                    <div style={{ padding: '14px 16px 16px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                      {/* 完成率 + 状态标签 */}
-                      <div style={{ marginBottom: 10 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                          <span style={{ fontSize: 26, fontWeight: 700, color: getCompletionColor(item.completion_rate, item.time_progress), lineHeight: 1.1, whiteSpace: 'nowrap' }}>
-                            {item.completion_rate}%
-                          </span>
-                          <span style={{
-                            fontSize: 11,
-                            padding: '1px 6px',
-                            borderRadius: 0,
-                            flexShrink: 0,
-                            lineHeight: '18px',
-                            background: (item.progress_status || 'error') === 'success' ? 'var(--upWash)' : (item.progress_status || 'error') === 'warning' ? 'var(--downWash)' : 'var(--downWash)',
-                            color: (item.progress_status || 'error') === 'success' ? 'var(--up)' : (item.progress_status || 'error') === 'warning' ? 'var(--downSoft)' : 'var(--down)',
-                          }}>
-                            {item.progress_label || (item.completion_rate >= 90 ? '达标' : item.completion_rate >= 60 ? '追赶' : '落后')}
-                          </span>
-                        </div>
-                        <Progress percent={Math.min(item.completion_rate, 100)} strokeColor={getCompletionColor(item.completion_rate, item.time_progress)} trailColor="var(--sunk)" showInfo={false} size={[undefined, 6]} />
-                      </div>
-                      {/* 目标/实际值 - 上下排列避免遮挡 */}
-                      <div style={{ flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginBottom: 4 }}>
-                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>目标</span>
-                          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{Number(item.target).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>{item.unit}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>实际</span>
-                          <span style={{ fontSize: 15, fontWeight: 600, color: cfg.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{Number(item.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                          <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>{item.unit}</span>
-                        </div>
-                        {(() => {
-                          // 预测收官微标签：仅当前季度视图 + 有预测数据（分组预测只覆盖金额类指标）
-                          if (filters.quarter !== currentQuarter || filters.year !== now.getFullYear()) return null;
-                          const fc = forecastMap?.[`${item.dept_id}||${item.indicator_name}`];
-                          if (!fc || !(fc.close > 0)) return null;
-                          const hit = Number(item.target) > 0 ? fc.close >= Number(item.target) : null;
-                          return (
-                            <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 4 }}>
-                              <span style={{ fontSize: 11, color: 'var(--dim)', flexShrink: 0 }}>预计收官</span>
-                              <span style={{ fontSize: 13, fontWeight: 600, color: hit == null ? 'var(--dim)' : hit ? 'var(--down)' : 'var(--downSoft)', whiteSpace: 'nowrap' }}>
-                                {Number(fc.close).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                              </span>
-                              <span style={{ fontSize: 10, color: 'var(--faint)', flexShrink: 0 }}>{item.unit} · P50</span>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      {isDeptManager && (
-                        <div style={{ marginTop: 10, display: 'flex', gap: 8, borderTop: '1px solid var(--sunk)', paddingTop: 10 }}>
-                          <Button size="small" type="link" icon={<EditOutlined />} onClick={(e) => { e.stopPropagation(); handleEdit(item); }}>编辑</Button>
-                          <Popconfirm title="确定删除该指标？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button size="small" type="link" danger icon={<DeleteOutlined />} onClick={(e) => e.stopPropagation()}>删除</Button></Popconfirm>
-                        </div>
-                      )}
-                    </div>
-                  </Card>
-                </Col>
-              );
-            })}
-          </Row>
-        </div>
-        );
-      })}
-
-      {/* 图表区 - 按指标分组，每个指标一个独立可视化卡片 */}
-      {data.length > 0 && (
-        <>
-          <div style={{ marginTop: 24, marginBottom: 12, fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
-            指标可视化
-          </div>
-          <Row gutter={[16, 16]}>
-            {Object.entries(indicatorGroups).map(([name, items]) => {
-              const cfg = indicatorColors[name] || defaultColor;
-              const avgRate = items.reduce((s, d) => s + d.completion_rate, 0) / items.length;
-              return (
-                <Col xs={24} sm={12} lg={8} key={name}>
-                  <Card
-                    style={{ borderRadius: 0 }}
-                    styles={{ body: { padding: '12px 12px 8px' } }}
-                  >
-                    {/* 指标标题行 */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      <div style={{ width: 4, height: 16, borderRadius: 0, background: cfg.color, flexShrink: 0 }} />
-                      <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{name}</span>
-                      <span style={{
-                        fontSize: 11, padding: '1px 6px', borderRadius: 0, marginLeft: 'auto',
-                        background: avgRate >= 90 ? 'var(--upWash)' : avgRate >= (items[0]?.time_progress || 60) - 5 ? 'var(--downWash)' : 'var(--downWash)',
-                        color: avgRate >= 90 ? 'var(--up)' : avgRate >= (items[0]?.time_progress || 60) - 5 ? 'var(--downSoft)' : 'var(--down)',
-                      }}>
-                        均值 {avgRate.toFixed(0)}%
-                      </span>
-                    </div>
-                    <ReactEChartsCore echarts={echarts} option={resolveChartColors(getBarOptionByIndicator(name, items))} style={{ height: 200 }} />
-                  </Card>
-                </Col>
-              );
-            })}
-          </Row>
-
-          {/* 完成率仪表盘 */}
-          <div style={{ marginTop: 20, marginBottom: 8, fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
-            各项指标完成率
-          </div>
-          <Row gutter={[12, 12]}>
-            {data.map(item => {
-              const cfg = indicatorColors[item.indicator_name] || defaultColor;
-              return (
-                <Col xs={8} sm={6} md={4} lg={3} key={item.id}>
-                  <Card
-                    style={{ borderRadius: 0, textAlign: 'center' }}
-                    styles={{ body: { padding: '8px 4px 6px' } }}
-                    hoverable
-                    onClick={() => showDetail(item)}
-                  >
-                    <ReactEChartsCore echarts={echarts} option={resolveChartColors(getGaugeOption(item))} style={{ height: 110 }} />
-                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.Department?.name}·{item.indicator_name}
-                    </div>
-                    <div style={{ fontSize: 10, color: 'var(--dim)' }}>
-                      {Number(item.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })}/{Number(item.target).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                    </div>
-                  </Card>
-                </Col>
-              );
-            })}
-          </Row>
-        </>
-      )}
-
-
 
       {/* 详情抽屉 */}
       <Drawer
