@@ -742,46 +742,107 @@ function ProjectPage() {
                       <div className="pd-ra-empty" style={{ textAlign: 'left', color: 'var(--down)' }}>{scanError}</div>
                     )}
 
-                    {scanTask && (
-                      <div className="pd-sec">
-                        <h4>扫描状态
-                          <em>{scanTask.status === 'succeeded' || scanTask.status === 'completed' ? '已完成'
-                            : scanTask.status === 'failed' ? '失败'
-                            : scanTask.status === 'cancelled' ? '已取消' : '进行中'}</em>
-                        </h4>
-                        {scanTask.progress != null && scanTask.status !== 'succeeded' && scanTask.status !== 'completed' && (
-                          <>
-                            <div className="pd-bar">
-                              <i style={{ width: `${Math.min(100, Number(scanTask.progress) || 0)}%`, background: 'var(--upSoft)' }} />
-                            </div>
-                            <div className="pd-scale">
-                              <b>{Math.round(Number(scanTask.progress) || 0)}%</b>
-                              <span>{scanTask.stage || ''}</span>
-                            </div>
-                          </>
-                        )}
-                        {scanTask.error && <p style={{ color: 'var(--down)', fontSize: 12.5 }}>{scanTask.error.message || scanTask.error}</p>}
-                        {(scanTask.analysis?.dimensions || []).length > 0 && (
-                          <div style={{ marginTop: 12 }}>
-                            {scanTask.analysis.dimensions.map((d, i) => (
-                              <div className="pd-ra-item" key={i}>
-                                <div className="pd-ra-h">
-                                  <b>{d.label || d.name || d.key}</b>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12,
-                                    color: Number(d.score) >= 70 ? 'var(--up)' : Number(d.score) >= 45 ? 'var(--upSoft)' : 'var(--down)' }}>
-                                    {d.score != null ? `${Math.round(d.score)} 分` : '—'}
-                                  </span>
-                                </div>
-                                {d.summary && <div className="pd-ra-desc">{d.summary}</div>}
-                                {(d.evidence || []).length > 0 && (
-                                  <div className="pd-ra-meta">证据 {d.evidence.length} 条 · {(d.evidence[0]?.source || d.evidence[0]?.title || '').slice(0, 40)}</div>
-                                )}
+                    {scanTask && (() => {
+                      const a = scanTask.analysis || null;
+                      const running = !['completed', 'succeeded', 'failed', 'cancelled'].includes(scanTask.status);
+                      // 分数越高越好：高分用达成红，低分用风险绿，与全站语义一致
+                      const scoreColor = (v) => (v == null ? 'var(--faint)'
+                        : v >= 65 ? 'var(--up)' : v >= 45 ? 'var(--upSoft)' : 'var(--down)');
+                      return (
+                        <div>
+                          {running && (
+                            <div className="pd-sec">
+                              <h4>扫描进行中<em>{scanTask.stage || ''}</em></h4>
+                              <div className="pd-bar">
+                                <i style={{ width: `${Math.min(100, Number(scanTask.progress) || 0)}%`, background: 'var(--upSoft)' }} />
                               </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                              <div className="pd-scale"><b>{Math.round(Number(scanTask.progress) || 0)}%</b>
+                                <span>扫描通常需要一到几分钟，可以先去做别的</span></div>
+                            </div>
+                          )}
+                          {scanTask.status === 'failed' && (
+                            <div className="pd-ra-empty" style={{ textAlign: 'left', color: 'var(--down)' }}>
+                              扫描失败：{scanTask.error?.message || scanTask.error || '未知原因'}
+                            </div>
+                          )}
+
+                          {/* 结论先行：七维读数和 30 条证据都是支撑，第一眼要回答的是"到底行不行" */}
+                          {a?.briefing && (
+                            <div className="mk-verdict">
+                              <div className="mk-vhead">
+                                <h5>{a.briefing.headline}</h5>
+                                <span className="mk-score" style={{ color: scoreColor(a.score) }}>{a.score}</span>
+                                <span className="mk-conf">分 · 置信 {a.confidence || '—'}</span>
+                              </div>
+                              {a.briefing.summary && <p>{a.briefing.summary}</p>}
+                              <div className="mk-next">
+                                {a.briefing.lookAt && <div><b>重点看</b><span>{a.briefing.lookAt}</span></div>}
+                                {a.briefing.nextStep && <div><b>下一步</b><span>{a.briefing.nextStep}</span></div>}
+                              </div>
+                            </div>
+                          )}
+
+                          {(a?.scoreDimensions || []).length > 0 && (
+                            <div className="pd-sec">
+                              <h4>维度读数</h4>
+                              {a.coverage && (
+                                <div className="mk-cov">
+                                  {a.coverage.total} 个维度取到 {a.coverage.measured} 个 · 权重覆盖 {a.coverage.weightCovered}%
+                                  {(a.coverage.missing || []).length > 0
+                                    ? ` · 未取到：${a.coverage.missing.map((m) => m.label).join('、')}` : ''}
+                                  {a.dataMode ? ` · 数据模式 ${a.dataMode}` : ''}
+                                </div>
+                              )}
+                              {a.scoreDimensions.map((d, i) => (
+                                <div className="mk-dim" key={i}>
+                                  <span className="mk-dname">{d.name}</span>
+                                  {/* 没测到的维度写「未取到」，不画成 0 分 —— 那是两回事 */}
+                                  {d.value == null ? (
+                                    <span className="mk-dnone">未取到读数</span>
+                                  ) : (
+                                    <>
+                                      <span className="mk-dtrack">
+                                        <i style={{ width: `${Math.max(0, Math.min(100, d.value))}%`, background: scoreColor(d.value) }} />
+                                      </span>
+                                      <span className="mk-dval" style={{ color: scoreColor(d.value) }}>{Math.round(d.value)}</span>
+                                    </>
+                                  )}
+                                  <span className="mk-dw">{d.weight != null ? `权重 ${Math.round(d.weight * 100)}%` : ''}</span>
+                                  {d.reason && <span className="mk-dreason">{d.reason}</span>}
+                                  {(d.gaps || []).length > 0 && (
+                                    <span className="mk-dgap">缺口：{d.gaps.slice(0, 2).join('；')}</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {(a?.evidence || []).length > 0 && (
+                            <div className="pd-sec">
+                              <h4>证据
+                                <em>{a.evidence.length} 条
+                                  {a.sourceStats ? ` · ${a.sourceStats.connected}/${a.sourceStats.categories} 类信息源接通` : ''}
+                                </em>
+                              </h4>
+                              {a.evidence.slice(0, 8).map((e) => (
+                                <a className="mk-ev" key={e.id} href={e.url} target="_blank" rel="noopener noreferrer">
+                                  <span className="mk-ev-t">{e.title}</span>
+                                  <span className="mk-ev-m">
+                                    {e.publisher || ''}{e.sourceType ? ` · ${e.sourceType}` : ''}
+                                    {e.publishedAt ? ` · ${String(e.publishedAt).slice(0, 10)}` : ''}
+                                  </span>
+                                </a>
+                              ))}
+                              {a.evidence.length > 8 && (
+                                <div className="mk-cov" style={{ marginTop: 8 }}>
+                                  另有 {a.evidence.length - 8} 条证据，完整报告请到罗盘查看
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="pd-ra-add" style={{ display: 'flex', gap: 8 }}>
                       {compassStatus?.ready && (

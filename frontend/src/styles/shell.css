@@ -1721,3 +1721,38 @@
 .pd-ra-meta { margin-top: 3px; font-size: 11.5px; color: var(--faint); }
 .pd-ra-desc { margin-top: 4px; font-size: 12.5px; color: var(--dim); line-height: 1.7; white-space: pre-wrap; }
 .pd-ra-add { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* ───────────── 商机罗盘 · 市场验证 ─────────────
+   结论先行：罗盘返回七维读数 + 30 条证据，但读的人第一眼要的是"到底行不行"。
+   所以 briefing 放最上面，读数与证据在下面支撑。 */
+.mk-verdict { padding: 13px 14px; background: var(--sunk); }
+.mk-vhead { display: flex; align-items: baseline; gap: 10px; }
+.mk-vhead h5 { margin: 0; flex: 1 1 auto; font-size: 14.5px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+.mk-score { font-family: var(--font-mono); font-size: 20px; font-weight: 600; line-height: 1; }
+.mk-conf { font-size: 11px; color: var(--faint); }
+.mk-verdict p { margin: 7px 0 0; font-size: 12.5px; color: var(--dim); line-height: 1.75; }
+.mk-next { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.mk-next div { display: flex; gap: 8px; font-size: 12.5px; line-height: 1.6; }
+.mk-next b { flex: 0 0 44px; font-weight: 400; color: var(--faint); font-size: 11.5px; }
+.mk-next span { color: var(--ink); }
+/* 七维读数 */
+.mk-dim { display: grid; grid-template-columns: 92px minmax(90px, 1fr) 46px 52px; gap: 10px;
+  align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+.mk-dim:first-of-type { border-top: 0; }
+.mk-dname { font-size: 12.5px; color: var(--ink); }
+.mk-dtrack { height: 5px; background: var(--sunk); position: relative; }
+.mk-dtrack i { display: block; height: 100%; transform-origin: left center;
+  animation: dl-grow var(--t-slow) var(--ease) both; }
+.mk-dval { font-family: var(--font-mono); font-size: 12px; text-align: right; }
+.mk-dw { font-size: 11px; color: var(--faint); text-align: right; }
+/* 未测到的维度：明写"未取到"，绝不画成 0 分 —— 那是两回事 */
+.mk-dnone { grid-column: 2 / 4; font-size: 11.5px; color: var(--faint); }
+.mk-dreason { grid-column: 1 / -1; margin-top: -2px; font-size: 11.5px; color: var(--dim); line-height: 1.65; }
+.mk-dgap { grid-column: 1 / -1; font-size: 11px; color: var(--faint); line-height: 1.6; }
+.mk-cov { font-size: 11.5px; color: var(--faint); margin-bottom: 8px; }
+/* 证据 */
+.mk-ev { display: block; padding: 8px 0; border-top: 1px solid var(--line); text-decoration: none; }
+.mk-ev:first-of-type { border-top: 0; }
+.mk-ev-t { font-size: 12.5px; color: var(--ink); line-height: 1.5; }
+.mk-ev:hover .mk-ev-t { color: var(--up); text-decoration: underline; }
+.mk-ev-m { margin-top: 2px; font-size: 11px; color: var(--faint); }
