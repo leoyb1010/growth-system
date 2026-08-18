@@ -69,6 +69,12 @@ function ProjectPage() {
   const [projRisks, setProjRisks] = useState([]);
   const [projActions, setProjActions] = useState([]);
   const [raLoading, setRaLoading] = useState(false);
+  // 商机罗盘：外部信息源市场验证。与「延展机会」不同 —— 那个只读我们自己录的项目文本，
+  // 这个读公开媒体/政策公共数据/研究招聘市场代理三类外部源。
+  const [compassStatus, setCompassStatus] = useState(null);
+  const [scanTask, setScanTask] = useState(null);
+  const [scanLoading, setScanLoading] = useState(false);
+  const [scanError, setScanError] = useState(null);
   const [logModalVisible, setLogModalVisible] = useState(false);
   const [selectedDateLogs, setSelectedDateLogs] = useState([]);
   const [selectedDate, setSelectedDate] = useState(null);
@@ -225,6 +231,45 @@ function ProjectPage() {
       if (res.code === 0) setUpdateLogs(res.data);
     } catch (err) { /* ignore */ }
     loadRisksAndActions(record.id);
+    loadMarketScan(record.id);
+  };
+
+  const loadMarketScan = async (projectId) => {
+    setScanTask(null); setScanError(null);
+    try {
+      const r = await api.get(`/projects/${projectId}/market-scan`);
+      if (r.code === 0) setScanTask(r.data?.never_scanned ? null : (r.data?.task || null));
+    } catch (e) { /* 外部依赖，读不到不影响其它页签 */ }
+  };
+
+  const startMarketScan = async () => {
+    if (!detailRecord?.id) return;
+    setScanLoading(true); setScanError(null);
+    try {
+      const r = await api.post(`/projects/${detailRecord.id}/market-scan`, {});
+      if (r.code === 0) {
+        setScanTask(r.data?.task || null);
+        message.success('已提交到商机罗盘，扫描需要一到几分钟，可稍后回来看');
+        // 轮询：罗盘是异步任务，每 10 秒拉一次，最多 20 次（约 3 分半）
+        let n = 0;
+        const timer = setInterval(async () => {
+          n += 1;
+          try {
+            const g = await api.get(`/projects/${detailRecord.id}/market-scan`);
+            const t = g.data?.task;
+            if (t) setScanTask(t);
+            const finished = t && ['succeeded', 'completed', 'failed', 'cancelled'].includes(t.status);
+            if (finished || n >= 20) clearInterval(timer);
+          } catch (e) { clearInterval(timer); }
+        }, 10000);
+      } else {
+        setScanError(r.message || '发起失败');
+      }
+    } catch (e) {
+      // axios 拦截器 reject 的是响应体本身，文案在 message 上
+      setScanError(e?.message || '发起失败');
+    }
+    setScanLoading(false);
   };
 
   // 这两条线并行拉，任一失败不拖累另一条（权限不同：风险台账与行动项是两套 permission）
@@ -244,6 +289,10 @@ function ProjectPage() {
   useEffect(() => {
     api.get('/config/integrations')
       .then(r => { if (r.code === 0) setCompassUrl(r.data?.compass_url || null); })
+      .catch(() => {});
+    // 罗盘接没接通只查一次：界面要如实说明「未配置」还是「连不上」，不能默默什么都不显示
+    api.get('/compass/status')
+      .then(r => { if (r.code === 0) setCompassStatus(r.data); })
       .catch(() => {});
   }, []);
 
@@ -648,6 +697,103 @@ function ProjectPage() {
                         ))}
                       </div>
                     )}
+                  </div>
+                ),
+              },
+              {
+                key: 'market',
+                label: '市场验证',
+                children: (
+                  <div>
+                    <div style={{ fontSize: 12, color: 'var(--dim)', lineHeight: 1.75, marginBottom: 14 }}>
+                      把这项工作的目标当作一句业务假设，交给<b>商机罗盘</b>去公开媒体、政策与公共数据、
+                      研究招聘与市场代理三类外部信息源做多源扫描，给出带出处的六维读数。
+                      <br />
+                      <span style={{ color: 'var(--faint)' }}>
+                        和左边的「延展机会」不同：那个只读我们自己录进来的项目信息，回答「手上的资产还能往哪儿延展」；
+                        这个读外部公开信息，回答「这个方向的市场大盘值不值得进」。
+                      </span>
+                    </div>
+
+                    {/* 接通状态如实说明：未配置 / 连不上 / 就绪，三种情况文案不同 */}
+                    {compassStatus && !compassStatus.reachable && (
+                      <div className="pd-ra-empty" style={{ textAlign: 'left', color: 'var(--down)' }}>
+                        连不上商机罗盘（{compassStatus.url || '未配置地址'}）：{compassStatus.error || '未知原因'}
+                      </div>
+                    )}
+                    {compassStatus?.reachable && !compassStatus.has_credentials && (
+                      <div className="pd-ra-empty" style={{ textAlign: 'left' }}>
+                        商机罗盘已连通（契约 {compassStatus.contract_version}），但还没有服务账号。<br />
+                        请在 <b>{compassStatus.url}</b> 注册一个账号，再把它填进后端 .env 的
+                        <b> COMPASS_USER</b> / <b>COMPASS_PASSWORD</b>，本页即可直接发起扫描。<br />
+                        <span style={{ color: 'var(--faint)' }}>
+                          在此之前可以点下面的「打开罗盘」手动推演——业务假设会自动复制到剪贴板。
+                        </span>
+                      </div>
+                    )}
+
+                    {compassStatus?.ready && !scanTask && (
+                      <div className="pd-ra-empty" style={{ textAlign: 'left' }}>
+                        这项工作还没有做过市场验证。点下面「开始扫描」发起一次（会消耗罗盘的检索配额，请按需使用）。
+                      </div>
+                    )}
+
+                    {scanError && (
+                      <div className="pd-ra-empty" style={{ textAlign: 'left', color: 'var(--down)' }}>{scanError}</div>
+                    )}
+
+                    {scanTask && (
+                      <div className="pd-sec">
+                        <h4>扫描状态
+                          <em>{scanTask.status === 'succeeded' || scanTask.status === 'completed' ? '已完成'
+                            : scanTask.status === 'failed' ? '失败'
+                            : scanTask.status === 'cancelled' ? '已取消' : '进行中'}</em>
+                        </h4>
+                        {scanTask.progress != null && scanTask.status !== 'succeeded' && scanTask.status !== 'completed' && (
+                          <>
+                            <div className="pd-bar">
+                              <i style={{ width: `${Math.min(100, Number(scanTask.progress) || 0)}%`, background: 'var(--upSoft)' }} />
+                            </div>
+                            <div className="pd-scale">
+                              <b>{Math.round(Number(scanTask.progress) || 0)}%</b>
+                              <span>{scanTask.stage || ''}</span>
+                            </div>
+                          </>
+                        )}
+                        {scanTask.error && <p style={{ color: 'var(--down)', fontSize: 12.5 }}>{scanTask.error.message || scanTask.error}</p>}
+                        {(scanTask.analysis?.dimensions || []).length > 0 && (
+                          <div style={{ marginTop: 12 }}>
+                            {scanTask.analysis.dimensions.map((d, i) => (
+                              <div className="pd-ra-item" key={i}>
+                                <div className="pd-ra-h">
+                                  <b>{d.label || d.name || d.key}</b>
+                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12,
+                                    color: Number(d.score) >= 70 ? 'var(--up)' : Number(d.score) >= 45 ? 'var(--upSoft)' : 'var(--down)' }}>
+                                    {d.score != null ? `${Math.round(d.score)} 分` : '—'}
+                                  </span>
+                                </div>
+                                {d.summary && <div className="pd-ra-desc">{d.summary}</div>}
+                                {(d.evidence || []).length > 0 && (
+                                  <div className="pd-ra-meta">证据 {d.evidence.length} 条 · {(d.evidence[0]?.source || d.evidence[0]?.title || '').slice(0, 40)}</div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="pd-ra-add" style={{ display: 'flex', gap: 8 }}>
+                      {compassStatus?.ready && (
+                        <Button type="primary" loading={scanLoading} icon={<CompassOutlined />}
+                          onClick={startMarketScan}>
+                          {scanTask ? '重新扫描' : '开始扫描'}
+                        </Button>
+                      )}
+                      {compassUrl && (
+                        <Button icon={<CompassOutlined />} onClick={() => handleCompass(detailRecord)}>打开罗盘</Button>
+                      )}
+                    </div>
                   </div>
                 ),
               },

@@ -186,6 +186,89 @@ router.get('/config/integrations', ...auth, (req, res) => {
   });
 });
 
+// ── 商机罗盘：外部信息源市场验证 ────────────────────────────────────────
+// 与上面的「延展机会」是两件事，不重复：
+//   · 延展机会 只读我们自己录进来的项目文本，回答"手上的资产还能往哪儿延展"；
+//   · 罗盘     读外部公开信息源(公开媒体/政策与公共数据/研究招聘市场代理)，
+//     回答"这个方向的市场大盘值不值得进"。
+// 罗盘是外部依赖且要烧它的检索配额，所以：手动触发、结果落缓存、失败一律降级不影响主流程。
+router.get('/compass/status', ...auth, requirePermission('dashboard.read'), async (req, res) => {
+  const { success } = require('../utils/response');
+  const compass = require('../services/compassService');
+  const out = { ...compass.configStatus(), reachable: false, capabilities: null, error: null };
+  try {
+    const h = await compass.health();
+    out.reachable = true;
+    out.capabilities = h.capabilities || null;
+    out.contract_version = h.contractVersion || null;
+  } catch (e) {
+    out.error = e.message;
+  }
+  return success(res, out);
+});
+
+// 发起市场验证。业务假设优先用项目目标(goal)——它写的就是"要做成什么"，
+// 正是罗盘要的那句假设；没填目标才退回项目名。
+router.post('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
+  const { success, error } = require('../utils/response');
+  const compass = require('../services/compassService');
+  const { Project } = require('../models');
+  try {
+    const where = { id: Number(req.params.id) };
+    if (req.deptFilter) where.dept_id = req.deptFilter;
+    const p = await Project.findOne({ where });
+    if (!p) return error(res, '项目不存在或无权访问', 403, 403);
+
+    const task = await compass.startScan({
+      hypothesis: (req.body?.hypothesis || p.goal || p.name || '').trim(),
+      profile: req.body?.profile || {},
+      projectId: p.id,
+    });
+    if (task?.id) {
+      const { createCacheKey, setCached } = require('../services/aiCacheService');
+      // 记住"这个项目最近一次扫描是哪个任务"，刷新页面后还能接着看，不用重扫再烧一次配额
+      await setCached(createCacheKey('compass_task', { projectId: p.id }), 'compass_task',
+        { taskId: task.id, startedAt: new Date().toISOString() }, 30 * 24 * 3600);
+    }
+    return success(res, { task });
+  } catch (e) {
+    if (e.code) return error(res, e.message, e.code, e.status || 502);
+    console.error('市场验证发起失败:', e);
+    return error(res, '市场验证发起失败，请稍后重试', 1, 500);
+  }
+});
+
+// 读取扫描结果。不传 task_id 时取该项目最近一次扫描。
+router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
+  const { success, error } = require('../utils/response');
+  const compass = require('../services/compassService');
+  const { createCacheKey, getCached, setCached } = require('../services/aiCacheService');
+  try {
+    const projectId = Number(req.params.id);
+    let taskId = req.query.task_id || null;
+    if (!taskId) {
+      const last = await getCached(createCacheKey('compass_task', { projectId }));
+      taskId = last?.taskId || null;
+    }
+    if (!taskId) return success(res, { task: null, never_scanned: true });
+
+    // 已完成的任务结果不再回源，直接吃缓存（罗盘按用户算配额，重复拉没必要）
+    const doneKey = createCacheKey('compass_result', { taskId });
+    const done = await getCached(doneKey);
+    if (done) return success(res, { task: done, cached: true });
+
+    const task = await compass.getTask(taskId);
+    if (task && (task.status === 'succeeded' || task.status === 'completed' || task.analysis)) {
+      await setCached(doneKey, 'compass_result', task, 30 * 24 * 3600);
+    }
+    return success(res, { task });
+  } catch (e) {
+    if (e.code) return error(res, e.message, e.code, e.status || 502);
+    console.error('市场验证读取失败:', e);
+    return error(res, '市场验证读取失败', 1, 500);
+  }
+});
+
 // 项目延展机会（手动触发；沿用项目的数据范围，跨部门关联仅对无部门限制者开放）
 router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
   const { success, error } = require('../utils/response');
