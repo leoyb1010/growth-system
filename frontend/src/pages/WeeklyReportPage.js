@@ -1429,10 +1429,10 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className="surface-card" styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <WarningOutlined style={{ fontSize: 18, color: riskCount > 0 ? 'var(--down)' : 'var(--up)' }} />
+                <WarningOutlined style={{ fontSize: 18, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
                 <span className="metric-label">风险事项</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 28, color: riskCount > 0 ? 'var(--down)' : 'var(--up)' }}>{riskCount}</div>
+              <div className="metric-value" style={{ fontSize: compact ? 22 : 28, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }}>{riskCount}</div>
               <div className="subtle-text" style={{ fontSize: 11 }}>{riskCount > 0 ? '需要关注' : '一切正常'}</div>
             </Card>
           </Col>

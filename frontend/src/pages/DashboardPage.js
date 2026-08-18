@@ -441,7 +441,7 @@ function DashboardPage() {
             const myKpiRate = data.kpi_cards?.total_gmv_rate || 0;
             return [
               { title: '我负责的项目', value: myProjects.length, icon: <RocketOutlined style={{ fontSize: 20, color: 'var(--up)' }} />, color: 'var(--up)' },
-              { title: '风险项目', value: riskCount, icon: <WarningOutlined style={{ fontSize: 20, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--up)' },
+              { title: '风险项目', value: riskCount, icon: <WarningOutlined style={{ fontSize: 20, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
               { title: '即将到期', value: dueCount, icon: <ClockCircleOutlined style={{ fontSize: 20, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--down)' },
               { title: '已完成', value: completedCount, icon: <CheckCircleOutlined style={{ fontSize: 20, color: 'var(--down)' }} />, color: 'var(--down)' },
             ].map((card, idx) => (
@@ -549,7 +549,7 @@ function DashboardPage() {
             <Col span={8}>
               <Card className="surface-card" styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">风险项目</div>
-                <div className="metric-value" style={{ fontSize: 24, color: todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--up)' }}>{todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length}</div>
+                <div className="metric-value" style={{ fontSize: 24, color: todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length}</div>
               </Card>
             </Col>
             <Col span={8}>
@@ -765,7 +765,7 @@ function DashboardPage() {
           <Col span={8}>
             <Card className="surface-card" styles={{ body: { padding: 14 } }}>
               <div className="metric-label">风险项目</div>
-              <div className="metric-value" style={{ fontSize: 24, color: todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--up)' }}>{todayProjects.filter(p => p.is_risk).length}</div>
+              <div className="metric-value" style={{ fontSize: 24, color: todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayProjects.filter(p => p.is_risk).length}</div>
               <div className="subtle-text" style={{ fontSize: 11 }}>{todayProjects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
             </Card>
           </Col>

@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor } from '../utils/constants';
+import { STATUS_COLORS } from '../utils/constants';
 
 function TodayPage() {
   const { isAdmin, user } = useAuth();
@@ -54,6 +55,12 @@ function TodayPage() {
     }
   };
 
+  // 未完成项目 = 表的主体；今天更没更 = 今日变更里 table_name=projects 的 record_id 集合
+  const openProjects = projects.filter((p) => p.status !== '完成');
+  const updatedTodayIds = new Set((todayChanges || []).filter((c) => c.table_name === 'projects').map((c) => c.record_id));
+  const changeByProject = new Map();
+  (todayChanges || []).forEach((c) => { if (c.table_name === 'projects' && !changeByProject.has(c.record_id)) changeByProject.set(c.record_id, c); });
+
   // 今日到期项目
   const todayDueProjects = projects.filter(p => {
     if (!p.due_date || p.status === '完成') return false;
@@ -69,29 +76,6 @@ function TodayPage() {
   };
 
   // 今日变化渲染
-  const renderTodayChanges = () => {
-    if (todayChanges.length === 0) {
-      return (
-        <div style={{ textAlign: 'center', padding: 40, color: 'var(--faint)' }}>
-          <ClockCircleOutlined style={{ fontSize: 32, marginBottom: 8, display: 'block', opacity: 0.4 }} />
-          <div style={{ fontSize: 13 }}>今日暂无数据变更</div>
-        </div>
-      );
-    }
-    return todayChanges.slice(0, 30).map((c, idx) => {
-      const tableLabel = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' }[c.table_name] || c.table_name;
-      const actionConfig = { create: { label: '新增', tag: 'var(--graphite)' }, update: { label: '更新', tag: 'var(--graphite)' }, delete: { label: '删除', tag: 'var(--down)' } }[c.action] || { label: c.action, tag: 'var(--mute)' };
-      return (
-        <div key={c.id || idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--sunk)' }}>
-          <Tag color={actionConfig.tag} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{actionConfig.label}</Tag>
-          <span style={{ fontSize: 13, color: 'var(--ink)' }}>{tableLabel}</span>
-          {c.operator_name && <span className="subtle-text" style={{ fontSize: 11 }}>by {c.operator_name}</span>}
-          <span className="subtle-text" style={{ marginLeft: 'auto', fontSize: 11 }}>{dayjs(c.created_at).format('HH:mm')}</span>
-        </div>
-      );
-    });
-  };
-
   if (loading) return <div style={{ textAlign: 'center', padding: 80 }}><Spin size="large" /></div>;
 
   return (
@@ -109,114 +93,93 @@ function TodayPage() {
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">今日到期</div>
-            <div className="metric-value" style={{ color: todayDueProjects.length > 0 ? 'var(--up)' : 'var(--down)' }}>{todayDueProjects.length}</div>
+            <div className="metric-value" style={{ color: todayDueProjects.length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayDueProjects.length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>{todayDueProjects.length > 0 ? '需关注' : '无到期'}</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">风险项目</div>
-            <div className="metric-value" style={{ color: projects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--up)' }}>{projects.filter(p => p.is_risk).length}</div>
+            <div className="metric-value" style={{ color: projects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{projects.filter(p => p.is_risk).length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>{projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">待更新</div>
-            <div className="metric-value" style={{ color: staleProjects.length > 0 ? 'var(--downSoft)' : 'var(--down)' }}>{staleProjects.length}</div>
+            <div className="metric-value" style={{ color: staleProjects.length > 0 ? 'var(--downSoft)' : 'var(--dim)' }}>{staleProjects.length}</div>
             <div className="subtle-text" style={{ fontSize: 11 }}>超3天未更新</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">数据变更</div>
-            <div className="metric-value" style={{ color: 'var(--up)' }}>{todayChanges.length}</div>
-            <div className="subtle-text" style={{ fontSize: 11 }}>条操作记录</div>
+            <div className="metric-value" style={{ color: updatedTodayIds.size ? 'var(--up)' : 'var(--dim)' }}>{updatedTodayIds.size}</div>
+            <div className="subtle-text" style={{ fontSize: 11 }}>个项目今日已更新</div>
           </Card>
         </Col>
       </Row>
 
-      <Row gutter={[16, 16]}>
-        {/* 左列：今日变更流 + 今日到期 */}
-        <Col xs={24} lg={14}>
-          {/* 今日变更 */}
-          <PanelCard
-            title={<span><ClockCircleOutlined style={{ color: 'var(--up)', marginRight: 8 }} />操作记录</span>}
-            subtitle="系统操作日志 · 非工作提醒"
-            extra={todayChanges.length > 0 && <Badge count={todayChanges.length} style={{ backgroundColor: 'var(--faint)' }} />}
-            style={{ marginBottom: 16 }}
-          >
-            {renderTodayChanges()}
-          </PanelCard>
-
-          {/* 今日到期 */}
-          {todayDueProjects.length > 0 && (
-            <PanelCard
-              title={<span><AlertOutlined style={{ color: 'var(--up)', marginRight: 8 }} />今日到期</span>}
-              subtitle="来源于项目截止日期"
-              style={{ marginBottom: 16 }}
-            >
-              {todayDueProjects.map(p => (
-                <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: 'var(--upWash)', borderRadius: 0, marginBottom: 8 }}>
-                  <Tag color="var(--down)" style={{ margin: 0 }}>今日到期</Tag>
-                  <span style={{ flex: 1, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</span>
-                  <span className="subtle-text">{p.owner_name}</span>
-                </div>
-              ))}
-            </PanelCard>
-          )}
-        </Col>
-
-        {/* 右列：待更新 + 长期未更新 */}
-        <Col xs={24} lg={10}>
-          {/* 今日待更新 */}
-          <PanelCard
-            title={<span><ExclamationCircleOutlined style={{ color: 'var(--downSoft)', marginRight: 8 }} />待更新项目</span>}
-            subtitle="超3天未更新 · 来源于项目推进"
-            style={{ marginBottom: 16 }}
-          >
-            {staleProjects.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)' }}>所有项目均近期更新 </div>
-            ) : (
-              staleProjects.map(p => {
-                const sl = getStaleLevel(p.days_since_update);
-                return (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: sl.bg, borderRadius: 0, marginBottom: 8 }}>
-                    <span style={{ fontSize: 14 }}></span>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
-                      <div className="subtle-text" style={{ fontSize: 11 }}>{p.Department?.name} · {p.owner_name}</div>
-                    </div>
-                    <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11 }}>
-                      {sl.label}
-                    </Tag>
-                    {isAdmin && (
-                      <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setQuickEditItem(p); setQuickProgress(p.weekly_progress || ''); setQuickEditVisible(true); }}>
-                        更新
-                      </Button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </PanelCard>
-
-          {/* 快捷操作提示 */}
-          <PanelCard title={<span><FormOutlined style={{ color: 'var(--up)', marginRight: 8 }} />快捷操作</span>}>
-            <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 2 }}>
-              <div><strong>今日更新</strong>：查看变更、到期、待更新提醒</div>
-              <div><strong>项目推进</strong>：维护项目进度、状态、风险（唯一填写入口）</div>
-              <div><strong>本周管理</strong>：查看本周重点与风险汇总（自动生成）</div>
-              <div><strong>周报与复盘</strong>：输出本周总结（自动生成，可补充管理评语）</div>
+      {/* 一张表说清今天：每个未完成项目今天更没更、距上次多久、直接操作。
+          此前"操作记录"单独占一栏、大多数时候是空的；今天有没有更新本来就该写在项目那一行上。 */}
+      <div className="section-title">
+        今日项目更新表
+        <span className="section-title-sub">未完成项目 {openProjects.length} 个 · 今日已更新 {updatedTodayIds.size} 个 · 超 3 天未更新 {staleProjects.length} 个</span>
+      </div>
+      <div className="tp">
+        <div className="tp-head">
+          <span>项目</span><span>负责人</span><span>今日</span><span>距上次更新</span><span>状态 / 进度</span><span />
+        </div>
+        {openProjects.length === 0 ? <div className="tp-none">没有进行中的项目</div> : openProjects.map((p) => {
+          const updatedToday = updatedTodayIds.has(p.id);
+          const days = p.days_since_update ?? (p.updated_at ? dayjs().startOf('day').diff(dayjs(p.updated_at).startOf('day'), 'days') : null);
+          const sl = days == null ? null : getStaleLevel(days);
+          const change = changeByProject.get(p.id);
+          return (
+            <div className={updatedToday ? 'tp-row tp-row-done' : days != null && days >= 3 ? 'tp-row tp-row-stale' : 'tp-row'} key={p.id}>
+              <span className="tp-name">
+                <b>{p.name}</b>
+                {change?.diffs?.length > 0 && (
+                  <em>{change.diffs.map((d) => d.longText ? `${d.label}已更新` : `${d.label} ${d.from}→${d.to}`).join(' · ')}</em>
+                )}
+              </span>
+              <span className="tp-owner">{p.owner_name || '—'}<em>{p.Department?.name || ''}</em></span>
+              <span className={updatedToday ? 'tp-mark tp-mark-yes' : 'tp-mark'}>{updatedToday ? '✓ 已更新' : '—'}</span>
+              <span className="tp-days" style={{ color: sl ? sl.color : 'var(--faint)' }}>
+                {days == null ? '从未' : days === 0 ? '今天' : `${days} 天前`}
+              </span>
+              <span className="tp-status">
+                <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}
+                <b>{p.progress_pct ?? 0}%</b>
+              </span>
+              <span className="tp-act">
+                {isAdmin && (
+                  <button type="button" onClick={() => { setQuickEditItem(p); setQuickProgress(p.weekly_progress || ''); setQuickEditVisible(true); }}>
+                    {updatedToday ? '再更新' : '更新'}
+                  </button>
+                )}
+              </span>
             </div>
-            <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--upWash)', borderRadius: 0, fontSize: 12, color: 'var(--up)' }}>
-              标注"自动生成"的内容来源于项目推进页的维护数据，无需重复填写
-            </div>
-          </PanelCard>
-        </Col>
-      </Row>
+          );
+        })}
+      </div>
 
-      {/* 快速更新抽屉 */}
+      {todayDueProjects.length > 0 && (
+        <>
+          <div className="section-title">今日到期<span className="section-title-sub">来源于项目截止日期</span></div>
+          <div className="tp">
+            {todayDueProjects.map((p) => (
+              <div className="tp-row tp-row-stale" key={p.id}>
+                <span className="tp-name"><b>{p.name}</b></span>
+                <span className="tp-owner">{p.owner_name || '—'}</span>
+                <span className="tp-mark" style={{ color: 'var(--down)' }}>今日到期</span>
+                <span /><span /><span />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
       <Drawer
         title={quickEditItem ? `快速更新：${quickEditItem.name}` : '快速更新'}
         open={quickEditVisible}
