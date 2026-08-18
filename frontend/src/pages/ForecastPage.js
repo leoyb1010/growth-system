@@ -79,7 +79,7 @@ function AchievementHero({ ind }) {
   useEffect(() => { const t = requestAnimationFrame(() => setFill(fillPct)); return () => cancelAnimationFrame(t); }, [fillPct]);
   if (!fy) return null;
   const color = probColor(prob);
-  const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计富余 ${fmt(-fy.gap, ind.unit)}`;
+  const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计超目标 ${fmt(-fy.gap, ind.unit)}`;
   return (
     <div className="surface-card-secondary" style={{ padding: '16px 18px', height: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -151,7 +151,7 @@ function IndicatorCard({ ind, index = 0, wow }) {
               {' · '}预测年收官 <b>{fmt(yearP50)}</b>
               {fy.gap > 0
                 ? <span className="short">（缺口 {fmt(fy.gap)}）</span>
-                : <span className="surplus">（富余 {fmt(-fy.gap)}）</span>}
+                : <span className="surplus">（超目标 {fmt(-fy.gap)}）</span>}
               {' · 单位：'}{ind.unit}
             </div>
           )}

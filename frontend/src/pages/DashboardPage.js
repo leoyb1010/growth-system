@@ -26,7 +26,7 @@ import { resolveChartColors } from '../theme/chartColor';
 import MetricBand from '../components/ui/MetricBand';
 import { progressTokenName } from '../theme/tokens';
 import DueGantt from '../components/ui/DueGantt';
-import Waffle from '../components/ui/Waffle';
+import DailyHeatmap from '../components/ui/DailyHeatmap';
 import { STATUS_COLORS } from '../utils/constants';
 
 function DashboardPage() {
@@ -202,10 +202,17 @@ function DashboardPage() {
       hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万`,
     },
     {
-      key: 'pace', label: 'GMV 节奏差',
-      value: paceGap, unit: '个点',
+      // 用户反馈：「个点」看不懂。改成两根条直接对比（完成率 vs 时间进度），
+      // 文字只说领先/落后多少
+      key: 'pace', label: 'GMV 进度 vs 时间',
+      value: paceGap == null ? null : Math.abs(paceGap), unit: '%',
+      valuePrefix: paceGap == null ? '' : paceGap >= 0 ? '领先 ' : '落后 ',
       tone: paceGap == null ? 'graphite' : paceGap >= 0 ? 'up' : paceGap >= -5 ? 'downSoft' : 'down',
-      hint: paceGap == null ? '—' : paceGap >= 0 ? '快于时间进度' : '慢于时间进度',
+      compare: paceGap == null ? null : [
+        { label: '完成率', pct: Number(data.kpi_cards?.total_gmv_rate) || 0, tone: paceGap >= 0 ? 'up' : 'down' },
+        { label: '时间进度', pct: timeProgress, tone: 'graphite' },
+      ],
+      hint: '完成率高于时间进度即领先',
     },
     {
       key: 'risk', label: '风险项目',
@@ -261,6 +268,26 @@ function DashboardPage() {
 
   // 重点业务指标也走指标带。参考指标（学习会员）不背目标，只给实际值不给完成率，
   // 免得画出一条并不承诺的完成率条。
+  // 各部门 GMV / 利润：后端 dept_cards 一直有返回，此前首页没展示；放进重点业务带填满一行
+  const deptBandItems = (data.kpi_cards?.dept_cards || []).flatMap((d) => {
+    const out = [];
+    if (d.gmv_target > 0 || d.gmv_actual > 0) {
+      out.push({
+        key: `dept-gmv-${d.dept_id}`, label: `${d.dept_name} GMV`,
+        value: d.gmv_actual, unit: '万元', rate: d.gmv_rate, timeProgress,
+        tone: progressTokenName(d.gmv_rate), hint: `目标 ${fmt(d.gmv_target)} 万`,
+      });
+    }
+    if (d.profit_target > 0 || d.profit_actual > 0) {
+      out.push({
+        key: `dept-profit-${d.dept_id}`, label: `${d.dept_name}利润`,
+        value: d.profit_actual, unit: '万元', rate: d.profit_rate, timeProgress,
+        tone: progressTokenName(d.profit_rate), hint: `目标 ${fmt(d.profit_target)} 万`,
+      });
+    }
+    return out;
+  });
+
   const secondaryBandItems = (data.kpi_cards?.business_cards || []).map((b) => {
     const isRef = b.reference || b.rate == null;
     const unit = b.unit || '万元';
@@ -276,12 +303,6 @@ function DashboardPage() {
     };
   });
 
-  // 华夫图分组：一格一项，取色走 §2.2 状态映射
-  const waffleGroups = (data.project_status_distribution || []).map((s2) => ({
-    status: s2.status,
-    count: Number(s2.count) || 0,
-    color: (STATUS_COLORS[s2.status] || {}).dot || 'var(--mute)',
-  }));
   // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）
   const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1100;
 
@@ -360,32 +381,34 @@ function DashboardPage() {
   }[type] || '提醒');
 
   const renderAiDigestCompact = (title = 'AI 提醒') => {
-    const items = (aiDigest?.items || []).slice(0, 4);
+    const items = (aiDigest?.items || []).slice(0, 6);
     if (!aiDigest?.enabled) return null;
+    // 一行提醒条：白底发丝线，只有"高优先级"条目本身带一点红；不再整块铺红底
     return (
-      <Card className="surface-card" styles={{ body: { padding: '10px 14px' } }} style={{ marginBottom: 16, border: '1px solid var(--upWash)', background: 'var(--upWash)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: items.length ? 8 : 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <RobotOutlined style={{ color: 'var(--up)' }} />
-            <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{title}</span>
-            {aiDigest.summary && <span style={{ color: 'var(--dim)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{aiDigest.summary}</span>}
-          </div>
-          <Button type="link" size="small" loading={aiDigestLoading} onClick={fetchAiDigest}>刷新</Button>
+      <div className="ai-strip">
+        <div className="ai-strip-head">
+          <span className="ai-strip-title">{title}</span>
+          {aiDigest.summary && <span className="ai-strip-sum">{aiDigest.summary}</span>}
+          <button type="button" className="ai-strip-refresh" disabled={aiDigestLoading} onClick={fetchAiDigest}>
+            {aiDigestLoading ? '刷新中…' : '刷新'}
+          </button>
         </div>
-        {items.length === 0 ? <div style={{ fontSize: 12, color: 'var(--faint)' }}>暂无必须处理的提醒</div> : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-            {items.map((item, idx) => (
-              <Tooltip key={idx} title={[item.description, item.suggested_action ? `建议：${item.suggested_action}` : ''].filter(Boolean).join('｜')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, padding: '6px 8px', borderRadius: 0, background: item.priority === 'high' || item.priority === 'urgent' ? 'var(--upWash)' : 'var(--sunk)' }}>
-                  <Tag color={item.priority === 'high' || item.priority === 'urgent' ? 'var(--down)' : 'var(--graphite)'} style={{ margin: 0, fontSize: 11, lineHeight: '18px', padding: '0 5px' }}>{typeLabel(item.type)}</Tag>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
-                  {item.due_date && <span style={{ fontSize: 11, color: 'var(--faint)' }}>{item.due_date}</span>}
-                </div>
-              </Tooltip>
-            ))}
+        {items.length === 0 ? <div className="ai-strip-none">暂无必须处理的提醒</div> : (
+          <div className="ai-strip-items">
+            {items.map((item, idx) => {
+              const hot = item.priority === 'high' || item.priority === 'urgent';
+              return (
+                <Tooltip key={idx} title={[item.description, item.suggested_action ? `建议：${item.suggested_action}` : ''].filter(Boolean).join('｜')}>
+                  <span className={hot ? 'ai-chip ai-chip-hot' : 'ai-chip'}>
+                    <i />{typeLabel(item.type)} · {item.title}
+                    {item.due_date && <em>{item.due_date.slice(5)}</em>}
+                  </span>
+                </Tooltip>
+              );
+            })}
           </div>
         )}
-      </Card>
+      </div>
     );
   };
 
@@ -609,7 +632,7 @@ function DashboardPage() {
       {secondaryKpiCards.length > 0 && (
         <>
           <div className="section-title">重点业务指标</div>
-          <MetricBand items={secondaryBandItems} dense />
+          <MetricBand items={[...secondaryBandItems, ...deptBandItems]} dense />
         </>
       )}
 
@@ -626,166 +649,81 @@ function DashboardPage() {
         </div>
       )}
 
-      {/* ===== 优先级1：今日风险 ===== */}
-      <div className="section-title">今日风险</div>
-
+      {/* ===== 今日风险与提醒 + 目标偏差：并排两栏，不再各占整行留大片空白 ===== */}
+      <div className="section-title">
+        今日风险与目标偏差
+        <span className="section-title-sub">到期 / 风险 / 待更新 / 完成率落后于时间进度</span>
+      </div>
       {riskCount > 0 && (
         <div className="alert-strip">
           <span className="alert-strip-txt">当前有 {riskCount} 个风险项目需要关注</span>
-          <Button type="link" size="small" onClick={() => navigate('/projects')}>查看详情 →</Button>
+          <Button type="link" size="small" onClick={() => navigate('/projects?lens=risk')}>查看详情 →</Button>
         </div>
       )}
-
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={24}>
-          <PanelCard
-            title="今日风险与提醒"
-            subtitle="到期、风险、偏差、待更新"
-            extra={<Button type="link" size="small" onClick={openTodayDrawer}>查看详情 →</Button>}
-          >
-            {(() => {
-              // 合并今日提醒和本周关注，去重
-              const reminders = [];
-              const seen = new Set();
-              const addReminder = (r) => {
-                const key = `${r.type}_${r.text}`;
-                if (!seen.has(key)) { seen.add(key); reminders.push(r); }
-              };
-              // 今日到期
-              const todayDue = (data.recent_projects || []).filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成');
-              if (todayDue.length > 0) addReminder({ type: 'due_today', text: `${todayDue.length}个项目今日到期`, count: todayDue.length });
-              // 本周到期
-              const dueSoon = data.due_soon_projects || [];
-              if (dueSoon.length > 0) addReminder({ type: 'due_soon', text: `${dueSoon.length}个项目7天内到期`, count: dueSoon.length });
-              // 风险项目
-              if (riskCount > 0) addReminder({ type: 'risk', text: `${riskCount}个项目存在风险`, count: riskCount });
-              // 本周关注项（去重合并）
-              (data.week_focus || []).forEach(f => addReminder(f));
-              // 待更新
-              const staleCount = staleProjects.length;
-              if (staleCount > 0) addReminder({ type: 'stale', text: `${staleCount}个项目超过7天未更新`, count: staleCount });
-              // KPI偏差
-              const deviationItems = (data.kpi_cards?.dept_cards || [])
-                .filter(d => d.gmv_status === 'error')
-                .map(d => `${d.dept_name}GMV`);
-              if (deviationItems.length > 0) addReminder({ type: 'deviation', text: `${deviationItems.join('、')}完成率偏差较大`, count: deviationItems.length });
-
-              if (reminders.length === 0) {
-                return (
-                  <div style={{ textAlign: 'center', padding: 32, color: 'var(--faint)' }}>
-                    <CheckCircleOutlined style={{ fontSize: 28, marginBottom: 8, display: 'block', opacity: 0.4 }} />
-                    <div style={{ fontSize: 13 }}>今日暂无风险或提醒</div>
+      <div className="dash-split">
+        <div className="rm">
+          <div className="rm-title">今日风险与提醒<button type="button" onClick={openTodayDrawer}>查看详情 →</button></div>
+          {(() => {
+            const reminders = [];
+            const seen = new Set();
+            const add = (r) => { const k = `${r.type}_${r.text}`; if (!seen.has(k)) { seen.add(k); reminders.push(r); } };
+            const todayDue = (data.recent_projects || []).filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成');
+            if (todayDue.length > 0) add({ type: 'due_today', text: `${todayDue.length} 个项目今日到期`, count: todayDue.length });
+            const dueSoon = data.due_soon_projects || [];
+            if (dueSoon.length > 0) add({ type: 'due_soon', text: `${dueSoon.length} 个项目 7 天内到期`, count: dueSoon.length });
+            if (riskCount > 0) add({ type: 'risk', text: `${riskCount} 个项目存在风险`, count: riskCount });
+            (data.week_focus || []).forEach(f => add(f));
+            const staleN = staleProjects.length;
+            if (staleN > 0) add({ type: 'stale', text: `${staleN} 个项目超过 7 天未更新`, count: staleN });
+            if (reminders.length === 0) return <div className="rm-none">今日暂无风险或提醒</div>;
+            const toneOf = (t) => (t === 'risk' || t === 'due_today' ? 'down' : t === 'due_soon' || t === 'stale' ? 'downSoft' : 'graphite');
+            return (
+              <div className="rm-list">
+                {reminders.map((r, idx) => (
+                  <div className="rm-row" key={idx}>
+                    <i style={{ background: `var(--${toneOf(r.type)})` }} />
+                    <span>{r.text}</span>
+                    <b>{r.count}</b>
                   </div>
-                );
-              }
-              const iconMap = { due_today: '', due_soon: '', risk: '', stale: '', deviation: '' };
-              const bgMap = { due_today: 'var(--upWash)', due_soon: 'var(--downWash)', risk: 'var(--upWash)', stale: 'var(--sunk)', deviation: 'var(--sunk)' };
-              return (
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  {reminders.map((r, idx) => (
-                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', background: bgMap[r.type] || 'var(--sunk)', borderRadius: 0, fontSize: 13 }}>
-                      <span style={{ fontSize: 16, flexShrink: 0 }}>{iconMap[r.type] || ''}</span>
-                      <span style={{ color: 'var(--ink)', fontWeight: 500 }}>{r.text}</span>
-                      <Tag color={r.type === 'risk' || r.type === 'due_today' ? 'var(--down)' : r.type === 'due_soon' ? 'var(--downSoft)' : 'var(--mute)'} style={{ flexShrink: 0, margin: 0 }}>{r.count}</Tag>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
-          </PanelCard>
-        </Col>
-      </Row>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
 
-      {/* ===== 优先级2：目标偏差 ===== */}
-      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--downSoft)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <FlagOutlined style={{ fontSize: 16 }} /> 目标偏差
-      </div>
-
-      {/* KPI 偏差概览条 */}
-      {(() => {
-        const deviatingDepts = (data.kpi_cards?.dept_cards || []).filter(d => d.gmv_status === 'error');
-        if (deviatingDepts.length === 0 && primaryKpiCards.every(c => c.status !== 'error')) {
-          return <div style={{ marginBottom: 16, padding: '10px 16px', background: 'var(--downWash)', border: '1px solid var(--downSoft)', borderRadius: 0, fontSize: 13, color: 'var(--down)' }}>各项指标均正常，无显著偏差</div>;
-        }
-        return (
-          <Row gutter={[12, 8]} style={{ marginBottom: 16 }}>
-            {primaryKpiCards.filter(c => c.status === 'error').map((c, idx) => (
-              <Col key={idx}>
-                <Tag color="var(--down)" style={{ fontSize: 13, padding: '4px 10px' }}>{c.title} 偏差 ({c.value})</Tag>
-              </Col>
-            ))}
-            {deviatingDepts.map((d, idx) => (
-              <Col key={`d${idx}`}>
-                <Tag color="var(--downSoft)" style={{ fontSize: 13, padding: '4px 10px' }}>{d.dept_name} GMV {d.gmv_rate}%</Tag>
-              </Col>
-            ))}
-          </Row>
-        );
-      })()}
-
-      {/* ===== 区块3：重点推进事项 + 长期未更新项目（双列） ===== */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={24} lg={12}>
-          <PanelCard
-            title={<span><ThunderboltOutlined style={{ color: 'var(--up)', marginRight: 8 }} />重点推进事项</span>}
-            subtitle="来源于项目推进 · 系统自动筛选"
-            extra={<Button type="link" size="small" onClick={() => navigate('/projects')}>项目推进 →</Button>}
-          >
-            {(() => {
-              const focusProjects = (data.recent_projects || [])
-                .filter(p => p.status === '风险' || p.is_due_soon || p.progress_status === 'behind' || p.priority === '高')
-                .slice(0, 6);
-              if (focusProjects.length === 0) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)' }}>暂无重点推进事项</div>;
-              return focusProjects.map(p => (
-                <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--upWash)' : 'var(--sunk)', borderRadius: 0 }}>
-                  {p.status === '风险' && <Tag color="var(--down)" style={{ margin: 0, fontSize: 11 }}>风险</Tag>}
-                  {p.priority === '高' && p.status !== '风险' && <Tag color="var(--up)" style={{ margin: 0, fontSize: 11 }}>高优先</Tag>}
-                  {p.is_due_soon && !p.is_risk && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11 }}>临期</Tag>}
-                  {p.progress_status === 'behind' && p.status !== '风险' && !p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11 }}>落后</Tag>}
-                  <span style={{ flex: 1, fontSize: 13, color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
-                  <span className="subtle-text" style={{ fontSize: 11 }}>{p.owner_name}</span>
-                  <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />
-                </div>
-              ));
-            })()}
-          </PanelCard>
-        </Col>
-        <Col xs={24} lg={12}>
-          <PanelCard
-            title={<span><ExclamationCircleOutlined style={{ color: 'var(--downSoft)', marginRight: 8 }} />长期未更新项目</span>}
-            subtitle="来源于项目推进 · 系统自动检测"
-            extra={<Button type="link" size="small" onClick={openTodayDrawer}>今日更新 →</Button>}
-          >
-            {staleProjects.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)' }}>所有项目近期均有更新 </div>
-            ) : (
-              staleProjects.slice(0, 6).map(p => {
-                const sl = getStaleLevel(p.days_since_update);
-                return (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: sl.bg, borderRadius: 0 }}>
-                    <span style={{ fontSize: 14 }}></span>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
-                      <div className="subtle-text" style={{ fontSize: 11 }}>{p.Department?.name} · {p.owner_name}</div>
-                    </div>
-                    <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11 }}>{sl.label}</Tag>
+        <div className="rm">
+          <div className="rm-title">目标偏差<span>完成率落后于时间进度</span></div>
+          {(() => {
+            const deviating = (data.kpi_cards?.dept_cards || []).filter(d => d.gmv_status === 'error' && Number(d.gmv_target) > 0);
+            const primaryBad = primaryKpiCards.filter(c => c.status === 'error');
+            if (deviating.length === 0 && primaryBad.length === 0) {
+              return <div className="rm-none rm-none-ok">各项指标均不落后于时间进度</div>;
+            }
+            return (
+              <div className="rm-list">
+                {primaryBad.map((c, idx) => (
+                  <div className="rm-row" key={`p-${idx}`}>
+                    <i style={{ background: 'var(--down)' }} /><span>{c.title}</span><b>{c.value}</b>
                   </div>
-                );
-              })
-            )}
-          </PanelCard>
-        </Col>
-      </Row>
-
-      {/* ===== 优先级3：待闭环事项 ===== */}
-      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--up)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <ThunderboltOutlined style={{ fontSize: 16 }} /> 待闭环事项
+                ))}
+                {deviating.map((d) => (
+                  <div className="rm-row" key={d.dept_id}
+                    role="button" tabIndex={0} onClick={() => navigate('/kpis')}>
+                    <i style={{ background: 'var(--down)' }} />
+                    <span>{d.dept_name} GMV</span>
+                    <b>{Number(d.gmv_rate).toFixed(1)}%<em> / 时间进度 {timeProgress.toFixed(0)}%</em></b>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
       </div>
 
       {/* ===== 到期甘特 + 状态华夫图（设计方案 §4.1-4）===== */}
       <div className="section-title">
-        重点工作节奏
-        <span className="section-title-sub">到期压力与状态分布 · 单位：个</span>
+        重点工作节奏 · 日实收热力
+        <span className="section-title-sub">左：重点工作距到期天数 · 右：CPS 每日实收，越深越高</span>
       </div>
       <div className="dash-split">
         <DueGantt
@@ -794,7 +732,7 @@ function DashboardPage() {
           windowKind={data.gantt_window || 'near'}
           narrow={isNarrow}
         />
-        <Waffle groups={waffleGroups} />
+        <DailyHeatmap />
       </div>
 
       {/* ===== 快捷入口 ===== */}

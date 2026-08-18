@@ -20,7 +20,7 @@ const { INDICATOR_DIRECTIONS } = require('./dashboardForecastService');
 const CORE_INDICATORS = ['GMV', '净利润', 'CPS GMV'];
 const CORE_LABEL = { GMV: '部门 GMV', '净利润': '部门利润', 'CPS GMV': 'CPS GMV' };
 
-// 比率型指标（客诉率等）：不做万元换算、不说「富余/缺口」，那套说法只适用于金额/数量
+// 比率型指标（客诉率等）：不做万元换算、不说「超目标/缺口」，那套说法只适用于金额/数量
 const RATIO_UNITS = ['百分比', '%'];
 function isRatio(unit) { return RATIO_UNITS.includes(String(unit || '')); }
 function isInverse(indicator) { return INDICATOR_DIRECTIONS[indicator] === 'lower_better'; }
@@ -115,7 +115,7 @@ function coreLine(i) {
   const prob = i.prob_year == null ? '' : `，达成概率 ${Math.round(i.prob_year)}%`;
   let gap = '';
   if (i.gap_year != null && !isRatio(i.unit)) {
-    gap = i.gap_year > 0 ? `，预计缺口 ${fmtAmount(i.gap_year, i.unit)}` : `，预计富余 ${fmtAmount(-i.gap_year, i.unit)}`;
+    gap = i.gap_year > 0 ? `，预计缺口 ${fmtAmount(i.gap_year, i.unit)}` : `，预计超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
   }
   // 环比只在有意义的幅度上提示；反向指标的「下降」是好事，不加恶化色彩
   let wow = '';
@@ -219,7 +219,7 @@ function renderImText(d) {
     out.push(`· ${label}`);
     let detail = `    全年预测 ${fmtAmount(i.p50_year, i.unit)}　达成概率 ${prob}`;
     if (i.gap_year != null && !isRatio(i.unit)) {
-      detail += i.gap_year > 0 ? `　缺口 ${fmtAmount(i.gap_year, i.unit)}` : `　富余 ${fmtAmount(-i.gap_year, i.unit)}`;
+      detail += i.gap_year > 0 ? `　缺口 ${fmtAmount(i.gap_year, i.unit)}` : `　超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
     }
     out.push(detail);
     if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {

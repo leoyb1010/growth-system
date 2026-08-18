@@ -44,6 +44,7 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
   return (
     <div className="gantt">
       <div className="gantt-scale">
+        <span className="gantt-colhead">重点工作</span>
         <div className="gantt-scale-track">
           {ticks.map((d) => (
             <span key={d} className={d === 0 ? 'gantt-tick gantt-tick-today' : 'gantt-tick'}
@@ -52,7 +53,8 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
             </span>
           ))}
         </div>
-        <div className="gantt-due-col" />
+        <span className="gantt-colhead gantt-colhead-r">进度</span>
+        <span className="gantt-colhead gantt-colhead-r">距到期</span>
       </div>
 
       {items.map((p) => {
@@ -80,8 +82,9 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
             </div>
             {/* 到期与进度各占独立定宽列，都不压条 */}
             <div className="gantt-pct">{p.progress_pct != null ? `${p.progress_pct}%` : '—'}</div>
-            <div className="gantt-due" style={{ color: overdue ? 'var(--down)' : 'var(--dim)' }}>
-              {overdue ? `逾期${-d}天` : `${d}天`}
+            <div className="gantt-due" style={{ color: overdue ? 'var(--down)' : 'var(--dim)' }}
+              title={p.days_running != null ? `已进行 ${p.days_running} 天` : ''}>
+              {overdue ? `逾期 ${-d} 天` : d === 0 ? '今天' : `还剩 ${d} 天`}
             </div>
           </div>
         );
@@ -91,7 +94,7 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
         {windowKind === 'upcoming'
           ? `未来 ${nearDays} 天无到期项 · 显示最近到期的 ${items.length} 项，最远 ${items[items.length - 1]?.due_date}`
           : `已逾期 + 未来 ${nearDays} 天到期 · 共 ${items.length} 项`}
-        {' · 条长 = 距到期天数，逾期条画在今天线左侧'}
+        {' · 条从今天画到到期日，越长离到期越远；逾期的画在今天线左侧'}
       </div>
     </div>
   );

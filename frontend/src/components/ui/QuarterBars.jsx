@@ -58,12 +58,12 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                   </g>
                 )}
                 {actual != null && (
-                  <rect x="30" y={y(actual)} width="40" height={h(actual)} fill="var(--ink)" />
+                  <rect x="30" y={y(actual)} width="40" height={h(actual)} fill="var(--up)" />
                 )}
                 {/* 目标：本季独立虚线刻度，不与相邻季连线 */}
                 {p.target > 0 && (
                   <line x1="8" y1={y(p.target)} x2="92" y2={y(p.target)}
-                    stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="5 4"
+                    stroke="var(--graphite)" strokeWidth="1.5" strokeDasharray="5 4"
                     vectorEffect="non-scaling-stroke" />
                 )}
               </svg>

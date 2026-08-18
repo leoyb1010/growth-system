@@ -37,10 +37,10 @@ export default function Bullet({
             vectorEffect="non-scaling-stroke" />
         )}
         {/* 实际条：深实心，高度收窄以便与预测条区分 */}
-        <rect x="0" y="2.5" width={aw} height="5" fill="var(--ink)" />
+        <rect x="0" y="2.5" width={aw} height="5" fill="var(--up)" />
         {/* 目标刻度：与条共用 posOf，位置必然对齐 */}
         {tx != null && (
-          <line x1={tx} y1="-1" x2={tx} y2="11" stroke="var(--ink)" strokeWidth="2"
+          <line x1={tx} y1="-1" x2={tx} y2="11" stroke="var(--graphite)" strokeWidth="2"
             vectorEffect="non-scaling-stroke" />
         )}
       </svg>

@@ -259,6 +259,7 @@ router.post('/cps/alert-rules', ...auth, requirePermission('cps.admin'), cpsAdmi
 router.delete('/cps/alert-rules/:id', ...auth, requirePermission('cps.admin'), cpsAdminController.deleteAlertRule);
 // 看板 & 明细 (cps.read + 数据范围)
 router.get('/cps/dashboard', ...auth, requirePermission('cps.read'), applyDataScope('cps'), cpsController.getDashboard);
+router.get('/cps/daily-heat', ...auth, requirePermission('cps.read'), applyDataScope('cps'), cpsController.getDailyHeat);
 router.get('/cps/forecast', ...auth, requirePermission('cps.read'), applyDataScope('cps'), cpsController.getForecast);
 router.get('/cps/metrics', ...auth, requirePermission('cps.read'), applyDataScope('cps_metric'), cpsController.getMetrics);
 router.post('/cps/metrics', ...auth, requirePermission('cps.write'), applyDataScope('cps_metric'), cpsController.upsertMetric);

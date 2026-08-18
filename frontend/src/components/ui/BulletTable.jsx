@@ -26,7 +26,7 @@ export default function BulletTable({ rows = [] }) {
         <span>指标</span>
         <span>实际 / 预测 / 目标</span>
         <span className="bt-num">预测收官</span>
-        <span className="bt-num">缺口 / 富余</span>
+        <span className="bt-num">缺口 / 超目标</span>
         <span className="bt-num">达成概率</span>
       </div>
       {list.map((r) => (
@@ -51,8 +51,8 @@ export default function BulletTable({ rows = [] }) {
         </div>
       ))}
       <div className="bt-note">
-        深色实心 = 累计实际 · 浅底描边 = 预测收官 · 竖线 = 全年目标 ·
-        「−」为缺口（预测低于目标），「+」为富余 · 各行按自身量级归一，只比"离目标多远"，不比绝对值大小
+        红色实心 = 累计实际 · 浅红描边 = 预测收官 · 灰竖线 = 全年目标 ·
+        「−」为缺口（预测低于目标），「+」为超目标 · 各行按自身量级归一，只比"离目标多远"，不比绝对值大小
       </div>
     </div>
   );

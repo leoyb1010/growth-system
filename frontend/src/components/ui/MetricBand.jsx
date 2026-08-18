@@ -44,15 +44,26 @@ export default function MetricBand({ items = [], dense = false }) {
             </div>
 
             <div className="mb-value-row">
+              {it.valuePrefix ? <span className="mb-prefix" style={{ color: `var(--${tone})` }}>{it.valuePrefix}</span> : null}
               <span className="mb-value" style={{ color: `var(--${tone})` }}>{fmtNum(it.value)}</span>
               {it.unit ? <span className="mb-unit">{it.unit}</span> : null}
               {it.partial ? <span className="mb-partial">至今</span> : null}
             </div>
 
-            {/* 走势线独立整宽一行。没有序列的指标（如计数类）留白而不画基线——
-                画一条平线会被读成「走势持平」，那是编造。留白保证六格等高。 */}
+            {/* 走势线独立整宽一行。没有序列的指标留白而不画基线——画一条平线会被读成
+                「走势持平」，那是编造；有 compare 的格子在这一行画两根对比条。 */}
             <div className="mb-spark">
-              {Array.isArray(it.series) && it.series.length >= 2
+              {Array.isArray(it.compare) && it.compare.length ? (
+                <div className="mb-cmp">
+                  {it.compare.map((c) => (
+                    <div className="mb-cmp-row" key={c.label}>
+                      <span className="mb-cmp-l">{c.label}</span>
+                      <span className="mb-cmp-track"><i style={{ width: `${Math.max(0, Math.min(100, c.pct || 0))}%`, background: `var(--${c.tone})` }} /></span>
+                      <b className="mb-cmp-v">{Number(c.pct || 0).toFixed(0)}%</b>
+                    </div>
+                  ))}
+                </div>
+              ) : Array.isArray(it.series) && it.series.length >= 2
                 ? <Sparkline2 data={it.series} tone={tone} height={30} hollowLast={!!it.partial} />
                 : <div className="mb-spark-empty" />}
             </div>

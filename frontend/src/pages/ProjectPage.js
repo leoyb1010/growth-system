@@ -40,7 +40,13 @@ function ProjectPage() {
   const [drawerVisible, setDrawerVisible] = useState(false);
   // 方案 §4.4：只有列表与看板两态，且必须互斥渲染
   const [viewMode, setViewMode] = useState('list');   // list | kanban
-  const [lens, setLens] = useState('all');
+  // 支持 ?lens=risk|due|low|doing|done 直达某个视角（主控台风险条、导航角标都用它）
+  const [lens, setLens] = useState(() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('lens');
+      return ['all', 'risk', 'due', 'low', 'doing', 'done'].includes(v) ? v : 'all';
+    } catch (e) { return 'all'; }
+  });
   const [allVisible, setAllVisible] = useState(false);
   const [sortMode, setSortMode] = useState('priority'); // priority | time
   const [form] = Form.useForm();

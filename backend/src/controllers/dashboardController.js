@@ -131,17 +131,21 @@ async function getDashboard(req, res) {
       const profit = deptKpiMap[d.id]?.profit;
       const gmvRate = calcRate(gmv?.actual || 0, gmv?.target || 0);
       const profitRate = calcRate(profit?.actual || 0, profit?.target || 0);
+      // 没有目标的部门不能判"落后"：0/0 不是 0%，是"未设目标"。
+      // 此前广告组没有任何指标行却被算成 error，首页周关注与目标偏差一直在喊它落后。
+      const hasGmv = Number(gmv?.target) > 0;
+      const hasProfit = Number(profit?.target) > 0;
       return {
         dept_id: d.id,
         dept_name: d.name,
         gmv_rate: gmvRate,
         gmv_target: gmv?.target || 0,
         gmv_actual: gmv?.actual || 0,
-        gmv_status: getProgressColorKey(gmvRate, activeTimeProgress),
+        gmv_status: hasGmv ? getProgressColorKey(gmvRate, activeTimeProgress) : 'none',
         profit_rate: profitRate,
         profit_target: profit?.target || 0,
         profit_actual: profit?.actual || 0,
-        profit_status: getProgressColorKey(profitRate, activeTimeProgress),
+        profit_status: hasProfit ? getProgressColorKey(profitRate, activeTimeProgress) : 'none',
       };
     });
 
@@ -350,6 +354,7 @@ async function getDashboard(req, res) {
     }
     // 偏差较大指标（动态按部门检测，基于时间进度）
     deptKpiCards.forEach(d => {
+      if (!(Number(d.gmv_target) > 0)) return;   // 未设目标的部门无所谓落后
       const status = getProgressStatus(d.gmv_rate, activeTimeProgress);
       if (status === 'behind') weekFocus.push({ type: 'deviation', text: `${d.dept_name}GMV完成率落后于时间进度`, count: 1 });
     });
@@ -401,6 +406,9 @@ async function getDashboard(req, res) {
         due_date: p.due_date,
         dept_name: p.Department?.name || null,
         days_until: moment(p.due_date).startOf('day').diff(moment().startOf('day'), 'days'),
+        // 已进行天数：从建档日算起，用来回答"这项做了多久"，与"还剩多久"分列显示
+        days_running: p.created_at ? moment().startOf('day').diff(moment(p.created_at).startOf('day'), 'days') : null,
+        days_since_update: p.updated_at ? moment().startOf('day').diff(moment(p.updated_at).startOf('day'), 'days') : null,
       })),
       due_soon_projects: dueSoonProjects.map(p => ({
         ...p.toJSON(),

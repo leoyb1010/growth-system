@@ -130,6 +130,52 @@ async function getDashboard(req, res) {
   }
 }
 
+/**
+ * 日实收热力（只读）
+ * GET /api/cps/daily-heat?days=63   或  ?month=YYYY-MM
+ * ------------------------------------------------------------------
+ * 主控台热力图取数：按日汇总 actual_amount / actual_count，走与看板同一套数据范围收窄
+ * （渠道账号只看本渠道、产品白名单账号只看授权产品）。只读，纯新增。
+ */
+async function getDailyHeat(req, res) {
+  try {
+    const where = {};
+    if (isCpsChannelScope(req)) where.channel_id = { [Op.in]: String(req.dataScope.value).split(',').map(Number) };
+    const allowedProducts = scopedProductIds(req);
+    if (allowedProducts) where.product_id = { [Op.in]: allowedProducts };
+
+    let start; let end;
+    if (req.query.month && /^\d{4}-\d{2}$/.test(req.query.month)) {
+      const [y, m] = req.query.month.split('-').map(Number);
+      start = new Date(y, m - 1, 1); end = new Date(y, m, 0);
+    } else {
+      const days = Math.max(7, Math.min(120, parseInt(req.query.days, 10) || 63));
+      end = new Date(); start = new Date(); start.setDate(end.getDate() - days + 1);
+    }
+    const f = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    where.stat_date = { [Op.between]: [f(start), f(end)] };
+
+    const rows = await CpsDailyMetric.findAll({
+      where,
+      attributes: [
+        'stat_date',
+        [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('actual_amount')), 0), 'amount'],
+        [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('actual_count')), 0), 'count'],
+      ],
+      group: ['stat_date'],
+      order: [['stat_date', 'ASC']],
+      raw: true,
+    });
+    const days = rows.map((r) => ({ date: r.stat_date, amount: Number(r.amount) || 0, count: Number(r.count) || 0 }));
+    // 只读观察者：金额脱敏，只给笔数
+    const masked = maybeMask(req, { days });
+    return success(res, { start: f(start), end: f(end), days: masked.days || days });
+  } catch (err) {
+    console.error('CPS daily heat error:', err);
+    return error(res, err.message || '获取日实收热力失败');
+  }
+}
+
 async function getForecast(req, res) {
   try {
     if (denyCountOnly(req, res)) return; // 预测含收入口径，超出只读观察者授权范围
@@ -420,4 +466,4 @@ async function checkAlertsNow(req, res) {
   }
 }
 
-module.exports = { getDashboard, getForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow };
+module.exports = { getDashboard, getDailyHeat, getForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow };

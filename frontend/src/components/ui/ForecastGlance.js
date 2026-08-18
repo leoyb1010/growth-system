@@ -3,7 +3,6 @@ import { Button, Skeleton } from 'antd';
 import { RiseOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../hooks/useAuth';
-import Gauge from './Gauge';
 import Bullet from './Bullet';
 
 /**
@@ -30,35 +29,37 @@ function GlanceItem({ ind }) {
   const forecast = yearH?.p50 ?? null;
   const actual = fy?.actual_ytd ?? null;
   const gap = fy?.gap;
+  const probTone = prob == null ? 'graphite' : prob >= 70 ? 'up' : prob >= 40 ? 'downSoft' : 'down';
+
+  // 一句话结论放最前面：不用先看小字才知道好坏
+  const verdict = gap == null ? '—'
+    : gap > 0 ? `照当前势头全年缺口 ${wan(gap)} ${unit}`
+      : `照当前势头全年超目标 ${wan(-gap)} ${unit}`;
 
   return (
     <div className="fg-cell">
       <div className="fg-head">
-        <span className="fg-name">{ind.name}</span>
+        <span className="fg-name">{ind.name}<em>{unit}</em></span>
         <span className="fg-conf">{CONF_LABEL[yearH?.confidence] || ''}</span>
       </div>
 
-      <div className="fg-body">
-        {prob != null && <Gauge value={prob} size={112} label="全年达成概率" />}
-
-        <div className="fg-bullet">
-          <Bullet
-            actual={actual} forecast={forecast} target={target}
-            label={ind.name} height={20}
-          />
-          <div className="fg-legend">
-            <span><i className="fg-k-actual" />实际 {wan(actual)}</span>
-            <span><i className="fg-k-forecast" />预测收官 {wan(forecast)}</span>
-            <span><i className="fg-k-target" />目标 {wan(target)}</span>
-            <span className="fg-unit">单位：{unit}</span>
-          </div>
-          <div className="fg-gap">
-            本季收官 {wan(closeQ?.p50)} {unit}
-            {gap > 0 && <b className="fg-short"> · 缺口 {wan(gap)} {unit}</b>}
-            {gap < 0 && <b className="fg-surplus"> · 富余 {wan(-gap)} {unit}</b>}
-          </div>
-        </div>
+      {/* 第一行：达成概率大数字 + 结论 */}
+      <div className="fg-lead">
+        <b style={{ color: `var(--${probTone})` }}>{prob == null ? '—' : prob}<i>%</i></b>
+        <span className="fg-lead-l">全年达成概率</span>
+        <span className="fg-verdict" style={{ color: gap > 0 ? 'var(--down)' : 'var(--up)' }}>{verdict}</span>
       </div>
+
+      {/* 第二行：三个量并排大数字，颜色与下方条一致——不需要再看图例 */}
+      <div className="fg-nums">
+        <span><i className="fg-k-actual" />累计实际 <b>{wan(actual)}</b></span>
+        <span><i className="fg-k-forecast" />预测收官 <b>{wan(forecast)}</b></span>
+        <span><i className="fg-k-target" />全年目标 <b>{wan(target)}</b></span>
+      </div>
+
+      {/* 第三行：三个量在同一条轨上 */}
+      <Bullet actual={actual} forecast={forecast} target={target} label={ind.name} height={16} />
+      <div className="fg-gap">本季收官 {wan(closeQ?.p50)} {unit}</div>
     </div>
   );
 }
