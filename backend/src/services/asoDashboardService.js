@@ -85,6 +85,35 @@ async function getDateMetrics(date, productWhere) {
   };
 }
 
+
+/**
+ * 排名档位分布：某一天每个关键词一票，按当前排名落到六档。
+ * 用单日而不是窗口累计，否则同一个词会被数多次。
+ */
+async function getRankBuckets(statDate, productWhere) {
+  if (!statDate) return null;
+  const rows = await AsoDailyKeywordMetric.findAll({
+    where: { ...productWhere, stat_date: statDate },
+    attributes: ['keyword_id', 'current_rank'],
+    raw: true,
+  });
+  if (!rows.length) return null;
+  const b = { t1: 0, t2_3: 0, t4_10: 0, t11_30: 0, t31_100: 0, unranked: 0 };
+  const seen = new Set();
+  rows.forEach((r) => {
+    if (seen.has(r.keyword_id)) return;
+    seen.add(r.keyword_id);
+    const rk = r.current_rank == null ? null : Number(r.current_rank);
+    if (rk == null || !(rk > 0) || rk > 100) b.unranked += 1;
+    else if (rk === 1) b.t1 += 1;
+    else if (rk <= 3) b.t2_3 += 1;
+    else if (rk <= 10) b.t4_10 += 1;
+    else if (rk <= 30) b.t11_30 += 1;
+    else b.t31_100 += 1;
+  });
+  return { date: statDate, total: seen.size, ...b };
+}
+
 async function getDashboard(query = {}) {
   const { date, compare_date, start_date, end_date, product_ids } = query;
 
@@ -112,6 +141,7 @@ async function getDashboard(query = {}) {
       total_cost: current.total_cost - compare.total_cost,
     };
 
+    const rankBuckets = await getRankBuckets(selectedDate, productWhere);
     return {
       mode: 'compare',
       selected_date: selectedDate,
@@ -119,6 +149,7 @@ async function getDashboard(query = {}) {
       current,
       compare,
       delta,
+      rank_buckets: rankBuckets,   // 新增字段，纯增量
     };
   }
 
@@ -202,12 +233,16 @@ async function getDashboard(query = {}) {
 
   const keywordChanges = await getKeywordChanges(start_date, end_date, productWhere);
 
+  const lastDay = trendRows.length ? trendRows[trendRows.length - 1].stat_date : null;
+  const rankBuckets = await getRankBuckets(lastDay, metricWhere);
+
   return {
     mode: 'range',
     summary,
     baseline: baselines,
     trend,
     keyword_changes: keywordChanges,
+    rank_buckets: rankBuckets,   // 新增字段，纯增量
   };
 }
 

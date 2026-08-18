@@ -36,6 +36,12 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:58931',
         changeOrigin: true,
       },
+      // 顶栏心跳点探测 /health（不在 /api 下，故意不受 API 限流），dev 下也要代理，
+      // 否则被 SPA 回退成 index.html，心跳点在预览环境永远显示"探测失败"
+      '/health': {
+        target: process.env.VITE_PROXY_TARGET || 'http://localhost:58931',
+        changeOrigin: true,
+      },
     },
   },
   build: {

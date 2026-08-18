@@ -164,6 +164,11 @@ function LoginPage() {
             </Button>
           </Form.Item>
         </Form>
+        {/* 安全脚注（方案 §4.10）：只写系统真实执行的策略，见 authController / passwordPolicy */}
+        <div style={{ marginTop: 18, paddingTop: 12, borderTop: '1px solid var(--line)', fontSize: 11.5, color: 'var(--faint)', lineHeight: 1.8 }}>
+          <div>短期访问令牌 + HttpOnly 刷新 Cookie；密码不落浏览器本地存储。</div>
+          <div>密码至少 8 位、字母与数字混合；首次登录须改密，改密后所有已登录会话失效。</div>
+        </div>
       </div>
     </div>
   );

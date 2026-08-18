@@ -98,14 +98,14 @@ function WeekPage() {
   // 计算"需立即处理"的原因标签
   const actionReasons = (p) => {
     const r = [];
-    if (p.is_risk || p.status === '风险') r.push({ text: '风险', color: 'error' });
+    if (p.is_risk || p.status === '风险') r.push({ text: '风险', color: 'var(--down)' });
     const d = p.days_until_due;
     if (d !== undefined && d !== null && p.status !== '完成') {
-      if (d < 0) r.push({ text: `逾期${Math.abs(d)}天`, color: 'error' });
-      else if (d === 0) r.push({ text: '今天到期', color: 'warning' });
-      else if (d <= 7) r.push({ text: `剩${d}天`, color: 'warning' });
+      if (d < 0) r.push({ text: `逾期${Math.abs(d)}天`, color: 'var(--down)' });
+      else if (d === 0) r.push({ text: '今天到期', color: 'var(--downSoft)' });
+      else if (d <= 7) r.push({ text: `剩${d}天`, color: 'var(--downSoft)' });
     }
-    if (p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'gold' });
+    if (p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'var(--downSoft)' });
     return r;
   };
 

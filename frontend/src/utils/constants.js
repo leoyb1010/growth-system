@@ -60,9 +60,9 @@ export const formatRelativeTime = (time) => {
 // 截止日期标签
 export const formatDueLabel = (daysUntil) => {
   if (daysUntil === undefined || daysUntil === null) return null;
-  if (daysUntil < 0) return { text: `逾期${Math.abs(daysUntil)}天`, color: 'error' };
-  if (daysUntil === 0) return { text: '今天到期', color: 'warning' };
-  if (daysUntil <= 3) return { text: `剩${daysUntil}天`, color: 'warning' };
-  if (daysUntil <= 7) return { text: `剩${daysUntil}天`, color: 'default' };
+  if (daysUntil < 0) return { text: `逾期${Math.abs(daysUntil)}天`, color: 'var(--down)' };
+  if (daysUntil === 0) return { text: '今天到期', color: 'var(--downSoft)' };
+  if (daysUntil <= 3) return { text: `剩${daysUntil}天`, color: 'var(--downSoft)' };
+  if (daysUntil <= 7) return { text: `剩${daysUntil}天`, color: 'var(--mute)' };
   return null;
 };

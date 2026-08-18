@@ -12,6 +12,8 @@ import SectionHeader from '../ui/SectionHeader';
 import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
+import MetricBand from '../ui/MetricBand';
+import RankBuckets from '../ui/RankBuckets';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 
@@ -151,12 +153,13 @@ function AsoDashboardTab() {
     if (!rangeTrend.length) return null;
     return {
       tooltip: { trigger: 'axis' },
-      legend: { bottom: 0, data: ['T3 到榜', '总量级'] },
+      legend: { bottom: 0, data: ['T3 到榜', '总量级'], textStyle: { color: 'var(--dim)' } },
+      color: [COLORS.success, COLORS.primary],
       grid: { left: 52, right: 40, top: 20, bottom: 48 },
       xAxis: { type: 'category', data: rangeTrend.map(item => String(item.date).slice(5)), axisLabel: { fontSize: 11, color: COLORS.muted } },
       yAxis: { type: 'value', name: '词数/量级', splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } }, axisLabel: { color: COLORS.muted } },
       series: [
-        { name: 'T3 到榜', type: 'bar', data: rangeTrend.map(item => item.t3_keywords), barWidth: 16, itemStyle: { color: COLORS.success, borderRadius: [4, 4, 0, 0] } },
+        { name: 'T3 到榜', type: 'bar', data: rangeTrend.map(item => item.t3_keywords), barWidth: 16, itemStyle: { color: COLORS.success } },
         { name: '总量级', type: 'line', data: rangeTrend.map(item => item.total_volume), smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4, color: COLORS.primary } },
       ],
     };
@@ -201,39 +204,36 @@ function AsoDashboardTab() {
         </Empty>
       ) : (
         <>
-          <SectionHeader title="核心指标" subtitle="关键词覆盖与排名表现" icon={<BarChartOutlined style={{ color: COLORS.primary }} />} />
-          <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-            <Col xs={24} sm={12} lg={8}>
-              <AsoKpiCard label="优化关键词" value={current.optimized_keywords || 0} suffix="个" delta={delta.optimized_keywords} color={COLORS.primary} icon={<BarChartOutlined />} sparkline={rangeTrend.map(item => item.total_volume)} hint="近 7 天" />
-            </Col>
-            <Col xs={24} sm={12} lg={8}>
-              <AsoKpiCard label="到榜 T1" value={current.t1_keywords || 0} suffix="个" delta={delta.t1_keywords} color={COLORS.primary} icon={<TrophyOutlined />} sparkline={rangeTrend.map(item => item.t3_keywords)} hint="日对比" />
-            </Col>
-            <Col xs={24} sm={12} lg={8}>
-              <AsoKpiCard label="到榜 T3" value={current.t3_keywords || 0} suffix="个" delta={delta.t3_keywords} color={COLORS.success} icon={<RiseOutlined />} sparkline={rangeTrend.map(item => item.t3_keywords)} hint="日对比" />
-            </Col>
-          </Row>
+          {/* 四指标格（方案 §4.8）：优化关键词 / 到榜 T3 / 总量级 / 消耗。
+              排名类（总榜/分类榜）是"越小越好"，不放进带完成率语义的指标带，单独在下方给出。 */}
+          <MetricBand dense items={[
+            { key: 'kw', label: '优化关键词', value: current.optimized_keywords || 0, unit: '词',
+              delta: delta.optimized_keywords ?? null, deltaUnit: '词', tone: 'graphite',
+              series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
+            { key: 't3', label: '到榜 T3', value: current.t3_keywords || 0, unit: '词',
+              delta: delta.t3_keywords ?? null, deltaUnit: '词', tone: 'up',
+              series: rangeTrend.map((x) => x.t3_keywords), hint: `T1 ${current.t1_keywords || 0} 词` },
+            { key: 'vol', label: '总量级', value: current.total_volume ?? null, unit: '',
+              delta: delta.total_volume ?? null, tone: 'graphite',
+              series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
+            { key: 'cost', label: '消耗金额', value: current.total_cost != null ? current.total_cost : null, unit: '元',
+              delta: delta.total_cost ?? null, deltaUnit: '元', tone: 'graphite', hint: '较前一日' },
+          ]} />
+          <div className="aso-ranks">
+            <span>总榜 <b>{current.overall_rank != null ? `#${current.overall_rank}` : '—'}</b></span>
+            <span>分类榜 <b>{current.category_rank != null ? `#${current.category_rank}` : '—'}</b></span>
+            <em>排名越小越好，不参与上方完成率着色</em>
+          </div>
 
-          <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-            <Col xs={24} md={6}>
-              <AsoKpiCard label="总榜排名" value={current.overall_rank != null ? `#${current.overall_rank}` : '--'} delta={current.overall_rank != null ? delta.overall_rank : undefined} inverse color={COLORS.warning} icon={<TrophyOutlined />} />
-            </Col>
-            <Col xs={24} md={6}>
-              <AsoKpiCard label="分类榜排名" value={current.category_rank != null ? `#${current.category_rank}` : '--'} delta={current.category_rank != null ? delta.category_rank : undefined} inverse color={COLORS.warning} icon={<TrophyOutlined />} />
-            </Col>
-            <Col xs={24} md={6}>
-              <AsoKpiCard label="总量级" value={fmtMoney(current.total_volume)} delta={delta.total_volume} color={COLORS.primary} icon={<BarChartOutlined />} />
-            </Col>
-            <Col xs={24} md={6}>
-              <AsoKpiCard label="消耗金额" value={`¥${fmtMoney(current.total_cost)}`} delta={delta.total_cost} color={COLORS.error} icon={<DollarOutlined />} />
-            </Col>
-          </Row>
-
-          {trendOption && (
-            <Card size="small" title="近 7 天趋势" style={{ marginBottom: 12 }}>
-              <ReactEChartsCore echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 260 }} notMerge />
-            </Card>
-          )}
+          <div className="dash-split" style={{ marginTop: 14 }}>
+            <RankBuckets data={data?.rank_buckets} />
+            {trendOption ? (
+              <div style={{ background: 'var(--panel)', border: '1px solid var(--line)' }}>
+                <div className="rb-title">近 7 天趋势<em>T3 到榜词数 · 总量级</em></div>
+                <ReactEChartsCore echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 200 }} notMerge />
+              </div>
+            ) : <div />}
+          </div>
 
           <KeywordChangeBlock changes={keywordChanges} />
         </>

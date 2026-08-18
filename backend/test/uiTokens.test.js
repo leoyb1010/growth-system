@@ -151,7 +151,8 @@ test('全站不得残留硬编码十六进制色（令牌定义文件除外）',
 });
 
 test('不得再向 antd 传预设色名（会冒出多色标签）', () => {
-  const PRESET = /(?:color)=["'](geekblue|processing|purple|warning|gold|cyan|blue|volcano|success|error|orange|red|green|lime|magenta)["']/;
+  // 既查 JSX 属性 color="blue"，也查映射对象里的 color: 'blue'（今天在 Agent/通知中心各漏了一批）
+  const PRESET = /(?:\bcolor\s*[=:]\s*)["'](geekblue|processing|purple|warning|gold|cyan|blue|volcano|success|error|orange|red|green|lime|magenta|default)["']/;
   const bad = [];
   for (const f of ALL_SRC) {
     if (!/\.(js|jsx)$/.test(f)) continue;
@@ -222,7 +223,7 @@ test('零圆角 / 零阴影 / 零渐变（圆点、遮罩、焦点环除外）',
 test('用到的标识符必须有对应导入（漏 import 时构建不一定报错）', () => {
   // 踩过两次：图标 BulbOutlined、dayjs 都是"用了没导入"，
   // 但打包时被其他模块的全局副作用兜住，直到运行时才炸。
-  const WATCH = ['dayjs', 'moment', 'echarts'];
+  const WATCH = ['dayjs', 'moment', 'echarts', 'useState', 'useEffect', 'useMemo', 'useCallback', 'useRef', 'useNavigate', 'useSearchParams'];
   const bad = [];
   for (const f of ALL_SRC) {
     if (!/\.(js|jsx)$/.test(f)) continue;
@@ -231,7 +232,7 @@ test('用到的标识符必须有对应导入（漏 import 时构建不一定报
 
     for (const id of WATCH) {
       const used = new RegExp(`\\b${id}\\s*[.(]`).test(body);
-      const imported = new RegExp(`^import\\s+(?:\\*\\s+as\\s+)?${id}\\b|\\b${id}\\b[^\\n]*from\\s+['"]`, 'm').test(src);
+      const imported = new RegExp(`^import\\s+(?:\\*\\s+as\\s+)?${id}\\b|\\b${id}\\b[^\\n]*from\\s+['"]|\\{[^}]*\\b${id}\\b[^}]*\\}\\s*from`, 'm').test(src);
       if (used && !imported) bad.push(`${rel(f)}: 用到 ${id} 但未导入`);
     }
 
@@ -275,4 +276,37 @@ test('页面里调用的 setXxx / 局部函数必须有对应声明（防清死�
     }
   }
   assert.deepStrictEqual([...new Set(bad)], [], `未声明的调用：\n${[...new Set(bad)].join('\n')}`);
+});
+
+test('React hooks 不得出现在早退 return 之后（今天已踩两次）', () => {
+  // 只看函数组件的顶层语句：遇到第一个顶层 `if (...) return` 后，
+  // 之后再出现顶层 useState/useEffect/useMemo/useCallback/useRef 即违规。
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    // 组件：function Xxx(...) { ... }  或 const Xxx = (...) => { ... }，只取大写开头
+    const comps = [...src.matchAll(/^(?:export\s+default\s+)?function\s+([A-Z]\w*)\s*\([^)]*\)\s*\{$/gm)];
+    for (const c of comps) {
+      // 粗略取函数体：从这一行到下一个顶格 `}` 
+      const start = c.index + c[0].length;
+      const endM = /^\}/m.exec(src.slice(start));
+      if (!endM) continue;
+      const body = src.slice(start, start + endM.index);
+      const lines = body.split('\n');
+      let sawReturn = -1;
+      for (let i = 0; i < lines.length; i += 1) {
+        const l = lines[i];
+        // 顶层缩进两格的语句
+        if (!/^  \S/.test(l)) continue;
+        if (sawReturn < 0 && /^  if\s*\(.*\)\s*return\b/.test(l)) sawReturn = i;
+        if (sawReturn < 0 && /^  if\s*\(.*\)\s*\{$/.test(l) && /^\s+return\b/.test(lines[i + 1] || '') && /^  \}/.test(lines[i + 2] || '')) sawReturn = i;
+        if (sawReturn >= 0 && /^  (?:const\s+\[?\w+.*=\s*)?use(State|Effect|Memo|Callback|Ref|Context)\s*\(/.test(l)) {
+          bad.push(`${rel(f)} · ${c[1]}：第 ${sawReturn + 1} 行早退之后仍有 hook（第 ${i + 1} 行）`);
+          break;
+        }
+      }
+    }
+  }
+  assert.deepStrictEqual(bad, [], `hooks 顺序违规：\n${bad.join('\n')}`);
 });

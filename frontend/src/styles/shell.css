@@ -1193,3 +1193,117 @@
 .rsr-hist:hover { background: var(--hover); }
 .rsr-hist em { font-style: normal; font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
 .rsr-none { padding: 14px 13px; font-size: 11.5px; color: var(--faint); }
+
+/* ══════════════════════════════════════════════════════════════
+   排行条 · 设计方案 §4.7 渠道前 5 / §4.8 通用
+   ══════════════════════════════════════════════════════════════ */
+.rank { background: var(--panel); border: 1px solid var(--line); height: 100%; }
+.rank-title {
+  padding: 9px 13px 8px; font-size: 12.5px; font-weight: 600; color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.rank-title em { font-style: normal; font-weight: 400; font-size: 11px; color: var(--faint); margin-left: 8px; }
+.rank-row {
+  display: grid; grid-template-columns: 22px minmax(90px, 1.2fr) minmax(0, 2fr) 64px 60px;
+  gap: 9px; align-items: center; padding: 8px 13px; border-top: 1px solid var(--line);
+}
+.rank-row:nth-child(2) { border-top: 0; }
+.rank-idx { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); }
+.rank-name { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-track { display: block; height: 6px; background: var(--sunk); min-width: 0; }
+.rank-track i { display: block; height: 100%; }
+.rank-val { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); text-align: right; white-space: nowrap; }
+.rank-delta { font-family: var(--font-mono); font-size: 11px; text-align: right; white-space: nowrap; }
+
+/* 预警块：左 3px 落后色（方案 §4.7） */
+.alert-block { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--down); }
+.alert-block-title { padding: 9px 13px 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line); }
+.alert-block-row {
+  display: flex; align-items: baseline; gap: 10px; padding: 8px 13px;
+  border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink);
+}
+.alert-block-row:nth-child(2) { border-top: 0; }
+.alert-block-row em { font-style: normal; font-size: 11px; color: var(--faint); margin-left: auto; white-space: nowrap; }
+.alert-block-none { padding: 14px 13px; font-size: 11.5px; color: var(--faint); }
+/* 明细表超阈值行 */
+.ant-table-tbody > tr.row-over-threshold > td { background: var(--downWash) !important; }
+
+/* ══════════════════════════════════════════════════════════════
+   排名档位柱 · 设计方案 §4.8
+   ══════════════════════════════════════════════════════════════ */
+.rb { background: var(--panel); border: 1px solid var(--line); }
+.rb-empty { background: var(--panel); border: 1px solid var(--line); padding: 22px; text-align: center; font-size: 12.5px; color: var(--faint); }
+.rb-title { padding: 9px 13px 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line); }
+.rb-title em { font-style: normal; font-weight: 400; font-size: 11px; color: var(--faint); margin-left: 8px; }
+.rb-cols { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding: 12px 10px 10px; height: 168px; }
+.rb-col { display: flex; flex-direction: column; align-items: center; min-width: 0; height: 100%; }
+.rb-n { font-family: var(--font-mono); font-size: 12px; color: var(--ink); margin-bottom: 4px; }
+.rb-bar-wrap { flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.rb-bar-wrap i { display: block; width: 58%; min-height: 2px; }
+.rb-l { font-size: 11px; color: var(--dim); margin-top: 6px; white-space: nowrap; }
+.aso-ranks { display: flex; gap: 18px; align-items: baseline; margin-top: -6px; margin-bottom: 4px; font-size: 12px; color: var(--dim); }
+.aso-ranks b { font-family: var(--font-mono); color: var(--ink); font-weight: 500; }
+.aso-ranks em { font-style: normal; font-size: 11px; color: var(--faint); }
+
+/* ══════════════════════════════════════════════════════════════
+   导入复核 · 设计方案 §4.10
+   ══════════════════════════════════════════════════════════════ */
+.ir { background: var(--panel); border: 1px solid var(--line); margin-top: 12px; }
+.ir-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 13px; font-size: 12.5px; font-weight: 600; color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.ir-close { border: 0; background: transparent; font-size: 12px; color: var(--dim); cursor: pointer; font-family: inherit; }
+.ir-close:hover { color: var(--up); }
+.ir-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ir-cell { padding: 10px 13px; border-left: 1px solid var(--line); min-width: 0; }
+.ir-cell:first-child { border-left: 0; }
+.ir-k { display: block; font-size: 11.5px; color: var(--dim); }
+.ir-v { display: block; font-family: var(--font-mono); font-size: 24px; font-weight: 500; line-height: 1.2; margin-top: 2px; }
+.ir-cell em { display: block; font-style: normal; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.ir-errors { border-top: 1px solid var(--line); padding: 8px 13px 10px; }
+.ir-errors-title { font-size: 11.5px; color: var(--dim); margin-bottom: 5px; }
+.ir-err {
+  font-family: var(--font-mono); font-size: 12px; color: var(--ink);
+  padding: 4px 8px; margin-top: 3px; background: var(--downWash); border-left: 2px solid var(--down);
+  overflow-wrap: anywhere;
+}
+.ir-created { border-top: 1px solid var(--line); padding: 8px 13px; font-size: 12px; color: var(--dim); }
+.ir-created span { margin-right: 10px; color: var(--ink); }
+.ir-ok { border-top: 1px solid var(--line); padding: 8px 13px; font-size: 12px; color: var(--up); }
+@media (max-width: 700px) {
+  .ir-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ir-cell:nth-child(2n + 1) { border-left: 0; }
+  .ir-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   录入入口卡 · 设计方案 §4.10
+   ══════════════════════════════════════════════════════════════ */
+.entry-cards {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--panel); border: 1px solid var(--line); margin-bottom: 14px;
+}
+.entry-card {
+  display: flex; flex-direction: column; gap: 6px; text-align: left; min-width: 0;
+  padding: 12px 14px 13px; border: 0; border-left: 1px solid var(--line); border-top: 1px solid var(--line);
+  background: transparent; cursor: pointer; font-family: inherit;
+}
+.entry-card:nth-child(3n + 1) { border-left: 0; }
+.entry-card:nth-child(-n + 3) { border-top: 0; }
+.entry-card:hover { background: var(--hover); }
+.entry-card-on { background: var(--sel); box-shadow: inset 3px 0 0 var(--up); }
+.entry-card-link .entry-card-h b::after { content: ' →'; color: var(--faint); font-weight: 400; }
+.entry-card-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.entry-card-h b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.entry-card-h em { font-style: normal; font-size: 11px; color: var(--faint); white-space: nowrap; }
+.entry-card-desc { font-size: 12px; color: var(--dim); line-height: 1.6; }
+.entry-card-meta { display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 11px; color: var(--faint); }
+@media (max-width: 900px) {
+  .entry-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .entry-card:nth-child(3n + 1) { border-left: 1px solid var(--line); }
+  .entry-card:nth-child(2n + 1) { border-left: 0; }
+  .entry-card:nth-child(-n + 3) { border-top: 1px solid var(--line); }
+  .entry-card:nth-child(-n + 2) { border-top: 0; }
+}

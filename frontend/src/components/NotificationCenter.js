@@ -5,11 +5,11 @@ import { BellOutlined, SettingOutlined, CheckOutlined, MailOutlined } from '@ant
 import { api } from '../hooks/useAuth';
 
 const TYPE_LABEL = {
-  forecast_alert: { label: '预测告警', color: 'volcano' },
-  cps_alert: { label: 'CPS', color: 'purple' },
-  digest: { label: '周报', color: 'blue' },
-  work_reminder: { label: '工作提醒', color: 'green' },
-  system: { label: '系统', color: 'default' },
+  forecast_alert: { label: '预测告警', color: 'var(--graphite)' },
+  cps_alert: { label: 'CPS', color: 'var(--graphite)' },
+  digest: { label: '周报', color: 'var(--graphite)' },
+  work_reminder: { label: '工作提醒', color: 'var(--graphite)' },
+  system: { label: '系统', color: 'var(--mute)' },
 };
 // 通知级别：info 中性、warning 次级风险、critical 风险；不能把 critical 配成达成红
 const LEVEL_DOT = { info: 'var(--graphite)', warning: 'var(--downSoft)', critical: 'var(--down)' };

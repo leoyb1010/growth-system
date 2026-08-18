@@ -3,7 +3,7 @@ import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Swi
 import { AlertOutlined, SettingOutlined, PlayCircleOutlined, CheckOutlined } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
 
-const LEVEL_TAG = { warning: { color: 'warning', label: '预警' }, critical: { color: 'error', label: '告急' }, info: { color: 'blue', label: '提示' } };
+const LEVEL_TAG = { warning: { color: 'var(--downSoft)', label: '预警' }, critical: { color: 'var(--down)', label: '告急' }, info: { color: 'var(--graphite)', label: '提示' } };
 const METRIC_OPTIONS = [
   { value: 'prob_year', label: '全年达成概率(%)' },
   { value: 'p50_year_drop_pct', label: '全年预测7日下修(%)' },

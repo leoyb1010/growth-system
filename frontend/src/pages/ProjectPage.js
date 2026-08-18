@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { PlusOutlined, EditOutlined, DeleteOutlined, QuestionCircleOutlined , FormOutlined} from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import { fetchAIAnalyze } from '../services/aiService';
@@ -306,35 +306,6 @@ function ProjectPage() {
 
   // ===== 卡片视图 — 统一展示本周+下周 =====
   // ===== 表格视图 =====
-  const columns = [
-    { title: '部门', dataIndex: ['Department', 'name'], key: 'dept', width: 90 },
-    { title: '类型', dataIndex: 'type', key: 'type', width: 110, render: (t) => t === '下周重点' ? <Tag color="var(--graphite)">下周</Tag> : t },
-    { title: '项目名称', dataIndex: 'name', key: 'name', width: 180 },
-    { title: '负责人', dataIndex: 'owner_name', key: 'owner', width: 80 },
-    { title: '进度', dataIndex: 'progress_pct', key: 'progress', width: 140, render: (pct) => <Progress percent={pct} strokeColor={getProgressColor(pct)} size="small" /> },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 80, render: (s) => <Tag color={getStatusStyle(s).tag}>{s}</Tag> },
-    { title: '截止', dataIndex: 'due_date', key: 'due', width: 120, render: (due, r) => {
-      if (!due) return '-';
-      const daysLeft = r.days_until_due;
-      const tag = daysLeft !== undefined
-        ? <Tag color={daysLeft < 0 ? 'var(--down)' : daysLeft <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', marginLeft: 4 }}>
-            {daysLeft < 0 ? `逾期${Math.abs(daysLeft)}天` : daysLeft === 0 ? '今天' : `剩${daysLeft}天`}
-          </Tag>
-        : null;
-      return <span>{due}{tag}</span>;
-    }},
-    {
-      title: '操作', key: 'action', width: 180, fixed: 'right',
-      render: (_, r) => (
-        <span>
-          <Button type="link" icon={<EyeOutlined />} onClick={() => showDetail(r)}>详情</Button>
-          {isDeptManager && <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(r)}>编辑</Button>}
-          {isDeptManager && <Popconfirm title={`确定删除该项目？`} onConfirm={() => handleDelete(r.id)} okType="danger"><Button type="link" danger icon={<DeleteOutlined />}>删除</Button></Popconfirm>}
-        </span>
-      )
-    }
-  ];
-
   return (
     <div className="app-page">
       <PageHeader help="projects"
@@ -454,7 +425,17 @@ function ProjectPage() {
                 <Button icon={<CompassOutlined />} onClick={() => handleCompass(detailRecord)}>方向验证</Button>
               </Tooltip>
             )}
+            {isDeptManager && (
+              <Button icon={<FormOutlined />} onClick={() => { setDrawerVisible(false); openTodayUpdate(detailRecord); }}>今日更新</Button>
+            )}
             {isDeptManager && <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
+            {/* 删除入口原本在卡片/表格行上；列表单行化后那两个视图不再渲染，抽屉成为唯一入口 */}
+            {isDeptManager && (
+              <Popconfirm title="确定删除该项目？" okText="删除" okType="danger"
+                onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
+                <Button danger icon={<DeleteOutlined />}>删除</Button>
+              </Popconfirm>
+            )}
           </Space>
         ) : null}
       >

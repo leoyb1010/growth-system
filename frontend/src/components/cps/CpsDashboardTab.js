@@ -12,6 +12,7 @@ import SectionHeader from '../ui/SectionHeader';
 import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
+import MetricBand from '../ui/MetricBand';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -127,27 +128,45 @@ function MiniStat({ label, value, color }) {
 
 function TopChannelsCard({ channels }) {
   if (!channels?.length) return null;
-  const maxAmount = Math.max(...channels.map(ch => Number(ch.amount) || 0), 1);
+  const maxAmount = Math.max(...channels.map((ch) => Number(ch.amount) || 0), 1);
   return (
-    <Card size="small" title="渠道贡献 TOP 5" style={{ height: '100%' }}>
-      {channels.map((ch, idx) => (
-        <div key={ch.channel_id || idx} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: idx < channels.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
-          <span style={{ width: 22, fontSize: 13, color: 'var(--text-2)' }}>{idx + 1}</span>
-          <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ch.channel_name}</span>
-          <div style={{ width: 90, height: 5, background: 'var(--bg-subtle)', borderRadius: 0 }}>
-            <div style={{ width: `${Math.min((Number(ch.amount || 0) / maxAmount) * 100, 100)}%`, height: '100%', background: COLORS.primary, borderRadius: 0 }} />
+    <div className="rank">
+      <div className="rank-title">渠道前 5 · 本期实收<em>单位：万元</em></div>
+      {channels.slice(0, 5).map((ch, idx) => {
+        const pct = Math.min((Number(ch.amount || 0) / maxAmount) * 100, 100);
+        const d = ch.amount_delta_pct;
+        return (
+          <div className="rank-row" key={ch.channel_id || idx}>
+            <span className="rank-idx">{idx + 1}</span>
+            <span className="rank-name" title={ch.channel_name}>{ch.channel_name}</span>
+            <span className="rank-track"><i style={{ width: `${pct}%`, background: idx === 0 ? 'var(--up)' : 'var(--graphite)' }} /></span>
+            <span className="rank-val">{((Number(ch.amount) || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })}</span>
+            <span className="rank-delta" style={{ color: d == null ? 'var(--faint)' : d >= 0 ? 'var(--up)' : 'var(--down)' }}>
+              {d == null ? '—' : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`}
+            </span>
           </div>
-          <span style={{ width: 72, textAlign: 'right', fontSize: 13, fontWeight: 700 }}>¥{fmtMoney(ch.amount)}</span>
-          {ch.amount_delta_pct != null ? <DeltaPill value={ch.amount_delta_pct * 100} suffix="%" size="sm" /> : null}
-        </div>
-      ))}
-    </Card>
+        );
+      })}
+    </div>
   );
 }
 
 function CpsDashboardTab({ channelId }) {
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
+  const [openAlerts, setOpenAlerts] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    cpsApi.getAlerts({ status: 'open', pageSize: 6 })
+      .then((res) => {
+        if (!alive || res.code !== 0) return;
+        const list = Array.isArray(res.data) ? res.data : (res.data?.list || res.data?.rows || []);
+        setOpenAlerts(list);
+      })
+      .catch(() => { /* 预警拉不到不影响看板主流程 */ });
+    return () => { alive = false; };
+  }, []);
+
   const [range, setRange] = useState([dayjs().subtract(6, 'day'), dayjs()]);
   const [activeRange, setActiveRange] = useState('7d');
   const [granularity, setGranularity] = useState('day');
@@ -229,7 +248,9 @@ function CpsDashboardTab({ channelId }) {
     const dates = trend.map(item => granularity === 'day' ? String(item.date).slice(5) : item.date);
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
-      legend: { bottom: 0, data: ['实际收入', '新签', '续费', '退款'] },
+      // 图例颜色必须跟折线一致，否则 ECharts 会给图例套默认调色板（蓝/绿/黄/红）
+      legend: { bottom: 0, data: ['实际收入', '新签', '续费', '退款'], textStyle: { color: 'var(--dim)' } },
+      color: [COLORS.primary, COLORS.cyan, COLORS.success, COLORS.error],
       grid: { left: 58, right: 58, top: 20, bottom: 50 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11, color: COLORS.muted, rotate: dates.length > 15 ? 30 : 0 } },
       yAxis: [
@@ -258,8 +279,8 @@ function CpsDashboardTab({ channelId }) {
             ]),
           },
         },
-        { name: '新签', type: 'line', yAxisIndex: 1, data: trend.map(item => item.new_sign), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.success } },
-        { name: '续费', type: 'line', yAxisIndex: 1, data: trend.map(item => item.renewal), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.warning } },
+        { name: '新签', type: 'line', yAxisIndex: 1, data: trend.map(item => item.new_sign), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.cyan } },
+        { name: '续费', type: 'line', yAxisIndex: 1, data: trend.map(item => item.renewal), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.success } },
         { name: '退款', type: 'line', yAxisIndex: 1, data: trend.map(item => item.refund), smooth: true, symbol: 'none', lineStyle: { width: 1.6, color: COLORS.error, type: 'dashed' } },
       ],
     };
@@ -267,6 +288,7 @@ function CpsDashboardTab({ channelId }) {
 
   if (!data && !loading) return <Empty description="暂无数据" />;
 
+  const dod = data?.day_over_day || null;
   const refundCount = (Number(period.new_refund) || 0) + (Number(period.renewal_refund) || 0);
   const quarterlyRefundCount = (Number(quarterly.new_refund) || 0) + (Number(quarterly.renewal_refund) || 0);
 
@@ -297,21 +319,35 @@ function CpsDashboardTab({ channelId }) {
         共 {data?.total?.actual_count || 0} 单 · ¥{fmtMoney(data?.total?.actual_amount || 0)}
       </div>
 
-      <SectionHeader title="核心指标" subtitle="收入、签约、日环比与预警" icon={<DollarOutlined style={{ color: COLORS.success }} />} />
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={12} lg={6}>
-          <CpsKpiCard label="实际收入" value={`¥${fmtMoney(period.actual_amount)}`} sub={`有效收入 ¥${fmtMoney(period.effective_amount)}`} color={COLORS.primary} icon={<DollarOutlined />} sparkline={trend.map(item => item.amount)} />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <CpsKpiCard label="实际签约" value={period.actual_count || 0} suffix="单" sub={`新签 ${period.new_sign || 0} / 续费 ${period.renewal || 0}`} color={COLORS.success} icon={<TeamOutlined />} sparkline={trend.map(item => item.count)} />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <DayOverDayCard data={data?.day_over_day} />
-        </Col>
-        <Col xs={24} sm={12} lg={6}>
-          <CpsKpiCard label="开放预警" value={data?.alert_count || 0} sub={`客诉 ${period.complaints || 0} 件 · 退款 ${refundCount} 笔`} color={COLORS.error} icon={<AlertOutlined />} alert={(data?.alert_count || 0) > 0} />
-        </Col>
-      </Row>
+      {/* 四指标格（方案 §4.7）：本期实收 / 有效签约 / 退款率 / 开放预警。
+          客诉率已确认不准确并下线，这里不显示。 */}
+      <MetricBand dense items={[
+        {
+          key: 'amount', label: '本期实收', value: (period.actual_amount || 0) / 10000, unit: '万元',
+          delta: dod?.actual_amount_delta != null ? dod.actual_amount_delta / 10000 : null, deltaUnit: '万（日环比）',
+          series: trend.map((x) => x.amount), tone: 'up',
+          hint: `有效收入 ${fmtMoney(period.effective_amount)} 元`,
+        },
+        {
+          key: 'count', label: '有效签约', value: period.actual_count || 0, unit: '笔',
+          delta: dod?.actual_count_delta ?? null, deltaUnit: '笔（日环比）',
+          series: trend.map((x) => x.count), tone: 'graphite',
+          hint: `新签 ${period.new_sign || 0} · 续费 ${period.renewal || 0}`,
+        },
+        {
+          key: 'refund', label: '退款率', value: period.refund_rate != null ? period.refund_rate * 100 : null, unit: '%',
+          series: trend.map((x) => (x.count ? (x.refund / x.count) * 100 : null)),
+          tone: period.refund_rate != null && period.refund_rate * 100 >= 25 ? 'down' : period.refund_rate != null && period.refund_rate * 100 >= 15 ? 'downSoft' : 'graphite',
+          hint: `退款 ${refundCount} 笔 · 阈值 25%`,
+        },
+        {
+          // 与下方预警块同源：全量未处理预警。alert_count 是"本期窗口内新触发的"，
+          // 两个口径同屏会打架，把窗口内数量放到说明行里
+          key: 'alerts', label: '开放预警', value: openAlerts.length, unit: '条',
+          tone: openAlerts.length > 0 ? 'down' : 'graphite',
+          hint: `本期新触发 ${data?.alert_count || 0} 条 · 见下方预警块`,
+        },
+      ]} />
 
       {trendOption && (
         <Card size="small" title="实际收入与签约趋势" style={{ marginBottom: 16 }}>
@@ -322,6 +358,18 @@ function CpsDashboardTab({ channelId }) {
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={12}>
           <TopChannelsCard channels={data?.top_channels || []} />
+          {/* 开放预警块（方案 §4.7）：左 3px 落后色 */}
+          <div className="alert-block" style={{ marginTop: 12 }}>
+            <div className="alert-block-title">开放预警 {openAlerts.length}</div>
+            {openAlerts.length === 0
+              ? <div className="alert-block-none">当前没有未处理的预警</div>
+              : openAlerts.slice(0, 6).map((al) => (
+                <div className="alert-block-row" key={al.id}>
+                  <span>{al.title || al.message || al.rule_name || `预警 #${al.id}`}</span>
+                  <em>{al.channel_name || ''}{al.created_at ? ` · ${String(al.created_at).slice(5, 10)}` : ''}</em>
+                </div>
+              ))}
+          </div>
         </Col>
         <Col xs={24} lg={12}>
           <Card

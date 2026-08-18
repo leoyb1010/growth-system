@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
 import {
   Card, Tabs, Form, Input, InputNumber, Select, DatePicker, Button, message, Row, Col, Checkbox
@@ -13,7 +14,18 @@ import dayjs from 'dayjs';
 const { Option } = Select;
 const { TextArea } = Input;
 
+// 五大模块的录入约定。状态/频率/责任来自系统实际规则，与各页问号说明保持一致。
+const ENTRY_CARDS = [
+  { key: 'kpi', title: '核心指标', status: '按季录入', desc: '指标名 / 单位 / 周期 / 目标与完成值；部门 GMV 总计由拓展组 + 运营组自动汇总', freq: '每季设目标，每周更新完成值', role: '部门负责人' },
+  { key: 'project', title: '重点工作', status: '持续维护', desc: '项目是唯一维护入口，其他页面只引用；每日推进在「今日更新」抽屉里做', freq: '每日更新进展', role: '项目负责人' },
+  { key: 'performance', title: '业务线业绩', status: '按需录入', desc: '业务线维度的收入 / 目标，与部门指标并行、不合并计入 GMV 总计', freq: '按月', role: '业务线负责人' },
+  { key: 'monthly-task', title: '月度工作', status: '按月录入', desc: '季度目标的月度拆解层，指标管数字、这里管要做的事', freq: '月初立项，月中更新', role: '部门负责人' },
+  { key: 'achievement', title: '季度成果', status: '沉淀', desc: '可复用的方法 / 工具 / 流程；周报「新增成果」直接取自这里', freq: '随时沉淀，季末归档', role: '全员' },
+];
+
 function DataEntryPage() {
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('kpi');
   const [kpiForm] = Form.useForm();
   const [projectForm] = Form.useForm();
   const [performanceForm] = Form.useForm();
@@ -79,9 +91,36 @@ function DataEntryPage() {
         subtitle="按模块逐项填写数据，提交后自动清空可继续录入"
       />
 
+      {/* 录入入口卡（方案 §4.10）：每卡写清状态 / 说明 / 频率 / 责任角色。
+          这些是系统的真实约定（见各页问号说明），不是装饰文案。点卡切到对应模块。 */}
+      <div className="entry-cards">
+        {ENTRY_CARDS.map((c) => (
+          <button type="button" key={c.key}
+            className={activeTab === c.key ? 'entry-card entry-card-on' : 'entry-card'}
+            onClick={() => setActiveTab(c.key)}>
+            <span className="entry-card-h">
+              <b>{c.title}</b>
+              <em>{c.status}</em>
+            </span>
+            <span className="entry-card-desc">{c.desc}</span>
+            <span className="entry-card-meta">
+              <span>频率 · {c.freq}</span>
+              <span>责任 · {c.role}</span>
+            </span>
+          </button>
+        ))}
+        <button type="button" className="entry-card entry-card-link" onClick={() => navigate('/cps')}>
+          <span className="entry-card-h"><b>连包投流日报</b><em>专项</em></span>
+          <span className="entry-card-desc">渠道账号在「连包投流」页录入或导入 Excel，导入后有逐行复核</span>
+          <span className="entry-card-meta"><span>频率 · 每日</span><span>责任 · 渠道账号 / CPS 运营</span></span>
+        </button>
+      </div>
+
       <Tabs
         type="card"
         size="large"
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'kpi',

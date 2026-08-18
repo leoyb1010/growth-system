@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { fmtMoney } from '../../utils/cpsFormat';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
+import ImportReview from '../ui/ImportReview';
 
 const { Title } = Typography;
 
@@ -14,6 +15,7 @@ function CpsChannelEntryTab() {
   const [products, setProducts] = useState([]);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
   const [form] = Form.useForm();
   const channelId = user?.cps_channel_id;
 
@@ -63,12 +65,12 @@ function CpsChannelEntryTab() {
       const res = await cpsApi.channelImportMetrics(formData);
       if (res.code === 0) {
         const d = res.data;
+        // 结果落到页面上的复核块，逐行原因可以对着 Excel 改；不再靠几秒就消失的 message
+        setImportResult(d);
         if ((d.success || 0) === 0) {
-          message.error(`导入未写入任何数据。成功 0 条，跳过 ${d.skip || 0} 条。请检查 Excel 是否包含产品列或在上传时选择默认产品。`, 8);
-          if (d.errors?.length) message.warning(d.errors.slice(0, 3).join('；'), 6);
+          message.error('导入未写入任何数据，见下方复核', 5);
         } else {
-          message.success(`导入完成：成功${d.success || 0}，跳过${d.skip || 0}${d.errors?.length ? '，错误' + d.errors.length : ''}`);
-          if (d.errors?.length) message.warning(d.errors.slice(0, 3).join('；'), 6);
+          message.success(`导入完成：成功 ${d.success || 0} 行`);
         }
       } else {
         message.error(res.message || '导入失败');
@@ -83,6 +85,7 @@ function CpsChannelEntryTab() {
   return (
     <Card style={{ maxWidth: 600 }}>
       <Title level={5}>渠道日报录入</Title>
+      <ImportReview result={importResult} onClose={() => setImportResult(null)} />
       <Form form={form} layout="vertical" initialValues={{ stat_date: dayjs().subtract(1, 'day') }}>
         <Form.Item name="stat_date" label="数据日期" rules={[{ required: true }]}>
           <DatePicker style={{ width: '100%' }} />

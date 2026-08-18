@@ -7,6 +7,7 @@ import { can, isCpsChannelUser } from '../../permissions/ability';
 import { fmtMoney, fmtRate } from '../../utils/cpsFormat';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
+import ImportReview from '../ui/ImportReview';
 
 function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const { user } = useAuth();
@@ -79,7 +80,12 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '解约', dataIndex: 'new_terminate_count', width: 60, render: v => <Tag color="var(--down)">{v}</Tag> },
     { title: '解约率', dataIndex: 'new_terminate_rate', width: 70, render: v => fmtRate(v) },
     { title: '退款', dataIndex: 'new_refund_count', width: 60 },
-    { title: '退款率', dataIndex: 'new_refund_rate', width: 70, render: v => fmtRate(v) },
+    // 退款率着色：≥25% 落后绿、≥15% 浅绿、其余中性（与预警阈值一致）
+    { title: '退款率', dataIndex: 'new_refund_rate', width: 70, render: v => {
+      const pct = v == null ? null : Number(v) * 100;
+      const color = pct == null ? 'var(--faint)' : pct >= 25 ? 'var(--down)' : pct >= 15 ? 'var(--downSoft)' : 'var(--ink)';
+      return <span style={{ color, fontFamily: 'var(--font-mono)' }}>{fmtRate(v)}</span>;
+    } },
     { title: '续费', dataIndex: 'renewal_count', width: 60, render: v => <Tag color="var(--up)">{v}</Tag> },
     { title: '续费金额', dataIndex: 'renewal_amount', width: 90, render: v => fmtMoney(v) },
     { title: '续费退款', dataIndex: 'renewal_refund_count', width: 70 },
@@ -247,6 +253,8 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         </div>
       )}
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1300 }}
+        // 超阈值行整行底纹（方案 §4.7）
+        rowClassName={(r) => (Number(r.new_refund_rate) * 100 >= 25 ? 'row-over-threshold' : '')}
         pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small" />
 
       <Modal title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={600}>
@@ -297,7 +305,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           系统会强制把本次 Excel 中所有行归属到此渠道，不使用 Excel 中的渠道列。
         </div>
         <div style={{ marginBottom: 16 }}>
-          <div style={{ marginBottom: 4, fontWeight: 500 }}>归属渠道 <span style={{ color: 'red' }}>*</span></div>
+          <div style={{ marginBottom: 4, fontWeight: 500 }}>归属渠道 <span style={{ color: 'var(--down)' }}>*</span></div>
           <Select placeholder="请选择数据归属渠道" value={importChannelId} onChange={setImportChannelId} style={{ width: '100%' }}>
             {channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}
           </Select>
@@ -320,24 +328,8 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         footer={null}
         width={1100}
       >
-        {importResultModal?.created_channels?.length > 0 && (
-          <div style={{ marginBottom: 8 }}>
-            自动新建渠道：{importResultModal.created_channels.map(item => item.name).join('、')}
-          </div>
-        )}
-        {importResultModal?.created_products?.length > 0 && (
-          <div style={{ marginBottom: 8 }}>
-            自动新建产品：{importResultModal.created_products.map(item => item.name).join('、')}
-          </div>
-        )}
-        {importResultModal?.errors?.length > 0 && (
-          <div style={{ marginBottom: 12, color: 'var(--up)' }}>
-            失败 {importResultModal.errors.length} 行：
-            <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0 }}>
-              {importResultModal.errors.join('\n')}
-            </pre>
-          </div>
-        )}
+        <ImportReview result={importResultModal} />
+        <div style={{ height: 12 }} />
         <div style={{ marginBottom: 8, fontWeight: 500 }}>导入后明细预览（前 200 行）</div>
         <Table
           dataSource={importPreview}

@@ -5,18 +5,19 @@ import { useAuth } from '../hooks/useAuth';
 
 const { Title, Paragraph, Text } = Typography;
 
+// 状态色按语义：已写入=达成红，失败/拒绝=落后绿，待确认/需补充=浅绿（待办），其余中性
 const STATUS_META = {
-  received: { color: 'default', label: '已接收' },
-  parsed: { color: 'blue', label: '已识别' },
-  pending_confirm: { color: 'orange', label: '待确认' },
-  executed: { color: 'green', label: '已写入' },
-  ambiguous: { color: 'gold', label: '需选择项目' },
-  needs_clarification: { color: 'purple', label: '需补充信息' },
-  rejected: { color: 'red', label: '已拒绝' },
-  failed: { color: 'red', label: '失败' },
-  pending: { color: 'orange', label: '待确认' },
-  reverted: { color: 'magenta', label: '已撤销' },
-  expired: { color: 'default', label: '已过期' },
+  received: { color: 'var(--mute)', label: '已接收' },
+  parsed: { color: 'var(--graphite)', label: '已识别' },
+  pending_confirm: { color: 'var(--downSoft)', label: '待确认' },
+  executed: { color: 'var(--up)', label: '已写入' },
+  ambiguous: { color: 'var(--downSoft)', label: '需选择项目' },
+  needs_clarification: { color: 'var(--downSoft)', label: '需补充信息' },
+  rejected: { color: 'var(--down)', label: '已拒绝' },
+  failed: { color: 'var(--down)', label: '失败' },
+  pending: { color: 'var(--downSoft)', label: '待确认' },
+  reverted: { color: 'var(--graphite)', label: '已撤销' },
+  expired: { color: 'var(--mute)', label: '已过期' },
 };
 
 const INTENT_LABELS = {
@@ -29,7 +30,7 @@ const INTENT_LABELS = {
 const OPERATION_LABELS = INTENT_LABELS;
 
 function StatusTag({ value }) {
-  const meta = STATUS_META[value] || { color: 'default', label: value || '-' };
+  const meta = STATUS_META[value] || { color: 'var(--mute)', label: value || '-' };
   return <Tag color={meta.color}>{meta.label}</Tag>;
 }
 

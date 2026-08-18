@@ -21,26 +21,26 @@ function parseProductIds(raw) {
 }
 
 const ROLE_MAP = {
-  admin: { label: '超级管理员', color: 'red' },
-  super_admin: { label: '超级管理员', color: 'red' },
-  dept_manager: { label: '部门负责人', color: 'blue' },
-  dept: { label: '部门负责人', color: 'blue' },
-  dept_staff: { label: '普通成员', color: 'default' },
-  department_member: { label: '普通成员', color: 'default' },
-  cps_admin: { label: 'CPS管理员', color: 'purple' },
-  cps_ops: { label: 'CPS运营', color: 'cyan' },
-  cps_channel_user: { label: 'CPS渠道录入', color: 'orange' },
-  cps_channel_viewer: { label: 'CPS渠道只读', color: 'gold' },
-  aso_admin: { label: 'ASO管理员', color: 'magenta' },
-  aso_ops: { label: 'ASO运营', color: 'geekblue' },
-  aso_viewer: { label: 'ASO查看者', color: 'green' },
-  supervisor: { label: '督导', color: 'cyan' },
+  admin: { label: '超级管理员', color: 'var(--graphite)' },
+  super_admin: { label: '超级管理员', color: 'var(--graphite)' },
+  dept_manager: { label: '部门负责人', color: 'var(--graphite)' },
+  dept: { label: '部门负责人', color: 'var(--graphite)' },
+  dept_staff: { label: '普通成员', color: 'var(--mute)' },
+  department_member: { label: '普通成员', color: 'var(--mute)' },
+  cps_admin: { label: 'CPS管理员', color: 'var(--graphite)' },
+  cps_ops: { label: 'CPS运营', color: 'var(--graphite)' },
+  cps_channel_user: { label: 'CPS渠道录入', color: 'var(--graphite)' },
+  cps_channel_viewer: { label: 'CPS渠道只读', color: 'var(--graphite)' },
+  aso_admin: { label: 'ASO管理员', color: 'var(--graphite)' },
+  aso_ops: { label: 'ASO运营', color: 'var(--graphite)' },
+  aso_viewer: { label: 'ASO查看者', color: 'var(--graphite)' },
+  supervisor: { label: '督导', color: 'var(--graphite)' },
 };
 
 const STATUS_MAP = {
-  active: { label: '启用', color: 'green' },
-  disabled: { label: '停用', color: 'red' },
-  pending: { label: '待激活', color: 'orange' },
+  active: { label: '启用', color: 'var(--up)' },
+  disabled: { label: '停用', color: 'var(--down)' },
+  pending: { label: '待激活', color: 'var(--downSoft)' },
 };
 
 function UserPage() {
@@ -153,7 +153,7 @@ function UserPage() {
       key: 'role',
       width: 120,
       render: (role) => {
-        const info = ROLE_MAP[role] || { label: role, color: 'default' };
+        const info = ROLE_MAP[role] || { label: role, color: 'var(--mute)' };
         return <Tag color={info.color}>{info.label}</Tag>;
       }
     },
@@ -178,7 +178,7 @@ function UserPage() {
       width: 80,
       render: (status) => {
         const s = status || 'active';
-        const info = STATUS_MAP[s] || { label: s, color: 'default' };
+        const info = STATUS_MAP[s] || { label: s, color: 'var(--mute)' };
         return <Tag color={info.color}>{info.label}</Tag>;
       }
     },
