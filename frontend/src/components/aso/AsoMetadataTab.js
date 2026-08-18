@@ -80,7 +80,7 @@ function AsoMetadataTab() {
     { title: '日期', dataIndex: 'stat_date', width: 110 },
     { title: '总覆盖', dataIndex: 'keyword_coverage', width: 90 },
     { title: '有效覆盖', dataIndex: 'effective_keyword_coverage', width: 90 },
-    { title: '有效 T3', dataIndex: 'effective_t3_keywords', width: 90, render: v => <Tag color="var(--graphite)">{v}</Tag> },
+    { title: '有效 T3', dataIndex: 'effective_t3_keywords', width: 90, render: v => <Tag>{v}</Tag> },
     { title: '有效 T10', dataIndex: 'effective_t10_keywords', width: 90, render: v => <Tag color="var(--mute)">{v}</Tag> },
     { title: '总榜排名', dataIndex: 'overall_rank', width: 90 },
     { title: '分类榜排名', dataIndex: 'category_rank', width: 100 },

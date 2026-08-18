@@ -136,13 +136,15 @@
   --z-ai-fab: 1090;
 
   /* === 动画 === */
-  --duration-fast: 150ms;
-  --duration-normal: 200ms;
-  --duration-slow: 300ms;
-  --duration-enter: 400ms;
-  --ease-default: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-smooth: cubic-bezier(0.25, 0.1, 0.25, 1);
+  /* 老动效令牌 → 全部映射到 shell 的三档时长 + 一条缓动（见上方 --t-fast/--t-base/--t-slow/--ease）。
+     bounce/spring 类回弹曲线在经营系统里就是噪音，一律并入同一条 ease-out。 */
+  --duration-fast: var(--t-fast);
+  --duration-normal: var(--t-base);
+  --duration-slow: var(--t-slow);
+  --duration-enter: var(--t-slow);
+  --ease-default: var(--ease);
+  --ease-bounce: var(--ease);
+  --ease-smooth: var(--ease);
 }
 
 html,
@@ -257,37 +259,23 @@ video {
 
 .surface-card {
   background: var(--card-bg);
-  border: 1px solid rgba(226, 232, 240, 0.7);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-md);
-  transition: box-shadow var(--duration-fast) var(--ease-default),
-              transform var(--duration-fast) var(--ease-default),
-              border-color var(--duration-fast) var(--ease-default);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  transition: border-color var(--t-fast) var(--ease);
 }
-
-.surface-card:hover {
-  box-shadow: var(--shadow-lg);
-  border-color: rgba(59, 90, 251, 0.12);
-}
-
-.surface-card:active {
-  transform: scale(0.995);
-}
+/* hover 只换边框色：不投影（契约零阴影）、不缩放（位移弹跳一律不做）、不带蓝 */
+.surface-card:hover { border-color: var(--graphite); }
 
 /* 次要卡片（列表项/小组件） */
 .surface-card-secondary {
   background: var(--card-bg);
-  border: 1px solid rgba(226, 232, 240, 0.5);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  transition: box-shadow var(--duration-fast) var(--ease-default),
-              border-color var(--duration-fast) var(--ease-default);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  transition: border-color var(--t-fast) var(--ease);
 }
-
-.surface-card-secondary:hover {
-  box-shadow: var(--shadow-md);
-  border-color: rgba(59, 90, 251, 0.08);
-}
+.surface-card-secondary:hover { border-color: var(--graphite); }
 
 /* 内联面板（无阴影） */
 .surface-card-inline {
@@ -323,25 +311,17 @@ video {
 }
 
 .hover-lift {
-  transition: box-shadow 0.2s ease;
+  transition: border-color var(--t-fast) var(--ease);
 }
 
-.hover-lift:hover {
-  box-shadow: var(--shadow-hover);
-}
+.hover-lift:hover { border-color: var(--graphite); }
 
 /* ===== 动效体系 ===== */
 
 /* 页面入场动画 */
 @keyframes pageEnter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 .app-page {
@@ -350,20 +330,14 @@ video {
 
 /* 卡片入场（stagger 延迟，通过 CSS 变量 --stagger-index 控制） */
 @keyframes cardEnter {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 .surface-card,
 .soft-section {
   animation: cardEnter var(--duration-normal) var(--ease-default) both;
-  animation-delay: calc(var(--stagger-index, 0) * 50ms);
+  animation-delay: 0ms; /* 不做错峰入场 */
 }
 
 /* 列表项 stagger 进场 */
@@ -380,7 +354,7 @@ video {
 
 .list-item-enter {
   animation: listItemEnter var(--duration-normal) var(--ease-default) both;
-  animation-delay: calc(var(--stagger-index, 0) * 30ms);
+  animation-delay: 0ms; /* 不做错峰入场 */
 }
 
 /* 骨架屏脉冲 */
@@ -434,9 +408,7 @@ video {
   /* 移除 translateY，后台系统不宜浮动 */
 }
 
-.ant-btn:not(:disabled):active {
-  transform: scale(0.97);
-}
+.ant-btn:not(:disabled):active { background-color: var(--sel); }
 
 /* 标签 hover 反馈 */
 .ant-tag-clickable,
@@ -460,14 +432,8 @@ video {
 
 /* 滑入（从右，用于 Drawer 内容） */
 @keyframes slideInRight {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 .slide-in-right {
@@ -477,11 +443,11 @@ video {
 /* 数值更新高亮：给 .value-changed 元素短暂底色脉冲，提示「这个数字刚变了」。
    用法：数据更新后给元素临时加 class，~1.2s 后移除。reduced-motion 下自动不闪。 */
 @keyframes valueChangeFlash {
-  0%   { background-color: rgba(59, 90, 251, 0.18); }
+  0%   { background-color: var(--upWash); }
   100% { background-color: transparent; }
 }
 .value-changed {
-  animation: valueChangeFlash 1.2s var(--ease-smooth) both;
+  animation: valueChangeFlash var(--t-slow) var(--ease) both;
   border-radius: 0;
 }
 .value-changed.is-up   { animation-name: valueChangeFlashUp; }
@@ -507,7 +473,7 @@ video {
 
 /* 进度条过渡增强 */
 .ant-progress-bg {
-  transition: width 0.8s var(--ease-smooth) !important;
+  transition: width var(--t-slow) var(--ease) !important;
 }
 
 /* 表格行 hover 高亮 */
@@ -525,51 +491,48 @@ video {
 
 /* ===== 经营预测页微动效（transform/box-shadow only，reduced-motion 全局降级已覆盖） ===== */
 .fc-chip {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform;
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
 .fc-chip:hover {
-  transform: translateY(-2px);
+  border-color: var(--up);
   box-shadow: none;
 }
 
 .fc-card {
-  animation: cardEnter var(--duration-normal) var(--ease-default) both;
-  animation-delay: calc(var(--stagger-index, 0) * 60ms);
+  /* 不做错峰入场瀑布：数据页每次刷新都排队飞进来是噪音，只留一次极短淡入 */
+  animation: cardEnter var(--t-fast) var(--ease) both;
 }
 
 /* ===== Motion 原子层（leotexiao 融合，v1.32） =====
    约束：仅 transform/opacity/width(进度类)；全部受下方 prefers-reduced-motion 降级。 */
 :root {
-  --ease-glide: cubic-bezier(0.65, 0, 0.35, 1);   /* Tab Pill Glide */
-  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);   /* Elastic settle */
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* 轻过冲 */
+  --ease-glide: var(--ease);
+  --ease-settle: var(--ease);
+  --ease-spring: var(--ease);
 }
 
 /* --- 026 Squish Button：主 CTA 按压手感（覆盖 AntD primary） --- */
 .ant-btn {
-  transition: transform 0.15s var(--ease-settle), box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.ant-btn:not(:disabled):active {
-  transform: scale(0.97);
-}
+.ant-btn:not(:disabled):active { filter: brightness(.94); }
 
 /* --- 053 Switch Spring：开关旋钮过冲 --- */
 .ant-switch .ant-switch-handle {
-  transition: all 0.3s var(--ease-spring) !important;
+  transition: all var(--t-base) var(--ease) !important;
 }
 
 /* --- 006 Accordion Spring：Collapse 展开顺滑 --- */
 .ant-collapse .ant-collapse-content {
-  transition: height 0.35s var(--ease-settle) !important;
+  transition: height var(--t-base) var(--ease) !important;
 }
 .ant-collapse .ant-collapse-arrow {
-  transition: transform 0.3s var(--ease-settle) !important;
+  transition: transform var(--t-base) var(--ease) !important;
 }
 
 /* --- 005 Tab Pill Glide：AntD Tabs 墨条 + Segmented 滑块统一 glide 缓动 --- */
 .ant-tabs .ant-tabs-ink-bar {
-  transition: width 0.4s var(--ease-glide), left 0.4s var(--ease-glide) !important;
+  transition: width var(--t-base) var(--ease), left var(--t-base) var(--ease) !important;
 }
 .ant-segmented .ant-segmented-thumb {
   transition: transform 0.4s var(--ease-glide), width 0.4s var(--ease-glide) !important;
@@ -635,17 +598,17 @@ video {
 
 /* --- 068 Skeleton to Content：骨架屏溶解成真实内容的交接帧 --- */
 .content-resolve {
-  animation: contentResolve 0.45s var(--ease-settle) both;
+  animation: contentResolve var(--t-base) var(--ease) both;
 }
 @keyframes contentResolve {
-  from { opacity: 0; transform: translateY(4px) scale(0.995); filter: saturate(0.6); }
-  to { opacity: 1; transform: translateY(0) scale(1); filter: saturate(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* --- 090 Activity Ledger：新事件锐利进场（今日更新流/审计日志） --- */
 .ledger-item-enter {
   animation: ledgerEnter 0.35s var(--ease-settle) both;
-  animation-delay: calc(var(--stagger-index, 0) * 40ms);
+  animation-delay: 0ms; /* 不做错峰入场 */
 }
 @keyframes ledgerEnter {
   from { opacity: 0; transform: translateX(-10px); }
@@ -655,11 +618,11 @@ video {
 
 /* --- 083 State Diff：数值更新时新值提交的交接闪帧 --- */
 .value-commit {
-  animation: valueCommit 0.5s var(--ease-settle);
+  animation: valueCommit var(--t-base) var(--ease);
 }
 @keyframes valueCommit {
-  0% { opacity: 0.35; transform: translateY(3px); }
-  100% { opacity: 1; transform: translateY(0); }
+  0% { opacity: 0.35; }
+  100% { opacity: 1; }
 }
 
 /* --- 116 Sheen Sweep：驾驶舱大卡 hover 扫光（伪元素 transform，不动布局） --- */
@@ -672,7 +635,7 @@ video {
   font-size: 11px; font-weight: 700;
   background: var(--bg-subtle); color: var(--text-3);
   border: 2px solid var(--border-soft);
-  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease, transform 0.3s var(--ease-spring);
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   flex-shrink: 0;
 }
 .step-node[data-active='true'] {
@@ -750,23 +713,17 @@ video {
 
 /* Drawer 弹性缓动 */
 .ant-drawer-content {
-  transition: transform var(--duration-enter) var(--ease-bounce) !important;
+  transition: transform var(--t-base) var(--ease) !important;
 }
 
 /* Modal 入场 */
 .ant-modal {
-  animation: modalEnter var(--duration-slow) var(--ease-bounce) both;
+  animation: modalEnter var(--t-base) var(--ease) both;
 }
 
 @keyframes modalEnter {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
 }
 
 /* ===== 保留原有样式（向下兼容） ===== */

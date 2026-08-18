@@ -1379,7 +1379,7 @@ td.text-cell { white-space: pre-wrap; }
         <h1 style={{ fontSize: compact ? 18 : 22, borderBottom: `2px solid var(--up)`, paddingBottom: 8, color: 'var(--ink)' }}>增长组业务周报</h1>
         <div style={{ fontSize, color: 'var(--dim)', marginBottom: 20 }}>
           {data.week_start} 至 {data.week_end}
-          {editing && <Tag color="var(--graphite)" style={{ marginLeft: 8 }}>编辑中</Tag>}
+          {editing && <Tag style={{ marginLeft: 8 }}>编辑中</Tag>}
         </div>
 
         {/* 本周结论（可编辑，合并了管理评语） */}
@@ -1397,7 +1397,7 @@ td.text-cell { white-space: pre-wrap; }
         }}>
           <div style={{ fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ fontSize: compact ? 13 : 14, color: 'var(--text-2)', letterSpacing: 0.5 }}>本周核心结论 · KEY TAKEAWAYS</span>
-            {editing ? <Tag color="var(--graphite)" style={{ margin: 0 }}>编辑中</Tag> : <Tag color="var(--graphite)" style={{ margin: 0 }}>自动生成</Tag>}
+            {editing ? <Tag style={{ margin: 0 }}>编辑中</Tag> : <Tag style={{ margin: 0 }}>自动生成</Tag>}
           </div>
           {editing && !compact ? (
             <TextArea
@@ -1838,7 +1838,7 @@ td.text-cell { white-space: pre-wrap; }
           ) : currentReport ? (
             /* 预览与导出 PNG 用同一模板+同一份数据渲染，所见即所得 */
             currentReport.id ? (
-              <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
+              <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: 0 }}>
                 {inlineEditing && (
                   <div style={{ marginBottom: 14, padding: '10px 16px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, fontSize: 13, color: 'var(--upSoft)' }}>
                     编辑中：点带虚线框的文字可直接修改；鼠标移到某一条上出现「隐藏」可去掉该条，移到整栏上出现「隐藏本栏」可去掉整个栏目。改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
@@ -1856,7 +1856,7 @@ td.text-cell { white-space: pre-wrap; }
               </div>
             ) : (
               /* 部门口径是不落库的预览（无 id），无法走服务端渲染，保留原有明细视图 */
-              <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: isMobile ? 10 : 14 }}>
+              <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: 0 }}>
                 {renderReportContent(currentReport.content || currentReport)}
               </div>
             )
@@ -1913,7 +1913,7 @@ td.text-cell { white-space: pre-wrap; }
           <Button key="md" icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)}>导出 MD</Button>,
         ]}
       >
-        <div style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 20, borderRadius: isMobile ? 10 : 14, maxHeight: isMobile ? '72vh' : '70vh', overflowY: 'auto' }}>
+        <div style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 20, borderRadius: 0, maxHeight: isMobile ? '72vh' : '70vh', overflowY: 'auto' }}>
           {renderReportContent(historyReport?.content || historyReport, true)}
         </div>
       </Modal>

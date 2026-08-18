@@ -258,7 +258,7 @@ function CpsForecastTab({ channelId }) {
 
           {/* 模型口径 */}
           <div style={{ marginBottom: 14, fontSize: 12, color: 'var(--text-2)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <Tag color="var(--graphite)">锚点 {data?.as_of}</Tag>
+            <Tag>锚点 {data?.as_of}</Tag>
             <span>连续数据 {data?.data_days} 天</span>
             <span>· 续费日均 ¥{fmtMoney(model.renewal_daily)}</span>
             <span>· 新签日均 ¥{fmtMoney(model.newsign_daily)}</span>
@@ -275,7 +275,7 @@ function CpsForecastTab({ channelId }) {
                   {breakdownOpen ? <DownOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} /> : <RightOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} />}
                   <span>产品线拆分</span>
                   <Tag style={{ margin: 0 }}>{data.product_breakdown.length} 条</Tag>
-                  {targetProducts.length > 0 && <Tag color="var(--graphite)" style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
+                  {targetProducts.length > 0 && <Tag style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
                   <Tooltip title="按近窗净日均拆分各产品线。点「停此线」= 该线新签归零 + 续费按30%/月跑掉(可在上方继续调衰减)，看停掉这条线对各周期的影响。">
                     <InfoCircleOutlined style={{ color: 'var(--text-3)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
                 </div>

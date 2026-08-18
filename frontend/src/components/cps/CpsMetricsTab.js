@@ -75,7 +75,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '渠道', dataIndex: ['channel', 'name'], width: 90 },
     { title: '产品', dataIndex: ['product', 'name'], width: 90 },
     { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtMoney(v, { decimals: 2 }) },
-    { title: '新签', dataIndex: 'new_sign_count', width: 60, render: v => <Tag color="var(--graphite)">{v}</Tag> },
+    { title: '新签', dataIndex: 'new_sign_count', width: 60, render: v => <Tag>{v}</Tag> },
     { title: '新签金额', dataIndex: 'new_sign_amount', width: 90, render: v => fmtMoney(v) },
     { title: '解约', dataIndex: 'new_terminate_count', width: 60, render: v => <Tag color="var(--down)">{v}</Tag> },
     { title: '解约率', dataIndex: 'new_terminate_rate', width: 70, render: v => fmtRate(v) },
@@ -297,7 +297,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         onOk={doImport}
         onCancel={() => setImportModalVisible(false)}
       >
-        <div style={{ marginBottom: 8, color: '#666', fontSize: 13 }}>
+        <div style={{ marginBottom: 8, color: 'var(--dim)', fontSize: 13 }}>
           系统会强制把本次 Excel 中所有行归属到此渠道，不使用 Excel 中的渠道列。
         </div>
         <div style={{ marginBottom: 16 }}>
@@ -307,8 +307,8 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           </Select>
         </div>
         <div>
-          <div style={{ marginBottom: 4, fontWeight: 500 }}>默认产品 <span style={{ color: '#999', fontWeight: 400 }}>(可选)</span></div>
-          <div style={{ marginBottom: 8, color: '#999', fontSize: 12 }}>
+          <div style={{ marginBottom: 4, fontWeight: 500 }}>默认产品 <span style={{ color: 'var(--faint)', fontWeight: 400 }}>(可选)</span></div>
+          <div style={{ marginBottom: 8, color: 'var(--faint)', fontSize: 12 }}>
             如果 Excel 中没有产品列，所有行将使用此产品
           </div>
           <Select placeholder="无产品列时使用此产品兜底" allowClear value={importDefaultProductId} onChange={setImportDefaultProductId} style={{ width: '100%' }}>

@@ -101,8 +101,11 @@ function AchievementPage() {
     fetchArchives();
   };
 
-  const getPriorityColor = (p) => p === '高' ? 'var(--up)' : p === '中' ? 'var(--downSoft)' : 'var(--faint)';
-  const getPriorityTag = (p) => p === '高' ? 'error' : p === '中' ? 'warning' : 'default';
+  // 优先级不是好坏：高 = 要盯（达成红），中 = 中性石墨，低 = 静默。
+  // 以前 '中' 用了 downSoft(风险绿)、Tag 用了 antd 预设名 error/warning，主题把 error 映成绿，
+  // 结果「高优先级」显示成深绿实心——语义正好反了。
+  const getPriorityColor = (p) => p === '高' ? 'var(--up)' : p === '中' ? 'var(--graphite)' : 'var(--mute)';
+  const getPriorityTag = (p) => (p === '高' ? 'var(--up)' : undefined); // 中/低不上色，避免石墨实心块
 
   // 卡片视图
   const renderCardView = () => (
@@ -132,7 +135,7 @@ function AchievementPage() {
                 <div className="subtle-text" style={{ fontSize: 12 }}>{item.achievement_type}</div>
               </div>
               <Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag>
-              {item.achievement_status === '草稿' && <Tag color="var(--graphite)">草稿</Tag>}
+              {item.achievement_status === '草稿' && <Tag>草稿</Tag>}
             </div>
 
             <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>

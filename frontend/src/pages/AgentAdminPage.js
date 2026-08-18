@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Descriptions, Empty, message, Modal, Row, Select, Space, Steps, Table, Tabs, Tag, Typography } from 'antd';
+import PageHeader from '../components/ui/PageHeader';
 import { ApiOutlined, CheckCircleOutlined, DeleteOutlined, LinkOutlined, ReloadOutlined, RollbackOutlined } from '@ant-design/icons';
 import { useAuth } from '../hooks/useAuth';
 
@@ -8,7 +9,7 @@ const { Title, Paragraph, Text } = Typography;
 // 状态色按语义：已写入=达成红，失败/拒绝=落后绿，待确认/需补充=浅绿（待办），其余中性
 const STATUS_META = {
   received: { color: 'var(--mute)', label: '已接收' },
-  parsed: { color: 'var(--graphite)', label: '已识别' },
+  parsed: { color: 'var(--upSoft)', label: '已识别' },
   pending_confirm: { color: 'var(--downSoft)', label: '待确认' },
   executed: { color: 'var(--up)', label: '已写入' },
   ambiguous: { color: 'var(--downSoft)', label: '需选择项目' },
@@ -16,7 +17,7 @@ const STATUS_META = {
   rejected: { color: 'var(--down)', label: '已拒绝' },
   failed: { color: 'var(--down)', label: '失败' },
   pending: { color: 'var(--downSoft)', label: '待确认' },
-  reverted: { color: 'var(--graphite)', label: '已撤销' },
+  reverted: { color: 'var(--mute)', label: '已撤销' },
   expired: { color: 'var(--mute)', label: '已过期' },
 };
 
@@ -35,7 +36,7 @@ function StatusTag({ value }) {
 }
 
 function IntentTag({ value }) {
-  return value ? <Tag color="var(--graphite)">{INTENT_LABELS[value] || value}</Tag> : '-';
+  return value ? <Tag>{INTENT_LABELS[value] || value}</Tag> : '-';
 }
 
 function MatchSummary({ value }) {
@@ -45,7 +46,7 @@ function MatchSummary({ value }) {
     return <span>命中「{c.name}」<Text type="secondary">（置信度 {Math.round((c.confidence || 0) * 100)}%）</Text></span>;
   }
   if (value.status === 'ambiguous') {
-    return <Space direction="vertical" size={2}>{(value.candidates || []).slice(0, 3).map(c => <Tag key={c.id} color="var(--graphite)">{c.name} {Math.round((c.confidence || 0) * 100)}%</Tag>)}</Space>;
+    return <Space wrap size={[4, 2]}>{(value.candidates || []).slice(0, 3).map(c => <Tag key={c.id}>{c.name} {Math.round((c.confidence || 0) * 100)}%</Tag>)}</Space>;
   }
   if (value.message) return <Text type="secondary">{value.message}</Text>;
   return '-';
@@ -63,7 +64,9 @@ function PayloadSummary({ value }) {
   if (value.priority) items.push(['优先级', value.priority]);
   if (value.due_date) items.push(['截止', value.due_date]);
   if (!items.length) return '-';
-  return <Space direction="vertical" size={2}>{items.map(([k, v]) => <span key={k}><Text type="secondary">{k}：</Text>{String(v)}</span>)}</Space>;
+  // 压成一行、长值截断：以前竖排 5 项把每行撑到 140px，20 行日志要滚三屏
+  const line = items.map(([k, v]) => `${k}：${String(v).length > 24 ? String(v).slice(0, 24) + '…' : v}`).join(' · ');
+  return <span title={items.map(([k, v]) => `${k}：${v}`).join('\n')} style={{ fontSize: 12, color: 'var(--dim)' }}>{line}</span>;
 }
 
 function AgentAdminPage() {
@@ -164,8 +167,8 @@ function AgentAdminPage() {
     { title: '来源', dataIndex: 'provider', width: 120, render: (v, r) => <span>{v}<br /><Text type="secondary">{r.external_username || r.external_user_id}</Text></span> },
     { title: '状态', dataIndex: 'status', width: 120, render: v => <StatusTag value={v} /> },
     { title: '类型', dataIndex: 'parsed_intent', width: 120, render: v => <IntentTag value={v} /> },
-    { title: '用户输入', dataIndex: 'raw_text', ellipsis: true },
-    { title: '识别内容', dataIndex: 'parsed_payload', width: 260, render: v => <PayloadSummary value={v} /> },
+    { title: '用户输入', dataIndex: 'raw_text', width: 320, ellipsis: true },
+    { title: '识别内容', dataIndex: 'parsed_payload', width: 300, ellipsis: true, render: v => <PayloadSummary value={v} /> },
     { title: '项目匹配', dataIndex: 'match_result', width: 260, render: v => <MatchSummary value={v} /> },
     { title: '提示', dataIndex: 'error_message', width: 180, ellipsis: true },
   ];
@@ -176,7 +179,7 @@ function AgentAdminPage() {
     { title: '操作类型', dataIndex: 'operation_type', width: 130, render: v => OPERATION_LABELS[v] || v },
     { title: '目标', width: 110, render: (_, r) => r.target_type ? `${r.target_type}#${r.target_id}` : '-' },
     { title: '确认预览', dataIndex: 'preview_text', ellipsis: true },
-    { title: '写入影响', dataIndex: 'Effects', width: 220, render: effects => (effects || []).length ? (effects || []).map(e => <Tag key={e.id} color={e.reverted_at ? 'var(--graphite)' : 'var(--graphite)'}>{e.table_name}#{e.record_id}{e.reverted_at ? ' 已撤销' : ''}</Tag>) : '-' },
+    { title: '写入影响', dataIndex: 'Effects', width: 220, render: effects => (effects || []).length ? (effects || []).map(e => <Tag key={e.id} color={e.reverted_at ? undefined : 'var(--upSoft)'}>{e.table_name}#{e.record_id}{e.reverted_at ? ' 已撤销' : ''}</Tag>) : '-' },
     { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<RollbackOutlined />} disabled={r.status !== 'executed'} onClick={() => revertDraft(r.id)}>撤销</Button> },
   ];
 
@@ -195,8 +198,8 @@ function AgentAdminPage() {
   const openclawPrompt = hermesPrompt.replaceAll('hermesagent', 'openclaw').replaceAll('-hermesagent', '-openclaw');
 
   return (
-    <div>
-      <Title level={4}><ApiOutlined /> Agent 输入助手</Title>
+    <div className="app-page">
+      <PageHeader help="agent" title="Agent 输入" subtitle="外部助手以你的权限提交草稿，确认后才写入" />
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
           <Card title="我的 Agent 绑定" extra={<Button icon={<LinkOutlined />} loading={bindLoading} onClick={startBind}>生成绑定码</Button>}>

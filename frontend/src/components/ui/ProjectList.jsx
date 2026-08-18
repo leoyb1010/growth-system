@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATUS_COLORS } from '../../utils/constants';
+import { STATUS_COLORS, projectBarTone } from '../../utils/constants';
 
 /**
  * 重点工作列表
@@ -23,19 +23,6 @@ const dueText = (d) => {
 // 副行取最新进展；多行文本压成一行，避免列表被撑成图文混排
 const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 
-/**
- * 进度条颜色 = 「跟不跟得上」，不是重复左边已有的状态点。
- * 后端 progress_status 已经把 进度 vs 时间进度 判好了，直接用，避免前后端两套算法。
- * 黑/深灰一律不用（用户明确否掉）：中性态用「接近」的浅红，而不是石墨。
- */
-const barColor = (p) => {
-  if (p.status === '完成') return 'var(--up)';
-  if (p.status === '未启动') return 'var(--mute)';
-  if (p.status === '风险' || p.is_risk) return 'var(--down)';
-  if (p.progress_status === 'ahead') return 'var(--up)';
-  if (p.progress_status === 'behind') return 'var(--down)';
-  return 'var(--upSoft)';           // on_track：跟得上但没领先
-};
 
 export default function ProjectList({ items = [], selectedId, onSelect, onToday }) {
   if (!items.length) {
@@ -76,7 +63,7 @@ export default function ProjectList({ items = [], selectedId, onSelect, onToday 
               <i style={{ background: st.dot || 'var(--mute)' }} />{p.status}
             </span>
             <span className="dl-track" title={tp != null ? `进度 ${pct}% · 时间进度 ${Math.round(tp)}%` : `进度 ${pct}%`}>
-              <i style={{ width: `${pct}%`, background: barColor(p) }} />
+              <i style={{ width: `${pct}%`, background: `var(--${projectBarTone(p)})` }} />
               {/* 时间进度刻度：条该长到哪儿才算跟上，一眼可见，不靠比大小猜 */}
               {tp != null && tp > 0 && tp < 100 && p.status !== '完成'
                 ? <u style={{ left: `${Math.min(100, tp)}%` }} /> : null}

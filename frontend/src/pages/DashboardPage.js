@@ -16,7 +16,7 @@ import { can, getCanonicalRole } from '../permissions/ability';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor } from '../utils/constants';
+import { getStatusStyle, getProgressColor, tableLabelOf } from '../utils/constants';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import { fetchPersonalDigest } from '../services/aiService';
@@ -187,7 +187,7 @@ function DashboardPage() {
     {
       key: 'gmv', label: '部门 GMV',
       value: data.kpi_cards?.total_gmv_actual, unit: '万元',
-      delta: lastDelta(trend?.gmv), deltaUnit: '万',
+      delta: lastDelta(trend?.gmv), deltaUnit: '万元',
       series: trend?.gmv, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_gmv_rate, timeProgress,
       tone: progressTokenName(data.kpi_cards?.total_gmv_rate),
@@ -196,7 +196,7 @@ function DashboardPage() {
     {
       key: 'profit', label: '部门利润',
       value: data.kpi_cards?.total_profit_actual, unit: '万元',
-      delta: lastDelta(trend?.profit), deltaUnit: '万',
+      delta: lastDelta(trend?.profit), deltaUnit: '万元',
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: progressTokenName(data.kpi_cards?.total_profit_rate),
@@ -217,19 +217,19 @@ function DashboardPage() {
     },
     {
       key: 'risk', label: '风险项目',
-      value: data.kpi_cards?.risk_project_count ?? 0, unit: '个',
+      value: data.kpi_cards?.risk_project_count ?? 0, unit: '项',
       tone: (data.kpi_cards?.risk_project_count || 0) > 0 ? 'down' : 'graphite',
       hint: (data.kpi_cards?.risk_project_count || 0) > 0 ? '需要本周处置' : '当前无风险项',
     },
     {
       key: 'due', label: '本周到期',
-      value: data.kpi_cards?.due_this_week_count ?? 0, unit: '个',
+      value: data.kpi_cards?.due_this_week_count ?? 0, unit: '项',
       tone: (data.kpi_cards?.due_this_week_count || 0) > 0 ? 'downSoft' : 'graphite',
       hint: '7 日内到期的重点工作',
     },
     {
       key: 'stale', label: '超 3 天未更新',
-      value: staleCount ?? 0, unit: '个',
+      value: staleCount ?? 0, unit: '项',
       tone: (staleCount || 0) > 0 ? 'downSoft' : 'graphite',
       hint: (staleCount || 0) > 0 ? '进度已断更' : '推进记录完整',
     },
@@ -360,8 +360,8 @@ function DashboardPage() {
 
   // 今日变化渲染（Drawer 内复用）
   const renderChangeItem = (c, idx, total) => {
-    const tableLabel = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' }[c.table_name] || c.table_name;
-    const actionConfig = { create: { label: '新增', color: 'var(--graphite)', tag: 'var(--graphite)' }, update: { label: '更新', color: 'var(--graphite)', tag: 'var(--graphite)' }, delete: { label: '删除', color: 'var(--down)', tag: 'var(--down)' } }[c.action] || { label: c.action, color: 'var(--mute)', tag: 'var(--mute)' };
+    const tableLabel = tableLabelOf(c.table_name);
+    const actionConfig = { create: { label: '新增', color: 'var(--up)', tag: 'var(--up)' }, update: { label: '更新', color: 'var(--upSoft)', tag: 'var(--upSoft)' }, delete: { label: '删除', color: 'var(--down)', tag: 'var(--down)' } }[c.action] || { label: c.action, color: 'var(--mute)', tag: 'var(--mute)' };
     return (
       <div key={c.id || idx} className="ledger-item-enter" style={{ '--stagger-index': Math.min(idx, 12), display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', borderBottom: idx < total - 1 ? '1px solid var(--sunk)' : 'none' }}>
         <div style={{ width: 6, height: 6, borderRadius: '50%', background: actionConfig.color, marginTop: 7, flexShrink: 0 }} />

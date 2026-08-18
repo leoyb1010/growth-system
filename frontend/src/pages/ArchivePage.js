@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Space, Typography } from 'antd';
+import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
 import { SafetyCertificateOutlined, LockOutlined, UnlockOutlined } from '@ant-design/icons';
 
@@ -86,7 +87,7 @@ function ArchivePage() {
     {
       title: '季度',
       dataIndex: 'quarter',
-      render: (v) => <Tag color="var(--graphite)">{v}</Tag>
+      render: (v) => <Tag>{v}</Tag>
     },
     {
       title: '年份',
@@ -120,8 +121,8 @@ function ArchivePage() {
   ];
 
   return (
-    <div>
-      <Title level={4}><SafetyCertificateOutlined /> 季度归档管理</Title>
+    <div className="app-page">
+      <PageHeader help="archive" title="归档管理" subtitle="季度结束后锁定数据为只读，防止事后改数" />
       <Card style={{ marginTop: 16 }}>
         <Space style={{ marginBottom: 16 }}>
           <Button type="primary" icon={<LockOutlined />} onClick={() => setModalVisible(true)}>

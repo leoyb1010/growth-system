@@ -6,7 +6,7 @@ import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor } from '../utils/constants';
+import { getStatusStyle, getProgressColor, projectBarTone } from '../utils/constants';
 import { STATUS_COLORS } from '../utils/constants';
 
 function TodayPage() {
@@ -58,7 +58,11 @@ function TodayPage() {
 
   // 未完成项目 = 表的主体；今天更没更 = 今日变更里 table_name=projects 的 record_id 集合
   const openProjects = projects.filter((p) => p.status !== '完成');
-  const updatedTodayIds = new Set((todayChanges || []).filter((c) => c.table_name === 'projects').map((c) => c.record_id));
+  // 只算「当前还在列表里」的项目：今天新建又删掉的（回归测试、误录撤销）不该算进
+  // 「今日已更新 N 个」，否则副标题说 4 个、表里却一行红点都没有，读的人以为表坏了。
+  const liveIds = new Set((projects || []).map((p) => p.id));
+  const updatedTodayIds = new Set((todayChanges || [])
+    .filter((c) => c.table_name === 'projects' && liveIds.has(c.record_id)).map((c) => c.record_id));
   const changeByProject = new Map();
   (todayChanges || []).forEach((c) => { if (c.table_name === 'projects' && !changeByProject.has(c.record_id)) changeByProject.set(c.record_id, c); });
 
@@ -150,7 +154,7 @@ function TodayPage() {
               </span>
               <span className="dl-track" title={`进度 ${p.progress_pct ?? 0}%`}>
                 <i style={{ width: `${Math.max(0, Math.min(100, Number(p.progress_pct) || 0))}%`,
-                  background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />
+                  background: `var(--${projectBarTone(p)})` }} />
               </span>
               <span className="dl-pct">{p.progress_pct ?? 0}%</span>
               <span className="dl-days" style={{ color: sl ? sl.color : 'var(--faint)' }}>

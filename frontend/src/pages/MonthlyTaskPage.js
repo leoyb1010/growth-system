@@ -30,11 +30,25 @@ function MonthlyTaskPage() {
 
   useEffect(() => { fetchData(); }, [filters]);
 
+  // 本月为空时，告诉用户最近哪个月有记录，一键切过去——不能每月初都先见整页空态
+  const [latestMonth, setLatestMonth] = useState(null);
   const fetchData = async () => {
     setLoading(true);
     try {
       const res = await api.get('/monthly-tasks', { params: filters });
-      if (res.code === 0) setData(res.data);
+      if (res.code === 0) {
+        setData(res.data);
+        if (Array.isArray(res.data) && res.data.length === 0 && filters.month) {
+          // 只查本季 + 上季，找最近一个有记录的月份
+          const yr = Number(String(filters.month).slice(0, 4));
+          const all = await api.get('/monthly-tasks', { params: { year: yr } }).catch(() => null);
+          const rows = Array.isArray(all?.data) ? all.data : [];
+          const months = [...new Set(rows.map((r) => r.month).filter(Boolean))].sort().reverse();
+          setLatestMonth(months.find((m) => m !== filters.month) || null);
+        } else {
+          setLatestMonth(null);
+        }
+      }
     } catch (err) {
       message.error('获取数据失败');
     } finally {
@@ -78,7 +92,14 @@ function MonthlyTaskPage() {
   const renderCardView = () => (
     <Row gutter={[16, 16]}>
       {data.length === 0 && (
-        <Col span={24}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${filters.month || "本月"} 还没有月度重点。点右上「新增工作」立项，或切换月份查看历史`} /></Col>
+        <Col span={24}>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
+            <span>
+              {filters.month || '本月'} 还没有月度重点。点右上「新增工作」立项
+              {latestMonth ? <>，或查看最近有记录的 <a onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</a></> : '，或切换月份查看历史'}
+            </span>
+          } />
+        </Col>
       )}
       {data.map(item => (
         <Col xs={24} sm={12} lg={8} key={item.id}>

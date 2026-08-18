@@ -32,6 +32,23 @@ export const getProgressColor = (pct) => {
   return 'var(--down)';
 };
 
+/**
+ * 项目进度条的颜色 = 「跟不跟得上」，全站唯一入口（列表 / 主决策区 / 今日更新 / 详情面板共用）。
+ * 返回令牌名（不带 var()），调用方自己包 var(--x)。
+ *   完成 → up；未启动 → mute；风险 / 落后 → down；领先 → up；跟得上 → upSoft。
+ * 黑 / 石墨一律不用作图形填充（用户明确否掉），中性态走「接近」的浅红。
+ * 依据后端 progress_status（进度 vs 时间进度已判好），避免前端再写一套算法漂移。
+ */
+export const projectBarTone = (p) => {
+  if (!p) return 'mute';
+  if (p.status === '完成') return 'up';
+  if (p.status === '未启动') return 'mute';
+  if (p.status === '风险' || p.is_risk) return 'down';
+  if (p.progress_status === 'ahead') return 'up';
+  if (p.progress_status === 'behind') return 'down';
+  return 'upSoft';
+};
+
 // 管理优先级排序权重（越小越靠前）
 export const getManagementPriority = (item) => {
   if (item.is_risk || item.status === '风险') return 0;
@@ -66,3 +83,30 @@ export const formatDueLabel = (daysUntil) => {
   if (daysUntil <= 7) return { text: `剩 ${daysUntil} 天`, color: 'var(--mute)' };
   return null;
 };
+
+/**
+ * 审计留痕里的表名 → 中文模块名。全站唯一入口（审计日志 / 本周变更时间轴 / 主控台今日变更共用）。
+ * 以前三处各维护一份、各缺几个，risk_register 就那样裸着显示了几周。
+ */
+export const TABLE_LABELS = {
+  projects: '重点工作',
+  kpis: '核心指标',
+  performances: '业务线业绩',
+  monthly_tasks: '月度重点',
+  achievements: '季度成果',
+  quarter_archives: '季度归档',
+  users: '用户',
+  departments: '部门',
+  risk_register: '风险登记',
+  action_items: '行动项',
+  weekly_reports: '周报',
+  cps_daily_metrics: 'CPS 日报',
+  cps_channels: 'CPS 渠道',
+  cps_products: 'CPS 产品',
+  aso_daily_reports: 'ASO 日报',
+  aso_keywords: 'ASO 关键词',
+  agent_requests: 'Agent 输入',
+  agent_drafts: 'Agent 草稿',
+  notification_preferences: '通知偏好',
+};
+export const tableLabelOf = (t) => TABLE_LABELS[t] || t;

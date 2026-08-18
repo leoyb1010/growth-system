@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
-import brandMark from '../assets/brand/brand-mark.png';
+import BrandMark from './ui/BrandMark';
 import {
   DashboardOutlined,
   BellOutlined,
@@ -396,7 +396,7 @@ function AppLayout() {
       <header className="topbar">
         <div className="topbar-brand" onClick={() => navigate('/')} role="button" tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter') navigate('/'); }}>
-          <img src={brandMark} alt="" className="topbar-mark" />
+          <BrandMark size={22} className="topbar-mark" />
           <span className="topbar-name">LeoBMS</span>
           <span className="topbar-ver">v{appVersion}</span>
         </div>
@@ -564,8 +564,8 @@ function AppLayout() {
                   }
                   description={
                     <div>
-                      <div style={{ color: '#666', fontSize: 13 }}>{item.subtitle}</div>
-                      <div style={{ color: '#999', fontSize: 12, marginTop: 2 }}>{item.meta}</div>
+                      <div style={{ color: 'var(--dim)', fontSize: 13 }}>{item.subtitle}</div>
+                      <div style={{ color: 'var(--faint)', fontSize: 12, marginTop: 2 }}>{item.meta}</div>
                     </div>
                   }
                 />
@@ -648,7 +648,7 @@ function AppLayout() {
             <ThunderboltOutlined style={{ color: 'var(--up)' }} />
             <span>LeoBMS 更新日志</span>
             {changelogData?.latestVersion && (
-              <Tag color="var(--graphite)" style={{ marginLeft: 8 }}>v{changelogData.latestVersion}</Tag>
+              <Tag style={{ marginLeft: 8 }}>v{changelogData.latestVersion}</Tag>
             )}
           </div>
         }
@@ -669,8 +669,8 @@ function AppLayout() {
           }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
               <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>v{release.version}</span>
-              <span style={{ fontSize: 12, color: '#999' }}>{release.date}</span>
-              <span style={{ fontSize: 13, color: '#666', marginLeft: 4 }}>{release.title}</span>
+              <span style={{ fontSize: 12, color: 'var(--faint)' }}>{release.date}</span>
+              <span style={{ fontSize: 13, color: 'var(--dim)', marginLeft: 4 }}>{release.title}</span>
             </div>
             <div style={{ paddingLeft: 4 }}>
               {release.changes?.map((change, cidx) => {
@@ -686,8 +686,8 @@ function AppLayout() {
                     <Tag color={cfg.color} style={{ margin: 0, minWidth: 40, textAlign: 'center', fontSize: 11, lineHeight: '18px' }}>
                       {cfg.label}
                     </Tag>
-                    <span style={{ fontSize: 13, color: '#333', flex: 1 }}>
-                      <span style={{ color: '#999', marginRight: 4 }}>[{change.module}]</span>
+                    <span style={{ fontSize: 13, color: 'var(--ink)', flex: 1 }}>
+                      <span style={{ color: 'var(--faint)', marginRight: 4 }}>[{change.module}]</span>
                       {change.desc}
                     </span>
                   </div>

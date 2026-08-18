@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATUS_COLORS } from '../../utils/constants';
+import { STATUS_COLORS, projectBarTone } from '../../utils/constants';
 
 /**
  * 本周主决策区（设计方案 §4.2）
@@ -10,21 +10,23 @@ import { STATUS_COLORS } from '../../utils/constants';
  *
  * 右侧「同级待解决」窄栏列出同优先级的其余项，避免主决策区被列表淹没。
  */
-const dueTone = (d) => (d == null ? 'graphite' : d < 0 ? 'down' : d <= 7 ? 'downSoft' : 'graphite');
 
 export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
   if (!item) {
     return <div className="dc-empty">本周没有必须立刻处理的重点工作</div>;
   }
   const d = item.days_until_due;
-  const tone = item.status === '风险' ? 'down' : dueTone(d);
+  // 条色统一走 projectBarTone；到期远近只影响天数文案的颜色，不影响进度条
+  const tone = projectBarTone(item);
+  // 天数大字按「到期紧迫度」上色：逾期风险绿、7 天内浅绿、其余正文色。它和进度条回答的是两个问题
+  const dueColor = d == null ? 'var(--dim)' : d < 0 ? 'var(--down)' : d <= 7 ? 'var(--downSoft)' : 'var(--ink)';
   const st = STATUS_COLORS[item.status] || {};
 
   return (
     <div className={peers.length ? 'dc' : 'dc dc-solo'}>
       <div className="dc-main">
         <div className="dc-tags">
-          <span className="dc-tag" style={{ background: st.dot || 'var(--mute)' }}>{item.status}</span>
+          <span className="dc-tag" style={{ color: st.dot || 'var(--mute)' }}>{item.status}</span>
           {item.priority && <span className="dc-tag dc-tag-plain">{item.priority}优先级</span>}
           <span className="dc-dept">{item.Department?.name || item.dept_name || '—'} · {item.owner_name || '未指派'}</span>
         </div>
@@ -32,7 +34,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
         <h3 className="dc-title">{item.name}</h3>
 
         <div className="dc-metric">
-          <span className="dc-num" style={{ color: `var(--${tone})` }}>
+          <span className="dc-num" style={{ color: dueColor }}>
             {d == null ? '—' : d < 0 ? -d : d}
           </span>
           <span className="dc-num-unit">

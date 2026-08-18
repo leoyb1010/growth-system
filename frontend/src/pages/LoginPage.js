@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Form, Input, Button, message, Grid } from 'antd';
 import { UserOutlined, LockOutlined, RocketOutlined, BarChartOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useAuth } from '../hooks/useAuth';
-import brandMark from '../assets/brand/brand-mark.png';
+import BrandMark from '../components/ui/BrandMark';
 
 const { useBreakpoint } = Grid;
 
@@ -48,8 +48,12 @@ function LoginPage() {
       {/* 左侧品牌区 — 移动端隐藏 */}
       {!isMobile && (
         <div style={{
+          /* 2026-08-18：左侧品牌区原本是整块 --ink 黑底占屏 2/3。
+             与全站的白底 + 达成红语言完全脱节，且用户明确否掉黑色系。
+             改为浅底 + 一条红色纵线做品牌锚点，字用 ink/dim 正常层级。 */
           flex: 1,
-          background: 'var(--ink)',
+          background: 'var(--sunk)',
+          borderRight: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -58,51 +62,38 @@ function LoginPage() {
           position: 'relative',
           overflow: 'hidden',
         }}>
-          {/* 底部装饰线 — 克制的视觉元素 */}
-          <div style={{
-            position: 'absolute',
-            bottom: 0, left: 0, right: 0,
-            height: 3,
-            background: 'var(--up)',
-          }} />
-
-          <div style={{ position: 'relative', zIndex: 1, textAlign: 'left', maxWidth: 380 }}>
-            {/* 品牌标识 */}
-            <img src={brandMark} alt="LeoBms" style={{
-              width: 52, height: 52, borderRadius: 0,
-              marginBottom: 32,
-              boxShadow: 'none',
-            }} />
+          <div style={{ position: 'relative', zIndex: 1, textAlign: 'left', maxWidth: 380, paddingLeft: 22, borderLeft: '3px solid var(--up)' }}>
+            {/* 品牌块：红底白字的 L，与顶栏 logo 同一语言 */}
+            <BrandMark size={44} style={{ marginBottom: 28 }} />
 
             <h1 style={{
-              color: 'var(--panel)', fontSize: 30, fontWeight: 700,
+              color: 'var(--ink)', fontSize: 30, fontWeight: 700,
               margin: 0, letterSpacing: '-0.02em', lineHeight: 1.3,
             }}>
               增长业务<br />管理系统
             </h1>
             <p style={{
-              color: 'rgba(255,255,255,0.45)', fontSize: 15,
-              marginTop: 16, lineHeight: 1.7, letterSpacing: '0.02em',
+              color: 'var(--dim)', fontSize: 14.5,
+              marginTop: 14, lineHeight: 1.7,
             }}>
-              可信 · 稳重 · 效率<br />
-              为经营管理而生的数据工作台
+              目标、进度、风险、预测 —— 一屏看清经营现状
             </p>
 
             {/* 能力点 */}
-            <div style={{ marginTop: 48, display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div style={{ marginTop: 40, display: 'flex', flexDirection: 'column', gap: 18 }}>
               {capabilities.map(item => (
                 <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{
-                    width: 36, height: 36, borderRadius: 0,
-                    background: 'var(--upWash)',
+                    width: 34, height: 34,
+                    background: 'var(--panel)', border: '1px solid var(--line)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: 'var(--upSoft)', fontSize: 16, flexShrink: 0,
+                    color: 'var(--up)', fontSize: 15, flexShrink: 0,
                   }}>
                     {item.icon}
                   </div>
                   <div>
-                    <div style={{ color: 'rgba(255,255,255,0.85)', fontSize: 14, fontWeight: 600 }}>{item.label}</div>
-                    <div style={{ color: 'rgba(255,255,255,0.35)', fontSize: 12, marginTop: 2 }}>{item.desc}</div>
+                    <div style={{ color: 'var(--ink)', fontSize: 14, fontWeight: 600 }}>{item.label}</div>
+                    <div style={{ color: 'var(--faint)', fontSize: 12, marginTop: 2 }}>{item.desc}</div>
                   </div>
                 </div>
               ))}
@@ -124,11 +115,7 @@ function LoginPage() {
         {/* 移动端顶部标题 */}
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 32 }}>
-            <img src={brandMark} alt="LeoBms" style={{
-              width: 48, height: 48, borderRadius: 0,
-              margin: '0 auto 16px', display: 'block',
-              boxShadow: 'none',
-            }} />
+            <BrandMark size={48} style={{ margin: '0 auto 16px' }} />
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--ink)' }}>
               增长业务管理系统
             </h1>

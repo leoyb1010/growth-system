@@ -30,7 +30,6 @@ function lazyWithReload(factory) {
 const DashboardPage = lazyWithReload(() => import('./pages/DashboardPage'));
 const TodayPage = lazyWithReload(() => import('./pages/TodayPage'));
 const WeekPage = lazyWithReload(() => import('./pages/WeekPage'));
-const WorkPage = lazyWithReload(() => import('./pages/WorkPage'));
 const ForecastPage = lazyWithReload(() => import('./pages/ForecastPage'));
 const KpiPage = lazyWithReload(() => import('./pages/KpiPage'));
 const ProjectPage = lazyWithReload(() => import('./pages/ProjectPage'));
@@ -90,7 +89,9 @@ function App() {
           <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
             <Route index element={<ErrorBoundary><Suspense fallback={<PageLoading />}><DashboardPage /></Suspense></ErrorBoundary>} />
             <Route path="today" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><TodayPage /></Suspense></ErrorBoundary>} />
-            <Route path="week" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><WorkPage /></Suspense></ErrorBoundary>} />
+            {/* /week 曾套一层「周 / 月度 / 季度」Tabs 壳（WorkPage），月度、季度两个 tab 渲染的
+                就是导航里已有的月度重点、季度成果 —— 与已撤掉的月度复盘同一种重复。直接渲染本周管理。 */}
+            <Route path="week" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><WeekPage /></Suspense></ErrorBoundary>} />
             <Route path="forecast" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ForecastPage /></Suspense></ErrorBoundary>} />
             <Route path="kpis" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><KpiPage /></Suspense></ErrorBoundary>} />
             <Route path="projects" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ProjectPage /></Suspense></ErrorBoundary>} />

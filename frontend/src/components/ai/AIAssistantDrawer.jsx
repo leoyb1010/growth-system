@@ -282,7 +282,7 @@ export default function AIAssistantDrawer({
             lineHeight: 1.6,
           }}>
             {data.headline}
-            {data.isMock && <Tag color="var(--graphite)" style={{ marginLeft: 8, fontSize: 10, fontWeight: 600 }}>规则分析（非AI）</Tag>}
+            {data.isMock && <Tag style={{ marginLeft: 8, fontSize: 10, fontWeight: 600 }}>规则分析（非AI）</Tag>}
           </div>
         )}
       </div>
@@ -495,7 +495,7 @@ export default function AIAssistantDrawer({
                   ) : (
                     <AIMarkdownContent content={msg.content} compact />
                   )}
-                  {msg.isMock && <Tag color="var(--graphite)" style={{ marginLeft: 4, fontSize: 10, fontWeight: 600 }}>规则分析（非AI）</Tag>}
+                  {msg.isMock && <Tag style={{ marginLeft: 4, fontSize: 10, fontWeight: 600 }}>规则分析（非AI）</Tag>}
                   {msg.suggestedFollowUps && !isStreaming && (
                     <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {msg.suggestedFollowUps.map((q, j) => (

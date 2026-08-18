@@ -21,25 +21,25 @@ function parseProductIds(raw) {
 }
 
 const ROLE_MAP = {
-  admin: { label: '超级管理员', color: 'var(--graphite)' },
-  super_admin: { label: '超级管理员', color: 'var(--graphite)' },
-  dept_manager: { label: '部门负责人', color: 'var(--graphite)' },
-  dept: { label: '部门负责人', color: 'var(--graphite)' },
+  admin: { label: '超级管理员', color: undefined },
+  super_admin: { label: '超级管理员', color: undefined },
+  dept_manager: { label: '部门负责人', color: undefined },
+  dept: { label: '部门负责人', color: undefined },
   dept_staff: { label: '普通成员', color: 'var(--mute)' },
   department_member: { label: '普通成员', color: 'var(--mute)' },
-  cps_admin: { label: 'CPS管理员', color: 'var(--graphite)' },
-  cps_ops: { label: 'CPS运营', color: 'var(--graphite)' },
-  cps_channel_user: { label: 'CPS渠道录入', color: 'var(--graphite)' },
-  cps_channel_viewer: { label: 'CPS渠道只读', color: 'var(--graphite)' },
-  aso_admin: { label: 'ASO管理员', color: 'var(--graphite)' },
-  aso_ops: { label: 'ASO运营', color: 'var(--graphite)' },
-  aso_viewer: { label: 'ASO查看者', color: 'var(--graphite)' },
-  supervisor: { label: '督导', color: 'var(--graphite)' },
+  cps_admin: { label: 'CPS管理员', color: undefined },
+  cps_ops: { label: 'CPS运营', color: undefined },
+  cps_channel_user: { label: 'CPS渠道录入', color: undefined },
+  cps_channel_viewer: { label: 'CPS渠道只读', color: undefined },
+  aso_admin: { label: 'ASO管理员', color: undefined },
+  aso_ops: { label: 'ASO运营', color: undefined },
+  aso_viewer: { label: 'ASO查看者', color: undefined },
+  supervisor: { label: '督导', color: undefined },
 };
 
 const STATUS_MAP = {
   // 账号状态是"分类"，不是好坏：启用中性、停用静默、待激活浅绿（待办）
-  active: { label: '启用', color: 'var(--graphite)' },
+  active: { label: '启用', color: undefined },
   disabled: { label: '停用', color: 'var(--mute)' },
   pending: { label: '待激活', color: 'var(--downSoft)' },
 };
@@ -154,7 +154,7 @@ function UserPage() {
       key: 'role',
       width: 120,
       render: (role) => {
-        const info = ROLE_MAP[role] || { label: role, color: 'var(--mute)' };
+        const info = ROLE_MAP[role] || { label: role, color: undefined };
         return <Tag color={info.color}>{info.label}</Tag>;
       }
     },

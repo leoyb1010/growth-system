@@ -64,7 +64,10 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
         const left = overdue ? posOf(d) : todayX;
         const right = overdue ? todayX : posOf(d);
         const width = Math.max(0.8, right - left);
-        const tone = overdue ? 'down' : d <= 7 ? 'downSoft' : 'graphite';
+        // 条的含义是「从今天到到期日还有多长」，正常态是中性信息，不是好坏。
+        // 石墨/黑色系图形被用户明确否掉（"做生意的哪有配黑色的"），
+        // 正常态用「接近」档浅红，只有临期(≤7 天)与逾期才切到风险绿。
+        const tone = overdue ? 'down' : d <= 7 ? 'downSoft' : 'upSoft';
         const st = STATUS_COLORS[p.status];
 
         return (

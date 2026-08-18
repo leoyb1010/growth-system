@@ -70,17 +70,17 @@ function KeywordChangeBlock({ changes }) {
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
-          <Space wrap>{newT1.map(word => <Tag color="var(--up)" key={word}>{word}</Tag>)}</Space>
+          <div className="kw-wrap">{newT1.map(word => <span className="kw kw-up" key={word}>{word}</span>)}</div>
           {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
-          <Space wrap>{newT3.map(word => <Tag color="var(--upSoft)" key={word}>{word}</Tag>)}</Space>
+          <div className="kw-wrap">{newT3.map(word => <span className="kw kw-upSoft" key={word}>{word}</span>)}</div>
           {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
-          <Space wrap>{lostT3.map(word => <Tag color="var(--down)" key={word}>{word}</Tag>)}</Space>
+          <div className="kw-wrap">{lostT3.map(word => <span className="kw kw-down" key={word}>{word}</span>)}</div>
           {!lostT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
         </Col>
       </Row>
@@ -226,20 +226,21 @@ function AsoDashboardTab() {
               排名类（总榜/分类榜）是"越小越好"，不放进带完成率语义的指标带，单独在下方给出。 */}
           <MetricBand dense items={[
             { key: 'kw', label: '优化关键词', value: current.optimized_keywords || 0, unit: '词',
-              delta: delta.optimized_keywords ?? null, deltaUnit: '词', tone: 'graphite',
+              delta: delta.optimized_keywords ?? null, deltaUnit: '词', tone: 'upSoft',
               series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
             { key: 't3', label: '到榜 T3', value: current.t3_keywords || 0, unit: '词',
               delta: delta.t3_keywords ?? null, deltaUnit: '词', tone: 'up',
               series: rangeTrend.map((x) => x.t3_keywords), hint: `T1 ${current.t1_keywords || 0} 词` },
             { key: 'vol', label: '总量级', value: current.total_volume ?? null, unit: '',
-              delta: delta.total_volume ?? null, tone: 'graphite',
+              delta: delta.total_volume ?? null, tone: 'upSoft',
               series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
             { key: 'cost', label: '消耗金额', value: current.total_cost != null ? current.total_cost : null, unit: '元',
-              delta: delta.total_cost ?? null, deltaUnit: '元', tone: 'graphite', hint: '较前一日' },
+              delta: delta.total_cost ?? null, deltaUnit: '元', tone: 'upSoft', hint: '较前一日' },
           ]} />
           <div className="aso-ranks">
-            <span>总榜 <b>{current.overall_rank != null ? `#${current.overall_rank}` : '—'}</b></span>
-            <span>分类榜 <b>{current.category_rank != null ? `#${current.category_rank}` : '—'}</b></span>
+            {current.overall_rank != null && <span>总榜 <b>#{current.overall_rank}</b></span>}
+            {current.category_rank != null && <span>分类榜 <b>#{current.category_rank}</b></span>}
+            {current.overall_rank == null && current.category_rank == null && <span style={{ color: 'var(--faint)' }}>本日未记录总榜 / 分类榜排名</span>}
             <em>排名越小越好，不参与上方完成率着色</em>
           </div>
 

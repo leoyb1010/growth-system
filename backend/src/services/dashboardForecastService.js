@@ -181,6 +181,17 @@ function projectIndicator(name, unit, perQ, ctx) {
   const cqUnc = clamp((1 - qProgress) * 0.25, 0.02, 0.25);
   const band = (p50, u) => ({ p25: round2(Math.max(0, p50 * (1 - u))), p50: round2(p50), p75: round2(p50 * (1 + u)) });
   const yearTarget = QUARTERS.reduce((s, q) => s + num(perQ[q]?.target), 0);
+  // 全年达成判断的前提：目标真的覆盖了全年。
+  // 反例：CPS GMV 只在 Q3 有一行 KPI(1666)，Q4 没目标 → 「全年目标 1666」其实是一个季度的目标，
+  // 却被拿去和四个季度的预测收官比，算出「超目标 +7,489、概率 100%」，纯属口径错配。
+  // 规则：每个「已有实际 或 尚未结束」的季度都必须有目标；从未开始记录的历史空季(0 实际 0 目标)不苛求。
+  const targetQuarters = QUARTERS.filter((q) => num(perQ[q]?.target) > 0).length;
+  const targetCoversYear = QUARTERS.every((q) => {
+    const hasTarget = num(perQ[q]?.target) > 0;
+    const ended = getQuarterTimeProgress(q, year, now) >= 100;
+    const hasActual = num(perQ[q]?.actual) > 0;
+    return hasTarget || (ended && !hasActual);
+  });
   // 全年带宽：基础(未来季度越多越宽) + 回测校准(历史 MAPE 大于基础带宽时按 0.8×MAPE 放宽)
   let yearUnc = clamp(0.05 + futureQs * 0.06, 0.05, 0.4);
   if (calib && calib.mape_pct != null) {
@@ -266,11 +277,16 @@ function projectIndicator(name, unit, perQ, ctx) {
       // actual_ytd 是年内已确认的累计实际（已结季度实际之和 + 当季至今），
       // 主控台的子弹图要把「实际 / 预测收官 / 目标」画在同一条轨上，缺它就少一维。
       // 纯新增字段，不改动 target / prob_pct / gap 的既有含义。
-      full_year: achieveProb(yearTotal, yearUnc, yearTarget, direction) && {
+      full_year: targetCoversYear ? (achieveProb(yearTotal, yearUnc, yearTarget, direction) && {
         target: round2(yearTarget),
         actual_ytd: round2(actualSum),
+        target_quarters: targetQuarters,
         ...achieveProb(yearTotal, yearUnc, yearTarget, direction),
-      },
+      }) : null,
+      // 目标没覆盖到全年时明说，前端据此显示「目标仅覆盖 n 季」而不是一个空位
+      full_year_target_note: targetCoversYear ? null
+        : { target_quarters: targetQuarters, target_partial: round2(yearTarget), actual_ytd: round2(actualSum),
+            reason: `目标只覆盖 ${targetQuarters} 个季度，不作全年达成判断` },
     },
     year_actual_share: round2(yearActualShare),
     _closeQ: closeQ, _yearTotal: yearTotal,
@@ -313,12 +329,23 @@ function applyCpsDailyOverride(proj, cf) {
   const fyNew = recompute(hY, proj.achievement?.full_year?.target);
   proj.achievement = {
     current_quarter: recompute(hQ, proj.achievement?.current_quarter?.target ?? proj.basis?.current_target),
-    full_year: fyNew && ytd != null ? { ...fyNew, actual_ytd: ytd } : fyNew,
+    full_year: fyNew && ytd != null ? { ...fyNew, actual_ytd: ytd, target_quarters: proj.achievement?.full_year?.target_quarters } : fyNew,
+    // 目标未覆盖全年的说明与模型无关，原样带过来
+    full_year_target_note: proj.achievement?.full_year_target_note || null,
   };
 
   if (hQ) {
     const qp = (proj.quarter_projection || []).find((p) => p.is_current);
     if (qp) { qp.value = toWan(hQ.baseline.p50); qp.p25 = toWan(hQ.baseline.p25); qp.p75 = toWan(hQ.baseline.p75); }
+  }
+  // 下一季也换成日模型：否则 Q3 是日模型、Q4 还是 KPI 环比外推、全年又是日模型，
+  // 同一张图三种口径，季度和对不上全年数
+  const hN = byKey.get('next_quarter');
+  if (hN && hN.baseline) {
+    const qs = proj.quarter_projection || [];
+    const ci = qs.findIndex((p) => p.is_current);
+    const qn = ci >= 0 ? qs[ci + 1] : null;
+    if (qn && !qn.is_actual) { qn.value = toWan(hN.baseline.p50); qn.p25 = toWan(hN.baseline.p25); qn.p75 = toWan(hN.baseline.p75); }
   }
 
   proj.basis.applied_model = 'cps_daily';

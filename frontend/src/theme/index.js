@@ -45,6 +45,8 @@ function buildTheme(T, { dark = false } = {}) {
       lineWidth: 1,
       wireframe: false,
       boxShadow: 'none',
+      // Segmented 选中项默认吃 boxShadowTertiary，设计契约零阴影
+      boxShadowTertiary: 'none',
       boxShadowSecondary: dark
         ? '0 8px 24px rgba(0,0,0,.5)'
         : '0 8px 24px rgba(21,23,26,.12)',
@@ -61,7 +63,8 @@ function buildTheme(T, { dark = false } = {}) {
       },
       Button: { defaultBorderColor: T.line, primaryShadow: 'none', defaultShadow: 'none' },
       Tabs: { itemSelectedColor: T.up, inkBarColor: T.up, itemHoverColor: T.up },
-      Segmented: { itemSelectedBg: T.sel, itemSelectedColor: T.ink },
+      Segmented: { itemSelectedBg: T.sel, itemSelectedColor: T.ink, boxShadowTertiary: 'none' },
+      // Steps 的步骤圆点是 antd 唯一无法通过 borderRadius token 归零的圆角，用 CSS 兜底（见 shell.css）
       Tag: { defaultBg: T.sunk, defaultColor: T.dim },
       Modal: { contentBg: T.panel, headerBg: T.panel },
       Drawer: { colorBgElevated: T.panel },

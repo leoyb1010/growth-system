@@ -3,7 +3,7 @@ import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Toolti
 import { InfoCircleOutlined, RobotOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
-import { LineChart } from 'echarts/charts';
+import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi, cpsBus } from '../../services/cpsService';
@@ -14,7 +14,7 @@ import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
 
-echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
 // 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
 const COLORS = lazyPalette({
@@ -61,7 +61,7 @@ function TopChannelsCard({ channels }) {
           <div className="rank-row" key={ch.channel_id || idx}>
             <span className="rank-idx">{idx + 1}</span>
             <span className="rank-name" title={ch.channel_name}>{ch.channel_name}</span>
-            <span className="rank-track"><i style={{ width: `${pct}%`, background: idx === 0 ? 'var(--up)' : 'var(--graphite)' }} /></span>
+            <span className="rank-track"><i style={{ width: `${pct}%`, background: idx === 0 ? 'var(--up)' : idx === 1 ? 'var(--upSoft)' : 'var(--mute)' }} /></span>
             <span className="rank-val">{((Number(ch.amount) || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })}</span>
             <span className="rank-delta" style={{ color: d == null ? 'var(--faint)' : d >= 0 ? 'var(--up)' : 'var(--down)' }}>
               {d == null ? '—' : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`}
@@ -172,7 +172,7 @@ function CpsDashboardTab({ channelId }) {
       tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
       // 图例颜色必须跟折线一致，否则 ECharts 会给图例套默认调色板（蓝/绿/黄/红）
       legend: { bottom: 0, data: ['实际收入（万元）', '新签（笔）', '续费（笔）', '退款（笔·不含售后）'], textStyle: { color: 'var(--dim)' } },
-      color: [COLORS.primary, COLORS.cyan, COLORS.soft, COLORS.error],
+      color: [COLORS.primary, COLORS.primary, COLORS.soft, COLORS.error],
       grid: { left: 58, right: 58, top: 36, bottom: 50 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11, color: COLORS.muted, rotate: dates.length > 15 ? 30 : 0 } },
       yAxis: [
@@ -186,7 +186,7 @@ function CpsDashboardTab({ channelId }) {
       ],
       series: [
         {
-          name: '实际收入（万元）',
+          name: '实际收入（万元）', z: 10,
           type: 'line',
           yAxisIndex: 0,
           data: trend.map(item => item.amount),
@@ -194,16 +194,13 @@ function CpsDashboardTab({ channelId }) {
           symbol: 'circle',
           symbolSize: 6,
           lineStyle: { width: 2.5, color: COLORS.primary },
-          areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'var(--upWash)' },
-              { offset: 1, color: 'var(--upWash)' },
-            ]),
-          },
+          // 不再铺面积：下面有笔数柱，面积一铺就糊成一片，线本身已经够看
         },
-        { name: '新签（笔）', type: 'line', yAxisIndex: 1, data: trend.map(item => item.new_sign), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.cyan } },
-        { name: '续费（笔）', type: 'line', yAxisIndex: 1, data: trend.map(item => item.renewal), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.soft } },
-        { name: '退款（笔·不含售后）', type: 'line', yAxisIndex: 1, data: trend.map(item => item.refund), smooth: true, symbol: 'none', lineStyle: { width: 1.6, color: COLORS.error, type: 'dashed' } },
+        // 笔数用堆叠柱、金额用线：靠"形状"区分系列，不再靠三种深浅红加一根黑线。
+        // 新签深红实心、续费浅红，同一根柱一眼看出新签/续费占比；退款单独一根细柱（风险绿）
+        { name: '新签（笔）', type: 'bar', yAxisIndex: 1, stack: 'cnt', barMaxWidth: 22, data: trend.map(item => item.new_sign), itemStyle: { color: COLORS.primary } },
+        { name: '续费（笔）', type: 'bar', yAxisIndex: 1, stack: 'cnt', barMaxWidth: 22, data: trend.map(item => item.renewal), itemStyle: { color: COLORS.soft } },
+        { name: '退款（笔·不含售后）', type: 'bar', yAxisIndex: 1, barMaxWidth: 10, barGap: '30%', data: trend.map(item => item.refund), itemStyle: { color: COLORS.error } },
       ],
     };
   }, [trend, granularity]);
@@ -237,7 +234,7 @@ function CpsDashboardTab({ channelId }) {
       </div>
 
       <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 13 }}>
-        <Tag color="var(--graphite)">{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
+        <Tag>{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
         共 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}
       </div>
 
@@ -253,20 +250,20 @@ function CpsDashboardTab({ channelId }) {
         {
           key: 'count', label: '有效签约', value: period.actual_count || 0, unit: '笔',
           delta: dod?.actual_count_delta ?? null, deltaUnit: '笔（日环比）',
-          series: trend.map((x) => x.count), tone: 'graphite',
+          series: trend.map((x) => x.count), tone: 'upSoft',
           hint: `新签 ${period.new_sign || 0} · 续费 ${period.renewal || 0}`,
         },
         {
           key: 'refund', label: '退款率', value: period.refund_rate != null ? period.refund_rate * 100 : null, unit: '%',
           series: trend.map((x) => (x.count ? (x.refund / x.count) * 100 : null)),
-          tone: period.refund_rate != null && period.refund_rate * 100 >= 25 ? 'down' : period.refund_rate != null && period.refund_rate * 100 >= 15 ? 'downSoft' : 'graphite',
+          tone: period.refund_rate != null && period.refund_rate * 100 >= 25 ? 'down' : period.refund_rate != null && period.refund_rate * 100 >= 15 ? 'downSoft' : 'upSoft',
           hint: `新签+续费退款 ${refundCount} 笔（不含售后）· 阈值 25%`,
         },
         {
           // 与下方预警块同源：全量未处理预警。alert_count 是"本期窗口内新触发的"，
           // 两个口径同屏会打架，把窗口内数量放到说明行里
           key: 'alerts', label: '开放预警', value: openAlerts.length, unit: '条',
-          tone: openAlerts.length > 0 ? 'down' : 'graphite',
+          tone: openAlerts.length > 0 ? 'down' : 'mute',
           hint: `本期新触发 ${data?.alert_count || 0} 条 · 见下方预警块`,
         },
       ]} />

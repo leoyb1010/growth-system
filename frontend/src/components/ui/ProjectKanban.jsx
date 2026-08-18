@@ -13,7 +13,7 @@ const COLS = [
   { key: 'risk', label: '风险', tone: 'down' },
   { key: 'due', label: '临期', tone: 'downSoft' },
   { key: 'low', label: '低进度', tone: 'downSoft' },
-  { key: 'doing', label: '进行中', tone: 'graphite' },
+  { key: 'doing', label: '进行中', tone: 'upSoft' },
   { key: 'done', label: '完成', tone: 'up' },
 ];
 

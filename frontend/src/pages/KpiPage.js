@@ -315,9 +315,9 @@ function KpiPage() {
       </>
       ) : (
       <>
-      <Card className="surface-card" styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 20 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>核心指标管理</h2>
+      {/* 筛选条：不再套一层带 h2 的白卡 —— 页头 + 页签已经说明这是核心指标，第三遍标题只占高度 */}
+      <div className="kpi-filter">
+        <span className="kpi-filter-note">按季度查看各部门指标 · 完成率条上的竖线是当前时间进度</span>
         <div style={{ display: 'flex', gap: 8 }}>
           <Select value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }}>
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
@@ -330,7 +330,6 @@ function KpiPage() {
           )}
         </div>
       </div>
-      </Card>
 
       {/* 四季度卡（方案 §4.5 顶部） */}
       <QuarterCards items={quarterCards} unit="万元" />

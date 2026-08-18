@@ -96,3 +96,33 @@ test('getForecast 历史年份 year 与 now 解耦(通过 projectIndicator 锚�
   const anchor = new Date(2024, 11, 31, 23, 59, 59);
   assert.equal(currentQuarterOf(anchor), 'Q4');
 });
+
+// ── 2026-08-18 目标覆盖全年才给全年达成判断 ─────────────────────────────
+// 反例：CPS GMV 只在 Q3 有目标，此前拿 1 季目标(1666)比 4 季预测得出「超目标 +7489、概率 100%」
+test('目标只覆盖 1 季 → full_year 为 null，附 note；四季齐全 → 正常给概率', () => {
+  const now = new Date('2026-08-18T12:00:00'); // Q3 中段
+  const ctx = { now, year: 2026, cq: 'Q3', cqIdx: 2, qProgress: 0.53, factors: normalizeFactors({}) };
+
+  // 只有 Q3 有目标与实际，Q4 无目标：不能作全年判断
+  const partial = projectIndicator('CPS GMV', '万元', { Q3: { target: 1666, actual: 840 } }, ctx);
+  assert.equal(partial.achievement.full_year, null, '目标不全 → 不给全年概率/缺口');
+  assert.equal(partial.achievement.full_year_target_note?.target_quarters, 1);
+  assert.match(partial.achievement.full_year_target_note?.reason || '', /1 个季度/);
+
+  // 四季目标齐全 → 正常
+  const full = projectIndicator('GMV', '万元', {
+    Q1: { target: 1000, actual: 2368 }, Q2: { target: 1594, actual: 1830 },
+    Q3: { target: 2216, actual: 1451 }, Q4: { target: 2011, actual: 0 },
+  }, ctx);
+  assert.ok(full.achievement.full_year, '四季齐全应给全年判断');
+  assert.equal(full.achievement.full_year.target_quarters, 4);
+  assert.ok(full.achievement.full_year.prob_pct >= 0 && full.achievement.full_year.prob_pct <= 100);
+  assert.equal(full.achievement.full_year_target_note, null);
+
+  // 历史空季(0 实际 0 目标)不苛求：Q1/Q2 从未记录、Q3/Q4 都有目标 → 允许判断
+  const midYear = projectIndicator('新品 GMV', '万元', {
+    Q3: { target: 500, actual: 200 }, Q4: { target: 600, actual: 0 },
+  }, ctx);
+  assert.ok(midYear.achievement.full_year, '年中启动但后续季度目标齐全 → 可判断');
+  assert.equal(midYear.achievement.full_year.target_quarters, 2);
+});

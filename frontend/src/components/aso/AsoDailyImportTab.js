@@ -94,7 +94,7 @@ function AsoDailyImportTab() {
         </Paragraph>
         <Space wrap>
           <div>
-            <div style={{ fontSize: 12, color: '#666', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
+            <div style={{ fontSize: 12, color: 'var(--dim)', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
             <Select placeholder="请选择要导入的产品" allowClear value={selProductId} onChange={setSelProductId} style={{ width: 220 }}>
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
@@ -163,7 +163,7 @@ function AsoDailyImportTab() {
                   { title: '关键词', dataIndex: ['keyword', 'keyword'], width: 100 },
                   { title: '今日排名', dataIndex: 'current_rank', width: 80 },
                   { title: '量级', dataIndex: 'today_volume', width: 70 },
-                  { title: '标签', key: 'tag', width: 70, render: (_, r) => r.is_t3 ? <Tag color="var(--graphite)">T3</Tag> : r.is_t10 ? <Tag color="var(--graphite)">T10</Tag> : '-' },
+                  { title: '标签', key: 'tag', width: 70, render: (_, r) => r.is_t3 ? <Tag>T3</Tag> : r.is_t10 ? <Tag>T10</Tag> : '-' },
                 ]}
               />
             </>

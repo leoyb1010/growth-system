@@ -39,10 +39,16 @@ const CONF = {
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];
 const PRIMARY = ['GMV', '净利润'];
 
+// KPI 值格式（值本身已是指标单位，如万元 / 万单）：带 unit 就跟单位，不带就裸数
 const fmt = (v, unit) => {
   const n = Number(v || 0);
-  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)} 万元` : `${Math.round(n)}`;
+  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)} 万` : `${Math.round(n)}`;
   return unit ? `${s}${unit}` : s;
+};
+// CPS 联动块的值是「元」：≥1 万写「X 万元」，否则「N 元」。单位永远跟着数字，别再加「¥」
+const fmtYuan = (v) => {
+  const n = Number(v || 0);
+  return Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)} 万元` : `${Math.round(n).toLocaleString('zh-CN')} 元`;
 };
 
 const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : COLORS.error);
@@ -290,6 +296,11 @@ function ForecastPage() {
     .filter(Boolean)
     .sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity)), [data]);
 
+  // 目标没覆盖全年的指标：不进对照表，但要在表下点名——悄悄不显示，读的人会以为系统漏了它
+  const partialTargetNotes = useMemo(() => (data?.indicators || [])
+    .filter((i) => i.achievement?.full_year_target_note)
+    .map((i) => ({ name: i.name, ...i.achievement.full_year_target_note })), [data]);
+
   return (
     <div className="app-page">
       <PageHeader help="forecast" title="经营预测" subtitle="自然季度口径（Q1–Q4）· 本季度流速 + 历史环比 + 可调因素 · 结合各部门产值分组" />
@@ -359,7 +370,7 @@ function ForecastPage() {
         {!data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <Tag color="var(--graphite)">锚点 {data.as_of}</Tag>
+              <Tag>锚点 {data.as_of}</Tag>
               <span>本季 {data.current_quarter} · 时间进度 {data.quarter_time_progress_pct}%</span>
               <span>· 年度时间进度 {data.year_time_progress_pct}%</span>
             </div>
@@ -380,6 +391,14 @@ function ForecastPage() {
               </span>
             </div>
             <BulletTable rows={bulletRows} />
+            {partialTargetNotes.length > 0 && (
+              <div className="fc-partial-note">
+                未列入全年对照（目标未覆盖全年，不作达成判断）：
+                {partialTargetNotes.map((n, i) => (
+                  <span key={n.name}>{i ? '、' : ''}{n.name}<em>目标仅 {n.target_quarters} 季</em></span>
+                ))}
+              </div>
+            )}
 
             {/* 达标路径(反解) + AI 诊断 */}
             <PathToTargetPanel indicators={data.indicators} />
@@ -431,12 +450,12 @@ function ForecastPage() {
 
             {data.cps_linkage && (
               <PanelCard title={<span><RiseOutlined style={{ color: COLORS.success, marginRight: 6 }} />CPS 业务联动</span>}
-                subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ¥${fmt(data.cps_linkage.renewal_daily)}/新签日均 ¥${fmt(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }}>
+                subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
                     <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
                       <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
-                      <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>¥{fmt(h.p50)}</div>
+                      <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmtYuan(h.p50)}</div>
                       <ConfBadge level={h.confidence} />
                     </div>
                   ))}

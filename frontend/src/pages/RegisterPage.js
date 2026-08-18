@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Result, Button, Grid } from 'antd';
-import brandMark from '../assets/brand/brand-mark.png';
+import BrandMark from '../components/ui/BrandMark';
 
 const { useBreakpoint } = Grid;
 
@@ -20,7 +20,7 @@ function RegisterPage() {
       {!isMobile && (
         <div style={{
           flex: 1,
-          background: 'var(--ink)',
+          background: 'var(--sunk)', borderRight: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -42,15 +42,11 @@ function RegisterPage() {
             bottom: -60, left: -80,
           }} />
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'center' }}>
-            <img src={brandMark} alt="LeoBms" style={{
-              width: 56, height: 56, borderRadius: 0,
-              margin: '0 auto 24px', display: 'block',
-              boxShadow: 'none',
-            }} />
-            <h1 style={{ color: 'var(--panel)', fontSize: 32, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
+            <BrandMark size={48} style={{ margin: '0 auto 16px' }} />
+            <h1 style={{ color: 'var(--ink)', fontSize: 30, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
               增长业务管理系统
             </h1>
-            <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 15, marginTop: 16, lineHeight: 1.6 }}>
+            <p style={{ color: 'var(--dim)', fontSize: 14.5, marginTop: 14, lineHeight: 1.7 }}>
               统一管理目标、项目、业绩与周报沉淀
             </p>
           </div>

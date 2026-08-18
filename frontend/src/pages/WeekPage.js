@@ -15,7 +15,7 @@ import WeekRhythm from '../components/ui/WeekRhythm';
 
 const TABLE_LABEL = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' };
 // 变更流的动作是中性事件，只有删除带风险语义
-const ACTION_CFG = { create: { label: '新增', tag: 'var(--graphite)' }, update: { label: '更新', tag: 'var(--graphite)' }, delete: { label: '删除', tag: 'var(--down)' } };
+const ACTION_CFG = { create: { label: '新增', tag: 'var(--up)' }, update: { label: '更新', tag: 'var(--upSoft)' }, delete: { label: '删除', tag: 'var(--down)' } };
 
 function WeekPage() {
   const navigate = useNavigate();

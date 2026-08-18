@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import PageHeader from '../components/ui/PageHeader';
 import { Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
+import { tableLabelOf, TABLE_LABELS } from '../utils/constants';
 import dayjs from 'dayjs';
 import { useAuth } from '../hooks/useAuth';
 
@@ -18,15 +19,6 @@ const ACTION_LABELS = {
   delete: '删除'
 };
 
-const TABLE_LABELS = {
-  kpis: '核心指标',
-  projects: '重点工作',
-  performances: '业务线业绩',
-  monthly_tasks: '月度工作',
-  achievements: '季度成果',
-  quarter_archives: '季度归档',
-  users: '用户管理'
-};
 
 function AuditLogPage() {
   const { api } = useAuth();
@@ -76,7 +68,7 @@ function AuditLogPage() {
       title: '模块',
       dataIndex: 'table_name',
       width: 120,
-      render: (v) => TABLE_LABELS[v] || v
+      render: (v) => tableLabelOf(v)
     },
     {
       title: '记录ID',
@@ -149,14 +141,14 @@ function AuditLogPage() {
               当前筛选条件下没有记录
             </div>
           ) : logs.map((l) => {
-            const tone = l.action === 'delete' ? 'down' : l.action === 'create' ? 'graphite' : 'graphite';
+            const tone = l.action === 'delete' ? 'down' : l.action === 'create' ? 'up' : 'upSoft';
             return (
               <div className="au-row" key={l.id}>
                 <span className="au-time">{dayjs(l.created_at).format('MM-DD HH:mm')}</span>
                 <span className="au-bar" style={{ background: `var(--${tone})` }} />
                 <div className="au-body">
                   <div className="au-h">
-                    <span className="au-kind">{TABLE_LABELS[l.table_name] || l.table_name}</span>
+                    <span className="au-kind">{tableLabelOf(l.table_name)}</span>
                     <span className="au-kind">
                       {{ create: '新增', update: '更新', delete: '删除' }[l.action] || l.action}
                     </span>

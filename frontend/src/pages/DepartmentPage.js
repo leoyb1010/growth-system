@@ -69,7 +69,7 @@ function DepartmentPage() {
     { title: '部门名称', dataIndex: 'name', key: 'name', width: 200 },
     {
       title: '用户数', dataIndex: 'user_count', key: 'user_count', width: 100,
-      render: (count) => <Tag color="var(--graphite)">{count}</Tag>
+      render: (count) => <Tag>{count}</Tag>
     },
     {
       title: '部门负责人', key: 'managers', width: 200,

@@ -10,7 +10,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import EmptyState from '../components/EmptyState';
-import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor } from '../utils/constants';
+import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
 import { RobotOutlined, BulbOutlined, CompassOutlined } from '@ant-design/icons';
@@ -569,10 +569,7 @@ function ProjectPage() {
                     {(() => {
                       const pct = Math.max(0, Math.min(100, Number(detailRecord.progress_pct) || 0));
                       const tp = Number.isFinite(Number(detailRecord.time_progress)) ? Number(detailRecord.time_progress) : null;
-                      const color = detailRecord.status === '完成' ? 'var(--up)'
-                        : detailRecord.status === '未启动' ? 'var(--mute)'
-                        : (detailRecord.is_risk || detailRecord.progress_status === 'behind') ? 'var(--down)'
-                        : detailRecord.progress_status === 'ahead' ? 'var(--up)' : 'var(--upSoft)';
+                      const color = `var(--${projectBarTone(detailRecord)})`;
                       return (
                         <>
                           <div className="pd-bar">
@@ -910,7 +907,7 @@ function ProjectPage() {
           <Card size="small" title="可确认生成的建议">
             {aiDiagnosis.suggestedActions.map(action => (
               <div key={action.key} style={{ marginBottom: 8 }}>
-                <Tag color="var(--graphite)">需确认</Tag>{action.label}
+                <Tag>需确认</Tag>{action.label}
               </div>
             ))}
           </Card>

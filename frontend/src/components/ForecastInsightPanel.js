@@ -153,12 +153,12 @@ export function ModelBadges({ ind }) {
     <>
       {b.applied_model === 'cps_daily' && (
         <Tooltip title={`该指标用 CPS 日流速模型换算(数据截至 ${b.cps_as_of || '?'}),精度高于季度环比外推`}>
-          <Tag color="var(--graphite)" style={{ marginLeft: 6 }}>日流速模型</Tag>
+          <Tag style={{ marginLeft: 6 }}>日流速模型</Tag>
         </Tooltip>
       )}
       {b.season_source === 'prev_year_actual' && (
         <Tooltip title={`季节系数由上年同季实际自动推导:${Object.entries(b.season_ratios || {}).map(([q, v]) => `${q}×${v}`).join(' ')}`}>
-          <Tag color="var(--graphite)" style={{ marginLeft: 6 }}>季节校准</Tag>
+          <Tag style={{ marginLeft: 6 }}>季节校准</Tag>
         </Tooltip>
       )}
       {cc && (
