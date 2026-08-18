@@ -243,14 +243,10 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         )}
       </Row>
       {errorState === 'forbidden' && (
-        <div style={{ marginBottom: 16, padding: '12px 16px', background: 'var(--downWash)', borderRadius: 0, fontSize: 13, color: 'var(--downSoft)' }}>
-          当前账号无权查看该数据范围，请联系管理员
-        </div>
+        <div className="alert-strip alert-strip-warn"><span className="alert-strip-txt">当前账号无权查看该数据范围，请联系管理员</span></div>
       )}
       {errorState === 'error' && (
-        <div style={{ marginBottom: 16, padding: '12px 16px', background: 'var(--upWash)', borderRadius: 0, fontSize: 13, color: 'var(--up)' }}>
-          数据加载失败，请<Button type="link" size="small" onClick={fetchData} style={{ padding: 0 }}>重试</Button>
-        </div>
+        <div className="alert-strip"><span className="alert-strip-txt">数据加载失败</span><Button type="link" size="small" onClick={fetchData}>重试</Button></div>
       )}
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1300 }}
         // 超阈值行整行底纹（方案 §4.7）

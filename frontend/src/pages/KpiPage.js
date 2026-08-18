@@ -264,7 +264,7 @@ function KpiPage() {
         });
 
         const items = Object.values(grouped);
-        if (items.length === 0) return <Empty description="暂无年度指标数据" />;
+        if (items.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无年度指标数据" />;
 
         return (
           <Row gutter={[16, 16]}>
@@ -335,7 +335,7 @@ function KpiPage() {
 
       {/* 指标明细表：单位提到列名，完成率条带时间进度刻度 */}
       {kpiRows.length === 0 ? (
-        <Empty description="暂无指标数据，请先录入" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无指标数据，请先录入" />
       ) : (
         <KpiTable
           rows={kpiRows}

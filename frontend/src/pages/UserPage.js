@@ -396,9 +396,7 @@ function UserPage() {
         onOk={() => resetPwdForm.submit()}
         onCancel={() => { setResetPwdModalVisible(false); setResetPwdUser(null); }}
       >
-        <div style={{ marginBottom: 16, padding: '8px 12px', background: 'var(--downWash)', borderRadius: 0, fontSize: 13, color: 'var(--downSoft)' }}>
-          管理员重置密码操作将被审计日志记录。重置后请通知用户尽快修改密码。
-        </div>
+        <div className="alert-strip alert-strip-warn"><span className="alert-strip-txt">管理员重置密码操作将被审计日志记录。重置后请通知用户尽快修改密码。</span></div>
         <Form form={resetPwdForm} onFinish={handleResetPassword} layout="vertical">
           <Form.Item name="new_password" label="新密码" rules={[
             { required: true, min: 8, message: '密码不少于8位' },

@@ -123,7 +123,7 @@ function DepartmentPage() {
         </Col>
         <Col xs={12} sm={8}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <Statistic title="总用户数" value={totalUsers} valueStyle={{ color: 'var(--down)' }} />
+            <Statistic title="总用户数" value={totalUsers} suffix="人" valueStyle={{ color: 'var(--ink)' }} />
           </Card>
         </Col>
         <Col xs={12} sm={8}>

@@ -4,7 +4,7 @@ import React from 'react';
  * 四季度卡（设计方案 §4.5 顶部）
  * ------------------------------------------------------------------
  * 每季一格：完成率大数字 + 与时间进度的差值 + 进度条（当前季带时间进度竖线）
- * + 实际 / 目标。差值单位是「个点」——两个比率相减不是百分比。
+ * + 实际 / 目标。差值直接写「领先 X% / 落后 X%」，不用「个点」这类术语。
  */
 const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
@@ -37,7 +37,7 @@ export default function QuarterCards({ items = [], unit = '万元' }) {
               {notStarted && <em style={{ color: 'var(--faint)' }}>未开始</em>}
               {gap != null && q.is_current && (
                 <em style={{ color: gap >= 0 ? 'var(--up)' : 'var(--down)' }}>
-                  {gap >= 0 ? '+' : ''}{gap.toFixed(1)} 个点
+                  {gap >= 0 ? '领先 ' : '落后 '}{Math.abs(gap).toFixed(1)}%
                 </em>
               )}
             </div>

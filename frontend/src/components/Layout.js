@@ -452,6 +452,7 @@ function AppLayout() {
                         key={it.key}
                         className={on ? 'navitem navitem-on' : 'navitem'}
                         aria-current={on ? 'page' : undefined}
+                        title={it.desc || it.label}
                         onClick={() => navigate(it.key)}
                       >
                         <span className="navitem-icon">{it.icon}</span>
@@ -493,6 +494,7 @@ function AppLayout() {
                       return (
                         <button type="button" key={it.key}
                           className={on ? 'navitem navitem-on' : 'navitem'}
+                          title={it.desc || it.label}
                           onClick={() => { navigate(it.key); setMobileMenuOpen(false); }}>
                           <span className="navitem-icon">{it.icon}</span>
                           <span className="navitem-label">{it.label}</span>
@@ -536,9 +538,9 @@ function AppLayout() {
           <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>
         ) : searchResults.length === 0 ? (
           searchQuery.trim().length > 0 ? (
-            <Empty description="未找到相关结果" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到相关结果" />
           ) : (
-            <Empty description="输入关键词开始搜索" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="输入关键词开始搜索" />
           )
         ) : (
           <List

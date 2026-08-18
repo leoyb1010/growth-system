@@ -199,7 +199,7 @@ function AsoDashboardTab() {
       </div>
 
       {noDataToday && !loading ? (
-        <Empty description={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据，请先导入日报`} style={{ padding: 40 }}>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据，请先导入日报`} style={{ padding: 40 }}>
           <span style={{ color: 'var(--text-3)', fontSize: 13 }}>前往「日报导入」Tab 上传当日 ASO 关键词数据</span>
         </Empty>
       ) : (

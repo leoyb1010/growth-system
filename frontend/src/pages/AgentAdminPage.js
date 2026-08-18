@@ -262,9 +262,9 @@ function AgentAdminPage() {
         </Space>
         <Tabs
           items={[
-            { key: 'requests', label: '输入日志', children: requests.length ? <Table rowKey="id" size="small" loading={loading} columns={requestColumns} dataSource={requests} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty description="暂无输入日志" /> },
-            { key: 'drafts', label: '写入记录 / 回退', children: drafts.length ? <Table rowKey="id" size="small" columns={draftColumns} dataSource={drafts} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty description="暂无写入记录" /> },
-            { key: 'identities', label: 'Agent 绑定', children: identities.length ? <Table rowKey="id" size="small" columns={identityColumns} dataSource={identities} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty description="暂无绑定" /> },
+            { key: 'requests', label: '输入日志', children: requests.length ? <Table rowKey="id" size="small" loading={loading} columns={requestColumns} dataSource={requests} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无输入日志" /> },
+            { key: 'drafts', label: '写入记录 / 回退', children: drafts.length ? <Table rowKey="id" size="small" columns={draftColumns} dataSource={drafts} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无写入记录" /> },
+            { key: 'identities', label: 'Agent 绑定', children: identities.length ? <Table rowKey="id" size="small" columns={identityColumns} dataSource={identities} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无绑定" /> },
           ]}
         />
       </Card>

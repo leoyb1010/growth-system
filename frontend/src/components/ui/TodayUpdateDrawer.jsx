@@ -147,7 +147,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
           </span>
           {delta !== 0 && (
             <em style={{ color: delta > 0 ? 'var(--up)' : 'var(--down)' }}>
-              {delta > 0 ? `+${delta}` : delta} 个点
+              {delta > 0 ? `+${delta}` : delta}%
             </em>
           )}
         </div>

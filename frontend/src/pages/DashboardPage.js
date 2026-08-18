@@ -473,7 +473,7 @@ function DashboardPage() {
               {(() => {
                 const myProjects = (data.recent_projects || []).filter(p => p.owner_name === user?.name);
                 if (myProjects.length === 0) {
-                  return <Empty description="暂无负责的项目" />;
+                  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无负责的项目" />;
                 }
                 return myProjects.map(p => (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--upWash)' : 'var(--sunk)', borderRadius: 0 }}>

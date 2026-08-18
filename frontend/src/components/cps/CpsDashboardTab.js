@@ -208,7 +208,7 @@ function CpsDashboardTab({ channelId }) {
     };
   }, [trend, granularity]);
 
-  if (!data && !loading) return <Empty description="暂无数据" />;
+  if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" />;
 
   const dod = data?.day_over_day || null;
   const refundCount = (Number(period.new_refund) || 0) + (Number(period.renewal_refund) || 0);

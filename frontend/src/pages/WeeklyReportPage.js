@@ -1356,9 +1356,9 @@ td.text-cell { white-space: pre-wrap; }
   };
 
   const renderReportContent = (content, compact = false) => {
-    if (!content) return <Empty description="暂无周报数据" />;
+    if (!content) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无周报数据" />;
     const data = editing && !compact ? editData : content;
-    if (!data || typeof data !== 'object') return <Empty description="周报数据格式异常" />;
+    if (!data || typeof data !== 'object') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="周报数据格式异常" />;
     const project_progress = data.project_progress || [];
     const risk_and_warnings = data.risk_and_warnings || {};
     const next_week_key_work = data.next_week_key_work;

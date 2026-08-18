@@ -308,7 +308,7 @@ function ForecastPage() {
       </Card>
 
       <Spin spinning={loading}>
-        {!data ? <Empty description="暂无预测数据" /> : (
+        {!data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag color="var(--graphite)">锚点 {data.as_of}</Tag>

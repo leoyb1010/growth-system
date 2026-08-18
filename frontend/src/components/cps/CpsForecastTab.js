@@ -188,7 +188,7 @@ function CpsForecastTab({ channelId }) {
     };
   }, [series, scenarioActive]);
 
-  if (!data && !loading) return <Empty description="暂无预测数据" />;
+  if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" />;
   const insufficient = data?.insufficient_data;
 
   return (
@@ -207,7 +207,7 @@ function CpsForecastTab({ channelId }) {
       </div>
 
       {insufficient ? (
-        <Empty description={data?.message || '连续日数据不足，无法给出可信预测'} />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data?.message || '连续日数据不足，无法给出可信预测'} />
       ) : (
         <>
           {/* 新签情景模拟器 */}

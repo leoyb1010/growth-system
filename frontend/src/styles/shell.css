@@ -259,7 +259,7 @@
 /* 时间进度刻度 */
 .mb-rate-track b {
   position: absolute; top: -3px; bottom: -3px; width: 1px;
-  background: var(--ink); opacity: .55;
+  background: var(--graphite);
 }
 .mb-rate-txt {
   flex: 0 0 auto; font-family: var(--font-mono);
@@ -376,7 +376,7 @@
   display: block; width: 1px; height: 5px; margin: 0 auto 1px; background: var(--line);
 }
 .gantt-tick-today { color: var(--ink); }
-.gantt-tick-today i { background: var(--ink); }
+.gantt-tick-today i { background: var(--graphite); }
 
 .gantt-row { height: 26px; }
 .gantt-name {
@@ -390,7 +390,7 @@
   position: relative; height: 12px; background: var(--sunk);
   overflow: hidden;                 /* 兜底：任何越界的绝对定位都不外溢（方案 §5-3） */
 }
-.gantt-today-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); opacity: .5; }
+.gantt-today-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--graphite); }
 .gantt-bar { position: absolute; top: 2px; height: 8px; opacity: .62; }
 
 .gantt-pct, .gantt-due {
@@ -1026,7 +1026,7 @@
 .qc-rate em { font-style: normal; font-family: var(--font-mono); font-size: 11.5px; margin-left: 5px; }
 .qc-track { position: relative; height: 5px; background: var(--sunk); margin-top: 9px; }
 .qc-track i { display: block; height: 100%; }
-.qc-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); opacity: .55; }
+.qc-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--graphite); }
 .qc-nums { margin-top: 7px; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qc-nums b { font-family: var(--font-mono); font-weight: 500; color: var(--dim); }
 
@@ -1058,7 +1058,7 @@
 .kt-rate { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .kt-rate-track { position: relative; flex: 1 1 auto; min-width: 0; height: 5px; background: var(--sunk); }
 .kt-rate-track i { display: block; height: 100%; }
-.kt-rate-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); opacity: .55; }
+.kt-rate-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--graphite); }
 /* 只作用于末尾那个百分比文字。写成 .kt-rate span 会连轨道（也是 span）一起选中，
    把 flex: 0 0 auto 套上去后轨道宽度被压成 0，进度条整条消失。 */
 .kt-rate > span:last-child { flex: 0 0 auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); }
@@ -1450,7 +1450,7 @@
 .dg-att { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dg-track { position: relative; flex: 1 1 auto; min-width: 0; height: 5px; background: var(--sunk); display: block; }
 .dg-track i { display: block; height: 100%; }
-.dg-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); opacity: .55; }
+.dg-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--graphite); }
 .dg-att > b { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; flex: 0 0 auto; }
 .dg-att-none { font-style: normal; font-size: 11px; color: var(--faint); }
 
@@ -1477,3 +1477,9 @@
 .fw-row:nth-child(3) { border-top: 0; }
 .fw-k { font-size: 12.5px; color: var(--dim); white-space: nowrap; }
 .fw-v { font-family: var(--font-mono); font-size: 13px; color: var(--ink); white-space: nowrap; }
+.alert-strip-warn { background: var(--panel); border-left-color: var(--downSoft); }
+.alert-strip-info { background: var(--panel); border-left-color: var(--graphite); }
+/* 空态：一句话，不用大插画；再压一档 */
+.ant-empty-normal, .ant-empty-small { margin: 14px 0; }
+.ant-empty-image { height: 28px; opacity: .6; }
+.ant-empty-description { font-size: 12.5px; color: var(--faint); }

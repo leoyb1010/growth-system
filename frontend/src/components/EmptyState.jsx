@@ -17,7 +17,7 @@ export default function EmptyState({ variant, image, description, size = 200, ex
 
   // 未指定插画时降级为 antd 默认 Empty，行为向后兼容
   if (!src) {
-    return <Empty description={description}>{extra}</Empty>;
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={description}>{extra}</Empty>;
   }
 
   return (

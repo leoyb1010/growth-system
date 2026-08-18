@@ -12,9 +12,9 @@ const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-CN', { maxi
 const paceOf = (rate, tp) => {
   if (rate == null || tp == null) return { text: '—', tone: 'faint' };
   const gap = rate - tp;
-  if (gap >= 5) return { text: `快 ${gap.toFixed(0)} 点`, tone: 'up' };
+  if (gap >= 5) return { text: `快 ${gap.toFixed(0)}%`, tone: 'up' };
   if (gap >= -5) return { text: '同步', tone: 'downSoft' };
-  return { text: `慢 ${(-gap).toFixed(0)} 点`, tone: 'down' };
+  return { text: `慢 ${(-gap).toFixed(0)}%`, tone: 'down' };
 };
 
 export default function KpiTable({ rows = [], summary, timeProgress, unit = '万', onRow }) {
@@ -68,7 +68,7 @@ export default function KpiTable({ rows = [], summary, timeProgress, unit = '万
       {summary && line({ ...summary, name: summary.name || '合计', dept: '' }, true)}
       <div className="kt-note">
         完成率条上的竖线是当前时间进度（{timeProgress == null ? '—' : `${timeProgress.toFixed(0)}%`}）·
-        「节奏」= 完成率减时间进度，单位是个点 · 「较上周」取自指标历史回放，非周报快照
+        「节奏」= 完成率与时间进度的差，如「快 17%」= 完成率高出时间进度 17 个百分点 · 「较上周」取自指标历史回放，非周报快照
       </div>
     </div>
   );

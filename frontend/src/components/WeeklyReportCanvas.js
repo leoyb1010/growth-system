@@ -204,8 +204,8 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
   // 切换编辑态时即时生效，无需重新加载
   useEffect(() => { applyEditMode(); }, [applyEditMode, html]);
 
-  if (!reportId) return <Empty description="暂无周报" />;
-  if (err) return <Empty description={`预览失败：${err}`} />;
+  if (!reportId) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无周报" />;
+  if (err) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`预览失败：${err}`} />;
 
   return (
     <div ref={wrapRef} style={{ width: '100%', position: 'relative', minHeight: loading ? 240 : undefined }}>

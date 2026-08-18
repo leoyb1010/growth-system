@@ -185,7 +185,7 @@ function NotificationCenter() {
           style={{ marginBottom: 12 }} />
         <Spin spinning={listLoading}>
           {items.length === 0 ? (
-            <Empty description={filter === 'unread' ? '没有未读通知' : '暂无通知'} style={{ marginTop: 48 }} />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : '暂无通知'} style={{ marginTop: 48 }} />
           ) : (
             <List
               dataSource={items}

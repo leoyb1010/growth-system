@@ -107,7 +107,7 @@ function AchievementPage() {
   const renderCardView = () => (
     <Row gutter={[16, 16]}>
       {data.length === 0 && (
-        <Col span={24}><Empty description="暂无成果数据" /></Col>
+        <Col span={24}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无成果数据" /></Col>
       )}
       {data.map(item => (
         <Col xs={24} sm={12} lg={8} key={item.id}>
@@ -187,11 +187,8 @@ function AchievementPage() {
 
       {/* 成果录入引导 */}
       {data.length === 0 && (
-        <div style={{ marginBottom: 16, padding: '12px 20px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 18 }}></span>
-          <span style={{ fontSize: 13, color: 'var(--upSoft)' }}>
-            当前季度暂无成果记录。项目完成时会自动生成成果草稿，您也可以手动新增成果进行沉淀。
-          </span>
+        <div className="alert-strip alert-strip-info">
+          <span className="alert-strip-txt">当前季度暂无成果记录。项目完成时会自动生成成果草稿，您也可以手动新增成果进行沉淀。</span>
           {isDeptManager && (
             <Button type="link" size="small" onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               立即新增 →

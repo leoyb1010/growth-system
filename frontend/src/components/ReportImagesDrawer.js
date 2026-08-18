@@ -145,7 +145,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
 
         <Spin spinning={loading}>
           {currentAssets.length === 0 ? (
-            <Empty description="该位置暂无配图" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该位置暂无配图" />
           ) : (
             <Space direction="vertical" style={{ width: '100%' }} size="middle">
               {currentAssets.map((a) => (
