@@ -25,6 +25,9 @@ import StatusButton from '../components/ui/motion/StatusButton';
 import { resolveChartColors } from '../theme/chartColor';
 import MetricBand from '../components/ui/MetricBand';
 import { progressTokenName } from '../theme/tokens';
+import DueGantt from '../components/ui/DueGantt';
+import Waffle from '../components/ui/Waffle';
+import { STATUS_COLORS } from '../utils/constants';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
@@ -276,6 +279,15 @@ function DashboardPage() {
       hint: isRef ? `参考口径 · 目标 ${fmt(b.target)} ${unit}` : `目标 ${fmt(b.target)} ${unit}`,
     };
   });
+
+  // 华夫图分组：一格一项，取色走 §2.2 状态映射
+  const waffleGroups = (data.project_status_distribution || []).map((s2) => ({
+    status: s2.status,
+    count: Number(s2.count) || 0,
+    color: (STATUS_COLORS[s2.status] || {}).dot || 'var(--mute)',
+  }));
+  // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）
+  const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1100;
 
   // 工作状态分布饼图 — 品牌色系（克制配色）
   // 设计方案 §2.2：完成=达成红、进行中=中性石墨、风险=落后绿、未启动=静默灰
@@ -601,7 +613,7 @@ function DashboardPage() {
       {secondaryKpiCards.length > 0 && (
         <>
           <div className="section-title">重点业务指标</div>
-          <MetricBand items={secondaryBandItems} />
+          <MetricBand items={secondaryBandItems} dense />
         </>
       )}
 
@@ -774,34 +786,37 @@ function DashboardPage() {
         <ThunderboltOutlined style={{ fontSize: 16 }} /> 待闭环事项
       </div>
 
-      {/* ===== 区块5：图表区 ===== */}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={12}>
-          <PanelCard title="重点工作状态分布" subtitle="系统自动统计">
-            <ReactEChartsCore echarts={echarts} option={resolveChartColors(statusChartOption)} style={{ height: 260 }} />
-          </PanelCard>
-        </Col>
-        <Col xs={24} lg={12}>
-          <PanelCard title="快捷操作" subtitle="日常管理常用入口">
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              {[
-                { label: '今日更新', icon: <ClockCircleOutlined />, desc: '查看变更与待办', action: openTodayDrawer, color: 'var(--up)' },
-                { label: '项目推进', icon: <RocketOutlined />, desc: '维护项目数据（唯一入口）', path: '/projects', color: 'var(--graphite)' },
-                { label: '本周管理', icon: <CalendarOutlined />, desc: '过程管理（自动汇总）', path: '/week', color: 'var(--graphite)' },
-                { label: '周报与复盘', icon: <BarChartOutlined />, desc: '结果输出（自动生成）', path: '/weekly-reports', color: 'var(--down)' },
-              ].map(item => (
-                <Card key={item.label} className="surface-card hover-lift" styles={{ body: { padding: 16, cursor: 'pointer' } }} onClick={() => item.action ? item.action() : navigate(item.path)}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-                    <span style={{ fontSize: 22 }}>{item.icon}</span>
-                    <span style={{ fontWeight: 600, fontSize: 14, color: item.color }}>{item.label}</span>
-                  </div>
-                  <div className="subtle-text" style={{ fontSize: 12 }}>{item.desc}</div>
-                </Card>
-              ))}
-            </div>
-          </PanelCard>
-        </Col>
-      </Row>
+      {/* ===== 到期甘特 + 状态华夫图（设计方案 §4.1-4）===== */}
+      <div className="section-title">
+        重点工作节奏
+        <span className="section-title-sub">到期压力与状态分布 · 单位：个</span>
+      </div>
+      <div className="dash-split">
+        <DueGantt
+          items={data.gantt_projects || []}
+          nearDays={data.gantt_near_days || 14}
+          windowKind={data.gantt_window || 'near'}
+          narrow={isNarrow}
+        />
+        <Waffle groups={waffleGroups} />
+      </div>
+
+      {/* ===== 快捷入口 ===== */}
+      <div className="section-title">常用入口</div>
+      <div className="quick-grid">
+        {[
+          { label: '今日更新', desc: '查看变更与待办', action: openTodayDrawer },
+          { label: '重点工作', desc: '项目数据唯一维护入口', path: '/projects' },
+          { label: '本周管理', desc: '过程管理，自动汇总', path: '/week' },
+          { label: '周报复盘', desc: '结果输出，自动生成', path: '/weekly-reports' },
+        ].map((item) => (
+          <button type="button" key={item.label} className="quick-item"
+            onClick={() => (item.action ? item.action() : navigate(item.path))}>
+            <span className="quick-label">{item.label}</span>
+            <span className="quick-desc">{item.desc}</span>
+          </button>
+        ))}
+      </div>
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
       <Drawer

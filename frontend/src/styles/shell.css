@@ -345,3 +345,113 @@
   border-left: 3px solid var(--down);
 }
 .alert-strip-txt { flex: 1 1 auto; min-width: 0; font-size: 13.5px; color: var(--ink); }
+
+/* ══════════════════════════════════════════════════════════════
+   到期甘特 · 设计方案 §4.1-4
+   网格：名称 | 时间轴 | 到期（定宽，文字不压条）
+   ══════════════════════════════════════════════════════════════ */
+.gantt { background: var(--panel); border: 1px solid var(--line); padding: 10px 14px 12px; }
+.gantt-empty, .waffle-empty {
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 22px 14px; font-size: 12.5px; color: var(--faint); text-align: center;
+}
+
+.gantt-scale, .gantt-row {
+  display: grid;
+  /* 文本列必须给最小宽：给 1fr 会被压到 0，中文竖排（方案 §5-1） */
+  grid-template-columns: minmax(124px, 1.25fr) minmax(0, 3fr) 38px 52px;
+  align-items: center; gap: 10px;
+}
+.gantt-scale { height: 18px; margin-bottom: 4px; }
+.gantt-scale-track { position: relative; height: 100%; grid-column: 2; }
+.gantt-due-col { grid-column: 3 / span 2; }
+
+.gantt-tick {
+  position: absolute; top: 0; transform: translateX(-50%);
+  font-size: 11px; color: var(--faint); white-space: nowrap;
+}
+.gantt-tick i {
+  display: block; width: 1px; height: 5px; margin: 0 auto 1px; background: var(--line);
+}
+.gantt-tick-today { color: var(--ink); }
+.gantt-tick-today i { background: var(--ink); }
+
+.gantt-row { height: 26px; }
+.gantt-name {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  font-size: 12.5px; color: var(--ink);
+}
+.gantt-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gantt-dot { width: 7px; height: 7px; flex: 0 0 7px; display: block; }
+
+.gantt-track {
+  position: relative; height: 12px; background: var(--sunk);
+  overflow: hidden;                 /* 兜底：任何越界的绝对定位都不外溢（方案 §5-3） */
+}
+.gantt-today-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); opacity: .5; }
+.gantt-bar { position: absolute; top: 2px; height: 8px; opacity: .62; }
+
+.gantt-pct, .gantt-due {
+  font-family: var(--font-mono); font-size: 11px;
+  text-align: right; white-space: nowrap;
+}
+.gantt-pct { color: var(--faint); }
+.gantt-note { margin-top: 8px; font-size: 11.5px; color: var(--faint); }
+
+/* ══════════════════════════════════════════════════════════════
+   状态华夫图 · 一格 = 一项
+   ══════════════════════════════════════════════════════════════ */
+.waffle-wrap { background: var(--panel); border: 1px solid var(--line); padding: 12px 14px 13px; }
+.waffle {
+  /* 方阵而不是一长条：华夫图的可读性来自"块面"，排成单行就退化成了条形图 */
+  display: grid; grid-template-columns: repeat(8, 1fr);
+  gap: 5px; align-content: start;
+  max-width: 260px;
+}
+.waffle i { display: block; width: 100%; aspect-ratio: 1 / 1; }
+.waffle-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 11px;
+  font-size: 11.5px; color: var(--dim); white-space: nowrap;
+}
+.waffle-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; vertical-align: -1px; }
+.waffle-total { color: var(--faint); }
+
+/* 甘特 + 华夫的双栏布局：1.5fr / 1fr */
+.dash-split {
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 14px; margin-bottom: 16px;
+}
+@media (max-width: 1100px) {
+  .dash-split { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 常用入口：四格发丝线网格，不做卡片堆叠 */
+.quick-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--panel); border: 1px solid var(--line); margin-bottom: 16px;
+}
+.quick-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 13px 15px; min-width: 0;
+  border: 0; border-left: 1px solid var(--line); background: transparent;
+  cursor: pointer; text-align: left; font-family: inherit;
+}
+.quick-item:first-child { border-left: 0; }
+.quick-item:hover { background: var(--hover); }
+.quick-label { font-size: 14px; font-weight: 600; color: var(--ink); }
+.quick-desc  { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+@media (max-width: 900px) {
+  .quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quick-item:nth-child(2n + 1) { border-left: 0; }
+  .quick-item:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}
+
+/* 次级指标带：项数不定（当前只有 CPS 与学习会员），按最小宽自适应排布，
+   不强行摊成 6 等份——两项占满一整行会让数字之间空出大片无意义留白 */
+.metric-band-dense { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+@media (max-width: 1320px) {
+  .metric-band-dense { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .metric-band-dense .mb-cell:nth-child(3n + 1) { border-left: 1px solid var(--line); }
+  .metric-band-dense .mb-cell:first-child { border-left: 0; }
+  .metric-band-dense .mb-cell:nth-child(n + 4) { border-top: 0; }
+}

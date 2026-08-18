@@ -27,12 +27,12 @@ function Delta({ value, unit }) {
   );
 }
 
-export default function MetricBand({ items = [] }) {
+export default function MetricBand({ items = [], dense = false }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
 
   return (
-    <div className="metric-band" role="group" aria-label="核心指标">
+    <div className={dense ? 'metric-band metric-band-dense' : 'metric-band'} role="group" aria-label="核心指标">
       {shown.map((it) => {
         const tone = it.tone || 'graphite';
         const pct = it.rate == null ? null : Math.max(0, Math.min(100, Number(it.rate)));

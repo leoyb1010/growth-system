@@ -235,6 +235,33 @@ async function getDashboard(req, res) {
       limit: 10
     });
 
+    // ========== 7b. 到期甘特 ==========
+    // 设计稿给的是固定 14 日窗口，但本系统的项目按季末集中到期（9-30 / 10-31），
+    // 固定窗口在一个季度里的大部分时间是空的，那块版面就白占了。
+    // 因此窗口自适应：先取「已逾期 + 未来 14 天」；若为空，退到最近到期的若干项，
+    // 并把实际跨度回传给前端如实标注，不假装这就是 14 天。
+    const GANTT_NEAR_DAYS = 14;
+    const ganttWhere = { status: { [Op.ne]: '完成' }, ...deptFilter };
+    const nearFrom = moment().subtract(30, 'days').format('YYYY-MM-DD');
+    const nearTo = moment().add(GANTT_NEAR_DAYS, 'days').format('YYYY-MM-DD');
+
+    let ganttWindow = 'near';
+    let ganttProjects = await Project.findAll({
+      where: { ...ganttWhere, due_date: { [Op.between]: [nearFrom, nearTo] } },
+      include: [{ model: Department, attributes: ['name'] }],
+      order: [['due_date', 'ASC']],
+      limit: 14,
+    });
+    if (!ganttProjects.length) {
+      ganttWindow = 'upcoming';
+      ganttProjects = await Project.findAll({
+        where: { ...ganttWhere, due_date: { [Op.ne]: null } },
+        include: [{ model: Department, attributes: ['name'] }],
+        order: [['due_date', 'ASC']],
+        limit: 8,
+      });
+    }
+
     // ========== 7. 即将到期项目（7天内）==========
     const nextWeek = moment().add(7, 'days').format('YYYY-MM-DD');
     const today = moment().format('YYYY-MM-DD');
@@ -362,6 +389,18 @@ async function getDashboard(req, res) {
       })),
       warning_distribution: warningStats,
       recent_projects: recentProjects,
+      gantt_window: ganttWindow,          // near = 已逾期+未来14天；upcoming = 无临期项，退为最近到期
+      gantt_near_days: GANTT_NEAR_DAYS,
+      gantt_projects: ganttProjects.map(p => ({
+        id: p.id,
+        name: p.name,
+        status: p.status,
+        progress_pct: p.progress_pct,
+        owner_name: p.owner_name,
+        due_date: p.due_date,
+        dept_name: p.Department?.name || null,
+        days_until: moment(p.due_date).startOf('day').diff(moment().startOf('day'), 'days'),
+      })),
       due_soon_projects: dueSoonProjects.map(p => ({
         ...p.toJSON(),
         days_until: moment(p.due_date).diff(moment(), 'days')
