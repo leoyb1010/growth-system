@@ -1094,3 +1094,55 @@
   .kt-head > :nth-child(4), .kt-row > :nth-child(4),
   .kt-head > :nth-child(6), .kt-row > :nth-child(6) { display: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   权限矩阵 · 设计方案 §4.9
+   ══════════════════════════════════════════════════════════════ */
+.pm { background: var(--panel); border: 1px solid var(--line); }
+.pm-grid { display: grid; align-items: center; }
+.pm-corner, .pm-rolehead {
+  padding: 8px 10px; font-size: 11.5px; color: var(--faint);
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.pm-rolehead { text-align: center; }
+.pm-mod {
+  padding: 7px 10px; font-size: 12.5px; color: var(--ink);
+  border-top: 1px solid var(--line);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pm-cellwrap {
+  display: flex; justify-content: center; padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.pm-cell { display: inline-block; width: 15px; height: 15px; }
+.pm-rw { background: var(--up); }
+.pm-ro { background: var(--upSoft); }
+.pm-no { background: var(--sunk); }
+.pm-legend {
+  display: flex; flex-wrap: wrap; gap: 5px 16px; align-items: center;
+  padding: 9px 11px; border-top: 1px solid var(--line);
+  font-size: 11.5px; color: var(--dim); white-space: nowrap;
+}
+.pm-legend .pm-cell { width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
+.pm-note { color: var(--faint); white-space: normal; }
+
+/* ── 审计时间轴 · §4.9 右栏 ─────────────── */
+.au { background: var(--panel); border: 1px solid var(--line); }
+.au-row {
+  display: grid; grid-template-columns: 96px 3px minmax(0, 1fr) 74px;
+  gap: 9px; align-items: start; padding: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+.au-row:first-child { border-top: 0; }
+.au-time { font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
+.au-bar { align-self: stretch; }
+.au-body { min-width: 0; }
+.au-h { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.au-kind { font-size: 11px; color: var(--faint); }
+.au-name { font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.au-diffs { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 2px; }
+.au-diff { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.au-diff b { font-weight: 400; color: var(--faint); margin-right: 4px; }
+.au-diff s { color: var(--faint); }
+.au-diff u { text-decoration: none; font-family: var(--font-mono); color: var(--ink); }
+.au-who { font-size: 11.5px; color: var(--dim); text-align: right; white-space: nowrap; }

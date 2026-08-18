@@ -1,6 +1,7 @@
 const { AuditLog, User } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
+const { readableDiffs } = require('../utils/auditDiff');
 
 /**
  * 获取审计日志列表（管理员）
@@ -25,7 +26,12 @@ async function getAuditLogs(req, res) {
     });
 
     success(res, {
-      list: rows,
+      // diffs：白名单字段的「旧值 → 新值」，供审计页时间轴直接呈现，
+      // 避免前端各自解析 changed_fields 里那堆 created_at/updated_at 噪声
+      list: rows.map((r) => {
+        const o = typeof r.toJSON === 'function' ? r.toJSON() : r;
+        return { ...o, diffs: readableDiffs(o.changed_fields) };
+      }),
       pagination: {
         total: count,
         page: parseInt(page),

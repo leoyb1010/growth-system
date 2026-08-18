@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import PageHeader from '../components/ui/PageHeader';
 import { Table, Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
+import dayjs from 'dayjs';
 import { useAuth } from '../hooks/useAuth';
 import { HistoryOutlined } from '@ant-design/icons';
 
@@ -141,15 +142,43 @@ function AuditLogPage() {
             ]}
           />
         </Space>
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={logs}
-          loading={loading}
-          pagination={false}
-          size="small"
-          scroll={{ x: 'max-content' }}
-        />
+        {/* 时间轴（方案 §4.9）：时间 + 3px 语义色条 + 变更内容 + 操作人。
+            表格把「改了什么」压进一列 JSON，看不出改动本身；时间轴直接给旧值 → 新值。 */}
+        <div className="au">
+          {logs.length === 0 ? (
+            <div style={{ padding: 30, textAlign: 'center', color: 'var(--faint)', fontSize: 12.5 }}>
+              当前筛选条件下没有记录
+            </div>
+          ) : logs.map((l) => {
+            const tone = l.action === 'delete' ? 'down' : l.action === 'create' ? 'graphite' : 'graphite';
+            return (
+              <div className="au-row" key={l.id}>
+                <span className="au-time">{dayjs(l.created_at).format('MM-DD HH:mm')}</span>
+                <span className="au-bar" style={{ background: `var(--${tone})` }} />
+                <div className="au-body">
+                  <div className="au-h">
+                    <span className="au-kind">{TABLE_LABELS[l.table_name] || l.table_name}</span>
+                    <span className="au-kind">
+                      {{ create: '新增', update: '更新', delete: '删除' }[l.action] || l.action}
+                    </span>
+                    <span className="au-name">#{l.record_id}</span>
+                  </div>
+                  {l.diffs?.length > 0 && (
+                    <div className="au-diffs">
+                      {l.diffs.map((d) => (
+                        <span className="au-diff" key={d.field}>
+                          <b>{d.label}</b>
+                          {d.longText ? <em>已更新</em> : <><s>{d.from}</s> → <u>{d.to}</u></>}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <span className="au-who">{l.operator_name || '—'}</span>
+              </div>
+            );
+          })}
+        </div>
         <Pagination
           style={{ marginTop: 16, textAlign: 'right' }}
           current={pagination.page}

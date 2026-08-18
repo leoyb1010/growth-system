@@ -4,6 +4,7 @@ import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Card
 import { PlusOutlined, EditOutlined, DeleteOutlined, KeyOutlined, StopOutlined, CheckCircleOutlined, UserOutlined, SafetyOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
+import PermissionMatrix from '../components/ui/PermissionMatrix';
 
 const { Option } = Select;
 
@@ -251,6 +252,13 @@ function UserPage() {
       />
 
       <Table dataSource={users} columns={columns} rowKey="id" loading={loading} scroll={{ x: 'max-content' }} size="small" />
+
+      {/* 权限矩阵（方案 §4.9）：三色方块，由权限表推导，与实际判定同源 */}
+      <div className="section-title">
+        角色权限矩阵
+        <span className="section-title-sub">开账号前先看这张表：给什么角色，就等于给了哪些模块的读写</span>
+      </div>
+      <PermissionMatrix />
 
       {/* 用户编辑/创建弹窗 */}
       <Modal

@@ -218,3 +218,32 @@ test('零圆角 / 零阴影 / 零渐变（圆点、遮罩、焦点环除外）',
   }
   assert.deepStrictEqual(bad, [], `设计方案要求零圆角/零阴影/零渐变：\n${bad.join('\n')}`);
 });
+
+test('用到的标识符必须有对应导入（漏 import 时构建不一定报错）', () => {
+  // 踩过两次：图标 BulbOutlined、dayjs 都是"用了没导入"，
+  // 但打包时被其他模块的全局副作用兜住，直到运行时才炸。
+  const WATCH = ['dayjs', 'moment', 'echarts'];
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    const body = src.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?$/gm, '');
+
+    for (const id of WATCH) {
+      const used = new RegExp(`\\b${id}\\s*[.(]`).test(body);
+      const imported = new RegExp(`^import\\s+(?:\\*\\s+as\\s+)?${id}\\b|\\b${id}\\b[^\\n]*from\\s+['"]`, 'm').test(src);
+      if (used && !imported) bad.push(`${rel(f)}: 用到 ${id} 但未导入`);
+    }
+
+    // antd 图标：JSX 里出现 <XxxOutlined /> 就必须在 import 里
+    const usedIcons = new Set([...body.matchAll(/<([A-Z]\w*(?:Outlined|Filled|TwoTone))\b/g)].map((m) => m[1]));
+    const importedIcons = new Set();
+    for (const m of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@ant-design\/icons['"]/g)) {
+      m[1].split(',').forEach((x) => importedIcons.add(x.trim()));
+    }
+    for (const ic of usedIcons) {
+      if (!importedIcons.has(ic)) bad.push(`${rel(f)}: 用到图标 ${ic} 但未导入`);
+    }
+  }
+  assert.deepStrictEqual(bad, [], `缺少导入：\n${bad.join('\n')}`);
+});
