@@ -9,7 +9,7 @@ export default function MiniMetric({ label, value, suffix, delta, deltaSuffix, c
       padding: '10px 12px',
       borderRadius: 0,
       background: alert ? 'var(--color-error-light)' : 'var(--bg-muted)',
-      border: `1px solid ${alert ? 'var(--upSoft)' : 'var(--border-soft)'}`,
+      border: `1px solid ${alert ? 'var(--down)' : 'var(--border-soft)'}`,
     }}>
       <div style={{ fontSize: 11, color: 'var(--text-2)', marginBottom: 4, whiteSpace: 'nowrap' }}>{label}</div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, minWidth: 0 }}>

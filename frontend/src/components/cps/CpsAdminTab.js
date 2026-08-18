@@ -97,7 +97,7 @@ function CpsAdminTab() {
         { title: '名称', dataIndex: 'name', width: 140 },
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
         { title: '条件', key: 'cond', width: 100, render: (_, r) => `${r.operator} ${fmtThreshold(r.metric, r.threshold_value)}` },
-        { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={v==='critical'?'var(--up)':'var(--downSoft)'}>{v}</Tag> },
+        { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={v==='critical'?'var(--down)':'var(--downSoft)'}>{v}</Tag> },
         { title: '启用', dataIndex: 'enabled', width: 60, render: v => v ? '' : '⛔' },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">

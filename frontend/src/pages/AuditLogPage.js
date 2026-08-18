@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import PageHeader from '../components/ui/PageHeader';
-import { Table, Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
+import { Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { useAuth } from '../hooks/useAuth';
-import { HistoryOutlined } from '@ant-design/icons';
 
 const { Title } = Typography;
 

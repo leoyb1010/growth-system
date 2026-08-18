@@ -62,7 +62,7 @@ function TodayPage() {
 
   // 长期未更新项目 — 分级：7天/10天/14天/14天以上
   const getStaleLevel = (days) => {
-    if (days >= 14) return { label: `${days}天未更新`, level: 'critical', color: 'var(--up)', bg: 'var(--upWash)' };
+    if (days >= 14) return { label: `${days}天未更新`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
     if (days >= 10) return { label: `${days}天未更新`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
     if (days >= 7) return { label: `${days}天未更新`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
     return { label: `${days}天未更新`, level: 'notice', color: 'var(--dim)', bg: 'var(--sunk)' };

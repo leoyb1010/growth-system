@@ -13,6 +13,7 @@ import MiniMetric from '../components/ui/MiniMetric';
 import SectionHeader from '../components/ui/SectionHeader';
 import StepProgress from '../components/ui/motion/StepProgress';
 import { getProgressColor } from '../utils/statusColors';
+import ReportSideRail from '../components/ui/ReportSideRail';
 
 const { TextArea } = Input;
 
@@ -1813,7 +1814,8 @@ td.text-cell { white-space: pre-wrap; }
           isAdmin && inlineEditing && (
             <Button key="cancel" icon={<CloseOutlined />} onClick={cancelInlineEdit}>取消</Button>
           ),
-          currentReport && !editing && <ExportButtons key="export" />,
+          // 桌面端导出入口已收进右栏「导出与分发」；移动端仍用下拉
+          currentReport && !editing && isMobile && <ExportButtons key="export" />,
         ]}
       />
 
@@ -1825,6 +1827,8 @@ td.text-cell { white-space: pre-wrap; }
             label: '当前周报',
             children: (
               <>
+              <div className="report-split">
+                <div style={{ minWidth: 0 }}>
           {generating ? (
             <div style={{ textAlign: 'center', padding: isMobile ? 36 : 80 }}>
               <Spin size="large" />
@@ -1859,6 +1863,27 @@ td.text-cell { white-space: pre-wrap; }
           ) : (
             <EmptyState variant="report" description="暂无周报，点击上方按钮生成" />
           )}
+                </div>
+                {!isMobile && (
+                  <ReportSideRail
+                    report={currentReport}
+                    exporting={exportingPng}
+                    editing={inlineEditing}
+                    hiddenCount={Object.keys(hiddenDraft).length}
+                    sectionsOff={Object.values(sectionDraft).filter(Boolean).length}
+                    history={reports}
+                    onOpenHistory={(h) => viewReport(h.id)}
+                    actions={{
+                      png: currentReport?.id ? handleExportPng : null,
+                      word: () => handleExportDoc(),
+                      md: () => handleExportMarkdown(),
+                      images: () => setImagesDrawerOpen(true),
+                      sections: openSections,
+                      edit: isAdmin ? startInlineEdit : null,
+                    }}
+                  />
+                )}
+              </div>
               </>
             ),
           },

@@ -1,19 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Drawer, Descriptions, Table, Tabs, Popconfirm, Empty } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
-import * as echarts from 'echarts/core';
-import { BarChart, GaugeChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components';
-import { CanvasRenderer } from 'echarts/renderers';
-// 按需引入：本页用柱状图 + 仪表盘，避免全量 echarts 打进 entry。
-echarts.use([BarChart, GaugeChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer]);
+import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Drawer, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
+import { PlusOutlined, EditOutlined, DeleteOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';
-import { resolveChartColors } from '../theme/chartColor';
 import QuarterCards from '../components/ui/QuarterCards';
 import KpiTable from '../components/ui/KpiTable';
 
@@ -37,26 +29,6 @@ function KpiPage() {
   const [annualKpis, setAnnualKpis] = useState([]);
   const [annualModalVisible, setAnnualModalVisible] = useState(false);
   const [annualForm] = Form.useForm();
-  // 预测收官微标签：dept_id||indicator_name → { close, confidence }（仅当前季度视图展示）
-  const [forecastMap, setForecastMap] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-    api.post('/dashboard/forecast', { factors: {} })
-      .then((res) => {
-        if (!alive || res.code !== 0) return;
-        const map = {};
-        (res.data?.dept_groups || []).forEach((g) => {
-          (g.indicators || []).forEach((ind) => {
-            map[`${g.dept_id}||${ind.name}`] = { close: ind.current_quarter_close, confidence: ind.confidence };
-          });
-        });
-        setForecastMap(map);
-      })
-      .catch(() => { /* 预测失败静默，不影响指标页主流程 */ });
-    return () => { alive = false; };
-  }, []);
-
   // 「较上周」取自指标历史回放（audit_logs），不是周报快照
   const [wowMap, setWowMap] = useState({});
   useEffect(() => {
@@ -241,61 +213,6 @@ function KpiPage() {
   };
   const defaultColor = { color: 'var(--downSoft)', gradient: 'var(--downSoft)', icon: <FundOutlined /> };
 
-  // 按指标名分组生成独立柱状图
-  const getBarOptionByIndicator = (indicatorName, items) => {
-    const cfg = indicatorColors[indicatorName] || defaultColor;
-    const unit = items[0]?.unit || '';
-    return {
-      title: {
-        text: `${indicatorName} · 目标 vs 实际`,
-        left: 'center',
-        textStyle: { fontSize: 14, fontWeight: 600 },
-      },
-      tooltip: {
-        trigger: 'axis',
-        formatter: (params) => {
-          let s = `${params[0].axisValue}<br/>`;
-          params.forEach(p => {
-            s += `${p.marker}${p.seriesName}: ${Number(p.value).toLocaleString(undefined, { maximumFractionDigits: 0 })} ${unit}<br/>`;
-          });
-          return s;
-        },
-      },
-      legend: { data: ['目标', '实际'], bottom: 0, textStyle: { fontSize: 11 } },
-      grid: { left: 50, right: 16, top: 40, bottom: 36 },
-      xAxis: {
-        type: 'category',
-        data: items.map(d => d.Department?.name || '-'),
-        axisLabel: { fontSize: 11 },
-      },
-      yAxis: {
-        type: 'value',
-        name: unit,
-        nameTextStyle: { fontSize: 11 },
-        axisLabel: { fontSize: 11 },
-      },
-      series: [
-        {
-          name: '目标',
-          type: 'bar',
-          data: items.map(d => parseFloat(d.target)),
-          itemStyle: { color: 'var(--faint)', borderRadius: [4, 4, 0, 0] },
-          barWidth: '30%',
-          barGap: '20%',
-        },
-        {
-          name: '实际',
-          type: 'bar',
-          data: items.map(d => parseFloat(d.actual)),
-          itemStyle: {
-            color: (params) => getCompletionColor(items[params.dataIndex]?.completion_rate || 0, items[params.dataIndex]?.time_progress),
-            borderRadius: [4, 4, 0, 0],
-          },
-          barWidth: '30%',
-        },
-      ],
-    };
-  };
 
   // 按指标名分组
   const indicatorGroups = {};
@@ -303,38 +220,6 @@ function KpiPage() {
     const name = item.indicator_name;
     if (!indicatorGroups[name]) indicatorGroups[name] = [];
     indicatorGroups[name].push(item);
-  });
-
-  // 单个指标仪表盘配置
-  const getGaugeOption = (item) => ({
-    series: [{
-      type: 'gauge',
-      center: ['50%', '55%'],
-      radius: '85%',
-      startAngle: 200,
-      endAngle: -20,
-      min: 0,
-      max: 120,
-      detail: {
-        formatter: '{value}%',
-        fontSize: 18,
-        fontWeight: 700,
-        color: getCompletionColor(item.completion_rate, item.time_progress),
-        offsetCenter: [0, '72%'],
-      },
-      data: [{ value: item.completion_rate }],
-      axisLine: {
-        lineStyle: {
-          width: 10,
-          color: [[0.6, 'var(--down)'], [0.8, 'var(--downSoft)'], [1, 'var(--up)']],
-        }
-      },
-      pointer: { width: 4, length: '60%' },
-      axisTick: { show: false },
-      splitLine: { show: false },
-      axisLabel: { show: false },
-      title: { show: false },
-    }]
   });
 
   return (
@@ -468,7 +353,14 @@ function KpiPage() {
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={480}
         extra={isDeptManager && detailRecord ? (
-          <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+          <Space>
+            {/* 删除入口原本在卡片网格上，网格换成明细表后这里是唯一入口 */}
+            <Popconfirm title="确定删除该指标？" okText="删除" okType="danger"
+              onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
+              <Button danger icon={<DeleteOutlined />}>删除</Button>
+            </Popconfirm>
+            <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+          </Space>
         ) : null}
       >
         {detailRecord && (

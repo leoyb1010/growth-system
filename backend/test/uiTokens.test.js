@@ -247,3 +247,32 @@ test('用到的标识符必须有对应导入（漏 import 时构建不一定报
   }
   assert.deepStrictEqual(bad, [], `缺少导入：\n${bad.join('\n')}`);
 });
+
+test('页面里调用的 setXxx / 局部函数必须有对应声明（防清死代码时漏删调用点）', () => {
+  // 今天真踩到：删了 const [dataLoaded, setDataLoaded] 却留了 setDataLoaded(true)，
+  // vite 构建不报错，首页运行时才抛 ReferenceError。
+  const bad = [];
+  const PAGES = path.join(SRC, 'pages');
+  for (const f of fs.readdirSync(PAGES).filter((n) => /\.jsx?$/.test(n))) {
+    const src = fs.readFileSync(path.join(PAGES, f), 'utf8');
+    // 声明集合：useState 的两个名、const/let/function 声明、导入名、形参
+    const declared = new Set();
+    for (const m of src.matchAll(/const \[(\w+), (\w+)\]/g)) { declared.add(m[1]); declared.add(m[2]); }
+    for (const m of src.matchAll(/(?:const|let|var|function)\s+(\w+)/g)) declared.add(m[1]);
+    for (const m of src.matchAll(/import\s+(?:\{([^}]*)\}|(\w+))/g)) {
+      if (m[1]) m[1].split(',').forEach((x) => declared.add(x.trim().split(/\s+as\s+/).pop()));
+      if (m[2]) declared.add(m[2]);
+    }
+    for (const m of src.matchAll(/\(\s*\{([^}]*)\}\s*\)\s*(?:=>|\{)/g)) {
+      m[1].split(',').forEach((x) => declared.add(x.trim().split(/[:=]/)[0].trim()));
+    }
+    // 调用点：setXxx( 形式
+    for (const m of src.matchAll(/\b(set[A-Z]\w+)\s*\(/g)) {
+      const name = m[1];
+      if (!declared.has(name) && !/^set(Timeout|Interval|Property|Attribute|Item|State|Fields?Value)$/.test(name)) {
+        bad.push(`pages/${f}: 调用了 ${name}() 但没有声明`);
+      }
+    }
+  }
+  assert.deepStrictEqual([...new Set(bad)], [], `未声明的调用：\n${[...new Set(bad)].join('\n')}`);
+});

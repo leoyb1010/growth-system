@@ -11,7 +11,8 @@ const TYPE_LABEL = {
   work_reminder: { label: '工作提醒', color: 'green' },
   system: { label: '系统', color: 'default' },
 };
-const LEVEL_DOT = { info: 'var(--up)', warning: 'var(--downSoft)', critical: 'var(--up)' };
+// 通知级别：info 中性、warning 次级风险、critical 风险；不能把 critical 配成达成红
+const LEVEL_DOT = { info: 'var(--graphite)', warning: 'var(--downSoft)', critical: 'var(--down)' };
 
 function timeAgo(iso) {
   if (!iso) return '';

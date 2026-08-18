@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Tabs, Tooltip, Checkbox, Dropdown, Grid, Calendar, Popconfirm, Switch, Empty, Space } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, WarningOutlined, EyeOutlined, UnorderedListOutlined, AppstoreOutlined, FormOutlined, MoreOutlined, ColumnWidthOutlined, QuestionCircleOutlined, SearchOutlined } from '@ant-design/icons';
+import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
+import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import { fetchAIAnalyze } from '../services/aiService';
@@ -50,7 +50,6 @@ function ProjectPage() {
   // 就地更新状态
   const [editingProgressId, setEditingProgressId] = useState(null);
   const [editingProgressValue, setEditingProgressValue] = useState(0);
-  const [quickUpdateVisible, setQuickUpdateVisible] = useState(false);
   const [quickUpdateItem, setQuickUpdateItem] = useState(null);
   const [quickWeeklyProgress, setQuickWeeklyProgress] = useState('');
   // 每日更新
@@ -298,20 +297,6 @@ function ProjectPage() {
   };
 
   // 快速更新本周进展
-  const handleQuickUpdate = async () => {
-    if (!quickUpdateItem || !quickWeeklyProgress.trim()) return;
-    try {
-      await api.put(`/projects/${quickUpdateItem.id}/quick-update`, { weekly_progress: quickWeeklyProgress, updated_at: quickUpdateItem.updated_at });
-      message.success('本周进展更新成功');
-      setQuickUpdateVisible(false);
-      setQuickUpdateItem(null);
-      setQuickWeeklyProgress('');
-      fetchData();
-    } catch (err) {
-      message.error(err?.message || '更新失败');
-    }
-  };
-
   // 打开"每日更新"
   const openTodayUpdate = (item) => {
     setTodayUpdateItem(item);
@@ -319,230 +304,7 @@ function ProjectPage() {
   };
 
 
-  // ===== 看板视图 — 按状态分组 =====
-  const renderKanbanView = () => {
-    const safeData = Array.isArray(data) ? data : [];
-    const columns = [
-      // 设计方案 §2.2 的状态映射
-      { key: '未启动', label: '未启动', color: 'var(--mute)',     bg: 'var(--sunk)' },
-      { key: '进行中', label: '进行中', color: 'var(--graphite)', bg: 'var(--sunk)' },
-      { key: '合作中', label: '合作中', color: 'var(--graphite)', bg: 'var(--sunk)' },
-      { key: '风险',   label: '风险',   color: 'var(--down)',     bg: 'var(--downWash)' },
-      { key: '完成',   label: '完成',   color: 'var(--up)',       bg: 'var(--upWash)' },
-    ];
-    return (
-      <Row gutter={[12, 0]} style={{ overflowX: 'auto' }}>
-        {columns.map(col => {
-          const items = data.filter(p => p.status === col.key);
-          return (
-            <Col key={col.key} style={{ minWidth: 220, flex: '1 1 0' }}>
-              <div style={{ background: col.bg, borderRadius: 0, padding: '12px 10px', minHeight: 300 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, padding: '0 4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: col.color }} />
-                    <span style={{ fontWeight: 600, fontSize: 13, color: col.color }}>{col.label}</span>
-                  </div>
-                  <Tag style={{ margin: 0, fontSize: 11 }}>{items.length}</Tag>
-                </div>
-                {items.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', fontSize: 12 }}>暂无</div>
-                ) : items.map(item => {
-                  const sc = getStatusStyle(item.status);
-                  return (
-                    <Card
-                      key={item.id}
-                      className="surface-card"
-                      style={{ marginBottom: 8, borderLeft: `3px solid ${sc.border}` }}
-                      styles={{ body: { padding: 12 } }}
-                    >
-                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                        <span className="subtle-text" style={{ fontSize: 11 }}>{item.owner_name}</span>
-                        {item.priority && item.priority !== '中' && <Tag color={item.priority === '高' ? 'var(--up)' : 'var(--mute)'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>{item.priority}</Tag>}
-                      </div>
-                      <Progress percent={item.progress_pct} strokeColor={getProgressColor(item.progress_pct)} size="small" style={{ marginBottom: 4 }} />
-                      {/* 闭环字段 */}
-                      {(item.next_action || item.block_reason) && <div style={{ fontSize: 11, color: 'var(--up)', marginTop: 4 }}>➡{item.next_action || item.block_reason}</div>}
-                      {item.decision_needed && <Tag color="var(--graphite)" style={{ fontSize: 10, margin: 0, marginTop: 4 }}>需决策</Tag>}
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4, marginTop: 8 }}>
-                        <Tooltip title="查看"><EyeOutlined style={{ cursor: 'pointer', color: 'var(--dim)' }} onClick={() => showDetail(item)} /></Tooltip>
-                        {isDeptManager && <Tooltip title="更新"><FormOutlined style={{ cursor: 'pointer', color: 'var(--up)' }} onClick={() => openTodayUpdate(item)} /></Tooltip>}
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            </Col>
-          );
-        })}
-      </Row>
-    );
-  };
-
   // ===== 卡片视图 — 统一展示本周+下周 =====
-  const renderCardView = () => (
-    <Row gutter={[16, 16]}>
-      {data.length === 0 && (
-        <Col span={24}>
-          <EmptyState variant="projects" description="暂无项目数据" />
-        </Col>
-      )}
-      {data.map(item => {
-        const sc = getStatusStyle(item.status);
-        return (
-          <Col xs={24} sm={12} lg={8} xl={6} key={item.id}>
-            <Card
-              className="surface-card hover-lift"
-              style={{ borderLeft: `3px solid ${sc.border}`, height: '100%' }}
-              styles={{ body: { padding: 20 } }}
-              actions={[
-                <Tooltip key="view" title="查看"><EyeOutlined onClick={() => showDetail(item)} /></Tooltip>,
-                ...(isDeptManager ? [
-                  <Tooltip key="today" title="今日更新"><FormOutlined onClick={() => openTodayUpdate(item)} /></Tooltip>,
-                  ...(isMobile ? [
-                    <Dropdown key="more" menu={{ items: [
-                      { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => handleEdit(item) },
-                      { key: 'del', label: '删除', icon: <DeleteOutlined style={{ color: 'var(--up)' }} />, danger: true, onClick: () => { Modal.confirm({ title: '确认删除', content: `确定删除项目「${item.name}」？`, okType: 'danger', onOk: () => handleDelete(item.id) }); } }
-                    ] }}>
-                      <MoreOutlined />
-                    </Dropdown>
-                  ] : [
-                    <Tooltip key="edit" title="编辑"><EditOutlined onClick={() => handleEdit(item)} /></Tooltip>,
-                    <Popconfirm key="del" title="确定删除该项目？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: 'var(--up)', cursor: 'pointer' }} /></Popconfirm>
-                  ])
-                ] : [])
-              ]}
-            >
-              {/* 项目名 + 类型 + 状态 */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-                <div style={{ flex: 1, marginRight: 8 }}>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                  {item.type === '下周重点' && <Tag color="var(--graphite)" style={{ fontSize: 11 }}>下周</Tag>}
-                  <Tag color={sc.tag}>{item.status}</Tag>
-                </div>
-              </div>
-
-              {/* 负责人 + 截止 — 2个核心信息 */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, fontSize: 13 }}>
-                <span className="subtle-text">{item.owner_name || '-'}</span>
-                {item.due_date && (
-                  <span className="subtle-text" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-                    截止 {item.due_date}
-                    {item.days_until_due !== undefined && (
-                      <Tag color={item.days_until_due < 0 ? 'var(--down)' : item.days_until_due <= 3 ? 'var(--downSoft)' : 'var(--mute)'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
-                        {item.days_until_due < 0 ? `逾期${Math.abs(item.days_until_due)}天` : item.days_until_due === 0 ? '今天到期' : `剩${item.days_until_due}天`}
-                      </Tag>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              {/* V4 闭环字段：优先级 + 需决策 */}
-              {(item.priority !== '中' || item.decision_needed) && (
-                <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-                  {item.priority && item.priority !== '中' && <Tag color={item.priority === '高' ? 'var(--up)' : 'var(--mute)'} style={{ fontSize: 11, lineHeight: '16px', padding: '0 6px', margin: 0 }}>{item.priority}优先</Tag>}
-                  {item.decision_needed && <Tag color="var(--graphite)" style={{ fontSize: 11, lineHeight: '16px', padding: '0 6px', margin: 0 }}>需决策</Tag>}
-                </div>
-              )}
-
-              {/* 进度条 — 点击可就地编辑 */}
-              {editingProgressId === item.id ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-                    <InputNumber
-                      min={0} max={100}
-                      value={editingProgressValue}
-                      onChange={(v) => setEditingProgressValue(v)}
-                      size="small"
-                      style={{ width: 70 }}
-                      onPressEnter={() => handleProgressSave(item.id)}
-                    />
-                    <span style={{ fontSize: 12, color: 'var(--dim)' }}>%</span>
-                    <Button type="link" size="small" onClick={() => handleProgressSave(item.id)}>保存</Button>
-                    <Button type="link" size="small" onClick={() => setEditingProgressId(null)}>取消</Button>
-                  </div>
-                ) : (
-                  <Tooltip title={isDeptManager ? '点击编辑进度' : ''}>
-                    <div onClick={() => handleProgressClick(item)} style={{ cursor: isDeptManager ? 'pointer' : 'default' }}>
-                      <Progress
-                        percent={item.progress_pct}
-                        strokeColor={getProgressColor(item.progress_pct)}
-                        trailColor="var(--sunk)"
-                        size="small"
-                        style={{ marginBottom: 10 }}
-                      />
-                    </div>
-                  </Tooltip>
-                )}
-
-              {/* 本周进展摘要 — 点击可快速更新 */}
-              {item.weekly_progress && (
-                <Tooltip title={isDeptManager ? '点击每日更新' : ''}>
-                  <div
-                    onClick={() => isDeptManager && openTodayUpdate(item)}
-                    style={{ background: 'var(--sunk)', padding: '6px 10px', borderRadius: 0, fontSize: 12, color: 'var(--dim)', marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', cursor: isDeptManager ? 'pointer' : 'default' }}
-                  >
-                    {item.weekly_progress}
-                  </div>
-                </Tooltip>
-              )}
-              {!item.weekly_progress && isDeptManager && (
-                <Button type="dashed" size="small" block style={{ marginBottom: 8, fontSize: 12 }} onClick={() => openTodayUpdate(item)}>
-                  + 补充进展
-                </Button>
-              )}
-
-              {/* 下周重点工作摘要 */}
-              {item.next_week_focus && (
-                <div style={{ background: 'var(--upWash)', padding: '6px 10px', borderRadius: 0, fontSize: 12, color: 'var(--up)', marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                  {item.next_week_focus}
-                </div>
-              )}
-
-              {/* 目标 — 一行概括 */}
-              {item.goal && (
-                <div className="subtle-text" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {item.goal}
-                </div>
-              )}
-
-              {/* V4 闭环字段：下一步动作/待解决 */}
-              {(item.next_action || item.block_reason) && (
-                <div style={{ background: 'var(--upWash)', padding: '6px 10px', borderRadius: 0, fontSize: 12, color: 'var(--up)', marginTop: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                  ➡{item.next_action || item.block_reason}
-                </div>
-              )}
-
-              {/* 底部时间标签行 */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--sunk)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  {item.updated_at && (
-                    <span className="subtle-text" style={{ fontSize: 11 }}>
-                      {dayjs(item.updated_at).fromNow()}
-                    </span>
-                  )}
-                  {/* 长期未更新提醒 — 替代纯"7天内到期"逻辑 */}
-                  {item.updated_at && (() => {
-                    const daysSince = dayjs().diff(dayjs(item.updated_at), 'days');
-                    if (daysSince >= 14 && item.status !== '完成') return <Tag color="var(--down)" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
-                    if (daysSince >= 10 && item.status !== '完成') return <Tag color="var(--graphite)" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
-                    if (daysSince >= 7 && item.status !== '完成') return <Tag color="default" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{daysSince}天未更新</Tag>;
-                    return null;
-                  })()}
-                </div>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  {item.is_risk && <Tag color="var(--down)" style={{ margin: 0, fontSize: 11 }}><WarningOutlined /> 风险</Tag>}
-                  {item.is_due_soon && !item.is_risk && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11 }}>临期</Tag>}
-                </div>
-              </div>
-            </Card>
-          </Col>
-        );
-      })}
-    </Row>
-  );
-
   // ===== 表格视图 =====
   const columns = [
     { title: '部门', dataIndex: ['Department', 'name'], key: 'dept', width: 90 },

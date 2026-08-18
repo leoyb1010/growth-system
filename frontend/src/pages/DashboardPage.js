@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Row, Col, Card, Table, Tag, Button, message, Progress, Segmented, Drawer, Input, Badge, Spin, Empty, Tooltip } from 'antd';
-import { WarningOutlined, FileTextOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined, ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, ThunderboltOutlined, RocketOutlined, CheckCircleOutlined, FlagOutlined, UserOutlined, RobotOutlined, ProfileOutlined, StarOutlined, BarChartOutlined, CalendarOutlined } from '@ant-design/icons';
+import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Drawer, Badge, Spin, Empty, Tooltip } from 'antd';
+import { WarningOutlined, FileTextOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined, ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, ThunderboltOutlined, RocketOutlined, CheckCircleOutlined, FlagOutlined, RobotOutlined, ProfileOutlined, StarOutlined, BarChartOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { PieChart } from 'echarts/charts';
@@ -48,7 +48,6 @@ function DashboardPage() {
   }, [viewMode]);
 
   const [staleProjects, setStaleProjects] = useState([]);
-  const [dataLoaded, setDataLoaded] = useState(false);
   const [aiDigest, setAiDigest] = useState(null);
   const [aiDigestLoading, setAiDigestLoading] = useState(false);
   const navigate = useNavigate();
@@ -76,13 +75,10 @@ function DashboardPage() {
 
   const fetchDashboard = async () => {
     setLoading(true);
-    setDataLoaded(false);
     try {
       const res = await api.get(`/dashboard?mode=${viewMode}`);
       if (res.code === 0) {
         setData(res.data);
-        // 延迟触发动画（数据加载完成后）
-        setTimeout(() => setDataLoaded(true), 100);
       }
     } catch (err) {
       message.error('获取仪表盘数据失败');
@@ -168,7 +164,7 @@ function DashboardPage() {
 
   // 长期未更新项目分级
   const getStaleLevel = (days) => {
-    if (days >= 14) return { label: `${days}天`, level: 'critical', color: 'var(--up)', bg: 'var(--upWash)' };
+    if (days >= 14) return { label: `${days}天`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
     if (days >= 10) return { label: `${days}天`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
     return { label: `${days}天`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
   };
@@ -926,12 +922,3 @@ export default DashboardPage;
  * KPI 数字组件 — 数字过冲落定动画（Confidence Settle）
  * 必须是独立组件才能使用 hook
  */
-function KpiValue({ value, loaded, suffix }) {
-  const settled = useSettleNumber(loaded ? Math.round(value) : 0, { duration: 1000 });
-  return (
-    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-      <span className="metric-value count-up-value" style={{ fontSize: 36 }}>{settled}%</span>
-      <span className="subtle-text" style={{ fontSize: 14 }}>{suffix}</span>
-    </div>
-  );
-}

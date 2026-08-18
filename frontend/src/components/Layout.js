@@ -5,7 +5,6 @@ import brandMark from '../assets/brand/brand-mark.png';
 import {
   DashboardOutlined,
   BellOutlined,
-  RiseOutlined,
   BarChartOutlined,
   ProjectOutlined,
   CalendarOutlined,
@@ -13,26 +12,18 @@ import {
   TeamOutlined,
   LogoutOutlined,
   UserOutlined,
-  MenuFoldOutlined,
   MenuUnfoldOutlined,
   HistoryOutlined,
   FormOutlined,
   FileTextOutlined,
-  ContainerOutlined,
   ThunderboltOutlined,
-  ClockCircleOutlined,
   InboxOutlined,
   SearchOutlined,
   SettingOutlined,
-  ImportOutlined,
-  FileProtectOutlined,
   BankOutlined,
-  CheckCircleOutlined,
-  AlertOutlined,
   DollarOutlined,
   AppleOutlined,
-  ApiOutlined,
-} from '@ant-design/icons';
+  ApiOutlined } from '@ant-design/icons';
 import { useTheme } from '../theme/ThemeProvider';
 import { NAV_GROUPS, activeKeyOf } from './ui/navConfig';
 import Ticker from './ui/Ticker';
@@ -70,7 +61,6 @@ const SunGlyph = () => (
 );
 
 function AppLayout() {
-  const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchVisible, setSearchVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');

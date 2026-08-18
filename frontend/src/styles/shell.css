@@ -1146,3 +1146,50 @@
 .au-diff s { color: var(--faint); }
 .au-diff u { text-decoration: none; font-family: var(--font-mono); color: var(--ink); }
 .au-who { font-size: 11.5px; color: var(--dim); text-align: right; white-space: nowrap; }
+
+/* ══════════════════════════════════════════════════════════════
+   周报右栏 · 设计方案 §4.6
+   ══════════════════════════════════════════════════════════════ */
+.report-split {
+  display: grid; grid-template-columns: minmax(0, 1fr) 328px; gap: 14px; align-items: start;
+}
+@media (max-width: 1180px) { .report-split { grid-template-columns: minmax(0, 1fr); } }
+
+.rsr { min-width: 0; position: sticky; top: 56px; }
+.rsr-block { background: var(--panel); border: 1px solid var(--line); margin-bottom: 12px; }
+.rsr-title {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding: 9px 13px 8px; font-size: 12.5px; font-weight: 600; color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.rsr-title em { font-style: normal; font-weight: 400; font-size: 11px; color: var(--faint); }
+
+.rsr-row {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; padding: 8px 13px; text-align: left; cursor: pointer;
+  border: 0; border-top: 1px solid var(--line); background: transparent; font-family: inherit;
+}
+.rsr-row:first-of-type { border-top: 0; }
+.rsr-row:hover:not(:disabled) { background: var(--hover); box-shadow: inset 3px 0 0 var(--up); }
+.rsr-row:disabled { cursor: not-allowed; opacity: .45; }
+.rsr-row-l { font-size: 13px; color: var(--ink); }
+.rsr-row-h { font-size: 11px; color: var(--faint); }
+
+.rsr-kv {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 7px 13px; border-top: 1px solid var(--line); font-size: 12px;
+}
+.rsr-kv:first-of-type { border-top: 0; }
+.rsr-kv span { color: var(--faint); flex: 0 0 auto; }
+.rsr-kv b { font-weight: 500; color: var(--ink); text-align: right; min-width: 0; overflow-wrap: anywhere; }
+
+.rsr-hist {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 7px 13px; text-align: left; cursor: pointer;
+  border: 0; border-top: 1px solid var(--line); background: transparent; font-family: inherit;
+  font-size: 12px; color: var(--ink);
+}
+.rsr-hist:first-of-type { border-top: 0; }
+.rsr-hist:hover { background: var(--hover); }
+.rsr-hist em { font-style: normal; font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
+.rsr-none { padding: 14px 13px; font-size: 11.5px; color: var(--faint); }
