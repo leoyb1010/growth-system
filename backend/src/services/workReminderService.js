@@ -508,6 +508,36 @@ function alertsBlock(u, ctx) {
 }
 
 /* ================= 组装 ================= */
+
+/**
+ * 当日预测告警块：把上午实时产生（只落站内）的预测告警合并进日报，作为唯一的外发出口。
+ * 去重规则与预测周报一致：同一指标只留一条，公司口径优先——否则同一问题会在
+ * 「公司/部门 × 多条规则」下重复四五遍（今早实测：3 个问题刷出 12 条）。
+ */
+async function forecastAlertsBlock(u, ctx) {
+  if (!(isAdminRole(u) || isMgr(u))) return null;
+  const { ForecastAlertEvent } = require('../models');
+  const dayStart = moment().startOf('day').toDate();
+  const where = { status: 'open', created_at: { [Op.gte]: dayStart } };
+  if (!isAdminRole(u)) where[Op.or] = [{ scope_type: 'dept', scope_id: u.dept_id }];
+  const rows = await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], raw: true });
+  if (!rows.length) return null;
+
+  const byInd = new Map();
+  for (const a of rows) {
+    const prev = byInd.get(a.indicator);
+    if (!prev || (a.scope_type === 'company' && prev.scope_type !== 'company')) byInd.set(a.indicator, a);
+  }
+  const uniq = Array.from(byInd.values());
+  const crit = uniq.filter((a) => a.level === 'critical');
+  const warn = uniq.filter((a) => a.level !== 'critical');
+  const lines = [];
+  crit.forEach((a) => lines.push(`🔴 ${a.indicator}：${String(a.message || a.title).replace(/^\[[^\]]+\]\s*/, '').slice(0, 60)}`));
+  warn.forEach((a) => lines.push(`🟡 ${a.indicator}：${String(a.message || a.title).replace(/^\[[^\]]+\]\s*/, '').slice(0, 60)}`));
+  const signals = crit.length ? [{ sev: 1, text: `${crit.length} 项预测告急` }] : (warn.length ? [{ sev: 2, text: `${warn.length} 项预测预警` }] : []);
+  return { icon: '📈', heading: `预测告警(今日 ${uniq.length} 项，原始 ${rows.length} 条已去重)`, lines, signals, focus: uniq.length };
+}
+
 async function buildDailyReport(u, ctx) {
   const blocks = [];
   // 专属业务置顶
@@ -538,6 +568,19 @@ async function buildDailyReport(u, ctx) {
   }
   if (biz.heading && biz.lines.length) blocks.push(biz);
 
+  // 当日预测告警（唯一外发出口；实时告警只落站内）
+  const fa = await forecastAlertsBlock(u, ctx); if (fa) blocks.push(fa);
+
+  // 周一：附带经营预测周报的核心三条（周报本身不再单独 POPO 广播，避免与日报叠加成两条）
+  if (isAdminRole(u) && new Date().getDay() === 1) {
+    try {
+      const fd = require('./forecastDigestService');
+      const d = await fd.buildDigest();
+      const lines = fd._internal.digestLines(d);
+      if (lines.length) blocks.push({ icon: '🧭', heading: '经营预测周报（核心指标）', lines, signals: [] });
+    } catch (e) { /* 周报生成失败不影响日报 */ }
+  }
+
   // 项目/行动项/预警
   const pj = await projectsBlock(u, ctx); if (pj) blocks.push(pj);
   const ac = await actionsBlock(u); if (ac.heading) blocks.push(ac);
@@ -550,7 +593,7 @@ async function buildDailyReport(u, ctx) {
   // 结论:全模块信号按严重度排序
   const signals = blocks.flatMap((b) => b.signals || []).sort((a, b) => a.sev - b.sev);
   const conclusion = signals.length ? signals.slice(0, 4).map((s) => s.text).join(';') : '经营与项目节奏正常,保持推进';
-  const focus = (pj?.focus || 0) + (ac?.focus || 0) + (blocks.find((b) => b.icon === '📉')?.focus || 0);
+  const focus = (pj?.focus || 0) + (ac?.focus || 0) + (blocks.find((b) => b.icon === '📉')?.focus || 0) + (fa?.focus || 0);
 
   // POPO 文本
   const wd = ['日', '一', '二', '三', '四', '五', '六'][new Date().getDay()];
@@ -597,6 +640,17 @@ async function pushDailyWorkReminders() {
   const dayStart = moment().startOf('day').toDate();
   const ctx = await buildRunContext();
 
+  // 每人每天一封：同一个人若有多个账号（如 admin 与 yuanbo 都是袁博），只让第一个账号外发
+  // 邮件/POPO/推送，其余账号仅落站内。以「生效邮箱」判定是不是同一个人。
+  const { NotificationPreference } = require('../models');
+  const prefs = await NotificationPreference.findAll({ attributes: ['user_id', 'email'], raw: true });
+  const prefEmail = new Map(prefs.map((p) => [p.user_id, (p.email || '').trim().toLowerCase()]));
+  const fullUsers = await User.findAll({ where: { id: { [Op.in]: users.map((x) => x.id) } }, attributes: ['id', 'email', 'name'], raw: true });
+  const userEmail = new Map(fullUsers.map((x) => [x.id, (prefEmail.get(x.id) || x.email || '').trim().toLowerCase()]));
+  const userName = new Map(fullUsers.map((x) => [x.id, (x.name || '').trim()]));
+  const sentPerson = new Set();
+  const personKey = (id) => userEmail.get(id) || (userName.get(id) ? `name:${userName.get(id)}` : null);
+
   for (const u of users) {
     try {
       const exists = await Notification.findOne({
@@ -607,8 +661,13 @@ async function pushDailyWorkReminders() {
 
       // 日报逻辑:人人必发(无内容也发"正常版")
       const rep = await buildDailyReport(u, ctx);
+      const pk = personKey(u.id);
+      const externalAllowed = !pk || !sentPerson.has(pk);
+      if (pk) sentPerson.add(pk);
       const r = await notificationService.notify([u.id], {
         type: 'work_reminder',
+        // 同一个人的第二个账号只落站内，不再重复外发
+        channels: externalAllowed ? undefined : ['inapp'],
         level: 'info',
         title: `每日工作日报${rep.focus ? ` · ${rep.focus} 项需关注` : ' · 今日正常'}`,
         body: rep.inappBody,
@@ -661,5 +720,6 @@ module.exports = {
   _internal: {
     projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct,
     asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock,
+    buildRunContext, buildDailyReport, forecastAlertsBlock,
   },
 };

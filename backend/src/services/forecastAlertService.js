@@ -200,8 +200,11 @@ async function notifyEvent(evt) {
     const appUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/+$/, '');
     const icon = evt.level === 'critical' ? '🚨' : '⚠️';
     const suggestion = evt.suggestion ? evt.suggestion.replace(/^建议[:：]\s*/, '') : '';
+    // 实时告警只落站内：邮件/POPO/推送一律不单发，统一并入每日 09:40 的工作日报一次送达。
+    // 此前每条告警都实时外发，一早 6 条告警 × 3 通道就是十几条打扰，业务方明确要求每人每天一封。
     await notificationService.notify(userIds, {
       type: 'forecast_alert',
+      channels: ['inapp'],
       level: evt.level === 'critical' ? 'critical' : 'warning',
       title: evt.title,
       body: evt.message,

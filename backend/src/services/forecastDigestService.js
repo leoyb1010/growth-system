@@ -264,8 +264,11 @@ async function sendWeeklyDigest(date) {
     const lines = digestLines(d);
     const body = lines.join('；');   // 主版面已收敛为核心三条 + CPS，不再截断
 
+    // 周报只落站内 + 邮件（订阅者）；不再单独 POPO/推送——周一的工作日报会带一段周报摘要，
+    // 保证每人每天外发仍是「一封邮件 + 一条 POPO」。
     const res = await notificationService.notifyRoles(['admin', 'super_admin'], {
       type: 'digest',
+      channels: ['inapp', 'email'],
       level: 'info',
       title: `经营预测周报 ${d.date}`,
       body,
@@ -274,10 +277,6 @@ async function sendWeeklyDigest(date) {
       collapseId: `fc_digest_${d.date}`,
       email: { subject: `【增长系统】经营预测周报 ${d.date}`, html: renderEmailHtml(d) },
     });
-
-    // IM 广播（best-effort）：notifyAdmin 内部走 POPO(主) + 飞书(兜底)，均未配置时只记日志
-    const { notifyAdmin } = require('./adminAlertService');
-    await notifyAdmin(`forecast_digest_${d.date}`, `经营预测周报 ${d.date}`, renderImText(d)).catch(() => {});
 
     console.log(`[预测周报] ${d.date} 已发送: 站内${res.inapp} 邮件${res.emailed} 推送${res.pushed}`);
     return { ok: true, ...res };
