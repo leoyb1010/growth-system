@@ -22,6 +22,14 @@ function WeekPage() {
   const [loading, setLoading] = useState(true);
   const [weekSummary, setWeekSummary] = useState(null);
   const [todayChanges, setTodayChanges] = useState([]);
+  const [changeDate, setChangeDate] = useState(null);   // null = 今天；周节奏条点选后为 YYYY-MM-DD
+  useEffect(() => {
+    let alive = true;
+    api.get('/dashboard/today-changes', { params: changeDate ? { date: changeDate } : {} })
+      .then((res) => { if (alive && res.code === 0) setTodayChanges(res.data || []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [changeDate]);
   const [projects, setProjects] = useState([]);
   const [staleProjects, setStaleProjects] = useState([]);
   const [quickEditVisible, setQuickEditVisible] = useState(false);
@@ -55,7 +63,7 @@ function WeekPage() {
         api.get('/projects/stale', { params: { days: 3 } }),
       ]);
       if (summaryRes.code === 0) setWeekSummary(summaryRes.data);
-      if (changesRes.code === 0) setTodayChanges(changesRes.data);
+      // today-changes 改由 changeDate 驱动的 effect 取，避免两处写同一 state
       if (projectsRes.code === 0) setProjects(projectsRes.data);
       if (staleRes.code === 0) setStaleProjects(staleRes.data);
     } catch (err) {
@@ -192,7 +200,7 @@ function WeekPage() {
       />
 
       {/* 周节奏条（§4.2 顶部）：本周哪天在推、哪天停摆 */}
-      <WeekRhythm days={weekSummary?.daily_updates || []} />
+      <WeekRhythm days={weekSummary?.daily_updates || []} selected={changeDate} onSelect={setChangeDate} />
 
       <div className="week-split">
         <div style={{ minWidth: 0 }}>
@@ -210,10 +218,11 @@ function WeekPage() {
 
           {/* ② 今日变更时间轴：旧值 → 新值 */}
           <div className="section-title">
-            今日变更
-            <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条</span>
+            {changeDate ? `${changeDate.slice(5)} 变更` : '今日变更'}
+            <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</span>
           </div>
           <ChangeTimeline
+            emptyText={changeDate ? '这一天没有数据变更' : '今天还没有数据变更'}
             items={todayChanges.slice(0, 20)}
             onOpen={(c) => navigate(`/projects?focus=${c.record_id}`)}
           />

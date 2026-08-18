@@ -464,8 +464,10 @@ async function getTrend(req, res) {
  */
 async function getTodayChanges(req, res) {
   try {
-    const todayStart = moment().startOf('day').toDate();
-    const todayEnd = moment().endOf('day').toDate();
+    // 可选 ?date=YYYY-MM-DD：本周管理的周节奏条点选某天时按那天筛（默认今天）
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? moment(req.query.date) : moment();
+    const todayStart = base.clone().startOf('day').toDate();
+    const todayEnd = base.clone().endOf('day').toDate();
     const deptFilter = req.deptFilter || null;
 
     let changesWhere = {

@@ -21,7 +21,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
   const st = STATUS_COLORS[item.status] || {};
 
   return (
-    <div className="dc">
+    <div className={peers.length ? 'dc' : 'dc dc-solo'}>
       <div className="dc-main">
         <div className="dc-tags">
           <span className="dc-tag" style={{ background: st.dot || 'var(--mute)' }}>{item.status}</span>
@@ -65,11 +65,10 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
         </div>
       </div>
 
+      {peers.length > 0 && (
       <aside className="dc-peers">
         <div className="dc-peers-title">同级待解决 {peers.length}</div>
-        {peers.length === 0 ? (
-          <div className="dc-peers-empty">没有其他待解决项</div>
-        ) : peers.map((p) => (
+        {peers.map((p) => (
           <button type="button" className="dc-peer" key={p.id} onClick={() => onDetail && onDetail(p)}>
             <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />
             <span className="dc-peer-n">{p.name}</span>
@@ -81,6 +80,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
           </button>
         ))}
       </aside>
+      )}
     </div>
   );
 }
