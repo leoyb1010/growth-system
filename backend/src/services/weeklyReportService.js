@@ -914,7 +914,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     where: kpiWhere
   });
 
-  const kpiSummary = currentKpis.map(kpi => {
+  const { excludeArchived: excludeArchivedKpis } = require('../utils/indicatorLifecycle');
+  // 已归档指标不进周报（历史数据在核心指标页仍可查看编辑）
+  const kpiSummary = excludeArchivedKpis(currentKpis).map(kpi => {
     const rate = kpi.target > 0 ? parseFloat(((kpi.actual / kpi.target) * 100).toFixed(0)) : 0;
     const dUnit = displayUnit(kpi.unit);
     return {
@@ -1091,6 +1093,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   ));
   const fallbackWhere = {
     ...projectScopeWhere,
+    status: { [Op.ne]: '完成' },
     updated_at: { [Op.between]: [weekStart, settlementEnd] },
     weekly_progress: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] }
   };
@@ -1219,7 +1222,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   }
 
   // 4. 下周重点工作（基于项目填写的 next_week_focus 字段，而非 due_date 时间）
+  // 已完成项目即便残留 next_week_focus 也不再列入下周安排
   const focusWhere = {
+    status: { [Op.ne]: '完成' },
     next_week_focus: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] }
   };
   if (deptFilter) focusWhere.dept_id = deptFilter;
@@ -1231,7 +1236,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   });
 
   // 本周关注：高优先级项目 + 需决策项目 + 风险项目（管理层关注焦点）
+  // 已完成项目不再进「本周关注」：此前只按 优先级/待决策 筛、不看状态，
+  // 导致 4 个已完成的高优项目（深圳指尖复投、学习会员内容迭代、CPS新签单量达标、玄鸟广告）常驻关注区。
   const attentionWhere = {
+    status: { [Op.ne]: '完成' },
     [Op.or]: [
       { priority: '高' },
       { decision_needed: true },

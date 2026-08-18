@@ -439,7 +439,11 @@ async function getForecast(params = {}) {
 
   const kpiWhere = { year };
   if (params.deptFilter) kpiWhere.dept_id = params.deptFilter;
-  const rows = await Kpi.findAll({ where: kpiWhere, attributes: ['indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id'], raw: true });
+  const { excludeArchived } = require('../utils/indicatorLifecycle');
+  // 已归档指标（业务已停）不参与预测：否则会每周固定刷出「达成概率 0%」的假告急
+  const rows = excludeArchived(
+    await Kpi.findAll({ where: kpiWhere, attributes: ['indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id'], raw: true })
+  );
   // 上年同范围行：推导自动季节系数（同聚合口径，保证同尺度可比）
   const prevRows = await Kpi.findAll({
     where: { ...kpiWhere, year: year - 1 },

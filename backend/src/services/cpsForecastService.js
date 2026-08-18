@@ -300,7 +300,29 @@ function projectDay(k, dateStr, model, scenario) {
   const trendCap = Math.abs(0.35 * model.newsign_daily);
   const trendAdj = clamp(model.newsign_slope * damped, -trendCap, trendCap);
   const newsignBase = Math.max(0, (model.newsign_daily + trendAdj) * wf);
-  const renewalBase = model.renewal_daily * wf;
+  // 续费不再是恒定地板：按数据推得的月留存率逐日衰减。
+  // 机制上续费来自存量池，池子每月按留存率缩水；过去能稳住是因为每周有 1-2 万新签补水。
+  // retention 为 null（数据不足以判定）时退化为不衰减，与旧行为一致，并在输出里标注来源为 unknown。
+  const ret = model.monthly_retention;
+  // 续费来自存量池：池_t = 池_{t-1}×日留存 + 新签补水。
+  // 稳态池 = 当期新签流入 / (1 - 日留存)；当前池从今天的续费水平出发，按日留存
+  // 指数收敛到该稳态。于是：
+  //   · 新签维持 → 池收敛到与该新签量匹配的稳态，不会衰减到 0
+  //   · 新签停止 → 稳态为 0，池按留存率一路萎缩
+  // 这就是"新签停了对全年有多大影响"的真正传导路径。
+  const renewalDecay = (inflowRatio) => {
+    if (!(ret != null && ret > 0 && ret < 1)) return 1;   // 留存不可判定 → 不衰减（并已标注 unknown）
+    const dailyRet = Math.pow(ret, 1 / 30);
+    const steadyShare = Math.max(0, Math.min(1, inflowRatio));   // 相对当前池的稳态占比
+    const decayed = Math.pow(dailyRet, k);
+    return steadyShare + (1 - steadyShare) * decayed;
+  };
+  // 基准：新签维持当前水平。当前新签相对"维持当前续费池所需的补水量"的比例
+  //   所需补水/日 ≈ 当前池 × (1 - 日留存)，用金额口径近似为 renewal_daily × (1-日留存)
+  const dailyRetForBase = ret != null && ret > 0 && ret < 1 ? Math.pow(ret, 1 / 30) : 1;
+  const needInflow = model.renewal_daily * (1 - dailyRetForBase);
+  const baseInflowRatio = needInflow > 0 ? Math.min(1, model.newsign_daily / needInflow) : 1;
+  const renewalBase = model.renewal_daily * wf * renewalDecay(baseInflowRatio);
 
   const nShare = model.newsign_target_share ?? 1;   // 目标产品线占新签的份额
   const rShare = model.renewal_target_share ?? 1;   // 目标产品线占续费的份额
@@ -316,12 +338,17 @@ function projectDay(k, dateStr, model, scenario) {
   // 因子只作用于目标份额：scenario = base × (1 - 目标份额 × (1-因子))
   const newsignScenario = newsignBase * (1 - nShare * (1 - dayFactor));
 
-  // 续费衰减：独立于新签因子，从情景生效日起按 decay%/月 线性侵蚀(可蚀到0)，只作用于目标份额
+  // 情景续费：新签因子改变补水量 → 稳态改变 → 续费路径随之分叉（这是新签停止的主要影响所在）
+  const scenarioInflow = model.newsign_daily * dayFactor;
+  const scenarioInflowRatio = needInflow > 0 ? Math.min(1, scenarioInflow / needInflow) : 1;
+  const renewalScenarioBase = model.renewal_daily * wf * renewalDecay(scenarioInflowRatio);
+
+  // 额外的手动续费衰减：作为压力测试叠加在上面（与新签无关，只作用于目标份额）
   let decayMul = 1;
   if (scenario.renewal_decay_monthly > 0 && dateStr >= scenario.effective_from) {
     decayMul = Math.max(0, 1 - scenario.renewal_decay_monthly * (k / 30));
   }
-  const renewalScenario = renewalBase * (1 - rShare * (1 - decayMul));
+  const renewalScenario = renewalScenarioBase * (1 - rShare * (1 - decayMul));
 
   return {
     baseline: newsignBase + renewalBase,
@@ -396,7 +423,12 @@ async function getForecast(params = {}) {
   const tgtNew = tgt.reduce((s, p) => s + Math.max(0, p.newsign_daily), 0);
   const tgtRen = tgt.reduce((s, p) => s + Math.max(0, p.renewal_daily), 0);
 
+  const retention = await require('./cpsRetentionModel').estimateRetention(filters, windowStart, asOf);
+
   const model = {
+    monthly_retention: retention.monthly_retention,
+    retention_source: retention.source,
+    retention_detail: retention.detail,
     newsign_daily,
     renewal_daily,
     newsign_slope: fit.slope,
@@ -512,6 +544,9 @@ async function getForecast(params = {}) {
       trend_r2: Number(fit.r2.toFixed(3)),
       newsign_target_share: Number(model.newsign_target_share.toFixed(3)),
       renewal_target_share: Number(model.renewal_target_share.toFixed(3)),
+      monthly_retention: model.monthly_retention,
+      retention_source: model.retention_source,
+      retention_detail: model.retention_detail,
     },
     horizons,
     series_weekly,
