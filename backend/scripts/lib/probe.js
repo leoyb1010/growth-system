@@ -1,0 +1,20 @@
+// 探针公共库：登录注入 + 关掉引导弹窗（更新日志点×，POPO 邮箱点稍后）
+const puppeteer=require('puppeteer');
+module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5}={}){
+  process.env.DOTENV_PATH='/private/tmp/growth-verify/verify.env';
+  require('dotenv').config({path:process.env.DOTENV_PATH,override:true});
+  const {User,sequelize}=require('/Users/leo/WorkBuddy/20260421163042/growth-system/backend/src/models');
+  const {generateToken}=require('/Users/leo/WorkBuddy/20260421163042/growth-system/backend/src/utils/jwt');
+  const a=await User.findOne({where:{role:'admin'}});
+  const t=generateToken({id:a.id,username:a.username,role:a.role,dept_id:a.dept_id,token_version:a.token_version||0});
+  const uj=JSON.stringify({id:a.id,username:a.username,name:a.name,role:a.role,dept_id:a.dept_id});
+  await sequelize.close();
+  const b=await puppeteer.launch({headless:'new',executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+  const p=await b.newPage();await p.setViewport({width,height,deviceScaleFactor:dpr});
+  p.on('pageerror',e=>console.log('  [pageerror]',String(e).slice(0,160)));
+  await p.evaluateOnNewDocument((tk,u)=>{localStorage.setItem('token',tk);localStorage.setItem('user',u);},t,uj);
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const closeAll=async()=>{for(let i=0;i<3;i++){await p.evaluate(()=>{[...document.querySelectorAll('.ant-modal-wrap')].filter(w=>w.style.display!=='none').forEach(w=>{const later=[...w.querySelectorAll('button')].find(b=>b.innerText.includes('稍后'));(later||w.querySelector('.ant-modal-close'))?.click();});});await sleep(700);}};
+  await p.goto('http://localhost:3000'+url,{waitUntil:'networkidle2',timeout:30000});await sleep(3000);await closeAll();
+  return {b,p,sleep,closeAll};
+};

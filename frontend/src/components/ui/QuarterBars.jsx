@@ -20,7 +20,7 @@ const PAD_TOP = 10;
 const fmtNum = (v) => (v == null ? '—'
   : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
-export default function QuarterBars({ items = [], unit = '万元', currentActual = null }) {
+export default function QuarterBars({ items = [], unit = '万元', currentActual = null, baseItems = null }) {
   if (!items.length) return null;
 
   const vals = items.flatMap((p) => [p.value, p.target, p.p75, p.p25]).filter((v) => v != null);
@@ -76,7 +76,16 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                 </div>
                 <div className="qb-line">
                   <span>预测</span>
-                  <b>{isDone ? '—' : fmtNum(p.value)}</b>
+                  <b>{isDone ? '—' : fmtNum(p.value)}
+                    {(() => {
+                      // 因素调整后：与中性基线的差
+                      const bq = Array.isArray(baseItems) ? baseItems.find((x) => x.quarter === p.quarter) : null;
+                      if (isDone || !bq || bq.value == null) return null;
+                      const d = p.value - bq.value;
+                      if (Math.abs(d) < 0.5) return null;
+                      return <em style={{ color: d > 0 ? 'var(--up)' : 'var(--down)' }}> {d > 0 ? '+' : ''}{fmtNum(d)}</em>;
+                    })()}
+                  </b>
                 </div>
                 <div className="qb-line">
                   <span>目标</span>

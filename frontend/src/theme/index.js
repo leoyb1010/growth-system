@@ -79,6 +79,15 @@ function buildTheme(T, { dark = false } = {}) {
       Switch: { colorPrimary: T.up },
       // 未读数是「需要你注意」，不是「落后/风险」：走注意色而非 colorError(落后绿)
       Badge: { colorError: T.up, colorBgContainer: T.panel },
+      // Alert 全站统一：白底 + 发丝线，语义色只落在左侧 3px 条与图标上，不整块铺底
+      // （用户反馈：大面积红/绿底"很不严谨"）；具体左边条由 index.css 里的 .ant-alert 规则给
+      Alert: {
+        colorErrorBg: T.panel, colorErrorBorder: T.line,
+        colorWarningBg: T.panel, colorWarningBorder: T.line,
+        colorSuccessBg: T.panel, colorSuccessBorder: T.line,
+        colorInfoBg: T.panel, colorInfoBorder: T.line,
+        borderRadiusLG: 0,
+      },
       Tag: { defaultBg: T.sunk, defaultColor: T.dim, borderRadiusSM: 0 },
     },
   };

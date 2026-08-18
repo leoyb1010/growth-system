@@ -68,7 +68,7 @@ function HorizonChip({ h, unit }) {
  * 动效：Confidence Settle(数字冲过目标再弹回落定) + 进度条 cubic-bezier(0.16,1,0.3,1) 平滑落位，
  * 均为 transform/width 过渡，且受全局 prefers-reduced-motion 降级保护。
  */
-function AchievementHero({ ind }) {
+function AchievementHero({ ind, base }) {
   const fy = ind.achievement?.full_year;
   const cq = ind.achievement?.current_quarter;
   const prob = Math.round(fy?.prob_pct ?? 0);
@@ -80,33 +80,46 @@ function AchievementHero({ ind }) {
   if (!fy) return null;
   const color = probColor(prob);
   const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计超目标 ${fmt(-fy.gap, ind.unit)}`;
+
+  // 较中性的变化：概率差几个百分点、预测收官差多少
+  const bfy = base?.achievement?.full_year;
+  const bP50 = base?.horizons?.[3]?.p50;
+  const dProb = bfy?.prob_pct != null ? Math.round(fy.prob_pct - bfy.prob_pct) : null;
+  const dP50 = bP50 != null ? yearP50 - bP50 : null;
+  const Delta = ({ v, unit, digits = 0 }) => (v == null || Math.abs(v) < 0.5 ? null : (
+    <span className="fc-delta" style={{ color: v > 0 ? 'var(--up)' : 'var(--down)' }}>
+      较中性 {v > 0 ? '+' : ''}{digits ? v.toFixed(digits) : Math.round(v)}{unit}
+    </span>
+  ));
+
   return (
-    <div className="surface-card-secondary" style={{ padding: '16px 18px', height: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}><AimOutlined style={{ color, marginRight: 6 }} />{ind.name} · 全年目标达成概率</span>
-        {cq && <span style={{ fontSize: 11, color: 'var(--text-3)' }}>本季 {Math.round(cq.prob_pct)}%</span>}
+    <div className="fc-hero">
+      <div className="fc-hero-h">
+        <span className="fc-hero-t">{ind.name} · 全年目标达成概率</span>
+        {cq && <span className="fc-hero-q">本季 {Math.round(cq.prob_pct)}%</span>}
       </div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 6 }}>
-        <span style={{ fontSize: 40, lineHeight: 1.05, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' }}>{shown}%</span>
-        <span key={`${yearP50}|${fy.target}`} className="value-commit" style={{ fontSize: 12, color: 'var(--text-2)' }}>预测 {fmt(yearP50, ind.unit)} / 目标 {fmt(fy.target, ind.unit)}</span>
+      <div className="fc-hero-row">
+        <span className="fc-hero-n" style={{ color }}>{shown}<i>%</i></span>
+        <Delta v={dProb} unit="%" />
+        <span key={`${yearP50}|${fy.target}`} className="fc-hero-sub value-commit">
+          预测 <b>{fmt(yearP50, ind.unit)}</b> / 目标 <b>{fmt(fy.target, ind.unit)}</b>
+          <Delta v={dP50} unit={` ${ind.unit}`} digits={0} />
+        </span>
       </div>
-      <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 0, overflow: 'hidden', marginTop: 10 }}>
-        <div style={{
-          height: '100%', width: `${fill}%`, borderRadius: 0,
-          background: `${color}`,
-          transition: 'width .9s cubic-bezier(.16,1,.3,1)',
-        }} />
+      <div className="fc-hero-track">
+        <i style={{ width: `${fill}%`, background: color, transition: 'width .9s cubic-bezier(.16,1,.3,1)' }} />
+        <b style={{ left: `${Math.min(100, (fy.target > 0 ? 100 : 0))}%` }} />
       </div>
-      <div style={{ fontSize: 11, color: fy.gap > 0 ? COLORS.error : COLORS.success, marginTop: 8, fontWeight: 600 }}>{gapText}</div>
+      <div className="fc-hero-gap" style={{ color: fy.gap > 0 ? 'var(--down)' : 'var(--up)' }}>{gapText}</div>
     </div>
   );
 }
 
-// "较上周"箭头：日快照对比,预测上修绿/下修红,|Δ|<0.5% 视为持平
 function WowTag({ wow }) {
   if (!wow || wow.pct == null) return null;
   const flat = Math.abs(wow.pct) < 0.5;
-  const color = flat ? 'default' : wow.pct > 0 ? 'success' : 'error';
+  // 上升=达成红，下降=落后绿，持平中性
+  const color = flat ? 'var(--mute)' : wow.pct > 0 ? 'var(--up)' : 'var(--down)';
   const arrow = flat ? '≈' : wow.pct > 0 ? '↑' : '↓';
   return (
     <Tooltip title={`全年预测 P50 较 ${wow.from} 快照:${fmt(wow.oldP50)} → ${fmt(wow.newP50)}`}>
@@ -115,7 +128,7 @@ function WowTag({ wow }) {
   );
 }
 
-function IndicatorCard({ ind, index = 0, wow }) {
+function IndicatorCard({ ind, index = 0, wow, base }) {
   const b = ind.basis || {};
   const fy = ind.achievement?.full_year;
   const yearP50 = ind.horizons?.[3]?.p50 || 0;
@@ -140,6 +153,7 @@ function IndicatorCard({ ind, index = 0, wow }) {
             items={ind.quarter_projection || []}
             unit={ind.unit}
             currentActual={b.current_actual}
+            baseItems={base?.quarter_projection || null}
           />
           {/* 口径行：全年目标怎么来的、累计到哪、预测收官多少、缺口多大（方案 §4.3） */}
           {fy && (
@@ -204,6 +218,17 @@ function ForecastPage() {
   // growth=0 时传 null：让后端回退到"历史季度环比"基准；滑杆只在用户主动调整时才覆盖
   const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
 
+  // 中性基线：因素一动，每个数字旁都要能回答"较中性变了多少"，否则滑杆拨来拨去看不出差别
+  const [baseline, setBaseline] = useState(null);
+  const isNeutral = scenario === 'neutral' && growth === 0 && season === 100 && event === 0;
+  useEffect(() => {
+    let alive = true;
+    api.post('/dashboard/forecast', { factors: {} })
+      .then((res) => { if (alive && res.code === 0) setBaseline(res.data); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   const fetchForecast = useCallback(async () => {
     // 首屏用 Spin；因子调整时保留旧数据平滑过渡，避免整页闪烁
     if (firstLoad.current) setLoading(true);
@@ -219,6 +244,9 @@ function ForecastPage() {
   }, [buildFactors]);
 
   useEffect(() => { const t = setTimeout(() => fetchForecast(), 350); return () => clearTimeout(t); }, [fetchForecast]);
+
+  const baseOf = useCallback((name) => (isNeutral || !baseline) ? null
+    : (baseline.indicators || []).find((i) => i.name === name) || null, [baseline, isNeutral]);
 
   const primary = useMemo(() => (data?.indicators || []).filter(i => PRIMARY.includes(i.name)), [data]);
   const others = useMemo(() => (data?.indicators || []).filter(i => !PRIMARY.includes(i.name)), [data]);
@@ -252,7 +280,7 @@ function ForecastPage() {
       {/* 主动预测告警横幅（每日 09:30 自动检测;admin 可管理规则/立即检测） */}
       <ForecastAlertBanner isAdmin={isAdmin} />
 
-      <Card size="small" style={{ marginBottom: 16, background: 'var(--bg-muted)' }}
+      <Card size="small" style={{ marginBottom: 16 }}
         title={<span><ThunderboltOutlined style={{ color: COLORS.warning, marginRight: 6 }} />影响因素
           <Tooltip title="预测基准 = 本季度收官(实际流速与目标按时间进度加权) + 历史季度环比。下面的因素叠加在基准之上，实时重算。"><InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
         </span>}>
@@ -262,15 +290,15 @@ function ForecastPage() {
             <Segmented options={SCENARIOS} value={scenario} onChange={setScenario} block />
             <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>乐观/保守 = 增速 ±10%</div>
           </Col>
-          <Col xs={24} md={6}>
+          <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>季度环比增速：<b>{growth > 0 ? '+' : ''}{growth}%</b></div>
             <Slider min={-50} max={100} step={5} value={growth} onChange={setGrowth} marks={{ '-50': '-50%', 0: '0', 100: '+100%' }} />
           </Col>
-          <Col xs={24} md={6}>
+          <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>季节系数：<b>{(season / 100).toFixed(2)}×</b></div>
             <Slider min={50} max={150} step={5} value={season} onChange={setSeason} marks={{ 50: '0.5', 100: '1.0', 150: '1.5' }} />
           </Col>
-          <Col xs={24} md={6}>
+          <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
             <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>事件加成：<b>{event > 0 ? '+' : ''}{event}%</b>
               <Tooltip title="已知的大促/政策/新渠道等一次性加成或拖累，叠加到未来季度。"><InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 4 }} /></Tooltip>
             </div>
@@ -291,14 +319,17 @@ function ForecastPage() {
             {/* 目标达成概率 Hero */}
             {heroes.length > 0 && (
               <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-                {heroes.map(ind => <Col xs={24} md={24 / Math.min(heroes.length, 2)} key={ind.name}><AchievementHero ind={ind} /></Col>)}
+                {heroes.map(ind => <Col xs={24} md={24 / Math.min(heroes.length, 2)} key={ind.name}><AchievementHero ind={ind} base={baseOf(ind.name)} /></Col>)}
               </Row>
             )}
 
             {/* 全指标横向对照（方案 §4.3 底部）：同一张表里比"谁缺口最大、谁概率最低" */}
             <div className="section-title">
               全年收官对照
-              <span className="section-title-sub">中性情景 · 各指标量级不同，条按各自量归一，仅比"离目标多远"</span>
+              <span className="section-title-sub">
+                {isNeutral ? '中性情景' : `当前情景（${SCENARIOS.find((x) => x.value === scenario)?.label || scenario}${growth ? ` · 增速 ${growth > 0 ? '+' : ''}${growth}%` : ''}${season !== 100 ? ` · 季节 ${(season / 100).toFixed(2)}×` : ''}${event ? ` · 事件 ${event > 0 ? '+' : ''}${event}%` : ''}）`}
+                {' · 各指标量级不同，条按各自量归一，仅比"离目标多远"'}
+              </span>
             </div>
             <BulletTable rows={bulletRows} />
 
@@ -306,35 +337,48 @@ function ForecastPage() {
             <PathToTargetPanel indicators={data.indicators} />
             <AiDiagnosisCard factors={buildFactors()} />
 
-            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} wow={wowMap[ind.name]} />)}
+            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} wow={wowMap[ind.name]} base={baseOf(ind.name)} />)}
 
-            {/* 各部门产值预测（分组） */}
+            {/* 各部门产值预测（分组）：每部门一张表，本季达成率用条对着时间进度看，不再只是几行黑字 */}
             {(data.dept_groups || []).length > 0 && (
-              <PanelCard title={<span><ApartmentOutlined style={{ color: COLORS.primary, marginRight: 6 }} />各部门产值预测</span>}
-                subtitle="各部门 KPI 即该组产值（项目滚动进部门 KPI）· 按本年度合计排序" style={{ marginBottom: 12 }}>
-                <Row gutter={[12, 12]}>
-                  {data.dept_groups.map((g, gi) => (
-                    <Col xs={24} sm={12} lg={8} key={g.dept_id}>
-                      <div className="surface-card-secondary list-item-enter" style={{ padding: 14, height: '100%', '--stagger-index': gi }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: 'var(--text-1)' }}>{g.dept_name}</div>
-                        {g.indicators.map(ind => (
-                          <div key={ind.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderTop: '1px dashed var(--border-soft)' }}>
-                            <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{ind.name}</span>
-                            <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}>{fmt(ind.full_year, ind.unit)}</span>
-                              <ConfBadge level={ind.confidence} />
+              <>
+                <div className="section-title">
+                  各部门产值预测
+                  <span className="section-title-sub">各部门 KPI 即该组产值 · 本季收官 / 全年（中性情景）· 达成率条上竖线为时间进度 {data.quarter_time_progress_pct}%</span>
+                </div>
+                <div className="dg">
+                  {data.dept_groups.map((g) => (
+                    <div className="dg-cell" key={g.dept_id}>
+                      <div className="dg-title">{g.dept_name}</div>
+                      <div className="dg-head"><span>指标</span><span>本季收官</span><span>全年</span><span>本季达成</span></div>
+                      {g.indicators.map((ind) => {
+                        const att = ind.attainment_pct;
+                        const tp = Number(data.quarter_time_progress_pct) || 0;
+                        const tone = att == null ? 'mute' : att - tp >= 5 ? 'up' : att - tp >= -5 ? 'downSoft' : 'down';
+                        return (
+                          <div className="dg-row" key={ind.name}>
+                            <span className="dg-name">{ind.name}<em>{ind.unit}</em></span>
+                            <span className="dg-num">{ind.current_quarter_close ? fmt(ind.current_quarter_close) : '—'}</span>
+                            <span className="dg-num">{fmt(ind.full_year)}<ConfBadge level={ind.confidence} /></span>
+                            <span className="dg-att">
+                              {att == null ? <i className="dg-att-none">未设目标</i> : (
+                                <>
+                                  <span className="dg-track"><i style={{ width: `${Math.max(0, Math.min(100, att))}%`, background: `var(--${tone})` }} /><b style={{ left: `${Math.max(0, Math.min(100, tp))}%` }} /></span>
+                                  <b style={{ color: `var(--${tone})` }}>{Number(att).toFixed(0)}%</b>
+                                </>
+                              )}
                             </span>
                           </div>
-                        ))}
-                      </div>
-                    </Col>
+                        );
+                      })}
+                    </div>
                   ))}
-                </Row>
-              </PanelCard>
+                </div>
+              </>
             )}
 
             {others.length > 0 && (
-              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} />) }]} />
+              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} base={baseOf(ind.name)} />) }]} />
             )}
 
             {data.cps_linkage && (

@@ -1416,3 +1416,52 @@
 .tp-act button { height: 24px; padding: 0 9px; font-size: 12px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-family: inherit; }
 .tp-act button:hover { border-color: var(--up); color: var(--up); }
 .tp-none { padding: 20px 13px; font-size: 12.5px; color: var(--faint); text-align: center; }
+
+/* ── 预测页 Hero：白底发丝线，红条，较中性差值 ── */
+.fc-hero { background: var(--panel); border: 1px solid var(--line); padding: 13px 15px 14px; height: 100%; }
+.fc-hero-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fc-hero-t { font-size: 13px; font-weight: 600; color: var(--ink); }
+.fc-hero-q { font-size: 11.5px; color: var(--faint); }
+.fc-hero-row { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.fc-hero-n { font-family: var(--font-mono); font-size: 38px; font-weight: 500; line-height: 1; }
+.fc-hero-n i { font-style: normal; font-size: 15px; margin-left: 2px; }
+.fc-hero-sub { font-size: 12.5px; color: var(--dim); }
+.fc-hero-sub b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.fc-delta { font-family: var(--font-mono); font-size: 12px; font-weight: 600; margin-left: 6px; white-space: nowrap; }
+.fc-hero-track { position: relative; height: 8px; background: var(--sunk); margin-top: 10px; overflow: hidden; }
+.fc-hero-track i { display: block; height: 100%; }
+.fc-hero-track b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--graphite); }
+.fc-hero-gap { margin-top: 8px; font-size: 12px; font-weight: 600; }
+.qb-line b em { font-style: normal; font-size: 10.5px; font-weight: 500; }
+
+/* ── 各部门产值预测 ── */
+.dg { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); background: var(--panel); border: 1px solid var(--line); margin-bottom: 14px; }
+.dg-cell { min-width: 0; border-left: 1px solid var(--line); padding: 10px 13px 12px; }
+.dg-cell:first-child { border-left: 0; }
+.dg-title { font-size: 13.5px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.dg-head, .dg-row { display: grid; grid-template-columns: minmax(70px, 1.2fr) 70px 90px minmax(100px, 1.4fr); gap: 8px; align-items: center; }
+.dg-head { font-size: 11px; color: var(--faint); padding: 3px 0 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.dg-row { padding: 6px 0; border-top: 1px solid var(--line); }
+.dg-row:nth-child(2) { border-top: 0; }
+.dg-name { font-size: 12.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg-name em { font-style: normal; font-size: 10.5px; color: var(--faint); margin-left: 4px; }
+.dg-num { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); text-align: right; white-space: nowrap; }
+.dg-num .ant-tag { margin-left: 5px; margin-right: 0; font-size: 10px; line-height: 15px; padding: 0 4px; }
+.dg-att { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dg-track { position: relative; flex: 1 1 auto; min-width: 0; height: 5px; background: var(--sunk); display: block; }
+.dg-track i { display: block; height: 100%; }
+.dg-track b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); opacity: .55; }
+.dg-att > b { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; flex: 0 0 auto; }
+.dg-att-none { font-style: normal; font-size: 11px; color: var(--faint); }
+
+/* ── antd Alert 全站：白底发丝线 + 左 3px 语义色条，不整块铺底 ── */
+.ant-alert { border-left-width: 3px !important; }
+.ant-alert-error   { border-left-color: var(--down) !important; }
+.ant-alert-warning { border-left-color: var(--downSoft) !important; }
+.ant-alert-success { border-left-color: var(--up) !important; }
+.ant-alert-info    { border-left-color: var(--graphite) !important; }
+.ant-alert .ant-alert-icon { color: inherit; }
+.ant-alert-error .ant-alert-icon   { color: var(--down); }
+.ant-alert-warning .ant-alert-icon { color: var(--downSoft); }
+.ant-alert-success .ant-alert-icon { color: var(--up); }
+.ant-alert-info .ant-alert-icon    { color: var(--graphite); }

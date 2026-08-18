@@ -310,3 +310,29 @@ test('React hooks 不得出现在早退 return 之后（今天已踩两次）', 
   }
   assert.deepStrictEqual(bad, [], `hooks 顺序违规：\n${bad.join('\n')}`);
 });
+
+test('JSX 里用到的组件必须在本文件声明或导入（防误删辅助函数）', () => {
+  // 今天真踩到：替换 AchievementHero 时把中间的 WowTag 一并删了，构建不报错，页面运行时抛 ReferenceError
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    // 去掉注释里的示例代码，避免把 // 用法：<Button/> 当真实用法
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const used = new Set([...code.matchAll(/<([A-Z][A-Za-z0-9_]*)[\s/>]/g)].map((m) => m[1]));
+    if (!used.size) continue;
+    const declared = new Set();
+    for (const m of src.matchAll(/(?:function|const|let|var|class)\s+([A-Z][A-Za-z0-9_]*)/g)) declared.add(m[1]);
+    for (const m of src.matchAll(/import\s+([A-Z][A-Za-z0-9_]*)\s*(?:,|from)/g)) declared.add(m[1]);
+    for (const m of src.matchAll(/import\s+(?:[A-Za-z0-9_]+\s*,\s*)?\{([^}]*)\}/g)) {
+      m[1].split(',').forEach((x) => declared.add(x.trim().split(/\s+as\s+/).pop().trim()));
+    }
+    for (const m of src.matchAll(/const\s+\{([^}]*)\}\s*=/g)) m[1].split(',').forEach((x) => declared.add(x.trim().split(':').pop().trim()));
+    // 成员访问形式 <Foo.Bar> 只需 Foo 已声明
+    for (const u of used) {
+      const root = u.split('.')[0];
+      if (!declared.has(root) && !declared.has(u)) bad.push(`${rel(f)}: <${u}> 未声明/未导入`);
+    }
+  }
+  assert.deepStrictEqual([...new Set(bad)], [], `未定义的组件：\n${[...new Set(bad)].join('\n')}`);
+});

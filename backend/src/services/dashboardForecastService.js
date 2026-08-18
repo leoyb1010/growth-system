@@ -52,8 +52,14 @@ function normalizeFactors(f = {}) {
   }
   return {
     scenario,
-    global_growth: Number.isFinite(Number(f.global_growth)) ? clamp(Number(f.global_growth), -100, 200) : null,
-    season_factor: Number.isFinite(Number(f.season_factor)) ? clamp(Number(f.season_factor), 0.2, 3) : 1,
+    // 注意 Number(null) === 0：前端"未调整"时会显式传 null，若不先排除，会被当成"增速 0%"
+    // 而不是"沿用历史环比"——这就是预测页首屏一直比主控台速览乐观的原因。
+    global_growth: (f.global_growth === null || f.global_growth === undefined || f.global_growth === '')
+      ? null
+      : (Number.isFinite(Number(f.global_growth)) ? clamp(Number(f.global_growth), -100, 200) : null),
+    season_factor: (f.season_factor === null || f.season_factor === undefined || f.season_factor === '')
+      ? 1
+      : (Number.isFinite(Number(f.season_factor)) ? clamp(Number(f.season_factor), 0.2, 3) : 1),
     event_pct: Number.isFinite(Number(f.event_pct)) ? clamp(Number(f.event_pct), -100, 200) : 0,
     indicator_overrides: overrides,
   };
