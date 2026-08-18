@@ -1173,7 +1173,7 @@
 /* ══════════════════════════════════════════════════════════════
    排行条 · 设计方案 §4.7 渠道前 5 / §4.8 通用
    ══════════════════════════════════════════════════════════════ */
-.rank { background: var(--panel); border: 1px solid var(--line); height: 100%; }
+.rank { background: var(--panel); border: 1px solid var(--line); }
 .rank-title {
   padding: 9px 13px 8px; font-size: 12.5px; font-weight: 600; color: var(--ink);
   border-bottom: 1px solid var(--line);
@@ -1465,3 +1465,15 @@
 .ant-alert-warning .ant-alert-icon { color: var(--downSoft); }
 .ant-alert-success .ant-alert-icon { color: var(--up); }
 .ant-alert-info .ant-alert-icon    { color: var(--graphite); }
+
+/* ── CPS 固定窗口对照：三行表 ── */
+.fw { background: var(--panel); border: 1px solid var(--line); }
+.fw-title { padding: 9px 13px 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line); }
+.fw-title em { font-style: normal; font-weight: 400; font-size: 11px; color: var(--faint); margin-left: 8px; }
+.fw-head, .fw-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(90px, 1fr) minmax(90px, 1fr) minmax(110px, 1fr); gap: 8px; align-items: center; padding: 0 13px; }
+.fw-head { height: 30px; font-size: 11px; color: var(--faint); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.fw-head span:not(:first-child), .fw-v { text-align: right; }
+.fw-row { height: 38px; border-top: 1px solid var(--line); }
+.fw-row:nth-child(3) { border-top: 0; }
+.fw-k { font-size: 12.5px; color: var(--dim); white-space: nowrap; }
+.fw-v { font-family: var(--font-mono); font-size: 13px; color: var(--ink); white-space: nowrap; }

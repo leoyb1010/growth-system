@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Row, Col, Card, DatePicker, Select, Spin, Empty, Space, Segmented, Tag, Tooltip, Button, Modal, message } from 'antd';
-import { AlertOutlined, DollarOutlined, InfoCircleOutlined, RiseOutlined, TeamOutlined, RobotOutlined } from '@ant-design/icons';
+import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, Modal, message } from 'antd';
+import { InfoCircleOutlined, RobotOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
@@ -25,6 +25,7 @@ const COLORS = lazyPalette({
   error: 'down',
   cyan: 'graphite',
   purple: 'graphite',
+  soft: 'upSoft',
   muted: 'faint',
 });
 
@@ -36,95 +37,16 @@ const QUICK_RANGES = [
   { label: '近30天', value: '30d', range: () => [dayjs().subtract(29, 'day'), dayjs()], granularity: 'day' },
 ];
 
+// 全页统一：金额一律"X 万元"（≥1 万）或"X 元"，笔数一律"N 笔"。此前混着 ¥、万、无单位三种写法
 const fmtMoney = (value) => {
   const number = Number(value || 0);
-  if (Math.abs(number) >= 10000) return `${(number / 10000).toFixed(1)}万`;
-  return number.toFixed(0);
+  if (Math.abs(number) >= 10000) return `${(number / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`;
+  return `${number.toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 元`;
 };
+const fmtCount = (value) => `${Number(value || 0).toLocaleString('zh-CN')} 笔`;
 
-const fmtSignedMoney = (value) => {
-  const number = Number(value || 0);
-  const sign = number > 0 ? '+' : number < 0 ? '-' : '';
-  return `${sign}¥${fmtMoney(Math.abs(number))}`;
-};
 
-const fmtSignedCount = (value) => {
-  const number = Number(value || 0);
-  const sign = number > 0 ? '+' : '';
-  return `${sign}${number}`;
-};
 
-function CpsKpiCard({ label, value, suffix, sub, delta, color, icon, alert = false, sparkline }) {
-  return (
-    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%', borderColor: alert ? 'var(--down)' : undefined, background: alert ? 'var(--downWash)' : undefined }}>
-      <div style={{ position: 'absolute', top: 0, right: 0, width: 58, height: 4, background: alert ? COLORS.error : color }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 8 }}>{label}</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-            <span style={{ fontSize: 30, lineHeight: 1, fontWeight: 700, color: alert ? COLORS.error : 'var(--text-1)' }}>{value}</span>
-            {suffix ? <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{suffix}</span> : null}
-          </div>
-        </div>
-        <div style={{ width: 36, height: 36, borderRadius: 0, background: `${alert ? COLORS.error : color}14`, color: alert ? COLORS.error : color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          {icon}
-        </div>
-      </div>
-      <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, minHeight: 22 }}>
-        {delta !== undefined ? <DeltaPill value={delta} size="sm" /> : null}
-        {sub ? <span style={{ fontSize: 11, color: alert ? 'var(--down)' : 'var(--text-3)' }}>{sub}</span> : null}
-      </div>
-      {sparkline?.length ? <div style={{ marginTop: 12 }}><Sparkline data={sparkline} color={alert ? COLORS.error : color} height={34} tooltipName={label} /></div> : null}
-    </div>
-  );
-}
-
-function DayOverDayCard({ data }) {
-  const amountDeltaPct = data?.actual_amount_delta_pct;
-  const currentDate = data?.current_date || '--';
-  const compareDate = data?.compare_date || '--';
-  const refundDelta = Number(data?.refund_count_delta) || 0;
-  const refundColor = refundDelta > 0 ? COLORS.error : refundDelta < 0 ? COLORS.success : 'var(--text-2)';
-
-  return (
-    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%' }}>
-      <div style={{ position: 'absolute', top: 0, right: 0, width: 58, height: 4, background: COLORS.cyan }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-        <div>
-          <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 8 }}>较前一日</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontSize: 30, lineHeight: 1, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(data?.actual_amount)}</span>
-            {amountDeltaPct == null ? (
-              <Tag style={{ margin: 0, fontSize: 11 }}>前日为0</Tag>
-            ) : (
-              <DeltaPill value={amountDeltaPct * 100} suffix="%" size="sm" />
-            )}
-          </div>
-        </div>
-        <div style={{ width: 36, height: 36, borderRadius: 0, background: `${COLORS.cyan}14`, color: COLORS.cyan, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <RiseOutlined />
-        </div>
-      </div>
-      <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-3)' }}>
-        {currentDate} 对比 {compareDate}
-      </div>
-      <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-        <MiniStat label="实收变化" value={fmtSignedMoney(data?.actual_amount_delta)} color={(Number(data?.actual_amount_delta) || 0) >= 0 ? COLORS.error : COLORS.success} />
-        <MiniStat label="签约变化" value={`${fmtSignedCount(data?.actual_count_delta)}单`} color={(Number(data?.actual_count_delta) || 0) >= 0 ? COLORS.error : COLORS.success} />
-        <MiniStat label="退款变化" value={`${fmtSignedCount(refundDelta)}笔`} color={refundColor} />
-      </div>
-    </div>
-  );
-}
-
-function MiniStat({ label, value, color }) {
-  return (
-    <div style={{ textAlign: 'center', padding: '4px 0' }}>
-      <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{label}</div>
-      <div style={{ fontSize: 16, fontWeight: 700, color: color || 'var(--text-1)', marginTop: 2 }}>{value}</div>
-    </div>
-  );
-}
 
 function TopChannelsCard({ channels }) {
   if (!channels?.length) return null;
@@ -249,22 +171,22 @@ function CpsDashboardTab({ channelId }) {
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
       // 图例颜色必须跟折线一致，否则 ECharts 会给图例套默认调色板（蓝/绿/黄/红）
-      legend: { bottom: 0, data: ['实际收入', '新签', '续费', '退款'], textStyle: { color: 'var(--dim)' } },
-      color: [COLORS.primary, COLORS.cyan, COLORS.success, COLORS.error],
-      grid: { left: 58, right: 58, top: 20, bottom: 50 },
+      legend: { bottom: 0, data: ['实际收入（万元）', '新签（笔）', '续费（笔）', '退款（笔·不含售后）'], textStyle: { color: 'var(--dim)' } },
+      color: [COLORS.primary, COLORS.cyan, COLORS.soft, COLORS.error],
+      grid: { left: 58, right: 58, top: 36, bottom: 50 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11, color: COLORS.muted, rotate: dates.length > 15 ? 30 : 0 } },
       yAxis: [
         {
           type: 'value',
-          name: '金额(万)',
+          name: '金额 / 万元',
           axisLabel: { color: COLORS.muted, formatter: value => (value / 10000).toFixed(0) },
           splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } },
         },
-        { type: 'value', name: '笔数', axisLabel: { color: COLORS.muted }, splitLine: { show: false } },
+        { type: 'value', name: '笔数 / 笔', axisLabel: { color: COLORS.muted }, splitLine: { show: false } },
       ],
       series: [
         {
-          name: '实际收入',
+          name: '实际收入（万元）',
           type: 'line',
           yAxisIndex: 0,
           data: trend.map(item => item.amount),
@@ -279,9 +201,9 @@ function CpsDashboardTab({ channelId }) {
             ]),
           },
         },
-        { name: '新签', type: 'line', yAxisIndex: 1, data: trend.map(item => item.new_sign), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.cyan } },
-        { name: '续费', type: 'line', yAxisIndex: 1, data: trend.map(item => item.renewal), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.success } },
-        { name: '退款', type: 'line', yAxisIndex: 1, data: trend.map(item => item.refund), smooth: true, symbol: 'none', lineStyle: { width: 1.6, color: COLORS.error, type: 'dashed' } },
+        { name: '新签（笔）', type: 'line', yAxisIndex: 1, data: trend.map(item => item.new_sign), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.cyan } },
+        { name: '续费（笔）', type: 'line', yAxisIndex: 1, data: trend.map(item => item.renewal), smooth: true, symbol: 'none', lineStyle: { width: 1.8, color: COLORS.soft } },
+        { name: '退款（笔·不含售后）', type: 'line', yAxisIndex: 1, data: trend.map(item => item.refund), smooth: true, symbol: 'none', lineStyle: { width: 1.6, color: COLORS.error, type: 'dashed' } },
       ],
     };
   }, [trend, granularity]);
@@ -316,7 +238,7 @@ function CpsDashboardTab({ channelId }) {
 
       <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 13 }}>
         <Tag color="var(--graphite)">{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
-        共 {data?.total?.actual_count || 0} 单 · ¥{fmtMoney(data?.total?.actual_amount || 0)}
+        共 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}
       </div>
 
       {/* 四指标格（方案 §4.7）：本期实收 / 有效签约 / 退款率 / 开放预警。
@@ -326,7 +248,7 @@ function CpsDashboardTab({ channelId }) {
           key: 'amount', label: '本期实收', value: (period.actual_amount || 0) / 10000, unit: '万元',
           delta: dod?.actual_amount_delta != null ? dod.actual_amount_delta / 10000 : null, deltaUnit: '万（日环比）',
           series: trend.map((x) => x.amount), tone: 'up',
-          hint: `有效收入 ${fmtMoney(period.effective_amount)} 元`,
+          hint: `有效收入 ${fmtMoney(period.effective_amount)}`,
         },
         {
           key: 'count', label: '有效签约', value: period.actual_count || 0, unit: '笔',
@@ -338,7 +260,7 @@ function CpsDashboardTab({ channelId }) {
           key: 'refund', label: '退款率', value: period.refund_rate != null ? period.refund_rate * 100 : null, unit: '%',
           series: trend.map((x) => (x.count ? (x.refund / x.count) * 100 : null)),
           tone: period.refund_rate != null && period.refund_rate * 100 >= 25 ? 'down' : period.refund_rate != null && period.refund_rate * 100 >= 15 ? 'downSoft' : 'graphite',
-          hint: `退款 ${refundCount} 笔 · 阈值 25%`,
+          hint: `新签+续费退款 ${refundCount} 笔（不含售后）· 阈值 25%`,
         },
         {
           // 与下方预警块同源：全量未处理预警。alert_count 是"本期窗口内新触发的"，
@@ -372,47 +294,26 @@ function CpsDashboardTab({ channelId }) {
           </div>
         </Col>
         <Col xs={24} lg={12}>
-          <Card
-            size="small"
-            title={(
-              <Space>
-                <span>固定窗口对照</span>
-                <Tooltip title="这三组数据是固定时间窗口，不受上方时间筛选影响，只跟随渠道和产品筛选。">
-                  <InfoCircleOutlined style={{ color: 'var(--text-3)' }} />
-                </Tooltip>
-              </Space>
-            )}
-          >
-            <Row gutter={[12, 12]}>
-              <Col xs={24} sm={8}>
-                <div style={miniBox}>
-                  <div style={miniTitle}>年累计 · {new Date().getFullYear()}</div>
-                  <Row gutter={8}>
-                    <Col span={12}><MiniStat label="实际收入" value={`¥${fmtMoney(yearly.actual_amount)}`} color={COLORS.primary} /></Col>
-                    <Col span={12}><MiniStat label="实际签约" value={yearly.actual_count || 0} /></Col>
-                  </Row>
-                </div>
-                </Col>
-                <Col xs={24} sm={8}>
-                  <div style={miniBox}>
-                    <div style={miniTitle}>当季 · Q{Math.ceil((new Date().getMonth() + 1) / 3)}</div>
-                    <Row gutter={8}>
-                      <Col span={12}><MiniStat label="实际收入" value={`¥${fmtMoney(quarterly.actual_amount)}`} color={COLORS.primary} /></Col>
-                      <Col span={12}><MiniStat label="退款" value={`${quarterlyRefundCount}笔`} color={quarterlyRefundCount > 0 ? COLORS.error : COLORS.success} /></Col>
-                    </Row>
-                  </div>
-                </Col>
-              <Col xs={24} sm={8}>
-                <div style={miniBox}>
-                  <div style={miniTitle}>昨日 · {dayjs().subtract(1, 'day').format('MM-DD')}</div>
-                  <Row gutter={8}>
-                    <Col span={12}><MiniStat label="实际收入" value={`¥${fmtMoney(daily.actual_amount)}`} color={COLORS.primary} /></Col>
-                    <Col span={12}><MiniStat label="实际签约" value={daily.actual_count || 0} /></Col>
-                  </Row>
-                </div>
-              </Col>
-            </Row>
-          </Card>
+          <div className="fw">
+            <div className="fw-title">
+              固定窗口对照
+              <Tooltip title="这三组数据是固定时间窗口，不受上方时间筛选影响，只跟随渠道和产品筛选。"><InfoCircleOutlined style={{ color: 'var(--faint)', marginLeft: 6 }} /></Tooltip>
+              <em>不随上方日期变化</em>
+            </div>
+            <div className="fw-head"><span>窗口</span><span>实际收入</span><span>实际签约</span><span>退款（不含售后）</span></div>
+            {[
+              { k: `年累计 · ${new Date().getFullYear()}`, d: yearly, refund: (Number(yearly.new_refund) || 0) + (Number(yearly.renewal_refund) || 0) },
+              { k: `当季 · Q${Math.ceil((new Date().getMonth() + 1) / 3)}`, d: quarterly, refund: quarterlyRefundCount },
+              { k: `昨日 · ${dayjs().subtract(1, 'day').format('MM-DD')}`, d: daily, refund: (Number(daily.new_refund) || 0) + (Number(daily.renewal_refund) || 0) },
+            ].map((r) => (
+              <div className="fw-row" key={r.k}>
+                <span className="fw-k">{r.k}</span>
+                <span className="fw-v" style={{ color: 'var(--up)' }}>{fmtMoney(r.d.actual_amount)}</span>
+                <span className="fw-v">{fmtCount(r.d.actual_count)}</span>
+                <span className="fw-v" style={{ color: r.refund > 0 ? 'var(--down)' : 'var(--dim)' }}>{fmtCount(r.refund)}</span>
+              </div>
+            ))}
+          </div>
         </Col>
       </Row>
 
@@ -431,7 +332,5 @@ function CpsDashboardTab({ channelId }) {
   );
 }
 
-const miniBox = { background: 'var(--bg-muted)', border: '1px solid var(--border-soft)', borderRadius: 0, padding: 10, height: '100%' };
-const miniTitle = { fontSize: 12, color: 'var(--text-2)', marginBottom: 6, fontWeight: 600 };
 
 export default CpsDashboardTab;
