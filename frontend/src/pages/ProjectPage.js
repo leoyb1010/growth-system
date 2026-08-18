@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Drawer, Descriptions, Badge, Tabs, Tooltip, Checkbox, Dropdown, Grid, Calendar, Popconfirm, Switch, Empty, Space } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, WarningOutlined, EyeOutlined, UnorderedListOutlined, AppstoreOutlined, FormOutlined, MoreOutlined, ColumnWidthOutlined, QuestionCircleOutlined, SearchOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
@@ -13,6 +13,10 @@ import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor } f
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
 import { RobotOutlined, BulbOutlined, CompassOutlined } from '@ant-design/icons';
+import ProjectKanban from '../components/ui/ProjectKanban';
+import ProjectList from '../components/ui/ProjectList';
+import ProjectFilterBar, { LENSES, matchLens } from '../components/ui/ProjectFilterBar';
+import AllProjectsModal from '../components/ui/AllProjectsModal';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -33,7 +37,10 @@ function ProjectPage() {
   // 商机罗盘（外部方向验证工具）；未配置地址时不显示入口
   const [compassUrl, setCompassUrl] = useState(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
-  const [viewMode, setViewMode] = useState('card'); // card | table | kanban
+  // 方案 §4.4：只有列表与看板两态，且必须互斥渲染
+  const [viewMode, setViewMode] = useState('list');   // list | kanban
+  const [lens, setLens] = useState('all');
+  const [allVisible, setAllVisible] = useState(false);
   const [sortMode, setSortMode] = useState('priority'); // priority | time
   const [form] = Form.useForm();
   const { isAdmin, isDeptManager, user } = useAuth();
@@ -92,6 +99,14 @@ function ProjectPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, searchParams]);
+
+  // 视角筛选在客户端做：风险/临期/低进度是派生条件，不是 status 字段，
+  // 后端的 status 过滤与它正交，两者并存不冲突。
+  const lensed = useMemo(() => data.filter((p) => matchLens(p, lens)), [data, lens]);
+  const lensCounts = useMemo(() => LENSES.reduce((acc, l) => {
+    acc[l.key] = data.filter((p) => matchLens(p, l.key)).length;
+    return acc;
+  }, {}), [data]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -179,6 +194,16 @@ function ProjectPage() {
   const handleDelete = async (id) => {
     try { await api.delete(`/projects/${id}`); message.success('删除成功'); fetchData(); }
     catch (err) { message.error(err?.response?.data?.message || err?.message || '删除失败'); }
+  };
+
+  // 弹层预览要拉最近更新；与详情抽屉复用同一个接口，避免两处取数口径不一致
+  const fetchProjectLogs = async (id) => {
+    try {
+      const res = await api.get(`/projects/${id}/update-logs`);
+      return res.code === 0 ? (res.data || []) : [];
+    } catch (e) {
+      return [];
+    }
   };
 
   const showDetail = async (record) => {
@@ -588,13 +613,6 @@ function ProjectPage() {
             <Option value="priority">管理优先级</Option>
             <Option value="time">更新时间</Option>
           </Select>,
-          <Button
-            key="view"
-            icon={viewMode === 'card' ? <UnorderedListOutlined /> : viewMode === 'table' ? <ColumnWidthOutlined /> : <AppstoreOutlined />}
-            onClick={() => setViewMode(viewMode === 'card' ? 'table' : viewMode === 'table' ? 'kanban' : 'card')}
-          >
-            {viewMode === 'card' ? '列表' : viewMode === 'table' ? '看板' : '卡片'}
-          </Button>,
           <Button key="ai_risk" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>AI 风险</Button>,
           isDeptManager && (
             <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => {
@@ -626,62 +644,63 @@ function ProjectPage() {
         ]}
       />
 
-      {/* 筛选栏：部门 + 状态标签 + 搜索 */}
-      <Card className="surface-card" styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      {/* 筛选行（方案 §4.4）：六个视角 + 列表/看板互斥 + 全部项目入口 */}
+      <ProjectFilterBar
+        lens={lens}
+        onLens={setLens}
+        counts={lensCounts}
+        view={viewMode}
+        onView={setViewMode}
+        total={data.length}
+        onOpenAll={() => setAllVisible(true)}
+      />
+
+      {/* 部门 / 搜索：与视角正交，单独一行 */}
+      <div className="pfb-sub">
         <Select
-          placeholder="选择部门"
+          placeholder="全部部门"
           value={filters.dept_id}
           onChange={(v) => setFilters({ ...filters, dept_id: v })}
-          style={{ width: 140 }}
+          style={{ width: 150 }}
           allowClear
+          size="small"
         >
-          {(departments || []).map(d => (
-            <Option key={d.id} value={d.id}>{d.name}</Option>
-          ))}
+          {(departments || []).map(d => <Option key={d.id} value={d.id}>{d.name}</Option>)}
         </Select>
-        {['未启动', '进行中', '合作中', '风险', '完成'].map(s => (
-          <Tag.CheckableTag
-            key={s}
-            checked={filters.status === s}
-            onChange={(checked) => setFilters({ ...filters, status: checked ? s : undefined })}
-            style={{ padding: '2px 10px', borderRadius: 0, border: '1px solid var(--line)', fontSize: 12 }}
-          >
-            {s}
-          </Tag.CheckableTag>
-        ))}
         <Input.Search
-          placeholder="搜索项目/负责人"
+          placeholder="搜索项目 / 负责人"
           allowClear
+          size="small"
           onSearch={(v) => setSearchText(v)}
           onChange={(e) => { if (!e.target.value) setSearchText(''); }}
-          style={{ width: 200 }}
+          style={{ width: 220 }}
         />
+        <span className="pfb-sub-note">
+          当前视角 {lensed.length} 项 · 数据来源：projects 表（本页是项目数据的唯一维护入口）
+        </span>
       </div>
-      </Card>
 
-      {viewMode === 'card' ? renderCardView() : viewMode === 'kanban' ? renderKanbanView() : (
-        <PanelCard>
-          <div className="ant-table-wrapper">
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>{columns.map(c => <th key={c.key} style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>{c.title}</th>)}</tr>
-              </thead>
-              <tbody>
-                {data.map(item => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
-                    {columns.map(c => (
-                      <td key={c.key} style={{ padding: '10px 8px', fontSize: 13 }}>
-                        {c.render ? c.render(item[c.dataIndex], item) : (c.dataIndex instanceof Array ? item[c.dataIndex[0]]?.[c.dataIndex[1]] : item[c.dataIndex])}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </PanelCard>
+      {/* 列表与看板互斥渲染 */}
+      {viewMode === 'kanban' ? (
+        <ProjectKanban items={lensed} onSelect={showDetail} />
+      ) : (
+        <ProjectList
+          items={lensed}
+          selectedId={detailRecord?.id}
+          onSelect={showDetail}
+          onToday={isDeptManager ? openTodayUpdate : undefined}
+        />
       )}
+
+      {/* 全部项目弹层（方案 §4.4）：全量视图，不受上方视角筛选影响 */}
+      <AllProjectsModal
+        open={allVisible}
+        onClose={() => setAllVisible(false)}
+        items={data}
+        logsOf={fetchProjectLogs}
+        onOpenDetail={showDetail}
+        onToday={isDeptManager ? openTodayUpdate : undefined}
+      />
 
       {/* 详情抽屉 */}
       <Drawer

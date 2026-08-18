@@ -187,6 +187,61 @@ async function main() {
       .some((w) => w.style.display !== 'none' && w.querySelectorAll('ol li').length >= 2));
   });
 
+  await interaction('重点工作：列表 / 看板互斥切换', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1800));
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    const listOnly = await page.evaluate(() => !!document.querySelector('.pl') && !document.querySelector('.pk'));
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.pfb-view button')].find((x) => x.innerText.includes('看板'));
+      if (b) b.click();
+    });
+    await new Promise((r) => setTimeout(r, 900));
+    const kanbanOnly = await page.evaluate(() => !!document.querySelector('.pk') && !document.querySelector('.pl'));
+    return listOnly && kanbanOnly;   // 两态必须互斥，不能同时挂在 DOM 上
+  });
+
+  await interaction('重点工作：视角筛选生效且计数一致', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1800));
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    return page.evaluate(() => {
+      const lens = [...document.querySelectorAll('.pfb-lens')].find((x) => x.innerText.startsWith('完成'));
+      if (!lens) return false;
+      const want = parseInt(lens.querySelector('.pfb-count').innerText, 10);
+      lens.click();
+      return new Promise((resolve) => setTimeout(() => {
+        const got = document.querySelectorAll('.pl-row').length;
+        resolve(want === got);   // 标签上的数字必须等于筛出来的行数
+      }, 700));
+    });
+  });
+
+  await interaction('全部项目弹层 → 打开、选行、出口可用', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise((r) => setTimeout(r, 1800));
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    await new Promise((r) => setTimeout(r, 400));
+    await page.evaluate(() => document.querySelector('.pfb-all')?.click());
+    await new Promise((r) => setTimeout(r, 1200));
+    const opened = await page.evaluate(() => document.querySelectorAll('.ap-row').length > 0
+      && !!document.querySelector('.ap-side-name'));
+    if (!opened) return false;
+    // 点第二行，右侧预览要跟着换
+    const changed = await page.evaluate(() => {
+      const before = document.querySelector('.ap-side-name')?.innerText;
+      const rows = document.querySelectorAll('.ap-row');
+      if (rows.length < 2) return true;   // 只有一个项目时不算失败
+      rows[1].click();
+      return new Promise((resolve) => setTimeout(() => {
+        resolve(document.querySelector('.ap-side-name')?.innerText !== before);
+      }, 500));
+    });
+    const hasExit = await page.evaluate(() => [...document.querySelectorAll('.ap-btn')]
+      .some((b) => b.innerText.includes('完整详情')));
+    return changed && hasExit;
+  });
+
   await interaction('主题切换 → 令牌与图表同步换色', async () => {
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1500));
