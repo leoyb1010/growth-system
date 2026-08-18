@@ -13,6 +13,8 @@ import PanelCard from '../components/ui/PanelCard';
 import ForecastAlertBanner from '../components/ForecastAlertPanel';
 import { PathToTargetPanel, AiDiagnosisCard, ModelBadges } from '../components/ForecastInsightPanel';
 import { lazyPalette, resolveChartColors } from '../theme/chartColor';
+import QuarterBars from '../components/ui/QuarterBars';
+import BulletTable from '../components/ui/BulletTable';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -100,51 +102,6 @@ function AchievementHero({ ind }) {
   );
 }
 
-/**
- * 四季度投影图（ECharts）：已完成季度实线、未来虚线、P25~P75 置信带(堆叠面积法)、目标 MarkLine。
- * 与 CPS 预测 Tab 的"实际→预测分叉图"视觉统一。
- */
-function QuarterChart({ ind }) {
-  const proj = ind.quarter_projection || [];
-  const option = useMemo(() => {
-    const quarters = proj.map((p) => p.quarter);
-    const actualLine = proj.map((p) => (p.is_actual || p.is_current ? p.value : null));
-    const forecastLine = proj.map((p, i) => (!p.is_actual ? p.value : (proj[i + 1] && !proj[i + 1].is_actual ? p.value : null)));
-    const lower = proj.map((p) => (p.p25 != null ? p.p25 : p.value));
-    const bandH = proj.map((p) => (p.p25 != null && p.p75 != null ? p.p75 - p.p25 : 0));
-    const targets = proj.map((p) => p.target || null);
-    return {
-      animationDuration: 600,
-      animationEasing: 'cubicOut',
-      grid: { left: 8, right: 12, top: 28, bottom: 4, containLabel: true },
-      tooltip: {
-        trigger: 'axis',
-        formatter: (params) => {
-          const p = proj[params[0]?.dataIndex];
-          if (!p) return '';
-          const lines = [`<b>${p.quarter}</b>${p.is_actual ? ' · 实际' : p.is_current ? ' · 本季(收官预测)' : ' · 预测'}`, `值：${fmt(p.value, ind.unit)}`];
-          if (p.p25 != null) lines.push(`区间：${fmt(p.p25)} ~ ${fmt(p.p75)}`);
-          if (p.target > 0) lines.push(`目标：${fmt(p.target, ind.unit)}`);
-          return lines.join('<br/>');
-        },
-      },
-      legend: { top: 0, itemWidth: 14, itemHeight: 8, textStyle: { fontSize: 10, color: 'var(--faint)' }, data: ['实际', '预测', '季度目标'] },
-      xAxis: { type: 'category', data: quarters, axisLine: { lineStyle: { color: 'var(--line)' } }, axisLabel: { fontSize: 10, color: 'var(--faint)' }, axisTick: { show: false } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(229,231,235,.5)', type: 'dashed' } }, axisLabel: { fontSize: 10, color: 'var(--faint)', formatter: (v) => fmt(v) } },
-      series: [
-        // 置信带：透明下沿 + 堆叠差值面积
-        { name: '_lower', type: 'line', data: lower, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
-        { name: '_band', type: 'line', data: bandH, stack: 'band', symbol: 'none', lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false }, areaStyle: { color: 'var(--upWash)' } },
-        { name: '实际', type: 'line', data: actualLine, symbol: 'circle', symbolSize: 7, itemStyle: { color: COLORS.primary }, lineStyle: { width: 2.5, color: COLORS.primary } },
-        { name: '预测', type: 'line', data: forecastLine, symbol: 'circle', symbolSize: 6, itemStyle: { color: COLORS.warning }, lineStyle: { width: 2, type: 'dashed', color: COLORS.warning } },
-        { name: '季度目标', type: 'line', data: targets, symbol: 'rect', symbolSize: 5, itemStyle: { color: COLORS.muted }, lineStyle: { width: 1, type: 'dotted', color: COLORS.muted } },
-      ],
-    };
-  }, [proj, ind.unit]);
-  if (!proj.length) return null;
-  return <ReactEChartsCore echarts={echarts} option={resolveChartColors(option)} style={{ height: 190 }} notMerge lazyUpdate />;
-}
-
 // "较上周"箭头：日快照对比,预测上修绿/下修红,|Δ|<0.5% 视为持平
 function WowTag({ wow }) {
   if (!wow || wow.pct == null) return null;
@@ -160,6 +117,8 @@ function WowTag({ wow }) {
 
 function IndicatorCard({ ind, index = 0, wow }) {
   const b = ind.basis || {};
+  const fy = ind.achievement?.full_year;
+  const yearP50 = ind.horizons?.[3]?.p50 || 0;
   const att = b.attainment_pct;
   const behind = att != null && att < (b.time_progress_pct || 0);
   return (
@@ -177,7 +136,25 @@ function IndicatorCard({ ind, index = 0, wow }) {
           </div>
         </Col>
         <Col xs={24} lg={14}>
-          <QuarterChart ind={ind} />
+          <QuarterBars
+            items={ind.quarter_projection || []}
+            unit={ind.unit}
+            currentActual={b.current_actual}
+          />
+          {/* 口径行：全年目标怎么来的、累计到哪、预测收官多少、缺口多大（方案 §4.3） */}
+          {fy && (
+            <div className="qb-basis">
+              年目标 <b>{fmt(fy.target)}</b> = 各季目标之和 · 累计实际{' '}
+              <b>{fmt(fy.actual_ytd)}</b>
+              {fy.target > 0 && fy.actual_ytd != null
+                ? `（${((fy.actual_ytd / fy.target) * 100).toFixed(1)}%）` : ''}
+              {' · '}预测年收官 <b>{fmt(yearP50)}</b>
+              {fy.gap > 0
+                ? <span className="short">（缺口 {fmt(fy.gap)}）</span>
+                : <span className="surplus">（富余 {fmt(-fy.gap)}）</span>}
+              {' · 单位：'}{ind.unit}
+            </div>
+          )}
         </Col>
       </Row>
     </Card>
@@ -247,6 +224,27 @@ function ForecastPage() {
   const others = useMemo(() => (data?.indicators || []).filter(i => !PRIMARY.includes(i.name)), [data]);
   const heroes = useMemo(() => primary.filter(i => i.achievement?.full_year), [primary]);
 
+  // 子弹图行：只收「越高越好」且有全年目标的指标。
+  // 反向指标（客诉率这类越低越好的）不能用同一套表达——"缺口"和"达成概率"的方向相反，
+  // 混在一张表里排序会把"客诉率达标"读成"离目标最远"。
+  const bulletRows = useMemo(() => (data?.indicators || [])
+    .map((i) => {
+      const fy = i.achievement?.full_year;
+      if (!fy || !(fy.target > 0)) return null;
+      if (i.basis?.direction === 'lower_better') return null;
+      return {
+        name: i.name,
+        unit: i.unit || '万元',
+        actual: fy.actual_ytd ?? null,
+        forecast: i.horizons?.[3]?.p50 ?? null,
+        target: fy.target,
+        gap: fy.gap,
+        prob: fy.prob_pct,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity)), [data]);
+
   return (
     <div className="app-page">
       <PageHeader help="forecast" title="经营预测" subtitle="自然季度口径（Q1–Q4）· 本季度流速 + 历史环比 + 可调因素 · 结合各部门产值分组" />
@@ -296,6 +294,13 @@ function ForecastPage() {
                 {heroes.map(ind => <Col xs={24} md={24 / Math.min(heroes.length, 2)} key={ind.name}><AchievementHero ind={ind} /></Col>)}
               </Row>
             )}
+
+            {/* 全指标横向对照（方案 §4.3 底部）：同一张表里比"谁缺口最大、谁概率最低" */}
+            <div className="section-title">
+              全年收官对照
+              <span className="section-title-sub">中性情景 · 各指标量级不同，条按各自量归一，仅比"离目标多远"</span>
+            </div>
+            <BulletTable rows={bulletRows} />
 
             {/* 达标路径(反解) + AI 诊断 */}
             <PathToTargetPanel indicators={data.indicators} />

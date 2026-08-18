@@ -174,7 +174,8 @@
 .app-main {
   flex: 1 1 auto;
   min-width: 0;          /* 关键：不给 0 的话内部定宽表格会把整页顶出横向滚动 */
-  padding: 16px 18px 28px;
+  /* 底部留出 AI 悬浮按钮的安全区：它是 fixed 定位，滚到底时会压住最后一行内容 */
+  padding: 16px 18px 84px;
   overflow-x: hidden;
 }
 
@@ -189,11 +190,11 @@
 /* ───────────── 窄屏 ───────────── */
 @media (max-width: 1180px) {
   .siderail { flex-basis: 164px; width: 164px; }
-  .app-main { padding: 14px 14px 24px; }
+  .app-main { padding: 14px 14px 84px; }
 }
 @media (max-width: 767px) {
   .topbar { gap: 8px; padding: 0 10px; }
-  .app-main { padding: 12px 10px 22px; }
+  .app-main { padding: 12px 10px 28px; }
 }
 
 /* 系统开启「减弱动态效果」时全部停掉 */
@@ -664,3 +665,79 @@
 }
 .wk-open-d { flex: 0 0 auto; font-family: var(--font-mono); font-size: 11.5px; color: var(--down); }
 .wk-open-empty { padding: 16px 13px; font-size: 11.5px; color: var(--faint); text-align: center; }
+
+/* ══════════════════════════════════════════════════════════════
+   四季度分组柱 · 设计方案 §4.3
+   ══════════════════════════════════════════════════════════════ */
+.qb { width: 100%; min-width: 0; }
+.qb-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.qb-col { min-width: 0; border-left: 1px solid var(--line); padding: 0 2px 8px; }
+.qb-col:first-child { border-left: 0; }
+.qb-col-cur { background: var(--sel); }
+.qb-svg { width: 100%; height: 132px; display: block; }
+
+.qb-meta { padding: 6px 8px 0; border-top: 1px solid var(--line); }
+.qb-q { font-size: 12.5px; font-weight: 600; color: var(--dim); margin-bottom: 3px; }
+.qb-q-cur { color: var(--up); }
+.qb-line {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+  font-size: 11.5px; color: var(--faint); line-height: 1.75; white-space: nowrap;
+}
+.qb-line b {
+  font-family: var(--font-mono); font-weight: 500; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis;
+}
+
+.qb-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px;
+  font-size: 11.5px; color: var(--dim); white-space: nowrap;
+}
+.qb-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
+.qb-k-actual   { background: var(--ink); }
+.qb-k-forecast { background: var(--upWash); border: 1px solid var(--upSoft); }
+.qb-k-target   { height: 0 !important; border-top: 2px dashed var(--ink); vertical-align: 3px !important; }
+.qb-k-band     { width: 2px !important; height: 12px !important; background: var(--upSoft); vertical-align: -2px !important; }
+.qb-unit { color: var(--faint); }
+
+/* 口径行：图下必须写清全年目标构成与缺口（方案 §4.3） */
+.qb-basis {
+  margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--dim); line-height: 1.8;
+}
+.qb-basis b { font-family: var(--font-mono); color: var(--ink); font-weight: 500; }
+.qb-basis .short { color: var(--down); font-weight: 600; }
+.qb-basis .surplus { color: var(--up); font-weight: 600; }
+
+/* ══════════════════════════════════════════════════════════════
+   分组子弹图表 · 设计方案 §4.3 底部
+   ══════════════════════════════════════════════════════════════ */
+.bt { background: var(--panel); border: 1px solid var(--line); }
+.bt-head, .bt-row {
+  display: grid;
+  /* 指标名给最小宽，否则 1fr 会被压到 0（方案 §5-1） */
+  grid-template-columns: minmax(124px, 1.1fr) minmax(0, 2.4fr) 78px 78px 74px;
+  align-items: center; gap: 12px; padding: 8px 14px;
+}
+.bt-head {
+  font-size: 11.5px; color: var(--faint);
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.bt-row { border-top: 1px solid var(--line); }
+.bt-row:first-of-type { border-top: 0; }
+.bt-name {
+  font-size: 13px; color: var(--ink); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bt-name em { font-style: normal; font-size: 11px; color: var(--faint); margin-left: 5px; }
+.bt-chart { min-width: 0; }
+.bt-num { text-align: right; white-space: nowrap; }
+.bt-mono { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); }
+.bt-note {
+  padding: 8px 14px 10px; border-top: 1px solid var(--line);
+  font-size: 11.5px; color: var(--faint);
+}
+
+@media (max-width: 900px) {
+  .bt-head, .bt-row { grid-template-columns: minmax(100px, 1fr) 70px 70px 64px; }
+  .bt-chart { display: none; }   /* 窄屏做减法：去掉图形保留数字，不缩字号硬塞 */
+}
