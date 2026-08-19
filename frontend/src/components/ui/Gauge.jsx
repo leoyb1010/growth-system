@@ -27,14 +27,14 @@ export default function Gauge({ value = 0, size = 132, label, sub }) {
         <path d={d} fill="none" stroke={`var(--${tone})`} strokeWidth="9"
           strokeDasharray={`${on.toFixed(2)} ${ARC.toFixed(2)}`} strokeLinecap="butt" />
         <text x="50" y="46" textAnchor="middle"
-          style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 600, fill: `var(--${tone})` }}>
+          style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 600, fill: `var(--${tone})` }}>
           {pct.toFixed(0)}
         </text>
         <text x="50" y="57" textAnchor="middle" style={{ fontSize: 7.5, fill: 'var(--faint)' }}>%</text>
       </svg>
       {(label || sub) && (
         <div style={{ textAlign: 'center', marginTop: 2 }}>
-          {label && <div style={{ fontSize: 12.5, color: 'var(--dim)' }}>{label}</div>}
+          {label && <div style={{ fontSize: 13, color: 'var(--dim)' }}>{label}</div>}
           {sub && <div style={{ fontSize: 11.5, color: 'var(--faint)', marginTop: 1 }}>{sub}</div>}
         </div>
       )}

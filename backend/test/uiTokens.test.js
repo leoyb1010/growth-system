@@ -58,9 +58,10 @@ test('零圆角：圆角令牌全部为 0（--radius-full 除外，用于圆点�
   assert.ok(!/[1-9]\d*px/.test(block), `圆角令牌应全为 0，实际：${block.trim()}`);
 });
 
-test('antd 主题零圆角且主色指向达成红', () => {
+test('antd 主题：控件 2px 圆角、大容器 0，主色指向达成红（2026-08-19 用户拍板）', () => {
   const src = read('theme/index.js');
-  assert.ok(/borderRadius: 0/.test(src));
+  assert.ok(/borderRadius: 2/.test(src), '交互控件 2px');
+  assert.ok(/borderRadiusLG: 0/.test(src), 'Card/Modal 等大容器保持直角');
   assert.ok(/colorPrimary: T\.up/.test(src));
   assert.ok(/colorError: T\.down/.test(src), '错误态应为「落后绿」，与全站语义一致');
 });
@@ -200,24 +201,37 @@ test('ECharts option 必须经 resolveChartColors（canvas 不认 CSS 变量）'
   assert.deepStrictEqual(bad, [], `图表 option 未解析 CSS 变量：\n${bad.join('\n')}`);
 });
 
-test('零圆角 / 零阴影 / 零渐变（圆点、遮罩、焦点环除外）', () => {
+test('圆角只允许令牌值 / 阴影只允许令牌 / 零渐变（2026-08-19 契约 v2）', () => {
+  // v2 契约：交互控件 2px（--r-ctl）、数据面 0（--r-data）、圆点 50%；
+  // 阴影只允许两枚令牌 --shadow-raise（L2 抬升）与 --shadow-float（L3 浮层），
+  // 以及令牌自身的定义处（index.css / tokens.js）。其余一律不许写死数值。
   const bad = [];
   for (const f of ALL_SRC) {
     const src = fs.readFileSync(f, 'utf8');
+    const isTokenFile = /index\.css$|theme\/tokens\.js$/.test(f);
     const lines = src.split('\n');
     lines.forEach((line, i) => {
       const at = `${rel(f)}:${i + 1}`;
-      // 圆角：50% 是圆点/头像，属形状而非装饰，放行
-      if (/border-?[Rr]adius:\s*['"]?[1-9]/.test(line) && !/50%/.test(line)) bad.push(`${at} 圆角`);
-      // 渐变：mask-image 是裁切手段、骨架屏靠推移表达 loading，二者放行
-      // （放行标记允许写在上一行的注释里）
+      // 圆角：数值只允许 0 / 2 / 50% / var(--r-*)；50% 是圆点
+      const rm = line.match(/border-?[Rr]adius:\s*['"]?([^;,'"}]+)/);
+      if (rm) {
+        const v = rm[1].trim();
+        const ok = /^(0|0px|2|2px|50%|var\(--r-(ctl|data)\)|var\(--radius-[a-z]+\)|9999px)$/.test(v)
+          || /var\(--r-|var\(--radius-/.test(v);
+        if (!ok && !isTokenFile) bad.push(`${at} 圆角 ${v}`);
+      }
       const ctx = `${lines[i - 1] || ''}\n${line}`;
       if (/-gradient\(/.test(line) && !/mask-image|skeleton/i.test(ctx)) bad.push(`${at} 渐变`);
-      // 阴影：0 0 0 Npx 是焦点环/脉冲，属状态指示而非层次堆叠，放行
-      if (/box-?[Ss]hadow:\s*['"]?\d/.test(line) && !/box-?[Ss]hadow:\s*['"]?0 0 0/.test(line)) bad.push(`${at} 阴影`);
+      // 阴影：0 0 0 Npx 是焦点环/脉冲放行；令牌引用放行；令牌定义文件放行
+      const sm = line.match(/box-?[Ss]hadow:\s*['"]?([^;'"}]+?)(?=['";}]|,\s*[a-zA-Z]+:|$)/);
+      if (sm && !isTokenFile) {
+        const v = sm[1].trim();
+        const ok = /^(none|0 0 0|var\(--shadow-(raise|float|lg|xl|modal)\)|inset)/.test(v) || /var\(--shadow-/.test(v);
+        if (!ok) bad.push(`${at} 阴影 ${v}`);
+      }
     });
   }
-  assert.deepStrictEqual(bad, [], `设计方案要求零圆角/零阴影/零渐变：\n${bad.join('\n')}`);
+  assert.deepStrictEqual(bad, [], `契约 v2：圆角只用令牌(控件 2/数据 0)、阴影只用 --shadow-raise/--shadow-float、零渐变：\n${bad.join('\n')}`);
 });
 
 test('用到的标识符必须有对应导入（漏 import 时构建不一定报错）', () => {

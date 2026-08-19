@@ -24,7 +24,7 @@ function Ring({ pct = 0, tone = 'graphite', size = 92 }) {
         transform="rotate(-90 50 50)" strokeLinecap="butt" />
       <text x="50" y="55" textAnchor="middle"
         style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fill: 'var(--ink)' }}>{pct ?? 0}</text>
-      <text x="50" y="68" textAnchor="middle" style={{ fontSize: 9, fill: 'var(--faint)' }}>%</text>
+      <text x="50" y="68" textAnchor="middle" style={{ fontSize: 11.5, fill: 'var(--faint)' }}>%</text>
     </svg>
   );
 }

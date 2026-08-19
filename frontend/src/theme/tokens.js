@@ -33,6 +33,10 @@ export const LIGHT = {
   mute: '#C3C7CB',
   hover: '#EBECEE',
   sel: '#E7E9EB',
+  surface1: '#F8F9FA',
+  'shadow-raise': '0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06)',
+  'shadow-float': '0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14)',
+  'glass-bg': 'rgba(255,255,255,.86)',
 };
 
 export const DARK = {
@@ -53,6 +57,11 @@ export const DARK = {
   mute: '#343A42',
   hover: '#1A1E23',
   sel: '#1C2027',
+  surface1: '#181B20',
+  // 深底上的阴影要更黑更近，否则看不出抬升
+  'shadow-raise': '0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.35)',
+  'shadow-float': '0 2px 6px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5)',
+  'glass-bg': 'rgba(20,22,26,.86)',
 };
 
 /** 字体栈：中文优先；数字/时间/ID 用等宽 */

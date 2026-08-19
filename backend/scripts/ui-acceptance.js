@@ -275,7 +275,7 @@ async function main() {
     const pages = [
       { url: '/kpis', sel: '.kt-rate-track' },
       { url: '/projects', sel: '.dl-track' },
-      { url: '/', sel: '.mb-rate-track' },
+      { url: '/', sel: '.mb-rate-track, .hero-cmp .mb-cmp-track' },
     ];
     for (const { url, sel } of pages) {
       // eslint-disable-next-line no-await-in-loop

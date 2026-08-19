@@ -137,7 +137,7 @@ function AuditLogPage() {
             表格把「改了什么」压进一列 JSON，看不出改动本身；时间轴直接给旧值 → 新值。 */}
         <div className="au">
           {logs.length === 0 ? (
-            <div style={{ padding: 30, textAlign: 'center', color: 'var(--faint)', fontSize: 12.5 }}>
+            <div style={{ padding: 30, textAlign: 'center', color: 'var(--faint)', fontSize: 13 }}>
               当前筛选条件下没有记录
             </div>
           ) : logs.map((l) => {

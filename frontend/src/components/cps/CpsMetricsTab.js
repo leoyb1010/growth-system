@@ -194,7 +194,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
                   <li>产品/渠道名称在系统中不存在且无法自动创建</li>
                 </ul>
                 {(result.errors || []).length > 0 && (
-                  <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 12 }}>
+                  <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
                     {result.errors.slice(0, 10).join('\n')}
                   </pre>
                 )}
@@ -297,7 +297,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         onOk={doImport}
         onCancel={() => setImportModalVisible(false)}
       >
-        <div style={{ marginBottom: 8, color: 'var(--dim)', fontSize: 13 }}>
+        <div style={{ marginBottom: 8, color: 'var(--dim)', fontSize: 14.5 }}>
           系统会强制把本次 Excel 中所有行归属到此渠道，不使用 Excel 中的渠道列。
         </div>
         <div style={{ marginBottom: 16 }}>
@@ -308,7 +308,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         </div>
         <div>
           <div style={{ marginBottom: 4, fontWeight: 500 }}>默认产品 <span style={{ color: 'var(--faint)', fontWeight: 400 }}>(可选)</span></div>
-          <div style={{ marginBottom: 8, color: 'var(--faint)', fontSize: 12 }}>
+          <div style={{ marginBottom: 8, color: 'var(--faint)', fontSize: 13 }}>
             如果 Excel 中没有产品列，所有行将使用此产品
           </div>
           <Select placeholder="无产品列时使用此产品兜底" allowClear value={importDefaultProductId} onChange={setImportDefaultProductId} style={{ width: '100%' }}>

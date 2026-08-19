@@ -526,13 +526,13 @@ function ProjectPage() {
                     {oppResult && (
                       <div style={{ marginBottom: 20, padding: 14, background: 'var(--bg-muted, var(--sunk))', borderRadius: 0, border: '1px solid var(--border-1, var(--line))' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                          <span style={{ fontWeight: 600, fontSize: 14 }}>延展机会</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-3, var(--dim))' }}>
+                          <span style={{ fontWeight: 600, fontSize: 14.5 }}>延展机会</span>
+                          <span style={{ fontSize: 13, color: 'var(--text-3, var(--dim))' }}>
                             AI 基于本项目信息生成 · 仅供参考，需人工判断
                           </span>
                         </div>
                         {oppResult.insufficient && !oppResult.opportunities?.length ? (
-                          <div style={{ fontSize: 13, color: 'var(--text-3, var(--dim))' }}>{oppResult.note}</div>
+                          <div style={{ fontSize: 14.5, color: 'var(--text-3, var(--dim))' }}>{oppResult.note}</div>
                         ) : (
                           (oppResult.opportunities || []).map((o, i) => (
                             <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border-1, var(--line))' : 'none' }}>
@@ -540,10 +540,10 @@ function ProjectPage() {
                                 <Tag color={o.confidence === 'high' ? 'var(--up)' : o.confidence === 'medium' ? 'var(--graphite)' : 'var(--mute)'} style={{ margin: 0 }}>
                                   {o.confidence === 'high' ? '依据充分' : o.confidence === 'medium' ? '方向成立' : '仅为线索'}
                                 </Tag>
-                                <span style={{ fontWeight: 600, fontSize: 14 }}>{o.title}</span>
+                                <span style={{ fontWeight: 600, fontSize: 14.5 }}>{o.title}</span>
                               </div>
-                              <div style={{ fontSize: 13, color: 'var(--text-2, var(--dim))', lineHeight: 1.7 }}>{o.rationale}</div>
-                              {o.action && <div style={{ fontSize: 13, marginTop: 4 }}><b>建议动作：</b>{o.action}</div>}
+                              <div style={{ fontSize: 14.5, color: 'var(--text-2, var(--dim))', lineHeight: 1.7 }}>{o.rationale}</div>
+                              {o.action && <div style={{ fontSize: 14.5, marginTop: 4 }}><b>建议动作：</b>{o.action}</div>}
                             </div>
                           ))
                         )}
@@ -555,7 +555,7 @@ function ProjectPage() {
                         <i style={{ background: getStatusStyle(detailRecord.status).dot }} />
                         {detailRecord.status}
                       </span>
-                      <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>
+                      <span style={{ fontSize: 13, color: 'var(--dim)' }}>
                         {detailRecord.owner_name || '未指派'}
                         {detailRecord.Department?.name ? ` · ${detailRecord.Department.name}` : ''}
                       </span>
@@ -702,7 +702,7 @@ function ProjectPage() {
                 label: '市场验证',
                 children: (
                   <div>
-                    <div style={{ fontSize: 12, color: 'var(--dim)', lineHeight: 1.75, marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 1.75, marginBottom: 14 }}>
                       把这项工作的目标当作一句业务假设，交给<b>商机罗盘</b>去公开媒体、政策与公共数据、
                       研究招聘与市场代理三类外部信息源做多源扫描，给出带出处的六维读数。
                       <br />
@@ -1046,12 +1046,12 @@ function ProjectPage() {
 
           {/* 同步选项 */}
           <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 8 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, color: 'var(--ink)' }}>同步选项</div>
+            <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 8, color: 'var(--ink)' }}>同步选项</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Form.Item name="sync_to_monthly" valuePropName="checked" initialValue={false} noStyle>
                 <Checkbox />
               </Form.Item>
-              <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
+              <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的月度任务「实际完成情况」中">
                 <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
@@ -1060,7 +1060,7 @@ function ProjectPage() {
               <Form.Item name="sync_to_achievement" valuePropName="checked" initialValue={false} noStyle>
                 <Checkbox />
               </Form.Item>
-              <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
+              <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的季度成果「成果描述」中">
                 <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
@@ -1088,25 +1088,25 @@ function ProjectPage() {
         {selectedDateLogs.length === 0 && <div style={{ textAlign: 'center', color: 'var(--faint)', padding: 24 }}>当日无更新记录</div>}
         {selectedDateLogs.map((log, idx) => (
           <div key={log.id} style={{ marginBottom: 16, padding: 16, background: 'var(--sunk)', borderRadius: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink)', marginBottom: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--ink)', marginBottom: 8 }}>
               第 {idx + 1} 条更新 <span className="subtle-text" style={{ fontWeight: 400 }}>{dayjs(log.created_at).format('HH:mm')}</span>
             </div>
             {log.progress_content && (
               <div style={{ marginBottom: 8 }}>
-                <div style={{ fontSize: 12, color: 'var(--dim)', marginBottom: 4 }}>进展</div>
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{log.progress_content}</div>
+                <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 4 }}>进展</div>
+                <div style={{ whiteSpace: 'pre-wrap', fontSize: 14.5 }}>{log.progress_content}</div>
               </div>
             )}
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
               {log.status && <Tag color={getStatusStyle(log.status).tag}>{log.status}</Tag>}
               {log.progress_pct !== null && <Tag>进度 {log.progress_pct}%</Tag>}
               {log.risk_desc && <Tag color="var(--down)">风险</Tag>}
             </div>
             {log.risk_desc && (
-              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--up)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
+              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--up)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
             )}
             {log.next_action && (
-              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--up)' }}>➡下一步：{log.next_action}</div>
+              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--up)' }}>➡下一步：{log.next_action}</div>
             )}
           </div>
         ))}

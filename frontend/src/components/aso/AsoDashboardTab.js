@@ -40,10 +40,10 @@ function AsoKpiCard({ label, value, suffix, delta, inverse, color, icon, sparkli
       <div style={{ position: 'absolute', top: 0, right: 0, width: 58, height: 4, background: color }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-2)', fontWeight: 600, marginBottom: 8 }}>{label}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-2)', fontWeight: 600, marginBottom: 8 }}>{label}</div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
             <span style={{ fontSize: 30, lineHeight: 1, fontWeight: 700, color: 'var(--text-1)' }}>{value}</span>
-            {suffix ? <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{suffix}</span> : null}
+            {suffix ? <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{suffix}</span> : null}
           </div>
         </div>
         <div style={{ width: 36, height: 36, borderRadius: 0, background: `${color}14`, color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -51,8 +51,8 @@ function AsoKpiCard({ label, value, suffix, delta, inverse, color, icon, sparkli
         </div>
       </div>
       <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, minHeight: 22 }}>
-        {delta !== undefined ? <DeltaPill value={delta} inverse={inverse} size="sm" /> : <span style={{ fontSize: 12, color: 'var(--text-3)' }}>暂无对比</span>}
-        {hint ? <span style={{ fontSize: 11, color: 'var(--text-3)' }}>{hint}</span> : null}
+        {delta !== undefined ? <DeltaPill value={delta} inverse={inverse} size="sm" /> : <span style={{ fontSize: 13, color: 'var(--text-3)' }}>暂无对比</span>}
+        {hint ? <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{hint}</span> : null}
       </div>
       {sparkline?.length ? <div style={{ marginTop: 12 }}><Sparkline data={sparkline} color={color} height={36} tooltipName={label} /></div> : null}
     </div>
@@ -69,19 +69,19 @@ function KeywordChangeBlock({ changes }) {
     <Card size="small" title="关键词变化" style={{ marginTop: 12 }}>
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
           <div className="kw-wrap">{newT1.map(word => <span className="kw kw-up" key={word}>{word}</span>)}</div>
-          {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
+          {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
           <div className="kw-wrap">{newT3.map(word => <span className="kw kw-upSoft" key={word}>{word}</span>)}</div>
-          {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
+          {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
           <div className="kw-wrap">{lostT3.map(word => <span className="kw kw-down" key={word}>{word}</span>)}</div>
-          {!lostT3.length && <span style={{ color: 'var(--text-3)', fontSize: 12 }}>暂无</span>}
+          {!lostT3.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
       </Row>
     </Card>
@@ -173,7 +173,7 @@ function AsoDashboardTab() {
       legend: { bottom: 0, data: ['T3 到榜', '总量级'], textStyle: { color: 'var(--dim)' } },
       color: [COLORS.success, COLORS.primary],
       grid: { left: 52, right: 40, top: 20, bottom: 48 },
-      xAxis: { type: 'category', data: rangeTrend.map(item => String(item.date).slice(5)), axisLabel: { fontSize: 11, color: COLORS.muted } },
+      xAxis: { type: 'category', data: rangeTrend.map(item => String(item.date).slice(5)), axisLabel: { fontSize: 11.5, color: COLORS.muted } },
       yAxis: { type: 'value', name: '词数/量级', splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } }, axisLabel: { color: COLORS.muted } },
       series: [
         { name: 'T3 到榜', type: 'bar', data: rangeTrend.map(item => item.t3_keywords), barWidth: 16, itemStyle: { color: COLORS.success } },
@@ -208,8 +208,8 @@ function AsoDashboardTab() {
     <Spin spinning={loading}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--border-soft)' }}>
         <DatePicker value={selectedDate} onChange={v => setSelectedDate(v || dayjs())} allowClear={false} size="small" />
-        <span style={{ fontSize: 12, color: 'var(--text-3)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
-        {jumpedFrom && <span style={{ fontSize: 12, color: 'var(--downSoft)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
+        <span style={{ fontSize: 13, color: 'var(--text-3)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
+        {jumpedFrom && <span style={{ fontSize: 13, color: 'var(--downSoft)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
         <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }}>
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
@@ -218,7 +218,7 @@ function AsoDashboardTab() {
 
       {noDataToday && !loading ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据，请先导入日报`} style={{ padding: 40 }}>
-          <span style={{ color: 'var(--text-3)', fontSize: 13 }}>前往「日报导入」Tab 上传当日 ASO 关键词数据</span>
+          <span style={{ color: 'var(--text-3)', fontSize: 14.5 }}>前往「日报导入」Tab 上传当日 ASO 关键词数据</span>
         </Empty>
       ) : (
         <>
@@ -259,7 +259,7 @@ function AsoDashboardTab() {
       )}
 
       <Modal title="ASO AI 洞察" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)}>关闭</Button>} width={760}>
-        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
+        <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
         {aiInsight?.summary && <p style={{ color: 'var(--text-2)' }}>{aiInsight.summary}</p>}
         {(aiInsight?.key_findings || []).length > 0 && <Card size="small" title="关键发现" style={{ marginBottom: 12 }}>{aiInsight.key_findings.map((f, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {f.metric || f.type}：{f.detail}</div>)}</Card>}
         {(aiInsight?.keyword_focus || []).length > 0 && <Card size="small" title="关键词关注" style={{ marginBottom: 12 }}>{aiInsight.keyword_focus.map((k, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {k.keyword}：{k.suggestion}</div>)}</Card>}

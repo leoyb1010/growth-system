@@ -52,9 +52,9 @@ class ErrorBoundary extends React.Component {
             ]}
           >
             <div style={{ textAlign: 'left', maxWidth: 600, margin: '0 auto', background: 'var(--sunk)', padding: 12, borderRadius: 0, borderLeft: '3px solid var(--down)' }}>
-              <div style={{ color: 'var(--up)', fontSize: 13, fontWeight: 500 }}>{errMsg}</div>
+              <div style={{ color: 'var(--up)', fontSize: 14.5, fontWeight: 500 }}>{errMsg}</div>
               {this.state.errorInfo?.componentStack && (
-                <pre style={{ color: 'var(--dim)', fontSize: 11, whiteSpace: 'pre-wrap', marginTop: 4 }}>
+                <pre style={{ color: 'var(--dim)', fontSize: 11.5, whiteSpace: 'pre-wrap', marginTop: 4 }}>
                   {this.state.errorInfo.componentStack.slice(0, 500)}
                 </pre>
               )}

@@ -27,11 +27,11 @@ export function PathToTargetPanel({ indicators }) {
         return (
           <div key={ind.name} className="surface-card-secondary" style={{ padding: '12px 16px', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 14, fontWeight: 700 }}>{ind.name}</span>
+              <span style={{ fontSize: 14.5, fontWeight: 700 }}>{ind.name}</span>
               <Tag color="var(--down)">全年缺口 {fmtWan(p.gap)}</Tag>
-              <span style={{ fontSize: 12, color: 'var(--text-2)' }}>目标 {fmtWan(p.year_target)} / 预计 {fmtWan(p.projected_total)}</span>
+              <span style={{ fontSize: 13, color: 'var(--text-2)' }}>目标 {fmtWan(p.year_target)} / 预计 {fmtWan(p.projected_total)}</span>
             </div>
-            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 14.5 }}>
               {p.required_qoq_pct != null && (
                 <div>
                   📈 剩余季度环比需达 <b style={{ color: 'var(--up)' }}>{p.required_qoq_pct}%</b>
@@ -112,31 +112,31 @@ export function AiDiagnosisCard({ factors }) {
         : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击「开始诊断」,AI 将结合预测、告警与达标路径给出行动建议" />
           : (
             <Spin spinning={loading}>
-              <div style={{ fontSize: 13, lineHeight: 1.8, color: 'var(--text-1)', fontWeight: 600 }}>{data.conclusion}</div>
+              <div style={{ fontSize: 14.5, lineHeight: 1.8, color: 'var(--text-1)', fontWeight: 600 }}>{data.conclusion}</div>
               {data.causes?.length > 0 && (
                 <div style={{ marginTop: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>归因</div>
-                  {data.causes.map((c, i) => <div key={i} style={{ fontSize: 12, color: 'var(--text-2)', padding: '2px 0' }}>· {c}</div>)}
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>归因</div>
+                  {data.causes.map((c, i) => <div key={i} style={{ fontSize: 13, color: 'var(--text-2)', padding: '2px 0' }}>· {c}</div>)}
                 </div>
               )}
               {data.actions?.length > 0 && (
                 <div style={{ marginTop: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-2)' }}>行动建议</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-2)' }}>行动建议</span>
                     <Button size="small" icon={<CheckCircleOutlined />} loading={materializing} onClick={materialize}>一键生成行动项</Button>
                   </div>
                   {data.actions.map((a, i) => (
                     <div key={i} style={{ padding: '6px 10px', background: 'var(--bg-muted)', borderRadius: 0, marginBottom: 6 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600 }}>
+                      <div style={{ fontSize: 14.5, fontWeight: 600 }}>
                         <Tag color={a.priority === 'high' ? 'var(--down)' : a.priority === 'medium' ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginRight: 6 }}>{a.priority}</Tag>
                         {a.title}
                       </div>
-                      {a.description && <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 2 }}>{a.description}</div>}
+                      {a.description && <div style={{ fontSize: 13, color: 'var(--text-2)', marginTop: 2 }}>{a.description}</div>}
                     </div>
                   ))}
                 </div>
               )}
-              <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 6 }}>
+              <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 6 }}>
                 来源:{data.generated_by === 'ai' ? 'AI 生成(已结合实时预测数据)' : '规则诊断(AI 暂不可用)'}{data.cached ? ' · 5 分钟缓存' : ''}
               </div>
             </Spin>

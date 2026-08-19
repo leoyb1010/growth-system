@@ -159,23 +159,23 @@ function WeekPage() {
     return (
       <Card key={item.id} className="surface-card hover-lift" style={{ borderLeft: `3px solid ${sc.border}` }} styles={{ body: { padding: 14 } }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1, var(--ink))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
+          <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text-1, var(--ink))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</div>
           <Tag color={sc.tag} style={{ flexShrink: 0, margin: 0 }}>{item.status}</Tag>
         </div>
         {item._reasons?.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
-            {item._reasons.map((r, i) => <Tag key={i} color={r.color} style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>{r.text}</Tag>)}
+            {item._reasons.map((r, i) => <Tag key={i} color={r.color} style={{ margin: 0, fontSize: 11.5, lineHeight: '18px' }}>{r.text}</Tag>)}
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--dim)', marginBottom: 6 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--dim)', marginBottom: 6 }}>
           <span>{item.owner_name || '-'}{item.Department?.name ? ` · ${item.Department.name}` : ''}</span>
         </div>
         <Progress percent={item.progress_pct} strokeColor={getProgressColor(item.progress_pct)} trailColor="var(--sunk)" size="small" style={{ marginBottom: 6 }} />
         {item.weekly_progress && (
-          <div style={{ fontSize: 12, color: 'var(--dim)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginBottom: 6 }}>{item.weekly_progress}</div>
+          <div style={{ fontSize: 13, color: 'var(--dim)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', marginBottom: 6 }}>{item.weekly_progress}</div>
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid var(--sunk)' }}>
-          <span className="subtle-text" style={{ fontSize: 11 }}>{item.updated_at ? `更新于 ${dayjs(item.updated_at).fromNow()}` : '尚未更新'}</span>
+          <span className="subtle-text" style={{ fontSize: 11.5 }}>{item.updated_at ? `更新于 ${dayjs(item.updated_at).fromNow()}` : '尚未更新'}</span>
           {isDeptManager && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
         </div>
       </Card>
@@ -287,7 +287,7 @@ function WeekPage() {
           items={[
             {
               key: 'steady',
-              label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 12, marginLeft: 6 }}>{steady.length}</span></span>,
+              label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 13, marginLeft: 6 }}>{steady.length}</span></span>,
               children: steady.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无" /> : sectionGrid(steady),
             },
           ]}
@@ -311,17 +311,17 @@ function WeekPage() {
             <div style={{ marginBottom: 16 }}>
               <Progress percent={quickEditItem.progress_pct} strokeColor={getProgressColor(quickEditItem.progress_pct)} />
             </div>
-            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 13 }}>今日进展</div>
+            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 14.5 }}>今日进展</div>
             <Input.TextArea rows={4} value={quickProgress} onChange={(e) => setQuickProgress(e.target.value)} placeholder="输入今日进展（追加模式，不会覆盖已有内容）..." />
             <div style={{ marginTop: 16, background: 'var(--sunk)', borderRadius: 0, padding: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Checkbox checked={quickSyncMonthly} onChange={(e) => setQuickSyncMonthly(e.target.checked)} />
-                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
+                <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
                 <Tooltip title="开启后，本次进展将追加到该项目关联的月度任务「实际完成情况」中"><QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Checkbox checked={quickSyncAchievement} onChange={(e) => setQuickSyncAchievement(e.target.checked)} />
-                <span style={{ fontSize: 13, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
+                <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
                 <Tooltip title="开启后，本次进展将追加到该项目关联的季度成果「成果描述」中"><QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
               </div>
             </div>

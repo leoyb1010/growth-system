@@ -99,28 +99,28 @@ function TodayPage() {
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">今日到期</div>
             <div className="metric-value" style={{ color: todayDueProjects.length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayDueProjects.length}</div>
-            <div className="subtle-text" style={{ fontSize: 11 }}>{todayDueProjects.length > 0 ? '需关注' : '无到期'}</div>
+            <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayDueProjects.length > 0 ? '需关注' : '无到期'}</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">风险项目</div>
             <div className="metric-value" style={{ color: projects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{projects.filter(p => p.is_risk).length}</div>
-            <div className="subtle-text" style={{ fontSize: 11 }}>{projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
+            <div className="subtle-text" style={{ fontSize: 11.5 }}>{projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">待更新</div>
             <div className="metric-value" style={{ color: staleProjects.length > 0 ? 'var(--downSoft)' : 'var(--dim)' }}>{staleProjects.length}</div>
-            <div className="subtle-text" style={{ fontSize: 11 }}>超3天未更新</div>
+            <div className="subtle-text" style={{ fontSize: 11.5 }}>超3天未更新</div>
           </Card>
         </Col>
         <Col xs={12} sm={6}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
             <div className="metric-label">数据变更</div>
             <div className="metric-value" style={{ color: updatedTodayIds.size ? 'var(--up)' : 'var(--dim)' }}>{updatedTodayIds.size}</div>
-            <div className="subtle-text" style={{ fontSize: 11 }}>个项目今日已更新</div>
+            <div className="subtle-text" style={{ fontSize: 11.5 }}>个项目今日已更新</div>
           </Card>
         </Col>
       </Row>
@@ -212,7 +212,7 @@ function TodayPage() {
             <div style={{ marginBottom: 16 }}>
               <Progress percent={quickEditItem.progress_pct} strokeColor={getProgressColor(quickEditItem.progress_pct)} />
             </div>
-            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 13 }}>本周进展 <span className="subtle-text" style={{ fontWeight: 400, fontSize: 11 }}>（在项目推进页统一维护）</span></div>
+            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 14.5 }}>本周进展 <span className="subtle-text" style={{ fontWeight: 400, fontSize: 11.5 }}>（在项目推进页统一维护）</span></div>
             <Input.TextArea
               rows={4}
               value={quickProgress}

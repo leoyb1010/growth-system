@@ -23,7 +23,7 @@ function StepProgress({ steps = [], current = 0, style }) {
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
         {steps.map((label, i) => (
-          <span key={label} style={{ fontSize: 11, color: i === current ? 'var(--color-primary)' : i < current ? 'var(--color-success)' : 'var(--text-3)', fontWeight: i === current ? 700 : 400 }}>
+          <span key={label} style={{ fontSize: 11.5, color: i === current ? 'var(--color-primary)' : i < current ? 'var(--color-success)' : 'var(--text-3)', fontWeight: i === current ? 700 : 400 }}>
             {label}
           </span>
         ))}

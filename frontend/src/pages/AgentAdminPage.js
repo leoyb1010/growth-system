@@ -66,7 +66,7 @@ function PayloadSummary({ value }) {
   if (!items.length) return '-';
   // 压成一行、长值截断：以前竖排 5 项把每行撑到 140px，20 行日志要滚三屏
   const line = items.map(([k, v]) => `${k}：${String(v).length > 24 ? String(v).slice(0, 24) + '…' : v}`).join(' · ');
-  return <span title={items.map(([k, v]) => `${k}：${v}`).join('\n')} style={{ fontSize: 12, color: 'var(--dim)' }}>{line}</span>;
+  return <span title={items.map(([k, v]) => `${k}：${v}`).join('\n')} style={{ fontSize: 13, color: 'var(--dim)' }}>{line}</span>;
 }
 
 function AgentAdminPage() {

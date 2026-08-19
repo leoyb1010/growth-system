@@ -87,13 +87,13 @@ function LoginPage() {
                     width: 34, height: 34,
                     background: 'var(--panel)', border: '1px solid var(--line)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: 'var(--up)', fontSize: 15, flexShrink: 0,
+                    color: 'var(--up)', fontSize: 14.5, flexShrink: 0,
                   }}>
                     {item.icon}
                   </div>
                   <div>
-                    <div style={{ color: 'var(--ink)', fontSize: 14, fontWeight: 600 }}>{item.label}</div>
-                    <div style={{ color: 'var(--faint)', fontSize: 12, marginTop: 2 }}>{item.desc}</div>
+                    <div style={{ color: 'var(--ink)', fontSize: 14.5, fontWeight: 600 }}>{item.label}</div>
+                    <div style={{ color: 'var(--faint)', fontSize: 13, marginTop: 2 }}>{item.desc}</div>
                   </div>
                 </div>
               ))}
@@ -119,7 +119,7 @@ function LoginPage() {
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--ink)' }}>
               增长业务管理系统
             </h1>
-            <p style={{ color: 'var(--dim)', fontSize: 13, marginTop: 8 }}>
+            <p style={{ color: 'var(--dim)', fontSize: 14.5, marginTop: 8 }}>
               为经营管理而生的数据工作台
             </p>
           </div>
@@ -127,10 +127,10 @@ function LoginPage() {
 
         {!isMobile && (
           <div style={{ marginBottom: 40 }}>
-            <h2 style={{ margin: 0, fontSize: 26, fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em' }}>
+            <h2 style={{ margin: 0, fontSize: 30, fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em' }}>
               欢迎回来
             </h2>
-            <p style={{ color: 'var(--dim)', marginTop: 8, fontSize: 14 }}>
+            <p style={{ color: 'var(--dim)', marginTop: 8, fontSize: 14.5 }}>
               登录以访问增长业务管理系统
             </p>
           </div>
@@ -145,7 +145,7 @@ function LoginPage() {
           </Form.Item>
           <Form.Item style={{ marginTop: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large"
-              style={{ height: 48, fontSize: 16, fontWeight: 600, borderRadius: 0, boxShadow: 'none',
+              style={{ height: 48, fontSize: 17, fontWeight: 600, borderRadius: 0, boxShadow: 'none',
  }}>
               登录
             </Button>

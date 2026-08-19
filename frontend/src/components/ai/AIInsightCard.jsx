@@ -26,10 +26,10 @@ export default function AIInsightCard({ card, onAction }) {
       marginBottom: 8,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-        {card.icon && <span style={{ fontSize: 16 }}>{card.icon}</span>}
-        <span style={{ fontWeight: 600, fontSize: 14, flex: 1 }}>{card.title}</span>
+        {card.icon && <span style={{ fontSize: 17 }}>{card.icon}</span>}
+        <span style={{ fontWeight: 600, fontSize: 14.5, flex: 1 }}>{card.title}</span>
         {card.tags?.slice(0, 3).map((tag, i) => (
-          <Tag key={i} color={style.tag} style={{ fontSize: 11, margin: 0 }}>{tag}</Tag>
+          <Tag key={i} color={style.tag} style={{ fontSize: 11.5, margin: 0 }}>{tag}</Tag>
         ))}
       </div>
       {card.description && (
@@ -45,7 +45,7 @@ export default function AIInsightCard({ card, onAction }) {
               size="small"
               type={action.type === 'primary' ? 'primary' : 'default'}
               onClick={() => onAction?.(action)}
-              style={{ fontSize: 12 }}
+              style={{ fontSize: 13 }}
             >
               {action.label}
             </Button>

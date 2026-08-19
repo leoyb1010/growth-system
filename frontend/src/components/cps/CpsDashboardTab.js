@@ -174,7 +174,7 @@ function CpsDashboardTab({ channelId }) {
       legend: { bottom: 0, data: ['实际收入（万元）', '新签（笔）', '续费（笔）', '退款（笔·不含售后）'], textStyle: { color: 'var(--dim)' } },
       color: [COLORS.primary, COLORS.primary, COLORS.soft, COLORS.error],
       grid: { left: 58, right: 58, top: 36, bottom: 50 },
-      xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11, color: COLORS.muted, rotate: dates.length > 15 ? 30 : 0 } },
+      xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11.5, color: COLORS.muted, rotate: dates.length > 15 ? 30 : 0 } },
       yAxis: [
         {
           type: 'value',
@@ -233,7 +233,7 @@ function CpsDashboardTab({ channelId }) {
         <Button size="small" icon={<RobotOutlined />} loading={aiLoading} onClick={openAiInsight}>AI 经营分析</Button>
       </div>
 
-      <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 13 }}>
+      <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 14.5 }}>
         <Tag>{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
         共 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}
       </div>
@@ -315,7 +315,7 @@ function CpsDashboardTab({ channelId }) {
       </Row>
 
       <Modal title="CPS AI 经营分析" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)}>关闭</Button>} width={760}>
-        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
+        <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
         {aiInsight?.performance && <p style={{ color: 'var(--text-2)' }}>{aiInsight.performance}</p>}
         {aiInsight?.summary && <p style={{ color: 'var(--text-2)' }}>{aiInsight.summary}</p>}
         {(aiInsight?.diagnosis || []).length > 0 && <Card size="small" title="诊断依据" style={{ marginBottom: 12 }}>{aiInsight.diagnosis.map((d, idx) => <div key={idx} style={{ marginBottom: 8 }}>- <b>{d.topic}</b>：{d.finding}（{d.evidence}）{d.impact ? ` → ${d.impact}` : ''}</div>)}</Card>}

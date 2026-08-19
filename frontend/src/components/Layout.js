@@ -6,6 +6,7 @@ import BrandMark from './ui/BrandMark';
 import {
   DashboardOutlined,
   BellOutlined,
+  RobotOutlined,
   BarChartOutlined,
   ProjectOutlined,
   CalendarOutlined,
@@ -34,7 +35,6 @@ import Clock from './ui/Clock';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
-import AIFloatingButton from './ai/AIFloatingButton';
 import AIAssistantDrawer from './ai/AIAssistantDrawer';
 import NotificationCenter from './NotificationCenter';
 import useAIAssistant from '../hooks/useAIAssistant';
@@ -434,7 +434,19 @@ function AppLayout() {
             <button type="button" className="topbar-btn" aria-label="全局搜索"
               onClick={() => setSearchVisible(true)}><SearchOutlined /></button>
           </Tooltip>
-          <NotificationCenter />
+          <NotificationCenter attention={[
+            { key: 'risk', label: '风险项目', count: badgeOf('risk') || 0, tone: 'down', hint: '需要本周处置', onGo: () => navigate('/projects') },
+            { key: 'alerts', label: '预测告警', count: badgeOf('alerts') || 0, tone: 'down', hint: '全年缺口 / 概率变化', onGo: () => navigate('/forecast') },
+            { key: 'stale', label: '超 3 天未更新', count: badgeOf('stale') || 0, tone: 'downSoft', hint: '进度已断更', onGo: () => navigate('/today') },
+          ]} />
+          {/* AI 副驾驶：顶栏胶囊，点击在按钮处弹出（PanelModal），不再是右下角悬浮球 */}
+          {!isMobile && (
+            <button type="button" className="topbar-ai" onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
+              <RobotOutlined />
+              <span>AI 副驾驶</span>
+              {aiAssistant.badgeData?.totalBadge > 0 && <i className="topbar-ai-dot" aria-label="有新建议" />}
+            </button>
+          )}
           <Tooltip title={mode === 'dark' ? '切换到浅色' : '切换到深色'}>
             <button type="button" className="topbar-btn" aria-label="切换主题" onClick={toggle}>
               {mode === 'dark' ? <SunGlyph /> : <MoonGlyph />}
@@ -476,7 +488,7 @@ function AppLayout() {
                       >
                         <span className="navitem-icon">{it.icon}</span>
                         <span className="navitem-label">{it.label}</span>
-                        {n ? <span className={`navitem-badge navitem-badge-${it.badge}`}>{n}</span> : null}
+                        {n ? <span className={`navitem-dot navitem-dot-${it.badge}`} title={`${n} 项待处理，详见顶栏关注中心`} /> : null}
                       </button>
                     );
                   })}
@@ -517,7 +529,7 @@ function AppLayout() {
                           onClick={() => { navigate(it.key); setMobileMenuOpen(false); }}>
                           <span className="navitem-icon">{it.icon}</span>
                           <span className="navitem-label">{it.label}</span>
-                          {n ? <span className={`navitem-badge navitem-badge-${it.badge}`}>{n}</span> : null}
+                          {n ? <span className={`navitem-dot navitem-dot-${it.badge}`} title={`${n} 项待处理，详见顶栏关注中心`} /> : null}
                         </button>
                       );
                     })}
@@ -583,8 +595,8 @@ function AppLayout() {
                   }
                   description={
                     <div>
-                      <div style={{ color: 'var(--dim)', fontSize: 13 }}>{item.subtitle}</div>
-                      <div style={{ color: 'var(--faint)', fontSize: 12, marginTop: 2 }}>{item.meta}</div>
+                      <div style={{ color: 'var(--dim)', fontSize: 14.5 }}>{item.subtitle}</div>
+                      <div style={{ color: 'var(--faint)', fontSize: 13, marginTop: 2 }}>{item.meta}</div>
                     </div>
                   }
                 />
@@ -636,12 +648,7 @@ function AppLayout() {
         </Form>
       </Modal>
 
-      {/* ===== AI 助手 ===== */}
-      <AIFloatingButton
-        badgeData={aiAssistant.badgeData}
-        onClick={() => aiAssistant.openDrawer('free_ask')}
-        compact={isMobile && location.pathname.startsWith('/weekly-reports')}
-      />
+      {/* ===== AI 助手：入口已移到顶栏胶囊，此处只保留弹层 ===== */}
       <AIAssistantDrawer
         open={aiAssistant.open}
         onClose={aiAssistant.closeDrawer}
@@ -687,9 +694,9 @@ function AppLayout() {
             borderBottom: idx < changelogData.releases.length - 1 ? '1px solid var(--line)' : 'none'
           }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>v{release.version}</span>
-              <span style={{ fontSize: 12, color: 'var(--faint)' }}>{release.date}</span>
-              <span style={{ fontSize: 13, color: 'var(--dim)', marginLeft: 4 }}>{release.title}</span>
+              <span style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)' }}>v{release.version}</span>
+              <span style={{ fontSize: 13, color: 'var(--faint)' }}>{release.date}</span>
+              <span style={{ fontSize: 14.5, color: 'var(--dim)', marginLeft: 4 }}>{release.title}</span>
             </div>
             <div style={{ paddingLeft: 4 }}>
               {release.changes?.map((change, cidx) => {
@@ -702,10 +709,10 @@ function AppLayout() {
                 const cfg = typeConfig[change.type] || typeConfig.improve;
                 return (
                   <div key={cidx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-                    <Tag color={cfg.color} style={{ margin: 0, minWidth: 40, textAlign: 'center', fontSize: 11, lineHeight: '18px' }}>
+                    <Tag color={cfg.color} style={{ margin: 0, minWidth: 40, textAlign: 'center', fontSize: 11.5, lineHeight: '18px' }}>
                       {cfg.label}
                     </Tag>
-                    <span style={{ fontSize: 13, color: 'var(--ink)', flex: 1 }}>
+                    <span style={{ fontSize: 14.5, color: 'var(--ink)', flex: 1 }}>
                       <span style={{ color: 'var(--faint)', marginRight: 4 }}>[{change.module}]</span>
                       {change.desc}
                     </span>
@@ -732,7 +739,7 @@ function AppLayout() {
         maskClosable={false}
         width={480}
       >
-        <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 1.8, marginBottom: 12 }}>
+        <div style={{ fontSize: 14.5, color: 'var(--dim)', lineHeight: 1.8, marginBottom: 12 }}>
           录入你的<b>公司邮箱(即 POPO 账号)</b>后,系统会在每个工作日 9:40 把<b>你负责的工作提醒</b>
           (风险项目/进度断更/行动项临期/业务预警)推送到你的 POPO 和邮箱,重要告警实时推送。只需录入一次。
         </div>
@@ -744,7 +751,7 @@ function AppLayout() {
             <Input placeholder="name@corp.netease.com" autoFocus />
           </Form.Item>
         </Form>
-        <div style={{ fontSize: 12, color: 'var(--faint)' }}>
+        <div style={{ fontSize: 13, color: 'var(--faint)' }}>
           💡 要收到 POPO 私聊,请先在 POPO 里搜索并添加本系统机器人;未添加也不影响邮件与站内通知。
           保存后可在顶栏铃铛 → ⚙️ 通知偏好中随时调整通道开关。
         </div>
@@ -761,12 +768,12 @@ function AppLayout() {
         ]}
         width={560}
       >
-        <div style={{ fontSize: 12, color: 'var(--faint)', marginBottom: 12 }}>仅展示与你相关的待关注项 · 每日首次打开提醒一次</div>
+        <div style={{ fontSize: 13, color: 'var(--faint)', marginBottom: 12 }}>仅展示与你相关的待关注项 · 每日首次打开提醒一次</div>
         {(reminderData?.groups || []).map((g) => {
           const color = { risk: 'var(--down)', stale: 'var(--downSoft)', action_due: 'var(--downSoft)', cps_alert: 'var(--down)' }[g.type] || 'var(--dim)';
           return (
             <div key={g.type} style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--ink)' }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6, color: 'var(--ink)' }}>
                 <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: color, marginRight: 8 }} />
                 {g.title} <span style={{ color: 'var(--faint)', fontWeight: 400 }}>{g.count}</span>
               </div>
@@ -774,15 +781,15 @@ function AppLayout() {
                 {g.items.slice(0, 6).map((it) => (
                   <div key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
                     style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)' }}>
-                    <span style={{ fontSize: 13, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
+                    <span style={{ fontSize: 14.5, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
                     {g.type === 'stale' && <Tag color="var(--downSoft)" style={{ margin: 0 }}>{it.days} 天未更新</Tag>}
                     {g.type === 'action_due' && <Tag color={it.overdue ? 'var(--down)' : 'var(--downSoft)'} style={{ margin: 0 }}>{it.overdue ? '已逾期' : '临期'}</Tag>}
                     {g.type === 'cps_alert' && <Tag color="var(--down)" style={{ margin: 0 }}>{it.level}</Tag>}
                     {g.type === 'risk' && <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag>}
-                    {it.dept && <span style={{ fontSize: 11, color: 'var(--faint)' }}>{it.dept}</span>}
+                    {it.dept && <span style={{ fontSize: 11.5, color: 'var(--faint)' }}>{it.dept}</span>}
                   </div>
                 ))}
-                {g.count > 6 && <div style={{ fontSize: 11, color: 'var(--faint)', paddingLeft: 10 }}>等 {g.count} 项…</div>}
+                {g.count > 6 && <div style={{ fontSize: 11.5, color: 'var(--faint)', paddingLeft: 10 }}>等 {g.count} 项…</div>}
               </div>
             </div>
           );

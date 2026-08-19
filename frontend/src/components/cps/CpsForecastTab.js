@@ -48,7 +48,7 @@ const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
 
 function ConfidenceBadge({ level }) {
   const c = CONFIDENCE[level] || CONFIDENCE.low;
-  return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: c.bg, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
+  return <span style={{ fontSize: 11.5, fontWeight: 600, color: c.color, background: c.bg, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
 }
 
 function ForecastCard({ h, scenarioActive }) {
@@ -58,26 +58,26 @@ function ForecastCard({ h, scenarioActive }) {
     <div className="surface-card-secondary" style={{ padding: 18, height: '100%', position: 'relative', overflow: 'hidden' }}>
       <div style={{ position: 'absolute', top: 0, right: 0, width: 56, height: 4, background: COLORS.primary }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-1)' }}>{h.label}</span>
+        <span style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--text-1)' }}>{h.label}</span>
         <ConfidenceBadge level={h.confidence} />
       </div>
-      <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 26, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.baseline.p50)}</div>
-      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>中性区间 ¥{fmtMoney(h.baseline.p25)} ~ ¥{fmtMoney(h.baseline.p75)}</div>
-      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 6 }}>
+      <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.baseline.p50)}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>中性区间 ¥{fmtMoney(h.baseline.p25)} ~ ¥{fmtMoney(h.baseline.p75)}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 6 }}>
         已落袋 ¥{fmtMoney(h.actual_to_date)} · 待预测 {h.projected_days} 天
       </div>
       {scenarioActive && (
         <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border-soft)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <span style={{ fontSize: 12, color: 'var(--text-2)' }}>情景预测</span>
-            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.scenario.p50)}</span>
+            <span style={{ fontSize: 13, color: 'var(--text-2)' }}>情景预测</span>
+            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.scenario.p50)}</span>
           </div>
-          <div style={{ marginTop: 4, textAlign: 'right', fontSize: 13, fontWeight: 700, color: deltaColor }}>
+          <div style={{ marginTop: 4, textAlign: 'right', fontSize: 14.5, fontWeight: 700, color: deltaColor }}>
             {deltaNeg ? '▼' : (h.delta.amount > 0 ? '▲' : '')} ¥{fmtMoney(Math.abs(h.delta.amount))}（{fmtPct(h.delta.pct)}）
           </div>
         </div>
       )}
-      <div style={{ marginTop: 10, fontSize: 10, color: 'var(--text-3)', display: 'flex', justifyContent: 'space-between' }}>
+      <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)', display: 'flex', justifyContent: 'space-between' }}>
         <span>续费地板 ¥{fmtMoney(h.breakdown.renewal_floor)}</span>
         <span>新签 ¥{fmtMoney(scenarioActive ? h.breakdown.newsign_scenario : h.breakdown.newsign_baseline)}</span>
       </div>
@@ -170,7 +170,7 @@ function CpsForecastTab({ channelId }) {
         areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'var(--upWash)' }, { offset: 1, color: 'var(--upWash)' }]) },
         markLine: {
           symbol: 'none', silent: true,
-          data: [{ xAxis: dates[lastActualIdx], label: { formatter: '今天', color: COLORS.muted, fontSize: 10 }, lineStyle: { type: 'dashed', color: COLORS.muted } }],
+          data: [{ xAxis: dates[lastActualIdx], label: { formatter: '今天', color: COLORS.muted, fontSize: 11.5 }, lineStyle: { type: 'dashed', color: COLORS.muted } }],
         },
       },
       { name: '基准预测', type: 'line', smooth: true, symbol: 'none', data: series.map(s => s.baseline), connectNulls: true, lineStyle: { width: 2, color: COLORS.success, type: 'dashed' } },
@@ -182,7 +182,7 @@ function CpsForecastTab({ channelId }) {
       tooltip: { trigger: 'axis', valueFormatter: v => (v == null ? '—' : `¥${fmtMoney(v)}`) },
       legend: { bottom: 0, data: seriesArr.map(s => s.name) },
       grid: { left: 56, right: 24, top: 16, bottom: 44 },
-      xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 10, color: COLORS.muted, rotate: dates.length > 18 ? 35 : 0 } },
+      xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11.5, color: COLORS.muted, rotate: dates.length > 18 ? 35 : 0 } },
       yAxis: { type: 'value', name: '周实收(万)', axisLabel: { color: COLORS.muted, formatter: v => (v / 10000).toFixed(0) }, splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } } },
       series: seriesArr,
     };
@@ -218,12 +218,12 @@ function CpsForecastTab({ channelId }) {
               </Tooltip></Space>}>
             <Row gutter={[20, 12]} align="middle">
               <Col xs={24} md={10}>
-                <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.success : factor > 100 ? COLORS.error : 'var(--text-1)' }}>{factor}%</b></div>
+                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.success : factor > 100 ? COLORS.error : 'var(--text-1)' }}>{factor}%</b></div>
                 <Segmented size="small" options={FACTOR_PRESETS} value={factor} onChange={setFactor} style={{ marginBottom: 8 }} />
                 <Slider min={0} max={300} step={10} value={factor} onChange={setFactor} marks={{ 0: '0', 100: '维持', 200: '2x', 300: '3x' }} />
               </Col>
               <Col xs={24} md={7}>
-                <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>
+                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>
                   <Switch size="small" checked={recover} onChange={setRecover} /> <span style={{ marginLeft: 6 }}>设定恢复</span>
                 </div>
                 <Space>
@@ -231,7 +231,7 @@ function CpsForecastTab({ channelId }) {
                 </Space>
               </Col>
               <Col xs={24} md={7}>
-                <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>续费月衰减：<b>{decay}%/月</b>
+                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>续费月衰减：<b>{decay}%/月</b>
                   <Tooltip title="情景假设：从生效日起，(目标)产品线的续费按此比例逐月线性流失，可蚀到 0。用于模拟停止获客后续包用户的自然跑掉。独立于新签强度——只拉这个也会生效。注意：这是'月侵蚀速率'不是'总额打折'——X% 表示每过一个月续费再多掉 X 个百分点(累计)，且只蚀续费、不动新签与已落袋；因此越靠未来的周期(下季度/本年度)影响越大，几乎全是已发生的近周期几乎不受影响。要让全年大致少 10%，约设 7~8%/月即可。">
                     <InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 4 }} />
                   </Tooltip>
@@ -241,7 +241,7 @@ function CpsForecastTab({ channelId }) {
             </Row>
             <Row style={{ marginTop: 4 }}>
               <Col span={24}>
-                <div style={{ fontSize: 12, color: 'var(--text-2)', marginBottom: 6 }}>情景作用范围
+                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>情景作用范围
                   <Tooltip title="默认作用于全部产品线。选定某条/某几条产品线后，上面的新签强度与续费衰减只作用于这些线，其余产品线维持基准——用于'停某条产品线'的测算。">
                     <InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 4 }} />
                   </Tooltip>
@@ -257,7 +257,7 @@ function CpsForecastTab({ channelId }) {
           </Card>
 
           {/* 模型口径 */}
-          <div style={{ marginBottom: 14, fontSize: 12, color: 'var(--text-2)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ marginBottom: 14, fontSize: 13, color: 'var(--text-2)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <Tag>锚点 {data?.as_of}</Tag>
             <span>连续数据 {data?.data_days} 天</span>
             <span>· 续费日均 ¥{fmtMoney(model.renewal_daily)}</span>
@@ -272,7 +272,7 @@ function CpsForecastTab({ channelId }) {
             <Card size="small" style={{ marginBottom: 16 }} styles={{ body: breakdownOpen ? undefined : { padding: 0 } }}
               title={(
                 <div onClick={() => setBreakdownOpen(o => !o)} style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {breakdownOpen ? <DownOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} /> : <RightOutlined style={{ fontSize: 12, color: 'var(--text-3)' }} />}
+                  {breakdownOpen ? <DownOutlined style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <RightOutlined style={{ fontSize: 13, color: 'var(--text-3)' }} />}
                   <span>产品线拆分</span>
                   <Tag style={{ margin: 0 }}>{data.product_breakdown.length} 条</Tag>
                   {targetProducts.length > 0 && <Tag style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
@@ -288,8 +288,8 @@ function CpsForecastTab({ channelId }) {
                       return (
                         <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 0, border: '1px solid var(--border-soft)', background: isTarget ? 'var(--upWash)' : 'var(--bg-muted)' }}>
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)' }}>日均 ¥{fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>日均 ¥{fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
                           </div>
                           <Button size="small" danger={!isTarget} type={isTarget ? 'primary' : 'default'}
                             onClick={() => {
@@ -324,14 +324,14 @@ function CpsForecastTab({ channelId }) {
               <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 300 }} notMerge />
             </Card>
           )}
-          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
             * 预测为统计模型(续费地板+新签弹性+阻尼趋势)推演，越长周期不确定性越大；本年度等长周期请按"情景参考"看待。
           </div>
         </>
       )}
 
       <Modal title="AI 预测解读" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)}>关闭</Button>} width={760}>
-        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>{aiInsight?.headline || '暂无结论'}</div>
+        <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>{aiInsight?.headline || '暂无结论'}</div>
         {aiInsight?.confidence_note && <p style={{ color: 'var(--text-2)' }}>{aiInsight.confidence_note}</p>}
         {(aiInsight?.drivers || []).length > 0 && <Card size="small" title="关键因子" style={{ marginBottom: 12 }}>{aiInsight.drivers.map((d, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{d.factor}</b>：{d.reading}（{d.evidence}）</div>)}</Card>}
         {(aiInsight?.horizon_reads || []).length > 0 && <Card size="small" title="分周期解读" style={{ marginBottom: 12 }}>{aiInsight.horizon_reads.map((h, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{h.horizon}</b>（{h.confidence}）：{h.read}</div>)}</Card>}

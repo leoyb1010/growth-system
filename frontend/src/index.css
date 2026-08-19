@@ -33,6 +33,24 @@
   --hover: #EBECEE;
   --sel: #E7E9EB;
 
+  /* --- 令牌 v2（2026-08-19 视觉升级一期）------------------------------------
+     ① 表面四层：L0 画布(--bg) / L1 表面(--surface1，只用色阶) / L2 抬升(--panel + --shadow-raise) /
+        L3 浮层(玻璃：--glass-bg + --glass-blur)。深度是稀缺资源：同屏 L3 ≤ 1、L2 ≤ 3。
+     ② 语义色 5 档：图形取 300–900，标签底取 100，文字取 700。红=达成/增长，绿=落后/风险，不变。
+     ③ 圆角：数据面保持 0（识别度），交互控件 2px（用户拍板）。
+     ④ 字号 6 级：30 / 22 / 17 / 14.5 / 13 / 11.5。11.5 只给单位、时间、ID、图例。 */
+  --surface1: #F8F9FA;
+  --shadow-raise: 0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06);
+  --shadow-float: 0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14);
+  --glass-bg: rgba(255,255,255,.86);
+  --glass-blur: 14px;
+  --r-ctl: 2px;          /* 按钮 / 输入 / 胶囊 / 标签 */
+  --r-data: 0px;         /* 卡片 / 表格 / 图表 */
+  --up-900: #7A1A10; --up-700: #B32619; --up-500: #D2695A; --up-300: #E8A79D; --up-100: #F6E1DD;
+  --down-900: #0F4A30; --down-700: #1B6F49; --down-500: #4E9E76; --down-300: #9CCDB5; --down-100: #DDEEE5;
+  --fs-1: 30px; --fs-2: 22px; --fs-3: 17px; --fs-4: 14.5px; --fs-5: 13px; --fs-6: 11.5px;
+  --lh-tight: 1.1; --lh-title: 1.3; --lh-body: 1.6;
+
   /* --- 动效预算（2026-08 §动效统一） ---------------------------------------
      经营系统不是营销页：动效只做两件事 —— 确认「我点的是这一行」，
      以及让图形的量级被看见（条从 0 长到实际值）。不做入场瀑布、不做位移弹跳。
@@ -85,10 +103,10 @@
   --shadow-inline: none;
 
   /* 圆角：全站零圆角（矩形），保留变量名以免旧代码报错 */
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
+  --radius-sm: var(--r-ctl);
+  --radius-md: var(--r-ctl);
+  --radius-lg: var(--r-data);
+  --radius-xl: var(--r-data);
   --radius-full: 9999px;
   --radius-card: var(--radius-xl);
   --radius-control: var(--radius-md);
@@ -158,7 +176,7 @@ body {
   background: var(--app-bg);
   color: var(--text-1);
   font-family: var(--font-text);
-  font-size: 15px;
+  font-size: var(--fs-4);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -243,7 +261,7 @@ video {
 
 .page-title {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--text-1);
   letter-spacing: -0.02em;
@@ -251,7 +269,7 @@ video {
 
 .page-subtitle {
   margin-top: 6px;
-  font-size: 14px;
+  font-size: 14.5px;
   color: var(--text-2);
 }
 
@@ -300,7 +318,7 @@ video {
 }
 
 .metric-label {
-  font-size: 13px;
+  font-size: 14.5px;
   color: var(--text-2);
 }
 
@@ -632,7 +650,7 @@ video {
 .step-node {
   width: 22px; height: 22px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 700;
+  font-size: 11.5px; font-weight: 700;
   background: var(--bg-subtle); color: var(--text-3);
   border: 2px solid var(--border-soft);
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
@@ -754,19 +772,19 @@ video {
 }
 
 .kpi-value {
-  font-size: 36px;
+  font-size: 30px;
   font-weight: 700;
   color: var(--color-primary);
   margin: 8px 0;
 }
 
 .kpi-label {
-  font-size: 14px;
+  font-size: 14.5px;
   color: var(--text-2);
 }
 
 .kpi-change {
-  font-size: 14px;
+  font-size: 14.5px;
   margin-top: 4px;
 }
 
@@ -789,7 +807,7 @@ video {
 
 .weekly-report h1 {
   text-align: center;
-  font-size: 28px;
+  font-size: 30px;
   margin-bottom: 8px;
 }
 
@@ -804,7 +822,7 @@ video {
 }
 
 .weekly-report .section-title {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
   border-left: 4px solid var(--color-primary);
   padding-left: 12px;
@@ -814,7 +832,7 @@ video {
 .weekly-report table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 14.5px;
 }
 
 .weekly-report th,
@@ -839,13 +857,13 @@ video {
   color: #fff;
   padding: 2px 8px;
   border-radius: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .weekly-report .footer {
   text-align: center;
   color: var(--faint);
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 40px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
@@ -899,7 +917,7 @@ video {
 
 .weekly-mobile-title {
   color: var(--ink);
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 700;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -919,7 +937,7 @@ video {
   gap: 8px;
   margin: 8px 0 10px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .weekly-mobile-field {
@@ -930,20 +948,20 @@ video {
 .weekly-mobile-label {
   margin-bottom: 6px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .weekly-mobile-text {
   color: var(--ink);
-  font-size: 13px;
+  font-size: 14.5px;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
 .weekly-mobile-rate {
   color: var(--up);
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -991,12 +1009,12 @@ video {
   }
 
   .weekly-report h1 {
-    font-size: 20px !important;
+    font-size: 22px !important;
     line-height: 1.35;
   }
 
   .weekly-report table {
-    font-size: 12px !important;
+    font-size: 13px !important;
   }
 
   .weekly-report th,
@@ -1009,7 +1027,7 @@ video {
   }
 
   .weekly-report .section-title {
-    font-size: 15px !important;
+    font-size: 14.5px !important;
     line-height: 1.45;
   }
 
@@ -1059,11 +1077,11 @@ video {
   }
 
   .metric-value {
-    font-size: 24px !important;
+    font-size: 22px !important;
   }
 
   .page-title {
-    font-size: 20px !important;
+    font-size: 22px !important;
   }
 
   .ai-fab {

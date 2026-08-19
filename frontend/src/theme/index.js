@@ -38,13 +38,16 @@ function buildTheme(T, { dark = false } = {}) {
 
       fontFamily: FONT_STACK,
       // 零圆角：设计稿的唯一分隔手段是发丝线
-      borderRadius: 0,
+      // 用户拍板：交互控件 2px 圆角，数据面（Card/Table/Modal 大容器）保持 0
+      borderRadius: 2,
       borderRadiusLG: 0,
-      borderRadiusSM: 0,
-      fontSize: 15,
-      fontSizeSM: 13.5,
-      fontSizeLG: 16,
-      controlHeight: 36,
+      borderRadiusSM: 2,
+      borderRadiusXS: 2,
+      fontSize: 14.5,
+      fontSizeSM: 13,
+      fontSizeLG: 17,
+      controlHeight: 34,
+      controlHeightSM: 28,
       lineWidth: 1,
       wireframe: false,
       boxShadow: 'none',
@@ -94,7 +97,7 @@ function buildTheme(T, { dark = false } = {}) {
         colorInfoBg: T.panel, colorInfoBorder: T.line,
         borderRadiusLG: 0,
       },
-      Tag: { defaultBg: T.sunk, defaultColor: T.dim, borderRadiusSM: 0 },
+      Tag: { defaultBg: T.sunk, defaultColor: T.dim, borderRadiusSM: 2 },
     },
   };
 }

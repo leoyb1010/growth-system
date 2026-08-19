@@ -55,16 +55,16 @@ const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : 
 
 function ConfBadge({ level }) {
   const c = CONF[level] || CONF.low;
-  return <span style={{ fontSize: 11, fontWeight: 600, color: c.color, background: `${c.color}1A`, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
+  return <span style={{ fontSize: 11.5, fontWeight: 600, color: c.color, background: `${c.color}1A`, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
 }
 
 function HorizonChip({ h, unit }) {
   return (
     <div className="fc-chip" style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
-      <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
       {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
-      <div key={h.p50} className="value-commit" style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
-      <div style={{ fontSize: 10, color: 'var(--text-3)' }}>{fmt(h.p25)}~{fmt(h.p75)}</div>
+      <div key={h.p50} className="value-commit" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{fmt(h.p25)}~{fmt(h.p75)}</div>
       <div style={{ marginTop: 3 }}><ConfBadge level={h.confidence} /></div>
     </div>
   );
@@ -143,12 +143,12 @@ function IndicatorCard({ ind, index = 0, wow, base }) {
   const behind = att != null && att < (b.time_progress_pct || 0);
   return (
     <Card size="small" className="fc-card" style={{ marginBottom: 12, '--stagger-index': index }} title={
-      <span>{ind.name} <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
+      <span>{ind.name} <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
         {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'var(--down)' : 'var(--up)'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
         <WowTag wow={wow} />
         <ModelBadges ind={ind} />
       </span>
-    } extra={<span style={{ fontSize: 11, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
+    } extra={<span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={10}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -369,7 +369,7 @@ function ForecastPage() {
       <Spin spinning={loading}>
         {!data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" /> : (
           <>
-            <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ marginBottom: 12, fontSize: 13, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag>锚点 {data.as_of}</Tag>
               <span>本季 {data.current_quarter} · 时间进度 {data.quarter_time_progress_pct}%</span>
               <span>· 年度时间进度 {data.year_time_progress_pct}%</span>
@@ -445,7 +445,7 @@ function ForecastPage() {
             )}
 
             {others.length > 0 && (
-              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} base={baseOf(ind.name)} />) }]} />
+              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} base={baseOf(ind.name)} />) }]} />
             )}
 
             {data.cps_linkage && (
@@ -454,8 +454,8 @@ function ForecastPage() {
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
                     <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
-                      <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{h.label}</div>
-                      <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmtYuan(h.p50)}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
+                      <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmtYuan(h.p50)}</div>
                       <ConfBadge level={h.confidence} />
                     </div>
                   ))}
@@ -463,7 +463,7 @@ function ForecastPage() {
               </PanelCard>
             )}
 
-            <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-3)' }}>
+            <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)' }}>
               * KPI 为季度快照口径：本季已过 {data.quarter_time_progress_pct}%，置信较高；越靠后的季度越依赖外推与因素假设，请按"情景参考"看待。达成概率基于预测区间的正态近似，仅供决策参考。
             </div>
           </>

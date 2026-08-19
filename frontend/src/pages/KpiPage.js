@@ -282,13 +282,13 @@ function KpiPage() {
                   <Card className="surface-card" style={{ borderRadius: 0, height: '100%' }} styles={{ body: { padding: 20 } }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                       <div>
-                        <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
-                        <div style={{ fontSize: 12, color: 'var(--dim)' }}>{item.dept}</div>
+                        <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
+                        <div style={{ fontSize: 13, color: 'var(--dim)' }}>{item.dept}</div>
                       </div>
                       <Tag color={totalRate >= tpNum + 5 ? 'var(--up)' : totalRate >= tpNum - 5 ? 'var(--downSoft)' : 'var(--down)'}>{statusLabel} {totalRate}%</Tag>
                     </div>
                     <Progress percent={Math.min(totalRate, 100)} strokeColor={statusColor} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--dim)', marginBottom: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--dim)', marginBottom: 8 }}>
                       <span>全年目标 {Number(item.totalTarget).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                       <span>全年完成 {Number(item.totalActual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                     </div>
@@ -297,8 +297,8 @@ function KpiPage() {
                         const qd = item.quarters[q];
                         return (
                           <div key={q} style={{ textAlign: 'center', background: 'var(--sunk)', borderRadius: 0, padding: '6px 4px' }}>
-                            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: qd ? getCompletionColor(qd.completion_rate) : 'var(--line)' }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
+                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionColor(qd.completion_rate) : 'var(--line)' }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
@@ -374,7 +374,7 @@ function KpiPage() {
                 format={() => `${detailRecord.completion_rate}%`}
                 size={160}
               />
-              <div style={{ marginTop: 12, fontSize: 16, fontWeight: 600, color: getCompletionColor(detailRecord.completion_rate, detailRecord.time_progress) }}>
+              <div style={{ marginTop: 12, fontSize: 17, fontWeight: 600, color: getCompletionColor(detailRecord.completion_rate, detailRecord.time_progress) }}>
                 {detailRecord.progress_label === '超前' ? '✓ 超前于时间进度' : detailRecord.progress_label === '正常' ? '与时间进度持平' : '落后于时间进度'}
               </div>
             </div>
@@ -463,7 +463,7 @@ function KpiPage() {
           <Form.Item name="unit" label="单位" initialValue="万元">
             <Input placeholder="如：万元、个、%" />
           </Form.Item>
-          <div style={{ marginBottom: 12, fontSize: 13, color: 'var(--dim)', fontWeight: 600 }}>各季度目标与完成值</div>
+          <div style={{ marginBottom: 12, fontSize: 14.5, color: 'var(--dim)', fontWeight: 600 }}>各季度目标与完成值</div>
           {['Q1', 'Q2', 'Q3', 'Q4'].map(q => (
             <Row gutter={16} key={q} style={{ marginBottom: 4 }}>
               <Col span={4} style={{ lineHeight: '32px', fontWeight: 600, textAlign: 'center' }}>{q}</Col>

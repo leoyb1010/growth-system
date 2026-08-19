@@ -111,7 +111,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
     >
       <Space direction="vertical" style={{ width: '100%' }} size="middle">
         <div>
-          <div style={{ marginBottom: 6, color: 'var(--dim)', fontSize: 13 }}>选择要配图的位置</div>
+          <div style={{ marginBottom: 6, color: 'var(--dim)', fontSize: 14.5 }}>选择要配图的位置</div>
           <Select
             style={{ width: '100%' }}
             value={scope}
@@ -132,7 +132,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
           <p style={{ margin: 0 }}>
             <PlusOutlined /> 点击或拖拽图片到此处上传
           </p>
-          <p style={{ color: 'var(--faint)', fontSize: 12, margin: '6px 0 0' }}>
+          <p style={{ color: 'var(--faint)', fontSize: 13, margin: '6px 0 0' }}>
             支持 PNG/JPEG/WebP/GIF，自动压缩到合适尺寸，单图 ≤ 5MB
           </p>
         </Upload.Dragger>
@@ -140,7 +140,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
         {uploading && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0' }}>
             <Spin size="small" />
-            <span style={{ fontSize: 12.5, color: 'var(--dim)' }}>上传中…</span>
+            <span style={{ fontSize: 13, color: 'var(--dim)' }}>上传中…</span>
           </div>
         )}
 
@@ -177,7 +177,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                       onBlur={(e) => handleCaption(a, e.target.value)}
                     />
                     <Space size="small" wrap>
-                      <span style={{ fontSize: 12, color: 'var(--faint)' }}>
+                      <span style={{ fontSize: 13, color: 'var(--faint)' }}>
                         {a.width}×{a.height} · {Math.round((a.byte_size || 0) / 1024)}KB
                       </span>
                       <Tag color={a.include_in_export ? 'var(--up)' : 'var(--mute)'} style={{ marginInlineEnd: 0 }}>

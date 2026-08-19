@@ -6,7 +6,7 @@ import ReactMarkdown from 'react-markdown';
  * 统一处理 LLM 返回的 Markdown 内容，替换原有 white-space:pre-wrap 纯文本
  */
 const markdownStyles = {
-  fontSize: 13,
+  fontSize: 14.5,
   lineHeight: 1.7,
   color: 'var(--dim)',
   wordBreak: 'break-word',
@@ -36,13 +36,13 @@ const components = {
   ),
   // 标题（AI 输出中不常用但需兜底）
   h1: ({ children }) => (
-    <h1 style={{ fontSize: 16, fontWeight: 700, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h1>
+    <h1 style={{ fontSize: 17, fontWeight: 700, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h1>
   ),
   h2: ({ children }) => (
-    <h2 style={{ fontSize: 15, fontWeight: 600, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h2>
+    <h2 style={{ fontSize: 14.5, fontWeight: 600, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h2>
   ),
   h3: ({ children }) => (
-    <h3 style={{ fontSize: 14, fontWeight: 600, margin: '6px 0 4px', color: 'var(--ink)' }}>{children}</h3>
+    <h3 style={{ fontSize: 14.5, fontWeight: 600, margin: '6px 0 4px', color: 'var(--ink)' }}>{children}</h3>
   ),
   // 行内代码
   code: ({ inline, children, className }) => {
@@ -52,7 +52,7 @@ const components = {
           background: 'var(--sunk)',
           padding: '1px 4px',
           borderRadius: 0,
-          fontSize: 12,
+          fontSize: 13,
           color: 'var(--up)',
         }}>{children}</code>
       );
@@ -63,7 +63,7 @@ const components = {
         background: 'var(--sunk)',
         padding: '8px 10px',
         borderRadius: 0,
-        fontSize: 12,
+        fontSize: 13,
         overflowX: 'auto',
         margin: '6px 0',
       }}>
@@ -83,7 +83,7 @@ const components = {
       padding: '2px 10px',
       color: 'var(--dim)',
       background: 'var(--upWash)',
-      borderRadius: '0 4px 4px 0',
+      borderRadius: 'var(--r-ctl)',
     }}>{children}</blockquote>
   ),
 };
@@ -105,7 +105,7 @@ export default function AIMarkdownContent({ content, style = {}, compact = false
       <div style={{
         ...markdownStyles,
         whiteSpace: 'pre-wrap',
-        ...(compact ? { fontSize: 13, lineHeight: 1.6 } : {}),
+        ...(compact ? { fontSize: 14.5, lineHeight: 1.6 } : {}),
         ...style,
       }}>
         {content}
@@ -116,7 +116,7 @@ export default function AIMarkdownContent({ content, style = {}, compact = false
   return (
     <div style={{
       ...markdownStyles,
-      ...(compact ? { fontSize: 13, lineHeight: 1.6 } : {}),
+      ...(compact ? { fontSize: 14.5, lineHeight: 1.6 } : {}),
       ...style,
     }}>
       <ReactMarkdown components={components}>{content}</ReactMarkdown>

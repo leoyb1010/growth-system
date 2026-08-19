@@ -94,7 +94,7 @@ function AsoDailyImportTab() {
         </Paragraph>
         <Space wrap>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--dim)', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
+            <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
             <Select placeholder="请选择要导入的产品" allowClear value={selProductId} onChange={setSelProductId} style={{ width: 220 }}>
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
@@ -121,7 +121,7 @@ function AsoDailyImportTab() {
           <li>缺少排名列 — 模板需包含"今日排名"或"当前排名"列</li>
         </ul>
         {delayedResult?.errors?.length > 0 && (
-          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 12 }}>
+          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
             {delayedResult.errors.slice(0, 15).join('\n')}
           </pre>
         )}
@@ -148,7 +148,7 @@ function AsoDailyImportTab() {
           {importResult.errors?.length > 0 && (
             <div style={{ marginBottom: 12, color: 'var(--up)' }}>
               失败 {importResult.errors.length} 行：
-              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 12 }}>
+              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
                 {importResult.errors.join('\n')}
               </pre>
             </div>

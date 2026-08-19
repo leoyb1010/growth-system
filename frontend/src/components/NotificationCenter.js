@@ -6,11 +6,12 @@ import { BellOutlined, SettingOutlined, CheckOutlined, MailOutlined } from '@ant
 import { api } from '../hooks/useAuth';
 
 const TYPE_LABEL = {
-  forecast_alert: { label: '预测告警', color: 'var(--graphite)' },
-  cps_alert: { label: 'CPS', color: 'var(--graphite)' },
-  digest: { label: '周报', color: 'var(--graphite)' },
-  work_reminder: { label: '工作提醒', color: 'var(--graphite)' },
-  system: { label: '系统', color: 'var(--mute)' },
+  // 类型是分类不是好坏：一律默认灰标签（不给 color），黑块退役
+  forecast_alert: { label: '预测告警' },
+  cps_alert: { label: 'CPS' },
+  digest: { label: '周报' },
+  work_reminder: { label: '工作提醒' },
+  system: { label: '系统' },
 };
 // 通知级别：info 中性、warning 次级风险、critical 风险；不能把 critical 配成达成红
 const LEVEL_DOT = { info: 'var(--graphite)', warning: 'var(--downSoft)', critical: 'var(--down)' };
@@ -105,9 +106,11 @@ function PreferenceModal({ open, onClose }) {
 }
 
 /** 头部铃铛 + 未读角标 + 通知抽屉（3 分钟轮询，后台标签页暂停，与 AI 角标同策略） */
-function NotificationCenter() {
+function NotificationCenter({ attention = [] }) {
   const navigate = useNavigate();
   const [unread, setUnread] = useState(0);
+  const attnItems = (attention || []).filter((a) => a && a.count > 0);
+  const attnTotal = unread + attnItems.reduce((n, a) => n + (Number(a.count) || 0), 0);
   const [open, setOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
   const [items, setItems] = useState([]);
@@ -162,10 +165,14 @@ function NotificationCenter() {
 
   return (
     <>
-      <Tooltip title="通知中心">
-        <Badge count={unread} size="small" overflowCount={99}>
-          <Button type="text" icon={<BellOutlined />} onClick={() => setOpen(true)} style={{ fontSize: 16 }} />
-        </Badge>
+      {/* 关注中心：一个数字 = 未读通知 + 待处理（风险/到期/超期，看过即消后的）。
+          以前铃铛 27、侧栏 10+6、副驾驶 2 三处各说各的，用户不知道该看哪个。 */}
+      <Tooltip title="关注中心：未读通知与待处理">
+        <button type="button" className={`topbar-attn ${attnTotal > 0 ? 'topbar-attn-on' : ''}`} onClick={() => setOpen(true)} aria-label="关注中心">
+          <BellOutlined />
+          <span>关注</span>
+          {attnTotal > 0 && <b>{attnTotal > 99 ? '99+' : attnTotal}</b>}
+        </button>
       </Tooltip>
 
       <PanelModal
@@ -180,6 +187,22 @@ function NotificationCenter() {
           </div>
         }
       >
+        {attnItems.length > 0 && (
+          <div className="attn-block">
+            <div className="attn-h">待处理</div>
+            {attnItems.map((a) => (
+              <div className="attn-row" key={a.key} role="button" tabIndex={0}
+                onClick={() => { setOpen(false); a.onGo && a.onGo(); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { setOpen(false); a.onGo && a.onGo(); } }}>
+                <i style={{ background: `var(--${a.tone || 'down'})` }} />
+                <b>{a.count}</b>
+                <span>{a.label}</span>
+                <em>{a.hint || ''}</em>
+                <u>去处理 →</u>
+              </div>
+            ))}
+          </div>
+        )}
         <Segmented block size="small" value={filter} onChange={setFilter}
           options={[{ label: '全部', value: 'all' }, { label: '未读', value: 'unread' }]}
           style={{ marginBottom: 12 }} />
@@ -198,11 +221,11 @@ function NotificationCenter() {
                       <span style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? 'var(--line)' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 13, fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
-                          <Tag color={t.color} style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>{t.label}</Tag>
+                          <span style={{ fontSize: 14.5, fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
+                          <Tag color={t.color} style={{ margin: 0, fontSize: 11.5, lineHeight: '18px' }}>{t.label}</Tag>
                         </div>
-                        {item.body && <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
-                        <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
+                        {item.body && <div style={{ fontSize: 13, color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
+                        <div style={{ fontSize: 11.5, color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
                       </div>
                     </div>
                   </List.Item>

@@ -89,7 +89,7 @@ function NextWeekFocusPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <div>
           <h2 style={{ margin: 0 }}>下周重点工作</h2>
-          <div style={{ color: 'var(--dim)', fontSize: 13, marginTop: 4 }}>
+          <div style={{ color: 'var(--dim)', fontSize: 14.5, marginTop: 4 }}>
             下周：{nextWeek.start} ~ {nextWeek.end}
           </div>
         </div>
@@ -127,31 +127,31 @@ function NextWeekFocusPage() {
                 onClick={() => { setDetailRecord(item); setDrawerVisible(true); }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-                  <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)', flex: 1, marginRight: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)', flex: 1, marginRight: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {item.name}
                   </div>
                   <Tag color={statusColor}>{item.status}</Tag>
                 </div>
 
-                <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--dim)', marginBottom: 12 }}>
+                <div style={{ display: 'flex', gap: 16, fontSize: 14.5, color: 'var(--dim)', marginBottom: 12 }}>
                   <span>{item.Department?.name || '-'}</span>
                   <span>{item.owner_name || '-'}</span>
                 </div>
 
                 {item.goal && (
-                  <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 12, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                  <div style={{ fontSize: 14.5, color: 'var(--dim)', marginBottom: 12, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                     {item.goal}
                   </div>
                 )}
 
                 {item.weekly_progress && (
-                  <div style={{ background: 'var(--sunk)', padding: '8px 12px', borderRadius: 0, fontSize: 13, color: 'var(--dim)', marginBottom: 12, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                  <div style={{ background: 'var(--sunk)', padding: '8px 12px', borderRadius: 0, fontSize: 14.5, color: 'var(--dim)', marginBottom: 12, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                     {item.weekly_progress}
                   </div>
                 )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, color: 'var(--dim)' }}>截止 {item.due_date || nextWeek.end}</span>
+                  <span style={{ fontSize: 13, color: 'var(--dim)' }}>截止 {item.due_date || nextWeek.end}</span>
                   {isAdmin && (
                     <div style={{ display: 'flex', gap: 4 }}>
                       <Button size="small" type="link" icon={<EditOutlined />} onClick={(e) => { e.stopPropagation(); handleEdit(item); }} />

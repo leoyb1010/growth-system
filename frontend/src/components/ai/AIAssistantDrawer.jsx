@@ -62,10 +62,10 @@ function AIActionCard({ action, onExecute }) {
         borderRadius: 0,
         border: '1px solid var(--upWash)',
       }}>
-        <span style={{ fontSize: 16, flexShrink: 0 }}>{iconMap[action.key] || ''}</span>
+        <span style={{ fontSize: 17, flexShrink: 0 }}>{iconMap[action.key] || ''}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>{action.label}</div>
-          {action.desc && <div style={{ fontSize: 11, color: 'var(--dim)', marginTop: 1 }}>{action.desc}</div>}
+          <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{action.label}</div>
+          {action.desc && <div style={{ fontSize: 11.5, color: 'var(--dim)', marginTop: 1 }}>{action.desc}</div>}
         </div>
         <Button
           size="small"
@@ -88,7 +88,7 @@ function AIActionCard({ action, onExecute }) {
         okButtonProps={{ danger: action.key === 'flag_risk' }}
         width={400}
       >
-        <div style={{ fontSize: 14, lineHeight: 1.6 }}>
+        <div style={{ fontSize: 14.5, lineHeight: 1.6 }}>
           {action.confirmMessage || `确认执行「${action.label}」？`}
         </div>
       </Modal>
@@ -243,11 +243,11 @@ export default function AIAssistantDrawer({
               background: 'rgba(255,255,255,0.2)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}>
-              <RobotOutlined style={{ fontSize: 18, color: '#fff' }} />
+              <RobotOutlined style={{ fontSize: 17, color: '#fff' }} />
             </div>
             <div>
-              <div style={{ fontWeight: 600, fontSize: 15 }}>AI 业务副驾驶</div>
-              <div style={{ fontSize: 11, opacity: 0.75 }}>当前页面: {pageNameMap[currentPage] || '总览'}</div>
+              <div style={{ fontWeight: 600, fontSize: 14.5 }}>AI 业务副驾驶</div>
+              <div style={{ fontSize: 11.5, opacity: 0.75 }}>当前页面: {pageNameMap[currentPage] || '总览'}</div>
             </div>
           </div>
           <Space size={4}>
@@ -276,13 +276,13 @@ export default function AIAssistantDrawer({
             backdropFilter: 'blur(8px)',
             borderRadius: 0,
             padding: '10px 14px',
-            fontSize: 13,
+            fontSize: 14.5,
             color: '#fff',
             border: '1px solid rgba(255,255,255,0.1)',
             lineHeight: 1.6,
           }}>
             {data.headline}
-            {data.isMock && <Tag style={{ marginLeft: 8, fontSize: 10, fontWeight: 600 }}>规则分析（非AI）</Tag>}
+            {data.isMock && <Tag style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 600 }}>规则分析（非AI）</Tag>}
           </div>
         )}
       </div>
@@ -301,7 +301,7 @@ export default function AIAssistantDrawer({
             {/* 结构化卡片模式 */}
             {data.cards?.length > 0 && (
               <>
-                <div style={{ fontSize: 12, color: 'var(--dim)', fontWeight: 500, marginBottom: 8 }}>洞察</div>
+                <div style={{ fontSize: 13, color: 'var(--dim)', fontWeight: 500, marginBottom: 8 }}>洞察</div>
                 {data.cards.map((card, i) => (
                   <AIInsightCard key={card.id || i} card={card} onAction={handleAction} />
                 ))}
@@ -311,15 +311,15 @@ export default function AIAssistantDrawer({
             {/* 简报/议程模式 */}
             {(data.sections?.length > 0 || data.content) && !data.cards?.length && (
               <div>
-                <div style={{ fontSize: 12, color: 'var(--dim)', fontWeight: 500, marginBottom: 8 }}>分析</div>
+                <div style={{ fontSize: 13, color: 'var(--dim)', fontWeight: 500, marginBottom: 8 }}>分析</div>
                 {data.title && (
-                  <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 10, color: 'var(--ink)' }}>
+                  <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 10, color: 'var(--ink)' }}>
                     {data.title}
                   </div>
                 )}
                 {data.sections?.map((section, i) => (
                   <div key={i} style={{ marginBottom: 10 }}>
-                    <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--up)', marginBottom: 4 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--up)', marginBottom: 4 }}>
                       {section.title}
                     </div>
                     <div style={{
@@ -343,7 +343,7 @@ export default function AIAssistantDrawer({
                       size="small"
                       icon={<CopyOutlined />}
                       onClick={() => handleCopy(data.content)}
-                      style={{ position: 'absolute', top: 4, right: 4, fontSize: 12 }}
+                      style={{ position: 'absolute', top: 4, right: 4, fontSize: 13 }}
                     />
                     <AIMarkdownContent content={data.content} />
                   </div>
@@ -353,7 +353,7 @@ export default function AIAssistantDrawer({
 
             {/* 置信度 */}
             {typeof data.confidence === 'number' && (
-              <div style={{ marginTop: 8, fontSize: 11, color: data.confidence >= 0.7 ? 'var(--down)' : data.confidence >= 0.4 ? 'var(--downSoft)' : 'var(--up)' }}>
+              <div style={{ marginTop: 8, fontSize: 11.5, color: data.confidence >= 0.7 ? 'var(--down)' : data.confidence >= 0.4 ? 'var(--downSoft)' : 'var(--up)' }}>
                 置信度 {Math.round(data.confidence * 100)}%
               </div>
             )}
@@ -361,9 +361,9 @@ export default function AIAssistantDrawer({
             {/* 引用来源 */}
             {data.sources?.length > 0 && (
               <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <span style={{ fontSize: 12, color: 'var(--dim)', marginRight: 4 }}>引用：</span>
+                <span style={{ fontSize: 13, color: 'var(--dim)', marginRight: 4 }}>引用：</span>
                 {data.sources.map((s, i) => (
-                  <Tag key={i} color="var(--graphite)" style={{ cursor: s.id ? 'pointer' : 'var(--mute)', fontSize: 11 }}
+                  <Tag key={i} color="var(--graphite)" style={{ cursor: s.id ? 'pointer' : 'var(--mute)', fontSize: 11.5 }}
                     onClick={() => s.id && s.type === 'project' && navigate(`/projects?projectId=${s.id}`)}>
                     {s.title}
                   </Tag>
@@ -374,7 +374,7 @@ export default function AIAssistantDrawer({
             {/* 建议操作按钮 */}
             {data.suggestedActions?.length > 0 && (
               <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span style={{ fontSize: 12, color: 'var(--dim)', fontWeight: 500 }}>建议操作</span>
+                <span style={{ fontSize: 13, color: 'var(--dim)', fontWeight: 500 }}>建议操作</span>
                 {data.suggestedActions.map((action, i) => (
                   <Button key={i} size="small" type={action.confirmRequired ? 'default' : 'primary'}
                     onClick={() => handleActionExecute(action)}
@@ -388,7 +388,7 @@ export default function AIAssistantDrawer({
             {/* V7: 可操作 Action 卡片 */}
             {data.actions?.length > 0 && (
               <>
-                <div style={{ fontSize: 12, color: 'var(--dim)', fontWeight: 500, marginBottom: 4, marginTop: 4 }}>建议</div>
+                <div style={{ fontSize: 13, color: 'var(--dim)', fontWeight: 500, marginBottom: 4, marginTop: 4 }}>建议</div>
                 {data.actions
                   .filter(a => a.type === 'action')
                   .map((action, i) => (
@@ -404,12 +404,12 @@ export default function AIAssistantDrawer({
             {/* 原始分析（折叠展示） */}
             {data.rawAnalysis && (
               <>
-                <Divider style={{ margin: '8px 0', fontSize: 12, color: 'var(--dim)' }}>
+                <Divider style={{ margin: '8px 0', fontSize: 13, color: 'var(--dim)' }}>
                   <span
                     style={{ cursor: 'pointer', userSelect: 'none' }}
                     onClick={() => setRawExpanded(!rawExpanded)}
                   >
-                    {rawExpanded ? <DownOutlined style={{ fontSize: 10 }} /> : <RightOutlined style={{ fontSize: 10 }} />}
+                    {rawExpanded ? <DownOutlined style={{ fontSize: 11.5 }} /> : <RightOutlined style={{ fontSize: 11.5 }} />}
                     {' '}AI 深度分析
                   </span>
                 </Divider>
@@ -425,9 +425,9 @@ export default function AIAssistantDrawer({
                       size="small"
                       icon={<CopyOutlined />}
                       onClick={() => handleCopy(data.rawAnalysis)}
-                      style={{ position: 'absolute', top: 4, right: 4, fontSize: 11 }}
+                      style={{ position: 'absolute', top: 4, right: 4, fontSize: 11.5 }}
                     />
-                    <AIMarkdownContent content={data.rawAnalysis} style={{ fontSize: 12, color: 'var(--dim)' }} />
+                    <AIMarkdownContent content={data.rawAnalysis} style={{ fontSize: 13, color: 'var(--dim)' }} />
                   </div>
                 )}
               </>
@@ -436,7 +436,7 @@ export default function AIAssistantDrawer({
             {/* 操作结果反馈 */}
             {actionResults.length > 0 && (
               <>
-                <Divider style={{ margin: '8px 0', fontSize: 12, color: 'var(--down)' }}>
+                <Divider style={{ margin: '8px 0', fontSize: 13, color: 'var(--down)' }}>
                   <CheckCircleOutlined style={{ marginRight: 4 }} />已执行操作
                 </Divider>
                 {actionResults.slice(-3).map((ar, i) => (
@@ -445,7 +445,7 @@ export default function AIAssistantDrawer({
                     marginBottom: 4,
                     background: 'var(--downWash)',
                     borderRadius: 0,
-                    fontSize: 12,
+                    fontSize: 13,
                     color: 'var(--down)',
                     border: '1px solid var(--downSoft)',
                   }}>
@@ -469,10 +469,10 @@ export default function AIAssistantDrawer({
                 }}>
                   <RobotOutlined style={{ fontSize: 22, color: 'var(--up)' }} />
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink)', marginBottom: 4 }}>
+                <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)', marginBottom: 4 }}>
                   基于当前页面数据回答
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--dim)' }}>
+                <div style={{ fontSize: 13, color: 'var(--dim)' }}>
                   问我关于项目、指标、风险等任何问题
                 </div>
               </div>
@@ -488,18 +488,18 @@ export default function AIAssistantDrawer({
                   background: msg.role === 'user' ? 'var(--up)' : msg.isError ? 'var(--upWash)' : 'var(--upWash)',
                   color: msg.role === 'user' ? '#fff' : 'var(--ink)',
                   padding: '8px 12px',
-                  borderRadius: msg.role === 'user' ? '12px 12px 2px 12px' : '12px 12px 12px 2px',
+                  borderRadius: 'var(--r-ctl)',
                 }}>
                   {msg.role === 'user' ? (
-                    <span style={{ fontSize: 13, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{msg.content}</span>
+                    <span style={{ fontSize: 14.5, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{msg.content}</span>
                   ) : (
                     <AIMarkdownContent content={msg.content} compact />
                   )}
-                  {msg.isMock && <Tag style={{ marginLeft: 4, fontSize: 10, fontWeight: 600 }}>规则分析（非AI）</Tag>}
+                  {msg.isMock && <Tag style={{ marginLeft: 4, fontSize: 11.5, fontWeight: 600 }}>规则分析（非AI）</Tag>}
                   {msg.suggestedFollowUps && !isStreaming && (
                     <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {msg.suggestedFollowUps.map((q, j) => (
-                        <Tag key={j} color="var(--graphite)" style={{ cursor: 'pointer', fontSize: 11 }} onClick={() => handleChat(q)}>
+                        <Tag key={j} color="var(--graphite)" style={{ cursor: 'pointer', fontSize: 11.5 }} onClick={() => handleChat(q)}>
                           {q}
                         </Tag>
                       ))}
@@ -525,7 +525,7 @@ export default function AIAssistantDrawer({
                   {streamContent ? (
                     <AIMarkdownContent content={streamContent} compact />
                   ) : (
-                    <span style={{ fontSize: 13, color: 'var(--dim)' }}>AI 正在思考<span className="streaming-cursor">▍</span></span>
+                    <span style={{ fontSize: 14.5, color: 'var(--dim)' }}>AI 正在思考<span className="streaming-cursor">▍</span></span>
                   )}
                 </div>
               </div>
@@ -542,14 +542,14 @@ export default function AIAssistantDrawer({
                   color: 'var(--up)',
                   padding: '8px 12px',
                   borderRadius: 0,
-                  fontSize: 13,
+                  fontSize: 14.5,
                 }}>
                   {streamError}
                 </div>
               </div>
             )}
             {loading && chatHistory.length > 0 && !isStreaming && (
-              <div style={{ textAlign: 'center', padding: 8, color: 'var(--dim)', fontSize: 12 }}>
+              <div style={{ textAlign: 'center', padding: 8, color: 'var(--dim)', fontSize: 13 }}>
                 AI 正在思考...
               </div>
             )}

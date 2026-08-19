@@ -38,7 +38,7 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     width: 20, height: 20, padding: 0, cursor: 'pointer',
                     border: '1px solid var(--line)', background: 'var(--panel)',
-                    color: 'var(--dim)', lineHeight: 1, fontSize: 12,
+                    color: 'var(--dim)', lineHeight: 1, fontSize: 13,
                   }}
                 >
                   <QuestionCircleOutlined />
@@ -59,13 +59,13 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
           footer={null}
           width={560}
         >
-          <ol style={{ paddingLeft: 20, margin: '4px 0 0', lineHeight: 1.9, fontSize: 14 }}>
+          <ol style={{ paddingLeft: 20, margin: '4px 0 0', lineHeight: 1.9, fontSize: 14.5 }}>
             {doc.steps.map((s, i) => <li key={i}>{s}</li>)}
           </ol>
           {doc.notes?.length > 0 && (
             <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 12.5, color: 'var(--dim)', marginBottom: 6 }}>口径与边界</div>
-              <ul style={{ paddingLeft: 20, margin: 0, lineHeight: 1.85, fontSize: 13.5, color: 'var(--dim)' }}>
+              <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 6 }}>口径与边界</div>
+              <ul style={{ paddingLeft: 20, margin: 0, lineHeight: 1.85, fontSize: 14.5, color: 'var(--dim)' }}>
                 {doc.notes.map((n, i) => <li key={i}>{n}</li>)}
               </ul>
             </div>
