@@ -1,5 +1,6 @@
 import React, { Suspense, useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Navigate } from 'react-router-dom';
+import TransitionRoutes from './components/ui/TransitionRoutes';
 import { Alert, Spin } from 'antd';
 import { AuthProvider } from './hooks/useAuth';
 import Layout from './components/Layout';
@@ -83,7 +84,7 @@ function App() {
       )}
       <ErrorBoundary>
         <Router>
-          <Routes>
+          <TransitionRoutes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
           <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
@@ -117,7 +118,7 @@ function App() {
             <Route path="agent-admin" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AgentAdminPage /></Suspense></ErrorBoundary>} />
           </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          </TransitionRoutes>
         </Router>
       </ErrorBoundary>
     </AuthProvider>

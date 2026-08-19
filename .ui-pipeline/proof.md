@@ -52,3 +52,17 @@
 
 视觉：登录页黑底 → 浅底红锚点；蓝色 logo → 红底 L；甘特/走势/标签全面去黑；动效老层并入三档令牌。
 信息架构：/week 页签壳撤掉；5 个死页面删除。
+
+---
+
+## 视觉升级 v2（一至三期）：PASS
+
+- 主控台首屏：主角带成型（30/40px 大数字、双条、8 周走势），右侧利润 + 今天要盯的三件事；截图 v2-home / v2-dark-home。
+- 今日更新：统计横带 + 表 L2；本周：决策卡 L2；预测/CPS：主角 L2；其余 L1。
+- 字号种类 24 → 6（CSS + JSX + index.css 全部映射，300+ 处）；间距全部落在七档。
+- 副驾驶入顶栏胶囊，点击在按钮处弹出（PanelModal 560×640，锚定点击点）；关注中心 = 未读 + 待处理；侧栏圆点。
+- ⌘K：唤起 / 12 条页面命令 / 搜索「支付」返回结果 / ↓+Enter 跳转 /projects 实测通过。
+- View Transitions：`document.startViewTransition` 可用，160ms crossfade；reduced-motion 关闭。
+- 图表：tooltip 统一 L3 玻璃、轴/网格/图例统一皮肤（resolveChartColors 注入缺省）。
+- 契约测试 v2：圆角只允许令牌、阴影只允许两枚令牌、渐变仅 mask/skeleton/texture；229 项通过。
+- 溢出：2560/1920/1440/1366/1280 × 17 路由零溢出、零 nowrap 撑破。

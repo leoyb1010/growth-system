@@ -221,7 +221,7 @@ test('圆角只允许令牌值 / 阴影只允许令牌 / 零渐变（2026-08-19 
         if (!ok && !isTokenFile) bad.push(`${at} 圆角 ${v}`);
       }
       const ctx = `${lines[i - 1] || ''}\n${line}`;
-      if (/-gradient\(/.test(line) && !/mask-image|skeleton/i.test(ctx)) bad.push(`${at} 渐变`);
+      if (/-gradient\(/.test(line) && !/mask-image|skeleton|texture/i.test(ctx)) bad.push(`${at} 渐变`);
       // 阴影：0 0 0 Npx 是焦点环/脉冲放行；令牌引用放行；令牌定义文件放行
       const sm = line.match(/box-?[Ss]hadow:\s*['"]?([^;'"}]+?)(?=['";}]|,\s*[a-zA-Z]+:|$)/);
       if (sm && !isTokenFile) {

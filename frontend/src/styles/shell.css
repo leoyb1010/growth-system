@@ -1861,3 +1861,50 @@
 /* 侧栏：数字角标退役，只留 3px 圆点＝「有变化」 */
 .navitem-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; flex: 0 0 6px; background: var(--up); }
 .navitem-dot-stale, .navitem-dot-alerts, .navitem-dot-risk { background: var(--up); }
+
+/* ───────────── ⌘K 命令面板：L3 玻璃浮层 ───────────── */
+.cp-mask { position: fixed; inset: 0; z-index: 1200; background: rgba(21,23,26,.28); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; animation: cp-in var(--t-base) var(--ease) both; }
+@keyframes cp-in { from { opacity: 0; } to { opacity: 1; } }
+.cp { width: min(680px, 92vw); border-radius: var(--r-ctl); overflow: hidden; transform-origin: top center; animation: pm-in var(--t-base) var(--ease) both; }
+.cp-input { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--dim); }
+.cp-input input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--fs-3); color: var(--ink); }
+.cp-input input::placeholder { color: var(--faint); }
+.cp kbd { font-family: var(--font-mono); font-size: var(--fs-6); color: var(--faint); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 1px 6px; background: var(--surface1); }
+.cp-list { max-height: 52vh; overflow-y: auto; padding: 6px; }
+.cp-empty { padding: 28px 12px; text-align: center; font-size: var(--fs-5); color: var(--faint); }
+.cp-item { display: grid; grid-template-columns: 34px minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-ctl); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.cp-item-on { background: var(--sel); }
+.cp-kind { font-size: var(--fs-6); color: var(--faint); }
+.cp-item-hit .cp-kind { color: var(--up); }
+.cp-label { font-size: var(--fs-4); color: var(--ink); white-space: nowrap; }
+.cp-sub { font-size: var(--fs-6); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-foot { display: flex; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: var(--fs-6); color: var(--faint); }
+/* 统计横带：一条 L1，格与格用发丝线分隔，不再是四张白卡 */
+.stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 24px; }
+.stat-cell { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px; border-left: 1px solid var(--line); min-width: 0; }
+.stat-cell:first-child { border-left: 0; }
+.stat-label { font-size: var(--fs-5); color: var(--dim); }
+.stat-n { font-family: var(--font-mono); font-size: var(--fs-2); font-weight: 700; line-height: 1; }
+.stat-hint { font-size: var(--fs-6); color: var(--faint); margin-left: auto; white-space: nowrap; }
+/* .dl 主角化：加 .l2 后阴影抬升 */
+.dl.l2 { box-shadow: var(--shadow-raise); background: var(--panel); }
+
+/* ───────────── 二期：antd 表格皮肤与密度、状态成套、焦点环 ───────────── */
+.app-main .ant-table-thead > tr > th { font-size: var(--fs-6); font-weight: 500; color: var(--faint); padding: 10px 12px; }
+.app-main .ant-table-tbody > tr > td { padding: 12px 12px; font-size: var(--fs-4); }
+.app-main .ant-table-tbody > tr:hover > td { background: var(--hover) !important; }
+.app-main .ant-table-small .ant-table-tbody > tr > td { padding: 10px 10px; }
+/* Empty：小图 + 一句话，不占半屏 */
+.app-main .ant-empty-normal, .app-main .ant-empty { margin: 24px 0; }
+.app-main .ant-empty .ant-empty-image { height: 40px; opacity: .55; }
+.app-main .ant-empty-description { font-size: var(--fs-5); color: var(--faint); }
+/* 骨架：形状对应真实布局的灰条 */
+.skl { background: linear-gradient(90deg, var(--sunk) 25%, var(--hover) 37%, var(--sunk) 63%); background-size: 400% 100%; animation: skeleton-slide 1.4s ease infinite; border-radius: var(--r-ctl); } /* skeleton */
+@keyframes skeleton-slide { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+/* 焦点环：全站统一 2px 达成红，offset 2；鼠标点击不出现（focus-visible） */
+:where(a, button, [role="button"], input, select, textarea, .ant-btn, .ant-input, .ant-select-selector, .ant-picker, .ant-segmented-item):focus-visible {
+  outline: 2px solid var(--up) !important; outline-offset: 2px;
+}
+/* 数字一律 tabular，全站不抖 */
+.mb-value, .hero-value, .stat-n, .dl-pct, .dl-due, .kt-num, .qb-val, .fc-formula b, .mk-score, .mk-dval, .attn-row b, .hero-watch li b, .bt-num, .dg-num { font-variant-numeric: tabular-nums; }

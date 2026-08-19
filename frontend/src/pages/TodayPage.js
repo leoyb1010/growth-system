@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Tag, Progress, Spin, Empty, Input, message, Badge } from 'antd';
+import CountUp from '../components/ui/CountUp';
 import PanelModal from '../components/ui/PanelModal';
 import { ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, WarningOutlined, FormOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
@@ -77,7 +78,9 @@ function TodayPage() {
     if (days >= 14) return { label: `${days} 天未更新`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
     if (days >= 10) return { label: `${days} 天未更新`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
     if (days >= 7) return { label: `${days} 天未更新`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
-    return { label: `${days} 天未更新`, level: 'notice', color: 'var(--dim)', bg: 'var(--sunk)' };
+    // 3–6 天：这一页的"超 3 天未更新"门槛就是 3，超过门槛就该有色，否则统计说 10 个、表里却全是灰
+    if (days >= 3) return { label: `${days} 天未更新`, level: 'notice', color: 'var(--downSoft)', bg: 'var(--sunk)' };
+    return { label: `${days} 天未更新`, level: 'fresh', color: 'var(--dim)', bg: 'var(--sunk)' };
   };
 
   // 今日变化渲染
@@ -94,36 +97,22 @@ function TodayPage() {
       />
 
       {/* 今日提醒摘要 */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <div className="metric-label">今日到期</div>
-            <div className="metric-value" style={{ color: todayDueProjects.length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayDueProjects.length}</div>
-            <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayDueProjects.length > 0 ? '需关注' : '无到期'}</div>
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <div className="metric-label">风险项目</div>
-            <div className="metric-value" style={{ color: projects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{projects.filter(p => p.is_risk).length}</div>
-            <div className="subtle-text" style={{ fontSize: 11.5 }}>{projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <div className="metric-label">待更新</div>
-            <div className="metric-value" style={{ color: staleProjects.length > 0 ? 'var(--downSoft)' : 'var(--dim)' }}>{staleProjects.length}</div>
-            <div className="subtle-text" style={{ fontSize: 11.5 }}>超3天未更新</div>
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <div className="metric-label">数据变更</div>
-            <div className="metric-value" style={{ color: updatedTodayIds.size ? 'var(--up)' : 'var(--dim)' }}>{updatedTodayIds.size}</div>
-            <div className="subtle-text" style={{ fontSize: 11.5 }}>个项目今日已更新</div>
-          </Card>
-        </Col>
-      </Row>
+      {/* 四张统计卡压成一条 L1 横带（视觉升级二期）：这一页的主角是下面那张表，
+          四张同尺寸白卡在上面抢戏。数字用 count-up，条带只做"今天的四个数"。 */}
+      <div className="stat-strip l1">
+        {[
+          { k: 'due', label: '今日到期', n: todayDueProjects.length, tone: todayDueProjects.length > 0 ? 'down' : 'dim', hint: todayDueProjects.length > 0 ? '需关注' : '无到期' },
+          { k: 'risk', label: '风险项目', n: projects.filter(p => p.is_risk).length, tone: projects.filter(p => p.is_risk).length > 0 ? 'down' : 'dim', hint: projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险' },
+          { k: 'stale', label: '待更新', n: staleProjects.length, tone: staleProjects.length > 0 ? 'downSoft' : 'dim', hint: '超 3 天未更新' },
+          { k: 'chg', label: '今日已更新', n: updatedTodayIds.size, tone: updatedTodayIds.size ? 'up' : 'dim', hint: '个项目' },
+        ].map((c) => (
+          <div className="stat-cell" key={c.k}>
+            <span className="stat-label">{c.label}</span>
+            <CountUp className="stat-n" style={{ color: `var(--${c.tone})` }} value={c.n} format={(v) => String(Math.round(v))} />
+            <span className="stat-hint">{c.hint}</span>
+          </div>
+        ))}
+      </div>
 
       {/* 一张表说清今天：每个未完成项目今天更没更、距上次多久、直接操作。
           此前"操作记录"单独占一栏、大多数时候是空的；今天有没有更新本来就该写在项目那一行上。 */}
@@ -131,7 +120,7 @@ function TodayPage() {
         今日项目更新表
         <span className="section-title-sub">未完成项目 {openProjects.length} 个 · 今日已更新 {updatedTodayIds.size} 个 · 超 3 天未更新 {staleProjects.length} 个</span>
       </div>
-      <div className="dl dl-today">
+      <div className="dl dl-today l2">
         <div className="dl-head">
           <span>项目 / 今日改了什么</span><span>负责人</span><span>状态</span><span>进度</span>
           <span style={{ textAlign: 'right' }}>%</span><span style={{ textAlign: 'right' }}>距上次更新</span><span />

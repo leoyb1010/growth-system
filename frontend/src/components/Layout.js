@@ -37,6 +37,7 @@ import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
 import AIAssistantDrawer from './ai/AIAssistantDrawer';
 import NotificationCenter from './NotificationCenter';
+import CommandPalette from './ui/CommandPalette';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import packageInfo from '../../package.json';
@@ -64,11 +65,7 @@ const SunGlyph = () => (
 function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchVisible, setSearchVisible] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [searchLoading, setSearchLoading] = useState(false);
   const [changePwdForm] = Form.useForm();
-  const searchInputRef = useRef(null);
   const screens = useBreakpoint();
   const isMobile = !screens.md;          // < 768px 视为移动端
   const { user, logout } = useAuth();
@@ -234,33 +231,16 @@ function AppLayout() {
     return () => { delete window.__aiAssistant; };
   }, [aiContext.currentPage, aiContext.currentObject]);
 
-  // 全局搜索
-  const handleSearch = async (value) => {
-    setSearchQuery(value);
-    if (!value || value.trim().length < 1) {
-      setSearchResults([]);
-      return;
-    }
-    setSearchLoading(true);
-    try {
-      const res = await api.get('/search', { params: { q: value.trim() } });
-      if (res.code === 0) setSearchResults(res.data);
-    } catch (err) { /* 静默 */ }
-    setSearchLoading(false);
-  };
-
-  const handleSelectResult = (item) => {
-    setSearchVisible(false);
-    setSearchQuery('');
-    setSearchResults([]);
-    navigate(item.url);
-  };
-
+  // ⌘K / Ctrl+K 唤起命令面板
   useEffect(() => {
-    if (searchVisible && searchInputRef.current) {
-      setTimeout(() => searchInputRef.current?.focus(), 100);
-    }
-  }, [searchVisible]);
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setSearchVisible((v) => !v); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+
 
   // ========== 主导航菜单（业务主线）==========
   const businessMenuItems = [
@@ -546,65 +526,16 @@ function AppLayout() {
       </div>
 
 
-      {/* ===== 全局搜索弹窗 ===== */}
-      <Modal
+      {/* ===== ⌘K 命令面板（替代旧的全局搜索 Modal）===== */}
+      <CommandPalette
         open={searchVisible}
-        onCancel={() => { setSearchVisible(false); setSearchQuery(''); setSearchResults([]); }}
-        footer={null}
-        title="全局搜索"
-        width={isMobile ? '90%' : 600}
-        styles={{ body: { padding: '12px 24px 24px' } }}
-      >
-        <Input.Search
-          ref={searchInputRef}
-          placeholder="搜索项目、指标、月度工作、季度成果..."
-          value={searchQuery}
-          onChange={(e) => handleSearch(e.target.value)}
-          allowClear
-          enterButton
-          loading={searchLoading}
-          style={{ marginBottom: 16 }}
-        />
-        {searchLoading ? (
-          <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>
-        ) : searchResults.length === 0 ? (
-          searchQuery.trim().length > 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到相关结果" />
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="输入关键词开始搜索" />
-          )
-        ) : (
-          <List
-            dataSource={searchResults}
-            renderItem={(item) => (
-              <List.Item
-                onClick={() => handleSelectResult(item)}
-                style={{ cursor: 'pointer', padding: '10px 0', borderBottom: '1px solid var(--line)' }}
-                className="search-result-item"
-              >
-                <List.Item.Meta
-                  title={
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontWeight: 600 }}>{item.title}</span>
-                      <Tag size="small" color={
-                        item.type === 'project' ? 'blue' :
-                        item.type === 'kpi' ? 'green' :
-                        item.type === 'monthly_task' ? 'orange' : 'purple'
-                      }>{item.typeLabel}</Tag>
-                    </div>
-                  }
-                  description={
-                    <div>
-                      <div style={{ color: 'var(--dim)', fontSize: 14.5 }}>{item.subtitle}</div>
-                      <div style={{ color: 'var(--faint)', fontSize: 13, marginTop: 2 }}>{item.meta}</div>
-                    </div>
-                  }
-                />
-              </List.Item>
-            )}
-          />
-        )}
-      </Modal>
+        onClose={(to) => { setSearchVisible(false); if (to) navigate(to); }}
+        commands={[
+          ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
+          { key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } },
+          { key: 'theme', label: mode === 'dark' ? '切换到浅色主题' : '切换到深色主题', desc: '主题', keywords: 'theme dark light 深色 浅色', run: () => { toggle(); return null; } },
+        ]}
+      />
 
       {/* ===== 修改密码弹窗 ===== */}
       <Modal

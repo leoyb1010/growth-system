@@ -269,7 +269,7 @@ function CpsDashboardTab({ channelId }) {
       ]} />
 
       {trendOption && (
-        <Card size="small" title="实际收入与签约趋势" style={{ marginBottom: 16 }}>
+        <Card size="small" className="l2" title="实际收入与签约趋势" style={{ marginBottom: 16 }}>
           <ReactEChartsCore key={granularity + (trend.length || 0)} echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 280 }} notMerge />
         </Card>
       )}

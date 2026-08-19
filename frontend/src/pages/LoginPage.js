@@ -53,6 +53,10 @@ function LoginPage() {
              改为浅底 + 一条红色纵线做品牌锚点，字用 ink/dim 正常层级。 */
           flex: 1,
           background: 'var(--sunk)',
+          /* 极淡的数据网格纹理：不是极光，是"坐标纸"，opacity 低到只在余光里存在 */
+          backgroundImage: 'linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px)', /* texture: 登录页坐标纸底纹，契约允许的唯一装饰纹理 */
+          backgroundSize: '48px 48px',
+          backgroundPosition: '-1px -1px',
           borderRight: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',

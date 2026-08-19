@@ -47,26 +47,67 @@ export function lazyPalette(tokenMap) {
  */
 const VAR_RE = /var\(\s*--([a-zA-Z0-9_-]+)\s*(?:,[^)]*)?\)/g;
 
-export function resolveChartColors(node) {
+/**
+ * 图表统一皮肤（视觉升级三期）：所有 ECharts option 经过这里时，
+ * 给 tooltip 一致的 L3 玻璃外观、给网格线一致的发丝线、给坐标轴文字一致的三级色。
+ * 只补缺省——图表自己写了的不覆盖。
+ */
+function applyChartSkin(opt) {
+  if (!opt || typeof opt !== 'object' || Array.isArray(opt)) return opt;
+  const isOption = 'series' in opt || 'xAxis' in opt || 'tooltip' in opt;
+  if (!isOption) return opt;
+  const o = { ...opt };
+  const tt = o.tooltip && typeof o.tooltip === 'object' && !Array.isArray(o.tooltip) ? o.tooltip : (o.tooltip === undefined ? null : o.tooltip);
+  if (tt) {
+    o.tooltip = {
+      backgroundColor: 'var(--glass-bg)',
+      borderColor: 'var(--line)',
+      borderWidth: 1,
+      textStyle: { color: 'var(--ink)', fontSize: 12.5 },
+      extraCssText: 'backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-float); border-radius: 2px; padding: 8px 10px;',
+      ...tt,
+    };
+  }
+  const axisSkin = (ax) => {
+    if (!ax || typeof ax !== 'object') return ax;
+    if (Array.isArray(ax)) return ax.map(axisSkin);
+    return {
+      ...ax,
+      axisLine: { lineStyle: { color: 'var(--line)' }, ...(ax.axisLine || {}) },
+      axisTick: { show: false, ...(ax.axisTick || {}) },
+      axisLabel: { color: 'var(--faint)', fontSize: 11.5, ...(ax.axisLabel || {}) },
+      splitLine: ax.splitLine === undefined ? { lineStyle: { color: 'var(--line)', type: 'dashed' } } : ax.splitLine,
+    };
+  };
+  if (o.xAxis) o.xAxis = axisSkin(o.xAxis);
+  if (o.yAxis) o.yAxis = axisSkin(o.yAxis);
+  if (o.legend && typeof o.legend === 'object' && !Array.isArray(o.legend)) {
+    o.legend = { textStyle: { color: 'var(--dim)', fontSize: 11.5 }, itemWidth: 10, itemHeight: 10, ...o.legend };
+  }
+  return o;
+}
+
+export function resolveChartColors(node, _top = true) {
+  if (_top) node = applyChartSkin(node);
   if (typeof node === 'string') {
     return VAR_RE.test(node)
       ? node.replace(VAR_RE, (_, name) => readToken(name))
       : node;
   }
-  if (Array.isArray(node)) return node.map(resolveChartColors);
+  if (Array.isArray(node)) return node.map((n) => resolveChartColors(n, false));
   if (node && typeof node === 'object') {
     // ECharts 的图形类实例（如 LinearGradient）不能被浅拷贝破坏，
     // 只就地解析它的 colorStops。
     if (node.type === 'linear' || node.type === 'radial') {
       if (Array.isArray(node.colorStops)) {
         node.colorStops.forEach((st) => {
-          if (st && typeof st.color === 'string') st.color = resolveChartColors(st.color);
+          if (st && typeof st.color === 'string') st.color = resolveChartColors(st.color, false);
         });
       }
       return node;
     }
     const out = {};
-    Object.keys(node).forEach((k) => { out[k] = resolveChartColors(node[k]); });
+    Object.keys(node).forEach((k) => { out[k] = resolveChartColors(node[k], false); });
     return out;
   }
   return node;

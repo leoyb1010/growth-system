@@ -1104,3 +1104,16 @@ video {
     opacity: 0.82;
   }
 }
+
+/* ===== 路由切换 crossfade（View Transitions API）：只淡切，不位移 ===== */
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: 160ms;
+  animation-timing-function: var(--ease);
+}
+::view-transition-old(root) { animation-name: vt-out; }
+::view-transition-new(root) { animation-name: vt-in; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
