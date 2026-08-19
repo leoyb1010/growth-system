@@ -168,6 +168,8 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     api.post('/auth/logout').catch(() => {});
     clearStoredAuth();
+    // 登出即清掉「稍后再提醒」的会话级静默，下次登录按规则重新判断
+    try { sessionStorage.removeItem('leobms.onboardSnoozed'); } catch (e) { /* 忽略 */ }
     setUser(null);
   }, []);
 

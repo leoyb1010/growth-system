@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { markSeen, shouldShow } from '../utils/seenBadges';
 import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
 import BrandMark from './ui/BrandMark';
 import {
@@ -131,6 +132,11 @@ function AppLayout() {
       setOnboardChecked(true);
       return;
     }
+    // 「稍后」以前只静默在 React 内存里：刷新一次页面就又弹，成了"关不掉的提示"。
+    // 改为标签页会话级静默（sessionStorage）：本次登录会话内不再弹，下次登录/新标签页再提醒。
+    let snoozed = false;
+    try { snoozed = sessionStorage.getItem('leobms.onboardSnoozed') === '1'; } catch (e) { /* 忽略 */ }
+    if (snoozed) { setOnboardChecked(true); return; }
     api.get('/me/notification-preference').then(res => {
       if (res.code === 0 && !res.data?.effective_email) setOnboardPending(true);
     }).catch(() => { /* 静默 */ }).finally(() => setOnboardChecked(true));
@@ -367,11 +373,24 @@ function AppLayout() {
       setNavCounts(next);
     });
     return () => { alive = false; };
-  }, [role]);
+    // 路由一变就重拉：在今日更新页补完进展回到主控台，角标得跟着降
+  }, [role, location.pathname]);
+
+  // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮
+  const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };
+  const [seenTick, setSeenTick] = useState(0);
+  useEffect(() => {
+    const key = Object.keys(BADGE_ROUTE).find((k) => location.pathname === BADGE_ROUTE[k]);
+    if (!key || navCounts[key] == null) return;
+    markSeen(user?.id, key, navCounts[key]);
+    setSeenTick((t) => t + 1);
+  }, [location.pathname, navCounts, user?.id]);
 
   const badgeOf = (key) => {
     if (!key) return 0;
     const n = navCounts[key];
+    // seenTick 只是为了让 markSeen 之后重新渲染
+    if (!shouldShow(user?.id, key, n) || seenTick < 0) return 0;
     return n > 0 ? (n > 99 ? '99+' : n) : 0;
   };
 
@@ -704,7 +723,10 @@ function AppLayout() {
         open={onboardVisible}
         onCancel={() => setOnboardVisible(false)}
         footer={[
-          <Button key="later" onClick={() => setOnboardVisible(false)}>稍后(下次登录再提醒)</Button>,
+          <Button key="later" onClick={() => {
+            try { sessionStorage.setItem('leobms.onboardSnoozed', '1'); } catch (e) { /* 忽略 */ }
+            setOnboardVisible(false);
+          }}>稍后（下次登录再提醒）</Button>,
           <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()}>保存并开通</Button>,
         ]}
         maskClosable={false}

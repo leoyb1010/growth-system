@@ -2,6 +2,7 @@
  * useAIAssistant - 管理 AI 助手状态
  */
 import { useState, useCallback, useRef } from 'react';
+import { markSeen, shouldShow } from '../utils/seenBadges';
 import { fetchAIPanel, fetchAIAnalyze, fetchAIChat, fetchAIBriefing, fetchBadgeSummary } from '../services/aiService';
 
 const MODES = [
@@ -129,19 +130,23 @@ export function useAIAssistant() {
   const openDrawer = useCallback((mode) => {
     setOpen(true);
     if (mode) setActiveMode(mode);
-  }, []);
+    // 打开即视为看过：数字不变就不再挂在按钮上闪
+    markSeen('ai', 'fab', badgeData.totalBadge);
+    setBadgeData((b) => ({ ...b, seen: true }));
+  }, [badgeData.totalBadge]);
 
   const closeDrawer = useCallback(() => {
     setOpen(false);
   }, []);
 
+  const visibleBadge = shouldShow('ai', 'fab', badgeData.totalBadge) ? badgeData.totalBadge : 0;
   return {
     open,
     activeMode,
     loading,
     data,
     chatHistory,
-    badgeData,
+    badgeData: { ...badgeData, totalBadge: visibleBadge },
     MODES,
     loadPanel,
     runAction,

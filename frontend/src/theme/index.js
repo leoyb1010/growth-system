@@ -25,6 +25,9 @@ function buildTheme(T, { dark = false } = {}) {
       colorText: T.ink,
       colorTextSecondary: T.dim,
       colorTextTertiary: T.faint,
+      // 占位符默认是 25% 透明的四级文字，暗色下几乎看不见；钉到 faint
+      colorTextQuaternary: T.faint,
+      colorTextPlaceholder: T.faint,
       colorBorder: T.line,
       colorBorderSecondary: T.line,
       colorBgLayout: T.bg,
