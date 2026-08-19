@@ -315,15 +315,20 @@ function AppLayout() {
   };
 
   // 头像下拉菜单
-  const userMenuItems = [
-    { key: 'profile', label: user?.name || '用户', icon: <UserOutlined />, disabled: true },
-    { type: 'divider' },
-    { key: 'change-password', label: '修改密码', icon: <SettingOutlined /> },
-    { key: 'logout', label: '退出登录', icon: <LogoutOutlined />, danger: true }
-  ];
 
   // ========== 骨架状态：主题 / 数据条 / 导航角标 ==========
   const { mode, toggle } = useTheme();
+
+  const userMenuItems = [
+    { key: 'profile', label: user?.name || '用户', icon: <UserOutlined />, disabled: true },
+    { type: 'divider' },
+    // 手机顶栏放不下「录入」与主题切换，收进这里；桌面它们在顶栏，这里就不重复
+    ...(isMobile && can(role, 'project.create')
+      ? [{ key: 'entry-mobile', label: '数据录入', icon: <FormOutlined /> }] : []),
+    ...(isMobile ? [{ key: 'toggle-theme', label: mode === 'dark' ? '切换到浅色' : '切换到深色', icon: <SettingOutlined /> }] : []),
+    { key: 'change-password', label: '修改密码', icon: <SettingOutlined /> },
+    { key: 'logout', label: '退出登录', icon: <LogoutOutlined />, danger: true }
+  ];
   const tickerItems = useTickerData();
   const activeKey = activeKeyOf(location.pathname);
 
@@ -378,6 +383,10 @@ function AppLayout() {
     if (key === 'logout') {
       logout();
       navigate('/login');
+    } else if (key === 'toggle-theme') {
+      toggle();
+    } else if (key === 'entry-mobile') {
+      navigate('/data-entry');
     } else if (key === 'change-password') {
       changePwdForm.resetFields();
       setChangePwdVisible(true);
@@ -419,19 +428,22 @@ function AppLayout() {
             { key: 'alerts', label: '预测告警', count: badgeOf('alerts') || 0, tone: 'down', hint: '全年缺口 / 概率变化', onGo: () => navigate('/forecast') },
             { key: 'stale', label: '超 3 天未更新', count: badgeOf('stale') || 0, tone: 'downSoft', hint: '进度已断更', onGo: () => navigate('/today') },
           ]} />
-          {/* AI 副驾驶：顶栏胶囊，点击在按钮处弹出（PanelModal），不再是右下角悬浮球 */}
+          {/* AI 副驾驶：桌面是胶囊，手机收成图标（v1.66 曾用 !isMobile 直接隐藏，
+              加上浮球已撤 —— 手机用户当时根本打不开副驾驶，这是回归）。点击都走 PanelModal。 */}
+          <button type="button" className={isMobile ? 'topbar-btn topbar-ai-sm' : 'topbar-ai'}
+            onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
+            <RobotOutlined />
+            {!isMobile && <span>AI 副驾驶</span>}
+            {aiAssistant.badgeData?.totalBadge > 0 && <i className="topbar-ai-dot" aria-label="有新建议" />}
+          </button>
+          {/* 手机顶栏只留 菜单/搜索/关注/AI/头像 五个；主题与录入收进头像菜单 */}
           {!isMobile && (
-            <button type="button" className="topbar-ai" onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
-              <RobotOutlined />
-              <span>AI 副驾驶</span>
-              {aiAssistant.badgeData?.totalBadge > 0 && <i className="topbar-ai-dot" aria-label="有新建议" />}
-            </button>
+            <Tooltip title={mode === 'dark' ? '切换到浅色' : '切换到深色'}>
+              <button type="button" className="topbar-btn" aria-label="切换主题" onClick={toggle}>
+                {mode === 'dark' ? <SunGlyph /> : <MoonGlyph />}
+              </button>
+            </Tooltip>
           )}
-          <Tooltip title={mode === 'dark' ? '切换到浅色' : '切换到深色'}>
-            <button type="button" className="topbar-btn" aria-label="切换主题" onClick={toggle}>
-              {mode === 'dark' ? <SunGlyph /> : <MoonGlyph />}
-            </button>
-          </Tooltip>
           {can(role, 'project.create') && !isMobile && (
             <Dropdown menu={{ items: dataEntryItems, onClick: handleMenuClick }} placement="bottomRight">
               <button type="button" className="topbar-cta">录入</button>

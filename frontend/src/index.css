@@ -1126,3 +1126,8 @@ video {
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
 }
+
+@media (max-width: 640px) {
+  /* index.css 里写死 11.5px 的选择器同样托底到 12.5（生成自扫描） */
+  .step-node { font-size: 12.5px !important; }
+}

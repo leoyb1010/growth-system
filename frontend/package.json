@@ -1,6 +1,6 @@
 {
   "name": "growth-system-frontend",
-  "version": "1.68.0",
+  "version": "1.69.0",
   "description": "增长组业务管理系统前端",
   "private": true,
   "dependencies": {
@@ -19,7 +19,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run --environment jsdom",
-    "prebuild": "node -e \"const postcss=require('postcss');const fs=require('fs');let bad=0;for(const f of ['src/styles/shell.css','src/index.css']){try{postcss.parse(fs.readFileSync(f,'utf8'));}catch(e){console.error('CSS 语法错误:',f,e.message);bad=1;}}process.exit(bad);\""
+    "prebuild": "node -e \"const postcss=require('postcss');const fs=require('fs');let bad=0;for(const f of ['src/styles/shell.css','src/index.css']){try{postcss.parse(fs.readFileSync(f,'utf8'));}catch(e){console.error('CSS 语法错误:',f,e.message);bad=1;}}process.exit(bad);\"",
+    "tokens:export": "node ../scripts/export-tokens.js"
   },
   "eslintConfig": {
     "extends": [

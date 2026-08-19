@@ -26,6 +26,7 @@ import StatusButton from '../components/ui/motion/StatusButton';
 import { resolveChartColors } from '../theme/chartColor';
 import MetricBand from '../components/ui/MetricBand';
 import HeroBand from '../components/ui/HeroBand';
+import MobileFold from '../components/ui/MobileFold';
 import { progressTokenName, paceTokenName } from '../theme/tokens';
 import DueGantt from '../components/ui/DueGantt';
 import DailyHeatmap from '../components/ui/DailyHeatmap';
@@ -652,8 +653,10 @@ function DashboardPage() {
         </>
       )}
 
-      {/* ===== 经营预测速览 ===== */}
-      <ForecastGlance />
+      {/* ===== 经营预测速览（手机上默认折叠，见 MobileFold）===== */}
+      <MobileFold title="经营预测速览" hint="全年达成概率">
+        <ForecastGlance />
+      </MobileFold>
 
       {/* 季度回退提示 */}
       {showQuarterFallback && (
@@ -736,22 +739,25 @@ function DashboardPage() {
         </div>
       </div>
 
-      {/* ===== 到期甘特 + 状态华夫图（设计方案 §4.1-4）===== */}
-      <div className="section-title">
-        重点工作节奏 · 日实收热力
-        <span className="section-title-sub">左：重点工作距到期天数 · 右：CPS 每日实收，越深越高</span>
-      </div>
-      <div className="dash-split">
-        <DueGantt
-          items={data.gantt_projects || []}
-          nearDays={data.gantt_near_days || 14}
-          windowKind={data.gantt_window || 'near'}
-          narrow={isNarrow}
-        />
-        <DailyHeatmap />
-      </div>
+      {/* ===== 到期甘特 + 状态华夫图（设计方案 §4.1-4）；手机上默认折叠 ===== */}
+      <MobileFold title="重点工作节奏 · 日实收热力" hint="甘特 / 热力">
+        <div className="section-title">
+          重点工作节奏 · 日实收热力
+          <span className="section-title-sub">左：重点工作距到期天数 · 右：CPS 每日实收，越深越高</span>
+        </div>
+        <div className="dash-split">
+          <DueGantt
+            items={data.gantt_projects || []}
+            nearDays={data.gantt_near_days || 14}
+            windowKind={data.gantt_window || 'near'}
+            narrow={isNarrow}
+          />
+          <DailyHeatmap />
+        </div>
+      </MobileFold>
 
-      {/* ===== 快捷入口 ===== */}
+      {/* ===== 快捷入口；手机上折叠——导航抽屉里已有全部入口 ===== */}
+      <MobileFold title="常用入口">
       <div className="section-title">常用入口</div>
       <div className="quick-grid">
         {[
@@ -767,6 +773,7 @@ function DashboardPage() {
           </button>
         ))}
       </div>
+      </MobileFold>
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
       <PanelModal

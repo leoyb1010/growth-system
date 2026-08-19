@@ -1,0 +1,102 @@
+{
+  "_meta": {
+    "source": "frontend/src/theme/tokens.js",
+    "generated": "由 node scripts/export-tokens.js 生成，勿手改",
+    "semantics": {
+      "up": "达成 / 增长（红）——只用于数据：增量、进度条、浅底标签、信号点",
+      "down": "落后 / 风险（绿）",
+      "accent": "交互色（墨）——按钮 / 选中 / 聚焦 / 胶囊。禁止用 up 做交互态",
+      "surface1": "L1 表面（只用色阶，无阴影）",
+      "panel": "L2 抬升（配 shadow-raise，每屏 ≤ 3 处）",
+      "glass-bg": "L3 浮层（配 blur 14，每屏 ≤ 1 处）"
+    }
+  },
+  "radius": {
+    "control": 4,
+    "card": 6,
+    "float": 8,
+    "data": 0
+  },
+  "type": {
+    "scale": [
+      30,
+      22,
+      17,
+      14.5,
+      13,
+      11.5
+    ],
+    "mobileFloor": 12.5,
+    "mono": "IBM Plex Mono",
+    "text": "PingFang SC"
+  },
+  "spacing": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32,
+    48
+  ],
+  "motion": {
+    "fast": 120,
+    "base": 200,
+    "slow": 320,
+    "ease": "cubic-bezier(.22,.61,.36,1)"
+  },
+  "color": {
+    "light": {
+      "bg": "#F2F3F4",
+      "panel": "#FFFFFF",
+      "sunk": "#E9EAEC",
+      "line": "#E1E3E6",
+      "ink": "#1D2024",
+      "dim": "#6B7076",
+      "faint": "#9AA0A6",
+      "up": "#B32619",
+      "upSoft": "#D2695A",
+      "upWash": "rgba(179,38,25,.16)",
+      "down": "#1B6F49",
+      "downSoft": "#4E9E76",
+      "downWash": "rgba(27,111,73,.14)",
+      "graphite": "#3A4048",
+      "mute": "#C3C7CB",
+      "hover": "#ECEDEF",
+      "sel": "#E7E9EB",
+      "surface1": "#F8F9FA",
+      "shadow-raise": "0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06)",
+      "shadow-float": "0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14)",
+      "glass-bg": "rgba(255,255,255,.86)",
+      "accent": "#2A2E35",
+      "up-900": "#7A1A10",
+      "down-900": "#0F4A30"
+    },
+    "dark": {
+      "bg": "#0D0E10",
+      "panel": "#14161A",
+      "sunk": "#1E2126",
+      "line": "#282C33",
+      "ink": "#E9EAEC",
+      "dim": "#8C9299",
+      "faint": "#6E747B",
+      "up": "#DE4C3C",
+      "upSoft": "#E27B6C",
+      "upWash": "rgba(222,76,60,.20)",
+      "down": "#3E9C72",
+      "downSoft": "#5DB48D",
+      "downWash": "rgba(62,156,114,.18)",
+      "graphite": "#9AA1A9",
+      "mute": "#343A42",
+      "hover": "#1A1E23",
+      "sel": "#1C2027",
+      "surface1": "#181B20",
+      "shadow-raise": "0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.35)",
+      "shadow-float": "0 2px 6px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5)",
+      "glass-bg": "rgba(20,22,26,.86)",
+      "accent": "#D5D9DE",
+      "up-900": "#F0A196",
+      "down-900": "#9FD9BC"
+    }
+  }
+}

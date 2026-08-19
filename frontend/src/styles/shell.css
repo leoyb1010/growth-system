@@ -1987,3 +1987,379 @@ body { line-height: var(--lh-body); }
 .panel-modal .ant-input:focus, .panel-modal .ant-select-focused .ant-select-selector, .panel-modal .ant-picker-focused,
 .ant-modal .ant-input:focus, .ant-modal .ant-select-focused .ant-select-selector, .ant-modal .ant-picker-focused { background: var(--panel); }
 .ant-form-item-required::before { color: var(--up) !important; }
+
+/* ══════════════ 移动端响应式保底（方案 A · 2026-08-19）══════════════
+   不做完整移动端设计（那交给独立客户端），只保证手机浏览器打开时
+   「不撑破、看得清、点得中、不横滑」。全部规则在 640 以下才生效，桌面不受影响。 */
+@media (max-width: 640px) {
+  /* A3 字号上浮一档：11.5 在桌面是单位专用，手机上就是看不清 */
+  :root { --fs-6: 12.5px; --fs-5: 14px; --fs-4: 15px; }
+
+  /* A1 顶栏：只留 菜单/搜索/关注/AI/头像 五个图标，一律 40×40 触点 */
+  .topbar { height: 52px; flex-basis: 52px; padding: 0 8px; gap: 2px; }
+  .topbar-right { gap: 2px; flex: 0 0 auto; }
+  .topbar-btn { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; }
+  .topbar-attn { height: 40px; padding: 0 8px; gap: 4px; }
+  .topbar-attn span { display: none; }            /* 只留铃铛 + 数字 */
+  .topbar-ai-sm { position: relative; }
+  .topbar-ver, .ticker { display: none; }
+  .topbar-name { font-size: var(--fs-4); }
+  .topbar-user { min-height: 40px; padding: 0 4px; }
+
+  /* A4 横带单列 / 两列 */
+  .hero { gap: 12px; }
+  .hero-main { padding: 16px 16px 12px; }
+  .hero-value { font-size: 30px; }
+  .hero-watch-strip { grid-template-columns: 1fr; padding: 4px 8px 8px; }
+  .hero-watch-strip > .hero-label { border-right: 0; padding: 8px 8px 4px; margin: 0; }
+  .hero-watch-item { padding: 12px 8px; min-height: 44px; }
+  .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-cell { border-left: 0; border-top: 1px solid var(--line); padding: 12px; }
+  .stat-cell:nth-child(-n+2) { border-top: 0; }
+  .stat-cell:nth-child(2n) { border-left: 1px solid var(--line); }
+  .metric-band-dense { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* A3 触点：列表与卡片里的小按钮抬到 40 */
+  .dl-act button, .tp-act button, .tu-btn, .dc-btn, .ap-btn, .pfb-all { min-height: 40px; padding: 0 14px; }
+  .ant-btn { min-height: 40px; }
+  .ant-btn-sm { min-height: 36px; }
+
+  /* 页面留白收紧，把宽度还给内容 */
+  .app-main { padding: 12px 12px 72px; }
+  .app-page { padding: 0; }
+  .page-title { font-size: 20px; }
+}
+@media (max-width: 640px) {
+  /* A2 列表改「卡片式行」：桌面的 8 列网格在 390px 里必然横滑。
+     手机上一行拆成四层——① 名称 + 状态 ② 最新进展 ③ 进度条整宽 + 百分比
+     ④ 负责人 · 到期 · 操作按钮。表头隐藏（列名改用行内前缀表达）。 */
+  .dl-head { display: none; }
+  .dl-row, .dl-today .dl-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name   status"
+      "sub    sub"
+      "track  pct"
+      "meta   act";
+    gap: 8px 10px; padding: 14px 14px; min-height: 0;
+    border-top: 1px solid var(--line);
+  }
+  .dl-name  { grid-area: name; font-size: var(--fs-4); font-weight: 500; white-space: normal; }
+  .dl-status{ grid-area: status; justify-self: end; font-size: var(--fs-6); white-space: nowrap; }
+  .dl-sub   { grid-area: sub; grid-column: auto; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dl-track { grid-area: track; align-self: center; }
+  .dl-pct   { grid-area: pct; }
+  .dl-owner { grid-area: meta; font-size: var(--fs-6); color: var(--dim); }
+  .dl-due   { grid-area: meta; justify-self: end; margin-right: 96px; }
+  .dl-act   { grid-area: act; justify-self: end; }
+  .dl-idx, .dl-mark { display: none; }
+  .dl-days { display: none; }
+  /* 今日更新表列不同：把「距上次更新」与负责人并到 meta 行 */
+  .dl-today .dl-days { display: inline; grid-area: meta; justify-self: end; margin-right: 96px; font-size: var(--fs-6); }
+  .dl-today .dl-due  { display: none; }
+  .dl { overflow: visible; }
+}
+@media (max-width: 640px) {
+  /* 页头说明整段可换行；筛选/操作条一行滚动而不是堆四行 */
+  .page-subtitle { white-space: normal; }
+  .pfb-sub-note, .section-title-sub { white-space: normal; }
+  .app-main .ant-select, .app-main .ant-picker { min-width: 0; }
+  /* 筛选条：横向可滚的一行，节省首屏三四行高度 */
+  .mobile-scroll-row { display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px; scrollbar-width: none; }
+  .mobile-scroll-row::-webkit-scrollbar { display: none; }
+  .mobile-scroll-row > * { flex: 0 0 auto; }
+  /* antd 表格页：加「可横滑」提示 */
+  .app-main .ant-table-wrapper { position: relative; }
+  .app-main .ant-table-wrapper::after {
+    content: '← 左右滑动查看更多列 →'; display: block; text-align: center;
+    font-size: var(--fs-6); color: var(--faint); padding: 6px 0 2px;
+  }
+}
+@media (max-width: 640px) {
+  /* 项目页筛选区：部门 + 搜索并成一行、说明文字换行不截断；页头操作按钮横向可滚 */
+  .pfb-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+  .pfb-sub .ant-select, .pfb-sub .ant-input-search { width: 100% !important; }
+  .pfb-sub .ant-select .ant-select-selector, .pfb-sub .ant-input-affix-wrapper, .pfb-sub .ant-input { min-height: 40px; }
+  .pfb-sub-note { grid-column: 1 / -1; font-size: var(--fs-6); line-height: 1.5; }
+  .page-header-actions { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .page-header-actions::-webkit-scrollbar { display: none; }
+  .page-header-actions > * { flex: 0 0 auto; }
+  /* 视角筛选条：一行横滚，不再换行堆两排 */
+  .pfb-lenses { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .pfb-lenses::-webkit-scrollbar { display: none; }
+  .pfb-lens { flex: 0 0 auto; min-height: 44px; }
+}
+@media (max-width: 640px) {
+  /* A5 图表：季度柱 4 列 → 2×2；ECharts 容器降高；图例换行 */
+  .qb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
+  .qb-col { border-left: 0; border-top: 1px solid var(--line); padding: 8px 4px 0; }
+  .qb-col:nth-child(-n+2) { border-top: 0; }
+  .qb-bar-fc { width: 52px; } .qb-bar-ac { width: 28px; }
+  .qb-target span { font-size: 10px; }
+  .qb-legend { gap: 4px 10px; }
+  .dg { grid-template-columns: 1fr; }
+  .app-main .ant-card .echarts-for-react { height: 240px !important; }
+
+  /* A6 弹层：全宽底部对齐（bottom sheet 手感），顶部一条抓手 */
+  .panel-modal.ant-modal, .ant-modal.panel-modal { max-width: 100vw; margin: 0; top: auto !important; padding-bottom: 0; }
+  .panel-modal .ant-modal-content {
+    border-radius: var(--r-float) var(--r-float) 0 0;
+    animation: pm-sheet var(--t-base) var(--ease) both;
+    transform-origin: bottom center !important;
+  }
+  @keyframes pm-sheet { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+  .ant-modal-wrap.ant-modal-centered { align-items: flex-end; }
+  .panel-modal .ant-modal-header::before {
+    content: ''; display: block; width: 36px; height: 4px; border-radius: var(--r-ctl);
+    background: var(--line); margin: -4px auto 10px;
+  }
+  .pm-body { max-height: 74vh; padding: 14px 16px 16px; }
+  .pm-foot { flex-wrap: wrap; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .pm-foot .pm-foot-note { flex: 1 0 100%; margin-bottom: 8px; }
+  .pm-foot .ant-btn, .pm-foot .tu-btn { flex: 1 1 auto; min-height: 44px; }
+  /* ⌘K 面板同样贴底 */
+  .cp-mask { align-items: flex-end; padding-top: 0; }
+  .cp { width: 100vw; border-radius: var(--r-float) var(--r-float) 0 0; }
+  .cp-list { max-height: 46vh; }
+  .cp-item { min-height: 44px; }
+  /* AI 面板在手机上给足高度 */
+  .ai-modal .pm-body { height: 74vh; }
+}
+@media (max-width: 640px) {
+  /* 弹层内页签横向可滚（antd 的 more 折叠在窄屏会把页签藏进"..."，不如直接滑） */
+  .panel-modal .ant-tabs-nav-list { overflow-x: auto; scrollbar-width: none; }
+  .panel-modal .ant-tabs-nav-list::-webkit-scrollbar { display: none; }
+  .panel-modal .ant-tabs-nav-operations { display: none !important; }
+  .panel-modal .ant-tabs-tab { min-height: 44px; }
+  /* 页脚按钮：两列网格，主操作占满一行，不再被挤出可视区 */
+  .pm-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pm-foot .ant-btn, .pm-foot .tu-btn { width: 100%; margin: 0 !important; }
+  .pm-foot .ant-btn-primary, .pm-foot .tu-btn-primary { grid-column: 1 / -1; order: 9; }
+  .pm-foot > .ant-space { grid-column: 1 / -1; display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pm-foot > .ant-space .ant-space-item { width: 100%; }
+  .pm-foot > .ant-space .ant-space-item .ant-btn { width: 100%; }
+}
+/* 桌面：MobileFold 完全透明——标题条不显示，内容直接渲染 */
+.mfold-h { display: none; }
+.mfold-body { display: block; }
+@media (max-width: 640px) {
+  /* A7 手机上收成一行标题，点开展开 */
+  .mfold { margin-bottom: 12px; }
+  .mfold-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px;
+    padding: 0 14px; background: var(--surface1); border: 1px solid var(--line);
+    border-radius: var(--r-card); cursor: pointer; font-family: inherit; text-align: left; }
+  .mfold-t { font-size: var(--fs-4); font-weight: 500; color: var(--ink); }
+  .mfold-hint { font-size: var(--fs-6); color: var(--faint); margin-left: auto; }
+  .mfold-arrow { color: var(--faint); font-size: 12px; transition: transform var(--t-fast) var(--ease); }
+  .mfold-on .mfold-arrow { transform: rotate(180deg); }
+  .mfold-body { display: none; margin-top: 12px; }
+  .mfold-on .mfold-body { display: block; }
+}
+@media (max-width: 640px) {
+  /* A3 字号托底：仓库里几百处 CSS 直接写死 11.5/11/10px（早于 --fs-6 令牌），
+     逐条点名一定会漏。这里把「所有定义过 <12.5px 的选择器」批量托底到 12.5，
+     由脚本从本文件扫描生成，改动字号时重新生成即可。 */
+  .ai-chip em,
+  .alert-block-none,
+  .alert-block-row em,
+  .ap-dept,
+  .ap-due,
+  .ap-foot,
+  .ap-head,
+  .ap-idx,
+  .ap-log p,
+  .ap-log span,
+  .ap-logs-none,
+  .ap-next-k,
+  .ap-prog b,
+  .ap-side-tag,
+  .ap-status,
+  .aso-ranks em,
+  .au-diff,
+  .au-kind,
+  .au-time,
+  .au-who,
+  .bt-head,
+  .bt-name em,
+  .bt-note,
+  .cal-head,
+  .cal-item,
+  .cal-none,
+  .cal-note,
+  .dc-dept,
+  .dc-peer-s,
+  .dc-peers-empty,
+  .dc-tag,
+  .dg-att > b,
+  .dg-att-none,
+  .dg-head,
+  .dg-name em,
+  .dg-num .ant-tag,
+  .dl-act button,
+  .dl-head,
+  .dl-idx,
+  .dl-sub,
+  .entry-card-h em,
+  .entry-card-meta,
+  .fc-fhint,
+  .fc-hero-q,
+  .fc-partial-note,
+  .fc-partial-note em,
+  .fg-conf,
+  .fg-name em,
+  .fh-sec > b,
+  .fw-head,
+  .fw-title em,
+  .gantt-colhead,
+  .gantt-due,
+  .gantt-note,
+  .gantt-pct,
+  .gantt-tick,
+  .hm-foot,
+  .hm-switch button,
+  .hm-title em,
+  .hm-wd span,
+  .ir-cell em,
+  .ir-errors-title,
+  .ir-k,
+  .kt-head,
+  .kt-note,
+  .kt-pace,
+  .kt-rate > span:last-child,
+  .kt-unit,
+  .legend-note,
+  .legend-row,
+  .mb-cmp-l,
+  .mb-cmp-v,
+  .mb-delta,
+  .mb-hint,
+  .mb-partial,
+  .mb-rate-txt,
+  .mfold-arrow,
+  .mk-conf,
+  .mk-cov,
+  .mk-dgap,
+  .mk-dnone,
+  .mk-dreason,
+  .mk-dw,
+  .mk-ev-m,
+  .mk-next b,
+  .navgroup-title,
+  .navitem-badge,
+  .pd-flag,
+  .pd-ra-lv,
+  .pd-ra-meta,
+  .pd-scale,
+  .pd-sec > h4,
+  .pfb-count,
+  .pfb-sub-note,
+  .pk-head span,
+  .pk-meta,
+  .pk-none,
+  .pm-corner,
+  .pm-foot .pm-foot-note,
+  .pm-legend,
+  .pm-rolehead,
+  .qb-judge,
+  .qb-legend,
+  .qb-line b em,
+  .qb-tag,
+  .qb-target span,
+  .qb-val em,
+  .qc-cur-tag,
+  .qc-nums,
+  .qc-rate em,
+  .quick-desc,
+  .rank-delta,
+  .rank-idx,
+  .rank-title em,
+  .rb-l,
+  .rb-title em,
+  .rhythm2-cap,
+  .rhythm2-note,
+  .rhythm2-wd em,
+  .rm-row b em,
+  .rm-title span,
+  .rsr-hist em,
+  .rsr-none,
+  .rsr-row-h,
+  .rsr-title em,
+  .ticker-unit,
+  .tl-act,
+  .tl-go,
+  .tl-kind,
+  .tl-time,
+  .tl-who,
+  .topbar-clock,
+  .topbar-ver,
+  .tp-head,
+  .tp-name em,
+  .tp-owner em,
+  .tu-hint,
+  .tu-receipt,
+  .tu-receipt li,
+  .tu-step-h b,
+  .waffle-legend,
+  .wk-meter-u,
+  .wk-open-d,
+  .wk-open-empty { font-size: 12.5px !important; }
+
+  /* 通用字号兜底：上面那串类目清单是脚本扫出来的白名单，但 inline style（裸 span/div）
+     和 antd 自己的类兜不住。这里对文本元素只抬「下限」——本来就 ≥12.5 的不受影响。 */
+  .app-main span, .app-main div, .app-main em, .app-main b, .app-main i, .app-main u,
+  .app-main small, .app-main label, .app-main td, .app-main th, .app-main li, .app-main p, .app-main a,
+  .topbar span, .topbar div, .topbar em, .topbar b, .topbar small {
+    font-size: max(12.5px, 1em);
+  }
+  /* 排除主数字与标题：max(12.5px, 1em) 会把它们的字号按父级 1em 重算，30px 的大数字被压成正文。
+     这些元素本来就有明确字号，直接还原。 */
+  .app-main .hero-value { font-size: 30px !important; }
+  .app-main .hero-value-sm { font-size: 22px !important; }
+  .app-main .mb-value, .app-main .stat-n, .app-main .fc-hero-n, .app-main .mk-score { font-size: 22px !important; }
+  .app-main .page-title { font-size: 20px !important; }
+  .app-main .entry-doc-title, .app-main .section-title { font-size: 17px !important; }
+  .app-main .qb-val, .app-main .dl-name, .app-main .hero-gap { font-size: inherit; }
+  .app-main .dl-name { font-size: 15px !important; }
+  .app-main .hero-gap { font-size: 15px !important; }
+  /* 更高特异性的几处：.dl-today .dl-days（两级类）、antd 表格单元格、分页 */
+  .dl-today .dl-days, .app-main .ant-table-cell, .app-main .ant-table-tbody > tr > td,
+  .app-main .ant-pagination, .app-main .ant-pagination * { font-size: 12.5px !important; }
+  /* 分页与图标链接的触点 */
+  .app-main .ant-pagination-item, .app-main .ant-pagination-item-link,
+  .app-main .ant-pagination-prev, .app-main .ant-pagination-next { min-width: 40px !important; min-height: 40px !important; line-height: 38px !important; }
+  .app-main .ant-table-cell a, .app-main .ant-table-cell .ant-btn-link { min-width: 40px; min-height: 40px; }
+  /* antd 的隐形搜索 input（宽 5px）与 Modal 关闭按钮（20px）：给它们撑到可点 */
+  .app-main .ant-select-selection-search-input { min-width: 40px; }
+  /* 页头问号：桌面是 20px 小图标，手机上要够点 */
+  .page-title button { min-width: 40px !important; min-height: 40px !important; }
+  /* 分页里的 <a> 才是真正的可点元素（.ant-pagination-item 是它的父） */
+  .app-main .ant-pagination-item a, .app-main .ant-pagination-jump-next,
+  .app-main .ant-pagination-jump-prev { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .app-main .ant-pagination-item { min-width: 40px !important; min-height: 40px !important; }
+  /* 空态里的行内链接（如「查看最近有记录的 2026-07」） */
+  .ant-empty-description a, .app-main .ant-empty a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 4px; }
+  .ant-modal-close { width: 44px !important; height: 44px !important; }
+  .ant-modal-close .ant-modal-close-x { width: 44px; height: 44px; line-height: 44px; }
+
+  /* JSX inline fontSize 编译成 style="font-size: Npx"，属性选择器再兜一层 */
+  [style*="font-size: 11.5px"], [style*="font-size: 11px"], [style*="font-size: 10.5px"],
+  [style*="font-size: 10px"], [style*="font-size: 7.5px"] { font-size: 12.5px !important; }
+
+  /* A3 触点：本周页的时间轴行、周节奏格、跳转链接都要够手指点 */
+  .wk-open-row { min-height: 44px; }
+  .tl-go { min-height: 40px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .rhythm2-day { min-width: 44px; }
+  .topbar-brand { min-height: 40px; }
+  .topbar-attn, .topbar-btn, .topbar-user { min-width: 40px; min-height: 40px; }
+  .ant-table-cell button, .ant-table-cell a { min-height: 40px; display: inline-flex; align-items: center; }
+  .ant-btn-link, .ant-btn-text { min-height: 40px; }
+  /* 触点兜底：任何可点元素最小 40px 高；表格行、选择器输入框、图标按钮一并抬起 */
+  .app-main :where(button, a[href], [role="button"]):not(.ant-tabs-tab):not(.mfold-h) { min-height: 40px; }
+  .app-main :where(input, select, textarea, .ant-select-selector, .ant-picker, .ant-input-number-input) { min-height: 40px; }
+  .kt-row, .au-row, .rm-row, .hm-row, .attn-row, .cp-item, .entry-nav { min-height: 44px; }
+  .app-main .ant-select-single .ant-select-selector { height: 40px; }
+  .app-main .ant-input-number { height: 40px; }
+  .app-main .ant-input-number-input { height: 38px; }
+}
