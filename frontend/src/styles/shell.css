@@ -2363,3 +2363,5 @@ body { line-height: var(--lh-body); }
   .app-main .ant-input-number { height: 40px; }
   .app-main .ant-input-number-input { height: 38px; }
 }
+/* 单主角（部门视角常见：只有 GMV 没有利润）：整宽而不是留半屏空 */
+.hero-solo { grid-template-columns: minmax(0, 1fr); }

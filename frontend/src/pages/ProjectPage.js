@@ -10,7 +10,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import EmptyState from '../components/EmptyState';
-import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone } from '../utils/constants';
+import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone, notifyFetchError } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
 import { RobotOutlined, BulbOutlined, CompassOutlined } from '@ant-design/icons';
@@ -135,7 +135,7 @@ function ProjectPage() {
       if (res.code === 0) setData(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       setData([]);
-      message.error('获取数据失败');
+      message.error(notifyFetchError(err, '获取数据失败'));
     } finally {
       setLoading(false);
     }

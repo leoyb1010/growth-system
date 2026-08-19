@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../components/ui/PageHeader';
 import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Card, Statistic, Popconfirm, Space } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import { PlusOutlined, EditOutlined, DeleteOutlined, KeyOutlined, StopOutlined, CheckCircleOutlined, UserOutlined, SafetyOutlined } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
@@ -82,7 +83,7 @@ function UserPage() {
       const res = await api.get('/users');
       if (res.code === 0) setUsers(res.data);
     } catch (err) {
-      message.error('获取用户列表失败');
+      message.error(notifyFetchError(err, '获取用户列表失败'));
     } finally {
       setLoading(false);
     }

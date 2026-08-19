@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Row, Col, Popconfirm } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
@@ -26,7 +27,7 @@ function PerformancePage() {
         setData(res.data);
       }
     } catch (err) {
-      message.error('获取数据失败');
+      message.error(notifyFetchError(err, '获取数据失败'));
     } finally {
       setLoading(false);
     }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
@@ -53,7 +54,7 @@ function KpiPage() {
       const res = await api.get('/kpis', { params: filters });
       if (res.code === 0) setData(res.data);
     } catch (err) {
-      message.error('获取数据失败');
+      message.error(notifyFetchError(err, '获取数据失败'));
     } finally {
       setLoading(false);
     }

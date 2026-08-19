@@ -6,7 +6,7 @@ import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor } from '../utils/constants';
+import { getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
 import { useNavigate } from 'react-router-dom';
 import DecisionCard from '../components/ui/DecisionCard';
 import WeekCalendar from '../components/ui/WeekCalendar';
@@ -68,7 +68,7 @@ function WeekPage() {
       if (projectsRes.code === 0) setProjects(projectsRes.data);
       if (staleRes.code === 0) setStaleProjects(staleRes.data);
     } catch (err) {
-      message.error('加载本周数据失败');
+      message.error(notifyFetchError(err, '加载本周数据失败'));
     } finally {
       setLoading(false);
     }

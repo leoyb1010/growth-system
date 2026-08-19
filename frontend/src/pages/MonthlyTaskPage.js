@@ -6,7 +6,7 @@ import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { STATUS_COLORS, getStatusStyle, getProgressColor } from '../utils/constants';
+import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 
 const { Option } = Select;
@@ -50,7 +50,7 @@ function MonthlyTaskPage() {
         }
       }
     } catch (err) {
-      message.error('获取数据失败');
+      message.error(notifyFetchError(err, '获取数据失败'));
     } finally {
       setLoading(false);
     }

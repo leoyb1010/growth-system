@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined, MoreOutlined, LayoutOutlined } from '@ant-design/icons';
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
@@ -156,7 +157,7 @@ function WeeklyReportPage() {
         setReports(res.data);
       }
     } catch (err) {
-      message.error('获取周报列表失败');
+      message.error(notifyFetchError(err, '获取周报列表失败'));
     }
   };
 

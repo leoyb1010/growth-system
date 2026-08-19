@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Space, Typography } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
 import { SafetyCertificateOutlined, LockOutlined, UnlockOutlined } from '@ant-design/icons';
@@ -36,7 +37,7 @@ function ArchivePage() {
         setArchives(res.data);
       }
     } catch (err) {
-      message.error('获取归档列表失败');
+      message.error(notifyFetchError(err, '获取归档列表失败'));
     } finally {
       setLoading(false);
     }

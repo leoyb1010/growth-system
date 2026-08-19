@@ -12,11 +12,11 @@ import { CanvasRenderer } from 'echarts/renderers';
 echarts.use([PieChart, TooltipComponent, LegendComponent, GraphicComponent, CanvasRenderer]);
 import { useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
-import { can, getCanonicalRole } from '../permissions/ability';
+import { can, getCanonicalRole, homeRouteFor } from '../permissions/ability';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor, tableLabelOf } from '../utils/constants';
+import { getStatusStyle, getProgressColor, tableLabelOf, notifyFetchError } from '../utils/constants';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import { fetchPersonalDigest } from '../services/aiService';
@@ -34,6 +34,7 @@ import { STATUS_COLORS } from '../utils/constants';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
+  const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('quarter');
 
@@ -55,6 +56,7 @@ function DashboardPage() {
   const [aiDigestLoading, setAiDigestLoading] = useState(false);
   const navigate = useNavigate();
   const { user, isAdmin } = useAuth();
+  const homeRoute = homeRouteFor(user?.role, user?.cps_role, user?.aso_role);
   const role = user?.role || 'dept_staff';
   const canonicalRole = getCanonicalRole(role);
   const isMember = canonicalRole === 'department_member';
@@ -84,7 +86,10 @@ function DashboardPage() {
         setData(res.data);
       }
     } catch (err) {
-      message.error('获取仪表盘数据失败');
+      // axios 拦截器 reject 的是响应体本身：403 读 err.code，不是 err.response.status。
+      // 403 = 没有这个页面的权限（渠道账号就是这样），不是故障，别弹「获取失败」吓人。
+      if (err?.code === 403 || err?.status === 403) setForbidden(true);
+      else message.error('获取仪表盘数据失败');
     } finally {
       setLoading(false);
     }
@@ -122,7 +127,7 @@ function DashboardPage() {
       if (staleRes.code === 0) setTodayStale(staleRes.data);
       if (projectsRes.code === 0) setTodayProjects(projectsRes.data);
     } catch (err) {
-      message.error('加载今日数据失败');
+      message.error(notifyFetchError(err, '加载今日数据失败'));
     }
   };
 
@@ -142,13 +147,31 @@ function DashboardPage() {
         console.error('生成周报失败:', err);
         message.error(typeof err === 'string' ? err : '生成周报失败，请稍后重试');
       }
+      // 403 是"没有这个页面的权限"，不是故障——区分开，否则渠道账号会以为系统坏了
+      if (err?.code === 403 || err?.status === 403) setForbidden(true);
       throw err; // 让 StatusButton 进入 error 态
     }
   };
 
   if (loading && !data) return <div style={{ textAlign: 'center', padding: 80, fontSize: 17, color: 'var(--dim)' }}><Spin size="large" /></div>;
 
-  // 兜底：data 为 null 时显示空状态而非卡死
+  // 无权限：说清楚是权限而不是故障，并把人送到他有权限的页面
+  if (forbidden) return (
+    <div className="app-page">
+      <PageHeader help="dashboard" title="经营主控台" subtitle="你的账号没有这个页面的权限" />
+      <div className="l1" style={{ padding: 32, textAlign: 'center' }}>
+        <div style={{ color: 'var(--dim)', lineHeight: 1.8 }}>
+          经营主控台面向部门及以上视角。你的账号（{user?.name || user?.username}）没有开通这项权限。
+          <br />需要查看请联系管理员开通；日常工作请从左侧栏进入你负责的模块。
+        </div>
+        <div style={{ marginTop: 16, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+          {homeRoute !== '/' && <Button type="primary" onClick={() => navigate(homeRoute)}>去我的工作台</Button>}
+        </div>
+      </div>
+    </div>
+  );
+
+  // 兜底：data 为 null 且不是权限问题时，才是真的加载失败
   if (!data) return (
     <div className="app-page">
       <PageHeader help="dashboard" title="经营主控台" subtitle="数据加载异常" extra={[

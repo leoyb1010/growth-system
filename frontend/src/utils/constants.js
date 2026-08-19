@@ -110,3 +110,17 @@ export const TABLE_LABELS = {
   notification_preferences: '通知偏好',
 };
 export const tableLabelOf = (t) => TABLE_LABELS[t] || t;
+
+/**
+ * 取数失败的统一提示：403 是「没有权限」不是「系统故障」。
+ * axios 拦截器 reject 的是响应体本身，所以判 err.code 而不是 err.response.status。
+ * 用法：catch (err) { notifyFetchError(err, '获取数据失败'); }
+ */
+export function notifyFetchError(err, fallback = '获取数据失败', messageApi) {
+  const m = messageApi || (typeof window !== 'undefined' && window.__antdMessage);
+  const text = (err?.code === 403 || err?.status === 403)
+    ? (err?.message || '你的账号没有这部分数据的权限')
+    : fallback;
+  if (m?.error) m.error(text);
+  return text;
+}

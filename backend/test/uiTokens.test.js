@@ -352,3 +352,33 @@ test('JSX 里用到的组件必须在本文件声明或导入（防误删辅助�
   }
   assert.deepStrictEqual([...new Set(bad)], [], `未定义的组件：\n${[...new Set(bad)].join('\n')}`);
 });
+
+// ─────────────────────────────────────────────────────────────
+// 2026-08-19 review 发现的两个真 bug，加测试锁死
+// ─────────────────────────────────────────────────────────────
+test('HeroBand 必须过滤空指标（部门用户没有利润指标时不能画 0 值主角卡）', () => {
+  const src = read('components/ui/HeroBand.jsx');
+  assert.ok(/hasContent/.test(src), '需要 hasContent 判定');
+  assert.ok(/cards\s*=\s*\[gmv, profit\]\.filter\(hasContent\)/.test(src), '两张卡都要过一遍 hasContent');
+  assert.ok(/hero-solo/.test(src) || /cards\.length > 1/.test(src), '只剩一张卡时要整宽而不是留半屏空');
+});
+
+test('403 是权限不是故障：取数失败提示必须区分（notifyFetchError）', () => {
+  const util = read('utils/constants.js');
+  assert.ok(/export function notifyFetchError/.test(util), 'utils 需要 notifyFetchError');
+  assert.ok(/err\?\.code === 403/.test(util), '判 err.code（axios 拦截器 reject 的是响应体本身）');
+  // 主控台必须有独立的 forbidden 分支，而不是笼统报"加载失败"
+  const dash = read('pages/DashboardPage.js');
+  assert.ok(/setForbidden\(true\)/.test(dash), '主控台需要 forbidden 分支');
+  assert.ok(/没有这个页面的权限/.test(dash), '文案要说清是权限');
+  assert.ok(/homeRouteFor/.test(dash), '要给出"去我的工作台"的出口');
+  // 登录后按权限落地，而不是硬编码 /
+  const login = read('pages/LoginPage.js');
+  assert.ok(/homeRouteFor/.test(login), '登录跳转要按权限');
+});
+
+test('探针支持 as 参数：验收不能只覆盖超管视角', () => {
+  const probe = fs.readFileSync(path.join(__dirname, '../scripts/lib/probe.js'), 'utf8');
+  assert.ok(/as\s*=\s*null/.test(probe), 'probe.open 需要 as 参数');
+  assert.ok(/找不到账号/.test(probe), '账号不存在要显式报错，而不是静默回退超管');
+});

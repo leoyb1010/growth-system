@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Space, Popconfirm, Empty } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, TrophyOutlined, AppstoreOutlined, UnorderedListOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
@@ -40,7 +41,7 @@ function AchievementPage() {
       if (filters.owner_name) params.owner_name = filters.owner_name;
       const res = await api.get('/achievements', { params });
       if (res.code === 0) setData(res.data);
-    } catch (err) { message.error('获取数据失败'); }
+    } catch (err) { message.error(notifyFetchError(err, '获取数据失败')); }
     finally { setLoading(false); }
   };
 
@@ -72,7 +73,7 @@ function AchievementPage() {
     try {
       const res = await api.get('/archives');
       if (res.code === 0) setArchives(res.data);
-    } catch (err) { message.error('获取归档列表失败'); }
+    } catch (err) { message.error(notifyFetchError(err, '获取归档列表失败')); }
     finally { setArchiveLoading(false); }
   };
 

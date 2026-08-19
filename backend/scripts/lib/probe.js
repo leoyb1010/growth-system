@@ -1,13 +1,16 @@
 // 探针公共库：登录注入 + 关掉引导弹窗（更新日志点×，POPO 邮箱点稍后）
 const puppeteer=require('puppeteer');
-module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5}={}){
+// as: 用哪个账号打开（默认超管）。不给这个参数时，验收只覆盖超管视角——
+// 部门用户/渠道账号看到的是被数据域裁过的页面，空态与缺指标的分支跟超管完全不同。
+module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5,as=null}={}){
   process.env.DOTENV_PATH='/private/tmp/growth-verify/verify.env';
   require('dotenv').config({path:process.env.DOTENV_PATH,override:true});
   const {User,sequelize}=require('/Users/leo/WorkBuddy/20260421163042/growth-system/backend/src/models');
   const {generateToken}=require('/Users/leo/WorkBuddy/20260421163042/growth-system/backend/src/utils/jwt');
-  const a=await User.findOne({where:{role:'admin'}});
+  const a=as ? await User.findOne({where:{username:as}}) : await User.findOne({where:{role:'admin'}});
+  if(!a) throw new Error('probe: 找不到账号 '+as);
   const t=generateToken({id:a.id,username:a.username,role:a.role,dept_id:a.dept_id,token_version:a.token_version||0});
-  const uj=JSON.stringify({id:a.id,username:a.username,name:a.name,role:a.role,dept_id:a.dept_id});
+  const uj=JSON.stringify({id:a.id,username:a.username,name:a.name,role:a.role,dept_id:a.dept_id,cps_role:a.cps_role,aso_role:a.aso_role});
   await sequelize.close();
   const b=await puppeteer.launch({headless:'new',executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
   const p=await b.newPage();await p.setViewport({width,height,deviceScaleFactor:dpr});

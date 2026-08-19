@@ -41,9 +41,16 @@ function RateBar({ rate, timeProgress, tone }) {
   );
 }
 
+/** 这个指标在当前视角下有没有内容：目标与实际都为 0/空 就是"本视角没有这个指标"。
+ *  部门用户只有 GMV、没有利润指标，此前会渲染成「0 万元 / 目标 0 / 落后时间进度 54.3%」
+ *  的主角卡 —— 一半首屏是假告警，还画了一条 0 的平线。 */
+const hasContent = (m) => !!m && (Number(m.value) > 0 || Number(m.rate) > 0
+  || /[1-9]/.test(String(m.hint || '')) || (Array.isArray(m.series) && m.series.some((v) => Number(v) > 0)));
+
 export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
   const navigate = useNavigate();
-  if (!gmv && !profit) return null;
+  const cards = [gmv, profit].filter(hasContent);
+  if (!cards.length) return null;
 
   const HeroCard = ({ m }) => {
     if (!m) return <div className="hero-main hero-empty l1">暂无数据</div>;
@@ -86,9 +93,10 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
 
   return (
     <div className="hero-wrap" role="group" aria-label="首屏核心指标">
-      <div className="hero hero-twin">
-        <HeroCard m={gmv} />
-        <HeroCard m={profit} />
+      {/* 只渲染"本视角确实有内容"的指标：部门用户通常只有 GMV，
+          此时单卡整宽而不是留半屏 0 值。 */}
+      <div className={cards.length > 1 ? 'hero hero-twin' : 'hero hero-solo'}>
+        {cards.map((m) => <HeroCard key={m.key || m.label} m={m} />)}
       </div>
       <div className="hero-watch hero-watch-strip l1" role="list" aria-label="今天要盯的">
         <span className="hero-label">今天要盯的</span>

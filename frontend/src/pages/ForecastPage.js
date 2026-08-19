@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse, message } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import FactorHelp from '../components/ui/FactorHelp';
 import { InfoCircleOutlined, ThunderboltOutlined, RiseOutlined, ApartmentOutlined, AimOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
@@ -259,7 +260,7 @@ function ForecastPage() {
       const res = await api.post('/dashboard/forecast', { factors: buildFactors() });
       if (res.code === 0) setData(res.data);
     } catch {
-      message.error('获取经营预测失败');
+      message.error(notifyFetchError(err, '获取经营预测失败'));
     } finally {
       setLoading(false);
       firstLoad.current = false;

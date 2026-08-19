@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Form, Input, Button, message, Grid } from 'antd';
+import { homeRouteFor } from '../permissions/ability';
 import { UserOutlined, LockOutlined, RocketOutlined, BarChartOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useAuth } from '../hooks/useAuth';
 import BrandMark from '../components/ui/BrandMark';
@@ -20,7 +21,10 @@ function LoginPage() {
       const res = await login(values.username, values.password);
       if (res.code === 0) {
         message.success('登录成功');
-        navigate('/');
+        // 落到「第一个有权限的页面」而不是硬编码 /：渠道账号没有主控台权限，
+        // 登录后落在 / 只会看到一个报错页，会被当成系统故障
+        const u = res.data?.user || res.user || {};
+        navigate(homeRouteFor(u.role, u.cps_role, u.aso_role));
       } else {
         message.error(res.message || '登录失败');
       }

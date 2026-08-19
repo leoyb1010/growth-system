@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm, Statistic, Row, Col, Card } from 'antd';
+import { notifyFetchError } from '../utils/constants';
 import { PlusOutlined, EditOutlined, DeleteOutlined, BankOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
@@ -24,7 +25,7 @@ function DepartmentPage() {
         setData(res.data || []);
       }
     } catch (err) {
-      message.error('获取部门列表失败');
+      message.error(notifyFetchError(err, '获取部门列表失败'));
     } finally {
       setLoading(false);
     }

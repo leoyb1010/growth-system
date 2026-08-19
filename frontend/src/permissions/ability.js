@@ -185,6 +185,17 @@ export function canSeeMenu(role, menuKey, cpsRole, asoRole) {
  * 判断用户是否为 CPS 渠道账号
  * 兼容主角色 cps_channel_user 和叠加角色 cps_role=channel_user
  */
+/**
+ * 这个账号的「工作台首页」——第一个他有权限看的页面。
+ * 渠道账号没有 dashboard.read，登录后落到 / 只会看到一个报错页，
+ * 会被当成系统故障。按导航顺序取第一个可见项即可。
+ */
+export function homeRouteFor(role, cpsRole, asoRole) {
+  const ORDER = ['/', '/week', '/today', '/forecast', '/projects', '/kpis',
+    '/monthly-tasks', '/achievements', '/weekly-reports', '/cps', '/aso', '/data-entry'];
+  return ORDER.find((k) => canSeeMenu(role, k, cpsRole, asoRole)) || '/cps';
+}
+
 export function isCpsChannelUser(user) {
   return user?.role === 'cps_channel_user' || user?.cps_role === 'channel_user';
 }
@@ -197,5 +208,5 @@ export function isCpsChannelViewer(user) {
   return user?.role === 'cps_channel_viewer';
 }
 
-const ability = { can, getCanonicalRole, getPermissions, useAbility, canSeeMenu, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
+const ability = { can, getCanonicalRole, getPermissions, useAbility, canSeeMenu, homeRouteFor, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
 export default ability;
