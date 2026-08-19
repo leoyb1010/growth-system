@@ -78,11 +78,11 @@ const components = {
   // 引用
   blockquote: ({ children }) => (
     <blockquote style={{
-      borderLeft: '3px solid var(--up)',
+      borderLeft: '3px solid var(--graphite)',
       margin: '6px 0',
       padding: '2px 10px',
       color: 'var(--dim)',
-      background: 'var(--upWash)',
+      background: 'var(--surface1)',
       borderRadius: 'var(--r-ctl)',
     }}>{children}</blockquote>
   ),

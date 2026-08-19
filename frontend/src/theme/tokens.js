@@ -19,8 +19,8 @@ export const LIGHT = {
   bg: '#F2F3F4',
   panel: '#FFFFFF',
   sunk: '#E9EAEC',
-  line: '#DADCDF',
-  ink: '#15171A',
+  line: '#E1E3E6',
+  ink: '#1D2024',
   dim: '#6B7076',
   faint: '#9AA0A6',
   up: '#B32619',
@@ -31,7 +31,7 @@ export const LIGHT = {
   downWash: 'rgba(27,111,73,.14)',
   graphite: '#3A4048',
   mute: '#C3C7CB',
-  hover: '#EBECEE',
+  hover: '#ECEDEF',
   sel: '#E7E9EB',
   surface1: '#F8F9FA',
   'shadow-raise': '0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06)',
@@ -108,6 +108,18 @@ export function progressToken(pct) {
 }
 
 /** 同样的阈值，但只返回令牌名（供需要拼 var(--x) 或传给 SVG 的场景） */
+/** 季度指标的好坏按「完成率 vs 时间进度」判：领先=up、差 5 个点内=upSoft、落后=down。
+ *  progressTokenName 是绝对阈值(80/60)，只适合"进度本身"(项目完成度)，不适合"季度 KPI 完成率"——
+ *  季度中段谁都到不了 80，按它判整屏都是绿。 */
+export function paceTokenName(rate, timeProgress) {
+  const r = Number(rate);
+  if (!Number.isFinite(r)) return 'mute';
+  const tp = Number(timeProgress);
+  if (!Number.isFinite(tp)) return progressTokenName(r);
+  const gap = r - tp;
+  return gap >= 0 ? 'up' : gap >= -5 ? 'upSoft' : 'down';
+}
+
 export function progressTokenName(pct) {
   const n = Number(pct);
   if (!Number.isFinite(n)) return 'mute';

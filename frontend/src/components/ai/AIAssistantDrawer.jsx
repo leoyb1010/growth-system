@@ -58,9 +58,9 @@ function AIActionCard({ action, onExecute }) {
         gap: 10,
         padding: '8px 12px',
         marginBottom: 6,
-        background: 'var(--upWash)',
-        borderRadius: 0,
-        border: '1px solid var(--upWash)',
+        background: 'var(--surface1)',
+        borderRadius: 'var(--r-ctl)',
+        border: '1px solid var(--line)',
       }}>
         <span style={{ fontSize: 17, flexShrink: 0 }}>{iconMap[action.key] || ''}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -216,7 +216,7 @@ export default function AIAssistantDrawer({
 
   // 页面名称映射
   const pageNameMap = {
-    dashboard: '驾驶舱', week: '本周管理', kpis: '核心指标',
+    dashboard: '经营主控台', week: '本周管理', kpis: '指标与目标',
     projects: '项目推进', weekly_reports: '周报复盘',
     monthly_tasks: '月度任务', achievements: '季度成果',
   };
@@ -230,59 +230,26 @@ export default function AIAssistantDrawer({
       closable={false}
       className="ai-modal"
     >
-      {/* 自定义 Header — 品牌感更强 */}
-      <div style={{
-        padding: '16px 18px 12px',
-        background: 'var(--up)',
-        color: '#fff',
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{
-              width: 32, height: 32, borderRadius: 0,
-              background: 'rgba(255,255,255,0.2)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <RobotOutlined style={{ fontSize: 17, color: '#fff' }} />
-            </div>
+      {/* 头部：白底、墨字、一条发丝线。以前是整块达成红打底 + 白字 + 半透明"玻璃"卡——
+          方案 A 之后红只做数据，副驾驶头部不该是一块红。 */}
+      <div className="ai-head">
+        <div className="ai-head-row">
+          <div className="ai-head-id">
+            <span className="ai-head-mark"><RobotOutlined /></span>
             <div>
-              <div style={{ fontWeight: 600, fontSize: 14.5 }}>AI 业务副驾驶</div>
-              <div style={{ fontSize: 11.5, opacity: 0.75 }}>当前页面: {pageNameMap[currentPage] || '总览'}</div>
+              <div className="ai-head-title">AI 业务副驾驶</div>
+              <div className="ai-head-sub">当前页面：{pageNameMap[currentPage] || '总览'}</div>
             </div>
           </div>
-          <Space size={4}>
-            <Button
-              type="text"
-              size="small"
-              icon={<ReloadOutlined style={{ color: '#fff' }} />}
-              onClick={handleRefresh}
-              loading={loading}
-              style={{ color: '#fff' }}
-            />
-            <Button
-              type="text"
-              size="small"
-              icon={<CloseOutlined style={{ color: '#fff' }} />}
-              onClick={onClose}
-              style={{ color: '#fff' }}
-            />
+          <Space size={2}>
+            <Button type="text" size="small" icon={<ReloadOutlined />} onClick={handleRefresh} loading={loading} aria-label="刷新" />
+            <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} aria-label="关闭" />
           </Space>
         </div>
-
-        {/* headline — 白色卡片 */}
         {data?.headline && (
-          <div style={{
-            background: 'rgba(255,255,255,0.15)',
-            backdropFilter: 'blur(8px)',
-            borderRadius: 0,
-            padding: '10px 14px',
-            fontSize: 14.5,
-            color: '#fff',
-            border: '1px solid rgba(255,255,255,0.1)',
-            lineHeight: 1.6,
-          }}>
+          <div className="ai-headline">
             {data.headline}
-            {data.isMock && <Tag style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 600 }}>规则分析（非AI）</Tag>}
+            {data.isMock && <Tag style={{ marginLeft: 8 }}>规则分析（非 AI）</Tag>}
           </div>
         )}
       </div>
@@ -464,7 +431,7 @@ export default function AIAssistantDrawer({
               <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--faint)' }}>
                 <div style={{
                   width: 48, height: 48, borderRadius: 0,
-                  background: 'var(--upWash)', margin: '0 auto 12px',
+                  background: 'var(--surface1)', margin: '0 auto 12px',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
                   <RobotOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />
@@ -485,8 +452,9 @@ export default function AIAssistantDrawer({
               }}>
                 <div style={{
                   maxWidth: '85%',
-                  background: msg.role === 'user' ? 'var(--up)' : msg.isError ? 'var(--upWash)' : 'var(--upWash)',
-                  color: msg.role === 'user' ? '#fff' : 'var(--ink)',
+                  // 用户气泡=墨（交互色），AI 气泡=表面色，错误=风险绿洗底；红块退出对话区
+                  background: msg.role === 'user' ? 'var(--accent)' : msg.isError ? 'var(--downWash)' : 'var(--surface1)',
+                  color: msg.role === 'user' ? 'var(--accent-fg)' : 'var(--ink)',
                   padding: '8px 12px',
                   borderRadius: 'var(--r-ctl)',
                 }}>
@@ -517,10 +485,10 @@ export default function AIAssistantDrawer({
               }}>
                 <div style={{
                   maxWidth: '85%',
-                  background: 'var(--upWash)',
+                  background: 'var(--surface1)',
                   color: 'var(--ink)',
                   padding: '8px 12px',
-                  borderRadius: 0,
+                  borderRadius: 'var(--r-ctl)',
                 }}>
                   {streamContent ? (
                     <AIMarkdownContent content={streamContent} compact />
@@ -538,10 +506,10 @@ export default function AIAssistantDrawer({
               }}>
                 <div style={{
                   maxWidth: '85%',
-                  background: 'var(--upWash)',
-                  color: 'var(--up)',
+                  background: 'var(--downWash)',
+                  color: 'var(--down)',
                   padding: '8px 12px',
-                  borderRadius: 0,
+                  borderRadius: 'var(--r-ctl)',
                   fontSize: 14.5,
                 }}>
                   {streamError}

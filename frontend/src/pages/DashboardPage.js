@@ -26,7 +26,7 @@ import StatusButton from '../components/ui/motion/StatusButton';
 import { resolveChartColors } from '../theme/chartColor';
 import MetricBand from '../components/ui/MetricBand';
 import HeroBand from '../components/ui/HeroBand';
-import { progressTokenName } from '../theme/tokens';
+import { progressTokenName, paceTokenName } from '../theme/tokens';
 import DueGantt from '../components/ui/DueGantt';
 import DailyHeatmap from '../components/ui/DailyHeatmap';
 import { STATUS_COLORS } from '../utils/constants';
@@ -191,7 +191,7 @@ function DashboardPage() {
       delta: lastDelta(trend?.gmv), deltaUnit: '万元',
       series: trend?.gmv, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_gmv_rate, timeProgress,
-      tone: progressTokenName(data.kpi_cards?.total_gmv_rate),
+      tone: paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
       hint: `目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
     },
     {
@@ -200,7 +200,7 @@ function DashboardPage() {
       delta: lastDelta(trend?.profit), deltaUnit: '万元',
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
-      tone: progressTokenName(data.kpi_cards?.total_profit_rate),
+      tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
       hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
@@ -277,14 +277,14 @@ function DashboardPage() {
       out.push({
         key: `dept-gmv-${d.dept_id}`, label: `${d.dept_name} GMV`,
         value: d.gmv_actual, unit: '万元', rate: d.gmv_rate, timeProgress,
-        tone: progressTokenName(d.gmv_rate), hint: `目标 ${fmt(d.gmv_target)} 万元`,
+        tone: paceTokenName(d.gmv_rate, timeProgress), hint: `目标 ${fmt(d.gmv_target)} 万元`,
       });
     }
     if (d.profit_target > 0 || d.profit_actual > 0) {
       out.push({
         key: `dept-profit-${d.dept_id}`, label: `${d.dept_name}利润`,
         value: d.profit_actual, unit: '万元', rate: d.profit_rate, timeProgress,
-        tone: progressTokenName(d.profit_rate), hint: `目标 ${fmt(d.profit_target)} 万元`,
+        tone: paceTokenName(d.profit_rate, timeProgress), hint: `目标 ${fmt(d.profit_target)} 万元`,
       });
     }
     return out;
@@ -302,7 +302,7 @@ function DashboardPage() {
       unit,
       rate: hasRate ? b.rate : null,
       timeProgress,
-      tone: hasRate ? progressTokenName(b.rate) : 'graphite',
+      tone: hasRate ? paceTokenName(b.rate, timeProgress) : 'graphite',
       hint: b.reference_note
         ? `目标 ${fmt(b.target)} ${unit} · ${b.reference_note}`
         : `目标 ${fmt(b.target)} ${unit}`,

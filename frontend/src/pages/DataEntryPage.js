@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
 import {
-  Card, Tabs, Form, Input, InputNumber, Select, DatePicker, Button, message, Row, Col, Checkbox
+  Tabs, Form, Input, InputNumber, Select, DatePicker, Button, message, Row, Col, Checkbox
 } from 'antd';
 import {
   BarChartOutlined, ProjectOutlined, TrophyOutlined, CalendarOutlined, StarOutlined, SaveOutlined
@@ -91,43 +91,45 @@ function DataEntryPage() {
         subtitle="按模块逐项填写数据，提交后自动清空可继续录入"
       />
 
-      {/* 录入入口卡（方案 §4.10）：每卡写清状态 / 说明 / 频率 / 责任角色。
-          这些是系统的真实约定（见各页问号说明），不是装饰文案。点卡切到对应模块。 */}
-      <div className="entry-cards">
-        {ENTRY_CARDS.map((c) => (
-          <button type="button" key={c.key}
-            className={activeTab === c.key ? 'entry-card entry-card-on' : 'entry-card'}
-            onClick={() => setActiveTab(c.key)}>
-            <span className="entry-card-h">
-              <b>{c.title}</b>
-              <em>{c.status}</em>
-            </span>
-            <span className="entry-card-desc">{c.desc}</span>
-            <span className="entry-card-meta">
-              <span>频率 · {c.freq}</span>
-              <span>责任 · {c.role}</span>
-            </span>
+      {/* 录入台（2026-08-19 品牌化重设计）：左侧模块导轨 + 右侧文档式表单。
+          以前是"六张入口卡 + 卡片式页签 + 一张 700px 白卡表单"，三层壳叠着，像草稿表格。
+          现在：左边一列告诉你"录什么、多久录一次、谁负责"，右边一张纸只放这一件事的字段。
+          表单字段、校验、提交链路一个都没动。 */}
+      <div className="entry-layout">
+        <aside className="entry-rail l1" aria-label="录入模块">
+          {ENTRY_CARDS.map((c) => (
+            <button type="button" key={c.key}
+              className={activeTab === c.key ? 'entry-nav entry-nav-on' : 'entry-nav'}
+              onClick={() => setActiveTab(c.key)}>
+              <span className="entry-nav-h"><b>{c.title}</b><em>{c.status}</em></span>
+              <span className="entry-nav-meta">{c.freq} · {c.role}</span>
+            </button>
+          ))}
+          <button type="button" className="entry-nav entry-nav-link" onClick={() => navigate('/cps')}>
+            <span className="entry-nav-h"><b>连包投流日报</b><em>专项 →</em></span>
+            <span className="entry-nav-meta">每日 · 渠道账号 / CPS 运营 · 在连包投流页录入或导入</span>
           </button>
-        ))}
-        <button type="button" className="entry-card entry-card-link" onClick={() => navigate('/cps')}>
-          <span className="entry-card-h"><b>连包投流日报</b><em>专项</em></span>
-          <span className="entry-card-desc">渠道账号在「连包投流」页录入或导入 Excel，导入后有逐行复核</span>
-          <span className="entry-card-meta"><span>频率 · 每日</span><span>责任 · 渠道账号 / CPS 运营</span></span>
-        </button>
-      </div>
-
+        </aside>
+        <section className="entry-doc l2">
+          {(() => { const c = ENTRY_CARDS.find((x) => x.key === activeTab) || ENTRY_CARDS[0]; return (
+            <header className="entry-doc-head">
+              <div className="entry-doc-title">{c.title}<em>{c.status}</em></div>
+              <div className="entry-doc-desc">{c.desc}</div>
+              <div className="entry-doc-facts"><span>频率<b>{c.freq}</b></span><span>责任<b>{c.role}</b></span></div>
+            </header>
+          ); })()}
       <Tabs
-        type="card"
-        size="large"
         activeKey={activeTab}
         onChange={setActiveTab}
+        renderTabBar={() => null}
+        animated={false}
         items={[
           {
             key: 'kpi',
             label: <span><BarChartOutlined /> 核心指标</span>,
             children: (
               <>
-              <Card style={{ maxWidth: 700 }}>
+              <div className="entry-form">
                 <Form
                   form={kpiForm}
                   layout="vertical"
@@ -164,12 +166,12 @@ function DataEntryPage() {
                     <Input placeholder="如：万元、个、%" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" size="large">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
                       提交录入
                     </Button>
                   </Form.Item>
                 </Form>
-              </Card>
+              </div>
               </>
             ),
           },
@@ -178,7 +180,7 @@ function DataEntryPage() {
             label: <span><ProjectOutlined /> 重点工作</span>,
             children: (
               <>
-              <Card style={{ maxWidth: 800 }}>
+              <div className="entry-form">
                 <Form
                   form={projectForm}
                   layout="vertical"
@@ -233,12 +235,12 @@ function DataEntryPage() {
                     <DatePicker style={{ width: '100%' }} />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" size="large">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
                       提交录入
                     </Button>
                   </Form.Item>
                 </Form>
-              </Card>
+              </div>
               </>
             ),
           },
@@ -247,7 +249,7 @@ function DataEntryPage() {
             label: <span><TrophyOutlined /> 业务线业绩</span>,
             children: (
               <>
-              <Card style={{ maxWidth: 800 }}>
+              <div className="entry-form">
                 <Form
                   form={performanceForm}
                   layout="vertical"
@@ -320,12 +322,12 @@ function DataEntryPage() {
                     </Col>
                   </Row>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" size="large">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
                       提交录入
                     </Button>
                   </Form.Item>
                 </Form>
-              </Card>
+              </div>
               </>
             ),
           },
@@ -334,7 +336,7 @@ function DataEntryPage() {
             label: <span><CalendarOutlined /> 月度工作</span>,
             children: (
               <>
-              <Card style={{ maxWidth: 800 }}>
+              <div className="entry-form">
                 <Form
                   form={taskForm}
                   layout="vertical"
@@ -406,12 +408,12 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="下月计划或跟进事项" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" size="large">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
                       提交录入
                     </Button>
                   </Form.Item>
                 </Form>
-              </Card>
+              </div>
               </>
             ),
           },
@@ -420,7 +422,7 @@ function DataEntryPage() {
             label: <span><StarOutlined /> 季度成果</span>,
             children: (
               <>
-              <Card style={{ maxWidth: 800 }}>
+              <div className="entry-form">
                 <Form
                   form={achievementForm}
                   layout="vertical"
@@ -495,17 +497,19 @@ function DataEntryPage() {
                     <Checkbox>纳入下季计划</Checkbox>
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" size="large">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
                       提交录入
                     </Button>
                   </Form.Item>
                 </Form>
-              </Card>
+              </div>
               </>
             ),
           },
         ]}
       />
+        </section>
+      </div>
     </div>
   );
 }

@@ -18,8 +18,8 @@
   --bg: #F2F3F4;
   --panel: #FFFFFF;
   --sunk: #E9EAEC;
-  --line: #DADCDF;
-  --ink: #15171A;
+  --line: #E1E3E6;   /* 发丝线减一档：以前 #DADCDF 在白卡上像刻出来的，距离感就从这来 */
+  --ink: #1D2024;    /* 墨稍软，不是纯黑 */
   --dim: #6B7076;
   --faint: #9AA0A6;
   --up: #B32619;
@@ -30,7 +30,7 @@
   --downWash: rgba(27,111,73,.14);
   --graphite: #3A4048;
   --mute: #C3C7CB;
-  --hover: #EBECEE;
+  --hover: #ECEDEF;
   --sel: #E7E9EB;
 
   /* --- 令牌 v2（2026-08-19 视觉升级一期）------------------------------------

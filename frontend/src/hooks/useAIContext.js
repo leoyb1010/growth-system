@@ -27,7 +27,7 @@ const ROUTE_PAGE_MAP = {
 
 // 页面 → 语义描述（供 AI prompt 使用）
 const PAGE_DESCRIPTIONS = {
-  dashboard: '管理驾驶舱，展示KPI指标、项目状态、风险预警',
+  dashboard: '经营主控台，展示 KPI 指标、项目状态、风险预警',
   week: '本周管理，展示周维度重点工作和风险',
   kpis: '核心指标页面，展示季度KPI完成率',
   projects: '项目推进页面，展示所有项目详情和进度',

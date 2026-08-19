@@ -1647,7 +1647,7 @@
 .panel-modal .ant-modal-content { animation: pm-in var(--t-base) var(--ease) both; }
 @keyframes pm-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
 /* AI 助手弹层：内部自带头/输入区，去掉 PanelModal 的内边距，给固定高度好承载对话流 */
-.ai-modal .pm-body { padding: 0; max-height: none; height: min(72vh, 640px); display: flex; flex-direction: column; }
+.ai-modal .pm-body { padding: 0; max-height: none; height: min(70vh, 600px); display: flex; flex-direction: column; }
 .ai-modal .ant-modal-header { display: none; }
 
 /* ───────────── 影响因素口径说明 ───────────── */
@@ -1791,7 +1791,7 @@
 .hero-head { display: flex; align-items: center; gap: 8px; }
 .hero-label { font-size: var(--fs-5); color: var(--dim); }
 .hero-value-row { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.hero-value { color: var(--ink); font-family: var(--font-mono); font-size: 36px; font-weight: 700; letter-spacing: -.02em; line-height: var(--lh-tight); }
+.hero-value { color: var(--ink); font-family: var(--font-mono); font-size: 36px; font-weight: 600; letter-spacing: -.02em; line-height: var(--lh-tight); }
 .hero-unit { font-size: var(--fs-5); color: var(--dim); }
 .hero-gap { margin-left: auto; font-size: var(--fs-4); font-weight: 600; }
 .hero-cmp { margin-top: 14px; display: grid; gap: 6px; }
@@ -1929,3 +1929,61 @@
 /* 进度条轨道与图形内部保持直角（圆角一进数据图形就"糖果化"）；表格单元格直角 */
 .mb-rate-track, .mb-cmp-track, .dl-track, .pd-bar, .kt-rate-track, .qc-track, .fc-hero-track, .dg-track, .mk-dtrack, .hero-cmp .mb-cmp-track { border-radius: 0; }
 .navitem, .navitem-on, .ai-chip, .attn-row, .cp-item, .hero-watch-item, .tu-st, .kw, .pd-flag, .dc-tag, .mb-delta { border-radius: var(--r-ctl); }
+/* 副驾驶头部：白底墨字，一条发丝线；红只留给标记角上的信号点 */
+.ai-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.ai-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ai-head-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ai-head-mark { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-fg); border-radius: var(--r-ctl); font-size: 15px; flex: 0 0 30px; }
+.ai-head-title { font-size: var(--fs-4); font-weight: 600; color: var(--ink); }
+.ai-head-sub { font-size: var(--fs-6); color: var(--faint); margin-top: 1px; }
+.ai-headline { margin-top: 10px; padding: 10px 12px; background: var(--surface1); border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: var(--fs-4); color: var(--ink); line-height: var(--lh-body); }
+
+/* ───────────── 质感柔化：去"凌厉感" ─────────────
+   标题字重 700 → 600，字距略收；数字 700 → 600；表格与列表的分隔线用更轻的 line；
+   卡片 hover 只轻微换边框色；正文行高 1.6。这些都不改布局，只改"手感"。 */
+.page-title { font-weight: 600; letter-spacing: -.01em; }
+.section-title, .hero-label, .rm-title, .hm-title, .kt-name, .dl-name { font-weight: 500; }
+.mb-value, .stat-n, .fc-hero-n, .qb-val, .mk-score { font-weight: 600; }
+.dl-row, .kt-row, .tp-row, .attn-row, .cp-item, .rm-row, .hm-row { border-top-color: var(--line); }
+.app-main .ant-table-tbody > tr > td, .app-main .ant-table-thead > tr > th { border-bottom-color: var(--line) !important; }
+.l2 { border-color: transparent; }   /* 抬升卡靠阴影分层，去掉描边——描边 + 阴影双重轮廓就是"硬" */
+.hero-main, .dc, .fc-hero { border-color: transparent; }
+body { line-height: var(--lh-body); }
+
+/* ═══════════════ 录入台（DataEntryPage）：左导轨 + 右文档式表单 ═══════════════ */
+.entry-layout { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 16px; align-items: start; }
+.entry-rail { padding: 8px; display: grid; gap: 4px; position: sticky; top: 58px; }
+.entry-nav { display: grid; gap: 3px; text-align: left; padding: 10px 12px; background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; font-family: inherit; position: relative; transition: background-color var(--t-fast) var(--ease); }
+.entry-nav:hover { background: var(--hover); }
+.entry-nav-on { background: var(--panel); box-shadow: var(--shadow-raise); }
+.entry-nav-on::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; background: var(--accent); border-radius: 2px; }
+.entry-nav-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.entry-nav-h b { font-size: var(--fs-4); font-weight: 500; color: var(--ink); }
+.entry-nav-h em { font-style: normal; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
+.entry-nav-meta { font-size: var(--fs-6); color: var(--faint); line-height: 1.5; }
+.entry-nav-link { border-top: 1px solid var(--line); border-radius: 0; margin-top: 4px; padding-top: 12px; }
+.entry-doc { min-width: 0; }
+.entry-doc-head { padding: 20px 28px 16px; border-bottom: 1px solid var(--line); }
+.entry-doc-title { font-size: var(--fs-2); font-weight: 600; color: var(--ink); letter-spacing: -.01em; display: flex; align-items: baseline; gap: 10px; }
+.entry-doc-title em { font-style: normal; font-size: var(--fs-6); font-weight: 400; color: var(--faint); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 6px; }
+.entry-doc-desc { margin-top: 6px; font-size: var(--fs-5); color: var(--dim); line-height: 1.6; max-width: 720px; }
+.entry-doc-facts { display: flex; gap: 20px; margin-top: 10px; font-size: var(--fs-6); color: var(--faint); }
+.entry-doc-facts b { font-weight: 500; color: var(--dim); margin-left: 4px; }
+/* 文档式表单：字段两列网格由 antd Row/Col 给；这里管留白、标签、动作条 */
+.entry-form { padding: 20px 28px 8px; max-width: 880px; }
+.entry-form .ant-form-item { margin-bottom: 18px; }
+.entry-form .ant-form-item-label > label { font-size: var(--fs-5); color: var(--dim); font-weight: 500; }
+.entry-form .ant-input, .entry-form .ant-input-number, .entry-form .ant-select-selector, .entry-form .ant-picker { background: var(--surface1); }
+.entry-form .ant-input:focus, .entry-form .ant-input-focused, .entry-form .ant-select-focused .ant-select-selector, .entry-form .ant-picker-focused { background: var(--panel); }
+.entry-form .ant-input-number { width: 100%; }
+/* 提交动作条：贴在表单底部，靠上边线与表单分开 */
+.entry-form > form > .ant-form-item:last-child, .entry-form .ant-form > .ant-form-item:last-child { margin: 8px -28px 0; padding: 14px 28px 16px; border-top: 1px solid var(--line); background: var(--surface1); border-radius: 0 0 var(--r-card) var(--r-card); }
+@media (max-width: 1100px) { .entry-layout { grid-template-columns: 1fr; } .entry-rail { position: static; } }
+/* 全站表单皮肤（弹层里的新增/编辑表单同款）：标签小一号灰、输入框浅底聚焦变白、间距 18 */
+.panel-modal .ant-form-item, .ant-modal .ant-form-item { margin-bottom: 18px; }
+.panel-modal .ant-form-item-label > label, .ant-modal .ant-form-item-label > label { font-size: var(--fs-5); color: var(--dim); font-weight: 500; }
+.panel-modal .ant-input, .panel-modal .ant-input-number, .panel-modal .ant-select-selector, .panel-modal .ant-picker,
+.ant-modal .ant-input, .ant-modal .ant-input-number, .ant-modal .ant-select-selector, .ant-modal .ant-picker { background: var(--surface1); }
+.panel-modal .ant-input:focus, .panel-modal .ant-select-focused .ant-select-selector, .panel-modal .ant-picker-focused,
+.ant-modal .ant-input:focus, .ant-modal .ant-select-focused .ant-select-selector, .ant-modal .ant-picker-focused { background: var(--panel); }
+.ant-form-item-required::before { color: var(--up) !important; }
