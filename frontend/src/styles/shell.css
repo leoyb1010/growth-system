@@ -1956,7 +1956,7 @@ body { line-height: var(--lh-body); }
 .entry-nav { display: grid; gap: 3px; text-align: left; padding: 10px 12px; background: transparent; border: 0; border-radius: var(--r-ctl); cursor: pointer; font-family: inherit; position: relative; transition: background-color var(--t-fast) var(--ease); }
 .entry-nav:hover { background: var(--hover); }
 .entry-nav-on { background: var(--panel); box-shadow: var(--shadow-raise); }
-.entry-nav-on::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; background: var(--accent); border-radius: 2px; }
+.entry-nav-on::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; background: var(--accent); border-radius: 0; }
 .entry-nav-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .entry-nav-h b { font-size: var(--fs-4); font-weight: 500; color: var(--ink); }
 .entry-nav-h em { font-style: normal; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
