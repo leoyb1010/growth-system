@@ -18,7 +18,7 @@ export function PathToTargetPanel({ indicators }) {
   if (!rows.length) return null;
   return (
     <PanelCard
-      title={<span><AimOutlined style={{ color: 'var(--up)', marginRight: 6 }} />达标路径 · 要达标需要什么</span>}
+      title={<span><AimOutlined style={{ color: 'var(--graphite)', marginRight: 6 }} />达标路径 · 要达标需要什么</span>}
       subtitle="按当前预测反解:全年目标 − 预计收官 = 缺口,以及补上缺口所需的力度"
       style={{ marginBottom: 12 }}
     >

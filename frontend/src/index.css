@@ -44,8 +44,17 @@
   --shadow-float: 0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14);
   --glass-bg: rgba(255,255,255,.86);
   --glass-blur: 14px;
-  --r-ctl: 2px;          /* 按钮 / 输入 / 胶囊 / 标签 */
-  --r-data: 0px;         /* 卡片 / 表格 / 图表 */
+  /* 圆角三档（2026-08-19 用户反馈"全篇太锋利"）：控件 4 / 卡片 6 / 浮层 8；表格单元格与图形内部仍直角 */
+  --r-ctl: 4px;          /* 按钮 / 输入 / 胶囊 / 标签 */
+  --r-card: 6px;         /* 卡片 / 面板 / 列表容器 */
+  --r-float: 8px;        /* 弹层 / ⌘K / tooltip */
+  --r-data: 0px;         /* 表格单元格 / 进度轨道 / 图形内部 */
+  /* 交互色与语义色分家（方案 A）：按钮 / 选中态 / 链接用墨，不再用达成红；
+     红只留给数据 —— 增量、进度条、浅底标签。--tint-overlay 用来把实心语义标签压成浅底。 */
+  --accent: #2A2E35;
+  --accent-hover: #3A4048;
+  --accent-fg: #FFFFFF;
+  --tint-overlay: rgba(255,255,255,.86);
   --up-900: #7A1A10; --up-700: #B32619; --up-500: #D2695A; --up-300: #E8A79D; --up-100: #F6E1DD;
   --down-900: #0F4A30; --down-700: #1B6F49; --down-500: #4E9E76; --down-300: #9CCDB5; --down-100: #DDEEE5;
   --fs-1: 30px; --fs-2: 22px; --fs-3: 17px; --fs-4: 14.5px; --fs-5: 13px; --fs-6: 11.5px;
@@ -71,11 +80,11 @@
   --border-strong: var(--line);
   --border-1: var(--line);
 
-  /* 主色即「达成红」：仅用于交互态（按钮/选中），与达成语义同色是设计稿的有意安排 */
-  --color-primary: var(--up);
-  --color-primary-light: var(--upWash);
-  --color-primary-hover: var(--upSoft);
-  --color-primary-bg: var(--upWash);
+  /* 主色 = 交互墨色（方案 A）。以前主色即达成红，导致一屏红面积过大、信号失灵 */
+  --color-primary: var(--accent);
+  --color-primary-light: var(--sel);
+  --color-primary-hover: var(--accent-hover);
+  --color-primary-bg: var(--sel);
   /* 达成=红、风险/落后=绿；不再有黄色警告与蓝色信息 */
   --color-success: var(--up);
   --color-success-light: var(--upWash);
@@ -105,8 +114,8 @@
   /* 圆角：全站零圆角（矩形），保留变量名以免旧代码报错 */
   --radius-sm: var(--r-ctl);
   --radius-md: var(--r-ctl);
-  --radius-lg: var(--r-data);
-  --radius-xl: var(--r-data);
+  --radius-lg: var(--r-card);
+  --radius-xl: var(--r-card);
   --radius-full: 9999px;
   --radius-card: var(--radius-xl);
   --radius-control: var(--radius-md);
@@ -226,8 +235,8 @@ video {
   height: 48px;
   /* 零圆角、单色、无渐变无投影：与全站一致，靠 1px 线与语义色立面 */
   border-radius: 0;
-  background: var(--up);
-  border: 1px solid var(--up);
+  background: var(--accent);
+  border: 1px solid var(--accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -512,7 +521,7 @@ video {
   transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
 .fc-chip:hover {
-  border-color: var(--up);
+  border-color: var(--accent);
   box-shadow: none;
 }
 

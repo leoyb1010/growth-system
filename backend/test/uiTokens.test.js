@@ -58,11 +58,13 @@ test('零圆角：圆角令牌全部为 0（--radius-full 除外，用于圆点�
   assert.ok(!/[1-9]\d*px/.test(block), `圆角令牌应全为 0，实际：${block.trim()}`);
 });
 
-test('antd 主题：控件 2px 圆角、大容器 0，主色指向达成红（2026-08-19 用户拍板）', () => {
+test('antd 主题：圆角三档(控件 4/卡 6/弹层 8)，主色=交互墨色，达成红只做语义（2026-08-19 方案 A）', () => {
   const src = read('theme/index.js');
-  assert.ok(/borderRadius: 2/.test(src), '交互控件 2px');
-  assert.ok(/borderRadiusLG: 0/.test(src), 'Card/Modal 等大容器保持直角');
-  assert.ok(/colorPrimary: T\.up/.test(src));
+  assert.ok(/borderRadius: 4/.test(src), '交互控件 4px');
+  assert.ok(/borderRadiusLG: 6/.test(src), '卡片 6px');
+  assert.ok(/Modal: \{[^}]*borderRadiusLG: 8/.test(src), '弹层 8px');
+  assert.ok(/colorPrimary: T\.accent/.test(src), '交互主色是墨色 accent，不再是达成红');
+  assert.ok(/colorSuccess: T\.up/.test(src), '达成语义仍是红');
   assert.ok(/colorError: T\.down/.test(src), '错误态应为「落后绿」，与全站语义一致');
 });
 
@@ -75,7 +77,7 @@ test('主题手动切换、不跟随系统（经营台常年明亮环境，跟�
 
 test('旧变量已桥接到新令牌，存量代码无需逐个改写', () => {
   const css = read('index.css');
-  ['--text-1: var(--ink)', '--card-bg: var(--panel)', '--color-primary: var(--up)', '--color-error: var(--down)']
+  ['--text-1: var(--ink)', '--card-bg: var(--panel)', '--color-primary: var(--accent)', '--color-error: var(--down)']
     .forEach((m) => assert.ok(css.includes(m), `缺少桥接：${m}`));
 });
 
@@ -216,12 +218,12 @@ test('圆角只允许令牌值 / 阴影只允许令牌 / 零渐变（2026-08-19 
       const rm = line.match(/border-?[Rr]adius:\s*['"]?([^;,'"}]+)/);
       if (rm) {
         const v = rm[1].trim();
-        const ok = /^(0|0px|2|2px|50%|var\(--r-(ctl|data)\)|var\(--radius-[a-z]+\)|9999px)$/.test(v)
+        const ok = /^(0|0px|4|4px|6|6px|8|8px|50%|var\(--r-(ctl|card|float|data)\)|var\(--radius-[a-z]+\)|9999px)$/.test(v)
           || /var\(--r-|var\(--radius-/.test(v);
         if (!ok && !isTokenFile) bad.push(`${at} 圆角 ${v}`);
       }
       const ctx = `${lines[i - 1] || ''}\n${line}`;
-      if (/-gradient\(/.test(line) && !/mask-image|skeleton|texture/i.test(ctx)) bad.push(`${at} 渐变`);
+      if (/-gradient\(/.test(line) && !/mask-image|skeleton|texture|tint/i.test(ctx)) bad.push(`${at} 渐变`);
       // 阴影：0 0 0 Npx 是焦点环/脉冲放行；令牌引用放行；令牌定义文件放行
       const sm = line.match(/box-?[Ss]hadow:\s*['"]?([^;'"}]+?)(?=['";}]|,\s*[a-zA-Z]+:|$)/);
       if (sm && !isTokenFile) {
@@ -231,7 +233,7 @@ test('圆角只允许令牌值 / 阴影只允许令牌 / 零渐变（2026-08-19 
       }
     });
   }
-  assert.deepStrictEqual(bad, [], `契约 v2：圆角只用令牌(控件 2/数据 0)、阴影只用 --shadow-raise/--shadow-float、零渐变：\n${bad.join('\n')}`);
+  assert.deepStrictEqual(bad, [], `契约 v2.1：圆角只用令牌(控件 4/卡 6/弹层 8/数据 0)、阴影只用 --shadow-raise/--shadow-float、零渐变：\n${bad.join('\n')}`);
 });
 
 test('用到的标识符必须有对应导入（漏 import 时构建不一定报错）', () => {

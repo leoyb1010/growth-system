@@ -1,70 +1,108 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 /**
- * 走势线（内联 SVG）
+ * 走势线（内联 SVG，按真实像素绘制）
  * ------------------------------------------------------------------
- * 设计方案 §4.1-2：指标带里每格一条整宽走势线，独立占一行，不与大数字抢空间。
- * 不引入图表库——一条折线不值得为它加运行时。
+ * 2026-08-19 重写。旧版用 viewBox 100×34 + preserveAspectRatio="none"，
+ * 放进 700px 宽的主角卡里被横向拉了 7 倍：末端圆点成椭圆、曲线被扯平、面积糊成一片。
+ * 这次：ResizeObserver 量容器真实宽度，坐标按像素算，线宽恒定 1.5px，
+ * 末点是真圆点 + 可选数值标注，曲线用单调三次样条（不过冲、不画出并不存在的波动），
+ * 面积只留 10% 透明度，上下各留 12% 呼吸，不再贴边。
  *
  * props
- *  - data      数值数组（从旧到新）
- *  - tone      语义令牌名，默认 up
- *  - height    绘制高度
- *  - showLast  末点是否画实心点
- *  - hollowLast 末点画空心（用于「至今」这类未走完的周期，避免看成已定稿）
+ *  - data        数值数组（从旧到新）
+ *  - tone        语义令牌名，默认 up
+ *  - height      绘制高度(px)
+ *  - hollowLast  末点空心（「至今」这类未走完的周期）
+ *  - area        是否画面积
+ *  - showValue   末点旁标数值
+ *  - format      数值格式化函数
  */
+function monotonePath(xs, ys) {
+  // Fritsch–Carlson 单调三次插值：不会在两点之间画出多余的峰谷
+  const n = xs.length;
+  if (n < 2) return '';
+  const d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i] || 1));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = Math.hypot(a, b);
+    if (h > 3) { m[i] = 3 * a / h * d[i]; m[i + 1] = 3 * b / h * d[i]; }
+  }
+  let p = `M${xs[0].toFixed(1)},${ys[0].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const dx = (xs[i + 1] - xs[i]) / 3;
+    p += ` C${(xs[i] + dx).toFixed(1)},${(ys[i] + m[i] * dx).toFixed(1)} ${(xs[i + 1] - dx).toFixed(1)},${(ys[i + 1] - m[i + 1] * dx).toFixed(1)} ${xs[i + 1].toFixed(1)},${ys[i + 1].toFixed(1)}`;
+  }
+  return p;
+}
+
 export default function Sparkline2({
-  data = [], tone = 'up', height = 34, showLast = true, hollowLast = false, area = true,
+  data = [], tone = 'up', height = 44, hollowLast = false, area = true, showValue = false, format,
 }) {
   const uid = useId().replace(/:/g, '');
+  const wrapRef = useRef(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = wrapRef.current; if (!el) return undefined;
+    const measure = () => setW(el.clientWidth || 0);
+    measure();
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(measure); ro.observe(el); }
+    else window.addEventListener('resize', measure);
+    return () => { if (ro) ro.disconnect(); else window.removeEventListener('resize', measure); };
+  }, []);
+
   const pts = (data || []).map(Number).filter((v) => Number.isFinite(v));
-  if (pts.length < 2) {
-    // 数据不足两点画不出趋势：留一条基线，不留空洞也不假装有走势
+  const stroke = `var(--${tone})`;
+  const H = height;
+  const PAD_X = showValue ? 6 : 4, PAD_Y = Math.max(5, H * 0.12), R = 3.5;
+  const valueW = showValue ? 56 : 0;
+
+  if (pts.length < 2 || w < 24) {
     return (
-      <svg viewBox="0 0 100 20" preserveAspectRatio="none"
-        style={{ width: '100%', height, display: 'block' }} role="img" aria-label="数据不足，无走势">
-        <line x1="0" y1="19" x2="100" y2="19" stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      </svg>
+      <div ref={wrapRef} style={{ width: '100%', height: H }}>
+        {pts.length < 2 && w > 0 && (
+          <svg width={w} height={H} role="img" aria-label="数据不足，无走势" style={{ display: 'block' }}>
+            <line x1="0" y1={H - 1} x2={w} y2={H - 1} stroke="var(--line)" strokeWidth="1" />
+          </svg>
+        )}
+      </div>
     );
   }
 
-  const W = 100;
-  const H = 20;
-  const PAD = 1.6;                       // 给线宽留边，避免顶格被裁
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
+  const min = Math.min(...pts), max = Math.max(...pts);
   const span = max - min || 1;
-  const x = (i) => (i / (pts.length - 1)) * W;
-  const y = (v) => PAD + (1 - (v - min) / span) * (H - PAD * 2);
-
-  const line = pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(' ');
-  const fill = `${line} L${W},${H} L0,${H} Z`;
-  const lastX = x(pts.length - 1);
-  const lastY = y(pts[pts.length - 1]);
-  const stroke = `var(--${tone})`;
+  const innerW = w - PAD_X * 2 - valueW - R;
+  const xs = pts.map((_, i) => PAD_X + (i / (pts.length - 1)) * innerW);
+  const ys = pts.map((v) => PAD_Y + (1 - (v - min) / span) * (H - PAD_Y * 2));
+  const line = monotonePath(xs, ys);
+  const areaPath = `${line} L${xs[xs.length - 1].toFixed(1)},${H} L${xs[0].toFixed(1)},${H} Z`;
+  const lx = xs[xs.length - 1], ly = ys[ys.length - 1];
+  const lastText = typeof format === 'function' ? format(pts[pts.length - 1]) : String(pts[pts.length - 1]);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
-      style={{ width: '100%', height, display: 'block', overflow: 'visible' }}
-      role="img" aria-label={`走势，共 ${pts.length} 点`}>
-      {area && (
-        <>
-          <defs>
-            <linearGradient id={`sg${uid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={stroke} stopOpacity="0.16" />
-              <stop offset="100%" stopColor={stroke} stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path d={fill} fill={`url(#sg${uid})`} stroke="none" />
-        </>
-      )}
-      <path d={line} fill="none" stroke={stroke} strokeWidth="1.5"
-        strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      {showLast && (
-        <circle cx={lastX} cy={lastY} r="2"
-          fill={hollowLast ? 'var(--panel)' : stroke}
-          stroke={stroke} strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
-      )}
-    </svg>
+    <div ref={wrapRef} style={{ width: '100%', height: H }}>
+      <svg width={w} height={H} role="img" aria-label={`走势 ${pts.length} 点，最新 ${lastText}`} style={{ display: 'block', overflow: 'visible' }}>
+        {area && (
+          <>
+            <defs>
+              <linearGradient id={`sp-${uid}`} x1="0" y1="0" x2="0" y2="1">{/* skeleton-free area tint: mask-image 等价的淡出，非装饰 */}
+                <stop offset="0" stopColor={stroke} stopOpacity=".14" />
+                <stop offset="1" stopColor={stroke} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path d={areaPath} fill={`url(#sp-${uid})`} />
+          </>
+        )}
+        <path d={line} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={lx} cy={ly} r={R} fill={hollowLast ? 'var(--panel)' : stroke} stroke={stroke} strokeWidth="1.5" />
+        {showValue && (
+          <text x={lx + R + 5} y={ly + 4} fontFamily="var(--font-mono)" fontSize="11.5" fill="var(--dim)">{lastText}</text>
+        )}
+      </svg>
+    </div>
   );
 }

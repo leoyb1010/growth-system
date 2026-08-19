@@ -1280,7 +1280,7 @@ td.text-cell { white-space: pre-wrap; }
         <SectionHeader
           title="重点业务速览"
           subtitle="ASO 与 CPS 投流 · 本周"
-          icon={<BarChartOutlined style={{ color: 'var(--up)' }} />}
+          icon={<BarChartOutlined style={{ color: 'var(--graphite)' }} />}
         />
         <Row gutter={[12, 12]}>
           {aso?.enabled && (
@@ -1289,7 +1289,7 @@ td.text-cell { white-space: pre-wrap; }
                 <SectionHeader
                   title="ASO 优化"
                   subtitle={aso.has_data ? `${aso.period?.start || data.week_start} ~ ${aso.period?.end || data.week_end}` : '本周暂无 ASO 日报数据'}
-                  icon={<TrophyOutlined style={{ color: 'var(--up)' }} />}
+                  icon={<TrophyOutlined style={{ color: 'var(--graphite)' }} />}
                   color="var(--ink)"
                 />
                 {aso.has_data ? (
@@ -1419,7 +1419,7 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className="surface-card" styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <TrophyOutlined style={{ fontSize: 17, color: 'var(--up)' }} />
+                <TrophyOutlined style={{ fontSize: 17, color: 'var(--graphite)' }} />
                 <span className="metric-label">关键成果</span>
               </div>
               <div className="metric-value" style={{ fontSize: compact ? 22 : 28 }}>{achievementCount}</div>
@@ -1514,7 +1514,7 @@ td.text-cell { white-space: pre-wrap; }
                 {project_progress.map((p, idx) => p._hidden ? (
                   <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: '#FFF', border: '1px solid var(--line)' }}
                     onClick={() => updateEditField(['project_progress', idx, '_hidden'], false)}>
-                    <EyeOutlined style={{ marginRight: 4, color: 'var(--up)' }} />
+                    <EyeOutlined style={{ marginRight: 4, color: 'var(--graphite)' }} />
                     {p.dept_name} · {p.name}
                   </Tag>
                 ) : null)}
@@ -1645,7 +1645,7 @@ td.text-cell { white-space: pre-wrap; }
                 {keyWorkItems.map((p, idx) => p._hidden ? (
                   <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: '#FFF', border: '1px solid var(--line)' }}
                     onClick={() => updateEditField(['next_week_key_work', idx, '_hidden'], false)}>
-                    <EyeOutlined style={{ marginRight: 4, color: 'var(--up)' }} />
+                    <EyeOutlined style={{ marginRight: 4, color: 'var(--graphite)' }} />
                     {p.dept_name} · {p.name}
                   </Tag>
                 ) : null)}

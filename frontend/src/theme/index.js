@@ -16,7 +16,8 @@ const FONT_STACK = FONT_TEXT;
 function buildTheme(T, { dark = false } = {}) {
   return {
     token: {
-      colorPrimary: T.up,
+      colorPrimary: T.accent,
+      colorLink: T.ink, colorLinkHover: T.accent, colorLinkActive: T.accent,
       colorSuccess: T.up,      // 达成 = 红（与全站语义一致）
       colorError: T.down,      // 风险/落后 = 绿
       colorWarning: T.downSoft,
@@ -39,10 +40,10 @@ function buildTheme(T, { dark = false } = {}) {
       fontFamily: FONT_STACK,
       // 零圆角：设计稿的唯一分隔手段是发丝线
       // 用户拍板：交互控件 2px 圆角，数据面（Card/Table/Modal 大容器）保持 0
-      borderRadius: 2,
-      borderRadiusLG: 0,
-      borderRadiusSM: 2,
-      borderRadiusXS: 2,
+      borderRadius: 4,
+      borderRadiusLG: 6,
+      borderRadiusSM: 4,
+      borderRadiusXS: 4,
       fontSize: 14.5,
       fontSizeSM: 13,
       fontSizeLG: 17,
@@ -68,11 +69,11 @@ function buildTheme(T, { dark = false } = {}) {
         headerSplitColor: 'transparent',
       },
       Button: { defaultBorderColor: T.line, primaryShadow: 'none', defaultShadow: 'none' },
-      Tabs: { itemSelectedColor: T.up, inkBarColor: T.up, itemHoverColor: T.up },
+      Tabs: { itemSelectedColor: T.ink, inkBarColor: T.accent, itemHoverColor: T.ink },
       Segmented: { itemSelectedBg: T.sel, itemSelectedColor: T.ink, boxShadowTertiary: 'none' },
       // Steps 的步骤圆点是 antd 唯一无法通过 borderRadius token 归零的圆角，用 CSS 兜底（见 shell.css）
       Tag: { defaultBg: T.sunk, defaultColor: T.dim },
-      Modal: { contentBg: T.panel, headerBg: T.panel },
+      Modal: { contentBg: T.panel, headerBg: T.panel, borderRadiusLG: 8 },
       Drawer: { colorBgElevated: T.panel },
       Tooltip: { colorBgSpotlight: T.ink, colorTextLightSolid: T.panel },
       Menu: {
@@ -83,9 +84,9 @@ function buildTheme(T, { dark = false } = {}) {
         subMenuItemBorderRadius: 0,
       },
       Progress: { defaultColor: T.up, remainingColor: T.sunk },
-      Input: { activeBorderColor: T.up, hoverBorderColor: T.upSoft },
+      Input: { activeBorderColor: T.accent, hoverBorderColor: T.graphite },
       Select: { optionSelectedBg: T.sel },
-      Switch: { colorPrimary: T.up },
+      Switch: { colorPrimary: T.accent },
       // 未读数是「需要你注意」，不是「落后/风险」：走注意色而非 colorError(落后绿)
       Badge: { colorError: T.up, colorBgContainer: T.panel },
       // Alert 全站统一：白底 + 发丝线，语义色只落在左侧 3px 条与图标上，不整块铺底
@@ -97,7 +98,7 @@ function buildTheme(T, { dark = false } = {}) {
         colorInfoBg: T.panel, colorInfoBorder: T.line,
         borderRadiusLG: 0,
       },
-      Tag: { defaultBg: T.sunk, defaultColor: T.dim, borderRadiusSM: 2 },
+      Tag: { defaultBg: T.sunk, defaultColor: T.dim, borderRadiusSM: 4 },
     },
   };
 }

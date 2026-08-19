@@ -467,7 +467,7 @@ export default function AIAssistantDrawer({
                   background: 'var(--upWash)', margin: '0 auto 12px',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
-                  <RobotOutlined style={{ fontSize: 22, color: 'var(--up)' }} />
+                  <RobotOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />
                 </div>
                 <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)', marginBottom: 4 }}>
                   基于当前页面数据回答

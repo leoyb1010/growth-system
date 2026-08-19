@@ -38,6 +38,7 @@ export const LIGHT = {
   'shadow-float': '0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14)',
   'glass-bg': 'rgba(255,255,255,.86)',
   // 语义色 5 档（图形取 300–900，标签底取 100，文字取 700）
+  accent: '#2A2E35', 'accent-hover': '#3A4048', 'accent-fg': '#FFFFFF', 'tint-overlay': 'rgba(255,255,255,.86)',
   'up-900': '#7A1A10', 'up-700': '#B32619', 'up-500': '#D2695A', 'up-300': '#E8A79D', 'up-100': '#F6E1DD',
   'down-900': '#0F4A30', 'down-700': '#1B6F49', 'down-500': '#4E9E76', 'down-300': '#9CCDB5', 'down-100': '#DDEEE5',
 };
@@ -66,6 +67,8 @@ export const DARK = {
   'shadow-float': '0 2px 6px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5)',
   'glass-bg': 'rgba(20,22,26,.86)',
   // 暗色：同一色相，明度台阶翻转（100 最深做标签底，900 最亮做强调）
+  // 深底上的交互色：浅灰按钮 + 墨字，与浅色主题的"墨按钮白字"互为镜像
+  accent: '#D5D9DE', 'accent-hover': '#E6E9ED', 'accent-fg': '#15171A', 'tint-overlay': 'rgba(20,22,26,.78)',
   'up-900': '#F0A196', 'up-700': '#DE4C3C', 'up-500': '#E27B6C', 'up-300': '#8A2E22', 'up-100': '#3A1712',
   'down-900': '#9FD9BC', 'down-700': '#3E9C72', 'down-500': '#5DB48D', 'down-300': '#245C42', 'down-100': '#132A20',
 };

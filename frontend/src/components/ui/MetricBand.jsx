@@ -45,7 +45,8 @@ export default function MetricBand({ items = [], dense = false }) {
 
             <div className="mb-value-row">
               {it.valuePrefix ? <span className="mb-prefix" style={{ color: `var(--${tone})` }}>{it.valuePrefix}</span> : null}
-              <span className="mb-value" style={{ color: `var(--${tone})` }}>{fmtNum(it.value)}</span>
+              {/* 方案 A：数值本身用墨色，语义色只给增量与进度条——一屏全是红数字时红就不是信号了 */}
+              <span className="mb-value">{fmtNum(it.value)}</span>
               {it.unit ? <span className="mb-unit">{it.unit}</span> : null}
               {it.partial ? <span className="mb-partial">至今</span> : null}
             </div>

@@ -602,7 +602,7 @@ function AppLayout() {
       <Modal
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ThunderboltOutlined style={{ color: 'var(--up)' }} />
+            <ThunderboltOutlined style={{ color: 'var(--graphite)' }} />
             <span>LeoBMS 更新日志</span>
             {changelogData?.latestVersion && (
               <Tag style={{ marginLeft: 8 }}>v{changelogData.latestVersion}</Tag>
@@ -657,7 +657,7 @@ function AppLayout() {
 
       {/* 通知录入引导弹窗:未录邮箱的内部用户每次登录弹,录入后条件不满足即永不再弹 */}
       <Modal
-        title={<span><BellOutlined style={{ color: 'var(--up)', marginRight: 8 }} />开通工作提醒推送</span>}
+        title={<span><BellOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />开通工作提醒推送</span>}
         open={onboardVisible}
         onCancel={() => setOnboardVisible(false)}
         footer={[

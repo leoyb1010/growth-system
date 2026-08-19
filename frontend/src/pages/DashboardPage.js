@@ -241,7 +241,7 @@ function DashboardPage() {
       title: '部门 GMV', value: `${data.kpi_cards?.total_gmv_rate || 0}%`, suffix: '完成率',
       hint: `目标 ${(data.kpi_cards?.total_gmv_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_gmv_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: data.kpi_cards?.total_gmv_status || 'error',
-      icon: <TeamOutlined style={{ fontSize: 22, color: 'var(--up)' }} />,
+      icon: <TeamOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />,
     },
     {
       title: '部门利润', value: `${data.kpi_cards?.total_profit_rate || 0}%`, suffix: '完成率',
@@ -446,7 +446,7 @@ function DashboardPage() {
             const completedCount = myProjects.filter(p => p.status === '完成').length;
             const myKpiRate = data.kpi_cards?.total_gmv_rate || 0;
             return [
-              { title: '我负责的项目', value: myProjects.length, icon: <RocketOutlined style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
+              { title: '我负责的项目', value: myProjects.length, icon: <RocketOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />, color: 'var(--up)' },
               { title: '风险项目', value: riskCount, icon: <WarningOutlined style={{ fontSize: 22, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
               { title: '即将到期', value: dueCount, icon: <ClockCircleOutlined style={{ fontSize: 22, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
               { title: '已完成', value: completedCount, icon: <CheckCircleOutlined style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
@@ -472,7 +472,7 @@ function DashboardPage() {
         <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
           <Col xs={24} lg={14}>
             <PanelCard
-              title={<span><RocketOutlined style={{ color: 'var(--up)', marginRight: 8 }} />我的项目</span>}
+              title={<span><RocketOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />我的项目</span>}
               subtitle="我负责的项目 · 点击可快速更新"
               extra={<Button type="link" size="small" onClick={() => navigate('/projects')}>项目推进 →</Button>}
             >
@@ -544,7 +544,7 @@ function DashboardPage() {
 
         {/* 今日更新 Drawer（成员版） */}
         <PanelModal
-          title={<span><EditOutlined style={{ color: 'var(--up)', marginRight: 8 }} />快速更新 · {dayjs().format('M月D日')}</span>}
+          title={<span><EditOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />快速更新 · {dayjs().format('M月D日')}</span>}
           open={todayDrawerVisible}
           onClose={() => setTodayDrawerVisible(false)}
           width={720}
@@ -770,7 +770,7 @@ function DashboardPage() {
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
       <PanelModal
-        title={<span><ClockCircleOutlined style={{ color: 'var(--up)', marginRight: 8 }} />今日更新 · {dayjs().format('M月D日 dddd')}</span>}
+        title={<span><ClockCircleOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />今日更新 · {dayjs().format('M月D日 dddd')}</span>}
         open={todayDrawerVisible}
         onClose={() => setTodayDrawerVisible(false)}
         width={720}
