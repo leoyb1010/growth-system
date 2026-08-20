@@ -25,6 +25,8 @@ const searchController = require('../controllers/searchController');
 const actionItemController = require('../controllers/actionItemController');
 const riskRegisterController = require('../controllers/riskRegisterController');
 const cpsController = require('../controllers/cpsController');
+const cpsSentinelController = require('../controllers/cpsSentinelController');
+const cpsResearchController = require('../controllers/cpsResearchController');
 const cpsAdminController = require('../controllers/cpsAdminController');
 const pushController = require('../controllers/pushController');
 const reminderController = require('../controllers/reminderController');
@@ -352,6 +354,14 @@ router.get('/cps/metrics/:id/snapshots', ...auth, requirePermission('cps.read'),
 router.post('/cps/import', ...auth, requirePermission('cps.write'), applyDataScope('cps_metric'), cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
 router.get('/cps/export', ...auth, requirePermission('cps.read'), applyDataScope('cps_metric'), cpsController.exportMetrics);
 // 预警
+// 连包投流异动哨兵（只读，不落库；数据范围沿用 cps 收窄）
+// 连包投流研究台台账（七张新表的读写；敏感列在控制器内按人抹除）
+router.get('/cps/research/meta', ...auth, requirePermission('cps.read'), cpsResearchController.meta);
+router.get('/cps/research/:resource', ...auth, requirePermission('cps.read'), cpsResearchController.list);
+router.post('/cps/research/:resource', ...auth, requirePermission('cps.write'), cpsResearchController.create);
+router.put('/cps/research/:resource/:id', ...auth, requirePermission('cps.write'), cpsResearchController.update);
+router.delete('/cps/research/:resource/:id', ...auth, requirePermission('cps.write'), cpsResearchController.remove);
+router.get('/cps/sentinel', ...auth, requirePermission('cps.read'), applyDataScope('cps_metric'), cpsSentinelController.getSentinel);
 router.get('/cps/alerts', ...auth, requirePermission('cps.read'), applyDataScope('cps_alert'), cpsController.getAlerts);
 router.post('/cps/alerts/:id/ack', ...auth, requirePermission('cps.write'), applyDataScope('cps_alert'), cpsController.ackAlert);
 	router.post('/cps/alerts/check', ...auth, requirePermission('cps.admin'), cpsController.checkAlertsNow);

@@ -1,0 +1,435 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs,
+  message, Tag, Empty, Space, Alert, Tooltip,
+} from 'antd';
+import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { api } from '../../hooks/useAuth';
+import { notifyFetchError } from '../../utils/constants';
+
+/**
+ * 连包投流研究台
+ * ------------------------------------------------------------------
+ * 两块能力：
+ *   1) 异动哨兵 —— 只读，每天 09:00 也会推 POPO，这里是随时可查的同一份结果。
+ *   2) 台账 —— 七张新表的录入维护，是后续所有分析的原料。
+ *
+ * 经济口径（决定了这里为什么这么记）：我方每期固定留成 30%、不垫投放，首单即盈利；
+ * 渠道拿 70% 但自垫投放费靠续费回本。冲量成本是从我们那 30% 里直接扣的利润减项，
+ * 所以它必须与自然单严格分列、且只对授权人可见。
+ */
+
+const RES = {
+  'flow-daily': '投流日表',
+  cohorts: '续费 cohort',
+  'pay-channels': '支付通道',
+  'traffic-sources': '流量场',
+  'provider-profiles': '渠道画像',
+  settlements: '结算对账',
+  intel: '情报流',
+};
+
+const INTEL_TYPES = [
+  { value: 'pay_policy', label: '通道政策' },
+  { value: 'provider_news', label: '渠道舆情' },
+  { value: 'industry', label: '行业动态' },
+  { value: 'postmortem', label: '事件复盘' },
+];
+
+const money = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 }));
+const int = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('zh-CN'));
+
+function SentinelPanel() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [date, setDate] = useState(dayjs().subtract(1, 'day'));
+
+  const load = async (d) => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/cps/sentinel?date=${d.format('YYYY-MM-DD')}`);
+      if (res.code === 0) setData(res.data);
+    } catch (err) {
+      message.error(notifyFetchError(err, '哨兵检测失败'));
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { load(date); /* eslint-disable-next-line */ }, []);
+
+  const bad = (data?.anomalies || []).filter((a) => a.is_bad);
+  const good = (data?.anomalies || []).filter((a) => !a.is_bad);
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 16 }}>
+        <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false} />
+        <Button icon={<ReloadOutlined />} onClick={() => load(date)} loading={loading}>重新检测</Button>
+        <span className="dim" style={{ fontSize: 13 }}>
+          与每日 09:00 推送的是同一份结果；基线 {data?.baseline_days || 28} 天
+        </span>
+      </Space>
+
+      {data?.no_data && (
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+          message={`${data.date} 全渠道零回传`}
+          description={`无任何数据可检测。最后有数据的日期：${data.last_data_date || '无'}。若尚未到当日回传时点属正常，否则请核查上报链路。`} />
+      )}
+
+      {!!(data?.blank_fields || []).length && (
+        <Alert type="error" showIcon style={{ marginBottom: 16 }}
+          message={`字段空白：${data.blank_fields.map((b) => b.metric_label).join('、')}（近 ${data.blank_fields[0].days} 天一条非零都没有）`}
+          description={data.blank_fields.some((b) => b.metric === 'complaint_count')
+            ? '客诉数缺失会让红线距离与冲量成本无法计算。客诉是用户向支付平台发起的，渠道自报未必拿得到全量，建议从通道侧或客服侧补数据源。'
+            : '该字段没有数据来源，依赖它的分析无法开展。'} />
+      )}
+
+      {!!(data?.stale_channels || []).length && (
+        <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+          message="数据断供"
+          description={data.stale_channels.map((s) => `${s.channel}（最后回传 ${s.last_date || '从未'}${s.days != null ? `，已 ${s.days} 天` : ''}）`).join('；')} />
+      )}
+
+      {!bad.length && !good.length && !data?.no_data && (
+        <Empty description="今日无异动" style={{ padding: '32px 0' }} />
+      )}
+
+      {[['需要关注', bad], ['其他变化', good]].map(([title, list]) => (list.length ? (
+        <div key={title} style={{ marginBottom: 20 }}>
+          <div className="section-title" style={{ marginBottom: 8 }}>{title}</div>
+          {list.map((a, i) => (
+            <div key={i} className="panel" style={{ padding: '12px 16px', marginBottom: 8 }}>
+              <Space wrap>
+                {a.kind === 'persistent'
+                  ? <Tag>持续偏离 {a.persist_days} 天</Tag>
+                  : <Tag>{a.scope}</Tag>}
+                <b>{a.metric_label}</b>
+                <span style={{ color: a.is_bad ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>
+                  {a.direction === 'up' ? '↑' : '↓'}{Math.abs(a.pct_change)}%
+                </span>
+                <span className="dim">当前 {int(a.value)} · 基线 {int(a.baseline)}</span>
+              </Space>
+              {!!(a.by_channel || []).length && (
+                <div className="dim" style={{ fontSize: 13, marginTop: 6 }}>
+                  主因：{a.by_channel.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}（占 ${t.share_pct}%）`).join('；')}
+                </div>
+              )}
+              {!!(a.by_product || []).length && (
+                <div className="dim" style={{ fontSize: 13 }}>
+                  产品：{a.by_product.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}`).join('；')}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null))}
+    </div>
+  );
+}
+
+function LedgerPanel({ resource, meta, onReload }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form] = Form.useForm();
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/cps/research/${resource}?pageSize=500`);
+      if (res.code === 0) setRows(res.data || []);
+    } catch (err) {
+      message.error(notifyFetchError(err, '加载失败'));
+    } finally { setLoading(false); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [resource]);
+
+  const chName = useMemo(() => new Map((meta?.channels || []).map((c) => [c.id, c.name])), [meta]);
+  const prName = useMemo(() => new Map((meta?.products || []).map((p) => [p.id, p.name])), [meta]);
+  const pcName = useMemo(() => new Map((meta?.pay_channels || []).map((p) => [p.id, p.name])), [meta]);
+  const tsName = useMemo(() => new Map((meta?.traffic_sources || []).map((t) => [t.id, t.name])), [meta]);
+  const canWrite = !!meta?.can_write;
+  const canSee = !!meta?.can_see_sensitive;
+
+  const submit = async (values) => {
+    const payload = { ...values };
+    ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => {
+      if (payload[k] && dayjs.isDayjs(payload[k])) payload[k] = payload[k].format('YYYY-MM-DD');
+    });
+    if (payload.cohort_month && dayjs.isDayjs(payload.cohort_month)) payload.cohort_month = payload.cohort_month.format('YYYY-MM');
+    try {
+      if (editing) await api.put(`/cps/research/${resource}/${editing.id}`, payload);
+      else await api.post(`/cps/research/${resource}`, payload);
+      message.success(editing ? '已更新' : '已保存');
+      setOpen(false); setEditing(null); form.resetFields();
+      load(); onReload?.();
+    } catch (err) {
+      message.error('保存失败: ' + (err.response?.data?.message || err.message));
+    }
+  };
+
+  const del = (row) => Modal.confirm({
+    title: '确认删除这条记录？',
+    content: '删除后不可恢复，但会留在审计日志里。',
+    okText: '删除', cancelText: '取消',
+    onOk: async () => {
+      try { await api.delete(`/cps/research/${resource}/${row.id}`); message.success('已删除'); load(); }
+      catch (err) { message.error('删除失败: ' + (err.response?.data?.message || err.message)); }
+    },
+  });
+
+  const masked = <Tooltip title="冲量、消耗、留成比例等成本数据仅管理员与指定负责人可见"><span className="dim">···</span></Tooltip>;
+
+  const COLUMNS = {
+    'flow-daily': [
+      { title: '日期', dataIndex: 'stat_date', width: 110 },
+      { title: '流量场', dataIndex: 'traffic_source_id', render: (v) => tsName.get(v) || '—' },
+      { title: '支付通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
+      { title: '渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || '—' },
+      { title: '产品', dataIndex: 'product_id', render: (v) => prName.get(v) || '—' },
+      { title: '订单', dataIndex: 'order_count', align: 'right', render: int },
+      { title: 'GMV', dataIndex: 'gmv_amount', align: 'right', render: money },
+      { title: '客诉', dataIndex: 'complaint_count', align: 'right', render: int },
+      { title: '消耗', dataIndex: 'spend_amount', align: 'right', render: (v, r) => (r._masked ? masked : money(v)) },
+      { title: '冲量单', dataIndex: 'boost_order_count', align: 'right', render: (v, r) => (r._masked ? masked : int(v)) },
+      { title: '冲量成本', dataIndex: 'boost_cost', align: 'right', render: (v, r) => (r._masked ? masked : money(v)) },
+    ],
+    cohorts: [
+      { title: '签约月', dataIndex: 'cohort_month', width: 100 },
+      { title: '渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || '—' },
+      { title: '产品', dataIndex: 'product_id', render: (v) => prName.get(v) || '—' },
+      { title: '支付通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
+      { title: '期数', dataIndex: 'period_no', align: 'right' },
+      { title: '应扣', dataIndex: 'due_count', align: 'right', render: int },
+      { title: '实扣', dataIndex: 'paid_count', align: 'right', render: int },
+      {
+        title: '扣费成功率',
+        align: 'right',
+        render: (_, r) => (r.due_count > 0 ? `${((r.paid_count / r.due_count) * 100).toFixed(1)}%` : '—'),
+      },
+      { title: '实扣金额', dataIndex: 'paid_amount', align: 'right', render: money },
+      { title: '解约', dataIndex: 'terminate_count', align: 'right', render: int },
+      { title: '退款', dataIndex: 'refund_count', align: 'right', render: int },
+    ],
+    'pay-channels': [
+      { title: '通道', dataIndex: 'name' },
+      { title: '类型', dataIndex: 'channel_type', render: (v) => v || '—' },
+      { title: '结算周期', dataIndex: 'settle_cycle', render: (v) => v || '—' },
+      { title: '客诉红线', dataIndex: 'complaint_redline_bp', align: 'right', render: (v) => (v == null ? '—' : `${v} ‱`) },
+      { title: '通道费率', dataIndex: 'fee_rate', align: 'right', render: (v, r) => (r._masked ? masked : (v == null ? '—' : `${(v * 100).toFixed(3)}%`)) },
+      { title: '我方留成', dataIndex: 'our_share_rate', align: 'right', render: (v, r) => (r._masked ? masked : `${(((v ?? meta?.default_our_share) || 0) * 100).toFixed(0)}%`) },
+      { title: '触线处置', dataIndex: 'redline_action', ellipsis: true, render: (v) => v || '—' },
+      { title: '状态', dataIndex: 'status', width: 80, render: (v) => <Tag>{v === 'active' ? '启用' : '停用'}</Tag> },
+    ],
+    'traffic-sources': [
+      { title: '流量场', dataIndex: 'name' },
+      { title: '计价方式', dataIndex: 'pricing_mode', render: (v) => v || '—' },
+      { title: '状态', dataIndex: 'status', width: 80, render: (v) => <Tag>{v === 'active' ? '启用' : '停用'}</Tag> },
+      { title: '备注', dataIndex: 'remark', ellipsis: true, render: (v) => v || '—' },
+    ],
+    'provider-profiles': [
+      { title: '渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || '—' },
+      { title: '合作起始', dataIndex: 'cooperate_since', render: (v) => v || '—' },
+      { title: '账期', dataIndex: 'settle_terms', render: (v) => v || '—' },
+      { title: '获客成本区间', align: 'right', render: (_, r) => (r._masked ? masked : (r.cpa_low == null && r.cpa_high == null ? '—' : `${money(r.cpa_low)} ~ ${money(r.cpa_high)}`)) },
+      { title: '评级', dataIndex: 'grade', width: 70, render: (v) => (v ? <Tag>{v}</Tag> : '—') },
+      { title: '经营/舆情', dataIndex: 'risk_note', ellipsis: true, render: (v) => v || '—' },
+    ],
+    settlements: [
+      { title: '期间', render: (_, r) => `${r.period_start} ~ ${r.period_end}` },
+      { title: '渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || '—' },
+      { title: '支付通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
+      { title: '应结', dataIndex: 'expected_amount', align: 'right', render: money },
+      { title: '实结', dataIndex: 'actual_amount', align: 'right', render: money },
+      {
+        title: '差异',
+        align: 'right',
+        render: (_, r) => {
+          if (r.expected_amount == null || r.actual_amount == null) return '—';
+          const d = Number(r.expected_amount) - Number(r.actual_amount);
+          if (Math.abs(d) < 0.01) return <span className="dim">0</span>;
+          // 少到账是坏消息 → 走风险色；多到账走达成色（与全站语义一致）
+          return <span style={{ color: d > 0 ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>{d > 0 ? '少 ' : '多 '}{money(Math.abs(d))}</span>;
+        },
+      },
+      { title: '到账日', dataIndex: 'received_at', render: (v) => v || '—' },
+      { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag>{{ pending: '待结', settled: '已结', disputed: '差异待查' }[v] || v}</Tag> },
+    ],
+    intel: [
+      { title: '日期', dataIndex: 'happened_at', width: 110 },
+      { title: '类型', dataIndex: 'intel_type', width: 100, render: (v) => <Tag>{INTEL_TYPES.find((t) => t.value === v)?.label || v}</Tag> },
+      { title: '标题', dataIndex: 'title' },
+      { title: '关联通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
+      { title: '关联渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || '—' },
+      {
+        title: '影响',
+        dataIndex: 'impact_level',
+        width: 80,
+        // 高影响=风险，走全站风险色令牌；不用 antd 预设色名（会冒出多色标签）
+        render: (v) => (v === 'high'
+          ? <Tag style={{ color: 'var(--down)', background: 'var(--downWash)', borderColor: 'var(--downSoft)' }}>高</Tag>
+          : <Tag>{{ medium: '中', low: '低' }[v] || v}</Tag>),
+      },
+      { title: '生效日', dataIndex: 'effective_date', render: (v) => v || '—' },
+      { title: '录入', dataIndex: 'author_name', width: 90, render: (v) => v || '—' },
+    ],
+  };
+
+  const FIELDS = {
+    'flow-daily': (
+      <>
+        <Form.Item name="stat_date" label="日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="traffic_source_id" label="流量场"><Select allowClear options={(meta?.traffic_sources || []).map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>
+        <Form.Item name="pay_channel_id" label="支付通道"><Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="channel_id" label="渠道服务商"><Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>
+        <Form.Item name="product_id" label="产品"><Select allowClear showSearch optionFilterProp="label" options={(meta?.products || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="order_count" label="订单数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="gmv_amount" label="GMV（元）"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="complaint_count" label="客诉数" extra="用户向支付平台发起的投诉，决定红线距离"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        {canSee && <Form.Item name="spend_amount" label="投放消耗（元）" extra="渠道垫付的投放费；拿不到可留空，仅用于估算渠道回本"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>}
+        {canSee && <Form.Item name="boost_order_count" label="冲量单数" extra="为压客诉率买入的无客诉订单，必须与自然单分开记"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>}
+        {canSee && <Form.Item name="boost_cost" label="冲量成本（元）" extra="从我方留成里直接扣的利润减项"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>}
+        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+      </>
+    ),
+    cohorts: (
+      <>
+        <Form.Item name="cohort_month" label="签约月" rules={[{ required: true, message: '请选择签约月' }]}><DatePicker picker="month" style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="period_no" label="期数" rules={[{ required: true, message: '请填期数' }]} extra="0=签约首扣，1=第一次续费，以此类推"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="channel_id" label="渠道"><Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>
+        <Form.Item name="product_id" label="产品"><Select allowClear showSearch optionFilterProp="label" options={(meta?.products || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="pay_channel_id" label="支付通道"><Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="due_count" label="应扣人数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="paid_count" label="实扣人数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="paid_amount" label="实扣金额（元）"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="terminate_count" label="解约人数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="refund_count" label="退款人数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+      </>
+    ),
+    'pay-channels': (
+      <>
+        <Form.Item name="code" label="编码" rules={[{ required: true, message: '请填编码' }]}><Input placeholder="如 alipay / wechat / unionpay" /></Form.Item>
+        <Form.Item name="name" label="通道名称" rules={[{ required: true, message: '请填名称' }]}><Input placeholder="如 支付宝代扣" /></Form.Item>
+        <Form.Item name="channel_type" label="类型"><Select allowClear options={['代扣', '主扫', '话费', '其他'].map((v) => ({ value: v, label: v }))} /></Form.Item>
+        <Form.Item name="settle_cycle" label="结算周期"><Select allowClear options={['T+1', 'T+7', '月结', '其他'].map((v) => ({ value: v, label: v }))} /></Form.Item>
+        <Form.Item name="complaint_redline_bp" label="客诉红线（万分比）" extra="如填 3 表示万分之三；到线即触发补充订单对冲"><InputNumber style={{ width: '100%' }} min={0} step={0.1} /></Form.Item>
+        {canSee && <Form.Item name="fee_rate" label="通道费率" extra="小数，如 0.006 表示 0.6%"><InputNumber style={{ width: '100%' }} min={0} step={0.0001} /></Form.Item>}
+        {canSee && <Form.Item name="our_share_rate" label="我方留成比例" extra={`小数；留空取全局默认 ${((meta?.default_our_share || 0.3) * 100).toFixed(0)}%`}><InputNumber style={{ width: '100%' }} min={0} max={1} step={0.01} /></Form.Item>}
+        <Form.Item name="redline_action" label="触线处置" extra="当前无处罚机制，触线即买入无客诉订单对冲，据实记录"><Input.TextArea rows={2} /></Form.Item>
+        <Form.Item name="status" label="状态" initialValue="active"><Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]} /></Form.Item>
+      </>
+    ),
+    'traffic-sources': (
+      <>
+        <Form.Item name="code" label="编码" rules={[{ required: true, message: '请填编码' }]}><Input placeholder="如 juliang / gdt / carrier" /></Form.Item>
+        <Form.Item name="name" label="流量场名称" rules={[{ required: true, message: '请填名称' }]}><Input placeholder="如 巨量引擎" /></Form.Item>
+        <Form.Item name="pricing_mode" label="计价方式"><Select allowClear options={['CPA', 'CPS', 'CPM', '其他'].map((v) => ({ value: v, label: v }))} /></Form.Item>
+        <Form.Item name="status" label="状态" initialValue="active"><Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]} /></Form.Item>
+        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+      </>
+    ),
+    'provider-profiles': (
+      <>
+        <Form.Item name="channel_id" label="渠道" rules={[{ required: true, message: '请选择渠道' }]}><Select options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>
+        <Form.Item name="cooperate_since" label="合作起始"><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="settle_terms" label="账期"><Input placeholder="如 月结 30 天" /></Form.Item>
+        {canSee && <Form.Item name="cpa_low" label="获客成本下限（元/签约）" extra="渠道垫付的单个签约成本；用于估算其回本周期"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>}
+        {canSee && <Form.Item name="cpa_high" label="获客成本上限（元/签约）"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>}
+        <Form.Item name="grade" label="评级"><Select allowClear options={['A', 'B', 'C', 'D'].map((v) => ({ value: v, label: v }))} /></Form.Item>
+        <Form.Item name="risk_note" label="经营/舆情" extra="工商变更、涉诉、欠款传闻等"><Input.TextArea rows={3} /></Form.Item>
+      </>
+    ),
+    settlements: (
+      <>
+        <Form.Item name="period_start" label="期间起" rules={[{ required: true, message: '请选择' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="period_end" label="期间止" rules={[{ required: true, message: '请选择' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="channel_id" label="渠道"><Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>
+        <Form.Item name="pay_channel_id" label="支付通道"><Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="expected_amount" label="应结金额（元）"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="actual_amount" label="实结金额（元）"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="received_at" label="到账日"><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="status" label="状态" initialValue="pending"><Select options={[{ value: 'pending', label: '待结' }, { value: 'settled', label: '已结' }, { value: 'disputed', label: '差异待查' }]} /></Form.Item>
+        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+      </>
+    ),
+    intel: (
+      <>
+        <Form.Item name="happened_at" label="日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="intel_type" label="类型" rules={[{ required: true, message: '请选择类型' }]}><Select options={INTEL_TYPES} /></Form.Item>
+        <Form.Item name="title" label="标题" rules={[{ required: true, message: '请填标题' }]}><Input placeholder="一句话说清是什么事" /></Form.Item>
+        <Form.Item name="content" label="内容"><Input.TextArea rows={4} /></Form.Item>
+        <Form.Item name="pay_channel_id" label="关联支付通道"><Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="channel_id" label="关联渠道"><Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>
+        <Form.Item name="impact_level" label="影响级别" initialValue="medium" extra="选「高」会立即推送，不等日报"><Select options={[{ value: 'high', label: '高' }, { value: 'medium', label: '中' }, { value: 'low', label: '低' }]} /></Form.Item>
+        <Form.Item name="effective_date" label="生效日" extra="政策类填了会在生效前提醒重估"><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="source_url" label="来源链接"><Input placeholder="https://" /></Form.Item>
+      </>
+    ),
+  };
+
+  const cols = [...(COLUMNS[resource] || [])];
+  if (canWrite) {
+    cols.push({
+      title: '操作', width: 100, fixed: 'right',
+      render: (_, r) => (
+        <Space size={4}>
+          <Button type="text" size="small" icon={<EditOutlined />} onClick={() => {
+            setEditing(r);
+            const v = { ...r };
+            ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => { if (v[k]) v[k] = dayjs(v[k]); });
+            if (v.cohort_month) v.cohort_month = dayjs(v.cohort_month, 'YYYY-MM');
+            form.setFieldsValue(v); setOpen(true);
+          }} />
+          <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => del(r)} />
+        </Space>
+      ),
+    });
+  }
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 12 }}>
+        {canWrite && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true); }}>
+            新增{RES[resource]}
+          </Button>
+        )}
+        <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
+        {!canSee && <span className="dim" style={{ fontSize: 13 }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
+      </Space>
+      <Table
+        dataSource={rows} columns={cols} rowKey="id" loading={loading}
+        size="small" scroll={{ x: 'max-content' }} pagination={{ pageSize: 20, showSizeChanger: false }}
+        locale={{ emptyText: <Empty description={`还没有${RES[resource]}数据`} /> }}
+      />
+      <Modal
+        title={`${editing ? '编辑' : '新增'}${RES[resource]}`}
+        open={open} onCancel={() => { setOpen(false); setEditing(null); }}
+        onOk={() => form.submit()} width={560} destroyOnClose
+      >
+        <Form form={form} layout="vertical" onFinish={submit} preserve={false}>
+          {FIELDS[resource]}
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+export default function CpsResearchTab() {
+  const [meta, setMeta] = useState(null);
+  const loadMeta = async () => {
+    try {
+      const res = await api.get('/cps/research/meta');
+      if (res.code === 0) setMeta(res.data);
+    } catch (err) { message.error(notifyFetchError(err, '加载基础信息失败')); }
+  };
+  useEffect(() => { loadMeta(); }, []);
+
+  const items = [
+    { key: 'sentinel', label: '异动哨兵', children: <SentinelPanel /> },
+    ...Object.keys(RES).map((k) => ({
+      key: k, label: RES[k], children: <LedgerPanel resource={k} meta={meta} onReload={loadMeta} />,
+    })),
+  ];
+  return <Tabs items={items} defaultActiveKey="sentinel" />;
+}

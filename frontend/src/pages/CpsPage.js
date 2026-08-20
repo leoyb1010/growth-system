@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tabs } from 'antd';
-import { BarChartOutlined, AlertOutlined, SettingOutlined, EditOutlined, TableOutlined, AimOutlined } from '@ant-design/icons';
+import { BarChartOutlined, AlertOutlined, SettingOutlined, EditOutlined, TableOutlined, AimOutlined, ExperimentOutlined } from '@ant-design/icons';
 import { useAuth } from '../hooks/useAuth';
 import { can, isCpsChannelUser, isCpsChannelViewer } from '../permissions/ability';
 import PageHeader from '../components/ui/PageHeader';
@@ -10,6 +10,7 @@ import CpsForecastTab from '../components/cps/CpsForecastTab';
 import CpsMetricsTab from '../components/cps/CpsMetricsTab';
 import CpsAlertsTab from '../components/cps/CpsAlertsTab';
 import CpsAdminTab from '../components/cps/CpsAdminTab';
+import CpsResearchTab from '../components/cps/CpsResearchTab';
 import CpsChannelEntryTab from '../components/cps/CpsChannelEntryTab';
 
 function CpsPage() {
@@ -52,6 +53,8 @@ function CpsPage() {
     { key: 'forecast', label: <span><AimOutlined /> 预测</span>, children: <CpsForecastTab channelId={channelId} /> },
     { key: 'metrics', label: '明细数据', children: <CpsMetricsTab channelId={channelId} /> },
     { key: 'alerts', label: <span><AlertOutlined /> 预警</span>, children: <CpsAlertsTab /> },
+    // 投流研究：异动哨兵 + 七本台账。与上面四个页签零耦合，整块摘掉不影响它们。
+    { key: 'research', label: <span><ExperimentOutlined /> 投流研究</span>, children: <CpsResearchTab /> },
   ];
   if (can(role, 'cps.admin', cpsRole)) {
     tabItems.push({ key: 'admin', label: <span><SettingOutlined /> 字典管理</span>, children: <CpsAdminTab /> });

@@ -731,6 +731,175 @@ const CpsAlertEvent = sequelize.define('CpsAlertEvent', {
   closed_at: { type: DataTypes.DATE, allowNull: true },
 }, { tableName: 'cps_alert_events', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
+
+// ══════════════════════════════════════════════════════════════════
+// 连包投流研究台（2026-08 新增）
+// 全部为新表，不改动上面任何既有 CPS 表的一列。整组表 + 对应路由构成闭包，
+// 整体删除不影响任何既有能力。
+//
+// 经济结构（决定了下面每张表存什么）：
+//   我方每期固定留成 30%（可按通道/产品覆盖），不垫投放费 → 首单即盈利、无回本问题。
+//   渠道服务商拿 70% 但自垫投放费，靠累计续费分成回本 → 回本健康是我们的一等风险信号。
+//   客诉率触通道红线时我方买无客诉订单冲抵 → 冲量成本是从那 30% 里直接扣的利润减项。
+// ══════════════════════════════════════════════════════════════════
+
+// 支付通道档案：支付宝/微信/银联/快钱/包服代扣/网联/京东…
+const CpsPayChannel = sequelize.define('CpsPayChannel', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  code: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+  name: { type: DataTypes.STRING(100), allowNull: false },
+  // 代扣 / 主扫 / 话费 等
+  channel_type: { type: DataTypes.STRING(32), allowNull: true },
+  // 通道手续费率（小数，如 0.006 = 0.6%）
+  fee_rate: { type: DataTypes.DECIMAL(8, 6), allowNull: true },
+  // 结算周期：T+1 / T+7 / 月结
+  settle_cycle: { type: DataTypes.STRING(32), allowNull: true },
+  // 客诉率红线（万分比，如 3 表示万分之三）。到线即触发补充订单对冲。
+  complaint_redline_bp: { type: DataTypes.DECIMAL(10, 4), allowNull: true },
+  // 我方留成比例（小数，如 0.30）。为空则取全局默认 30%。
+  our_share_rate: { type: DataTypes.DECIMAL(6, 4), allowNull: true },
+  // 触线后的实际处置方式（当前无处罚机制，触线即补单，据实记录）
+  redline_action: { type: DataTypes.TEXT, allowNull: true },
+  status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'active' },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, { tableName: 'cps_pay_channels', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
+// 流量场档案：巨量 / 广点通 / 运营商 / 其他
+const CpsTrafficSource = sequelize.define('CpsTrafficSource', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  code: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+  name: { type: DataTypes.STRING(100), allowNull: false },
+  // CPA / CPS / CPM
+  pricing_mode: { type: DataTypes.STRING(32), allowNull: true },
+  status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'active' },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, { tableName: 'cps_traffic_sources', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
+// 渠道服务商画像：挂靠既有 cps_channels，老表一列不加
+const CpsProviderProfile = sequelize.define('CpsProviderProfile', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  channel_id: { type: DataTypes.INTEGER, allowNull: false, unique: true },
+  cooperate_since: { type: DataTypes.DATEONLY, allowNull: true },
+  settle_terms: { type: DataTypes.STRING(64), allowNull: true },
+  // 单个签约的获客成本区间（元）。回本模型输入：渠道靠 70% 分成多久收回垫资。
+  cpa_low: { type: DataTypes.DECIMAL(12, 2), allowNull: true },
+  cpa_high: { type: DataTypes.DECIMAL(12, 2), allowNull: true },
+  // 履约评级：A/B/C/D，由记分卡月度回写或人工覆盖
+  grade: { type: DataTypes.STRING(8), allowNull: true },
+  // 经营与舆情信号（工商变更/涉诉/欠款传闻等），文本记录，参与健康分人工判断
+  risk_note: { type: DataTypes.TEXT, allowNull: true },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, { tableName: 'cps_provider_profiles', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
+// 投流日表（核心事实表）：日期 × 流量场 × 支付通道 × 渠道 × 产品
+const CpsFlowDaily = sequelize.define('CpsFlowDaily', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  stat_date: { type: DataTypes.DATEONLY, allowNull: false },
+  traffic_source_id: { type: DataTypes.INTEGER, allowNull: true },
+  pay_channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  product_id: { type: DataTypes.INTEGER, allowNull: true },
+  // 投放消耗：钱是渠道垫的，拿得到就录（用于回本估算），拿不到留空不阻塞
+  spend_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  order_count: { type: DataTypes.INTEGER, allowNull: true },
+  gmv_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  complaint_count: { type: DataTypes.INTEGER, allowNull: true },
+  // ↓ 冲量必须与自然单严格分列：混算会同时污染转化率、留成收入、留存三个数。
+  //   自然口径 = 总量 − 冲量；达标成本 = boost_cost，直接摊进真实费率与利润侵蚀。
+  boost_order_count: { type: DataTypes.INTEGER, allowNull: true },
+  boost_cost: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  source: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'manual' },
+  uploader_id: { type: DataTypes.INTEGER, allowNull: true },
+  uploader_name: { type: DataTypes.STRING(100), allowNull: true },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, {
+  tableName: 'cps_flow_daily', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [
+    { fields: ['stat_date'] },
+    { fields: ['stat_date', 'pay_channel_id'] },
+    { fields: ['stat_date', 'channel_id'] },
+  ],
+});
+
+// 结算对账：应结 vs 实结
+const CpsSettlement = sequelize.define('CpsSettlement', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  period_start: { type: DataTypes.DATEONLY, allowNull: false },
+  period_end: { type: DataTypes.DATEONLY, allowNull: false },
+  channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  pay_channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  expected_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  actual_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  // 差异由 expected − actual 派生展示，不落库，避免三个数互相打架
+  received_at: { type: DataTypes.DATEONLY, allowNull: true },
+  status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'pending' },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, {
+  tableName: 'cps_settlements', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ fields: ['period_start', 'period_end'] }, { fields: ['status'] }],
+});
+
+// 情报流：通道政策 / 渠道舆情 / 行业动态 / 事件复盘
+const CpsIntelFeed = sequelize.define('CpsIntelFeed', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  happened_at: { type: DataTypes.DATEONLY, allowNull: false },
+  // pay_policy | provider_news | industry | postmortem
+  intel_type: { type: DataTypes.STRING(32), allowNull: false },
+  title: { type: DataTypes.STRING(255), allowNull: false },
+  content: { type: DataTypes.TEXT, allowNull: true },
+  pay_channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  // high | medium | low：high 录入即推送
+  impact_level: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'medium' },
+  // 政策类情报的生效日：到期前自动提醒重估
+  effective_date: { type: DataTypes.DATEONLY, allowNull: true },
+  source_url: { type: DataTypes.STRING(500), allowNull: true },
+  author_id: { type: DataTypes.INTEGER, allowNull: true },
+  author_name: { type: DataTypes.STRING(100), allowNull: true },
+}, {
+  tableName: 'cps_intel_feed', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ fields: ['happened_at'] }, { fields: ['intel_type'] }, { fields: ['impact_level'] }],
+});
+
+// 续费 cohort：签约月 × 渠道 × 产品 × 通道 × 期数
+// 我方视角这是「收入年金」——批次留存 × 单价 × 30% = 未来各月留成收入；
+// 渠道视角同一张表算「回本」——批次留存 × 70% 对上其垫付的 CPA。
+const CpsRenewalCohort = sequelize.define('CpsRenewalCohort', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  // 签约月，YYYY-MM
+  cohort_month: { type: DataTypes.STRING(7), allowNull: false },
+  channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  product_id: { type: DataTypes.INTEGER, allowNull: true },
+  pay_channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  // 第几期扣费：0=签约首扣，1=第一次续费，以此类推
+  period_no: { type: DataTypes.INTEGER, allowNull: false },
+  // 该批次在本期的应扣人数与实扣人数 → 扣费成功率
+  due_count: { type: DataTypes.INTEGER, allowNull: true },
+  paid_count: { type: DataTypes.INTEGER, allowNull: true },
+  paid_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  terminate_count: { type: DataTypes.INTEGER, allowNull: true },
+  refund_count: { type: DataTypes.INTEGER, allowNull: true },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, {
+  tableName: 'cps_renewal_cohorts', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ fields: ['cohort_month'] }, { fields: ['cohort_month', 'channel_id'] }],
+});
+
+// 关联（只在新表之间建，不给既有表加反向关联，避免影响其既有查询）
+CpsProviderProfile.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsFlowDaily.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsFlowDaily.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
+CpsFlowDaily.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
+CpsFlowDaily.belongsTo(CpsTrafficSource, { foreignKey: 'traffic_source_id', as: 'trafficSource' });
+CpsSettlement.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsSettlement.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
+CpsIntelFeed.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
+CpsIntelFeed.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsRenewalCohort.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsRenewalCohort.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
+CpsRenewalCohort.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
+
+
 // CPS 模型关联
 CpsDailyMetric.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
 CpsDailyMetric.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
@@ -1098,6 +1267,8 @@ module.exports = {
   CpsUploadLog,
   CpsAlertRule,
   CpsAlertEvent,
+  CpsPayChannel, CpsTrafficSource, CpsProviderProfile, CpsFlowDaily,
+  CpsSettlement, CpsIntelFeed, CpsRenewalCohort,
   AsoProduct,
   AsoKeyword,
   AsoDailyKeywordMetric,

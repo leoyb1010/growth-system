@@ -360,7 +360,23 @@ async function main() {
         steps = await page.evaluate(() =>
           document.querySelectorAll('.ph-help-pop:not(.ant-popover-hidden) .ph-help li').length);
       }
-      if (!steps) { console.log(`      [help-dbg] ${r} 悬停无预览`); return false; }
+      if (!steps) {
+        const diag = await page.evaluate(() => {
+          const b = document.querySelector('.ph-help-btn');
+          if (!b) return { btn: false };
+          const rect = b.getBoundingClientRect();
+          const topEl = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          return {
+            btn: true,
+            rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
+            covered_by: topEl ? `${topEl.tagName}.${topEl.className}`.slice(0, 60) : 'none',
+            popovers: document.querySelectorAll('.ant-popover').length,
+            hidden: document.querySelectorAll('.ant-popover-hidden').length,
+          };
+        });
+        console.log(`      [help-dbg] ${r} 悬停无预览 ${JSON.stringify(diag)}`);
+        return false;
+      }
       // 点开必须给出比预览更全的说明
       await btn.click();
       await new Promise((res) => setTimeout(res, 900));
