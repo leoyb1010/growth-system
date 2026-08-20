@@ -25,6 +25,9 @@ struct HeroMetric: View {
     let rate: Double
     let actual: Double
     let target: Double
+    /// 季度 KPI 的好坏必须按「完成率 vs 时间进度」判：季度中段谁都到不了 90%，
+    /// 按绝对阈值判会让整屏发绿（Web v1.68.0 修过同一个 bug）。不传则退回绝对阈值。
+    var timeProgress: Double? = nil
     var icon: String = "chart.line.uptrend.xyaxis"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hClass
@@ -56,7 +59,7 @@ struct HeroMetric: View {
         // 卡内是固定高度的图标+34pt数字+说明+进度条约 132pt，按比例收缩会裁掉内容。
         .frame(height: hClass == .regular ? 158 : 130)
         .sheen()
-        .shadow(color: Theme.rateColor(rate).opacity(0.25), radius: 12, x: 0, y: 6)
+        .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 6)   // 阴影不带语义色：一档环境阴影
         .onAppear {
             if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.08)) { filled = true } }
         }
@@ -89,14 +92,15 @@ struct StatTile: View {
 
 struct RingProgress: View {
     let rate: Double
+    var timeProgress: Double? = nil
     var size: CGFloat = 56
     var body: some View {
         ZStack {
             Circle().stroke(Theme.border, lineWidth: 6)
             Circle().trim(from: 0, to: min(rate,100)/100)
-                .stroke(Theme.rateColor(rate), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .stroke(Theme.rateColor(rate, timeProgress: timeProgress), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text("\(Int(rate))").font(.system(size: size*0.28, weight: .bold, design: .rounded)).foregroundStyle(Theme.rateColor(rate))
+            Text("\(Int(rate))").font(.system(size: size*0.28, weight: .bold, design: .rounded)).foregroundStyle(Theme.rateColor(rate, timeProgress: timeProgress))
         }.frame(width: size, height: size)
     }
 }

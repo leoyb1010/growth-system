@@ -1,87 +1,145 @@
 import SwiftUI
 import UIKit
 
-/// 100 分视觉设计系统：高级配色、渐变、深度、字阶、间距。
+/// 设计系统 —— 与 Web 端同源。
+/// ------------------------------------------------------------------
+/// 色值来自 `docs/client/design-tokens.json`（由 `node scripts/export-tokens.js`
+/// 从 Web 的 theme/tokens.js 生成）。**不要在这里手抄新颜色**：改 Web 令牌后重新导出，
+/// 再把值同步过来，否则两端必然漂移。
+///
+/// 三条语义铁律（与 Web 完全一致）：
+///   · `up`（红）    = 达成 / 增长。只用于**数据**：增量、进度条、浅底标签、信号点。
+///   · `down`（绿）  = 落后 / 风险。
+///   · `accent`（墨）= **交互色**：按钮、选中态、聚焦。**禁止用 up 做交互色** ——
+///     Web 端踩过这个坑：主色即达成红时一屏红面积过大，红就不再是信号。
+///
+/// 圆角三档：控件 4 / 卡片 6 / 浮层 8；数据面（进度轨道、图形内部）保持直角。
 enum Theme {
-    // 主色（品牌蓝，与 Web #3B5AFB 对齐但更精致）
-    static let primary = Color(hex: 0x3B5AFB)
-    static let primaryDeep = Color(hex: 0x2540E0)
-    static let primaryLight = Color(hex: 0x6B82FF)
+    // MARK: 语义色（5 档色阶，图形取 300–900，标签底取 100，文字取 700）
+    static let up        = adaptive(light: 0xB32619, dark: 0xDE4C3C)   // 达成 / 增长
+    static let upSoft    = adaptive(light: 0xD2695A, dark: 0xE27B6C)   // 接近
+    static let upWash    = adaptive(light: 0xF6E1DD, dark: 0x3A1712)   // 浅底标签
+    static let down      = adaptive(light: 0x1B6F49, dark: 0x3E9C72)   // 落后 / 风险
+    static let downSoft  = adaptive(light: 0x4E9E76, dark: 0x5DB48D)   // 临期 / 待办
+    static let downWash  = adaptive(light: 0xDDEEE5, dark: 0x132A20)
+    static let graphite  = adaptive(light: 0x3A4048, dark: 0x9AA1A9)   // 中性 / 目标线
+    static let mute      = adaptive(light: 0xC3C7CB, dark: 0x343A42)   // 未启动
 
-    static let success = Color(hex: 0x10B981)
-    static let warning = Color(hex: 0xF59E0B)
-    static let danger  = Color(hex: 0xEF4444)
-    static let purple  = Color(hex: 0x8B5CF6)
-    static let teal    = Color(hex: 0x06B6D4)
-    static let pink    = Color(hex: 0xEC4899)
+    // MARK: 交互色（墨）—— 按钮 / 选中 / 聚焦，与语义色分家
+    static let accent    = adaptive(light: 0x2A2E35, dark: 0xD5D9DE)
+    static let accentFg  = adaptive(light: 0xFFFFFF, dark: 0x15171A)
 
-    // 文字（深浅自适应：避免暗色模式下字色与背景冲突）
-    static let textPrimary = adaptive(light: 0x0F172A, dark: 0xF1F5F9)
-    static let textSecondary = adaptive(light: 0x64748B, dark: 0x94A3B8)
-    static let textTertiary = adaptive(light: 0x94A3B8, dark: 0x64748B)
+    // MARK: 表面四层（深度是稀缺资源：同屏 L3 ≤ 1、L2 ≤ 3）
+    static let bgLayout  = adaptive(light: 0xF2F3F4, dark: 0x0D0E10)   // L0 画布
+    static let surface1  = adaptive(light: 0xF8F9FA, dark: 0x181B20)   // L1 表面（只用色阶）
+    static let bgCard    = adaptive(light: 0xFFFFFF, dark: 0x14161A)   // L2 抬升（配 cardShadow）
+    static let bgElevated = adaptive(light: 0xFFFFFF, dark: 0x1C2027)
+    static let sunk      = adaptive(light: 0xE9EAEC, dark: 0x1E2126)
+    static let border    = adaptive(light: 0xE1E3E6, dark: 0x282C33)
+    static let hover     = adaptive(light: 0xECEDEF, dark: 0x1A1E23)
+    static let sel       = adaptive(light: 0xE7E9EB, dark: 0x1C2027)
 
-    // 背景与边框（自适应）
-    static let border = adaptive(light: 0xEEF1F6, dark: 0x2A3140)
-    static let bgLayout = adaptive(light: 0xF6F8FC, dark: 0x0B0F17)
-    static let bgCard = adaptive(light: 0xFFFFFF, dark: 0x161B26)
-    static let bgElevated = adaptive(light: 0xFBFCFE, dark: 0x1C2330)
+    // MARK: 文字
+    static let textPrimary   = adaptive(light: 0x1D2024, dark: 0xE9EAEC)
+    static let textSecondary = adaptive(light: 0x6B7076, dark: 0x8C9299)
+    static let textTertiary  = adaptive(light: 0x9AA0A6, dark: 0x6E747B)
 
-    static let radius: CGFloat = 18
-    static let radiusSmall: CGFloat = 12
-    static let radiusLarge: CGFloat = 24
+    // MARK: 圆角（控件 4 / 卡片 6 / 浮层 8 / 数据面 0）
+    static let radiusControl: CGFloat = 4
+    static let radius: CGFloat = 6
+    static let radiusFloat: CGFloat = 8
+    static let radiusData: CGFloat = 0
+    /// 兼容旧调用点
+    static let radiusSmall: CGFloat = 4
+    static let radiusLarge: CGFloat = 8
 
-    // MARK: 渐变
-    static let heroGradient = LinearGradient(
-        colors: [Color(hex: 0x3B5AFB), Color(hex: 0x6B46FE)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let successGradient = LinearGradient(
-        colors: [Color(hex: 0x10B981), Color(hex: 0x059669)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let warningGradient = LinearGradient(
-        colors: [Color(hex: 0xFBBF24), Color(hex: 0xF59E0B)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let dangerGradient = LinearGradient(
-        colors: [Color(hex: 0xF87171), Color(hex: 0xEF4444)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let purpleGradient = LinearGradient(
-        colors: [Color(hex: 0xA78BFA), Color(hex: 0x8B5CF6)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
+    // MARK: 字阶（与 Web 6 级一致；移动端下限 12.5）
+    enum FS {
+        static let hero: CGFloat = 30
+        static let title: CGFloat = 22
+        static let section: CGFloat = 17
+        static let body: CGFloat = 14.5
+        static let sub: CGFloat = 13
+        static let note: CGFloat = 12.5   // Web 是 11.5，手机下限 12.5
+    }
 
-    static func gradient(for rate: Double) -> LinearGradient {
-        if rate >= 90 { return successGradient }
-        if rate >= 60 { return warningGradient }
-        return dangerGradient
+    // MARK: 兼容层 —— 旧代码里的 primary/success/warning/danger 仍在用，
+    // 统一映射到新语义，避免一次性改 54 个文件带来的回归风险。
+    static let primary = accent          // 交互色（原品牌蓝已退役）
+    static let primaryDeep = accent
+    static let primaryLight = graphite
+    static let success = up              // 达成 = 红
+    static let warning = upSoft          // 接近 = 浅红
+    static let danger  = down            // 风险 / 落后 = 绿
+    static let purple  = graphite        // 蓝紫系退役，一律并入中性
+    static let teal    = graphite
+    static let pink    = upSoft
+
+    // MARK: 渐变 —— 设计契约零渐变，保留符号但退化为纯色，避免旧调用点编译失败
+    static let heroGradient    = LinearGradient(colors: [accent, accent], startPoint: .top, endPoint: .bottom)
+    static let successGradient = LinearGradient(colors: [up, up], startPoint: .top, endPoint: .bottom)
+    static let warningGradient = LinearGradient(colors: [upSoft, upSoft], startPoint: .top, endPoint: .bottom)
+    static let dangerGradient  = LinearGradient(colors: [down, down], startPoint: .top, endPoint: .bottom)
+    static let purpleGradient  = LinearGradient(colors: [graphite, graphite], startPoint: .top, endPoint: .bottom)
+
+    /// 进度条/环的配色。**必须传时间进度**：季度中段谁都到不了 90%，
+    /// 按绝对完成率判会让整屏发绿（Web 端 v1.68.0 修过同一个 bug）。
+    /// 判据与 Web 的 paceTokenName 一致：领先=达成红，差 5 个点内=接近，落后=风险绿。
+    static func gradient(for rate: Double, timeProgress: Double? = nil) -> LinearGradient {
+        switch paceTone(rate, timeProgress) {
+        case .ahead: return successGradient
+        case .near:  return warningGradient
+        case .behind: return dangerGradient
+        }
+    }
+
+    enum Pace { case ahead, near, behind }
+
+    /// 好坏判定的唯一入口。timeProgress 为 nil 时退回绝对阈值（仅用于「项目完成度」
+    /// 这类本身就是进度的场景，不要用于季度 KPI 完成率）。
+    static func paceTone(_ rate: Double, _ timeProgress: Double?) -> Pace {
+        guard let tp = timeProgress else {
+            if rate >= 90 { return .ahead }
+            if rate >= 60 { return .near }
+            return .behind
+        }
+        let gap = rate - tp
+        if gap >= 0 { return .ahead }
+        if gap >= -5 { return .near }
+        return .behind
+    }
+
+    static func rateColor(_ rate: Double, timeProgress: Double? = nil) -> Color {
+        switch paceTone(rate, timeProgress) {
+        case .ahead: return up
+        case .near:  return upSoft
+        case .behind: return down
+        }
     }
 
     // MARK: 状态色
     static func statusColor(_ status: String?) -> Color {
         switch status {
-        case "完成", "正常", "done", "已确认": return success
-        case "进行中", "合作中", "in_progress", "monitoring": return primary
-        case "风险", "预警", "阻塞中", "open", "high", "critical": return danger
-        case "严重", "urgent": return danger
-        case "未启动", "待开始", "pending", "草稿": return textTertiary
+        case "完成", "正常", "done", "已确认": return up          // 达成 = 红
+        case "进行中", "合作中", "in_progress", "monitoring": return upSoft
+        case "风险", "预警", "阻塞中", "open", "high", "critical": return down
+        case "严重", "urgent": return down
+        case "未启动", "待开始", "pending", "草稿": return mute
         default: return textSecondary
         }
     }
 
     static func priorityColor(_ p: String?) -> Color {
         switch p {
-        case "高", "high", "urgent", "critical": return danger
-        case "中", "medium": return warning
-        default: return textTertiary
+        case "高", "high", "urgent", "critical": return up      // 高优先级 = 要盯
+        case "中", "medium": return graphite
+        default: return mute
         }
     }
 
-    static func rateColor(_ rate: Double) -> Color {
-        if rate >= 90 { return success }
-        if rate >= 60 { return warning }
-        return danger
-    }
-
-    // 卡片阴影（暗色模式下阴影更深一点以保留层次）
-    static let cardShadow = adaptive(light: 0x1E293B, dark: 0x000000, lightAlpha: 0.06, darkAlpha: 0.35)
-    static let cardShadowStrong = adaptive(light: 0x1E293B, dark: 0x000000, lightAlpha: 0.10, darkAlpha: 0.45)
+    // 卡片阴影：一档环境阴影，只给 L2 抬升层
+    static let cardShadow = adaptive(light: 0x15171A, dark: 0x000000, lightAlpha: 0.06, darkAlpha: 0.35)
+    static let cardShadowStrong = adaptive(light: 0x15171A, dark: 0x000000, lightAlpha: 0.14, darkAlpha: 0.50)
 
     /// 生成随系统深浅模式切换的自适应颜色
     static func adaptive(light: UInt, dark: UInt, lightAlpha: Double = 1, darkAlpha: Double = 1) -> Color {

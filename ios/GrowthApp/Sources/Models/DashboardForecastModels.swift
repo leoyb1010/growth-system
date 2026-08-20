@@ -66,7 +66,18 @@ struct DashAchieveBand: Decodable {
 
 struct DashAchievement: Decodable {
     let current_quarter: DashAchieveBand?
+    /// 后端 v5 口径：目标没覆盖全年时这里是 nil，改由 full_year_target_note 说明原因。
+    /// 直接 compactMap 掉会让 CPS GMV 这类指标从列表里静默消失，用户不知道为什么少了。
     let full_year: DashAchieveBand?
+    let full_year_target_note: DashTargetNote?
+}
+
+/// 「目标没覆盖全年，不作全年达成判断」的说明（与 Web 端同一份文案）
+struct DashTargetNote: Decodable {
+    let target_quarters: Int?
+    let target_partial: Double?
+    let actual_ytd: Double?
+    let reason: String?
 }
 
 struct DashDeptGroup: Decodable, Identifiable {

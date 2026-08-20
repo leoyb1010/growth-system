@@ -175,10 +175,13 @@ test('风险/落后走 --down，达成/完成走 --up（语义不得倒置）', 
   assert.strictEqual(pick('进行中'), 'var(--graphite)', '进行中必须是中性石墨');
   assert.strictEqual(pick('未启动'), 'var(--mute)', '未启动必须是静默灰');
 
-  // 达成概率越高越好：半环仪表的取色阈值
-  const g = fs.readFileSync(path.join(SRC, 'components/ui/Gauge.jsx'), 'utf8');
-  const m = /toneOf = \(p\) => \(p >= 70 \? '(\w+)'/.exec(g);
-  assert.strictEqual(m && m[1], 'up', '高达成概率必须是达成红');
+  // 达成概率越高越好：半环仪表的取色阈值。Gauge 已随死码清理下线，
+  // 文件在才校验——避免"删掉一个没人用的组件"反过来弄挂语义契约测试。
+  const gPath = path.join(SRC, 'components/ui/Gauge.jsx');
+  if (fs.existsSync(gPath)) {
+    const m = /toneOf = \(p\) => \(p >= 70 \? '(\w+)'/.exec(fs.readFileSync(gPath, 'utf8'));
+    assert.strictEqual(m && m[1], 'up', '高达成概率必须是达成红');
+  }
 });
 
 test('图表调色板按语义命名取色，不是按原色相', () => {
@@ -381,4 +384,45 @@ test('探针支持 as 参数：验收不能只覆盖超管视角', () => {
   const probe = fs.readFileSync(path.join(__dirname, '../scripts/lib/probe.js'), 'utf8');
   assert.ok(/as\s*=\s*null/.test(probe), 'probe.open 需要 as 参数');
   assert.ok(/找不到账号/.test(probe), '账号不存在要显式报错，而不是静默回退超管');
+});
+
+// ── 2026-08-20 review 修复的回归护栏 ─────────────────────────────
+test('录入台五个保存按钮必须带提交锁（服务端无去重，双击就会多一条）', () => {
+  const src = fs.readFileSync(path.join(SRC, 'pages/DataEntryPage.js'), 'utf8');
+  const submits = (src.match(/htmlType="submit"/g) || []).length;
+  const guarded = (src.match(/htmlType="submit" loading=\{isSubmitting\}/g) || []).length;
+  assert.ok(submits > 0, '录入台应当有提交按钮');
+  assert.strictEqual(guarded, submits, `${submits} 个提交按钮里只有 ${guarded} 个带 loading 锁`);
+  assert.ok(/useSubmitGuard/.test(src), '必须接 useSubmitGuard，不能各写各的 loading');
+});
+
+test('useSubmitGuard 的锁必须是 ref，不能只靠 state', () => {
+  const src = fs.readFileSync(path.join(SRC, 'hooks/useSubmitGuard.js'), 'utf8');
+  assert.ok(/locked\.current/.test(src), '同一 tick 内的两次点击拿到同一个闭包，state 守卫会双双放行');
+  assert.ok(!/\}, \[submitFn, isSubmitting/.test(src), 'isSubmitting 不该进 useCallback 依赖');
+});
+
+test('绩效季度求和必须 ||0：主控台与周报口径不得分叉', () => {
+  const dash = fs.readFileSync(path.join(__dirname, '../src/controllers/dashboardController.js'), 'utf8');
+  const wk = fs.readFileSync(path.join(__dirname, '../src/services/weeklyReportService.js'), 'utf8');
+  for (const [name, src] of [['dashboardController', dash], ['weeklyReportService', wk]]) {
+    const m = /const totalTarget = .*q1_target.*\n/.exec(src);
+    assert.ok(m, `${name} 里没找到绩效季度求和`);
+    assert.ok(/\(parseFloat\(p\.q1_target\) \|\| 0\)/.test(m[0]),
+      `${name}: 空季度会让 parseFloat 返回 NaN 污染整个和，该行会被静默丢掉`);
+  }
+});
+
+test('交互态（hover/focus/选中）不得用 --up：红只留给数据', () => {
+  const css = fs.readFileSync(path.join(SRC, 'styles/shell.css'), 'utf8');
+  const bad = [];
+  for (const line of css.split('\n')) {
+    // 只看交互伪类的规则行，且只看会形成"交互反馈"的属性
+    if (!/:(hover|focus|focus-visible|active)\b/.test(line)) continue;
+    if (!/var\(--up\)/.test(line)) continue;
+    // 数据元素的悬停高亮本来就该是数据色（柱/条/格/点）
+    if (/\.(bar|spark|hm-|fg-k|qb-k|dot|cell|tick|delta|trend|ticker)/.test(line)) continue;
+    bad.push(line.trim().slice(0, 100));
+  }
+  assert.deepStrictEqual(bad, [], '这些交互态用了达成红，应改 --accent:\n' + bad.join('\n'));
 });

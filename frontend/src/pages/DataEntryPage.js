@@ -8,6 +8,7 @@ import {
   BarChartOutlined, ProjectOutlined, TrophyOutlined, CalendarOutlined, StarOutlined, SaveOutlined
 } from '@ant-design/icons';
 import { api } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import DepartmentSelect from '../components/DepartmentSelect';
 import dayjs from 'dayjs';
 
@@ -37,7 +38,10 @@ function DataEntryPage() {
   const defaultQuarter = quarterMap[currentQuarter] || 'Q2';
   const currentMonth = dayjs().format('YYYY-MM');
 
-  const handleSubmit = async (endpoint, form, values, extraTransform = null) => {
+  // 录入是「创建」不是「更新」：/projects /performances /monthly-tasks /achievements
+  // 服务端都没有去重，双击就会多出一条。提交期间上锁 + 按钮 loading，把重复挡在源头。
+  const { submit: guardedSubmit, isSubmitting } = useSubmitGuard(
+    async (endpoint, form, values, extraTransform = null) => {
     try {
       let payload = { ...values };
       // 月份字段：DatePicker 返回 dayjs 对象，转为 YYYY-MM 字符串
@@ -53,7 +57,9 @@ function DataEntryPage() {
     } catch (err) {
       message.error('录入失败: ' + (err.response?.data?.message || err.message));
     }
-  };
+  });
+  const handleSubmit = (endpoint, form, values, extraTransform = null) =>
+    guardedSubmit(endpoint, form, values, extraTransform);
 
   const deptSelect = <DepartmentSelect placeholder="请选择部门" />;
 
@@ -166,7 +172,7 @@ function DataEntryPage() {
                     <Input placeholder="如：万元、个、%" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -235,7 +241,7 @@ function DataEntryPage() {
                     <DatePicker style={{ width: '100%' }} />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -322,7 +328,7 @@ function DataEntryPage() {
                     </Col>
                   </Row>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -408,7 +414,7 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="下月计划或跟进事项" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -497,7 +503,7 @@ function DataEntryPage() {
                     <Checkbox>纳入下季计划</Checkbox>
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit">
+                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>

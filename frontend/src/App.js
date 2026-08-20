@@ -34,7 +34,6 @@ const WeekPage = lazyWithReload(() => import('./pages/WeekPage'));
 const ForecastPage = lazyWithReload(() => import('./pages/ForecastPage'));
 const KpiPage = lazyWithReload(() => import('./pages/KpiPage'));
 const ProjectPage = lazyWithReload(() => import('./pages/ProjectPage'));
-const PerformancePage = lazyWithReload(() => import('./pages/PerformancePage'));
 const MonthlyTaskPage = lazyWithReload(() => import('./pages/MonthlyTaskPage'));
 const AchievementPage = lazyWithReload(() => import('./pages/AchievementPage'));
 const WeeklyReportPage = lazyWithReload(() => import('./pages/WeeklyReportPage'));
@@ -96,7 +95,8 @@ function App() {
             <Route path="forecast" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ForecastPage /></Suspense></ErrorBoundary>} />
             <Route path="kpis" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><KpiPage /></Suspense></ErrorBoundary>} />
             <Route path="projects" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ProjectPage /></Suspense></ErrorBoundary>} />
-            <Route path="performances" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><PerformancePage /></Suspense></ErrorBoundary>} />
+                        {/* 业务线业绩已并入「指标与目标」的页签，这里只留老直链的去处（同 settlement / action-items / risks） */}
+            <Route path="performances" element={<Navigate to="/kpis?tab=performance" replace />} />
             <Route path="monthly-tasks" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><MonthlyTaskPage /></Suspense></ErrorBoundary>} />
             <Route path="achievements" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AchievementPage /></Suspense></ErrorBoundary>} />
             {/* 月度复盘只是「月度重点 + 季度成果」的 Tabs 外壳，两个页面本身就在导航里，

@@ -46,7 +46,7 @@ struct DashboardView: View {
                             if let inds = vm.forecast?.indicators, !inds.isEmpty {
                                 ForecastGlanceCard(indicators: inds, onTap: { showForecast = true })
                             }
-                            if let cards = d.kpi_cards, let depts = cards.dept_cards, !depts.isEmpty { deptSection(depts) }
+                            if let cards = d.kpi_cards, let depts = cards.dept_cards, !depts.isEmpty { deptSection(depts, timeProgress: d.time_progress) }
                             if let dist = d.project_status_distribution, !dist.isEmpty { statusSection(dist) }
                             if let focus = d.week_focus, !focus.isEmpty { weekFocus(focus) }
                             if let changes = d.today_changes, !changes.isEmpty { todayChanges(changes) }
@@ -87,8 +87,8 @@ struct DashboardView: View {
         // 配 130pt 高就是 4:1 的信箱条，34pt 的数字缩在左上角。
         VStack(spacing: 12) {
             LazyVGrid(columns: .heroTiles(), spacing: 12) {
-                HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, icon: "dollarsign.circle")
-                HeroMetric(label: "利润完成率", rate: c.total_profit_rate, actual: c.total_profit_actual, target: c.total_profit_target, icon: "chart.pie")
+                HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, timeProgress: d.time_progress, icon: "dollarsign.circle")
+                HeroMetric(label: "利润完成率", rate: c.total_profit_rate, actual: c.total_profit_actual, target: c.total_profit_target, timeProgress: d.time_progress, icon: "chart.pie")
             }
             LazyVGrid(columns: .heroTiles(), spacing: 12) {
                 Button { detail = .risks } label: {
@@ -193,13 +193,13 @@ struct DashboardView: View {
         }
     }
 
-    private func deptSection(_ depts: [DeptCard]) -> some View {
+    private func deptSection(_ depts: [DeptCard], timeProgress: Double) -> some View {
         CardView {
             VStack(alignment: .leading, spacing: 14) {
                 SectionTitle(text: "各部门达成")
                 ForEach(depts) { d in
                     HStack(spacing: 12) {
-                        RingProgress(rate: d.gmv_rate, size: 48)
+                        RingProgress(rate: d.gmv_rate, timeProgress: timeProgress, size: 48)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(d.dept_name).font(.subheadline.weight(.semibold))
                             HStack(spacing: 8) {

@@ -594,7 +594,7 @@
   border: 1px solid var(--line); background: var(--panel); color: var(--dim);
   cursor: pointer; font-family: inherit;
 }
-.tl-go:hover { border-color: var(--up); color: var(--up); }
+.tl-go:hover { border-color: var(--accent); color: var(--accent); }  /* 交互态走墨色，红只留给数据 */
 
 /* ── 下周日程带 ──────────────────────────── */
 .cal { background: var(--panel); border: 1px solid var(--line); padding: 12px 12px 12px; }
@@ -1160,7 +1160,7 @@
   border: 0; border-top: 1px solid var(--line); background: transparent; font-family: inherit;
 }
 .rsr-row:first-of-type { border-top: 0; }
-.rsr-row:hover:not(:disabled) { background: var(--hover); box-shadow: inset 3px 0 0 var(--up); }
+.rsr-row:hover:not(:disabled) { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }  /* 同上：悬停不是「达成」 */
 .rsr-row:disabled { cursor: not-allowed; opacity: .45; }
 .rsr-row-l { font-size: 14.5px; color: var(--ink); }
 .rsr-row-h { font-size: 11.5px; color: var(--faint); }
@@ -1245,7 +1245,7 @@
   border-bottom: 1px solid var(--line);
 }
 .ir-close { border: 0; background: transparent; font-size: 13px; color: var(--dim); cursor: pointer; font-family: inherit; }
-.ir-close:hover { color: var(--up); }
+.ir-close:hover { color: var(--accent); }
 .ir-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ir-cell { padding: 12px 12px; border-left: 1px solid var(--line); min-width: 0; }
 .ir-cell:first-child { border-left: 0; }
@@ -1304,7 +1304,7 @@
 .ai-strip-title { font-size: 14.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .ai-strip-sum { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-strip-refresh { border: 0; background: transparent; font-size: 13px; color: var(--dim); cursor: pointer; font-family: inherit; white-space: nowrap; }
-.ai-strip-refresh:hover { color: var(--up); }
+.ai-strip-refresh:hover { color: var(--accent); }
 .ai-strip-none { margin-top: 4px; font-size: 13px; color: var(--faint); }
 .ai-strip-items { display: flex; flex-wrap: wrap; gap: 8px 8px; margin-top: 8px; }
 .ai-chip {
@@ -2365,3 +2365,15 @@ body { line-height: var(--lh-body); }
 }
 /* 单主角（部门视角常见：只有 GMV 没有利润）：整宽而不是留半屏空 */
 .hero-solo { grid-template-columns: minmax(0, 1fr); }
+/* 页头问号：hover 出预览、点击出完整说明 */
+.ph-help-btn { display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; cursor: help; line-height: 1; font-size: 13px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--faint);
+  border-radius: var(--r-ctl); transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.ph-help-btn:hover { color: var(--ink); border-color: var(--graphite); }
+.ph-help-pop .ant-popover-inner { max-width: 420px; }
+.ph-help-title { font-size: var(--fs-5); font-weight: 600; color: var(--ink); }
+.ph-help ol { margin: 0; padding-left: 18px; }
+.ph-help li { font-size: var(--fs-5); color: var(--dim); line-height: 1.7; margin-bottom: 4px; }
+.ph-help-more { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+  font-size: var(--fs-6); color: var(--faint); }

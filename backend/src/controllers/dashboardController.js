@@ -225,8 +225,10 @@ async function getDashboard(req, res) {
     const warningStats = { normal: 0, warning: 0, severe: 0 };
     const perfTimeProgress = mode === 'year' ? yearTimeProgress : quarterTimeProgress;
     performances.forEach(p => {
-      const totalTarget = parseFloat(p.q1_target) + parseFloat(p.q2_target) + parseFloat(p.q3_target) + parseFloat(p.q4_target);
-      const totalActual = parseFloat(p.q1_actual) + parseFloat(p.q2_actual) + parseFloat(p.q3_actual) + parseFloat(p.q4_actual);
+      // 任一季度为空时 parseFloat(null)=NaN 会污染整个和，NaN>0 为假 → 该行被静默丢出预警统计，
+      // 而周报(weeklyReportService)对同一份数据用了 ||0 会算进去，两处口径就此分叉。统一按 0 记。
+      const totalTarget = (parseFloat(p.q1_target) || 0) + (parseFloat(p.q2_target) || 0) + (parseFloat(p.q3_target) || 0) + (parseFloat(p.q4_target) || 0);
+      const totalActual = (parseFloat(p.q1_actual) || 0) + (parseFloat(p.q2_actual) || 0) + (parseFloat(p.q3_actual) || 0) + (parseFloat(p.q4_actual) || 0);
       if (totalTarget > 0) {
         const rate = (totalActual / totalTarget) * 100;
         const status = getWarningStatus(rate, perfTimeProgress);

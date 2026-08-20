@@ -20,7 +20,7 @@ struct ProfileView: View {
                     appSection
                     Button(role: .destructive) { Task { await session.logout() } } label: {
                         Text("退出登录").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                    }.buttonStyle(.bordered).tint(Theme.danger)
+                    }.buttonStyle(.bordered).tint(Theme.accent)   // role:.destructive 已传达破坏性语义，颜色不必再兼职
                     Color.clear.frame(height: 80)
                 }.padding(16).readableColumn()
             }

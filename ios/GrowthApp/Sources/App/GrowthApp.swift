@@ -76,7 +76,7 @@ struct OfflineRetryView: View {
             HStack(spacing: 16) {
                 Button("服务器设置") { showSettings = true }
                 Button("退出登录") { Task { await session.logout() } }
-                    .tint(Theme.danger)
+                    .tint(Theme.accent)   // 交互色一律墨色：绿在本系统是「落后/风险」，不是「退出」
             }
             .font(.footnote)
         }

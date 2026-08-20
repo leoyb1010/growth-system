@@ -8,13 +8,20 @@
  *   · 页面无控制台报错
  *
  * 用法：node scripts/ui-acceptance.js [baseUrl]
- * 默认 http://localhost:58931，需要服务在跑；登录态用后端签发的临时 token 注入。
+ * 默认 http://localhost:3000 —— 开发服务器，跑的是工作区代码。
+ *
+ * 不要默认指向 58931：那是生产实例，会有两个后果——
+ *   ① 验收测的是 frontend/build 里的「上一版」，改了什么都验不出来；
+ *   ② 几十次整页加载会打满本机 IP 的全局配额(1000 次/15 分钟)，
+ *      之后 /api/auth/me 直接 429、页面被踢到登录页，整轮验收假性全红。
+ * dev 服务器需带 VITE_PROXY_TARGET=http://localhost:58941 起，让 API 落在
+ * 隔离验收实例（独立库副本 + RATE_LIMIT_MAX=100000）上，不碰生产数据也不抢生产配额。
  */
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env'), override: true });
 const puppeteer = require('puppeteer');
 
-const BASE = process.argv[2] || 'http://localhost:58931';
+const BASE = process.argv[2] || process.env.ACCEPTANCE_BASE || 'http://localhost:3000';
 const WIDTHS = [1440, 1280, 914];
 const ROUTES = [
   '/', '/week', '/today', '/forecast',
@@ -27,6 +34,10 @@ const ROUTES = [
 ];
 
 async function main() {
+  console.log(`  验收目标：${BASE}`);
+  if (/:58931(\/|$)/.test(BASE)) {
+    console.log('  ⚠️ 指向生产实例：测的是已发布的构建，且会消耗生产限流配额。');
+  }
   const { User, sequelize } = require('../src/models');
   const { generateToken } = require('../src/utils/jwt');
   const admin = await User.findOne({ where: { role: 'admin' } });
@@ -309,13 +320,47 @@ async function main() {
     return before && after && before !== after;
   });
 
-  await interaction('撤掉的三个入口 → 旧链接重定向而非 404', async () => {
-    const want = { '/settlement': '/monthly-tasks', '/risks': '/projects', '/action-items': '/projects' };
+  await interaction('撤掉的四个入口 → 旧链接重定向而非 404（含 /performances 落到业绩页签）', async () => {
+    const want = {
+      '/settlement': '/monthly-tasks', '/risks': '/projects', '/action-items': '/projects',
+      // 业务线业绩并入「指标与目标」页签后，老直链必须落在那个页签上，
+      // 不能只跳到 /kpis 让用户以为业绩页没了。
+      '/performances': '/kpis?tab=performance',
+    };
     for (const [from, to] of Object.entries(want)) {
       await page.goto(`${BASE}${from}`, { waitUntil: 'networkidle2', timeout: 25000 });
-      await new Promise((r) => setTimeout(r, 900));
-      const at = await page.evaluate(() => location.pathname);
+      await new Promise((r) => setTimeout(r, 1200));
+      const at = await page.evaluate(() => location.pathname + location.search);
       if (at !== to) return false;
+    }
+    return true;
+  });
+
+  await interaction('每页问号：悬停出预览、点开出完整说明', async () => {
+    for (const r of ['/', '/projects', '/kpis', '/forecast', '/data-entry']) {
+      await page.goto(`${BASE}${r}`, { waitUntil: 'networkidle2', timeout: 25000 });
+      await new Promise((res) => setTimeout(res, 1800));
+      // 前一条交互可能留着弹层，浮层会盖住问号让 hover 落空 —— 先清场
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+      await new Promise((res) => setTimeout(res, 500));
+      const btn = await page.$('.ph-help-btn');
+      if (!btn) return false;
+      await btn.hover();
+      await new Promise((res) => setTimeout(res, 900));
+      const steps = await page.evaluate(() =>
+        document.querySelectorAll('.ph-help-pop:not(.ant-popover-hidden) .ph-help li').length);
+      if (!steps) return false;
+      // 点开必须给出比预览更全的说明
+      await btn.click();
+      await new Promise((res) => setTimeout(res, 900));
+      const full = await page.evaluate(() => {
+        const w = [...document.querySelectorAll('.ant-modal-wrap')].find((x) => x.style.display !== 'none');
+        return w ? w.innerText.length : 0;
+      });
+      if (full < 80) return false;
+      await page.keyboard.press('Escape');
+      await new Promise((res) => setTimeout(res, 400));
     }
     return true;
   });

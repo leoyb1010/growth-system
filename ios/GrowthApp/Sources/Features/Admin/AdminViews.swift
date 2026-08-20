@@ -55,10 +55,10 @@ struct UsersAdminView: View {
                                 if u.username != "admin" {
                                     HStack(spacing: 10) {
                                         Button(u.isActive ? "禁用" : "启用") { Task { await vm.toggle(u) } }
-                                            .font(.caption).buttonStyle(.bordered).tint(u.isActive ? Theme.danger : Theme.success)
+                                            .font(.caption).buttonStyle(.bordered).tint(Theme.accent)   // 「禁用/启用」靠文案区分，不靠红绿
                                             .gatedAction(.userDisable, ability)
                                         Button("重置密码") { Task { await vm.resetPwd(u) } }
-                                            .font(.caption).buttonStyle(.bordered).tint(Theme.warning)
+                                            .font(.caption).buttonStyle(.bordered).tint(Theme.accent)
                                             .gatedAction(.userResetPassword, ability)
                                     }
                                 }

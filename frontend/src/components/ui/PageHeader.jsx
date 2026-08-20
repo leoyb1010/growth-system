@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Space, Modal, Tooltip } from 'antd';
+import { Space, Modal, Popover } from 'antd';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import { getPageHelp } from './pageHelp';
 
@@ -7,7 +7,10 @@ import { getPageHelp } from './pageHelp';
  * 页头
  * ------------------------------------------------------------------
  * 统一挂载点：标题 / 口径副标 / 主操作 / 本页帮助。
- * 传 help="<pageHelp 里的 key>" 即在标题旁出现问号，点开说明本页怎么用。
+ * 传 help="<pageHelp 里的 key>" 即在标题旁出现问号：
+ *   · 鼠标悬停 → 直接看到本页指引（不用点，扫一眼就知道这页干什么）
+ *   · 点击     → 弹层完整版（步骤 + 口径与边界，可停留细读）
+ * 手机没有 hover，点击是唯一入口，所以两者都要留。
  * 帮助内容集中在 ui/pageHelp.js，与系统实际行为一一对应，不写做不到的事。
  */
 const PageHeader = ({ title, subtitle, extra, help }) => {
@@ -29,21 +32,28 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
           <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>{title}</span>
             {doc && (
-              <Tooltip title="本页怎么用">
+              <Popover
+                placement="bottomLeft"
+                overlayClassName="ph-help-pop"
+                title={<span className="ph-help-title">{doc.title}</span>}
+                content={
+                  <div className="ph-help">
+                    <ol>{doc.steps.slice(0, 4).map((x, i) => <li key={i}>{x}</li>)}</ol>
+                    {(doc.steps.length > 4 || doc.notes?.length > 0) && (
+                      <div className="ph-help-more">点问号看完整说明（含口径与边界）</div>
+                    )}
+                  </div>
+                }
+              >
                 <button
                   type="button"
+                  className="ph-help-btn"
                   aria-label="本页操作说明"
                   onClick={() => setOpen(true)}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                    width: 20, height: 20, padding: 0, cursor: 'pointer',
-                    border: '1px solid var(--line)', background: 'var(--panel)',
-                    color: 'var(--dim)', lineHeight: 1, fontSize: 13,
-                  }}
                 >
                   <QuestionCircleOutlined />
                 </button>
-              </Tooltip>
+              </Popover>
             )}
           </h1>
           {subtitle ? <div className="page-subtitle">{subtitle}</div> : null}

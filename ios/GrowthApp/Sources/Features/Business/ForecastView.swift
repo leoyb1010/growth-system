@@ -157,7 +157,7 @@ struct ForecastView: View {
                 Text("连包特性：今天的新签是未来续费来源，新签走弱续费地板会延迟下塌。")
                     .font(.caption2).foregroundStyle(Theme.textTertiary)
                 Slider(value: $vm.decay, in: 0...20, step: 1) { editing in if !editing { vm.reload() } }
-                    .tint(Theme.warning)
+                    .tint(Theme.accent)   // 滑块是控件不是数据
             }
         }
     }

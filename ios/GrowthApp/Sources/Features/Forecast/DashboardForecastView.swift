@@ -77,6 +77,21 @@ struct DashboardForecastView: View {
                             .staggerIn(idx)
                     }
                 }
+                // 目标没覆盖全年的指标：Hero 里没有它们，必须在这儿点名说明为什么，
+                // 否则用户只会发现"少了几个指标"，以为系统漏了（后端 v5 口径）。
+                let partial = partialTargetNotes(f)
+                if !partial.isEmpty {
+                    CardView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("未列入全年对照").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                            ForEach(partial, id: \.0) { name, note in
+                                Text("\(name) · 目标仅 \(note.target_quarters ?? 0) 季，不作全年达成判断")
+                                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
                 // 达标路径(v1.37.0):只列有全年缺口的指标,"要达标需要什么"
                 let gapInds = (f.indicators ?? []).filter { ($0.path_to_target?.gap ?? 0) > 0 }
                 if !gapInds.isEmpty { PathToTargetCard(indicators: gapInds) }
@@ -95,9 +110,17 @@ struct DashboardForecastView: View {
         }.padding(16).contentColumn()
     }
 
-    /// 只有后端算出全年概率的指标才做 Hero（target<=0 时 achievement 整个为 null）。
+    /// 只有后端算出全年概率的指标才做 Hero（目标没覆盖全年时 full_year 为 nil）。
     private func heroes(_ f: DashForecast) -> [(DashIndicator, DashAchieveBand)] {
         (f.indicators ?? []).compactMap { ind in ind.achievement?.full_year.map { (ind, $0) } }
+    }
+
+    /// 被排除在全年对照之外的指标 + 原因。与 Web 端「未列入全年对照」一致。
+    private func partialTargetNotes(_ f: DashForecast) -> [(String, DashTargetNote)] {
+        (f.indicators ?? []).compactMap { ind in
+            guard let note = ind.achievement?.full_year_target_note else { return nil }
+            return (ind.name ?? "—", note)
+        }
     }
 
     private var factorCard: some View {

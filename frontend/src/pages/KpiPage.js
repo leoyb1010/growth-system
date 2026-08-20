@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import React, { useEffect, useState, useMemo } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
@@ -27,7 +28,13 @@ function KpiPage() {
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
   const [filters, setFilters] = useState({ quarter: currentQuarter, year: now.getFullYear() });
   const [performances, setPerformances] = useState([]);
-  const [mainTab, setMainTab] = useState('kpi');
+  // 支持 /kpis?tab=performance 深链：/performances 这条老直链重定向过来时要落在业绩页签，
+  // 否则用户点开书签看到的是「核心指标」，会以为业绩页没了。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const TABS = ['kpi', 'annual', 'performance'];
+  const urlTab = searchParams.get('tab');
+  const [mainTab, setMainTab] = useState(TABS.includes(urlTab) ? urlTab : 'kpi');
+  const switchTab = (k) => { setMainTab(k); setSearchParams(k === 'kpi' ? {} : { tab: k }, { replace: true }); };
   const [annualKpis, setAnnualKpis] = useState([]);
   const [annualModalVisible, setAnnualModalVisible] = useState(false);
   const [annualForm] = Form.useForm();
@@ -230,7 +237,7 @@ function KpiPage() {
       <PageHeader help="kpi" title="指标与目标" subtitle="核心指标 + 业务线业绩统一管理中心" />
       <Tabs
         activeKey={mainTab}
-        onChange={setMainTab}
+        onChange={switchTab}
         style={{ marginBottom: 16 }}
         items={[
           { key: 'kpi', label: '核心指标' },

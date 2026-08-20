@@ -138,7 +138,7 @@ struct MetricsView: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.border).frame(height: 8)
-                Capsule().fill(Theme.gradient(for: rate)).frame(width: geo.size.width * min(rate,100)/100, height: 8)
+                Capsule().fill(Theme.gradient(for: rate, timeProgress: time)).frame(width: geo.size.width * min(rate,100)/100, height: 8)
                 if let time { // 时间进度刻度线
                     Rectangle().fill(Theme.textTertiary).frame(width: 2, height: 12)
                         .offset(x: geo.size.width * min(time,100)/100 - 1)
