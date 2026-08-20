@@ -28,6 +28,7 @@ const cpsController = require('../controllers/cpsController');
 const cpsSentinelController = require('../controllers/cpsSentinelController');
 const cpsResearchController = require('../controllers/cpsResearchController');
 const cpsRedlineController = require('../controllers/cpsRedlineController');
+const cpsResearchDerivedController = require('../controllers/cpsResearchDerivedController');
 const cpsAdminController = require('../controllers/cpsAdminController');
 const pushController = require('../controllers/pushController');
 const reminderController = require('../controllers/reminderController');
@@ -357,6 +358,10 @@ router.get('/cps/export', ...auth, requirePermission('cps.read'), applyDataScope
 // 预警
 // 连包投流异动哨兵（只读，不落库；数据范围沿用 cps 收窄）
 // 连包投流研究台台账（七张新表的读写；敏感列在控制器内按人抹除）
+// 研究台派生视图：数据源就是现有 cps_daily_metrics，不需要任何新表
+router.get('/cps/research-view/flow-daily', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.flowDaily);
+router.get('/cps/research-view/scorecard', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.scorecard);
+router.get('/cps/research-view/renewal', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.renewalOverview);
 router.get('/cps/redline', ...auth, requirePermission('cps.read'), cpsRedlineController.getRedline);
 router.get('/cps/research/meta', ...auth, requirePermission('cps.read'), cpsResearchController.meta);
 router.get('/cps/research/:resource', ...auth, requirePermission('cps.read'), cpsResearchController.list);

@@ -225,4 +225,25 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'users', 'cps_product_ids', 'TEXT');
     },
   },
+
+  // ----------------------------------------------------------------
+  // 007_cps_daily_metrics_flow_columns
+  // 连包投流研究需要的四个维度，现有日报里没有：投放消耗、冲量单数、冲量成本、支付通道。
+  // 起初把它们放进了新表 cps_flow_daily，但那张表同时把日期/渠道/产品/订单/GMV
+  // 又抄了一遍 —— 同一份数据录两遍，既是白工也必然对不上。改为在现有日报表上加列：
+  // 全部可空、无默认值，对既有 2000+ 行与所有既有读写路径零影响
+  // （SQLite 的 ADD COLUMN 不重写数据；各控制器都显式列 attributes，多几列不受影响）。
+  // ----------------------------------------------------------------
+  {
+    id: '007_cps_daily_metrics_flow_columns',
+    description: 'cps_daily_metrics 新增投流维度列：投放消耗 / 冲量单数 / 冲量成本 / 支付通道',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'cps_daily_metrics'))) return;
+      await h.addColumnIfMissing(sequelize, 'cps_daily_metrics', 'spend_amount', 'DECIMAL(15,2)');
+      await h.addColumnIfMissing(sequelize, 'cps_daily_metrics', 'boost_order_count', 'INTEGER');
+      await h.addColumnIfMissing(sequelize, 'cps_daily_metrics', 'boost_cost', 'DECIMAL(15,2)');
+      await h.addColumnIfMissing(sequelize, 'cps_daily_metrics', 'pay_channel_id', 'INTEGER');
+      await h.addColumnIfMissing(sequelize, 'cps_daily_metrics', 'traffic_source_id', 'INTEGER');
+    },
+  },
 ];

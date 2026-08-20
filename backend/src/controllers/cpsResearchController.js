@@ -12,8 +12,7 @@
  */
 const { Op } = require('sequelize');
 const {
-  CpsPayChannel, CpsTrafficSource, CpsProviderProfile, CpsFlowDaily,
-  CpsSettlement, CpsIntelFeed, CpsRenewalCohort, CpsComplaint, CpsChannel, CpsProduct, User,
+  CpsPayChannel, CpsIntelFeed, CpsComplaint, CpsChannel, CpsProduct,
 } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
@@ -24,9 +23,7 @@ const DEFAULT_OUR_SHARE = 0.30;
 
 /** 敏感字段：非授权用户读取时抹成 null，而不是整行不给 —— 结构一致前端才好渲染。 */
 const SENSITIVE_FIELDS = {
-  cps_flow_daily: ['spend_amount', 'boost_order_count', 'boost_cost'],
   cps_pay_channels: ['our_share_rate', 'fee_rate'],
-  cps_provider_profiles: ['cpa_low', 'cpa_high'],
 };
 
 /**
@@ -121,14 +118,12 @@ const operatorOf = (req) => ({ id: req.user?.id || req.access?.userId, name: req
 
 // ── 通用 CRUD 工厂 ────────────────────────────────────────────────
 const REGISTRY = {
-  'pay-channels': { model: CpsPayChannel, table: 'cps_pay_channels', order: [['name', 'ASC']] },
-  'traffic-sources': { model: CpsTrafficSource, table: 'cps_traffic_sources', order: [['name', 'ASC']] },
-  'provider-profiles': { model: CpsProviderProfile, table: 'cps_provider_profiles', order: [['channel_id', 'ASC']], scoped: true },
-  'flow-daily': { model: CpsFlowDaily, table: 'cps_flow_daily', order: [['stat_date', 'DESC'], ['id', 'DESC']], scoped: true },
-  settlements: { model: CpsSettlement, table: 'cps_settlements', order: [['period_start', 'DESC']], scoped: true },
+  // 只留三张：现有 cps_daily_metrics 放不下的东西。
+  // 投放消耗/冲量/支付通道/流量场已改为直接加在 cps_daily_metrics 上（迁移 007），
+  // 结算、渠道画像、续费 cohort 原本就能从现有日报算出来，不再单立表。
+  complaints: { model: CpsComplaint, table: 'cps_complaints', order: [['stat_date', 'DESC'], ['id', 'DESC']] },
+  'pay-channels': { model: CpsPayChannel, table: 'cps_pay_channels', order: [['id', 'ASC']] },
   intel: { model: CpsIntelFeed, table: 'cps_intel_feed', order: [['happened_at', 'DESC'], ['id', 'DESC']] },
-  complaints: { model: CpsComplaint, table: 'cps_complaints', order: [['stat_date', 'DESC'], ['id', 'DESC']], scoped: true },
-  cohorts: { model: CpsRenewalCohort, table: 'cps_renewal_cohorts', order: [['cohort_month', 'DESC'], ['period_no', 'ASC']], scoped: true },
 };
 
 function resolve(req, res) {
@@ -148,15 +143,13 @@ async function list(req, res) {
     const spec = resolve(req, res); if (!spec) return;
     const where = {};   // 渠道账号已在入口被拒，此处无需再按渠道收窄
     // 日期区间过滤（投流日表 / 情报流 / cohort 各有自己的日期列）
-    const dateCol = (spec.model === CpsFlowDaily || spec.model === CpsComplaint) ? 'stat_date'
-      : spec.model === CpsIntelFeed ? 'happened_at'
-        : spec.model === CpsSettlement ? 'period_start' : null;
+    const dateCol = spec.model === CpsComplaint ? 'stat_date'
+      : spec.model === CpsIntelFeed ? 'happened_at' : null;
     if (dateCol && (req.query.from || req.query.to)) {
       where[dateCol] = {};
       if (req.query.from) where[dateCol][Op.gte] = req.query.from;
       if (req.query.to) where[dateCol][Op.lte] = req.query.to;
     }
-    if (spec.model === CpsRenewalCohort && req.query.cohort_month) where.cohort_month = req.query.cohort_month;
     if (req.query.channel_id && !where.channel_id) where.channel_id = Number(req.query.channel_id);
 
     const limit = Math.min(Number(req.query.pageSize) || 200, 1000);
@@ -176,7 +169,6 @@ async function create(req, res) {
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
     const payload = stripProtected(req.body);
     const op = operatorOf(req);
-    if (spec.model === CpsFlowDaily) { payload.uploader_id = op.id; payload.uploader_name = op.name; }
     if (spec.model === CpsIntelFeed) { payload.author_id = op.id; payload.author_name = op.name; }
     if (spec.model === CpsComplaint) { payload.recorder_id = op.id; payload.recorder_name = op.name; }
     const row = await spec.model.create(payload);
@@ -254,14 +246,13 @@ async function notifyHighImpactIntel(row) {
 async function meta(req, res) {
   if (denyChannel(req, res)) return;
   try {
-    const [channels, products, payChannels, sources] = await Promise.all([
+    const [channels, products, payChannels] = await Promise.all([
       CpsChannel.findAll({ attributes: ['id', 'name', 'status'], raw: true }),
       CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }),
       CpsPayChannel.findAll({ attributes: ['id', 'name', 'channel_type', 'complaint_redline_bp', 'status'], raw: true }),
-      CpsTrafficSource.findAll({ attributes: ['id', 'name', 'pricing_mode', 'status'], raw: true }),
     ]);
     return success(res, {
-      channels, products, pay_channels: payChannels, traffic_sources: sources,
+      channels, products, pay_channels: payChannels,
       default_our_share: DEFAULT_OUR_SHARE,
       can_see_sensitive: canSeeSensitive(req),
       can_write: isWriteAllowed(req),

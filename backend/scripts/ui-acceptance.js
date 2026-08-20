@@ -340,10 +340,24 @@ async function main() {
     for (const r of ['/', '/projects', '/kpis', '/forecast', '/data-entry']) {
       await page.goto(`${BASE}${r}`, { waitUntil: 'networkidle2', timeout: 25000 });
       await new Promise((res) => setTimeout(res, 1800));
-      // 前一条交互可能留着弹层，浮层会盖住问号让 hover 落空 —— 先清场
-      await page.keyboard.press('Escape');
-      await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
-      await new Promise((res) => setTimeout(res, 500));
+      // 前一条交互可能留着弹层，浮层会盖住问号让 hover 落空 —— 先清场。
+      // 注意：只点 .ant-modal-close 不够，更新日志弹窗的关闭键是「稍后」按钮；
+      // 而且弹层可能叠了好几层，要循环关到 .ant-modal-wrap 真正消失为止。
+      for (let k = 0; k < 4; k++) {
+        const left = await page.evaluate(() => {
+          const wraps = [...document.querySelectorAll('.ant-modal-wrap')]
+            .filter((w) => w.style.display !== 'none');
+          wraps.forEach((w) => {
+            const later = [...w.querySelectorAll('button')].find((x) => /稍后|知道了|关闭/.test(x.innerText));
+            (later || w.querySelector('.ant-modal-close'))?.click();
+          });
+          return wraps.length;
+        });
+        if (!left) break;
+        await page.keyboard.press('Escape');
+        await new Promise((res) => setTimeout(res, 500));
+      }
+      await new Promise((res) => setTimeout(res, 400));
       const btn = await page.$('.ph-help-btn');
       if (!btn) return false;
       // 长跑里前序交互的浮层/轻提示偶尔抢焦点让第一次 hover 落空——这是探测抖动
