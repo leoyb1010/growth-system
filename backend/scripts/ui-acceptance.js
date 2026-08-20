@@ -346,11 +346,21 @@ async function main() {
       await new Promise((res) => setTimeout(res, 500));
       const btn = await page.$('.ph-help-btn');
       if (!btn) return false;
-      await btn.hover();
-      await new Promise((res) => setTimeout(res, 900));
-      const steps = await page.evaluate(() =>
-        document.querySelectorAll('.ph-help-pop:not(.ant-popover-hidden) .ph-help li').length);
-      if (!steps) return false;
+      // 长跑里前序交互的浮层/轻提示偶尔抢焦点让第一次 hover 落空——这是探测抖动
+      // 不是产品缺陷，允许原地重试一次；两次都不出预览才算失败。
+      let steps = 0;
+      for (let attempt = 0; attempt < 2 && !steps; attempt++) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        // 前序检查点完后光标可能恰好停在问号坐标上：新页面渲染后光标没动，
+        // hover() 移到同一坐标不产生 mouseenter，Popover 永远不开。先挪开再悬停。
+        await page.mouse.move(5, 5);
+        await new Promise((res) => setTimeout(res, 150));
+        await page.hover('.ph-help-btn').catch(() => {});
+        await new Promise((res) => setTimeout(res, 1000));
+        steps = await page.evaluate(() =>
+          document.querySelectorAll('.ph-help-pop:not(.ant-popover-hidden) .ph-help li').length);
+      }
+      if (!steps) { console.log(`      [help-dbg] ${r} 悬停无预览`); return false; }
       // 点开必须给出比预览更全的说明
       await btn.click();
       await new Promise((res) => setTimeout(res, 900));
@@ -358,7 +368,7 @@ async function main() {
         const w = [...document.querySelectorAll('.ant-modal-wrap')].find((x) => x.style.display !== 'none');
         return w ? w.innerText.length : 0;
       });
-      if (full < 80) return false;
+      if (full < 80) { console.log(`      [help-dbg] ${r} 点开字数=${full}`); return false; }
       await page.keyboard.press('Escape');
       await new Promise((res) => setTimeout(res, 400));
     }

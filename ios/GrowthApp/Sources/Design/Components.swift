@@ -34,7 +34,7 @@ struct HeroMetric: View {
     @State private var filled = false
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.gradient(for: rate))
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.gradient(for: rate, timeProgress: timeProgress))
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Image(systemName: icon).font(.system(size: 15, weight: .semibold))

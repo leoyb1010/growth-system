@@ -98,8 +98,11 @@ enum Theme {
     /// 好坏判定的唯一入口。timeProgress 为 nil 时退回绝对阈值（仅用于「项目完成度」
     /// 这类本身就是进度的场景，不要用于季度 KPI 完成率）。
     static func paceTone(_ rate: Double, _ timeProgress: Double?) -> Pace {
-        guard let tp = timeProgress else {
-            if rate >= 90 { return .ahead }
+        // tp<=0 一律当没有：解码兜底是 0（FlexibleDouble 缺字段默认 0），
+        // 若不拦，gap = rate - 0 恒 >=0，所有环全部判成「超前红」。
+        guard let tp = timeProgress, tp > 0 else {
+            // 兜底阈值与 Web progressTokenName 完全一致（80/60），不另立标准
+            if rate >= 80 { return .ahead }
             if rate >= 60 { return .near }
             return .behind
         }

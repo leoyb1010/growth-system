@@ -71,7 +71,7 @@ struct MetricsView: View {
                                 Text(k.deptName).font(.caption2).foregroundStyle(Theme.textTertiary)
                             }
                             Spacer()
-                            RingProgress(rate: k.completion_rate, size: 50)
+                            RingProgress(rate: k.completion_rate, timeProgress: k.time_progress, size: 50)
                         }
                         HStack {
                             Text("\(Fmt.money(k.actual)) / \(Fmt.money(k.target)) \(k.unit ?? "")").font(.caption).foregroundStyle(Theme.textSecondary)

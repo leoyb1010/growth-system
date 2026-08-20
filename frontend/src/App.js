@@ -95,7 +95,7 @@ function App() {
             <Route path="forecast" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ForecastPage /></Suspense></ErrorBoundary>} />
             <Route path="kpis" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><KpiPage /></Suspense></ErrorBoundary>} />
             <Route path="projects" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><ProjectPage /></Suspense></ErrorBoundary>} />
-                        {/* 业务线业绩已并入「指标与目标」的页签，这里只留老直链的去处（同 settlement / action-items / risks） */}
+            {/* 业务线业绩已并入「指标与目标」的页签，这里只留老直链的去处（同 settlement / action-items / risks） */}
             <Route path="performances" element={<Navigate to="/kpis?tab=performance" replace />} />
             <Route path="monthly-tasks" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><MonthlyTaskPage /></Suspense></ErrorBoundary>} />
             <Route path="achievements" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AchievementPage /></Suspense></ErrorBoundary>} />

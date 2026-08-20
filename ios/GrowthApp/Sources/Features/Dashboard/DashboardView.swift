@@ -38,7 +38,7 @@ struct DashboardView: View {
                     if let d = vm.data {
                         VStack(spacing: 18) {
                             modeSwitch
-                            if let cards = d.kpi_cards { heroSection(cards) }
+                            if let cards = d.kpi_cards { heroSection(cards, timeProgress: d.time_progress) }
                             if let b = vm.badge { badgeStrip(b) }
                             if let cards = d.kpi_cards, let biz = cards.business_cards, !biz.isEmpty {
                                 businessSection(biz, timeProgress: d.time_progress)
@@ -80,15 +80,15 @@ struct DashboardView: View {
         }
     }
 
-    private func heroSection(_ c: KpiCards) -> some View {
+    private func heroSection(_ c: KpiCards, timeProgress: Double) -> some View {
         // 用带上限的自适应网格取代写死的两两 HStack：
         // iPhone 仍是每行 2 张（170..360 的档位在 390pt 宽下只能排 2 列），
         // iPad 横屏自动排 3 列且单卡不超过 360pt —— 否则两张卡各分 518pt，
         // 配 130pt 高就是 4:1 的信箱条，34pt 的数字缩在左上角。
         VStack(spacing: 12) {
             LazyVGrid(columns: .heroTiles(), spacing: 12) {
-                HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, timeProgress: d.time_progress, icon: "dollarsign.circle")
-                HeroMetric(label: "利润完成率", rate: c.total_profit_rate, actual: c.total_profit_actual, target: c.total_profit_target, timeProgress: d.time_progress, icon: "chart.pie")
+                HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, timeProgress: timeProgress, icon: "dollarsign.circle")
+                HeroMetric(label: "利润完成率", rate: c.total_profit_rate, actual: c.total_profit_actual, target: c.total_profit_target, timeProgress: timeProgress, icon: "chart.pie")
             }
             LazyVGrid(columns: .heroTiles(), spacing: 12) {
                 Button { detail = .risks } label: {
@@ -157,7 +157,7 @@ struct DashboardView: View {
                         VStack(alignment: .trailing, spacing: 2) {
                             if let rate = b.rate, !b.isReference {
                                 Text(Fmt.pct(rate)).font(.headline.weight(.bold))
-                                    .foregroundStyle(Theme.rateColor(rate))
+                                    .foregroundStyle(Theme.rateColor(rate, timeProgress: timeProgress))
                                 Text("完成率").font(.caption2).foregroundStyle(Theme.textTertiary)
                             } else {
                                 Text(bizNum(b.actual)).font(.headline.weight(.bold))
@@ -203,8 +203,8 @@ struct DashboardView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(d.dept_name).font(.subheadline.weight(.semibold))
                             HStack(spacing: 8) {
-                                Text("GMV \(Int(d.gmv_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.gmv_rate))
-                                Text("利润 \(Int(d.profit_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.profit_rate))
+                                Text("GMV \(Int(d.gmv_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.gmv_rate, timeProgress: timeProgress))
+                                Text("利润 \(Int(d.profit_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.profit_rate, timeProgress: timeProgress))
                             }
                             Text("\(Fmt.money(d.gmv_actual)) / \(Fmt.money(d.gmv_target))").font(.caption2).foregroundStyle(Theme.textTertiary)
                         }

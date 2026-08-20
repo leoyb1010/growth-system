@@ -35,6 +35,13 @@ function KpiPage() {
   const urlTab = searchParams.get('tab');
   const [mainTab, setMainTab] = useState(TABS.includes(urlTab) ? urlTab : 'kpi');
   const switchTab = (k) => { setMainTab(k); setSearchParams(k === 'kpi' ? {} : { tab: k }, { replace: true }); };
+  // 组件已挂载时地址变了（浏览器前进/后退、外部 Navigate 到 /kpis?tab=…）也要跟随，
+  // useState 初值只在首挂载读一次，不加这个 effect 会出现「地址是 performance、页签停在核心指标」。
+  useEffect(() => {
+    if (urlTab && TABS.includes(urlTab) && urlTab !== mainTab) setMainTab(urlTab);
+    if (!urlTab && mainTab !== 'kpi') setMainTab('kpi');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlTab]);
   const [annualKpis, setAnnualKpis] = useState([]);
   const [annualModalVisible, setAnnualModalVisible] = useState(false);
   const [annualForm] = Form.useForm();
