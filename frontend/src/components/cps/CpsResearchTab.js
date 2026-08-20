@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs,
   message, Tag, Empty, Space, Alert, Tooltip,
@@ -13,7 +13,7 @@ import { notifyFetchError } from '../../utils/constants';
  * ------------------------------------------------------------------
  * 两块能力：
  *   1) 异动哨兵 —— 只读，每天 09:00 也会推 POPO，这里是随时可查的同一份结果。
- *   2) 台账 —— 七张新表的录入维护，是后续所有分析的原料。
+ *   2) 台账 —— 八张新表的录入维护，是后续所有分析的原料。
  *
  * 经济口径（决定了这里为什么这么记）：我方每期固定留成 30%、不垫投放，首单即盈利；
  * 渠道拿 70% 但自垫投放费靠续费回本。冲量成本是从我们那 30% 里直接扣的利润减项，
@@ -45,22 +45,39 @@ const INTEL_TYPES = [
   { value: 'postmortem', label: '事件复盘' },
 ];
 
+// 项目里 --panel / --dim 是 CSS **变量**不是 class：写 className="panel" / "dim" 完全不生效
+// （实测 .dim 的实际颜色与正文墨色一致，脱敏占位符看着跟真数据一样）。统一走内联令牌。
+const DIM = { color: 'var(--dim)' };
+const FAINT = { color: 'var(--faint)' };
+const CARD = {
+  background: 'var(--panel)', border: '1px solid var(--line)',
+  borderRadius: 'var(--r-card)', padding: '12px 16px', marginBottom: 8,
+};
+
 const money = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 }));
 const int = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('zh-CN'));
 
 function SentinelPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [date, setDate] = useState(dayjs().subtract(1, 'day'));
+  const reqSeq = useRef(0);
 
   const load = async (d) => {
-    setLoading(true);
+    const seq = ++reqSeq.current;
+    setLoading(true); setLoadError(null);
     try {
       const res = await api.get(`/cps/sentinel?date=${d.format('YYYY-MM-DD')}`);
+      if (seq !== reqSeq.current) return;      // 迟到的旧响应不许覆盖新结果
       if (res.code === 0) setData(res.data);
+      else setLoadError(res.message || '检测失败');
     } catch (err) {
-      message.error(notifyFetchError(err, '哨兵检测失败'));
-    } finally { setLoading(false); }
+      if (seq !== reqSeq.current) return;
+      // 风险哨兵在自己挂掉时显示"今日无异动"是最坏的失败模式，必须把错误摆在正文里
+      setLoadError(notifyFetchError(err, '哨兵检测失败'));
+      setData(null);
+    } finally { if (seq === reqSeq.current) setLoading(false); }
   };
   useEffect(() => { load(date); /* eslint-disable-next-line */ }, []);
 
@@ -72,7 +89,7 @@ function SentinelPanel() {
       <Space style={{ marginBottom: 16 }}>
         <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false} />
         <Button icon={<ReloadOutlined />} onClick={() => load(date)} loading={loading}>重新检测</Button>
-        <span className="dim" style={{ fontSize: 13 }}>
+        <span style={{ ...DIM, fontSize: 13 }}>
           与每日 09:00 推送的是同一份结果；基线 {data?.baseline_days || 28} 天
         </span>
       </Space>
@@ -82,37 +99,44 @@ function SentinelPanel() {
           <div className="section-title" style={{ marginBottom: 8 }}>
             客诉红线 · {data.redline.rolling_days} 日滚动
           </div>
-          <div className="dl">
-            {data.redline.channels.map((c) => {
-              // 语义色：越线/临近是风险(绿)，安全是达成(红)——与全站一致，不按通用直觉反转
-              const tone = c.status === 'over' || c.status === 'near' ? 'var(--down)'
-                : c.status === 'safe' ? 'var(--up)' : 'var(--faint)';
-              const label = { over: '已触线', near: '临近', safe: '安全', unknown: '数据不足' }[c.status];
-              return (
-                <div key={c.pay_channel_id} className="dl-row">
-                  <div className="dl-main">
-                    <span className="dl-name">{c.pay_channel}</span>
-                    <span style={{ color: tone, fontWeight: 600, marginLeft: 10 }}>{label}</span>
-                    <span className="dim" style={{ marginLeft: 10 }}>
-                      {c.rolling_rate_bp == null ? '客诉率未知' : `${c.rolling_rate_bp}‱`}
-                      {c.redline_bp != null ? ` / 红线 ${c.redline_bp}‱` : ' / 未设红线'}
+          {data.redline.channels.map((c) => {
+            // 语义色：越线/临近/正在逼近都是风险(绿)，只有确认安全才是达成(红)。
+            // 注意倒计时不能跟随 status 取色 —— 后端只在持续恶化时才给倒计时，
+            // 它永远是风险信号，safe 状态下也必须是绿的，不能染成"好消息红"。
+            const riskTone = 'var(--down)';
+            const tone = c.status === 'over' || c.status === 'near' ? riskTone
+              : c.status === 'safe' ? 'var(--up)' : 'var(--faint)';
+            const label = {
+              over: '已触线', near: '临近', safe: '安全',
+              unknown: '数据不足', no_redline: '未配红线',
+            }[c.status] || c.status;
+            return (
+              <div key={c.pay_channel_id} style={CARD}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                  <b>{c.pay_channel}</b>
+                  <span style={{ color: tone, fontWeight: 600 }}>{label}</span>
+                  <span style={DIM}>
+                    {c.rolling_rate_bp == null ? '客诉率未知' : `${c.rolling_rate_bp}‱`}
+                    {c.redline_bp != null ? ` / 红线 ${c.redline_bp}‱` : ' / 未设红线'}
+                  </span>
+                  {c.days_to_redline != null && (
+                    <span style={{ color: riskTone, fontWeight: 600 }}>
+                      {c.days_to_redline === 0 ? '已在线上' : `按当前趋势约 ${c.days_to_redline} 天后触线`}
                     </span>
-                    {c.days_to_redline != null && (
-                      <span style={{ color: tone, marginLeft: 10 }}>
-                        {c.days_to_redline === 0 ? '已在线上' : `预计 ${c.days_to_redline} 天后触线`}
-                      </span>
-                    )}
-                  </div>
-                  <div className="dl-sub dim">
-                    {c.basis_note}
-                    {c.window_complaints ? ` · 窗口内 ${c.window_complaints} 件` : ''}
-                    {c.top_contributors?.length ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
-                    {c.redline_action ? ` · 触线处置：${c.redline_action}` : ''}
-                  </div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
+                <div style={{ ...DIM, fontSize: 13, marginTop: 4 }}>
+                  {c.basis_note}
+                  {c.window_complaints ? ` · 窗口内 ${int(c.window_complaints)} 件` : ''}
+                  {c.top_contributors?.length
+                    ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
+                </div>
+                {c.redline_action && (
+                  <div style={{ ...FAINT, fontSize: 12.5, marginTop: 2 }}>触线处置：{c.redline_action}</div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -136,7 +160,14 @@ function SentinelPanel() {
           description={data.stale_channels.map((s) => `${s.channel}（最后回传 ${s.last_date || '从未'}${s.days != null ? `，已 ${s.days} 天` : ''}）`).join('；')} />
       )}
 
-      {!bad.length && !good.length && !data?.no_data && (
+      {loadError && (
+        <Alert type="error" showIcon style={{ marginBottom: 16 }}
+          message="哨兵没能跑出结果"
+          description={`${loadError}。这不代表"今日无异动" —— 请重试或检查后端。`}
+          action={<Button size="small" onClick={() => load(date)}>重试</Button>} />
+      )}
+      {loading && !data && <div style={{ ...DIM, padding: '32px 0', textAlign: 'center' }}>正在检测…</div>}
+      {!loading && !loadError && data && !bad.length && !good.length && !data.no_data && (
         <Empty description="今日无异动" style={{ padding: '32px 0' }} />
       )}
 
@@ -144,7 +175,7 @@ function SentinelPanel() {
         <div key={title} style={{ marginBottom: 20 }}>
           <div className="section-title" style={{ marginBottom: 8 }}>{title}</div>
           {list.map((a, i) => (
-            <div key={i} className="panel" style={{ padding: '12px 16px', marginBottom: 8 }}>
+            <div key={i} style={CARD}>
               <Space wrap>
                 {a.kind === 'persistent'
                   ? <Tag>持续偏离 {a.persist_days} 天</Tag>
@@ -153,15 +184,15 @@ function SentinelPanel() {
                 <span style={{ color: a.is_bad ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>
                   {a.direction === 'up' ? '↑' : '↓'}{Math.abs(a.pct_change)}%
                 </span>
-                <span className="dim">当前 {int(a.value)} · 基线 {int(a.baseline)}</span>
+                <span style={DIM}>当前 {int(a.value)} · 基线 {int(a.baseline)}</span>
               </Space>
               {!!(a.by_channel || []).length && (
-                <div className="dim" style={{ fontSize: 13, marginTop: 6 }}>
+                <div style={{ ...DIM, fontSize: 13, marginTop: 6 }}>
                   主因：{a.by_channel.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}（占 ${t.share_pct}%）`).join('；')}
                 </div>
               )}
               {!!(a.by_product || []).length && (
-                <div className="dim" style={{ fontSize: 13 }}>
+                <div style={{ ...DIM, fontSize: 13 }}>
                   产品：{a.by_product.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}`).join('；')}
                 </div>
               )}
@@ -178,15 +209,22 @@ function LedgerPanel({ resource, meta, onReload }) {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  // 服务端对这些台账没有去重：写入慢时多点几次「确定」就会多落几条。
+  // 客诉台账尤其要命 —— 重复行会抬高滚动客诉率，算出假触线，真金白银去买冲量单对冲。
+  const [saving, setSaving] = useState(false);
+  const [listError, setListError] = useState(null);
   const [form] = Form.useForm();
 
   const load = async () => {
-    setLoading(true);
+    setLoading(true); setListError(null);
     try {
       const res = await api.get(`/cps/research/${resource}?pageSize=500`);
       if (res.code === 0) setRows(res.data || []);
+      else setListError(res.message || '加载失败');
     } catch (err) {
-      message.error(notifyFetchError(err, '加载失败'));
+      // 失败时若照常渲染空表格，"接口挂了"和"台账本来就空"看起来一模一样
+      setListError(notifyFetchError(err, '加载失败'));
+      setRows([]);
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [resource]);
@@ -199,6 +237,8 @@ function LedgerPanel({ resource, meta, onReload }) {
   const canSee = !!meta?.can_see_sensitive;
 
   const submit = async (values) => {
+    if (saving) return;
+    setSaving(true);
     const payload = { ...values };
     ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => {
       if (payload[k] && dayjs.isDayjs(payload[k])) payload[k] = payload[k].format('YYYY-MM-DD');
@@ -212,7 +252,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       load(); onReload?.();
     } catch (err) {
       message.error('保存失败: ' + (err.response?.data?.message || err.message));
-    }
+    } finally { setSaving(false); }
   };
 
   const del = (row) => Modal.confirm({
@@ -225,7 +265,7 @@ function LedgerPanel({ resource, meta, onReload }) {
     },
   });
 
-  const masked = <Tooltip title="冲量、消耗、留成比例等成本数据仅管理员与指定负责人可见"><span className="dim">···</span></Tooltip>;
+  const masked = <Tooltip title="冲量、消耗、留成比例等成本数据仅管理员与指定负责人可见"><span style={DIM}>···</span></Tooltip>;
 
   const COLUMNS = {
     complaints: [
@@ -237,11 +277,11 @@ function LedgerPanel({ resource, meta, onReload }) {
         title: '官方客诉率',
         dataIndex: 'official_rate_bp',
         align: 'right',
-        render: (v) => (v == null ? <span className="dim">—</span> : `${v} ‱`),
+        render: (v) => (v == null ? <span style={DIM}>—</span> : `${v} ‱`),
       },
       { title: '分母(订单数)', dataIndex: 'base_order_count', align: 'right', render: int },
       { title: '来源', dataIndex: 'source', width: 110, render: (v) => <Tag>{COMPLAINT_SOURCES.find((x) => x.value === v)?.label || v}</Tag> },
-      { title: '归因渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || <span className="dim">未归因</span> },
+      { title: '归因渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || <span style={DIM}>未归因</span> },
       { title: '产品', dataIndex: 'product_id', render: (v) => prName.get(v) || '—' },
       { title: '录入', dataIndex: 'recorder_name', width: 90, render: (v) => v || '—' },
       { title: '备注', dataIndex: 'remark', ellipsis: true, render: (v) => v || '—' },
@@ -270,7 +310,10 @@ function LedgerPanel({ resource, meta, onReload }) {
       {
         title: '扣费成功率',
         align: 'right',
-        render: (_, r) => (r.due_count > 0 ? `${((r.paid_count / r.due_count) * 100).toFixed(1)}%` : '—'),
+        // paid_count 为 null 时 null/100 === 0 会渲染成 0.0%，
+        // 同一行里"实扣 —"配"成功率 0.0%"自相矛盾，而这正是 cohort 唯一要看的数
+        render: (_, r) => (r.due_count > 0 && r.paid_count != null
+          ? `${((r.paid_count / r.due_count) * 100).toFixed(1)}%` : '—'),
       },
       { title: '实扣金额', dataIndex: 'paid_amount', align: 'right', render: money },
       { title: '解约', dataIndex: 'terminate_count', align: 'right', render: int },
@@ -282,7 +325,16 @@ function LedgerPanel({ resource, meta, onReload }) {
       { title: '结算周期', dataIndex: 'settle_cycle', render: (v) => v || '—' },
       { title: '客诉红线', dataIndex: 'complaint_redline_bp', align: 'right', render: (v) => (v == null ? '—' : `${v} ‱`) },
       { title: '通道费率', dataIndex: 'fee_rate', align: 'right', render: (v, r) => (r._masked ? masked : (v == null ? '—' : `${(v * 100).toFixed(3)}%`)) },
-      { title: '我方留成', dataIndex: 'our_share_rate', align: 'right', render: (v, r) => (r._masked ? masked : `${(((v ?? meta?.default_our_share) || 0) * 100).toFixed(0)}%`) },
+      {
+        title: '我方留成',
+        dataIndex: 'our_share_rate',
+        align: 'right',
+        render: (v, r) => {
+          if (r._masked) return masked;
+          const rate = v ?? meta?.default_our_share;
+          return rate == null ? <span style={DIM}>—</span> : `${(rate * 100).toFixed(0)}%`;
+        },
+      },
       { title: '触线处置', dataIndex: 'redline_action', ellipsis: true, render: (v) => v || '—' },
       { title: '状态', dataIndex: 'status', width: 80, render: (v) => <Tag>{v === 'active' ? '启用' : '停用'}</Tag> },
     ],
@@ -312,7 +364,7 @@ function LedgerPanel({ resource, meta, onReload }) {
         render: (_, r) => {
           if (r.expected_amount == null || r.actual_amount == null) return '—';
           const d = Number(r.expected_amount) - Number(r.actual_amount);
-          if (Math.abs(d) < 0.01) return <span className="dim">0</span>;
+          if (Math.abs(d) < 0.01) return <span style={DIM}>0</span>;
           // 少到账是坏消息 → 走风险色；多到账走达成色（与全站语义一致）
           return <span style={{ color: d > 0 ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>{d > 0 ? '少 ' : '多 '}{money(Math.abs(d))}</span>;
         },
@@ -460,6 +512,36 @@ function LedgerPanel({ resource, meta, onReload }) {
     ),
   };
 
+  // 正文/备注/链接这类长文本不适合塞进列，但只写不读等于没记 ——
+  // 情报流的价值全在正文，纯 cps.read 账号原本永远看不到它。
+  const EXPANDABLE = {
+    intel: {
+      rowExpandable: (r) => !!(r.content || r.source_url),
+      expandedRowRender: (r) => (
+        <div style={{ padding: '4px 8px' }}>
+          {r.content && <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{r.content}</div>}
+          {r.source_url && (
+            <div style={{ marginTop: 6, fontSize: 13 }}>
+              来源：<a href={r.source_url} target="_blank" rel="noreferrer noopener">{r.source_url}</a>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    'flow-daily': {
+      rowExpandable: (r) => !!r.remark,
+      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 13.5 }}>{r.remark}</div>,
+    },
+    settlements: {
+      rowExpandable: (r) => !!r.remark,
+      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 13.5 }}>{r.remark}</div>,
+    },
+    complaints: {
+      rowExpandable: (r) => !!r.remark,
+      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 13.5 }}>{r.remark}</div>,
+    },
+  };
+
   const cols = [...(COLUMNS[resource] || [])];
   if (canWrite) {
     cols.push({
@@ -471,7 +553,9 @@ function LedgerPanel({ resource, meta, onReload }) {
             const v = { ...r };
             ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => { if (v[k]) v[k] = dayjs(v[k]); });
             if (v.cohort_month) v.cohort_month = dayjs(v.cohort_month, 'YYYY-MM');
-            form.setFieldsValue(v); setOpen(true);
+            setOpen(true);
+            // 必须先挂载 Form 再写值，否则首次点编辑会告警 useForm 未连接到任何 Form
+            setTimeout(() => form.setFieldsValue(v), 0);
           }} />
           <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => del(r)} />
         </Space>
@@ -488,17 +572,22 @@ function LedgerPanel({ resource, meta, onReload }) {
           </Button>
         )}
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
-        {!canSee && <span className="dim" style={{ fontSize: 13 }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
+        {meta && !canSee && <span style={{ ...DIM, fontSize: 13 }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
+        {!meta && <span style={{ ...DIM, fontSize: 13 }}>基础信息加载中…</span>}
       </Space>
       <Table
         dataSource={rows} columns={cols} rowKey="id" loading={loading}
         size="small" scroll={{ x: 'max-content' }} pagination={{ pageSize: 20, showSizeChanger: false }}
-        locale={{ emptyText: <Empty description={`还没有${RES[resource]}数据`} /> }}
+        expandable={EXPANDABLE[resource]}
+        locale={{ emptyText: listError
+          ? <Empty description={`${listError}（不是台账为空）`} />
+          : <Empty description={`还没有${RES[resource]}数据`} /> }}
       />
       <Modal
         title={`${editing ? '编辑' : '新增'}${RES[resource]}`}
         open={open} onCancel={() => { setOpen(false); setEditing(null); }}
-        onOk={() => form.submit()} width={560} destroyOnClose
+        onOk={() => form.submit()} width={560} destroyOnHidden
+        confirmLoading={saving} maskClosable={!saving}
       >
         <Form form={form} layout="vertical" onFinish={submit} preserve={false}>
           {FIELDS[resource]}
@@ -510,11 +599,19 @@ function LedgerPanel({ resource, meta, onReload }) {
 
 export default function CpsResearchTab() {
   const [meta, setMeta] = useState(null);
+  const [metaErr, setMetaErr] = useState(null);
+  const [metaLoading, setMetaLoading] = useState(true);
   const loadMeta = async () => {
+    setMetaLoading(true); setMetaErr(null);
     try {
       const res = await api.get('/cps/research/meta');
       if (res.code === 0) setMeta(res.data);
-    } catch (err) { message.error(notifyFetchError(err, '加载基础信息失败')); }
+      else setMetaErr(res.message || '加载失败');
+    } catch (err) {
+      // meta 拿不到时不能装作"你没权限"：那会给超管显示一句错误的权限声明，
+      // 而且整个研究台会永久只读且没有重试入口。
+      setMetaErr(notifyFetchError(err, '加载基础信息失败'));
+    } finally { setMetaLoading(false); }
   };
   useEffect(() => { loadMeta(); }, []);
 
@@ -524,5 +621,15 @@ export default function CpsResearchTab() {
       key: k, label: RES[k], children: <LedgerPanel resource={k} meta={meta} onReload={loadMeta} />,
     })),
   ];
-  return <Tabs items={items} defaultActiveKey="sentinel" />;
+  return (
+    <>
+      {metaErr && (
+        <Alert type="error" showIcon style={{ marginBottom: 12 }}
+          message="基础信息没加载出来"
+          description={`${metaErr}。下拉选项与可写判定都依赖它，请重试。`}
+          action={<Button size="small" onClick={loadMeta}>重试</Button>} />
+      )}
+      <Tabs items={items} defaultActiveKey="sentinel" />
+    </>
+  );
 }

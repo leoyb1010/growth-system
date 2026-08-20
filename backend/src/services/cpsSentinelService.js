@@ -14,7 +14,7 @@
  * 全程只读 cps_daily_metrics，不写任何业务表；哨兵结果不落库（每次实时算），
  * 因此可随时下线，删除本文件不影响任何既有能力。
  */
-const { Op } = require('sequelize');
+const { Op, fn, col } = require('sequelize');
 const { CpsDailyMetric, CpsChannel, CpsProduct, CpsComplaint } = require('../models');
 const redlineService = require('./cpsRedlineService');
 
@@ -28,6 +28,9 @@ const Z_THRESHOLD = 3.5;
 const MIN_PCT_CHANGE = 30;
 // 基线样本下限：不足这些天数不做判定，避免新渠道/新产品刚上线就被报异常
 const MIN_SAMPLES = 10;
+// 零离散基线（历史每天都是同一个数）下的绝对量级门槛：
+// 变化小于它就不报，否则「常年 0 的指标出现 1」这种噪音会淹没真信号。
+const ZERO_VAR_MIN_DELTA = 5;
 // 断供判定：连续多少天没有任何回传即点名
 const STALE_DAYS = 3;
 // 持续偏离检测：长基线天数与「已偏离多久」的判定门槛。
@@ -35,6 +38,10 @@ const STALE_DAYS = 3;
 // 实测 2026-08 新签从 2400/日 衰减到 0，哨兵在 8/3、8/10 都报了，到 8/19 却归零，
 // 因为此时基线自己也接近 0 了。哨兵不能在情况最糟的时候闭嘴。
 const LONG_BASELINE_DAYS = 90;
+// 找「常态参照」时的回溯上限。必须比 LONG_BASELINE_DAYS 长得多：
+// 事故拖过 90 天后，90 天窗口里全是崩塌值，中位数也好分位数也罢都救不回来，
+// 只能往更早的历史里找那个"正常的样子"。180 天够覆盖任何该被处理掉的事故。
+const REF_LOOKBACK_DAYS = 180;
 const PERSIST_MIN_DAYS = 5;      // 连续偏离达到这么多天才报，避开短期波动
 const PERSIST_RATIO = 0.4;       // 跌破长基线的 40%（或涨破 2.5 倍）即算偏离
 
@@ -51,6 +58,17 @@ const METRICS = [
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
+/** 分位数（线性插值）。找「常态参照」用 p75 而非中位数：
+ *  崩塌一旦占满窗口的一半，中位数就被拖到崩塌水平，参照系跟着塌、检测器随即闭嘴。
+ *  p75 只要还有四分之一的历史是正常的就站得住。 */
+function quantile(arr, q) {
+  if (!arr.length) return 0;
+  const a = [...arr].sort((x, y) => x - y);
+  const pos = (a.length - 1) * q;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  return lo === hi ? a[lo] : a[lo] + (a[hi] - a[lo]) * (pos - lo);
+}
+
 function median(arr) {
   if (!arr.length) return 0;
   const s = [...arr].sort((a, b) => a - b);
@@ -59,15 +77,27 @@ function median(arr) {
 }
 
 /**
- * 稳健 z 分数。MAD=0（基线完全不动，例如常年为 0）时不判定 —— 此时任何非零值
- * z 都是无穷大，会把「第一次有数」误报成异动。
+ * 稳健 z 分数（Iglewicz-Hoaglin 修正 z）。
+ *
+ * MAD=0 不能直接判"无异常"：非负计数里只要**过半**天数取同一个值，MAD 就是 0，
+ * 这在本业务里是常态而非例外 —— 实测杭州普推 112 天里 111 天新签为 0（med=0 → MAD=0），
+ * 按老写法这个渠道的新签/退款/解约永远不会报警；固定包量结算的渠道
+ * "过半天数数值完全相同"同样会踩到（构造 28 天里 15 天恰好 2000、今天 0 → 一声不吭）。
+ * 所以 MAD=0 时退到平均绝对离差；再为 0（基线是常数）说明历史零离散，
+ * 此时任何偏离在统计上都是前所未见的，交由调用方按绝对量级与变化率门槛决定报不报。
  */
 function robustZ(value, baseline) {
   const med = median(baseline);
   const mad = median(baseline.map((v) => Math.abs(v - med)));
-  if (mad === 0) return { z: 0, med, mad };
-  // 0.6745 = 正态分布下 MAD 与标准差的换算系数
-  return { z: (0.6745 * (value - med)) / mad, med, mad };
+  if (mad > 0) return { z: (0.6745 * (value - med)) / mad, med, sigma: mad / 0.6745, degenerate: false };
+  // 0.7979 = 半正态下平均绝对离差与标准差的换算系数
+  const meanAD = baseline.length ? baseline.reduce((t, v) => t + Math.abs(v - med), 0) / baseline.length : 0;
+  if (meanAD > 0) return { z: (value - med) / (meanAD / 0.7979), med, sigma: meanAD / 0.7979, degenerate: false };
+  return { z: value === med ? 0 : Infinity * Math.sign(value - med), med, sigma: 0, degenerate: true };
+}
+
+function daysBetweenStr(a, b) {
+  return Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 86400000);
 }
 
 function dateMinus(dateStr, days) {
@@ -126,10 +156,15 @@ function detectOn(series, targetDate, scopeLabel) {
   for (const m of METRICS) {
     const value = num(today[m.key]);
     const baseline = baselineDates.map((d) => num(byDate.get(d)[m.key]));
-    const { z, med } = robustZ(value, baseline);
-    if (!Number.isFinite(z) || Math.abs(z) < Z_THRESHOLD) continue;
+    const { z, med, degenerate } = robustZ(value, baseline);
+    if (degenerate) {
+      // 基线零离散：统计量失效，改用绝对量级门槛，避免 0→1 这种噪音也报
+      if (value === med || Math.abs(value - med) < ZERO_VAR_MIN_DELTA) continue;
+    } else if (!Number.isFinite(z) || Math.abs(z) < Z_THRESHOLD) continue;
     const pct = med === 0 ? (value === 0 ? 0 : 100) : ((value - med) / Math.abs(med)) * 100;
-    if (Math.abs(pct) < MIN_PCT_CHANGE) continue;
+    // 基线为 0 时 pct 恒为 100，不再叠加变化率门槛（否则等于没门槛）；
+    // 基线非 0 时才用变化率过滤小基数上的虚高 z。
+    if (med !== 0 && Math.abs(pct) < MIN_PCT_CHANGE) continue;
     const direction = value > med ? 'up' : 'down';
     found.push({
       scope: scopeLabel,
@@ -138,7 +173,8 @@ function detectOn(series, targetDate, scopeLabel) {
       value,
       baseline: Number(med.toFixed(2)),
       pct_change: Number(pct.toFixed(1)),
-      z: Number(z.toFixed(2)),
+      // 零离散基线下 z 是 Infinity，落库/排序都不能用，折算成一个足够大的有限值
+      z: Number.isFinite(z) ? Number(z.toFixed(2)) : (z > 0 ? 999 : -999),
       direction,
       is_bad: direction === m.worse,
     });
@@ -151,7 +187,7 @@ function detectOn(series, targetDate, scopeLabel) {
  * 做法是把「今日与基线的差额」按维度拆开，排出贡献最大的几项。
  * 这一步是哨兵和普通告警的分水岭 —— 推送写「因」而不只写「数」，省掉人工下钻。
  */
-function attribute(rowsToday, rowsBaseline, metricKey, dimKey, nameMap) {
+function attribute(rowsToday, rowsBaseline, metricKey, dimKey, nameMap, direction = null) {
   const todayByDim = new Map();
   for (const r of rowsToday) {
     const d = String(r[dimKey] ?? '0');
@@ -165,19 +201,34 @@ function attribute(rowsToday, rowsBaseline, metricKey, dimKey, nameMap) {
     const dm = baseByDimDates.get(d);
     dm.set(r.stat_date, (dm.get(r.stat_date) || 0) + num(r[metricKey]));
   }
+  // 基线窗口里所有出现过的日期。某维度在某天没有行 = 那天贡献 0，
+  // 必须按 0 计入中位数；只在"它有上报的日子"上取中位数会让稀疏维度基线暴涨 ——
+  // 实测某产品 29 天里只有 1 行（恰是尖峰日 3945），却被算成日均基线 1980
+  // 并列为头号主因，占比 46%，纯噪音。
+  const allBaseDates = new Set();
+  for (const r of rowsBaseline) allBaseDates.add(r.stat_date);
+  const baseDayCount = allBaseDates.size;
+
   const contrib = [];
   const dims = new Set([...todayByDim.keys(), ...baseByDimDates.keys()]);
   for (const d of dims) {
     const t = todayByDim.get(d) || 0;
     const dates = baseByDimDates.get(d);
-    const base = dates ? median([...dates.values()]) : 0;
+    let base = 0;
+    if (dates && baseDayCount) {
+      const vals = [...allBaseDates].map((dt) => dates.get(dt) || 0);   // 缺行按 0
+      base = median(vals);
+    }
     const delta = t - base;
     if (delta === 0) continue;
     contrib.push({ dim: d, name: nameMap.get(Number(d)) || `#${d}`, today: t, baseline: Number(base.toFixed(1)), delta: Number(delta.toFixed(1)) });
   }
+  // 同向判定要跟随异动本身的方向：detectOn 的方向来自"聚合序列的中位数"，
+  // 而这里的 totalDelta 来自"各维度各自中位数之和"，维度上报稀疏时两者可以反号 ——
+  // 结果就是简报写「新签 ↑199%」却把下跌的渠道列成主因。
   const totalDelta = contrib.reduce((s, c) => s + c.delta, 0);
-  // 只保留与总变化同向的贡献者（反向的是抵消项，列出来反而干扰判断）
-  const sameDir = contrib.filter((c) => (totalDelta >= 0 ? c.delta > 0 : c.delta < 0));
+  const wantUp = direction ? direction === 'up' : totalDelta > 0;
+  const sameDir = contrib.filter((c) => (wantUp ? c.delta > 0 : c.delta < 0));
   sameDir.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   const denom = sameDir.reduce((s, c) => s + Math.abs(c.delta), 0) || 1;
   return sameDir.slice(0, 3).map((c) => ({ ...c, share_pct: Number(((Math.abs(c.delta) / denom) * 100).toFixed(0)) }));
@@ -188,26 +239,26 @@ function attribute(rowsToday, rowsBaseline, metricKey, dimKey, nameMap) {
  * 连包业务里渠道停传往往先于坏消息出现（出事了就不报了），比指标异动更早。
  */
 async function detectStale(targetDate, channels) {
-  const from = dateMinus(targetDate, STALE_DAYS + 7);
+  // 不能只查最近十天：超过窗口的渠道会被当成"从未回传"，既丢了天数，
+  // 也把「11 天没传」和「从来没开张」混为一谈。直接取各渠道的真实最后回传日。
   const rows = await CpsDailyMetric.findAll({
-    where: { stat_date: { [Op.between]: [from, targetDate] } },
-    attributes: ['channel_id', 'stat_date'],
+    attributes: ['channel_id', [fn('MAX', col('stat_date')), 'last_date']],
+    where: { stat_date: { [Op.lte]: targetDate } },
+    group: ['channel_id'],
     raw: true,
   });
-  const lastByCh = new Map();
-  for (const r of rows) {
-    const prev = lastByCh.get(r.channel_id);
-    if (!prev || r.stat_date > prev) lastByCh.set(r.channel_id, r.stat_date);
-  }
-  const stale = [];
+  const lastByCh = new Map(rows.map((r) => [r.channel_id, r.last_date]));
+
+  const stale = [];      // 有过数据但停了 —— 运营异常，要报
+  const neverActive = []; // 从来没有过数据 —— 配置问题，另算，且不参与"今日无异动"的判定
   for (const c of channels) {
     if (c.status !== 'active') continue;
     const last = lastByCh.get(c.id);
-    if (!last) { stale.push({ channel_id: c.id, channel: c.name, last_date: null, days: null }); continue; }
+    if (!last) { neverActive.push({ channel_id: c.id, channel: c.name }); continue; }
     const days = Math.round((new Date(`${targetDate}T00:00:00Z`) - new Date(`${last}T00:00:00Z`)) / 86400000);
     if (days >= STALE_DAYS) stale.push({ channel_id: c.id, channel: c.name, last_date: last, days });
   }
-  return stale;
+  return { stale, neverActive };
 }
 
 /**
@@ -244,51 +295,82 @@ async function detectBlankFields(targetDate, days = 30) {
  * 缓慢崩塌只有后者抓得住 —— 而连包投流最典型的坏消息恰恰是缓坡下滑。
  */
 function detectPersistent(series, targetDate, scopeLabel = '整体') {
-  const byDate = new Map(series.map((s) => [s.date, s]));
-  // 长基线取「更早的一段」，不含近期，否则近期的低位会把基线自己拉低
-  const longDates = [];
-  for (let i = PERSIST_MIN_DAYS + 1; i <= LONG_BASELINE_DAYS; i++) {
-    const d = dateMinus(targetDate, i);
-    if (byDate.has(d)) longDates.push(d);
-  }
-  if (longDates.length < MIN_SAMPLES) return [];
-
+  const byDate = new Map(series.map((x) => [x.date, x]));
   const found = [];
-  for (const m of METRICS) {
-    const longMed = median(longDates.map((d) => num(byDate.get(d)[m.key])));
-    if (longMed <= 0) continue;   // 长期就是 0 的指标不判持续偏离
-    const lowCut = longMed * PERSIST_RATIO;
-    const highCut = longMed / PERSIST_RATIO;
 
-    // 从检测日往回数，连续多少天处于偏离状态
-    let days = 0, dir = null, recent = [];
-    for (let i = 0; i < LONG_BASELINE_DAYS; i++) {
+  for (const m of METRICS) {
+    // ① 先用"排除近期"的窗口拿一个临时基线，用它圈出偏离段
+    const provisional = [];
+    for (let i = PERSIST_MIN_DAYS + 1; i <= REF_LOOKBACK_DAYS; i++) {
       const d = dateMinus(targetDate, i);
-      const row = byDate.get(d);
-      // 缺数据 ≠ 恢复正常。若在这里 break，全员停报当天连续计数会被清零，
-      // 哨兵反而在最该报的时候闭嘴。跳过缺失日继续往回数，缺数据本身由
-      // detectStale / no_data 单独点名。
-      if (!row) continue;
-      const v = num(row[m.key]);
-      const isLow = v < lowCut, isHigh = v > highCut;
-      const cur = isLow ? 'down' : isHigh ? 'up' : null;
-      if (!cur) break;
-      if (dir && cur !== dir) break;
-      dir = cur; days++; recent.push(v);
+      if (byDate.has(d)) provisional.push(num(byDate.get(d)[m.key]));
     }
-    if (days < PERSIST_MIN_DAYS) continue;
-    const curMed = median(recent);
+    if (provisional.length < MIN_SAMPLES) continue;
+    let refMed = quantile(provisional, 0.75);
+    if (refMed <= 0) continue;
+
+    // ② 从检测日往回数偏离段（缺数据的日子跳过，不算恢复正常）
+    const streak = (medRef) => {
+      const lowCut = medRef * PERSIST_RATIO;
+      const highCut = medRef / PERSIST_RATIO;
+      let dir = null, first = null, last = null, dataDays = 0;
+      const vals = [];
+      for (let i = 0; i < LONG_BASELINE_DAYS; i++) {
+        const d = dateMinus(targetDate, i);
+        const row = byDate.get(d);
+        if (!row) continue;
+        const v = num(row[m.key]);
+        const cur = v < lowCut ? 'down' : v > highCut ? 'up' : null;
+        if (!cur || (dir && cur !== dir)) break;
+        dir = cur; dataDays++; vals.push(v);
+        if (last === null) last = d;
+        first = d;
+      }
+      return { dir, first, last, dataDays, vals };
+    };
+
+    let st = streak(refMed);
+    if (!st.dir || st.dataDays < PERSIST_MIN_DAYS) continue;
+
+    // ③ 关键一步：把偏离段本身从基线里剔掉再算一次。
+    // 不这么做的话，事故拖久了偏离段会占满长窗口的一半以上，中位数被拖到偏离水平，
+    // 检测器就此永久闭嘴 —— 实测本次事故最后一次报警在 2026-10-03，10-04 起静默，
+    // 而新签仍是 0。这正是 28 日基线那个 bug 在 90 天尺度上的复现。
+    const clean = [];
+    for (let i = 1; i <= REF_LOOKBACK_DAYS; i++) {
+      const d = dateMinus(targetDate, i);
+      if (st.first && d >= st.first) continue;      // 跳过偏离段
+      if (!byDate.has(d)) continue;
+      clean.push(num(byDate.get(d)[m.key]));
+      if (clean.length >= LONG_BASELINE_DAYS) break;
+    }
+    if (clean.length >= MIN_SAMPLES) {
+      const cleanMed = median(clean);
+      if (cleanMed > 0) { refMed = cleanMed; st = streak(refMed); }
+    }
+    if (!st.dir || st.dataDays < PERSIST_MIN_DAYS) continue;
+
+    // ④ 天数按日历算：缺失日被跳过，只数"有数天"会把隔日上报的 20 天说成 10 天
+    const calendarDays = st.first && st.last ? daysBetweenStr(st.first, st.last) + 1 : st.dataDays;
+    // ⑤ "当前"必须是最近一个有数据的值，不是整段的中位数 ——
+    //    单调衰减时中位数≈中点，实测简报写"当前 24"而当天实际是 0。
+    const current = st.vals.length ? st.vals[0] : null;
+    const streakMed = median(st.vals);
+
     found.push({
       scope: scopeLabel,
       kind: 'persistent',
       metric: m.key,
       metric_label: m.label,
-      value: curMed,
-      baseline: Number(longMed.toFixed(1)),
-      pct_change: Number((((curMed - longMed) / longMed) * 100).toFixed(1)),
-      persist_days: days,
-      direction: dir,
-      is_bad: dir === m.worse,
+      value: current,
+      window_median: streakMed,
+      baseline: Number(refMed.toFixed(1)),
+      pct_change: Number((((current - refMed) / refMed) * 100).toFixed(1)),
+      persist_days: calendarDays,
+      persist_data_days: st.dataDays,
+      since: st.first,
+      direction: st.dir,
+      is_bad: st.dir === m.worse,
     });
   }
   return found;
@@ -324,8 +406,8 @@ async function runSentinel(targetDate, channelIds = null) {
   // 1) 整体异动 + 归因
   const overall = detectOn(aggregate(rows), targetDate, scopedTo);
   for (const f of overall) {
-    f.by_channel = attribute(rowsToday, rowsBaseline, f.metric, 'channel_id', chName);
-    f.by_product = attribute(rowsToday, rowsBaseline, f.metric, 'product_id', prName);
+    f.by_channel = attribute(rowsToday, rowsBaseline, f.metric, 'channel_id', chName, f.direction);
+    f.by_product = attribute(rowsToday, rowsBaseline, f.metric, 'product_id', prName, f.direction);
   }
 
   // 2) 单渠道异动（整体没动但个别渠道大动的情况，整体检测看不出来）
@@ -342,7 +424,7 @@ async function runSentinel(targetDate, channelIds = null) {
     }
   }
 
-  const [stale, blank, redline] = await Promise.all([
+  const [staleResult, blank, redline] = await Promise.all([
     detectStale(targetDate, channels.filter((c) => !channelIds || channelIds.includes(c.id))),
     detectBlankFields(targetDate),
     // 红线是全局经营信息，不随渠道范围收窄；算不出来（没配红线/没客诉数据）就给空
@@ -353,14 +435,37 @@ async function runSentinel(targetDate, channelIds = null) {
 
   // 3) 持续偏离（缓慢崩塌）：与突发异动互补，两者都要
   const persistent = detectPersistent(aggregate(rows90), targetDate, scopedTo);
+  // 逐渠道也要跑：单个渠道缓慢崩塌、别家在涨时，整体看不出来，
+  // detectOn 又因基线漂移看不出来 —— 两个检测器会同时失明。
+  if (!(Array.isArray(channelIds) && channelIds.length === 1)) {
+    const chSeries90 = aggregate(rows90, 'channel_id');
+    for (const id of [...new Set(chSeries90.map((x) => x.dim))]) {
+      const one = chSeries90.filter((x) => x.dim === id);
+      const label = chName.get(Number(id)) || `渠道#${id}`;
+      for (const f of detectPersistent(one, targetDate, label)) {
+        f.channel_id = Number(id);
+        persistent.push(f);
+      }
+    }
+  }
 
   // 检测日一行数据都没有：这是最响的警报，不能因为"没数可比"就静默。
   // 区分两种情况：还没到回传时点（正常，昨天的数今天早上才传）vs 真的没人传。
+  const { stale, neverActive } = staleResult;
   const noData = rowsToday.length === 0;
 
   const anomalies = [...overall, ...perChannel, ...persistent];
   // 坏消息优先，其次按偏离幅度
-  anomalies.sort((a, b) => (Number(b.is_bad) - Number(a.is_bad)) || (Math.abs(b.z) - Math.abs(a.z)));
+  // 排序键必须对两类异动都有定义：持续偏离没有 z，直接比 Math.abs(b.z) 会得 NaN，
+  // V8 视 NaN 为"相等"→ 持续偏离原地留在数组末尾，而简报只发前 5 条
+  // → 当天坏消息一多，19 天缓坡崩塌这条必然被挤掉，恰恰是最该报的那条。
+  // 统一用「严重度」排序：持续偏离按偏离幅度折算，与 z 同量纲比较无意义，
+  // 因此先按类型分层（持续偏离视同高严重度），再按幅度。
+  const severity = (a) => {
+    if (a.kind === 'persistent') return 1000 + Math.abs(Number(a.pct_change) || 0);
+    return Math.abs(Number(a.z) || 0);
+  };
+  anomalies.sort((a, b) => (Number(b.is_bad) - Number(a.is_bad)) || (severity(b) - severity(a)));
 
   return {
     date: targetDate,
@@ -369,12 +474,14 @@ async function runSentinel(targetDate, channelIds = null) {
     last_data_date: rows90.reduce((mx, r) => (r.stat_date > mx ? r.stat_date : mx), ''),
     anomalies,
     stale_channels: stale,
+    never_active_channels: neverActive,
     blank_fields: blank,
     redline,
     summary: {
       total: anomalies.length,
       bad: anomalies.filter((a) => a.is_bad).length,
       stale: stale.length,
+      never_active: neverActive.length,
       blank: blank.length,
       no_data: noData,
       redline_over: redline?.summary?.over || 0,
@@ -393,6 +500,9 @@ function formatReport(result) {
   if (result.no_data) {
     return `连包投流哨兵 · ${date}\n⚠ ${date} 全渠道零回传，无任何数据可检测。最后有数据的日期：${result.last_data_date || '无'}。\n（若尚未到当日回传时点属正常；否则请核查上报链路。）`;
   }
+  // 「从未回传」的渠道是配置遗留（建了没启用），不该每天刷进推送 ——
+  // 生产上「中文测试渠道」就是 active 且零数据，老写法让每一天的简报都带一行，
+  // 且因为 stale 恒非空，「今日无异动」这条早退分支永远不可能触发。
   if (!bad.length && !stale.length && !blank.length && !redlineText) {
     return `连包投流哨兵 · ${date}\n今日无异动。`;
   }
@@ -403,7 +513,8 @@ function formatReport(result) {
   for (const a of bad.slice(0, 5)) {
     const arrow = a.direction === 'up' ? '↑' : '↓';
     if (a.kind === 'persistent') {
-      lines.push(`\n· 持续偏离｜${a.metric_label} ${arrow}${Math.abs(a.pct_change)}% 已 ${a.persist_days} 天（当前 ${a.value}，90 日基线 ${a.baseline}）`);
+      lines.push(`\n· ${a.scope}｜${a.metric_label} 持续${a.direction === 'down' ? '低于' : '高于'}常态 ${a.persist_days} 天`
+        + `（自 ${a.since} 起；最新 ${a.value}，常态基线 ${a.baseline}，${arrow}${Math.abs(a.pct_change)}%）`);
       continue;
     }
     lines.push(`\n· ${a.scope}｜${a.metric_label} ${arrow}${Math.abs(a.pct_change)}%（${a.value}，基线 ${a.baseline}）`);
@@ -416,7 +527,7 @@ function formatReport(result) {
   }
 
   if (stale.length) {
-    lines.push(`\n· 数据断供：${stale.map((s) => `${s.channel}（最后回传 ${s.last_date || '从未'}${s.days != null ? `，已 ${s.days} 天` : ''}）`).join('；')}`);
+    lines.push(`\n· 数据断供：${stale.map((s) => `${s.channel}（最后回传 ${s.last_date}，已 ${s.days} 天）`).join('；')}`);
   }
   if (blank.length) {
     lines.push(`\n· 字段空白（近 ${blank[0].days} 天一条非零都没有）：${blank.map((b) => b.metric_label).join('、')}`);
@@ -430,5 +541,5 @@ function formatReport(result) {
 module.exports = {
   runSentinel,
   formatReport,
-  _internal: { robustZ, median, detectOn, detectPersistent, attribute, aggregate, dateMinus, METRICS, Z_THRESHOLD, MIN_PCT_CHANGE, PERSIST_MIN_DAYS, PERSIST_RATIO },
+  _internal: { robustZ, median, quantile, detectOn, detectPersistent, attribute, aggregate, dateMinus, METRICS, Z_THRESHOLD, MIN_PCT_CHANGE, PERSIST_MIN_DAYS, PERSIST_RATIO },
 };

@@ -22,10 +22,24 @@ function channelIdsOf(req) {
   return [Number(v)].filter(Boolean);
 }
 
+function validDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 /** GET /api/cps/sentinel?date=YYYY-MM-DD */
 async function getSentinel(req, res) {
+  // 哨兵结论（含红线、断供、归因）属内部研究，渠道账号不可见
+  const a = req.access || {};
+  if (a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
+    return error(res, '哨兵为内部分析数据，渠道账号无权访问', 403, 403);
+  }
+  if (req.query.date && !validDate(req.query.date)) {
+    return error(res, '日期格式应为 YYYY-MM-DD 且必须是有效日期', 400, 400);
+  }
   try {
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : yesterdayString();
+    const date = validDate(req.query.date) ? req.query.date : yesterdayString();
     const result = await sentinel.runSentinel(date, channelIdsOf(req));
     return success(res, { ...result, report_text: sentinel.formatReport(result) });
   } catch (err) {

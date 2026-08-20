@@ -45,6 +45,30 @@ function canSeeSensitive(req) {
   return SENSITIVE_USERNAMES.includes(String(a.username || ''));
 }
 
+/**
+ * 客户端永远不能自己设的字段。
+ * created_at 必须在列：能设它就能倒填台账日期，审计链路直接失真。
+ * 溯源字段（uploader/author/recorder）由服务端按当前登录人写死，
+ * 否则任何有写权限的人都能把记录挂到别人名下。
+ */
+const PROTECTED_FIELDS = [
+  'id', 'created_at', 'updated_at',
+  'uploader_id', 'uploader_name', 'author_id', 'author_name', 'recorder_id', 'recorder_name',
+];
+
+function stripProtected(body) {
+  const out = { ...body };
+  for (const f of PROTECTED_FIELDS) delete out[f];
+  return out;
+}
+
+/** 单行脱敏。create/update 的返回值必须走它 —— 只在 list 脱敏等于留了一扇后门：
+ *  发一个空 body 的 PUT 循环 id，就能把成本列全捞出来。 */
+function maskOne(row, table, allowed) {
+  const json = row && typeof row.toJSON === 'function' ? row.toJSON() : row;
+  return maskRows([json], table, allowed)[0];
+}
+
 function maskRows(rows, table, allowed) {
   if (allowed) return rows;
   const fields = SENSITIVE_FIELDS[table] || [];
@@ -57,13 +81,31 @@ function maskRows(rows, table, allowed) {
   });
 }
 
-/** 渠道账号的数据范围：只能看/写自己渠道的行 */
-function channelScopeWhere(req) {
+/**
+ * 研究台是内部分析台，渠道账号一律无权访问（读写皆然）。
+ *
+ * 为什么整体拒绝而不是逐表脱敏：这里存的是通道客诉红线、对冲处置策略、
+ * 渠道评级与舆情、竞对情报、内部复盘、各家结算金额 —— 逐字段去猜"这条能不能给渠道看"
+ * 迟早会漏。前端本来也不对渠道展示这个页签（CpsPage 里渠道走极简视图），
+ * 接口层跟上即可，语义一致且不会失守。
+ *
+ * 另外这也修掉了一个失败敞开：原实现写的是
+ *   if (dataScopeType === 'cps_channel' && dataScopeValue) return { channel_id: value };
+ *   return {};
+ * 渠道账号若未绑定 cps_channel_id（cps_channel_viewer 恰好不在
+ * validateCpsUserPayload 的强制绑定校验范围内），dataScopeValue 为 null →
+ * 落进 return {} → 无任何过滤 → 看到全部渠道。而全站单一事实源
+ * utils/scopeWhere.js 对同样情形是抛错转 403。安全默认必须是拒绝，不是放行。
+ */
+function isChannelAccount(req) {
   const a = req.access || {};
-  if (a.dataScopeType === 'cps_channel' && a.dataScopeValue) {
-    return { channel_id: Number(a.dataScopeValue) };
-  }
-  return {};
+  return a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true;
+}
+
+function denyChannel(req, res) {
+  if (!isChannelAccount(req)) return false;
+  error(res, '研究台为内部分析数据，渠道账号无权访问', 403, 403);
+  return true;
 }
 
 function isWriteAllowed(req) {
@@ -90,16 +132,21 @@ const REGISTRY = {
 };
 
 function resolve(req, res) {
-  const spec = REGISTRY[req.params.resource];
-  if (!spec) { error(res, '未知的研究台资源', 404, 404); return null; }
-  return spec;
+  // 用 hasOwnProperty 而非直接取值：REGISTRY 是对象字面量，会继承 Object.prototype，
+  // 直接取 REGISTRY['constructor'] 拿到的是函数，绕过下面的 !spec 判空 → 后续崩成 500。
+  const key = String(req.params.resource || '');
+  if (!Object.prototype.hasOwnProperty.call(REGISTRY, key)) {
+    error(res, '未知的研究台资源', 404, 404); return null;
+  }
+  return REGISTRY[key];
 }
 
 /** GET /api/cps/research/:resource */
 async function list(req, res) {
+  if (denyChannel(req, res)) return;
   try {
     const spec = resolve(req, res); if (!spec) return;
-    const where = spec.scoped ? { ...channelScopeWhere(req) } : {};
+    const where = {};   // 渠道账号已在入口被拒，此处无需再按渠道收窄
     // 日期区间过滤（投流日表 / 情报流 / cohort 各有自己的日期列）
     const dateCol = (spec.model === CpsFlowDaily || spec.model === CpsComplaint) ? 'stat_date'
       : spec.model === CpsIntelFeed ? 'happened_at'
@@ -123,11 +170,11 @@ async function list(req, res) {
 
 /** POST /api/cps/research/:resource */
 async function create(req, res) {
+  if (denyChannel(req, res)) return;
   try {
     const spec = resolve(req, res); if (!spec) return;
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
-    const payload = { ...req.body };
-    delete payload.id;
+    const payload = stripProtected(req.body);
     const op = operatorOf(req);
     if (spec.model === CpsFlowDaily) { payload.uploader_id = op.id; payload.uploader_name = op.name; }
     if (spec.model === CpsIntelFeed) { payload.author_id = op.id; payload.author_name = op.name; }
@@ -139,33 +186,38 @@ async function create(req, res) {
     if (spec.model === CpsIntelFeed && payload.impact_level === 'high') {
       notifyHighImpactIntel(row.toJSON()).catch((e) => console.error('情报推送失败(已忽略):', e.message));
     }
-    return success(res, row, '已保存');
+    return success(res, maskOne(row, spec.table, canSeeSensitive(req)), '已保存');
   } catch (err) {
+    // 不把 err.message 回给客户端：SequelizeDatabaseError 里带列名与约束片段
     console.error('研究台写入失败:', err);
-    return error(res, '保存失败: ' + err.message, 1, 500);
+    const hint = err?.name === 'SequelizeValidationError' ? '字段校验未通过' : '保存失败';
+    return error(res, hint, 1, 500);
   }
 }
 
 /** PUT /api/cps/research/:resource/:id */
 async function update(req, res) {
+  if (denyChannel(req, res)) return;
   try {
     const spec = resolve(req, res); if (!spec) return;
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
     const row = await spec.model.findByPk(req.params.id);
     if (!row) return error(res, '记录不存在', 404, 404);
     const before = row.toJSON();
-    const payload = { ...req.body }; delete payload.id;
-    await row.update(payload);
+    // update 同样要剥保护字段：create 剥了而 update 没剥，等于留了后门
+    await row.update(stripProtected(req.body));
     await logAudit(spec.table, row.id, 'update', operatorOf(req), before, row.toJSON());
-    return success(res, row, '已更新');
+    return success(res, maskOne(row, spec.table, canSeeSensitive(req)), '已更新');
   } catch (err) {
     console.error('研究台更新失败:', err);
-    return error(res, '更新失败: ' + err.message, 1, 500);
+    const hint = err?.name === 'SequelizeValidationError' ? '字段校验未通过' : '更新失败';
+    return error(res, hint, 1, 500);
   }
 }
 
 /** DELETE /api/cps/research/:resource/:id */
 async function remove(req, res) {
+  if (denyChannel(req, res)) return;
   try {
     const spec = resolve(req, res); if (!spec) return;
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
@@ -200,6 +252,7 @@ async function notifyHighImpactIntel(row) {
  * 前端下拉与口径展示要用的基础信息：渠道、产品、支付通道、流量场、默认留成比例。
  */
 async function meta(req, res) {
+  if (denyChannel(req, res)) return;
   try {
     const [channels, products, payChannels, sources] = await Promise.all([
       CpsChannel.findAll({ attributes: ['id', 'name', 'status'], raw: true }),

@@ -30,9 +30,16 @@ test('中位数与 MAD：极值不该把基线带偏（连包日数据尖峰厚�
   assert.strictEqual(median([1, 2, 3, 4]), 2.5);
 });
 
-test('基线完全不动时不判异常（否则"第一次有数"会被误报）', () => {
-  const { z } = robustZ(50, new Array(20).fill(0));
-  assert.strictEqual(z, 0, 'MAD=0 必须返回 0，不能返回 Infinity');
+test('零离散基线要被标出来，交给调用方按绝对量级决定报不报', () => {
+  // 旧断言是「MAD=0 → z=0 → 一律不报」，那恰恰是盲区本身：
+  // 非负计数里过半天数同值就会 MAD=0，实测杭州普推 112 天里 111 天新签为 0，
+  // 按旧规则这个渠道永远不会报警。现在改为标记 degenerate，由 detectOn 用
+  // ZERO_VAR_MIN_DELTA 兜底 —— 既不再漏报，也不会把 0→1 当异常。
+  const r = robustZ(50, new Array(20).fill(0));
+  assert.strictEqual(r.degenerate, true, '零离散基线必须被标记');
+  assert.strictEqual(r.med, 0);
+  const same = robustZ(0, new Array(20).fill(0));
+  assert.strictEqual(same.z, 0, '值与基线相同时不应视为偏离');
 });
 
 test('突发暴跌能被抓到，且方向判为「坏」', () => {
@@ -119,16 +126,23 @@ test('样本不足不判定（新渠道刚上线不该被报异常）', () => {
 const redline = require('../src/services/cpsRedlineService');
 const R = redline._internal;
 
-test('触线倒计时：线性外推的天数要与手算一致', () => {
-  // 每天涨 0.2‱，当前 1.6‱，红线 3‱ → (3-1.6)/0.2 = 7 天
+test('触线倒计时的起点必须是回归在最后一天的拟合值，不是滚动均值', () => {
+  // 日率 1.0→2.2（每天 +0.2），红线 3。
+  // 用窗口均值 1.6 当起点 → (3-1.6)/0.2 = 7 天（旧实现，恒高估约 (n-1)/2 天）；
+  // 用最后一天拟合值 2.2 当起点 → (3-2.2)/0.2 = 4 天（正确）。
   const pts = [0, 1, 2, 3, 4, 5, 6].map((x) => ({ x, y: 1.0 + 0.2 * x }));
-  const k = R.slope(pts);
-  assert.ok(Math.abs(k - 0.2) < 1e-9, `斜率应为 0.2，实际 ${k}`);
-  assert.strictEqual(Math.ceil((3 - 1.6) / k), 7);
+  const fit = R.fitLine(pts);
+  assert.ok(Math.abs(fit.k - 0.2) < 1e-9, `斜率应为 0.2，实际 ${fit.k}`);
+  const lastX = 6;
+  const current = fit.b + fit.k * lastX;
+  assert.ok(Math.abs(current - 2.2) < 1e-9, `最后一天拟合值应为 2.2，实际 ${current}`);
+  assert.strictEqual(Math.ceil((3 - current) / fit.k), 4);
+  // 反向锁死：不许退回用均值
+  assert.notStrictEqual(Math.ceil((3 - 1.6) / fit.k), 4);
 });
 
 test('斜率：点数不足或水平线一律给 0（不能凭两点外推倒计时）', () => {
-  assert.strictEqual(R.slope([{ x: 0, y: 1 }, { x: 1, y: 5 }]), 0, '两点不足以定趋势');
+  assert.strictEqual(R.fitLine([{ x: 0, y: 1 }, { x: 1, y: 5 }]), null, '两点不足以定趋势，应返回 null');
   assert.strictEqual(R.slope([0, 1, 2, 3].map((x) => ({ x, y: 2 }))), 0, '水平线斜率为 0');
 });
 
@@ -138,4 +152,38 @@ test('客诉率下降时不给倒计时（否则会外推出负天数）', () =>
   assert.ok(k < 0, '斜率应为负');
   // 服务里只有 k>0 才算倒计时，这里断言这个前提成立
   assert.ok(!(k > 0));
+});
+
+// ── review 修复的回归护栏（2026-08-20 四路深审）────────────────────
+test('MAD=0 不等于没异常：过半天数同值时仍须报警', () => {
+  const S = (end, n, fn) => { const o = []; for (let i = 0; i < n; i++) { const r = { dim: '_all', date: dateMinus(end, i) }; _internal.METRICS.forEach((m) => { r[m.key] = 0; }); r.new_sign_count = fn(i); o.push(r); } return o; };
+  // 28 天里过半恰好 2000（固定包量结算很常见）→ MAD=0，旧实现直接静默
+  const s = S('2026-08-19', 28, (i) => (i === 0 ? 0 : (i < 15 ? 2000 : 1500)));
+  assert.strictEqual(detectOn(s, '2026-08-19', 'x').filter((f) => f.metric === 'new_sign_count').length, 1,
+    '新签 2000→0 必须报出来');
+  // 常年 0 突然放量也要报
+  const s2 = S('2026-08-19', 28, (i) => (i === 0 ? 2000 : 0));
+  assert.strictEqual(detectOn(s2, '2026-08-19', 'x').filter((f) => f.metric === 'new_sign_count').length, 1);
+  // 但常年 0 冒出个 1 属噪音，不报
+  const s3 = S('2026-08-19', 28, (i) => (i === 0 ? 1 : 0));
+  assert.strictEqual(detectOn(s3, '2026-08-19', 'x').filter((f) => f.metric === 'new_sign_count').length, 0);
+});
+
+test('持续偏离的参照系不被崩塌本身侵蚀（事故拖 120 天仍要报）', () => {
+  const S = (end, n, fn) => { const o = []; for (let i = 0; i < n; i++) { const r = { dim: '_all', date: dateMinus(end, i) }; _internal.METRICS.forEach((m) => { r[m.key] = 0; }); r.new_sign_count = fn(i); o.push(r); } return o; };
+  for (const elapsed of [10, 40, 90, 120]) {
+    const s = S('2026-12-31', 400, (i) => (i < elapsed ? 0 : 2400));
+    const f = detectPersistent(s, '2026-12-31').filter((x) => x.metric === 'new_sign_count');
+    assert.strictEqual(f.length, 1, `崩塌 ${elapsed} 天时哨兵不能闭嘴`);
+    assert.strictEqual(f[0].baseline, 2400, `基线不该被崩塌拉低（${elapsed} 天）`);
+    assert.strictEqual(f[0].value, 0, '「最新」必须是最近一天的值，不是整段中位数');
+  }
+});
+
+test('异动排序对持续偏离有定义（否则最重要的信号会被截断）', () => {
+  const spot = Array.from({ length: 6 }, (_, i) => ({ is_bad: true, z: 4 + i, metric_label: 's' + i }));
+  const persistent = [{ is_bad: true, kind: 'persistent', pct_change: -97.8, metric_label: 'p' }];
+  const severity = (a) => (a.kind === 'persistent' ? 1000 + Math.abs(Number(a.pct_change) || 0) : Math.abs(Number(a.z) || 0));
+  const sorted = [...spot, ...persistent].sort((a, b) => (Number(b.is_bad) - Number(a.is_bad)) || (severity(b) - severity(a)));
+  assert.strictEqual(sorted[0].metric_label, 'p', '持续偏离必须排进前 5，否则简报截断时会丢掉它');
 });

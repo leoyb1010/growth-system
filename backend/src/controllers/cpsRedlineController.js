@@ -7,19 +7,26 @@ const redline = require('../services/cpsRedlineService');
 const { success, error } = require('../utils/response');
 const { yesterdayString } = require('../utils/businessDate');
 
+/** 只校格式不校合法性会放过 '2026-13-45'，后续 toISOString() 抛 RangeError → 500 而非 400 */
+function validDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 async function getRedline(req, res) {
+  // 红线阈值与对冲处置是内部经营信息，渠道账号一律不可见（同研究台）
+  const a = req.access || {};
+  if (a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
+    return error(res, '红线为内部经营数据，渠道账号无权访问', 403, 403);
+  }
+  if (req.query.date && !validDate(req.query.date)) {
+    return error(res, '日期格式应为 YYYY-MM-DD 且必须是有效日期', 400, 400);
+  }
   try {
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : yesterdayString();
+    const date = validDate(req.query.date) ? req.query.date : yesterdayString();
     const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 90);
     const result = await redline.getRedlineStatus(date, days);
-    const isChannel = req.access?.dataScopeType === 'cps_channel';
-    if (isChannel) {
-      result.channels = result.channels.map((c) => ({
-        ...c,
-        top_contributors: [],
-        daily: (c.daily || []).map((d) => ({ ...d, by_channel: [] })),
-      }));
-    }
     return success(res, result);
   } catch (err) {
     console.error('客诉红线计算失败:', err);

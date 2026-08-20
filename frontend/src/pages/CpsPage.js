@@ -53,7 +53,7 @@ function CpsPage() {
     { key: 'forecast', label: <span><AimOutlined /> 预测</span>, children: <CpsForecastTab channelId={channelId} /> },
     { key: 'metrics', label: '明细数据', children: <CpsMetricsTab channelId={channelId} /> },
     { key: 'alerts', label: <span><AlertOutlined /> 预警</span>, children: <CpsAlertsTab /> },
-    // 投流研究：异动哨兵 + 七本台账。与上面四个页签零耦合，整块摘掉不影响它们。
+    // 投流研究：异动哨兵 + 八本台账。与上面四个页签零耦合，整块摘掉不影响它们。
     { key: 'research', label: <span><ExperimentOutlined /> 投流研究</span>, children: <CpsResearchTab /> },
   ];
   if (can(role, 'cps.admin', cpsRole)) {
