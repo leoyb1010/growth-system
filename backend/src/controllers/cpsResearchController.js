@@ -13,7 +13,7 @@
 const { Op } = require('sequelize');
 const {
   CpsPayChannel, CpsTrafficSource, CpsProviderProfile, CpsFlowDaily,
-  CpsSettlement, CpsIntelFeed, CpsRenewalCohort, CpsChannel, CpsProduct, User,
+  CpsSettlement, CpsIntelFeed, CpsRenewalCohort, CpsComplaint, CpsChannel, CpsProduct, User,
 } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
@@ -85,6 +85,7 @@ const REGISTRY = {
   'flow-daily': { model: CpsFlowDaily, table: 'cps_flow_daily', order: [['stat_date', 'DESC'], ['id', 'DESC']], scoped: true },
   settlements: { model: CpsSettlement, table: 'cps_settlements', order: [['period_start', 'DESC']], scoped: true },
   intel: { model: CpsIntelFeed, table: 'cps_intel_feed', order: [['happened_at', 'DESC'], ['id', 'DESC']] },
+  complaints: { model: CpsComplaint, table: 'cps_complaints', order: [['stat_date', 'DESC'], ['id', 'DESC']], scoped: true },
   cohorts: { model: CpsRenewalCohort, table: 'cps_renewal_cohorts', order: [['cohort_month', 'DESC'], ['period_no', 'ASC']], scoped: true },
 };
 
@@ -100,7 +101,7 @@ async function list(req, res) {
     const spec = resolve(req, res); if (!spec) return;
     const where = spec.scoped ? { ...channelScopeWhere(req) } : {};
     // 日期区间过滤（投流日表 / 情报流 / cohort 各有自己的日期列）
-    const dateCol = spec.model === CpsFlowDaily ? 'stat_date'
+    const dateCol = (spec.model === CpsFlowDaily || spec.model === CpsComplaint) ? 'stat_date'
       : spec.model === CpsIntelFeed ? 'happened_at'
         : spec.model === CpsSettlement ? 'period_start' : null;
     if (dateCol && (req.query.from || req.query.to)) {
@@ -130,6 +131,7 @@ async function create(req, res) {
     const op = operatorOf(req);
     if (spec.model === CpsFlowDaily) { payload.uploader_id = op.id; payload.uploader_name = op.name; }
     if (spec.model === CpsIntelFeed) { payload.author_id = op.id; payload.author_name = op.name; }
+    if (spec.model === CpsComplaint) { payload.recorder_id = op.id; payload.recorder_name = op.name; }
     const row = await spec.model.create(payload);
     await logAudit(spec.table, row.id, 'create', op, null, row.toJSON());
 

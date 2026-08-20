@@ -15,7 +15,8 @@
  * 因此可随时下线，删除本文件不影响任何既有能力。
  */
 const { Op } = require('sequelize');
-const { CpsDailyMetric, CpsChannel, CpsProduct } = require('../models');
+const { CpsDailyMetric, CpsChannel, CpsProduct, CpsComplaint } = require('../models');
+const redlineService = require('./cpsRedlineService');
 
 // 基线窗口：28 天覆盖 4 个完整周，抵消「周中高、周末低」的星期效应
 const BASELINE_DAYS = 28;
@@ -224,9 +225,16 @@ async function detectBlankFields(targetDate, days = 30) {
   if (!rows.length) return [];
   const blank = [];
   for (const m of METRICS) {
+    // 客诉自 2026-08 起走独立的 cps_complaints 台账（红线按支付通道算，日指标表没有那个维度），
+    // 不能再拿日指标表的 complaint_count 判空白，否则台账填得再全这里也一直报缺失。
+    if (m.key === 'complaint_count') continue;
     const anyNonZero = rows.some((r) => num(r[m.key]) > 0);
     if (!anyNonZero) blank.push({ metric: m.key, metric_label: m.label, days, rows: rows.length });
   }
+  // 客诉台账本身是否有数：没有则红线与冲量成本都算不出来，这是要点名的
+  const cFrom = dateMinus(targetDate, days);
+  const cCount = await CpsComplaint.count({ where: { stat_date: { [Op.between]: [cFrom, targetDate] } } });
+  if (cCount === 0) blank.push({ metric: 'complaint_ledger', metric_label: '客诉台账', days, rows: 0 });
   return blank;
 }
 
@@ -334,9 +342,13 @@ async function runSentinel(targetDate, channelIds = null) {
     }
   }
 
-  const [stale, blank] = await Promise.all([
+  const [stale, blank, redline] = await Promise.all([
     detectStale(targetDate, channels.filter((c) => !channelIds || channelIds.includes(c.id))),
     detectBlankFields(targetDate),
+    // 红线是全局经营信息，不随渠道范围收窄；算不出来（没配红线/没客诉数据）就给空
+    redlineService.getRedlineStatus(targetDate).catch((e) => {
+      console.error('红线计算失败(哨兵已忽略):', e.message); return null;
+    }),
   ]);
 
   // 3) 持续偏离（缓慢崩塌）：与突发异动互补，两者都要
@@ -358,12 +370,15 @@ async function runSentinel(targetDate, channelIds = null) {
     anomalies,
     stale_channels: stale,
     blank_fields: blank,
+    redline,
     summary: {
       total: anomalies.length,
       bad: anomalies.filter((a) => a.is_bad).length,
       stale: stale.length,
       blank: blank.length,
       no_data: noData,
+      redline_over: redline?.summary?.over || 0,
+      redline_near: redline?.summary?.near || 0,
     },
   };
 }
@@ -373,14 +388,17 @@ function formatReport(result) {
   const lines = [];
   const { anomalies, stale_channels: stale, blank_fields: blank, date } = result;
   const bad = anomalies.filter((a) => a.is_bad);
+  const redlineText = result.redline ? redlineService.formatRedline(result.redline) : '';
 
   if (result.no_data) {
     return `连包投流哨兵 · ${date}\n⚠ ${date} 全渠道零回传，无任何数据可检测。最后有数据的日期：${result.last_data_date || '无'}。\n（若尚未到当日回传时点属正常；否则请核查上报链路。）`;
   }
-  if (!bad.length && !stale.length && !blank.length) {
+  if (!bad.length && !stale.length && !blank.length && !redlineText) {
     return `连包投流哨兵 · ${date}\n今日无异动。`;
   }
   lines.push(`连包投流哨兵 · ${date}`);
+  // 红线放最前：它直接对应"要不要花钱对冲"，比指标涨跌更急
+  if (redlineText) lines.push(redlineText);
 
   for (const a of bad.slice(0, 5)) {
     const arrow = a.direction === 'up' ? '↑' : '↓';
@@ -402,8 +420,8 @@ function formatReport(result) {
   }
   if (blank.length) {
     lines.push(`\n· 字段空白（近 ${blank[0].days} 天一条非零都没有）：${blank.map((b) => b.metric_label).join('、')}`);
-    if (blank.some((b) => b.metric === 'complaint_count')) {
-      lines.push('  客诉数缺失会让红线距离与冲量成本无法计算，建议尽快补通道侧数据源。');
+    if (blank.some((b) => b.metric === 'complaint_ledger')) {
+      lines.push('  客诉台账没有数据 → 红线距离与冲量成本都算不出来。请在 CPS「投流研究 · 客诉台账」录入。');
     }
   }
   return lines.join('\n');

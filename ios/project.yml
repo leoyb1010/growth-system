@@ -8,7 +8,7 @@ options:
 settings:
   base:
     # 与系统整体版本(backend/frontend package.json + changelog.latestVersion)保持一致
-    MARKETING_VERSION: "1.71.0"
+    MARKETING_VERSION: "1.72.0"
     CURRENT_PROJECT_VERSION: "12"
     SWIFT_VERSION: "5.9"
     # 语言模式仍是 5，所以下面这些只是告警不是错误；先把并发问题暴露出来逐步收敛。

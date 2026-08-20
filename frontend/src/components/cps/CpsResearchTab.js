@@ -21,6 +21,7 @@ import { notifyFetchError } from '../../utils/constants';
  */
 
 const RES = {
+  complaints: '客诉台账',
   'flow-daily': '投流日表',
   cohorts: '续费 cohort',
   'pay-channels': '支付通道',
@@ -29,6 +30,13 @@ const RES = {
   settlements: '结算对账',
   intel: '情报流',
 };
+
+const COMPLAINT_SOURCES = [
+  { value: 'channel_official', label: '通道方通报' },
+  { value: 'customer_service', label: '客服侧' },
+  { value: 'user_direct', label: '用户直诉' },
+  { value: 'other', label: '其他' },
+];
 
 const INTEL_TYPES = [
   { value: 'pay_policy', label: '通道政策' },
@@ -69,6 +77,45 @@ function SentinelPanel() {
         </span>
       </Space>
 
+      {!!(data?.redline?.channels || []).length && (
+        <div style={{ marginBottom: 16 }}>
+          <div className="section-title" style={{ marginBottom: 8 }}>
+            客诉红线 · {data.redline.rolling_days} 日滚动
+          </div>
+          <div className="dl">
+            {data.redline.channels.map((c) => {
+              // 语义色：越线/临近是风险(绿)，安全是达成(红)——与全站一致，不按通用直觉反转
+              const tone = c.status === 'over' || c.status === 'near' ? 'var(--down)'
+                : c.status === 'safe' ? 'var(--up)' : 'var(--faint)';
+              const label = { over: '已触线', near: '临近', safe: '安全', unknown: '数据不足' }[c.status];
+              return (
+                <div key={c.pay_channel_id} className="dl-row">
+                  <div className="dl-main">
+                    <span className="dl-name">{c.pay_channel}</span>
+                    <span style={{ color: tone, fontWeight: 600, marginLeft: 10 }}>{label}</span>
+                    <span className="dim" style={{ marginLeft: 10 }}>
+                      {c.rolling_rate_bp == null ? '客诉率未知' : `${c.rolling_rate_bp}‱`}
+                      {c.redline_bp != null ? ` / 红线 ${c.redline_bp}‱` : ' / 未设红线'}
+                    </span>
+                    {c.days_to_redline != null && (
+                      <span style={{ color: tone, marginLeft: 10 }}>
+                        {c.days_to_redline === 0 ? '已在线上' : `预计 ${c.days_to_redline} 天后触线`}
+                      </span>
+                    )}
+                  </div>
+                  <div className="dl-sub dim">
+                    {c.basis_note}
+                    {c.window_complaints ? ` · 窗口内 ${c.window_complaints} 件` : ''}
+                    {c.top_contributors?.length ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
+                    {c.redline_action ? ` · 触线处置：${c.redline_action}` : ''}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {data?.no_data && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }}
           message={`${data.date} 全渠道零回传`}
@@ -78,8 +125,8 @@ function SentinelPanel() {
       {!!(data?.blank_fields || []).length && (
         <Alert type="error" showIcon style={{ marginBottom: 16 }}
           message={`字段空白：${data.blank_fields.map((b) => b.metric_label).join('、')}（近 ${data.blank_fields[0].days} 天一条非零都没有）`}
-          description={data.blank_fields.some((b) => b.metric === 'complaint_count')
-            ? '客诉数缺失会让红线距离与冲量成本无法计算。客诉是用户向支付平台发起的，渠道自报未必拿得到全量，建议从通道侧或客服侧补数据源。'
+          description={data.blank_fields.some((b) => b.metric === 'complaint_ledger')
+            ? '客诉台账没有数据，红线距离与冲量成本都算不出来。请在本页「客诉台账」页签手工录入（客诉来自通道方通报或客服侧，不是渠道日报里的数）。'
             : '该字段没有数据来源，依赖它的分析无法开展。'} />
       )}
 
@@ -181,6 +228,24 @@ function LedgerPanel({ resource, meta, onReload }) {
   const masked = <Tooltip title="冲量、消耗、留成比例等成本数据仅管理员与指定负责人可见"><span className="dim">···</span></Tooltip>;
 
   const COLUMNS = {
+    complaints: [
+      { title: '日期', dataIndex: 'stat_date', width: 110 },
+      { title: '支付通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
+      { title: '客诉数', dataIndex: 'complaint_count', align: 'right', render: int },
+      { title: '已处理', dataIndex: 'handled_count', align: 'right', render: int },
+      {
+        title: '官方客诉率',
+        dataIndex: 'official_rate_bp',
+        align: 'right',
+        render: (v) => (v == null ? <span className="dim">—</span> : `${v} ‱`),
+      },
+      { title: '分母(订单数)', dataIndex: 'base_order_count', align: 'right', render: int },
+      { title: '来源', dataIndex: 'source', width: 110, render: (v) => <Tag>{COMPLAINT_SOURCES.find((x) => x.value === v)?.label || v}</Tag> },
+      { title: '归因渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || <span className="dim">未归因</span> },
+      { title: '产品', dataIndex: 'product_id', render: (v) => prName.get(v) || '—' },
+      { title: '录入', dataIndex: 'recorder_name', width: 90, render: (v) => v || '—' },
+      { title: '备注', dataIndex: 'remark', ellipsis: true, render: (v) => v || '—' },
+    ],
     'flow-daily': [
       { title: '日期', dataIndex: 'stat_date', width: 110 },
       { title: '流量场', dataIndex: 'traffic_source_id', render: (v) => tsName.get(v) || '—' },
@@ -276,6 +341,34 @@ function LedgerPanel({ resource, meta, onReload }) {
   };
 
   const FIELDS = {
+    complaints: (
+      <>
+        <Form.Item name="stat_date" label="客诉日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="pay_channel_id" label="支付通道" rules={[{ required: true, message: '必须指定支付通道' }]}
+          extra="红线是按支付通道考核的，不填这一项就算不出红线距离">
+          <Select showSearch optionFilterProp="label" options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} />
+        </Form.Item>
+        <Form.Item name="complaint_count" label="客诉数" rules={[{ required: true, message: '请填客诉数' }]}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="source" label="数据来源" initialValue="channel_official"
+          extra="通道方通报的口径最权威，红线判定优先采用它给的官方客诉率">
+          <Select options={COMPLAINT_SOURCES} />
+        </Form.Item>
+        <Form.Item name="official_rate_bp" label="官方客诉率（万分比）"
+          extra="通道方直接给了比率就填这里；填了就以它为准，不再用我们自己的分母去算">
+          <InputNumber style={{ width: '100%' }} min={0} step={0.01} />
+        </Form.Item>
+        <Form.Item name="base_order_count" label="分母：当期订单数"
+          extra="留空则自动回落到投流日表、再回落到日指标表的订单数，并在结果里标明用了哪一层">
+          <InputNumber style={{ width: '100%' }} min={0} />
+        </Form.Item>
+        <Form.Item name="handled_count" label="已处理/已消解"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="channel_id" label="归因渠道服务商" extra="这批客诉是谁的量带来的；用于把对冲成本追到源头">
+          <Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} />
+        </Form.Item>
+        <Form.Item name="product_id" label="产品"><Select allowClear showSearch optionFilterProp="label" options={(meta?.products || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} placeholder="如：通道方本周通报口径、集中投诉的原因" /></Form.Item>
+      </>
+    ),
     'flow-daily': (
       <>
         <Form.Item name="stat_date" label="日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>

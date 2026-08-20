@@ -885,6 +885,46 @@ const CpsRenewalCohort = sequelize.define('CpsRenewalCohort', {
   indexes: [{ fields: ['cohort_month'] }, { fields: ['cohort_month', 'channel_id'] }],
 });
 
+
+// 客诉台账（手工录入）。
+// 为什么不复用 cps_daily_metrics.complaint_count：红线是**按支付通道**算的，
+// 而那张表只有渠道服务商与产品两个维度，没有支付通道 —— 填了也算不出红线距离。
+// 另外客诉的来源与日报完全不同：它来自通道方通报或客服侧，不是渠道自报的经营数据，
+// 混在同一张表里既容易被渠道覆盖，也说不清哪个数是谁给的。
+const CpsComplaint = sequelize.define('CpsComplaint', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  stat_date: { type: DataTypes.DATEONLY, allowNull: false },
+  // 红线归属通道，必填 —— 缺了这个维度整条红线链路就断了
+  pay_channel_id: { type: DataTypes.INTEGER, allowNull: false },
+  // 归因用：这批客诉是谁的量带来的
+  channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  product_id: { type: DataTypes.INTEGER, allowNull: true },
+  complaint_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  // 数据来源：channel_official=通道方通报 / customer_service=客服侧 / user_direct=用户直诉 / other
+  source: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'channel_official' },
+  // 通道方口径的官方客诉率（万分比）。他们的分母算法未必与我们一致，
+  // 拿到就原样记下来，作为红线判定的第一依据；我们自算的只作参考。
+  official_rate_bp: { type: DataTypes.DECIMAL(10, 4), allowNull: true },
+  // 我们自算客诉率时用的分母（当期订单数）。为空则回落到日指标表的订单数。
+  base_order_count: { type: DataTypes.INTEGER, allowNull: true },
+  // 已消解/已处理数，用于看处置进度
+  handled_count: { type: DataTypes.INTEGER, allowNull: true },
+  recorder_id: { type: DataTypes.INTEGER, allowNull: true },
+  recorder_name: { type: DataTypes.STRING(100), allowNull: true },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, {
+  tableName: 'cps_complaints', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [
+    { fields: ['stat_date'] },
+    { fields: ['stat_date', 'pay_channel_id'] },
+    { fields: ['pay_channel_id'] },
+  ],
+});
+
+CpsComplaint.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
+CpsComplaint.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsComplaint.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
+
 // 关联（只在新表之间建，不给既有表加反向关联，避免影响其既有查询）
 CpsProviderProfile.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
 CpsFlowDaily.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
@@ -1268,7 +1308,7 @@ module.exports = {
   CpsAlertRule,
   CpsAlertEvent,
   CpsPayChannel, CpsTrafficSource, CpsProviderProfile, CpsFlowDaily,
-  CpsSettlement, CpsIntelFeed, CpsRenewalCohort,
+  CpsSettlement, CpsIntelFeed, CpsRenewalCohort, CpsComplaint,
   AsoProduct,
   AsoKeyword,
   AsoDailyKeywordMetric,

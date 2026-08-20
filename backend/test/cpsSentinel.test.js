@@ -114,3 +114,28 @@ test('样本不足不判定（新渠道刚上线不该被报异常）', () => {
   const s = series('2026-08-03', 5, (i) => (i === 0 ? 5 : 2000));
   assert.strictEqual(detectOn(s, '2026-08-03', '整体').length, 0);
 });
+
+// ── 客诉红线（2026-08 客诉改手工台账后新增）────────────────────────
+const redline = require('../src/services/cpsRedlineService');
+const R = redline._internal;
+
+test('触线倒计时：线性外推的天数要与手算一致', () => {
+  // 每天涨 0.2‱，当前 1.6‱，红线 3‱ → (3-1.6)/0.2 = 7 天
+  const pts = [0, 1, 2, 3, 4, 5, 6].map((x) => ({ x, y: 1.0 + 0.2 * x }));
+  const k = R.slope(pts);
+  assert.ok(Math.abs(k - 0.2) < 1e-9, `斜率应为 0.2，实际 ${k}`);
+  assert.strictEqual(Math.ceil((3 - 1.6) / k), 7);
+});
+
+test('斜率：点数不足或水平线一律给 0（不能凭两点外推倒计时）', () => {
+  assert.strictEqual(R.slope([{ x: 0, y: 1 }, { x: 1, y: 5 }]), 0, '两点不足以定趋势');
+  assert.strictEqual(R.slope([0, 1, 2, 3].map((x) => ({ x, y: 2 }))), 0, '水平线斜率为 0');
+});
+
+test('客诉率下降时不给倒计时（否则会外推出负天数）', () => {
+  const pts = [0, 1, 2, 3, 4].map((x) => ({ x, y: 5 - 0.5 * x }));
+  const k = R.slope(pts);
+  assert.ok(k < 0, '斜率应为负');
+  // 服务里只有 k>0 才算倒计时，这里断言这个前提成立
+  assert.ok(!(k > 0));
+});
