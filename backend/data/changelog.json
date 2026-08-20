@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.70.1",
+  "latestVersion": "1.70.2",
   "releases": [
+    {
+      "version": "1.70.2",
+      "date": "2026-08-20",
+      "title": "iOS 状态色语义表对齐 Web（复查收尾）",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "iOS 客户端",
+          "desc": "「进行中/合作中」此前判成浅达成红，Web 的契约是中性石墨——进行中不是好消息也不是坏消息；「阻塞中/临期」从深风险绿降为浅风险绿，与 Web 完全同表。仅影响 iOS，Web 无变化。"
+        }
+      ]
+    },
     {
       "version": "1.70.1",
       "date": "2026-08-20",
