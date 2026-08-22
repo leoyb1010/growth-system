@@ -3,12 +3,13 @@ import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Space, Popconfirm, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, TrophyOutlined, AppstoreOutlined, UnorderedListOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import DepartmentSelect from '../components/DepartmentSelect';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -140,10 +141,10 @@ function AchievementPage() {
             style={{ borderLeft: `4px solid ${getPriorityColor(item.priority)}` }}
             styles={{ body: { padding: 20 } }}
             actions={[
-              <EyeOutlined key="view" onClick={() => showDetail(item)} />,
+              <LedgerIcon name="eye" key="view" onClick={() => showDetail(item)} />,
               ...(isDeptManager ? [
-                <EditOutlined key="edit" onClick={() => handleEdit(item)} />,
-                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
+                <LedgerIcon name="edit" key="edit" onClick={() => handleEdit(item)} />,
+                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><LedgerIcon name="trash" style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
               ] : [])
             ]}
           >
@@ -193,16 +194,16 @@ function AchievementPage() {
           <Select key="p" placeholder="优先级" allowClear value={filters.priority || undefined} onChange={(v) => setFilters({ ...filters, priority: v || '' })} style={{ width: 100 }}>
             <Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option>
           </Select>,
-          <Button key="view" icon={viewMode === 'card' ? <UnorderedListOutlined /> : <AppstoreOutlined />} onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}>
+          <Button key="view" icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />} onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}>
             {viewMode === 'card' ? '列表' : '卡片'}
           </Button>,
           isDeptManager && (
-            <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增成果
             </Button>
           ),
           isDeptManager && (
-            <Button key="archive" icon={<SafetyCertificateOutlined />} onClick={openArchiveModal}>
+            <Button key="archive" icon={<LedgerIcon name="shield" />} onClick={openArchiveModal}>
               季度归档
             </Button>
           ),
@@ -243,9 +244,9 @@ function AchievementPage() {
                   <td style={{ padding: '10px 8px', fontSize: 14.5 }}><Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag></td>
                   <td style={{ padding: '10px 8px', fontSize: 14.5, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.quantified_result}</td>
                   <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
-                    <Button type="link" icon={<EyeOutlined />} onClick={() => showDetail(item)}>详情</Button>
-                    {isDeptManager && <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(item)}>编辑</Button>}
-                    {isDeptManager && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<DeleteOutlined />}>删除</Button></Popconfirm>}
+                    <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)}>详情</Button>
+                    {isDeptManager && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
+                    {isDeptManager && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
                   </td>
                 </tr>
               ))}
@@ -261,7 +262,7 @@ function AchievementPage() {
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
         extra={isDeptManager && detailRecord ? (
-          <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
         ) : null}
       >
         {detailRecord && (
@@ -341,7 +342,7 @@ function AchievementPage() {
         onCancel={() => setArchiveModalVisible(false)}
         footer={[
           <Button key="close" onClick={() => setArchiveModalVisible(false)}>关闭</Button>,
-          <Button key="create" type="primary" icon={<SafetyCertificateOutlined />} onClick={handleCreateArchive}>
+          <Button key="create" type="primary" icon={<LedgerIcon name="shield" />} onClick={handleCreateArchive}>
             创建归档
           </Button>,
         ]}

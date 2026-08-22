@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, Modal, message } from 'antd';
-import { InfoCircleOutlined, RobotOutlined } from '@ant-design/icons';
+
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart, BarChart } from 'echarts/charts';
@@ -13,6 +13,7 @@ import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
+import LedgerIcon from '../ui/LedgerIcon';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -44,9 +45,6 @@ const fmtMoney = (value) => {
   return `${number.toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 元`;
 };
 const fmtCount = (value) => `${Number(value || 0).toLocaleString('zh-CN')} 笔`;
-
-
-
 
 function TopChannelsCard({ channels }) {
   if (!channels?.length) return null;
@@ -245,7 +243,7 @@ function CpsDashboardTab({ channelId }) {
         <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 170 }} maxTagCount={2}>
           {products.map(product => <Select.Option key={product.id} value={product.id}>{product.name}</Select.Option>)}
         </Select>
-        <Button size="small" icon={<RobotOutlined />} loading={aiLoading} onClick={openAiInsight}>AI 经营分析</Button>
+        <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight}>AI 经营分析</Button>
       </div>
 
       <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 14.5 }}>
@@ -309,7 +307,7 @@ function CpsDashboardTab({ channelId }) {
           <div className="fw">
             <div className="fw-title">
               固定窗口对照
-              <Tooltip title="这三组数据是固定时间窗口，不受上方时间筛选影响，只跟随渠道和产品筛选。"><InfoCircleOutlined style={{ color: 'var(--faint)', marginLeft: 6 }} /></Tooltip>
+              <Tooltip title="这三组数据是固定时间窗口，不受上方时间筛选影响，只跟随渠道和产品筛选。"><LedgerIcon name="info" style={{ color: 'var(--faint)', marginLeft: 6 }} /></Tooltip>
               <em>不随上方日期变化</em>
             </div>
             <div className="fw-head"><span>窗口</span><span>实际收入</span><span>实际签约</span><span>退款（不含售后）</span></div>
@@ -343,6 +341,5 @@ function CpsDashboardTab({ channelId }) {
     </Spin>
   );
 }
-
 
 export default CpsDashboardTab;

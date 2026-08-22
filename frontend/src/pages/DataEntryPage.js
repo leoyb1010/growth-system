@@ -4,13 +4,12 @@ import PageHeader from '../components/ui/PageHeader';
 import {
   Tabs, Form, Input, InputNumber, Select, DatePicker, Button, message, Row, Col, Checkbox
 } from 'antd';
-import {
-  BarChartOutlined, ProjectOutlined, TrophyOutlined, CalendarOutlined, StarOutlined, SaveOutlined
-} from '@ant-design/icons';
+
 import { api } from '../hooks/useAuth';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import DepartmentSelect from '../components/DepartmentSelect';
 import dayjs from 'dayjs';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -132,7 +131,7 @@ function DataEntryPage() {
         items={[
           {
             key: 'kpi',
-            label: <span><BarChartOutlined /> 核心指标</span>,
+            label: <span><LedgerIcon name="dashboard" /> 核心指标</span>,
             children: (
               <>
               <div className="entry-form">
@@ -172,7 +171,7 @@ function DataEntryPage() {
                     <Input placeholder="如：万元、个、%" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -183,7 +182,7 @@ function DataEntryPage() {
           },
           {
             key: 'project',
-            label: <span><ProjectOutlined /> 重点工作</span>,
+            label: <span><LedgerIcon name="project" /> 重点工作</span>,
             children: (
               <>
               <div className="entry-form">
@@ -241,7 +240,7 @@ function DataEntryPage() {
                     <DatePicker style={{ width: '100%' }} />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -252,7 +251,7 @@ function DataEntryPage() {
           },
           {
             key: 'performance',
-            label: <span><TrophyOutlined /> 业务线业绩</span>,
+            label: <span><LedgerIcon name="achievement" /> 业务线业绩</span>,
             children: (
               <>
               <div className="entry-form">
@@ -328,7 +327,7 @@ function DataEntryPage() {
                     </Col>
                   </Row>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -339,7 +338,7 @@ function DataEntryPage() {
           },
           {
             key: 'monthly-task',
-            label: <span><CalendarOutlined /> 月度工作</span>,
+            label: <span><LedgerIcon name="week" /> 月度工作</span>,
             children: (
               <>
               <div className="entry-form">
@@ -414,7 +413,7 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="下月计划或跟进事项" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>
@@ -425,7 +424,7 @@ function DataEntryPage() {
           },
           {
             key: 'achievement',
-            label: <span><StarOutlined /> 季度成果</span>,
+            label: <span><LedgerIcon name="star" /> 季度成果</span>,
             children: (
               <>
               <div className="entry-form">
@@ -503,7 +502,7 @@ function DataEntryPage() {
                     <Checkbox>纳入下季计划</Checkbox>
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
                       提交录入
                     </Button>
                   </Form.Item>

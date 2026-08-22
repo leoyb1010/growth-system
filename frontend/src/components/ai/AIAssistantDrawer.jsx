@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Typography, Divider, Tag, Button, Space, message, Modal, Alert } from 'antd';
 import PanelModal from '../ui/PanelModal';
 import { useNavigate } from 'react-router-dom';
-import { CloseOutlined, ReloadOutlined, CopyOutlined, DownOutlined, RightOutlined, ThunderboltOutlined, CheckCircleOutlined, ExclamationCircleOutlined, ArrowRightOutlined, RobotOutlined } from '@ant-design/icons';
+
 import AITabHeader from './AITabHeader';
 import AIInsightCard from './AIInsightCard';
 import AIActionList from './AIActionList';
@@ -12,6 +12,7 @@ import AIMarkdownContent from './AIMarkdownContent';
 import useAIContext from '../../hooks/useAIContext';
 import useAIStream from '../../hooks/useAIStream';
 import { api } from '../../hooks/useAuth';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const { Text, Paragraph } = Typography;
 
@@ -24,12 +25,12 @@ function AIActionCard({ action, onExecute }) {
   const [executing, setExecuting] = useState(false);
 
   const iconMap = {
-    view_project: <ArrowRightOutlined />,
-    navigate_to: <ArrowRightOutlined />,
-    flag_risk: <ExclamationCircleOutlined style={{ color: 'var(--down)' }} />,
-    create_note: <ThunderboltOutlined />,
-    set_reminder: <CheckCircleOutlined />,
-    export_summary: <CopyOutlined />,
+    view_project: <LedgerIcon name="arrowRight" />,
+    navigate_to: <LedgerIcon name="arrowRight" />,
+    flag_risk: <LedgerIcon name="warnCircle" style={{ color: 'var(--down)' }} />,
+    create_note: <LedgerIcon name="bolt" />,
+    set_reminder: <LedgerIcon name="checkCircle" />,
+    export_summary: <LedgerIcon name="copy" />,
   };
 
   const handleExecute = () => {
@@ -235,15 +236,15 @@ export default function AIAssistantDrawer({
       <div className="ai-head">
         <div className="ai-head-row">
           <div className="ai-head-id">
-            <span className="ai-head-mark"><RobotOutlined /></span>
+            <span className="ai-head-mark"><LedgerIcon name="agent" /></span>
             <div>
               <div className="ai-head-title">AI 业务副驾驶</div>
               <div className="ai-head-sub">当前页面：{pageNameMap[currentPage] || '总览'}</div>
             </div>
           </div>
           <Space size={2}>
-            <Button type="text" size="small" icon={<ReloadOutlined />} onClick={handleRefresh} loading={loading} aria-label="刷新" />
-            <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} aria-label="关闭" />
+            <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh} loading={loading} aria-label="刷新" />
+            <Button type="text" size="small" icon={<LedgerIcon name="close" />} onClick={onClose} aria-label="关闭" />
           </Space>
         </div>
         {data?.headline && (
@@ -308,7 +309,7 @@ export default function AIAssistantDrawer({
                     <Button
                       type="text"
                       size="small"
-                      icon={<CopyOutlined />}
+                      icon={<LedgerIcon name="copy" />}
                       onClick={() => handleCopy(data.content)}
                       style={{ position: 'absolute', top: 4, right: 4, fontSize: 13 }}
                     />
@@ -376,7 +377,7 @@ export default function AIAssistantDrawer({
                     style={{ cursor: 'pointer', userSelect: 'none' }}
                     onClick={() => setRawExpanded(!rawExpanded)}
                   >
-                    {rawExpanded ? <DownOutlined style={{ fontSize: 11.5 }} /> : <RightOutlined style={{ fontSize: 11.5 }} />}
+                    {rawExpanded ? <LedgerIcon name="chevronDown" style={{ fontSize: 11.5 }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 11.5 }} />}
                     {' '}AI 深度分析
                   </span>
                 </Divider>
@@ -390,7 +391,7 @@ export default function AIAssistantDrawer({
                     <Button
                       type="text"
                       size="small"
-                      icon={<CopyOutlined />}
+                      icon={<LedgerIcon name="copy" />}
                       onClick={() => handleCopy(data.rawAnalysis)}
                       style={{ position: 'absolute', top: 4, right: 4, fontSize: 11.5 }}
                     />
@@ -404,7 +405,7 @@ export default function AIAssistantDrawer({
             {actionResults.length > 0 && (
               <>
                 <Divider style={{ margin: '8px 0', fontSize: 13, color: 'var(--down)' }}>
-                  <CheckCircleOutlined style={{ marginRight: 4 }} />已执行操作
+                  <LedgerIcon name="checkCircle" style={{ marginRight: 4 }} />已执行操作
                 </Divider>
                 {actionResults.slice(-3).map((ar, i) => (
                   <div key={i} style={{
@@ -434,7 +435,7 @@ export default function AIAssistantDrawer({
                   background: 'var(--surface1)', margin: '0 auto 12px',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
-                  <RobotOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />
+                  <LedgerIcon name="agent" style={{ fontSize: 22, color: 'var(--graphite)' }} />
                 </div>
                 <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)', marginBottom: 4 }}>
                   基于当前页面数据回答

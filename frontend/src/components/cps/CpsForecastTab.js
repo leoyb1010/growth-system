@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Modal, Space, message } from 'antd';
-import { RobotOutlined, InfoCircleOutlined, ThunderboltOutlined, AimOutlined, DownOutlined, RightOutlined } from '@ant-design/icons';
+
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
@@ -9,6 +9,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi } from '../../services/cpsService';
 import SectionHeader from '../ui/SectionHeader';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
+import LedgerIcon from '../ui/LedgerIcon';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
@@ -203,7 +204,7 @@ function CpsForecastTab({ channelId }) {
         <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 170 }} maxTagCount={2}>
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
-        <Button size="small" type="primary" ghost icon={<RobotOutlined />} loading={aiLoading} onClick={openAi} disabled={insufficient}>AI 预测解读</Button>
+        <Button size="small" type="primary" ghost icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAi} disabled={insufficient}>AI 预测解读</Button>
       </div>
 
       {insufficient ? (
@@ -212,9 +213,9 @@ function CpsForecastTab({ channelId }) {
         <>
           {/* 新签情景模拟器 */}
           <Card size="small" style={{ marginBottom: 16, background: 'var(--bg-muted)' }}
-            title={<Space><ThunderboltOutlined style={{ color: 'var(--graphite)' }} /><span>新签情景模拟</span>
+            title={<Space><LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} /><span>新签情景模拟</span>
               <Tooltip title="续费(连包)是稳定地板，业务波动主要来自新签。拨动下面的新签强度，看它对各周期结果的冲击。">
-                <InfoCircleOutlined style={{ color: 'var(--text-3)' }} />
+                <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} />
               </Tooltip></Space>}>
             <Row gutter={[20, 12]} align="middle">
               <Col xs={24} md={10}>
@@ -233,7 +234,7 @@ function CpsForecastTab({ channelId }) {
               <Col xs={24} md={7}>
                 <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>续费月衰减：<b>{decay}%/月</b>
                   <Tooltip title="情景假设：从生效日起，(目标)产品线的续费按此比例逐月线性流失，可蚀到 0。用于模拟停止获客后续包用户的自然跑掉。独立于新签强度——只拉这个也会生效。注意：这是'月侵蚀速率'不是'总额打折'——X% 表示每过一个月续费再多掉 X 个百分点(累计)，且只蚀续费、不动新签与已落袋；因此越靠未来的周期(下季度/本年度)影响越大，几乎全是已发生的近周期几乎不受影响。要让全年大致少 10%，约设 7~8%/月即可。">
-                    <InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 4 }} />
+                    <LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 4 }} />
                   </Tooltip>
                 </div>
                 <Slider min={0} max={40} step={1} value={decay} onChange={setDecay} marks={{ 0: '0', 20: '20%', 40: '40%' }} />
@@ -243,7 +244,7 @@ function CpsForecastTab({ channelId }) {
               <Col span={24}>
                 <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>情景作用范围
                   <Tooltip title="默认作用于全部产品线。选定某条/某几条产品线后，上面的新签强度与续费衰减只作用于这些线，其余产品线维持基准——用于'停某条产品线'的测算。">
-                    <InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 4 }} />
+                    <LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 4 }} />
                   </Tooltip>
                 </div>
                 <Select mode="multiple" allowClear placeholder="全部产品线（不指定）" value={targetProducts} onChange={setTargetProducts}
@@ -272,12 +273,12 @@ function CpsForecastTab({ channelId }) {
             <Card size="small" style={{ marginBottom: 16 }} styles={{ body: breakdownOpen ? undefined : { padding: 0 } }}
               title={(
                 <div onClick={() => setBreakdownOpen(o => !o)} style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {breakdownOpen ? <DownOutlined style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <RightOutlined style={{ fontSize: 13, color: 'var(--text-3)' }} />}
+                  {breakdownOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
                   <span>产品线拆分</span>
                   <Tag style={{ margin: 0 }}>{data.product_breakdown.length} 条</Tag>
                   {targetProducts.length > 0 && <Tag style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
                   <Tooltip title="按近窗净日均拆分各产品线。点「停此线」= 该线新签归零 + 续费按30%/月跑掉(可在上方继续调衰减)，看停掉这条线对各周期的影响。">
-                    <InfoCircleOutlined style={{ color: 'var(--text-3)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
+                    <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
                 </div>
               )}>
               {breakdownOpen && (
@@ -312,7 +313,7 @@ function CpsForecastTab({ channelId }) {
             </Card>
           )}
 
-          <SectionHeader title="分周期预测" subtitle="中性值 + 区间 + 置信度；情景开启后显示对比与缺口" icon={<AimOutlined style={{ color: COLORS.primary }} />} />
+          <SectionHeader title="分周期预测" subtitle="中性值 + 区间 + 置信度；情景开启后显示对比与缺口" icon={<LedgerIcon name="target" style={{ color: COLORS.primary }} />} />
           <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
             {(data?.horizons || []).map(h => (
               <Col xs={24} sm={12} lg={6} key={h.key}><ForecastCard h={h} scenarioActive={scenarioActive} /></Col>

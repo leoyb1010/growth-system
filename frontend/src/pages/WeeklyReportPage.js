@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch } from 'antd';
 import { notifyFetchError } from '../utils/constants';
-import { FileTextOutlined, EyeOutlined, EyeInvisibleOutlined, FileImageOutlined, FileWordOutlined, FileMarkdownOutlined, EditOutlined, SaveOutlined, CloseOutlined, TrophyOutlined, WarningOutlined, ScheduleOutlined, BarChartOutlined, DollarOutlined, RobotOutlined, PictureOutlined, MoreOutlined, LayoutOutlined } from '@ant-design/icons';
+
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
 import WeeklyReportCanvas from '../components/WeeklyReportCanvas';
@@ -15,6 +15,7 @@ import SectionHeader from '../components/ui/SectionHeader';
 import StepProgress from '../components/ui/motion/StepProgress';
 import { getProgressColor } from '../utils/statusColors';
 import ReportSideRail from '../components/ui/ReportSideRail';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { TextArea } = Input;
 
@@ -512,7 +513,7 @@ function WeeklyReportPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<EyeInvisibleOutlined />}
+                    icon={<LedgerIcon name="eyeOff" />}
                     style={{ color: 'var(--faint)', flexShrink: 0 }}
                     onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}
                   />
@@ -605,7 +606,7 @@ function WeeklyReportPage() {
                 {showHideCol && (
                   <td style={{ padding: '4px 6px', textAlign: 'center', borderBottom: '1px solid var(--line)' }}>
                     <Tooltip title="隐藏此项目（导出时不显示）">
-                      <Button type="text" size="small" icon={<EyeInvisibleOutlined />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)} />
+                      <Button type="text" size="small" icon={<LedgerIcon name="eyeOff" />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)} />
                     </Tooltip>
                   </td>
                 )}
@@ -1052,7 +1053,7 @@ td.text-cell { white-space: pre-wrap; }
               <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate) }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>部门 GMV 合计 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计</span></div>
-                <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(t.rate)}14`, color: rateColor(t.rate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><BarChartOutlined /></div>
+                <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(t.rate)}14`, color: rateColor(t.rate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="dashboard" /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{tRateDisplay}</span>
@@ -1072,7 +1073,7 @@ td.text-cell { white-space: pre-wrap; }
                 <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(profitRate) }} />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                   <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>预估利润 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计 · 推算</span></div>
-                  <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(profitRate)}14`, color: rateColor(profitRate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><DollarOutlined /></div>
+                  <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(profitRate)}14`, color: rateColor(profitRate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="money" /></div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                   <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(profitRate) }}>{profitRate}</span>
@@ -1088,7 +1089,7 @@ td.text-cell { white-space: pre-wrap; }
                 <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: 'var(--up)' }} />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                   <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>{qLabel} 时间进度</div>
-                  <div style={{ width: 34, height: 34, borderRadius: 0, background: 'var(--upWash)', color: 'var(--up)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ScheduleOutlined /></div>
+                  <div style={{ width: 34, height: 34, borderRadius: 0, background: 'var(--upWash)', color: 'var(--up)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="schedule" /></div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                   <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: 'var(--up)' }}>{tp}</span>
@@ -1153,7 +1154,7 @@ td.text-cell { white-space: pre-wrap; }
       target: `目标 ${item.target}${item.unit}`,
       actual: `实际 ${item.actual}${item.unit}`,
       color: item.rate >= 90 ? 'var(--up)' : item.rate >= 60 ? 'var(--downSoft)' : 'var(--down)',
-      icon: idx === 0 ? <BarChartOutlined /> : <DollarOutlined />,
+      icon: idx === 0 ? <LedgerIcon name="dashboard" /> : <LedgerIcon name="money" />,
     }));
 
     if (tp != null) {
@@ -1164,7 +1165,7 @@ td.text-cell { white-space: pre-wrap; }
         target: data.week_start,
         actual: data.week_end,
         color: 'var(--up)',
-        icon: <ScheduleOutlined />,
+        icon: <LedgerIcon name="schedule" />,
       });
     }
 
@@ -1281,7 +1282,7 @@ td.text-cell { white-space: pre-wrap; }
         <SectionHeader
           title="重点业务速览"
           subtitle="ASO 与 CPS 投流 · 本周"
-          icon={<BarChartOutlined style={{ color: 'var(--graphite)' }} />}
+          icon={<LedgerIcon name="dashboard" style={{ color: 'var(--graphite)' }} />}
         />
         <Row gutter={[12, 12]}>
           {aso?.enabled && (
@@ -1290,7 +1291,7 @@ td.text-cell { white-space: pre-wrap; }
                 <SectionHeader
                   title="ASO 优化"
                   subtitle={aso.has_data ? `${aso.period?.start || data.week_start} ~ ${aso.period?.end || data.week_end}` : '本周暂无 ASO 日报数据'}
-                  icon={<TrophyOutlined style={{ color: 'var(--graphite)' }} />}
+                  icon={<LedgerIcon name="achievement" style={{ color: 'var(--graphite)' }} />}
                   color="var(--ink)"
                 />
                 {aso.has_data ? (
@@ -1324,7 +1325,7 @@ td.text-cell { white-space: pre-wrap; }
                 <SectionHeader
                   title="CPS 投流"
                   subtitle={cps.has_data ? `${cps.period?.start || data.week_start} ~ ${cps.period?.end || data.week_end}` : '本周暂无 CPS 投流数据'}
-                  icon={<DollarOutlined style={{ color: 'var(--down)' }} />}
+                  icon={<LedgerIcon name="money" style={{ color: 'var(--down)' }} />}
                   color="var(--ink)"
                 />
                 {cps.has_data ? (
@@ -1420,7 +1421,7 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className="surface-card" styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <TrophyOutlined style={{ fontSize: 17, color: 'var(--graphite)' }} />
+                <LedgerIcon name="achievement" style={{ fontSize: 17, color: 'var(--graphite)' }} />
                 <span className="metric-label">关键成果</span>
               </div>
               <div className="metric-value" style={{ fontSize: compact ? 22 : 28 }}>{achievementCount}</div>
@@ -1430,7 +1431,7 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className="surface-card" styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <WarningOutlined style={{ fontSize: 17, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
+                <LedgerIcon name="warn" style={{ fontSize: 17, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
                 <span className="metric-label">风险事项</span>
               </div>
               <div className="metric-value" style={{ fontSize: compact ? 22 : 28, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }}>{riskCount}</div>
@@ -1440,7 +1441,7 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className="surface-card" styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <ScheduleOutlined style={{ fontSize: 17, color: 'var(--downSoft)' }} />
+                <LedgerIcon name="schedule" style={{ fontSize: 17, color: 'var(--downSoft)' }} />
                 <span className="metric-label">下周重点</span>
               </div>
               <div className="metric-value" style={{ fontSize: compact ? 22 : 28 }}>{nextWeekCount}</div>
@@ -1455,7 +1456,7 @@ td.text-cell { white-space: pre-wrap; }
             <SectionHeader
               title="本周关注"
               subtitle={`${week_attention.length} 项 · 高优/需决策/风险`}
-              icon={<WarningOutlined style={{ color: 'var(--downSoft)' }} />}
+              icon={<LedgerIcon name="warn" style={{ color: 'var(--downSoft)' }} />}
             />
             <div style={{
               display: 'grid',
@@ -1515,7 +1516,7 @@ td.text-cell { white-space: pre-wrap; }
                 {project_progress.map((p, idx) => p._hidden ? (
                   <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: '#FFF', border: '1px solid var(--line)' }}
                     onClick={() => updateEditField(['project_progress', idx, '_hidden'], false)}>
-                    <EyeOutlined style={{ marginRight: 4, color: 'var(--graphite)' }} />
+                    <LedgerIcon name="eye" style={{ marginRight: 4, color: 'var(--graphite)' }} />
                     {p.dept_name} · {p.name}
                   </Tag>
                 ) : null)}
@@ -1646,7 +1647,7 @@ td.text-cell { white-space: pre-wrap; }
                 {keyWorkItems.map((p, idx) => p._hidden ? (
                   <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: '#FFF', border: '1px solid var(--line)' }}
                     onClick={() => updateEditField(['next_week_key_work', idx, '_hidden'], false)}>
-                    <EyeOutlined style={{ marginRight: 4, color: 'var(--graphite)' }} />
+                    <LedgerIcon name="eye" style={{ marginRight: 4, color: 'var(--graphite)' }} />
                     {p.dept_name} · {p.name}
                   </Tag>
                 ) : null)}
@@ -1740,7 +1741,7 @@ td.text-cell { white-space: pre-wrap; }
       key: 'action',
       render: (_, record) => (
         <Space>
-          <Button type="link" icon={<EyeOutlined />} onClick={() => viewReport(record.id)}>查看</Button>
+          <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => viewReport(record.id)}>查看</Button>
         </Space>
       )
     }
@@ -1752,13 +1753,13 @@ td.text-cell { white-space: pre-wrap; }
         trigger={['click']}
         menu={{
           items: [
-            { key: 'images', icon: <PictureOutlined />, label: '配图', disabled: !currentReport?.id },
-            { key: 'customize', icon: <EditOutlined />, label: '编辑内容', disabled: !currentReport?.id },
-            { key: 'customize_panel', icon: <LayoutOutlined />, label: '批量编辑（面板）', disabled: !currentReport?.id },
-            { key: 'sections', icon: <LayoutOutlined />, label: '导出区块', disabled: !currentReport?.id },
-            { key: 'png', icon: <FileImageOutlined />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
-            { key: 'word', icon: <FileWordOutlined />, label: '导出 Word' },
-            { key: 'md', icon: <FileMarkdownOutlined />, label: '导出 MD' },
+            { key: 'images', icon: <LedgerIcon name="image" />, label: '配图', disabled: !currentReport?.id },
+            { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容', disabled: !currentReport?.id },
+            { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）', disabled: !currentReport?.id },
+            { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块', disabled: !currentReport?.id },
+            { key: 'png', icon: <LedgerIcon name="fileImage" />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
+            { key: 'word', icon: <LedgerIcon name="fileDoc" />, label: '导出 Word' },
+            { key: 'md', icon: <LedgerIcon name="fileMd" />, label: '导出 MD' },
           ],
           onClick: ({ key }) => {
             if (key === 'images') setImagesDrawerOpen(true);
@@ -1771,23 +1772,23 @@ td.text-cell { white-space: pre-wrap; }
           },
         }}
       >
-        <Button icon={<MoreOutlined />}>更多</Button>
+        <Button icon={<LedgerIcon name="more" />}>更多</Button>
       </Dropdown>
     ) : (
       <>
         {currentReport?.id && (
-          <Button icon={<PictureOutlined />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
+          <Button icon={<LedgerIcon name="image" />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
         )}
         {currentReport?.id && (
           <Tooltip title="选择导出图里显示哪些区块">
-            <Button icon={<LayoutOutlined />} onClick={openSections}>区块</Button>
+            <Button icon={<LedgerIcon name="layout" />} onClick={openSections}>区块</Button>
           </Tooltip>
         )}
         {currentReport?.id && (
-          <Button icon={<FileImageOutlined />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng}>PNG</Button>
+          <Button icon={<LedgerIcon name="fileImage" />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng}>PNG</Button>
         )}
-        <Button icon={<FileWordOutlined />} onClick={() => handleExportDoc()}>Word</Button>
-        <Button icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown()}>MD</Button>
+        <Button icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc()}>Word</Button>
+        <Button icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown()}>MD</Button>
       </>
     )
   );
@@ -1798,22 +1799,22 @@ td.text-cell { white-space: pre-wrap; }
         title="周报复盘"
         subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"
         extra={[
-          <Button key="ai_brief" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,
-          <Button key="gen" type="primary" icon={<FileTextOutlined />} onClick={handleGenerate} loading={generating}>
+          <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,
+          <Button key="gen" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerate} loading={generating}>
             生成周报
           </Button>,
           isAdmin && currentReport && !inlineEditing && (
             <Tooltip key="edit" title="在报告上直接点文字修改">
-              <Button icon={<EditOutlined />} onClick={startInlineEdit}>编辑内容</Button>
+              <Button icon={<LedgerIcon name="edit" />} onClick={startInlineEdit}>编辑内容</Button>
             </Tooltip>
           ),
           isAdmin && inlineEditing && (
-            <Button key="save" type="primary" icon={<SaveOutlined />} onClick={saveInlineEdit} loading={saving}>
+            <Button key="save" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit} loading={saving}>
               保存{(Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length) ? `（${Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length} 处）` : ''}
             </Button>
           ),
           isAdmin && inlineEditing && (
-            <Button key="cancel" icon={<CloseOutlined />} onClick={cancelInlineEdit}>取消</Button>
+            <Button key="cancel" icon={<LedgerIcon name="close" />} onClick={cancelInlineEdit}>取消</Button>
           ),
           // 桌面端导出入口已收进右栏「导出与分发」；移动端仍用下拉
           currentReport && !editing && isMobile && <ExportButtons key="export" />,
@@ -1909,9 +1910,9 @@ td.text-cell { white-space: pre-wrap; }
         width={isMobile ? 'calc(100vw - 24px)' : 900}
         footer={[
           <Button key="close" onClick={() => { setHistoryModalVisible(false); setHistoryReport(null); }}>关闭</Button>,
-          <Button key="png" icon={<FileImageOutlined />} onClick={() => { message.info('请在当前周报Tab中导出PNG'); }}>导出 PNG</Button>,
-          <Button key="word" icon={<FileWordOutlined />} onClick={() => handleExportDoc(historyReport?.content || historyReport)}>导出 Word</Button>,
-          <Button key="md" icon={<FileMarkdownOutlined />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)}>导出 MD</Button>,
+          <Button key="png" icon={<LedgerIcon name="fileImage" />} onClick={() => { message.info('请在当前周报Tab中导出PNG'); }}>导出 PNG</Button>,
+          <Button key="word" icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc(historyReport?.content || historyReport)}>导出 Word</Button>,
+          <Button key="md" icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)}>导出 MD</Button>,
         ]}
       >
         <div style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 20, borderRadius: 0, maxHeight: isMobile ? '72vh' : '70vh', overflowY: 'auto' }}>

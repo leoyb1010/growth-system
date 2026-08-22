@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Tag, Select, DatePicker, Modal, Form, Input, InputNumber, message, Row, Col } from 'antd';
-import { PlusOutlined, EditOutlined, UploadOutlined } from '@ant-design/icons';
+
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import dayjs from 'dayjs';
+import LedgerIcon from '../ui/LedgerIcon';
 
 function AsoMetadataTab() {
   const { user } = useAuth();
@@ -86,7 +87,7 @@ function AsoMetadataTab() {
     { title: '分类榜排名', dataIndex: 'category_rank', width: 100 },
     { title: '来源', dataIndex: 'source', width: 100, render: v => <Tag>{v === 'excel_import' ? 'Excel导入' : '手动录入'}</Tag> },
     ...(canWrite ? [{ title: '操作', key: 'actions', width: 80, fixed: 'right', render: (_, r) => (
-      <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} />
+      <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
     ) }] : []),
   ];
 
@@ -96,8 +97,8 @@ function AsoMetadataTab() {
         <Col><Select placeholder="产品(全部)" allowClear value={selProduct} onChange={setSelProduct} style={{ width: 180 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
         {canWrite && (
           <Col><Space>
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>更新信息</Button>
-            <Button icon={<UploadOutlined />} onClick={handleImport}>批量导入</Button>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>更新信息</Button>
+            <Button icon={<LedgerIcon name="upload" />} onClick={handleImport}>批量导入</Button>
           </Space></Col>
         )}
       </Row>

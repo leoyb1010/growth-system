@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Form, Input, Button, message, Grid } from 'antd';
 import { homeRouteFor } from '../permissions/ability';
-import { UserOutlined, LockOutlined, RocketOutlined, BarChartOutlined, FileTextOutlined } from '@ant-design/icons';
+
 import { useAuth } from '../hooks/useAuth';
 import BrandMark from '../components/ui/BrandMark';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { useBreakpoint } = Grid;
 
@@ -37,9 +38,9 @@ function LoginPage() {
 
   // 品牌能力点 — 用 Ant Design 图标，不用 emoji
   const capabilities = [
-    { icon: <RocketOutlined />, label: '目标追踪', desc: '季度指标与进度实时监控' },
-    { icon: <BarChartOutlined />, label: '业绩管理', desc: '多维度业务数据驱动决策' },
-    { icon: <FileTextOutlined />, label: '周报沉淀', desc: '智能生成与管理闭环' },
+    { icon: <LedgerIcon name="rocket" />, label: '目标追踪', desc: '季度指标与进度实时监控' },
+    { icon: <LedgerIcon name="dashboard" />, label: '业绩管理', desc: '多维度业务数据驱动决策' },
+    { icon: <LedgerIcon name="report" />, label: '周报沉淀', desc: '智能生成与管理闭环' },
   ];
 
   return (
@@ -146,10 +147,10 @@ function LoginPage() {
 
         <Form onFinish={handleSubmit} autoComplete="off" layout="vertical" requiredMark={false}>
           <Form.Item name="username" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>用户名</span>} rules={[{ required: true, message: '请输入用户名' }]}>
-            <Input prefix={<UserOutlined style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 0, height: 48 }} />
+            <Input prefix={<LedgerIcon name="user" style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 0, height: 48 }} />
           </Form.Item>
           <Form.Item name="password" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>密码</span>} rules={[{ required: true, message: '请输入密码' }]}>
-            <Input.Password prefix={<LockOutlined style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 0, height: 48 }} />
+            <Input.Password prefix={<LedgerIcon name="lock" style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 0, height: 48 }} />
           </Form.Item>
           <Form.Item style={{ marginTop: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large"

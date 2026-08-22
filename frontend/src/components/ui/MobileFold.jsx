@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DownOutlined } from '@ant-design/icons';
+import LedgerIcon from './LedgerIcon';
 
 /**
  * 手机上的次级区块折叠
@@ -15,7 +15,7 @@ export default function MobileFold({ title, hint, defaultOpen = false, children 
       <button type="button" className="mfold-h" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className="mfold-t">{title}</span>
         {hint ? <span className="mfold-hint">{hint}</span> : null}
-        <DownOutlined className="mfold-arrow" />
+        <LedgerIcon name="chevronDown" className="mfold-arrow" />
       </button>
       <div className="mfold-body">{children}</div>
     </div>

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse, message } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import FactorHelp from '../components/ui/FactorHelp';
-import { InfoCircleOutlined, ThunderboltOutlined, RiseOutlined, ApartmentOutlined, AimOutlined } from '@ant-design/icons';
+
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart, BarChart } from 'echarts/charts';
@@ -18,6 +18,7 @@ import { PathToTargetPanel, AiDiagnosisCard, ModelBadges } from '../components/F
 import { lazyPalette, resolveChartColors } from '../theme/chartColor';
 import QuarterBars from '../components/ui/QuarterBars';
 import BulletTable from '../components/ui/BulletTable';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -313,8 +314,8 @@ function ForecastPage() {
       <ForecastAlertBanner isAdmin={isAdmin} />
 
       <Card size="small" style={{ marginBottom: 16 }}
-        title={<span><ThunderboltOutlined style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
-          <Tooltip title="预测基准 = 本季度收官(实际流速与目标按时间进度加权) + 历史季度环比。下面的因素叠加在基准之上，实时重算。"><InfoCircleOutlined style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
+        title={<span><LedgerIcon name="bolt" style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
+          <Tooltip title="预测基准 = 本季度收官(实际流速与目标按时间进度加权) + 历史季度环比。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
         </span>}>
         <Row gutter={[20, 12]} align="middle">
           <Col xs={24} md={6}>
@@ -453,7 +454,7 @@ function ForecastPage() {
             )}
 
             {data.cps_linkage && (
-              <PanelCard title={<span><RiseOutlined style={{ color: COLORS.success, marginRight: 6 }} />CPS 业务联动</span>}
+              <PanelCard title={<span><LedgerIcon name="rise" style={{ color: COLORS.success, marginRight: 6 }} />CPS 业务联动</span>}
                 subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (

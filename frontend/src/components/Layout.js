@@ -3,29 +3,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { markSeen, shouldShow } from '../utils/seenBadges';
 import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
 import BrandMark from './ui/BrandMark';
-import {
-  DashboardOutlined,
-  BellOutlined,
-  RobotOutlined,
-  BarChartOutlined,
-  ProjectOutlined,
-  CalendarOutlined,
-  StarOutlined,
-  TeamOutlined,
-  LogoutOutlined,
-  UserOutlined,
-  MenuUnfoldOutlined,
-  HistoryOutlined,
-  FormOutlined,
-  FileTextOutlined,
-  ThunderboltOutlined,
-  InboxOutlined,
-  SearchOutlined,
-  SettingOutlined,
-  BankOutlined,
-  DollarOutlined,
-  AppleOutlined,
-  ApiOutlined } from '@ant-design/icons';
+
 import { useTheme } from '../theme/ThemeProvider';
 import { NAV_GROUPS, activeKeyOf } from './ui/navConfig';
 import Ticker from './ui/Ticker';
@@ -41,6 +19,7 @@ import CommandPalette from './ui/CommandPalette';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import packageInfo from '../../package.json';
+import LedgerIcon from './ui/LedgerIcon';
 const appVersion = packageInfo.version;
 
 const { useBreakpoint } = Grid;
@@ -240,28 +219,26 @@ function AppLayout() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-
-
   // ========== 主导航菜单（业务主线）==========
   const businessMenuItems = [
-    { key: '/', icon: <DashboardOutlined />, label: '总览' },
-    { key: '/week', icon: <CalendarOutlined />, label: '周｜月｜季度' },
-    { key: '/kpis', icon: <BarChartOutlined />, label: '指标与目标' },
-    { key: '/projects', icon: <ProjectOutlined />, label: '项目推进' },
-    { key: '/weekly-reports', icon: <FileTextOutlined />, label: '周报与复盘' },
-    { key: '/cps', icon: <DollarOutlined />, label: '连包投流' },
-    { key: '/aso', icon: <AppleOutlined />, label: 'ASO优化' },
-    { key: '/agent-admin', icon: <ApiOutlined />, label: 'Agent输入' },
+    { key: '/', icon: <LedgerIcon name="dashboard" />, label: '总览' },
+    { key: '/week', icon: <LedgerIcon name="week" />, label: '周｜月｜季度' },
+    { key: '/kpis', icon: <LedgerIcon name="dashboard" />, label: '指标与目标' },
+    { key: '/projects', icon: <LedgerIcon name="project" />, label: '项目推进' },
+    { key: '/weekly-reports', icon: <LedgerIcon name="report" />, label: '周报与复盘' },
+    { key: '/cps', icon: <LedgerIcon name="money" />, label: '连包投流' },
+    { key: '/aso', icon: <LedgerIcon name="apple" />, label: 'ASO优化' },
+    { key: '/agent-admin', icon: <LedgerIcon name="api" />, label: 'Agent输入' },
   ].filter(item => canSeeMenu(role, item.key, cpsRole, asoRole));
 
   // ========== 系统管理菜单（仅 super_admin）==========
   const systemMenuItems = can(role, 'user.read') ? [
     { type: 'divider' },
     { key: 'system-group', label: '系统管理', type: 'group', children: [
-      { key: '/departments', icon: <BankOutlined />, label: '部门管理' },
-      { key: '/users', icon: <TeamOutlined />, label: '用户管理' },
-      { key: '/audit-logs', icon: <HistoryOutlined />, label: '审计日志' },
-      { key: '/archives', icon: <InboxOutlined />, label: '归档管理' },
+      { key: '/departments', icon: <LedgerIcon name="bank" />, label: '部门管理' },
+      { key: '/users', icon: <LedgerIcon name="team" />, label: '用户管理' },
+      { key: '/audit-logs', icon: <LedgerIcon name="history" />, label: '审计日志' },
+      { key: '/archives', icon: <LedgerIcon name="inbox" />, label: '归档管理' },
     ]}
   ] : [];
 
@@ -269,10 +246,10 @@ function AppLayout() {
 
   // 数据录入快捷下拉项 — department_manager 及以上可见
   const dataEntryItems = [
-    { key: '/projects?entry=new', label: '录入项目', icon: <ProjectOutlined /> },
-    { key: '/kpis?entry=new', label: '录入指标', icon: <BarChartOutlined /> },
-    { key: '/monthly-tasks?entry=new', label: '录入月度重点', icon: <FormOutlined /> },
-    { key: '/achievements?entry=new', label: '录入季度成果', icon: <StarOutlined /> },
+    { key: '/projects?entry=new', label: '录入项目', icon: <LedgerIcon name="project" /> },
+    { key: '/kpis?entry=new', label: '录入指标', icon: <LedgerIcon name="dashboard" /> },
+    { key: '/monthly-tasks?entry=new', label: '录入月度重点', icon: <LedgerIcon name="form" /> },
+    { key: '/achievements?entry=new', label: '录入季度成果', icon: <LedgerIcon name="star" /> },
   ];
 
   // 修改密码弹窗
@@ -320,14 +297,14 @@ function AppLayout() {
   const { mode, toggle } = useTheme();
 
   const userMenuItems = [
-    { key: 'profile', label: user?.name || '用户', icon: <UserOutlined />, disabled: true },
+    { key: 'profile', label: user?.name || '用户', icon: <LedgerIcon name="user" />, disabled: true },
     { type: 'divider' },
     // 手机顶栏放不下「录入」与主题切换，收进这里；桌面它们在顶栏，这里就不重复
     ...(isMobile && can(role, 'project.create')
-      ? [{ key: 'entry-mobile', label: '数据录入', icon: <FormOutlined /> }] : []),
-    ...(isMobile ? [{ key: 'toggle-theme', label: mode === 'dark' ? '切换到浅色' : '切换到深色', icon: <SettingOutlined /> }] : []),
-    { key: 'change-password', label: '修改密码', icon: <SettingOutlined /> },
-    { key: 'logout', label: '退出登录', icon: <LogoutOutlined />, danger: true }
+      ? [{ key: 'entry-mobile', label: '数据录入', icon: <LedgerIcon name="form" /> }] : []),
+    ...(isMobile ? [{ key: 'toggle-theme', label: mode === 'dark' ? '切换到浅色' : '切换到深色', icon: <LedgerIcon name="settings" /> }] : []),
+    { key: 'change-password', label: '修改密码', icon: <LedgerIcon name="settings" /> },
+    { key: 'logout', label: '退出登录', icon: <LedgerIcon name="logout" />, danger: true }
   ];
   const tickerItems = useTickerData();
   const activeKey = activeKeyOf(location.pathname);
@@ -415,13 +392,13 @@ function AppLayout() {
         <div className="topbar-right">
           {isMobile && (
             <button type="button" className="topbar-btn" aria-label="打开导航"
-              onClick={() => setMobileMenuOpen(true)}><MenuUnfoldOutlined /></button>
+              onClick={() => setMobileMenuOpen(true)}><LedgerIcon name="menu" /></button>
           )}
           <Heartbeat />
           {!isMobile && <Clock />}
           <Tooltip title="全局搜索">
             <button type="button" className="topbar-btn" aria-label="全局搜索"
-              onClick={() => setSearchVisible(true)}><SearchOutlined /></button>
+              onClick={() => setSearchVisible(true)}><LedgerIcon name="search" /></button>
           </Tooltip>
           <NotificationCenter attention={[
             { key: 'risk', label: '风险项目', count: badgeOf('risk') || 0, tone: 'down', hint: '需要本周处置', onGo: () => navigate('/projects') },
@@ -432,7 +409,7 @@ function AppLayout() {
               加上浮球已撤 —— 手机用户当时根本打不开副驾驶，这是回归）。点击都走 PanelModal。 */}
           <button type="button" className={isMobile ? 'topbar-btn topbar-ai-sm' : 'topbar-ai'}
             onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
-            <RobotOutlined />
+            <LedgerIcon name="agent" />
             {!isMobile && <span>AI 副驾驶</span>}
             {aiAssistant.badgeData?.totalBadge > 0 && <i className="topbar-ai-dot" aria-label="有新建议" />}
           </button>
@@ -451,7 +428,7 @@ function AppLayout() {
           )}
           <Dropdown menu={{ items: userMenuItems, onClick: handleMenuClick }} placement="bottomRight">
             <div className="topbar-user" role="button" tabIndex={0}>
-              <Avatar icon={<UserOutlined />} size={22} />
+              <Avatar icon={<LedgerIcon name="user" />} size={22} />
               {!isMobile && <span className="topbar-username">{user?.name}</span>}
             </div>
           </Dropdown>
@@ -537,7 +514,6 @@ function AppLayout() {
         </main>
       </div>
 
-
       {/* ===== ⌘K 命令面板（替代旧的全局搜索 Modal）===== */}
       <CommandPalette
         open={searchVisible}
@@ -614,7 +590,7 @@ function AppLayout() {
       <Modal
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ThunderboltOutlined style={{ color: 'var(--graphite)' }} />
+            <LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} />
             <span>LeoBMS 更新日志</span>
             {changelogData?.latestVersion && (
               <Tag style={{ marginLeft: 8 }}>v{changelogData.latestVersion}</Tag>
@@ -669,7 +645,7 @@ function AppLayout() {
 
       {/* 通知录入引导弹窗:未录邮箱的内部用户每次登录弹,录入后条件不满足即永不再弹 */}
       <Modal
-        title={<span><BellOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />开通工作提醒推送</span>}
+        title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />开通工作提醒推送</span>}
         open={onboardVisible}
         onCancel={() => setOnboardVisible(false)}
         footer={[
@@ -701,7 +677,7 @@ function AppLayout() {
       </Modal>
 
       <Modal
-        title={<span><BellOutlined style={{ color: 'var(--downSoft)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
+        title={<span><LedgerIcon name="bell" style={{ color: 'var(--downSoft)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
         open={reminderVisible}
         onCancel={dismissReminder}
         maskClosable={false}

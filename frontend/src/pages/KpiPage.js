@@ -3,7 +3,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
-import { PlusOutlined, EditOutlined, DeleteOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined } from '@ant-design/icons';
+
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -11,6 +11,7 @@ import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';
 import QuarterCards from '../components/ui/QuarterCards';
 import KpiTable from '../components/ui/KpiTable';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 
@@ -243,13 +244,12 @@ function KpiPage() {
 
   // 指标卡片颜色
   const indicatorColors = {
-    'GMV': { color: 'var(--up)', gradient: 'var(--up)', icon: <FundOutlined /> },
-    '净利润': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <DollarOutlined /> },
-    '新客数': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <TeamOutlined /> },
-    '客单价': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <RiseOutlined /> },
+    'GMV': { color: 'var(--up)', gradient: 'var(--up)', icon: <LedgerIcon name="fund" /> },
+    '净利润': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <LedgerIcon name="money" /> },
+    '新客数': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <LedgerIcon name="team" /> },
+    '客单价': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <LedgerIcon name="rise" /> },
   };
-  const defaultColor = { color: 'var(--downSoft)', gradient: 'var(--downSoft)', icon: <FundOutlined /> };
-
+  const defaultColor = { color: 'var(--downSoft)', gradient: 'var(--downSoft)', icon: <LedgerIcon name="fund" /> };
 
   // 按指标名分组
   const indicatorGroups = {};
@@ -280,7 +280,7 @@ function KpiPage() {
         <div style={{ display: 'flex', gap: 8 }}>
           <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })} style={{ width: 100 }} />
           {isDeptManager && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }}>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }}>
               新增年度指标
             </Button>
           )}
@@ -359,7 +359,7 @@ function KpiPage() {
           </Select>
           <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })} style={{ width: 100 }} />
           {isDeptManager && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增指标
             </Button>
           )}
@@ -393,9 +393,9 @@ function KpiPage() {
             {/* 删除入口原本在卡片网格上，网格换成明细表后这里是唯一入口 */}
             <Popconfirm title="确定删除该指标？" okText="删除" okType="danger"
               onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
-              <Button danger icon={<DeleteOutlined />}>删除</Button>
+              <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
             </Popconfirm>
-            <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+            <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
           </Space>
         ) : null}
       >

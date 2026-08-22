@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import PageHeader from '../components/ui/PageHeader';
 import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Card, Statistic, Popconfirm, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
-import { PlusOutlined, EditOutlined, DeleteOutlined, KeyOutlined, StopOutlined, CheckCircleOutlined, UserOutlined, SafetyOutlined } from '@ant-design/icons';
+
 import { api } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
 import PermissionMatrix from '../components/ui/PermissionMatrix';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 
@@ -197,26 +198,26 @@ function UserPage() {
       width: 260,
       render: (_, record) => (
         <Space size="small">
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
+          <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
             编辑
           </Button>
-          <Button type="link" size="small" icon={<KeyOutlined />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }}>
+          <Button type="link" size="small" icon={<LedgerIcon name="key" />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }}>
             重置密码
           </Button>
           {record.username !== 'admin' && (
             record.status === 'disabled' ? (
-              <Button type="link" size="small" icon={<CheckCircleOutlined />} style={{ color: 'var(--dim)' }} onClick={() => handleToggleStatus(record)}>
+              <Button type="link" size="small" icon={<LedgerIcon name="checkCircle" />} style={{ color: 'var(--dim)' }} onClick={() => handleToggleStatus(record)}>
                 启用
               </Button>
             ) : (
               <Popconfirm title={`确定禁用 ${record.name}？`} onConfirm={() => handleToggleStatus(record)}>
-                <Button type="link" size="small" danger icon={<StopOutlined />}>禁用</Button>
+                <Button type="link" size="small" danger icon={<LedgerIcon name="stop" />}>禁用</Button>
               </Popconfirm>
             )
           )}
           {record.username !== 'admin' && (
             <Popconfirm title={`确定删除 ${record.name}？此操作不可恢复`} onConfirm={() => handleDelete(record.id)}>
-              <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
+              <Button type="link" size="small" danger icon={<LedgerIcon name="trash" />}>删除</Button>
             </Popconfirm>
           )}
         </Space>
@@ -232,23 +233,23 @@ function UserPage() {
         title="用户管理"
         subtitle="账号、角色与叠加权限维护"
         extra={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }}>
+          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }}>
             新增用户
           </Button>
         }
       />
       <Row gutter={16} style={{ marginBottom: 20 }}>
         <Col span={6}>
-          <Card size="small"><Statistic title="总用户数" value={totalUsers} prefix={<UserOutlined />} /></Card>
+          <Card size="small"><Statistic title="总用户数" value={totalUsers} prefix={<LedgerIcon name="user" />} /></Card>
         </Col>
         <Col span={6}>
-          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<CheckCircleOutlined />} /></Card>
+          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<LedgerIcon name="checkCircle" />} /></Card>
         </Col>
         <Col span={6}>
-          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<SafetyOutlined />} /></Card>
+          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<LedgerIcon name="shield" />} /></Card>
         </Col>
         <Col span={6}>
-          <Card size="small"><Statistic title="停用账号" value={totalUsers - activeUsers} valueStyle={{ color: 'var(--faint)' }} prefix={<StopOutlined />} /></Card>
+          <Card size="small"><Statistic title="停用账号" value={totalUsers - activeUsers} valueStyle={{ color: 'var(--faint)' }} prefix={<LedgerIcon name="stop" />} /></Card>
         </Col>
       </Row>
 

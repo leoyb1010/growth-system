@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Button, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
 import PanelModal from './ui/PanelModal';
-import { BellOutlined, SettingOutlined, CheckOutlined, MailOutlined } from '@ant-design/icons';
+
 import { api } from '../hooks/useAuth';
+import LedgerIcon from './ui/LedgerIcon';
 
 const TYPE_LABEL = {
   // 类型是分类不是好坏：一律默认灰标签（不给 color），黑块退役
@@ -70,11 +71,11 @@ function PreferenceModal({ open, onClose }) {
   };
 
   return (
-    <Modal title={<span><SettingOutlined style={{ marginRight: 8 }} />通知偏好</span>}
+    <Modal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />通知偏好</span>}
       open={open} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} okText="保存">
       <Spin spinning={loading}>
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
-          <Form.Item name="email" label={<span><MailOutlined style={{ marginRight: 4 }} />接收邮箱（同时是 POPO 账号）</span>}
+          <Form.Item name="email" label={<span><LedgerIcon name="mail" style={{ marginRight: 4 }} />接收邮箱（同时是 POPO 账号）</span>}
             extra={effectiveEmail ? `当前生效邮箱：${effectiveEmail}（留空则使用账号邮箱）` : '留空则使用账号邮箱；两者都为空时不发邮件/POPO'}
             rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
             <Input placeholder="name@corp.netease.com" allowClear />
@@ -169,21 +170,21 @@ function NotificationCenter({ attention = [] }) {
           以前铃铛 27、侧栏 10+6、副驾驶 2 三处各说各的，用户不知道该看哪个。 */}
       <Tooltip title="关注中心：未读通知与待处理">
         <button type="button" className={`topbar-attn ${attnTotal > 0 ? 'topbar-attn-on' : ''}`} onClick={() => setOpen(true)} aria-label="关注中心">
-          <BellOutlined />
+          <LedgerIcon name="bell" />
           <span>关注</span>
           {attnTotal > 0 && <b>{attnTotal > 99 ? '99+' : attnTotal}</b>}
         </button>
       </Tooltip>
 
       <PanelModal
-        title={<span><BellOutlined style={{ marginRight: 8 }} />通知中心{unread > 0 ? ` · ${unread} 条未读` : ''}</span>}
+        title={<span><LedgerIcon name="bell" style={{ marginRight: 8 }} />通知中心{unread > 0 ? ` · ${unread} 条未读` : ''}</span>}
         width={520}
         open={open}
         onClose={() => setOpen(false)}
         extra={
           <div style={{ display: 'flex', gap: 4 }}>
-            <Tooltip title="全部已读"><Button size="small" type="text" icon={<CheckOutlined />} onClick={handleReadAll} disabled={!unread} /></Tooltip>
-            <Tooltip title="通知偏好"><Button size="small" type="text" icon={<SettingOutlined />} onClick={() => setPrefOpen(true)} /></Tooltip>
+            <Tooltip title="全部已读"><Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={handleReadAll} disabled={!unread} /></Tooltip>
+            <Tooltip title="通知偏好"><Button size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setPrefOpen(true)} /></Tooltip>
           </div>
         }
       >

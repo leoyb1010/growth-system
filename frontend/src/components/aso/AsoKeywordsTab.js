@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, DownloadOutlined, HistoryOutlined } from '@ant-design/icons';
+
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import dayjs from 'dayjs';
+import LedgerIcon from '../ui/LedgerIcon';
 
 function AsoKeywordsTab() {
   const { user } = useAuth();
@@ -65,10 +66,10 @@ function AsoKeywordsTab() {
     { title: '消耗金额', dataIndex: 'cost_amount', width: 90, render: v => `¥${Number(v || 0).toFixed(0)}` },
     ...(canWrite ? [{ title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => (
       <Space size="small">
-        <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} />
-        <Button size="small" icon={<HistoryOutlined />} onClick={() => viewSnapshots(r.id)} />
+        <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+        <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<DeleteOutlined />} />
+          <Button size="small" danger icon={<LedgerIcon name="trash" />} />
         </Popconfirm>
       </Space>
     ) }] : []),
@@ -114,8 +115,8 @@ function AsoKeywordsTab() {
         <Col><Select placeholder="产品" allowClear onChange={v => updateFilters({ product_ids: v })} style={{ width: 150 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
         {canWrite && (
           <Col><Space>
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新增</Button>
-            <Button icon={<DownloadOutlined />} onClick={handleExport}>导出CSV</Button>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>新增</Button>
+            <Button icon={<LedgerIcon name="download" />} onClick={handleExport}>导出CSV</Button>
           </Space></Col>
         )}
       </Row>

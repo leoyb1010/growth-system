@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Card, Row, Col, Button, Tag, Progress, Tooltip, Empty, Input, message, Checkbox, Collapse } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
-import { EditOutlined, QuestionCircleOutlined, RobotOutlined, ReloadOutlined } from '@ant-design/icons';
+
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
@@ -13,6 +13,7 @@ import WeekCalendar from '../components/ui/WeekCalendar';
 import ChangeTimeline from '../components/ui/ChangeTimeline';
 import WeekRhythm from '../components/ui/WeekRhythm';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const TABLE_LABEL = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' };
 // 变更流的动作是中性事件，只有删除带风险语义
@@ -177,7 +178,7 @@ function WeekPage() {
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid var(--sunk)' }}>
           <span className="subtle-text" style={{ fontSize: 11.5 }}>{item.updated_at ? `更新于 ${dayjs(item.updated_at).fromNow()}` : '尚未更新'}</span>
-          {isDeptManager && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
+          {isDeptManager && <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
         </div>
       </Card>
     );
@@ -195,9 +196,9 @@ function WeekPage() {
         title="本周管理"
         subtitle={`${weekRange.label} · 项目推进页数据的自动汇总，无需重复填写`}
         extra={[
-          <Button key="ai_closure" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>闭环检查</Button>,
-          <Button key="ai_meeting" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.runAction('prepare_meeting')}>准备周会</Button>,
-          <Button key="refresh" icon={<ReloadOutlined />} onClick={fetchAllData}>刷新</Button>,
+          <Button key="ai_closure" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>闭环检查</Button>,
+          <Button key="ai_meeting" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.runAction('prepare_meeting')}>准备周会</Button>,
+          <Button key="refresh" icon={<LedgerIcon name="refresh" />} onClick={fetchAllData}>刷新</Button>,
         ]}
       />
 
@@ -318,12 +319,12 @@ function WeekPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Checkbox checked={quickSyncMonthly} onChange={(e) => setQuickSyncMonthly(e.target.checked)} />
                 <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
-                <Tooltip title="开启后，本次进展将追加到该项目关联的月度任务「实际完成情况」中"><QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
+                <Tooltip title="开启后，本次进展将追加到该项目关联的月度任务「实际完成情况」中"><LedgerIcon name="help" style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Checkbox checked={quickSyncAchievement} onChange={(e) => setQuickSyncAchievement(e.target.checked)} />
                 <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
-                <Tooltip title="开启后，本次进展将追加到该项目关联的季度成果「成果描述」中"><QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
+                <Tooltip title="开启后，本次进展将追加到该项目关联的季度成果「成果描述」中"><LedgerIcon name="help" style={{ color: 'var(--faint)', cursor: 'help' }} /></Tooltip>
               </div>
             </div>
           </div>

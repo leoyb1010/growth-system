@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined, HistoryOutlined } from '@ant-design/icons';
+
 import { cpsApi, cpsBus } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
 import { can, isCpsChannelUser } from '../../permissions/ability';
@@ -8,6 +8,7 @@ import { fmtMoney, fmtRate } from '../../utils/cpsFormat';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
+import LedgerIcon from '../ui/LedgerIcon';
 
 function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const { user } = useAuth();
@@ -100,10 +101,10 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '来源', dataIndex: 'source', width: 80, render: v => <Tag>{v}</Tag> },
     { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => canWrite ? (
       <Space size="small">
-        <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} />
-        <Button size="small" icon={<HistoryOutlined />} onClick={() => viewSnapshots(r.id)} />
+        <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+        <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<DeleteOutlined />} />
+          <Button size="small" danger icon={<LedgerIcon name="trash" />} />
         </Popconfirm>
       </Space>
     ) : null }
@@ -236,9 +237,9 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         <Col><Select placeholder="产品" allowClear onChange={v => updateFilters({ product_ids: v })} style={{ width: 150 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
         {canWrite && (
           <Col><Space>
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新增</Button>
-            {!isChannelUser && <><Button icon={<UploadOutlined />} onClick={handleImport}>导入Excel</Button>
-            <Button icon={<DownloadOutlined />} onClick={handleExport}>导出</Button></>}
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>新增</Button>
+            {!isChannelUser && <><Button icon={<LedgerIcon name="upload" />} onClick={handleImport}>导入Excel</Button>
+            <Button icon={<LedgerIcon name="download" />} onClick={handleExport}>导出</Button></>}
           </Space></Col>
         )}
       </Row>

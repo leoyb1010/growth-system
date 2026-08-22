@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { Select, Upload, Button, Image, Input, Switch, Popconfirm, Empty, Spin, message, Space, Tag } from 'antd';
 import PanelModal from './ui/PanelModal';
-import { PlusOutlined, DeleteOutlined, PictureOutlined } from '@ant-design/icons';
+
 import { reportAssetApi, fileToUploadPayload } from '../services/reportAssetService';
+import LedgerIcon from './ui/LedgerIcon';
 
 /**
  * 周报配图抽屉
@@ -103,7 +104,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
 
   return (
     <PanelModal
-      title={<><PictureOutlined /> 周报配图</>}
+      title={<><LedgerIcon name="image" /> 周报配图</>}
       width={Math.min(720, typeof window !== 'undefined' ? window.innerWidth : 720)}
       open={open}
       onClose={onClose}
@@ -130,7 +131,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
           multiple
         >
           <p style={{ margin: 0 }}>
-            <PlusOutlined /> 点击或拖拽图片到此处上传
+            <LedgerIcon name="plus" /> 点击或拖拽图片到此处上传
           </p>
           <p style={{ color: 'var(--faint)', fontSize: 13, margin: '6px 0 0' }}>
             支持 PNG/JPEG/WebP/GIF，自动压缩到合适尺寸，单图 ≤ 5MB
@@ -193,7 +194,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                         unCheckedChildren="隐藏"
                       />
                       <Popconfirm title="删除这张配图？" onConfirm={() => handleDelete(a)} okText="删除" cancelText="取消">
-                        <Button size="small" danger icon={<DeleteOutlined />}>删除</Button>
+                        <Button size="small" danger icon={<LedgerIcon name="trash" />}>删除</Button>
                       </Popconfirm>
                     </Space>
                   </div>

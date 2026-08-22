@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Empty, Tooltip } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
-import { WarningOutlined, FileTextOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined, ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, ThunderboltOutlined, RocketOutlined, CheckCircleOutlined, FlagOutlined, RobotOutlined, ProfileOutlined, StarOutlined, BarChartOutlined } from '@ant-design/icons';
+
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { PieChart } from 'echarts/charts';
@@ -32,6 +32,7 @@ import DueGantt from '../components/ui/DueGantt';
 import DailyHeatmap from '../components/ui/DailyHeatmap';
 import { STATUS_COLORS } from '../utils/constants';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
@@ -206,7 +207,7 @@ function DashboardPage() {
         <Button key="retry" type="primary" onClick={() => { setData(null); fetchDashboard(); }}>重新加载</Button>
       ]} />
       <div style={{ textAlign: 'center', padding: 80, color: 'var(--faint)' }}>
-        <AlertOutlined style={{ fontSize: 40, marginBottom: 16, display: 'block' }} />
+        <LedgerIcon name="alert" style={{ fontSize: 40, marginBottom: 16, display: 'block' }} />
         <div>仪表盘数据加载失败，请稍后重试</div>
       </div>
     </div>
@@ -295,13 +296,13 @@ function DashboardPage() {
       title: '部门 GMV', value: `${data.kpi_cards?.total_gmv_rate || 0}%`, suffix: '完成率',
       hint: `目标 ${(data.kpi_cards?.total_gmv_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_gmv_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: data.kpi_cards?.total_gmv_status || 'error',
-      icon: <TeamOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />,
+      icon: <LedgerIcon name="team" style={{ fontSize: 22, color: 'var(--graphite)' }} />,
     },
     {
       title: '部门利润', value: `${data.kpi_cards?.total_profit_rate || 0}%`, suffix: '完成率',
       hint: `目标 ${(data.kpi_cards?.total_profit_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_profit_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: data.kpi_cards?.total_profit_status || 'error',
-      icon: <DollarOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />,
+      icon: <LedgerIcon name="money" style={{ fontSize: 22, color: 'var(--graphite)' }} />,
     },
   ];
   // 次指标：重点业务指标（CPS / 学习会员 / 私域），替代原「各组指标」
@@ -317,7 +318,7 @@ function DashboardPage() {
         ? `目标 ${fmt(b.target)} ${unit}（参考） · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`
         : `目标 ${fmt(b.target)} ${unit} · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: b.status || 'error',
-      icon: <FundOutlined style={{ fontSize: 17, color: bizIconColor[b.key] || 'var(--graphite)' }} />,
+      icon: <LedgerIcon name="fund" style={{ fontSize: 17, color: bizIconColor[b.key] || 'var(--graphite)' }} />,
       isSecondary: true,
     };
   });
@@ -486,8 +487,8 @@ function DashboardPage() {
               key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
               options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
             />,
-            <Button key="forecast" icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>经营预测</Button>,
-            <Button key="today" type="primary" ghost icon={<EditOutlined />} onClick={openTodayDrawer}>快速更新</Button>,
+            <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')}>经营预测</Button>,
+            <Button key="today" type="primary" ghost icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer}>快速更新</Button>,
           ]}
         />
 
@@ -500,10 +501,10 @@ function DashboardPage() {
             const completedCount = myProjects.filter(p => p.status === '完成').length;
             const myKpiRate = data.kpi_cards?.total_gmv_rate || 0;
             return [
-              { title: '我负责的项目', value: myProjects.length, icon: <RocketOutlined style={{ fontSize: 22, color: 'var(--graphite)' }} />, color: 'var(--up)' },
-              { title: '风险项目', value: riskCount, icon: <WarningOutlined style={{ fontSize: 22, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
-              { title: '即将到期', value: dueCount, icon: <ClockCircleOutlined style={{ fontSize: 22, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
-              { title: '已完成', value: completedCount, icon: <CheckCircleOutlined style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
+              { title: '我负责的项目', value: myProjects.length, icon: <LedgerIcon name="rocket" style={{ fontSize: 22, color: 'var(--graphite)' }} />, color: 'var(--up)' },
+              { title: '风险项目', value: riskCount, icon: <LedgerIcon name="warn" style={{ fontSize: 22, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
+              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 22, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
+              { title: '已完成', value: completedCount, icon: <LedgerIcon name="checkCircle" style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
             ].map((card, idx) => (
               <Col xs={12} sm={12} xl={6} key={idx}>
                 <Card className="surface-card hover-lift" styles={{ body: { padding: 20 } }}>
@@ -526,7 +527,7 @@ function DashboardPage() {
         <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
           <Col xs={24} lg={14}>
             <PanelCard
-              title={<span><RocketOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />我的项目</span>}
+              title={<span><LedgerIcon name="rocket" style={{ color: 'var(--graphite)', marginRight: 8 }} />我的项目</span>}
               subtitle="我负责的项目 · 点击可快速更新"
               extra={<Button type="link" size="small" onClick={() => navigate('/projects')}>项目推进 →</Button>}
             >
@@ -541,7 +542,7 @@ function DashboardPage() {
                     {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11.5 }}>临期</Tag>}
                     <span style={{ flex: 1, fontSize: 14.5, color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
                     <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />
-                    <Button type="link" size="small" icon={<EditOutlined />} onClick={openTodayDrawer}>更新</Button>
+                    <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer}>更新</Button>
                   </div>
                 ));
               })()}
@@ -549,7 +550,7 @@ function DashboardPage() {
           </Col>
           <Col xs={24} lg={10}>
             <PanelCard
-              title={<span><ClockCircleOutlined style={{ color: 'var(--downSoft)', marginRight: 8 }} />我的待办</span>}
+              title={<span><LedgerIcon name="today" style={{ color: 'var(--downSoft)', marginRight: 8 }} />我的待办</span>}
               subtitle="到期/风险/待更新"
             >
               {(() => {
@@ -581,10 +582,10 @@ function DashboardPage() {
             <PanelCard title="快捷入口" subtitle="常用功能快速到达">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
                 {[
-                  { label: '项目推进', icon: <RocketOutlined />, path: '/projects', color: 'var(--graphite)' },
-                  { label: '月度任务', icon: <ProfileOutlined />, path: '/monthly-tasks', color: 'var(--graphite)' },
-                  { label: '季度成果', icon: <StarOutlined />, path: '/achievements', color: 'var(--graphite)' },
-                  { label: '周报复盘', icon: <BarChartOutlined />, path: '/weekly-reports', color: 'var(--up)' },
+                  { label: '项目推进', icon: <LedgerIcon name="rocket" />, path: '/projects', color: 'var(--graphite)' },
+                  { label: '月度任务', icon: <LedgerIcon name="profile" />, path: '/monthly-tasks', color: 'var(--graphite)' },
+                  { label: '季度成果', icon: <LedgerIcon name="star" />, path: '/achievements', color: 'var(--graphite)' },
+                  { label: '周报复盘', icon: <LedgerIcon name="dashboard" />, path: '/weekly-reports', color: 'var(--up)' },
                 ].map(item => (
                   <Card key={item.label} className="surface-card hover-lift" styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }} onClick={() => navigate(item.path)}>
                     <div style={{ fontSize: 30, marginBottom: 6 }}>{item.icon}</div>
@@ -598,7 +599,7 @@ function DashboardPage() {
 
         {/* 今日更新 Drawer（成员版） */}
         <PanelModal
-          title={<span><EditOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />快速更新 · {dayjs().format('M月D日')}</span>}
+          title={<span><LedgerIcon name="edit" style={{ color: 'var(--graphite)', marginRight: 8 }} />快速更新 · {dayjs().format('M月D日')}</span>}
           open={todayDrawerVisible}
           onClose={() => setTodayDrawerVisible(false)}
           width={720}
@@ -643,7 +644,7 @@ function DashboardPage() {
                       <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
                     </div>
                     <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>{sl.label}</Tag>
-                    <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>前往更新</Button>
+                    <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>前往更新</Button>
                   </div>
                 );
               });
@@ -676,10 +677,10 @@ function DashboardPage() {
             key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
             options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
           />,
-          <Button key="forecast" type="primary" ghost icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>经营预测</Button>,
-          <Button key="today" type="primary" ghost icon={<ClockCircleOutlined />} onClick={openTodayDrawer}>今日更新</Button>,
-          <Button key="ai" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')}>AI 分析</Button>,
-          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<FileTextOutlined />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败">生成周报</StatusButton>,
+          <Button key="forecast" type="primary" ghost icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')}>经营预测</Button>,
+          <Button key="today" type="primary" ghost icon={<LedgerIcon name="today" />} onClick={openTodayDrawer}>今日更新</Button>,
+          <Button key="ai" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')}>AI 分析</Button>,
+          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败">生成周报</StatusButton>,
         ]}
       />
 
@@ -714,7 +715,7 @@ function DashboardPage() {
       {/* 季度回退提示 */}
       {showQuarterFallback && (
         <div style={{ marginBottom: 24, padding: '12px 20px', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <AlertOutlined style={{ fontSize: 17, color: 'var(--downSoft)' }} />
+          <LedgerIcon name="alert" style={{ fontSize: 17, color: 'var(--downSoft)' }} />
           <span style={{ fontSize: 14.5, color: 'var(--downSoft)' }}>
             当前季度（{data.current_quarter}）暂无数据，已自动切换至 <strong>{data.effective_quarter}</strong> 季度数据
           </span>
@@ -830,7 +831,7 @@ function DashboardPage() {
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
       <PanelModal
-        title={<span><ClockCircleOutlined style={{ color: 'var(--graphite)', marginRight: 8 }} />今日更新 · {dayjs().format('M月D日 dddd')}</span>}
+        title={<span><LedgerIcon name="today" style={{ color: 'var(--graphite)', marginRight: 8 }} />今日更新 · {dayjs().format('M月D日 dddd')}</span>}
         open={todayDrawerVisible}
         onClose={() => setTodayDrawerVisible(false)}
         width={720}
@@ -869,7 +870,7 @@ function DashboardPage() {
           </div>
           {todayChanges.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>
-              <ClockCircleOutlined style={{ fontSize: 22, marginBottom: 6, display: 'block', opacity: 0.4 }} />
+              <LedgerIcon name="today" style={{ fontSize: 22, marginBottom: 6, display: 'block', opacity: 0.4 }} />
               <div style={{ fontSize: 13 }}>今日暂无数据变更</div>
             </div>
           ) : (
@@ -900,7 +901,7 @@ function DashboardPage() {
                   <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>
                     {sl.label}
                   </Tag>
-                  <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>
+                  <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>
                     前往更新
                   </Button>
                 </div>

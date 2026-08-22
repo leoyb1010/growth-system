@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Tag, Button, message, Select, Space } from 'antd';
-import { CheckOutlined, ThunderboltOutlined } from '@ant-design/icons';
+
 import { cpsApi, cpsBus } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const levelColors = { critical: 'red', warning: 'orange', info: 'blue' };
 const statusColors = { open: 'error', ack: 'processing', closed: 'default' };
@@ -73,7 +74,7 @@ function CpsAlertsTab() {
     { title: '阈值', dataIndex: 'threshold_value', width: 80, render: (value, record) => fmtThreshold(record.metric, value) },
     { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={statusColors[v]}>{v}</Tag> },
     { title: '操作', key: 'actions', width: 100, render: (_, r) => r.status === 'open' && can(role, 'cps.write', cpsRole) ? (
-      <Button size="small" type="primary" ghost icon={<CheckOutlined />} onClick={() => handleAck(r.id)}>确认</Button>
+      <Button size="small" type="primary" ghost icon={<LedgerIcon name="check" />} onClick={() => handleAck(r.id)}>确认</Button>
     ) : null },
   ];
 
@@ -86,7 +87,7 @@ function CpsAlertsTab() {
           <Select.Option value="closed">已关闭</Select.Option>
         </Select>
         {isAdmin && (
-          <Button icon={<ThunderboltOutlined />} onClick={handleCheckNow} loading={checking}>
+          <Button icon={<LedgerIcon name="bolt" />} onClick={handleCheckNow} loading={checking}>
             检查昨日预警
           </Button>
         )}

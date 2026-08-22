@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Row, Col, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
-import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
+
 import { api, useAuth } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 
@@ -113,8 +114,8 @@ function PerformancePage() {
       fixed: 'right',
       render: (_, record) => (
         <span>
-          <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(record)}>编辑</Button>
-          <Popconfirm title="确定删除该业绩记录？" onConfirm={() => handleDelete(record.id)} okType="danger"><Button type="link" danger icon={<DeleteOutlined />}>删除</Button></Popconfirm>
+          <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>
+          <Popconfirm title="确定删除该业绩记录？" onConfirm={() => handleDelete(record.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>
         </span>
       )
     }] : [])
@@ -125,7 +126,7 @@ function PerformancePage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
         <h2>业务线业绩追踪</h2>
         {isDeptManager && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
             新增业绩
           </Button>
         )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownOutlined, ArrowUpOutlined, MinusOutlined } from '@ant-design/icons';
+import LedgerIcon from './LedgerIcon';
 
 function formatValue(value, suffix) {
   const n = Math.abs(Number(value || 0));
@@ -25,7 +25,7 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
   if (!n) {
     return (
       <span style={{ ...baseStyle, background: 'var(--bg-subtle)', color: 'var(--text-3)' }}>
-        <MinusOutlined style={{ fontSize: isSmall ? 9 : 10 }} /> 持平
+        <LedgerIcon name="minus" style={{ fontSize: isSmall ? 9 : 10 }} /> 持平
       </span>
     );
   }
@@ -34,11 +34,10 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
   const up = n > 0;
   const color = up ? 'var(--color-error)' : 'var(--color-success)';
   const bg = up ? 'var(--color-error-light)' : 'var(--color-success-light)';
-  const Icon = up ? ArrowUpOutlined : ArrowDownOutlined;
 
   return (
     <span style={{ ...baseStyle, background: bg, color }}>
-      <Icon style={{ fontSize: isSmall ? 9 : 10 }} />
+      <LedgerIcon name={up ? 'arrowUp' : 'arrowDown'} size={isSmall ? 9 : 10} />
       {formatValue(n, suffix)}
     </span>
   );

@@ -2,13 +2,14 @@ import { useSearchParams } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Badge, Popconfirm, Empty } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
-import { PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined, AppstoreOutlined, UnorderedListOutlined } from '@ant-design/icons';
+
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -127,10 +128,10 @@ function MonthlyTaskPage() {
             style={{ borderLeft: `4px solid ${getStatusStyle(item.status).border}` }}
             styles={{ body: { padding: 20 } }}
             actions={[
-              <EyeOutlined key="view" onClick={() => showDetail(item)} />,
+              <LedgerIcon name="eye" key="view" onClick={() => showDetail(item)} />,
               ...(isDeptManager ? [
-                <EditOutlined key="edit" onClick={() => handleEdit(item)} />,
-                <Popconfirm key="del" title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><DeleteOutlined style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
+                <LedgerIcon name="edit" key="edit" onClick={() => handleEdit(item)} />,
+                <Popconfirm key="del" title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><LedgerIcon name="trash" style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
               ] : [])
             ]}
           >
@@ -183,13 +184,13 @@ function MonthlyTaskPage() {
           />,
           <Button
             key="view"
-            icon={viewMode === 'card' ? <UnorderedListOutlined /> : <AppstoreOutlined />}
+            icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />}
             onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}
           >
             {viewMode === 'card' ? '列表' : '卡片'}
           </Button>,
           isDeptManager && (
-            <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增工作
             </Button>
           ),
@@ -227,9 +228,9 @@ function MonthlyTaskPage() {
                       {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
                     </td>
                     <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
-                      <Button type="link" icon={<EyeOutlined />} onClick={() => showDetail(item)}>详情</Button>
-                      {isDeptManager && <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(item)}>编辑</Button>}
-                      {isDeptManager && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<DeleteOutlined />}>删除</Button></Popconfirm>}
+                      <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)}>详情</Button>
+                      {isDeptManager && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
+                      {isDeptManager && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
                     </td>
                   </tr>
                 ))}
@@ -246,7 +247,7 @@ function MonthlyTaskPage() {
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
         extra={isDeptManager && detailRecord ? (
-          <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
         ) : null}
       >
         {detailRecord && (

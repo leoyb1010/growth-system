@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Empty, Space, Tag, Button, Modal, message } from 'antd';
-import { BarChartOutlined, DollarOutlined, RiseOutlined, TrophyOutlined, RobotOutlined } from '@ant-design/icons';
+
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { LineChart, BarChart } from 'echarts/charts';
@@ -14,6 +14,7 @@ import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
 import RankBuckets from '../ui/RankBuckets';
+import LedgerIcon from '../ui/LedgerIcon';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 
@@ -213,7 +214,7 @@ function AsoDashboardTab() {
         <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }}>
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
-        <Button size="small" icon={<RobotOutlined />} loading={aiLoading} onClick={openAiInsight}>AI ASO洞察</Button>
+        <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight}>AI ASO洞察</Button>
       </div>
 
       {noDataToday && !loading ? (

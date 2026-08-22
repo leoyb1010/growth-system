@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, Popconfirm, message, Divider, Tag } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined } from '@ant-design/icons';
+
 import { asoApi, asoBus } from '../../services/asoService';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const KEYWORD_TYPES = [
   { value: 'brand', label: '品牌词' },
@@ -95,7 +96,7 @@ function AsoAdminTab() {
   return (
     <div>
       <h4>产品管理</h4>
-      <Button type="primary" icon={<PlusOutlined />} size="small" onClick={() => { setEditProd(null); prodForm.resetFields(); setProdModal(true); }} style={{ marginBottom: 12 }}>新增产品</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditProd(null); prodForm.resetFields(); setProdModal(true); }} style={{ marginBottom: 12 }}>新增产品</Button>
       <Table dataSource={products} rowKey="id" size="small" pagination={false} columns={[
         { title: '编码', dataIndex: 'code', width: 130 },
         { title: '名称', dataIndex: 'name', width: 120 },
@@ -105,15 +106,15 @@ function AsoAdminTab() {
         { title: '负责人', dataIndex: 'owner_name', width: 80 },
         { title: '状态', dataIndex: 'status', width: 70, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 80, render: (_, r) => (
-          <Button size="small" icon={<EditOutlined />} onClick={() => { setEditProd(r); prodForm.setFieldsValue(r); setProdModal(true); }} />
+          <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditProd(r); prodForm.setFieldsValue(r); setProdModal(true); }} />
         ) },
       ]} />
 
       <Divider />
       <h4>关键词字典</h4>
       <Space style={{ marginBottom: 12 }}>
-        <Button type="primary" icon={<PlusOutlined />} size="small" onClick={() => { setEditKw(null); kwForm.resetFields(); setKwModal(true); }}>新增关键词</Button>
-        <Button icon={<UploadOutlined />} size="small" onClick={handleImportKeywords}>批量导入</Button>
+        <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditKw(null); kwForm.resetFields(); setKwModal(true); }}>新增关键词</Button>
+        <Button icon={<LedgerIcon name="upload" />} size="small" onClick={handleImportKeywords}>批量导入</Button>
       </Space>
       <Table dataSource={keywords} rowKey="id" size="small" pagination={{ ...kwPagination, onChange: p => setKwPagination(prev => ({ ...prev, page: p })) }} columns={[
         { title: '关键词', dataIndex: 'keyword', width: 130 },
@@ -125,8 +126,8 @@ function AsoAdminTab() {
         { title: '状态', dataIndex: 'status', width: 70, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 130, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<EditOutlined />} onClick={() => { setEditKw(r); kwForm.setFieldsValue(r); setKwModal(true); }} />
-            <Popconfirm title="停用此关键词？" onConfirm={() => deactivateKeyword(r.id)}><Button size="small" danger icon={<DeleteOutlined />} /></Popconfirm>
+            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditKw(r); kwForm.setFieldsValue(r); setKwModal(true); }} />
+            <Popconfirm title="停用此关键词？" onConfirm={() => deactivateKeyword(r.id)}><Button size="small" danger icon={<LedgerIcon name="trash" />} /></Popconfirm>
           </Space>
         ) },
       ]} />

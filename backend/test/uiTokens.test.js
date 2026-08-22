@@ -90,7 +90,8 @@ const HELP_FILE = path.join(__dirname, '../../frontend/src/components/ui/pageHel
 test('帮助：PageHeader 提供问号按钮并渲染 pageHelp 内容', () => {
   const src = fs.readFileSync(
     path.join(__dirname, '../../frontend/src/components/ui/PageHeader.jsx'), 'utf8');
-  assert.ok(src.includes('QuestionCircleOutlined'), 'PageHeader 缺少问号图标');
+  // 图标已全站换成自绘的 Ledger Icons（v1.78），守的是「问号可用性存在」这件事本身
+  assert.ok(/LedgerIcon\s+name="help"/.test(src), 'PageHeader 缺少问号图标');
   assert.ok(src.includes('getPageHelp'), 'PageHeader 未接入 pageHelp');
   assert.ok(src.includes('aria-label="本页操作说明"'), '问号按钮缺少无障碍标签');
 });
@@ -464,4 +465,38 @@ test('顶栏 HUD 玻璃三要素齐全且有兜底', () => {
 test('浮层圆角为 10px(v3 上调,承托玻璃厚度)', () => {
   const s = fs.readFileSync(path.join(SRC, 'index.css'), 'utf8');
   assert.ok(/--r-float:\s*10px/.test(s), '浮层圆角应为 10px');
+});
+
+
+test('全站零 antd 图标：图标系统只能是自绘的 Ledger Icons', () => {
+  // v1.78 收编了最后 79 个 antd 图标。混用的代价是同屏出现两种线宽与端点形状
+  // （antd 是圆端点圆折角，Ledger 是 1.5px 方端尖角），这种不一致一眼可见。
+  // 这条守卫存在的意义是：以后随手 import 一个 antd 图标救急，会在这里被拦下。
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    if (/@ant-design\/icons/.test(src)) bad.push(`${rel(f)}: 引入了 @ant-design/icons`);
+    const used = [...src.matchAll(/\b([A-Z][A-Za-z]*(?:Outlined|Filled|TwoTone))\b/g)].map((m) => m[1]);
+    if (used.length) bad.push(`${rel(f)}: 用到 antd 图标 ${[...new Set(used)].join('、')}`);
+  }
+  assert.deepStrictEqual(bad, [], `图标必须走 <LedgerIcon name="..." />：\n${bad.join('\n')}`);
+});
+
+test('Ledger 图标：引用的 name 必须真实存在（拼错会静默渲染成空）', () => {
+  // LedgerIcon 对未知 name 是静默返回 null —— 这是对的（不能让一个拼错的名字炸掉整页），
+  // 但代价是拼错时界面上只是少了个图标，没人会发现。所以在测试里查死。
+  const iconSrc = fs.readFileSync(
+    path.join(__dirname, '../../frontend/src/components/ui/LedgerIcon.jsx'), 'utf8');
+  const known = new Set([...iconSrc.matchAll(/^  ([a-zA-Z]+): /gm)].map((m) => m[1]));
+  assert.ok(known.size >= 90, `Ledger 图标数异常：${known.size}`);
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f) || /LedgerIcon\.jsx$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/<LedgerIcon[^>]*\bname="([^"]+)"/g)) {
+      if (!known.has(m[1])) bad.push(`${rel(f)}: 未知图标 name="${m[1]}"`);
+    }
+  }
+  assert.deepStrictEqual(bad, [], bad.join('\n'));
 });

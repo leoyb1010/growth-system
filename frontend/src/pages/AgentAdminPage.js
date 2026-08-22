@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Descriptions, Empty, message, Modal, Row, Select, Space, Steps, Table, Tabs, Tag, Typography } from 'antd';
 import PageHeader from '../components/ui/PageHeader';
-import { ApiOutlined, CheckCircleOutlined, DeleteOutlined, LinkOutlined, ReloadOutlined, RollbackOutlined } from '@ant-design/icons';
+
 import { useAuth } from '../hooks/useAuth';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -180,7 +181,7 @@ function AgentAdminPage() {
     { title: '目标', width: 110, render: (_, r) => r.target_type ? `${r.target_type}#${r.target_id}` : '-' },
     { title: '确认预览', dataIndex: 'preview_text', ellipsis: true },
     { title: '写入影响', dataIndex: 'Effects', width: 220, render: effects => (effects || []).length ? (effects || []).map(e => <Tag key={e.id} color={e.reverted_at ? undefined : 'var(--upSoft)'}>{e.table_name}#{e.record_id}{e.reverted_at ? ' 已撤销' : ''}</Tag>) : '-' },
-    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<RollbackOutlined />} disabled={r.status !== 'executed'} onClick={() => revertDraft(r.id)}>撤销</Button> },
+    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<LedgerIcon name="rollback" />} disabled={r.status !== 'executed'} onClick={() => revertDraft(r.id)}>撤销</Button> },
   ];
 
   const identityColumns = [
@@ -190,7 +191,7 @@ function AgentAdminPage() {
     { title: '外部用户', width: 180, render: (_, r) => r.external_username || r.external_user_id },
     { title: '状态', dataIndex: 'status', width: 100, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v === 'active' ? '已启用' : '已禁用'}</Tag> },
     { title: '最近使用', dataIndex: 'last_used_at', width: 170, render: v => v ? new Date(v).toLocaleString('zh-CN') : '-' },
-    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<DeleteOutlined />} disabled={r.status !== 'active'} onClick={() => disableIdentity(r.id)}>禁用</Button> },
+    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<LedgerIcon name="trash" />} disabled={r.status !== 'active'} onClick={() => disableIdentity(r.id)}>禁用</Button> },
   ];
 
   const hermesPrompt = `绑定码：${bindInfo?.code || '<先点击生成绑定码>'}\n系统地址：https://leoyuan.top\n账号：${user?.username || user?.name || '我的账号'}\n请调用 POST https://leoyuan.top/api/agent/bind/complete 完成绑定：\n{\n  "code": "${bindInfo?.code || '<绑定码>'}",\n  "provider": "hermesagent",\n  "external_user_id": "${user?.username || 'user'}-hermesagent",\n  "external_username": "${user?.username || user?.name || 'user'}"\n}\n绑定后保存 agent_token。之后我说业务进展时，调用 /api/agent/inbound；如果我在对话里已经确认项目和内容，可以带 execute_confirmed=true 直接写入非敏感新增进展。涉及进度百分比或状态修改时，必须让我二次确认。`;
@@ -202,7 +203,7 @@ function AgentAdminPage() {
       <PageHeader help="agent" title="Agent 输入" subtitle="外部助手以你的权限提交草稿，确认后才写入" />
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
-          <Card title="我的 Agent 绑定" extra={<Button icon={<LinkOutlined />} loading={bindLoading} onClick={startBind}>生成绑定码</Button>}>
+          <Card title="我的 Agent 绑定" extra={<Button icon={<LedgerIcon name="link" />} loading={bindLoading} onClick={startBind}>生成绑定码</Button>}>
             <Paragraph>给 HermesAgent / OpenClaw / Telegram Agent 使用。普通用户只需要复制绑定码或下面的配置 Prompt。Agent 只能使用你的系统权限提交业务输入。</Paragraph>
             {bindInfo && (
               <Descriptions bordered size="small" column={1}>
@@ -261,7 +262,7 @@ function AgentAdminPage() {
             onChange={(v) => setFilters(f => ({ ...f, status: v }))}
             options={Object.entries(STATUS_META).map(([value, meta]) => ({ value, label: meta.label }))}
           />
-          <Button icon={<ReloadOutlined />} onClick={refreshAll}>刷新</Button>
+          <Button icon={<LedgerIcon name="refresh" />} onClick={refreshAll}>刷新</Button>
         </Space>
         <Tabs
           items={[

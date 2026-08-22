@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm, Statistic, Row, Col, Card } from 'antd';
 import { notifyFetchError } from '../utils/constants';
-import { PlusOutlined, EditOutlined, DeleteOutlined, BankOutlined } from '@ant-design/icons';
+
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 function DepartmentPage() {
   const [data, setData] = useState([]);
@@ -85,14 +86,14 @@ function DepartmentPage() {
       title: '操作', key: 'action', width: 150, fixed: 'right',
       render: (_, record) => (
         <span>
-          <Button type="link" icon={<EditOutlined />} onClick={() => handleEdit(record)}>编辑</Button>
+          <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>
           <Popconfirm
             title="确定删除该部门？"
             description="如果部门下有用户或业务数据，将无法删除"
             onConfirm={() => handleDelete(record.id)}
             okType="danger"
           >
-            <Button type="link" danger icon={<DeleteOutlined />}>删除</Button>
+            <Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button>
           </Popconfirm>
         </span>
       )
@@ -109,7 +110,7 @@ function DepartmentPage() {
         extra={[
           <Button key="refresh" onClick={fetchData}>刷新</Button>,
           isAdmin && (
-            <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增部门
             </Button>
           ),
@@ -119,7 +120,7 @@ function DepartmentPage() {
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col xs={12} sm={8}>
           <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <Statistic title="部门总数" value={data.length} prefix={<BankOutlined />} valueStyle={{ color: 'var(--up)' }} />
+            <Statistic title="部门总数" value={data.length} prefix={<LedgerIcon name="bank" />} valueStyle={{ color: 'var(--up)' }} />
           </Card>
         </Col>
         <Col xs={12} sm={8}>

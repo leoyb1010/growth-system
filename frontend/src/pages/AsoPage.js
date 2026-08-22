@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tabs } from 'antd';
-import { BarChartOutlined, TableOutlined, UploadOutlined, SettingOutlined, FileSearchOutlined, FormOutlined } from '@ant-design/icons';
+
 import { useAuth } from '../hooks/useAuth';
 import { can } from '../permissions/ability';
 import PageHeader from '../components/ui/PageHeader';
@@ -11,6 +11,7 @@ import AsoCampaignsTab from '../components/aso/AsoCampaignsTab';
 import AsoDailyImportTab from '../components/aso/AsoDailyImportTab';
 import AsoMetadataTab from '../components/aso/AsoMetadataTab';
 import AsoAdminTab from '../components/aso/AsoAdminTab';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 function AsoPage() {
   const { user } = useAuth();
@@ -18,15 +19,15 @@ function AsoPage() {
   const asoRole = user?.aso_role;
 
   const tabItems = [
-    { key: 'dashboard', label: <span><BarChartOutlined /> 看板</span>, children: <AsoDashboardTab /> },
-    { key: 'keywords', label: <span><TableOutlined /> 关键词明细</span>, children: <AsoKeywordsTab /> },
-    { key: 'campaigns', label: <span><FileSearchOutlined /> 投放计划</span>, children: <AsoCampaignsTab /> },
-    { key: 'daily', label: <span><UploadOutlined /> 日报导入</span>, children: <AsoDailyImportTab /> },
-    { key: 'coverage', label: <span><FormOutlined /> 关键词覆盖</span>, children: <AsoMetadataTab /> },
+    { key: 'dashboard', label: <span><LedgerIcon name="dashboard" /> 看板</span>, children: <AsoDashboardTab /> },
+    { key: 'keywords', label: <span><LedgerIcon name="table" /> 关键词明细</span>, children: <AsoKeywordsTab /> },
+    { key: 'campaigns', label: <span><LedgerIcon name="fileSearch" /> 投放计划</span>, children: <AsoCampaignsTab /> },
+    { key: 'daily', label: <span><LedgerIcon name="upload" /> 日报导入</span>, children: <AsoDailyImportTab /> },
+    { key: 'coverage', label: <span><LedgerIcon name="form" /> 关键词覆盖</span>, children: <AsoMetadataTab /> },
   ];
 
   if (can(role, 'aso.admin', null, asoRole)) {
-    tabItems.push({ key: 'admin', label: <span><SettingOutlined /> 字典管理</span>, children: <AsoAdminTab /> });
+    tabItems.push({ key: 'admin', label: <span><LedgerIcon name="settings" /> 字典管理</span>, children: <AsoAdminTab /> });
   }
 
   return (

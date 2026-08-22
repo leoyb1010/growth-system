@@ -81,9 +81,79 @@ const COMMON = {
   copilot: <><circle cx="12" cy="12" r="8.5" /><path d="M15.5 8.5 13 13l-4.5 2.5L11 11Z" /></>,
 };
 
-export const LEDGER_ICONS = { ...BUSINESS, ...COMMON };
+/* 通用扩充（2026-08-22 四期：把全站最后 75 个 antd 图标收编，
+   同屏不再出现 1.5px 与 antd 那套圆端点混排） */
+const EXTRA = {
+  target: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" /></>,
+  api: <><path d="M9 3v4M15 3v4M9 17v4M15 17v4" /><path d="M5 7h14v10H5z" /></>,
+  apple: <><path d="M12 7c0-2 1.5-3.5 3.5-3.5" /><path d="M16 7c2.5 0 4 2 4 5 0 4-2.5 8.5-4.5 8.5-1 0-1.5-.6-3.5-.6s-2.5.6-3.5.6C6.5 20.5 4 16 4 12c0-3 1.5-5 4-5 1.5 0 2.5.7 4 .7S14.5 7 16 7Z" /></>,
+  appstore: <><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></>,
+  bank: <><path d="M3 9 12 4l9 5M4 9v10M20 9v10M3 19h18" /><path d="M8 12v5M12 12v5M16 12v5" /></>,
+  bulb: <><path d="M9 17a6 6 0 1 1 6 0v2H9v-2Z" /><path d="M10 21h4" /></>,
+  checkCircle: <><circle cx="12" cy="12" r="8.5" /><path d="m8 12.5 2.5 2.5L16 9" /></>,
+  compass: <><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></>,
+  copy: <><path d="M8 8h11v12H8z" /><path d="M5 16V4h11" /></>,
+  money: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v10M9.5 9.5h4a1.75 1.75 0 0 1 0 3.5h-3a1.75 1.75 0 0 0 0 3.5h4" /></>,
+  chevronDown: <path d="m5 9 7 7 7-7" />,
+  chevronRight: <path d="m9 5 7 7-7 7" />,
+  download: <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M4 20h16" />,
+  upload: <path d="M12 16V4M7.5 8.5 12 4l4.5 4.5M4 20h16" />,
+  warnCircle: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v6M12 16v.5" /></>,
+  eye: <><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeOff: <><path d="M4 5.5 20 19" /><path d="M9.5 6.4A9.9 9.9 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.7M6.6 8.2A17 17 0 0 0 2.5 12S6 18 12 18a9.7 9.7 0 0 0 3.1-.5" /></>,
+  fileImage: <><path d="M6 3h9l3 3v15H6z" /><path d="M15 3v3h3" /><path d="M9 17l2.5-3 2 2.2L15.5 14 18 17" /><circle cx="10" cy="11" r="1" /></>,
+  fileMd: <><path d="M6 3h9l3 3v15H6z" /><path d="M15 3v3h3" /><path d="M9 17v-5l2 2.5L13 12v5M15.5 12v4M14 15l1.5 1.5L17 15" /></>,
+  fileDoc: <><path d="M6 3h9l3 3v15H6z" /><path d="M15 3v3h3" /><path d="M9 12h6M9 15h6M9 18h3" /></>,
+  fileSearch: <><path d="M6 3h9l3 3v9H6z" /><path d="M15 3v3h3" /><circle cx="11" cy="18" r="3" /><path d="m13.5 20.5 2.5 2.5" /></>,
+  fund: <><path d="M3 20h18" /><path d="M3 16l5-6 4 3 5-7 4 4" /><path d="M3 16v4h18v-7" /></>,
+  history: <><path d="M4 12a8 8 0 1 0 2.5-5.8" /><path d="M4 3v5h5" /><path d="M12 8v4.5l3 1.5" /></>,
+  info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v6M12 7.5v.5" /></>,
+  key: <><circle cx="8" cy="12" r="3.5" /><path d="M11.5 12H21M18 12v3M15 12v2" /></>,
+  layout: <><path d="M3 4h18v16H3z" /><path d="M3 9h18M9 9v11" /></>,
+  link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 1 0-5.7-5.7L11.5 6.8M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 1 0 5.7 5.7l1.5-1.5" />,
+  lock: <><path d="M5 11h14v10H5z" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  unlock: <><path d="M5 11h14v10H5z" /><path d="M8 11V7a4 4 0 0 1 7.5-2" /></>,
+  logout: <path d="M15 5H5v14h10M11 12h10M17.5 8.5 21 12l-3.5 3.5" />,
+  mail: <><path d="M3 6h18v13H3z" /><path d="m3 6 9 7 9-7" /></>,
+  menu: <path d="M3 6h18M3 12h12M3 18h18" />,
+  minus: <path d="M5 12h14" />,
+  more: <><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none" /></>,
+  image: <><path d="M3 4h18v16H3z" /><path d="m5 17 4.5-5.5 3.5 4 3-3.5L20 17" /><circle cx="8.5" cy="8.5" r="1.5" /></>,
+  play: <><circle cx="12" cy="12" r="8.5" /><path d="m10 8.5 6 3.5-6 3.5V8.5Z" /></>,
+  help: <><circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.5A2.5 2.5 0 1 1 12 13v1.5M12 17v.5" /></>,
+  rise: <path d="M3 17 9 11l4 4 8-8M15 7h6v6" />,
+  rocket: <><path d="M12 3c3 2.5 4.5 6 4.5 9.5L12 17l-4.5-4.5C7.5 9 9 5.5 12 3Z" /><circle cx="12" cy="10" r="1.75" /><path d="M8.5 15 6 21l5-2M15.5 15 18 21l-5-2" /></>,
+  rollback: <path d="M4 8h11a5 5 0 0 1 0 10H8M4 8l4-4M4 8l4 4" />,
+  shield: <><path d="M12 3 4.5 6v6c0 4.5 3 7.5 7.5 9 4.5-1.5 7.5-4.5 7.5-9V6L12 3Z" /><path d="m8.5 12 2.5 2.5L15.5 10" /></>,
+  save: <><path d="M4 4h13l3 3v13H4z" /><path d="M8 4v6h8V4M8 20v-6h8v6" /></>,
+  send: <path d="M21 3 3 10.5l7.5 3L14 21l7-18ZM10.5 13.5 21 3" />,
+  star: <path d="m12 3.5 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 10.1l6.2-.9L12 3.5Z" />,
+  stop: <><circle cx="12" cy="12" r="8.5" /><path d="M9 9h6v6H9z" /></>,
+  table: <><path d="M3 5h18v14H3z" /><path d="M3 10h18M3 15h18M9 5v14M15 5v14" /></>,
+  team: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5" /><path d="M16 5.5a3.5 3.5 0 0 1 0 7M17.5 14.8c2.5.7 4 2.6 4 5.2" /></>,
+  bolt: <path d="M13 3 5 14h6l-2 7 8-11h-6l2-7Z" />,
+  warn: <><path d="M12 3 2.5 20h19L12 3Z" /><path d="M12 9v5M12 16.5v.5" /></>,
+  list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.5M3.5 12h.5M3.5 18h.5" />,
+  profile: <><path d="M4 4h16v16H4z" /><path d="M8 9h8M8 13h8M8 17h4" /></>,
+  form: <><path d="M5 3h14v18H5z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
+  inbox: <><path d="M3 13 5.5 4h13L21 13v7H3v-7Z" /><path d="M3 13h5l1 3h6l1-3h5" /></>,
+  schedule: <><path d="M4 6h16v14H4z" /><path d="M4 10h16M9 3v4M15 3v4" /><path d="m9 15 2 2 4-4" /></>,
+  flag: <path d="M6 21V4h12l-2.5 4L18 12H6" />,
+  arrowUp: <path d="M12 20V5M6.5 10.5 12 5l5.5 5.5" />,
+  arrowDown: <path d="M12 4v15M6.5 13.5 12 19l5.5-5.5" />,
+  apartment: <><path d="M4 21V9l8-5 8 5v12M4 21h16" /><path d="M9 21v-5h6v5M9 12h.5M14.5 12h.5" /></>,
+};
 
-export default function LedgerIcon({ name, size = '1em', style, className, title, ...rest }) {
+export const LEDGER_ICONS = { ...BUSINESS, ...COMMON, ...EXTRA };
+
+/**
+ * 必须是 forwardRef：antd 的 Tooltip/Popover/Dropdown 需要拿到触发元素的 DOM 节点，
+ * 拿不到 ref 就会退回已废弃的 findDOMNode 并在控制台刷警告
+ * （antd 自带的图标本身就是 forwardRef，换成普通函数组件后四个页面立刻开始报）。
+ */
+const LedgerIcon = React.forwardRef(function LedgerIcon(
+  { name, size = '1em', style, className, title, ...rest }, ref,
+) {
   const path = LEDGER_ICONS[name];
   if (!path) {
     // 静默降级成空占位，绝不让一个拼错的名字把整页炸掉
@@ -92,6 +162,7 @@ export default function LedgerIcon({ name, size = '1em', style, className, title
   }
   return (
     <svg
+      ref={ref}
       className={className}
       viewBox="0 0 24 24"
       width={size}
@@ -111,4 +182,6 @@ export default function LedgerIcon({ name, size = '1em', style, className, title
       {path}
     </svg>
   );
-}
+});
+
+export default LedgerIcon;

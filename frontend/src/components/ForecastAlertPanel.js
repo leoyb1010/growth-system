@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
-import { AlertOutlined, SettingOutlined, PlayCircleOutlined, CheckOutlined } from '@ant-design/icons';
+
 import { api } from '../hooks/useAuth';
+import LedgerIcon from './ui/LedgerIcon';
 
 const LEVEL_TAG = { warning: { color: 'var(--downSoft)', label: '预警' }, critical: { color: 'var(--down)', label: '告急' }, info: { color: 'var(--graphite)', label: '提示' } };
 const METRIC_OPTIONS = [
@@ -93,12 +94,12 @@ function RulesModal({ open, onClose, onChecked }) {
   ];
 
   return (
-    <Modal title={<span><SettingOutlined style={{ marginRight: 8 }} />预测告警规则</span>}
+    <Modal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />预测告警规则</span>}
       open={open} onCancel={onClose} footer={null} width={760}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
         <Button size="small" onClick={() => openEditor(null)}>新建规则</Button>
         <Tooltip title="立即生成今日快照并评估全部规则（冷却期内不会重复告警）">
-          <Button size="small" type="primary" ghost icon={<PlayCircleOutlined />} loading={checking} onClick={handleCheckNow}>立即检测</Button>
+          <Button size="small" type="primary" ghost icon={<LedgerIcon name="play" />} loading={checking} onClick={handleCheckNow}>立即检测</Button>
         </Tooltip>
       </div>
       <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false} />
@@ -175,7 +176,7 @@ function ForecastAlertBanner({ isAdmin }) {
   };
 
   const adminExtra = isAdmin && (
-    <Button size="small" type="text" icon={<SettingOutlined />} onClick={() => setRulesOpen(true)}>规则</Button>
+    <Button size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setRulesOpen(true)}>规则</Button>
   );
 
   if (!alerts.length) {
@@ -196,7 +197,7 @@ function ForecastAlertBanner({ isAdmin }) {
       <Alert
         type={hasCritical ? 'error' : 'warning'}
         showIcon
-        icon={<AlertOutlined />}
+        icon={<LedgerIcon name="alert" />}
         style={{ marginBottom: 12 }}
         message={
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -215,7 +216,7 @@ function ForecastAlertBanner({ isAdmin }) {
                   {a.suggestion && <div style={{ fontSize: 13, color: 'var(--up)', marginTop: 2 }}>💡 {a.suggestion}</div>}
                 </div>
                 <Tooltip title="确认（已知悉，从横幅移除）">
-                  <Button size="small" type="text" icon={<CheckOutlined />} onClick={() => handleAck(a.id)} />
+                  <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)} />
                 </Tooltip>
               </div>
             ))}

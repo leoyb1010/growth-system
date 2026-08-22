@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SearchOutlined } from '@ant-design/icons';
+
 import { api } from '../../hooks/useAuth';
+import LedgerIcon from './LedgerIcon';
 
 /**
  * ⌘K 命令面板（视觉升级二期）
@@ -70,7 +71,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
     <div className="cp-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} role="presentation">
       <div className="cp l3" role="dialog" aria-modal="true" aria-label="命令面板">
         <div className="cp-input">
-          <SearchOutlined />
+          <LedgerIcon name="search" />
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
             placeholder="搜项目 / 指标 / 月度重点 / 季度成果，或输入页面名跳转" aria-label="搜索或命令" />
           <kbd>Esc</kbd>

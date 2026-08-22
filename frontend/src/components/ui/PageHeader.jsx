@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Space, Modal, Popover } from 'antd';
-import { QuestionCircleOutlined } from '@ant-design/icons';
+
 import { getPageHelp } from './pageHelp';
+import LedgerIcon from './LedgerIcon';
 
 /**
  * 页头
@@ -51,7 +52,7 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
                   aria-label="本页操作说明"
                   onClick={() => setOpen(true)}
                 >
-                  <QuestionCircleOutlined />
+                  <LedgerIcon name="help" />
                 </button>
               </Popover>
             )}

@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Form, InputNumber, Select, DatePicker, Button, message, Card, Space, Typography, Upload } from 'antd';
-import { SaveOutlined, UploadOutlined } from '@ant-design/icons';
+
 import { cpsApi } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
 import { fmtMoney } from '../../utils/cpsFormat';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const { Title } = Typography;
 
@@ -110,11 +111,11 @@ function CpsChannelEntryTab() {
         </Space>
         <Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: 120 }} /></Form.Item>
         <Space direction="vertical" style={{ width: '100%' }}>
-          <Button type="primary" icon={<SaveOutlined />} onClick={handleSubmit} loading={saving} size="large" block>
+          <Button type="primary" icon={<LedgerIcon name="save" />} onClick={handleSubmit} loading={saving} size="large" block>
             提交数据
           </Button>
           <Upload accept=".xlsx,.csv" showUploadList={false} beforeUpload={handleImport} disabled={importing}>
-            <Button icon={<UploadOutlined />} loading={importing} block>Excel 批量导入</Button>
+            <Button icon={<LedgerIcon name="upload" />} loading={importing} block>Excel 批量导入</Button>
           </Upload>
         </Space>
       </Form>

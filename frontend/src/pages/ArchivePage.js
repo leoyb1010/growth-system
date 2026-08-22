@@ -3,7 +3,7 @@ import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfi
 import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
-import { SafetyCertificateOutlined, LockOutlined, UnlockOutlined } from '@ant-design/icons';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Title } = Typography;
 
@@ -115,7 +115,7 @@ function ArchivePage() {
           okText="确定"
           cancelText="取消"
         >
-          <Button type="link" danger icon={<UnlockOutlined />}>取消归档</Button>
+          <Button type="link" danger icon={<LedgerIcon name="unlock" />}>取消归档</Button>
         </Popconfirm>
       )
     }
@@ -126,7 +126,7 @@ function ArchivePage() {
       <PageHeader help="archive" title="归档管理" subtitle="季度结束后锁定数据为只读，防止事后改数" />
       <Card style={{ marginTop: 16 }}>
         <Space style={{ marginBottom: 16 }}>
-          <Button type="primary" icon={<LockOutlined />} onClick={() => setModalVisible(true)}>
+          <Button type="primary" icon={<LedgerIcon name="lock" />} onClick={() => setModalVisible(true)}>
             新建归档
           </Button>
         </Space>

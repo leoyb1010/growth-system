@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Tag, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
+
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
+import LedgerIcon from '../ui/LedgerIcon';
 
 function AsoCampaignsTab() {
   const { user } = useAuth();
@@ -61,9 +62,9 @@ function AsoCampaignsTab() {
     { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
     { title: '操作', key: 'actions', width: 160, render: (_, r) => canWrite ? (
       <Space size="small">
-        <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} />
+        <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<DeleteOutlined />} />
+          <Button size="small" danger icon={<LedgerIcon name="trash" />} />
         </Popconfirm>
       </Space>
     ) : null },
@@ -73,7 +74,7 @@ function AsoCampaignsTab() {
     <div>
       <Row gutter={8} style={{ marginBottom: 16 }}>
         <Col><Select placeholder="产品(全部)" allowClear value={selProduct} onChange={setSelProduct} style={{ width: 180 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
-        {canWrite && <Col><Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新增计划</Button></Col>}
+        {canWrite && <Col><Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>新增计划</Button></Col>}
       </Row>
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small"
         pagination={{ pageSize: 20 }} />

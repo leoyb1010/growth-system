@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, Switch, Popconfirm, message, Divider, Tag } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
+
 import { cpsApi } from '../../services/cpsService';
 import PercentInput from './PercentInput';
 import MoneyInput from './MoneyInput';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const METRIC_LABELS = {
   new_refund_rate: '新签退款率', renewal_refund_rate: '续费退款率',
@@ -62,7 +63,7 @@ function CpsAdminTab() {
   return (
     <div>
       <h4>渠道管理</h4>
-      <Button type="primary" icon={<PlusOutlined />} size="small" onClick={() => { setEditCh(null); chForm.resetFields(); setChModal(true); }} style={{ marginBottom: 12 }}>新增渠道</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditCh(null); chForm.resetFields(); setChModal(true); }} style={{ marginBottom: 12 }}>新增渠道</Button>
       <Table dataSource={channels} rowKey="id" size="small" pagination={false} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '联系人', dataIndex: 'contact_name', width: 100 },
@@ -72,27 +73,27 @@ function CpsAdminTab() {
         { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<EditOutlined />} onClick={() => { setEditCh(r); chForm.setFieldsValue(r); setChModal(true); }} />
+            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditCh(r); chForm.setFieldsValue(r); setChModal(true); }} />
           </Space>
         ) }
       ]} />
 
       <Divider />
       <h4>产品管理</h4>
-      <Button type="primary" icon={<PlusOutlined />} size="small" onClick={() => { setEditPr(null); prForm.resetFields(); setPrModal(true); }} style={{ marginBottom: 12 }}>新增产品</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditPr(null); prForm.resetFields(); setPrModal(true); }} style={{ marginBottom: 12 }}>新增产品</Button>
       <Table dataSource={products} rowKey="id" size="small" pagination={false} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '类型', dataIndex: 'product_type', width: 80 },
         { title: '单价', dataIndex: 'unit_price', width: 80, render: v => Number(v).toFixed(2) },
         { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
-          <Button size="small" icon={<EditOutlined />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }} />
+          <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }} />
         ) }
       ]} />
 
       <Divider />
       <h4>预警规则</h4>
-      <Button type="primary" icon={<PlusOutlined />} size="small" onClick={() => { setEditRule(null); ruleForm.resetFields(); ruleForm.setFieldsValue({ level: 'warning', operator: '>=', scope_type: 'global', enabled: true }); setRuleModal(true); }} style={{ marginBottom: 12 }}>新增规则</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditRule(null); ruleForm.resetFields(); ruleForm.setFieldsValue({ level: 'warning', operator: '>=', scope_type: 'global', enabled: true }); setRuleModal(true); }} style={{ marginBottom: 12 }}>新增规则</Button>
       <Table dataSource={rules} rowKey="id" size="small" pagination={false} columns={[
         { title: '名称', dataIndex: 'name', width: 140 },
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
@@ -101,8 +102,8 @@ function CpsAdminTab() {
         { title: '启用', dataIndex: 'enabled', width: 60, render: v => v ? '' : '⛔' },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<EditOutlined />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }} />
-            <Popconfirm title="确定删除？" onConfirm={async () => { await cpsApi.deleteAlertRule(r.id); loadAll(); }}><Button size="small" danger icon={<DeleteOutlined />} /></Popconfirm>
+            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }} />
+            <Popconfirm title="确定删除？" onConfirm={async () => { await cpsApi.deleteAlertRule(r.id); loadAll(); }}><Button size="small" danger icon={<LedgerIcon name="trash" />} /></Popconfirm>
           </Space>
         ) }
       ]} />

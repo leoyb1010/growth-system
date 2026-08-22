@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Card, message, Table, Tag, Space, Modal, Typography, Select } from 'antd';
-import { UploadOutlined, DownloadOutlined, InfoCircleOutlined } from '@ant-design/icons';
+
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import StatusButton from '../ui/motion/StatusButton';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const { Text, Paragraph } = Typography;
 
@@ -89,7 +90,7 @@ function AsoDailyImportTab() {
     <div>
       <Card size="small" style={{ marginBottom: 16 }}>
         <Paragraph type="secondary">
-          <InfoCircleOutlined style={{ marginRight: 4 }} />
+          <LedgerIcon name="info" style={{ marginRight: 4 }} />
           支持导入标准 ASO 日报模板。系统会自动匹配产品和关键词，不存在时自动创建。同日同产品同关键词重复导入将更新数据并保留快照。
         </Paragraph>
         <Space wrap>
@@ -99,8 +100,8 @@ function AsoDailyImportTab() {
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
           </div>
-          <StatusButton type="primary" icon={<UploadOutlined />} onClick={handleImport} successText="导入完成" errorText="导入失败">上传 Excel 导入</StatusButton>
-          <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>下载标准模板</Button>
+          <StatusButton type="primary" icon={<LedgerIcon name="upload" />} onClick={handleImport} successText="导入完成" errorText="导入失败">上传 Excel 导入</StatusButton>
+          <Button icon={<LedgerIcon name="download" />} onClick={handleDownloadTemplate}>下载标准模板</Button>
         </Space>
       </Card>
 

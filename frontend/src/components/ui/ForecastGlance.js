@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Skeleton } from 'antd';
-import { RiseOutlined } from '@ant-design/icons';
+
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../hooks/useAuth';
 import Bullet from './Bullet';
+import LedgerIcon from './LedgerIcon';
 
 /**
  * 经营预测速览（设计方案 §4.1-3）
@@ -93,7 +94,7 @@ function ForecastGlance() {
           经营预测速览
           <span className="section-title-sub">中性情景 · 全年目标达成概率与收官预测</span>
         </span>
-        <Button type="link" size="small" icon={<RiseOutlined />} onClick={() => navigate('/forecast')}>
+        <Button type="link" size="small" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')}>
           完整预测 →
         </Button>
       </div>

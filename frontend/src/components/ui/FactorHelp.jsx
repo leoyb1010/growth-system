@@ -1,6 +1,6 @@
 import React from 'react';
 import { Popover } from 'antd';
-import { QuestionCircleOutlined } from '@ant-design/icons';
+import LedgerIcon from './LedgerIcon';
 
 /**
  * 影响因素口径说明
@@ -46,7 +46,7 @@ export default function FactorHelp({ title, formula, idle, effect, range }) {
   return (
     <Popover content={content} title={title} placement="bottomLeft"
       overlayClassName="fh-pop" trigger={['hover', 'click']}>
-      <QuestionCircleOutlined className="fh-icon" tabIndex={0} aria-label={`${title} 口径说明`} />
+      <LedgerIcon name="help" className="fh-icon" tabIndex={0} aria-label={`${title} 口径说明`} />
     </Popover>
   );
 }

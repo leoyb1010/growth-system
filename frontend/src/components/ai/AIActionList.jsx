@@ -1,29 +1,22 @@
 import React from 'react';
 import { Button, Space } from 'antd';
-import {
-  AlertOutlined,
-  CheckCircleOutlined,
-  FileTextOutlined,
-  TeamOutlined,
-  ThunderboltOutlined,
-  BarChartOutlined,
-} from '@ant-design/icons';
+import LedgerIcon from '../ui/LedgerIcon';
 
 const ICON_MAP = {
-  view_risk: <AlertOutlined />,
-  view_closure: <CheckCircleOutlined />,
-  generate_brief: <FileTextOutlined />,
-  view_stale: <ThunderboltOutlined />,
-  view_behind: <BarChartOutlined />,
-  view_owner_load: <TeamOutlined />,
-  view_high_risk: <AlertOutlined />,
-  view_stale_3d: <ThunderboltOutlined />,
-  generate_agenda: <FileTextOutlined />,
-  prepare_meeting: <FileTextOutlined />,
-  fill_gaps: <CheckCircleOutlined />,
-  push_stale: <ThunderboltOutlined />,
-  copy_brief: <FileTextOutlined />,
-  generate_report: <FileTextOutlined />,
+  view_risk: <LedgerIcon name="alert" />,
+  view_closure: <LedgerIcon name="checkCircle" />,
+  generate_brief: <LedgerIcon name="report" />,
+  view_stale: <LedgerIcon name="bolt" />,
+  view_behind: <LedgerIcon name="dashboard" />,
+  view_owner_load: <LedgerIcon name="team" />,
+  view_high_risk: <LedgerIcon name="alert" />,
+  view_stale_3d: <LedgerIcon name="bolt" />,
+  generate_agenda: <LedgerIcon name="report" />,
+  prepare_meeting: <LedgerIcon name="report" />,
+  fill_gaps: <LedgerIcon name="checkCircle" />,
+  push_stale: <LedgerIcon name="bolt" />,
+  copy_brief: <LedgerIcon name="report" />,
+  generate_report: <LedgerIcon name="report" />,
 };
 
 /**

@@ -3,7 +3,7 @@ import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs,
   message, Tag, Empty, Space, Alert, Tooltip,
 } from 'antd';
-import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
+
 import dayjs from 'dayjs';
 import { api } from '../../hooks/useAuth';
 import { notifyFetchError } from '../../utils/constants';
@@ -88,7 +88,7 @@ function SentinelPanel() {
     <div>
       <Space style={{ marginBottom: 16 }}>
         <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false} />
-        <Button icon={<ReloadOutlined />} onClick={() => load(date)} loading={loading}>重新检测</Button>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(date)} loading={loading}>重新检测</Button>
         <span style={{ ...DIM, fontSize: 13 }}>
           与每日 09:00 推送的是同一份结果；基线 {data?.baseline_days || 28} 天
         </span>
@@ -226,7 +226,6 @@ function SentinelPanel() {
   );
 }
 
-
 /** 派生视图：数据源就是现有 CPS 日报，零录入。 */
 function DerivedPanel({ kind, meta }) {
   const [data, setData] = useState(null);
@@ -339,7 +338,7 @@ function DerivedPanel({ kind, meta }) {
           <DatePicker.RangePicker value={range} allowClear={false}
             onChange={(r) => { if (r && r[0] && r[1]) { setRange(r); load(r); } }} />
         )}
-        <Button icon={<ReloadOutlined />} onClick={() => load(range)} loading={loading}>刷新</Button>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(range)} loading={loading}>刷新</Button>
         {data?.note && <span style={{ ...DIM, fontSize: 13 }}>{data.note}</span>}
       </Space>
       {err && (
@@ -588,7 +587,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       title: '操作', width: 100, fixed: 'right',
       render: (_, r) => (
         <Space size={4}>
-          <Button type="text" size="small" icon={<EditOutlined />} onClick={() => {
+          <Button type="text" size="small" icon={<LedgerIcon name="edit" />} onClick={() => {
             setEditing(r);
             const v = { ...r };
             ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => { if (v[k]) v[k] = dayjs(v[k]); });
@@ -597,7 +596,7 @@ function LedgerPanel({ resource, meta, onReload }) {
             // 必须先挂载 Form 再写值，否则首次点编辑会告警 useForm 未连接到任何 Form
             setTimeout(() => form.setFieldsValue(v), 0);
           }} />
-          <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => del(r)} />
+          <Button type="text" size="small" danger icon={<LedgerIcon name="trash" />} onClick={() => del(r)} />
         </Space>
       ),
     });
@@ -607,11 +606,11 @@ function LedgerPanel({ resource, meta, onReload }) {
     <div>
       <Space style={{ marginBottom: 12 }}>
         {canWrite && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true); }}>
+          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true); }}>
             新增{RES[resource]}
           </Button>
         )}
-        <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={load} loading={loading}>刷新</Button>
         {meta && !canSee && <span style={{ ...DIM, fontSize: 13 }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
         {!meta && <span style={{ ...DIM, fontSize: 13 }}>基础信息加载中…</span>}
       </Space>

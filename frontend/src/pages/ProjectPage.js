@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
-import { PlusOutlined, EditOutlined, DeleteOutlined, QuestionCircleOutlined , FormOutlined} from '@ant-design/icons';
+
 import { useSearchParams } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import { fetchAIAnalyze } from '../services/aiService';
@@ -13,12 +13,13 @@ import EmptyState from '../components/EmptyState';
 import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone, notifyFetchError } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
-import { RobotOutlined, BulbOutlined, CompassOutlined } from '@ant-design/icons';
+
 import ProjectKanban from '../components/ui/ProjectKanban';
 import ProjectList from '../components/ui/ProjectList';
 import ProjectFilterBar, { LENSES, matchLens } from '../components/ui/ProjectFilterBar';
 import AllProjectsModal from '../components/ui/AllProjectsModal';
 import TodayUpdateDrawer from '../components/ui/TodayUpdateDrawer';
+import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -397,7 +398,6 @@ function ProjectPage() {
     setTodayUpdateVisible(true);
   };
 
-
   // ===== 卡片视图 — 统一展示本周+下周 =====
   // ===== 表格视图 =====
   return (
@@ -413,9 +413,9 @@ function ProjectPage() {
             <Option value="priority">管理优先级</Option>
             <Option value="time">更新时间</Option>
           </Select>,
-          <Button key="ai_risk" icon={<RobotOutlined />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>AI 风险</Button>,
+          <Button key="ai_risk" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>AI 风险</Button>,
           isDeptManager && (
-            <Button key="add" type="primary" icon={<PlusOutlined />} onClick={() => {
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => {
               setEditingRecord(null);
               form.resetFields();
               // 恢复草稿
@@ -510,24 +510,24 @@ function ProjectPage() {
         width={560}
         extra={detailRecord ? (
           <Space>
-            <Button icon={<RobotOutlined />} loading={aiDiagnosisLoading} onClick={() => handleAiDiagnosis(detailRecord)}>AI 诊断</Button>
+            <Button icon={<LedgerIcon name="agent" />} loading={aiDiagnosisLoading} onClick={() => handleAiDiagnosis(detailRecord)}>AI 诊断</Button>
             <Tooltip title="基于本项目已录入的信息，分析可延展的业务机会">
-              <Button icon={<BulbOutlined />} loading={oppLoading} onClick={() => handleOpportunities(detailRecord)}>延展机会</Button>
+              <Button icon={<LedgerIcon name="bulb" />} loading={oppLoading} onClick={() => handleOpportunities(detailRecord)}>延展机会</Button>
             </Tooltip>
             {compassUrl && canVerifyDirection(detailRecord) && (
               <Tooltip title="用商机罗盘验证这个方向的市场大盘（外部工具，仅适用于方向未定的拓新项目）">
-                <Button icon={<CompassOutlined />} onClick={() => handleCompass(detailRecord)}>方向验证</Button>
+                <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)}>方向验证</Button>
               </Tooltip>
             )}
             {isDeptManager && (
-              <Button icon={<FormOutlined />} onClick={() => { setDrawerVisible(false); openTodayUpdate(detailRecord); }}>今日更新</Button>
+              <Button icon={<LedgerIcon name="form" />} onClick={() => { setDrawerVisible(false); openTodayUpdate(detailRecord); }}>今日更新</Button>
             )}
-            {isDeptManager && <Button type="primary" icon={<EditOutlined />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
+            {isDeptManager && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
             {/* 删除入口原本在卡片/表格行上；列表单行化后那两个视图不再渲染，抽屉成为唯一入口 */}
             {isDeptManager && (
               <Popconfirm title="确定删除该项目？" okText="删除" okType="danger"
                 onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
-                <Button danger icon={<DeleteOutlined />}>删除</Button>
+                <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
               </Popconfirm>
             )}
           </Space>
@@ -861,13 +861,13 @@ function ProjectPage() {
 
                     <div className="pd-ra-add" style={{ display: 'flex', gap: 8 }}>
                       {compassStatus?.ready && (
-                        <Button type="primary" loading={scanLoading} icon={<CompassOutlined />}
+                        <Button type="primary" loading={scanLoading} icon={<LedgerIcon name="compass" />}
                           onClick={startMarketScan}>
                           {scanTask ? '重新扫描' : '开始扫描'}
                         </Button>
                       )}
                       {compassUrl && (
-                        <Button icon={<CompassOutlined />} onClick={() => handleCompass(detailRecord)}>打开罗盘</Button>
+                        <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)}>打开罗盘</Button>
                       )}
                     </div>
                   </div>
@@ -1071,7 +1071,7 @@ function ProjectPage() {
               </Form.Item>
               <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的月度任务「实际完成情况」中">
-                <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
+                <LedgerIcon name="help" style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1080,7 +1080,7 @@ function ProjectPage() {
               </Form.Item>
               <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的季度成果「成果描述」中">
-                <QuestionCircleOutlined style={{ color: 'var(--faint)', cursor: 'help' }} />
+                <LedgerIcon name="help" style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
             </div>
           </div>

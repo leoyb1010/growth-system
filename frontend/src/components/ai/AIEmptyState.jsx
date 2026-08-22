@@ -1,6 +1,6 @@
 import React from 'react';
 import { Empty, Spin, Button, Alert } from 'antd';
-import { RobotOutlined } from '@ant-design/icons';
+import LedgerIcon from '../ui/LedgerIcon';
 
 /**
  * AI 空状态 / Loading / Error
@@ -32,7 +32,7 @@ export default function AIEmptyState({ type = 'empty', onRetry }) {
 
   return (
     <div style={{ padding: '30px 0', textAlign: 'center' }}>
-      <RobotOutlined style={{ fontSize: 40, color: 'var(--faint)' }} />
+      <LedgerIcon name="agent" style={{ fontSize: 40, color: 'var(--faint)' }} />
       <div style={{ marginTop: 12, color: 'var(--dim)', fontSize: 14.5 }}>
         选择一个模式开始分析
       </div>

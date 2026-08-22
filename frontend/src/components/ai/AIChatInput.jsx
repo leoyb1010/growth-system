@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Input, Button, Space, Tag } from 'antd';
-import { SendOutlined } from '@ant-design/icons';
+import LedgerIcon from '../ui/LedgerIcon';
 
 /**
  * AI 聊天输入框
@@ -38,7 +38,7 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
         onChange={e => setInput(e.target.value)}
         onSearch={handleSend}
         placeholder="问我任何关于业务数据的问题..."
-        enterButton={<SendOutlined />}
+        enterButton={<LedgerIcon name="send" />}
         loading={loading}
         size="small"
         style={{ borderRadius: 0 }}
