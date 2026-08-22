@@ -214,10 +214,15 @@ const INTEL_LEAD_DAYS = 14;
  */
 async function detectUpcomingIntel(targetDate) {
   if (!CpsIntelFeed) return [];
-  const until = dateMinus(targetDate, -INTEL_LEAD_DAYS);
+  // 倒计时必须从**真实今天**起算，不是从数据日（targetDate 通常是昨天）。
+  // 按数据日算会整体差一天：今天生效的说成「1 天后」、昨天已生效的还报「今日生效」，
+  // 而这一段的意义恰恰是「还来得及准备几天」——差一天就是差一天的准备时间。
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+    .toISOString().slice(0, 10);
+  const until = dateMinus(today, -INTEL_LEAD_DAYS);
   const rows = await CpsIntelFeed.findAll({
     where: {
-      effective_date: { [Op.between]: [targetDate, until] },
+      effective_date: { [Op.between]: [today, until] },
       impact_level: { [Op.in]: ['high', 'medium'] },
     },
     attributes: ['id', 'intel_type', 'title', 'effective_date', 'impact_level', 'pay_channel_id', 'channel_id'],
@@ -231,7 +236,7 @@ async function detectUpcomingIntel(targetDate) {
     title: r.title,
     type_label: TYPE[r.intel_type] || r.intel_type,
     effective_date: r.effective_date,
-    days_left: daysBetweenStr(targetDate, r.effective_date),
+    days_left: daysBetweenStr(today, r.effective_date),
     impact_level: r.impact_level,
     pay_channel_id: r.pay_channel_id,
     channel_id: r.channel_id,

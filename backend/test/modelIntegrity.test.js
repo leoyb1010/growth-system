@@ -71,3 +71,43 @@ test('服务里用到的 Cps* 模型必须真的从 models 导入（漏 import �
   }
   assert.deepStrictEqual(bad, [], bad.join('\n'));
 });
+
+test('控制器里的 include { model, as } 必须有对应的模型关联（缺了就是接口 400）', () => {
+  // AsoKeyword.belongsTo(AsoProduct, as:'product') 从 v1.15.0 起一直缺失，
+  // 关键词页签的列表接口在生产 400 了一年多没人发现——因为自动清查只走默认页签。
+  //
+  // 守卫必须解析出**宿主模型**再查它的 associations：别名 'product' 在
+  // AsoCampaign 等模型上也存在，只查「任一模型有此别名」的弱版本抓不到这个 bug
+  // （写弱版本时验证过：把关联删掉它照样绿）。
+  const models = require('../src/models');
+  const dirs = ['controllers', 'services'].map((d) => path.join(__dirname, '..', 'src', d));
+  const bad = [];
+  for (const dir of dirs) {
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
+      const src = fs.readFileSync(path.join(dir, f), 'utf8');
+      // 宿主 = 发起查询的模型；把整个调用表达式按括号配平截出来
+      for (const call of src.matchAll(/\b([A-Z]\w+)\.(findAll|findOne|findAndCountAll|findByPk|findAndCount|count)\s*\(/g)) {
+        const host = models[call[1]];
+        if (!host || !host.associations) continue;
+        let depth = 0, i = call.index + call[0].length - 1;
+        for (; i < src.length; i++) {
+          if (src[i] === '(') depth++;
+          else if (src[i] === ')') { depth--; if (depth === 0) break; }
+        }
+        const body = src.slice(call.index, i + 1);
+        for (const inc of body.matchAll(/\{\s*model:\s*(\w+)\s*,\s*as:\s*'(\w+)'/g)) {
+          const [, targetName, as] = inc;
+          if (!models[targetName]) continue;
+          const assoc = host.associations[as];
+          if (assoc && (assoc.target === models[targetName] || assoc.target?.name === targetName)) continue;
+          // 嵌套 include 的别名挂在中间层模型上，不在宿主上——只要 include 链里
+          // 任一出现过的模型有这条关联就放行，否则会满屏假阳性
+          const chain = [...body.matchAll(/model:\s*(\w+)/g)].map((x) => models[x[1]]).filter(Boolean);
+          const nested = chain.some((mm) => mm.associations?.[as]?.target?.name === targetName);
+          if (!nested) bad.push(`${f}: ${call[1]}.${call[2]} 里 include { model: ${targetName}, as: '${as}' } 但 ${call[1]} 没有这条关联`);
+        }
+      }
+    }
+  }
+  assert.deepStrictEqual([...new Set(bad)], [], bad.join('\n'));
+});

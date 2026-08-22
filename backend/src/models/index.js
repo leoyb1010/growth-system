@@ -1023,6 +1023,9 @@ const AsoImportLog = sequelize.define('AsoImportLog', {
 AsoDailyKeywordMetric.belongsTo(AsoProduct, { foreignKey: 'product_id', as: 'product' });
 AsoDailyKeywordMetric.belongsTo(AsoKeyword, { foreignKey: 'keyword_id', as: 'keyword' });
 AsoProduct.hasMany(AsoKeyword, { foreignKey: 'product_id', as: 'keywords' });
+// 反向关联不能省：asoController 里 5 处 include { model: AsoProduct, as: 'product' }，
+// 没有这条时 Sequelize 直接抛「not associated」→ 关键词页签自 v1.15.0 起一直 400。
+AsoKeyword.belongsTo(AsoProduct, { foreignKey: 'product_id', as: 'product' });
 AsoProduct.hasMany(AsoDailyKeywordMetric, { foreignKey: 'product_id', as: 'dailyMetrics' });
 AsoKeyword.hasMany(AsoDailyKeywordMetric, { foreignKey: 'keyword_id', as: 'dailyMetrics' });
 AsoCampaign.belongsTo(AsoProduct, { foreignKey: 'product_id', as: 'product' });
