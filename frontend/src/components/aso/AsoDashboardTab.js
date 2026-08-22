@@ -69,17 +69,17 @@ function KeywordChangeBlock({ changes }) {
     <Card size="small" title="关键词变化" style={{ marginTop: 12 }}>
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--color-error)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--up)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
           <div className="kw-wrap">{newT1.map(word => <span className="kw kw-up" key={word}>{word}</span>)}</div>
           {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--upSoft)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
           <div className="kw-wrap">{newT3.map(word => <span className="kw kw-upSoft" key={word}>{word}</span>)}</div>
           {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--color-success)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--down)', marginBottom: 8 }}>掉出 T3（{lostT3.length}）</div>
           <div className="kw-wrap">{lostT3.map(word => <span className="kw kw-down" key={word}>{word}</span>)}</div>
           {!lostT3.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>

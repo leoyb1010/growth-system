@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const cpsAlertService = require('./cpsAlertService');
 const cpsSentinelService = require('./cpsSentinelService');
 const popoService = require('./popoService');
+const adminAlertService = require('./adminAlertService');
 const { yesterdayString } = require('../utils/businessDate');
 
 // 哨兵简报收件人。2026-08 上线阶段先只推 Leo 一人，误报率验证稳定后再扩大到
@@ -25,6 +26,7 @@ async function runSentinelAndNotify(date) {
     return result;
   } catch (err) {
     console.error('[CPS 哨兵] 执行失败(已忽略，不影响预警检测):', err.message);
+    adminAlertService.notifyAdmin('cps_sentinel_failed', 'CPS 哨兵执行失败', err.message).catch(() => {});
     return null;
   }
 }
@@ -40,6 +42,10 @@ function initCpsCron() {
       await runSentinelAndNotify(date);
     } catch (err) {
       console.error('[CPS Cron] 执行失败:', err.message);
+      // 死人开关:cron 挂了必须有人知道。红线段曾因下游抛错被 catch 静默吞掉数月,
+      // "没有推送"和"没有异常"在收件人眼里长得一模一样 —— 失败本身要成为一条推送。
+      adminAlertService.notifyAdmin('cps_cron_failed', 'CPS 每日检测失败', err.message)
+        .catch(() => {});
     }
   }, { timezone: 'Asia/Shanghai' });
 

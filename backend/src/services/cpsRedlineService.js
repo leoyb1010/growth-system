@@ -15,7 +15,7 @@
  */
 const { Op } = require('sequelize');
 const {
-  CpsComplaint, CpsPayChannel, CpsFlowDaily, CpsDailyMetric, CpsChannel,
+  CpsComplaint, CpsPayChannel, CpsDailyMetric, CpsChannel,
 } = require('../models');
 
 // 观察窗口：红线一般按滚动周期考核，7 日既能压掉单日毛刺，又不至于迟钝
@@ -72,21 +72,20 @@ function slope(points) {
 async function getRedlineStatus(endDate, days = ROLL_DAYS) {
   const from = dateMinus(endDate, Math.max(days, SLOPE_DAYS, 30) - 1);
 
-  const [payChannels, complaints, flows, metrics, channels] = await Promise.all([
+  const [payChannels, complaints, flows, channels] = await Promise.all([
     CpsPayChannel.findAll({ raw: true }),
     CpsComplaint.findAll({
       where: { stat_date: { [Op.between]: [from, endDate] } },
       order: [['stat_date', 'ASC'], ['id', 'ASC']],   // 定序：同日多条官方率取最后录入的那条，结果可复现
       raw: true,
     }),
-    CpsFlowDaily.findAll({
-      where: { stat_date: { [Op.between]: [from, endDate] } },
-      attributes: ['stat_date', 'pay_channel_id', 'order_count'],   // 只用得到这三列
-      raw: true,
-    }),
+    // v1.74 起投流维度并入日报表(迁移 007),通道级分母直接读 pay_channel_id 标注行。
+    // 2026-08-22 事故教训:这里曾引用已退役的 CpsFlowDaily 模型 → require 得 undefined
+    // → 每次调用抛错 → 接口 500、哨兵红线段被 catch 静默吞掉,「触线倒计时」实际停摆。
+    // 引用已删模型这种错必须由启动自检拦住,见 app.js 的模型完整性检查。
     CpsDailyMetric.findAll({
-      where: { stat_date: { [Op.between]: [from, endDate] } },
-      attributes: ['stat_date', 'channel_id', 'new_sign_count', 'renewal_count'],
+      where: { stat_date: { [Op.between]: [from, endDate] }, pay_channel_id: { [Op.ne]: null } },
+      attributes: ['stat_date', 'pay_channel_id', 'effective_count'],
       raw: true,
     }),
     CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }),
@@ -94,10 +93,10 @@ async function getRedlineStatus(endDate, days = ROLL_DAYS) {
   const chName = new Map(channels.map((c) => [c.id, c.name]));
 
   // 分母来源二、三层：按日聚合
-  const flowOrdersByDayChannel = new Map();   // `${date}|${payChannelId}` -> orders
+  const flowOrdersByDayChannel = new Map();   // `${date}|${payChannelId}` -> 有效订单数
   for (const f of flows) {
-    const k = `${f.stat_date}|${f.pay_channel_id ?? ''}`;
-    flowOrdersByDayChannel.set(k, (flowOrdersByDayChannel.get(k) || 0) + num(f.order_count));
+    const k = `${f.stat_date}|${f.pay_channel_id}`;
+    flowOrdersByDayChannel.set(k, (flowOrdersByDayChannel.get(k) || 0) + num(f.effective_count));
   }
   // 注意：这里刻意不再构建「全局订单数」作为兜底分母。
   // 全局数含所有支付通道，拿它当单条通道的分母会把客诉率算低几十倍

@@ -33,8 +33,10 @@ const COLORS = lazyPalette({
 });
 // color 用取值器：COLORS 是惰性调色板，若在模块加载时取值会把浅色主题的色定死。
 const CONF = {
+  // 置信是序数量表不是风险信号:中置信绝不能用风险绿(warning=downSoft)。
+  // 高=达成红(可靠好消息)、中=石墨、低=静默灰,梯度靠明度不靠语义色。
   high:   { label: '高置信',      get color() { return COLORS.success; } },
-  medium: { label: '中置信',      get color() { return COLORS.warning; } },
+  medium: { label: '中置信',      get color() { return COLORS.cyan; } },
   low:    { label: '低·情景参考', get color() { return COLORS.muted; } },
 };
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];

@@ -143,12 +143,14 @@ function KpiPage() {
     if (timeProgress !== undefined && timeProgress !== null) {
       // 基于时间进度判断颜色
       if (rate >= timeProgress + 5) return 'var(--up)';
-      if (rate >= timeProgress - 5) return 'var(--downSoft)';
+      // 接近=浅红(还在够得着的好消息侧),不是浅绿 —— 与 paceTokenName 同口径,
+      // 否则出现「60% 绿字」配「领先 红字」同卡打架(2026-08-22 设计审计)
+      if (rate >= timeProgress - 5) return 'var(--upSoft)';
       return 'var(--down)';
     }
     // 降级：无时间进度时用硬阈值
     if (rate >= 90) return 'var(--up)';
-    if (rate >= 60) return 'var(--downSoft)';
+    if (rate >= 60) return 'var(--upSoft)';
     return 'var(--down)';
   };
 

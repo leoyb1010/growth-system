@@ -237,6 +237,31 @@ async function getMetrics(req, res) {
   }
 }
 
+
+/**
+ * 投流维度四列(迁移 007 加在日报表上):仅内部角色可写。
+ * 渠道账号提交一律剥除 —— 冲量与消耗是我方成本底牌,对渠道不可见更不可写;
+ * pay_channel_id 若放开给渠道自报,红线分母就会被上报方左右。
+ * 之前这四列没有任何写入路径,前端"待补"永远补不上(2026-08-22 能力审计 P0-2)。
+ */
+function pickFlowDims(req, payload) {
+  if (isCpsChannelScope(req)) return {};
+  const out = {};
+  for (const k of ['pay_channel_id', 'traffic_source_id']) {
+    if (payload[k] !== undefined) out[k] = payload[k] === null || payload[k] === '' ? null : Number(payload[k]);
+  }
+  for (const k of ['spend_amount', 'boost_order_count', 'boost_cost']) {
+    if (payload[k] !== undefined) {
+      const v = payload[k];
+      if (v === null || v === '') { out[k] = null; continue; }
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) continue;   // 负数/非法静默丢弃,不阻塞主流程
+      out[k] = n;
+    }
+  }
+  return out;
+}
+
 async function upsertMetric(req, res) {
   const payload = { ...(req.body || {}) };
   // 渠道账号强制改写channel_id，无法伪造
@@ -256,6 +281,7 @@ async function upsertMetric(req, res) {
   const unitPrice = parseUnitPrice(payload.unit_price, product.unit_price);
   if (unitPrice === null) return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
   const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
+  const flowDims = pickFlowDims(req, payload);
 
   // 前端可能直接传入实际订单数/有效签约数等值，优先使用传入值覆盖派生计算
   if (payload.actual_count !== undefined && payload.actual_count !== null) { derived.actual_count = Number(payload.actual_count); }
@@ -284,7 +310,7 @@ async function upsertMetric(req, res) {
           change_reason: 'hard_delete_before_reimport',
         }, { transaction: t });
         await row.destroy({ force: true, transaction: t });
-        row = await CpsDailyMetric.create({ ...where, ...input, ...derived, unit_price: unitPrice, source: payload.source || 'manual', status: payload.status || 'confirmed', uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username, version: 1, remark: payload.remark }, { transaction: t });
+        row = await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: payload.source || 'manual', status: payload.status || 'confirmed', uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username, version: 1, remark: payload.remark }, { transaction: t });
       } else {
         // 正常数据：快照 → 更新
         await CpsDailyMetricSnapshot.create({
@@ -294,10 +320,10 @@ async function upsertMetric(req, res) {
           changed_by: req.user?.id, changed_by_name: req.user?.name || req.user?.username,
           change_reason: payload.change_reason || 'manual_update',
         }, { transaction: t });
-        await row.update({ ...input, ...derived, unit_price: unitPrice, source: payload.source || 'manual', status: payload.status || 'confirmed', uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username, version: row.version + 1, remark: payload.remark }, { transaction: t });
+        await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, source: payload.source || 'manual', status: payload.status || 'confirmed', uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username, version: row.version + 1, remark: payload.remark }, { transaction: t });
       }
     } else {
-      row = await CpsDailyMetric.create({ ...where, ...input, ...derived, unit_price: unitPrice, source: payload.source || 'manual', status: payload.status || 'confirmed', uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username, version: 1, remark: payload.remark }, { transaction: t });
+      row = await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: payload.source || 'manual', status: payload.status || 'confirmed', uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username, version: 1, remark: payload.remark }, { transaction: t });
     }
 
     await t.commit();
@@ -306,6 +332,34 @@ async function upsertMetric(req, res) {
     await t.rollback();
     console.error('CPS upsertMetric error:', err);
     return error(res, err.message || '保存CPS数据失败');
+  }
+}
+
+
+/**
+ * PATCH /cps/metrics/:id/flow-dims —— 只补投流维度四列,绝不触碰业务数字。
+ * 为什么必须独立端点:updateMetric 是整行重算语义(sanitizeInput 缺省即 0),
+ * 拿它做"只补四列"的部分更新,会把该行的签约/续费/金额全部清零 ——
+ * 2026-08-22 验证时实测 effective_count 561 → 0,差点让补录变成数据粉碎机。
+ */
+async function updateFlowDims(req, res) {
+  try {
+    if (isCpsChannelScope(req)) return error(res, '投流维度为内部数据，渠道账号无权补录', 403, 403);
+    const row = await CpsDailyMetric.findByPk(req.params.id);
+    if (!row) return error(res, '记录不存在', 404, 404);
+    const dims = pickFlowDims(req, req.body || {});
+    if (!Object.keys(dims).length) return error(res, '没有可更新的投流维度字段', 400, 400);
+    const before = row.toJSON();
+    await CpsDailyMetricSnapshot.create({
+      metric_id: row.id, snapshot: JSON.stringify(before),
+      version: row.version, change_reason: req.body?.change_reason || 'flow_dims_enrich',
+      operator_id: req.user?.id, operator_name: req.user?.name || req.user?.username,
+    }).catch(() => {});   // 快照失败不阻塞补录(表结构差异时降级)
+    await row.update(dims);
+    return success(res, row, '投流维度已补录');
+  } catch (err) {
+    console.error('补录投流维度失败:', err);
+    return error(res, '补录失败', 1, 500);
   }
 }
 
@@ -322,6 +376,7 @@ async function updateMetric(req, res) {
     const unitPrice = parseUnitPrice(payload.unit_price, row.unit_price);
     if (unitPrice === null) return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
     const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
+    const flowDims = pickFlowDims(req, payload);
 
     await CpsDailyMetricSnapshot.create({
       metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id,
@@ -331,7 +386,7 @@ async function updateMetric(req, res) {
       change_reason: payload.change_reason || 'manual_update',
     });
 
-    await row.update({ ...input, ...derived, unit_price: unitPrice, version: row.version + 1, remark: payload.remark, uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username });
+    await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, version: row.version + 1, remark: payload.remark, uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username });
     return success(res, cpsCalc.attachRates(row.toJSON()));
   } catch (err) {
     console.error('CPS updateMetric error:', err);
@@ -466,4 +521,4 @@ async function checkAlertsNow(req, res) {
   }
 }
 
-module.exports = { getDashboard, getDailyHeat, getForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow };
+module.exports = { getDashboard, getDailyHeat, getForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow, updateFlowDims };

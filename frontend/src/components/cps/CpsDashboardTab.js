@@ -169,7 +169,22 @@ function CpsDashboardTab({ channelId }) {
     if (!trend.length) return null;
     const dates = trend.map(item => granularity === 'day' ? String(item.date).slice(5) : item.date);
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+      // tooltip 必须与轴同量纲:数据是元、轴标签 /10000 显示万,默认 tooltip 会吐出
+      // 「实际收入(万元) 256,821.63」这种数量级错位(2026-08-22 设计审计 Top5)。
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'cross', label: { show: false } },
+        formatter: (params) => {
+          const lines = [params[0]?.axisValueLabel || ''];
+          for (const it of params) {
+            const v = it.seriesName.includes('万元')
+              ? `${(Number(it.value || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`
+              : `${Number(it.value || 0).toLocaleString('zh-CN')} 笔`;
+            lines.push(`${it.marker}${it.seriesName.replace(/（.*?）/, '')}  ${v}`);
+          }
+          return lines.join('<br/>');
+        },
+      },
       // 图例颜色必须跟折线一致，否则 ECharts 会给图例套默认调色板（蓝/绿/黄/红）
       legend: { bottom: 0, data: ['实际收入（万元）', '新签（笔）', '续费（笔）', '退款（笔·不含售后）'], textStyle: { color: 'var(--dim)' } },
       color: [COLORS.primary, COLORS.primary, COLORS.soft, COLORS.error],

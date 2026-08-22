@@ -210,6 +210,32 @@ function DerivedPanel({ kind, meta }) {
   const [err, setErr] = useState(null);
   const seq = useRef(0);
   const [range, setRange] = useState([dayjs().subtract(29, 'day'), dayjs()]);
+  // 投流维度补录:这四列(支付通道/消耗/冲量单/冲量成本)以前"待补"却没有任何写入口 ——
+  // 能力审计 P0-2。走既有 PUT /cps/metrics/:id,后端只对内部角色放行这四个字段。
+  const [enrichRow, setEnrichRow] = useState(null);
+  const [enrichSaving, setEnrichSaving] = useState(false);
+  const [enrichForm] = Form.useForm();
+  const canEnrich = !!meta?.can_see_sensitive;
+
+  const saveEnrich = async (values) => {
+    if (enrichSaving || !enrichRow) return;
+    setEnrichSaving(true);
+    try {
+      // 专用 PATCH:只碰四列。绝不能走 PUT /cps/metrics/:id —— 那是整行重算语义,
+      // 缺省字段会被当 0 重写,补录会把该行业务数字清零。
+      await api.patch(`/cps/metrics/${enrichRow.id}/flow-dims`, {
+        pay_channel_id: values.pay_channel_id ?? null,
+        spend_amount: values.spend_amount ?? null,
+        boost_order_count: values.boost_order_count ?? null,
+        boost_cost: values.boost_cost ?? null,
+      });
+      message.success('已补录');
+      setEnrichRow(null); enrichForm.resetFields();
+      load(range);
+    } catch (e) {
+      message.error('补录失败: ' + (e.response?.data?.message || e.message));
+    } finally { setEnrichSaving(false); }
+  };
 
   const load = async (r) => {
     const my = ++seq.current;
@@ -241,6 +267,20 @@ function DerivedPanel({ kind, meta }) {
       { title: '投放消耗', dataIndex: 'spend_amount', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : money(v)) },
       { title: '冲量单', dataIndex: 'boost_order_count', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : int(v)) },
       { title: '冲量成本', dataIndex: 'boost_cost', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : money(v)) },
+      ...(canEnrich ? [{
+        title: '', width: 70, fixed: 'right',
+        render: (_, r) => (
+          <Button type="link" size="small" onClick={() => {
+            setEnrichRow(r);
+            enrichForm.setFieldsValue({
+              pay_channel_id: r.pay_channel_id ?? undefined,
+              spend_amount: r.spend_amount ?? undefined,
+              boost_order_count: r.boost_order_count ?? undefined,
+              boost_cost: r.boost_cost ?? undefined,
+            });
+          }}>{r.enriched ? '改' : '补录'}</Button>
+        ),
+      }] : []),
     ],
     scorecard: [
       { title: '渠道', dataIndex: 'channel' },
@@ -294,6 +334,26 @@ function DerivedPanel({ kind, meta }) {
         loading={loading} size="small" scroll={{ x: 'max-content' }}
         pagination={kind === 'flow-daily' ? { pageSize: 20, showSizeChanger: false } : false}
         locale={{ emptyText: <Empty description={err ? `${err}（不是没有数据）` : '窗口内没有数据'} /> }} />
+      {kind === 'flow-daily' && (
+        <Modal title={enrichRow ? `补录投流维度 · ${enrichRow.stat_date} · ${enrichRow.channel_name} · ${enrichRow.product_name}` : ''}
+          open={!!enrichRow} onCancel={() => setEnrichRow(null)} onOk={() => enrichForm.submit()}
+          confirmLoading={enrichSaving} maskClosable={!enrichSaving} width={480} destroyOnHidden>
+          <Form form={enrichForm} layout="vertical" onFinish={saveEnrich} preserve={false}>
+            <Form.Item name="pay_channel_id" label="支付通道" extra="红线按通道考核;不填该行不进通道级分母">
+              <Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} />
+            </Form.Item>
+            <Form.Item name="spend_amount" label="投放消耗（元）" extra="渠道垫付;用于回本估算,拿不到留空">
+              <InputNumber style={{ width: '100%' }} min={0} />
+            </Form.Item>
+            <Form.Item name="boost_order_count" label="冲量单数" extra="与自然单严格分列">
+              <InputNumber style={{ width: '100%' }} min={0} />
+            </Form.Item>
+            <Form.Item name="boost_cost" label="冲量成本（元）" extra="从我方留成里直接扣的利润减项">
+              <InputNumber style={{ width: '100%' }} min={0} />
+            </Form.Item>
+          </Form>
+        </Modal>
+      )}
     </div>
   );
 }

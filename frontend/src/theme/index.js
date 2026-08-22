@@ -17,6 +17,9 @@ function buildTheme(T, { dark = false } = {}) {
   return {
     token: {
       colorPrimary: T.accent,
+      // primary 按钮文字色。antd 默认恒白;深色主题的 accent 是浅灰,
+      // 白字对比只剩 ~1.5:1(2026-08-22 设计审计 Top1)。必须跟随 accent-fg。
+      colorTextLightSolid: T['accent-fg'],
       colorLink: T.ink, colorLinkHover: T.accent, colorLinkActive: T.accent,
       colorSuccess: T.up,      // 达成 = 红（与全站语义一致）
       colorError: T.down,      // 风险/落后 = 绿
