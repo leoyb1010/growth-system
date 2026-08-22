@@ -426,3 +426,42 @@ test('交互态（hover/focus/选中）不得用 --up：红只留给数据', () 
   }
   assert.deepStrictEqual(bad, [], '这些交互态用了达成红，应改 --accent:\n' + bad.join('\n'));
 });
+
+// ── 品牌一期护栏(2026-08-22 品牌 95 分方案 · 一期)────────────────
+test('品牌标必须是图形标,不许退回字母简写', () => {
+  const s = fs.readFileSync(path.join(SRC, 'components/ui/BrandMark.jsx'), 'utf8');
+  assert.ok(/<svg/.test(s) && /d="M3 17h4l3-6 3 9 4-14"/.test(s),
+    '品牌标「脉冲上行」= 心跳走成上行线 + 收盘印;字母简写不是品牌');
+  assert.ok(!/>L</.test(s), '不得回退到字母 L');
+});
+
+test('侧栏导航图标必须全部走 LedgerIcon(同屏不许两种线宽)', () => {
+  const s = fs.readFileSync(path.join(SRC, 'components/ui/navConfig.js'), 'utf8');
+  const antd = (s.match(/<\w+Outlined\s*\/>/g) || []).length;
+  const ledger = (s.match(/<LedgerIcon name="/g) || []).length;
+  assert.strictEqual(antd, 0, `navConfig 仍有 ${antd} 个 antd 图标,与 Ledger 的 1.5px 方端点线宽打架`);
+  assert.ok(ledger >= 17, `Ledger 图标应覆盖全部导航项,当前 ${ledger}`);
+});
+
+test('Ledger 图标几何规范:1.5 线宽 + 方端点 + 尖角', () => {
+  const s = fs.readFileSync(path.join(SRC, 'components/ui/LedgerIcon.jsx'), 'utf8');
+  assert.ok(/strokeWidth="1\.5"/.test(s), 'stroke 必须恒定 1.5');
+  assert.ok(/strokeLinecap="square"/.test(s) && /strokeLinejoin="miter"/.test(s),
+    '方形端点 + 尖角折线是这套图标的性格,呼应数据面 0 圆角');
+  assert.ok(/viewBox="0 0 24 24"/.test(s), '统一 24 网格');
+});
+
+test('顶栏 HUD 玻璃三要素齐全且有兜底', () => {
+  const css = fs.readFileSync(path.join(SRC, 'styles/shell.css'), 'utf8');
+  const i = css.indexOf('.topbar {');
+  const block = css.slice(i, i + 900);
+  assert.ok(/backdrop-filter: blur\(var\(--glass-blur\)\) saturate\(180%\)/.test(block),
+    '缺 saturate 的玻璃只是磨砂塑料');
+  assert.ok(/inset 0 1px 0 var\(--glass-hi\)/.test(block), '缺内侧高光边就没有「厚度」');
+  assert.ok(/@supports not \(\(backdrop-filter/.test(css), '玻璃是增强不是依赖,必须有实底兜底');
+});
+
+test('浮层圆角为 10px(v3 上调,承托玻璃厚度)', () => {
+  const s = fs.readFileSync(path.join(SRC, 'index.css'), 'utf8');
+  assert.ok(/--r-float:\s*10px/.test(s), '浮层圆角应为 10px');
+});

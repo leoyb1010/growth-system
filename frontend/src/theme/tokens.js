@@ -36,7 +36,10 @@ export const LIGHT = {
   surface1: '#F8F9FA',
   'shadow-raise': '0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06)',
   'shadow-float': '0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14)',
-  'glass-bg': 'rgba(255,255,255,.86)',
+  // 玻璃三要素之一:底色。.86 太实、看不出穿透;顶栏 HUD 用 .62 才有"浮"的感觉,
+  // 可读性靠 saturate(180%) 把底下内容的色彩顶上来补偿,不是靠加不透明度。
+  'glass-bg': 'rgba(255,255,255,.62)',
+  'glass-hi': 'rgba(255,255,255,.75)',   // 内侧高光边:玻璃上缘折射,「厚度」的来源
   // 语义色 5 档（图形取 300–900，标签底取 100，文字取 700）
   accent: '#2A2E35', 'accent-hover': '#3A4048', 'accent-fg': '#FFFFFF', 'tint-overlay': 'rgba(255,255,255,.86)',
   'up-900': '#7A1A10', 'up-700': '#B32619', 'up-500': '#D2695A', 'up-300': '#E8A79D', 'up-100': '#F6E1DD',
@@ -65,7 +68,8 @@ export const DARK = {
   // 深底上的阴影要更黑更近，否则看不出抬升
   'shadow-raise': '0 1px 2px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.35)',
   'shadow-float': '0 2px 6px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5)',
-  'glass-bg': 'rgba(20,22,26,.86)',
+  'glass-bg': 'rgba(20,22,26,.58)',
+  'glass-hi': 'rgba(255,255,255,.08)',   // 深色下高光要克制,否则像一道白边
   // 暗色：同一色相，明度台阶翻转（100 最深做标签底，900 最亮做强调）
   // 深底上的交互色：浅灰按钮 + 墨字，与浅色主题的"墨按钮白字"互为镜像
   accent: '#D5D9DE', 'accent-hover': '#E6E9ED', 'accent-fg': '#15171A', 'tint-overlay': 'rgba(20,22,26,.78)',
