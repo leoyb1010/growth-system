@@ -370,7 +370,10 @@ test('HeroBand 必须过滤空指标（部门用户没有利润指标时不能�
 test('403 是权限不是故障：取数失败提示必须区分（notifyFetchError）', () => {
   const util = read('utils/constants.js');
   assert.ok(/export function notifyFetchError/.test(util), 'utils 需要 notifyFetchError');
-  assert.ok(/err\?\.code === 403/.test(util), '判 err.code（axios 拦截器 reject 的是响应体本身）');
+  // 判的是响应体上的 code（axios 拦截器 reject 的是响应体本身），不是 err.response.status。
+  // 只锁"403 必须单独成一支"，不锁具体写法 —— 现实现同时兼容 err.code 与 err.status。
+  assert.ok(/err\?\.code/.test(util), '要读 err.code');
+  assert.ok(/=== 403/.test(util), '403 必须单独成一支，不能混进泛化文案');
   // 主控台必须有独立的 forbidden 分支，而不是笼统报"加载失败"
   const dash = read('pages/DashboardPage.js');
   assert.ok(/setForbidden\(true\)/.test(dash), '主控台需要 forbidden 分支');
@@ -539,4 +542,38 @@ test('图形色不许直接当文字色用（对比度不够）', () => {
     });
   }
   assert.deepStrictEqual(bad, [], `改用 --faint / --upSoftText / --downSoftText：\n${bad.join('\n')}`);
+});
+
+test('notifyFetchError 的错误变量必须来自最近的 catch（否则运行时 ReferenceError）', () => {
+  // 批量把 message.error('保存失败') 换成 notifyFetchError(e, ...) 时踩到的：
+  // 有的 catch 写的是 (err)、有的是无绑定的 `catch {`，变量对不上就是一枚
+  // 只有走到失败分支才会引爆的 ReferenceError —— 而失败分支恰恰最少被测到。
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    // 跳过定义处（function notifyFetchError(err, ...)），只查调用点
+    for (const m of src.matchAll(/(?<!function\s)notifyFetchError\((\w+)\s*,/g)) {
+      const head = src.slice(0, m.index);
+      const catches = [...head.matchAll(/catch\s*\(\s*(\w+)\s*\)|\.catch\(\s*\(?\s*(\w+)\s*\)?\s*=>/g)];
+      const last = catches[catches.length - 1];
+      const bound = last && (last[1] || last[2]);
+      if (!bound) { bad.push(`${rel(f)}: notifyFetchError(${m[1]}) 不在任何 catch 里`); continue; }
+      if (bound !== m[1]) bad.push(`${rel(f)}: catch(${bound}) 却用了 ${m[1]}`);
+    }
+  }
+  assert.deepStrictEqual(bad, [], bad.join('\n'));
+});
+
+test('notifyFetchError 必须真的能弹出提示（曾经取的全局从未被赋值）', () => {
+  const src = fs.readFileSync(
+    path.join(__dirname, '../../frontend/src/utils/constants.js'), 'utf8');
+  const code = src.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
+  assert.ok(!/window\.__antdMessage/.test(code),
+    'window.__antdMessage 从未被任何代码赋值，取它等于永远拿不到 message 实例，所有调用点都在静默失败');
+  assert.ok(/import \{[^}]*message[^}]*\} from 'antd'/.test(src), '应直接使用 antd 的 message 实例');
+  // 失败原因要分类，不能一律回退成一句泛化文案
+  for (const kw of ['403', '401', 'timeout', 'Network Error', '>= 500']) {
+    assert.ok(src.includes(kw), `notifyFetchError 缺少 ${kw} 的分支`);
+  }
 });

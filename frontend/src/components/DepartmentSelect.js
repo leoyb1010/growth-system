@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Select, message } from 'antd';
 import { api } from '../hooks/useAuth';
+import { notifyFetchError } from '../utils/constants';
 
 const { Option } = Select;
 
@@ -24,7 +25,7 @@ function DepartmentSelect(props) {
         setDepartments(res.data || []);
       }
     } catch (err) {
-      message.error('加载部门列表失败');
+      notifyFetchError(err, '加载部门列表失败');
     } finally {
       setLoading(false);
     }

@@ -209,7 +209,7 @@ function WeeklyReportPage() {
         setHistoryModalVisible(true);
       }
     } catch (err) {
-      message.error('获取周报详情失败');
+      notifyFetchError(err, '获取周报详情失败');
     }
   };
 
@@ -274,7 +274,7 @@ function WeeklyReportPage() {
         message.error(res.message || '保存失败');
       }
     } catch (err) {
-      message.error('保存失败，请稍后重试');
+      notifyFetchError(err, '保存失败');
     } finally {
       setSavingSections(false);
     }
@@ -362,7 +362,7 @@ function WeeklyReportPage() {
         message.error(res.message || '保存失败');
       }
     } catch (e) {
-      message.error('保存失败，请稍后重试');
+      notifyFetchError(e, '保存失败');
     } finally {
       setSaving(false);
     }
@@ -383,7 +383,7 @@ function WeeklyReportPage() {
         message.error(res.message || '保存失败');
       }
     } catch (err) {
-      message.error('保存失败，请稍后重试');
+      notifyFetchError(err, '保存失败');
     } finally {
       setSaving(false);
     }
@@ -1358,7 +1358,7 @@ td.text-cell { white-space: pre-wrap; }
   };
 
   const renderReportContent = (content, compact = false) => {
-    if (!content) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无周报数据" />;
+    if (!content) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报还没有内容。可能是生成时该周没有任何项目更新——换一周看看，或点「重新生成」。" />;
     const data = editing && !compact ? editData : content;
     if (!data || typeof data !== 'object') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="周报数据格式异常" />;
     const project_progress = data.project_progress || [];

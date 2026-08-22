@@ -285,9 +285,9 @@ function AgentAdminPage() {
         </Space>
         <Tabs
           items={[
-            { key: 'requests', label: '输入日志', children: requests.length ? <Table rowKey="id" size="small" loading={loading} columns={requestColumns} dataSource={requests} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无输入日志" /> },
-            { key: 'drafts', label: '写入记录 / 回退', children: drafts.length ? <Table rowKey="id" size="small" columns={draftColumns} dataSource={drafts} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无写入记录" /> },
-            { key: 'identities', label: 'Agent 绑定', children: identities.length ? <Table rowKey="id" size="small" columns={identityColumns} dataSource={identities} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无绑定" /> },
+            { key: 'requests', label: '输入日志', children: requests.length ? <Table rowKey="id" size="small" loading={loading} columns={requestColumns} dataSource={requests} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 调用过接口。绑定完成后，Agent 的每次请求都会记在这里，包括被拒绝的。" /> },
+            { key: 'drafts', label: '写入记录 / 回退', children: drafts.length ? <Table rowKey="id" size="small" columns={draftColumns} dataSource={drafts} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 写入过数据。Agent 每次调用 /api/agent/inbound 成功后，这里会留一条可回退的记录。" /> },
+            { key: 'identities', label: 'Agent 绑定', children: identities.length ? <Table rowKey="id" size="small" columns={identityColumns} dataSource={identities} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 绑定到你的账号。点上方「生成绑定码」，把码交给 HermesAgent / OpenClaw 即可完成绑定。" /> },
           ]}
         />
       </Card>

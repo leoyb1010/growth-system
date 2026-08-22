@@ -5,6 +5,7 @@ import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 function AsoCampaignsTab() {
   const { user } = useAuth();
@@ -44,7 +45,7 @@ function AsoCampaignsTab() {
       const res = editingRecord ? await asoApi.updateCampaign(editingRecord.id, vals) : await asoApi.createCampaign(vals);
       if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const handleDelete = async (id) => { await asoApi.deleteCampaign(id); message.success('已删除'); fetchData(); };

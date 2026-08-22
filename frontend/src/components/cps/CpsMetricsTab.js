@@ -9,6 +9,7 @@ import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const { user } = useAuth();
@@ -132,14 +133,14 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
       const res = editingRecord ? await cpsApi.updateMetric(editingRecord.id, payload) : await cpsApi.upsertMetric(payload);
       if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const handleDelete = async (id) => { await cpsApi.deleteMetric(id); message.success('已删除'); fetchData(); };
 
   const viewSnapshots = async (id) => {
     try { const res = await cpsApi.getSnapshots(id); if (res.code === 0) setSnapshots(res.data || []); setSnapshotVisible(true); }
-    catch { message.error('获取快照失败'); }
+    catch { notifyFetchError(e, '获取快照失败'); }
   };
 
   const [importChannelId, setImportChannelId] = useState(null);
@@ -216,14 +217,14 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         } else {
           fetchData();
         }
-      } catch { message.error('导入失败'); }
+      } catch { notifyFetchError(e, '导入失败'); }
     };
     input.click();
   };
 
   const handleExport = async () => {
     try { const res = await cpsApi.exportMetrics(filters); const url = window.URL.createObjectURL(new Blob([res])); const a = document.createElement('a'); a.href = url; a.download = `cps_metrics_${dayjs().format('YYYYMMDD')}.xlsx`; a.click(); }
-    catch { message.error('导出失败'); }
+    catch { notifyFetchError(e, '导出失败'); }
   };
 
   return (

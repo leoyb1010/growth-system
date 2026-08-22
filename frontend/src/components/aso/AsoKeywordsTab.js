@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 function AsoKeywordsTab() {
   const { user } = useAuth();
@@ -90,19 +91,19 @@ function AsoKeywordsTab() {
       const res = editingRecord ? await asoApi.updateDailyMetric(editingRecord.id, payload) : await asoApi.upsertDailyMetric(payload);
       if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const handleDelete = async (id) => { await asoApi.deleteDailyMetric(id); message.success('已删除'); fetchData(); };
 
   const viewSnapshots = async (id) => {
     try { const res = await asoApi.getSnapshots(id); if (res.code === 0) setSnapshots(res.data || []); setSnapshotVisible(true); }
-    catch { message.error('获取快照失败'); }
+    catch { notifyFetchError(e, '获取快照失败'); }
   };
 
   const handleExport = async () => {
     try { const res = await asoApi.exportDailyMetrics(filters); const url = window.URL.createObjectURL(new Blob([res])); const a = document.createElement('a'); a.href = url; a.download = `aso_metrics_${dayjs().format('YYYYMMDD')}.csv`; a.click(); }
-    catch { message.error('导出失败'); }
+    catch { notifyFetchError(e, '导出失败'); }
   };
 
   return (

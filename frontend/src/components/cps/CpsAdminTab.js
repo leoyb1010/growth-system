@@ -5,6 +5,7 @@ import { cpsApi } from '../../services/cpsService';
 import PercentInput from './PercentInput';
 import MoneyInput from './MoneyInput';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 const METRIC_LABELS = {
   new_refund_rate: '新签退款率', renewal_refund_rate: '续费退款率',
@@ -46,18 +47,18 @@ function CpsAdminTab() {
   const saveChannel = async () => {
     try { const vals = await chForm.validateFields(); const res = editCh ? await cpsApi.updateChannel(editCh.id, vals) : await cpsApi.createChannel(vals);
       if (res.code === 0) { setChModal(false); loadAll(); message.success(editCh ? '已更新' : '渠道已创建'); }
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const saveProduct = async () => {
     try { const vals = await prForm.validateFields(); const res = editPr ? await cpsApi.updateProduct(editPr.id, vals) : await cpsApi.createProduct(vals);
       if (res.code === 0) { setPrModal(false); loadAll(); }
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const saveRule = async () => {
     try { const vals = await ruleForm.validateFields(); const code = vals.name ? String(vals.name).trim().toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'') : 'rule'; const res = await cpsApi.upsertAlertRule({ ...vals, code: code || 'rule_'+Date.now().toString(36), id: editRule?.id }); if (res.code === 0) { setRuleModal(false); loadAll(); } }
-    catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   return (

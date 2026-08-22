@@ -15,6 +15,7 @@ import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
 import RankBuckets from '../ui/RankBuckets';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
 
@@ -199,7 +200,7 @@ function AsoDashboardTab() {
         message.error(res.message || 'ASO AI 洞察失败');
       }
     } catch (err) {
-      message.error('ASO AI 洞察失败');
+      notifyFetchError(err, 'ASO AI 洞察失败');
     } finally {
       setAiLoading(false);
     }

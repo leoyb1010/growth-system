@@ -104,7 +104,7 @@ function UserPage() {
       form.resetFields();
       fetchUsers();
     } catch (err) {
-      message.error('操作失败');
+      notifyFetchError(err, '操作失败');
     }
   };
 
@@ -114,7 +114,7 @@ function UserPage() {
       message.success('用户删除成功');
       fetchUsers();
     } catch (err) {
-      message.error('删除失败');
+      notifyFetchError(err, '删除失败');
     }
   };
 
@@ -126,7 +126,7 @@ function UserPage() {
       setResetPwdUser(null);
       resetPwdForm.resetFields();
     } catch (err) {
-      message.error('密码重置失败');
+      notifyFetchError(err, '密码重置失败');
     }
   };
 
@@ -137,7 +137,7 @@ function UserPage() {
       message.success(user.status === 'disabled' ? '用户已启用' : '用户已禁用');
       fetchUsers();
     } catch (err) {
-      message.error('操作失败');
+      notifyFetchError(err, '操作失败');
     }
   };
 

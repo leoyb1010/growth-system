@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Input, Button, Space, message, Collapse, Tag } from 'antd';
 import PanelModal from './ui/PanelModal';
 import { api } from '../hooks/useAuth';
+import { notifyFetchError } from '../utils/constants';
 
 const { TextArea } = Input;
 
@@ -135,7 +136,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
         message.error(res.message || '保存失败');
       }
     } catch (e) {
-      message.error('保存失败，请稍后重试');
+      notifyFetchError(e, '保存失败');
     } finally {
       setSaving(false);
     }

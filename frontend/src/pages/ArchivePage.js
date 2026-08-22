@@ -75,7 +75,7 @@ function ArchivePage() {
         fetchArchives();
       }
     } catch (err) {
-      message.error('取消归档失败');
+      notifyFetchError(err, '取消归档失败');
     }
   };
 

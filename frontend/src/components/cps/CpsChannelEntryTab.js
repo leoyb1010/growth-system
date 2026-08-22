@@ -8,6 +8,7 @@ import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 const { Title } = Typography;
 
@@ -51,7 +52,7 @@ function CpsChannelEntryTab() {
         message.error(res.message || '提交失败');
       }
     } catch (e) {
-      if (!e?.errorFields) message.error('提交失败');
+      if (!e?.errorFields) notifyFetchError(e, '提交失败');
     } finally {
       setSaving(false);
     }
@@ -77,7 +78,7 @@ function CpsChannelEntryTab() {
         message.error(res.message || '导入失败');
       }
     } catch (e) {
-      message.error('导入请求失败');
+      notifyFetchError(e, '导入请求失败');
     } finally {
       setImporting(false);
     }

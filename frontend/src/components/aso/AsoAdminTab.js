@@ -3,6 +3,7 @@ import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, Popconfi
 
 import { asoApi, asoBus } from '../../services/asoService';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 const KEYWORD_TYPES = [
   { value: 'brand', label: '品牌词' },
@@ -53,20 +54,20 @@ function AsoAdminTab() {
   const saveProduct = async () => {
     try { const vals = await prodForm.validateFields(); const res = editProd ? await asoApi.updateProduct(editProd.id, vals) : await asoApi.createProduct(vals);
       if (res.code === 0) { setProdModal(false); loadAll(); message.success(editProd ? '已更新' : '产品已创建'); }
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const saveKeyword = async () => {
     try { const vals = await kwForm.validateFields(); const res = editKw ? await asoApi.updateKeyword(editKw.id, vals) : await asoApi.createKeyword(vals);
       if (res.code === 0) { setKwModal(false); loadAll(); message.success(editKw ? '已更新' : '关键词已创建'); }
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const deactivateKeyword = async (id) => {
     try {
       await asoApi.updateKeyword(id, { status: 'inactive' });
       message.success('已停用'); loadAll();
-    } catch { message.error('操作失败'); }
+    } catch { notifyFetchError(e, '操作失败'); }
   };
 
   const handleImportKeywords = () => {
@@ -87,7 +88,7 @@ function AsoAdminTab() {
           message.error(res.message || '导入失败');
         }
       } catch {
-        message.error('导入出错');
+        notifyFetchError(e, '导入出错');
       }
     };
     input.click();

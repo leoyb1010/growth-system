@@ -1,3 +1,4 @@
+import { message } from 'antd';
 /**
  * 系统级统一常量
  * 所有模块共享的状态色、优先级、排序规则
@@ -112,15 +113,30 @@ export const TABLE_LABELS = {
 export const tableLabelOf = (t) => TABLE_LABELS[t] || t;
 
 /**
- * 取数失败的统一提示：403 是「没有权限」不是「系统故障」。
- * axios 拦截器 reject 的是响应体本身，所以判 err.code 而不是 err.response.status。
- * 用法：catch (err) { notifyFetchError(err, '获取数据失败'); }
+ * 取数/提交失败的统一提示。
+ * ---------------------------------------------------------------------------
+ * 两件事：
+ *   ① 说清是哪一类失败。「保存失败」四个字，用户分不出是自己填错了、网断了、
+ *      还是服务挂了 —— 三种情况的下一步动作完全不同。
+ *   ② 提示必须真的弹出来。原实现取 window.__antdMessage，而这个全局**从未被赋值**，
+ *      于是 m 恒为 undefined、if (m?.error) 恒不成立 —— 所有调用点都以为自己提示过了，
+ *      实际上一条都没弹。现在直接用 antd 的 message（已在根部接管为带主题上下文的实例）。
+ *
+ * axios 拦截器 reject 的是响应体本身，所以判 err.code 而不是 err.response.status；
+ * 网络层失败则拿不到 code，落在 err.message / err.name 上。
  */
 export function notifyFetchError(err, fallback = '获取数据失败', messageApi) {
-  const m = messageApi || (typeof window !== 'undefined' && window.__antdMessage);
-  const text = (err?.code === 403 || err?.status === 403)
-    ? (err?.message || '你的账号没有这部分数据的权限')
-    : fallback;
+  const m = messageApi || message;
+  const code = err?.code ?? err?.status;
+  const raw = String(err?.message || '');
+  let text;
+  if (code === 403) text = err?.message || '你的账号没有这部分数据的权限';
+  else if (code === 401) text = '登录状态已过期，请重新登录';
+  else if (err?.name === 'AbortError' || /timeout/i.test(raw)) text = `${fallback}：请求超时，可能是网络慢或数据量大，请重试`;
+  else if (/Network Error|Failed to fetch|ERR_NETWORK/i.test(raw)) text = `${fallback}：连不上服务器，请检查网络后重试`;
+  else if (Number(code) >= 500) text = `${fallback}：服务端出错（${code}），请重试；反复出现请找管理员看日志`;
+  else if (raw && !/^\[object/.test(raw)) text = `${fallback}：${raw}`;
+  else text = fallback;
   if (m?.error) m.error(text);
   return text;
 }

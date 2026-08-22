@@ -271,8 +271,8 @@ function ForecastPage() {
     try {
       const res = await api.post('/dashboard/forecast', { factors: buildFactors() });
       if (res.code === 0) setData(res.data);
-    } catch {
-      message.error(notifyFetchError(err, '获取经营预测失败'));
+    } catch (err) {
+      notifyFetchError(err, '获取经营预测失败');   // 它自己会弹，外面再包一层就是两条
     } finally {
       setLoading(false);
       firstLoad.current = false;
@@ -380,7 +380,7 @@ function ForecastPage() {
       </Card>
 
       <Spin spinning={loading}>
-        {!data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" /> : (
+        {!data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="预测需要本季已录入的指标实际值作为基数。请先在「指标与目标」录入本季数据。" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 13, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag>锚点 {data.as_of}</Tag>

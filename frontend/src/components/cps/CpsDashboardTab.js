@@ -14,6 +14,7 @@ import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -143,7 +144,7 @@ function CpsDashboardTab({ channelId }) {
         message.error(res.message || 'CPS AI 分析失败');
       }
     } catch (err) {
-      message.error('CPS AI 分析失败');
+      notifyFetchError(err, 'CPS AI 分析失败');
     } finally {
       setAiLoading(false);
     }

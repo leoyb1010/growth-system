@@ -4,6 +4,7 @@ import PanelModal from './ui/PanelModal';
 
 import { reportAssetApi, fileToUploadPayload } from '../services/reportAssetService';
 import LedgerIcon from './ui/LedgerIcon';
+import { notifyFetchError } from '../utils/constants';
 
 /**
  * 周报配图抽屉
@@ -75,7 +76,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
       await reportAssetApi.update(reportId, asset.id, { caption });
       setAssets((prev) => prev.map((a) => (a.id === asset.id ? { ...a, caption } : a)));
     } catch (e) {
-      message.error('保存图注失败');
+      notifyFetchError(e, '保存图注失败');
     }
   };
 
@@ -85,7 +86,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
       setAssets((prev) => prev.map((a) => (a.id === asset.id ? { ...a, include_in_export: checked } : a)));
       onChanged && onChanged();
     } catch (e) {
-      message.error('更新失败');
+      notifyFetchError(e, '更新失败');
     }
   };
 
@@ -96,7 +97,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
       onChanged && onChanged();
       message.success('已删除');
     } catch (e) {
-      message.error('删除失败');
+      notifyFetchError(e, '删除失败');
     }
   };
 

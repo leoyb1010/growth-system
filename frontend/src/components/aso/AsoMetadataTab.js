@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 function AsoMetadataTab() {
   const { user } = useAuth();
@@ -50,7 +51,7 @@ function AsoMetadataTab() {
       const res = await asoApi.upsertBaselineMetric(payload);
       if (res.code === 0) { message.success('数据已更新'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
-    } catch (e) { if (!e?.errorFields) message.error('保存失败'); }
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
   const handleImport = () => {
@@ -71,7 +72,7 @@ function AsoMetadataTab() {
         } else {
           message.error(res.message || '导入失败');
         }
-      } catch { message.error('导入出错'); }
+      } catch { notifyFetchError(e, '导入出错'); }
     };
     input.click();
   };

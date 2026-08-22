@@ -5,6 +5,7 @@ import PanelModal from './ui/PanelModal';
 
 import { api } from '../hooks/useAuth';
 import LedgerIcon from './ui/LedgerIcon';
+import { notifyFetchError } from '../utils/constants';
 
 const TYPE_LABEL = {
   // 类型是分类不是好坏：一律默认灰标签（不给 color），黑块退役
@@ -52,7 +53,7 @@ function PreferenceModal({ open, onClose }) {
         });
         setEffectiveEmail(res.data.effective_email || '');
       }
-    }).catch(() => message.error('获取通知偏好失败')).finally(() => setLoading(false));
+    }).catch((err) => notifyFetchError(err, '获取通知偏好失败')).finally(() => setLoading(false));
   }, [open, form]);
 
   const handleSave = async (values) => {
@@ -161,7 +162,7 @@ function NotificationCenter({ attention = [] }) {
       await api.post('/notifications/read-all');
       setItems((prev) => prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
       setUnread(0);
-    } catch { message.error('操作失败'); }
+    } catch (err) { notifyFetchError(err, '操作失败'); }
   };
 
   return (

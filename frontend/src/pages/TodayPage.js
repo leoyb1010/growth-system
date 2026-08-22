@@ -10,6 +10,7 @@ import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor, projectBarTone } from '../utils/constants';
 import { STATUS_COLORS } from '../utils/constants';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import { notifyFetchError } from '../utils/constants';
 
 function TodayPage() {
   const { isAdmin, user } = useAuth();
@@ -37,7 +38,7 @@ function TodayPage() {
       if (staleRes.code === 0) setStaleProjects(staleRes.data);
       if (projectsRes.code === 0) setProjects(projectsRes.data);
     } catch (err) {
-      message.error('加载今日数据失败');
+      notifyFetchError(err, '加载今日数据失败');
     } finally {
       setLoading(false);
     }

@@ -366,7 +366,7 @@ function ProjectPage() {
         message.error(res.message || 'AI 诊断失败');
       }
     } catch (err) {
-      message.error('AI 诊断失败');
+      notifyFetchError(err, 'AI 诊断失败');
     } finally {
       setAiDiagnosisLoading(false);
     }

@@ -302,7 +302,7 @@ function KpiPage() {
         });
 
         const items = Object.values(grouped);
-        if (items.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无年度指标数据" />;
+        if (items.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这一年还没有录入任何指标。指标按「部门 + 季度」录入，可在上方切换季度后点「新增指标」。" />;
 
         return (
           <Row gutter={[16, 16]}>

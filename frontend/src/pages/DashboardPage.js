@@ -117,7 +117,7 @@ function DashboardPage() {
       // axios 拦截器 reject 的是响应体本身：403 读 err.code，不是 err.response.status。
       // 403 = 没有这个页面的权限（渠道账号就是这样），不是故障，别弹「获取失败」吓人。
       if (err?.code === 403 || err?.status === 403) setForbidden(true);
-      else message.error('获取仪表盘数据失败');
+      else notifyFetchError(err, '获取仪表盘数据失败');
     } finally {
       setLoading(false);
     }
@@ -534,7 +534,7 @@ function DashboardPage() {
               {(() => {
                 const myProjects = (data.recent_projects || []).filter(p => p.owner_name === user?.name);
                 if (myProjects.length === 0) {
-                  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无负责的项目" />;
+                  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="你名下还没有项目。项目在「重点工作」页新增，负责人选到你即可。" />;
                 }
                 return myProjects.map(p => (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--upWash)' : 'var(--sunk)', borderRadius: 0 }}>
@@ -564,7 +564,7 @@ function DashboardPage() {
                 const staleItems = staleProjects.filter(p => p.owner_name === user?.name);
                 staleItems.forEach(p => todos.push({ text: `${p.name} ${p.days_since_update} 天未更新`, type: 'stale' }));
                 if (todos.length === 0) {
-                  return <Empty description="暂无待办 " image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+                  return <Empty description="今天没有待办。有到期、有风险、或超 3 天未更新的项目会自动出现在这里。" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
                 }
                 return todos.map((t, idx) => (
                   <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'risk' ? 'var(--upWash)' : t.type === 'due' ? 'var(--downWash)' : 'var(--sunk)', borderRadius: 0, fontSize: 14.5 }}>

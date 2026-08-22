@@ -3,6 +3,7 @@ import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Swi
 
 import { api } from '../hooks/useAuth';
 import LedgerIcon from './ui/LedgerIcon';
+import { notifyFetchError } from '../utils/constants';
 
 const LEVEL_TAG = { warning: { color: 'var(--downSoft)', label: '预警' }, critical: { color: 'var(--down)', label: '告急' }, info: { color: 'var(--graphite)', label: '提示' } };
 const METRIC_OPTIONS = [
@@ -32,7 +33,7 @@ function RulesModal({ open, onClose, onChecked }) {
     try {
       const res = await api.get('/forecast/alert-rules');
       if (res.code === 0) setRules(res.data || []);
-    } catch { message.error('获取规则失败'); }
+    } catch (err) { notifyFetchError(err, '获取规则失败'); }
     setLoading(false);
   }, []);
 

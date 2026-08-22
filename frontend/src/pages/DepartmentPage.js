@@ -46,7 +46,7 @@ function DepartmentPage() {
       form.resetFields();
       fetchData();
     } catch (err) {
-      message.error('操作失败');
+      notifyFetchError(err, '操作失败');
     }
   };
 
@@ -62,7 +62,7 @@ function DepartmentPage() {
       message.success('删除成功');
       fetchData();
     } catch (err) {
-      message.error('删除失败');
+      notifyFetchError(err, '删除失败');
     }
   };
 

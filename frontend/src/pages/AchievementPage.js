@@ -114,7 +114,7 @@ function AchievementPage() {
       await api.delete(`/archives/${id}`);
       message.success('归档删除成功');
       fetchArchives();
-    } catch (err) { message.error('删除失败'); }
+    } catch (err) { notifyFetchError(err, '删除失败'); }
   };
 
   const openArchiveModal = () => {
@@ -132,7 +132,7 @@ function AchievementPage() {
   const renderCardView = () => (
     <Row gutter={[16, 16]}>
       {data.length === 0 && (
-        <Col span={24}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无成果数据" /></Col>
+        <Col span={24}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本季还没有录入季度成果。成果是季度复盘与周报的素材来源，建议每完成一项就补一条。" /></Col>
       )}
       {data.map(item => (
         <Col xs={24} sm={12} lg={8} key={item.id}>
