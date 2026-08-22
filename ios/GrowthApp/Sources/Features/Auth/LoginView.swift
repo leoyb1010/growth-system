@@ -15,12 +15,9 @@ struct LoginView: View {
             VStack(spacing: 24) {
                 Spacer()
                 VStack(spacing: 12) {
-                    Image("AILogo")
-                        .resizable().scaledToFill()
-                        .frame(width: 96, height: 96)
-                        .clipShape(Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.5), lineWidth: 2))
-                        .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+                    // 品牌标而不是圆形头像：圆形不在圆角契约里（4/6/10/0），
+                    // 那圈白描边加投影也是换品牌之前留下的，与整套视觉不是一回事。
+                    BrandMark(size: 88)
                     Text("增长系统").font(.largeTitle).bold().foregroundStyle(.white)
                     Text("团队业务工作台").font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 }

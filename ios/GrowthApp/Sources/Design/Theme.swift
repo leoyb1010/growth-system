@@ -47,7 +47,7 @@ enum Theme {
     // MARK: 圆角（控件 4 / 卡片 6 / 浮层 8 / 数据面 0）
     static let radiusControl: CGFloat = 4
     static let radius: CGFloat = 6
-    static let radiusFloat: CGFloat = 8
+    static let radiusFloat: CGFloat = 10   // v3 上调，承托玻璃浮层的厚度感（与 web --r-float 一致）
     static let radiusData: CGFloat = 0
     /// 兼容旧调用点
     static let radiusSmall: CGFloat = 4

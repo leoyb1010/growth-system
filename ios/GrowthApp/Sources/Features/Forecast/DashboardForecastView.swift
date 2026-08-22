@@ -73,7 +73,10 @@ struct DashboardForecastView: View {
                 LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 14) {
                     ForEach(Array(heroes(f).enumerated()), id: \.element.0.id) { idx, pair in
                         AchieveHero(name: pair.0.name ?? "—", unit: pair.0.unit,
-                                    fullYear: pair.1, currentQuarter: pair.0.achievement?.current_quarter)
+                                    fullYear: pair.1, currentQuarter: pair.0.achievement?.current_quarter,
+                                    // full_year 那个 horizon 才是全年收官预测；按 key 找，不按下标——
+                                    // 下标 [3] 依赖后端永远返回四个 horizon，这个假设不该写进客户端。
+                                    yearHorizon: (pair.0.horizons ?? []).first { $0.key == "full_year" })
                             .staggerIn(idx)
                     }
                 }

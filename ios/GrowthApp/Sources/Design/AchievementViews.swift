@@ -3,7 +3,9 @@ import Charts
 
 // ============================================================================
 // 目标达成概率的展示件（v1.31.0）。与 web `ForecastGlance.js` / ForecastPage Hero 同口径。
-// 色阶阈值与 web probColor() 完全一致：>=70 绿 / >=40 黄 / 其余红——两端看到的颜色必须是同一个意思。
+// 色阶阈值与 web probColor() 完全一致：>=70 达成红 / >=40 浅红(接近) / 其余风险绿。
+// 注意这里是「东方行情台」语义：红=达成/增长、绿=风险/落后，与西方涨绿跌红相反。
+// Theme.success/warning/danger 只是沿用了旧命名，实际映射见 Theme.swift 第 71-73 行。
 // ============================================================================
 
 enum Achieve {
@@ -32,6 +34,8 @@ struct AchieveHero: View {
     let unit: String?
     let fullYear: DashAchieveBand
     let currentQuarter: DashAchieveBand?
+    /// 全年 horizon（p25/p50/p75）。有它才画收敛带，没有就退回概率条。
+    var yearHorizon: DashHorizon? = nil
 
     var body: some View {
         let pct = fullYear.prob_pct
@@ -51,8 +55,17 @@ struct AchieveHero: View {
                         Text("本季 \(Fmt.pct(cq.prob_pct))").font(.caption2).foregroundStyle(Theme.textTertiary)
                     }
                 }
-                // 概率条：scaleX 铺开，不插值 frame 宽度。
-                ProbBar(pct: pct, tint: tint)
+                // 收敛带优先：它能同时说清可信度与"目标在区间哪一侧"，
+                // 概率条只能说"预测是目标的百分之多少"。没有分位数据时才退回概率条。
+                if let h = yearHorizon {
+                    SettleBandView(lo: h.p25, p50: h.p50, hi: h.p75, target: fullYear.target,
+                                   labelP50: "预测 \(Achieve.amount(h.p50, unit))",
+                                   labelTarget: "目标")
+                    Text("中段区间 \(Achieve.amount(h.p25, unit))–\(Achieve.amount(h.p75, unit))")
+                        .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                } else {
+                    ProbBar(pct: pct, tint: tint)
+                }
                 HStack(spacing: 4) {
                     Text("目标 \(Achieve.amount(fullYear.target, unit))").font(.caption2).foregroundStyle(Theme.textSecondary)
                     if let (text, color) = Achieve.gapText(fullYear.gap, unit) {
@@ -133,6 +146,89 @@ struct ProbBar: View {
         .frame(height: height)
         .onAppear {
             if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.05)) { filled = true } }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 预测收敛带（与 web SettleBand 同口径同读法）
+
+/// 一条数值轴上同时画出预测区间、预测收官位与全年目标位。
+/// 区间收得越窄代表预测越可信；目标落在区间下方＝稳超，落在区间里＝悬，
+/// 落在区间上方＝差得远。这比一条"预测/目标"比值填充条能说的多得多——
+/// 后者读不出可信度，也读不出目标究竟在区间的哪一侧。
+///
+/// 这是**数值轴**，时间进度是百分比，不能画在这条轨上（web 端犯过这个错并已修正）。
+struct SettleBandView: View {
+    let lo: Double?
+    let p50: Double
+    let hi: Double?
+    let target: Double
+    var labelP50: String? = nil
+    var labelTarget: String? = nil
+    var height: CGFloat = 40
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    /// 轨的取值域：两端各留 8% 余量，避免目标或区间上界贴边看不见
+    private var domain: (Double, Double) {
+        let vs = [lo, hi, p50, target].compactMap { $0 }.filter { $0.isFinite }
+        guard let mn = vs.min(), let mx = vs.max() else { return (0, 1) }
+        let pad = (mx - mn) * 0.08
+        return (mn - (pad > 0 ? pad : 1), mx + (pad > 0 ? pad : 1))
+    }
+
+    private func frac(_ v: Double?) -> Double? {
+        guard let v, v.isFinite else { return nil }
+        let (a, b) = domain
+        guard b > a else { return nil }
+        return max(0, min(1, (v - a) / (b - a)))
+    }
+
+    var body: some View {
+        let fLo = frac(lo), fHi = frac(hi), fMid = frac(p50), fTg = frac(target)
+        return GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .topLeading) {
+                // 轴
+                Rectangle().fill(Theme.border)
+                    .frame(width: w, height: 1)
+                    .offset(y: 15)
+                // 区间：未落定时铺满整轨，落定后收敛到 p25–p75
+                if let fLo, let fHi, fHi > fLo {
+                    let x = settled ? fLo * w : 0.02 * w
+                    let bw = settled ? max(2, (fHi - fLo) * w) : 0.96 * w
+                    Rectangle().fill(Theme.upWash)
+                        .frame(width: bw, height: 10)
+                        .offset(x: x, y: 10)
+                }
+                // 目标位
+                if let fTg {
+                    Rectangle().fill(Theme.textPrimary)
+                        .frame(width: 1.5, height: 18)
+                        .offset(x: fTg * w, y: 6)
+                    if let labelTarget {
+                        Text(labelTarget).font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                            .fixedSize().offset(x: max(0, min(w - 60, fTg * w - 20)), y: 0)
+                    }
+                }
+                // 预测收官位
+                if let fMid {
+                    Rectangle().fill(Theme.up)
+                        .frame(width: 2, height: 18)
+                        .offset(x: fMid * w, y: 6)
+                    if let labelP50 {
+                        Text(labelP50).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                            .fixedSize().offset(x: max(0, min(w - 80, fMid * w - 30)), y: 26)
+                    }
+                }
+            }
+        }
+        .frame(height: height)
+        .onAppear {
+            if reduceMotion { settled = true }
+            else { withAnimation(Motion.settle.delay(0.06)) { settled = true } }
         }
         .accessibilityHidden(true)
     }

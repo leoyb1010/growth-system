@@ -79,13 +79,9 @@ struct FloatingAIOverlay: View {
         Button { vm.open = true } label: {
             ZStack(alignment: .topTrailing) {
                 ZStack {
-                    // 悬浮按钮：品牌 mark 圆形裁切。去掉蓝色发光描边与 primary 发光阴影(去 AI 感)，
-                    // 仅保留一层克制的中性投影用于悬浮立体感。
-                    Image("AILogo")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 60, height: 60)
-                        .clipShape(Circle())
+                    // 悬浮按钮用品牌标本体。原来是 AILogo 圆形裁切，那张图是换品牌
+                    // 之前的资源；圆形也不在圆角契约里（4/6/10/0）。
+                    BrandMark(size: 56)
                         .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
                 }
                 // 已移除红色数字徽标（按用户要求，悬浮按钮不显示任何提醒数字）
