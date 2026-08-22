@@ -126,6 +126,40 @@ const REGISTRY = {
   intel: { model: CpsIntelFeed, table: 'cps_intel_feed', order: [['happened_at', 'DESC'], ['id', 'DESC']] },
 };
 
+/**
+ * 数值字段校验:min=0 只在前端 UI 生效,直连 API 可以塞负数(2026-08-22 对抗审计 H1)。
+ * 负的 complaint_count 会压低 7 日滚动客诉率 → 红线判定失真 → 该买对冲单时不买。
+ * 服务端必须自己把门。
+ */
+const FIELD_RULES = {
+  complaints: {
+    complaint_count: { int: true, min: 0 },
+    base_order_count: { int: true, min: 0 },
+    handled_count: { int: true, min: 0 },
+    official_rate_bp: { min: 0 },
+  },
+  'pay-channels': {
+    complaint_redline_bp: { min: 0 },
+    fee_rate: { min: 0, max: 1 },
+    our_share_rate: { min: 0, max: 1 },
+  },
+};
+
+function validateFields(resourceKey, payload) {
+  const rules = FIELD_RULES[resourceKey];
+  if (!rules) return null;
+  for (const [field, r] of Object.entries(rules)) {
+    const v = payload[field];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return `${field} 必须是数字`;
+    if (r.int && !Number.isInteger(n)) return `${field} 必须是整数`;
+    if (r.min !== undefined && n < r.min) return `${field} 不能小于 ${r.min}`;
+    if (r.max !== undefined && n > r.max) return `${field} 不能大于 ${r.max}`;
+  }
+  return null;
+}
+
 function resolve(req, res) {
   // 用 hasOwnProperty 而非直接取值：REGISTRY 是对象字面量，会继承 Object.prototype，
   // 直接取 REGISTRY['constructor'] 拿到的是函数，绕过下面的 !spec 判空 → 后续崩成 500。
@@ -168,6 +202,8 @@ async function create(req, res) {
     const spec = resolve(req, res); if (!spec) return;
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
     const payload = stripProtected(req.body);
+    const vErr = validateFields(req.params.resource, payload);
+    if (vErr) return error(res, vErr, 400, 400);
     const op = operatorOf(req);
     if (spec.model === CpsIntelFeed) { payload.author_id = op.id; payload.author_name = op.name; }
     if (spec.model === CpsComplaint) { payload.recorder_id = op.id; payload.recorder_name = op.name; }
@@ -197,6 +233,8 @@ async function update(req, res) {
     if (!row) return error(res, '记录不存在', 404, 404);
     const before = row.toJSON();
     // update 同样要剥保护字段：create 剥了而 update 没剥，等于留了后门
+    const upErr = validateFields(req.params.resource, req.body || {});
+    if (upErr) return error(res, upErr, 400, 400);
     await row.update(stripProtected(req.body));
     await logAudit(spec.table, row.id, 'update', operatorOf(req), before, row.toJSON());
     return success(res, maskOne(row, spec.table, canSeeSensitive(req)), '已更新');

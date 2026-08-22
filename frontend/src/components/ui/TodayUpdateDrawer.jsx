@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Input, Slider, message } from 'antd';
 import PanelModal from './PanelModal';
 import { api } from '../../hooks/useAuth';
@@ -25,6 +25,10 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
   const [syncAchievement, setSyncAchievement] = useState(false);
   const [fileRisk, setFileRisk] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 真正的锁必须是 ref:state 要等下一次渲染才更新,慢网下"等不及再点"会拿到同一个
+  // 闭包(saving 都是 false)双双放行 —— 实测双击发两次请求并弹出互相矛盾的提示
+  // (2026-08-22 对抗审计 M4)。state 只驱动按钮 loading 态。
+  const savingRef = useRef(false);
   const [conflict, setConflict] = useState(false);
 
   useEffect(() => {
@@ -54,7 +58,8 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
   const dirty = progress !== origProgress || status !== origStatus || note.trim() || risk.trim();
 
   const save = async () => {
-    if (!item || !dirty) return;
+    if (!item || !dirty || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setConflict(false);
     try {
@@ -102,6 +107,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
       }
     } finally {
       setSaving(false);
+      savingRef.current = false;
     }
   };
 

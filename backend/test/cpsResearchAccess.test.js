@@ -71,3 +71,11 @@ test('红线不得再用全局订单数当单通道分母', () => {
     '全局订单含所有通道，拿它当单通道分母会把客诉率算低几十倍 → 误判「安全」');
   assert.ok(/MIN_COVERAGE/.test(s), '覆盖率不足时必须判 unknown 而不是 safe');
 });
+
+test('客诉数等数值字段服务端必须拒绝负数(前端 min=0 挡不住直连 API)', () => {
+  const s = read('controllers/cpsResearchController.js');
+  assert.ok(/FIELD_RULES/.test(s) && /complaint_count: \{ int: true, min: 0 \}/.test(s),
+    '负 complaint_count 会压低滚动客诉率、让红线判定失真(2026-08-22 对抗审计 H1)');
+  assert.ok(/const vErr = validateFields\(req\.params\.resource, payload\)/.test(s), 'create 未接校验');
+  assert.ok(/const upErr = validateFields\(req\.params\.resource, req\.body/.test(s), 'update 未接校验');
+});

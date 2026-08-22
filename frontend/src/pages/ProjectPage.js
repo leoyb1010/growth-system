@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 import { PlusOutlined, EditOutlined, DeleteOutlined, QuestionCircleOutlined , FormOutlined} from '@ant-design/icons';
@@ -31,6 +31,24 @@ function ProjectPage() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
+  // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
+  // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
+  const [entryParams, setEntryParams] = useSearchParams();
+  const entryHandled = useRef(false);
+  useEffect(() => {
+    if (entryHandled.current) return;
+    if (entryParams.get('entry') !== 'new') return;
+    entryHandled.current = true;
+    setEditingRecord(null);
+    setModalVisible(true);
+    // 必须先挂载弹窗内的 Form 再重置,否则触发 useForm 未连接告警
+    setTimeout(() => { try { form.resetFields(); } catch (e) { /* 忽略 */ } }, 0);
+    // 用掉即从地址栏摘除,避免刷新/返回时又弹一次
+    const next = new URLSearchParams(entryParams);
+    next.delete('entry');
+    setEntryParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryParams]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
   // 延展机会：手动触发，不自动跑、不进周报（业务方要求保持克制）
