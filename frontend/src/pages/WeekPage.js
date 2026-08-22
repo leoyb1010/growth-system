@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Tag, Progress, Tooltip, Spin, Empty, Input, message, Checkbox, Collapse } from 'antd';
+import { Card, Row, Col, Button, Tag, Progress, Tooltip, Empty, Input, message, Checkbox, Collapse } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 import { EditOutlined, QuestionCircleOutlined, RobotOutlined, ReloadOutlined } from '@ant-design/icons';
 import { api, useAuth } from '../hooks/useAuth';
@@ -12,6 +12,7 @@ import DecisionCard from '../components/ui/DecisionCard';
 import WeekCalendar from '../components/ui/WeekCalendar';
 import ChangeTimeline from '../components/ui/ChangeTimeline';
 import WeekRhythm from '../components/ui/WeekRhythm';
+import PageSkeleton from '../components/ui/PageSkeleton';
 
 const TABLE_LABEL = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' };
 // 变更流的动作是中性事件，只有删除带风险语义
@@ -186,7 +187,7 @@ function WeekPage() {
     <Row gutter={[12, 12]}>{list.map(p => <Col xs={24} sm={12} lg={8} key={p.id}>{renderProjectCard(p)}</Col>)}</Row>
   );
 
-  if (loading) return <div style={{ textAlign: 'center', padding: 80 }}><Spin size="large" /></div>;
+  if (loading) return <PageSkeleton variant="list" />;
 
   return (
     <div className="app-page">

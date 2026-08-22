@@ -25,6 +25,7 @@ const { attachRates } = require('./cpsCalcService');
 const notificationService = require('./notificationService');
 const { getQuarterTimeProgress } = require('../utils/timeProgress');
 const { isDeptInGmvTotal } = require('../utils/gmvComposition');
+const cpsSentinelService = require('./cpsSentinelService');
 
 const EXCLUDED_ROLES = ['supervisor']; // 督导不推送（前端弹窗同口径豁免）
 const DIV = '━━━━━━━━━━━━━━';
@@ -171,6 +172,12 @@ async function buildRunContext() {
     include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
     order: [['created_at', 'DESC']],
   }).catch(() => []);
+
+  // 异动哨兵：09:00 已单独推过一次给管理员，这里并进 09:40 的日报是为了
+  // 让「今天该看什么」只有一个入口 —— 两条推送各说一半是最容易被忽略的形态。
+  // 整个 ctx 只跑一次：按人跑的话，二十个人就是二十遍 90 天全表扫描。
+  ctx.sentinel = await cpsSentinelService.runSentinel(moment().subtract(1, 'day').format('YYYY-MM-DD'))
+    .catch((e) => { console.error('[工作日报] 哨兵失败(不影响其余板块):', e.message); return null; });
 
   // CPS 昨日流水 + 近7日日均（含渠道/产品维度,渠道账号收窄与新签质量分析用）
   const yd = moment().subtract(1, 'day').format('YYYY-MM-DD');
@@ -538,6 +545,59 @@ async function forecastAlertsBlock(u, ctx) {
   return { icon: '📈', heading: `预测告警(今日 ${uniq.length} 项，原始 ${rows.length} 条已去重)`, lines, signals, focus: uniq.length };
 }
 
+/**
+ * 异动哨兵摘要 —— 只给管理员（用户明确要求「先推我一人，验证后再说」）。
+ * 简报正文由哨兵自己折叠去重，这里只取最狠的三条 + 一句总量交代，
+ * 详情让人点进研究台 —— 日报是索引，不是全文。
+ */
+function sentinelBlock(u, ctx) {
+  if (!isAdminRole(u)) return null;
+  const r = ctx.sentinel;
+  if (!r) return null;
+  if (r.no_data) {
+    return {
+      icon: '🛰',
+      heading: '连包投流哨兵',
+      lines: [`⚠️ ${r.date} 全渠道零回传，无数据可检测（最后有数据：${r.last_data_date || '无'}）`],
+      signals: [{ sev: 1, text: 'CPS 零回传' }],
+      focus: 1,
+    };
+  }
+  const bad = (r.anomalies || []).filter((a) => a.is_bad);
+  const folded = cpsSentinelService._internal.foldAnomalies(bad);
+  const blankNames = (r.blank_fields || []).map((b) => b.metric_label);
+  if (!folded.length && !(r.stale_channels || []).length && !blankNames.length
+    && !(r.upcoming_intel || []).length) return null;
+
+  const fm = cpsSentinelService._internal.fmtMetric;
+  const lines = folded.slice(0, 3).map((a) => {
+    if (a.kind === 'concentration') {
+      return `📊 ${a.scope} 渠道份额 ${a.value}%（常态 ${a.baseline}%，${a.shift_pp > 0 ? '+' : ''}${a.shift_pp}pp）`;
+    }
+    const arrow = a.direction === 'up' ? '↑' : '↓';
+    const days = a.kind === 'persistent' ? `已 ${a.persist_days} 天 · ` : '';
+    return `🔴 ${a.scope}｜${a.metric_label} ${arrow}${Math.abs(a.pct_change)}%（${days}最新 ${fm(a.metric, a.value)}，常态 ${fm(a.metric, a.baseline)}）`;
+  });
+  if (folded.length > 3) lines.push(`…另有 ${folded.length - 3} 条，详见「连包投流 · 投流研究 · 异动哨兵」`);
+  for (const st of (r.stale_channels || []).slice(0, 2)) {
+    lines.push(`⚠️ 数据断供：${st.channel}（最后回传 ${st.last_date || '从未'}${st.days != null ? `，已 ${st.days} 天` : ''}）`);
+  }
+  if (blankNames.length) lines.push(`⚠️ 字段空白：${blankNames.join('、')}（依赖它的分析都算不出来）`);
+  // 生效倒计时排在异动之后：异动是「已经发生」，倒计时是「还来得及准备」
+  for (const it of (r.upcoming_intel || []).slice(0, 3)) {
+    const when = it.days_left <= 0 ? '今日生效' : `${it.days_left} 天后生效`;
+    lines.push(`⏳ [${it.type_label}${it.impact_level === 'high' ? '·高影响' : ''}] ${it.title} —— ${when}`);
+  }
+
+  return {
+    icon: '🛰',
+    heading: `连包投流哨兵（${r.date}）`,
+    lines,
+    signals: folded.length ? [{ sev: 1, text: `投流 ${folded.length} 项异动` }] : [],
+    focus: folded.length,
+  };
+}
+
 async function buildDailyReport(u, ctx) {
   const blocks = [];
   // 专属业务置顶
@@ -570,6 +630,7 @@ async function buildDailyReport(u, ctx) {
 
   // 当日预测告警（唯一外发出口；实时告警只落站内）
   const fa = await forecastAlertsBlock(u, ctx); if (fa) blocks.push(fa);
+  const sb = sentinelBlock(u, ctx); if (sb) blocks.push(sb);
 
   // 周一：附带经营预测周报的核心三条（周报本身不再单独 POPO 广播，避免与日报叠加成两条）
   if (isAdminRole(u) && new Date().getDay() === 1) {
@@ -719,7 +780,7 @@ module.exports = {
   EXCLUDED_ROLES,
   _internal: {
     projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct,
-    asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock,
+    asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock, sentinelBlock,
     buildRunContext, buildDailyReport, forecastAlertsBlock,
   },
 };

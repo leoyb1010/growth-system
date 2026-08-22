@@ -7,6 +7,8 @@ import { PlusOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant
 import dayjs from 'dayjs';
 import { api } from '../../hooks/useAuth';
 import { notifyFetchError } from '../../utils/constants';
+import ShareRing from '../ui/ShareRing';
+import LedgerIcon from '../ui/LedgerIcon';
 
 /**
  * 连包投流研究台
@@ -152,6 +154,27 @@ function SentinelPanel() {
             : '该字段没有数据来源，依赖它的分析无法开展。'} />
       )}
 
+      {/* 生效倒计时：这个业务里唯一能提前知道的硬时间点，必须排在异动列表之前 —— */}
+      {/* 异动是「已经发生」，倒计时是「还来得及准备」，后者更急。 */}
+      {!!(data?.upcoming_intel || []).length && (
+        <div style={{ ...CARD, borderLeft: '3px solid var(--accent)', marginBottom: 16 }}>
+          <div className="section-title" style={{ marginBottom: 8 }}>
+            <LedgerIcon name="intel" style={{ marginRight: 6 }} />生效倒计时
+          </div>
+          {data.upcoming_intel.map((it) => (
+            <div key={it.id} style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '4px 0' }}>
+              <Tag color={it.impact_level === 'high' ? 'var(--down)' : undefined}>{it.type_label}</Tag>
+              <b style={{ flex: 1, minWidth: 0 }}>{it.title}</b>
+              <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700,
+                color: it.days_left <= 3 ? 'var(--down)' : 'var(--text-1)' }}>
+                {it.days_left <= 0 ? '今日生效' : `${it.days_left} 天`}
+              </span>
+              <span style={DIM}>{it.effective_date}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {!!(data?.stale_channels || []).length && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }}
           message="数据断供"
@@ -175,9 +198,10 @@ function SentinelPanel() {
           {list.map((a, i) => (
             <div key={i} style={CARD}>
               <Space wrap>
-                {a.kind === 'persistent'
-                  ? <Tag>持续偏离 {a.persist_days} 天</Tag>
-                  : <Tag>{a.scope}</Tag>}
+                {/* scope 必须一直显示：持续偏离会同时报「整体」与逐个渠道，
+                    只标「持续偏离 N 天」的话，四条同名告警在页面上完全分不出是谁。 */}
+                <Tag>{a.scope}</Tag>
+                {a.kind === 'persistent' && <Tag>持续偏离 {a.persist_days} 天</Tag>}
                 <b>{a.metric_label}</b>
                 <span style={{ color: a.is_bad ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>
                   {a.direction === 'up' ? '↑' : '↓'}{Math.abs(a.pct_change)}%
@@ -613,6 +637,77 @@ function LedgerPanel({ resource, meta, onReload }) {
   );
 }
 
+const wan = (v) => (v == null ? '—' : `${(Number(v) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 万`);
+
+/**
+ * 研究台速览 —— 三七留成环 + 三个事实
+ * 只在有权看成本数据时出现（渠道与无权账号连请求都不发，403 也不当错误弹）。
+ * 口径措辞必须与后端 basis 对齐：现在是按默认比例推算，不是结算确认的数字。
+ */
+function ShareBrief({ canSee }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    if (!canSee) return;
+    let alive = true;
+    api.get('/cps/research-view/economics')
+      .then((res) => { if (!alive) return; if (res.code === 0) setD(res.data); else setErr(res.message); })
+      .catch((e) => { if (alive) setErr(e?.message || '加载失败'); });
+    return () => { alive = false; };
+  }, [canSee]);
+
+  if (!canSee) return null;
+  if (err) return <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="留成速览没加载出来" description={`${err}。下方台账不受影响。`} />;
+  if (!d) return null;
+  if (!d.has_data) {
+    return <Alert type="info" showIcon style={{ marginBottom: 16 }} message="近 90 天没有日报数据，留成速览无法计算" />;
+  }
+
+  const noBoost = d.coverage.boost_cost === 0;
+  return (
+    <div className="res-brief">
+      <ShareRing
+        ourPct={d.default_share * 100}
+        erosionPct={d.erosion_pct}
+        centerValue={`${d.effective_share_pct}%`}
+        centerLabel="有效留成率"
+        footNote={<>近 90 天 · 我方 {wan(d.our_share_net)}</>}
+      />
+      <div className="res-brief-facts">
+        <div>
+          <div className="res-fact-k">实收金额</div>
+          <div className="res-fact-v">{wan(d.gross_receipt)}</div>
+          <div className="res-fact-n">GMV {wan(d.gmv)}</div>
+        </div>
+        <div>
+          <div className="res-fact-k">我方留成（名义 30%）</div>
+          <div className="res-fact-v" style={{ color: 'var(--up)' }}>{wan(d.our_share_gross)}</div>
+          <div className="res-fact-n">不垫投放，首单即盈利</div>
+        </div>
+        <div>
+          <div className="res-fact-k">渠道分成</div>
+          <div className="res-fact-v">{wan(d.channel_share)}</div>
+          <div className="res-fact-n">自垫投放，靠续费回本</div>
+        </div>
+        <div>
+          <div className="res-fact-k">冲量成本侵蚀</div>
+          <div className="res-fact-v" style={{ color: noBoost ? 'var(--text-3)' : 'var(--down)' }}>
+            {noBoost ? '未录入' : `${d.erosion_pct}%`}
+          </div>
+          <div className="res-fact-n">
+            {noBoost ? `${d.coverage.total_rows} 行日报都没填冲量成本` : `${wan(d.boost_cost)} · ${d.boost_orders} 单`}
+          </div>
+        </div>
+      </div>
+      <div className="res-brief-note">
+        <LedgerIcon name="share" style={{ marginRight: 6, color: 'var(--text-3)' }} />
+        留成按默认比例 {(d.default_share * 100).toFixed(0)}% 推算（结算台账尚未启用，这不是对账确认的数字）。
+        {noBoost && ' 冲量成本一栏为空时，环上不会出现侵蚀缺口——这代表「没录」，不代表「没花」。'}
+      </div>
+    </div>
+  );
+}
+
 export default function CpsResearchTab() {
   const [meta, setMeta] = useState(null);
   const [metaErr, setMetaErr] = useState(null);
@@ -632,14 +727,16 @@ export default function CpsResearchTab() {
   useEffect(() => { loadMeta(); }, []);
 
   const items = [
-    { key: 'sentinel', label: '异动哨兵', children: <SentinelPanel /> },
+    { key: 'sentinel', label: <span><LedgerIcon name="sentinel" /> 异动哨兵</span>, children: <SentinelPanel /> },
     // 下面三个直接读现有 CPS 日报，零录入
-    { key: 'flow-daily', label: '投流日表', children: <DerivedPanel kind="flow-daily" meta={meta} /> },
-    { key: 'scorecard', label: '渠道记分卡', children: <DerivedPanel kind="scorecard" meta={meta} /> },
-    { key: 'renewal', label: '续费概览', children: <DerivedPanel kind="renewal" meta={meta} /> },
+    { key: 'flow-daily', label: <span><LedgerIcon name="boost" /> 投流日表</span>, children: <DerivedPanel kind="flow-daily" meta={meta} /> },
+    { key: 'scorecard', label: <span><LedgerIcon name="scorecard" /> 渠道记分卡</span>, children: <DerivedPanel kind="scorecard" meta={meta} /> },
+    { key: 'renewal', label: <span><LedgerIcon name="share" /> 续费概览</span>, children: <DerivedPanel kind="renewal" meta={meta} /> },
     // 下面三本是现有表放不下、需要手工录的
     ...Object.keys(RES).map((k) => ({
-      key: k, label: RES[k], children: <LedgerPanel resource={k} meta={meta} onReload={loadMeta} />,
+      key: k,
+      label: <span><LedgerIcon name={{ complaints: 'complaint', 'pay-channels': 'payChannel', intel: 'intel' }[k]} /> {RES[k]}</span>,
+      children: <LedgerPanel resource={k} meta={meta} onReload={loadMeta} />,
     })),
   ];
   return (
@@ -650,6 +747,7 @@ export default function CpsResearchTab() {
           description={`${metaErr}。下拉选项与可写判定都依赖它，请重试。`}
           action={<Button size="small" onClick={loadMeta}>重试</Button>} />
       )}
+      <ShareBrief canSee={!!meta?.can_see_sensitive} />
       <Tabs items={items} defaultActiveKey="sentinel" />
     </>
   );

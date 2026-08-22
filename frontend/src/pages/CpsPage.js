@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tabs } from 'antd';
-import { BarChartOutlined, AlertOutlined, SettingOutlined, EditOutlined, TableOutlined, AimOutlined, ExperimentOutlined } from '@ant-design/icons';
+import LedgerIcon from '../components/ui/LedgerIcon';
 import { useAuth } from '../hooks/useAuth';
 import { can, isCpsChannelUser, isCpsChannelViewer } from '../permissions/ability';
 import PageHeader from '../components/ui/PageHeader';
@@ -36,8 +36,8 @@ function CpsPage() {
   // 渠道账号：极简视图——只看自己的明细 + 录入
   if (isChannelUser) {
     const channelTabs = [
-      { key: 'entry', label: <span><EditOutlined /> 日报录入</span>, children: <CpsChannelEntryTab /> },
-      { key: 'metrics', label: <span><TableOutlined /> 我的数据</span>, children: <CpsMetricsTab channelId={channelId} /> },
+      { key: 'entry', label: <span><LedgerIcon name="edit" /> 日报录入</span>, children: <CpsChannelEntryTab /> },
+      { key: 'metrics', label: <span><LedgerIcon name="project" /> 我的数据</span>, children: <CpsMetricsTab channelId={channelId} /> },
     ];
     return (
       <div>
@@ -49,15 +49,15 @@ function CpsPage() {
 
   // 管理员/运营：完整视图
   const tabItems = [
-    { key: 'dashboard', label: <span><BarChartOutlined /> 看板</span>, children: <CpsDashboardTab channelId={channelId} /> },
-    { key: 'forecast', label: <span><AimOutlined /> 预测</span>, children: <CpsForecastTab channelId={channelId} /> },
+    { key: 'dashboard', label: <span><LedgerIcon name="dashboard" /> 看板</span>, children: <CpsDashboardTab channelId={channelId} /> },
+    { key: 'forecast', label: <span><LedgerIcon name="forecast" /> 预测</span>, children: <CpsForecastTab channelId={channelId} /> },
     { key: 'metrics', label: '明细数据', children: <CpsMetricsTab channelId={channelId} /> },
-    { key: 'alerts', label: <span><AlertOutlined /> 预警</span>, children: <CpsAlertsTab /> },
+    { key: 'alerts', label: <span><LedgerIcon name="sentinel" /> 预警</span>, children: <CpsAlertsTab /> },
     // 投流研究：异动哨兵 + 八本台账。与上面四个页签零耦合，整块摘掉不影响它们。
-    { key: 'research', label: <span><ExperimentOutlined /> 投流研究</span>, children: <CpsResearchTab /> },
+    { key: 'research', label: <span><LedgerIcon name="channelNet" /> 投流研究</span>, children: <CpsResearchTab /> },
   ];
   if (can(role, 'cps.admin', cpsRole)) {
-    tabItems.push({ key: 'admin', label: <span><SettingOutlined /> 字典管理</span>, children: <CpsAdminTab /> });
+    tabItems.push({ key: 'admin', label: <span><LedgerIcon name="settings" /> 字典管理</span>, children: <CpsAdminTab /> });
   }
 
   return (

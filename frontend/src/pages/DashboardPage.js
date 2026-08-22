@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Spin, Empty, Tooltip } from 'antd';
+import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Empty, Tooltip } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 import { WarningOutlined, FileTextOutlined, FundOutlined, RiseOutlined, DollarOutlined, TeamOutlined, ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, ThunderboltOutlined, RocketOutlined, CheckCircleOutlined, FlagOutlined, RobotOutlined, ProfileOutlined, StarOutlined, BarChartOutlined } from '@ant-design/icons';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
@@ -31,6 +31,7 @@ import { progressTokenName, paceTokenName } from '../theme/tokens';
 import DueGantt from '../components/ui/DueGantt';
 import DailyHeatmap from '../components/ui/DailyHeatmap';
 import { STATUS_COLORS } from '../utils/constants';
+import PageSkeleton from '../components/ui/PageSkeleton';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
@@ -50,6 +51,32 @@ function DashboardPage() {
       .catch(() => { /* 取不到就不画走势线，不用假数据顶替 */ });
     return () => { alive = false; };
   }, [viewMode]);
+
+  // 首屏双主角的收敛带要分位预测与全年目标 —— 复用预测速览同一个接口。
+  // 取不到就不画收敛带(不留空轨假装有预测)。
+  const [heroForecast, setHeroForecast] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.post('/dashboard/forecast', {})
+      .then((res) => {
+        if (!alive || res?.code !== 0) return;
+        const pick = (name) => {
+          const ind = (res.data?.indicators || []).find((i) => i.name === name);
+          if (!ind) return null;
+          const yearH = (ind.horizons || [])[3];
+          const fy = ind.achievement?.full_year;
+          if (!yearH || yearH.p50 == null) return null;
+          // 后端给的是 p25/p75(不是 p10/p90),文案与字段都按实际口径来,不许对不上
+          return {
+            lo: yearH.p25, p50: yearH.p50, hi: yearH.p75,
+            target: fy?.target ?? null, prob: fy?.prob_pct ?? null,
+          };
+        };
+        setHeroForecast({ gmv: pick('GMV'), profit: pick('净利润') });
+      })
+      .catch(() => { /* 预测拿不到不影响主控台其余部分 */ });
+    return () => { alive = false; };
+  }, []);
 
   const [staleProjects, setStaleProjects] = useState([]);
   const [aiDigest, setAiDigest] = useState(null);
@@ -153,7 +180,8 @@ function DashboardPage() {
     }
   };
 
-  if (loading && !data) return <div style={{ textAlign: 'center', padding: 80, fontSize: 17, color: 'var(--dim)' }}><Spin size="large" /></div>;
+  // 首屏用骨架屏占住版式；有数据后的刷新保留旧数据，不退回骨架
+  if (loading && !data) return <PageSkeleton variant="dashboard" />;
 
   // 无权限：说清楚是权限而不是故障，并把人送到他有权限的页面
   if (forbidden) return (
@@ -217,6 +245,7 @@ function DashboardPage() {
       rate: data.kpi_cards?.total_gmv_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
       hint: `目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
+      forecast: heroForecast?.gmv || null,
     },
     {
       key: 'profit', label: '部门利润',
@@ -225,6 +254,7 @@ function DashboardPage() {
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
+      forecast: heroForecast?.profit || null,
       hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Button, Tag, Progress, Spin, Empty, Input, message, Badge } from 'antd';
+import { Card, Row, Col, Button, Tag, Progress, Empty, Input, message, Badge } from 'antd';
 import CountUp from '../components/ui/CountUp';
 import PanelModal from '../components/ui/PanelModal';
 import { ClockCircleOutlined, AlertOutlined, ExclamationCircleOutlined, EditOutlined, WarningOutlined, FormOutlined } from '@ant-design/icons';
@@ -9,6 +9,7 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getStatusStyle, getProgressColor, projectBarTone } from '../utils/constants';
 import { STATUS_COLORS } from '../utils/constants';
+import PageSkeleton from '../components/ui/PageSkeleton';
 
 function TodayPage() {
   const { isAdmin, user } = useAuth();
@@ -84,7 +85,7 @@ function TodayPage() {
   };
 
   // 今日变化渲染
-  if (loading) return <div style={{ textAlign: 'center', padding: 80 }}><Spin size="large" /></div>;
+  if (loading) return <PageSkeleton variant="list" />;
 
   return (
     <div className="app-page">

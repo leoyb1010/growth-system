@@ -362,6 +362,7 @@ router.get('/cps/export', ...auth, requirePermission('cps.read'), applyDataScope
 // 研究台派生视图：数据源就是现有 cps_daily_metrics，不需要任何新表
 router.get('/cps/research-view/flow-daily', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.flowDaily);
 router.get('/cps/research-view/scorecard', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.scorecard);
+router.get('/cps/research-view/economics', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.economics);
 router.get('/cps/research-view/renewal', ...auth, requirePermission('cps.read'), cpsResearchDerivedController.renewalOverview);
 router.get('/cps/redline', ...auth, requirePermission('cps.read'), cpsRedlineController.getRedline);
 router.get('/cps/research/meta', ...auth, requirePermission('cps.read'), cpsResearchController.meta);

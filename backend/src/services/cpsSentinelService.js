@@ -15,7 +15,7 @@
  * 因此可随时下线，删除本文件不影响任何既有能力。
  */
 const { Op, fn, col } = require('sequelize');
-const { CpsDailyMetric, CpsChannel, CpsProduct, CpsComplaint } = require('../models');
+const { CpsDailyMetric, CpsChannel, CpsProduct, CpsComplaint, CpsIntelFeed } = require('../models');
 const redlineService = require('./cpsRedlineService');
 
 // 基线窗口：28 天覆盖 4 个完整周，抵消「周中高、周末低」的星期效应
@@ -54,7 +54,25 @@ const METRICS = [
   { key: 'after_sale_refund_count', label: '售后退款', worse: 'up' },
   { key: 'new_terminate_count', label: '解约', worse: 'up' },
   { key: 'complaint_count', label: '客诉', worse: 'up' },
+  // 金额级：只盯笔数会漏掉一整类事故 —— 笔数没动而单价被改、大单丢失、
+  // 退款金额飙升（笔数相同但每笔更贵），账面上一点异常都看不出来。
+  { key: 'new_sign_amount', label: '新签金额', worse: 'down', money: true },
+  { key: 'renewal_amount', label: '续费金额', worse: 'down', money: true },
+  { key: 'effective_amount', label: '有效 GMV', worse: 'down', money: true },
+  { key: 'new_refund_amount', label: '新签退款金额', worse: 'up', money: true },
 ];
+
+/** 金额按万元讲，笔数按原样讲 —— 推送里出现 292276.46 这种数字没人读得下去 */
+const MONEY_KEYS = new Set(METRICS.filter((m) => m.money).map((m) => m.key));
+function fmtMetric(key, v) {
+  if (v == null) return '—';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  if (!MONEY_KEYS.has(key)) return String(Math.round(n * 100) / 100);
+  // 不满一万就按元讲：把 853 元写成「0.1 万」等于把这条告警的信息量抹平了
+  if (Math.abs(n) < 10000) return `${Math.round(n).toLocaleString('zh-CN')} 元`;
+  return `${(n / 10000).toFixed(1)} 万`;
+}
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
@@ -180,6 +198,102 @@ function detectOn(series, targetDate, scopeLabel) {
     });
   }
   return found;
+}
+
+/** 情报生效日提前多少天开始提醒 */
+const INTEL_LEAD_DAYS = 14;
+
+/**
+ * 情报生效倒计时 —— 这个业务里唯一能**提前**知道的硬时间点
+ * ------------------------------------------------------------------
+ * 通道政策、费率调整、准入变更都带一个生效日。生效那天再看已经晚了：
+ * 换通道、改配比、提前备量都需要几天。所以生效日进入 14 天窗口就开始每天报，
+ * 直到生效日当天为止（生效之后就不是「要准备」而是「已发生」，交给指标异动去抓）。
+ *
+ * 只报高/中影响：低影响的情报进倒计时会让这一栏很快变成背景噪音。
+ */
+async function detectUpcomingIntel(targetDate) {
+  if (!CpsIntelFeed) return [];
+  const until = dateMinus(targetDate, -INTEL_LEAD_DAYS);
+  const rows = await CpsIntelFeed.findAll({
+    where: {
+      effective_date: { [Op.between]: [targetDate, until] },
+      impact_level: { [Op.in]: ['high', 'medium'] },
+    },
+    attributes: ['id', 'intel_type', 'title', 'effective_date', 'impact_level', 'pay_channel_id', 'channel_id'],
+    order: [['effective_date', 'ASC']],
+    raw: true,
+  }).catch(() => []);
+  const TYPE = { pay_policy: '通道政策', provider_news: '渠道舆情', industry: '行业动态', postmortem: '事件复盘' };
+  return rows.map((r) => ({
+    id: r.id,
+    kind: 'intel_countdown',
+    title: r.title,
+    type_label: TYPE[r.intel_type] || r.intel_type,
+    effective_date: r.effective_date,
+    days_left: daysBetweenStr(targetDate, r.effective_date),
+    impact_level: r.impact_level,
+    pay_channel_id: r.pay_channel_id,
+    channel_id: r.channel_id,
+  }));
+}
+
+/** 集中度漂移的报警门槛：份额变化达到这么多个百分点才算异常 */
+const CONC_SHIFT_PP = 8;
+const CONC_WINDOW_DAYS = 7;
+const CONC_BASE_DAYS = 28;
+
+/**
+ * 集中度漂移 —— 「别家在塌」和「押注变重」的早期信号
+ * ------------------------------------------------------------------
+ * 为什么不做固定阈值：现在只有三个活跃渠道，top-1 天然就有 50%+ 的份额，
+ * 设 60% 这类门槛不是长期不响就是长期常响，两种都等于没有。
+ * 有信息量的是**变化**：某家的份额相对 28 天常态涨了 8 个百分点，
+ * 要么是它真的在长，要么是别家在塌 —— 无论哪种都值得当天知道。
+ *
+ * 用有效金额（effective_amount）而不是笔数：份额是钱的份额，
+ * 单价差三倍的两个渠道按笔数算出来的集中度是错的。
+ */
+function detectConcentration(rows, targetDate, nameMap) {
+  const sumBy = (from, to) => {
+    const m = new Map();
+    let total = 0;
+    for (const r of rows) {
+      if (r.stat_date < from || r.stat_date > to) continue;
+      const v = num(r.effective_amount);
+      m.set(r.channel_id, (m.get(r.channel_id) || 0) + v);
+      total += v;
+    }
+    return { m, total };
+  };
+  const cur = sumBy(dateMinus(targetDate, CONC_WINDOW_DAYS - 1), targetDate);
+  const base = sumBy(dateMinus(targetDate, CONC_BASE_DAYS), dateMinus(targetDate, CONC_WINDOW_DAYS));
+  // 两个窗口都要有钱才能比份额；否则份额是 0/0，报出来的百分点毫无意义
+  if (cur.total <= 0 || base.total <= 0) return [];
+
+  const out = [];
+  for (const [id, v] of cur.m) {
+    const curPct = (v / cur.total) * 100;
+    const basePct = ((base.m.get(id) || 0) / base.total) * 100;
+    const shift = curPct - basePct;
+    if (Math.abs(shift) < CONC_SHIFT_PP) continue;
+    out.push({
+      kind: 'concentration',
+      scope: nameMap.get(Number(id)) || `渠道#${id}`,
+      channel_id: Number(id),
+      metric: 'channel_share',
+      metric_label: '渠道份额',
+      value: Number(curPct.toFixed(1)),
+      baseline: Number(basePct.toFixed(1)),
+      shift_pp: Number(shift.toFixed(1)),
+      direction: shift > 0 ? 'up' : 'down',
+      // 份额上升不一定是好事（可能是别家塌了），下降也不一定是坏事。
+      // 一律标为需要看一眼，但不预判好坏 —— 预判错了比不判更糟。
+      is_bad: shift < 0,
+      window_days: CONC_WINDOW_DAYS,
+    });
+  }
+  return out.sort((a, b) => Math.abs(b.shift_pp) - Math.abs(a.shift_pp));
 }
 
 /**
@@ -424,13 +538,14 @@ async function runSentinel(targetDate, channelIds = null) {
     }
   }
 
-  const [staleResult, blank, redline] = await Promise.all([
+  const [staleResult, blank, redline, upcomingIntel] = await Promise.all([
     detectStale(targetDate, channels.filter((c) => !channelIds || channelIds.includes(c.id))),
     detectBlankFields(targetDate),
     // 红线是全局经营信息，不随渠道范围收窄；算不出来（没配红线/没客诉数据）就给空
     redlineService.getRedlineStatus(targetDate).catch((e) => {
       console.error('红线计算失败(哨兵已忽略):', e.message); return null;
     }),
+    detectUpcomingIntel(targetDate),
   ]);
 
   // 3) 持续偏离（缓慢崩塌）：与突发异动互补，两者都要
@@ -449,12 +564,35 @@ async function runSentinel(targetDate, channelIds = null) {
     }
   }
 
+  // 4) 逐产品持续偏离：单个产品塌了、别的产品在跑时，整体与渠道级同时看不见。
+  // 实测「新号-Echo学习会员-实用英语篇49.87」此前日均 4,219 元、近 7 天只剩 249 元，
+  // 现有两级检测器一条都没报 —— 这就是加这一级的理由。
+  // 但产品有二十几个，逐个报会把简报淹掉：**只报整体没报过的指标**，
+  // 整体已经在报的（比如全线新签归零），产品级再报一遍纯属复读。
+  const overallMetrics = new Set(persistent.filter((x) => x.scope === scopedTo).map((x) => x.metric));
+  const prSeries90 = aggregate(rows90, 'product_id');
+  for (const id of [...new Set(prSeries90.map((x) => x.dim))]) {
+    const one = prSeries90.filter((x) => x.dim === id);
+    const label = prName.get(Number(id)) || `产品#${id}`;
+    for (const f of detectPersistent(one, targetDate, label)) {
+      if (overallMetrics.has(f.metric)) continue;
+      f.product_id = Number(id);
+      f.dim_level = 'product';
+      persistent.push(f);
+    }
+  }
+
+  // 5) 集中度漂移：份额变了说明格局在动，与单指标异动是两回事
+  const concentration = (Array.isArray(channelIds) && channelIds.length === 1)
+    ? []
+    : detectConcentration(rows, targetDate, chName);
+
   // 检测日一行数据都没有：这是最响的警报，不能因为"没数可比"就静默。
   // 区分两种情况：还没到回传时点（正常，昨天的数今天早上才传）vs 真的没人传。
   const { stale, neverActive } = staleResult;
   const noData = rowsToday.length === 0;
 
-  const anomalies = [...overall, ...perChannel, ...persistent];
+  const anomalies = [...overall, ...perChannel, ...persistent, ...concentration];
   // 坏消息优先，其次按偏离幅度
   // 排序键必须对两类异动都有定义：持续偏离没有 z，直接比 Math.abs(b.z) 会得 NaN，
   // V8 视 NaN 为"相等"→ 持续偏离原地留在数组末尾，而简报只发前 5 条
@@ -462,7 +600,25 @@ async function runSentinel(targetDate, channelIds = null) {
   // 统一用「严重度」排序：持续偏离按偏离幅度折算，与 z 同量纲比较无意义，
   // 因此先按类型分层（持续偏离视同高严重度），再按幅度。
   const severity = (a) => {
-    if (a.kind === 'persistent') return 1000 + Math.abs(Number(a.pct_change) || 0);
+    // 集中度是格局变化，与单指标异动不同量纲；放在突发之上、持续偏离之下，
+    // 因为它通常是「别家塌了」的果而不是因，真正的因会以持续偏离的形式同时报出来。
+    if (a.kind === 'concentration') return 500 + Math.abs(Number(a.shift_pp) || 0);
+    if (a.kind === 'persistent') {
+      // 排序不能被相对变化率主导。实测「echo49.7 续费退款 2 笔→43 笔」算出 +2050%，
+      // 直接把「整体新签从 2194 归零」压到了后面 —— 小基数上的百分比会爆炸，
+      // 而爆炸出来的数字和「影响有多大」几乎无关。所以三项合成：
+      //   ① 相对变化封顶 200，掐掉小基数爆炸；
+      //   ② 持续天数封顶 60，塌得久的更该看，但陈年旧账不能永远霸榜；
+      //   ③ 绝对影响取对数，让「日均 2.8 万归零」压过「2 笔变 43 笔」，
+      //      取对数是为了让笔数与金额两种量纲能放在同一把尺子上粗比。
+      //   ④ 维度层级加成：整体 > 渠道 > 产品，影响面越大越优先。
+      const rel = Math.min(200, Math.abs(Number(a.pct_change) || 0));
+      const days = Math.min(60, Number(a.persist_days) || 0);
+      const delta = Math.abs((Number(a.value) || 0) - (Number(a.baseline) || 0));
+      const mag = delta > 1 ? Math.log10(delta) * 20 : 0;
+      const level = a.dim_level === 'product' ? 0 : (a.channel_id ? 60 : 120);
+      return 1000 + rel + days + mag + level;
+    }
     return Math.abs(Number(a.z) || 0);
   };
   anomalies.sort((a, b) => (Number(b.is_bad) - Number(a.is_bad)) || (severity(b) - severity(a)));
@@ -477,6 +633,7 @@ async function runSentinel(targetDate, channelIds = null) {
     never_active_channels: neverActive,
     blank_fields: blank,
     redline,
+    upcoming_intel: upcomingIntel,
     summary: {
       total: anomalies.length,
       bad: anomalies.filter((a) => a.is_bad).length,
@@ -484,6 +641,7 @@ async function runSentinel(targetDate, channelIds = null) {
       never_active: neverActive.length,
       blank: blank.length,
       no_data: noData,
+      upcoming_intel: upcomingIntel.length,
       redline_over: redline?.summary?.over || 0,
       redline_near: redline?.summary?.near || 0,
     },
@@ -491,6 +649,65 @@ async function runSentinel(targetDate, channelIds = null) {
 }
 
 /** 把哨兵结果写成人话，直接可发 POPO。无异常时返回一行，不刷屏。 */
+/** 笔数与金额是同一件事的两个切片，推送里不该占两行 */
+const METRIC_FAMILY = {
+  new_sign_count: 'new_sign', new_sign_amount: 'new_sign',
+  renewal_count: 'renewal', renewal_amount: 'renewal',
+  new_refund_count: 'new_refund', new_refund_amount: 'new_refund',
+};
+const FAMILY_LABEL = { new_sign: '新签', renewal: '续费', new_refund: '新签退款' };
+
+/**
+ * 简报折叠 —— 让哨兵报「根因」而不是「切片」
+ * ------------------------------------------------------------------
+ * 检测器加到五级之后，同一件事会被切成很多条：新签归零这一件事，
+ * 实测同时报出「整体笔数」「整体金额」「山东谷本金额」「深圳指尖金额」
+ * 「杭州普推金额」「山东谷本笔数」「深圳指尖笔数」七条，把前八名占满，
+ * 反而把「某个产品单独塌了 21 天」这条唯一的新发现挤出了简报。
+ *
+ * 两条折叠规则：
+ *   ① 同一 scope 内，笔数与金额合成一行（金额更有信息量，笔数并进同一句）；
+ *   ② 整体已经报了某个 family，各渠道就不再单独成行，折叠成整体那行的「涉及」——
+ *      渠道明细在页面上随时可查，简报要的是「出了什么事」不是「谁都出了事」。
+ * 产品级不折叠：它恰恰是另外几级检测器看不见的那一类，压掉就白做了。
+ */
+function foldAnomalies(list) {
+  const keyOf = (a) => `${a.scope}|${METRIC_FAMILY[a.metric] || a.metric}`;
+  const merged = new Map();
+  for (const a of list) {
+    const k = keyOf(a);
+    const cur = merged.get(k);
+    if (!cur) { merged.set(k, { ...a, _peers: [] }); continue; }
+    // 同一 scope 同一 family：金额那条当主，笔数并进去
+    if (MONEY_KEYS.has(a.metric) && !MONEY_KEYS.has(cur.metric)) {
+      merged.set(k, { ...a, _peers: [...cur._peers, cur] });
+    } else {
+      cur._peers.push(a);
+    }
+  }
+
+  const out = [...merged.values()];
+  // 整体已报的 family，渠道级折叠进去
+  const overallFams = new Set(out.filter((a) => !a.channel_id && a.dim_level !== 'product')
+    .map((a) => METRIC_FAMILY[a.metric] || a.metric));
+  const kept = [];
+  const rolled = new Map();
+  for (const a of out) {
+    const fam = METRIC_FAMILY[a.metric] || a.metric;
+    if (a.channel_id && a.dim_level !== 'product' && overallFams.has(fam)) {
+      if (!rolled.has(fam)) rolled.set(fam, []);
+      rolled.get(fam).push(a.scope);
+      continue;
+    }
+    kept.push(a);
+  }
+  for (const a of kept) {
+    const fam = METRIC_FAMILY[a.metric] || a.metric;
+    if (!a.channel_id && a.dim_level !== 'product' && rolled.has(fam)) a._rolled = rolled.get(fam);
+  }
+  return kept;
+}
+
 function formatReport(result) {
   const lines = [];
   const { anomalies, stale_channels: stale, blank_fields: blank, date } = result;
@@ -503,27 +720,55 @@ function formatReport(result) {
   // 「从未回传」的渠道是配置遗留（建了没启用），不该每天刷进推送 ——
   // 生产上「中文测试渠道」就是 active 且零数据，老写法让每一天的简报都带一行，
   // 且因为 stale 恒非空，「今日无异动」这条早退分支永远不可能触发。
-  if (!bad.length && !stale.length && !blank.length && !redlineText) {
+  if (!bad.length && !stale.length && !blank.length && !redlineText && !(result.upcoming_intel || []).length) {
     return `连包投流哨兵 · ${date}\n今日无异动。`;
   }
   lines.push(`连包投流哨兵 · ${date}`);
   // 红线放最前：它直接对应"要不要花钱对冲"，比指标涨跌更急
   if (redlineText) lines.push(redlineText);
 
-  for (const a of bad.slice(0, 5)) {
+  // 检测器从 2 个涨到 5 个后，只发前 5 条会把「逐产品塌陷」这类新发现整批挤掉 ——
+  // 而它恰恰是另外几级检测器都看不见的那一类。放宽到 8 条，超出部分给个总数交代。
+  const SHOW = 8;
+  const folded = foldAnomalies(bad);
+  for (const a of folded.slice(0, SHOW)) {
     const arrow = a.direction === 'up' ? '↑' : '↓';
-    if (a.kind === 'persistent') {
-      lines.push(`\n· ${a.scope}｜${a.metric_label} 持续${a.direction === 'down' ? '低于' : '高于'}常态 ${a.persist_days} 天`
-        + `（自 ${a.since} 起；最新 ${a.value}，常态基线 ${a.baseline}，${arrow}${Math.abs(a.pct_change)}%）`);
+    const V = (v) => fmtMetric(a.metric, v);
+    if (a.kind === 'concentration') {
+      lines.push(`\n· ${a.scope}｜渠道份额 ${a.value}%（28 天常态 ${a.baseline}%，`
+        + `${a.shift_pp > 0 ? '+' : ''}${a.shift_pp}pp）—— 份额变动通常是别家涨跌的镜像，请连同下方指标一起看`);
       continue;
     }
-    lines.push(`\n· ${a.scope}｜${a.metric_label} ${arrow}${Math.abs(a.pct_change)}%（${a.value}，基线 ${a.baseline}）`);
+    if (a.kind === 'persistent') {
+      const peer = (a._peers || []).find((x) => !MONEY_KEYS.has(x.metric));
+      lines.push(`\n· ${a.scope}｜${a.metric_label} 持续${a.direction === 'down' ? '低于' : '高于'}常态 ${a.persist_days} 天`
+        + `（自 ${a.since} 起；最新 ${V(a.value)}，常态基线 ${V(a.baseline)}，${arrow}${Math.abs(a.pct_change)}%）`
+        + (peer ? `\n  同期${peer.metric_label} ${fmtMetric(peer.metric, peer.value)}，常态 ${fmtMetric(peer.metric, peer.baseline)}` : '')
+        + (a._rolled ? `\n  涉及渠道：${a._rolled.join('、')}` : ''));
+      continue;
+    }
+    lines.push(`\n· ${a.scope}｜${a.metric_label} ${arrow}${Math.abs(a.pct_change)}%（${V(a.value)}，基线 ${V(a.baseline)}）`);
     const top = (a.by_channel || []).slice(0, 2);
     if (top.length) {
       lines.push(`  主因：${top.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${t.delta}（占 ${t.share_pct}%）`).join('；')}`);
     }
     const tp = (a.by_product || []).slice(0, 2);
     if (tp.length) lines.push(`  产品：${tp.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${t.delta}`).join('；')}`);
+  }
+
+  if (folded.length > SHOW) {
+    lines.push(`\n（另有 ${folded.length - SHOW} 条需关注的异动未列出，请到 CPS「投流研究 · 异动哨兵」查看全部）`);
+  }
+
+  const intel = result.upcoming_intel || [];
+  if (intel.length) {
+    lines.push('\n· 生效倒计时：');
+    for (const it of intel.slice(0, 4)) {
+      const d = it.days_left;
+      const when = d <= 0 ? '今日生效' : `${d} 天后生效`;
+      lines.push(`  [${it.type_label}${it.impact_level === 'high' ? '·高影响' : ''}] ${it.title} —— ${when}（${it.effective_date}）`);
+    }
+    if (intel.length > 4) lines.push(`  …另有 ${intel.length - 4} 条`);
   }
 
   if (stale.length) {
@@ -541,5 +786,5 @@ function formatReport(result) {
 module.exports = {
   runSentinel,
   formatReport,
-  _internal: { robustZ, median, quantile, detectOn, detectPersistent, attribute, aggregate, dateMinus, METRICS, Z_THRESHOLD, MIN_PCT_CHANGE, PERSIST_MIN_DAYS, PERSIST_RATIO },
+  _internal: { robustZ, median, quantile, detectOn, detectPersistent, detectConcentration, foldAnomalies, fmtMetric, attribute, aggregate, dateMinus, METRICS, Z_THRESHOLD, MIN_PCT_CHANGE, PERSIST_MIN_DAYS, PERSIST_RATIO },
 };

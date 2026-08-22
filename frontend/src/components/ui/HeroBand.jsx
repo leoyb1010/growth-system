@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sparkline2 from './Sparkline2';
 import CountUp from './CountUp';
+import SettleBand from './SettleBand';
 
 /**
  * 主控台首屏主角带（视觉升级一期 · 8/4 版式）
@@ -83,6 +84,26 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
             ? <Sparkline2 data={m.series} tone={barTone} height={52} hollowLast={!!m.partial} showValue format={fmtNum} />
             : <div className="mb-spark-empty" />}
         </div>
+        {/* 预测收敛带(签名):有分位预测才画,没有就完全不占位 —— 不留空轨假装有预测 */}
+        {m.forecast && m.forecast.p50 != null && (
+          <div className="hero-settle">
+            <SettleBand
+              lo={m.forecast.lo} p50={m.forecast.p50} hi={m.forecast.hi}
+              target={m.forecast.target}
+              labelP50={`预计收官 ${fmtNum(m.forecast.p50)}`}
+              labelTarget="目标"
+            />
+            <div className="hero-settle-foot">
+              {m.forecast.prob != null && (
+                <span>全年达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoft' : 'down'})` }}>
+                  {Math.round(m.forecast.prob)}%</b></span>
+              )}
+              {m.forecast.lo != null && m.forecast.hi != null && (
+                <span>中段区间 <b>{fmtNum(m.forecast.lo)}–{fmtNum(m.forecast.hi)}</b></span>
+              )}
+            </div>
+          </div>
+        )}
         <div className="hero-foot">
           <span>{m.hint}</span>
           <span className="hero-foot-r">近 {Array.isArray(m.series) ? m.series.length : 0} 周走势</span>

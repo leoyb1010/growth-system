@@ -2392,3 +2392,72 @@ body { line-height: var(--lh-body); }
 .ph-help li { font-size: var(--fs-5); color: var(--dim); line-height: 1.7; margin-bottom: 4px; }
 .ph-help-more { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
   font-size: var(--fs-6); color: var(--faint); }
+
+/* ── 预测收敛带(签名 · SettleBand)─────────────────────────────
+   区间从铺满收敛到 p10–p90,p50 随之落定 —— 把「预测」做成可见的动作。
+   轨上同时标目标位(石墨)与时间进度位(虚线),三者关系即「能不能收官」。 */
+.settle { position: relative; width: 100%; }
+.settle-axis { position: absolute; top: 21px; left: 0; right: 0; height: 1px; background: var(--line); }
+.settle-band {
+  position: absolute; top: 15px; height: 12px; background: var(--upWash); border-radius: var(--r-data);
+  transition: left 1.4s var(--ease), right 1.4s var(--ease);
+}
+.settle-p50 { position: absolute; top: 11px; width: 2px; height: 20px; background: var(--up); }
+.settle-target { position: absolute; top: 7px; width: 2px; height: 28px; background: var(--graphite); }
+.settle-lab {
+  position: absolute; font-size: var(--fs-6); color: var(--faint);
+  font-family: var(--font-mono); transform: translateX(-50%); white-space: nowrap;
+}
+.settle-lab-btm { top: 30px; }
+.settle-lab-top { top: -3px; }
+@media (prefers-reduced-motion: reduce) { .settle-band { transition: none; } }
+.hero-settle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.hero-settle-foot {
+  display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px;
+  font-size: var(--fs-6); color: var(--dim);
+}
+.hero-settle-foot b { font-family: var(--font-mono); font-weight: 600; }
+
+/* 三七留成环 */
+.ring-wrap { position: relative; flex: none; }
+.ring-mid { position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; pointer-events: none; }
+.ring-wrap .ring-foot { position: static; margin-top: 6px; text-align: center;
+  font-size: 11.5px; color: var(--text-3); line-height: 1.4; }
+.ring-v { font-family: var(--font-mono); font-size: 20px; font-weight: 700;
+  color: var(--text-1); letter-spacing: -.02em; line-height: 1.1; }
+.ring-l { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+/* 研究台速览条 */
+.res-brief { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap;
+  padding: 16px 18px; border: 1px solid var(--line); background: var(--panel);
+  border-radius: var(--r-card); margin-bottom: 16px; }
+.res-brief-facts { flex: 1; min-width: 260px; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; }
+.res-fact-k { font-size: 11.5px; color: var(--text-3); }
+.res-fact-v { font-family: var(--font-mono); font-size: 17px; font-weight: 700;
+  color: var(--text-1); margin-top: 1px; }
+.res-fact-n { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
+.res-brief-note { flex-basis: 100%; font-size: 11.5px; color: var(--text-3);
+  border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* 骨架屏 */
+.sk { display: flex; flex-direction: column; gap: 16px; }
+.sk-hero { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.sk-card { border: 1px solid var(--line); background: var(--panel);
+  border-radius: var(--r-card); padding: 18px 20px; }
+.sk-row { display: flex; gap: 16px; align-items: center; padding: 14px 0;
+  border-bottom: 1px solid var(--line); }
+.sk-bar { background: var(--bg-muted); position: relative; overflow: hidden;
+  border-radius: var(--r-ctl); }
+.sk-bar-flat { border-radius: var(--r-data); }
+/* 零渐变契约的唯一例外：扫光的机制本身就是渐变，且它是加载态的功能件而非装饰。
+   数据面上仍然一律不许出现渐变。 */
+.sk-bar::after { content: ''; position: absolute; inset: 0;
+  /* skeleton shimmer */
+  background: linear-gradient(90deg, transparent, var(--glass-hi), transparent);
+  transform: translateX(-100%); animation: sk-sweep 1.6s var(--ease) infinite; }
+@keyframes sk-sweep { to { transform: translateX(100%); } }
+@media (max-width: 900px) { .sk-hero { grid-template-columns: 1fr; } }
+/* 减少动效时不扫光：闪动本身就是干扰源 */
+@media (prefers-reduced-motion: reduce) { .sk-bar::after { animation: none; display: none; } }

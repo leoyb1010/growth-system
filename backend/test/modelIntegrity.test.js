@@ -51,3 +51,23 @@ test('services/controllers 解构的每个模型都必须真实存在', () => {
   assert.deepStrictEqual(missing, [],
     '以下文件解构了不存在的模型(会在运行时才炸,而且往往被 catch 吞掉):\n' + missing.join('\n'));
 });
+
+test('服务里用到的 Cps* 模型必须真的从 models 导入（漏 import 只在运行时炸）', () => {
+  // 踩过两次：cpsRedlineService 引了已退役的 CpsFlowDaily；
+  // cpsSentinelService 用了 CpsIntelFeed 却没写进 require —— 两次都是接口 500，
+  // 而调用方的 catch 把它吞成了「今日无异动」，比直接报错更难发现。
+  const dir = path.join(__dirname, '..', 'src', 'services');
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter((x) => /^cps.*\.js$/.test(x))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    const imported = new Set();
+    for (const m of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*require\(['"]\.\.\/models['"]\)/g)) {
+      m[1].split(',').forEach((x) => imported.add(x.trim()));
+    }
+    const body = src.replace(/const\s*\{[^}]*\}\s*=\s*require\(['"]\.\.\/models['"]\);?/g, '');
+    for (const used of new Set([...body.matchAll(/\b(Cps[A-Z]\w*)\s*\./g)].map((m) => m[1]))) {
+      if (!imported.has(used)) bad.push(`${f}: 用到 ${used} 但未从 models 导入`);
+    }
+  }
+  assert.deepStrictEqual(bad, [], bad.join('\n'));
+});

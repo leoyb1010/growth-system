@@ -4,6 +4,7 @@
  */
 const derived = require('../services/cpsResearchDerivedService');
 const { success, error } = require('../utils/response');
+const { _internal: researchInternal } = require('./cpsResearchController');
 
 function denyChannel(req, res) {
   const a = req.access || {};
@@ -57,4 +58,27 @@ async function renewalOverview(req, res) {
   } catch (err) { console.error('续费概览失败:', err); return error(res, '加载失败', 1, 500); }
 }
 
-module.exports = { flowDaily, scorecard, renewalOverview };
+/**
+ * GET /api/cps/research-view/economics
+ * 留成经济学。留成比例与冲量成本属成本类敏感数据，只对管理员与指定负责人开放。
+ */
+async function economics(req, res) {
+  if (denyChannel(req, res)) return;
+  if (!researchInternal.canSeeSensitive(req)) {
+    return error(res, '留成与成本数据仅管理员与指定负责人可见', 403, 403);
+  }
+  try {
+    const to = validDate(req.query.to) ? req.query.to : new Date().toISOString().slice(0, 10);
+    let from = req.query.from;
+    if (!validDate(from)) {
+      const d = new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 89);
+      from = d.toISOString().slice(0, 10);
+    }
+    return success(res, await derived.getShareEconomics({
+      from, to, defaultShare: researchInternal.DEFAULT_OUR_SHARE,
+    }));
+  } catch (err) { console.error('留成经济学失败:', err); return error(res, '加载失败', 1, 500); }
+}
+
+module.exports = {
+  economics, flowDaily, scorecard, renewalOverview };

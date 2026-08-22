@@ -187,3 +187,58 @@ test('异动排序对持续偏离有定义（否则最重要的信号会被截�
   const sorted = [...spot, ...persistent].sort((a, b) => (Number(b.is_bad) - Number(a.is_bad)) || (severity(b) - severity(a)));
   assert.strictEqual(sorted[0].metric_label, 'p', '持续偏离必须排进前 5，否则简报截断时会丢掉它');
 });
+
+test('金额级指标进入监测（只盯笔数会漏掉单价被改、大单丢失这一整类事故）', () => {
+  const keys = _internal.METRICS.map((m) => m.key);
+  for (const k of ['new_sign_amount', 'renewal_amount', 'effective_amount', 'new_refund_amount']) {
+    assert.ok(keys.includes(k), `${k} 必须在监测范围内`);
+  }
+  // 笔数纹丝不动、金额腰斩（单价被改）必须报出来
+  const S = (end, n, fn) => { const o = []; for (let i = 0; i < n; i++) { const r = { dim: '_all', date: dateMinus(end, i) }; _internal.METRICS.forEach((m) => { r[m.key] = 0; }); Object.assign(r, fn(i)); o.push(r); } return o; };
+  const s = S('2026-08-19', 28, (i) => ({ new_sign_count: 100, new_sign_amount: i === 0 ? 2000 : 5000 }));
+  const f = detectOn(s, '2026-08-19', 'x');
+  assert.strictEqual(f.filter((x) => x.metric === 'new_sign_count').length, 0, '笔数没变就不该报笔数');
+  assert.strictEqual(f.filter((x) => x.metric === 'new_sign_amount').length, 1, '金额腰斩必须报');
+});
+
+test('金额文案：不满一万按元讲（写成「0.1 万」等于抹掉信息量）', () => {
+  assert.strictEqual(_internal.fmtMetric('new_sign_amount', 853), '853 元');
+  assert.strictEqual(_internal.fmtMetric('new_sign_amount', 109383), '10.9 万');
+  assert.strictEqual(_internal.fmtMetric('new_sign_count', 2194.5), '2194.5', '笔数不加单位');
+});
+
+test('集中度只报漂移不报绝对值（三个渠道时 top-1 天然过半，固定阈值等于没有）', () => {
+  const rows = [];
+  const push = (d, ch, amt) => rows.push({ stat_date: d, channel_id: ch, effective_amount: amt });
+  // 基线段：两家各半；近 7 天：1 家吃到 80%
+  for (let i = 7; i <= 28; i++) { const d = dateMinus('2026-08-21', i); push(d, 1, 500); push(d, 2, 500); }
+  for (let i = 0; i < 7; i++) { const d = dateMinus('2026-08-21', i); push(d, 1, 800); push(d, 2, 200); }
+  const out = _internal.detectConcentration(rows, '2026-08-21', new Map([[1, 'A'], [2, 'B']]));
+  assert.strictEqual(out.length, 2, '涨的那家和跌的那家都要报');
+  assert.strictEqual(out[0].scope, 'A');
+  assert.strictEqual(out[0].shift_pp, 30);
+  // 格局没动时必须闭嘴
+  const flat = [];
+  for (let i = 0; i <= 28; i++) { const d = dateMinus('2026-08-21', i); flat.push({ stat_date: d, channel_id: 1, effective_amount: 500 }, { stat_date: d, channel_id: 2, effective_amount: 500 }); }
+  assert.strictEqual(_internal.detectConcentration(flat, '2026-08-21', new Map()).length, 0, '份额没变就不该报');
+});
+
+test('简报折叠：同一根因不占多行，但产品级新发现不许被压掉', () => {
+  const mk = (o) => ({ is_bad: true, kind: 'persistent', direction: 'down', pct_change: -100, persist_days: 21, value: 0, baseline: 100, ...o });
+  const list = [
+    mk({ scope: '整体', metric: 'new_sign_amount', metric_label: '新签金额' }),
+    mk({ scope: '整体', metric: 'new_sign_count', metric_label: '新签' }),
+    mk({ scope: '山东谷本', metric: 'new_sign_amount', metric_label: '新签金额', channel_id: 1 }),
+    mk({ scope: '山东谷本', metric: 'new_sign_count', metric_label: '新签', channel_id: 1 }),
+    mk({ scope: '深圳指尖', metric: 'new_sign_amount', metric_label: '新签金额', channel_id: 2 }),
+    mk({ scope: '某产品', metric: 'effective_amount', metric_label: '有效 GMV', dim_level: 'product', product_id: 9 }),
+  ];
+  const folded = _internal.foldAnomalies(list);
+  assert.strictEqual(folded.length, 2, '七条切片应折成「整体新签」与「产品级发现」两条');
+  const overall = folded.find((x) => x.scope === '整体');
+  assert.ok(overall, '整体那条必须在');
+  assert.ok(overall.metric === 'new_sign_amount', '同族里金额当主（信息量更大）');
+  assert.ok((overall._peers || []).some((p) => p.metric === 'new_sign_count'), '笔数要并进同一行');
+  assert.deepStrictEqual(overall._rolled, ['山东谷本', '深圳指尖'], '渠道折叠成「涉及」');
+  assert.ok(folded.some((x) => x.dim_level === 'product'), '产品级新发现绝不能被折掉');
+});

@@ -222,4 +222,67 @@ async function getRenewalOverview({ from, to }) {
   };
 }
 
-module.exports = { getFlowDailyMerged, getProviderScorecard, getRenewalOverview };
+/**
+ * 留成经济学 —— 「三七留成环」签名的数据源
+ * ------------------------------------------------------------------
+ * 为什么算得出：结算台账目前 0 行，但日报里躺着真实的实收金额。
+ * 分成结构是固定的（我方留成 30%、不垫投放；渠道 70% 自垫投放靠续费回本），
+ * 所以我方留成可以直接从实收推出来，不需要等结算单。
+ *
+ * 口径来源如实标注：现在 cps_settlements 没有对应模型、表也是空的，所以留成一律按
+ * 默认比例推算（basis='default_share'）。这不是"结算确认的数字"，前端必须照此措辞，
+ * 不能让人误以为已经对过账。结算台账真正启用后再把加权逻辑接进来。
+ *
+ * 冲量成本是从我方那 30% 里直接扣的利润减项，所以它侵蚀的是我方留成，不是 GMV。
+ * 侵蚀率 = 冲量成本 / 我方留成 —— 这就是环上那道缺口。
+ */
+async function getShareEconomics({ from, to, defaultShare = 0.3 }) {
+  const where = { stat_date: { [Op.between]: [from, to] }, deleted_at: null };
+  const daily = await CpsDailyMetric.findAll({
+    where,
+    attributes: ['actual_amount', 'effective_amount', 'boost_cost', 'boost_order_count', 'spend_amount'],
+    raw: true,
+  });
+
+  if (!daily.length) {
+    return { has_data: false, from, to };
+  }
+
+  const gross = daily.reduce((a, d) => a + num(d.actual_amount), 0);
+  const gmv = daily.reduce((a, d) => a + num(d.effective_amount), 0);
+  const boostCost = daily.reduce((a, d) => a + num(d.boost_cost), 0);
+  const boostOrders = daily.reduce((a, d) => a + num(d.boost_order_count), 0);
+  const spend = daily.reduce((a, d) => a + num(d.spend_amount), 0);
+
+  const oursGross = gross * defaultShare;
+  const oursNet = oursGross - boostCost;
+  // 录入完备度：这三列是迁移 007 新加的，没人填时相关结论必须标明不可用
+  const filled = {
+    boost_cost: daily.filter((d) => d.boost_cost != null).length,
+    spend_amount: daily.filter((d) => d.spend_amount != null).length,
+    total_rows: daily.length,
+  };
+
+  return {
+    has_data: true,
+    from,
+    to,
+    gmv: r2(gmv),
+    gross_receipt: r2(gross),
+    default_share: defaultShare,
+    basis: 'default_share',
+    our_share_gross: r2(oursGross),
+    channel_share: r2(gross - oursGross),
+    boost_cost: r2(boostCost),
+    boost_orders: boostOrders,
+    ad_spend: r2(spend),
+    our_share_net: r2(oursNet),
+    // 侵蚀率：冲量成本吃掉了我方留成的百分之多少
+    erosion_pct: oursGross > 0 ? r2((boostCost / oursGross) * 100) : 0,
+    effective_share_pct: gross > 0 ? r2((oursNet / gross) * 100) : 0,
+    coverage: filled,
+  };
+}
+
+module.exports = {
+  getShareEconomics, getFlowDailyMerged, getProviderScorecard, getRenewalOverview };

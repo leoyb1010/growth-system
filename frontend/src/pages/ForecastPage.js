@@ -12,6 +12,7 @@ import { api, useAuth } from '../hooks/useAuth';
 import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
+import SettleBand from '../components/ui/SettleBand';
 import ForecastAlertBanner from '../components/ForecastAlertPanel';
 import { PathToTargetPanel, AiDiagnosisCard, ModelBadges } from '../components/ForecastInsightPanel';
 import { lazyPalette, resolveChartColors } from '../theme/chartColor';
@@ -83,10 +84,8 @@ function AchievementHero({ ind, base }) {
   const cq = ind.achievement?.current_quarter;
   const prob = Math.round(fy?.prob_pct ?? 0);
   const shown = useSettleNumber(prob, { duration: 1100 });
-  const yearP50 = ind.horizons?.[3]?.p50 || 0;
-  const fillPct = fy?.target > 0 ? Math.min(100, (yearP50 / fy.target) * 100) : 0;
-  const [fill, setFill] = useState(0);
-  useEffect(() => { const t = requestAnimationFrame(() => setFill(fillPct)); return () => cancelAnimationFrame(t); }, [fillPct]);
+  const yearH = ind.horizons?.[3] || {};
+  const yearP50 = yearH.p50 || 0;
   if (!fy) return null;
   const color = probColor(prob);
   const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计超目标 ${fmt(-fy.gap, ind.unit)}`;
@@ -116,10 +115,12 @@ function AchievementHero({ ind, base }) {
           <Delta v={dP50} unit={` ${ind.unit}`} digits={0} />
         </span>
       </div>
-      <div className="fc-hero-track">
-        <i style={{ width: '100%', transformOrigin: 'left', transform: `scaleX(${fill / 100})`, background: color, transition: 'transform .9s cubic-bezier(.16,1,.3,1)' }} />
-        <b style={{ left: `${Math.min(100, (fy.target > 0 ? 100 : 0))}%` }} />
-      </div>
+      {/* 收敛带：区间宽度=可信度，目标位与区间的相对关系=能不能收官（见 SettleBand 注释） */}
+      <SettleBand
+        lo={yearH.p25} p50={yearP50} hi={yearH.p75} target={fy.target}
+        labelP50={`预测 ${fmt(yearP50, ind.unit)}`} labelTarget={`目标 ${fmt(fy.target, ind.unit)}`}
+        height={48} style={{ margin: '10px 0 2px' }}
+      />
       <div className="fc-hero-gap" style={{ color: fy.gap > 0 ? 'var(--down)' : 'var(--up)' }}>{gapText}</div>
     </div>
   );
