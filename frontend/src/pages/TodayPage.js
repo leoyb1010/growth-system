@@ -77,10 +77,10 @@ function TodayPage() {
   // 长期未更新项目 — 分级：7天/10天/14天/14天以上
   const getStaleLevel = (days) => {
     if (days >= 14) return { label: `${days} 天未更新`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
-    if (days >= 10) return { label: `${days} 天未更新`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
-    if (days >= 7) return { label: `${days} 天未更新`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
+    if (days >= 10) return { label: `${days} 天未更新`, level: 'warning', color: 'var(--downSoftText)', bg: 'var(--downWash)' };
+    if (days >= 7) return { label: `${days} 天未更新`, level: 'caution', color: 'var(--downSoftText)', bg: 'var(--downWash)' };
     // 3–6 天：这一页的"超 3 天未更新"门槛就是 3，超过门槛就该有色，否则统计说 10 个、表里却全是灰
-    if (days >= 3) return { label: `${days} 天未更新`, level: 'notice', color: 'var(--downSoft)', bg: 'var(--sunk)' };
+    if (days >= 3) return { label: `${days} 天未更新`, level: 'notice', color: 'var(--downSoftText)', bg: 'var(--sunk)' };
     return { label: `${days} 天未更新`, level: 'fresh', color: 'var(--dim)', bg: 'var(--sunk)' };
   };
 
@@ -104,7 +104,7 @@ function TodayPage() {
         {[
           { k: 'due', label: '今日到期', n: todayDueProjects.length, tone: todayDueProjects.length > 0 ? 'down' : 'dim', hint: todayDueProjects.length > 0 ? '需关注' : '无到期' },
           { k: 'risk', label: '风险项目', n: projects.filter(p => p.is_risk).length, tone: projects.filter(p => p.is_risk).length > 0 ? 'down' : 'dim', hint: projects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险' },
-          { k: 'stale', label: '待更新', n: staleProjects.length, tone: staleProjects.length > 0 ? 'downSoft' : 'dim', hint: '超 3 天未更新' },
+          { k: 'stale', label: '待更新', n: staleProjects.length, tone: staleProjects.length > 0 ? 'downSoftText' : 'dim', hint: '超 3 天未更新' },
           { k: 'chg', label: '今日已更新', n: updatedTodayIds.size, tone: updatedTodayIds.size ? 'up' : 'dim', hint: '个项目' },
         ].map((c) => (
           <div className="stat-cell" key={c.k}>

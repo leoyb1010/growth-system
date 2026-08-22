@@ -60,7 +60,15 @@ const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : 
 
 function ConfBadge({ level }) {
   const c = CONF[level] || CONF.low;
-  return <span style={{ fontSize: 11.5, fontWeight: 600, color: c.color, background: `${c.color}1A`, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
+  // 底色用语义色的 10% 淡染、文字用墨色 —— 与全站浅底标签同一约定。
+  // 原来文字也用语义色，与同色系淡底只差 4.0:1（低置信档），11.5px 下读着费劲。
+  return (
+    <span style={{
+      fontSize: 11.5, fontWeight: 600, color: 'var(--text-1)',
+      background: `${c.color}1A`, borderLeft: `2px solid ${c.color}`,
+      padding: '2px 8px', borderRadius: 0,
+    }}>{c.label}</span>
+  );
 }
 
 function HorizonChip({ h, unit }) {

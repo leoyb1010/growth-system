@@ -21,13 +21,23 @@ export const LIGHT = {
   sunk: '#E9EAEC',
   line: '#E1E3E6',
   ink: '#1D2024',
-  dim: '#6B7076',
-  faint: '#9AA0A6',
+  /* 中性文字三档（2026-08-23 无障碍二审重算）。
+     旧值 dim #6B7076 / faint #9AA0A6：faint 在白卡上只有 2.64:1，在画布上 2.42:1 ——
+     远低于 WCAG AA 对小字要求的 4.5:1。而 faint 承载的是「预计收官 8,438」
+     「目标 2,216 万元」「近 8 周走势」这类**数据标签**，不是装饰，读不清就是缺陷。
+     约束：AA 要求在最亮底（#FFFFFF 卡）与次亮底（#F2F3F4 画布）上都达标，
+     换算过来整条色阶必须落在相对亮度 ≤0.1598 的区间里，三档只能往深处压。
+     实测：ink 16.6:1 / dim 8.3:1 / faint 5.1:1（白卡），画布上分别 15.0 / 7.4 / 4.6。 */
+  dim: '#4A4F55',
+  faint: '#64696F',
   up: '#B32619',
   upSoft: '#D2695A',
   upWash: 'rgba(179,38,25,.16)',
   down: '#1B6F49',
   downSoft: '#4E9E76',
+  // 文字安全的第二档语义色，见 index.css 注释；图形色不动
+  upSoftText: '#A25146',
+  downSoftText: '#397356',
   downWash: 'rgba(27,111,73,.14)',
   graphite: '#3A4048',
   mute: '#C3C7CB',
@@ -52,13 +62,19 @@ export const DARK = {
   sunk: '#1E2126',
   line: '#282C33',
   ink: '#E9EAEC',
-  dim: '#8C9299',
-  faint: '#6E747B',
-  up: '#DE4C3C',
+  // 中性文字三档（同 LIGHT 的 2026-08-23 重算）。旧 faint #6E747B 在 #14161A 面板上
+  // 只有 3.84:1，同样不足 4.5。深色底可用区间在亮的一侧，所以两档都往上提。
+  // 实测：ink 14.6:1 / dim 7.4:1 / faint 4.6:1（#14161A 面板上）。
+  dim: '#A0A6AD',
+  faint: '#848A91',
+  up: '#E15B4D',
   upSoft: '#E27B6C',   // 深底上「接近」要比达成红更亮更淡，而不是更暗（否则主数字发闷）
   upWash: 'rgba(222,76,60,.20)',
   down: '#3E9C72',
   downSoft: '#5DB48D',
+  // 深色底下图形色本身已达 6.2:1 / 7.1:1，文字档同值即可
+  upSoftText: '#E27B6C',
+  downSoftText: '#5DB48D',
   downWash: 'rgba(62,156,114,.18)',
   graphite: '#9AA1A9',
   mute: '#343A42',

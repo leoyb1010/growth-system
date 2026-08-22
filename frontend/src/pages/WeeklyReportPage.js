@@ -1042,7 +1042,7 @@ td.text-cell { white-space: pre-wrap; }
       return hit ? hit.gmv_inc : null;
     };
     const monthChip = (inc) => (!inc ? null : (
-      <span style={{ fontSize: compact ? 10 : 11, color: 'var(--downSoft)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{mLabel} {inc >= 0 ? '+' : ''}{inc}万</span>
+      <span style={{ fontSize: compact ? 10 : 11, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{mLabel} {inc >= 0 ? '+' : ''}{inc}万</span>
     ));
     const cardStyle = { position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' };
     return (
@@ -1058,7 +1058,7 @@ td.text-cell { white-space: pre-wrap; }
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{tRateDisplay}</span>
                 <span style={{ fontSize: 14.5, color: 'var(--text-3)' }}>%</span>
-                {quarterEnded && <span style={{ fontSize: 11.5, color: 'var(--downSoft)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{qLabel} 收官</span>}
+                {quarterEnded && <span style={{ fontSize: 11.5, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{qLabel} 收官</span>}
               </div>
               <div style={{ fontSize: 13, color: 'var(--text-3)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                 <span>实际 {tActualDisplay}万 / 目标 {t.target}万</span>
@@ -1123,7 +1123,7 @@ td.text-cell { white-space: pre-wrap; }
               ))}
               {/* 跨月周：本部门分组的上月新增，小标识内嵌本行 */}
               {mrk && (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name + ' · ')).map(g => (
-                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 10 : 11, color: 'var(--downSoft)' }}>
+                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 10 : 11, color: 'var(--downSoftText)' }}>
                   {String(g.label).split('·').pop().trim()} {mLabel} {g.inc >= 0 ? '+' : ''}{g.inc}万
                 </span>
               ))}
@@ -1264,7 +1264,7 @@ td.text-cell { white-space: pre-wrap; }
     const asoSame = mA && qA && qA.current?.optimized_keywords === mA.current?.optimized_keywords && qA.current?.t3_keywords === mA.current?.t3_keywords && qA.current?.total_cost === mA.current?.total_cost;
     const cpsSame = mC && qC && qC.current?.actual_amount === mC.current?.actual_amount && qC.current?.actual_count === mC.current?.actual_count;
     const recapLine = (label, text) => (
-      <div key={label} style={{ marginTop: 6, fontSize: compact ? 11 : 12, color: 'var(--downSoft)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '3px 8px', display: 'inline-block' }}>
+      <div key={label} style={{ marginTop: 6, fontSize: compact ? 11 : 12, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '3px 8px', display: 'inline-block' }}>
         <b>{label}</b>　{text}
       </div>
     );
@@ -1407,7 +1407,7 @@ td.text-cell { white-space: pre-wrap; }
               onChange={e => updateEditField(['week_conclusion'], e.target.value)}
               placeholder="补充管理评语、复盘结论..."
               autoSize={{ minRows: 3, maxRows: 10 }}
-              style={{ color: 'var(--upSoft)', fontSize: 14.5 }}
+              style={{ color: 'var(--upSoftText)', fontSize: 14.5 }}
             />
           ) : renderTextLines(conclusion)}
         </div>
@@ -1441,7 +1441,7 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className="surface-card" styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <LedgerIcon name="schedule" style={{ fontSize: 17, color: 'var(--downSoft)' }} />
+                <LedgerIcon name="schedule" style={{ fontSize: 17, color: 'var(--downSoftText)' }} />
                 <span className="metric-label">下周重点</span>
               </div>
               <div className="metric-value" style={{ fontSize: compact ? 22 : 28 }}>{nextWeekCount}</div>
@@ -1456,7 +1456,7 @@ td.text-cell { white-space: pre-wrap; }
             <SectionHeader
               title="本周关注"
               subtitle={`${week_attention.length} 项 · 高优/需决策/风险`}
-              icon={<LedgerIcon name="warn" style={{ color: 'var(--downSoft)' }} />}
+              icon={<LedgerIcon name="warn" style={{ color: 'var(--downSoftText)' }} />}
             />
             <div style={{
               display: 'grid',
@@ -1589,7 +1589,7 @@ td.text-cell { white-space: pre-wrap; }
           )}
           {severeWarnings.length > 0 && (
             <>
-              <h4 style={{ color: 'var(--downSoft)', marginTop: 16, fontSize: compact ? 13 : 14 }}>严重预警指标（{severeWarnings.length} 项）</h4>
+              <h4 style={{ color: 'var(--downSoftText)', marginTop: 16, fontSize: compact ? 13 : 14 }}>严重预警指标（{severeWarnings.length} 项）</h4>
               {isMobile ? (
                 <div className="weekly-mobile-card-list">
                   {severeWarnings.map((w, idx) => (
@@ -1842,7 +1842,7 @@ td.text-cell { white-space: pre-wrap; }
             currentReport.id ? (
               <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: 0 }}>
                 {inlineEditing && (
-                  <div style={{ marginBottom: 14, padding: '10px 16px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, fontSize: 14.5, color: 'var(--upSoft)' }}>
+                  <div style={{ marginBottom: 14, padding: '10px 16px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, fontSize: 14.5, color: 'var(--upSoftText)' }}>
                     编辑中：点带虚线框的文字可直接修改；鼠标移到某一条上出现「隐藏」可去掉该条，移到整栏上出现「隐藏本栏」可去掉整个栏目。改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
                   </div>
                 )}

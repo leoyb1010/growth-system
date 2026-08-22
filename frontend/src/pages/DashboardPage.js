@@ -503,7 +503,7 @@ function DashboardPage() {
             return [
               { title: '我负责的项目', value: myProjects.length, icon: <LedgerIcon name="rocket" style={{ fontSize: 22, color: 'var(--graphite)' }} />, color: 'var(--up)' },
               { title: '风险项目', value: riskCount, icon: <LedgerIcon name="warn" style={{ fontSize: 22, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
-              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 22, color: 'var(--downSoft)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
+              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 22, color: 'var(--downSoftText)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
               { title: '已完成', value: completedCount, icon: <LedgerIcon name="checkCircle" style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
             ].map((card, idx) => (
               <Col xs={12} sm={12} xl={6} key={idx}>
@@ -550,7 +550,7 @@ function DashboardPage() {
           </Col>
           <Col xs={24} lg={10}>
             <PanelCard
-              title={<span><LedgerIcon name="today" style={{ color: 'var(--downSoft)', marginRight: 8 }} />我的待办</span>}
+              title={<span><LedgerIcon name="today" style={{ color: 'var(--downSoftText)', marginRight: 8 }} />我的待办</span>}
               subtitle="到期/风险/待更新"
             >
               {(() => {
@@ -715,8 +715,8 @@ function DashboardPage() {
       {/* 季度回退提示 */}
       {showQuarterFallback && (
         <div style={{ marginBottom: 24, padding: '12px 20px', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <LedgerIcon name="alert" style={{ fontSize: 17, color: 'var(--downSoft)' }} />
-          <span style={{ fontSize: 14.5, color: 'var(--downSoft)' }}>
+          <LedgerIcon name="alert" style={{ fontSize: 17, color: 'var(--downSoftText)' }} />
+          <span style={{ fontSize: 14.5, color: 'var(--downSoftText)' }}>
             当前季度（{data.current_quarter}）暂无数据，已自动切换至 <strong>{data.effective_quarter}</strong> 季度数据
           </span>
         </div>

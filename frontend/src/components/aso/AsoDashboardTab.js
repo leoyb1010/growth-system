@@ -75,7 +75,7 @@ function KeywordChangeBlock({ changes }) {
           {!newT1.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
         <Col xs={24} md={8}>
-          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--upSoft)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
+          <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--upSoftText)', marginBottom: 8 }}>新到 T3（{newT3.length}）</div>
           <div className="kw-wrap">{newT3.map(word => <span className="kw kw-upSoft" key={word}>{word}</span>)}</div>
           {!newT3.length && <span style={{ color: 'var(--text-3)', fontSize: 13 }}>暂无</span>}
         </Col>
@@ -210,7 +210,7 @@ function AsoDashboardTab() {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--border-soft)' }}>
         <DatePicker value={selectedDate} onChange={v => setSelectedDate(v || dayjs())} allowClear={false} size="small" />
         <span style={{ fontSize: 13, color: 'var(--text-3)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
-        {jumpedFrom && <span style={{ fontSize: 13, color: 'var(--downSoft)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
+        {jumpedFrom && <span style={{ fontSize: 13, color: 'var(--downSoftText)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
         <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }}>
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>

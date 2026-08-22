@@ -677,7 +677,7 @@ function AppLayout() {
       </Modal>
 
       <Modal
-        title={<span><LedgerIcon name="bell" style={{ color: 'var(--downSoft)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
+        title={<span><LedgerIcon name="bell" style={{ color: 'var(--downSoftText)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
         open={reminderVisible}
         onCancel={dismissReminder}
         maskClosable={false}

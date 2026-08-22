@@ -578,9 +578,9 @@ function ProjectPage() {
                         {detailRecord.Department?.name ? ` · ${detailRecord.Department.name}` : ''}
                       </span>
                       {detailRecord.is_risk && <span className="pd-flag" style={{ color: 'var(--down)' }}>风险</span>}
-                      {detailRecord.is_due_soon && <span className="pd-flag" style={{ color: 'var(--downSoft)' }}>临期</span>}
+                      {detailRecord.is_due_soon && <span className="pd-flag" style={{ color: 'var(--downSoftText)' }}>临期</span>}
                       {detailRecord.severe_warning && <span className="pd-flag" style={{ color: 'var(--down)' }}>严重预警</span>}
-                      {detailRecord.decision_needed && <span className="pd-flag" style={{ color: 'var(--downSoft)' }}>需决策</span>}
+                      {detailRecord.decision_needed && <span className="pd-flag" style={{ color: 'var(--downSoftText)' }}>需决策</span>}
                     </div>
 
                     {/* 进度条与列表同一套语言：条上带时间进度刻度，不用另学一遍 */}

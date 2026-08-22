@@ -1,4 +1,5 @@
 import React from 'react';
+import { paceTokenName } from '../../theme/tokens';
 
 /**
  * 四季度卡（设计方案 §4.5 顶部）
@@ -8,12 +9,13 @@ import React from 'react';
  */
 const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
-const toneOf = (rate, tp) => {
-  if (rate == null) return 'mute';
-  if (tp == null) return rate >= 80 ? 'up' : rate >= 60 ? 'upSoft' : 'down';
-  const gap = rate - tp;
-  return gap >= 5 ? 'up' : gap >= -5 ? 'downSoft' : 'down';
-};
+// 好坏判定一律走 theme/tokens 的 paceTokenName —— 这里原本自己复刻了一份，
+// 而且把「基本同步」判成 downSoft(风险绿)，于是同一张卡上「领先 2.4%」是达成红、
+// 紧挨着的完成率大数字却是风险绿，同一件事给出两个相反的信号。
+// 口径只能有一个出处，任何页面都不许再复刻。
+
+// 图形色 → 文字安全色的映射（只作用于数字与文案，不影响轨道与填充）
+const TEXT_TONE = { mute: 'faint', upSoft: 'upSoftText', downSoft: 'downSoftText' };
 
 export default function QuarterCards({ items = [], unit = '万元' }) {
   if (!items.length) return null;
@@ -23,7 +25,7 @@ export default function QuarterCards({ items = [], unit = '万元' }) {
         const rate = q.target > 0 ? (q.actual / q.target) * 100 : null;
         // 未开始的季度不着落后色：0% 是"还没到"，不是"没做到"
         const notStarted = !q.is_current && (q.actual || 0) === 0 && q.target > 0;
-        const tone = notStarted ? 'mute' : toneOf(rate, q.is_current ? q.time_progress : null);
+        const tone = notStarted ? 'mute' : paceTokenName(rate, q.is_current ? q.time_progress : null);
         const gap = rate != null && q.time_progress != null ? rate - q.time_progress : null;
         return (
           <div className={q.is_current ? 'qc-cell qc-cell-cur' : 'qc-cell'} key={q.quarter}>
@@ -32,7 +34,10 @@ export default function QuarterCards({ items = [], unit = '万元' }) {
               {q.is_current && <span className="qc-cur-tag">本季</span>}
             </div>
             <div className="qc-rate">
-              <b style={{ color: `var(--${tone})` }}>{rate == null ? '—' : rate.toFixed(0)}</b>
+              {/* 数字要用文字安全的色档：mute 是轨道/禁用的图形色，30px 的「0」着上去
+                  只有 1.7:1、等于把一个数据点抹掉；upSoft/downSoft 同理只有 2.7–2.9:1。
+                  轨道那边继续用原图形色，两者分开。 */}
+              <b style={{ color: `var(--${TEXT_TONE[tone] || tone})` }}>{rate == null ? '—' : rate.toFixed(0)}</b>
               <span>%</span>
               {notStarted && <em style={{ color: 'var(--faint)' }}>未开始</em>}
               {gap != null && q.is_current && (

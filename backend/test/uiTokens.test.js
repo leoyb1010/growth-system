@@ -500,3 +500,43 @@ test('Ledger 图标：引用的 name 必须真实存在（拼错会静默渲染�
   }
   assert.deepStrictEqual(bad, [], bad.join('\n'));
 });
+
+test('季度好坏判定只能有一个出处（不许任何页面复刻 pace 口径）', () => {
+  // QuarterCards 曾自己复刻了一份 toneOf，且把「基本同步」判成 downSoft(风险绿)，
+  // 于是同一张卡上「领先 2.4%」是达成红、紧挨着的完成率大数字却是风险绿 ——
+  // 同一件事给出两个相反的信号。口径只能有一个出处。
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(js|jsx)$/.test(f) || /theme\/tokens\.js$/.test(f)) continue;
+    const src = fs.readFileSync(f, 'utf8');
+    // 复刻特征：本地算 rate - timeProgress 的差再按阈值分档
+    if (/const\s+\w*[Tt]oneOf\s*=\s*\(\s*rate\s*,\s*tp\s*\)/.test(src)) {
+      bad.push(`${rel(f)}: 自己实现了 pace 判定，应改用 paceTokenName`);
+    }
+  }
+  assert.deepStrictEqual(bad, [], bad.join('\n'));
+});
+
+test('图形色不许直接当文字色用（对比度不够）', () => {
+  // --mute 是轨道/禁用的图形色（白底 1.4:1），--upSoft/--downSoft 是进度填充色
+  // （白底 2.9:1 / 2.7:1）。当文字必须走 --faint / --upSoftText / --downSoftText。
+  //
+  // 只查两类位置：CSS 文件里的 color:（那里 color 一定是文字色），
+  // 以及 JS 里带 style 的行（内联样式）。**不查**普通配置对象里的 color 字段 ——
+  // 那些多半喂给 <Tag color={...}>，在 antd 里是背景色，而本项目的 .ant-tag-has-color
+  // 还会再叠一层 tint 压成浅底、文字走墨色，实测 12:1 以上，拦它是假阳性。
+  const bad = [];
+  for (const f of ALL_SRC) {
+    if (!/\.(css|js|jsx)$/.test(f) || /index\.css$|theme\/tokens\.js$/.test(f)) continue;
+    const isCss = /\.css$/.test(f);
+    const src = fs.readFileSync(f, 'utf8');
+    src.split('\n').forEach((line, i) => {
+      if (!isCss && !/style\s*[=:]/.test(line)) return;
+      if (/(^|[^-\w])color:\s*['"]?var\(--(mute|upSoft|downSoft)\)/.test(line)
+        && !/border-color|background|caret|outline|accent-color|text-decoration/.test(line)) {
+        bad.push(`${rel(f)}:${i + 1} 用图形色当文字色：${line.trim().slice(0, 70)}`);
+      }
+    });
+  }
+  assert.deepStrictEqual(bad, [], `改用 --faint / --upSoftText / --downSoftText：\n${bad.join('\n')}`);
+});

@@ -13,7 +13,8 @@ const paceOf = (rate, tp) => {
   if (rate == null || tp == null) return { text: '—', tone: 'faint' };
   const gap = rate - tp;
   if (gap >= 5) return { text: `快 ${gap.toFixed(0)}%`, tone: 'up' };
-  if (gap >= -5) return { text: '同步', tone: 'downSoft' };
+  // 文字用 -Text 档：图形色 downSoft 在白底只有 2.7:1，读不清
+  if (gap >= -5) return { text: '同步', tone: 'downSoftText' };
   return { text: `慢 ${(-gap).toFixed(0)}%`, tone: 'down' };
 };
 

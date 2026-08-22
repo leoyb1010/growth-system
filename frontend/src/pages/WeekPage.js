@@ -113,10 +113,10 @@ function WeekPage() {
     const d = p.days_until_due;
     if (d !== undefined && d !== null && p.status !== '完成') {
       if (d < 0) r.push({ text: `逾期 ${Math.abs(d)} 天`, color: 'var(--down)' });
-      else if (d === 0) r.push({ text: '今天到期', color: 'var(--downSoft)' });
-      else if (d <= 7) r.push({ text: `剩 ${d} 天`, color: 'var(--downSoft)' });
+      else if (d === 0) r.push({ text: '今天到期', color: 'var(--downSoftText)' });
+      else if (d <= 7) r.push({ text: `剩 ${d} 天`, color: 'var(--downSoftText)' });
     }
-    if (p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'var(--downSoft)' });
+    if (p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'var(--downSoftText)' });
     return r;
   };
 
@@ -151,7 +151,7 @@ function WeekPage() {
   // 本周计量：数字右对齐、单位分离（方案 §3）。有待办用落后色，清零才是达成色。
   const meters = [
     { label: '需立即处理', value: needAction.length, unit: '个', color: needAction.length ? 'var(--down)' : 'var(--up)' },
-    { label: '超 3 天未更新', value: notUpdatedShow.length, unit: '个', color: notUpdatedShow.length ? 'var(--downSoft)' : 'var(--up)' },
+    { label: '超 3 天未更新', value: notUpdatedShow.length, unit: '个', color: notUpdatedShow.length ? 'var(--downSoftText)' : 'var(--up)' },
     { label: '本周已更新', value: weekSummary?.updated_count ?? updatedThisWeek.length, unit: '次', color: 'var(--ink)' },
     { label: '下周重点', value: nextWeekProjects.length, unit: '个', color: 'var(--ink)' },
   ];

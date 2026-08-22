@@ -712,7 +712,8 @@
   position: absolute; left: 0; right: 0; bottom: 3px; text-align: center;
   font-size: 11.5px; letter-spacing: .5px; color: var(--panel); pointer-events: none;
 }
-.qb-bar-fc > .qb-tag { color: var(--up); opacity: .75; }
+.qb-bar-fc > .qb-tag { color: var(--text-1); }   /* 浅红带上用墨字：红字配浅红只有 4.2:1（深色 3.7）。
+                                                    带子颜色本身已经在说「这是预测」，文字不必再着色。 */
 .qb-band { position: absolute; left: 50%; transform: translateX(-50%); width: 14px; z-index: 2; }
 .qb-band i, .qb-band u { position: absolute; left: 0; right: 0; height: 1.5px; background: var(--upSoft); }
 .qb-band i { top: 0; } .qb-band u { bottom: 0; }
@@ -1329,7 +1330,8 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ai-chip i { width: 6px; height: 6px; background: var(--graphite); flex: 0 0 6px; }
-.ai-chip em { font-style: normal; font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); margin-left: 2px; }
+.ai-chip em { font-style: normal; font-family: var(--font-mono); font-size: 11.5px; color: var(--dim); margin-left: 2px; }
+/* hot 态底色是 downWash，faint 压在上面只有 4.31:1；日期是要读的信息，跟着 --dim 走 */
 .ai-chip-hot { border-color: var(--down); background: var(--downWash); }
 .ai-chip-hot i { background: var(--down); }
 .mb-prefix { font-size: 14.5px; font-weight: 500; }
@@ -1491,7 +1493,7 @@
 .ant-alert-info    { border-left-color: var(--graphite) !important; }
 .ant-alert .ant-alert-icon { color: inherit; }
 .ant-alert-error .ant-alert-icon   { color: var(--down); }
-.ant-alert-warning .ant-alert-icon { color: var(--downSoft); }
+.ant-alert-warning .ant-alert-icon { color: var(--downSoftText); }   /* 有含义的图标同样要 3:1，图形档只有 2.66 */
 .ant-alert-success .ant-alert-icon { color: var(--up); }
 .ant-alert-info .ant-alert-icon    { color: var(--graphite); }
 
@@ -1582,7 +1584,7 @@
   animation: dl-grow var(--t-slow) var(--ease) both; }
 @keyframes dl-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .dl-pct { font-family: var(--font-mono); font-size: 13px; color: var(--ink); text-align: right; }
-.dl-pct-warn { color: var(--downSoft); cursor: help; }
+.dl-pct-warn { color: var(--downSoftText); cursor: help; }   /* 文字档：图形档在白底 2.7:1 */
 .dl-due { font-family: var(--font-mono); font-size: 13px; text-align: right; white-space: nowrap; color: var(--dim); }
 .dl-due-over { color: var(--down); }
 .dl-act { text-align: right; }
@@ -1721,7 +1723,7 @@
   margin: 0 0 4px; font-size: 11.5px; font-weight: 600; color: var(--faint);
   letter-spacing: .3px; display: flex; align-items: baseline; gap: 8px;
 }
-.pd-sec > h4 em { font-style: normal; font-weight: 400; color: var(--mute); margin-left: auto; }
+.pd-sec > h4 em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: auto; }
 .pd-sec > p {
   margin: 0; font-size: 14.5px; color: var(--ink); line-height: 1.75; white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2461,3 +2463,13 @@ body { line-height: var(--lh-body); }
 @media (max-width: 900px) { .sk-hero { grid-template-columns: 1fr; } }
 /* 减少动效时不扫光：闪动本身就是干扰源 */
 @media (prefers-reduced-motion: reduce) { .sk-bar::after { animation: none; display: none; } }
+
+/* 滑块把手的键盘焦点环。
+   antd 默认只在 :hover / 拖拽态给把手加环，键盘 Tab 过去时把手与静止态一模一样 ——
+   用键盘调「季度环比增速」这类因子时，根本看不出焦点在哪个滑块上。
+   用 --accent 的外环，与全站焦点样式同源。 */
+.ant-slider .ant-slider-handle:focus-visible,
+.ant-slider .ant-slider-handle:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
