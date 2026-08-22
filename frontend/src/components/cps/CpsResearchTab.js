@@ -358,7 +358,7 @@ function DerivedPanel({ kind, meta }) {
         pagination={kind === 'flow-daily' ? { pageSize: 20, showSizeChanger: false } : false}
         locale={{ emptyText: <Empty description={err ? `${err}（不是没有数据）` : '窗口内没有数据'} /> }} />
       {kind === 'flow-daily' && (
-        <Modal title={enrichRow ? `补录投流维度 · ${enrichRow.stat_date} · ${enrichRow.channel_name} · ${enrichRow.product_name}` : ''}
+        <Modal forceRender title={enrichRow ? `补录投流维度 · ${enrichRow.stat_date} · ${enrichRow.channel_name} · ${enrichRow.product_name}` : ''}
           open={!!enrichRow} onCancel={() => setEnrichRow(null)} onOk={() => enrichForm.submit()}
           confirmLoading={enrichSaving} maskClosable={!enrichSaving} width={480} destroyOnHidden>
           <Form form={enrichForm} layout="vertical" onFinish={saveEnrich} preserve={false}>
@@ -505,7 +505,11 @@ function LedgerPanel({ resource, meta, onReload }) {
   const FIELDS = {
     complaints: (
       <>
-        <Form.Item name="stat_date" label="客诉日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
+        {/* 禁选未来：手滑把 2026 敲成 2027 的行会安静潜伏到明年才进滚动窗口，
+            届时既算不进当期客诉率、又无从追溯。服务端也拒，这里只是少一次白填。 */}
+        <Form.Item name="stat_date" label="客诉日期" rules={[{ required: true, message: '请选择日期' }]}>
+          <DatePicker style={{ width: '100%' }} disabledDate={(d) => d && d.isAfter(dayjs(), 'day')} />
+        </Form.Item>
         <Form.Item name="pay_channel_id" label="支付通道" rules={[{ required: true, message: '必须指定支付通道' }]}
           extra="红线是按支付通道考核的，不填这一项就算不出红线距离">
           <Select showSearch optionFilterProp="label" options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} />

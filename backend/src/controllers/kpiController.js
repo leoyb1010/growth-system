@@ -66,6 +66,33 @@ async function getKpis(req, res) {
  * 创建 KPI
  * POST /api/kpis
  */
+/**
+ * 目标/完成值/年份的数值边界。
+ * ---------------------------------------------------------------------------
+ * 负目标值会让完成率、时间进度对照、主控台 HeroBand 的聚合口径一并算出荒谬值
+ * （target=-99999.5 时 actual/target 是负完成率，条形图直接反向）。
+ * 前端 InputNumber 没有 min、服务端也没有符号校验，直接调接口能存进去。
+ * 年份同理：1800 这种值查得出空结果，却没有任何提示说"年份不合理"。
+ */
+const YEAR_MIN = 2020;
+const YEAR_MAX = 2100;
+function checkNumericBounds(payload) {
+  for (const f of ['target', 'actual']) {
+    const v = payload[f];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return `${f === 'target' ? '目标值' : '完成值'}必须是数字`;
+    if (n < 0) return `${f === 'target' ? '目标值' : '完成值'}不能为负数（填的是 ${n}）`;
+  }
+  if (payload.year !== undefined && payload.year !== null && payload.year !== '') {
+    const y = Number(payload.year);
+    if (!Number.isInteger(y) || y < YEAR_MIN || y > YEAR_MAX) {
+      return `年份必须在 ${YEAR_MIN}–${YEAR_MAX} 之间（填的是 ${payload.year}）`;
+    }
+  }
+  return null;
+}
+
 async function createKpi(req, res) {
   try {
     const { dept_id, quarter, year, indicator_name, target, actual, unit } = req.body;
@@ -73,6 +100,8 @@ async function createKpi(req, res) {
     if (!dept_id || !quarter || !indicator_name) {
       return error(res, '部门、季度和指标名不能为空');
     }
+    const boundErr = checkNumericBounds(req.body);
+    if (boundErr) return error(res, boundErr);
 
     // 部门权限校验
     if (req.deptFilter && req.deptFilter !== parseInt(dept_id)) {
@@ -132,6 +161,9 @@ async function updateKpi(req, res) {
     const allowedFields = ['dept_id', 'quarter', 'year', 'indicator_name', 'target', 'actual', 'unit'];
     const updateData = {};
     allowedFields.forEach(f => { if (req.body[f] !== undefined) updateData[f] = req.body[f]; });
+
+    const boundErr = checkNumericBounds(updateData);
+    if (boundErr) return error(res, boundErr);
 
     // 校验新 dept_id 是否在权限范围内（防止跨部门转移）
     if (updateData.dept_id !== undefined && req.deptFilter && parseInt(updateData.dept_id) !== req.deptFilter) {
@@ -254,4 +286,5 @@ async function getWeeklyDelta(req, res) {
 }
 
 module.exports = {
-  getWeeklyDelta, getKpis, createKpi, updateKpi, deleteKpi, getDashboardKpis };
+  getWeeklyDelta, getKpis, createKpi, updateKpi, deleteKpi, getDashboardKpis,
+  _internal: { checkNumericBounds } };

@@ -141,11 +141,14 @@ function ArchivePage() {
         />
       </Card>
 
+      {/* destroyOnHidden：关闭即销毁表单实例。不然重开时上次的红色校验文案
+          和 500 字备注还在，与 /users /departments /achievements 的行为也对不上。 */}
       <Modal
         title="新建季度归档"
         open={modalVisible}
         onCancel={() => setModalVisible(false)}
         onOk={() => form.submit()}
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={handleCreate}>
           <Form.Item name="module" label="模块" rules={[{ required: true }]}>

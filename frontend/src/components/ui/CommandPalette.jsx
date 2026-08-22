@@ -66,6 +66,15 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
   };
 
+  // ESC 只挂在 input 上时，输入框一失焦（点面板空白处就会）ESC 就关不掉面板了，
+  // 面板卡在屏幕上、看起来像卡死。挂到 document 上，捕获阶段先于其他处理。
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDocKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
+    document.addEventListener('keydown', onDocKey, true);
+    return () => document.removeEventListener('keydown', onDocKey, true);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div className="cp-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }} role="presentation">

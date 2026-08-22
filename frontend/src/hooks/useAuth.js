@@ -15,11 +15,26 @@ function getAccessToken() {
   return accessToken;
 }
 
+// 刷新令牌是 httpOnly cookie，JS 读不到，所以没法直接判断"这个浏览器有没有会话"。
+// 用一个不含任何敏感信息的标记代替：登录成功时置位、登出/失效时清除。
+// 没有它就说明这台浏览器从没登录过 —— 匿名开 /login 时不必发那次注定 400 的刷新请求。
+const SESSION_FLAG = 'hasSession';
+function markSession() { try { localStorage.setItem(SESSION_FLAG, '1'); } catch { /* 隐私模式 */ } }
+function hadSession() {
+  try {
+    return localStorage.getItem(SESSION_FLAG) === '1'
+      || !!localStorage.getItem('user')          // 老版本没有这个标记，别把老用户踢下线
+      || !!localStorage.getItem('token')
+      || !!localStorage.getItem('refreshToken');
+  } catch { return true; }                        // 读不到就按"可能有"处理，宁可多发一次
+}
+
 function clearStoredAuth() {
   setAccessToken(null);
   localStorage.removeItem('token');
   localStorage.removeItem('refreshToken');
   localStorage.removeItem('user');
+  try { localStorage.removeItem(SESSION_FLAG); } catch { /* 隐私模式 */ }
 }
 
 async function refreshAccessToken() {
@@ -129,12 +144,16 @@ export function AuthProvider({ children }) {
     const bootstrapAuth = async () => {
       try {
         if (!accessToken) {
+          // 从没登录过就别发刷新请求：那一次注定 400，只会在匿名用户的
+          // 控制台和 Network 里留一条红色噪音，让人以为登录页本身出了问题。
+          if (!hadSession()) { setLoading(false); return; }
           await refreshAccessToken();
         }
         const res = await api.get('/auth/me');
         if (res.code === 0) {
           setUser(res.data);
           localStorage.setItem('user', JSON.stringify(res.data));
+          markSession();
           localStorage.removeItem('token');
           localStorage.removeItem('refreshToken');
         }
@@ -160,6 +179,7 @@ export function AuthProvider({ children }) {
       localStorage.removeItem('token');
       localStorage.removeItem('refreshToken');
       localStorage.setItem('user', JSON.stringify(res.data.user));
+      markSession();
       setUser(res.data.user);
     }
     return res;

@@ -190,7 +190,13 @@ function TodayPage() {
         open={quickEditVisible}
         onClose={() => { setQuickEditVisible(false); setQuickEditItem(null); setQuickProgress(''); }}
         width={480}
-        extra={<Button type="primary" onClick={handleQuickUpdate}>保存</Button>}
+        extra={(
+          // 空进展时置灰而不是点了没反应：弹窗预填了现有进展，
+          // 「清空后想保存」是真实场景，静默返回读起来就是按钮坏了。
+          <Button type="primary" onClick={handleQuickUpdate}
+            disabled={!quickProgress.trim()}
+            title={!quickProgress.trim() ? '请输入进展内容' : undefined}>保存</Button>
+        )}
       >
         {quickEditItem && (
           <div>

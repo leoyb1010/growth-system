@@ -254,7 +254,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         rowClassName={(r) => (Number(r.new_refund_rate) * 100 >= 25 ? 'row-over-threshold' : '')}
         pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small" />
 
-      <Modal title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={600}>
+      <Modal forceRender title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={600}>
         <Form form={form} layout="vertical">
           <Row gutter={16}>
             <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
@@ -281,7 +281,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         </Form>
       </Modal>
 
-      <Modal title="版本快照" open={snapshotVisible} onCancel={() => setSnapshotVisible(false)} footer={null} width={700}>
+      <Modal forceRender title="版本快照" open={snapshotVisible} onCancel={() => setSnapshotVisible(false)} footer={null} width={700}>
         <Table dataSource={snapshots} rowKey="id" columns={[
           { title: '版本', dataIndex: 'version', width: 70 },
           { title: '修改人', dataIndex: 'changed_by_name', width: 100 },

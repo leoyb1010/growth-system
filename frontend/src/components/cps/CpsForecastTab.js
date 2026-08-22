@@ -228,7 +228,11 @@ function CpsForecastTab({ channelId }) {
                   <Switch size="small" checked={recover} onChange={setRecover} /> <span style={{ marginLeft: 6 }}>设定恢复</span>
                 </div>
                 <Space>
-                  <InputNumber size="small" min={1} max={180} disabled={!recover} value={recoverDays} onChange={v => setRecoverDays(v || 1)} addonAfter="天后恢复" style={{ width: 150 }} />
+                  {/* antd 5 已弃用 InputNumber 的 addonAfter（会刷废弃警告）。
+                      单位放在输入框外面，也更容易被读屏念对。 */}
+                  <InputNumber size="small" min={1} max={180} disabled={!recover} value={recoverDays}
+                    onChange={v => setRecoverDays(v || 1)} style={{ width: 88 }} />
+                  <span style={{ marginLeft: 6, color: 'var(--text-2)' }}>天后恢复</span>
                 </Space>
               </Col>
               <Col xs={24} md={7}>

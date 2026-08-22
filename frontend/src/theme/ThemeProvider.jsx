@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { ConfigProvider } from 'antd';
+import AntdStaticProvider from '../utils/antdStatic';
 import zhCN from 'antd/locale/zh_CN';
 import { LIGHT, DARK, tokensToStyle } from './tokens';
 import { appTheme, appThemeDark } from './index';
@@ -48,7 +49,9 @@ export function ThemeProvider({ children }) {
   return (
     <ThemeCtx.Provider value={value}>
       <ConfigProvider locale={zhCN} theme={mode === 'dark' ? appThemeDark : appTheme}>
-        {children}
+        {/* 把 antd 静态 message/Modal/notification 接到带主题上下文的实例上，
+            见 utils/antdStatic.jsx —— 247 个调用点一行不改，警告清零、深色正确。 */}
+        <AntdStaticProvider>{children}</AntdStaticProvider>
       </ConfigProvider>
     </ThemeCtx.Provider>
   );

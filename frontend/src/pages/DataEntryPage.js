@@ -158,12 +158,12 @@ function DataEntryPage() {
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="target" label="目标值" rules={[{ required: true }]}>
-                        <InputNumber style={{ width: '100%' }} placeholder="目标值" />
+                        <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值" />
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="actual" label="完成值" rules={[{ required: true }]}>
-                        <InputNumber style={{ width: '100%' }} placeholder="完成值" />
+                        <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值" />
                       </Form.Item>
                     </Col>
                   </Row>

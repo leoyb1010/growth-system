@@ -4,6 +4,8 @@ import PageHeader from '../components/ui/PageHeader';
 
 import { useAuth } from '../hooks/useAuth';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import useSubmitGuard from '../hooks/useSubmitGuard';
+import { copyText } from '../utils/clipboard';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -121,7 +123,10 @@ function AgentAdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.status]);
 
-  const startBind = async () => {
+  // 连点会连发两次生成请求，第二次让第一次的码静默作废 ——
+  // 用户很可能已经把第一个码复制走了，回头怎么试都绑不上。
+  // 用与数据录入台同一套 ref 锁（state 要等下一次渲染，同 tick 内两次点击都会放行）。
+  const { submit: startBind, isSubmitting: bindSubmitting } = useSubmitGuard(async () => {
     setBindLoading(true);
     try {
       const res = await api.post('/agent/bind/start');
@@ -134,7 +139,7 @@ function AgentAdminPage() {
     } finally {
       setBindLoading(false);
     }
-  };
+  });
 
   const disableIdentity = async (id) => {
     Modal.confirm({
@@ -203,11 +208,11 @@ function AgentAdminPage() {
       <PageHeader help="agent" title="Agent 输入" subtitle="外部助手以你的权限提交草稿，确认后才写入" />
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
-          <Card title="我的 Agent 绑定" extra={<Button icon={<LedgerIcon name="link" />} loading={bindLoading} onClick={startBind}>生成绑定码</Button>}>
+          <Card title="我的 Agent 绑定" extra={<Button icon={<LedgerIcon name="link" />} loading={bindLoading || bindSubmitting} onClick={startBind}>生成绑定码</Button>}>
             <Paragraph>给 HermesAgent / OpenClaw / Telegram Agent 使用。普通用户只需要复制绑定码或下面的配置 Prompt。Agent 只能使用你的系统权限提交业务输入。</Paragraph>
             {bindInfo && (
               <Descriptions bordered size="small" column={1}>
-                <Descriptions.Item label="绑定码"><Text copyable strong>{bindInfo.code}</Text></Descriptions.Item>
+                <Descriptions.Item label="绑定码"><Text copyable={{ text: bindInfo.code, onCopy: () => message.success('绑定码已复制') }} strong>{bindInfo.code}</Text></Descriptions.Item>
                 <Descriptions.Item label="有效期">{bindInfo.expires_in_minutes} 分钟</Descriptions.Item>
                 <Descriptions.Item label="推荐输入"><Text copyable>{bindInfo.usage}</Text></Descriptions.Item>
                 <Descriptions.Item label="高级输入"><Text copyable>{bindInfo.advanced_usage}</Text></Descriptions.Item>
@@ -231,12 +236,26 @@ function AgentAdminPage() {
         <Row gutter={[16, 16]}>
           <Col xs={24} lg={12}>
             <Card size="small" title="HermesAgent">
-              <Paragraph><Text copyable={{ text: hermesPrompt }}>{hermesPrompt}</Text></Paragraph>
+              <Paragraph>
+                <Button size="small" icon={<LedgerIcon name="copy" />} style={{ marginBottom: 8 }}
+                  onClick={() => copyText(hermesPrompt, {
+                    onOk: () => message.success('配置 Prompt 已复制'),
+                    onFail: (m) => message.error(m),
+                  })}>复制 Prompt</Button>
+                <Text>{hermesPrompt}</Text>
+              </Paragraph>
             </Card>
           </Col>
           <Col xs={24} lg={12}>
             <Card size="small" title="OpenClaw">
-              <Paragraph><Text copyable={{ text: openclawPrompt }}>{openclawPrompt}</Text></Paragraph>
+              <Paragraph>
+                <Button size="small" icon={<LedgerIcon name="copy" />} style={{ marginBottom: 8 }}
+                  onClick={() => copyText(openclawPrompt, {
+                    onOk: () => message.success('配置 Prompt 已复制'),
+                    onFail: (m) => message.error(m),
+                  })}>复制 Prompt</Button>
+                <Text>{openclawPrompt}</Text>
+              </Paragraph>
             </Card>
           </Col>
         </Row>

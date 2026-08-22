@@ -109,7 +109,7 @@ function CpsAdminTab() {
       ]} />
 
       {/* Modal for channels */}
-      <Modal title={editCh ? '编辑渠道' : '新增渠道'} open={chModal} onOk={saveChannel} onCancel={() => setChModal(false)}>
+      <Modal forceRender title={editCh ? '编辑渠道' : '新增渠道'} open={chModal} onOk={saveChannel} onCancel={() => setChModal(false)}>
         <Form form={chForm} layout="vertical">
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="contact_name" label="联系人"><Input /></Form.Item>
@@ -120,7 +120,7 @@ function CpsAdminTab() {
       </Modal>
 
       {/* Modal for products */}
-      <Modal title={editPr ? '编辑产品' : '新增产品'} open={prModal} onOk={saveProduct} onCancel={() => setPrModal(false)}>
+      <Modal forceRender title={editPr ? '编辑产品' : '新增产品'} open={prModal} onOk={saveProduct} onCancel={() => setPrModal(false)}>
         <Form form={prForm} layout="vertical">
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="product_type" label="类型"><Input /></Form.Item>
@@ -130,7 +130,7 @@ function CpsAdminTab() {
       </Modal>
 
       {/* Modal for rules */}
-      <Modal title={editRule ? '编辑规则' : '新增规则'} open={ruleModal} onOk={saveRule} onCancel={() => setRuleModal(false)} width={500}>
+      <Modal forceRender title={editRule ? '编辑规则' : '新增规则'} open={ruleModal} onOk={saveRule} onCancel={() => setRuleModal(false)} width={500}>
         <Form form={ruleForm} layout="vertical">
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="metric" label="监控指标" rules={[{ required: true }]}>

@@ -278,7 +278,8 @@ function KpiPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>年度指标汇总</h2>
         <div style={{ display: 'flex', gap: 8 }}>
-          <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })} style={{ width: 100 }} />
+          <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })}
+            min={2020} max={2100} precision={0} style={{ width: 100 }} />
           {isDeptManager && (
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }}>
               新增年度指标
@@ -357,7 +358,8 @@ function KpiPage() {
           <Select value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }}>
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
           </Select>
-          <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })} style={{ width: 100 }} />
+          <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })}
+            min={2020} max={2100} precision={0} style={{ width: 100 }} />
           {isDeptManager && (
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增指标
@@ -459,12 +461,12 @@ function KpiPage() {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="target" label="目标值" rules={[{ required: true }]}>
-                <InputNumber style={{ width: '100%' }} placeholder="目标值" />
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值" />
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="actual" label="完成值" rules={[{ required: true }]}>
-                <InputNumber style={{ width: '100%' }} placeholder="完成值" />
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值" />
               </Form.Item>
             </Col>
           </Row>
@@ -504,12 +506,12 @@ function KpiPage() {
               <Col span={4} style={{ lineHeight: '32px', fontWeight: 600, textAlign: 'center' }}>{q}</Col>
               <Col span={10}>
                 <Form.Item name={`${q.toLowerCase()}_target`} label="目标" style={{ marginBottom: 8 }}>
-                  <InputNumber style={{ width: '100%' }} placeholder="目标值" />
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值" />
                 </Form.Item>
               </Col>
               <Col span={10}>
                 <Form.Item name={`${q.toLowerCase()}_actual`} label="完成" style={{ marginBottom: 8 }}>
-                  <InputNumber style={{ width: '100%' }} placeholder="完成值" />
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值" />
                 </Form.Item>
               </Col>
             </Row>

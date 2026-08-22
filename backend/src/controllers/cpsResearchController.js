@@ -131,8 +131,18 @@ const REGISTRY = {
  * 负的 complaint_count 会压低 7 日滚动客诉率 → 红线判定失真 → 该买对冲单时不买。
  * 服务端必须自己把门。
  */
+// 「今天」按业务日算，不用 UTC —— 服务器时区与录入人所在时区不一定同一天，
+// 用 UTC 会在傍晚把当天的正常录入判成未来。
+function todayStr() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
 const FIELD_RULES = {
   complaints: {
+    // 客诉日期不许是未来：手滑把 2026 敲成 2027 的行会安静潜伏到明年才进
+    // 滚动窗口，届时既算不进当期客诉率、又无从追溯。UI 也禁选，双保险。
+    stat_date: { notFuture: true },
     complaint_count: { int: true, min: 0 },
     base_order_count: { int: true, min: 0 },
     handled_count: { int: true, min: 0 },
@@ -151,6 +161,12 @@ function validateFields(resourceKey, payload) {
   for (const [field, r] of Object.entries(rules)) {
     const v = payload[field];
     if (v === undefined || v === null || v === '') continue;
+    if (r.notFuture) {
+      const d = String(v).slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return `${field} 日期格式不对`;
+      if (d > todayStr()) return `${field} 不能是未来日期（填的是 ${d}）`;
+      continue;
+    }
     const n = Number(v);
     if (!Number.isFinite(n)) return `${field} 必须是数字`;
     if (r.int && !Number.isInteger(n)) return `${field} 必须是整数`;
@@ -301,4 +317,4 @@ async function meta(req, res) {
   }
 }
 
-module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS } };
+module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields } };
