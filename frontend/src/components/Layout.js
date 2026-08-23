@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { markSeen, shouldShow } from '../utils/seenBadges';
-import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, List, Tag, Spin, Empty, Form, message } from 'antd';
+import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, Tag, Form, message } from 'antd';
 import BrandMark from './ui/BrandMark';
 
 import { useTheme } from '../theme/ThemeProvider';

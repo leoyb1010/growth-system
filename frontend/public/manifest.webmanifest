@@ -9,9 +9,12 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "theme_color": "#3B5AFB",
-  "background_color": "#F5F7FB",
-  "categories": ["business", "productivity"],
+  "theme_color": "#2A2E35",
+  "background_color": "#F2F3F4",
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",

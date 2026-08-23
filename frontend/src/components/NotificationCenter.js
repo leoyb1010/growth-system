@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
+import { Button, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
 import PanelModal from './ui/PanelModal';
 
 import { api } from '../hooks/useAuth';

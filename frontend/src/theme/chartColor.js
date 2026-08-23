@@ -11,7 +11,7 @@ import { LIGHT, DARK } from './tokens';
  * 配合 useChartTokens()：把它的返回值放进图表 useMemo 的依赖里，
  * 切主题时图表才会重算。只读值不放依赖会停在旧配色上。
  */
-export function readToken(name) {
+function readToken(name) {
   try {
     const v = getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
     if (v) return v;

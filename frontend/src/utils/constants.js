@@ -50,41 +50,6 @@ export const projectBarTone = (p) => {
   return 'upSoft';
 };
 
-// 管理优先级排序权重（越小越靠前）
-export const getManagementPriority = (item) => {
-  if (item.is_risk || item.status === '风险') return 0;
-  if (item.is_due_soon) return 1;
-  if (item.severe_warning) return 2;
-  if ((item.progress_pct || item.completion_rate || 0) < 60 && item.status !== '完成') return 3;
-  return 4;
-};
-
-// 相对时间格式化
-export const formatRelativeTime = (time) => {
-  if (!time) return '-';
-  const m = new Date(time);
-  const now = new Date();
-  const diffMs = now - m;
-  const diffMin = Math.floor(diffMs / 60000);
-  const diffHour = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHour / 24);
-  if (diffMin < 1) return '刚刚';
-  if (diffMin < 60) return `${diffMin}分钟前`;
-  if (diffHour < 24) return `${diffHour}小时前`;
-  if (diffDay < 30) return `${diffDay} 天前`;
-  return `${Math.floor(diffDay / 30)}月前`;
-};
-
-// 截止日期标签
-export const formatDueLabel = (daysUntil) => {
-  if (daysUntil === undefined || daysUntil === null) return null;
-  if (daysUntil < 0) return { text: `逾期 ${Math.abs(daysUntil)} 天`, color: 'var(--down)' };
-  if (daysUntil === 0) return { text: '今天到期', color: 'var(--downSoft)' };
-  if (daysUntil <= 3) return { text: `剩 ${daysUntil} 天`, color: 'var(--downSoft)' };
-  if (daysUntil <= 7) return { text: `剩 ${daysUntil} 天`, color: 'var(--mute)' };
-  return null;
-};
-
 /**
  * 审计留痕里的表名 → 中文模块名。全站唯一入口（审计日志 / 本周变更时间轴 / 主控台今日变更共用）。
  * 以前三处各维护一份、各缺几个，risk_register 就那样裸着显示了几周。

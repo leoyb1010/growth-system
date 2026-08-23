@@ -76,7 +76,7 @@ function buildTheme(T, { dark = false } = {}) {
       Segmented: { itemSelectedBg: T.sel, itemSelectedColor: T.ink, boxShadowTertiary: 'none' },
       // Steps 的步骤圆点是 antd 唯一无法通过 borderRadius token 归零的圆角，用 CSS 兜底（见 shell.css）
       Tag: { defaultBg: T.sunk, defaultColor: T.dim },
-      Modal: { contentBg: T.panel, headerBg: T.panel, borderRadiusLG: 8 },
+      Modal: { contentBg: T.panel, headerBg: T.panel, borderRadiusLG: 10 },   // 与 --r-float 同步(v3 上调),别让配置源与 CSS 各说各话
       Drawer: { colorBgElevated: T.panel },
       Tooltip: { colorBgSpotlight: T.ink, colorTextLightSolid: T.panel },
       Menu: {

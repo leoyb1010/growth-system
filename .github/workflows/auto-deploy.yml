@@ -101,6 +101,9 @@ jobs:
           cd "$APP_DIR/frontend"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
           npm install
+          # 前端单测（vitest）：此前一直存在却从没进过 CI —— 存在但无人跑的测试
+          # 等于没有。放在 build 之前：测试挂了就不该出产物。
+          npm test
           npm run build
 
       # ------------------------------------------------------------------

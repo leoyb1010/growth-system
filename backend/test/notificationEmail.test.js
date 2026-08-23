@@ -64,9 +64,12 @@ test('renderBasicEmail 级别配色区分', () => {
   const warn = emailService.renderBasicEmail({ title: 't', level: 'warning' });
   const crit = emailService.renderBasicEmail({ title: 't', level: 'critical' });
   const info = emailService.renderBasicEmail({ title: 't', level: 'info' });
-  assert.ok(warn.includes('#F59E0B'));
-  assert.ok(crit.includes('#DC2626'));
-  assert.ok(info.includes('#3B5AFB'));
+  // 2026-08-23 品牌对齐后的行情台语义：critical/warning 坏消息=绿系、info=墨。
+  // 旧断言锁的是 Tailwind 橙/红/蓝 —— 那套语义与产品相反（红=紧急）。
+  assert.ok(warn.includes('#397356'));
+  assert.ok(crit.includes('#1B6F49'));
+  assert.ok(info.includes('#2A2E35'));
+  assert.notEqual(warn, crit, '三档必须仍然可区分');
 });
 
 test('levelPass 按 min_level 过滤', () => {

@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Space, Popconfirm, Empty } from 'antd';
+import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
 

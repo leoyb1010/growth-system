@@ -135,27 +135,30 @@ async function sendMail({ to, subject, html, text, template }) {
  * ctaUrl/ctaText: 可选按钮（未配 APP_PUBLIC_URL 时调用方不传即可）。
  */
 function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], sections = [], ctaUrl, ctaText, footerNote }) {
-  const levelColor = level === 'critical' ? '#DC2626' : level === 'warning' ? '#F59E0B' : '#3B5AFB';
+  // 行情台语义（与产品一致，红=达成绿=风险）：critical/warning 是坏消息 → 绿系；
+  // info 用交互墨。此前是 Tailwind 红/橙/蓝，和产品语义正好相反（红=紧急）——
+  // 同一个人上午在产品里学会「绿=要处理」，下午收到邮件又是「红=要处理」。
+  const levelColor = level === 'critical' ? '#1B6F49' : level === 'warning' ? '#397356' : '#2A2E35';
   const esc = (s) => String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // 段落内换行必须转 <br/>：HTML 会把 \n 压平成空格,多行正文会糊成一坨
   const escNl = (s) => esc(s).replace(/\n/g, '<br/>');
-  const paras = paragraphs.filter(Boolean).map((p) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.7;color:#1f2937;">${escNl(p)}</p>`).join('');
+  const paras = paragraphs.filter(Boolean).map((p) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.7;color:#1D2024;">${escNl(p)}</p>`).join('');
   const rows = items.map(({ label, value }) => `
     <tr>
-      <td style="padding:6px 12px 6px 0;font-size:13px;color:#6b7280;white-space:nowrap;vertical-align:top;">${esc(label)}</td>
-      <td style="padding:6px 0;font-size:13px;color:#111827;font-weight:600;">${escNl(value)}</td>
+      <td style="padding:6px 12px 6px 0;font-size:13px;color:#64696F;white-space:nowrap;vertical-align:top;">${esc(label)}</td>
+      <td style="padding:6px 0;font-size:13px;color:#1D2024;font-weight:600;">${escNl(value)}</td>
     </tr>`).join('');
   const sectionHtml = sections.filter((s) => s && (s.items || []).length).map((s) => {
     const color = s.color || levelColor;
     const lis = s.items.map((it) => {
       const text = typeof it === 'string' ? it : it.text;
-      const note = typeof it === 'object' && it.note ? ` <span style="color:#9ca3af;font-weight:400;">${esc(it.note)}</span>` : '';
-      return `<li style="margin:4px 0;font-size:13px;color:#374151;line-height:1.6;">${esc(text)}${note}</li>`;
+      const note = typeof it === 'object' && it.note ? ` <span style="color:#64696F;font-weight:400;">${esc(it.note)}</span>` : '';
+      return `<li style="margin:4px 0;font-size:13px;color:#3A4048;line-height:1.6;">${esc(text)}${note}</li>`;
     }).join('');
     return `
       <div style="margin:14px 0 0;">
-        <div style="font-size:13px;font-weight:700;color:#111827;margin-bottom:4px;">
+        <div style="font-size:13px;font-weight:700;color:#1D2024;margin-bottom:4px;">
           <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px;"></span>${esc(s.heading)}
         </div>
         <ul style="margin:0;padding-left:18px;">${lis}</ul>
@@ -163,13 +166,13 @@ function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], 
   }).join('');
   const cta = ctaUrl ? `
       <div style="margin-top:18px;">
-        <a href="${esc(ctaUrl)}" style="display:inline-block;padding:9px 22px;background:${levelColor};color:#ffffff;font-size:13px;font-weight:600;border-radius:8px;text-decoration:none;">${esc(ctaText || '打开系统处理')}</a>
+        <a href="${esc(ctaUrl)}" style="display:inline-block;padding:9px 22px;background:${levelColor};color:#ffffff;font-size:13px;font-weight:600;border-radius:4px;text-decoration:none;">${esc(ctaText || '打开系统处理')}</a>
       </div>` : '';
   return `
-  <div style="background:#f3f4f6;padding:24px 12px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;">
-    <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
-      <div style="padding:16px 24px;border-left:4px solid ${levelColor};background:#fafafa;">
-        <div style="font-size:16px;font-weight:700;color:#111827;">${esc(title)}</div>
+  <div style="background:#F2F3F4;padding:24px 12px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;">
+    <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #E1E3E6;">
+      <div style="padding:16px 24px;border-left:4px solid ${levelColor};background:#F7F7F8;">
+        <div style="font-size:16px;font-weight:700;color:#1D2024;">${esc(title)}</div>
       </div>
       <div style="padding:20px 24px;">
         ${paras}
@@ -177,7 +180,7 @@ function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], 
         ${sectionHtml}
         ${cta}
       </div>
-      <div style="padding:12px 24px;background:#fafafa;border-top:1px solid #f3f4f6;font-size:12px;color:#9ca3af;">
+      <div style="padding:12px 24px;background:#F7F7F8;border-top:1px solid #F2F3F4;font-size:12px;color:#64696F;">
         ${esc(footerNote || '此邮件由增长组业务管理系统自动发送，详情请登录系统查看。')}
       </div>
     </div>

@@ -93,38 +93,14 @@ export const DARK = {
   'down-900': '#9FD9BC', 'down-700': '#3E9C72', 'down-500': '#5DB48D', 'down-300': '#245C42', 'down-100': '#132A20',
 };
 
-/** 字体栈：中文优先；数字/时间/ID 用等宽 */
+/** 字体栈：中文优先（数字/时间用 CSS 令牌 --font-mono，JS 侧无引用） */
 export const FONT_TEXT = "'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif";
-export const FONT_MONO = "'IBM Plex Mono','SFMono-Regular',Consolas,monospace";
-
-/** 字号（整体上调，中文优先） */
-export const FS = {
-  body: 15,
-  minor: 13.5,
-  label: 12.5,
-  axis: 11.5,
-  sectionTitle: 15,
-  pageTitle: 20,
-  reportBody: 15.5,
-};
-
-/** 动效：只用 transform / opacity；prefers-reduced-motion 全量降级 */
-export const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 /** 把令牌对象转成可直接挂在根节点的 inline style 串 */
 export function tokensToStyle(tokens) {
   const style = {};
   Object.entries(tokens).forEach(([k, v]) => { style[`--${k}`] = v; });
   return style;
-}
-
-/** 进度色：沿用仓库既有规则 ≥80% 达成 / 60–80% 接近 / <60% 落后 */
-export function progressToken(pct) {
-  const n = Number(pct);
-  if (!Number.isFinite(n)) return 'var(--mute)';
-  if (n >= 80) return 'var(--up)';
-  if (n >= 60) return 'var(--upSoft)';
-  return 'var(--down)';
 }
 
 /** 同样的阈值，但只返回令牌名（供需要拼 var(--x) 或传给 SVG 的场景） */
@@ -146,23 +122,4 @@ export function progressTokenName(pct) {
   if (n >= 80) return 'up';
   if (n >= 60) return 'upSoft';
   return 'down';
-}
-
-/** 项目状态 → 令牌（只换取色，不改任何排序/阈值规则） */
-export const STATUS_TOKEN = {
-  完成: 'var(--up)',
-  进行中: 'var(--graphite)',
-  合作中: 'var(--graphite)',
-  风险: 'var(--down)',
-  临期: 'var(--downSoft)',
-  阻塞中: 'var(--downSoft)',
-  低进度: 'var(--downSoft)',
-  未启动: 'var(--mute)',
-};
-
-/** 差值方向 → 令牌（正向增长为红，下滑为绿） */
-export function deltaToken(v) {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n === 0) return 'var(--dim)';
-  return n > 0 ? 'var(--up)' : 'var(--down)';
 }

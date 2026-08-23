@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Select, message } from 'antd';
+import { Select } from 'antd';
 import { api } from '../hooks/useAuth';
 import { notifyFetchError } from '../utils/constants';
 

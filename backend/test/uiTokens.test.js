@@ -46,23 +46,28 @@ test('不得出现蓝/黄/紫作为语义色（旧配色残留检查）', () => 
 });
 
 test('业务规则未被取色改动波及：管理优先级排序与阈值保持原样', () => {
+  // 排序的**活实现**在后端 projectController（前端 sort=priority 只是透传）；
+  // 前端那份 getManagementPriority 从未被引用，2026-08-23 死码清理已删。
+  const be = fs.readFileSync(path.join(__dirname, '../src/controllers/projectController.js'), 'utf8');
+  assert.ok(/if \(p\.is_risk\) return 0;/.test(be), '风险最优先的排序不得变（后端实现）');
   const src = read('utils/constants.js');
-  assert.ok(/if \(item\.is_risk \|\| item\.status === '风险'\) return 0;/.test(src), '风险最优先的排序不得变');
-  assert.ok(/return 4;/.test(src));
   assert.ok(/pct >= 80/.test(src) && /pct >= 60/.test(src), '进度阈值 80/60 不得变');
 });
 
-test('零圆角：圆角令牌全部为 0（--radius-full 除外，用于圆点）', () => {
+test('圆角兼容名只许映射到真令牌（不许夹带自立数值）', () => {
+  // 死码清理删掉了无人引用的 --radius-control/tag/full；剩下的兼容名必须
+  // 全部是 var(--r-*) 的别名，一旦有人在这里写死 px 就是第二套圆角标准的开端。
   const css = read('index.css');
-  const block = css.slice(css.indexOf('--radius-sm'), css.indexOf('--radius-full'));
-  assert.ok(!/[1-9]\d*px/.test(block), `圆角令牌应全为 0，实际：${block.trim()}`);
+  for (const m of css.matchAll(/--radius-[\w-]+:\s*([^;]+);/g)) {
+    assert.ok(/^var\(--r(?:adius)?-/.test(m[1].trim()), `圆角兼容名夹带数值：${m[0]}`);
+  }
 });
 
-test('antd 主题：圆角三档(控件 4/卡 6/弹层 8)，主色=交互墨色，达成红只做语义（2026-08-19 方案 A）', () => {
+test('antd 主题：圆角三档(控件 4/卡 6/弹层 10)，主色=交互墨色，达成红只做语义', () => {
   const src = read('theme/index.js');
   assert.ok(/borderRadius: 4/.test(src), '交互控件 4px');
   assert.ok(/borderRadiusLG: 6/.test(src), '卡片 6px');
-  assert.ok(/Modal: \{[^}]*borderRadiusLG: 8/.test(src), '弹层 8px');
+  assert.ok(/Modal: \{[^}]*borderRadiusLG: 10/.test(src), '弹层 10px（v3 与 --r-float 同步）');
   assert.ok(/colorPrimary: T\.accent/.test(src), '交互主色是墨色 accent，不再是达成红');
   assert.ok(/colorSuccess: T\.up/.test(src), '达成语义仍是红');
   assert.ok(/colorError: T\.down/.test(src), '错误态应为「落后绿」，与全站语义一致');

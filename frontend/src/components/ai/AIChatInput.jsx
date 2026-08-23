@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Input, Button, Space, Tag } from 'antd';
+import { Input, Tag } from 'antd';
 import LedgerIcon from '../ui/LedgerIcon';
 
 /**

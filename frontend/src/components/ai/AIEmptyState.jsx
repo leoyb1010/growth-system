@@ -1,5 +1,5 @@
 import React from 'react';
-import { Empty, Spin, Button, Alert } from 'antd';
+import { Spin, Button, Alert } from 'antd';
 import LedgerIcon from '../ui/LedgerIcon';
 
 /**
