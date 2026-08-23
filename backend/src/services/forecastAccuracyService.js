@@ -7,7 +7,7 @@
  *  1. GET /forecast/accuracy 展示（预测页"历史准确率"）
  *  2. getCalibration 供预测引擎动态放缩全年不确定带宽（6h 进程内缓存,查询失败返回 null 不阻塞）
  *
- * 口径：company+GMV 的"实际"按 2026-08-07 目标公式（拓展组 GMV + 学习会员GMV）计算，
+ * 口径：company+GMV 的"实际"按现行业务公式（拓展组 GMV + 私域组 GMV）计算，
  * 与快照生成时的公司级聚合口径一致；cps scope 的实际不在 Kpi 表，暂不回测。
  */
 const { Op } = require('sequelize');
@@ -41,7 +41,7 @@ async function actualFor({ scope_type, scope_id, indicator, quarter, year }) {
   const rows = await Kpi.findAll({ where, attributes: ['indicator_name', 'dept_id', 'actual'], raw: true });
 
   if (scope_type === 'company' && indicator === 'GMV') {
-    // 公司级 GMV 目标公式：拓展组 GMV + 学习会员GMV（运营组移出）
+    // 公司级 GMV 口径：拓展组 GMV + 私域组 GMV
     let sum = 0;
     for (const r of rows) {
       if (r.indicator_name === 'GMV' && isDeptInGmvTotal(r.dept_id)) sum += num(r.actual);

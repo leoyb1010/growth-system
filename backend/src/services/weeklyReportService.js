@@ -117,9 +117,8 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
   }
   departments.sort((a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99));
 
-  // 部门 GMV 合计（2026-08-07 目标公式）= 拓展组 GMV + 学习会员GMV：
-  // 运营组移出合计（目标与实际同口径），各部门明细 departments 仍完整展示；
-  // 学习会员GMV 是独立业务线（在上面的 rollup 里落在 others），此处从原始行单独叠加进合计。
+  // 部门 GMV 合计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
+  // 白名单外部门不进合计，但各部门明细 departments 仍完整展示。
   const inTotal = departments.filter((d) => isDeptInGmvTotal(d.dept_id));
   const extraCur = sumExtraGmvIndicators(kpiSummary);
   const extraPrev = sumExtraGmvIndicators(prevKpiSummary);
@@ -537,9 +536,8 @@ async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
     return { dept_id: d.dept_id, dept_name: d.dept_name, gmv_inc: d.gmv_inc, gmv_inc_mom: prev ? round(d.gmv_inc - prev.gmv_inc, 1) : null };
   }).sort((a, b) => (DEPT_SORT_ORDER[a.dept_id] ?? 99) - (DEPT_SORT_ORDER[b.dept_id] ?? 99));
 
-  // 合计（2026-08-07 目标公式）= 拓展组 GMV 增量 + 学习会员GMV 增量。
-  // 运营组增量不进合计（departments 明细仍完整展示）；学习会员是独立业务线，
-  // 不在 deptGmvIncrements（只认汇总行 GMV）里，需从增量 Map 单独叠加。
+  // 合计（2026-08-23 业务口径）= 拓展组 GMV 增量 + 私域组 GMV 增量。
+  // 白名单外部门不进合计（departments 明细仍完整展示）；独立业务线默认不叠加。
   const extraIncOf = (map) => {
     if (!map) return 0;
     let s = 0;
@@ -943,8 +941,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     && !k.indicator.includes('利润'));
 
   // 计算部门汇总 GMV 和利润
-  // 部门 GMV 总计（2026-08-07 目标公式）= 拓展组 GMV + 学习会员GMV，运营组 GMV 移出总计
-  // （目标与实际同口径），Row2 各组明细仍完整展示；kpiSummary 已按数据范围过滤，不会越权计入。
+  // 部门 GMV 总计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
+  // 目标与实际同口径，Row2 各组明细仍完整展示；kpiSummary 已按数据范围过滤，不会越权计入。
   const extraGmv = sumExtraGmvIndicators(kpiSummary);
   const inTotalGmvKpis = gmvKpis.filter(k => isDeptInGmvTotal(k.dept_id));
   const totalGmvTarget = inTotalGmvKpis.reduce((s, k) => s + (k.target || 0), 0) + extraGmv.target;

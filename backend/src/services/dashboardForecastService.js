@@ -27,7 +27,7 @@ const INDICATOR_DIRECTIONS = { '客诉率': 'lower_better' };
 function directionOf(name) { return INDICATOR_DIRECTIONS[name] || 'higher_better'; }
 // 金额类(产值)指标，用于分组产值预测。只取部门级汇总指标，不含 GMV 拆分行(私域/学习会员等)，避免与「GMV」汇总行重复计入分组产值
 // 参与「分组产值」预测的金额指标。只放彼此不重叠的口径：
-//  - 'GMV'：各部门 GMV 汇总行（拓展组为构成派生、运营组为手工录入）
+//  - 'GMV'：白名单部门 GMV 汇总行（拓展组 + 私域组，均为手工录入）
 //  - '学习会员GMV'：独立业务线，不并入任何部门 GMV 汇总行，故可与 'GMV' 并列而不重复计入
 // 切勿加入已被并进某部门 GMV 的拆分行（如 CPS GMV / 私域（语培）GMV），否则分组产值会重复计算。
 const MONEY_INDICATORS = ['GMV', '净利润', '学习会员GMV'];
@@ -372,8 +372,8 @@ function applyCpsDailyOverride(proj, cf) {
   return proj;
 }
 
-// 公司级 GMV 构成清单：拓展组构成行(CPS/B端兜底/其他新形态) + 独立业务线(学习会员)。
-// 与「公司 GMV = 拓展组 GMV + 学习会员GMV」目标公式一一对应,构成法与汇总法应大体一致。
+// 公司级 GMV 当前直接由白名单部门汇总行组成；构成清单为空。
+// 保留交叉校验入口，未来只有在业务明确重启构成项时才由 gmvComposition 配置启用。
 const GMV_COMPOSITION_PARTS = [
   ...(GMV_COMPOSITION[1] || []).map((c) => c.indicator),
   ...DEPT_TOTAL_EXTRA_INDICATORS,
@@ -430,9 +430,8 @@ function enrichGmvPath(indicators, cpsDaily) {
 
 /**
  * KPI 行聚合（本年与上年共用，保证季节系数与预测同口径）：
- *  - 公司级(companyView)的「GMV」= 2026-08-07 目标公式：拓展组 GMV + 学习会员GMV。
- *    运营组等被移出总计的部门，其 GMV 汇总行不进公司级'GMV'聚合(分组产值仍保留其视图)；
- *    学习会员GMV 额外并入'GMV'(同时保留自身指标卡)。
+ *  - 公司级(companyView)的「GMV」= 拓展组 GMV + 私域组 GMV。
+ *    仅 gmvComposition 白名单部门进入公司级'GMV'聚合；其它部门仍保留各自分组视图。
  *  - 部门视图不套用该公式：部门经理仍看自己完整的 GMV。
  */
 function aggregateRows(rows, companyView) {

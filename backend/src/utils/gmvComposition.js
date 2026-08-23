@@ -1,8 +1,8 @@
 /**
  * GMV 口径构成配置 + 部门 GMV 汇总行系统派生。
  * ------------------------------------------------------------------
- * 背景（业务口径,2026-08-10 三次修订,当前生效版本）：
- *  - 【部门 GMV 总计】= 拓展组 GMV + 运营组 GMV（目标与实际同口径,均为**手工录入**）。
+ * 背景（业务口径,2026-08-23 修订,当前生效版本）：
+ *  - 【部门 GMV 总计】= 拓展组 GMV + 私域组 GMV（目标与实际同口径,均为**手工录入**）。
  *  - 【其他业务指标】（学习会员GMV / CPS GMV / B端兜底价GMV / 其他新形态GMV / 私域等）
  *    一律为**独立指标**：独立手工录入、独立展示,不计入部门总计,后台不做任何派生/汇总计算。
  *  - GMV 聚合铁律([[growth-system-gmv-rollup-rule]])保持不变：总计只认 exact indicator==='GMV'。
@@ -12,10 +12,11 @@
  *  - 2026-08-07(v1.35~v1.38)：拓展组 GMV 曾由构成行(CPS+B端+其他新形态)系统派生;
  *    总计曾 = 拓展组+运营组+学习会员,后改 = 拓展组+学习会员(运营组移出)。
  *  - 2026-08-10：业务方确认全部回归手工+独立,派生逻辑整体退役。
+ *  - 2026-08-23：总计成员由“排除列表”改为明确白名单。新增团队默认不计入，避免口径静默漂移。
  *
- * 实现说明：三个配置清空后,isDerivedGmvRow 恒 false(所有 GMV 行可手工编辑)、
- * recomputeDeptGmvRollup 自然空转、总计公式退化为 Σ各部门 GMV 汇总行。保留函数与
- * 配置结构是刻意的——消费方(驾驶舱/周报/预测/回测)全部读这里,口径若再变只动本文件。
+ * 实现说明：派生配置与额外指标配置为空,isDerivedGmvRow 恒 false(所有 GMV 行可手工编辑)、
+ * recomputeDeptGmvRollup 自然空转；总计成员由显式部门白名单控制。保留函数与配置结构是
+ * 刻意的——消费方(驾驶舱/周报/预测/回测)全部读这里,口径若再变只动本文件。
  */
 
 // dept_id -> 构成指标清单。2026-08-10 起为空：不再有任何系统派生的 GMV 汇总行。
@@ -24,11 +25,11 @@ const GMV_COMPOSITION = {};
 // 【独立业务线计入总计】2026-08-10 起为空：其他业务指标一律不计入部门总计。
 const DEPT_TOTAL_EXTRA_INDICATORS = [];
 
-// 【移出总计的部门】2026-08-10 起为空：拓展组与运营组的 GMV 汇总行都计入总计。
-const DEPT_TOTAL_EXCLUDED_DEPT_IDS = [];
+// 【计入总计的部门】必须显式列出，默认不计入。dept_id 1=拓展组，dept_id 2=私域组（历史名运营组）。
+const DEPT_TOTAL_INCLUDED_DEPT_IDS = Object.freeze([1, 2]);
 
 function isDeptInGmvTotal(deptId) {
-  return !DEPT_TOTAL_EXCLUDED_DEPT_IDS.includes(Number(deptId));
+  return DEPT_TOTAL_INCLUDED_DEPT_IDS.includes(Number(deptId));
 }
 
 /**
@@ -101,6 +102,6 @@ function isDerivedGmvRow(deptId, indicatorName) {
 }
 
 module.exports = {
-  GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_EXCLUDED_DEPT_IDS,
+  GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS,
   recomputeDeptGmvRollup, isDerivedGmvRow, sumExtraGmvIndicators, isDeptInGmvTotal, round2,
 };

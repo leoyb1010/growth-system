@@ -188,9 +188,9 @@ function buildReportData(content, opts = {}) {
     generatedAt: c.generated_at || '',
     timeProgress: Math.round(TP),
     footnoteLeft: `数据来源：growth-system 周报${opts.reportId != null ? ` #${opts.reportId}` : ''}　·　生成时间 ${c.generated_at || ''}`,
-    // 口径说明必须与 gmvComposition.js 的现行口径一致：部门 GMV 总计 = 各部门 GMV 汇总行，
+    // 口径说明必须与 gmvComposition.js 的现行口径一致：部门 GMV 总计 = 拓展组 GMV + 私域组 GMV，
     // 学习会员/CPS GMV 等为独立业务指标，不计入总计。
-    footnoteRight: '部门 GMV 总计 = 各部门 GMV 汇总　·　学习会员 / CPS GMV 等为独立指标不计入　·　ASO 默认不在周报展示',
+    footnoteRight: '部门 GMV 总计 = 拓展组 GMV + 私域组 GMV　·　学习会员 / CPS GMV 等为独立指标不计入　·　ASO 默认不在周报展示',
   };
 
   // ===== headline =====

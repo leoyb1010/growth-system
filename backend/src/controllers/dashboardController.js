@@ -149,8 +149,8 @@ async function getDashboard(req, res) {
       };
     });
 
-    // 部门 GMV 总计（2026-08-07 目标公式）= 拓展组 GMV + 学习会员GMV。
-    // 运营组 GMV 移出总计（目标与实际都不计入，同口径完成率才可比），其部门卡片仍单独展示。
+    // 部门 GMV 总计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
+    // 只认 gmvComposition 的显式白名单；新增团队默认不计入，目标与实际始终保持同口径。
     // kpis 已按当前用户数据范围过滤，部门用户看不到其它部门的行 → 不会越权计入。
     const extraGmv = sumExtraGmvIndicators(kpis);
     const inTotalCards = deptKpiCards.filter(d => isDeptInGmvTotal(d.dept_id));
