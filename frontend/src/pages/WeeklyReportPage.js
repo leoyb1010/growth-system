@@ -13,11 +13,16 @@ import Sparkline from '../components/ui/Sparkline';
 import MiniMetric from '../components/ui/MiniMetric';
 import SectionHeader from '../components/ui/SectionHeader';
 import StepProgress from '../components/ui/motion/StepProgress';
-import { getProgressColor } from '../utils/statusColors';
+import { getProgressColor } from '../utils/constants';
 import ReportSideRail from '../components/ui/ReportSideRail';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { paceTokenName } from '../theme/tokens';
 
 const { TextArea } = Input;
+const paceColor = (rate, timeProgress, text = false) => {
+  const tone = paceTokenName(rate, timeProgress);
+  return `var(--${text && tone === 'upSoft' ? 'upSoftText' : tone})`;
+};
 
 const renderTextLines = (text) => {
   if (!text) return '-';
@@ -158,7 +163,7 @@ function WeeklyReportPage() {
         setReports(res.data);
       }
     } catch (err) {
-      message.error(notifyFetchError(err, '获取周报列表失败'));
+      notifyFetchError(err, '获取周报列表失败');
     }
   };
 
@@ -625,7 +630,7 @@ function WeeklyReportPage() {
     return rows.map(p => {
       const rowStyle = p.status === '风险' ? ' style="background:var(--upWash)"' : '';
       const deptCell = p.deptRowSpan > 0 ? `<td rowspan="${p.deptRowSpan}" style="width:80px;white-space:nowrap">${docEsc(p.dept_name)}</td>` : '';
-      return `<tr${rowStyle}>${deptCell}<td style="width:180px">${docEsc(p.name)}</td><td class="text-cell">${textFn(p)}</td><td style="width:60px;text-align:center">${p.progress_pct}%</td><td style="width:70px;text-align:center">${p.status === '风险' ? '<span style="background:var(--down);color:#fff;padding:2px 8px;border-radius:0;font-size:11px">风险</span>' : (docEsc(p.status || '-'))}</td></tr>`;
+      return `<tr${rowStyle}>${deptCell}<td style="width:180px">${docEsc(p.name)}</td><td class="text-cell">${textFn(p)}</td><td style="width:60px;text-align:center">${p.progress_pct}%</td><td style="width:70px;text-align:center">${p.status === '风险' ? '<span style="background:var(--down);color:#fff;padding:2px 8px;border-radius:0;font-size:11.5px">风险</span>' : (docEsc(p.status || '-'))}</td></tr>`;
     }).join('');
   };
 
@@ -811,7 +816,7 @@ td.text-cell { white-space: pre-wrap; }
 .business-card h3 { margin: 0 0 10px 0; color: var(--ink); }
 .metric-line { font-size: 13px; line-height: 1.9; color: var(--ink); }
 .metric-line strong { color: var(--ink); }
-.footer { margin-top: 30px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.footer { margin-top: 30px; color: var(--dim); font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
 </style></head><body>`;
     html += `<h1>增长组业务周报</h1><p><strong>周期</strong>：${docEsc(content.week_start)} 至 ${docEsc(content.week_end)}</p>`;
     if (conclusion) {
@@ -821,12 +826,12 @@ td.text-cell { white-space: pre-wrap; }
     if (kpi_summary?.length) {
       const grouped = content.kpi_summary_grouped;
       const tp = grouped?.time_progress;
-      if (tp != null) html += `<p style="color:var(--dim);font-size:12px">季度时间进度：${tp}%</p>`;
+      if (tp != null) html += `<p style="color:var(--dim);font-size:13px">季度时间进度：${tp}%</p>`;
       if (grouped) {
         if (grouped.row1?.length) {
           html += `<h3>部门级指标</h3><table><tr><th>指标</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
           grouped.row1.forEach(k => {
-            const color = k.rate >= 90 ? 'var(--up)' : k.rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+            const color = paceColor(k.rate, tp, true);
             html += `<tr><td>${docEsc(k.label)}</td><td style="color:${color};font-weight:600">${k.rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
           });
           html += `</table>`;
@@ -834,7 +839,7 @@ td.text-cell { white-space: pre-wrap; }
         if (grouped.row2?.length) {
           html += `<h3>各组 GMV</h3><table><tr><th>部门</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
           grouped.row2.forEach(k => {
-            const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+            const color = paceColor(k.completion_rate, tp, true);
             html += `<tr><td>${docEsc(k.label)}</td><td style="color:${color};font-weight:600">${k.completion_rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
           });
           html += `</table>`;
@@ -842,7 +847,7 @@ td.text-cell { white-space: pre-wrap; }
         if (grouped.row3?.length) {
           html += `<h3>其他业务指标</h3><table><tr><th>部门·指标</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
           grouped.row3.forEach(k => {
-            const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+            const color = paceColor(k.completion_rate, tp, true);
             html += `<tr><td>${docEsc(k.label)}</td><td style="color:${color};font-weight:600">${k.completion_rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
           });
           html += `</table>`;
@@ -850,7 +855,7 @@ td.text-cell { white-space: pre-wrap; }
       } else {
         html += `<table><tr><th>部门</th><th>指标</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
         kpi_summary.forEach(k => {
-          const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+          const color = paceColor(k.completion_rate, tp, true);
           html += `<tr><td>${docEsc(k.dept_name)}</td><td>${docEsc(k.indicator)}</td><td style="color:${color};font-weight:600">${k.completion_rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
         });
         html += `</table>`;
@@ -895,7 +900,7 @@ td.text-cell { white-space: pre-wrap; }
           mk.groups.forEach(g => { html += `<tr><td>${docEsc(g.label)}</td><td>${g.inc >= 0 ? '+' : ''}${g.inc}万</td><td>${g.inc_mom != null ? (g.inc_mom >= 0 ? '+' : '') + g.inc_mom + '万' : '-'}</td></tr>`; });
           html += `</table>`;
         }
-        if (mk.approximate) html += `<p style="color:var(--dim);font-size:12px">* 部门/分组 GMV 为周报快照差分近似值</p>`;
+        if (mk.approximate) html += `<p style="color:var(--dim);font-size:13px">* 部门/分组 GMV 为周报快照差分近似值</p>`;
       }
       if (mrMd.aso?.enabled && mrMd.aso?.has_data) {
         const a = mrMd.aso;
@@ -1019,7 +1024,7 @@ td.text-cell { white-space: pre-wrap; }
     const tp = dept.time_progress;
     const qLabel = reportQuarterLabel(data);
     const quarterEnded = tp === 100;
-    const rateColor = (r) => (r >= 90 ? 'var(--up)' : r >= 60 ? 'var(--downSoft)' : 'var(--down)');
+    const rateColor = (r) => paceColor(r, tp, true);
     const wow = (v, unit = '万') => {
       if (v == null || v === 0) return null;
       const up = v > 0;
@@ -1153,7 +1158,7 @@ td.text-cell { white-space: pre-wrap; }
       suffix: '%',
       target: `目标 ${item.target}${item.unit}`,
       actual: `实际 ${item.actual}${item.unit}`,
-      color: item.rate >= 90 ? 'var(--up)' : item.rate >= 60 ? 'var(--downSoft)' : 'var(--down)',
+      color: paceColor(item.rate, tp),
       icon: idx === 0 ? <LedgerIcon name="dashboard" /> : <LedgerIcon name="money" />,
     }));
 
@@ -1201,7 +1206,7 @@ td.text-cell { white-space: pre-wrap; }
         {(row2.length > 0 || row3.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
             {row2.map(k => {
-              const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+              const color = paceColor(k.completion_rate, tp, true);
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || '万元'} · 完成 ${k.actual}${k.unit || '万元'}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
@@ -1212,7 +1217,7 @@ td.text-cell { white-space: pre-wrap; }
               );
             })}
             {row3.map(k => {
-              const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+              const color = paceColor(k.completion_rate, tp, true);
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
@@ -1232,7 +1237,7 @@ td.text-cell { white-space: pre-wrap; }
         {cards.length === 0 && (data.kpi_summary || []).length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
             {(data.kpi_summary || []).map(k => {
-              const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
+              const color = paceColor(k.completion_rate, tp, true);
               return (
                 <Tooltip key={`${k.dept_name}-${k.indicator}`} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}`}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
@@ -1863,7 +1868,7 @@ td.text-cell { white-space: pre-wrap; }
               </div>
             )
           ) : (
-            <EmptyState variant="report" description="暂无周报，点击上方按钮生成" />
+            <EmptyState variant="report" title="还没有周报" reason="当前周期尚未生成周报。点击页头「生成周报」汇总本周数据。" />
           )}
                 </div>
                 {!isMobile && (

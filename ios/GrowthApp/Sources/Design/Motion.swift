@@ -8,30 +8,29 @@ import SwiftUI
 //  2. 全部走 Motion tokens，不在业务视图里散写 spring 参数。
 //  3. 每个原子都必须在 Reduce Motion 下降级为「直达终值」——不是关掉效果，是立刻到位。
 //     两条分支的终值必须是同一个表达式，不能存在"只有动画跑完才正确"的值。
-//     故意的例外只有两个：`PressableStyle` 的按压回弹与 `Segmented` 的指示器滑动。
+//     故意的例外只有两个：`PressableStyle` 的按压反馈与 `Segmented` 的指示器滑动。
 //     UIKit 自家的按钮按压态和 UISegmentedControl 在 Reduce Motion 下也保留这类微反馈，
 //     跟着系统走比"更彻底"更不突兀。其余任何新增原子都不在例外之列。
 //
-// iOS 16 下限：不用 keyframeAnimator / PhaseAnimator（iOS 17+）。过冲用 spring 的
-// dampingFraction 天然实现：ζ=0.7 的最大过冲 ≈ exp(-πζ/√(1-ζ²)) ≈ 4.6%，正好对上
-// web useSettleNumber 的 overshoot 0.04。
+// iOS 16 下限：不用 keyframeAnimator / PhaseAnimator（iOS 17+）。经营数据只做单调到位，
+// 不使用 spring 过冲，避免读数短暂显示一个从未存在的业务值。
 // ============================================================================
 
 enum Motion {
-    /// 高频控件（按压、开关、分段切换）：快、几乎不过冲。
-    static let quick = Animation.spring(response: 0.3, dampingFraction: 0.78)
+    /// 高频控件（按压、开关、分段切换）。
+    static let quick = Animation.easeOut(duration: 0.12)
     /// 常规状态切换（三态按钮、步骤推进）。
-    static let standard = Animation.spring(response: 0.42, dampingFraction: 0.8)
+    static let standard = Animation.easeOut(duration: 0.20)
     /// 大块过渡（卡片进场、展开收起）：慢一点、幅度大一点。
-    static let large = Animation.spring(response: 0.52, dampingFraction: 0.84)
-    /// 过冲落定（数字、进度）：ζ=0.7 → 约 4.6% 过冲后回落。
-    static let settle = Animation.spring(response: 0.6, dampingFraction: 0.7)
+    static let large = Animation.easeOut(duration: 0.32)
+    /// 数据到位：480ms 单调收敛，与 Web --t-settle 一致。
+    static let settle = Animation.easeOut(duration: 0.48)
     /// loading → 内容的交接帧。
     static let resolve = Animation.easeOut(duration: 0.32)
 
     /// stagger 步进与上限：超过第 8 个不再累加延迟，否则长列表末尾要等半秒以上。
-    static let staggerStep: Double = 0.05
-    static let staggerCap = 8
+    static let staggerStep: Double = 0.03
+    static let staggerCap = 6
 
     static func staggerDelay(_ index: Int) -> Double {
         Double(min(max(index, 0), staggerCap)) * staggerStep
@@ -55,8 +54,7 @@ struct AnimatableNumber<Content: View>: View, Animatable {
     var body: some View { content(value) }
 }
 
-/// 过冲落定数字（web `useSettleNumber` / leotexiao 087 Confidence Settle）。
-/// 先冲过目标约 4%，再回落定住——"测量后落定"的手感，比单调 easeOut 更像在读数。
+/// 数据落定数字。借鉴 leotexiao 087 的“测量后落定”叙事，但按经营系统合同移除过冲。
 struct SettleNumberText: View {
     let value: Double
     var format: (Double) -> String = { Fmt.pct($0) }
@@ -143,7 +141,7 @@ struct StatusButton: View {
             .padding(.vertical, 11)
             .padding(.horizontal, fullWidth ? 0 : 18)
             .background(background)
-            .foregroundStyle(.white)
+            .foregroundStyle(phase == .idle || phase == .loading ? Theme.accentFg : Theme.semanticStrongFg)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
         }
         .pressable()
@@ -159,9 +157,9 @@ struct StatusButton: View {
         case .idle:
             if let icon { Image(systemName: icon).font(.footnote.weight(.semibold)) }
         case .loading:
-            ProgressView().controlSize(.small).tint(.white)
+            ProgressView().controlSize(.small).tint(Theme.accentFg)
         case .success:
-            CheckMark(progress: checkProgress).stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            CheckMark(progress: checkProgress).stroke(Theme.semanticStrongFg, style: StrokeStyle(lineWidth: 1.5, lineCap: .square, lineJoin: .miter))
                 .frame(width: 14, height: 14)
         case .failure:
             Image(systemName: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))

@@ -17,7 +17,7 @@ function validDate(s) {
 async function getRedline(req, res) {
   // 红线阈值与对冲处置是内部经营信息，渠道账号一律不可见（同研究台）
   const a = req.access || {};
-  if (a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
+  if (a.cpsDataScopeType === 'cps_channel' || a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
     return error(res, '红线为内部经营数据，渠道账号无权访问', 403, 403);
   }
   if (req.query.date && !validDate(req.query.date)) {

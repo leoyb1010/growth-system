@@ -1,5 +1,6 @@
 import React from 'react';
 import { Tabs } from 'antd';
+import { useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../hooks/useAuth';
 import { can } from '../permissions/ability';
@@ -14,6 +15,7 @@ import AsoAdminTab from '../components/aso/AsoAdminTab';
 import LedgerIcon from '../components/ui/LedgerIcon';
 
 function AsoPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const role = user?.role || 'dept_staff';
   const asoRole = user?.aso_role;
@@ -29,11 +31,19 @@ function AsoPage() {
   if (can(role, 'aso.admin', null, asoRole)) {
     tabItems.push({ key: 'admin', label: <span><LedgerIcon name="settings" /> 字典管理</span>, children: <AsoAdminTab /> });
   }
+  const requestedTab = searchParams.get('tab');
+  const activeKey = tabItems.some((item) => item.key === requestedTab) ? requestedTab : 'dashboard';
+  const changeTab = (key) => {
+    const next = new URLSearchParams(searchParams);
+    if (key === 'dashboard') next.delete('tab'); else next.set('tab', key);
+    setSearchParams(next, { replace: false });
+  };
 
   return (
     <div>
       <PageHeader help="aso" title="ASO 优化" subtitle="苹果商店关键词优化、排名追踪、量级计划、日报复盘与关键词覆盖管理" />
-      <PanelCard><Tabs defaultActiveKey="dashboard" items={tabItems} /></PanelCard>
+      <PanelCard><Tabs activeKey={activeKey} onChange={changeTab} items={tabItems}
+        more={{ trigger: 'click', icon: <span className="aso-tabs-more"><LedgerIcon name="more" /><span>更多</span></span> }} /></PanelCard>
     </div>
   );
 }

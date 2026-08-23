@@ -10,6 +10,7 @@ import useSubmitGuard from '../hooks/useSubmitGuard';
 import DepartmentSelect from '../components/DepartmentSelect';
 import dayjs from 'dayjs';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { notifyFetchError } from '../utils/constants';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -54,7 +55,7 @@ function DataEntryPage() {
       message.success('录入成功');
       form.resetFields();
     } catch (err) {
-      message.error('录入失败: ' + (err.response?.data?.message || err.message));
+      notifyFetchError(err, '录入失败');
     }
   });
   const handleSubmit = (endpoint, form, values, extraTransform = null) =>
@@ -101,6 +102,11 @@ function DataEntryPage() {
           现在：左边一列告诉你"录什么、多久录一次、谁负责"，右边一张纸只放这一件事的字段。
           表单字段、校验、提交链路一个都没动。 */}
       <div className="entry-layout">
+        <div className="entry-mobile-nav" aria-label="选择录入模块">
+          <Select value={activeTab} onChange={setActiveTab} aria-label="当前录入模块"
+            options={ENTRY_CARDS.map((card) => ({ value: card.key, label: `${card.title} · ${card.status}` }))} />
+          <Button onClick={() => navigate('/cps')} icon={<LedgerIcon name="rise" />}>专项录入</Button>
+        </div>
         <aside className="entry-rail l1" aria-label="录入模块">
           {ENTRY_CARDS.map((c) => (
             <button type="button" key={c.key}

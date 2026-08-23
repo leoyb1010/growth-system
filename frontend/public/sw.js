@@ -1,4 +1,5 @@
-const CACHE_NAME = 'leobms-pwa-shell-v1';
+importScripts('/pwa-revision.js');
+const CACHE_NAME = `leobms-pwa-shell-${self.__PWA_REVISION__ || 'dev'}`;
 const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/favicon.ico',

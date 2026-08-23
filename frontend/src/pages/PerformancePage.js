@@ -5,6 +5,7 @@ import { notifyFetchError } from '../utils/constants';
 import { api, useAuth } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { paceTokenName } from '../theme/tokens';
 
 const { Option } = Select;
 
@@ -28,7 +29,7 @@ function PerformancePage() {
         setData(res.data);
       }
     } catch (err) {
-      message.error(notifyFetchError(err, '获取数据失败'));
+      notifyFetchError(err, '获取数据失败');
     } finally {
       setLoading(false);
     }
@@ -94,11 +95,11 @@ function PerformancePage() {
       title: '累计完成率',
       key: 'rate',
       width: 120,
-      render: (_, record) => (
-        <span style={{ fontWeight: 600, color: record.time_progress !== undefined ? (record.completion_rate >= record.time_progress + 5 ? 'var(--up)' : record.completion_rate >= record.time_progress - 5 ? 'var(--downSoft)' : 'var(--down)') : (record.completion_rate >= 90 ? 'var(--up)' : record.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)') }}>
-          {record.completion_rate}%
-        </span>
-      )
+      render: (_, record) => {
+        const tone = paceTokenName(record.completion_rate, record.time_progress);
+        const textTone = tone === 'upSoft' ? 'upSoftText' : tone;
+        return <span style={{ fontWeight: 600, color: `var(--${textTone})` }}>{record.completion_rate}%</span>;
+      }
     },
     {
       title: '预警状态',

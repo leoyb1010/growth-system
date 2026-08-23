@@ -15,7 +15,7 @@ import React, { useEffect, useRef, useState } from 'react';
  * 换成任何一个邻近产品，这条带都不成立 —— 它依赖本产品特有的
  * 分位预测(p25/p50/p75) + 全年目标 三件套。
  *
- * 动效：1.4s 单次收敛，只在数据变化时触发，reduced-motion 下直接落位。
+ * 动效：480ms 单次收敛，只在数据变化时触发，reduced-motion 下直接落位。
  */
 export default function SettleBand({
   lo, p50, hi, target, min, max,
@@ -55,7 +55,8 @@ export default function SettleBand({
   const bandRight = settled ? `${100 - pHi}%` : '2%';
 
   return (
-    <div className="settle" style={{ height, ...style }} aria-hidden="true">
+    <div className="settle" style={{ height, ...style }} role="img"
+      aria-label={`P25–P75 推算区间 ${lo} 至 ${hi}，P50 ${p50}，目标 ${target}；非对账数字`}>
       <div className="settle-axis" />
       <div className="settle-band" style={{ left: bandLeft, right: bandRight }} />
       {pTg != null && <div className="settle-target" style={{ left: `${pTg}%` }} />}

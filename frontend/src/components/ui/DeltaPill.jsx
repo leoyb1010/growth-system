@@ -16,7 +16,7 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
     gap: 4,
     padding: isSmall ? '1px 6px' : '2px 8px',
     borderRadius: 0,
-    fontSize: isSmall ? 11 : 12,
+    fontSize: isSmall ? 11.5 : 13,
     fontWeight: 600,
     lineHeight: isSmall ? '18px' : '20px',
     whiteSpace: 'nowrap',
@@ -30,10 +30,11 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
     );
   }
 
-  // 红涨绿跌（中国惯例）：按方向着色——上涨=红、下跌=绿，与好坏无关（inverse 仅保留兼容，不再影响颜色）
+  // 箭头表达数值方向；颜色表达业务好坏。成本类传 inverse 后，增长是风险绿。
   const up = n > 0;
-  const color = up ? 'var(--color-error)' : 'var(--color-success)';
-  const bg = up ? 'var(--color-error-light)' : 'var(--color-success-light)';
+  const favorable = inverse ? !up : up;
+  const color = favorable ? 'var(--up)' : 'var(--down)';
+  const bg = favorable ? 'var(--upWash)' : 'var(--downWash)';
 
   return (
     <span style={{ ...baseStyle, background: bg, color }}>

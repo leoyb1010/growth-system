@@ -15,6 +15,7 @@
  * 不随用户数线性放大。buildRemindersForUser 保持原样（登录弹窗 /me/daily-reminders 同源）。
  */
 const cron = require('node-cron');
+const pushTargetService = require('./pushTargetService');
 const { Op } = require('sequelize');
 const moment = require('moment');
 const {
@@ -522,7 +523,7 @@ function alertsBlock(u, ctx) {
  * 「公司/部门 × 多条规则」下重复四五遍（今早实测：3 个问题刷出 12 条）。
  */
 async function forecastAlertsBlock(u, ctx) {
-  if (!(isAdminRole(u) || isMgr(u))) return null;
+  if (!pushTargetService.isTargetUser(u)) return null;
   const { ForecastAlertEvent } = require('../models');
   const dayStart = moment().startOf('day').toDate();
   const where = { status: 'open', created_at: { [Op.gte]: dayStart } };
@@ -551,7 +552,7 @@ async function forecastAlertsBlock(u, ctx) {
  * 详情让人点进研究台 —— 日报是索引，不是全文。
  */
 function sentinelBlock(u, ctx) {
-  if (!isAdminRole(u)) return null;
+  if (!pushTargetService.isTargetUser(u)) return null;
   const r = ctx.sentinel;
   if (!r) return null;
   if (r.no_data) {
@@ -633,7 +634,7 @@ async function buildDailyReport(u, ctx) {
   const sb = sentinelBlock(u, ctx); if (sb) blocks.push(sb);
 
   // 周一：附带经营预测周报的核心三条（周报本身不再单独 POPO 广播，避免与日报叠加成两条）
-  if (isAdminRole(u) && new Date().getDay() === 1) {
+  if (pushTargetService.isTargetUser(u) && new Date().getDay() === 1) {
     try {
       const fd = require('./forecastDigestService');
       const d = await fd.buildDigest();

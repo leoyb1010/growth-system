@@ -1,6 +1,11 @@
 import { defineConfig, transformWithEsbuild } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const proxyTarget = process.env.VITE_PROXY_TARGET || 'http://localhost:58941';
+if (/:58931(?:\/|$)/.test(proxyTarget) && process.env.VITE_ALLOW_PRODUCTION_PROXY !== 'true') {
+  throw new Error('拒绝把 Vite 开发代理指向生产 58931；如为人工紧急调试，需显式设置 VITE_ALLOW_PRODUCTION_PROXY=true');
+}
+
 export default defineConfig({
   plugins: [
     {
@@ -32,14 +37,14 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': {
-        // 默认打本机生产端口；联调隔离后端时用 VITE_PROXY_TARGET 覆盖（仅 dev server 生效）
-        target: process.env.VITE_PROXY_TARGET || 'http://localhost:58931',
+        // 默认失败关闭到隔离端口；生产代理必须显式双重确认。
+        target: proxyTarget,
         changeOrigin: true,
       },
       // 顶栏心跳点探测 /health（不在 /api 下，故意不受 API 限流），dev 下也要代理，
       // 否则被 SPA 回退成 index.html，心跳点在预览环境永远显示"探测失败"
       '/health': {
-        target: process.env.VITE_PROXY_TARGET || 'http://localhost:58931',
+        target: proxyTarget,
         changeOrigin: true,
       },
     },
@@ -53,7 +58,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-antd': ['antd', '@ant-design/icons'],
+          'vendor-antd': ['antd'],
           'vendor-echarts': ['echarts', 'echarts-for-react'],
         },
       },

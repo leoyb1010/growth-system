@@ -61,7 +61,7 @@ struct AchieveHero: View {
                     SettleBandView(lo: h.p25, p50: h.p50, hi: h.p75, target: fullYear.target,
                                    labelP50: "预测 \(Achieve.amount(h.p50, unit))",
                                    labelTarget: "目标")
-                    Text("中段区间 \(Achieve.amount(h.p25, unit))–\(Achieve.amount(h.p75, unit))")
+                    Text("P25–P75 推算区间 \(Achieve.amount(h.p25, unit))–\(Achieve.amount(h.p75, unit)) · 非对账数字")
                         .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
                 } else {
                     ProbBar(pct: pct, tint: tint)
@@ -117,7 +117,7 @@ struct ForecastGlanceCard: View {
                         }
                         .staggerIn(idx)
                     }
-                    Text("按当前流速外推的全年达成概率，非承诺值。").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    Text("按当前流速推算的全年达成概率，非对账数字。").font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
             }
         }

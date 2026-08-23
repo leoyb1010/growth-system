@@ -174,7 +174,7 @@ test('不得再向 antd 传预设色名（会冒出多色标签）', () => {
 });
 
 test('风险/落后走 --down，达成/完成走 --up（语义不得倒置）', () => {
-  const src = fs.readFileSync(path.join(SRC, 'utils/statusColors.js'), 'utf8');
+  const src = fs.readFileSync(path.join(SRC, 'utils/constants.js'), 'utf8');
   const pick = (k) => new RegExp(`'${k}':\\s*\\{[^}]*border: '(var\\(--\\w+\\))'`).exec(src)?.[1];
   assert.strictEqual(pick('完成'), 'var(--up)', '完成必须是达成红');
   assert.strictEqual(pick('风险'), 'var(--down)', '风险必须是落后绿');
@@ -517,8 +517,11 @@ test('季度好坏判定只能有一个出处（不许任何页面复刻 pace �
   for (const f of ALL_SRC) {
     if (!/\.(js|jsx)$/.test(f) || /theme\/tokens\.js$/.test(f)) continue;
     const src = fs.readFileSync(f, 'utf8');
-    // 复刻特征：本地算 rate - timeProgress 的差再按阈值分档
-    if (/const\s+\w*[Tt]oneOf\s*=\s*\(\s*rate\s*,\s*tp\s*\)/.test(src)) {
+    // 复刻特征：完成率与时间进度在页面里直接比较阈值；函数改名也必须抓到。
+    const copiedThreshold = /(?:completion_rate|\brate\b|\batt\b)[^\n]{0,80}>=\s*(?:\w+\s*[-+]\s*5|90|60)/.test(src)
+      || /(?:rate|att)\s*-\s*(?:timeProgress|time_progress|tp)[^\n]{0,80}>=\s*-?5/.test(src)
+      || /const\s+\w*[Tt]oneOf\s*=\s*\(\s*rate\s*,\s*tp\s*\)/.test(src);
+    if (copiedThreshold) {
       bad.push(`${rel(f)}: 自己实现了 pace 判定，应改用 paceTokenName`);
     }
   }

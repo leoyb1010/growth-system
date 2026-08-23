@@ -6,7 +6,7 @@
  */
 const { Op } = require('sequelize');
 const { ForecastSnapshot, ForecastAlertEvent } = require('../models');
-const notificationService = require('./notificationService');
+const pushTargetService = require('./pushTargetService');
 const emailService = require('./emailService');
 const { findSnapshotAtOrBefore, CPS_INDICATOR } = require('./forecastSnapshotService');
 const { todayString } = require('../utils/businessDate');
@@ -122,7 +122,7 @@ function coreLine(i) {
   if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
     wow = `，较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
   }
-  return `${label}：全年预测 ${fmtAmount(i.p50_year, i.unit)}${prob}${gap}${wow}`;
+  return `${label}：全年 P50 推算 ${fmtAmount(i.p50_year, i.unit)}${prob}${gap}${wow}（非对账数字）`;
 }
 
 /** 把指标分成「主版面三条」与「其余（小字）」 */
@@ -195,7 +195,7 @@ function renderEmailHtml(d) {
     title: `经营预测周报 · ${d.date}`,
     // 级别只看核心指标：非核心指标告急不再把整封邮件标红
     level: primary.some((a) => a.level === 'critical') ? 'critical' : (primary.length ? 'warning' : 'info'),
-    paragraphs: lines,
+    paragraphs: ['口径：P25–P75 四分位带；全部预测为推算、非对账数字。', ...lines],
     items: alertItems,
     footerNote: [...notes, '每周一自动发送。可在系统「通知偏好」中退订邮件周报。'].join(' '),
   });
@@ -210,14 +210,14 @@ function renderImText(d) {
   const { primary, secondary } = splitAlerts(d);
   const out = [];
 
-  out.push(`经营预测周报 ${d.date}`);
+  out.push(`经营预测周报 ${d.date}（P25–P75；推算、非对账数字）`);
   out.push('');
   out.push('▍核心指标');
   core.forEach((i) => {
     const label = CORE_LABEL[i.indicator] || i.indicator;
     const prob = i.prob_year == null ? '—' : `${Math.round(i.prob_year)}%`;
     out.push(`· ${label}`);
-    let detail = `    全年预测 ${fmtAmount(i.p50_year, i.unit)}　达成概率 ${prob}`;
+    let detail = `    全年 P50 推算 ${fmtAmount(i.p50_year, i.unit)}　达成概率 ${prob}`;
     if (i.gap_year != null && !isRatio(i.unit)) {
       detail += i.gap_year > 0 ? `　缺口 ${fmtAmount(i.gap_year, i.unit)}` : `　超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
     }
@@ -266,7 +266,7 @@ async function sendWeeklyDigest(date) {
 
     // 周报只落站内 + 邮件（订阅者）；不再单独 POPO/推送——周一的工作日报会带一段周报摘要，
     // 保证每人每天外发仍是「一封邮件 + 一条 POPO」。
-    const res = await notificationService.notifyRoles(['admin', 'super_admin'], {
+    const res = await pushTargetService.notifyTarget({
       type: 'digest',
       channels: ['inapp', 'email'],
       level: 'info',

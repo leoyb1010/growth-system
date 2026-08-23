@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../hooks/useAuth';
+import { paceTokenName } from '../../theme/tokens';
 
 /**
  * 顶部数据条取数
@@ -11,12 +12,7 @@ import { api } from '../../hooks/useAuth';
 const wan = (v) => (v == null ? null : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 // 好坏按「完成率 vs 时间进度」判，与主控台一致：领先=红、接近(差 5 个点内)=浅红、落后=绿。
 // 以前按绝对完成率(≥100/≥80)判，季度中段谁都到不了 80，于是整条播报全绿——把"领先"也画成了"不好"。
-const paceTone = (r, tp) => {
-  if (r == null) return null;
-  if (tp == null) return r >= 100 ? 'up' : 'upSoft';
-  const gap = Number(r) - Number(tp);
-  return gap >= 0 ? 'up' : gap >= -5 ? 'upSoft' : 'down';
-};
+const paceTone = (r, tp) => (r == null ? null : paceTokenName(r, tp));
 
 export function buildTickerItems(d) {
   if (!d) return [];

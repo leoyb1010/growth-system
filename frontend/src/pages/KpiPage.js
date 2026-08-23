@@ -12,8 +12,19 @@ import DepartmentSelect from '../components/DepartmentSelect';
 import QuarterCards from '../components/ui/QuarterCards';
 import KpiTable from '../components/ui/KpiTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { paceTokenName } from '../theme/tokens';
 
 const { Option } = Select;
+
+const toneVar = (tone, text = false) => `var(--${text && tone === 'upSoft' ? 'upSoftText' : tone})`;
+const periodProgress = (year, quarter = null, now = new Date()) => {
+  const qIndex = quarter ? { Q1: 0, Q2: 1, Q3: 2, Q4: 3 }[quarter] : null;
+  const start = new Date(Number(year), qIndex == null ? 0 : qIndex * 3, 1);
+  const end = new Date(Number(year) + (qIndex == null ? 1 : 0), qIndex == null ? 0 : qIndex * 3 + 3, 1);
+  if (now <= start) return 0;
+  if (now >= end) return 100;
+  return ((now - start) / (end - start)) * 100;
+};
 
 function KpiPage() {
   const [data, setData] = useState([]);
@@ -87,7 +98,7 @@ function KpiPage() {
       const res = await api.get('/kpis', { params: filters });
       if (res.code === 0) setData(res.data);
     } catch (err) {
-      message.error(notifyFetchError(err, '获取数据失败'));
+      notifyFetchError(err, '获取数据失败');
     } finally {
       setLoading(false);
     }
@@ -107,31 +118,24 @@ function KpiPage() {
     } catch (err) { /* 静默处理 */ }
   };
 
-  // 年度指标录入：一次性创建 Q1-Q4 四条记录
+  // 年度指标录入：后端单事务批量创建；未填写目标的季度不建行。
   const handleAnnualSubmit = async (values) => {
     try {
       const { dept_id, indicator_name, unit, q1_target, q2_target, q3_target, q4_target, q1_actual, q2_actual, q3_actual, q4_actual } = values;
       const quarters = ['Q1', 'Q2', 'Q3', 'Q4'];
-      const targets = [q1_target || 0, q2_target || 0, q3_target || 0, q4_target || 0];
-      const actuals = [q1_actual || 0, q2_actual || 0, q3_actual || 0, q4_actual || 0];
-
-      for (let i = 0; i < 4; i++) {
-        await api.post('/kpis', {
-          dept_id,
-          quarter: quarters[i],
-          year: filters.year,
-          indicator_name,
-          target: targets[i],
-          actual: actuals[i],
-          unit: unit || '万元',
-        });
-      }
-      message.success('年度指标创建成功（Q1-Q4）');
+      const targets = [q1_target, q2_target, q3_target, q4_target];
+      const actuals = [q1_actual, q2_actual, q3_actual, q4_actual];
+      const res = await api.post('/kpis/annual', {
+        dept_id, year: filters.year, indicator_name, unit: unit || '万元',
+        quarters: quarters.map((quarter, index) => ({ quarter, target: targets[index], actual: actuals[index] })),
+      });
+      const created = res.data?.created?.map((row) => row.quarter).join('、') || '';
+      message.success(`年度指标创建成功${created ? `（${created}）` : ''}`);
       setAnnualModalVisible(false);
       annualForm.resetFields();
       fetchAnnualKpis();
     } catch (err) {
-      message.error(err?.message || '年度指标创建失败');
+      notifyFetchError(err, '年度指标创建失败');
     }
   };
 
@@ -157,27 +161,8 @@ function KpiPage() {
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
 
-  // 完成率达成配色（中国惯例 红达标/绿未达标）：达标(好)=红，接近=黄，落后=绿
-  const getCompletionColor = (rate, timeProgress) => {
-    if (timeProgress !== undefined && timeProgress !== null) {
-      // 基于时间进度判断颜色
-      if (rate >= timeProgress + 5) return 'var(--up)';
-      // 接近=浅红(还在够得着的好消息侧),不是浅绿 —— 与 paceTokenName 同口径,
-      // 否则出现「60% 绿字」配「领先 红字」同卡打架(2026-08-22 设计审计)
-      if (rate >= timeProgress - 5) return 'var(--upSoft)';
-      return 'var(--down)';
-    }
-    // 降级：无时间进度时用硬阈值
-    if (rate >= 90) return 'var(--up)';
-    if (rate >= 60) return 'var(--upSoft)';
-    return 'var(--down)';
-  };
-  // 文字版：upSoft 是进度填充的图形色（白底 2.9:1），写成字必须换文字安全档。
-  // up/down 两端本身达标（5.4 / 5.1），只有中间档要换。图形（Progress 条）继续用原函数。
-  const getCompletionTextColor = (rate, timeProgress) => {
-    const c = getCompletionColor(rate, timeProgress);
-    return c === 'var(--upSoft)' ? 'var(--upSoftText)' : c;
-  };
+  const getCompletionColor = (rate, timeProgress) => toneVar(paceTokenName(rate, timeProgress));
+  const getCompletionTextColor = (rate, timeProgress) => toneVar(paceTokenName(rate, timeProgress), true);
 
   // ===== 明细表与四季度卡的数据（方案 §4.5）=====
   // 时间进度：季度视图看本季，用于完成率条上的刻度与「节奏」列
@@ -308,17 +293,16 @@ function KpiPage() {
         });
 
         const items = Object.values(grouped);
-        if (items.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这一年还没有录入任何指标。指标按「部门 + 季度」录入，可在上方切换季度后点「新增指标」。" />;
+        if (items.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这一年还没有录入指标。点击右上角「新增年度指标」，填写需要创建的季度目标。" />;
 
         return (
           <Row gutter={[16, 16]}>
             {items.map((item, idx) => {
               const totalRate = item.totalTarget > 0 ? parseFloat(((item.totalActual / item.totalTarget) * 100).toFixed(2)) : 0;
-              // 年度时间进度
-              const yearTP = ((new Date().getMonth() * 30 + new Date().getDate()) / 365 * 100).toFixed(2);
-              const tpNum = parseFloat(yearTP);
-              const statusColor = getCompletionTextColor(totalRate, tpNum);
-              const statusLabel = totalRate >= tpNum + 5 ? '超前' : totalRate >= tpNum - 5 ? '正常' : '落后';
+              const tpNum = periodProgress(filters.year);
+              const statusTone = paceTokenName(totalRate, tpNum);
+              const statusColor = toneVar(statusTone, true);
+              const statusLabel = statusTone === 'up' ? '超前' : statusTone === 'upSoft' ? '接近' : '落后';
               return (
                 <Col xs={24} sm={12} lg={8} key={idx}>
                   <Card className="surface-card" style={{ borderRadius: 0, height: '100%' }} styles={{ body: { padding: 20 } }}>
@@ -327,9 +311,9 @@ function KpiPage() {
                         <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
                         <div style={{ fontSize: 13, color: 'var(--dim)' }}>{item.dept}</div>
                       </div>
-                      <Tag color={totalRate >= tpNum + 5 ? 'var(--up)' : totalRate >= tpNum - 5 ? 'var(--downSoft)' : 'var(--down)'}>{statusLabel} {totalRate}%</Tag>
+                      <Tag color={toneVar(statusTone)}>{statusLabel} {totalRate}%</Tag>
                     </div>
-                    <Progress percent={Math.min(totalRate, 100)} strokeColor={statusColor} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
+                    <Progress percent={Math.min(totalRate, 100)} strokeColor={toneVar(statusTone)} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--dim)', marginBottom: 8 }}>
                       <span>全年目标 {Number(item.totalTarget).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                       <span>全年完成 {Number(item.totalActual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
@@ -340,7 +324,7 @@ function KpiPage() {
                         return (
                           <div key={q} style={{ textAlign: 'center', background: 'var(--sunk)', borderRadius: 0, padding: '6px 4px' }}>
                             <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
-                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionTextColor(qd.completion_rate) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
+                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionTextColor(qd.completion_rate, periodProgress(filters.year, q)) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
@@ -506,6 +490,9 @@ function KpiPage() {
           <Form.Item name="unit" label="单位" initialValue="万元">
             <Input placeholder="如：万元、个、%" />
           </Form.Item>
+          <div style={{ marginBottom: 12, padding: '8px 10px', background: 'var(--surface1)', borderLeft: '3px solid var(--accent)', fontSize: 13, color: 'var(--dim)' }}>
+            只创建已填写“目标”的季度；完成值留空按 0 记录。四个季度由服务端单事务提交，失败不会留下半套数据。
+          </div>
           <div style={{ marginBottom: 12, fontSize: 14.5, color: 'var(--dim)', fontWeight: 600 }}>各季度目标与完成值</div>
           {['Q1', 'Q2', 'Q3', 'Q4'].map(q => (
             <Row gutter={16} key={q} style={{ marginBottom: 4 }}>

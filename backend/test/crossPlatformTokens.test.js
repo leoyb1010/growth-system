@@ -11,6 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const CSS = fs.readFileSync(path.join(__dirname, '../../frontend/src/index.css'), 'utf8');
 const SWIFT = fs.readFileSync(
@@ -25,6 +26,10 @@ function cssVar(name) {
 function swiftColor(name) {
   const m = SWIFT.match(new RegExp(`static let ${name}\\s*=\\s*adaptive\\(light:\\s*0x([0-9A-Fa-f]{6})`));
   return m ? `#${m[1].toUpperCase()}` : null;
+}
+function swiftAdaptive(name) {
+  const m = SWIFT.match(new RegExp(`static let ${name}\\s*=\\s*adaptive\\(light:\\s*0x([0-9A-Fa-f]{6}),\\s*dark:\\s*0x([0-9A-Fa-f]{6})`));
+  return m ? { light: `#${m[1].toUpperCase()}`, dark: `#${m[2].toUpperCase()}` } : null;
 }
 function swiftNum(name) {
   const m = SWIFT.match(new RegExp(`static let ${name}:\\s*CGFloat\\s*=\\s*([\\d.]+)`));
@@ -46,6 +51,37 @@ test('语义色两端一致（红=达成 / 绿=风险 / 墨=交互）', () => {
     if (a !== b) bad.push(`${label}: web ${a} ≠ ios ${b}`);
   }
   assert.deepStrictEqual(bad, [], `设计令牌漂移：\n${bad.join('\n')}`);
+});
+
+test('设计令牌生成物必须新鲜且每主题键集合完整', () => {
+  execFileSync(process.execPath, [path.join(__dirname, '../../scripts/export-tokens.js'), '--check'], { stdio: 'pipe' });
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, '../../docs/client/design-tokens.json'), 'utf8'));
+  assert.equal(Object.keys(doc.color.light).length, 38);
+  assert.deepStrictEqual(Object.keys(doc.color.light).sort(), Object.keys(doc.color.dark).sort());
+  assert.deepStrictEqual(doc.radius, { control: 4, card: 6, float: 10, data: 0 });
+  assert.deepStrictEqual(doc.motion, {
+    fast: 120, base: 200, slow: 320, settle: 480,
+    ease: 'cubic-bezier(.22, .61, .36, 1)',
+  });
+});
+
+test('Web/iOS 两主题文字令牌与动效档位一致', () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, '../../docs/client/design-tokens.json'), 'utf8'));
+  const pairs = [
+    ['dim', 'textSecondary'],
+    ['faint', 'textTertiary'],
+  ];
+  for (const [token, swift] of pairs) {
+    const ios = swiftAdaptive(swift);
+    assert.ok(ios, `iOS 缺 ${swift}`);
+    assert.equal(ios.light, doc.color.light[token].toUpperCase(), `${token} 浅色漂移`);
+    assert.equal(ios.dark, doc.color.dark[token].toUpperCase(), `${token} 深色漂移`);
+  }
+  const motion = fs.readFileSync(path.join(__dirname, '../../ios/GrowthApp/Sources/Design/Motion.swift'), 'utf8');
+  for (const [name, sec] of [['quick', '0.12'], ['standard', '0.20'], ['large', '0.32'], ['settle', '0.48']]) {
+    assert.match(motion, new RegExp(`static let ${name} = Animation\\.easeOut\\(duration: ${sec}\\)`));
+  }
+  assert.doesNotMatch(motion, /Animation\.spring/);
 });
 
 test('圆角四档两端一致（控件 4 / 卡片 6 / 浮层 10 / 数据面 0）', () => {

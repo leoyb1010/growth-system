@@ -20,7 +20,6 @@ import { getStatusStyle, getProgressColor, tableLabelOf, notifyFetchError } from
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import { fetchPersonalDigest } from '../services/aiService';
-import useSettleNumber from '../components/ui/motion/useSettleNumber';
 import ForecastGlance from '../components/ui/ForecastGlance';
 import StatusButton from '../components/ui/motion/StatusButton';
 import { resolveChartColors } from '../theme/chartColor';
@@ -67,7 +66,7 @@ function DashboardPage() {
           const yearH = (ind.horizons || [])[3];
           const fy = ind.achievement?.full_year;
           if (!yearH || yearH.p50 == null) return null;
-          // 后端给的是 p25/p75(不是 p10/p90),文案与字段都按实际口径来,不许对不上
+          // 后端给的是 P25/P75 四分位带，文案与字段都按实际口径来，不许对不上。
           return {
             lo: yearH.p25, p50: yearH.p50, hi: yearH.p75,
             target: fy?.target ?? null, prob: fy?.prob_pct ?? null,
@@ -155,7 +154,7 @@ function DashboardPage() {
       if (staleRes.code === 0) setTodayStale(staleRes.data);
       if (projectsRes.code === 0) setTodayProjects(projectsRes.data);
     } catch (err) {
-      message.error(notifyFetchError(err, '加载今日数据失败'));
+      notifyFetchError(err, '加载今日数据失败');
     }
   };
 

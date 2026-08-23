@@ -5,6 +5,7 @@ const puppeteer=require('puppeteer');
 module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5,as=null}={}){
   process.env.DOTENV_PATH='/private/tmp/growth-verify/verify.env';
   require('dotenv').config({path:process.env.DOTENV_PATH,override:true});
+  if(process.env.DB_STORAGE!=='/private/tmp/growth-verify/verify.sqlite'||process.env.AUDIT_MODE!=='1')throw new Error('probe: 必须使用 verify.sqlite 且 AUDIT_MODE=1');
   const {User,sequelize}=require('/Users/leo/WorkBuddy/20260421163042/growth-system/backend/src/models');
   const {generateToken}=require('/Users/leo/WorkBuddy/20260421163042/growth-system/backend/src/utils/jwt');
   const a=as ? await User.findOne({where:{username:as}}) : await User.findOne({where:{role:'admin'}});

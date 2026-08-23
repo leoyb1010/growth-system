@@ -24,6 +24,15 @@
 ## 验证
 - Level 2：真实浏览器 1440/1280/914 三档；控制台零错误；主要按钮逐个点；截图留 .ui-pipeline/proof.md。
 
+## 2026-08-23 审计落地合同（Level 3）
+- 模式：`Operate`。首读仍是“好坏、差距、下一步”，不做换皮或营销化装饰。
+- 交互：按钮/页签/聚焦/hover 只用 `accent/accent-hover/accent-fg`；语义色不进入交互态。
+- 数据：季度好坏只调用 `paceTokenName(rate,tp)`；接近=浅红，文字用 `upSoftText`；预测显式写 `P25–P75 · 推算 · 非对账数字`。
+- 状态：所有取数都区分 loading/data/empty/error；empty 必须有原因与下一步；错误按权限/超时/断网/服务端分类。
+- 动效：Corporate；120/200/320ms + 480ms 数据到位；单一 `--ease`；无过冲、无弹跳；按压仅 1px；reduced-motion 直达终值。
+- 移动：页签可深链；更多入口有可见名称；图标操作 44px；长表单必填优先、可选折叠、footer sticky；录入首屏直接看到模块选择和首个字段。
+- 跨端：Web 真源生成完整 JSON；iOS/邮件/周报映射同一语义、字阶、圆角和动效档位。
+
 
 ---
 

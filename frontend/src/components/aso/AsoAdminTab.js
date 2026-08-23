@@ -47,7 +47,7 @@ function AsoAdminTab() {
         setKwPagination(prev => ({ ...prev, total: kw.data.total || 0 }));
       }
     } catch (e) {
-      console.error('loadAll error:', e);
+      notifyFetchError(e, '加载字典管理失败');
     }
   };
 
@@ -67,7 +67,7 @@ function AsoAdminTab() {
     try {
       await asoApi.updateKeyword(id, { status: 'inactive' });
       message.success('已停用'); loadAll();
-    } catch { notifyFetchError(e, '操作失败'); }
+    } catch (error) { notifyFetchError(error, '操作失败'); }
   };
 
   const handleImportKeywords = () => {
@@ -87,8 +87,8 @@ function AsoAdminTab() {
         } else {
           message.error(res.message || '导入失败');
         }
-      } catch {
-        notifyFetchError(e, '导入出错');
+      } catch (error) {
+        notifyFetchError(error, '导入出错');
       }
     };
     input.click();

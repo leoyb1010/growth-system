@@ -105,7 +105,8 @@ async function injectAccessContext(req, res, next) {
 
   // 兼容旧角色
   const canonicalRole = ROLE_COMPAT[user.role] || user.role;
-  const permissions = ROLE_PERMISSIONS[canonicalRole] || [];
+  // 请求级副本：CPS/ASO 叠加权限不能原地污染全局角色数组。
+  const permissions = [...(ROLE_PERMISSIONS[canonicalRole] || [])];
   // CPS权限叠加：用户 cps_role 不为空时，叠加对应CPS权限
   const CPS_ROLE_PERMS = {
     admin: ['cps.read', 'cps.write', 'cps.admin', 'cps.channel_upload', 'cps.channel_read_own'],
@@ -124,10 +125,14 @@ async function injectAccessContext(req, res, next) {
     ASO_ROLE_PERMS[user.aso_role].forEach(p => { if (!permissions.includes(p)) permissions.push(p); });
   }
   let scopeConfig = DATA_SCOPE_MAP[canonicalRole] || DATA_SCOPE_MAP.department_member;
+  let cpsScopeConfig = scopeConfig;
 
   // CPS角色叠加时，数据范围必须切换为渠道范围（兼容 role=cps_channel_user 和 cps_role=channel_user）
   if (user.cps_role === 'channel_user' || user.role === 'cps_channel_user') {
-    scopeConfig = { type: 'cps_channel', value: user.cps_channel_id };
+    cpsScopeConfig = { type: 'cps_channel', value: user.cps_channel_id };
+  } else if (user.cps_role === 'admin' || user.cps_role === 'ops') {
+    // CPS 叠加权限只扩大 CPS 资源，不得顺带放大全站项目/部门范围。
+    cpsScopeConfig = { type: 'all', value: null };
   }
 
   // 数据范围值注入
@@ -140,15 +145,20 @@ async function injectAccessContext(req, res, next) {
     dataScopeValue = user.cps_channel_id;
   }
 
-  // CPS 产品级白名单：存 JSON 数组字符串，仅在渠道范围内生效（对非 cps_channel 范围的角色无意义）。
-  // 解析失败或为空一律视为「不额外限制」，绝不因脏数据把范围放大或收成空集之外的语义。
+  // CPS 产品级白名单：存 JSON 数组字符串，仅在 CPS 渠道范围内生效。
+  // 非法 JSON / 非法元素必须失败关闭，不能把受限账号放大为全产品。
   let cpsProductIds = [];
-  if (scopeConfig.type === 'cps_channel' && user.cps_product_ids) {
+  let cpsProductScopeInvalid = false;
+  if (cpsScopeConfig.type === 'cps_channel' && user.cps_product_ids) {
     try {
       const parsed = JSON.parse(user.cps_product_ids);
-      if (Array.isArray(parsed)) cpsProductIds = parsed.map(Number).filter(Number.isFinite);
+      if (!Array.isArray(parsed) || parsed.some((value) => !Number.isInteger(Number(value)) || Number(value) <= 0)) {
+        cpsProductScopeInvalid = true;
+      } else {
+        cpsProductIds = parsed.map(Number);
+      }
     } catch (e) {
-      console.warn(`用户 ${user.id} 的 cps_product_ids 解析失败，按不限制处理:`, user.cps_product_ids);
+      cpsProductScopeInvalid = true;
     }
   }
 
@@ -160,9 +170,12 @@ async function injectAccessContext(req, res, next) {
     permissions,
     dataScopeType: scopeConfig.type,
     dataScopeValue,
+    cpsDataScopeType: cpsScopeConfig.type,
+    cpsDataScopeValue: cpsScopeConfig.type === 'cps_channel' ? user.cps_channel_id : cpsScopeConfig.value,
     deptId: user.dept_id,
     deptIds: user.dept_id ? [user.dept_id] : [], // 预留 custom 多部门
     cpsProductIds,
+    cpsProductScopeInvalid,
     // 只读观察者：接口层屏蔽全部金额字段，只返回订单数
     cpsCountOnly: canonicalRole === 'cps_channel_viewer',
   };
@@ -291,8 +304,14 @@ function applyDataScope(resourceType) {
       return error(res, '权限上下文未初始化', 403, 403);
     }
 
-    const { dataScopeType, dataScopeValue, deptId, userId, cpsProductIds, cpsCountOnly } = req.access;
-    const scope = { type: dataScopeType, value: dataScopeValue, deptId, userId, productIds: cpsProductIds };
+    const { dataScopeType, dataScopeValue, cpsDataScopeType, cpsDataScopeValue, deptId, userId, cpsProductIds, cpsCountOnly, cpsProductScopeInvalid } = req.access;
+    const isCpsResource = ['cps', 'cps_metric', 'cps_alert'].includes(resourceType);
+    if (isCpsResource && cpsProductScopeInvalid) {
+      return error(res, 'CPS 产品范围配置损坏，请联系管理员修复', 403, 403);
+    }
+    const effectiveType = isCpsResource ? (cpsDataScopeType || dataScopeType) : dataScopeType;
+    const effectiveValue = isCpsResource ? (cpsDataScopeValue ?? dataScopeValue) : dataScopeValue;
+    const scope = { type: effectiveType, value: effectiveValue, deptId, userId, productIds: cpsProductIds };
 
     // 统一从单一事实源 buildScopeWhere 构造 where：
     // auth / ai / export 全路径复用同一逻辑，杜绝某条路径漏过滤造成越权。
@@ -305,8 +324,8 @@ function applyDataScope(resourceType) {
     }
 
     req.dataScope = {
-      type: dataScopeType,
-      value: dataScopeValue,
+      type: effectiveType,
+      value: effectiveValue,
       deptId,
       userId,
       productIds: cpsProductIds,

@@ -1,28 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Card, message, Table, Tag, Space, Modal, Typography, Select } from 'antd';
+import { Button, Card, message, Table, Tag, Space, Modal, Typography, Select, Grid } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import StatusButton from '../ui/motion/StatusButton';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 const { Text, Paragraph } = Typography;
 
 function AsoDailyImportTab() {
+  const screens = Grid.useBreakpoint();
+  const compactPreview = !screens.sm;
   const { user } = useAuth();
   const role = user?.role || 'dept_staff';
   const asoRole = user?.aso_role;
   const canWrite = can(role, 'aso.write', null, asoRole);
 
   const [importResult, setImportResult] = useState(null);
-  const [importPreview, setImportPreview] = useState([]);
+  const [preview, setPreview] = useState(null);
+  const [pendingFile, setPendingFile] = useState(null);
+  const [previewVisible, setPreviewVisible] = useState(false);
+  const [committing, setCommitting] = useState(false);
   const [products, setProducts] = useState([]);
   const [selProductId, setSelProductId] = useState(null);
-  const [delayedResult, setDelayedResult] = useState(null);
 
   useEffect(() => {
-    const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); }).catch(() => {});
+    const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); })
+      .catch((error) => notifyFetchError(error, '加载产品失败'));
     loadProducts();
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
@@ -32,7 +38,7 @@ function AsoDailyImportTab() {
     return <Text type="secondary">当前账号无写入权限，仅管理员和运营可操作导入</Text>;
   }
 
-  // 返回 Promise 供 StatusButton 驱动三态：取消选择文件视为静默完成(resolve)
+  // 选择文件只做预检，确认前数据库保持零变化。
   const handleImport = () => new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -46,33 +52,40 @@ function AsoDailyImportTab() {
       fd.append('file', file);
       if (selProductId) fd.append('default_product_id', selProductId);
       try {
-        const res = await asoApi.importDailyMetrics(fd);
-        if (res.code !== 0) { message.error(res.message || '导入失败'); reject(new Error('fail')); return; }
-
-        const result = res.data || {};
-        let preview = [];
-        if (result.success > 0) {
-          try {
-            const previewRes = await asoApi.getDailyMetrics({ source: 'excel_import', pageSize: 50, page: 1 });
-            if (previewRes.code === 0) preview = previewRes.data.rows || [];
-          } catch {}
-        }
-        setImportPreview(preview);
-        setImportResult(result);
-
-        if ((result.success || 0) === 0) {
-          setDelayedResult(result);
-          reject(new Error('empty'));
-          return;
-        }
-        message.success(`导入完成：成功 ${result.success || 0} 条，跳过 ${result.skip || 0} 条`);
+        const res = await asoApi.previewDailyMetricsImport(fd);
+        if (res.code !== 0) { reject(new Error(res.message || '预检失败')); return; }
+        setPendingFile(file);
+        setPreview(res.data || null);
+        setPreviewVisible(true);
         resolve();
-      } catch { message.error('导入失败'); reject(new Error('fail')); }
+      } catch (error) { notifyFetchError(error, '导入预检失败'); reject(error); }
     };
     // 用户直接关掉文件选择框时 onchange 不触发：焦点回来后若未选文件则静默 resolve
     window.addEventListener('focus', () => { setTimeout(() => { if (!picked) resolve(); }, 300); }, { once: true });
     input.click();
   });
+
+  const commitImport = async () => {
+    if (!pendingFile || !preview?.can_commit) return;
+    setCommitting(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', pendingFile);
+      if (selProductId) fd.append('default_product_id', selProductId);
+      const res = await asoApi.importDailyMetrics(fd);
+      if (res.code !== 0) throw new Error(res.message || '导入失败');
+      const result = res.data || {};
+      setImportResult(result);
+      setPreviewVisible(false);
+      setPreview(null);
+      setPendingFile(null);
+      message.success(`导入完成：成功 ${result.success || 0} 条；本批次已原子提交`);
+    } catch (error) {
+      notifyFetchError(error, '导入提交失败');
+    } finally {
+      setCommitting(false);
+    }
+  };
 
   const handleDownloadTemplate = async () => {
     try {
@@ -83,7 +96,7 @@ function AsoDailyImportTab() {
       a.download = 'ASO日报导入模板.xlsx';
       a.click();
       window.URL.revokeObjectURL(url);
-    } catch { message.error('模板下载失败'); }
+    } catch (error) { notifyFetchError(error, '模板下载失败'); }
   };
 
   return (
@@ -100,31 +113,49 @@ function AsoDailyImportTab() {
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
           </div>
-          <StatusButton type="primary" icon={<LedgerIcon name="upload" />} onClick={handleImport} successText="导入完成" errorText="导入失败">上传 Excel 导入</StatusButton>
+          <StatusButton type="primary" icon={<LedgerIcon name="upload" />} onClick={handleImport} successText="预检完成" errorText="预检失败">选择文件并预检</StatusButton>
           <Button icon={<LedgerIcon name="download" />} onClick={handleDownloadTemplate}>下载标准模板</Button>
         </Space>
       </Card>
 
-      {/* 导入失败提示 */}
       <Modal
-        title="导入未写入任何数据"
-        open={!!delayedResult}
-        onCancel={() => setDelayedResult(null)}
-        footer={<Button onClick={() => setDelayedResult(null)}>知道了</Button>}
+        className="aso-import-preview-modal"
+        title="导入预检 · 尚未写入数据"
+        open={previewVisible}
+        onCancel={() => { if (!committing) { setPreviewVisible(false); setPreview(null); setPendingFile(null); } }}
+        onOk={commitImport}
+        okText="确认并原子提交"
+        cancelText="取消，不写入"
+        okButtonProps={{ disabled: !preview?.can_commit, loading: committing }}
+        width={820}
       >
         <Paragraph>
-          本次导入<strong>成功 0 条</strong>，跳过 {delayedResult?.skip || 0} 条。可能原因：
+          共 {preview?.total || 0} 行：预计新增 <strong>{preview?.create || 0}</strong>、更新 <strong>{preview?.update || 0}</strong>、跳过 <strong>{preview?.skip || 0}</strong>；
+          新产品 {preview?.new_products?.length || 0} 个，新关键词 {preview?.new_keywords || 0} 个。
         </Paragraph>
-        <ul style={{ paddingLeft: 20 }}>
-          <li><strong>请确认已在上方选择了“必须先选择产品”</strong></li>
-          <li>缺少关键词列 — 模板需包含"关键词"列</li>
-          <li>缺少日期列 — 模板需包含"日期"列</li>
-          <li>缺少排名列 — 模板需包含"今日排名"或"当前排名"列</li>
-        </ul>
-        {delayedResult?.errors?.length > 0 && (
-          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
-            {delayedResult.errors.slice(0, 15).join('\n')}
+        {preview?.errors?.length > 0 && (
+          <pre role="alert" style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--downWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
+            {preview.errors.join('\n')}
           </pre>
+        )}
+        {compactPreview ? (
+          <div className="aso-import-preview-list">
+            {(preview?.sample || []).map((item) => (
+              <div className="aso-import-preview-item" key={item.row}>
+                <span className="aso-import-preview-main"><b>{item.keyword}</b><em>{item.product} · {item.date}</em></span>
+                <Tag color={item.action === '新增' ? 'var(--up)' : 'var(--graphite)'}>{item.action}</Tag>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ y: 360 }}
+            columns={[
+              { title: 'Excel 行', dataIndex: 'row', width: 80 },
+              { title: '日期', dataIndex: 'date', width: 110 },
+              { title: '产品', dataIndex: 'product', width: 120 },
+              { title: '关键词', dataIndex: 'keyword' },
+              { title: '动作', dataIndex: 'action', width: 80, render: (value) => <Tag color={value === '新增' ? 'var(--up)' : 'var(--graphite)'}>{value}</Tag> },
+            ]} />
         )}
       </Modal>
 
@@ -140,7 +171,7 @@ function AsoDailyImportTab() {
 
       {importResult && (
         <Modal
-          title={`导入复核 · 共 ${importResult.total || 0} 行（成功 ${importResult.success || 0} / 跳过 ${importResult.skip || 0}）`}
+          title={`导入回执 · 共 ${importResult.total || 0} 行（成功 ${importResult.success || 0} / 跳过 ${importResult.skip || 0}）`}
           open={!!importResult}
           onCancel={() => setImportResult(null)}
           footer={null}
@@ -154,21 +185,7 @@ function AsoDailyImportTab() {
               </pre>
             </div>
           )}
-          {importPreview.length > 0 && (
-            <>
-              <div style={{ marginBottom: 8, fontWeight: 500 }}>导入后明细预览</div>
-              <Table dataSource={importPreview} rowKey="id" size="small" scroll={{ x: 900, y: 400 }} pagination={false}
-                columns={[
-                  { title: '日期', dataIndex: 'stat_date', width: 100 },
-                  { title: '产品', dataIndex: ['product', 'name'], width: 100 },
-                  { title: '关键词', dataIndex: ['keyword', 'keyword'], width: 100 },
-                  { title: '今日排名', dataIndex: 'current_rank', width: 80 },
-                  { title: '量级', dataIndex: 'today_volume', width: 70 },
-                  { title: '标签', key: 'tag', width: 70, render: (_, r) => r.is_t3 ? <Tag>T3</Tag> : r.is_t10 ? <Tag>T10</Tag> : '-' },
-                ]}
-              />
-            </>
-          )}
+          <Paragraph>本批次已由服务端单事务提交；若任一行失败，整批不会落库。</Paragraph>
         </Modal>
       )}
     </div>

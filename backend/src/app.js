@@ -395,11 +395,15 @@ async function startServer() {
     // ASO 种子：确保词典/echo/翻译官默认存在
     await seedAsoProducts();
 
-    // 启动定时任务
-    initCronJobs();
-    initCpsCron();
-    initForecastCron();
-    initWorkReminderCron();
+    // 隔离验收禁止任何 cron / 推送 / 外发副作用。
+    if (process.env.AUDIT_MODE === '1') {
+      console.log('[隔离验收] AUDIT_MODE=1：定时任务与外发能力已禁用');
+    } else {
+      initCronJobs();
+      initCpsCron();
+      initForecastCron();
+      initWorkReminderCron();
+    }
 
     app.listen(PORT, () => {
       console.log(`增长组业务管理系统后端服务已启动，端口: ${PORT}`);

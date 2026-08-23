@@ -100,9 +100,11 @@ function AsoDashboardTab() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiInsight, setAiInsight] = useState(null);
   const [aiVisible, setAiVisible] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); }).catch(() => {});
+    const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); })
+      .catch((error) => notifyFetchError(error, '加载产品失败'));
     loadProducts();
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
@@ -110,6 +112,7 @@ function AsoDashboardTab() {
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const params = {
         date: selectedDate.format('YYYY-MM-DD'),
@@ -118,8 +121,9 @@ function AsoDashboardTab() {
       if (selProducts) params.product_ids = selProducts;
       const res = await asoApi.getDashboard(params);
       if (res.code === 0) setData(res.data);
-    } catch {
+    } catch (error) {
       setData(null);
+      setLoadError(notifyFetchError(error, '加载 ASO 看板失败'));
     } finally {
       setLoading(false);
     }
@@ -138,8 +142,9 @@ function AsoDashboardTab() {
         if (selProducts) params.product_ids = selProducts;
         const res = await asoApi.getDashboard(params);
         if (res.code === 0) setTrendData(res.data);
-      } catch {
+      } catch (error) {
         setTrendData(null);
+        notifyFetchError(error, '加载 ASO 趋势失败');
       }
     }
     fetchTrend();
@@ -218,7 +223,11 @@ function AsoDashboardTab() {
         <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight}>AI ASO洞察</Button>
       </div>
 
-      {noDataToday && !loading ? (
+      {loadError && !loading ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`} style={{ padding: 40 }}>
+          <Button onClick={fetchDashboard}>重新加载</Button>
+        </Empty>
+      ) : noDataToday && !loading ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据，请先导入日报`} style={{ padding: 40 }}>
           <span style={{ color: 'var(--text-3)', fontSize: 14.5 }}>前往「日报导入」Tab 上传当日 ASO 关键词数据</span>
         </Empty>

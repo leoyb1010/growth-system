@@ -154,7 +154,7 @@ function ProjectPage() {
       if (res.code === 0) setData(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       setData([]);
-      message.error(notifyFetchError(err, '获取数据失败'));
+      notifyFetchError(err, '获取数据失败');
     } finally {
       setLoading(false);
     }

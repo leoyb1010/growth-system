@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Space, Tag, Select, DatePicker, Modal, Form, InputNumber, message, Row, Col } from 'antd';
+import { Table, Button, Space, Tag, Select, DatePicker, Modal, Form, InputNumber, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
@@ -21,9 +21,11 @@ function AsoMetadataTab() {
   const [editingRecord, setEditingRecord] = useState(null);
   const [form] = Form.useForm();
   const [selProduct, setSelProduct] = useState(undefined);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    const loadProducts = () => asoApi.getProducts().then(r => { if (r.code === 0) setProducts(r.data || []); }).catch(() => {});
+    const loadProducts = () => asoApi.getProducts().then(r => { if (r.code === 0) setProducts(r.data || []); })
+      .catch((error) => notifyFetchError(error, '加载产品失败'));
     loadProducts();
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
@@ -32,9 +34,12 @@ function AsoMetadataTab() {
 
   const fetchData = () => {
     setLoading(true);
+    setLoadError('');
     const params = {};
     if (selProduct) params.product_ids = String(selProduct);
-    asoApi.getBaselineMetrics(params).then(res => { if (res.code === 0) setData(res.data || []); }).catch(() => {}).finally(() => setLoading(false));
+    asoApi.getBaselineMetrics(params).then(res => { if (res.code === 0) setData(res.data || []); })
+      .catch((error) => setLoadError(notifyFetchError(error, '加载关键词覆盖失败')))
+      .finally(() => setLoading(false));
   };
 
   const handleEdit = (record) => {
@@ -72,7 +77,7 @@ function AsoMetadataTab() {
         } else {
           message.error(res.message || '导入失败');
         }
-      } catch { notifyFetchError(e, '导入出错'); }
+      } catch (error) { notifyFetchError(error, '导入出错'); }
     };
     input.click();
   };
@@ -88,7 +93,7 @@ function AsoMetadataTab() {
     { title: '分类榜排名', dataIndex: 'category_rank', width: 100 },
     { title: '来源', dataIndex: 'source', width: 100, render: v => <Tag>{v === 'excel_import' ? 'Excel导入' : '手动录入'}</Tag> },
     ...(canWrite ? [{ title: '操作', key: 'actions', width: 80, fixed: 'right', render: (_, r) => (
-      <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+      <Button className="icon-action" size="small" aria-label="编辑关键词覆盖" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
     ) }] : []),
   ];
 
@@ -103,7 +108,8 @@ function AsoMetadataTab() {
           </Space></Col>
         )}
       </Row>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 1000 }} />
+      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 1000 }}
+        locale={{ emptyText: loadError ? <Empty description={`${loadError}。请重试。`} /> : <Empty description="当前没有关键词覆盖数据。请选择产品后点击「更新信息」或批量导入。" /> }} />
 
       <Modal title={editingRecord ? '编辑基准指标' : '新增基准指标'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={650}>
         <Form form={form} layout="vertical">

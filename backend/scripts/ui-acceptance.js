@@ -17,8 +17,14 @@
  * dev 服务器需带 VITE_PROXY_TARGET=http://localhost:58941 起，让 API 落在
  * 隔离验收实例（独立库副本 + RATE_LIMIT_MAX=100000）上，不碰生产数据也不抢生产配额。
  */
-const path = require('path');
-require('dotenv').config({ path: path.resolve(__dirname, '../.env'), override: true });
+const fs = require('fs');
+const VERIFY_ENV = '/private/tmp/growth-verify/verify.env';
+if (!fs.existsSync(VERIFY_ENV)) throw new Error(`隔离环境缺失：请先运行 ${__dirname}/verify/mkenv.sh`);
+process.env.DOTENV_PATH = VERIFY_ENV;
+require('dotenv').config({ path: VERIFY_ENV, override: true });
+if (process.env.DB_STORAGE !== '/private/tmp/growth-verify/verify.sqlite' || process.env.AUDIT_MODE !== '1') {
+  throw new Error('拒绝运行：ui-acceptance 必须使用 verify.sqlite 且 AUDIT_MODE=1');
+}
 const puppeteer = require('puppeteer');
 
 const BASE = process.argv[2] || process.env.ACCEPTANCE_BASE || 'http://localhost:3000';
@@ -36,7 +42,7 @@ const ROUTES = [
 async function main() {
   console.log(`  验收目标：${BASE}`);
   if (/:58931(\/|$)/.test(BASE)) {
-    console.log('  ⚠️ 指向生产实例：测的是已发布的构建，且会消耗生产限流配额。');
+    throw new Error('拒绝对生产 58931 运行浏览器验收');
   }
   const { User, sequelize } = require('../src/models');
   const { generateToken } = require('../src/utils/jwt');

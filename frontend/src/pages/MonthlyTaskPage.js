@@ -70,7 +70,7 @@ function MonthlyTaskPage() {
         }
       }
     } catch (err) {
-      message.error(notifyFetchError(err, '获取数据失败'));
+      notifyFetchError(err, '获取数据失败');
     } finally {
       setLoading(false);
     }

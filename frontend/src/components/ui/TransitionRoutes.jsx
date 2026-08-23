@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 /**
  * 路由切换 crossfade（动效预算 ①）
  * ------------------------------------------------------------------
- * 用 View Transitions API：新旧页面 160ms 交叉淡入淡出，消除切页"闪白"。
+ * 用 View Transitions API：新旧页面 200ms 交叉淡入淡出，消除切页"闪白"。
  * 做法：Routes 渲染的是 displayLocation 而不是当前 location；location 变化时，
  * 在 document.startViewTransition 的回调里 flushSync 切换 displayLocation，
  * 浏览器就会给新旧两帧做交叉过渡。

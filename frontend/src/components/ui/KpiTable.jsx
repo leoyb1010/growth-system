@@ -1,4 +1,5 @@
 import React from 'react';
+import { paceTokenName } from '../../theme/tokens';
 
 /**
  * 指标明细表（设计方案 §4.5）
@@ -12,10 +13,10 @@ const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-CN', { maxi
 const paceOf = (rate, tp) => {
   if (rate == null || tp == null) return { text: '—', tone: 'faint' };
   const gap = rate - tp;
-  if (gap >= 5) return { text: `快 ${gap.toFixed(0)}%`, tone: 'up' };
-  // 文字用 -Text 档：图形色 downSoft 在白底只有 2.7:1，读不清
-  if (gap >= -5) return { text: '同步', tone: 'downSoftText' };
-  return { text: `慢 ${(-gap).toFixed(0)}%`, tone: 'down' };
+  const tone = paceTokenName(rate, tp);
+  if (tone === 'up') return { text: `快 ${Math.max(0, gap).toFixed(0)}%`, tone: 'up' };
+  if (tone === 'upSoft') return { text: '同步', tone: 'upSoftText' };
+  return { text: `慢 ${Math.abs(gap).toFixed(0)}%`, tone: 'down' };
 };
 
 export default function KpiTable({ rows = [], summary, timeProgress, unit = '万', onRow }) {
@@ -24,12 +25,17 @@ export default function KpiTable({ rows = [], summary, timeProgress, unit = '万
   const line = (r, isSum) => {
     const rate = r.target > 0 ? (r.actual / r.target) * 100 : null;
     const pace = paceOf(rate, timeProgress);
-    const tone = rate == null ? 'mute'
-      : timeProgress == null ? (rate >= 80 ? 'up' : rate >= 60 ? 'upSoft' : 'down')
-        : (rate - timeProgress >= 5 ? 'up' : rate - timeProgress >= -5 ? 'downSoft' : 'down');
+    const tone = rate == null ? 'mute' : paceTokenName(rate, timeProgress);
+    const activate = () => { if (!isSum && onRow) onRow(r); };
     return (
       <div className={isSum ? 'kt-row kt-row-sum' : 'kt-row'} key={r.key || r.name}
-        onClick={() => !isSum && onRow && onRow(r)}
+        onClick={activate}
+        onKeyDown={(event) => {
+          if (isSum || !onRow) return;
+          if (event.key === 'Enter') activate();
+          if (event.key === ' ') event.preventDefault();
+        }}
+        onKeyUp={(event) => { if (event.key === ' ') activate(); }}
         role={isSum ? undefined : 'button'} tabIndex={isSum ? undefined : 0}
         style={{ cursor: isSum ? 'default' : 'pointer' }}>
         <span className="kt-name" title={r.name}>{r.name}{r.unit && !isSum ? <em className="kt-unit">{r.unit}</em> : null}</span>

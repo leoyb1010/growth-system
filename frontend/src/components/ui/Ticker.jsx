@@ -8,12 +8,13 @@ import React, { useMemo } from 'react';
  * 无数据时整条不渲染，不占位、不显示占位符。
  */
 const SPEED = 60; // px/s，设计稿指定的匀速
+const textTone = (tone) => ({ upSoft: 'upSoftText', downSoft: 'downSoftText', mute: 'faint' }[tone] || tone);
 
 function Item({ label, value, unit, tone }) {
   return (
     <span className="ticker-item">
       <span className="ticker-label">{label}</span>
-      <span className="ticker-value" style={{ color: tone ? `var(--${tone})` : 'var(--ink)' }}>
+      <span className="ticker-value" style={{ color: tone ? `var(--${textTone(tone)})` : 'var(--ink)' }}>
         {value}
       </span>
       {unit ? <span className="ticker-unit">{unit}</span> : null}

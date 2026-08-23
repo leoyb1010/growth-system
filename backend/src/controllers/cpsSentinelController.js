@@ -32,7 +32,7 @@ function validDate(s) {
 async function getSentinel(req, res) {
   // 哨兵结论（含红线、断供、归因）属内部研究，渠道账号不可见
   const a = req.access || {};
-  if (a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
+  if (a.cpsDataScopeType === 'cps_channel' || a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
     return error(res, '哨兵为内部分析数据，渠道账号无权访问', 403, 403);
   }
   if (req.query.date && !validDate(req.query.date)) {

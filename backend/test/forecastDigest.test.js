@@ -79,8 +79,9 @@ test('POPO 文案是分段结构，不是邮件行的原样拼接', () => {
   assert.ok(t.includes('▍核心指标'), '应有分段标题');
   assert.ok(t.includes('▍CPS 流速'));
   assert.ok(t.includes('· 部门 GMV'), '核心指标应逐条列出');
-  assert.ok(t.includes('    全年预测'), '应有缩进层次');
-  assert.ok(!t.includes('学习会员GMV：全年预测'), '非核心指标不得平铺进正文');
+  assert.ok(t.includes('    全年 P50 推算'), '应有缩进层次与明确分位');
+  assert.ok(t.includes('推算、非对账数字'), '主动推送必须带口径声明');
+  assert.ok(!t.includes('学习会员GMV：全年 P50 推算'), '非核心指标不得平铺进正文');
   assert.ok(t.includes('由各指标负责人跟进'), '其余指标应收进尾注');
 });
 

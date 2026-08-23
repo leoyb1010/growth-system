@@ -14,6 +14,7 @@ import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
 import LedgerIcon from '../ui/LedgerIcon';
+import PageSkeleton from '../ui/PageSkeleton';
 import { notifyFetchError } from '../../utils/constants';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
@@ -73,8 +74,9 @@ function TopChannelsCard({ channels }) {
 }
 
 function CpsDashboardTab({ channelId }) {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [openAlerts, setOpenAlerts] = useState([]);
   useEffect(() => {
     let alive = true;
@@ -106,6 +108,7 @@ function CpsDashboardTab({ channelId }) {
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const params = { granularity };
       if (range?.[0] && range?.[1]) {
@@ -116,8 +119,9 @@ function CpsDashboardTab({ channelId }) {
       if (selProducts.length) params.product_ids = selProducts.join(',');
       const res = await cpsApi.getDashboard(params);
       if (res.code === 0) setData(res.data);
-    } catch {
+    } catch (error) {
       setData(null);
+      setLoadError(notifyFetchError(error, '加载 CPS 看板失败'));
     } finally {
       setLoading(false);
     }
@@ -219,7 +223,9 @@ function CpsDashboardTab({ channelId }) {
     };
   }, [trend, granularity]);
 
-  if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" />;
+  if (!data && loading) return <PageSkeleton variant="dashboard" />;
+  if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchDashboard}>重新加载</Button></Empty>;
+  if (!data) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选范围没有 CPS 数据。请调整日期/渠道，或先完成日报录入。" />;
 
   const dod = data?.day_over_day || null;
   const refundCount = (Number(period.new_refund) || 0) + (Number(period.renewal_refund) || 0);

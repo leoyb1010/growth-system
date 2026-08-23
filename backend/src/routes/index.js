@@ -124,6 +124,7 @@ router.get('/kpis', ...auth, requirePermission('kpi.read'), applyDataScope('kpi'
 router.get('/kpis/dashboard', ...auth, requirePermission('kpi.read'), applyDataScope('kpi'), kpiController.getDashboardKpis);
 router.get('/kpis/weekly-delta', ...auth, requirePermission('kpi.read'), applyDataScope('kpi'), kpiController.getWeeklyDelta);
 router.post('/kpis', ...auth, requirePermission('kpi.create'), applyDataScope('kpi'), kpiController.createKpi);
+router.post('/kpis/annual', ...auth, requirePermission('kpi.create'), applyDataScope('kpi'), kpiController.createAnnualKpis);
 router.put('/kpis/:id', ...auth, requirePermission('kpi.update'), applyDataScope('kpi'), kpiController.updateKpi);
 router.delete('/kpis/:id', ...auth, requirePermission('kpi.delete'), kpiController.deleteKpi);
 
@@ -334,10 +335,10 @@ router.get('/dashboard/top3', ...auth, requirePermission('dashboard.read'), appl
 
 // ==================== CPS 连包投流模块 ====================
 // 字典查询 (cps.read 即可读渠道/产品列表，cps.admin 才能管理)
-router.get('/cps/channels', ...auth, requirePermission('cps.read'), cpsAdminController.getChannels);
+router.get('/cps/channels', ...auth, requirePermission('cps.read'), applyDataScope('cps'), cpsAdminController.getChannels);
 router.post('/cps/channels', ...auth, requirePermission('cps.admin'), cpsAdminController.createChannel);
 router.put('/cps/channels/:id', ...auth, requirePermission('cps.admin'), cpsAdminController.updateChannel);
-router.get('/cps/products', ...auth, requirePermission('cps.read'), cpsAdminController.getProducts);
+router.get('/cps/products', ...auth, requirePermission('cps.read'), applyDataScope('cps'), cpsAdminController.getProducts);
 router.post('/cps/products', ...auth, requirePermission('cps.admin'), cpsAdminController.createProduct);
 router.put('/cps/products/:id', ...auth, requirePermission('cps.admin'), cpsAdminController.updateProduct);
 // 预警规则
@@ -440,6 +441,7 @@ router.use('/files', fileRoutes);
 	router.delete('/aso/daily-metrics/:id', ...auth, requirePermission('aso.write'), asoController.deleteDailyMetric);
 	router.get('/aso/daily-metrics/:id/snapshots', ...auth, requirePermission('aso.read'), asoController.getMetricSnapshots);
 	router.post('/aso/import/daily-metrics', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.importDailyMetrics);
+	router.post('/aso/import/daily-metrics/preview', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.previewDailyMetricsImport);
 	router.get('/aso/export/daily-metrics', ...auth, requirePermission('aso.read'), asoController.exportDailyMetrics);
 	router.get('/aso/campaigns', ...auth, requirePermission('aso.read'), asoController.getCampaigns);
 	router.post('/aso/campaigns', ...auth, requirePermission('aso.write'), asoController.createCampaign);

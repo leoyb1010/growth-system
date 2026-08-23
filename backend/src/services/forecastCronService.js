@@ -7,11 +7,19 @@
  *  - FORECAST_CRON_ENABLED=false 可整体关闭。
  */
 const cron = require('node-cron');
-const adminAlertService = require('./adminAlertService');
+const pushTargetService = require('./pushTargetService');
 const { takeDailySnapshots, hasSnapshotForDate } = require('./forecastSnapshotService');
 const { evaluateForDate, ensureDefaultRules } = require('./forecastAlertService');
 const { sendWeeklyDigest } = require('./forecastDigestService');
 const { todayString } = require('../utils/businessDate');
+
+function notifyForecastFailure(detail) {
+  return pushTargetService.notifyTarget({
+    type: 'forecast_alert', channels: ['inapp', 'popo'], level: 'critical',
+    title: '预测定时任务失败', body: detail, link: '/forecast',
+    collapseId: 'forecast_cron_failed',
+  }).catch((error) => console.error('[预测 Cron] 失败通知未送达:', error.message));
+}
 
 async function runDailyForecastJob() {
   const day = todayString();
@@ -37,7 +45,7 @@ function initForecastCron() {
       console.log(`[预测 Cron] 完成：${r.day}，新告警 ${r.alerts} 条`);
     } catch (err) {
       console.error('[预测 Cron] 每日任务失败:', err.message);
-      adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', err.message).catch(() => {});
+      notifyForecastFailure(err.message);
     }
   }, { timezone: 'Asia/Shanghai' });
 
@@ -49,7 +57,7 @@ function initForecastCron() {
       await sendWeeklyDigest(todayString());
     } catch (err) {
       console.error('[预测 Cron] 周报任务失败:', err.message);
-      adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', err.message).catch(() => {});
+      notifyForecastFailure(err.message);
     }
   }, { timezone: 'Asia/Shanghai' });
 
@@ -62,7 +70,7 @@ function initForecastCron() {
       console.log(`[预测 Cron] 启动补偿完成：${r.day}，新告警 ${r.alerts} 条`);
     } catch (err) {
       console.error('[预测 Cron] 启动补偿失败:', err.message);
-      adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', err.message).catch(() => {});
+      notifyForecastFailure(err.message);
     }
   }, 3 * 60 * 1000);
 

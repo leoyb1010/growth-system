@@ -62,6 +62,9 @@ async function importFromExcel(filePath, opts = {}) {
 
   const autoCreate = opts.auto_create_dim !== false;
   const forcedChannelId = opts.forced_channel_id ? Number(opts.forced_channel_id) : null;
+  const allowedProductIds = Array.isArray(opts.allowed_product_ids)
+    ? opts.allowed_product_ids.map(Number).filter(Number.isFinite)
+    : null;
   const statDate = opts.stat_date || formatDate(rows[0].stat_date || rows[0]['日期'] || rows[0]['stat_date']);
 
   let channels = await CpsChannel.findAll({ where: { status: 'active' } });
@@ -84,7 +87,7 @@ async function importFromExcel(filePath, opts = {}) {
     const hasChannel = (dim.channelCode && maps.channelByCode.has(dim.channelCode)) || (dim.channelName && maps.channelByName.has(norm(dim.channelName)));
     const hasProduct = (dim.productCode && maps.productByCode.has(dim.productCode)) || (dim.productName && maps.productByName.has(norm(dim.productName)));
     if (!forcedChannelId && !hasChannel && dim.channelName) needChannels.set(norm(dim.channelName), dim.channelName);
-    if (!hasProduct && dim.productName) needProducts.set(norm(dim.productName), dim.productName);
+    if (!allowedProductIds?.length && !hasProduct && dim.productName) needProducts.set(norm(dim.productName), dim.productName);
   }
 
   const created_channels = [];
@@ -144,6 +147,11 @@ async function importFromExcel(filePath, opts = {}) {
 
       if (!ch) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知渠道 ${dim.channelCode || dim.channelName || '(空)'}`); skip++; continue; }
       if (!pr) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知产品 ${dim.productCode || dim.productName || '(空)'}`); skip++; continue; }
+      if (allowedProductIds?.length && !allowedProductIds.includes(Number(pr.id))) {
+        errors.push(`行 ${raw.__rowNum__ || '?'}: 产品不在当前账号授权范围`);
+        skip++;
+        continue;
+      }
 
       const payload = {
         new_sign_count: Number(raw.new_sign_count || raw['新签数'] || raw['新签约数'] || 0),

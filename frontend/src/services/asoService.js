@@ -34,6 +34,7 @@ export const asoApi = {
   },
   getSnapshots: (id) => api.get(`/aso/daily-metrics/${id}/snapshots`),
   // 导入导出
+  previewDailyMetricsImport: (formData) => api.post('/aso/import/daily-metrics/preview', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   importDailyMetrics: async (formData) => {
     const res = await api.post('/aso/import/daily-metrics', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
     if (res.code === 0) {

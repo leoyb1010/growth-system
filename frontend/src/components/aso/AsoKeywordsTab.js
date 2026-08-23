@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
+import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
@@ -25,22 +25,26 @@ function AsoKeywordsTab() {
   const [snapshots, setSnapshots] = useState([]);
   const [form] = Form.useForm();
   const [filters, setFilters] = useState({});
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    const loadProducts = () => asoApi.getProducts().then(r => { if (r.code === 0) setProducts(r.data || []); }).catch(() => {});
+    const loadProducts = () => asoApi.getProducts()
+      .then(r => { if (r.code === 0) setProducts(r.data || []); })
+      .catch((error) => notifyFetchError(error, '加载产品失败'));
     loadProducts();
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
   }, []);
-  useEffect(() => { asoApi.getKeywords({ pageSize: 500 }).then(r => { if (r.code === 0) setKeywords(r.data.rows || []); }).catch(() => {}); }, []);
+  useEffect(() => { asoApi.getKeywords({ pageSize: 500 }).then(r => { if (r.code === 0) setKeywords(r.data.rows || []); }).catch((error) => notifyFetchError(error, '加载关键词失败')); }, []);
 
   const updateFilters = (patch) => { setFilters(f => ({ ...f, ...patch })); setPagination(p => ({ ...p, page: 1 })); };
 
   const fetchData = () => {
     setLoading(true);
+    setLoadError('');
     asoApi.getDailyMetrics({ ...filters, page: pagination.page, pageSize: pagination.pageSize })
       .then(res => { if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
-      .catch(() => {})
+      .catch((error) => setLoadError(notifyFetchError(error, '加载关键词日报失败')))
       .finally(() => setLoading(false));
   };
 
@@ -67,10 +71,10 @@ function AsoKeywordsTab() {
     { title: '消耗金额', dataIndex: 'cost_amount', width: 90, render: v => `¥${Number(v || 0).toFixed(0)}` },
     ...(canWrite ? [{ title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => (
       <Space size="small">
-        <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
-        <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
+        <Button className="icon-action" size="small" aria-label="编辑关键词日报" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+        <Button className="icon-action" size="small" aria-label="查看关键词日报历史" title="历史" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<LedgerIcon name="trash" />} />
+          <Button className="icon-action" size="small" danger aria-label="删除关键词日报" title="删除" icon={<LedgerIcon name="trash" />} />
         </Popconfirm>
       </Space>
     ) }] : []),
@@ -94,16 +98,19 @@ function AsoKeywordsTab() {
     } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
-  const handleDelete = async (id) => { await asoApi.deleteDailyMetric(id); message.success('已删除'); fetchData(); };
+  const handleDelete = async (id) => {
+    try { await asoApi.deleteDailyMetric(id); message.success('已删除'); fetchData(); }
+    catch (error) { notifyFetchError(error, '删除失败'); }
+  };
 
   const viewSnapshots = async (id) => {
     try { const res = await asoApi.getSnapshots(id); if (res.code === 0) setSnapshots(res.data || []); setSnapshotVisible(true); }
-    catch { notifyFetchError(e, '获取快照失败'); }
+    catch (error) { notifyFetchError(error, '获取快照失败'); }
   };
 
   const handleExport = async () => {
     try { const res = await asoApi.exportDailyMetrics(filters); const url = window.URL.createObjectURL(new Blob([res])); const a = document.createElement('a'); a.href = url; a.download = `aso_metrics_${dayjs().format('YYYYMMDD')}.csv`; a.click(); }
-    catch { notifyFetchError(e, '导出失败'); }
+    catch (error) { notifyFetchError(error, '导出失败'); }
   };
 
   return (
@@ -122,34 +129,36 @@ function AsoKeywordsTab() {
         )}
       </Row>
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1500 }}
+        locale={{ emptyText: loadError ? <Empty description={`${loadError}。请检查网络后重试。`} /> : <Empty description="当前筛选范围内没有关键词日报。可调整日期或点击「新增」录入。" /> }}
         pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small" />
 
-      <Modal title={editingRecord ? '编辑日报数据' : '新增日报数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={700}>
+      <Modal className="aso-keyword-modal" title={editingRecord ? '编辑日报数据' : '新增日报数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={700}>
         <Form form={form} layout="vertical">
           <Row gutter={16}>
             <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
           </Row>
-          <Row gutter={16}>
-            <Col span={12}><Form.Item name="keyword_id" label="关键词" rules={[{ required: true }]}><Select showSearch placeholder="选择关键词" filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())} options={keywords.map(k => ({ label: k.keyword, value: k.id }))} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="keyword_status" label="关键词状态"><Input placeholder="如：权重较弱、到榜维护" /></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={6}><Form.Item name="search_index" label="搜索指数"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="popularity" label="流行度"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="yesterday_volume" label="昨日量级"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="today_volume" label="今日量级"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={6}><Form.Item name="initial_rank" label="初始排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="yesterday_rank" label="昨日排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="current_rank" label="当前排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="best_rank" label="最高排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={12}><Form.Item name="cost_amount" label="消耗金额"><InputNumber style={{ width: '100%' }} min={0} step={0.01} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
-          </Row>
+          <Form.Item name="keyword_id" label="关键词" rules={[{ required: true }]}><Select showSearch placeholder="选择关键词" filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())} options={keywords.map(k => ({ label: k.keyword, value: k.id }))} /></Form.Item>
+          <details className="aso-optional-fields">
+            <summary>可选指标与备注（展开填写）</summary>
+            <Form.Item name="keyword_status" label="关键词状态"><Input placeholder="如：权重较弱、到榜维护" /></Form.Item>
+            <Row gutter={16}>
+              <Col span={6}><Form.Item name="search_index" label="搜索指数"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="popularity" label="流行度"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="yesterday_volume" label="昨日量级"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="today_volume" label="今日量级"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
+            </Row>
+            <Row gutter={16}>
+              <Col span={6}><Form.Item name="initial_rank" label="初始排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="yesterday_rank" label="昨日排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="current_rank" label="当前排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
+              <Col span={6}><Form.Item name="best_rank" label="最高排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
+            </Row>
+            <Row gutter={16}>
+              <Col span={12}><Form.Item name="cost_amount" label="消耗金额"><InputNumber style={{ width: '100%' }} min={0} step={0.01} /></Form.Item></Col>
+              <Col span={12}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
+            </Row>
+          </details>
         </Form>
       </Modal>
 

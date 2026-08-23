@@ -66,3 +66,34 @@
 - 图表：tooltip 统一 L3 玻璃、轴/网格/图例统一皮肤（resolveChartColors 注入缺省）。
 - 契约测试 v2：圆角只允许令牌、阴影只允许两枚令牌、渐变仅 mask/skeleton/texture；229 项通过。
 - 溢出：2560/1920/1440/1366/1280 × 17 路由零溢出、零 nowrap 撑破。
+
+---
+
+## 2026-08-23 审计落地 v1.82.0：PASS（授权范围）
+
+### 安全与数据可信
+- CPS 读写、局部 PATCH、快照、导入、告警确认与字典下拉统一消费 `scopeWhere`；损坏产品白名单 403；成本字段集中授权与脱敏。
+- 新哨兵、情报与预测摘要只解析唯一目标账号；旧版角色广播/通用 receiver 守卫已证明会红。
+- 年度指标改后端 bulk 单事务；ASO 导入改为预检零写入 → 用户确认 → 单事务提交，内存库测试证明失败整批回滚。
+- 预测统一写明 `P25–P75 · 推算 · 非对账数字`；季度语义只走 `paceTokenName`。
+
+### 视觉、动效与移动端
+- Web/iOS/JSON 令牌恢复完整同源（38/38），文字、圆角与 120/200/320/480ms 动效一致。
+- Corporate 动效：无过冲、无弹跳；按钮 1px 按压；步骤 active/done 两主题 AA；reduced-motion 直达终值。
+- ASO 页签深链、可见“更多”、44px 图标热区、必填优先弹窗、sticky footer；移动导入预检改纵向摘要。
+- 数据录入移动端改单行模块选择器，390×844 首屏可见首个字段与提交动作。
+- 周报应用预览跟随深色，PNG 仍保持固定浅色输出面；旧插画、旧品牌位图、无人引用 CSS/PWA 图标已清理。
+
+### 自动化与渲染证据
+- 后端：320/320；前端：5/5；iOS 全模块 typecheck 通过。
+- `frontend/build-preview.sh` 成功，产物仅写 `/private/tmp/growth-ui-preview`。
+- `ui-acceptance`：15 路由 × 1440/1280/914 + 关键弹层/交互 + 深色，全部通过。
+- `contrast-audit`：light 5,851 / dark 5,851，0 不达标。
+- `keyboard-audit`：8 路由，焦点不可见 0、离屏 0。
+- `mobile-acceptance`：375/390/430 × 14 路由全部通过（12.5px、44px 新闸门）。
+- `perf-budget`：最慢 TTI 814ms、长任务 0、最终 CLS 最高 0.002；CPS 首屏以匹配骨架消除一次 0.113 抖动。
+- Product Design 当前轮截图与 `evidence.json`：`outputs/growth-implementation-v1.82/`，控制台 error/warning 0。
+- Impeccable finish detector：仅剩 side-tab 与进度 width/height 动画建议；前者是 Ledger 选择/告警语法，后者为数据轨道与 antd 内部过渡，按现有设计合同接受。
+
+### 边界
+- 用户明确排除的数据来源未读取、未修改；对应 Q3 聚合问题仍等待单独授权，不包含在本次发布代码中。

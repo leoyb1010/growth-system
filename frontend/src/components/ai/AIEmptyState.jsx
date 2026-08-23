@@ -21,7 +21,7 @@ export default function AIEmptyState({ type = 'empty', onRetry }) {
         <Alert
           type="error"
           message="分析失败"
-          description="AI 分析过程中出现错误，请稍后重试"
+          description="分析服务暂时没有返回结果。请重试；若持续失败，检查网络或联系管理员确认服务状态。"
           showIcon
           style={{ marginBottom: 12 }}
         />

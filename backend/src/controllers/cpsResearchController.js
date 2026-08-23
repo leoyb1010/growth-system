@@ -16,7 +16,8 @@ const {
 } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
-const popoService = require('../services/popoService');
+const pushTargetService = require('../services/pushTargetService');
+const { SENSITIVE_USERNAMES, canSeeCpsSensitive } = require('../utils/cpsAccess');
 
 // 我方留成默认比例。通道档案里 our_share_rate 为空时取此值。
 const DEFAULT_OUR_SHARE = 0.30;
@@ -31,15 +32,8 @@ const SENSITIVE_FIELDS = {
  * 用 username 白名单而非角色，是因为「谁能看成本」是业务授权不是系统角色，
  * 换人时改这里一行即可，不必动权限模型。
  */
-const SENSITIVE_USERNAMES = (process.env.CPS_RESEARCH_SENSITIVE_USERS || 'liuziting,suzehong')
-  .split(',').map((s) => s.trim()).filter(Boolean);
-
 function canSeeSensitive(req) {
-  const a = req.access || {};
-  if (a.dataScopeType === 'cps_channel') return false;       // 渠道账号：永远不可
-  if (a.cpsCountOnly) return false;                          // 只读观察者同样不可
-  if (['admin', 'super_admin'].includes(a.role)) return true;
-  return SENSITIVE_USERNAMES.includes(String(a.username || ''));
+  return canSeeCpsSensitive(req);
 }
 
 /**
@@ -78,6 +72,11 @@ function maskRows(rows, table, allowed) {
   });
 }
 
+function hasSensitiveInput(body, table) {
+  const fields = SENSITIVE_FIELDS[table] || [];
+  return fields.some((field) => Object.prototype.hasOwnProperty.call(body || {}, field));
+}
+
 /**
  * 研究台是内部分析台，渠道账号一律无权访问（读写皆然）。
  *
@@ -96,7 +95,7 @@ function maskRows(rows, table, allowed) {
  */
 function isChannelAccount(req) {
   const a = req.access || {};
-  return a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true;
+  return a.cpsDataScopeType === 'cps_channel' || a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true;
 }
 
 function denyChannel(req, res) {
@@ -107,7 +106,7 @@ function denyChannel(req, res) {
 
 function isWriteAllowed(req) {
   const a = req.access || {};
-  if (a.dataScopeType === 'cps_channel') return false;
+  if (a.cpsDataScopeType === 'cps_channel' || a.dataScopeType === 'cps_channel') return false;
   if (['admin', 'super_admin'].includes(a.role)) return true;
   // cps.admin 权限点由 cps_role=cps_admin 叠加而来，直接查权限列表比查角色名稳
   if (Array.isArray(a.permissions) && a.permissions.includes('cps.admin')) return true;
@@ -217,6 +216,9 @@ async function create(req, res) {
   try {
     const spec = resolve(req, res); if (!spec) return;
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
+    if (!canSeeSensitive(req) && hasSensitiveInput(req.body, spec.table)) {
+      return error(res, '无权写入成本敏感字段', 403, 403);
+    }
     const payload = stripProtected(req.body);
     const vErr = validateFields(req.params.resource, payload);
     if (vErr) return error(res, vErr, 400, 400);
@@ -245,6 +247,9 @@ async function update(req, res) {
   try {
     const spec = resolve(req, res); if (!spec) return;
     if (!isWriteAllowed(req)) return error(res, '无权维护研究台数据', 403, 403);
+    if (!canSeeSensitive(req) && hasSensitiveInput(req.body, spec.table)) {
+      return error(res, '无权写入成本敏感字段', 403, 403);
+    }
     const row = await spec.model.findByPk(req.params.id);
     if (!row) return error(res, '记录不存在', 404, 404);
     const before = row.toJSON();
@@ -280,8 +285,6 @@ async function remove(req, res) {
 }
 
 async function notifyHighImpactIntel(row) {
-  const receiver = process.env.CPS_SENTINEL_RECEIVER || process.env.POPO_ADMIN_RECEIVER || '';
-  if (!receiver) return;
   const typeLabel = { pay_policy: '通道政策', provider_news: '渠道舆情', industry: '行业动态', postmortem: '事件复盘' }[row.intel_type] || row.intel_type;
   const lines = [
     `连包投流情报 · 高影响`,
@@ -290,7 +293,17 @@ async function notifyHighImpactIntel(row) {
     row.content ? String(row.content).slice(0, 500) : '',
     row.author_name ? `录入：${row.author_name}` : '',
   ].filter(Boolean);
-  await popoService.sendTextSafe({ receiver, content: lines.join('\n') });
+  const content = lines.join('\n');
+  await pushTargetService.notifyTarget({
+    type: 'cps_alert',
+    channels: ['inapp', 'popo'],
+    level: 'warning',
+    title: '连包投流情报',
+    body: content,
+    link: '/cps?tab=research',
+    popo: { content },
+    collapseId: `cps_intel_${row.id}`,
+  });
 }
 
 /**
@@ -300,6 +313,7 @@ async function notifyHighImpactIntel(row) {
 async function meta(req, res) {
   if (denyChannel(req, res)) return;
   try {
+    const sensitiveAllowed = canSeeSensitive(req);
     const [channels, products, payChannels] = await Promise.all([
       CpsChannel.findAll({ attributes: ['id', 'name', 'status'], raw: true }),
       CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }),
@@ -307,8 +321,8 @@ async function meta(req, res) {
     ]);
     return success(res, {
       channels, products, pay_channels: payChannels,
-      default_our_share: DEFAULT_OUR_SHARE,
-      can_see_sensitive: canSeeSensitive(req),
+      default_our_share: sensitiveAllowed ? DEFAULT_OUR_SHARE : null,
+      can_see_sensitive: sensitiveAllowed,
       can_write: isWriteAllowed(req),
     });
   } catch (err) {
@@ -317,4 +331,4 @@ async function meta(req, res) {
   }
 }
 
-module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields } };
+module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, hasSensitiveInput, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields } };

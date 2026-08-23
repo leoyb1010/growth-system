@@ -4,6 +4,7 @@
 set -euo pipefail
 OUT="${1:-/private/tmp/growth-ui-preview}"
 cd "$(dirname "$0")"
+node scripts/update-pwa-revision.js
 # CSS 语法闸门：vite build 对多余的 } 宽容，但 dev server 会 500 白屏；先严格 parse 一遍
 node -e "
 const postcss=require('postcss');const fs=require('fs');let bad=0;

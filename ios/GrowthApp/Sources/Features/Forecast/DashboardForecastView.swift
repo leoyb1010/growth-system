@@ -61,6 +61,9 @@ struct DashboardForecastView: View {
         VStack(spacing: 14) {
             factorCard
             if let f = vm.forecast {
+                Text("P25–P75 四分位带 · 推算、非对账数字")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
                     Text("锚点 \(f.as_of ?? "—") · 本季 \(f.current_quarter ?? "")").font(.caption2).foregroundStyle(Theme.textSecondary)
                     Spacer()
@@ -107,7 +110,7 @@ struct DashboardForecastView: View {
                 }
                 if let groups = f.dept_groups, !groups.isEmpty { deptGroupsCard(groups) }
                 if let cps = f.cps_linkage { cpsLinkageCard(cps) }
-                Text("* KPI 为季度快照口径，本季已过越多越准；越靠后的季度越依赖外推与因素假设，请按“情景参考”看待。")
+                Text("* KPI 为季度快照口径；所有预测均为推算、非对账数字，越靠后的季度越依赖外推与因素假设。")
                     .font(.caption2).foregroundStyle(Theme.textTertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(16).contentColumn()

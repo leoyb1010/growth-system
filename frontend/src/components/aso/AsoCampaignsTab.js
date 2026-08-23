@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Space, Tag, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
+import { Table, Button, Space, Tag, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
@@ -20,9 +20,11 @@ function AsoCampaignsTab() {
   const [editingRecord, setEditingRecord] = useState(null);
   const [form] = Form.useForm();
   const [selProduct, setSelProduct] = useState(undefined);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    const loadProducts = () => asoApi.getProducts().then(r => { if (r.code === 0) setProducts(r.data || []); }).catch(() => {});
+    const loadProducts = () => asoApi.getProducts().then(r => { if (r.code === 0) setProducts(r.data || []); })
+      .catch((error) => notifyFetchError(error, '加载产品失败'));
     loadProducts();
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
@@ -31,9 +33,12 @@ function AsoCampaignsTab() {
 
   const fetchData = () => {
     setLoading(true);
+    setLoadError('');
     const params = {};
     if (selProduct) params.product_ids = String(selProduct);
-    asoApi.getCampaigns(params).then(res => { if (res.code === 0) setData(res.data || []); }).catch(() => {}).finally(() => setLoading(false));
+    asoApi.getCampaigns(params).then(res => { if (res.code === 0) setData(res.data || []); })
+      .catch((error) => setLoadError(notifyFetchError(error, '加载投放计划失败')))
+      .finally(() => setLoading(false));
   };
 
   const handleEdit = (record) => { setEditingRecord(record); form.setFieldsValue(record); setModalVisible(true); };
@@ -48,7 +53,10 @@ function AsoCampaignsTab() {
     } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
-  const handleDelete = async (id) => { await asoApi.deleteCampaign(id); message.success('已删除'); fetchData(); };
+  const handleDelete = async (id) => {
+    try { await asoApi.deleteCampaign(id); message.success('已删除'); fetchData(); }
+    catch (error) { notifyFetchError(error, '删除失败'); }
+  };
 
   const statusTag = { draft: 'default', active: 'blue', completed: 'green', cancelled: 'red' };
 
@@ -63,9 +71,9 @@ function AsoCampaignsTab() {
     { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
     { title: '操作', key: 'actions', width: 160, render: (_, r) => canWrite ? (
       <Space size="small">
-        <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+        <Button className="icon-action" size="small" aria-label="编辑投放计划" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<LedgerIcon name="trash" />} />
+          <Button className="icon-action" size="small" danger aria-label="删除投放计划" title="删除" icon={<LedgerIcon name="trash" />} />
         </Popconfirm>
       </Space>
     ) : null },
@@ -78,6 +86,7 @@ function AsoCampaignsTab() {
         {canWrite && <Col><Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>新增计划</Button></Col>}
       </Row>
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small"
+        locale={{ emptyText: loadError ? <Empty description={`${loadError}。请重试。`} /> : <Empty description="当前没有投放计划。可调整产品筛选或点击「新增计划」。" /> }}
         pagination={{ pageSize: 20 }} />
 
       <Modal title={editingRecord ? '编辑投放计划' : '新增投放计划'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={500}>

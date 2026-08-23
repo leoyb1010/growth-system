@@ -26,7 +26,7 @@ function DepartmentPage() {
         setData(res.data || []);
       }
     } catch (err) {
-      message.error(notifyFetchError(err, '获取部门列表失败'));
+      notifyFetchError(err, '获取部门列表失败');
     } finally {
       setLoading(false);
     }

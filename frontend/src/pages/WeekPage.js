@@ -70,7 +70,7 @@ function WeekPage() {
       if (projectsRes.code === 0) setProjects(projectsRes.data);
       if (staleRes.code === 0) setStaleProjects(staleRes.data);
     } catch (err) {
-      message.error(notifyFetchError(err, '加载本周数据失败'));
+      notifyFetchError(err, '加载本周数据失败');
     } finally {
       setLoading(false);
     }

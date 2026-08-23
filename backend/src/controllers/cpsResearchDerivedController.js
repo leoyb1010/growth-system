@@ -5,10 +5,11 @@
 const derived = require('../services/cpsResearchDerivedService');
 const { success, error } = require('../utils/response');
 const { _internal: researchInternal } = require('./cpsResearchController');
+const { canSeeCpsSensitive, maskMetricSensitive } = require('../utils/cpsAccess');
 
 function denyChannel(req, res) {
   const a = req.access || {};
-  if (a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
+  if (a.cpsDataScopeType === 'cps_channel' || a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true) {
     error(res, '研究台为内部分析数据，渠道账号无权访问', 403, 403);
     return true;
   }
@@ -33,10 +34,11 @@ async function flowDaily(req, res) {
   if (denyChannel(req, res)) return;
   try {
     const { from, to } = range(req);
-    return success(res, await derived.getFlowDailyMerged({
+    const data = await derived.getFlowDailyMerged({
       from, to, channelId: req.query.channel_id || null,
       limit: Math.min(Number(req.query.pageSize) || 500, 2000),
-    }));
+    });
+    return success(res, maskMetricSensitive(data, canSeeCpsSensitive(req)));
   } catch (err) { console.error('派生投流日表失败:', err); return error(res, '加载失败', 1, 500); }
 }
 
@@ -44,7 +46,7 @@ async function scorecard(req, res) {
   if (denyChannel(req, res)) return;
   try {
     const { from, to } = range(req);
-    return success(res, await derived.getProviderScorecard({ from, to }));
+    return success(res, maskMetricSensitive(await derived.getProviderScorecard({ from, to }), canSeeCpsSensitive(req)));
   } catch (err) { console.error('渠道记分卡失败:', err); return error(res, '加载失败', 1, 500); }
 }
 

@@ -85,7 +85,7 @@ function UserPage() {
       const res = await api.get('/users');
       if (res.code === 0) setUsers(res.data);
     } catch (err) {
-      message.error(notifyFetchError(err, '获取用户列表失败'));
+      notifyFetchError(err, '获取用户列表失败');
     } finally {
       setLoading(false);
     }

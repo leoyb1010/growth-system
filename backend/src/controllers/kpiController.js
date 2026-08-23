@@ -1,4 +1,4 @@
-const { Kpi, Department } = require('../models');
+const { sequelize, Kpi, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
@@ -134,6 +134,85 @@ async function createKpi(req, res) {
   } catch (err) {
     console.error('创建 KPI 失败:', err);
     error(res, '创建 KPI 失败', 1, 500);
+  }
+}
+
+function normalizeAnnualRows(payload = {}) {
+  const allowed = new Set(['Q1', 'Q2', 'Q3', 'Q4']);
+  const rows = Array.isArray(payload.quarters) ? payload.quarters : [];
+  const out = [];
+  for (const row of rows) {
+    if (!allowed.has(row?.quarter)) throw new Error(`季度无效：${row?.quarter || '空'}`);
+    if (row.target === undefined || row.target === null || row.target === '') continue;
+    const target = Number(row.target);
+    const actual = row.actual === undefined || row.actual === null || row.actual === '' ? 0 : Number(row.actual);
+    if (!Number.isFinite(target) || target < 0) throw new Error(`${row.quarter} 目标值必须是非负数字`);
+    if (!Number.isFinite(actual) || actual < 0) throw new Error(`${row.quarter} 完成值必须是非负数字`);
+    out.push({ quarter: row.quarter, target, actual });
+  }
+  if (!out.length) throw new Error('请至少填写一个季度的目标值');
+  return out;
+}
+
+/** POST /api/kpis/annual —— 年度指标批量创建，四季全有或全无。 */
+async function createAnnualKpis(req, res) {
+  const t = await sequelize.transaction();
+  try {
+    const { dept_id, year, indicator_name, unit } = req.body || {};
+    if (!dept_id || !indicator_name) {
+      await t.rollback();
+      return error(res, '部门和指标名不能为空', 400, 400);
+    }
+    const boundErr = checkNumericBounds({ year });
+    if (boundErr) {
+      await t.rollback();
+      return error(res, boundErr, 400, 400);
+    }
+    if (req.deptFilter && req.deptFilter !== Number(dept_id)) {
+      await t.rollback();
+      return error(res, '无权为其他部门创建数据', 403, 403);
+    }
+
+    let rows;
+    try { rows = normalizeAnnualRows(req.body); }
+    catch (validationError) {
+      await t.rollback();
+      return error(res, validationError.message, 400, 400);
+    }
+
+    const effectiveYear = Number(year || new Date().getFullYear());
+    const quarters = rows.map((row) => row.quarter);
+    const duplicate = await Kpi.findOne({
+      where: { dept_id, year: effectiveYear, indicator_name, quarter: { [Op.in]: quarters } },
+      transaction: t,
+    });
+    if (duplicate) {
+      await t.rollback();
+      return error(res, `${duplicate.quarter} 的「${indicator_name}」已存在，请先编辑或取消该季度`, 409, 409);
+    }
+
+    const created = [];
+    for (const row of rows) {
+      const kpi = await Kpi.create({
+        dept_id: Number(dept_id), year: effectiveYear, indicator_name,
+        quarter: row.quarter, target: row.target, actual: row.actual, unit: unit || '万元',
+      }, { transaction: t });
+      created.push(kpi);
+    }
+    await t.commit();
+
+    for (const kpi of created) {
+      await logAudit('kpis', kpi.id, 'create', getOperator(req), null, kpi.toJSON());
+      if (!isDerivedGmvRow(kpi.dept_id, kpi.indicator_name)) await syncGmvRollup(kpi.quarter, kpi.year);
+    }
+    return success(res, {
+      created: created.map((kpi) => ({ id: kpi.id, quarter: kpi.quarter })),
+      count: created.length,
+    }, `已创建 ${created.length} 个季度指标`);
+  } catch (err) {
+    if (!t.finished) await t.rollback();
+    console.error('年度指标批量创建失败:', err);
+    return error(res, '年度指标创建失败，未写入任何季度', 1, 500);
   }
 }
 
@@ -286,5 +365,5 @@ async function getWeeklyDelta(req, res) {
 }
 
 module.exports = {
-  getWeeklyDelta, getKpis, createKpi, updateKpi, deleteKpi, getDashboardKpis,
-  _internal: { checkNumericBounds } };
+  getWeeklyDelta, getKpis, createKpi, createAnnualKpis, updateKpi, deleteKpi, getDashboardKpis,
+  _internal: { checkNumericBounds, normalizeAnnualRows } };

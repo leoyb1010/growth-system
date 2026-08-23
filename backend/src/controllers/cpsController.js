@@ -8,6 +8,15 @@ const cpsImportService = require('../services/cpsImportService');
 const cpsExportService = require('../services/cpsExportService');
 const cpsAlertService = require('../services/cpsAlertService');
 const { yesterdayString } = require('../utils/businessDate');
+const {
+  canSeeCpsSensitive,
+  mergeScopeWhere,
+  assertPayloadInScope,
+  applyScopeFilters,
+  scopeFilters,
+  maskMetricSensitive,
+  maskSnapshotPayload,
+} = require('../utils/cpsAccess');
 
 function parseIds(value) {
   if (!value) return [];
@@ -31,14 +40,6 @@ function buildMetricWhere(query) {
   return where;
 }
 
-// P0-2: 数据范围工具函数
-function mergeDataScope(where, req) {
-  if (req.dataScope?.where && Object.keys(req.dataScope.where).length) {
-    Object.assign(where, req.dataScope.where);
-  }
-  return where;
-}
-
 function isCpsChannelScope(req) {
   return req.dataScope?.type === 'cps_channel';
 }
@@ -46,13 +47,7 @@ function isCpsChannelScope(req) {
 // ============ 渠道只读观察者(cps_channel_viewer)的三层约束 ============
 // 该角色用于给外部渠道开「只看指定产品签约量」的账号：渠道范围 → 产品白名单 → 金额脱敏。
 
-// 1) 产品白名单：在渠道范围之上再收窄。返回 null 表示不额外限制(既有渠道账号行为不变)。
-function scopedProductIds(req) {
-  const ids = req.dataScope?.productIds;
-  return Array.isArray(ids) && ids.length ? ids : null;
-}
-
-// 2) 超出「查询签约数」范围的能力(预测/导出/快照)对只读观察者一律拒绝
+// 超出「查询签约数」范围的能力(预测/导出/快照)对只读观察者一律拒绝
 function isCountOnly(req) {
   return !!(req.dataScope?.countOnly || req.access?.cpsCountOnly);
 }
@@ -81,12 +76,8 @@ function maybeMask(req, data) {
   return isCountOnly(req) ? maskAmounts(data) : data;
 }
 
-function assertMetricScope(req, rowOrPayload) {
-  if (!isCpsChannelScope(req)) return null;
-  const ownChannelId = Number(req.dataScope.value || req.user?.cps_channel_id);
-  if (!ownChannelId) return '当前账号未绑定CPS渠道';
-  if (Number(rowOrPayload.channel_id) !== ownChannelId) return '无权操作其他渠道的数据';
-  return null;
+function maskCpsResponse(req, data) {
+  return maskMetricSensitive(maybeMask(req, data), canSeeCpsSensitive(req));
 }
 
 function todayString() {
@@ -113,17 +104,9 @@ function validateStatDate(value) {
 
 async function getDashboard(req, res) {
   try {
-    const scopedQuery = { ...req.query };
-    if (isCpsChannelScope(req)) {
-      scopedQuery.channel_ids = String(req.dataScope.value);
-    }
-    // 产品白名单账号：强制覆盖前端传入的 product_ids，避免越权查看未授权产品
-    const allowedProducts = scopedProductIds(req);
-    if (allowedProducts) {
-      scopedQuery.product_ids = allowedProducts.join(',');
-    }
+    const scopedQuery = applyScopeFilters(req, req.query);
     const data = await cpsDashboardService.getDashboard(scopedQuery);
-    return success(res, maybeMask(req, data));
+    return success(res, maskCpsResponse(req, data));
   } catch (err) {
     console.error('CPS dashboard error:', err);
     return error(res, err.message || '获取CPS看板失败');
@@ -139,10 +122,7 @@ async function getDashboard(req, res) {
  */
 async function getDailyHeat(req, res) {
   try {
-    const where = {};
-    if (isCpsChannelScope(req)) where.channel_id = { [Op.in]: String(req.dataScope.value).split(',').map(Number) };
-    const allowedProducts = scopedProductIds(req);
-    if (allowedProducts) where.product_id = { [Op.in]: allowedProducts };
+    const where = mergeScopeWhere(req);
 
     let start; let end;
     if (req.query.month && /^\d{4}-\d{2}$/.test(req.query.month)) {
@@ -179,7 +159,7 @@ async function getDailyHeat(req, res) {
 async function getForecast(req, res) {
   try {
     if (denyCountOnly(req, res)) return; // 预测含收入口径，超出只读观察者授权范围
-    const q = req.query || {};
+    const q = applyScopeFilters(req, req.query || {});
     const scopedQuery = {
       channel_ids: q.channel_ids,
       product_ids: q.product_ids,
@@ -192,12 +172,8 @@ async function getForecast(req, res) {
         target_product_ids: q.target_product_ids,
       },
     };
-    // 渠道账号强制只看自己渠道，忽略前端传入，避免越权
-    if (isCpsChannelScope(req)) {
-      scopedQuery.channel_ids = String(req.dataScope.value);
-    }
     const data = await cpsForecastService.getForecast(scopedQuery);
-    return success(res, data);
+    return success(res, maskCpsResponse(req, data));
   } catch (err) {
     console.error('CPS forecast error:', err);
     return error(res, err.message || '获取CPS预测失败');
@@ -208,16 +184,7 @@ async function getMetrics(req, res) {
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
     const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 200);
-    const where = buildMetricWhere(req.query);
-    // 显式处理渠道用户数据范围，不用 mergeDataScope（避免 dept_id 等不相关字段污染 CPS 表查询）
-    if (isCpsChannelScope(req)) {
-      where.channel_id = req.dataScope.value;
-    }
-    // 产品白名单账号：强制覆盖前端传入的 product_ids
-    const allowedProducts = scopedProductIds(req);
-    if (allowedProducts) {
-      where.product_id = { [Op.in]: allowedProducts };
-    }
+    const where = mergeScopeWhere(req, buildMetricWhere(req.query));
 
     const result = await CpsDailyMetric.findAndCountAll({
       where,
@@ -230,7 +197,7 @@ async function getMetrics(req, res) {
     });
 
     const rows = result.rows.map(row => cpsCalc.attachRates(row.toJSON()));
-    return success(res, maybeMask(req, { rows, total: result.count, page, pageSize }));
+    return success(res, maskCpsResponse(req, { rows, total: result.count, page, pageSize }));
   } catch (err) {
     console.error('CPS getMetrics error:', err);
     return error(res, err.message || '获取CPS明细失败');
@@ -245,7 +212,7 @@ async function getMetrics(req, res) {
  * 之前这四列没有任何写入路径,前端"待补"永远补不上(2026-08-22 能力审计 P0-2)。
  */
 function pickFlowDims(req, payload) {
-  if (isCpsChannelScope(req)) return {};
+  if (!canSeeCpsSensitive(req)) return {};
   const out = {};
   for (const k of ['pay_channel_id', 'traffic_source_id']) {
     if (payload[k] !== undefined) out[k] = payload[k] === null || payload[k] === '' ? null : Number(payload[k]);
@@ -271,6 +238,11 @@ async function upsertMetric(req, res) {
   if (!payload.stat_date) return error(res, '缺少 stat_date', 400, 400);
   if (!payload.channel_id) return error(res, '缺少 channel_id', 400, 400);
   if (!payload.product_id) return error(res, '缺少 product_id', 400, 400);
+  try {
+    assertPayloadInScope(req, payload);
+  } catch (scopeErr) {
+    return error(res, scopeErr.message, 403, 403);
+  }
   const dateError = validateStatDate(payload.stat_date);
   if (dateError) return error(res, dateError, 400, 400);
 
@@ -327,7 +299,7 @@ async function upsertMetric(req, res) {
     }
 
     await t.commit();
-    return success(res, cpsCalc.attachRates(row.toJSON()));
+    return success(res, maskCpsResponse(req, cpsCalc.attachRates(row.toJSON())));
   } catch (err) {
     await t.rollback();
     console.error('CPS upsertMetric error:', err);
@@ -343,21 +315,37 @@ async function upsertMetric(req, res) {
  * 2026-08-22 验证时实测 effective_count 561 → 0,差点让补录变成数据粉碎机。
  */
 async function updateFlowDims(req, res) {
+  const t = await sequelize.transaction();
   try {
-    if (isCpsChannelScope(req)) return error(res, '投流维度为内部数据，渠道账号无权补录', 403, 403);
-    const row = await CpsDailyMetric.findByPk(req.params.id);
-    if (!row) return error(res, '记录不存在', 404, 404);
+    if (!canSeeCpsSensitive(req)) {
+      await t.rollback();
+      return error(res, '投流维度仅授权负责人可补录', 403, 403);
+    }
+    const row = await CpsDailyMetric.findOne({
+      where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+      transaction: t,
+    });
+    if (!row) {
+      await t.rollback();
+      return error(res, '记录不存在或无权访问', 404, 404);
+    }
     const dims = pickFlowDims(req, req.body || {});
-    if (!Object.keys(dims).length) return error(res, '没有可更新的投流维度字段', 400, 400);
+    if (!Object.keys(dims).length) {
+      await t.rollback();
+      return error(res, '没有可更新的投流维度字段', 400, 400);
+    }
     const before = row.toJSON();
     await CpsDailyMetricSnapshot.create({
-      metric_id: row.id, snapshot: JSON.stringify(before),
+      metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id,
+      product_id: row.product_id, payload_json: JSON.stringify(before),
       version: row.version, change_reason: req.body?.change_reason || 'flow_dims_enrich',
-      operator_id: req.user?.id, operator_name: req.user?.name || req.user?.username,
-    }).catch(() => {});   // 快照失败不阻塞补录(表结构差异时降级)
-    await row.update(dims);
-    return success(res, row, '投流维度已补录');
+      changed_by: req.user?.id, changed_by_name: req.user?.name || req.user?.username,
+    }, { transaction: t });
+    await row.update({ ...dims, version: row.version + 1 }, { transaction: t });
+    await t.commit();
+    return success(res, { id: row.id, ...dims, version: row.version }, '投流维度已补录');
   } catch (err) {
+    if (!t.finished) await t.rollback();
     console.error('补录投流维度失败:', err);
     return error(res, '补录失败', 1, 500);
   }
@@ -365,11 +353,10 @@ async function updateFlowDims(req, res) {
 
 async function updateMetric(req, res) {
   try {
-    const row = await CpsDailyMetric.findByPk(req.params.id);
-    if (!row) return error(res, '数据不存在', 404, 404);
-
-    const scopeError = assertMetricScope(req, row);
-    if (scopeError) return error(res, scopeError, 403, 403);
+    const row = await CpsDailyMetric.findOne({
+      where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+    });
+    if (!row) return error(res, '数据不存在或无权访问', 404, 404);
 
     const payload = req.body || {};
     const input = cpsCalc.sanitizeInput(payload);
@@ -387,7 +374,7 @@ async function updateMetric(req, res) {
     });
 
     await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, version: row.version + 1, remark: payload.remark, uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username });
-    return success(res, cpsCalc.attachRates(row.toJSON()));
+    return success(res, maskCpsResponse(req, cpsCalc.attachRates(row.toJSON())));
   } catch (err) {
     console.error('CPS updateMetric error:', err);
     return error(res, err.message || '更新CPS数据失败');
@@ -396,10 +383,10 @@ async function updateMetric(req, res) {
 
 async function deleteMetric(req, res) {
   try {
-    const row = await CpsDailyMetric.findByPk(req.params.id);
-    if (!row) return error(res, '数据不存在', 404, 404);
-    const scopeError = assertMetricScope(req, row);
-    if (scopeError) return error(res, scopeError, 403, 403);
+    const row = await CpsDailyMetric.findOne({
+      where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+    });
+    if (!row) return error(res, '数据不存在或无权访问', 404, 404);
     await row.destroy();
     return success(res, true);
   } catch (err) {
@@ -414,17 +401,13 @@ async function getMetricSnapshots(req, res) {
 
     // 安全修复：此前直接按 :id 返回快照，未校验该明细是否属于当前账号的数据范围，
     // 渠道账号只要猜 id 即可读到其他渠道的快照。改为先取宿主明细并校验范围。
-    const metric = await CpsDailyMetric.findByPk(req.params.id);
-    if (!metric) return error(res, '数据不存在', 404, 404);
-    const scopeError = assertMetricScope(req, metric);
-    if (scopeError) return error(res, scopeError, 403, 403);
-    const allowedProducts = scopedProductIds(req);
-    if (allowedProducts && !allowedProducts.includes(Number(metric.product_id))) {
-      return error(res, '无权查看该产品的数据', 403, 403);
-    }
+    const metric = await CpsDailyMetric.findOne({
+      where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+    });
+    if (!metric) return error(res, '数据不存在或无权访问', 404, 404);
 
     const rows = await CpsDailyMetricSnapshot.findAll({ where: { metric_id: req.params.id }, order: [['created_at', 'DESC']] });
-    return success(res, rows);
+    return success(res, rows.map((row) => maskSnapshotPayload(row, canSeeCpsSensitive(req))));
   } catch (err) { return error(res, err.message || '获取快照失败'); }
 }
 
@@ -439,6 +422,10 @@ async function importMetrics(req, res) {
     const ownChannelId = channelScoped ? Number(req.dataScope?.value || req.user?.cps_channel_id) : null;
     if (channelScoped && !ownChannelId) return error(res, '当前账号未绑定CPS渠道', 403, 403);
     try {
+      const filters = scopeFilters(req);
+      const allowedProductIds = filters.product_ids
+        ? filters.product_ids.split(',').map(Number).filter(Number.isFinite)
+        : null;
       const result = await cpsImportService.importFromExcel(req.file.path, {
         stat_date: req.body.stat_date,
         uploader_id: req.user?.id,
@@ -446,6 +433,7 @@ async function importMetrics(req, res) {
         auto_create_dim: req.body.auto_create_dim !== 'false',
         forced_channel_id: channelScoped ? ownChannelId : (req.body.forced_channel_id || null),
         default_product_id: req.body.default_product_id || null,
+        allowed_product_ids: allowedProductIds,
         source: channelScoped ? 'channel_excel_import' : (req.body.source || 'admin_excel_import'),
       });
       return success(res, result);
@@ -476,18 +464,10 @@ async function getAlerts(req, res) {
     const channelIds = parseIds(req.query.channel_ids), productIds = parseIds(req.query.product_ids);
     if (channelIds.length) where.channel_id = { [Op.in]: channelIds };
     if (productIds.length) where.product_id = { [Op.in]: productIds };
-    // 显式处理渠道用户数据范围（不用 mergeDataScope，避免非 CPS 字段污染查询）
-    if (isCpsChannelScope(req)) {
-      where.channel_id = req.dataScope.value;
-    }
-    // 产品白名单账号：预警同样只看授权产品
-    const allowedProducts = scopedProductIds(req);
-    if (allowedProducts) {
-      where.product_id = { [Op.in]: allowedProducts };
-    }
+    const scopedWhere = mergeScopeWhere(req, where);
 
     const rows = await CpsAlertEvent.findAll({
-      where, include: [
+      where: scopedWhere, include: [
         { model: CpsChannel, as: 'channel', attributes: ['id', 'name'] },
         { model: CpsProduct, as: 'product', attributes: ['id', 'name'] },
       ],
@@ -502,8 +482,10 @@ async function getAlerts(req, res) {
 
 async function ackAlert(req, res) {
   try {
-    const row = await CpsAlertEvent.findByPk(req.params.id);
-    if (!row) return error(res, '预警不存在', 404, 404);
+    const row = await CpsAlertEvent.findOne({
+      where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+    });
+    if (!row) return error(res, '预警不存在或无权访问', 404, 404);
     await row.update({ status: 'ack', ack_by: req.user?.id, ack_by_name: req.user?.name || req.user?.username, ack_at: new Date() });
     return success(res, row);
   } catch (err) { return error(res, err.message || '确认预警失败'); }

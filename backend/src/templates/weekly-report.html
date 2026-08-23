@@ -7,33 +7,33 @@
   /* 2026-08-23 对齐主品牌「东方行情台」。此前整套是藏青 + 蓝调灰 + 橙色近档 ——
      周报 PNG 是每周五推给全员的门面，配色却停在两代前：
      · 藏青报头/基线 → 交互墨（与产品顶栏、按钮同源）
-     · 接近档从橙 #C67A16 → 浅红文字档 #A25146（v2.2 拍板：接近=还在够得着的
+     · 接近档统一为浅红文字档 #A25146（v2.2 拍板：接近=还在够得着的
        好消息侧，用浅红，不用黄）
      · 蓝调灰阶 → 产品同款冷灰阶；领先/落后与产品 --up/--down 完全同值 */
   :root{
-    --navy:#2A2E35; --ink:#1D2024; --ink2:#3A4048; --muted:#4A4F55; --muted2:#64696F;
+    --navy:#2A2E35; --ink:#1D2024; --ink2:#3A4048; --muted:#4A4F55; --muted2:#64696F; --header-muted:#C9CDD3;
     --line:#E1E3E6; --line2:#E9EAEC; --line3:#C3C7CB; --bg:#F2F3F4; --bg2:#F2F3F4; --track:#E9EAEC;
     --ahead:#B32619;   /* 领先 / 增长（= 产品 --up） */
     --near:#A25146;    /* 接近（浅红文字档 = 产品 --upSoftText） */
     --behind:#1B6F49;  /* 落后 / 下降（= 产品 --down） */
   }
   *{box-sizing:border-box}
-  body{margin:0;background:#fff;color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+  body{margin:0;background:#fff;color:var(--ink);font:14.5px/1.5 -apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
   #report{width:1200px}
   .pad{padding-left:56px;padding-right:56px}
   .row{display:flex}
   .sp{display:flex;justify-content:space-between}
-  .h2{font:600 21px/1 -apple-system,sans-serif}
+  .h2{font:600 22px/1 -apple-system,sans-serif}
   .rule{border-bottom:2px solid var(--navy);padding-bottom:12px}
   .lbl{font-size:13px;color:var(--muted)}
-  .cap{font-size:12px;color:var(--muted2)}
+  .cap{font-size:11.5px;color:var(--muted2)}
   .num{font:600 26px/1.15 -apple-system,sans-serif}
   .bar{position:relative;height:16px}
-  .bar .track{position:absolute;top:5px;left:0;right:0;height:6px;background:var(--track);border-radius:3px}
-  .bar .fill{position:absolute;top:5px;left:0;height:6px;border-radius:3px}
+  .bar .track{position:absolute;top:5px;left:0;right:0;height:6px;background:var(--track);border-radius:0}
+  .bar .fill{position:absolute;top:5px;left:0;height:6px;border-radius:0}
   .bar .base{position:absolute;top:0;bottom:0;width:2px;background:var(--navy)}
   .cell{border-bottom:1px solid var(--line2)}
-  .stage{display:inline-block;font-size:13px;font-weight:600;color:var(--navy);background:#ECEDEF;padding:5px 11px}
+  .stage{display:inline-block;font-size:13px;font-weight:600;color:var(--navy);background:var(--line2);padding:5px 11px}
 </style>
 </head>
 <body>
@@ -102,21 +102,21 @@ function header(){
   var m = D.meta, h = D.headline;
   return '<div style="background:var(--navy);color:#fff;padding:30px 56px 28px" class="sp">'
     + '<div><div style="display:flex;align-items:center;gap:12px">'
-    + '<span style="display:inline-block;width:13px;height:13px;background:#B32619;flex:none"></span>'
+    + '<span style="display:inline-block;width:13px;height:13px;background:var(--ahead);flex:none"></span>'
     + '<div' + ed('meta.title') + ' style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div></div>'
-    + '<div style="margin-top:11px;font-size:14px;color:#C9CDD3">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
-    + '<div style="text-align:right;font-size:13px;color:#C9CDD3;line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
+    + '<div style="margin-top:11px;font-size:14.5px;color:var(--header-muted)">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
+    + '<div style="text-align:right;font-size:13px;color:var(--header-muted);line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
     + '<div>全部完成率对比 Q3 时间进度 ' + TP + '%</div></div></div>'
 
     + '<div class="pad row" style="padding-top:30px">'
     + '<div style="flex:1.15;padding-right:36px"><div class="lbl">' + esc(h.quarterLabel) + '</div>'
     + '<div style="display:flex;align-items:baseline;gap:12px;margin-top:9px">'
-    + '<div style="font:600 46px/1 -apple-system,sans-serif">' + esc(h.quarterValue) + '<span style="font-size:20px;margin-left:3px">' + esc(h.quarterUnit) + '</span></div>'
-    + '<div style="font-size:15px;color:var(--muted2)">' + esc(h.quarterGoal) + '</div></div></div>'
+    + '<div style="font:600 40px/1 -apple-system,sans-serif">' + esc(h.quarterValue) + '<span style="font-size:22px;margin-left:3px">' + esc(h.quarterUnit) + '</span></div>'
+    + '<div style="font-size:14.5px;color:var(--muted2)">' + esc(h.quarterGoal) + '</div></div></div>'
     + '<div style="flex:1.5;padding:0 36px;border-left:1px solid var(--line)">'
     + '<div class="sp lbl"><span>季度完成率</span><span>时间进度 ' + TP + '%</span></div>'
-    + '<div style="display:flex;align-items:baseline;gap:14px;margin-top:9px"><div style="font:600 46px/1 -apple-system,sans-serif">' + esc(h.completion) + '</div>'
-    + '<div style="font-size:16px;font-weight:600;white-space:nowrap;color:' + c(h.gapTone) + '">' + esc(h.gapText) + '</div></div>'
+    + '<div style="display:flex;align-items:baseline;gap:14px;margin-top:9px"><div style="font:600 40px/1 -apple-system,sans-serif">' + esc(h.completion) + '</div>'
+    + '<div style="font-size:17px;font-weight:600;white-space:nowrap;color:' + c(h.gapTone) + '">' + esc(h.gapText) + '</div></div>'
     + '<div class="bar" style="margin-top:14px"><div class="track"></div>'
     + '<div class="fill" style="width:' + Math.min(h.completionValue,100) + '%;background:' + c(h.gapTone) + '"></div>'
     + '<div class="base" style="left:' + TP + '%"></div></div></div>'
@@ -139,7 +139,7 @@ function summary(){
         return '<div style="padding:' + (top ? '15px' : '0') + ' ' + (left ? '0' : '22px') + ' ' + (top ? '0' : '15px') + ' ' + (left ? '22px' : '0') + ';'
           + (left ? 'border-left:1px solid var(--line);' : '') + (top ? '' : 'border-bottom:1px solid var(--line);') + '">'
           + '<div class="lbl">' + esc(t.label) + '</div><div style="display:flex;align-items:baseline;gap:8px;margin-top:6px">'
-          + '<span style="font:600 25px/1.1 -apple-system,sans-serif">' + esc(t.value) + '</span>'
+          + '<span style="font:600 26px/1.1 -apple-system,sans-serif">' + esc(t.value) + '</span>'
           + '<span style="font-size:13px;font-weight:600;color:' + c(t.tone) + '">' + esc(t.note) + '</span></div></div>'; }).join('')
     + '</div></div>';
 }
@@ -151,24 +151,24 @@ function primary(){
     + '<div class="lbl">部门 GMV 与部门利润，对比 Q3 时间进度 ' + TP + '%</div></div>'
     + '<div style="display:flex;align-items:center;gap:20px" class="cap">'
     + ['ahead:领先时间进度','near:接近时间进度','behind:落后时间进度'].map(function(x){ var p = x.split(':');
-        return '<span style="display:inline-flex;align-items:center;gap:7px"><span style="width:18px;height:4px;border-radius:2px;background:' + c(p[0]) + '"></span>' + p[1] + '</span>'; }).join('')
+        return '<span style="display:inline-flex;align-items:center;gap:7px"><span style="width:18px;height:4px;border-radius:0;background:' + c(p[0]) + '"></span>' + p[1] + '</span>'; }).join('')
     + '</div></div>'
     + '<div style="display:flex;gap:32px;padding-top:22px">'
     + D.primary.map(function(m){
         return '<div style="flex:1;background:var(--bg);padding:24px 28px">'
-        + '<div class="sp" style="align-items:baseline"><div style="font:600 19px/1 -apple-system,sans-serif">' + esc(m.name) + '</div>'
-        + '<div style="font-size:14px;color:var(--muted)">季度目标 ' + esc(m.goal) + '</div></div>'
+        + '<div class="sp" style="align-items:baseline"><div style="font:600 17px/1 -apple-system,sans-serif">' + esc(m.name) + '</div>'
+        + '<div style="font-size:14.5px;color:var(--muted)">季度目标 ' + esc(m.goal) + '</div></div>'
         + '<div style="display:flex;align-items:baseline;gap:16px;margin-top:16px">'
-        + '<div style="font:600 44px/1 -apple-system,sans-serif;color:' + c(m.tone) + '">' + esc(m.pct) + '</div>'
-        + '<div style="font-size:16px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div></div>'
-        + '<div class="bar" style="height:20px;margin-top:16px"><div class="track" style="top:7px;height:8px;background:#E7EBF2;border-radius:4px"></div>'
-        + '<div class="fill" style="top:7px;height:8px;border-radius:4px;width:' + Math.min(m.value,100) + '%;background:' + c(m.tone) + '"></div>'
+        + '<div style="font:600 40px/1 -apple-system,sans-serif;color:' + c(m.tone) + '">' + esc(m.pct) + '</div>'
+        + '<div style="font-size:17px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div></div>'
+        + '<div class="bar" style="height:20px;margin-top:16px"><div class="track" style="top:7px;height:8px;background:var(--track);border-radius:0"></div>'
+        + '<div class="fill" style="top:7px;height:8px;border-radius:0;width:' + Math.min(m.value,100) + '%;background:' + c(m.tone) + '"></div>'
         + '<div class="base" style="left:' + TP + '%"></div></div>'
         + '<div class="sp cap" style="margin-top:8px"><span>0</span><span style="color:var(--navy);font-weight:600">时间进度 ' + TP + '%</span><span>100%</span></div>'
         + '<div style="display:flex;margin-top:20px;padding-top:18px;border-top:1px solid var(--line)">'
         + [['本周',m.wk,1],['上周',m.last,0],['本月累计',m.month,0],['本季累计',m.quarter,0]].map(function(p){
             return '<div style="flex:1"><div class="cap">' + p[0] + '</div>'
-              + (p[2] ? '<div style="font-weight:600;font-size:18px;margin-top:5px">' : '<div style="font-size:16px;color:var(--muted);margin-top:6px">')
+              + (p[2] ? '<div style="font-weight:600;font-size:17px;margin-top:5px">' : '<div style="font-size:17px;color:var(--muted);margin-top:6px">')
               + esc(p[1]) + '</div></div>'; }).join('')
         + '</div></div>'; }).join('')
     + '</div></div>';
@@ -179,7 +179,7 @@ function secondary(){
   var head = [['指标',180,'left'],['完成进度',180,'left'],['完成率',66,'right'],['对比时间进度',96,'right']];
   return '<div class="pad"' + sec('secondary') + ' style="padding-top:32px">'
     + '<div class="sp" style="align-items:baseline;border-bottom:1px solid var(--line3);padding-bottom:10px">'
-    + '<div style="font:600 17px/1 -apple-system,sans-serif;color:#3B4453">其他业务指标</div>'
+    + '<div style="font:600 17px/1 -apple-system,sans-serif;color:var(--ink2)">其他业务指标</div>'
     + '<div class="cap">对比列为完成率与时间进度 ' + TP + '% 的差值　·　本月累计为周报快照差分近似值</div></div>'
     + '<div class="row cap" style="padding:11px 0 9px;border-bottom:1px solid var(--line2)">'
     + head.map(function(h){ return '<div style="width:' + h[1] + 'px;text-align:' + h[2] + '">' + h[0] + '</div>'; }).join('')
@@ -187,16 +187,16 @@ function secondary(){
     + '<div style="width:88px;text-align:right">季度目标</div></div>'
     + D.secondary.map(function(m){
         return '<div class="row cell" style="align-items:center;padding:13px 0">'
-        + '<div style="width:180px;font-weight:600;font-size:15px">' + esc(m.name) + '</div>'
+        + '<div style="width:180px;font-weight:600;font-size:14.5px">' + esc(m.name) + '</div>'
         + '<div style="width:180px;padding-right:26px"><div style="position:relative;height:16px">'
-        + '<div style="position:absolute;top:6px;left:0;right:26px;height:4px;background:var(--track);border-radius:2px"></div>'
-        + '<div style="position:absolute;top:6px;left:0;height:4px;border-radius:2px;width:' + (BAR * Math.min(m.value,100) / 100) + 'px;background:' + c(m.tone) + '"></div>'
+        + '<div style="position:absolute;top:6px;left:0;right:26px;height:4px;background:var(--track);border-radius:0"></div>'
+        + '<div style="position:absolute;top:6px;left:0;height:4px;border-radius:0;width:' + (BAR * Math.min(m.value,100) / 100) + 'px;background:' + c(m.tone) + '"></div>'
         + '<div style="position:absolute;top:0;bottom:0;left:' + (BAR * TP / 100) + 'px;width:1px;background:var(--navy);opacity:.6"></div></div></div>'
         + '<div style="width:66px;text-align:right;font:600 17px/1 -apple-system,sans-serif">' + esc(m.pct) + '</div>'
-        + '<div style="width:96px;text-align:right;font-size:14px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div>'
+        + '<div style="width:96px;text-align:right;font-size:14.5px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div>'
         + [m.wk,m.last,m.month,m.quarter].map(function(v,i){
-            return '<div style="flex:1;text-align:right;font-size:14px;' + (i === 0 ? 'font-weight:600' : 'color:var(--muted)') + '">' + esc(v) + '</div>'; }).join('')
-        + '<div style="width:88px;text-align:right;font-size:14px;color:var(--muted)">' + esc(m.goal) + '</div></div>'; }).join('')
+            return '<div style="flex:1;text-align:right;font-size:14.5px;' + (i === 0 ? 'font-weight:600' : 'color:var(--muted)') + '">' + esc(v) + '</div>'; }).join('')
+        + '<div style="width:88px;text-align:right;font-size:14.5px;color:var(--muted)">' + esc(m.goal) + '</div></div>'; }).join('')
     + '<div class="cap" style="padding-top:10px">CPS 投流实收为独立口径，不参与 GMV 完成率计算</div></div>';
 }
 
@@ -205,7 +205,7 @@ function midBlock(){
   function statRow(list, big){
     return '<div class="row" style="padding:' + (big ? '18px' : '16px') + ' 0;border-bottom:1px solid var(--line)">'
       + list.map(function(s,i){ return '<div style="flex:' + (i === 3 ? 1.1 : 1) + '"><div class="lbl">' + esc(s.label) + '</div>'
-          + (big ? '<div class="num" style="margin-top:6px;color:' + (s.tone ? c(s.tone) : 'inherit') + '">' : '<div style="font-weight:600;font-size:19px;margin-top:5px">')
+          + (big ? '<div class="num" style="margin-top:6px;color:' + (s.tone ? c(s.tone) : 'inherit') + '">' : '<div style="font-weight:600;font-size:17px;margin-top:5px">')
           + esc(s.value) + '</div></div>'; }).join('') + '</div>';
   }
   /* 左右两栏可各自单独关闭：只留一栏时该栏占满整行，不留空洞 */
@@ -216,7 +216,7 @@ function midBlock(){
     + D.highlights.map(function(h,i){ return '<div class="cell" style="padding:16px 0">'
         + '<div class="sp" style="align-items:baseline"><div class="cap" style="letter-spacing:.08em">' + esc(h.kind) + '</div>'
         + '<div' + ed('highlights.' + i + '.tag') + ' style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
-        + '<div' + ed('highlights.' + i + '.title') + ' style="font-weight:600;font-size:16px;margin-top:6px">' + esc(h.title) + '</div>'
+        + '<div' + ed('highlights.' + i + '.title') + ' style="font-weight:600;font-size:17px;margin-top:6px">' + esc(h.title) + '</div>'
         + '<div' + ed('highlights.' + i + '.desc') + ' style="font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px">' + esc(h.desc) + '</div></div>'; }).join('')
     + '</div></div>')
     : '';
@@ -228,11 +228,11 @@ function midBlock(){
       ? ('<div style="padding-top:18px"><div class="sp" style="font-size:13px;color:var(--muted2)"><span>Top 渠道实收</span><span>渠道以首字母简称展示</span></div>'
         + '<div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">'
         + cps.channels.map(function(ch){ return '<div style="display:flex;align-items:center;gap:16px">'
-            + '<div style="width:66px;font-size:15px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
-            + '<div style="flex:1;height:8px;background:var(--track);border-radius:4px;position:relative">'
-            + '<div style="position:absolute;inset:0 auto 0 0;border-radius:4px;width:' + ch.w + '%;background:var(--navy)"></div></div>'
-            + '<div style="width:84px;text-align:right;font-size:14px;color:var(--muted2)">占比 ' + esc(ch.share) + '</div>'
-            + '<div style="width:72px;text-align:right;font-weight:600;font-size:16px">' + esc(ch.v) + '</div></div>'; }).join('')
+            + '<div style="width:66px;font-size:14.5px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
+            + '<div style="flex:1;height:8px;background:var(--track);border-radius:0;position:relative">'
+            + '<div style="position:absolute;inset:0 auto 0 0;border-radius:0;width:' + ch.w + '%;background:var(--navy)"></div></div>'
+            + '<div style="width:84px;text-align:right;font-size:14.5px;color:var(--muted2)">占比 ' + esc(ch.share) + '</div>'
+            + '<div style="width:72px;text-align:right;font-weight:600;font-size:17px">' + esc(ch.v) + '</div></div>'; }).join('')
         + '</div></div>')
       : '')
     + '</div>')
@@ -248,14 +248,14 @@ function works(){
     + '<div style="width:238px">项目 / 负责人</div><div style="width:128px">当前阶段</div><div style="width:132px">当前进度</div>'
     + '<div style="flex:1">本周进展</div><div style="flex:1">下周安排</div></div>'
     + D.works.map(function(w,i){ return '<div class="row cell"' + it(w._key) + ' style="align-items:flex-start;padding:18px 0">'
-        + '<div style="width:238px;padding-right:22px"><div' + ed('works.' + i + '.name') + ' style="font-weight:600;font-size:16px">' + esc(w.name) + '</div>'
+        + '<div style="width:238px;padding-right:22px"><div' + ed('works.' + i + '.name') + ' style="font-weight:600;font-size:17px">' + esc(w.name) + '</div>'
         + '<div class="lbl" style="margin-top:5px">负责人 <span' + ed('works.' + i + '.owner') + '>' + esc(w.owner) + '</span></div></div>'
         + '<div style="width:128px"><span class="stage"' + ed('works.' + i + '.stage') + '>' + esc(w.stage) + '</span></div>'
-        + '<div style="width:132px;padding-right:24px"><div style="height:6px;background:var(--track);border-radius:3px;position:relative;margin-top:6px">'
-        + '<div style="position:absolute;inset:0 auto 0 0;border-radius:3px;width:' + esc(w.progress) + ';background:var(--navy)"></div></div>'
+        + '<div style="width:132px;padding-right:24px"><div style="height:6px;background:var(--track);border-radius:0;position:relative;margin-top:6px">'
+        + '<div style="position:absolute;inset:0 auto 0 0;border-radius:0;width:' + esc(w.progress) + ';background:var(--navy)"></div></div>'
         + '<div class="lbl" style="margin-top:7px">' + esc(w.progress) + '</div></div>'
-        + '<div' + ed('works.' + i + '.now') + ' style="flex:1;padding-right:26px;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.now) + '</div>'
-        + '<div' + ed('works.' + i + '.next') + ' style="flex:1;font-size:15px;line-height:1.65;color:var(--ink2)">' + esc(w.next) + '</div></div>'; }).join('')
+        + '<div' + ed('works.' + i + '.now') + ' style="flex:1;padding-right:26px;font-size:14.5px;line-height:1.65;color:var(--ink2)">' + esc(w.now) + '</div>'
+        + '<div' + ed('works.' + i + '.next') + ' style="flex:1;font-size:14.5px;line-height:1.65;color:var(--ink2)">' + esc(w.next) + '</div></div>'; }).join('')
     + '</div>';
 }
 
@@ -267,7 +267,7 @@ function keyChanges(){
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 34px;padding-top:14px">'
     + D.keyChanges.map(function(k,i){ return '<div' + it(k._key) + ' style="display:flex;gap:10px;align-items:flex-start">'
         + '<span style="width:5px;height:5px;border-radius:50%;background:' + c(k.tone) + ';margin-top:8px;flex:none"></span>'
-        + '<span' + ed('keyChanges.' + i + '.text') + ' style="font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
+        + '<span' + ed('keyChanges.' + i + '.text') + ' style="font-size:14.5px;line-height:1.65;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
     + '</div></div>';
 }
 
@@ -279,10 +279,10 @@ function nextWeekWorks(){
     + '<div class="row cap" style="padding:12px 0 10px;border-bottom:1px solid var(--line)">'
     + '<div style="width:280px">项目 / 负责人</div><div style="width:90px">进度</div><div style="flex:1">下周安排</div></div>'
     + D.nextWeekItems.map(function(w,i){ return '<div class="row cell"' + it(w._key) + ' style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div' + ed('nextWeekItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(w.name) + '</div>'
+        + '<div style="width:280px;padding-right:22px"><div' + ed('nextWeekItems.' + i + '.name') + ' style="font-weight:600;font-size:14.5px">' + esc(w.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(w.owner) + (w.dept ? '　·　' + esc(w.dept) : '') + '</div></div>'
-        + '<div style="width:90px;font-size:14px;color:var(--muted)">' + esc(w.progress) + '</div>'
-        + '<div' + ed('nextWeekItems.' + i + '.focus') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(w.focus) + '</div></div>'; }).join('')
+        + '<div style="width:90px;font-size:14.5px;color:var(--muted)">' + esc(w.progress) + '</div>'
+        + '<div' + ed('nextWeekItems.' + i + '.focus') + ' style="flex:1;font-size:14.5px;line-height:1.65;color:var(--ink2)">' + esc(w.focus) + '</div></div>'; }).join('')
     + '</div>';
 }
 
@@ -293,10 +293,10 @@ function attention(){
     + '<div class="lbl">共 ' + D.attentionItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
     + D.attentionItems.map(function(a,i){ return '<div class="cell row"' + it(a._key) + ' style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div' + ed('attentionItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
+        + '<div style="width:280px;padding-right:22px"><div' + ed('attentionItems.' + i + '.name') + ' style="font-weight:600;font-size:14.5px">' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + '</div></div>'
-        + '<div style="width:96px"><span' + ed('attentionItems.' + i + '.tag') + ' style="font-size:12px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
-        + '<div' + ed('attentionItems.' + i + '.desc') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
+        + '<div style="width:96px"><span' + ed('attentionItems.' + i + '.tag') + ' style="font-size:11.5px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
+        + '<div' + ed('attentionItems.' + i + '.desc') + ' style="flex:1;font-size:14.5px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
     + '</div></div>';
 }
 
@@ -307,9 +307,9 @@ function achievements(){
     + '<div class="lbl">共 ' + D.achievementItems.length + ' 项</div></div>'
     + '<div style="padding-top:6px">'
     + D.achievementItems.map(function(a,i){ return '<div class="cell row"' + it(a._key) + ' style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div' + ed('achievementItems.' + i + '.name') + ' style="font-weight:600;font-size:15px">' + esc(a.name) + '</div>'
+        + '<div style="width:280px;padding-right:22px"><div' + ed('achievementItems.' + i + '.name') + ' style="font-weight:600;font-size:14.5px">' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + (a.type ? '　·　' + esc(a.type) : '') + '</div></div>'
-        + '<div' + ed('achievementItems.' + i + '.desc') + ' style="flex:1;font-size:14px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
+        + '<div' + ed('achievementItems.' + i + '.desc') + ' style="flex:1;font-size:14.5px;line-height:1.65;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
     + '</div></div>';
 }
 

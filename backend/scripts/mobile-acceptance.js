@@ -4,8 +4,8 @@
  * ------------------------------------------------------------------
  * 在 375 / 390 / 430 三档宽度 + iOS UA + 触屏下检查：
  *   · 横向溢出必须为 0（顶栏撑破是最常见的一条）
- *   · 可见正文字号不得 < 12px（11.5 在桌面是单位专用，手机上看不清）
- *   · 可点目标 < 40px 的比例不得超过 12%（拇指点不准）
+ *   · 可见正文字号不得 < 12.5px（11.5 在桌面是单位专用，手机上看不清）
+ *   · 主内容可点目标 < 44px 的比例不得超过 12%（拇指点不准）
  *   · .dl 列表不得内部横滚（卡片式行之后应为 0；antd 表格页豁免）
  * 用法：DOTENV_PATH=<隔离 env> node scripts/mobile-acceptance.js http://localhost:3000
  */
@@ -44,10 +44,10 @@ const WIDTHS = [375, 390, 430];
           .slice(0, 2).map((e) => (String(e.className).slice(0, 20) || e.tagName));
         let tiny = 0;
         for (const e of document.querySelectorAll('.app-main *, .topbar *')) {
-          if (e.children.length === 0 && (e.innerText || '').trim() && parseFloat(getComputedStyle(e).fontSize) < 12) tiny += 1;
+          if (e.children.length === 0 && (e.innerText || '').trim() && parseFloat(getComputedStyle(e).fontSize) < 12.5) tiny += 1;
         }
-        const tappable = [...document.querySelectorAll('button,a,[role=button],input,select')].filter((e) => e.offsetParent);
-        const small = tappable.filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.height < 40 || q.width < 40); }).length;
+        const tappable = [...document.querySelectorAll('.app-main button,.app-main a,.app-main [role=button],.app-main input,.app-main select')].filter((e) => e.offsetParent);
+        const small = tappable.filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.height < 44 || q.width < 44); }).length;
         const dl = document.querySelector('.dl');
         return { over, wide, tiny, small, tap: tappable.length, dlOver: dl ? dl.scrollWidth - dl.clientWidth : 0 };
       });

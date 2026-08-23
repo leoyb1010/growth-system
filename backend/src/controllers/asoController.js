@@ -179,6 +179,25 @@ async function getMetricSnapshots(req, res) {
 }
 
 // ==================== Import / Export ====================
+async function previewDailyMetricsImport(req, res) {
+  try {
+    if (!req.file) return error(res, '请上传Excel文件', 400, 400);
+    try {
+      const result = await asoImportService.previewDailyMetrics(req.file.path, {
+        stat_date: req.body.stat_date,
+        default_product_id: req.body.default_product_id || null,
+      });
+      return success(res, result, '预检完成，尚未写入数据');
+    } finally {
+      const fs = require('fs');
+      fs.unlink(req.file.path, () => {});
+    }
+  } catch (err) {
+    console.error('ASO import preview error:', err);
+    return error(res, err.message || '导入预检失败');
+  }
+}
+
 async function importDailyMetrics(req, res) {
   try {
     if (!req.file) return error(res, '请上传Excel文件', 400, 400);
@@ -386,7 +405,7 @@ async function importBaselineMetrics(req, res) {
 module.exports = {
   getDashboard,
   getDailyMetrics, upsertDailyMetric, updateDailyMetric, deleteDailyMetric,
-  getMetricSnapshots, importDailyMetrics, exportDailyMetrics,
+  getMetricSnapshots, previewDailyMetricsImport, importDailyMetrics, exportDailyMetrics,
   getCampaigns, createCampaign, updateCampaign, deleteCampaign,
   getMetadataVersions, createMetadataVersion, updateMetadataVersion,
   getBaselineMetrics, upsertBaselineMetric, importBaselineMetrics,

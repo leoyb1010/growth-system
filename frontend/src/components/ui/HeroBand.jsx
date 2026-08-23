@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Sparkline2 from './Sparkline2';
 import CountUp from './CountUp';
 import SettleBand from './SettleBand';
+import { paceTokenName } from '../../theme/tokens';
 
 /**
  * 主控台首屏主角带（视觉升级一期 · 8/4 版式）
@@ -56,7 +57,8 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
   const HeroCard = ({ m }) => {
     if (!m) return <div className="hero-main hero-empty l1">暂无数据</div>;
     const gap = m.rate == null || timeProgress == null ? null : Number(m.rate) - Number(timeProgress);
-    const gapTone = gap == null ? 'graphite' : gap >= 0 ? 'up' : gap >= -5 ? 'downSoft' : 'down';
+    const gapTone = gap == null ? 'graphite' : paceTokenName(m.rate, timeProgress);
+    const gapTextTone = gapTone === 'upSoft' ? 'upSoftText' : gapTone;
     const gapText = gap == null ? '' : `${gap >= 0 ? '领先' : '落后'}时间进度 ${Math.abs(gap).toFixed(1)}%`;
     const barTone = gapTone === 'graphite' ? 'up' : gapTone;
     return (
@@ -69,7 +71,7 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
         <div className="hero-value-row">
           <CountUp className="hero-value" value={m.value} format={fmtNum} />
           <span className="hero-unit">{m.unit || '万元'}</span>
-          {gap != null && <span className="hero-gap" style={{ color: `var(--${gapTone})` }}>{gapText}</span>}
+          {gap != null && <span className="hero-gap" style={{ color: `var(--${gapTextTone})` }}>{gapText}</span>}
         </div>
         <div className="hero-cmp">
           <div className="mb-cmp-row"><span className="mb-cmp-l">完成率</span>
@@ -99,7 +101,7 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
                   {Math.round(m.forecast.prob)}%</b></span>
               )}
               {m.forecast.lo != null && m.forecast.hi != null && (
-                <span>中段区间 <b>{fmtNum(m.forecast.lo)}–{fmtNum(m.forecast.hi)}</b></span>
+                <span>P25–P75 推算区间 <b>{fmtNum(m.forecast.lo)}–{fmtNum(m.forecast.hi)}</b> · 非对账数字</span>
               )}
             </div>
           </div>

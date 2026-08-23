@@ -1,5 +1,6 @@
+const { Op } = require('sequelize');
 const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
-const { AsoProduct, AsoKeyword, AsoDailyKeywordMetric, AsoSnapshot, AsoImportLog } = require('../models');
+const { sequelize, AsoProduct, AsoKeyword, AsoDailyKeywordMetric, AsoSnapshot, AsoImportLog } = require('../models');
 const asoCalc = require('./asoCalcService');
 const { safeCode } = require('../utils/asoCode');
 const { parseBusinessDate, todayString } = require('../utils/businessDate');
@@ -42,26 +43,26 @@ function stableAsoCode(name) {
   return ASO_PRODUCT_CODE_MAP[String(name || '').trim()] || ASO_PRODUCT_CODE_MAP[normalizeAsoProductName(name)] || safeCode(name, 'aso_pr');
 }
 
-async function ensureProduct(name, code) {
+async function ensureProduct(name, code, transaction = null) {
   if (!name) return null;
   const normalizedName = normalizeAsoProductName(name);
   const finalCode = code || stableAsoCode(normalizedName);
 
   // 严格按名称查找
-  let product = await AsoProduct.findOne({ where: { name: normalizedName } });
+  let product = await AsoProduct.findOne({ where: { name: normalizedName }, transaction });
   if (product) {
-    if (code && product.code !== code) await product.update({ code });
+    if (code && product.code !== code) await product.update({ code }, { transaction });
     return product;
   }
 
   // 降级按编码查找
-  product = await AsoProduct.findOne({ where: { code: finalCode } });
+  product = await AsoProduct.findOne({ where: { code: finalCode }, transaction });
   if (product) {
-    if (product.name !== normalizedName) await product.update({ name: normalizedName });
+    if (product.name !== normalizedName) await product.update({ name: normalizedName }, { transaction });
     return product;
   }
 
-  return AsoProduct.create({ code: finalCode, name: normalizedName, status: 'active' })
+  return AsoProduct.create({ code: finalCode, name: normalizedName, status: 'active' }, { transaction })
     .then(p => {
       // 成功创建产品后通知前端更新列表
       // 注意：这里由于是后端Service，无法直接操作前端Bus，但在导入结束返回后，前端会收到res
@@ -69,13 +70,83 @@ async function ensureProduct(name, code) {
     });
 }
 
-async function ensureKeyword(productId, keyword, keywordType) {
+async function ensureKeyword(productId, keyword, keywordType, transaction = null) {
   if (!keyword || !productId) return null;
   const [kw] = await AsoKeyword.findOrCreate({
     where: { product_id: productId, keyword: String(keyword).trim() },
     defaults: { product_id: productId, keyword: String(keyword).trim(), keyword_type: keywordType || null, status: 'active' },
+    transaction,
   });
   return kw;
+}
+
+async function previewDailyMetrics(filePath, opts = {}) {
+  const wb = await readWorkbook(filePath);
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const rows = sheetToJson(sheet, { defval: '' });
+  if (!rows.length) return { total: 0, create: 0, update: 0, skip: 0, errors: ['空文件'], sample: [] };
+
+  const [products, keywords] = await Promise.all([
+    AsoProduct.findAll({ raw: true }),
+    AsoKeyword.findAll({ raw: true }),
+  ]);
+  const byProductName = new Map(products.map((item) => [norm(normalizeAsoProductName(item.name)), item]));
+  const byProductCode = new Map(products.map((item) => [norm(item.code), item]));
+  const byKeyword = new Map(keywords.map((item) => [`${item.product_id}|${String(item.keyword).trim()}`, item]));
+  const defaultProduct = opts.default_product_id
+    ? products.find((item) => Number(item.id) === Number(opts.default_product_id))
+    : null;
+
+  const parsed = [];
+  const errors = [];
+  const newProducts = new Set();
+  const newKeywords = new Set();
+  for (let index = 0; index < rows.length; index++) {
+    const raw = rows[index];
+    const productName = String(getCell(raw, ['product_name', '产品', '产品名称', 'App', '应用']) || '').trim();
+    const productCode = String(getCell(raw, ['product_code', '产品编码', 'code']) || '').trim();
+    const product = byProductName.get(norm(normalizeAsoProductName(productName))) || byProductCode.get(norm(productCode)) || defaultProduct;
+    const keywordText = String(getCell(raw, ['keyword', '关键词']) || '').trim();
+    const statDate = formatDate(getCell(raw, ['stat_date', '日期']) || opts.stat_date);
+    if (!product && !productName) { errors.push(`第 ${index + 2} 行：无法识别产品`); continue; }
+    if (!keywordText) { errors.push(`第 ${index + 2} 行：缺少关键词`); continue; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) { errors.push(`第 ${index + 2} 行：日期无效`); continue; }
+
+    const plannedProduct = product || { id: null, name: normalizeAsoProductName(productName), code: productCode || stableAsoCode(productName) };
+    if (!product) newProducts.add(plannedProduct.name);
+    const keyword = product ? byKeyword.get(`${product.id}|${keywordText}`) : null;
+    if (!keyword) newKeywords.add(`${plannedProduct.name}|${keywordText}`);
+    parsed.push({ index, statDate, product: plannedProduct, keywordText, keyword });
+  }
+
+  const existingMetrics = await AsoDailyKeywordMetric.findAll({
+    where: parsed.length ? {
+      stat_date: { [Op.in]: [...new Set(parsed.map((item) => item.statDate))] },
+      product_id: { [Op.in]: [...new Set(parsed.map((item) => item.product.id).filter(Boolean))] },
+      keyword_id: { [Op.in]: [...new Set(parsed.map((item) => item.keyword?.id).filter(Boolean))] },
+    } : { id: -1 },
+    attributes: ['stat_date', 'product_id', 'keyword_id'],
+    raw: true,
+  });
+  const existingKeys = new Set(existingMetrics.map((item) => `${item.stat_date}|${item.product_id}|${item.keyword_id}`));
+  const withAction = parsed.map((item) => {
+    const key = `${item.statDate}|${item.product.id}|${item.keyword?.id}`;
+    const action = item.product.id && item.keyword?.id && existingKeys.has(key) ? '更新' : '新增';
+    return { row: item.index + 2, date: item.statDate, product: item.product.name, keyword: item.keywordText, action };
+  });
+  const sample = withAction.slice(0, 50);
+  const update = withAction.filter((item) => item.action === '更新').length;
+  return {
+    total: rows.length,
+    create: parsed.length - update,
+    update,
+    skip: rows.length - parsed.length,
+    new_products: [...newProducts],
+    new_keywords: newKeywords.size,
+    errors: errors.slice(0, 20),
+    sample,
+    can_commit: errors.length === 0 && parsed.length > 0,
+  };
 }
 
 async function importDailyMetrics(filePath, opts = {}) {
@@ -84,6 +155,8 @@ async function importDailyMetrics(filePath, opts = {}) {
   const rows = sheetToJson(sheet, { defval: '' });
   if (!rows.length) return { success: 0, skip: 0, error: 1, total: 0, errors: ['空文件'] };
 
+  const transaction = await sequelize.transaction();
+  try {
   let success = 0, skip = 0;
   const errors = [];
 
@@ -94,11 +167,11 @@ async function importDailyMetrics(filePath, opts = {}) {
       const rowProductCode = getCell(raw, ['product_code', '产品编码', 'code']);
       let product = null;
       if (rowProductName || rowProductCode) {
-        product = await ensureProduct(rowProductName, rowProductCode);
+        product = await ensureProduct(rowProductName, rowProductCode, transaction);
       }
       // 兜底：使用上传时选择的默认产品
       if (!product && opts.default_product_id) {
-        product = await AsoProduct.findByPk(Number(opts.default_product_id));
+        product = await AsoProduct.findByPk(Number(opts.default_product_id), { transaction });
       }
       if (!product) {
         errors.push(`行 ${success + skip + 1}: 产品列无法识别（当前行产品名=${rowProductName || '(空)'}, 编码=${rowProductCode || '(空)'}）。请确认：①Excel有产品列 ②产品名/编码已录入系统 ③或上传时选择默认产品`);
@@ -106,10 +179,10 @@ async function importDailyMetrics(filePath, opts = {}) {
       }
 
       const keywordStr = String(getCell(raw, ['keyword', '关键词'])).trim();
-      if (!keywordStr) { skip++; continue; }
+      if (!keywordStr) { errors.push(`行 ${success + skip + 1}: 缺少关键词`); skip++; continue; }
 
       const keywordType = getCell(raw, ['keyword_type', '关键词类型', '分类']);
-      const keyword = await ensureKeyword(product.id, keywordStr, keywordType);
+      const keyword = await ensureKeyword(product.id, keywordStr, keywordType, transaction);
 
       const statDate = formatDate(getCell(raw, ['stat_date', '日期']) || opts.stat_date);
       // 校验日期合法：parseBusinessDate 对「总计/汇总」等非日期行会返回 'Invalid date'，
@@ -160,7 +233,7 @@ async function importDailyMetrics(filePath, opts = {}) {
       const where = { stat_date: statDate, product_id: product.id, keyword_id: keyword.id };
       // paranoid:false：把软删除行也查出来，否则命中软删行时会误判为「不存在」→ create 撞唯一索引
       // (stat_date,product_id,keyword_id) → 该键位永久无法重导(历史上 62 个键位受影响)。
-      let row = await AsoDailyKeywordMetric.findOne({ where, paranoid: false });
+      let row = await AsoDailyKeywordMetric.findOne({ where, paranoid: false, transaction });
 
       if (row && row.deleted_at) {
         // 管理员已删除的错误数据：快照留痕 → 硬删除 → 重建（避免 restore 复活旧数据）
@@ -172,8 +245,8 @@ async function importDailyMetrics(filePath, opts = {}) {
           changed_by: opts.uploader_id,
           changed_by_name: opts.uploader_name,
           change_reason: 'hard_delete_before_reimport',
-        });
-        await row.destroy({ force: true });
+        }, { transaction });
+        await row.destroy({ force: true, transaction });
         row = null;
       }
 
@@ -186,7 +259,7 @@ async function importDailyMetrics(filePath, opts = {}) {
           changed_by: opts.uploader_id,
           changed_by_name: opts.uploader_name,
           change_reason: 'excel_import',
-        });
+        }, { transaction });
         await row.update({
           ...sanitized, ...derived,
           source: 'excel_import',
@@ -194,7 +267,7 @@ async function importDailyMetrics(filePath, opts = {}) {
           uploader_id: opts.uploader_id,
           uploader_name: opts.uploader_name,
           version: row.version + 1,
-        });
+        }, { transaction });
       } else {
         await AsoDailyKeywordMetric.create({
           ...where, ...sanitized, ...derived,
@@ -203,13 +276,19 @@ async function importDailyMetrics(filePath, opts = {}) {
           uploader_id: opts.uploader_id,
           uploader_name: opts.uploader_name,
           version: 1,
-        });
+        }, { transaction });
       }
       success++;
     } catch (e) {
       errors.push(`行: ${e.message}`);
       skip++;
     }
+  }
+
+  if (errors.length) {
+    const validationError = new Error(`预检后数据发生变化，导入已取消：${errors[0]}`);
+    validationError.importErrors = errors;
+    throw validationError;
   }
 
   await AsoImportLog.create({
@@ -223,9 +302,14 @@ async function importDailyMetrics(filePath, opts = {}) {
     error_message: errors.length ? errors.slice(0, 20).join('\n') : null,
     uploaded_by: opts.uploader_id,
     uploaded_by_name: opts.uploader_name,
-  });
+  }, { transaction });
 
+  await transaction.commit();
   return { success, skip, error: errors.length ? 1 : 0, total: rows.length, errors: errors.slice(0, 20) };
+  } catch (error) {
+    if (!transaction.finished) await transaction.rollback();
+    throw error;
+  }
 }
 
 async function importKeywords(filePath, opts = {}) {
@@ -330,4 +414,4 @@ async function importBaselineMetrics(filePath, opts = {}) {
   return { success, total: rows.length, errors };
 }
 
-module.exports = { importDailyMetrics, importKeywords, importBaselineMetrics };
+module.exports = { previewDailyMetrics, importDailyMetrics, importKeywords, importBaselineMetrics };

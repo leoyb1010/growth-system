@@ -9,7 +9,7 @@ import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { api, useAuth } from '../hooks/useAuth';
-import useSettleNumber from '../components/ui/motion/useSettleNumber';
+import CountUp from '../components/ui/CountUp';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import SettleBand from '../components/ui/SettleBand';
@@ -19,6 +19,7 @@ import { lazyPalette, resolveChartColors } from '../theme/chartColor';
 import QuarterBars from '../components/ui/QuarterBars';
 import BulletTable from '../components/ui/BulletTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { paceTokenName } from '../theme/tokens';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -77,22 +78,20 @@ function HorizonChip({ h, unit }) {
       <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
       {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
       <div key={h.p50} className="value-commit" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
-      <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{fmt(h.p25)}~{fmt(h.p75)}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>P25–P75 {fmt(h.p25)}–{fmt(h.p75)}</div>
       <div style={{ marginTop: 3 }}><ConfBadge level={h.confidence} /></div>
     </div>
   );
 }
 
 /**
- * 达成概率 Hero：全年达成概率大数字(过冲落定) + 弹性进度条(预测/目标) + 缺口提示。
- * 动效：Confidence Settle(数字冲过目标再弹回落定) + 进度条 cubic-bezier(0.16,1,0.3,1) 平滑落位，
- * 均为 transform/width 过渡，且受全局 prefers-reduced-motion 降级保护。
+ * 达成概率 Hero：全年达成概率大数字 + 预测/目标 + 缺口提示。
+ * 数据单调落定 480ms，不过冲；reduced-motion 下直接显示终值。
  */
 function AchievementHero({ ind, base }) {
   const fy = ind.achievement?.full_year;
   const cq = ind.achievement?.current_quarter;
   const prob = Math.round(fy?.prob_pct ?? 0);
-  const shown = useSettleNumber(prob, { duration: 1100 });
   const yearH = ind.horizons?.[3] || {};
   const yearP50 = yearH.p50 || 0;
   if (!fy) return null;
@@ -114,10 +113,11 @@ function AchievementHero({ ind, base }) {
     <div className="fc-hero">
       <div className="fc-hero-h">
         <span className="fc-hero-t">{ind.name} · 全年目标达成概率</span>
+        <span className="forecast-basis-tag">推算 · 非对账数字</span>
         {cq && <span className="fc-hero-q">本季 {Math.round(cq.prob_pct)}%</span>}
       </div>
       <div className="fc-hero-row">
-        <span className="fc-hero-n" style={{ color }}>{shown}<i>%</i></span>
+        <span className="fc-hero-n" style={{ color }}><CountUp value={prob} duration={480} format={(value) => Math.round(value)} /><i>%</i></span>
         <Delta v={dProb} unit="%" />
         <span key={`${yearP50}|${fy.target}`} className="fc-hero-sub value-commit">
           预测 <b>{fmt(yearP50, ind.unit)}</b> / 目标 <b>{fmt(fy.target, ind.unit)}</b>
@@ -316,7 +316,7 @@ function ForecastPage() {
 
   return (
     <div className="app-page">
-      <PageHeader help="forecast" title="经营预测" subtitle="自然季度口径（Q1–Q4）· 本季度流速 + 历史环比 + 可调因素 · 结合各部门产值分组" />
+      <PageHeader help="forecast" title="经营预测" subtitle="P25–P75 四分位带 · 推算、非对账数字 · 本季度流速 + 历史环比 + 可调因素" />
 
       {/* 主动预测告警横幅（每日 09:30 自动检测;admin 可管理规则/立即检测） */}
       <ForecastAlertBanner isAdmin={isAdmin} />
@@ -434,7 +434,8 @@ function ForecastPage() {
                       {g.indicators.map((ind) => {
                         const att = ind.attainment_pct;
                         const tp = Number(data.quarter_time_progress_pct) || 0;
-                        const tone = att == null ? 'mute' : att - tp >= 5 ? 'up' : att - tp >= -5 ? 'downSoft' : 'down';
+                        const tone = att == null ? 'mute' : paceTokenName(att, tp);
+                        const textTone = tone === 'upSoft' ? 'upSoftText' : tone;
                         return (
                           <div className="dg-row" key={ind.name}>
                             <span className="dg-name">{ind.name}<em>{ind.unit}</em></span>
@@ -444,7 +445,7 @@ function ForecastPage() {
                               {att == null ? <i className="dg-att-none">未设目标</i> : (
                                 <>
                                   <span className="dg-track"><i style={{ width: `${Math.max(0, Math.min(100, att))}%`, background: `var(--${tone})` }} /><b style={{ left: `${Math.max(0, Math.min(100, tp))}%` }} /></span>
-                                  <b style={{ color: `var(--${tone})` }}>{Number(att).toFixed(0)}%</b>
+                                  <b style={{ color: `var(--${textTone})` }}>{Number(att).toFixed(0)}%</b>
                                 </>
                               )}
                             </span>
@@ -477,7 +478,7 @@ function ForecastPage() {
             )}
 
             <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)' }}>
-              * KPI 为季度快照口径：本季已过 {data.quarter_time_progress_pct}%，置信较高；越靠后的季度越依赖外推与因素假设，请按"情景参考"看待。达成概率基于预测区间的正态近似，仅供决策参考。
+              * 所有预测均为推算、非对账数字。区间为 P25–P75；本季已过 {data.quarter_time_progress_pct}%，越靠后的季度越依赖外推与因素假设。达成概率基于四分位带的正态近似，仅供经营决策。
             </div>
           </>
         )}

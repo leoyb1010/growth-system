@@ -13,7 +13,7 @@ import UIKit
 ///   · `accent`（墨）= **交互色**：按钮、选中态、聚焦。**禁止用 up 做交互色** ——
 ///     Web 端踩过这个坑：主色即达成红时一屏红面积过大，红就不再是信号。
 ///
-/// 圆角三档：控件 4 / 卡片 6 / 浮层 8；数据面（进度轨道、图形内部）保持直角。
+/// 圆角三档：控件 4 / 卡片 6 / 浮层 10；数据面（进度轨道、图形内部）保持直角。
 enum Theme {
     // MARK: 语义色（5 档色阶，图形取 300–900，标签底取 100，文字取 700）
     static let up        = adaptive(light: 0xB32619, dark: 0xE26052)   // 达成 / 增长（深色 2026-08-23 定稿：全部表面 AA 达标含余量）
@@ -41,10 +41,11 @@ enum Theme {
 
     // MARK: 文字
     static let textPrimary   = adaptive(light: 0x1D2024, dark: 0xE9EAEC)
-    static let textSecondary = adaptive(light: 0x6B7076, dark: 0x8C9299)
-    static let textTertiary  = adaptive(light: 0x9AA0A6, dark: 0x6E747B)
+    static let textSecondary = adaptive(light: 0x4A4F55, dark: 0xA0A6AD)
+    static let textTertiary  = adaptive(light: 0x64696F, dark: 0x848A91)
+    static let semanticStrongFg = adaptive(light: 0xFFFFFF, dark: 0x15171A)
 
-    // MARK: 圆角（控件 4 / 卡片 6 / 浮层 8 / 数据面 0）
+    // MARK: 圆角（控件 4 / 卡片 6 / 浮层 10 / 数据面 0）
     static let radiusControl: CGFloat = 4
     static let radius: CGFloat = 6
     static let radiusFloat: CGFloat = 10   // v3 上调，承托玻璃浮层的厚度感（与 web --r-float 一致）

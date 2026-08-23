@@ -106,7 +106,7 @@ struct ForecastView: View {
             modelMeta
             horizonGrid
             forkChart
-            Text("* 预测为统计模型推演，越长周期不确定性越大；本年度等长周期请按“情景参考”看待。")
+            Text("* P25–P75 四分位带；所有预测均为推算、非对账数字，越长周期不确定性越大。")
                 .font(.caption2).foregroundStyle(Theme.textTertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }.padding(16).contentColumn()

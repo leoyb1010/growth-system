@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "LeoBms",
-  "short_name": "LeoBms",
+  "name": "LeoBMS",
+  "short_name": "LeoBMS",
   "description": "增长组业务管理系统",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "theme_color": "#2A2E35",
   "background_color": "#F2F3F4",
   "categories": [

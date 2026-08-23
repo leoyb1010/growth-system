@@ -1,6 +1,6 @@
 import React from 'react';
 import { Result, Button } from 'antd';
-import errorCrash from '../assets/illustrations/error-crash.png';
+import LedgerIcon from './ui/LedgerIcon';
 
 /**
  * 全局错误边界
@@ -39,27 +39,17 @@ class ErrorBoundary extends React.Component {
         return this.props.fallback(this.state.error, this.handleReload);
       }
 
-      const errMsg = this.state.error?.message || String(this.state.error);
       return (
         <div style={{ padding: '48px 24px', display: 'flex', justifyContent: 'center' }}>
           <Result
-            icon={<img src={errorCrash} alt="" style={{ width: 200, maxWidth: '60%', height: 'auto', opacity: 0.96 }} />}
+            icon={<span style={{ width: 56, height: 56, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'var(--downWash)', borderLeft: '4px solid var(--down)', color: 'var(--down)' }}><LedgerIcon name="alert" size={28} /></span>}
             title="页面出了点问题"
-            subTitle="抱歉，页面遇到了一个错误。你可以尝试恢复或刷新页面。"
+            subTitle="页面组件没有正常加载。先尝试恢复；若仍出现，再刷新页面。"
             extra={[
               <Button key="recover" type="primary" onClick={this.handleReload}>恢复页面</Button>,
               <Button key="refresh" onClick={this.handleRefresh}>刷新</Button>,
             ]}
-          >
-            <div style={{ textAlign: 'left', maxWidth: 600, margin: '0 auto', background: 'var(--sunk)', padding: 12, borderRadius: 0, borderLeft: '3px solid var(--down)' }}>
-              <div style={{ color: 'var(--up)', fontSize: 14.5, fontWeight: 500 }}>{errMsg}</div>
-              {this.state.errorInfo?.componentStack && (
-                <pre style={{ color: 'var(--dim)', fontSize: 11.5, whiteSpace: 'pre-wrap', marginTop: 4 }}>
-                  {this.state.errorInfo.componentStack.slice(0, 500)}
-                </pre>
-              )}
-            </div>
-          </Result>
+          />
         </div>
       );
     }

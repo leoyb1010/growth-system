@@ -61,7 +61,7 @@ function AchievementPage() {
       if (filters.owner_name) params.owner_name = filters.owner_name;
       const res = await api.get('/achievements', { params });
       if (res.code === 0) setData(res.data);
-    } catch (err) { message.error(notifyFetchError(err, '获取数据失败')); }
+    } catch (err) { notifyFetchError(err, '获取数据失败'); }
     finally { setLoading(false); }
   };
 

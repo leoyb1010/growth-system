@@ -10,19 +10,32 @@
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const src = fs.readFileSync(path.join(ROOT, 'frontend/src/theme/tokens.js'), 'utf8');
+const tokenSource = fs.readFileSync(path.join(ROOT, 'frontend/src/theme/tokens.js'), 'utf8');
+const cssSource = fs.readFileSync(path.join(ROOT, 'frontend/src/index.css'), 'utf8');
 
-function grab(name) {
-  const i = src.indexOf(`export const ${name} = {`);
-  if (i < 0) throw new Error(`找不到 ${name}`);
-  const j = src.indexOf('};', i);
-  const body = src.slice(i, j);
-  const out = {};
-  for (const m of body.matchAll(/^\s*'?([a-zA-Z0-9_-]+)'?:\s*'([^']+)'/gm)) out[m[1]] = m[2];
-  return out;
+function cssToken(name) {
+  const match = cssSource.match(new RegExp(`--${name}:\\s*([^;]+);`));
+  if (!match) throw new Error(`找不到 CSS 令牌 --${name}`);
+  return match[1].trim();
 }
 
-const doc = {
+function px(name) {
+  const value = cssToken(name);
+  if (!/^-?\d+(?:\.\d+)?px$/.test(value)) throw new Error(`--${name} 不是 px 值: ${value}`);
+  return Number(value.slice(0, -2));
+}
+
+function ms(name) {
+  const value = cssToken(name);
+  if (!/^\d+(?:\.\d+)?ms$/.test(value)) throw new Error(`--${name} 不是 ms 值: ${value}`);
+  return Number(value.slice(0, -2));
+}
+
+async function main() {
+  // 用 JS 引擎读取真实导出对象，避免正则遇到“一行多个 token”时静默漏键。
+  const moduleUrl = `data:text/javascript;base64,${Buffer.from(tokenSource).toString('base64')}`;
+  const { LIGHT, DARK } = await import(moduleUrl);
+  const doc = {
   _meta: {
     source: 'frontend/src/theme/tokens.js',
     generated: '由 node scripts/export-tokens.js 生成，勿手改',
@@ -35,14 +48,24 @@ const doc = {
       'glass-bg': 'L3 浮层（配 blur 14，每屏 ≤ 1 处）',
     },
   },
-  radius: { control: 4, card: 6, float: 8, data: 0 },
-  type: { scale: [30, 22, 17, 14.5, 13, 11.5], mobileFloor: 12.5, mono: 'IBM Plex Mono', text: 'PingFang SC' },
-  spacing: [4, 8, 12, 16, 24, 32, 48],
-  motion: { fast: 120, base: 200, slow: 320, ease: 'cubic-bezier(.22,.61,.36,1)' },
-  color: { light: grab('LIGHT'), dark: grab('DARK') },
-};
+    radius: { control: px('r-ctl'), card: px('r-card'), float: px('r-float'), data: px('r-data') },
+    type: { scale: [1, 2, 3, 4, 5, 6].map((i) => px(`fs-${i}`)), mobileFloor: 12.5, mono: 'IBM Plex Mono', text: 'PingFang SC' },
+    spacing: [1, 2, 3, 4, 5, 6, 7].map((i) => px(`sp-${i}`)),
+    motion: { fast: ms('t-fast'), base: ms('t-base'), slow: ms('t-slow'), settle: ms('t-settle'), ease: cssToken('ease') },
+    color: { light: LIGHT, dark: DARK },
+  };
 
-const out = path.join(ROOT, 'docs/client/design-tokens.json');
-fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
-console.log(`已写入 ${path.relative(ROOT, out)}（light ${Object.keys(doc.color.light).length} / dark ${Object.keys(doc.color.dark).length} 个颜色令牌）`);
+  const out = path.join(ROOT, 'docs/client/design-tokens.json');
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const rendered = `${JSON.stringify(doc, null, 2)}\n`;
+  if (process.argv.includes('--check')) {
+    const existing = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '';
+    if (existing !== rendered) throw new Error('design-tokens.json 已过期，请运行 node scripts/export-tokens.js');
+    console.log(`令牌生成物已同步（light ${Object.keys(LIGHT).length} / dark ${Object.keys(DARK).length}）`);
+    return;
+  }
+  fs.writeFileSync(out, rendered);
+  console.log(`已写入 ${path.relative(ROOT, out)}（light ${Object.keys(LIGHT).length} / dark ${Object.keys(DARK).length} 个颜色令牌）`);
+}
+
+main().catch((error) => { console.error(error.message); process.exit(1); });
