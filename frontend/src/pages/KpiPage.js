@@ -172,6 +172,12 @@ function KpiPage() {
     if (rate >= 60) return 'var(--upSoft)';
     return 'var(--down)';
   };
+  // 文字版：upSoft 是进度填充的图形色（白底 2.9:1），写成字必须换文字安全档。
+  // up/down 两端本身达标（5.4 / 5.1），只有中间档要换。图形（Progress 条）继续用原函数。
+  const getCompletionTextColor = (rate, timeProgress) => {
+    const c = getCompletionColor(rate, timeProgress);
+    return c === 'var(--upSoft)' ? 'var(--upSoftText)' : c;
+  };
 
   // ===== 明细表与四季度卡的数据（方案 §4.5）=====
   // 时间进度：季度视图看本季，用于完成率条上的刻度与「节奏」列
@@ -311,7 +317,7 @@ function KpiPage() {
               // 年度时间进度
               const yearTP = ((new Date().getMonth() * 30 + new Date().getDate()) / 365 * 100).toFixed(2);
               const tpNum = parseFloat(yearTP);
-              const statusColor = getCompletionColor(totalRate, tpNum);
+              const statusColor = getCompletionTextColor(totalRate, tpNum);
               const statusLabel = totalRate >= tpNum + 5 ? '超前' : totalRate >= tpNum - 5 ? '正常' : '落后';
               return (
                 <Col xs={24} sm={12} lg={8} key={idx}>
@@ -334,7 +340,7 @@ function KpiPage() {
                         return (
                           <div key={q} style={{ textAlign: 'center', background: 'var(--sunk)', borderRadius: 0, padding: '6px 4px' }}>
                             <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
-                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionColor(qd.completion_rate) : 'var(--line)' }}>
+                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionTextColor(qd.completion_rate) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
@@ -411,7 +417,7 @@ function KpiPage() {
                 format={() => `${detailRecord.completion_rate}%`}
                 size={160}
               />
-              <div style={{ marginTop: 12, fontSize: 17, fontWeight: 600, color: getCompletionColor(detailRecord.completion_rate, detailRecord.time_progress) }}>
+              <div style={{ marginTop: 12, fontSize: 17, fontWeight: 600, color: getCompletionTextColor(detailRecord.completion_rate, detailRecord.time_progress) }}>
                 {detailRecord.progress_label === '超前' ? '✓ 超前于时间进度' : detailRecord.progress_label === '正常' ? '与时间进度持平' : '落后于时间进度'}
               </div>
             </div>
@@ -423,7 +429,7 @@ function KpiPage() {
               <Descriptions.Item label="完成值">{Number(detailRecord.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {detailRecord.unit}</Descriptions.Item>
               <Descriptions.Item label="差距">{(parseFloat(detailRecord.actual) - parseFloat(detailRecord.target)).toLocaleString(undefined, { maximumFractionDigits: 0 })} {detailRecord.unit}</Descriptions.Item>
               <Descriptions.Item label="完成率">
-                <span style={{ color: getCompletionColor(detailRecord.completion_rate), fontWeight: 600 }}>{detailRecord.completion_rate}%</span>
+                <span style={{ color: getCompletionTextColor(detailRecord.completion_rate), fontWeight: 600 }}>{detailRecord.completion_rate}%</span>
               </Descriptions.Item>
             </Descriptions>
           </div>

@@ -6,8 +6,19 @@ import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import LedgerIcon from '../ui/LedgerIcon';
 
-const levelColors = { critical: 'red', warning: 'orange', info: 'blue' };
-const statusColors = { open: 'error', ack: 'processing', closed: 'default' };
+// 行情台语义：坏消息一律风险绿系，不用 antd 预设色名（red/orange/blue 都不在色板里，
+// 且预设的彩字配淡底在深色下只有 2.4–3.3:1）。走 var(--x) 会命中全站的 tint 约定：
+// 浅底 + 墨字，语义靠色相。标签同时改中文——界面上直接印 open/critical 是给自己人看的行话。
+const LEVEL_TAG = {
+  critical: { color: 'var(--down)', label: '严重' },
+  warning:  { color: 'var(--downSoft)', label: '预警' },
+  info:     { color: 'var(--graphite)', label: '提示' },
+};
+const STATUS_TAG = {
+  open:   { color: 'var(--down)', label: '未处理' },
+  ack:    { color: 'var(--graphite)', label: '已确认' },
+  closed: { color: undefined, label: '已关闭' },
+};
 const RATE_METRICS = ['new_refund_rate', 'renewal_refund_rate', 'after_sale_refund_rate', 'new_terminate_rate'];
 
 function fmtThreshold(metric, value) {
@@ -65,14 +76,14 @@ function CpsAlertsTab() {
   };
 
   const columns = [
-    { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={levelColors[v]}>{v}</Tag> },
+    { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={LEVEL_TAG[v]?.color}>{LEVEL_TAG[v]?.label || v}</Tag> },
     { title: '标题', dataIndex: 'title', ellipsis: true },
     { title: '日期', dataIndex: 'stat_date', width: 110 },
     { title: '渠道', dataIndex: ['channel', 'name'], width: 100 },
     { title: '产品', dataIndex: ['product', 'name'], width: 100 },
     { title: '指标', dataIndex: 'metric', width: 100 },
     { title: '阈值', dataIndex: 'threshold_value', width: 80, render: (value, record) => fmtThreshold(record.metric, value) },
-    { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={statusColors[v]}>{v}</Tag> },
+    { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={STATUS_TAG[v]?.color}>{STATUS_TAG[v]?.label || v}</Tag> },
     { title: '操作', key: 'actions', width: 100, render: (_, r) => r.status === 'open' && can(role, 'cps.write', cpsRole) ? (
       <Button size="small" type="primary" ghost icon={<LedgerIcon name="check" />} onClick={() => handleAck(r.id)}>确认</Button>
     ) : null },

@@ -16,7 +16,7 @@ import UIKit
 /// 圆角三档：控件 4 / 卡片 6 / 浮层 8；数据面（进度轨道、图形内部）保持直角。
 enum Theme {
     // MARK: 语义色（5 档色阶，图形取 300–900，标签底取 100，文字取 700）
-    static let up        = adaptive(light: 0xB32619, dark: 0xE15B4D)   // 达成 / 增长（深色值 2026-08-23 提亮至 AA 4.5:1）
+    static let up        = adaptive(light: 0xB32619, dark: 0xE26052)   // 达成 / 增长（深色 2026-08-23 定稿：全部表面 AA 达标含余量）
     static let upSoft    = adaptive(light: 0xD2695A, dark: 0xE27B6C)   // 接近
     static let upWash    = adaptive(light: 0xF6E1DD, dark: 0x3A1712)   // 浅底标签
     static let down      = adaptive(light: 0x1B6F49, dark: 0x3E9C72)   // 落后 / 风险

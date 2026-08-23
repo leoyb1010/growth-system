@@ -26,10 +26,12 @@ const COLORS = lazyPalette({
 });
 
 // color 用取值器：COLORS 是惰性调色板，模块加载时取值会把浅色主题的色定死。
+// 置信是序数量表不是风险信号：高=达成红、中=石墨、低=静默灰（与 ForecastPage CONF 同口径）。
+// 旧版把中置信配成 warning(浅红字) + downWash(绿底)——语义打架且深色只有 2.65:1。
 const CONFIDENCE = {
-  high:   { label: '高置信',          get color() { return COLORS.success; }, bg: 'var(--upWash)' },
-  medium: { label: '中置信',          get color() { return COLORS.warning; }, bg: 'var(--downWash)' },
-  low:    { label: '低置信·情景参考', get color() { return COLORS.muted; },   bg: 'var(--sunk)' },
+  high:   { label: '高置信',          get color() { return COLORS.success; } },
+  medium: { label: '中置信',          get color() { return COLORS.cyan; } },
+  low:    { label: '低置信·情景参考', get color() { return COLORS.muted; } },
 };
 
 const FACTOR_PRESETS = [
@@ -49,7 +51,14 @@ const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
 
 function ConfidenceBadge({ level }) {
   const c = CONFIDENCE[level] || CONFIDENCE.low;
-  return <span style={{ fontSize: 11.5, fontWeight: 600, color: c.color, background: c.bg, padding: '2px 8px', borderRadius: 0 }}>{c.label}</span>;
+  // 底色用语义色 10% 淡染、文字用墨色、左侧 2px 色条载语义 —— 与全站浅底标签同一约定
+  return (
+    <span style={{
+      fontSize: 11.5, fontWeight: 600, color: 'var(--text-1)',
+      background: `${c.color}1A`, borderLeft: `2px solid ${c.color}`,
+      padding: '2px 8px', borderRadius: 0,
+    }}>{c.label}</span>
+  );
 }
 
 function ForecastCard({ h, scenarioActive }) {

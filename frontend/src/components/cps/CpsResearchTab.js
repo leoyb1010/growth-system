@@ -492,9 +492,10 @@ function LedgerPanel({ resource, meta, onReload }) {
         title: '影响',
         dataIndex: 'impact_level',
         width: 80,
-        // 高影响=风险，走全站风险色令牌；不用 antd 预设色名（会冒出多色标签）
+        // 高影响=风险。与全站浅底标签同一约定：语义靠底色与边框，文字走墨色 ——
+        // 风险绿直接当文字压在同色系淡底上，深色主题只有 3.98:1（AA 要 4.5）。
         render: (v) => (v === 'high'
-          ? <Tag style={{ color: 'var(--down)', background: 'var(--downWash)', borderColor: 'var(--downSoft)' }}>高</Tag>
+          ? <Tag style={{ color: 'var(--text-1)', background: 'var(--downWash)', borderColor: 'var(--downSoft)' }}>高</Tag>
           : <Tag>{{ medium: '中', low: '低' }[v] || v}</Tag>),
       },
       { title: '生效日', dataIndex: 'effective_date', render: (v) => v || '—' },
