@@ -132,7 +132,7 @@ function SentinelPanel() {
                     ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
                 </div>
                 {c.redline_action && (
-                  <div style={{ ...FAINT, fontSize: 12.5, marginTop: 2 }}>触线处置：{c.redline_action}</div>
+                  <div style={{ ...FAINT, fontSize: 13, marginTop: 2 }}>触线处置：{c.redline_action}</div>
                 )}
               </div>
             );
@@ -571,7 +571,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       rowExpandable: (r) => !!(r.content || r.source_url),
       expandedRowRender: (r) => (
         <div style={{ padding: '4px 8px' }}>
-          {r.content && <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{r.content}</div>}
+          {r.content && <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{r.content}</div>}
           {r.source_url && (
             <div style={{ marginTop: 6, fontSize: 13 }}>
               来源：<a href={r.source_url} target="_blank" rel="noreferrer noopener">{r.source_url}</a>
@@ -582,7 +582,7 @@ function LedgerPanel({ resource, meta, onReload }) {
     },
     complaints: {
       rowExpandable: (r) => !!r.remark,
-      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 13.5 }}>{r.remark}</div>,
+      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 13 }}>{r.remark}</div>,
     },
   };
 

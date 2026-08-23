@@ -33,6 +33,13 @@ const MAX_DIFFS = 3;
 
 function short(v) {
   if (v === null || v === undefined || v === '') return '空';
+  // 数字压到两位小数：录入时的浮点尾巴（568.4051、840.4548）原样进时间轴
+  // 没有信息量，只让人误以为口径变了。整数与两位以内保持原样。
+  const n = Number(v);
+  if (Number.isFinite(n) && String(v).trim() !== '' && /^-?\d+(\.\d+)?$/.test(String(v).trim())) {
+    const r = Math.round(n * 100) / 100;
+    return String(r);
+  }
   const s = String(v);
   return s.length > 18 ? `${s.slice(0, 18)}…` : s;
 }

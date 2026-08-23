@@ -82,6 +82,9 @@
      以及让图形的量级被看见（条从 0 长到实际值）。不做入场瀑布、不做位移弹跳。
      三档时长封顶 320ms；缓动只用一条 ease-out 曲线，全站不再各写各的。
      只允许 transform / opacity / background-color 参与过渡（合成器属性，不触发重排）。 */
+  /* 例外（明文）：无限循环的呼吸/脉冲类动画（heartbeat、riskPulse、aiFabPulse、
+     pulseRing）允许 ease-in-out —— 循环动画需要首尾对称的缓动，单向 ease-out
+     会在每个循环点产生顿挫。一次性过渡一律走 --ease。 */
   --t-fast: 120ms;   /* hover、选中、边框换色 */
   --t-base: 200ms;   /* 面板显隐、折叠 */
   --t-slow: 320ms;   /* 数据条生长，一次性 */
@@ -401,30 +404,6 @@ video {
   animation-delay: 0ms; /* 不做错峰入场 */
 }
 
-/* 骨架屏脉冲 */
-@keyframes skeletonPulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-
-.skeleton-pulse {
-  animation: skeletonPulse 1.5s ease-in-out infinite;
-}
-
-/* 骨架屏激活（实际使用时添加此类） */
-.skeleton-active {
-  /* skeleton：唯一保留的渐变，靠两档灰推移表达 loading，不是装饰 */
-  background: linear-gradient(90deg, var(--sunk) 25%, var(--hover) 50%, var(--sunk) 75%);
-  background-size: 200% 100%;
-  animation: skeletonSlide 1.5s ease-in-out infinite;
-  border-radius: var(--radius-sm);
-}
-
-@keyframes skeletonSlide {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
 /* SSE 流式光标闪烁 */
 @keyframes blinkCursor {
   0%, 100% { opacity: 1; }
@@ -579,7 +558,7 @@ video {
   transition: width var(--t-base) var(--ease), left var(--t-base) var(--ease) !important;
 }
 .ant-segmented .ant-segmented-thumb {
-  transition: transform 0.4s var(--ease-glide), width 0.4s var(--ease-glide) !important;
+  transition: transform var(--t-slow) var(--ease), width var(--t-slow) var(--ease) !important;
 }
 
 /* --- 057/066 StatusButton：idle → loading → success 三态按钮 --- */
@@ -612,7 +591,7 @@ video {
 .status-btn .status-check {
   stroke-dasharray: 24;
   stroke-dashoffset: 24;
-  animation: checkDraw 0.4s var(--ease-settle) 0.05s forwards;
+  animation: checkDraw var(--t-slow) var(--ease) 0.05s forwards;
 }
 @keyframes statusSpin { to { transform: rotate(1turn); } }
 @keyframes checkDraw { to { stroke-dashoffset: 0; } }
@@ -694,7 +673,7 @@ video {
 .step-connector::after {
   content: ''; position: absolute; inset: 0; background: var(--color-success);
   transform: scaleX(0); transform-origin: left;
-  transition: transform 0.45s var(--ease-glide);
+  transition: transform var(--t-slow) var(--ease);
 }
 .step-connector[data-done='true']::after { transform: scaleX(1); }
 

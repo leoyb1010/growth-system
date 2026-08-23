@@ -63,8 +63,8 @@ function applyChartSkin(opt) {
       backgroundColor: 'var(--glass-bg)',
       borderColor: 'var(--line)',
       borderWidth: 1,
-      textStyle: { color: 'var(--ink)', fontSize: 12.5 },
-      extraCssText: 'backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-float); border-radius: 8px; padding: 8px 10px;',
+      textStyle: { color: 'var(--ink)', fontSize: 13 },
+      extraCssText: 'backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-float); border-radius: var(--r-float); padding: 8px 10px;',
       ...tt,
     };
   }

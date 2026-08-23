@@ -160,7 +160,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                     padding: 10,
                     border: '1px solid var(--line)',
                     borderRadius: 0,
-                    background: a.include_in_export ? '#fff' : 'var(--sunk)',
+                    background: a.include_in_export ? 'var(--panel)' : 'var(--sunk)',
                   }}
                 >
                   <Image

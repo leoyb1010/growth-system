@@ -577,3 +577,35 @@ test('notifyFetchError 必须真的能弹出提示（曾经取的全局从未被
     assert.ok(src.includes(kw), `notifyFetchError 缺少 ${kw} 的分支`);
   }
 });
+
+test('字号只允许字阶值（2026-08-23 设计标准审计后锁定）', () => {
+  // 字阶：11.5 / 13 / 14.5 / 17 / 22 / 30 + 展示大数 26 / 36 / 40。
+  // 审计前散落着 10/11/12/13.5/15/16/20 —— 每个野值都是一次「顺手写死」，
+  // 攒多了同屏就是七八种近似字号，这正是「规矩但简陋」的来源。
+  // CSS 侧豁免 @media 块（移动端有独立字阶，下限 12.5）。
+  const SCALE = new Set([11.5, 13, 14.5, 17, 22, 26, 30, 36, 40]);
+  const bad = [];
+  for (const f of ALL_SRC) {
+    const src = fs.readFileSync(f, 'utf8');
+    if (/\.(js|jsx)$/.test(f)) {
+      // JS 内联：fontSize: 13 / fontSize: compact ? 11.5 : 13 / fontSize: '13px'
+      for (const m of src.matchAll(/fontSize:\s*(?:compact\s*\?\s*([\d.]+)\s*:\s*)?['"]?([\d.]+)/g)) {
+        for (const v of [m[1], m[2]]) {
+          if (v && !SCALE.has(Number(v))) bad.push(`${rel(f)} fontSize ${v}`);
+        }
+      }
+    } else if (/\.css$/.test(f) && !/index\.css$/.test(f)) {
+      // CSS：逐行跟踪 @media 深度，媒体块内走移动端字阶不查
+      let depth = 0, inMedia = 0;
+      src.split('\n').forEach((line, i) => {
+        if (/@media/.test(line)) inMedia = depth + 1;
+        depth += (line.match(/\{/g) || []).length - (line.match(/\}/g) || []).length;
+        if (inMedia && depth < inMedia) inMedia = 0;
+        if (inMedia) return;
+        const m = line.match(/font-size:\s*([\d.]+)px/);
+        if (m && !SCALE.has(Number(m[1]))) bad.push(`${rel(f)}:${i + 1} font-size ${m[1]}px`);
+      });
+    }
+  }
+  assert.deepStrictEqual([...new Set(bad)], [], `字号出阶：\n${[...new Set(bad)].join('\n')}`);
+});

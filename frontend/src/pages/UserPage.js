@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../components/ui/PageHeader';
-import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Card, Statistic, Popconfirm, Space } from 'antd';
+import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Popconfirm, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
 import PermissionMatrix from '../components/ui/PermissionMatrix';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import dayjs from 'dayjs';
 
 const { Option } = Select;
 
@@ -190,12 +191,14 @@ function UserPage() {
       dataIndex: 'last_login_at',
       key: 'last_login',
       width: 150,
-      render: (v) => v ? new Date(v).toLocaleString('zh-CN') : '-'
+      // 与审计日志同格式（MM-DD HH:mm）。toLocaleString 给的 2026/5/29 17:53:23
+      // 是全站唯一一处斜杠日期，且秒级精度在这里没有信息量。
+      render: (v) => v ? dayjs(v).format('MM-DD HH:mm') : '—'
     },
     {
       title: '操作',
       key: 'action',
-      width: 260,
+      width: 320,   // 四个带图标的按钮需要 ~310px；260 时 flex 把图标压到 1px
       render: (_, record) => (
         <Space size="small">
           <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
@@ -238,20 +241,22 @@ function UserPage() {
           </Button>
         }
       />
-      <Row gutter={16} style={{ marginBottom: 20 }}>
-        <Col span={6}>
-          <Card size="small"><Statistic title="总用户数" value={totalUsers} prefix={<LedgerIcon name="user" />} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card size="small"><Statistic title="启用中" value={activeUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<LedgerIcon name="checkCircle" />} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card size="small"><Statistic title="高权限账号" value={adminUsers} valueStyle={{ color: 'var(--ink)' }} prefix={<LedgerIcon name="shield" />} /></Card>
-        </Col>
-        <Col span={6}>
-          <Card size="small"><Statistic title="停用账号" value={totalUsers - activeUsers} valueStyle={{ color: 'var(--faint)' }} prefix={<LedgerIcon name="stop" />} /></Card>
-        </Col>
-      </Row>
+      {/* 统计条走 /today 同款 stat-strip（与部门管理一致），
+          替换四张 antd Statistic 默认白卡：数字非等宽、四卡抢戏。 */}
+      <div className="stat-strip l1">
+        {[
+          { k: 'total', label: '总用户数', n: totalUsers, hint: '人' },
+          { k: 'active', label: '启用中', n: activeUsers, hint: '人' },
+          { k: 'admin', label: '高权限账号', n: adminUsers, hint: '个' },
+          { k: 'off', label: '停用账号', n: totalUsers - activeUsers, hint: '个' },
+        ].map((c) => (
+          <div className="stat-cell" key={c.k}>
+            <span className="stat-label">{c.label}</span>
+            <span className="stat-n" style={{ color: 'var(--ink)' }}>{c.n}</span>
+            <span className="stat-hint">{c.hint}</span>
+          </div>
+        ))}
+      </div>
 
       <Table dataSource={users} columns={columns} rowKey="id" loading={loading} scroll={{ x: 'max-content' }} size="small" />
 

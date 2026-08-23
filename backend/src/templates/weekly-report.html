@@ -4,12 +4,18 @@
 <meta charset="utf-8">
 <title>X 增长业务周报</title>
 <style>
+  /* 2026-08-23 对齐主品牌「东方行情台」。此前整套是藏青 + 蓝调灰 + 橙色近档 ——
+     周报 PNG 是每周五推给全员的门面，配色却停在两代前：
+     · 藏青报头/基线 → 交互墨（与产品顶栏、按钮同源）
+     · 接近档从橙 #C67A16 → 浅红文字档 #A25146（v2.2 拍板：接近=还在够得着的
+       好消息侧，用浅红，不用黄）
+     · 蓝调灰阶 → 产品同款冷灰阶；领先/落后与产品 --up/--down 完全同值 */
   :root{
-    --navy:#0B2E6F; --ink:#0F172A; --ink2:#26303F; --muted:#5B6577; --muted2:#8A93A3;
-    --line:#E4E8EF; --line2:#F0F2F6; --line3:#C6CEDB; --bg:#F7F9FC; --bg2:#F6F8FB; --track:#EDEFF3;
-    --ahead:#C8332B;   /* 领先 / 增长 */
-    --near:#C67A16;    /* 接近时间进度 */
-    --behind:#12805C;  /* 落后 / 下降 */
+    --navy:#2A2E35; --ink:#1D2024; --ink2:#3A4048; --muted:#4A4F55; --muted2:#64696F;
+    --line:#E1E3E6; --line2:#E9EAEC; --line3:#C3C7CB; --bg:#F2F3F4; --bg2:#F2F3F4; --track:#E9EAEC;
+    --ahead:#B32619;   /* 领先 / 增长（= 产品 --up） */
+    --near:#A25146;    /* 接近（浅红文字档 = 产品 --upSoftText） */
+    --behind:#1B6F49;  /* 落后 / 下降（= 产品 --down） */
   }
   *{box-sizing:border-box}
   body{margin:0;background:#fff;color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
@@ -27,7 +33,7 @@
   .bar .fill{position:absolute;top:5px;left:0;height:6px;border-radius:3px}
   .bar .base{position:absolute;top:0;bottom:0;width:2px;background:var(--navy)}
   .cell{border-bottom:1px solid var(--line2)}
-  .stage{display:inline-block;font-size:13px;font-weight:600;color:var(--navy);background:#EEF3FD;padding:5px 11px}
+  .stage{display:inline-block;font-size:13px;font-weight:600;color:var(--navy);background:#ECEDEF;padding:5px 11px}
 </style>
 </head>
 <body>
@@ -95,9 +101,11 @@ function sec(k){ return ' data-section="' + esc(k) + '"'; }
 function header(){
   var m = D.meta, h = D.headline;
   return '<div style="background:var(--navy);color:#fff;padding:30px 56px 28px" class="sp">'
-    + '<div><div' + ed('meta.title') + ' style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div>'
-    + '<div style="margin-top:11px;font-size:14px;color:#A9BFE6">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
-    + '<div style="text-align:right;font-size:13px;color:#A9BFE6;line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
+    + '<div><div style="display:flex;align-items:center;gap:12px">'
+    + '<span style="display:inline-block;width:13px;height:13px;background:#B32619;flex:none"></span>'
+    + '<div' + ed('meta.title') + ' style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div></div>'
+    + '<div style="margin-top:11px;font-size:14px;color:#C9CDD3">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
+    + '<div style="text-align:right;font-size:13px;color:#C9CDD3;line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
     + '<div>全部完成率对比 Q3 时间进度 ' + TP + '%</div></div></div>'
 
     + '<div class="pad row" style="padding-top:30px">'

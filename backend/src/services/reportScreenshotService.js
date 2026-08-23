@@ -280,40 +280,43 @@ function buildReportHtml(content, assets = null) {
     if (!imgs.length) return '';
     const cells = imgs.map(a =>
       `<figure style="margin:8px 6px 0 0;display:inline-block;vertical-align:top">` +
-      `<img src="${a.dataUrl}" style="max-width:240px;max-height:180px;border:1px solid #E5E7EB;border-radius:6px;display:block"/>` +
-      (a.caption ? `<figcaption style="font-size:11px;color:#6B7280;margin-top:3px;max-width:240px">${escapeHtml(a.caption)}</figcaption>` : '') +
+      `<img src="${a.dataUrl}" style="max-width:240px;max-height:180px;border:1px solid #E1E3E6;border-radius:6px;display:block"/>` +
+      (a.caption ? `<figcaption style="font-size:11px;color:#64696F;margin-top:3px;max-width:240px">${escapeHtml(a.caption)}</figcaption>` : '') +
       `</figure>`
     ).join('');
     return `<div style="margin-top:8px">${cells}</div>`;
   }
   // —— 图形辅助（纯内联 SVG/CSS，渲染环境禁 JS）——
   // 状态色 → 同色系浅轨道（meter 规范：未填充轨道用同 ramp 的浅一档，而非中性灰）
-  const STATUS_TRACK = { '#DC2626': '#FEE2E2', '#F59E0B': '#FEF3C7', '#16A34A': '#DCFCE7', '#3B5AFB': '#DBEAFE' };
+  // 2026-08-23 对齐主品牌：此前是 Tailwind 红/橙/绿 + 蓝 —— 周报 PNG 的环形图、
+  // 迷你趋势、状态条整套停在两代前的配色。现在与产品令牌同值：
+  // 达成红 #B32619 / 接近浅红 #A25146（不用橙）/ 风险绿 #1B6F49 / 墨 #2A2E35。
+  const STATUS_TRACK = { '#B32619': '#F6E1DD', '#A25146': '#F2E2DE', '#1B6F49': '#DDEEE5', '#2A2E35': '#E7E9EB' };
   // 完成率配色（红达标/绿落后）。有时间进度时按相对口径：超前 5 点=红(达标)、±5 点=橙、落后=绿——
   // 否则季度初完成率必然很低，硬阈值会满屏绿色"落后"造成误读；无时间进度时退回硬阈值。
-  const rcHard = (r) => (r >= 90 ? '#DC2626' : r >= 60 ? '#F59E0B' : '#16A34A');
+  const rcHard = (r) => (r >= 90 ? '#B32619' : r >= 60 ? '#A25146' : '#1B6F49');
   const rcVs = (r, tp) => {
     const rate = Number(r) || 0;
     if (tp == null || !Number.isFinite(Number(tp))) return rcHard(rate);
     const t = Number(tp);
-    if (rate >= t + 5) return '#DC2626';
-    if (rate >= t - 5) return '#F59E0B';
-    return '#16A34A';
+    if (rate >= t + 5) return '#B32619';
+    if (rate >= t - 5) return '#A25146';
+    return '#1B6F49';
   };
   const rc = rcHard;
   // 项目进度配色（与前端 getProgressColor 同阈值）
-  const pc = (p) => (p >= 80 ? '#DC2626' : p >= 60 ? '#F59E0B' : '#16A34A');
+  const pc = (p) => (p >= 80 ? '#B32619' : p >= 60 ? '#A25146' : '#1B6F49');
 
   // 进度环：填充按 min(rate,100)，中心数字由外部排版；tickPct(时间进度)画一根刻度短线
   function ringSvg(rate, color, tickPct, size = 84) {
     const r = (size - 13) / 2, c = 2 * Math.PI * r, cx = size / 2;
     const filled = Math.max(0, Math.min(100, Number(rate) || 0));
     const dash = (filled / 100) * c;
-    const track = STATUS_TRACK[color] || '#E5E7EB';
+    const track = STATUS_TRACK[color] || '#E1E3E6';
     let tick = '';
     if (tickPct != null && tickPct > 0 && tickPct < 100) {
       const ang = (Number(tickPct) / 100) * 360;
-      tick = `<line x1="${cx}" y1="2.5" x2="${cx}" y2="14" stroke="#111827" stroke-width="2.5" opacity="0.5" transform="rotate(${ang.toFixed(1)} ${cx} ${cx})"/>`;
+      tick = `<line x1="${cx}" y1="2.5" x2="${cx}" y2="14" stroke="#1D2024" stroke-width="2.5" opacity="0.5" transform="rotate(${ang.toFixed(1)} ${cx} ${cx})"/>`;
     }
     return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="display:block">`
       + `<circle cx="${cx}" cy="${cx}" r="${r}" fill="none" stroke="${track}" stroke-width="9"/>`
@@ -333,9 +336,9 @@ function buildReportHtml(content, assets = null) {
     const pts = vs.map((v, i) => [pad + i * step, h - pad - ((v - min) / span) * (h - pad * 2)]);
     const line = pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
     const [lx, ly] = pts[pts.length - 1];
-    const accent = opts.accent || '#3B5AFB';
+    const accent = opts.accent || '#2A2E35';
     return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block">`
-      + `<polyline points="${line}" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+      + `<polyline points="${line}" fill="none" stroke="#C3C7CB" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
       + `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="${accent}" stroke="#fff" stroke-width="2"/>`
       + `</svg>`;
   }
@@ -344,9 +347,9 @@ function buildReportHtml(content, assets = null) {
   function barHtml(rate, color, tickPct, h = 12) {
     const n = Number(rate) || 0;
     const fill = Math.max(0, Math.min(100, n));
-    const track = STATUS_TRACK[color] || '#E5E7EB';
+    const track = STATUS_TRACK[color] || '#E1E3E6';
     const tick = (tickPct != null && tickPct > 0 && tickPct < 100)
-      ? `<div style="position:absolute;left:${Number(tickPct).toFixed(1)}%;top:-3px;bottom:-3px;width:2px;background:#111827;opacity:.45;border-radius:1px"></div>` : '';
+      ? `<div style="position:absolute;left:${Number(tickPct).toFixed(1)}%;top:-3px;bottom:-3px;width:2px;background:#1D2024;opacity:.45;border-radius:1px"></div>` : '';
     const over = n > 100
       ? `<div style="position:absolute;right:-8px;top:50%;margin-top:-5px;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:7px solid ${color}"></div>` : '';
     return `<div style="position:relative;height:${h}px;background:${track};border-radius:6px">`
@@ -358,7 +361,7 @@ function buildReportHtml(content, assets = null) {
   function meterHtml(pct) {
     const n = Math.max(0, Math.min(100, Number(pct) || 0));
     const color = pc(n);
-    const track = STATUS_TRACK[color] || '#E5E7EB';
+    const track = STATUS_TRACK[color] || '#E1E3E6';
     return `<div style="display:flex;align-items:center;gap:6px;justify-content:center;white-space:nowrap">`
       + `<div style="position:relative;width:52px;height:7px;background:${track};border-radius:4px;flex:none">`
       + (n > 0 ? `<div style="position:absolute;left:0;top:0;bottom:0;width:${n}%;background:${color};border-radius:${n >= 100 ? '4px' : '4px 3px 3px 4px'}"></div>` : '')
@@ -381,11 +384,11 @@ function buildReportHtml(content, assets = null) {
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
-      color: #111827; background: #fff; padding: 40px 52px 36px;
+      color: #1D2024; background: #fff; padding: 40px 52px 36px;
       line-height: 1.6; width: 1200px;
     }
     /* —— 报头带 —— */
-    .masthead { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background: linear-gradient(120deg,#0F1E64 0%,#28348F 55%,#3B5AFB 130%); border-radius: 16px; margin-bottom: 18px; color: #fff; }
+    .masthead { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background: linear-gradient(120deg,#0F1E64 0%,#28348F 55%,#2A2E35 130%); border-radius: 16px; margin-bottom: 18px; color: #fff; }
     .mast-title { font-size: 24px; font-weight: 800; letter-spacing: 1px; display: flex; align-items: center; gap: 10px; }
     .q-chip { font-size: 12px; font-weight: 600; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35); padding: 2px 10px; border-radius: 999px; }
     .mast-date { font-size: 13px; color: rgba(255,255,255,.75); margin-top: 5px; }
@@ -394,52 +397,52 @@ function buildReportHtml(content, assets = null) {
     .mast-num { font-size: 26px; font-weight: 700; line-height: 1.15; }
     .mast-lab { font-size: 11px; color: rgba(255,255,255,.75); }
     /* —— 结论 —— */
-    .conclusion-box { background: linear-gradient(135deg,#FFFFFF 0%,#F0F4FF 100%); border: 1px solid #E5E7EB; border-left: 4px solid #3B5AFB; border-radius: 14px; padding: 18px 22px; margin-bottom: 18px; font-size: 15px; color: #111827; line-height: 1.75; }
-    .conclusion-title { font-weight: 700; margin-bottom: 7px; display: flex; align-items: center; gap: 8px; color:#6B7280; font-size:12.5px; letter-spacing:.5px; }
-    .auto-tag { background: #DBEAFE; color: #1E40AF; font-size: 10px; padding: 1px 6px; border-radius: 3px; }
+    .conclusion-box { background: linear-gradient(135deg,#FFFFFF 0%,#F0F4FF 100%); border: 1px solid #E1E3E6; border-left: 4px solid #2A2E35; border-radius: 14px; padding: 18px 22px; margin-bottom: 18px; font-size: 15px; color: #1D2024; line-height: 1.75; }
+    .conclusion-title { font-weight: 700; margin-bottom: 7px; display: flex; align-items: center; gap: 8px; color:#64696F; font-size:12.5px; letter-spacing:.5px; }
+    .auto-tag { background: #E7E9EB; color: #1E40AF; font-size: 10px; padding: 1px 6px; border-radius: 3px; }
     /* —— 经营看板 —— */
-    .board { border: 1px solid #E5E7EB; border-radius: 16px; padding: 18px 20px 14px; margin-bottom: 18px; background: #fff; }
-    .board-title { font-size: 13px; font-weight: 700; color: #6B7280; letter-spacing: 2px; margin-bottom: 12px; }
+    .board { border: 1px solid #E1E3E6; border-radius: 16px; padding: 18px 20px 14px; margin-bottom: 18px; background: #fff; }
+    .board-title { font-size: 13px; font-weight: 700; color: #64696F; letter-spacing: 2px; margin-bottom: 12px; }
     .hero-row { display: flex; gap: 14px; margin-bottom: 14px; }
-    .hero-card { flex: 1; display: flex; align-items: center; gap: 14px; background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 12px; padding: 14px 16px; }
-    .hero-label { font-size: 12px; color: #6B7280; }
+    .hero-card { flex: 1; display: flex; align-items: center; gap: 14px; background: #F9FAFB; border: 1px solid #E1E3E6; border-radius: 12px; padding: 14px 16px; }
+    .hero-label { font-size: 12px; color: #64696F; }
     .hero-value { font-size: 34px; font-weight: 700; line-height: 1.15; }
     .hero-sub { font-size: 11.5px; color: #9CA3AF; margin-top: 2px; }
     .dept-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-top: 1px solid #F3F4F6; }
     .dept-name { width: 58px; font-weight: 700; font-size: 13px; flex: none; }
     .dept-bar { flex: 1; min-width: 220px; }
     .dept-rate { width: 62px; text-align: right; font-weight: 700; font-size: 16px; flex: none; }
-    .dept-nums { width: 168px; font-size: 11.5px; color: #6B7280; flex: none; }
+    .dept-nums { width: 168px; font-size: 11.5px; color: #64696F; flex: none; }
     .dept-extra { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 5px; background: #fff; border: 1px solid #E5E7EB; font-size: 11.5px; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 5px; background: #fff; border: 1px solid #E1E3E6; font-size: 11.5px; }
     .chip-month { font-size: 10px; color: #9A3412; background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 4px; padding: 1px 6px; }
     /* —— 通用区块 —— */
     .section { margin-bottom: 24px; }
-    .section-title { font-size: 16px; font-weight: 700; border-left: 4px solid #3B5AFB; padding-left: 12px; margin-bottom: 12px; }
+    .section-title { font-size: 16px; font-weight: 700; border-left: 4px solid #2A2E35; padding-left: 12px; margin-bottom: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; table-layout: fixed; }
-    th, td { border: 1px solid #E5E7EB; padding: 9px 12px; text-align: left; word-break: break-word; overflow-wrap: break-word; }
+    th, td { border: 1px solid #E1E3E6; padding: 9px 12px; text-align: left; word-break: break-word; overflow-wrap: break-word; }
     th { background: #F3F4F6; font-weight: 600; color: #374151; }
     tbody tr:nth-child(even) { background: #FAFBFC; }
     .risk-row { background: #FEF2F2 !important; }
-    .risk-tag { background: #DC2626; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+    .risk-tag { background: #B32619; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
     .text-cell { max-width: 300px; white-space: pre-wrap; }
     /* —— 业务速览 —— */
     .business-row { display: flex; gap: 14px; }
-    .business-card { flex: 1; background: #fff; border: 1px solid #E5E7EB; border-left: 4px solid #3B5AFB; border-radius: 12px; padding: 14px 16px; }
-    .business-title { font-size: 14.5px; font-weight: 700; margin-bottom: 10px; color: #111827; display: flex; justify-content: space-between; align-items: baseline; }
+    .business-card { flex: 1; background: #fff; border: 1px solid #E1E3E6; border-left: 4px solid #2A2E35; border-radius: 12px; padding: 14px 16px; }
+    .business-title { font-size: 14.5px; font-weight: 700; margin-bottom: 10px; color: #1D2024; display: flex; justify-content: space-between; align-items: baseline; }
     .mini-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .mini-metric { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 8px 10px; }
-    .mini-label { font-size: 11px; color: #6B7280; margin-bottom: 3px; }
-    .mini-value { font-size: 16.5px; font-weight: 700; color: #111827; }
+    .mini-metric { background: #F9FAFB; border: 1px solid #E1E3E6; border-radius: 8px; padding: 8px 10px; }
+    .mini-label { font-size: 11px; color: #64696F; margin-bottom: 3px; }
+    .mini-value { font-size: 16.5px; font-weight: 700; color: #1D2024; }
     .trend-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
     .trend-cap { font-size: 11px; color: #9CA3AF; width: 84px; flex: none; line-height: 1.45; }
     .chan-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; margin-top: 5px; }
-    .chan-name { width: 96px; color: #6B7280; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chan-name { width: 96px; color: #64696F; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chan-bar { flex: 1; position: relative; height: 8px; background: #F1F5F9; border-radius: 4px; }
     .chan-amt { width: 74px; text-align: right; color: #374151; flex: none; }
     /* —— 本周关注 —— */
     .attn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .attn-card { border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 13px; background: #fff; }
+    .attn-card { border: 1px solid #E1E3E6; border-radius: 10px; padding: 10px 13px; background: #fff; }
     .attn-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .attn-name { font-weight: 700; font-size: 13px; }
     .attn-meta { font-size: 11px; color: #9CA3AF; margin-top: 2px; }
@@ -447,13 +450,13 @@ function buildReportHtml(content, assets = null) {
     .badge { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
     /* —— 下周重点(双列卡片) —— */
     .nw-grid { column-count: 2; column-gap: 10px; }
-    .nw-card { border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px 13px; background: #fff; break-inside: avoid; margin-bottom: 10px; display: inline-block; width: 100%; }
+    .nw-card { border: 1px solid #E1E3E6; border-radius: 10px; padding: 10px 13px; background: #fff; break-inside: avoid; margin-bottom: 10px; display: inline-block; width: 100%; }
     .nw-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
     .nw-name { font-weight: 700; font-size: 13px; }
     .nw-meta { font-size: 11px; color: #9CA3AF; margin-bottom: 5px; }
     .nw-text { font-size: 12px; color: #374151; white-space: pre-wrap; line-height: 1.6; }
     .status-chip { display: inline-block; font-size: 10.5px; padding: 1px 8px; border-radius: 999px; background: #F3F4F6; color: #374151; white-space: nowrap; }
-    .footer { margin-top: 24px; border-top: 1px solid #E5E7EB; padding-top: 12px; display: flex; justify-content: space-between; font-size: 12px; color: #9CA3AF; }
+    .footer { margin-top: 24px; border-top: 1px solid #E1E3E6; padding-top: 12px; display: flex; justify-content: space-between; font-size: 12px; color: #9CA3AF; }
     .no-data { color: #9CA3AF; font-size: 13px; }
     .recap-chip { margin-top: 8px; font-size: 11px; color: #9A3412; background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 6px; padding: 3px 8px; display: inline-block; }
   `;
@@ -475,7 +478,7 @@ function buildReportHtml(content, assets = null) {
   if (deptSum && Array.isArray(deptSum.departments) && deptSum.departments.length) {
     const tp = deptSum.time_progress;
     const quarterEnded = tp === 100;
-    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#DC2626' : '#16A34A'};font-size:11px;font-weight:600">${v >= 0 ? '▲+' : '▼'}${escapeHtml(v)}${escapeHtml(unit || '')}</span>`;
+    const wowTag = (v, unit) => (v == null || v === 0) ? '' : `<span style="color:${v >= 0 ? '#B32619' : '#1B6F49'};font-size:11px;font-weight:600">${v >= 0 ? '▲+' : '▼'}${escapeHtml(v)}${escapeHtml(unit || '')}</span>`;
     // 跨月周：上月部门/分组新增（内嵌小标识）
     const mrk = (monthly_recap && monthly_recap.kpi && monthly_recap.kpi.has_data) ? monthly_recap.kpi : null;
     const mLabel = (monthly_recap && monthly_recap.label) || '上月';
@@ -493,7 +496,7 @@ function buildReportHtml(content, assets = null) {
     let hero = `<div class="hero-row">`;
     hero += `<div class="hero-card">${ringSvg(t.rate, gmvColor, tp)}<div><div class="hero-label">部门 GMV 合计 · ${escapeHtml(qLabel)} 季度累计</div><div class="hero-value" style="color:${gmvColor}">${escapeHtml(t.rate ?? 0)}%${finChip ? ' ' + finChip : ''}</div><div class="hero-sub">实际 ${escapeHtml(t.actual ?? 0)}万 / 目标 ${escapeHtml(t.target ?? 0)}万 ${wowTag(t.wow_actual_delta, '万')} ${mrk ? monthChip(mrk.total_gmv_inc) : ''}</div></div></div>`;
     if (profitRows.length) hero += `<div class="hero-card">${ringSvg(pRate, profitColor, tp)}<div><div class="hero-label">预估利润 · ${escapeHtml(qLabel)} 季度累计 · 推算</div><div class="hero-value" style="color:${profitColor}">${escapeHtml(pRate)}%</div><div class="hero-sub">实际 ${escapeHtml(pActual)}万 / 目标 ${escapeHtml(Math.round(pTarget))}万</div></div></div>`;
-    if (tp != null) hero += `<div class="hero-card">${ringSvg(tp, '#3B5AFB', null)}<div><div class="hero-label">${escapeHtml(qLabel)} 时间进度</div><div class="hero-value" style="color:#3B5AFB">${escapeHtml(tp)}%</div><div class="hero-sub">${quarterEnded ? '已收官 · ' : ''}报告周 ${escapeHtml(week_start || '')} ~ ${escapeHtml(week_end || '')}</div></div></div>`;
+    if (tp != null) hero += `<div class="hero-card">${ringSvg(tp, '#2A2E35', null)}<div><div class="hero-label">${escapeHtml(qLabel)} 时间进度</div><div class="hero-value" style="color:#2A2E35">${escapeHtml(tp)}%</div><div class="hero-sub">${quarterEnded ? '已收官 · ' : ''}报告周 ${escapeHtml(week_start || '')} ~ ${escapeHtml(week_end || '')}</div></div></div>`;
     hero += `</div>`;
 
     let deptRows = '';
@@ -502,7 +505,7 @@ function buildReportHtml(content, assets = null) {
       const dInc = mrk ? ((mrk.departments || []).find(x => x.dept_id === d.dept_id) || {}).gmv_inc : null;
       let extras = '';
       (d.others || []).forEach((o) => {
-        extras += `<span class="pill"><span style="color:#6B7280">${escapeHtml(o.indicator || '-')}</span><span style="font-weight:700;color:${rcVs(o.rate, tp)}">${escapeHtml(o.rate ?? 0)}%</span>${wowTag(o.wow_actual_delta, o.unit || '')}</span>`;
+        extras += `<span class="pill"><span style="color:#64696F">${escapeHtml(o.indicator || '-')}</span><span style="font-weight:700;color:${rcVs(o.rate, tp)}">${escapeHtml(o.rate ?? 0)}%</span>${wowTag(o.wow_actual_delta, o.unit || '')}</span>`;
       });
       if (mrk) (mrk.groups || []).filter(gp => String(gp.label || '').startsWith(d.dept_name + ' · ')).forEach(gp => {
         extras += `<span class="chip-month">${escapeHtml(String(gp.label).split('·').pop().trim())} ${escapeHtml(mLabel)} ${gp.inc >= 0 ? '+' : ''}${escapeHtml(gp.inc)}万</span>`;
@@ -527,11 +530,11 @@ function buildReportHtml(content, assets = null) {
     (grouped.row2 || []).forEach(k => {
       const color = rc(k.completion_rate ?? 0);
       const shortLabel = (k.label || '').replace(' GMV', '');
-      boardHtml += `<span class="pill"><span style="color:#6B7280">${escapeHtml(shortLabel)}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
+      boardHtml += `<span class="pill"><span style="color:#64696F">${escapeHtml(shortLabel)}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
     });
     (grouped.row3 || []).forEach(k => {
       const color = rc(k.completion_rate ?? 0);
-      boardHtml += `<span class="pill"><span style="color:#6B7280">${escapeHtml(k.label || '-')}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
+      boardHtml += `<span class="pill"><span style="color:#64696F">${escapeHtml(k.label || '-')}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
     });
     boardHtml += `</div></div>`;
   } else if (kpi_summary?.length) {
@@ -539,7 +542,7 @@ function buildReportHtml(content, assets = null) {
     boardHtml = `<div class="board"><div style="display:flex;flex-wrap:wrap;gap:6px">`;
     kpi_summary.forEach(k => {
       const color = rc(k.completion_rate ?? 0);
-      boardHtml += `<span class="pill"><span style="color:#6B7280">${escapeHtml(k.dept_name || '-')}·${escapeHtml(k.indicator || '-')}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
+      boardHtml += `<span class="pill"><span style="color:#64696F">${escapeHtml(k.dept_name || '-')}·${escapeHtml(k.indicator || '-')}</span><span style="font-weight:700;color:${color}">${escapeHtml(k.completion_rate ?? 0)}%</span></span>`;
     });
     boardHtml += `</div></div>`;
   }
@@ -559,7 +562,7 @@ function buildReportHtml(content, assets = null) {
   // 风险表格
   let riskHtml = '';
   if (riskProjects.length) {
-    riskHtml += `<h4 style="color:#DC2626;font-size:14px;margin-bottom:8px">风险项目（${riskProjects.length} 项）</h4>
+    riskHtml += `<h4 style="color:#B32619;font-size:14px;margin-bottom:8px">风险项目（${riskProjects.length} 项）</h4>
       <table><colgroup><col style="width:80px"/><col style="width:180px"/><col/></colgroup>
       <thead><tr><th>部门</th><th>项目名称</th><th>风险描述</th></tr></thead>
       <tbody>${riskProjects.map(p =>
@@ -567,14 +570,14 @@ function buildReportHtml(content, assets = null) {
       ).join('')}</tbody></table>`;
   }
   if (severeWarnings.length) {
-    riskHtml += `<h4 style="color:#F59E0B;font-size:14px;margin:14px 0 8px">严重预警指标（${severeWarnings.length} 项）</h4>
+    riskHtml += `<h4 style="color:#A25146;font-size:14px;margin:14px 0 8px">严重预警指标（${severeWarnings.length} 项）</h4>
       <table><thead><tr><th>部门</th><th>业务类型</th><th>指标</th><th>完成率</th><th>差额</th></tr></thead>
       <tbody>${severeWarnings.map(w =>
-        `<tr><td>${escapeHtml(w.dept_name || '-')}</td><td>${escapeHtml(w.business_type || '-')}</td><td>${escapeHtml(w.indicator || '-')}</td><td style="color:#DC2626;font-weight:600">${escapeHtml(w.completion_rate ?? 0)}%</td><td>${escapeHtml(w.gap ?? 0)}</td></tr>`
+        `<tr><td>${escapeHtml(w.dept_name || '-')}</td><td>${escapeHtml(w.business_type || '-')}</td><td>${escapeHtml(w.indicator || '-')}</td><td style="color:#B32619;font-weight:600">${escapeHtml(w.completion_rate ?? 0)}%</td><td>${escapeHtml(w.gap ?? 0)}</td></tr>`
       ).join('')}</tbody></table>`;
   }
   if (riskProjects.length === 0 && severeWarnings.length === 0) {
-    riskHtml = `<p style="color:#16A34A">✅ 本周无风险项目或严重预警指标</p>`;
+    riskHtml = `<p style="color:#1B6F49">✅ 本周无风险项目或严重预警指标</p>`;
   }
 
   // 下周重点工作：双列卡片（原 5 列大表 17 行纵向占半张图，双列直接砍一半高度）
@@ -584,15 +587,15 @@ function buildReportHtml(content, assets = null) {
     const nwCards = visibleNextWeek.map(p => {
       const n = Math.max(0, Math.min(100, Number(p.progress_pct) || 0));
       const color = pc(n);
-      const track = STATUS_TRACK[color] || '#E5E7EB';
-      const chipStyle = p.status === '风险' ? 'background:#FEE2E2;color:#B91C1C' : p.status === '完成' ? 'background:#F3F4F6;color:#6B7280' : 'background:#EFF3FF;color:#3B5AFB';
+      const track = STATUS_TRACK[color] || '#E1E3E6';
+      const chipStyle = p.status === '风险' ? 'background:#F6E1DD;color:#B91C1C' : p.status === '完成' ? 'background:#F3F4F6;color:#64696F' : 'background:#EFF3FF;color:#2A2E35';
       return `<div class="nw-card">
         <div class="nw-head"><span class="nw-name">${escapeHtml(p.name || '-')}</span><span class="status-chip" style="${chipStyle}">${escapeHtml(p.status || '-')}</span></div>
         <div class="nw-meta">${escapeHtml(p.dept_name || '-')}${p.owner_name ? ' · ' + escapeHtml(p.owner_name) : ''}</div>
         <div class="nw-text">${textToHtml(p.next_week_focus || p.due_date)}</div>
         <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
           <div style="position:relative;width:64px;height:7px;background:${track};border-radius:4px;flex:none">${n > 0 ? `<div style="position:absolute;left:0;top:0;bottom:0;width:${n}%;background:${color};border-radius:${n >= 100 ? '4px' : '4px 3px 3px 4px'}"></div>` : ''}</div>
-          <span style="font-size:11px;color:#6B7280">当前进度 ${escapeHtml(Number(p.progress_pct) || 0)}%</span>
+          <span style="font-size:11px;color:#64696F">当前进度 ${escapeHtml(Number(p.progress_pct) || 0)}%</span>
         </div>
       </div>`;
     }).join('');
@@ -609,10 +612,10 @@ function buildReportHtml(content, assets = null) {
     .filter(a => a.decision_needed || a.risk_desc || a.next_action || a.status !== '完成');
   if (attnItems.length) {
     const cards = attnItems.map(a => {
-      const priStyle = a.priority === '高' ? 'background:#FEE2E2;color:#B91C1C' : a.priority === '中' ? 'background:#FEF3C7;color:#92400E' : 'background:#F3F4F6;color:#6B7280';
+      const priStyle = a.priority === '高' ? 'background:#F6E1DD;color:#B91C1C' : a.priority === '中' ? 'background:#F2E2DE;color:#92400E' : 'background:#F3F4F6;color:#64696F';
       const body = [a.risk_desc, a.next_action].filter(Boolean).join('\n');
       return `<div class="attn-card">
-        <div class="attn-head"><span class="attn-name">${escapeHtml(a.name || '-')}</span><span style="display:flex;gap:5px;flex:none">${a.decision_needed ? '<span class="badge" style="background:#FEE2E2;color:#B91C1C">需决策</span>' : ''}${a.priority ? `<span class="badge" style="${priStyle}">${escapeHtml(a.priority)}优先</span>` : ''}</span></div>
+        <div class="attn-head"><span class="attn-name">${escapeHtml(a.name || '-')}</span><span style="display:flex;gap:5px;flex:none">${a.decision_needed ? '<span class="badge" style="background:#F6E1DD;color:#B91C1C">需决策</span>' : ''}${a.priority ? `<span class="badge" style="${priStyle}">${escapeHtml(a.priority)}优先</span>` : ''}</span></div>
         <div class="attn-meta">${escapeHtml(a.dept_name || '-')}${a.owner_name ? ' · ' + escapeHtml(a.owner_name) : ''} · 进度 ${escapeHtml(Number(a.progress_pct) || 0)}% · ${escapeHtml(a.status || '-')}</div>
         ${body ? `<div class="attn-text">${textToHtml(body)}</div>` : ''}
       </div>`;
@@ -627,7 +630,7 @@ function buildReportHtml(content, assets = null) {
       <colgroup><col style="width:70px"/><col style="width:160px"/><col style="width:80px"/><col/><col style="width:60px"/></colgroup>
       <thead><tr><th>部门</th><th>项目/工作</th><th>成果类型</th><th>量化结果</th><th>优先级</th></tr></thead>
       <tbody>${new_achievements.map(a => {
-        const priColor = a.priority === '高' ? '#DC2626' : a.priority === '中' ? '#F59E0B' : '#6B7280';
+        const priColor = a.priority === '高' ? '#B32619' : a.priority === '中' ? '#A25146' : '#64696F';
         return `<tr><td>${escapeHtml(a.dept_name || '-')}</td><td>${escapeHtml(a.project_name || '-')}</td><td>${escapeHtml(a.achievement_type || '-')}</td><td class="text-cell">${textToHtml(a.quantified_result)}</td><td style="color:${priColor};font-weight:600">${escapeHtml(a.priority || '-')}</td></tr>`;
       }).join('')}</tbody></table>`;
   } else {
@@ -672,7 +675,7 @@ function buildReportHtml(content, assets = null) {
         const asoSpark = sparklineSvg(asoTrend);
         if (asoSpark) {
           const tv = asoTrend.filter(v => Number.isFinite(Number(v)));
-          businessHtml += `<div class="trend-row"><div class="trend-cap">近 7 日<br/>T3 到榜趋势</div>${asoSpark}<div style="font-size:11px;color:#6B7280">${escapeHtml(tv[0])} → <b style="color:#111827">${escapeHtml(tv[tv.length - 1])}</b></div></div>`;
+          businessHtml += `<div class="trend-row"><div class="trend-cap">近 7 日<br/>T3 到榜趋势</div>${asoSpark}<div style="font-size:11px;color:#64696F">${escapeHtml(tv[0])} → <b style="color:#1D2024">${escapeHtml(tv[tv.length - 1])}</b></div></div>`;
         }
       } else {
         businessHtml += `<div class="no-data">本周暂无 ASO 日报数据</div>`;
@@ -681,7 +684,7 @@ function buildReportHtml(content, assets = null) {
       businessHtml += `</div>`;
     }
     if (cps?.enabled) {
-      businessHtml += `<div class="business-card" style="border-left-color:#16A34A"><div class="business-title"><span>CPS 投流</span><span style="font-size:11px;font-weight:400;color:#9CA3AF">周期 ${escapeHtml(cps.period?.start || '')}~${escapeHtml(cps.period?.end || '')}</span></div>`;
+      businessHtml += `<div class="business-card" style="border-left-color:#1B6F49"><div class="business-title"><span>CPS 投流</span><span style="font-size:11px;font-weight:400;color:#9CA3AF">周期 ${escapeHtml(cps.period?.start || '')}~${escapeHtml(cps.period?.end || '')}</span></div>`;
       if (cps.has_data) {
         businessHtml += `<div class="mini-grid">
           <div class="mini-metric"><div class="mini-label">实收</div><div class="mini-value">¥${fmtMoney(cps.current?.actual_amount)}</div></div>
@@ -691,10 +694,10 @@ function buildReportHtml(content, assets = null) {
         </div>`;
         // 7 日实收趋势（数据一直在 trend_7d，此前未可视化）
         const cpsTrend = (cps.trend_7d || []).map(x => x && x.amount);
-        const cpsSpark = sparklineSvg(cpsTrend, { accent: '#16A34A' });
+        const cpsSpark = sparklineSvg(cpsTrend, { accent: '#1B6F49' });
         if (cpsSpark) {
           const tv = cpsTrend.filter(v => Number.isFinite(Number(v)));
-          businessHtml += `<div class="trend-row"><div class="trend-cap">近 7 日<br/>实收趋势</div>${cpsSpark}<div style="font-size:11px;color:#6B7280">¥${fmtMoney(tv[0])} → <b style="color:#111827">¥${fmtMoney(tv[tv.length - 1])}</b></div></div>`;
+          businessHtml += `<div class="trend-row"><div class="trend-cap">近 7 日<br/>实收趋势</div>${cpsSpark}<div style="font-size:11px;color:#64696F">¥${fmtMoney(tv[0])} → <b style="color:#1D2024">¥${fmtMoney(tv[tv.length - 1])}</b></div></div>`;
         }
         // Top 渠道贡献（数据一直在 top_channels，此前未展示）
         const topCh = (cps.top_channels || []).slice(0, 3);
@@ -703,7 +706,7 @@ function buildReportHtml(content, assets = null) {
           businessHtml += `<div style="margin-top:10px"><div style="font-size:11px;color:#9CA3AF;margin-bottom:3px">本周 Top 渠道（实收）</div>`;
           topCh.forEach(c => {
             const w = Math.max(3, Math.round(((Number(c.amount) || 0) / maxAmt) * 100));
-            businessHtml += `<div class="chan-row"><span class="chan-name">${escapeHtml(c.channel_name || c.channel_code || '-')}</span><div class="chan-bar"><div style="position:absolute;left:0;top:0;bottom:0;width:${w}%;background:#16A34A;border-radius:4px 3px 3px 4px;opacity:.85"></div></div><span class="chan-amt">¥${fmtMoney(c.amount)}</span></div>`;
+            businessHtml += `<div class="chan-row"><span class="chan-name">${escapeHtml(c.channel_name || c.channel_code || '-')}</span><div class="chan-bar"><div style="position:absolute;left:0;top:0;bottom:0;width:${w}%;background:#1B6F49;border-radius:4px 3px 3px 4px;opacity:.85"></div></div><span class="chan-amt">¥${fmtMoney(c.amount)}</span></div>`;
           });
           businessHtml += `</div>`;
         }
@@ -724,8 +727,8 @@ function buildReportHtml(content, assets = null) {
   if (coverAssets.length) {
     const cells = coverAssets.map(a =>
       `<figure style="margin:0;display:inline-block;vertical-align:top">` +
-      `<img src="${a.dataUrl}" style="max-width:340px;max-height:240px;border:1px solid #E5E7EB;border-radius:8px;display:block"/>` +
-      (a.caption ? `<figcaption style="font-size:12px;color:#6B7280;margin-top:4px;max-width:340px">${escapeHtml(a.caption)}</figcaption>` : '') +
+      `<img src="${a.dataUrl}" style="max-width:340px;max-height:240px;border:1px solid #E1E3E6;border-radius:8px;display:block"/>` +
+      (a.caption ? `<figcaption style="font-size:12px;color:#64696F;margin-top:4px;max-width:340px">${escapeHtml(a.caption)}</figcaption>` : '') +
       `</figure>`
     ).join('');
     coverHtml = `<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:22px">${cells}</div>`;

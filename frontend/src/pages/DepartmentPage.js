@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm, Statistic, Row, Col, Card } from 'antd';
+import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -117,23 +117,22 @@ function DepartmentPage() {
         ]}
       />
 
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={12} sm={8}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <Statistic title="部门总数" value={data.length} prefix={<LedgerIcon name="bank" />} valueStyle={{ color: 'var(--up)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <Statistic title="总用户数" value={totalUsers} suffix="人" valueStyle={{ color: 'var(--ink)' }} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={8}>
-          <Card className="surface-card hover-lift" styles={{ body: { padding: 16 } }}>
-            <Statistic title="平均每部门" value={data.length > 0 ? (totalUsers / data.length).toFixed(1) : 0} suffix="人" valueStyle={{ color: 'var(--graphite)' }} />
-          </Card>
-        </Col>
-      </Row>
+      {/* 统计条走 /today 同款 stat-strip：三张 antd Statistic 白卡是全站唯一
+          还在用默认样式的地方——数字非等宽、第一张还着了达成红（部门数量是
+          中性计数，不是业绩，红=达成的语义不能用在这里）。 */}
+      <div className="stat-strip l1">
+        {[
+          { k: 'dept', label: '部门总数', n: data.length, hint: '个' },
+          { k: 'users', label: '总用户数', n: totalUsers, hint: '人' },
+          { k: 'avg', label: '平均每部门', n: data.length > 0 ? (totalUsers / data.length).toFixed(1) : 0, hint: '人' },
+        ].map((c) => (
+          <div className="stat-cell" key={c.k}>
+            <span className="stat-label">{c.label}</span>
+            <span className="stat-n" style={{ color: 'var(--ink)' }}>{c.n}</span>
+            <span className="stat-hint">{c.hint}</span>
+          </div>
+        ))}
+      </div>
 
       <Table
         dataSource={data}

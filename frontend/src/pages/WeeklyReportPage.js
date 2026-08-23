@@ -1024,7 +1024,7 @@ td.text-cell { white-space: pre-wrap; }
       if (v == null || v === 0) return null;
       const up = v > 0;
       // 红涨绿跌：增长(好)=红，下降=绿
-      return <span style={{ color: up ? 'var(--up)' : 'var(--down)', fontSize: compact ? 11 : 12 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
+      return <span style={{ color: up ? 'var(--up)' : 'var(--down)', fontSize: compact ? 11.5 : 13 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
     };
     // 单部门视图：口径与「部门不展示推算利润」一致，隐藏预估利润卡
     const isDeptView = Array.isArray(dept.departments) && dept.departments.length === 1;
@@ -1042,7 +1042,7 @@ td.text-cell { white-space: pre-wrap; }
       return hit ? hit.gmv_inc : null;
     };
     const monthChip = (inc) => (!inc ? null : (
-      <span style={{ fontSize: compact ? 10 : 11, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{mLabel} {inc >= 0 ? '+' : ''}{inc}万</span>
+      <span style={{ fontSize: compact ? 11.5 : 11.5, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{mLabel} {inc >= 0 ? '+' : ''}{inc}万</span>
     ));
     const cardStyle = { position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' };
     return (
@@ -1104,9 +1104,9 @@ td.text-cell { white-space: pre-wrap; }
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {dept.departments.map((d) => (
             <div key={d.dept_id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
-              <span style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>{d.dept_name}</span>
+              <span style={{ fontSize: compact ? 11.5 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>{d.dept_name}</span>
               {d.gmv && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 0, background: '#fff', border: '1px solid var(--line)', fontSize: compact ? 11 : 12 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                   <span style={{ color: 'var(--dim)' }}>GMV·{qLabel}累计</span>
                   <span style={{ fontWeight: 700, color: rateColor(d.gmv.rate) }}>{d.gmv.rate}%</span>
                   <span style={{ color: 'var(--faint)' }}>· {d.gmv.actual}万</span>
@@ -1115,7 +1115,7 @@ td.text-cell { white-space: pre-wrap; }
                 </span>
               )}
               {(d.others || []).map((o) => (
-                <span key={o.indicator} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: '#fff', border: '1px solid var(--line)', fontSize: compact ? 11 : 12 }}>
+                <span key={o.indicator} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                   <span style={{ color: 'var(--dim)' }}>{o.indicator}</span>
                   <span style={{ fontWeight: 700, color: rateColor(o.rate) }}>{o.rate}%</span>
                   {o.wow_actual_delta != null && o.wow_actual_delta !== 0 && wow(o.wow_actual_delta, o.unit || '')}
@@ -1123,7 +1123,7 @@ td.text-cell { white-space: pre-wrap; }
               ))}
               {/* 跨月周：本部门分组的上月新增，小标识内嵌本行 */}
               {mrk && (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name + ' · ')).map(g => (
-                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 10 : 11, color: 'var(--downSoftText)' }}>
+                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 11.5 : 11.5, color: 'var(--downSoftText)' }}>
                   {String(g.label).split('·').pop().trim()} {mLabel} {g.inc >= 0 ? '+' : ''}{g.inc}万
                 </span>
               ))}
@@ -1204,7 +1204,7 @@ td.text-cell { white-space: pre-wrap; }
               const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || '万元'} · 完成 ${k.actual}${k.unit || '万元'}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: '#fff', border: '1px solid var(--line)', fontSize: compact ? 11 : 12 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                     <span style={{ color: 'var(--dim)' }}>{k.label.replace(' GMV', '')}</span>
                     <span style={{ fontWeight: 700, color }}>{k.completion_rate}%</span>
                   </span>
@@ -1215,7 +1215,7 @@ td.text-cell { white-space: pre-wrap; }
               const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: '#fff', border: '1px solid var(--line)', fontSize: compact ? 11 : 12 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                     <span style={{ color: 'var(--dim)' }}>{k.label}</span>
                     <span style={{ fontWeight: 700, color }}>{k.completion_rate}%</span>
                   </span>
@@ -1235,7 +1235,7 @@ td.text-cell { white-space: pre-wrap; }
               const color = k.completion_rate >= 90 ? 'var(--up)' : k.completion_rate >= 60 ? 'var(--downSoft)' : 'var(--down)';
               return (
                 <Tooltip key={`${k.dept_name}-${k.indicator}`} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}`}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: '#fff', border: '1px solid var(--line)', fontSize: compact ? 11 : 12 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                     <span style={{ color: 'var(--dim)' }}>{k.dept_name}·{k.indicator}</span>
                     <span style={{ fontWeight: 700, color }}>{k.completion_rate}%</span>
                   </span>
@@ -1264,7 +1264,7 @@ td.text-cell { white-space: pre-wrap; }
     const asoSame = mA && qA && qA.current?.optimized_keywords === mA.current?.optimized_keywords && qA.current?.t3_keywords === mA.current?.t3_keywords && qA.current?.total_cost === mA.current?.total_cost;
     const cpsSame = mC && qC && qC.current?.actual_amount === mC.current?.actual_amount && qC.current?.actual_count === mC.current?.actual_count;
     const recapLine = (label, text) => (
-      <div key={label} style={{ marginTop: 6, fontSize: compact ? 11 : 12, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '3px 8px', display: 'inline-block' }}>
+      <div key={label} style={{ marginTop: 6, fontSize: compact ? 11.5 : 13, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '3px 8px', display: 'inline-block' }}>
         <b>{label}</b>　{text}
       </div>
     );
@@ -1378,7 +1378,7 @@ td.text-cell { white-space: pre-wrap; }
 
     return (
       <div ref={!compact && !editing ? reportRef : undefined} className="weekly-report">
-        <h1 style={{ fontSize: compact ? 18 : 22, borderBottom: `2px solid var(--up)`, paddingBottom: 8, color: 'var(--ink)' }}>增长组业务周报</h1>
+        <h1 style={{ fontSize: compact ? 17 : 22, borderBottom: `2px solid var(--up)`, paddingBottom: 8, color: 'var(--ink)' }}>增长组业务周报</h1>
         <div style={{ fontSize, color: 'var(--dim)', marginBottom: 20 }}>
           {data.week_start} 至 {data.week_end}
           {editing && <Tag style={{ marginLeft: 8 }}>编辑中</Tag>}
@@ -1392,13 +1392,13 @@ td.text-cell { white-space: pre-wrap; }
           borderRadius: 'var(--radius-card)',
           padding: compact ? '14px 16px' : '20px 24px',
           marginBottom: 20,
-          fontSize: compact ? 12 : 16,
+          fontSize: compact ? 13 : 17,
           color: 'var(--ink)',
           lineHeight: 1.8,
           boxShadow: 'none',
         }}>
           <div style={{ fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: compact ? 13 : 14, color: 'var(--text-2)', letterSpacing: 0.5 }}>本周核心结论 · KEY TAKEAWAYS</span>
+            <span style={{ fontSize: compact ? 13 : 14.5, color: 'var(--text-2)', letterSpacing: 0.5 }}>本周核心结论 · KEY TAKEAWAYS</span>
             {editing ? <Tag style={{ margin: 0 }}>编辑中</Tag> : <Tag style={{ margin: 0 }}>自动生成</Tag>}
           </div>
           {editing && !compact ? (
@@ -1424,7 +1424,7 @@ td.text-cell { white-space: pre-wrap; }
                 <LedgerIcon name="achievement" style={{ fontSize: 17, color: 'var(--graphite)' }} />
                 <span className="metric-label">关键成果</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 28 }}>{achievementCount}</div>
+              <div className="metric-value" style={{ fontSize: compact ? 22 : 30 }}>{achievementCount}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>本周新增</div>
             </Card>
           </Col>
@@ -1434,7 +1434,7 @@ td.text-cell { white-space: pre-wrap; }
                 <LedgerIcon name="warn" style={{ fontSize: 17, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
                 <span className="metric-label">风险事项</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 28, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }}>{riskCount}</div>
+              <div className="metric-value" style={{ fontSize: compact ? 22 : 30, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }}>{riskCount}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>{riskCount > 0 ? '需要关注' : '一切正常'}</div>
             </Card>
           </Col>
@@ -1444,7 +1444,7 @@ td.text-cell { white-space: pre-wrap; }
                 <LedgerIcon name="schedule" style={{ fontSize: 17, color: 'var(--downSoftText)' }} />
                 <span className="metric-label">下周重点</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 28 }}>{nextWeekCount}</div>
+              <div className="metric-value" style={{ fontSize: compact ? 22 : 30 }}>{nextWeekCount}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>已填写重点工作</div>
             </Card>
           </Col>
@@ -1476,7 +1476,7 @@ td.text-cell { white-space: pre-wrap; }
                     borderRadius: 0,
                     background: isRisk ? 'var(--upWash)' : 'rgba(0,0,0,0.02)',
                     borderLeft: `3px solid ${isRisk ? 'var(--up)' : 'var(--line)'}`,
-                    fontSize: compact ? 11 : 12,
+                    fontSize: compact ? 11.5 : 13,
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1500,7 +1500,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 重点工作进展（同组合并） */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14 : 16 }}>一、重点工作进展（更新 {project_progress.filter(p => !p._hidden).length} 项{editing && project_progress.some(p => p._hidden) ? `，已隐藏 ${project_progress.filter(p => p._hidden).length} 项` : ''}）</div>
+          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>一、重点工作进展（更新 {project_progress.filter(p => !p._hidden).length} 项{editing && project_progress.some(p => p._hidden) ? `，已隐藏 ${project_progress.filter(p => p._hidden).length} 项` : ''}）</div>
           {project_progress.length > 0 ? (
             renderMergedTable(project_progress, { textTitle: '本周进展', textField: 'weekly_progress' }, ['project_progress'])
           ) : (
@@ -1514,7 +1514,7 @@ td.text-cell { white-space: pre-wrap; }
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {project_progress.map((p, idx) => p._hidden ? (
-                  <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: '#FFF', border: '1px solid var(--line)' }}
+                  <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: 'var(--panel)', border: '1px solid var(--line)' }}
                     onClick={() => updateEditField(['project_progress', idx, '_hidden'], false)}>
                     <LedgerIcon name="eye" style={{ marginRight: 4, color: 'var(--graphite)' }} />
                     {p.dept_name} · {p.name}
@@ -1527,10 +1527,10 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 风险与预警 */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14 : 16 }}>二、风险与预警</div>
+          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>二、风险与预警</div>
           {riskProjects.length > 0 && (
             <>
-              <h4 style={{ color: 'var(--up)', fontSize: compact ? 13 : 14 }}>风险项目（{riskProjects.length} 项）</h4>
+              <h4 style={{ color: 'var(--up)', fontSize: compact ? 13 : 14.5 }}>风险项目（{riskProjects.length} 项）</h4>
               {isMobile ? (
                 <div className="weekly-mobile-card-list">
                   {riskProjects.map((p, idx) => (
@@ -1589,7 +1589,7 @@ td.text-cell { white-space: pre-wrap; }
           )}
           {severeWarnings.length > 0 && (
             <>
-              <h4 style={{ color: 'var(--downSoftText)', marginTop: 16, fontSize: compact ? 13 : 14 }}>严重预警指标（{severeWarnings.length} 项）</h4>
+              <h4 style={{ color: 'var(--downSoftText)', marginTop: 16, fontSize: compact ? 13 : 14.5 }}>严重预警指标（{severeWarnings.length} 项）</h4>
               {isMobile ? (
                 <div className="weekly-mobile-card-list">
                   {severeWarnings.map((w, idx) => (
@@ -1631,7 +1631,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 下周重点工作（同组合并） */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14 : 16 }}>三、下周重点工作{editing && keyWorkItems.some(p => p._hidden) ? `（已隐藏 ${keyWorkItems.filter(p => p._hidden).length} 项）` : ''}</div>
+          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>三、下周重点工作{editing && keyWorkItems.some(p => p._hidden) ? `（已隐藏 ${keyWorkItems.filter(p => p._hidden).length} 项）` : ''}</div>
           {keyWorkItems.length > 0 ? (
             renderMergedTable(keyWorkItems, { textTitle: '下周重点工作', textField: 'next_week_focus' }, ['next_week_key_work'])
           ) : (
@@ -1645,7 +1645,7 @@ td.text-cell { white-space: pre-wrap; }
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {keyWorkItems.map((p, idx) => p._hidden ? (
-                  <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: '#FFF', border: '1px solid var(--line)' }}
+                  <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: 'var(--panel)', border: '1px solid var(--line)' }}
                     onClick={() => updateEditField(['next_week_key_work', idx, '_hidden'], false)}>
                     <LedgerIcon name="eye" style={{ marginRight: 4, color: 'var(--graphite)' }} />
                     {p.dept_name} · {p.name}
@@ -1658,7 +1658,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 新增成果 */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14 : 16 }}>四、新增成果（{achievementCount} 项）</div>
+          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>四、新增成果（{achievementCount} 项）</div>
           {new_achievements.length > 0 ? (
             isMobile ? (
               <div className="weekly-mobile-card-list">

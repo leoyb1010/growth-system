@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Space, Typography } from 'antd';
+import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Space, Typography, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
@@ -123,13 +123,17 @@ function ArchivePage() {
 
   return (
     <div className="app-page">
-      <PageHeader help="archive" title="归档管理" subtitle="季度结束后锁定数据为只读，防止事后改数" />
-      <Card style={{ marginTop: 16 }}>
-        <Space style={{ marginBottom: 16 }}>
+      {/* 主操作进页头右侧：全站规范（新增部门/新增用户都在页头），
+          原来塞在卡片内左上角，是唯一一个不合位的主按钮。 */}
+      <PageHeader
+        help="archive" title="归档管理" subtitle="季度结束后锁定数据为只读，防止事后改数"
+        extra={
           <Button type="primary" icon={<LedgerIcon name="lock" />} onClick={() => setModalVisible(true)}>
             新建归档
           </Button>
-        </Space>
+        }
+      />
+      <Card style={{ marginTop: 16 }}>
         <Table
           rowKey="id"
           columns={columns}
@@ -138,6 +142,10 @@ function ArchivePage() {
           pagination={{ pageSize: 10 }}
           size="small"
           scroll={{ x: 'max-content' }}
+          locale={{ emptyText: (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="还没有任何归档。季度结束后在这里锁定该季数据：归档后重点工作、指标、月度重点、季度成果都变为只读，防止事后改数。" />
+          ) }}
         />
       </Card>
 

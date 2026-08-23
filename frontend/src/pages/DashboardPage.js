@@ -395,7 +395,8 @@ function DashboardPage() {
     },
     series: [{
       name: '状态', type: 'pie', radius: ['42%', '72%'], avoidLabelOverlap: false,
-      itemStyle: { borderRadius: 0, borderColor: '#fff', borderWidth: 2 },
+      // 分隔描边用面板色：写死 #fff 在深色主题下是每片扇区一圈白边
+      itemStyle: { borderRadius: 0, borderColor: 'var(--panel)', borderWidth: 2 },
       label: { show: true, formatter: '{b}\n{c}个', fontSize: 13, color: 'var(--ink)' },
       emphasis: {
         itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0, 0, 0, 0.1)' },
