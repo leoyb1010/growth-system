@@ -16,6 +16,47 @@ function getCell(raw, keys) {
   return '';
 }
 
+const DAILY_METRIC_VALUE_KEYS = [
+  'search_index', '搜索指数', '热度',
+  'popularity', '流行度',
+  'initial_rank', '初始排名',
+  'yesterday_rank', '昨日排名',
+  'current_rank', '今日排名', '当前排名',
+  'best_rank', '优化后最高', '最高排名',
+  'yesterday_volume', '昨日量级',
+  'today_volume', '今日量级', '量级', '实际完成量级',
+  'cost_amount', '消耗金额', '消耗',
+  'category_rank', '分类榜排名',
+];
+
+const STRUCTURE_MARKER_RE = /^(?:总计|合计|汇总|小计|subtotal|total)$/i;
+const HEADER_MARKER_RE = /^(?:日期|统计日期|stat_date|产品|产品名称|product_name|关键词|关键字|keyword|今日排名|当前排名|实际完成量级|消耗金额)$/i;
+
+/**
+ * 标准日报经常按产品分段，每段之间会夹重复表头、汇总行或只保留日期/产品的空分隔行。
+ * 这些行没有可写入的关键词指标，应该安全跳过；但只要带任何排名/量级/金额，缺关键词仍是
+ * 真数据错误，必须阻断原子提交，不能为了“能导入”而静默吞掉业务数值。
+ */
+function classifyDailyMetricRow(raw) {
+  const values = Object.values(raw || {})
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean);
+  const keywordText = String(getCell(raw, ['keyword', '关键词']) || '').trim();
+  const headerMarkers = values.filter((value) => HEADER_MARKER_RE.test(value)).length;
+  if (headerMarkers >= 2) return { ignored: true, reason: '重复表头' };
+  if (values.some((value) => STRUCTURE_MARKER_RE.test(value))
+    && (!keywordText || STRUCTURE_MARKER_RE.test(keywordText))) {
+    return { ignored: true, reason: '汇总行' };
+  }
+
+  const hasMetricPayload = DAILY_METRIC_VALUE_KEYS.some((key) => {
+    const value = raw?.[key];
+    return value !== undefined && value !== null && String(value).trim() !== '';
+  });
+  if (!keywordText && !hasMetricPayload) return { ignored: true, reason: '空分隔行' };
+  return { ignored: false, reason: null };
+}
+
 function formatDate(v) {
   return parseBusinessDate(v, todayString());
 }
@@ -84,7 +125,10 @@ async function previewDailyMetrics(filePath, opts = {}) {
   const wb = await readWorkbook(filePath);
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const rows = sheetToJson(sheet, { defval: '' });
-  if (!rows.length) return { total: 0, create: 0, update: 0, skip: 0, errors: ['空文件'], sample: [] };
+  if (!rows.length) return {
+    total: 0, create: 0, update: 0, skip: 0,
+    ignored_count: 0, ignored_rows: [], errors: ['空文件'], sample: [], can_commit: false,
+  };
 
   const [products, keywords] = await Promise.all([
     AsoProduct.findAll({ raw: true }),
@@ -99,24 +143,31 @@ async function previewDailyMetrics(filePath, opts = {}) {
 
   const parsed = [];
   const errors = [];
+  const ignoredRows = [];
   const newProducts = new Set();
   const newKeywords = new Set();
   for (let index = 0; index < rows.length; index++) {
     const raw = rows[index];
+    const rowNumber = raw.__rowNum__ || index + 2;
+    const structure = classifyDailyMetricRow(raw);
+    if (structure.ignored) {
+      ignoredRows.push({ row: rowNumber, reason: structure.reason });
+      continue;
+    }
     const productName = String(getCell(raw, ['product_name', '产品', '产品名称', 'App', '应用']) || '').trim();
     const productCode = String(getCell(raw, ['product_code', '产品编码', 'code']) || '').trim();
     const product = byProductName.get(norm(normalizeAsoProductName(productName))) || byProductCode.get(norm(productCode)) || defaultProduct;
     const keywordText = String(getCell(raw, ['keyword', '关键词']) || '').trim();
     const statDate = formatDate(getCell(raw, ['stat_date', '日期']) || opts.stat_date);
-    if (!product && !productName) { errors.push(`第 ${index + 2} 行：无法识别产品`); continue; }
-    if (!keywordText) { errors.push(`第 ${index + 2} 行：缺少关键词`); continue; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) { errors.push(`第 ${index + 2} 行：日期无效`); continue; }
+    if (!product && !productName) { errors.push(`第 ${rowNumber} 行：无法识别产品`); continue; }
+    if (!keywordText) { errors.push(`第 ${rowNumber} 行：缺少关键词`); continue; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) { errors.push(`第 ${rowNumber} 行：日期无效`); continue; }
 
     const plannedProduct = product || { id: null, name: normalizeAsoProductName(productName), code: productCode || stableAsoCode(productName) };
     if (!product) newProducts.add(plannedProduct.name);
     const keyword = product ? byKeyword.get(`${product.id}|${keywordText}`) : null;
     if (!keyword) newKeywords.add(`${plannedProduct.name}|${keywordText}`);
-    parsed.push({ index, statDate, product: plannedProduct, keywordText, keyword });
+    parsed.push({ index, rowNumber, statDate, product: plannedProduct, keywordText, keyword });
   }
 
   const existingMetrics = await AsoDailyKeywordMetric.findAll({
@@ -132,7 +183,7 @@ async function previewDailyMetrics(filePath, opts = {}) {
   const withAction = parsed.map((item) => {
     const key = `${item.statDate}|${item.product.id}|${item.keyword?.id}`;
     const action = item.product.id && item.keyword?.id && existingKeys.has(key) ? '更新' : '新增';
-    return { row: item.index + 2, date: item.statDate, product: item.product.name, keyword: item.keywordText, action };
+    return { row: item.rowNumber, date: item.statDate, product: item.product.name, keyword: item.keywordText, action };
   });
   const sample = withAction.slice(0, 50);
   const update = withAction.filter((item) => item.action === '更新').length;
@@ -143,6 +194,8 @@ async function previewDailyMetrics(filePath, opts = {}) {
     skip: rows.length - parsed.length,
     new_products: [...newProducts],
     new_keywords: newKeywords.size,
+    ignored_count: ignoredRows.length,
+    ignored_rows: ignoredRows.slice(0, 50),
     errors: errors.slice(0, 20),
     sample,
     can_commit: errors.length === 0 && parsed.length > 0,
@@ -157,11 +210,17 @@ async function importDailyMetrics(filePath, opts = {}) {
 
   const transaction = await sequelize.transaction();
   try {
-  let success = 0, skip = 0;
+  let success = 0, skip = 0, ignored = 0;
   const errors = [];
 
   for (const raw of rows) {
     try {
+      const structure = classifyDailyMetricRow(raw);
+      if (structure.ignored) {
+        ignored++;
+        skip++;
+        continue;
+      }
       // 每行独立解析产品，避免多产品导入错归属
       const rowProductName = getCell(raw, ['product_name', '产品', '产品名称', 'App', '应用']);
       const rowProductCode = getCell(raw, ['product_code', '产品编码', 'code']);
@@ -305,7 +364,10 @@ async function importDailyMetrics(filePath, opts = {}) {
   }, { transaction });
 
   await transaction.commit();
-  return { success, skip, error: errors.length ? 1 : 0, total: rows.length, errors: errors.slice(0, 20) };
+  return {
+    success, skip, ignored_count: ignored,
+    error: errors.length ? 1 : 0, total: rows.length, errors: errors.slice(0, 20),
+  };
   } catch (error) {
     if (!transaction.finished) await transaction.rollback();
     throw error;

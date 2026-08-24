@@ -47,6 +47,51 @@ test('ASO 导入预检不得写数据库，确认后才单事务提交', async (
   assert.equal(await AsoDailyKeywordMetric.count(), 1);
 });
 
+test('ASO 分段模板的重复表头与无数据分隔行应安全跳过，不得锁死整批提交', async () => {
+  const file = csv('sectioned.csv', [
+    '2026-08-25,词典,结构行测试,8,60,5',
+    '2026-08-25,词典,,,,',
+    '日期,产品,关键词,今日排名,实际完成量级,消耗金额',
+  ]);
+
+  const preview = await service.previewDailyMetrics(file, { default_product_id: product.id });
+  assert.equal(preview.can_commit, true, '结构行不能把「确认并原子提交」锁灰');
+  assert.equal(preview.create, 1);
+  assert.equal(preview.skip, 2);
+  assert.equal(preview.ignored_count, 2);
+  assert.deepEqual(preview.errors, []);
+
+  const result = await service.importDailyMetrics(file, {
+    default_product_id: product.id,
+    uploader_id: 1,
+    uploader_name: 'tester',
+  });
+  assert.equal(result.success, 1);
+  assert.equal(result.skip, 2);
+  assert.deepEqual(result.errors, []);
+  assert.equal(await AsoDailyKeywordMetric.count({ where: { stat_date: '2026-08-25' } }), 1);
+});
+
+test('ASO 真实数据行缺关键词仍必须阻断', async () => {
+  const file = csv('missing-keyword.csv', ['2026-08-26,词典,,8,60,5']);
+  const preview = await service.previewDailyMetrics(file, { default_product_id: product.id });
+  assert.equal(preview.can_commit, false);
+  assert.equal(preview.ignored_count, 0);
+  assert.match(preview.errors[0], /缺少关键词/);
+});
+
+test('ASO 带合计数值的汇总行可跳过，普通关键词不得被误吞', async () => {
+  const file = csv('summary.csv', [
+    '2026-08-27,词典,普通关键词,8,60,5',
+    '2026-08-27,词典,总计,8,60,5',
+  ]);
+  const preview = await service.previewDailyMetrics(file, { default_product_id: product.id });
+  assert.equal(preview.can_commit, true);
+  assert.equal(preview.create, 1);
+  assert.equal(preview.ignored_count, 1);
+  assert.deepEqual(preview.errors, []);
+});
+
 test('ASO 导入任一行失败时整批回滚', async () => {
   const beforeMetrics = await AsoDailyKeywordMetric.count();
   const beforeKeywords = await AsoKeyword.count();

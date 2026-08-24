@@ -26,6 +26,16 @@ function AsoDailyImportTab() {
   const [products, setProducts] = useState([]);
   const [selProductId, setSelProductId] = useState(null);
 
+  const ignoredRows = preview?.ignored_rows || [];
+  const blockingErrors = preview?.errors || [];
+  const canCommit = preview?.can_commit === true;
+  const actionableRows = (preview?.create || 0) + (preview?.update || 0);
+  const commitBlockReason = blockingErrors.length > 0
+    ? `提交已锁定：请先修复下方 ${blockingErrors.length} 行真实数据错误，再重新预检。`
+    : actionableRows <= 0
+      ? '提交已锁定：本次预检没有可新增或更新的数据行。'
+      : '提交已锁定：预检未返回可提交状态，请重新选择文件预检。';
+
   useEffect(() => {
     const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); })
       .catch((error) => notifyFetchError(error, '加载产品失败'));
@@ -126,16 +136,33 @@ function AsoDailyImportTab() {
         onOk={commitImport}
         okText="确认并原子提交"
         cancelText="取消，不写入"
-        okButtonProps={{ disabled: !preview?.can_commit, loading: committing }}
+        okButtonProps={{
+          disabled: !canCommit,
+          loading: committing,
+          title: !canCommit ? commitBlockReason : undefined,
+          'aria-describedby': 'aso-import-commit-status',
+        }}
         width={820}
       >
         <Paragraph>
-          共 {preview?.total || 0} 行：预计新增 <strong>{preview?.create || 0}</strong>、更新 <strong>{preview?.update || 0}</strong>、跳过 <strong>{preview?.skip || 0}</strong>；
+          共 {preview?.total || 0} 行：可提交 <strong>{actionableRows}</strong>（预计新增 <strong>{preview?.create || 0}</strong>、更新 <strong>{preview?.update || 0}</strong>）；
+          安全忽略 <strong>{preview?.ignored_count || 0}</strong>；需修复 <strong>{blockingErrors.length}</strong>。<br />
           新产品 {preview?.new_products?.length || 0} 个，新关键词 {preview?.new_keywords || 0} 个。
         </Paragraph>
-        {preview?.errors?.length > 0 && (
+        <Paragraph
+          id="aso-import-commit-status"
+          role={canCommit ? 'status' : 'alert'}
+          style={{ color: canCommit ? 'var(--dim)' : 'var(--downSoftText)' }}
+        >
+          {canCommit
+            ? (ignoredRows.length > 0
+              ? `预检通过。已识别并安全忽略 ${ignoredRows.length} 行结构行：${ignoredRows.slice(0, 8).map(item => `第 ${item.row} 行（${item.reason}）`).join('、')}${ignoredRows.length > 8 ? '……' : ''}`
+              : '预检通过，可以原子提交。')
+            : commitBlockReason}
+        </Paragraph>
+        {blockingErrors.length > 0 && (
           <pre role="alert" style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--downWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
-            {preview.errors.join('\n')}
+            {blockingErrors.join('\n')}
           </pre>
         )}
         {compactPreview ? (

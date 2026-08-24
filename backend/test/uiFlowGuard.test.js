@@ -31,8 +31,13 @@ test('ASO 日报导入必须先预检、确认后单事务提交', () => {
   assert.match(front, /previewDailyMetricsImport/);
   assert.match(front, /确认并原子提交/);
   assert.match(front, /取消，不写入/);
+  assert.match(front, /安全忽略/);
+  assert.match(front, /提交已锁定/);
+  assert.match(front, /aria-describedby': 'aso-import-commit-status'/);
   assert.match(routes, /daily-metrics\/preview/);
+  assert.match(service, /function classifyDailyMetricRow/);
   const importer = service.slice(service.indexOf('async function importDailyMetrics'), service.indexOf('async function importKeywords'));
+  assert.match(importer, /classifyDailyMetricRow/);
   assert.match(importer, /sequelize\.transaction/);
   assert.match(importer, /await transaction\.commit/);
   assert.match(importer, /await transaction\.rollback/);
