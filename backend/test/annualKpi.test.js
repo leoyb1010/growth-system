@@ -39,3 +39,24 @@ test('年度指标前后端必须走单次 bulk endpoint + 服务端事务', () 
   assert.match(handler, /await t\.commit\(\)/);
   assert.match(handler, /if \(!t\.finished\) await t\.rollback\(\)/);
 });
+
+test('指标页四季度卡必须走后端部门 GMV 汇总，禁止前端把全部 KPI 行相加', () => {
+  const root = path.resolve(__dirname, '../..');
+  const front = fs.readFileSync(path.join(root, 'frontend/src/pages/KpiPage.js'), 'utf8');
+  const back = fs.readFileSync(path.join(root, 'backend/src/controllers/kpiController.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(root, 'backend/src/routes/index.js'), 'utf8');
+  const effect = front.slice(front.indexOf('// 四季度部门 GMV'), front.indexOf('// 按部门和指标分组'));
+
+  assert.match(front, /api\.get\('\/kpis\/quarter-gmv-summary'/);
+  assert.doesNotMatch(effect, /rows\.reduce/);
+  assert.match(routes, /get\('\/kpis\/quarter-gmv-summary'/);
+  assert.match(back, /summarizeQuarterGmvRows\(rows/);
+});
+
+test('指标与帮助文案不得残留「拓展组 + 运营组」旧口径', () => {
+  const root = path.resolve(__dirname, '../..');
+  for (const file of ['frontend/src/components/ui/pageHelp.js', 'frontend/src/pages/DataEntryPage.js']) {
+    const src = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(src, /拓展组(?:\s*GMV)?\s*\+\s*运营组/);
+  }
+});

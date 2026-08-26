@@ -14,7 +14,7 @@ const assert = require('node:assert');
 
 const {
   GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS,
-  isDerivedGmvRow, sumExtraGmvIndicators, isDeptInGmvTotal,
+  isDerivedGmvRow, sumExtraGmvIndicators, isDeptInGmvTotal, summarizeQuarterGmvRows,
 } = require('../src/utils/gmvComposition');
 
 test('派生逻辑已整体退役:无受管部门,所有 GMV 行可手工编辑', () => {
@@ -56,4 +56,30 @@ test('2026 Q3 部门 GMV 锁定为拓展组+私域组:目标 2216,实际 1583', 
   assert.strictEqual(Number(target.toFixed(2)), 2216, '目标 = 1976 + 240');
   assert.strictEqual(Number(actual.toFixed(2)), 1583, '实际 = 975 + 608');
   assert.strictEqual(Number(((actual / target) * 100).toFixed(2)), 71.44, '完成率 = 71.44%');
+});
+
+test('指标与目标季度卡必须复用部门 GMV 口径，干扰指标与第三部门不得混入', () => {
+  const rows = [
+    { quarter: 'Q3', dept_id: 1, indicator_name: 'GMV', target: 1976, actual: 975 },
+    { quarter: 'Q3', dept_id: 2, indicator_name: 'GMV', target: 240, actual: 608 },
+    { quarter: 'Q3', dept_id: 3, indicator_name: 'GMV', target: 99, actual: 88 },
+    { quarter: 'Q3', dept_id: 2, indicator_name: 'CPS GMV', target: 1666, actual: 903 },
+    { quarter: 'Q3', dept_id: 2, indicator_name: '学习会员GMV', target: 800, actual: 602 },
+    { quarter: 'Q3', dept_id: 9, indicator_name: '净利润', target: 369, actual: 300 },
+    { quarter: 'Q4', dept_id: 1, indicator_name: 'GMV', target: 1800, actual: 0 },
+  ];
+
+  assert.deepStrictEqual(summarizeQuarterGmvRows(rows), [
+    { quarter: 'Q1', target: 0, actual: 0 },
+    { quarter: 'Q2', target: 0, actual: 0 },
+    { quarter: 'Q3', target: 2216, actual: 1583 },
+    { quarter: 'Q4', target: 1800, actual: 0 },
+  ]);
+
+  assert.deepStrictEqual(summarizeQuarterGmvRows(rows.filter((row) => row.dept_id === 3), { companyView: false }), [
+    { quarter: 'Q1', target: 0, actual: 0 },
+    { quarter: 'Q2', target: 0, actual: 0 },
+    { quarter: 'Q3', target: 99, actual: 88 },
+    { quarter: 'Q4', target: 0, actual: 0 },
+  ]);
 });

@@ -7,6 +7,7 @@ import PanelModal from '../components/ui/PanelModal';
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
+import SectionHeader from '../components/ui/SectionHeader';
 import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';
 import QuarterCards from '../components/ui/QuarterCards';
@@ -189,8 +190,8 @@ function KpiPage() {
     _raw: item,
   })), [data, wowMap]);
 
-  // 合计行只加万元行：万元 + 万单 + % 混加出来的数没有意义。
-  // 注意这与首页「部门 GMV 总计」也不是同一口径（后者只算指定部门 + 指定拆分行）。
+  // 明细表底部仅用于说明「当前列表全部金额指标」的规模，不冒充部门 GMV。
+  // 顶部四季度部门 GMV 由后端统一口径接口提供，不能复用这里的金额合计。
   const kpiSummary = useMemo(() => {
     const money = kpiRows.filter((r) => /万元|万/.test(r.unit) && !/单|笔|%/.test(r.unit));
     if (!money.length) return null;
@@ -202,28 +203,28 @@ function KpiPage() {
     };
   }, [kpiRows]);
 
-  // 四季度卡：同年四个季度的目标/实际，当前季带时间进度刻度
+  // 四季度部门 GMV：后端复用 gmvComposition，前端不再把全部 KPI 行混加。
   const [quarterCards, setQuarterCards] = useState([]);
   useEffect(() => {
     let alive = true;
     const now2 = new Date();
     const curQ = `Q${Math.ceil((now2.getMonth() + 1) / 3)}`;
-    Promise.all(['Q1', 'Q2', 'Q3', 'Q4'].map((q) =>
-      api.get('/kpis', { params: { quarter: q, year: filters.year } })
-        .then((res) => ({ q, rows: res.code === 0 ? (res.data || []) : [] }))
-        .catch(() => ({ q, rows: [] }))))
-      .then((all) => {
-        if (!alive) return;
-        setQuarterCards(all.map(({ q, rows }) => ({
-          quarter: q,
-          target: rows.reduce((x, r) => x + (Number(r.target) || 0), 0),
-          actual: rows.reduce((x, r) => x + (Number(r.actual) || 0), 0),
-          is_current: q === curQ && filters.year === now2.getFullYear(),
-          time_progress: q === curQ ? quarterTimeProgress : null,
+    api.get('/kpis/quarter-gmv-summary', { params: { year: filters.year } })
+      .then((res) => {
+        if (!alive || res.code !== 0) return;
+        setQuarterCards((res.data || []).map((item) => ({
+          ...item,
+          is_current: item.quarter === curQ && filters.year === now2.getFullYear(),
+          time_progress: item.quarter === curQ ? periodProgress(filters.year, item.quarter, now2) : null,
         })));
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setQuarterCards([]);
+        notifyFetchError(error, '获取季度部门 GMV 失败');
       });
     return () => { alive = false; };
-  }, [filters.year, quarterTimeProgress]);
+  }, [filters.year]);
 
   // 按部门和指标分组
   const grouped = {};
@@ -358,7 +359,7 @@ function KpiPage() {
         </div>
       </div>
 
-      {/* 四季度卡（方案 §4.5 顶部） */}
+      <SectionHeader title="部门 GMV · 各季度目标与完成值" subtitle="与经营主控台、预测和周报使用同一汇总口径" />
       <QuarterCards items={quarterCards} unit="万元" />
 
       {/* 指标明细表：单位提到列名，完成率条带时间进度刻度 */}

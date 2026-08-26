@@ -48,6 +48,25 @@ function sumExtraGmvIndicators(rows) {
   return { target: round2(target), actual: round2(actual) };
 }
 
+/**
+ * 四季度「部门 GMV」专用汇总。
+ * 公司视角只认显式白名单部门的 exact GMV 行，并叠加配置中的额外指标；部门视角则只认
+ * 当前数据范围内的 exact GMV 行。前端不得再把所有 KPI 行相加后冒充部门 GMV。
+ */
+function summarizeQuarterGmvRows(rows, { companyView = true } = {}) {
+  return ['Q1', 'Q2', 'Q3', 'Q4'].map((quarter) => {
+    const quarterRows = (rows || []).filter((row) => row.quarter === quarter);
+    const gmvRows = quarterRows.filter((row) => row.indicator_name === 'GMV'
+      && (!companyView || isDeptInGmvTotal(row.dept_id)));
+    const extra = companyView ? sumExtraGmvIndicators(quarterRows) : { target: 0, actual: 0 };
+    return {
+      quarter,
+      target: round2(gmvRows.reduce((sum, row) => sum + (Number(row.target) || 0), 0) + extra.target),
+      actual: round2(gmvRows.reduce((sum, row) => sum + (Number(row.actual) || 0), 0) + extra.actual),
+    };
+  });
+}
+
 // 参与派生的部门集合（其 GMV 汇总行为系统计算，前端应置为只读）。
 const COMPOSED_DEPT_IDS = Object.keys(GMV_COMPOSITION).map(Number);
 
@@ -103,5 +122,6 @@ function isDerivedGmvRow(deptId, indicatorName) {
 
 module.exports = {
   GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS,
-  recomputeDeptGmvRollup, isDerivedGmvRow, sumExtraGmvIndicators, isDeptInGmvTotal, round2,
+  recomputeDeptGmvRollup, isDerivedGmvRow, sumExtraGmvIndicators, summarizeQuarterGmvRows,
+  isDeptInGmvTotal, round2,
 };

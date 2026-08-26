@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
 const { getQuarterTimeProgress, getYearTimeProgress, getProgressLabel, getProgressColorKey } = require('../utils/timeProgress');
-const { recomputeDeptGmvRollup, isDerivedGmvRow } = require('../utils/gmvComposition');
+const { recomputeDeptGmvRollup, isDerivedGmvRow, summarizeQuarterGmvRows } = require('../utils/gmvComposition');
 const { getKpiWeeklyDeltas } = require('../services/kpiHistoryService');
 const moment = require('moment');
 
@@ -59,6 +59,32 @@ async function getKpis(req, res) {
   } catch (err) {
     console.error('获取 KPI 失败:', err);
     error(res, '获取 KPI 失败', 1, 500);
+  }
+}
+
+/**
+ * 指标页四季度「部门 GMV」汇总。
+ * GET /api/kpis/quarter-gmv-summary?year=2026
+ *
+ * 只返回聚合值，避免前端拿全部 KPI 行自行拼口径；数据范围仍由 applyDataScope('kpi') 注入。
+ */
+async function getQuarterGmvSummary(req, res) {
+  try {
+    const year = Number(req.query.year || new Date().getFullYear());
+    const boundErr = checkNumericBounds({ year });
+    if (boundErr) return error(res, boundErr, 400, 400);
+
+    const where = { year };
+    if (req.deptFilter) where.dept_id = req.deptFilter;
+    const rows = await Kpi.findAll({
+      where,
+      attributes: ['quarter', 'dept_id', 'indicator_name', 'target', 'actual'],
+      raw: true,
+    });
+    return success(res, summarizeQuarterGmvRows(rows, { companyView: !req.deptFilter }));
+  } catch (err) {
+    console.error('获取季度部门 GMV 汇总失败:', err);
+    return error(res, '获取季度部门 GMV 汇总失败', 1, 500);
   }
 }
 
@@ -365,5 +391,5 @@ async function getWeeklyDelta(req, res) {
 }
 
 module.exports = {
-  getWeeklyDelta, getKpis, createKpi, createAnnualKpis, updateKpi, deleteKpi, getDashboardKpis,
+  getWeeklyDelta, getKpis, getQuarterGmvSummary, createKpi, createAnnualKpis, updateKpi, deleteKpi, getDashboardKpis,
   _internal: { checkNumericBounds, normalizeAnnualRows } };
