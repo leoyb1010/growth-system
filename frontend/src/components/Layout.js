@@ -40,6 +40,19 @@ const SunGlyph = () => (
     ))}
   </svg>
 );
+/** 自动档字形：半日半月（左半太阳描边、右半实心弦月），表示跟随系统 */
+const AutoGlyph = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+    <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    <path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor" />
+  </svg>
+);
+// 三档循环的文案与字形：图标显示「当前档」，提示写「点击切到哪」
+const THEME_PREF_META = {
+  light: { label: '浅色', next: '深色', Glyph: SunGlyph },
+  dark: { label: '深色', next: '自动（跟随系统）', Glyph: MoonGlyph },
+  auto: { label: '自动（跟随系统）', next: '浅色', Glyph: AutoGlyph },
+};
 
 function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -304,7 +317,8 @@ function AppLayout() {
   // 头像下拉菜单
 
   // ========== 骨架状态：主题 / 数据条 / 导航角标 ==========
-  const { mode, toggle } = useTheme();
+  const { pref, cycle } = useTheme();
+  const themeMeta = THEME_PREF_META[pref] || THEME_PREF_META.light;
 
   const userMenuItems = [
     { key: 'profile', label: user?.name || '用户', icon: <LedgerIcon name="user" />, disabled: true },
@@ -312,7 +326,7 @@ function AppLayout() {
     // 手机顶栏放不下「录入」与主题切换，收进这里；桌面它们在顶栏，这里就不重复
     ...(isMobile && can(role, 'project.create')
       ? [{ key: 'entry-mobile', label: '数据录入', icon: <LedgerIcon name="form" /> }] : []),
-    ...(isMobile ? [{ key: 'toggle-theme', label: mode === 'dark' ? '切换到浅色' : '切换到深色', icon: <LedgerIcon name="settings" /> }] : []),
+    ...(isMobile ? [{ key: 'toggle-theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, icon: <LedgerIcon name="settings" /> }] : []),
     { key: 'change-password', label: '修改密码', icon: <LedgerIcon name="settings" /> },
     { key: 'logout', label: '退出登录', icon: <LedgerIcon name="logout" />, danger: true }
   ];
@@ -371,7 +385,7 @@ function AppLayout() {
       logout();
       navigate('/login');
     } else if (key === 'toggle-theme') {
-      toggle();
+      cycle();
     } else if (key === 'entry-mobile') {
       navigate('/data-entry');
     } else if (key === 'change-password') {
@@ -425,9 +439,9 @@ function AppLayout() {
           </button>
           {/* 手机顶栏只留 菜单/搜索/关注/AI/头像 五个；主题与录入收进头像菜单 */}
           {!isMobile && (
-            <Tooltip title={mode === 'dark' ? '切换到浅色' : '切换到深色'}>
-              <button type="button" className="topbar-btn" aria-label="切换主题" onClick={toggle}>
-                {mode === 'dark' ? <SunGlyph /> : <MoonGlyph />}
+            <Tooltip title={`主题：${themeMeta.label} · 点击切到${themeMeta.next}`}>
+              <button type="button" className="topbar-btn" aria-label={`主题：${themeMeta.label}，点击切到${themeMeta.next}`} onClick={cycle}>
+                <themeMeta.Glyph />
               </button>
             </Tooltip>
           )}

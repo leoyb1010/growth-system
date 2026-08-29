@@ -73,11 +73,20 @@ test('antd 主题：圆角三档(控件 4/卡 6/弹层 10)，主色=交互墨色
   assert.ok(/colorError: T\.down/.test(src), '错误态应为「落后绿」，与全站语义一致');
 });
 
-test('主题手动切换、不跟随系统（经营台常年明亮环境，跟随系统会让红绿语义跳变）', () => {
+test('主题三档：默认浅色，「自动」是可选项而非强加（2026-08-29 产品拍板取代旧的「不跟随系统」）', () => {
   const src = read('theme/ThemeProvider.jsx');
-  assert.ok(!/prefers-color-scheme/.test(src), '不得跟随系统配色');
+  // auto 档必须存在且跟随系统；但默认必须仍是 light——旧决策的合理内核
+  // （明亮办公环境、红绿语义不随昼夜跳变）保留为默认值，跟随系统只给选了 auto 的人
+  assert.ok(/'light', 'dark', 'auto'/.test(src), '偏好必须是 light/dark/auto 三档');
+  assert.ok(/prefers-color-scheme/.test(src), 'auto 档须跟随系统配色');
+  assert.ok(/return 'light'/.test(src), '无偏好/异常时默认必须是 light，不得默认 auto');
+  assert.ok(/pref !== 'auto'/.test(src) || /pref === 'auto'/.test(src), '系统监听必须只在 auto 档挂载');
   assert.ok(/localStorage/.test(src), '用户选择须持久化');
   assert.ok(/setProperty/.test(src), '令牌须挂到根节点 inline style');
+  // 首帧防闪引导与 ThemeProvider 的存储契约必须一致
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/index.html'), 'utf8');
+  assert.ok(html.includes("localStorage.getItem('leobms_theme')"), 'index.html 须有首帧主题引导（防深色首帧闪浅色）');
+  assert.ok(html.includes('prefers-color-scheme'), '首帧引导须能解析 auto 档');
 });
 
 test('旧变量已桥接到新令牌，存量代码无需逐个改写', () => {
