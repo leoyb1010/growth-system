@@ -266,6 +266,8 @@ async function evaluateForDate(date) {
   // 本轮"条件仍成立"的 (scope, indicator, metric) 键：含被冷却期拦下、未新建事件的那些。
   // 自动关闭只能按条件是否仍成立判定；若只统计本轮新建事件，持续告急在 7 天冷却期内会被误关成"已恢复"。
   const firingKeys = new Set();
+  // 本轮「无法评估」的 (scope|indicator|metric)：既不算命中，也不允许被当成已恢复
+  const unevaluableKeys = new Set();
   for (const snap of snaps) {
     const isInverse = INVERSE_INDICATORS.includes(snap.indicator);
     // 7 日前同位快照（惰性加载，一个行最多查一次）
@@ -283,7 +285,14 @@ async function evaluateForDate(date) {
       if (isInverse && TREND_METRICS.includes(metric)) continue;
       const needsPrev = metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct' || metric === 'cps_renewal_drop_pct';
       const m = computeMetric(metric, snap, needsPrev ? await loadPrev() : null);
-      if (!m) continue;
+      if (!m) {
+        // 「算不出来」不等于「条件消失了」。computeMetric 返回空的典型原因是
+        // 跨 model_version 护栏（模型一 bump，趋势类 metric 连续 7 天全 null）
+        // 或缺少对比快照——此时旧告警的状态无从判断，必须排除在自动关闭之外，
+        // 否则每次模型迭代都会把一批还在告急的事件打成「已恢复」。
+        unevaluableKeys.add(`${snap.scope_type}|${snap.scope_id}|${snap.indicator}|${metric}`);
+        continue;
+      }
 
       for (const rule of metricRules) {
         // scope 过滤：all 通吃；company/dept/cps 只作用于对应 scope_type
@@ -343,8 +352,12 @@ async function evaluateForDate(date) {
       where: { status: 'open', snapshot_date: { [Op.lt]: day } },
       raw: true,
     });
-    const toResolve = stale.filter((a) => evaluatedScopes.has(`${a.scope_type}|${a.scope_id}`)
-      && !firingKeys.has(`${a.scope_type}|${a.scope_id}|${a.indicator}|${a.metric}`));
+    const toResolve = stale.filter((a) => {
+      const key = `${a.scope_type}|${a.scope_id}|${a.indicator}|${a.metric}`;
+      return evaluatedScopes.has(`${a.scope_type}|${a.scope_id}`)
+        && !firingKeys.has(key)
+        && !unevaluableKeys.has(key);   // 本轮这个 metric 压根算不出来，不能判它恢复
+    });
     if (toResolve.length) {
       // 表里没有 resolved_at 列，updated_at 即关闭时间（模型 timestamps 自动维护）
       await ForecastAlertEvent.update(

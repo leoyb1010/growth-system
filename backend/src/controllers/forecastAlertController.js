@@ -14,9 +14,18 @@ const VALID_METRICS = ['prob_year', 'p50_year_drop_pct', 'gap_widen_pct', 'cps_r
 
 function isAdmin(req) { return ['admin', 'super_admin'].includes(req.user?.role); }
 
-// 非 admin 只能看本部门 scope 的行；无部门则什么都看不到
+// 是否为「全量可见」范围。
+// 不能用 role 白名单：督导(supervisor)在 auth.js 的 DATA_SCOPE_MAP 里就是 type:'all'，
+// 全站其余地方都按全量给它数据，唯独这里因为不在 ['admin','super_admin'] 里
+// 被打成 { id: -1 } —— 预测快照与准确率页对督导恒为空。
+// 按 dataScopeType 判定，将来新增的 all-scope 角色能自动跟上。
+function hasAllScope(req) {
+  return req.access?.dataScopeType === 'all' || isAdmin(req);
+}
+
+// 非全量范围只能看本部门 scope 的行；无部门则什么都看不到（失败关闭）
 function scopeWhereFor(req) {
-  if (isAdmin(req)) return {};
+  if (hasAllScope(req)) return {};
   if (req.user?.dept_id) return { scope_type: 'dept', scope_id: req.user.dept_id };
   return { id: -1 };
 }
@@ -118,7 +127,7 @@ async function getAccuracy(req, res) {
     const { indicator, scope_type, scope_id, year } = req.query || {};
     if (!indicator) return error(res, 'indicator 必填', 400, 400);
     const params = { indicator: String(indicator), year: Number(year) || new Date().getFullYear() };
-    if (isAdmin(req)) {
+    if (hasAllScope(req)) {
       params.scope_type = scope_type ? String(scope_type) : 'company';
       params.scope_id = Number(scope_id) || 0;
     } else if (req.user?.dept_id) {
@@ -142,7 +151,7 @@ async function getSnapshots(req, res) {
     const since = new Date(Date.now() - range * 86400000).toISOString().slice(0, 10);
     const where = { snapshot_date: { [Op.gte]: since } };
 
-    if (isAdmin(req)) {
+    if (hasAllScope(req)) {
       if (scope_type) where.scope_type = String(scope_type);
       if (scope_id !== undefined && scope_id !== '') where.scope_id = Number(scope_id) || 0;
     } else if (req.user?.dept_id) {

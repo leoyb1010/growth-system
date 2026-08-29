@@ -5,7 +5,7 @@
  * - 安全：仅允许图片 MIME；单图大小上限；防滥用的每报数量上限。
  */
 
-const { WeeklyReport, ReportAsset } = require('../models');
+const { WeeklyReport, ReportAsset, Project } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
 
@@ -29,6 +29,26 @@ async function loadAccessibleReport(req, reportId) {
     if (!filtered.hasData) return { report: null, code: 403 };
   }
   return { report, code: 0 };
+}
+
+/**
+ * 单张附图的归属校验。
+ *
+ * loadAccessibleReport 只判「这份周报里本部门有没有数据」——通过之后，
+ * 按 report_id 取到的是**全公司**的插图。导出路径（weeklyReportController 的 PNG 导出）
+ * 确实按 dept_id 过滤过，但那是最不常走的一条；列表 / 取原图 / 改 / 删四条都没有。
+ * 这里把判定下沉到单条：附图自带 dept_id 就直接比，只有 project_id 就回溯项目的部门。
+ * 两者都没有时按失败关闭处理（宁可看不到，也不要让别的部门的图漏出去）。
+ */
+async function assetBelongsToDept(asset, deptFilter) {
+  if (!deptFilter) return true;                 // 全量视角
+  if (asset.dept_id != null) return Number(asset.dept_id) === Number(deptFilter);
+  if (asset.project_id != null) {
+    const project = await Project.findByPk(asset.project_id, { attributes: ['dept_id'] });
+    return !!project && Number(project.dept_id) === Number(deptFilter);
+  }
+  // 封面这类不挂部门也不挂项目的图：只有全量视角能看
+  return false;
 }
 
 function publicAsset(a) {
@@ -60,7 +80,12 @@ async function listAssets(req, res) {
       where: { report_id: report.id },
       order: [['project_id', 'ASC'], ['sort_order', 'ASC'], ['id', 'ASC']],
     });
-    success(res, assets.map(publicAsset), '获取附件成功');
+    const deptFilter = req.deptFilter || null;
+    const visible = [];
+    for (const a of assets) {
+      if (await assetBelongsToDept(a, deptFilter)) visible.push(a);
+    }
+    success(res, visible.map(publicAsset), '获取附件成功');
   } catch (err) {
     console.error('列出周报附件失败:', err);
     error(res, '获取附件失败', 1, 500);
@@ -74,6 +99,7 @@ async function getAssetRaw(req, res) {
     if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
     const asset = await ReportAsset.findOne({ where: { id: req.params.assetId, report_id: report.id } });
     if (!asset) return error(res, '附件不存在', 404, 404);
+    if (!(await assetBelongsToDept(asset, req.deptFilter || null))) return error(res, '无权访问该附件', 403, 403);
     const buf = Buffer.from(asset.data_base64, 'base64');
     // mime 已在上传时白名单校验（仅 png/jpeg/webp/gif，无 svg/html），
     // 这里再加 nosniff + 强制图片类型，杜绝浏览器把附件当 HTML 嗅探执行（XSS 防御）。
@@ -156,12 +182,13 @@ async function uploadAsset(req, res) {
       dept_id: req.user?.dept_id || null,
     });
 
-    await logAudit(req, {
-      action: 'create',
-      table_name: 'report_assets',
-      record_id: asset.id,
-      detail: `周报#${report.id} 插图（项目#${asset.project_id || '-'}, ${buf.length}B）`,
-    }).catch(() => {});
+    // logAudit 的签名是 (tableName, recordId, action, operator, oldValues, newValues)。
+    // 这里原先按对象传，实参错位成 tableName=req 对象、action=undefined ——
+    // 审计流水里这两条要么写歪要么直接落不下去，而 .catch(() => {}) 又把错吞了。
+    await logAudit('report_assets', asset.id, 'create',
+      { id: req.user?.id, name: req.user?.name || req.user?.username },
+      null,
+      { report_id: report.id, project_id: asset.project_id || null, byte_size: buf.length, filename: asset.filename });
 
     success(res, publicAsset(asset), '上传成功');
   } catch (err) {
@@ -177,6 +204,7 @@ async function updateAsset(req, res) {
     if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
     const asset = await ReportAsset.findOne({ where: { id: req.params.assetId, report_id: report.id } });
     if (!asset) return error(res, '附件不存在', 404, 404);
+    if (!(await assetBelongsToDept(asset, req.deptFilter || null))) return error(res, '无权访问该附件', 403, 403);
 
     const patch = {};
     if (req.body.caption !== undefined) patch.caption = req.body.caption ? String(req.body.caption).slice(0, 200) : null;
@@ -199,13 +227,12 @@ async function deleteAsset(req, res) {
     if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
     const asset = await ReportAsset.findOne({ where: { id: req.params.assetId, report_id: report.id } });
     if (!asset) return error(res, '附件不存在', 404, 404);
+    if (!(await assetBelongsToDept(asset, req.deptFilter || null))) return error(res, '无权访问该附件', 403, 403);
     await asset.destroy();
-    await logAudit(req, {
-      action: 'delete',
-      table_name: 'report_assets',
-      record_id: Number(req.params.assetId),
-      detail: `删除周报#${report.id} 插图`,
-    }).catch(() => {});
+    await logAudit('report_assets', Number(req.params.assetId), 'delete',
+      { id: req.user?.id, name: req.user?.name || req.user?.username },
+      { report_id: report.id },
+      null);
     success(res, { id: Number(req.params.assetId) }, '删除成功');
   } catch (err) {
     console.error('删除周报附件失败:', err);
