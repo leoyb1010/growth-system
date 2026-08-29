@@ -88,27 +88,39 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
     if (editing) {
       const st = doc.createElement('style');
       st.id = STYLE_ID;
+      // ⚠️ 这段样式注入的是 iframe（srcdoc 承载周报模板），**主站令牌在里面并不存在**。
+      // 原来写的 var(--upWash) / var(--up) / var(--upSoft) 在模板的 :root 里全无定义，
+      // 整条声明会因 invalid at computed-value time 被丢弃 —— 结果是横幅写着
+      // 「点带虚线框的文字可直接修改」，而虚线框一个都没有、悬停也零反馈。
+      // 模板自己定义的是 --ahead（= 产品 --up）/ --behind / --line / --ink，
+      // 洗色与浅红档模板没有，直接写字面值（报告纸张恒为白底，与主题无关）。
+      // 从父文档把令牌的**实际值**读出来再注入 —— 既不写死色值（违反令牌唯一出处），
+      // iframe 里也拿得到正确的颜色。取不到时退回模板自带的 --ahead。
+      const rootCS = getComputedStyle(document.documentElement);
+      const token = (name, fallback) => (rootCS.getPropertyValue(name) || '').trim() || fallback;
+      const EDIT_WASH = token('--upWash', 'var(--ahead)');
+      const EDIT_SOFT = token('--upSoft', 'var(--ahead)');
       st.textContent = `
-        [data-edit]{ outline:1px dashed var(--upWash); outline-offset:2px; cursor:text; transition:background .15s }
-        [data-edit]:hover{ background:var(--upWash) }
-        [data-edit]:focus{ outline:2px solid var(--up); background:#fff; }
+        [data-edit]{ outline:1px dashed ${EDIT_WASH}; outline-offset:2px; cursor:text; transition:background .15s }
+        [data-edit]:hover{ background:${EDIT_WASH} }
+        [data-edit]:focus{ outline:2px solid var(--ahead); background:#fff; }
         [data-item]{ position:relative }
-        [data-item]:hover{ background:var(--upWash) }
+        [data-item]:hover{ background:${EDIT_WASH} }
         .__hidebtn{ position:absolute; right:-2px; top:6px; z-index:9;
-          font:600 12px/1 -apple-system,sans-serif; color:var(--up); background:var(--upWash);
-          border:1px solid var(--upSoft); padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
+          font:600 12px/1 -apple-system,sans-serif; color:var(--ahead); background:${EDIT_WASH};
+          border:1px solid ${EDIT_SOFT}; padding:5px 9px; cursor:pointer; opacity:0; transition:opacity .15s }
         [data-item]:hover .__hidebtn{ opacity:1 }
         [data-item].__hidden{ opacity:.38 }
-        [data-item].__hidden .__hidebtn{ opacity:1; color:var(--upSoft); background:var(--upWash); border-color:var(--upWash) }
+        [data-item].__hidden .__hidebtn{ opacity:1; color:${EDIT_SOFT}; background:${EDIT_WASH}; border-color:${EDIT_WASH} }
         [data-section]{ position:relative }
-        [data-section]:hover{ outline:1px dashed var(--upWash); outline-offset:6px }
+        [data-section]:hover{ outline:1px dashed ${EDIT_WASH}; outline-offset:6px }
         .__secbtn{ position:absolute; right:56px; top:10px; z-index:10;
           font:600 12px/1 -apple-system,sans-serif; color:var(--ink); background:#fff;
           border:1px solid var(--line); padding:6px 11px; cursor:pointer;
           opacity:0; transition:opacity .15s }
         [data-section]:hover > .__secbtn{ opacity:1 }
         [data-section].__sechidden{ opacity:.32 }
-        [data-section].__sechidden > .__secbtn{ opacity:1; color:var(--upSoft); background:var(--upWash); border-color:var(--upWash) }
+        [data-section].__sechidden > .__secbtn{ opacity:1; color:${EDIT_SOFT}; background:${EDIT_WASH}; border-color:${EDIT_WASH} }
       `;
       doc.head.appendChild(st);
     }
