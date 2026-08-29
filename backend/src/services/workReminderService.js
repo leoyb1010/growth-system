@@ -58,7 +58,10 @@ function toMoment(v) {
 
 function projectScope(user) {
   const role = user.role;
-  if (role === 'admin' || role === 'super_admin') return {};
+  // supervisor（督导）在 auth.js 的 DATA_SCOPE_MAP 里是 { type:'all' }，全站其余地方都按全量给它数据；
+  // 这里漏了它就会掉进最后那条「只看本人归属」，导致督导收到的每日提醒是空的——
+  // 而督导恰恰是最需要看全局待办的角色。
+  if (role === 'admin' || role === 'super_admin' || role === 'supervisor') return {};
   if ((role === 'dept_manager' || role === 'dept') && user.dept_id) return { dept_id: user.dept_id };
   return { [Op.or]: [{ owner_user_id: user.id }, { creator_id: user.id }, { action_owner_user_id: user.id }] };
 }

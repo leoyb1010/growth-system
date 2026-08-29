@@ -178,7 +178,13 @@ function KpiPage() {
   const handleSubmit = async (values) => {
     try {
       const payload = { ...values, year: values.year || new Date().getFullYear() };
-      if (editingRecord) { await api.put(`/kpis/${editingRecord.id}`, payload); message.success('更新成功'); }
+      if (editingRecord) {
+        // 乐观锁：把打开表单时读到的 updated_at 原样回传，后端据此判断这行有没有被别人改过。
+        // 周会前多人同时改指标是常态，不带版本号的话后写方会静默盖掉先写方，两边都以为存成功了。
+        payload.updated_at = editingRecord.updated_at;
+        await api.put(`/kpis/${editingRecord.id}`, payload);
+        message.success('更新成功');
+      }
       else { await api.post('/kpis', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) { message.error(err?.message || '操作失败'); }

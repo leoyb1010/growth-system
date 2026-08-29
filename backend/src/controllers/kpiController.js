@@ -277,7 +277,22 @@ async function updateKpi(req, res) {
 
     const editingDerivedGmv = isDerivedGmvRow(kpi.dept_id, kpi.indicator_name);
     const oldValues = kpi.toJSON();
-    await kpi.update(updateData);
+
+    // 乐观锁：KPI 是多人同时编辑的表（周会前尤其集中），裸 update 会让后写方
+    // 静默覆盖先写方，双方都以为自己保存成功了。口径与 projectController 的实现一致。
+    // updated_at 由前端把读到的值原样回传；缺它就拒绝，避免"忘了传等于关掉锁"。
+    const providedUpdatedAt = req.body.updated_at;
+    if (!providedUpdatedAt) {
+      return error(res, '缺少 updated_at 参数，无法验证数据版本', 400, 400);
+    }
+    const [affectedRows] = await Kpi.update(updateData, {
+      where: { id: kpi.id, updated_at: providedUpdatedAt },
+      individualHooks: false,
+    });
+    if (affectedRows === 0) {
+      return error(res, '这条指标已被他人修改，请刷新页面后重试', 409, 409);
+    }
+    await kpi.reload();
     await logAudit('kpis', kpi.id, 'update', getOperator(req), oldValues, kpi.toJSON());
     // 编辑的是构成指标 → 重算派生 GMV 汇总；管理员直接编辑 GMV 行 → 保留其手工值(不自我覆盖)
     if (!editingDerivedGmv) await syncGmvRollup(kpi.quarter, kpi.year);
