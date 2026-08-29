@@ -293,7 +293,10 @@ async function getUserOptions(req, res) {
     const where = { status: 'active' };
     // 非管理员只返回本部门；部门为空（如外部渠道账号 dept_id IS NULL）时返回空数组——
     // 「deptId 为空就跳过过滤」等于把全公司姓名 + 登录名抖给无部门账号。
-    if (access.role !== 'super_admin') {
+    // 判「是不是全量范围」要看 dataScopeType，不能看 role 名字：
+    // 督导(supervisor)在 DATA_SCOPE_MAP 里就是 type:'all' 且 dept_id 为空（生产有 3 个这样的账号），
+    // 按 role 白名单判会让它们过了权限门却拿到空数组。
+    if (access.dataScopeType !== 'all') {
       if (!access.deptId) return success(res, []);
       where.dept_id = access.deptId;
     }

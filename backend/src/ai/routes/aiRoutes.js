@@ -3,13 +3,17 @@
  */
 
 const express = require('express');
-const { authenticate, injectAccessContext, requirePermission } = require('../../middleware/auth');
+const { authenticate, injectAccessContext, requirePermission, applyDataScope } = require('../../middleware/auth');
 const aiController = require('../controllers/aiController');
 
 const router = express.Router();
 
-// 公共中间件：认证 + 上下文注入
-const auth = [authenticate, injectAccessContext];
+// 公共中间件：认证 + 上下文注入 + **数据范围**。
+// applyDataScope 是 req.dataScope 在全仓唯一的赋值点。此前这里没挂它，
+// 于是 aiController.validateAssignmentScope 里的 `if (!scope || scope.type === 'all') return null`
+// 恒走第一分支——整段 self/department 归属校验是死代码，两个调用点永远返回 null。
+// 后果：持 ai.use 的部门成员可以把风险挂进别部门的项目台账。
+const auth = [authenticate, injectAccessContext, applyDataScope('project')];
 
 // 所有 AI 接口需要 ai.use 权限（实际执行，非仅声明）
 const aiPermission = requirePermission('ai.use');
@@ -45,9 +49,11 @@ router.post('/chat-stream', ...auth, aiPermission, validateAiRequest('chat-strea
 router.post('/action', ...auth, aiPermission, validateAiRequest('action'), aiController.executeAction);
 
 // POST /api/ai/materialize-actions - AI 建议一键生成行动项
-router.post('/materialize-actions', ...auth, aiPermission, aiController.materializeActions);
+// 这条会真的写 action_items，所以除了 ai.use 还必须要 action_item.create ——
+// 否则「AI 面板一键加入」就成了绕过权限矩阵的旁路（部门成员与督导都被显式拒绝过写权限）。
+router.post('/materialize-actions', ...auth, aiPermission, requirePermission('action_item.create'), aiController.materializeActions);
 
-// POST /api/ai/materialize-risks - AI 识别风险一键加入台账
-router.post('/materialize-risks', ...auth, aiPermission, aiController.materializeRisks);
+// POST /api/ai/materialize-risks - AI 识别风险一键加入台账（同上，写 risk_register）
+router.post('/materialize-risks', ...auth, aiPermission, requirePermission('risk_register.create'), aiController.materializeRisks);
 
 module.exports = router;

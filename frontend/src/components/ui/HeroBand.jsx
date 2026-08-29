@@ -93,7 +93,12 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
               lo={m.forecast.lo} p50={m.forecast.p50} hi={m.forecast.hi}
               target={m.forecast.target}
               labelP50={`预计收官 ${fmtNum(m.forecast.p50)}`}
-              labelTarget="目标"
+              // 这条轴整条是**全年**口径（预计收官 / P25–P75 / 达成概率都是全年），
+              // 而卡片下方 hint 里的「目标 2,216 万元」是**本季**目标。
+              // 刻度只写「目标」两个字时，读者会把它对上唯一看得见的那个数字，
+              // 于是把「预计收官 10,350」读成超目标 4.7 倍（真实全年口径是 6,966 → 1.49 倍）。
+              // 同一张卡里并存两个周期的「目标」，必须各自写清是哪一个。
+              labelTarget={m.forecast.target != null ? `全年目标 ${fmtNum(m.forecast.target)}` : '全年目标'}
             />
             <div className="hero-settle-foot">
               {m.forecast.prob != null && (

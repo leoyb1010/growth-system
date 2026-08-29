@@ -17,15 +17,25 @@ if (dialect === 'sqlite') {
     dialectOptions: {
       mode: require('sqlite3').OPEN_READWRITE | require('sqlite3').OPEN_CREATE
     },
+    // SQLite 用单连接池。
+    // 原因有二：
+    //  1. 下面那段 afterConnect 钩子在本版本 Sequelize 的 sqlite 方言下**从不触发**
+    //     （已实测：触发 0 次，journal_mode 停在 delete、busy_timeout 1000、synchronous FULL）。
+    //     而 synchronous / busy_timeout 是**连接级**设置，app.js 启动时设的那一次只作用于
+    //     当时借到的那条连接；池里其余连接依旧是驱动默认值。单连接让启动时的加固对全部查询成立。
+    //  2. SQLite 本来就是单写者模型，多连接并不提高写吞吐，反而制造自我竞争（SQLITE_BUSY）。
+    //     本系统 15 个内部账号的负载，串行足够。
     pool: {
-      max: 5,
+      max: 1,
       min: 0,
       acquire: 30000,
       idle: 10000
     },
     hooks: {
-      // 每个新连接（含连接池里为事务新建的连接）都设 PRAGMA，而不是只在启动时对默认连接设一次，
-      // 保证所有连接都是 WAL + synchronous=NORMAL（synchronous 是连接级设置，必须逐连接设）。
+      // ⚠️ 实测：本版本 Sequelize 的 sqlite 方言**不会**调用 afterConnect（hooks 与 addHook 两种写法都不触发）。
+      // 这段保留是为了「将来换驱动/升级版本时它能自动生效」，但**不能依赖它** ——
+      // 真正的加固靠 pool.max=1 + app.js 启动时的那组 PRAGMA。改动这里前先跑一遍触发次数验证。
+      // 原注释声称"每个新连接都设 PRAGMA"，那是从未成立过的描述。
       // busy_timeout：node-sqlite3 会给每个连接一个 1000ms 的默认下限（实测事务连接也是 1000ms，
       // 不是 0ms），已能避免并发写立即抛 SQLITE_BUSY；这里再尝试抬高到 5000ms（该栈下驱动可能仍钉在
       // 1000ms，属尽力而为，不影响非 0 的安全下限）。

@@ -586,6 +586,10 @@ const DEPT_VISIBLE_TOP_KEYS = new Set([
   'project_progress', 'risk_and_warnings', 'week_attention',
   'next_week_key_work', 'next_week_focus', 'new_achievements',
   'summary', 'week_conclusion', 'week_conclusion_source', 'key_changes',
+  // 管理员在周报页改的文案与勾掉的区块（reportDataAdapter 会消费它们做渲染修订）。
+  // 漏在白名单外的话，同一份周报管理员和部门经理读到/导出到的是两份不同内容，界面还没有任何提示。
+  // 这两个是纯渲染元数据，不含跨部门业务数据，可整体透出。
+  'png_overrides', 'png_sections',
   // 下面两个按调用方权限决定去留，见函数末尾
   'cps_summary', 'aso_summary', 'business_summary',
 ]);

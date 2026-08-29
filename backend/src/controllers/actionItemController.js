@@ -119,6 +119,21 @@ async function create(req, res) {
       return error(res, '行动项标题不能为空', 1, 400);
     }
 
+    // owner_id 是客户端传的，必须按数据范围校验：路由虽然挂了 applyDataScope('action_item')，
+    // 但 create 从来没读过 req.dataScope —— self 范围能指派给任何人，department 范围能指派到别的部门。
+    // 读路径（:11-41 的 buildActionItemScopeWhere）是收窄的，写路径不能敞开。
+    const scope = req.dataScope;
+    if (owner_id && scope && scope.type !== 'all') {
+      const target = await User.findByPk(owner_id, { attributes: ['id', 'dept_id'] });
+      if (!target) return error(res, '负责人不存在', 1, 400);
+      if (scope.type === 'self' && Number(owner_id) !== Number(req.user?.id)) {
+        return error(res, '无权指派给其他负责人', 403, 403);
+      }
+      if (scope.type === 'department' && Number(target.dept_id) !== Number(scope.deptId)) {
+        return error(res, '无权指派给其他部门成员', 403, 403);
+      }
+    }
+
     const operator = getOperator(req);
     const item = await ActionItem.create({
       title: title.trim(),

@@ -273,7 +273,7 @@ function DashboardPage() {
       series: trend?.gmv, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_gmv_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
-      hint: `目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
+      hint: `本季目标 ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
       forecast: heroForecast?.gmv || null,
     },
     {
@@ -284,7 +284,7 @@ function DashboardPage() {
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
       forecast: heroForecast?.profit || null,
-      hint: `目标 ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
+      hint: `本季目标 ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
       // 用户反馈：「个点」看不懂。改成两根条直接对比（完成率 vs 时间进度），

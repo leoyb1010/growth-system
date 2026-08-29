@@ -149,6 +149,23 @@ app.use('/api', routes({
   agentPublicLimiter
 }));
 
+// 前端产物存在性的惰性重查（10 秒 TTL）。
+// indexHtmlExists 在启动时算一次，SPA 回退是热路径不宜每次 stat；
+// 但健康检查需要「现在到底有没有」——产物重建后健康位必须能自己翻回来。
+let _feCheckAt = 0;
+let _feCheckVal = false;
+function frontendReadyNow() {
+  const now = Date.now();
+  if (now - _feCheckAt < 10 * 1000) return _feCheckVal;
+  _feCheckAt = now;
+  try {
+    _feCheckVal = require('fs').existsSync(path.join(__dirname, '../../frontend/build/index.html'));
+  } catch (e) {
+    _feCheckVal = false;
+  }
+  return _feCheckVal;
+}
+
 // 健康检查（含 DB 可达性、写入状态、前端产物）
 //
 // 这个端点是部署回滚门与 crontab 自愈的唯一判据，所以它必须真的**做事**：
@@ -174,7 +191,10 @@ app.get('/health', async (req, res) => {
   let dbWritable = true;
   try { dbWritable = !isDbReadOnly(); } catch (e) { /* 标志位不可读时不误判为故障 */ }
 
-  const frontendOk = indexHtmlExists;
+  // 不能只用启动时缓存的那个判定：产物被重建后，健康位要能自己翻回来，
+  // 否则「修好了但仍报 503」会继续触发自愈重启。带 10 秒 TTL 的惰性重查，
+  // 既不让 SPA 回退那条热路径每请求都 stat，也不会一错错到下次重启。
+  const frontendOk = indexHtmlExists || frontendReadyNow();
   const healthy = dbReachable && dbWritable && frontendOk;
 
   const reasons = [];

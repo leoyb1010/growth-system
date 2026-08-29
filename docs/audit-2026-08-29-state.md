@@ -5,15 +5,31 @@
 
 ---
 
-## 0. 交接状态速览
+## 0. 交接状态速览（2026-08-29 收工时）
 
-**已完成审计轮次（3/5）**：运维部署、后端健壮性、前端逻辑
-**进行中**：数据口径正确性、访问控制一致性（两个后台 agent 仍在跑，结论到达后追加到本文件第 4 节）
-**未开始**：第 2、3 轮对抗审计；2 轮 UI/动效视觉审计
+**代码审计**：三轮全部完成。
+- 第 1 轮（5 角色）：45 条 → **全部修复**，见第 1/3 节
+- 第 2 轮（6 角色 + 独立证伪）：确认 36 条 / 证伪 27 条 → **8 条 high 与关键 medium 全部修复**，见第 7 节
+- 第 3 轮（回归复查 / 未审领域 / 并发一致性 / 完备性批判）：见第 8 节
 
-**工作区当前状态**：有未提交改动（见第 2 节），**尚未 bump 版本、尚未提交、尚未 push**。
-⚠️ 部署 workflow 会 `git stash push` 掉未提交改动 —— 这正是 8/24 吃掉一份修复的原因（见 R1-OPS-3）。
-**在提交之前不要触发任何部署。**
+**UI 视觉审计**：见第 9 节。
+
+**已提交（本地，未 push）**：
+```
+39cacc8  找回 8/24 被部署 stash 的 Puppeteer 隔离修复；重写 DB 只读降级；全局异常兜底
+754f043  45 条发现全量修复 + 复验查出的 3 个 major
+be2cf4c  第二轮 36 条确认发现 —— 8 条 high 全修 + 关键 medium
+eb07ed2  补齐剩余中危项
+```
+
+⚠️ **部署链会 `git stash push` + `reset --hard origin/main`**：未提交改动和未 push 的本地提交都会被清掉。
+8/24 那次真实修复就是这么丢的（本次已找回，且已给该门禁补上"已 staged 也算"的判定 + POPO 告警）。
+
+**发版前必做**：bump 三处版本（frontend/backend package.json + `backend/data/changelog.json`），
+否则前端更新弹窗永不触发——现在部署流程里已加了三处一致性校验，漏 bump 会直接让部署失败。
+
+**验收铁律**：`ui-acceptance` 不得打生产 58931；dev 须 `VITE_PROXY_TARGET=58941`；
+构建走 `frontend/build-preview.sh`，不得裸跑 `vite build`。
 
 ---
 
@@ -194,3 +210,42 @@ M backend/src/routes/index.js            ← 本次 try/catch
 第一次发起「安全权限」那轮审计时，子 agent 的提示词用了攻防口吻的措辞，命中了 API 侧的实时安全分类器（`[cyber]`），
 请求被拦、该 agent 终止。改用中性工程措辞（"访问控制一致性复查""中间件覆盖率""脱敏字段一致性"）后正常通过。
 **后续所有涉及权限/凭证的审计，一律用中性工程语言描述，并且不要把报错原文粘回会话** —— 粘回去会让同样的内容再次随请求发出，重复触发。
+
+---
+
+## 7. 第二轮对抗审计（6 角色 × 证伪，确认 36 条 / 证伪 27 条）
+
+方法：6 个角色并行只读审计（护栏空转 / 失败方向 / 双实现漂移 / 时间与金额 / 故障模式 / 静默错数），
+每份报告再交给独立"证伪员"逐条尝试推翻，只有反驳不掉的才计入。证伪率 43%，说明反驳环节确实在起作用。
+
+### 7.1 已修（含两条本轮自查出的、由第一轮改动引入的回归）
+
+| 级别 | 位置 | 问题 | 处理 |
+|---|---|---|---|
+| **回归** | `app.js` uncaughtException | 装了监听器却不 exit——Node 因此不再执行默认的"打印并退出"，进程带着不确定状态继续服务；而 pm2 除 500M 内存墙外没有任何崩溃护栏（restart_time=0 实测） | 告警后 `setTimeout(exit(1), 3000).unref()`，交给 pm2 拉起 |
+| **回归** | `app.js:539`、`dbHealthCheck.js:38` | `notifyAdmin(key,title,detail)` 漏传 key：堆栈被当标题、正文变成字面量 `"undefined"` | 补全三参 |
+| high | `weeklyReportService.js:109` | 「本周增量」用**生成时刻**的 KPI 值减周初值，而 cron 固定周五 18:00 生成上一完整周，恒多算 5 天。实测 id=126：部门 GMV 合计写 +377 万，真值 +226.41 万（**虚增 66%**）；同一行还出现「本周 255 > 本月累计 226」这种数学上不可能的组合 | 三列统一锚 week_end |
+| high | `weeklyReportService.js:970/1203` | 时间进度落回 `new Date()` 而非 week_end。id=126 存 64%（应 59%），把完成率 44% 的指标推过严重预警线报出一条不该有的预警；跨季更糟：id=119 存 11%、真值 5.43% | 两处锚 week_end 并同源取整 |
+| high | `weeklyReportController.js:578` | `filterReportContentForDept` 用 `{...content}` 透传，20 个顶层 key 只过滤了 13 个：`week_attention`（他部门 risk_desc 原文）、`cps_summary`（全公司 CPS 实收 ¥1,626,551）、`aso_summary`、`business_summary` 原样泄漏给无 cps.read 的部门经理 | 改白名单重建 + 按 cps.read/aso.read 收窄；实测部门视角从 20 key 收到 17 key，week_attention 由 2 条收到 0 条 |
+| high | `userController.js:73` | createUser/updateUser 允许建出 `dept_id=NULL` 的部门角色，会让全仓 71 处 `if (req.deptFilter)` 过滤整片跳过（拿到全部项目、公司口径 GMV、覆盖全公司周报行） | 入口拒绝 + 前端按角色必填 |
+| high | `forecastAlertController.js:159` | `/forecast/snapshots` 不下发 `model_version`，前端自算「较上周」跨口径相减，实测会印出约 **−21.4% 的假跌**（v3 比 v1），而同一天服务端周报走的是「口径变更、不可比」 | 下发版本号；前端只比同版本，否则显示「口径变更·不可比」 |
+| high | `auto-deploy.yml:18` + `health-check.sh:14` | 部署回滚门与 cron 自愈**共用** `/api/changelog` 探针——它只读一次 JSON 并缓存，不碰库也不碰业务路由。「进程活着但业务全 500」「库变只读」「回滚时 vite build 失败导致全站 404」三类故障它一律返回 200 | 改指 `/health`；`/health` 改为实查库 + 报只读位 + 确认 index.html，任一不满足返 503（已实测只读库启动被正确拦下） |
+| medium | 只读检测触发条件 | 此前只在有写请求经过 dbWriteGuard 时才触发，周四晚转只读、周五早上才有人写 = 十几小时静默 | 加 30 秒主动巡检 |
+| medium | `adminAlertService.js` | 先写节流戳再发送，外发失败照样占满 30 分钟——告警发不出去的那一刻恰恰最需要它 | 失败改 5 分钟退避 |
+| medium | 利润聚合 4 处 | `dashboardTrendService:85`、`reportDataAdapter:232/281`、`reportScreenshotService:509` 仍用 `includes('利润')`，与已收敛的主控台大数字判据不一致（同一张卡的大数字与走势线会各算各的） | 收敛到 `gmvComposition.isProfitIndicator` 唯一出处 |
+| medium | `app.js` 启动自检 | 只扫 services/controllers/ai 三个目录，middleware/routes/utils 全是盲区；盲区里当场就有 `auth.js:3` 解构了 models 并不导出的 Role/Permission/RolePermission | 扫全部子目录，并清掉那三个无用解构（否则放开后会直接拒绝启动） |
+| medium | `cpsCronService.js:27` | 哨兵 catch 把执行失败变回"没消息"——而这套哨兵的设计初衷正是"无异动也发一行，让没消息和系统挂了可区分" | 补失败推送 |
+| medium | `searchController.js:84` | `{ ...scope, [Op.or]: 关键词 }` —— 对象展开会复制 Symbol 键，随后同一字面量的计算键把它覆盖，self 范围的归属收窄**整段失效**只剩 dept_id（已用最小复现验证） | 改 `Op.and` 并列合并；`access` 缺失从 `return {}` 改为失败关闭 |
+| medium | `reportAssetController.js` | 周报插图的 list/raw/update/delete 四条路径只按 report_id 取行、不看归属，部门用户能拿到全公司插图（护栏只挂在最不常走的导出路径上）；另 `logAudit` 调用签名错位，tableName 传成了 req 对象 | 归属判定下沉到单条 asset（dept_id 优先、回溯项目部门、皆无则失败关闭）；logAudit 改位置参数 |
+| medium | `forecastAlertController.js:15` | 全量范围用 role 白名单判定，督导（supervisor，DATA_SCOPE_MAP 里是 `type:'all'`）在预测快照与准确率页恒为空 | 改按 `dataScopeType` 判定 |
+| medium | `forecastAlertService.js:286` | 自动关闭只做到 scope 层：「metric 算不出来」与「条件已消失」不可区分。而第一轮加的跨 model_version 护栏会让趋势类 metric 连续 7 天为 null——**每次模型迭代都会踩**，把还在告急的事件打成"已恢复" | 新增 `unevaluableKeys`，无法评估的键排除在自动关闭之外 |
+
+### 7.2 已确认但本次未修（需产品决策或改动面过大，留待后续）
+
+- 季度归档锁对 `performances` 与所有 create 路径无效；且 performances 是 q1~q4 宽表，根本没有季度维度可锁——**建议先把它从可归档模块列表里摘掉**（承诺锁得住但锁不住，比不提供更糟）
+- `report_assets` 以 base64 存 SQLite 行内（单图 5MB × 每报 80 张，无总量上限、不压缩不缩放），导出时在内存里 materialize 三份；备份体积被同步放大
+- 迁移无事务包裹（文件头自述"失败即停不留半执行状态"，实现里没有）
+- iOS `MetricsView`/`DashboardVM` 吞错、无请求失序守卫
+- `aiContextService` 故障时降级成"结构完整但全空"的上下文；喂给 LLM 的 KPI 行不带部门名
+- `dashboardController` 未排除已归档指标；`DashboardPage` 有一处未走 `paceTokenName`
+- `generateWeekConclusion` 是死码

@@ -55,10 +55,17 @@ echo "JWT_SECRET:       configured"
 echo "AI_LLM_PROVIDER:  $AI_LLM_PROVIDER"
 echo "========================================="
 
-# 检查前端 build 是否存在
-if [ ! -d "frontend/build" ]; then
-  echo "前端 build 不存在，开始构建..."
+# 检查前端产物是否可用。
+# 判目录存在是不够的：build/ 在、但 index.html 缺失（构建写盘阶段被杀/磁盘满）时，
+# /health 的 frontend_ready 会恒 false → 哨兵每 30 分钟自愈一次 → 而重启并不重建前端，
+# 于是陷入「重启修不好」的循环。判文件才判到了点子上。
+if [ ! -f "frontend/build/index.html" ]; then
+  echo "前端产物缺失（frontend/build/index.html 不存在），开始构建..."
   (cd frontend && npm install && npm run build)
+  if [ ! -f "frontend/build/index.html" ]; then
+    echo "❌ 前端构建后仍无 index.html，中止启动（起来也是全站 404）"
+    exit 1
+  fi
 fi
 
 # 数据库迁移（只增不改不删、幂等、可重放）。

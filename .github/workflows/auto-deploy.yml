@@ -156,6 +156,35 @@ jobs:
               exit 1
             fi
           fi
+          # 已提交但未 push 的 commit：上面的 stash 门禁只看工作区与索引，管不到它们，
+          # 而 reset --hard origin/main 会把它们从 main 上直接抹掉。
+          # 本机既是开发机又是生产机，「在生产机上直接改代码并提交」是真实发生的用法。
+          # 打一个救援 tag 钉住 HEAD——tag 不受 reset 影响，随时能 cherry-pick 回来。
+          AHEAD="$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"
+          if [ "${AHEAD}" -gt 0 ]; then
+            RESCUE="rescue/pre-deploy-$(date +%Y%m%d_%H%M%S)"
+            git tag -f "$RESCUE" HEAD >/dev/null 2>&1 || true
+            LOST="$(git log --oneline origin/main..HEAD | head -20)"
+            echo "🛟 检测到 ${AHEAD} 个未推送的本地提交，已打救援 tag：${RESCUE}"
+            echo "$LOST"
+            {
+              echo "### 🛟 本次部署前有 ${AHEAD} 个未推送的本地提交"
+              echo ""
+              echo "它们不在 origin/main 里，\`git reset --hard\` 会把它们从 main 上移除。"
+              echo "已打救援 tag \`${RESCUE}\` 钉住，可用 \`git log ${RESCUE}\` / \`git cherry-pick\` 找回。"
+              echo ""
+              echo '```'
+              echo "$LOST"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            notify_admin "$(printf '%s\n' \
+              "【增长系统部署】部署前发现 ${AHEAD} 个未推送的本地提交" \
+              "已打救援 tag：${RESCUE}（reset --hard 不会影响 tag）" \
+              "${LOST}" \
+              "如果这些是需要上线的改动，请 push 后重新部署；否则可忽略。" \
+              "运行记录：${RUN_URL}")" || true
+          fi
+
           git reset --hard origin/main
           echo "✅ 工作区已对齐 origin/main: $(git rev-parse HEAD)"
 
@@ -166,14 +195,32 @@ jobs:
       - name: Verify version consistency
         run: |
           cd "$APP_DIR"
+          # 线上当前版本（回滚点那个 commit 的 backend/package.json），用来判"有没有递增"
+          PREV_VERSION="$(git show ${{ steps.rollback.outputs.prev_sha }}:backend/package.json 2>/dev/null \
+                          | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || echo '')"
+          export PREV_VERSION
+          echo "线上当前版本: ${PREV_VERSION:-（取不到，跳过递增校验）}"
           node -e '
             const fs = require("fs");
             const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
             const fe = read("frontend/package.json").version;
             const be = read("backend/package.json").version;
             const cl = read("backend/data/changelog.json").latestVersion;
+            const prev = process.env.PREV_VERSION || "";
+            const cmp = (a, b) => {
+              const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
+              for (let i = 0; i < 3; i++) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) - (pb[i]||0); }
+              return 0;
+            };
             if (fe === be && be === cl) {
-              console.log(`✅ 版本一致: ${be}`);
+              // 三处一致还不够：判等不判增的话，一次都不 bump 也照样放行，
+              // 而「上线了但版本没动」正是更新弹窗永不触发的那种情况。
+              if (prev && cmp(be, prev) <= 0) {
+                console.error(`❌ 版本未递增，中止部署：本次 ${be}，线上已是 ${prev}`);
+                console.error("   三处版本一致但没有 bump —— 用户端不会收到更新提示，仍停在旧前端。");
+                process.exit(1);
+              }
+              console.log(`✅ 版本一致且已递增: ${prev || "(无基线)"} → ${be}`);
               process.exit(0);
             }
             console.error("❌ 版本不一致，中止部署（三处必须同时 bump）：");
@@ -328,8 +375,17 @@ jobs:
           OK=0
           for i in 1 2 3 4 5 6; do
             sleep 3
+            # 判据必须与被探测的端点对齐：HEALTH_URL 现在指向 /health，
+            # 它的 data 是 {status, db_reachable, db_writable, frontend_ready, ai_llm, time}，
+            # **没有 latestVersion**。继续按老判据解析会 KeyError → 6 次全败 →
+            # 无条件回滚刚上线的这批代码，而回滚后的复检不解析 body 反而会通过，
+            # 于是打印「已回滚，线上恢复正常」把真实原因盖掉。
             if curl -sf --noproxy '*' "$HEALTH_URL" \
-                 | python3 -c "import sys,json; d=json.load(sys.stdin); print('Deployed: V'+str(d['data']['latestVersion']))" 2>/dev/null; then
+                 | python3 -c "import sys,json; d=json.load(sys.stdin)['data']; sys.exit(0 if d.get('status')=='ok' and d.get('db_writable') and d.get('frontend_ready') else 1)" 2>/dev/null; then
+              # 版本号另取，且取不到也不影响健康判定
+              VER="$(curl -sf --noproxy '*' http://localhost:58931/api/changelog \
+                     | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['latestVersion'])" 2>/dev/null || echo '未知')"
+              echo "Deployed: V${VER}"
               OK=1; break
             fi
             echo "⏳ 健康检查第 $i 次未通过，重试中…"
