@@ -198,6 +198,10 @@ function UserPage() {
     {
       title: '操作',
       key: 'action',
+      // fixed:'right' 让操作列常驻右侧。表格已有 scroll={{x:'max-content'}}，但 macOS 的
+      // 覆盖式滚动条平时不显示，用户看到的是「删除」被切成半个「删」字，像渲染坏了，
+      // 而被切掉的恰好是破坏性操作、紧邻的是「禁用」，很容易误点。
+      fixed: 'right',
       width: 320,   // 四个带图标的按钮需要 ~310px；260 时 flex 把图标压到 1px
       render: (_, record) => (
         <Space size="small">
@@ -253,7 +257,7 @@ function UserPage() {
           <div className="stat-cell" key={c.k}>
             <span className="stat-label">{c.label}</span>
             <span className="stat-n" style={{ color: 'var(--ink)' }}>{c.n}</span>
-            <span className="stat-hint">{c.hint}</span>
+            <span className="stat-unit">{c.hint}</span>
           </div>
         ))}
       </div>

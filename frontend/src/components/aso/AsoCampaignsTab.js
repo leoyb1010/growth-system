@@ -58,7 +58,14 @@ function AsoCampaignsTab() {
     catch (error) { notifyFetchError(error, '删除失败'); }
   };
 
-  const statusTag = { draft: 'default', active: 'blue', completed: 'green', cancelled: 'red' };
+  // 状态是分类不是好坏，不该占用语义色（全站绿=落后/风险，用 green 标「已完成」正好相反），
+  // 蓝色更是全站唯一一处语义蓝。改走令牌 + 中文文案。
+  const STATUS_META = {
+    draft:     { label: '草稿',   color: 'var(--mute)' },
+    active:    { label: '进行中', color: 'var(--accent)' },
+    completed: { label: '已完成', color: 'var(--up)' },      // 完成=达成=红
+    cancelled: { label: '已取消', color: 'var(--mute)' },
+  };
 
   const columns = [
     { title: '月份', dataIndex: 'campaign_month', width: 90 },
@@ -66,7 +73,7 @@ function AsoCampaignsTab() {
     { title: '产品', dataIndex: ['product', 'name'], width: 120 },
     { title: '计划量级', dataIndex: 'total_plan_volume', width: 100 },
     { title: '计划费用', dataIndex: 'total_plan_cost', width: 100, render: v => `¥${Number(v || 0).toFixed(0)}` },
-    { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={statusTag[v] || 'var(--mute)'}>{v}</Tag> },
+    { title: '状态', dataIndex: 'status', width: 80, render: (v) => { const m = STATUS_META[v] || { label: v, color: 'var(--mute)' }; return <Tag color={m.color}>{m.label}</Tag>; } },
     { title: '负责人', dataIndex: 'owner_name', width: 100 },
     { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
     { title: '操作', key: 'actions', width: 160, render: (_, r) => canWrite ? (

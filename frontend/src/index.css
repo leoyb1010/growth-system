@@ -538,8 +538,11 @@ video {
 
 /* ===== AntD 全局微调 ===== */
 
+/* 边框必须走令牌：这里原是 rgba(226,232,240,.7)（Tailwind slate-200 的残留），
+   它不跟主题换肤，深色底(--panel #14161A)上就是一圈近白亮边，
+   把本该安静的卡片描成了发光的框。--line 浅色 #E1E3E6 / 深色 #282C33。 */
 .ant-card {
-  border: 1px solid rgba(226, 232, 240, 0.7);
+  border: 1px solid var(--line);
 }
 
 .ant-statistic-content {

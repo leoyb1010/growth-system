@@ -1817,6 +1817,10 @@
 .stat-cell:first-child { border-left: 0; }
 .stat-label { font-size: var(--fs-5); color: var(--dim); }
 .stat-n { font-family: var(--font-mono); font-size: var(--fs-2); font-weight: 700; line-height: 1; }
+/* 量词（个 / 人 / 次）紧跟数字；margin-left:auto 会把它推到单元格最右，
+   实测与它修饰的数字拉开 128–290px，读者看到的是一列无主的「个 个 人 人」。 */
+.stat-unit { font-size: var(--fs-6); color: var(--faint); margin-left: 4px; white-space: nowrap; }
+/* 整句说明（「超 3 天未更新」「无到期」）才右对齐 */
 .stat-hint { font-size: var(--fs-6); color: var(--faint); margin-left: auto; white-space: nowrap; }
 /* .dl 主角化：加 .l2 后阴影抬升 */
 .dl.l2 { box-shadow: var(--shadow-raise); background: var(--panel); }

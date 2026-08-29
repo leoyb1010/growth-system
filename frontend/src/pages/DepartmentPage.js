@@ -129,7 +129,7 @@ function DepartmentPage() {
           <div className="stat-cell" key={c.k}>
             <span className="stat-label">{c.label}</span>
             <span className="stat-n" style={{ color: 'var(--ink)' }}>{c.n}</span>
-            <span className="stat-hint">{c.hint}</span>
+            <span className="stat-unit">{c.hint}</span>
           </div>
         ))}
       </div>

@@ -249,3 +249,77 @@ M backend/src/routes/index.js            ← 本次 try/catch
 - `aiContextService` 故障时降级成"结构完整但全空"的上下文；喂给 LLM 的 KPI 行不带部门名
 - `dashboardController` 未排除已归档指标；`DashboardPage` 有一处未走 `paceTokenName`
 - `generateWeekConclusion` 是死码
+
+---
+
+## 8. 第三轮对抗审计（回归复查 / 未审领域 / 并发一致性 / 完备性批判，确认 28 条 · 12 high · 6 回归）
+
+### 8.1 已修 —— 其中 6 条是前两轮改动自己引入的回归
+
+| 位置 | 问题 | 处理 |
+|---|---|---|
+| `auto-deploy.yml:332` **[最严重]** | 上一轮把 `HEALTH_URL` 改成 `/health`，但判据仍解析 `data.latestVersion` —— `/health` 没有这个字段。6 次重试必然全败 → **这三个提交的全部修复会在上线它们的那次部署里被原样回滚**；而回滚后的复检不解析 body 反而会通过，打印「已回滚，线上恢复正常」把真实原因盖掉 | 判据改为 `status==='ok' && db_writable && frontend_ready`，版本号另取且不参与健康判定（已用隔离后端实测新旧两种判据） |
+| `weeklyReportController.js:582` | 部门视角白名单漏了 `png_overrides` / `png_sections` —— 管理员改的文案与区块开关对部门用户**静默失效**，同一份周报两边看到的内容不同且无提示 | 加进白名单 |
+| `start-prod.sh:59` + `app.js` | 判 `build/` 目录存在而非 `index.html`，且 `/health` 的 frontend_ready 用启动时缓存 → 「build 在但 index.html 缺失」会每 30 分钟自愈一次却永远修不好 | 改判文件 + 健康位加 10 秒 TTL 惰性重查 |
+| `userController.js:296` | `/users/options` 失败关闭按 role 白名单判，3 个 `dept_id` 为空的 supervisor 过了权限门却拿到空数组 | 改按 `dataScopeType` 判 |
+| `auto-deploy.yml:158` | **本地已提交但未 push 的 commit 不受 stash 门禁保护**，`reset --hard origin/main` 直接抹掉 | 部署前自动打 rescue tag + POPO 告警；当前 4 个审计提交已手动打上 `rescue/audit-2026-08-29` |
+| `auto-deploy.yml:175` | 版本门禁只判三处相等、不判递增，一次都不 bump 也照样放行 | 补与线上版本的递增校验（双向实测） |
+
+### 8.2 已修 —— 新发现
+
+| 级别 | 位置 | 问题 |
+|---|---|---|
+| high | `ai/routes/aiRoutes.js:21` | 11 条 `/api/ai/*` 全部未挂 `applyDataScope`，而 `req.dataScope` 的唯一赋值点就在那个中间件里 → `validateAssignmentScope` 整段是死代码；`materialize-risks/actions` 只校验 `ai.use` 就能写库 → **部门成员可往别部门项目挂风险、绕过权限矩阵**。已补数据范围 + 写权限 |
+| high | `aiLLMProvider.js:335` | LLM 流式 SSE 按 chunk 边界切行，事件被切成两半时前后半段都丢，**句子仍通顺、用户与日志都察觉不到**。随机分片压测：旧实现 200 次里 199 次被破坏 → 加行缓冲 + StringDecoder 后 **0 次** |
+| high | `config/database.js` | SQLite 的 `afterConnect` 钩子在本版本 Sequelize 下**从不触发**（实测触发 0 次，journal_mode 停在 delete、busy_timeout 1000、synchronous FULL）→ 整段 PRAGMA 加固是死代码。改 `pool.max=1`（SQLite 本就是单写者模型），让启动时的加固对全部查询成立 |
+| medium | `dashboardController.js` | `getWeekFocus` / `getTop3Priorities` 的 10 处查询只按 quarter 不按 year，跨年会混入去年同季数据 |
+| medium | `actionItemController.js:114` | create 从不读 `req.dataScope`，self 范围能指派给任何人、department 范围能跨部门指派 |
+
+### 8.3 已确认但未修（留待后续）
+
+归档锁对 performances 与所有 create 路径无效（且 performances 是宽表、根本没有季度维度可锁，**建议先从可归档模块列表里摘掉**）；
+report_assets 以 base64 存行内且无总量上限、导出时内存里 materialize 三份；迁移无事务包裹；
+iOS 吞错与无失序守卫；`aiContextService` 故障降级成空上下文；`riskRules` 把 on_track 判成「略落后」且漏 `status!=='完成'` 守卫；
+KPI/月度/成果编辑无乐观锁（projectController 已有完整实现可参照）；周五周报 cron 对同周已有行整体覆盖；
+`workReminderService.projectScope` 未识别 supervisor；`cpsImportService` 全程无事务且含「硬删→重建」两步；
+根目录 `scripts/health_check.sh`（下划线，860 行）零引用僵尸脚本。
+
+---
+
+## 9. UI 视觉审计（两轮，第一轮确认 34 条 · 10 high）
+
+### 9.1 客观基线（脚本可测的部分，全部达标，未重复审）
+
+界面验收全绿（15 路由 × 3 档宽度 + 12 项交互 + 深色模式）、对比度双主题 5805 处文字零不达标、
+键盘焦点零不可见零离屏、TTI 全部 <900ms 且长任务 0、CLS≈0、移动端 375/390/430 三档 14 路由全达标、性能全部在预算内。
+
+### 9.2 第一轮已修（10 条 high）
+
+**读数错误**（最严重的一类）
+- **顶栏数据条**：部门视角下后端把「本部门不承担的指标」求和成 0 返回，于是运营组/拓展组的每个人**在每一页每一秒**都看到「净利润 0 万元 / 利润完成率 0.0%」并被标成风险绿——系统不是在说「你看不到」，是在说「净利润是零」。改为返回 null（前端已能挡住），实测 admin 仍 330、两个部门账号由 0 变 null
+- **/cps 看板**：日期范围标签后紧跟的「共 N 笔 · X 万元」其实是建库全量、不随筛选变，切到「今日」后与正下方 12px 处的「本期 0」相差几十倍 → 拆成两行并标明口径
+- **主控台双主角卡**：卡底「目标 2,216」是季度目标，卡上收敛带刻度是全年 6,966 且只写「目标」二字，读者会把「预计收官 10,350」读成超本季目标 4.7 倍（真实是全年超 49%）→ 刻度改「全年目标 N」、卡底改「本季目标 N」
+
+**把「还没到 / 坏了」说成「不存在」**
+- /projects /kpis 加载中直接渲染「没有项目，去新增」「暂无指标数据，请先录入」，而 /kpis 的写入口就在同屏 → 补加载分支
+- /forecast 的 500 被渲染成「请先在指标与目标录入本季数据」这条具体但完全错误的诊断，且无重试入口
+- /week /today 全量 500 时输出「无风险 / 都已更新」的**肯定断言**，只有一条 3 秒消失的 toast → 加常驻故障横幅并写明「下方结论此刻不可信」
+
+**破坏性操作**
+- /weekly-reports「生成周报」零确认，后端对同周已有记录整体替换 `content_json`，手工改过的结论/隐藏区块/PNG 设置一次误点全没且无撤销 → 已有报告时二次确认，错误态下禁用
+
+**顺带**：/forecast 的「1.0 万万元」（10,352 被压成「1.0 万」后又拼了单位「万元」）与「8592—1.2 万」半压缩混排。
+
+### 9.3 查证为**不成立**的两条（记录下来避免重复怀疑）
+
+- 顶栏跑马灯「文字被 logo 硬切」：实测已有 24px 边缘渐隐遮罩、hover 暂停、reduced-motion 降级，截图里看到的半个字就是渐隐效果本身
+- CPS 退款率着色「反向指标用了正向色」：实测按 25% / 15% 阈值着色，与预警阈值一致，当前 3.4% 显示浅红是对的
+
+### 9.4 第一轮确认但本次未修（清单，按建议优先级）
+
+`/kpis` 完成率条 >100% 全部打满（Q1 233% 与 Q2 159% 画出来只差 1px）；`/users` 操作列被裁「删除」显示成半个「删」字；
+`.app-page` 内边距两套导致跨页左边界跳 24px（/cps /aso 页内标题与页签还错 21px）；
+`.ant-card` 边框写死 `rgba(226,232,240,0.7)` 不跟令牌换肤，深色下是近白亮边；
+`.stat-hint` 用 `margin-left:auto` 把「个/人」拉到离数字 128–290px；`/aso` 状态列用 AntD 蓝/绿预设色板；
+Segmented 反馈顺序颠倒（内容先换、控件 400ms 后才确认）；骨架屏与真实版式错位 238px；
+排版令牌未落地（间距令牌零使用、主 KPI 数字三套尺寸且一套随窗宽漂移）；`/projects` 同一个 % 被两种相反语义色编码。
