@@ -195,9 +195,13 @@ jobs:
       - name: Verify version consistency
         run: |
           cd "$APP_DIR"
-          # 线上当前版本（回滚点那个 commit 的 backend/package.json），用来判"有没有递增"
-          PREV_VERSION="$(git show ${{ steps.rollback.outputs.prev_sha }}:backend/package.json 2>/dev/null \
-                          | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null || echo '')"
+          # 线上当前版本：必须问**正在跑的那个服务**，不能用 git HEAD 推。
+          # 这台机器既是开发机又是生产机，直接在工作目录里提交是常态，
+          # 于是 pull 之前 HEAD 就可能已经领先于线上——用它当基线会把
+          # 「本次 1.83.0 vs 线上 1.83.0」判成未递增，把一次正常发布挡在门外（实际踩过）。
+          # 服务不可达时（首次部署 / 服务已挂）跳过递增校验，不阻断修复性发布。
+          PREV_VERSION="$(curl -sf --noproxy '*' --max-time 5 http://localhost:58931/api/changelog 2>/dev/null \
+                          | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["latestVersion"])' 2>/dev/null || echo '')"
           export PREV_VERSION
           echo "线上当前版本: ${PREV_VERSION:-（取不到，跳过递增校验）}"
           node -e '
