@@ -967,7 +967,12 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const totalProfitActual = profitKpis.reduce((s, k) => s + (k.actual || 0), 0);
   const totalProfitRate = totalProfitTarget > 0 ? Math.round((totalProfitActual / totalProfitTarget) * 100) : 0;
 
-  const reportTimeProgress = Math.round(getQuarterTimeProgress(quarterLabel, currentYear));
+  // 时间进度必须锚到 week_end，不能落回 new Date()：季度本身就是按 week_end 判的（见上方注释），
+  // 而 cron 周五 18:00 生成上一完整周，恒偏后 5 天≈5.4 个百分点。实测 id=126 存了 64%（生成时刻的
+  // Q3 进度），按 week_end 应为 59%——这 5 个点会把「完成率 44%」的指标推过严重预警线，
+  // 报出一条本不该存在的预警；跨季更离谱（id=119 存 11%，真值 5.4%，翻倍）。
+  const quarterAnchor = moment(weekEnd).endOf('day').toDate();
+  const reportTimeProgress = Math.round(getQuarterTimeProgress(quarterLabel, currentYear, quarterAnchor));
   const kpiSummaryGrouped = {
     time_progress: reportTimeProgress,
     row1: [
@@ -1027,7 +1032,14 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     const byKey = new Map();
     kpiSummary.forEach((k) => {
       const id = k.kpi_id ?? k.id;
+      // 本周增量也必须锚到周末。buildDeptKpiSummary 算的 wow_actual_delta 用的是
+      // 【生成时刻】的 Kpi 当前值减周初值，而 cron 固定周五 18:00 生成上一完整周，
+      // 恒差 5 天——多算的那 5 天会把「本周」冲高，实测 id=126 里部门 GMV 合计
+      // 写成 +377 万（真值 +226 万，虚增 66%），同一行还出现「本周 255 > 本月累计 226」
+      // 这种数学上不可能的组合。三列同源才不会互相打架。
+      const thisWeek = diff(vWeekEnd.get(id), vWeekStart.get(id));
       byKey.set(`${k.dept_id}|${k.indicator}`, {
+        ...(thisWeek == null ? {} : { wow_actual_delta: thisWeek }),
         last_week_delta: diff(vWeekStart.get(id), vPrevWeekStart.get(id)),
         month_to_date_delta: diff(vWeekEnd.get(id), vMonthStart.get(id)),
       });
@@ -1051,6 +1063,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       return Math.round(gmvRows.reduce((s, g) => s + g[field], 0) * 100) / 100;
     };
     if (kpiDeptSummary.total_gmv) {
+      const totalThisWeek = sumOrNull('wow_actual_delta');
+      if (totalThisWeek != null) kpiDeptSummary.total_gmv.wow_actual_delta = totalThisWeek;
       kpiDeptSummary.total_gmv.last_week_delta = sumOrNull('last_week_delta');
       kpiDeptSummary.total_gmv.month_to_date_delta = sumOrNull('month_to_date_delta');
     }
@@ -1190,8 +1204,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 严重预警指标 — 优先从 KPI 数据提取，降级到 Performance 表
   let severeWarnings = [];
 
-  // 优先从 KPI 数据中提取完成率低于时间进度的指标
-  const currentTimeProgress = getQuarterTimeProgress(quarterLabel, currentYear);
+  // 优先从 KPI 数据中提取完成率低于时间进度的指标。
+  // 与 reportTimeProgress 同源（都锚 week_end 且同样取整），否则同一份报告里会并存
+  // 63.86 与 64 两个时间进度，预警线和文案各按各的算。
+  const currentTimeProgress = reportTimeProgress;
   // 2026-08-10 口径下「学习会员GMV / CPS GMV / 其他新形态GMV」等已是独立指标，
   // 不再由任何汇总行代表——按旧的「拆分行」逻辑跳过它们会直接漏报严重预警。
   // 已归档指标无需在此再判：kpiSummary 构造时已由 excludeArchivedKpis 剔除。

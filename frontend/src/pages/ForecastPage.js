@@ -45,10 +45,13 @@ const CONF = {
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];
 const PRIMARY = ['GMV', '净利润'];
 
-// KPI 值格式（值本身已是指标单位，如万元 / 万单）：带 unit 就跟单位，不带就裸数
+// KPI 值格式（值本身已是指标单位，如万元 / 万单）：带 unit 就跟单位，不带就裸数。
+// 不做「除以一万加个万」的压缩：值已经是万元了，再压一次会拼出「1.0 万万元」
+// （10352 万元 → "1.0 万" + "万元"），而且同一个数在主控台与全年收官对照表里
+// 都是 10,352 —— 同一个数字在不同界面长得不一样，比数字长一点更糟。
 const fmt = (v, unit) => {
   const n = Number(v || 0);
-  const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)} 万` : `${Math.round(n)}`;
+  const s = Math.round(n).toLocaleString('zh-CN');
   return unit ? `${s}${unit}` : s;
 };
 // CPS 联动块的值是「元」：≥1 万写「X 万元」，否则「N 元」。单位永远跟着数字，别再加「¥」
@@ -136,6 +139,14 @@ function AchievementHero({ ind, base }) {
 }
 
 function WowTag({ wow }) {
+  if (wow?.incomparable) {
+    // 有上周快照但模型版本已变：不给百分比，明说不可比，措辞与经营周报一致
+    return (
+      <Tooltip title="上周快照的统计口径与本周不同（预测模型版本已变更），两者相减得到的是口径差异而非业务变化">
+        <Tag color="var(--mute)" style={{ marginLeft: 6 }}>较上周 口径变更·不可比</Tag>
+      </Tooltip>
+    );
+  }
   if (!wow || wow.pct == null) return null;
   const flat = Math.abs(wow.pct) < 0.5;
   // 上升=达成红，下降=落后绿，持平中性
@@ -224,9 +235,18 @@ function ForecastPage() {
         const latest = rows[rows.length - 1];
         if (!latest || latest.p50_year == null) continue;
         const cutoff = new Date(new Date(latest.snapshot_date).getTime() - 7 * 86400000).toISOString().slice(0, 10);
-        const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null);
+        // 只跟**同一模型版本**的快照比。跨版本相减出来的不是业务变化而是口径切换：
+        // 实测 v3(GMV=拓展+运营) 比 v1(含学习会员) 会印出约 −20% 的假跌，
+        // 而同一天服务端的经营周报走的是「口径变更、不可比」。两个出口不能各说各话。
+        const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null
+          && (r.model_version == null || latest.model_version == null || r.model_version === latest.model_version));
         const prev = prevRows[prevRows.length - 1];
-        if (!prev || !(Number(prev.p50_year) > 0)) continue;
+        if (!prev || !(Number(prev.p50_year) > 0)) {
+          // 有历史快照但全被版本护栏挡下 → 明确标为不可比，而不是悄悄不显示
+          const anyOlder = rows.some((r) => r.snapshot_date <= cutoff && r.p50_year != null);
+          if (anyOlder) map[name] = { incomparable: true, from: cutoff };
+          continue;
+        }
         map[name] = {
           pct: ((Number(latest.p50_year) - Number(prev.p50_year)) / Number(prev.p50_year)) * 100,
           from: prev.snapshot_date, oldP50: Number(prev.p50_year), newP50: Number(latest.p50_year),

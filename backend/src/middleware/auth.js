@@ -1,11 +1,16 @@
 const { verifyToken } = require('../utils/jwt');
 const { error } = require('../utils/response');
-const { User, Department, Role, Permission, RolePermission } = require('../models');
+// 曾经还解构了 Role / Permission / RolePermission —— models 并不导出这三个，
+// 拿到的一直是 undefined，只是恰好全文没用到才没炸。删掉它们，
+// 顺带让启动自检（app.js 的模型引用完整性检查）能真的覆盖到本文件。
+const { User, Department } = require('../models');
 const { Op } = require('sequelize');
 const { buildScopeWhere } = require('../utils/scopeWhere');
 
 // ==================== 权限定义 ====================
-// 角色权限映射（当 RBAC 表不存在时使用硬编码降级）
+// 角色权限映射。
+// 注：这里曾写着「当 RBAC 表不存在时使用硬编码降级」，但代码里从来没有查 RBAC 表的那一路——
+// 下面这张表是权限判定的唯一来源，不是什么降级方案。
 const ROLE_PERMISSIONS = {
   super_admin: [
     'dashboard.read', 'kpi.read', 'kpi.create', 'kpi.update', 'kpi.delete',

@@ -35,7 +35,10 @@ async function alertReadOnly(context) {
   if (process.env.AUDIT_MODE === '1') return;
   try {
     const { notifyAdmin } = require('../services/adminAlertService');
+    // 签名是 (key, title, detail)：少传 key 会让「SQLite 进入只读状态」被当成节流键，
+    // 正文只剩恢复步骤、事故名反而丢了
     await notifyAdmin(
+      'db_readonly',
       'SQLite 进入只读状态',
       `${context}\n\n写请求正在返回 503，读请求仍正常。\n恢复方式：在服务器执行 ./start-prod.sh（pm2 delete + start，普通 restart 无效）。`,
     );

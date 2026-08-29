@@ -25,7 +25,18 @@ async function runSentinelAndNotify(date) {
     });
     return result;
   } catch (err) {
-    console.error('[CPS 哨兵] 执行失败(已忽略，不影响预警检测):', err.message);
+    console.error('[CPS 哨兵] 执行失败:', err.message);
+    // 这里不重抛（不能因为哨兵挂了就连带掐掉上游的预警检测），但**必须**外发一次。
+    // 上面那句注释写着"无异动时也发一行，让没消息和系统挂了可区分"——
+    // 而原来这个 catch 恰恰把"系统挂了"变回了"没消息"：detectStale / detectBlank /
+    // aggregate / redline 任一抛错，当天一条推送都不会有，收件人看到的和"今日无异动"一模一样。
+    pushTargetService.notifyTarget({
+      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
+      title: `CPS 异动哨兵执行失败 ${date}`,
+      body: `哨兵未能产出当日报告：${err.message}\n今天没有「无异动」那行，不代表没有异动。`,
+      link: '/cps?tab=research',
+      collapseId: 'cps_sentinel_failed',
+    }).catch((notifyError) => console.error('[CPS 哨兵] 失败通知未送达:', notifyError.message));
     return null;
   }
 }

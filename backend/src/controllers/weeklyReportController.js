@@ -47,7 +47,7 @@ async function generateReport(req, res) {
     // 部门口径(非 admin 全量)：reportData 仅含本部门，绝不能覆盖全公司共享的周报行、
     // 也不能把单部门数据推送到全员飞书群或毒化后续快照差分。只返回经部门过滤的预览数据，不落库、不推送。
     if (deptFilter) {
-      const preview = await filterReportContentForDept(reportData, deptFilter);
+      const preview = await filterReportContentForDept(reportData, deptFilter, undefined, deptViewOpts(req));
       return success(res, { id: null, preview: true, ...(preview.content || reportData) }, '周报预览生成成功');
     }
 
@@ -159,7 +159,7 @@ async function getLatestReport(req, res) {
       for (const candidate of reports) {
         if (deptHasData(candidate.content_json, deptFilter, deptNameHint)) {
           report = candidate;
-          const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint);
+          const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint, deptViewOpts(req));
           visibleContent = filtered.content;
           break;
         }
@@ -199,7 +199,7 @@ async function getReportById(req, res) {
     const deptFilter = req.deptFilter || null;
     let content = report.content_json;
     if (deptFilter && report.content_json) {
-      const filtered = await filterReportContentForDept(report.content_json, deptFilter);
+      const filtered = await filterReportContentForDept(report.content_json, deptFilter, undefined, deptViewOpts(req));
       if (!filtered.hasData) {
         return error(res, '无权查看该周报', 403, 403);
       }
@@ -245,7 +245,7 @@ async function saveReportContent(req, res) {
       const dept = await Department.findByPk(deptFilter);
       const deptName = dept ? dept.name : '';
       // 检查旧报告是否对当前用户可见
-      const visible = await filterReportContentForDept(report.content_json, deptFilter);
+      const visible = await filterReportContentForDept(report.content_json, deptFilter, undefined, deptViewOpts(req));
       if (!visible.hasData) {
         return error(res, '无权修改该周报', 403, 403);
       }
@@ -254,7 +254,7 @@ async function saveReportContent(req, res) {
         return error(res, '无权修改包含其他部门数据的周报', 403, 403);
       }
       // 检查新内容：必须对当前部门可见，防止写入其他部门数据
-      const newVisible = await filterReportContentForDept(content_json, deptFilter);
+      const newVisible = await filterReportContentForDept(content_json, deptFilter, undefined, deptViewOpts(req));
       if (!newVisible.hasData && content_json && Object.keys(content_json).length > 0) {
         return error(res, '无权写入不包含本部门数据的周报内容', 403, 403);
       }
@@ -363,7 +363,7 @@ async function previewReport(req, res) {
 
     const deptFilter = req.deptFilter || null;
     if (deptFilter) {
-      const filtered = await filterReportContentForDept(content, deptFilter);
+      const filtered = await filterReportContentForDept(content, deptFilter, undefined, deptViewOpts(req));
       if (!filtered.hasData) return error(res, '无权查看该周报', 403, 403);
       content = filtered.content;
     }
@@ -397,7 +397,7 @@ async function exportReportPng(req, res) {
 
     const deptFilter = req.deptFilter || null;
     if (deptFilter) {
-      const filtered = await filterReportContentForDept(content, deptFilter);
+      const filtered = await filterReportContentForDept(content, deptFilter, undefined, deptViewOpts(req));
       if (!filtered.hasData) {
         return error(res, '无权导出该周报', 403, 403);
       }
@@ -565,7 +565,35 @@ function rebuildQuarterlyConclusionForDept(label, kpi) {
  * 优先按 dept_id 过滤（新数据），fallback dept_name（老数据兼容）
  * 过滤 kpi_summary, project_progress, risk_and_warnings, next_week_key_work, new_achievements 中的部门数据
  */
-async function filterReportContentForDept(content, deptId, deptNameHint) {
+// 部门视角下能否看到 CPS / ASO 段：这两个是独立叠加权限，与部门无关。
+// 取不到 req.access 时返回全 false（失败关闭）。
+function deptViewOpts(req) {
+  const perms = req?.access?.permissions || [];
+  return { canSeeCps: perms.includes('cps.read'), canSeeAso: perms.includes('aso.read') };
+}
+
+// 部门视角允许透出的顶层字段白名单。
+// 这个函数原本是 { ...content } 全量透传再逐个过滤已知 key ——
+// 于是任何**新增**的顶层字段默认是泄漏的，而不是默认收窄。实测 content_json 有 20 个顶层 key，
+// 而过滤逻辑只覆盖 13 个：week_attention（含别的部门的 risk_desc 原文）、
+// cps_summary（全公司 CPS 实收金额与单量）、aso_summary、business_summary 四段原样透传，
+// 生产唯一在职部门经理的权限集里并没有 cps.read。
+// 改成白名单：不在表里的字段一律丢弃并留一行日志，新增字段要显式决定怎么收窄。
+const DEPT_VISIBLE_TOP_KEYS = new Set([
+  'week_start', 'week_end', 'generated_at',
+  'kpi_summary', 'kpi_summary_grouped', 'kpi_dept_summary',
+  'monthly_recap', 'quarterly_recap',
+  'project_progress', 'risk_and_warnings', 'week_attention',
+  'next_week_key_work', 'next_week_focus', 'new_achievements',
+  'summary', 'week_conclusion', 'week_conclusion_source', 'key_changes',
+  // 下面两个按调用方权限决定去留，见函数末尾
+  'cps_summary', 'aso_summary', 'business_summary',
+]);
+
+async function filterReportContentForDept(content, deptId, deptNameHint, opts = {}) {
+  // 默认失败关闭：调用方不显式说"这个人能看 CPS/ASO"，就一律不给
+  const canSeeCps = opts.canSeeCps === true;
+  const canSeeAso = opts.canSeeAso === true;
   if (!content) return { content: null, hasData: false };
 
   // 部门名可由调用方传入(deptNameHint)，避免在报告列表循环里对同一部门重复 findByPk（N+1）。
@@ -742,6 +770,34 @@ async function filterReportContentForDept(content, deptId, deptNameHint) {
     filtered.key_changes = (filtered.key_changes || []).filter(c =>
       c.text.includes(deptName) || (deptId && c.text.includes(`部门${deptId}`))
     );
+  }
+
+  // 本周关注：条目自带 dept_id / dept_name，与项目进展同口径收窄。
+  // 不过滤的话，部门用户会读到别的部门的 risk_desc 原文与负责人。
+  if (filtered.week_attention) {
+    filtered.week_attention = (filtered.week_attention || []).filter(p =>
+      itemBelongsToDept(p, deptId, deptName)
+    );
+  }
+
+  // CPS / ASO 是独立叠加权限，与"属于哪个部门"无关：没有对应读权限就整段拿掉。
+  if (!canSeeCps) delete filtered.cps_summary;
+  if (!canSeeAso) delete filtered.aso_summary;
+  if (filtered.business_summary) {
+    const bs = { ...filtered.business_summary };
+    if (!canSeeCps) delete bs.cps;
+    if (!canSeeAso) delete bs.aso;
+    if (Object.keys(bs).length) filtered.business_summary = bs;
+    else delete filtered.business_summary;
+  }
+
+  // 白名单兜底：任何没被显式认领的顶层字段一律丢弃。
+  // 新增字段时宁可在部门视角里"少一块"，也不要默认全量透出。
+  for (const key of Object.keys(filtered)) {
+    if (!DEPT_VISIBLE_TOP_KEYS.has(key)) {
+      console.warn(`[周报部门视角] 丢弃未认领的顶层字段 ${key}（如需透出请加进 DEPT_VISIBLE_TOP_KEYS 并写清收窄方式）`);
+      delete filtered[key];
+    }
   }
 
   const hasData = (filtered.kpi_summary?.length > 0) ||

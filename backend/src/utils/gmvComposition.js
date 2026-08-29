@@ -120,8 +120,19 @@ function isDerivedGmvRow(deptId, indicatorName) {
   return indicatorName === 'GMV' && COMPOSED_DEPT_IDS.includes(Number(deptId));
 }
 
+// 利润指标的唯一判据。
+// 与 GMV 同一条铁律：求和不许用模糊匹配。includes('利润') 会在出现「利润率」(百分比)
+// 或「XX利润」独立指标的那天，把不同量纲的数字加进同一个合计，得到一个没有意义的数；
+// 更麻烦的是各出口（主控台大数字 / 走势线 / 周报头卡 / PNG 主路径 / PNG 兜底）
+// 判据不一致时，同一张卡的不同部件会各算各的。全库现行唯一规范名就是「净利润」。
+const PROFIT_INDICATOR = '净利润';
+function isProfitIndicator(name) {
+  return String(name || '') === PROFIT_INDICATOR;
+}
+
 module.exports = {
   GMV_COMPOSITION, COMPOSED_DEPT_IDS, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS,
   recomputeDeptGmvRollup, isDerivedGmvRow, sumExtraGmvIndicators, summarizeQuarterGmvRows,
   isDeptInGmvTotal, round2,
+  PROFIT_INDICATOR, isProfitIndicator,
 };

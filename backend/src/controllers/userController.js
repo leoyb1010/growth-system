@@ -2,9 +2,23 @@ const bcrypt = require('bcryptjs');
 const { User, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
-const { validateCpsUserPayload } = require('../middleware/auth');
+const { validateCpsUserPayload, ROLE_COMPAT } = require('../middleware/auth');
 const { validatePasswordStrength } = require('../utils/passwordPolicy');
 const { revokeAllUserTokens } = require('../services/refreshTokenService');
+
+// department_manager / department_member 的数据范围完全由 dept_id 决定。
+// 建出 dept_id=NULL 的部门角色，会让全仓 `if (req.deptFilter) where.dept_id = ...` 这类写法
+// 整片跳过过滤：projects 拿到全部项目、季度 GMV 按公司口径返回、周报覆盖全公司共享行。
+// 根因是 auth.js 把「全量管理员」和「部门角色但没配部门」编码成了同一个 null，
+// 在能改动的最外层入口先堵死，别让这种账号被造出来。
+function requireDeptForScopedRole(role, deptId) {
+  const canonical = ROLE_COMPAT[role] || role;
+  if (canonical !== 'department_manager' && canonical !== 'department_member') return null;
+  if (deptId === undefined || deptId === null || deptId === '') {
+    return '部门负责人 / 部门成员必须指定所属部门，否则该账号会绕过部门数据隔离';
+  }
+  return null;
+}
 
 // CPS 产品白名单：入库统一存 JSON 数组字符串；空数组/空值一律存 null（= 不额外限制）。
 // 返回 INVALID 表示格式非法，由调用方转 400——绝不静默丢弃，否则会把「限制」误存成「不限制」。
@@ -60,6 +74,9 @@ async function createUser(req, res) {
     const cpsValidationError = validateCpsUserPayload(req.body);
     if (cpsValidationError) return error(res, cpsValidationError, 400, 400);
 
+    const deptRequiredError = requireDeptForScopedRole(role || 'dept', dept_id);
+    if (deptRequiredError) return error(res, deptRequiredError, 400, 400);
+
     const existing = await User.findOne({ where: { username } });
     if (existing) {
       return error(res, '用户名已存在');
@@ -112,6 +129,13 @@ async function updateUser(req, res) {
 
     const cpsValidationError = validateCpsUserPayload(req.body);
     if (cpsValidationError) return error(res, cpsValidationError, 400, 400);
+
+    // 改角色/改部门同样要守住：把一个已有账号改成「部门角色 + 无部门」，
+    // 与直接创建这样的账号是同一个洞。未传的字段沿用原值再判。
+    const nextRole = role !== undefined ? role : user.role;
+    const nextDeptId = dept_id !== undefined ? dept_id : user.dept_id;
+    const deptRequiredError = requireDeptForScopedRole(nextRole, nextDeptId);
+    if (deptRequiredError) return error(res, deptRequiredError, 400, 400);
 
     // 未传该字段时保持原值不动（避免编辑其他信息时把产品白名单清空导致权限意外放大）
     let productScope;

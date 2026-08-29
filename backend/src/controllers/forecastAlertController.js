@@ -156,7 +156,10 @@ async function getSnapshots(req, res) {
 
     const rows = await ForecastSnapshot.findAll({
       where,
-      attributes: ['snapshot_date', 'scope_type', 'scope_id', 'indicator', 'unit', 'p50_quarter', 'p50_year', 'prob_quarter', 'prob_year', 'gap_year', 'confidence'],
+      // model_version 必须下发：前端拿这份数据自己算「较上周」，跨口径的两份快照直接相减
+      // 会印出一个纯属口径切换的假跌（实测 v3 比 v1 会显示 −21.4%）。
+      // 服务端的 digest 出口已有 versionMismatch 护栏，前端出口不能没有判据。
+      attributes: ['snapshot_date', 'scope_type', 'scope_id', 'indicator', 'unit', 'p50_quarter', 'p50_year', 'prob_quarter', 'prob_year', 'gap_year', 'confidence', 'model_version'],
       order: [['snapshot_date', 'ASC']],
       raw: true,
     });

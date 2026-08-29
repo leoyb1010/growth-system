@@ -11,7 +11,11 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BACKEND_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ROOT_DIR="$(cd "${BACKEND_DIR}/.." && pwd)"
-HEALTH_URL="${HEALTH_URL:-http://localhost:58931/api/changelog}"
+# 探针必须打真做事的端点。此前指向 /api/changelog —— 它只读一次 JSON 文件并缓存，
+# 既不碰数据库也不碰任何业务路由，「进程活着但业务全 500」「库变只读」「前端产物被清空」
+# 三类故障它一律返回 200。/health 会实查数据库、报告只读标志位、确认 index.html 还在，
+# 任一不满足返回 503（curl -sf 会因此判失败）。
+HEALTH_URL="${HEALTH_URL:-http://localhost:58931/health}"
 STATE_DIR="${BACKEND_DIR}/backups"
 STATE_FILE="${STATE_DIR}/.health_alert_state"
 FAIL_FILE="${STATE_DIR}/.health_fail_count"

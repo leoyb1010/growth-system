@@ -15,7 +15,9 @@ env:
   APP_DIR: /Users/leo/WorkBuddy/20260421163042/growth-system
   PM2: /Users/leo/.npm-global/bin/pm2
   PM2_APP: growth-system
-  HEALTH_URL: http://localhost:58931/api/changelog
+  # 见 backend/scripts/health-check.sh 的同名注释：/api/changelog 不碰库也不碰业务路由，
+  # 用它当部署成功的判据等于没判。/health 不健康时返回 503。
+  HEALTH_URL: http://localhost:58931/health
 
 jobs:
   deploy:

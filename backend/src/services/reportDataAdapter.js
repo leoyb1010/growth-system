@@ -13,6 +13,8 @@
 
 // ---------- 语义色与文案 ----------
 // 差值(完成率 − 时间进度)：>=0 领先；>=-7 接近；否则落后。
+const { isProfitIndicator } = require('../utils/gmvComposition');
+
 const NEAR_BAND = 7;
 
 function toneOf(rate, timeProgress) {
@@ -229,7 +231,7 @@ function buildReportData(content, opts = {}) {
   };
 
   // ===== summary =====
-  const profitKpi = findKpi(k => String(k.indicator).includes('利润'));
+  const profitKpi = findKpi(k => isProfitIndicator(k.indicator));
   const pickRate = (indicator) => {
     const row = findKpi(k => k.indicator === indicator);
     return row ? num(row.completion_rate) : null;
@@ -278,7 +280,7 @@ function buildReportData(content, opts = {}) {
     if (d.gmv) deptWow.set(d.dept_id, d.gmv);
     (d.others || []).forEach(o => {
       if (o && o.indicator) otherWow.set(`${d.dept_id}::${o.indicator}`, o);
-      if (o && String(o.indicator).includes('利润')) profitDeltas = o;
+      if (o && isProfitIndicator(o.indicator)) profitDeltas = o;
     });
   });
 

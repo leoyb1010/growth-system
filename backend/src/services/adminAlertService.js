@@ -10,13 +10,17 @@ const popoService = require('./popoService');
 
 const FEISHU_WEBHOOK_URL = process.env.FEISHU_WEBHOOK_URL || '';
 const ALERT_THROTTLE_MS = 30 * 60 * 1000; // 每种告警最多 30 分钟一条
+const ALERT_RETRY_MS = 5 * 60 * 1000;     // 外发失败时的退避，远短于成功后的节流
 const lastSentAt = new Map();
 
 async function notifyAdmin(key, title, detail) {
+  let now = 0;
   try {
-    const now = Date.now();
+    now = Date.now();
     const last = lastSentAt.get(key) || 0;
     if (now - last < ALERT_THROTTLE_MS) return false; // 节流窗口内，跳过
+    // 先占坑防止并发重复发送；发送失败会在下面回退成 5 分钟退避。
+    // 不能「失败也占满 30 分钟」：告警发不出去的那一刻往往正是最需要它的时候。
     lastSentAt.set(key, now);
 
     const stamp = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
@@ -44,10 +48,13 @@ async function notifyAdmin(key, title, detail) {
 
     if (!sent) {
       console.warn(`[管理员告警] POPO/飞书均未配置或发送失败，仅记录日志：${title} — ${detail}`);
+      // 回退节流戳：5 分钟后允许重试，而不是白白静默半小时
+      lastSentAt.set(key, now - ALERT_THROTTLE_MS + ALERT_RETRY_MS);
     }
     return sent;
   } catch (e) {
     console.error('[管理员告警] 发送失败(已忽略):', e.message);
+    if (now) lastSentAt.set(key, now - ALERT_THROTTLE_MS + ALERT_RETRY_MS);
     return false;
   }
 }

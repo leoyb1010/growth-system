@@ -6,6 +6,7 @@
 const puppeteer = require('puppeteer');
 const path = require('path');
 const { automationLaunchOptions } = require('../utils/puppeteerRuntime');
+const { isProfitIndicator } = require('../utils/gmvComposition');
 
 let browserInstance = null;
 let browserLaunchPromise = null;
@@ -506,7 +507,7 @@ function buildReportHtml(content, assets = null) {
     const monthChip = (inc) => (!inc) ? '' : `<span class="chip-month">${escapeHtml(mLabel)} ${inc >= 0 ? '+' : ''}${escapeHtml(inc)}万</span>`;
     const t = deptSum.total_gmv || {};
     // 预估利润（推算，季度累计）
-    const profitRows = (kpi_summary || []).filter(k => String(k.indicator || '').includes('利润'));
+    const profitRows = (kpi_summary || []).filter(k => isProfitIndicator(k.indicator));
     const pTarget = profitRows.reduce((s, k) => s + (Number(k.target) || 0), 0);
     const pActual = Math.round(profitRows.reduce((s, k) => s + (Number(k.actual) || 0), 0));
     const pRate = pTarget > 0 ? Math.round((pActual / pTarget) * 100) : 0;

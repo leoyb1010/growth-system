@@ -327,8 +327,28 @@ function UserPage() {
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item name="dept_id" label="所属部门">
-                <DepartmentSelect allowClear placeholder="管理员可不选" />
+              {/* 部门角色的数据范围完全由 dept_id 决定：留空会让该账号绕过部门隔离，
+                  后端已拒绝这种组合，这里同步成必填，别让人填完一屏才被打回。 */}
+              <Form.Item
+                noStyle
+                shouldUpdate={(prev, cur) => prev.role !== cur.role}
+              >
+                {({ getFieldValue }) => {
+                  const role = getFieldValue('role');
+                  const deptRequired = ['dept', 'dept_manager', 'dept_staff'].includes(role);
+                  return (
+                    <Form.Item
+                      name="dept_id"
+                      label="所属部门"
+                      rules={deptRequired ? [{ required: true, message: '部门角色必须指定所属部门' }] : []}
+                    >
+                      <DepartmentSelect
+                        allowClear={!deptRequired}
+                        placeholder={deptRequired ? '部门角色必填' : '管理员可不选'}
+                      />
+                    </Form.Item>
+                  );
+                }}
               </Form.Item>
             </Col>
           </Row>

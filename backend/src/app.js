@@ -149,25 +149,50 @@ app.use('/api', routes({
   agentPublicLimiter
 }));
 
-// 健康检查（含 DB 写入状态）
+// 健康检查（含 DB 可达性、写入状态、前端产物）
+//
+// 这个端点是部署回滚门与 crontab 自愈的唯一判据，所以它必须真的**做事**：
+//  - 真查一次库（只 SELECT，不写，避免每 30 秒的心跳把 WAL 撑大）；
+//  - 报告 dbReadOnly 标志位——它现在由下方的定时 periodicCheck 主动维护，
+//    不再依赖"恰好有人发了个写请求"才翻转；
+//  - 确认前端产物还在：回滚路径里 vite build 失败会留下被清空的 build 目录，
+//    此时全站 404，而只看进程活没活的探针照样判 OK；
+//  - 任一项不满足返回 503。返回 200 就等于告诉部署流程"这版能用"，不能轻易给。
 app.get('/health', async (req, res) => {
-  const { isDbReadOnly, checkDbWritable } = require('./middleware/dbHealthCheck');
+  const { isDbReadOnly } = require('./middleware/dbHealthCheck');
   const llmProvider = require('./ai/services/aiLLMProvider');
-  let dbWritable = true;
-  try {
-    dbWritable = !isDbReadOnly();
-  } catch (e) { /* ignore */ }
-  const aiStatus = llmProvider.getStatus();
 
-  res.json({
-    code: 0,
+  let dbReachable = true;
+  let dbError = null;
+  try {
+    await sequelize.query('SELECT 1');
+  } catch (e) {
+    dbReachable = false;
+    dbError = e.message;
+  }
+
+  let dbWritable = true;
+  try { dbWritable = !isDbReadOnly(); } catch (e) { /* 标志位不可读时不误判为故障 */ }
+
+  const frontendOk = indexHtmlExists;
+  const healthy = dbReachable && dbWritable && frontendOk;
+
+  const reasons = [];
+  if (!dbReachable) reasons.push(`数据库不可达：${dbError}`);
+  if (!dbWritable) reasons.push('数据库只读，写入功能不可用');
+  if (!frontendOk) reasons.push('前端产物缺失（index.html 不存在），页面会 404');
+
+  res.status(healthy ? 200 : 503).json({
+    code: healthy ? 0 : 1,
     data: {
-      status: dbWritable ? 'ok' : 'degraded',
+      status: healthy ? 'ok' : 'degraded',
+      db_reachable: dbReachable,
       db_writable: dbWritable,
-      ai_llm: aiStatus,
+      frontend_ready: frontendOk,
+      ai_llm: llmProvider.getStatus(),
       time: new Date().toISOString()
     },
-    message: dbWritable ? '服务正常' : '数据库只读，写入功能不可用'
+    message: healthy ? '服务正常' : reasons.join('；')
   });
 });
 
@@ -325,7 +350,14 @@ function collectMissingModels() {
       }
     }
   };
-  ['services', 'controllers', 'ai'].forEach((d) => walk(path.join(__dirname, d)));
+  // 扫全部子目录，别只挑三个：middleware / routes / utils / migrations 同样会解构模型，
+  // 而这条护栏正是为「解构了已退役模型 → 运行时 undefined → 被 catch 静默吞掉数月」造的。
+  // 只扫三个目录等于对一半代码结构性失明。
+  for (const entry of fs.readdirSync(__dirname, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name !== 'models' && entry.name !== 'node_modules') {
+      walk(path.join(__dirname, entry.name));
+    }
+  }
   return [...new Set(missing)];
 }
 
@@ -494,6 +526,15 @@ async function startServer() {
       console.log(`增长组业务管理系统后端服务已启动，端口: ${PORT}`);
       console.log(`环境: ${process.env.NODE_ENV || 'development'}`);
     });
+
+    // 只读检测此前唯一的触发点是 dbWriteGuard——也就是说，必须**恰好有人发了个写请求**
+    // 才会发现库变只读。周四晚上转只读、周五早上才有人写数据，中间十几个小时里
+    // /health 会一直报 db_writable:true。这里主动巡检，让探针说的是当下的事实。
+    // periodicCheck 自带 30 秒节流，重复调用不会加压。
+    // 这条巡检不受 AUDIT_MODE 影响：它既不是定时业务任务也不外发（告警侧自己判了 AUDIT_MODE），
+    // 关掉它会让隔离验收环境测不出只读降级这条路径。
+    const dbProbeTimer = setInterval(() => { periodicCheck().catch(() => {}); }, 30 * 1000);
+    dbProbeTimer.unref?.();
   } catch (err) {
     console.error('启动失败:', err);
     process.exit(1);
@@ -536,13 +577,24 @@ function reportFatal(kind, err) {
   if (process.env.AUDIT_MODE === '1') return;
   try {
     const { notifyAdmin } = require('./services/adminAlertService');
-    notifyAdmin(`后端未捕获异常（${kind}）`, detail.slice(0, 1500)).catch(() => {});
+    // notifyAdmin(key, title, detail)：key 是节流键，漏掉它会让堆栈当标题、正文变成字面量 "undefined"
+    notifyAdmin(`fatal_${kind}`, `后端未捕获异常（${kind}）`, detail.slice(0, 1500)).catch(() => {});
   } catch (e) {
     console.error('[fatal] 告警外发失败:', e.message);
   }
 }
 
+// unhandledRejection 保住进程是对的：Express 4 收不到 async handler 的抛出，
+// 而 Node 22 默认会因此杀掉整个进程、掐断所有在途请求。
 process.on('unhandledRejection', (reason) => reportFatal('unhandledRejection', reason));
-process.on('uncaughtException', (err) => reportFatal('uncaughtException', err));
+
+// uncaughtException 不是同一类：装了监听器就等于关掉 Node 默认的「打印并退出」，
+// 进程会带着不确定状态继续服务——事务半途、连接半开、内存结构可能已经不自洽。
+// 生产 pm2 除了 500MB 内存墙没有别的崩溃护栏，所以这里必须主动退出让 pm2 拉起新进程；
+// 留 3 秒窗口把告警发出去，unref 保证它不会自己拖住退出。
+process.on('uncaughtException', (err) => {
+  reportFatal('uncaughtException', err);
+  setTimeout(() => process.exit(1), 3000).unref();
+});
 
 module.exports = app;

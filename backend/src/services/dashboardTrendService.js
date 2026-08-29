@@ -1,6 +1,6 @@
 const { Kpi, Department } = require('../models');
 const { getKpiActualsAsOf } = require('./kpiHistoryService');
-const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
+const { sumExtraGmvIndicators, isDeptInGmvTotal, isProfitIndicator } = require('../utils/gmvComposition');
 const { isArchivedIndicator } = require('../utils/indicatorLifecycle');
 
 /**
@@ -82,7 +82,7 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
     gmv.push(Math.round((deptGmv + (extra.actual || 0)) * 100) / 100);
 
     const p = rows
-      .filter((r) => r.indicator_name && r.indicator_name.includes('利润'))
+      .filter((r) => isProfitIndicator(r.indicator_name))
       .reduce((s, r) => s + r.actual, 0);
     profit.push(Math.round(p * 100) / 100);
   }
