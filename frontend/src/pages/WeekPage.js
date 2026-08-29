@@ -26,12 +26,20 @@ function WeekPage() {
   const [loading, setLoading] = useState(true);
   const [weekSummary, setWeekSummary] = useState(null);
   const [todayChanges, setTodayChanges] = useState([]);
+  const [changesError, setChangesError] = useState(null);
   const [changeDate, setChangeDate] = useState(null);   // null = 今天；周节奏条点选后为 YYYY-MM-DD
   useEffect(() => {
     let alive = true;
     api.get('/dashboard/today-changes', { params: changeDate ? { date: changeDate } : {} })
-      .then((res) => { if (alive && res.code === 0) setTodayChanges(res.data || []); })
-      .catch(() => {});
+      .then((res) => { if (alive && res.code === 0) { setTodayChanges(res.data || []); setChangesError(null); } })
+      .catch((err) => {
+        if (!alive) return;
+        // 原来是空 catch：切日期失败时旧那天的留痕会原样留在屏幕上，
+        // 而标题已经换成了新日期 —— A 日的记录被贴上 B 日的标签，周会复盘会直接归错因。
+        // 清空 + 明说取数失败，比"看起来有数据"安全得多。
+        setTodayChanges([]);
+        setChangesError(err?.message || '加载当天变更失败');
+      });
     return () => { alive = false; };
   }, [changeDate]);
   const [loadError, setLoadError] = useState(null);
@@ -235,7 +243,11 @@ function WeekPage() {
           {/* ② 今日变更时间轴：旧值 → 新值 */}
           <div className="section-title">
             {changeDate ? `${changeDate.slice(5)} 变更` : '今日变更'}
-            <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</span>
+            <span className="section-title-sub">
+              {changesError
+                ? `没能加载：${changesError}`
+                : `来自审计留痕 · 共 ${todayChanges.length} 条${changeDate ? ' · 点节奏条上的今天回到今日' : ''}`}
+            </span>
           </div>
           <ChangeTimeline
             emptyText={changeDate ? '这一天没有数据变更' : '今天还没有数据变更'}

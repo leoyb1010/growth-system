@@ -120,7 +120,8 @@ function TodayPage() {
           <div className="stat-cell" key={c.k}>
             <span className="stat-label">{c.label}</span>
             <CountUp className="stat-n" style={{ color: `var(--${c.tone})` }} value={c.n} format={(v) => String(Math.round(v))} />
-            <span className="stat-hint">{c.hint}</span>
+            {/* 量词紧跟数字，整句说明才右对齐 —— 同一行里两种角色不能共用一个类 */}
+            <span className={/^[个人次条项]/.test(String(c.hint || '')) ? 'stat-unit' : 'stat-hint'}>{c.hint}</span>
           </div>
         ))}
       </div>

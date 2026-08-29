@@ -17,7 +17,7 @@ const { TextArea } = Input;
 
 // 五大模块的录入约定。状态/频率/责任来自系统实际规则，与各页问号说明保持一致。
 const ENTRY_CARDS = [
-  { key: 'kpi', title: '核心指标', status: '按季录入', desc: '指标名 / 单位 / 周期 / 目标与完成值；部门 GMV 总计由拓展组 + 私域组自动汇总', freq: '每季设目标，每周更新完成值', role: '部门负责人' },
+  { key: 'kpi', title: '核心指标', status: '按季录入', desc: '指标名 / 单位 / 周期 / 目标与完成值；部门 GMV 总计 = 拓展组 + 私域组（两行均需手工录入，系统不自动派生）', freq: '每季设目标，每周更新完成值', role: '部门负责人' },
   { key: 'project', title: '重点工作', status: '持续维护', desc: '项目是唯一维护入口，其他页面只引用；每日推进在「今日更新」抽屉里做', freq: '每日更新进展', role: '项目负责人' },
   { key: 'performance', title: '业务线业绩', status: '按需录入', desc: '业务线维度的收入 / 目标，与部门指标并行、不合并计入 GMV 总计', freq: '按月', role: '业务线负责人' },
   { key: 'monthly-task', title: '月度工作', status: '按月录入', desc: '季度目标的月度拆解层，指标管数字、这里管要做的事', freq: '月初立项，月中更新', role: '部门负责人' },

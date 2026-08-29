@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState, useLayoutEffect } from 'react';
 
 /**
  * 顶部滚动数据条
@@ -23,8 +23,30 @@ function Item({ label, value, unit, tone }) {
 }
 
 export default function Ticker({ items = [] }) {
-  // 滚动要无缝，内容必须复制一份首尾相接
-  const doubled = useMemo(() => [...items, ...items], [items]);
+  const wrapRef = useRef(null);
+  const trackRef = useRef(null);
+  // 内容装得下容器时不该滚：滚动靠「复制一份首尾相接」实现，
+  // 而一份内容比容器窄时那个副本会常驻可见 —— 部门账号只剩 3 条指标，
+  // 屏幕上就出现「部门 GMV … | GMV 完成率 … | 部门 GMV … 」同一个数字两遍。
+  const [scrolling, setScrolling] = useState(true);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const wrap = wrapRef.current;
+      const track = trackRef.current;
+      if (!wrap || !track) return;
+      // track 里是两份内容，一份的宽度取一半
+      const oneWidth = track.scrollWidth / 2;
+      setScrolling(oneWidth > wrap.clientWidth);
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro && wrapRef.current) ro.observe(wrapRef.current);
+    return () => ro?.disconnect();
+  }, [items]);
+
+  // 滚动要无缝，内容必须复制一份首尾相接；不滚时只渲染一份，副本不会露出来
+  const rendered = useMemo(() => (scrolling ? [...items, ...items] : items), [items, scrolling]);
   // 按内容长度反推时长，保证任何条数下线速度都是 60px/s
   const duration = useMemo(() => {
     const approxWidth = items.reduce(
@@ -35,9 +57,13 @@ export default function Ticker({ items = [] }) {
   if (!items.length) return null;
 
   return (
-    <div className="ticker" aria-label="关键经营数据滚动条">
-      <div className="ticker-track" style={{ animationDuration: `${duration}s` }}>
-        {doubled.map((it, i) => <Item key={i} {...it} />)}
+    <div className="ticker" ref={wrapRef} aria-label="关键经营数据滚动条">
+      <div
+        className="ticker-track"
+        ref={trackRef}
+        style={scrolling ? { animationDuration: `${duration}s` } : { animation: 'none' }}
+      >
+        {rendered.map((it, i) => <Item key={i} {...it} />)}
       </div>
     </div>
   );

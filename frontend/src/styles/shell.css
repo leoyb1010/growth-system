@@ -1825,6 +1825,15 @@
 /* .dl 主角化：加 .l2 后阴影抬升 */
 .dl.l2 { box-shadow: var(--shadow-raise); background: var(--panel); }
 
+/* 固定列必须有实底：AntD 的 fixed 列靠 sticky 定位浮在其他单元格之上，
+   而它的 td 默认 background 是 transparent —— 底下那列会原样穿上来与按钮叠字。
+   表头 th 本身有底色所以看不出问题，只有 tbody 会。悬停态也要跟着换，
+   否则鼠标划过时固定列是"没被高亮的那一块"。 */
+.ant-table-tbody > tr > td.ant-table-cell-fix-right,
+.ant-table-tbody > tr > td.ant-table-cell-fix-left { background: var(--panel); }
+.ant-table-tbody > tr:hover > td.ant-table-cell-fix-right,
+.ant-table-tbody > tr:hover > td.ant-table-cell-fix-left { background: var(--hover); }
+
 /* ───────────── 二期：antd 表格皮肤与密度、状态成套、焦点环 ───────────── */
 .app-main .ant-table-thead > tr > th { font-size: var(--fs-6); font-weight: 500; color: var(--faint); padding: 10px 12px; }
 .app-main .ant-table-tbody > tr > td { padding: 12px 12px; font-size: var(--fs-4); }

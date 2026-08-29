@@ -25,7 +25,7 @@ const GMV_COMPOSITION = {};
 // 【独立业务线计入总计】2026-08-10 起为空：其他业务指标一律不计入部门总计。
 const DEPT_TOTAL_EXTRA_INDICATORS = [];
 
-// 【计入总计的部门】必须显式列出，默认不计入。dept_id 1=拓展组，dept_id 2=私域组（历史名运营组）。
+// 【计入总计的部门】必须显式列出，默认不计入。dept_id 1=拓展组，dept_id 2=私域组（departments 表里的 name 目前是「运营组」，业务口径文案统一用「私域组」，见 test/annualKpi.test.js 的守卫）。
 const DEPT_TOTAL_INCLUDED_DEPT_IDS = Object.freeze([1, 2]);
 
 function isDeptInGmvTotal(deptId) {
