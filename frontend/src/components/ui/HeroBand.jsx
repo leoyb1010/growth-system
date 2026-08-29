@@ -106,7 +106,7 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
                   {Math.round(m.forecast.prob)}%</b></span>
               )}
               {m.forecast.lo != null && m.forecast.hi != null && (
-                <span>P25–P75 推算区间 <b>{fmtNum(m.forecast.lo)}–{fmtNum(m.forecast.hi)}</b> · 非对账数字</span>
+                <span>五成把握落在 <b>{fmtNum(m.forecast.lo)} ~ {fmtNum(m.forecast.hi)}</b> · 推算、非对账数字</span>
               )}
             </div>
           </div>

@@ -201,7 +201,7 @@ function renderEmailHtml(d) {
     title: `经营预测周报 · ${d.date}`,
     // 级别只看核心指标：非核心指标告急不再把整封邮件标红
     level: primary.some((a) => a.level === 'critical') ? 'critical' : (primary.length ? 'warning' : 'info'),
-    paragraphs: ['口径：P25–P75 四分位带；全部预测为推算、非对账数字。', ...lines],
+    paragraphs: ['口径：区间＝「五成把握」范围（一半的可能结局落在其中）；全部预测为推算、非对账数字。', ...lines],
     items: alertItems,
     footerNote: [...notes, '每周一自动发送。可在系统「通知偏好」中退订邮件周报。'].join(' '),
   });
@@ -216,7 +216,7 @@ function renderImText(d) {
   const { primary, secondary } = splitAlerts(d);
   const out = [];
 
-  out.push(`经营预测周报 ${d.date}（P25–P75；推算、非对账数字）`);
+  out.push(`经营预测周报 ${d.date}（区间＝五成把握范围；推算、非对账数字）`);
   out.push('');
   out.push('▍核心指标');
   core.forEach((i) => {

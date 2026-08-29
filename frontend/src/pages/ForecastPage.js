@@ -40,9 +40,11 @@ const COLORS = lazyPalette({
 const CONF = {
   // 置信是序数量表不是风险信号:中置信绝不能用风险绿(warning=downSoft)。
   // 高=达成红(可靠好消息)、中=石墨、低=静默灰,梯度靠明度不靠语义色。
-  high:   { label: '高置信',      get color() { return COLORS.success; } },
-  medium: { label: '中置信',      get color() { return COLORS.cyan; } },
-  low:    { label: '低·情景参考', get color() { return COLORS.muted; } },
+  // 2026-08-29 用户反馈：置信/P25 这类术语读不懂。全站统一翻成人话：
+  // 高置信→把握较大、中置信→把握中等、低置信→把握有限（历史数据量与回测误差决定档位）
+  high:   { label: '把握较大',          get color() { return COLORS.success; } },
+  medium: { label: '把握中等',          get color() { return COLORS.cyan; } },
+  low:    { label: '把握有限·仅供参考', get color() { return COLORS.muted; } },
 };
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];
 const PRIMARY = ['GMV', '净利润'];
@@ -83,7 +85,10 @@ function HorizonChip({ h, unit }) {
       <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
       {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
       <div key={h.p50} className="value-commit" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
-      <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>P25–P75 {fmt(h.p25)}–{fmt(h.p75)}</div>
+      {/* P25–P75 是统计行话（用户反馈读不懂），正文写人话，细节收进悬停 */}
+      <Tooltip title="把模型推演出的所有可能结局从差到好排队，中间一半落在这个范围——跌破下限或冲过上限的概率各约四分之一；上方主数字是最可能的收官值。推算、非对账数字。">
+        <div style={{ fontSize: 11.5, color: 'var(--text-3)', cursor: 'help' }}>五成把握 {fmt(h.p25)} ~ {fmt(h.p75)}</div>
+      </Tooltip>
       <div style={{ marginTop: 3 }}><ConfBadge level={h.confidence} /></div>
     </div>
   );
@@ -350,7 +355,7 @@ function ForecastPage() {
 
   return (
     <div className="app-page">
-      <PageHeader help="forecast" title="经营预测" subtitle="P25–P75 四分位带 · 推算、非对账数字 · 本季度流速 + 历史环比 + 可调因素" />
+      <PageHeader help="forecast" title="经营预测" subtitle="区间＝五成把握范围 · 推算、非对账数字 · 本季度流速 + 历史环比 + 可调因素" />
 
       {/* 主动预测告警横幅（每日 09:30 自动检测;admin 可管理规则/立即检测） */}
       <ForecastAlertBanner isAdmin={isAdmin} />
@@ -520,7 +525,7 @@ function ForecastPage() {
             )}
 
             <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)' }}>
-              * 所有预测均为推算、非对账数字。区间为 P25–P75；本季已过 {data.quarter_time_progress_pct}%，越靠后的季度越依赖外推与因素假设。达成概率基于四分位带的正态近似，仅供经营决策。
+              * 所有预测均为推算、非对账数字。区间＝「五成把握」范围（一半的可能结局落在其中，冲过上限或跌破下限的概率各约四分之一）；本季已过 {data.quarter_time_progress_pct}%，越靠后的季度越依赖外推与因素假设。达成概率由预测区间推算，仅供经营决策。
             </div>
           </>
         )}

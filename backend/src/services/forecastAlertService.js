@@ -147,7 +147,7 @@ function ruleMessage(rule, snap, m, deptNameMap) {
       };
     case 'data_stale_days':
       return {
-        message: `CPS 日数据已 ${Math.round(m.value)} 天未更新（最新数据日 ${m.extra.as_of}），当前预测基于过期数据，置信度不可靠。`,
+        message: `CPS 日数据已 ${Math.round(m.value)} 天未更新（最新数据日 ${m.extra.as_of}），当前预测基于过期数据，参考价值有限。`,
         suggestion: '建议：提醒渠道运营尽快补录/导入 CPS 日数据；数据恢复后预测自动回到可信状态。',
       };
     default:

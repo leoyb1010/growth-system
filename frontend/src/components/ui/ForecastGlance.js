@@ -17,7 +17,8 @@ const wan = (v) => {
   const n = Number(v || 0);
   return n.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
 };
-const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信·情景参考' };
+// 文案与 ForecastPage 同步翻成人话（2026-08-29 用户反馈：置信是行话读不懂）
+const CONF_LABEL = { high: '把握较大', medium: '把握中等', low: '把握有限·仅供参考' };
 
 function GlanceItem({ ind }) {
   const fy = ind.achievement?.full_year;

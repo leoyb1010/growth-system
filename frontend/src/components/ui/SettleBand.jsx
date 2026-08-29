@@ -56,7 +56,7 @@ export default function SettleBand({
 
   return (
     <div className="settle" style={{ height, ...style }} role="img"
-      aria-label={`P25–P75 推算区间 ${lo} 至 ${hi}，P50 ${p50}，目标 ${target}；非对账数字`}>
+      aria-label={`五成把握落在 ${lo} 至 ${hi} 之间，最可能收在 ${p50}，目标 ${target}；推算、非对账数字`}>
       <div className="settle-axis" />
       <div className="settle-band" style={{ left: bandLeft, right: bandRight }} />
       {pTg != null && <div className="settle-target" style={{ left: `${pTg}%` }} />}

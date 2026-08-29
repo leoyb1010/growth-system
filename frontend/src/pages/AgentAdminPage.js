@@ -46,7 +46,7 @@ function MatchSummary({ value }) {
   if (!value) return '-';
   if (value.status === 'matched' && value.candidates?.[0]) {
     const c = value.candidates[0];
-    return <span>命中「{c.name}」<Text type="secondary">（置信度 {Math.round((c.confidence || 0) * 100)}%）</Text></span>;
+    return <span>命中「{c.name}」<Text type="secondary">（匹配把握 {Math.round((c.confidence || 0) * 100)}%）</Text></span>;
   }
   if (value.status === 'ambiguous') {
     return <Space wrap size={[4, 2]}>{(value.candidates || []).slice(0, 3).map(c => <Tag key={c.id}>{c.name} {Math.round((c.confidence || 0) * 100)}%</Tag>)}</Space>;

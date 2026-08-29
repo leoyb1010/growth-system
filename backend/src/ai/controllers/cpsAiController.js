@@ -132,7 +132,7 @@ function fallbackForecastInsight(forecast) {
   }
   return {
     headline: `续费地板日均 ${fmtYi(m.renewal_daily)}、新签日均 ${fmtYi(m.newsign_daily)}（续费占比${m.renewal_share_pct}%），波动主要来自新签`,
-    confidence_note: '本季度/本半年度多为已发生，置信高；下季度与本年度含较多外推，仅供情景参考',
+    confidence_note: '本季度/本半年度大部分已发生，把握较大；下季度与本年度含较多外推，仅供情景参考',
     drivers: [
       { factor: '续费地板', reading: '相对稳定，是收入底盘', evidence: `续费日均 ${fmtYi(m.renewal_daily)}` },
       { factor: '新签动能', reading: m.trend_slope_per_day >= 0 ? '近期走平偏升' : '近期走弱', evidence: `日斜率 ${m.trend_slope_per_day}，R²${m.trend_r2}` },

@@ -107,7 +107,7 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
       <div className="qb-legend">
         <span><i className="qb-k-actual" />实心＝实际</span>
         <span><i className="qb-k-forecast" />描边＝预测</span>
-        <span><i className="qb-k-band" />竖线＝P25–P75 区间</span>
+        <span><i className="qb-k-band" />竖线＝五成把握范围</span>
         <span><i className="qb-k-target" />虚线＝季度目标</span>
         <span className="qb-unit">单位：{unit} / 季</span>
       </div>
