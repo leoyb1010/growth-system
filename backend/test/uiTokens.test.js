@@ -83,10 +83,15 @@ test('主题三档：默认浅色，「自动」是可选项而非强加（2026-
   assert.ok(/pref !== 'auto'/.test(src) || /pref === 'auto'/.test(src), '系统监听必须只在 auto 档挂载');
   assert.ok(/localStorage/.test(src), '用户选择须持久化');
   assert.ok(/setProperty/.test(src), '令牌须挂到根节点 inline style');
-  // 首帧防闪引导与 ThemeProvider 的存储契约必须一致
-  const html = require('fs').readFileSync(require('path').join(__dirname, '../../frontend/index.html'), 'utf8');
-  assert.ok(html.includes("localStorage.getItem('leobms_theme')"), 'index.html 须有首帧主题引导（防深色首帧闪浅色）');
-  assert.ok(html.includes('prefers-color-scheme'), '首帧引导须能解析 auto 档');
+  // 首帧防闪引导与 ThemeProvider 的存储契约必须一致。
+  // 必须是同源外部文件（CSP script-src 'self' 拦内联，v1.89.0 实际踩过）且不带 defer。
+  const fs2 = require('fs'); const path2 = require('path');
+  const html = fs2.readFileSync(path2.join(__dirname, '../../frontend/index.html'), 'utf8');
+  assert.ok(/<script src="\/theme-boot\.js"><\/script>/.test(html), 'index.html 须以外部同源脚本引首帧主题引导（内联会被 CSP 拦）');
+  assert.ok(!/<script>[\s\S]*localStorage/.test(html), 'index.html 不得再放内联主题脚本（CSP 拦截）');
+  const boot = fs2.readFileSync(path2.join(__dirname, '../../frontend/public/theme-boot.js'), 'utf8');
+  assert.ok(boot.includes("localStorage.getItem('leobms_theme')"), 'theme-boot 须读同一存储键');
+  assert.ok(boot.includes('prefers-color-scheme'), 'theme-boot 须能解析 auto 档');
 });
 
 test('旧变量已桥接到新令牌，存量代码无需逐个改写', () => {

@@ -17,25 +17,9 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>LeoBms</title>
-    <script>
-      // 首帧主题引导：深色/自动(系统深色)用户在 bundle 加载前先落深底色，
-      // 否则第一帧永远是浅色底（「深色首帧闪浅色」，2026-08-29 审计遗留）。
-      // 契约与 src/theme/ThemeProvider.jsx 一致：键 leobms_theme ∈ light/dark/auto；
-      // 深底色是 tokens.js DARK.bg 的唯一合法副本，改那边要同步这里。
-      (function () {
-        try {
-          var pref = localStorage.getItem('leobms_theme');
-          var dark = pref === 'dark' || (pref === 'auto'
-            && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (dark) {
-            var el = document.documentElement;
-            el.setAttribute('data-theme', 'dark');
-            el.style.colorScheme = 'dark';
-            el.style.backgroundColor = '#0D0E10';
-          }
-        } catch (e) { /* 隐私模式等：维持浅色首帧 */ }
-      })();
-    </script>
+    <!-- 首帧主题引导必须是同源外部脚本且不带 defer：CSP script-src 'self' 拦内联（v1.89.0 踩过）；
+         defer 会让它排到 bundle 后面，防闪就失效了。逻辑见 public/theme-boot.js。 -->
+    <script src="/theme-boot.js"></script>
   </head>
   <body>
     <noscript>请启用 JavaScript 以使用本系统。</noscript>
