@@ -47,10 +47,12 @@ function evaluateProjectRisk(project, derivedSignals) {
     }
   }
 
-  // 规则2：长时间未更新
-  if (derivedSignals.staleDays >= 7) {
+  // 规则2：长时间未更新。已完成的项目不需要再更新进展，
+  // 缺这个守卫会让「学库联调(已完成)」这类行每天产出「已15天未更新」的高危信号。
+  const isDone = project.status === '完成';
+  if (!isDone && derivedSignals.staleDays >= 7) {
     sources.push({ type: 'stale_high', severity: 'high', desc: `已${derivedSignals.staleDays}天未更新` });
-  } else if (derivedSignals.staleDays >= 3) {
+  } else if (!isDone && derivedSignals.staleDays >= 3) {
     sources.push({ type: 'stale_medium', severity: 'medium', desc: `${derivedSignals.staleDays}天未更新` });
   }
 
@@ -59,11 +61,18 @@ function evaluateProjectRisk(project, derivedSignals) {
     sources.push({ type: 'status_risk', severity: 'high', desc: `项目状态：${project.status}` });
   }
 
-  // 规则4：进度落后于时间
-  if (derivedSignals.progressRisk === 'behind') {
+  // 规则4：进度落后于时间。
+  // 原来把 progressRisk==='on_track' 当成「略落后」——而 getProgressStatus 的 on_track 区间是
+  // [时间进度−5, 时间进度+5)，**包含超前不足 5 个点的项目**，等于把一批正常甚至领先的项目
+  // 每天报成落后（实测 Q3 进度≈64% 时，15 个在办项目里有 9 个进度在 60–65 落进这一档）。
+  // 「略落后」必须用真实数值判：确实低于时间进度、但差距在 5 个点以内。
+  if (!isDone && derivedSignals.progressRisk === 'behind') {
     sources.push({ type: 'progress_behind', severity: 'high', desc: '进度严重落后于时间进度' });
-  } else if (derivedSignals.progressRisk === 'on_track') {
-    sources.push({ type: 'progress_warning', severity: 'medium', desc: '进度略落后于时间进度' });
+  } else if (!isDone && derivedSignals.progressPct != null && derivedSignals.timeProgressPct != null
+             && derivedSignals.timeProgressPct - derivedSignals.progressPct >= 1) {
+    // 下限 1 个点：差 0.1 个点会四舍五入成「略落后 0 个点」，那是噪音不是信号
+    const gap = derivedSignals.timeProgressPct - derivedSignals.progressPct;
+    sources.push({ type: 'progress_warning', severity: 'medium', desc: `进度略落后于时间进度 ${gap.toFixed(0)} 个点` });
   }
 
   // 规则5：文本风险词

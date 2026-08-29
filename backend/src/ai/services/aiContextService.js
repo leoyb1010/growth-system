@@ -250,17 +250,21 @@ async function computeDerivedSignals(pageData, currentObject) {
     const dueDate = dueMoment && dueMoment.isValid() ? dueMoment : null;
     const dueInDays = dueDate ? dueDate.diff(now, 'days') : null;
 
-    // progressRisk
-    const progressRisk = p.progress_pct !== undefined
-      ? getProgressStatus(p.progress_pct, quarterTimeProgress)
-      : 'on_track';
+    // progressRisk。progress_pct 缺失时不能兜底成 'on_track' —— 那等于替没填进度的项目
+    // 断言"进度正常"，而下游规则又会把 on_track 当成"略落后"报出来。用 null 表示无从判断。
+    const hasProgress = p.progress_pct !== undefined && p.progress_pct !== null;
+    const progressRisk = hasProgress ? getProgressStatus(p.progress_pct, quarterTimeProgress) : null;
 
     // textualRiskSignals
     const textContent = [p.weekly_progress, p.risk_desc, p.next_action, p.next_week_focus].filter(Boolean).join(' ');
     const textualRiskSignals = detectRiskKeywords(textContent);
 
     // 风险评估
-    const derivedData = { staleDays, dueInDays, progressRisk, textualRiskSignals };
+    const derivedData = {
+      staleDays, dueInDays, progressRisk, textualRiskSignals,
+      progressPct: hasProgress ? Number(p.progress_pct) : null,
+      timeProgressPct: quarterTimeProgress,
+    };
     const { evaluateProjectRisk } = require('../utils/riskRules');
     const riskResult = evaluateProjectRisk(p, derivedData);
 
