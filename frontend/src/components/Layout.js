@@ -545,7 +545,7 @@ function AppLayout() {
         commands={[
           ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
           { key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } },
-          { key: 'theme', label: mode === 'dark' ? '切换到浅色主题' : '切换到深色主题', desc: '主题', keywords: 'theme dark light 深色 浅色', run: () => { toggle(); return null; } },
+          { key: 'theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, desc: '主题', keywords: 'theme dark light auto 深色 浅色 自动', run: () => { cycle(); return null; } },
         ]}
       />
 
