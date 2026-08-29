@@ -127,8 +127,10 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
     setSaving(true);
     try {
       const nextContent = { ...(content || {}), png_overrides: draft };
-      const res = await api.put(`/weekly-reports/${reportId}/content`, { content_json: nextContent });
+      // base_rev：并发编辑乐观锁（与 WeeklyReportPage 各保存路径同款）
+      const res = await api.put(`/weekly-reports/${reportId}/content`, { content_json: nextContent, base_rev: Number(content?.content_rev) || 0 });
       if (res.code === 0) {
+        nextContent.content_rev = res.data?.content_rev ?? nextContent.content_rev;
         message.success('已保存，预览与导出 PNG 同步更新');
         if (onSaved) onSaved(nextContent);
         onClose();

@@ -3,7 +3,8 @@ const moment = require('moment');
 const { Op } = require('sequelize');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
 const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
-const { DEPT_TOTAL_EXTRA_INDICATORS, sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
+const { DEPT_TOTAL_EXTRA_INDICATORS, sumExtraGmvIndicators, isDeptInGmvTotal, isProfitIndicator } = require('../utils/gmvComposition');
+const { effectiveRate } = require('../utils/indicatorDirection');
 const asoDashboardService = require('./asoDashboardService');
 const cpsDashboardService = require('./cpsDashboardService');
 
@@ -76,7 +77,7 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
       const ind = k.indicator;
       // 2026-08-10 口径：GMV 类独立指标(学习会员/CPS 等)不再是"拆分行",归入 others 独立展示
       if (ind === 'GMV') d.gmvRollup.push(k);
-      else if (String(ind).includes('利润')) { /* 净利润：推算值，部门会剔除 */ }
+      else if (isProfitIndicator(ind)) { /* 净利润：推算值，部门会剔除 */ }
       else d.others.push(k);
     });
     const result = new Map();
@@ -484,7 +485,7 @@ function buildIncrementMap(laterRows, earlierRows, sameQuarter) {
   if (sameQuarter && Array.isArray(earlierRows)) earlierRows.forEach(r => earlier.set(snapKey(r), Number(r.actual) || 0));
   const out = new Map();
   (laterRows || []).forEach(r => {
-    if (String(r.indicator).includes('利润')) return; // 净利润：推算值，剔除
+    if (isProfitIndicator(r.indicator)) return; // 净利润：推算值，剔除
     out.set(snapKey(r), {
       dept_id: r.dept_id,
       dept_name: r.dept_name,
@@ -735,7 +736,12 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
       where.dept_id = { [Op.notIn]: scope.excludeDeptIds };
       prevWhere.dept_id = { [Op.notIn]: scope.excludeDeptIds };
     }
-    const [curKpis, prevKpis] = await Promise.all([Kpi.findAll({ where }), Kpi.findAll({ where: prevWhere })]);
+    const [curKpisRaw, prevKpisRaw] = await Promise.all([Kpi.findAll({ where }), Kpi.findAll({ where: prevWhere })]);
+    // 与周报主体同口径剔除已归档指标：否则 10 月首份周报的季度回顾会突然冒出
+    // 「私域（语培）GMV 1/120（1%）」这类周度主体从未展示过的死指标（审计 DT-N1）
+    const { excludeArchived } = require('../utils/indicatorLifecycle');
+    const curKpis = excludeArchived(curKpisRaw);
+    const prevKpis = excludeArchived(prevKpisRaw);
     const toSummary = (rows) => rows.map(kpi => ({
       dept_id: kpi.dept_id,
       dept_name: (options.deptMap && options.deptMap[kpi.dept_id]) || '未知部门',
@@ -947,12 +953,14 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 仅汇总行「GMV」进入部门GMV合计与各组GMV，拆分行(私域/学习会员等)归入 Row3，避免重复计入
   const gmvKpis = kpiSummary.filter(k => k.indicator === 'GMV');
   const extraGmvKpis = kpiSummary.filter(k => DEPT_TOTAL_EXTRA_INDICATORS.includes(k.indicator));
-  const profitKpis = kpiSummary.filter(k => k.indicator.includes('利润'));
+  // 利润判定统一走 isProfitIndicator（铁律唯一出处）：includes('利润') 会把将来的
+  // 「利润率」(%) 等指标静默吞进利润行/剔出其它指标，且 % 会被当万元求和。
+  const profitKpis = kpiSummary.filter(k => isProfitIndicator(k.indicator));
   // 其它业务指标：排除 GMV 汇总行与利润(推算值不展示)。
   // 2026-08-10 口径：GMV 类独立指标(学习会员/CPS 等)不再是拆分行,作为独立指标在此展示。
   const otherKpis = kpiSummary.filter(k => k.indicator !== 'GMV'
     && !DEPT_TOTAL_EXTRA_INDICATORS.includes(k.indicator)
-    && !k.indicator.includes('利润'));
+    && !isProfitIndicator(k.indicator));
 
   // 计算部门汇总 GMV 和利润
   // 部门 GMV 总计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
@@ -1216,7 +1224,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     // 所以「只录了实际、没录目标」的季度会恒等于 0%，无条件命中严重预警。
     // 这类行不是落后，是还没定目标——报出去只会淹没真正的预警。
     if (!(k.target > 0)) return;
-    if (k.completion_rate < currentTimeProgress * SEVERE_WARNING_TIME_RATIO && k.completion_rate < SEVERE_WARNING_MAX_RATE) {
+    // 反向指标（客诉率等）先过方向折算：健康的 2%/5% 原始完成率 40% 会被误推进预警，
+    // 恶化的 15%/5%(300%) 反而豁免——判定用有效完成率，展示仍用原始值（DT-N4）
+    const judgedRate = effectiveRate(k.indicator, k.actual, k.target, k.completion_rate);
+    if (judgedRate < currentTimeProgress * SEVERE_WARNING_TIME_RATIO && judgedRate < SEVERE_WARNING_MAX_RATE) {
       severeWarnings.push({
         dept_id: k.dept_id,
         dept_name: k.dept_name,

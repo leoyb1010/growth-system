@@ -35,6 +35,11 @@ async function createArchive(req, res) {
     if (!module || !quarter || !year) {
       return error(res, '模块、季度和年份不能为空');
     }
+    // 只允许归档真正锁得住的模块（performances 无季度维度，已摘出——2026-08-29 产品决策）
+    const { MODULE_MAP } = require('../services/archiveCheckService');
+    if (!MODULE_MAP[module]) {
+      return error(res, `模块「${module}」不支持归档`, 400, 400);
+    }
 
     const [archive, created] = await QuarterArchive.findOrCreate({
       where: { module, quarter, year },

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Empty, Button, Modal, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
@@ -110,7 +110,11 @@ function AsoDashboardTab() {
     return off;
   }, []);
 
+  // 2026-08-29 审计 FE-N1：快速切日期/产品时旧响应可能后到，只认最后一次请求
+  const reqSeq = useRef(0);
+
   const fetchDashboard = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
     setLoadError('');
     try {
@@ -120,19 +124,25 @@ function AsoDashboardTab() {
       };
       if (selProducts) params.product_ids = selProducts;
       const res = await asoApi.getDashboard(params);
+      if (seq !== reqSeq.current) return;
       if (res.code === 0) setData(res.data);
     } catch (error) {
+      if (seq !== reqSeq.current) return;
       setData(null);
       setLoadError(notifyFetchError(error, '加载 ASO 看板失败'));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [selectedDate, selProducts]);
 
   useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
   useEffect(() => { const off = asoBus.on(() => { fetchDashboard(); }); return off; }, [fetchDashboard]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { reqSeq.current += 1; }, []);
 
   useEffect(() => {
+    // 2026-08-29 审计 FE-N1：切日期/产品或卸载后，旧的趋势响应不许再写入
+    let alive = true;
     async function fetchTrend() {
       try {
         const params = {
@@ -141,13 +151,16 @@ function AsoDashboardTab() {
         };
         if (selProducts) params.product_ids = selProducts;
         const res = await asoApi.getDashboard(params);
+        if (!alive) return;
         if (res.code === 0) setTrendData(res.data);
       } catch (error) {
+        if (!alive) return;
         setTrendData(null);
         notifyFetchError(error, '加载 ASO 趋势失败');
       }
     }
     fetchTrend();
+    return () => { alive = false; };
   }, [selectedDate, selProducts]);
 
   const current = data?.current || {};

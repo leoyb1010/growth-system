@@ -4,6 +4,7 @@ const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
 const { getQuarterTimeProgress, getYearTimeProgress, getProgressLabel, getProgressColorKey } = require('../utils/timeProgress');
+const { effectiveRate } = require('../utils/indicatorDirection');
 const { recomputeDeptGmvRollup, isDerivedGmvRow, summarizeQuarterGmvRows } = require('../utils/gmvComposition');
 const { getKpiWeeklyDeltas } = require('../services/kpiHistoryService');
 const moment = require('moment');
@@ -50,8 +51,11 @@ async function getKpis(req, res) {
         ? getQuarterTimeProgress(data.quarter, data.year || currentYear, now)
         : getYearTimeProgress(data.year || currentYear, now);
       data.time_progress = tp;
-      data.progress_label = getProgressLabel(data.completion_rate, tp);
-      data.progress_status = getProgressColorKey(data.completion_rate, tp);
+      // 反向指标（客诉率等）状态/着色按方向折算后的有效完成率判定，
+      // completion_rate 保持原始值供展示（审计 DT-N4）
+      const judgedRate = effectiveRate(data.indicator_name, data.actual, data.target, data.completion_rate);
+      data.progress_label = getProgressLabel(judgedRate, tp);
+      data.progress_status = getProgressColorKey(judgedRate, tp);
       return data;
     });
 
@@ -362,8 +366,11 @@ async function getDashboardKpis(req, res) {
         : 0;
       const tp = getQuarterTimeProgress(currentQuarter, currentYear);
       data.time_progress = tp;
-      data.progress_label = getProgressLabel(data.completion_rate, tp);
-      data.progress_status = getProgressColorKey(data.completion_rate, tp);
+      // 反向指标（客诉率等）状态/着色按方向折算后的有效完成率判定，
+      // completion_rate 保持原始值供展示（审计 DT-N4）
+      const judgedRate = effectiveRate(data.indicator_name, data.actual, data.target, data.completion_rate);
+      data.progress_label = getProgressLabel(judgedRate, tp);
+      data.progress_status = getProgressColorKey(judgedRate, tp);
       return data;
     });
 

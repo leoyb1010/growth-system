@@ -101,8 +101,11 @@ test('isArchived returns false for invalid inputs', async () => {
 });
 
 test('MODULE_MAP contains all expected modules', () => {
-  const expectedModules = ['kpis', 'projects', 'performances', 'monthly_tasks', 'achievements'];
+  const expectedModules = ['kpis', 'projects', 'monthly_tasks', 'achievements'];
   for (const mod of expectedModules) {
     assert.equal(MODULE_MAP[mod], mod, `MODULE_MAP should contain ${mod}`);
   }
+  // performances 已摘出可归档列表（2026-08-29 产品决策）：业绩表是 q1~q4 宽表，
+  // 无季度维度可锁，归档锁对它从来锁不住。此断言防止未来无意加回。
+  assert.equal(MODULE_MAP.performances, undefined, 'performances 不可归档（产品决策，勿加回）');
 });

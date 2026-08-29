@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
 
 import { cpsApi, cpsBus } from '../../services/cpsService';
@@ -49,20 +49,27 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     setPagination(p => ({ ...p, page: 1 }));
   };
 
+  // 2026-08-29 审计 FE-N1：筛选/翻页连点时旧响应可能后到，只认最后一次请求
+  const fetchSeq = useRef(0);
+
   const fetchData = () => {
+    const my = ++fetchSeq.current;
     setLoading(true);
     setErrorState(null);
     cpsApi.getMetrics({ ...filters, page: pagination.page, pageSize: pagination.pageSize })
-      .then(res => { if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
+      .then(res => { if (my !== fetchSeq.current) return; if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
       .catch(err => {
+        if (my !== fetchSeq.current) return;
         // 同上：403 要从响应体的 code 判断，err.response 在这里永远是 undefined
         if (Number(err?.code) === 403) { setErrorState('forbidden'); }
         else { setErrorState('error'); message.error('加载数据失败，请刷新重试'); }
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
 
   useEffect(() => { fetchData(); }, [filters, pagination.page, pagination.pageSize]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { fetchSeq.current += 1; }, []);
 
   // 事件总线：只注册一次，稳定监听所有变更
   useEffect(() => {

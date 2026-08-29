@@ -35,7 +35,7 @@ async function getRules(req, res) {
   try {
     const rows = await ForecastAlertRule.findAll({ order: [['id', 'ASC']] });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取预测告警规则失败'); }
+  } catch (err) { console.error('forecastAlert getRules error:', err); return error(res, '获取预测告警规则失败'); }
 }
 
 async function upsertRule(req, res) {
@@ -62,7 +62,7 @@ async function upsertRule(req, res) {
       rule = await ForecastAlertRule.create({ ...fields, enabled: enabled !== undefined ? !!enabled : true });
     }
     return success(res, rule, id ? '更新成功' : '创建成功');
-  } catch (err) { return error(res, err.message || '保存预测告警规则失败'); }
+  } catch (err) { console.error('forecastAlert upsertRule error:', err); return error(res, '保存预测告警规则失败'); }
 }
 
 async function deleteRule(req, res) {
@@ -71,7 +71,7 @@ async function deleteRule(req, res) {
     if (!rule) return error(res, '规则不存在', 404, 404);
     await rule.destroy();
     return success(res, true, '已删除');
-  } catch (err) { return error(res, err.message || '删除规则失败'); }
+  } catch (err) { console.error('forecastAlert deleteRule error:', err); return error(res, '删除规则失败'); }
 }
 
 /* ---------------- 事件 ---------------- */
@@ -87,7 +87,7 @@ async function getAlerts(req, res) {
       limit: Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200),
     });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取预测告警失败'); }
+  } catch (err) { console.error('forecastAlert getAlerts error:', err); return error(res, '获取预测告警失败'); }
 }
 
 /** POST /forecast/alerts/:id/ack */
@@ -99,7 +99,7 @@ async function ackAlert(req, res) {
       await row.update({ status: 'ack', ack_by: req.user.id, ack_by_name: req.user.name || req.user.username, ack_at: new Date() });
     }
     return success(res, row, '已确认');
-  } catch (err) { return error(res, err.message || '确认告警失败'); }
+  } catch (err) { console.error('forecastAlert ackAlert error:', err); return error(res, '确认告警失败'); }
 }
 
 /** POST /forecast/alerts/check-now（admin，验证/补跑用）：快照+评估一步到位 */
@@ -109,7 +109,7 @@ async function checkNow(req, res) {
     const snap = await takeDailySnapshots(day);
     const events = await evaluateForDate(day);
     return success(res, { date: day, snapshots_saved: snap.saved, snapshot_errors: snap.errors, new_alerts: events.length });
-  } catch (err) { return error(res, err.message || '手动检测失败'); }
+  } catch (err) { console.error('forecastAlert checkNow error:', err); return error(res, '手动检测失败'); }
 }
 
 /** POST /forecast/digest/send-now（admin，验证邮件/飞书链路用） */
@@ -118,7 +118,7 @@ async function sendDigestNow(req, res) {
     await takeDailySnapshots(todayString());
     const r = await sendWeeklyDigest(todayString());
     return success(res, r);
-  } catch (err) { return error(res, err.message || '发送周报失败'); }
+  } catch (err) { console.error('forecastAlert sendDigestNow error:', err); return error(res, '发送周报失败'); }
 }
 
 /** GET /forecast/accuracy?indicator=&scope_type=&scope_id=&year= 预测准确率回测(MAPE) */
@@ -139,7 +139,7 @@ async function getAccuracy(req, res) {
     }
     const { getAccuracy: run } = require('../services/forecastAccuracyService');
     return success(res, await run(params));
-  } catch (err) { return error(res, err.message || '获取预测准确率失败'); }
+  } catch (err) { console.error('forecastAlert getAccuracy error:', err); return error(res, '获取预测准确率失败'); }
 }
 
 /* ---------------- 快照 ---------------- */
@@ -173,7 +173,7 @@ async function getSnapshots(req, res) {
       raw: true,
     });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取预测快照失败'); }
+  } catch (err) { console.error('forecastAlert getSnapshots error:', err); return error(res, '获取预测快照失败'); }
 }
 
 module.exports = { getRules, upsertRule, deleteRule, getAlerts, ackAlert, checkNow, sendDigestNow, getSnapshots, getAccuracy };

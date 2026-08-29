@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Modal, Space, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
@@ -10,6 +10,7 @@ import { cpsApi } from '../../services/cpsService';
 import SectionHeader from '../ui/SectionHeader';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import LedgerIcon from '../ui/LedgerIcon';
+import { notifyFetchError } from '../../utils/constants';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
@@ -112,6 +113,7 @@ function CpsForecastTab({ channelId }) {
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true); // 初始即加载态，避免首屏闪"暂无数据"
+  const [loadError, setLoadError] = useState(null);
   const [aiInsight, setAiInsight] = useState(null);
   const [aiVisible, setAiVisible] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
@@ -134,22 +136,33 @@ function CpsForecastTab({ channelId }) {
     return p;
   }, [selChannels, selProducts, factor, recover, recoverDays, decay, targetProducts]);
 
+  // 2026-08-29 审计 FE-N1：防抖只合并请求不防乱序，连续调参时旧响应可能后到，只认最后一次
+  const reqSeq = useRef(0);
+
   const fetchForecast = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await cpsApi.getForecast(buildScenarioParams());
+      if (seq !== reqSeq.current) return;
       if (res.code === 0) setData(res.data);
-    } catch {
+      else setLoadError(res.message || '加载预测失败');
+    } catch (err) {
+      if (seq !== reqSeq.current) return;
+      // 原来这里静默 setData(null)：接口 500 会被渲染成「暂无预测数据」——把故障说成空态
+      setLoadError(notifyFetchError(err, '加载预测失败'));
       setData(null);
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [buildScenarioParams]);
 
   // 防抖：拖动滑块/连续调参时合并为一次请求，避免猛刷线上接口
   useEffect(() => {
     const t = setTimeout(() => { fetchForecast(); }, 350);
-    return () => clearTimeout(t);
+    // 调参/卸载即作废在途请求，防旧响应倒灌与卸载后 setState
+    return () => { clearTimeout(t); reqSeq.current += 1; };
   }, [fetchForecast]);
 
   const openAi = async () => {
@@ -198,6 +211,8 @@ function CpsForecastTab({ channelId }) {
     };
   }, [series, scenarioActive]);
 
+  // 取数失败必须明说并给重试入口——「暂无预测数据」只留给真正的空结果
+  if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchForecast}>重新加载</Button></Empty>;
   if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" />;
   const insufficient = data?.insufficient_data;
 

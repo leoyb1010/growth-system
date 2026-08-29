@@ -48,6 +48,18 @@ async function getKpiActualsAsOf(asOf, filter = {}) {
   kpis.forEach(k => result.set(k.id, num(k.actual)));
   if (!kpis.length) return result;
 
+  // 回放窗口守卫：audit_logs 只保留 365 天（cronService 每日清理）。asOf 落在
+  // 保留窗之外时，(asOf, now-365d] 之间的修改可能已被裁掉——回放会跳过被裁段、
+  // 把较新的 old_values 当成当时值，静默给出错数。按本文件「还原不出来一律 null」
+  // 的承诺，这种时点全部返回 null（审计遗留 19，2027-04 后会实际触发）。
+  const RETENTION_DAYS = 365;
+  const horizon = new Date(Date.now() - (RETENTION_DAYS - 1) * 86400000);
+  if (asOf < horizon) {
+    const out = new Map();
+    kpis.forEach(k => out.set(k.id, null));
+    return out;
+  }
+
   const ids = kpis.map(k => k.id);
   // 该时刻之后的全部变更，按时间倒序回放
   const logs = await AuditLog.findAll({

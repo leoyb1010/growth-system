@@ -222,10 +222,11 @@ router.post('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), a
   const compass = require('../services/compassService');
   const { Project } = require('../models');
   try {
-    const where = { id: Number(req.params.id) };
-    if (req.deptFilter) where.dept_id = req.deptFilter;
-    const p = await Project.findOne({ where });
-    if (!p) return error(res, '项目不存在或无权访问', 403, 403);
+    // self 范围收窄到本人项目（2026-08-29 产品决策）：与 /projects 列表同口径，
+    // dept_staff 不能对同事的项目发起商机验证。canReadProject 对 all/department/self 分别判。
+    const { canReadProject } = require('../controllers/projectController');
+    const p = await Project.findByPk(Number(req.params.id));
+    if (!p || !canReadProject(p, req)) return error(res, '项目不存在或无权访问', 403, 403);
 
     const task = await compass.startScan({
       hypothesis: (req.body?.hypothesis || p.goal || p.name || '').trim(),
@@ -256,10 +257,10 @@ router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), ap
     const projectId = Number(req.params.id);
     // 与 POST 同款前置校验：这里返回的 analysis 里 hypothesis 就是项目 goal/name 原文，
     // 只把 id 当缓存键而不校验归属，等于任何持 ai.use 的人都能读别的部门项目的商机验证结果。
-    const where = { id: projectId };
-    if (req.deptFilter) where.dept_id = req.deptFilter;
-    const project = await Project.findOne({ where });
-    if (!project) return error(res, '项目不存在或无权访问', 403, 403);
+    // 与 POST 同款：self 范围收窄到本人项目（2026-08-29 产品决策）
+    const { canReadProject } = require('../controllers/projectController');
+    const project = await Project.findByPk(projectId);
+    if (!project || !canReadProject(project, req)) return error(res, '项目不存在或无权访问', 403, 403);
 
     const last = await getCached(createCacheKey('compass_task', { projectId }));
     // task_id 由客户端传入时必须属于这个项目，否则项目校验会被绕过：
@@ -292,6 +293,11 @@ router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), ap
 router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
   const { success, error } = require('../utils/response');
   try {
+    // self 范围收窄到本人项目，与 market-scan 同口径（2026-08-29 产品决策）
+    const { canReadProject } = require('../controllers/projectController');
+    const { Project } = require('../models');
+    const proj = await Project.findByPk(Number(req.params.id));
+    if (!proj || !canReadProject(proj, req)) return error(res, '项目不存在或无权访问', 403, 403);
     const svc = require('../ai/services/aiOpportunityService');
     const r = await svc.suggestOpportunities(Number(req.params.id), { deptFilter: req.deptFilter || null });
     if (!r.ok) return error(res, r.message || '分析失败');

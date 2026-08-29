@@ -76,6 +76,25 @@ function maybeMask(req, data) {
   return isCountOnly(req) ? maskAmounts(data) : data;
 }
 
+// 渠道侧账号（含只读观察者）不透出内部报警口径：threshold_value/rule_code 等
+// 等于告诉渠道「退款率到多少我们才报警」（2026-08-29 审计 AC-N4/F-8）。
+// 事件本身（指标名/实测值/级别/文案）照常给——那是它自己渠道的数据。
+const ALERT_INTERNAL_KEYS = ['threshold_value', 'rule_code', 'rule_id', 'notify_emails'];
+function isChannelSide(req) {
+  const a = req?.access || {};
+  return a.dataScopeType === 'cps_channel' || a.cpsDataScopeType === 'cps_channel' || isCountOnly(req);
+}
+function stripAlertInternalForChannel(req, data) {
+  if (!isChannelSide(req)) return data;
+  const strip = (row) => {
+    if (!row || typeof row !== 'object') return row;
+    const out = { ...row };
+    for (const k of ALERT_INTERNAL_KEYS) delete out[k];
+    return out;
+  };
+  return Array.isArray(data) ? data.map(strip) : strip(data);
+}
+
 function maskCpsResponse(req, data) {
   return maskMetricSensitive(maybeMask(req, data), canSeeCpsSensitive(req));
 }
@@ -109,7 +128,8 @@ async function getDashboard(req, res) {
     return success(res, maskCpsResponse(req, data));
   } catch (err) {
     console.error('CPS dashboard error:', err);
-    return error(res, err.message || '获取CPS看板失败');
+    // scopeError 是 cpsAccess 显式抛出的数据范围业务错误（中文用户文案），可回传；其余不回传内部细节
+    return error(res, err.scopeError ? err.message : '获取CPS看板失败');
   }
 }
 
@@ -152,7 +172,7 @@ async function getDailyHeat(req, res) {
     return success(res, { start: f(start), end: f(end), days: masked.days || days });
   } catch (err) {
     console.error('CPS daily heat error:', err);
-    return error(res, err.message || '获取日实收热力失败');
+    return error(res, err.scopeError ? err.message : '获取日实收热力失败');
   }
 }
 
@@ -176,7 +196,7 @@ async function getForecast(req, res) {
     return success(res, maskCpsResponse(req, data));
   } catch (err) {
     console.error('CPS forecast error:', err);
-    return error(res, err.message || '获取CPS预测失败');
+    return error(res, err.scopeError ? err.message : '获取CPS预测失败');
   }
 }
 
@@ -200,7 +220,7 @@ async function getMetrics(req, res) {
     return success(res, maskCpsResponse(req, { rows, total: result.count, page, pageSize }));
   } catch (err) {
     console.error('CPS getMetrics error:', err);
-    return error(res, err.message || '获取CPS明细失败');
+    return error(res, err.scopeError ? err.message : '获取CPS明细失败');
   }
 }
 
@@ -303,7 +323,7 @@ async function upsertMetric(req, res) {
   } catch (err) {
     await t.rollback();
     console.error('CPS upsertMetric error:', err);
-    return error(res, err.message || '保存CPS数据失败');
+    return error(res, '保存CPS数据失败');
   }
 }
 
@@ -377,7 +397,7 @@ async function updateMetric(req, res) {
     return success(res, maskCpsResponse(req, cpsCalc.attachRates(row.toJSON())));
   } catch (err) {
     console.error('CPS updateMetric error:', err);
-    return error(res, err.message || '更新CPS数据失败');
+    return error(res, err.scopeError ? err.message : '更新CPS数据失败');
   }
 }
 
@@ -391,7 +411,7 @@ async function deleteMetric(req, res) {
     return success(res, true);
   } catch (err) {
     console.error('CPS deleteMetric error:', err);
-    return error(res, err.message || '删除CPS数据失败');
+    return error(res, err.scopeError ? err.message : '删除CPS数据失败');
   }
 }
 
@@ -408,7 +428,10 @@ async function getMetricSnapshots(req, res) {
 
     const rows = await CpsDailyMetricSnapshot.findAll({ where: { metric_id: req.params.id }, order: [['created_at', 'DESC']] });
     return success(res, rows.map((row) => maskSnapshotPayload(row, canSeeCpsSensitive(req))));
-  } catch (err) { return error(res, err.message || '获取快照失败'); }
+  } catch (err) {
+    console.error('CPS getMetricSnapshots error:', err);
+    return error(res, err.scopeError ? err.message : '获取快照失败');
+  }
 }
 
 async function importMetrics(req, res) {
@@ -442,7 +465,7 @@ async function importMetrics(req, res) {
       const fs = require('fs');
       fs.unlink(req.file.path, () => {});
     }
-  } catch (err) { console.error('CPS import error:', err); return error(res, err.message || '导入失败'); }
+  } catch (err) { console.error('CPS import error:', err); return error(res, err.scopeError ? err.message : '导入失败'); }
 }
 
 async function exportMetrics(req, res) {
@@ -452,7 +475,7 @@ async function exportMetrics(req, res) {
     res.setHeader('Content-Disposition', `attachment; filename="cps_metrics_${Date.now()}.xlsx"`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     return res.send(buffer);
-  } catch (err) { console.error('CPS export error:', err); return error(res, err.message || '导出失败'); }
+  } catch (err) { console.error('CPS export error:', err); return error(res, err.scopeError ? err.message : '导出失败'); }
 }
 
 async function getAlerts(req, res) {
@@ -473,10 +496,10 @@ async function getAlerts(req, res) {
       ],
       order: [['created_at', 'DESC']], limit: Number(req.query.limit) || 100,
     });
-    return success(res, maybeMask(req, rows.map(r => r.toJSON())));
+    return success(res, stripAlertInternalForChannel(req, maybeMask(req, rows.map(r => r.toJSON()))));
   } catch (err) {
     console.error('CPS getAlerts error:', err);
-    return error(res, err.message || '获取预警失败');
+    return error(res, '获取预警失败');
   }
 }
 
@@ -487,8 +510,9 @@ async function ackAlert(req, res) {
     });
     if (!row) return error(res, '预警不存在或无权访问', 404, 404);
     await row.update({ status: 'ack', ack_by: req.user?.id, ack_by_name: req.user?.name || req.user?.username, ack_at: new Date() });
-    return success(res, row);
-  } catch (err) { return error(res, err.message || '确认预警失败'); }
+    // 返回值走统一脱敏管线（此前裸 row 直出，与 list 侧口径不一致，F-8）
+    return success(res, stripAlertInternalForChannel(req, maskCpsResponse(req, row.toJSON())));
+  } catch (err) { return error(res, '确认预警失败'); }
 }
 
 // 手动触发预警检查（不用等 cron，立即检查昨天的数据）
@@ -499,7 +523,7 @@ async function checkAlertsNow(req, res) {
     return success(res, { date, events_count: events.length });
   } catch (err) {
     console.error('CPS checkAlertsNow error:', err);
-    return error(res, err.message || '执行预警检查失败');
+    return error(res, '执行预警检查失败');
   }
 }
 

@@ -11,6 +11,14 @@ function isAgentEnabled() {
   return process.env.AGENT_FEATURE_ENABLED !== 'false';
 }
 
+// 自家 agent 服务（identity/executor/rollback）显式 throw 的业务错误全是中文用户文案
+// （如「绑定码无效或已过期」「草稿已过期，请重新输入」），照常回传；
+// 数据库/fs/网络等未知异常是英文技术信息（列名/约束/路径），不回传给客户端，只落日志。
+function clientMessage(err, fallback) {
+  const msg = err && err.message;
+  return msg && /[一-龥]/.test(msg) ? msg : fallback;
+}
+
 function draftTtlMs() {
   const min = Number(process.env.AGENT_DRAFT_TTL_MINUTES) || 30;
   return min * 60 * 1000;
@@ -55,7 +63,8 @@ async function startBind(req, res) {
       advanced_usage: `如果 Skill 未预置系统地址，输入：绑定 ${req.protocol}://${req.get('host')} ${code}`,
     }, '绑定码已生成');
   } catch (err) {
-    error(res, err.message || '生成绑定码失败', 1, 500);
+    console.error('Agent startBind error:', err);
+    error(res, '生成绑定码失败', 1, 500);
   }
 }
 
@@ -72,7 +81,8 @@ async function completeBind(req, res) {
       user: { id: result.user.id, name: result.user.name, username: result.user.username },
     }, '绑定成功，请妥善保存 agent_token');
   } catch (err) {
-    error(res, err.message || '绑定失败', 1, 400);
+    console.error('Agent completeBind error:', err);
+    error(res, clientMessage(err, '绑定失败'), 1, 400);
   }
 }
 
@@ -238,8 +248,9 @@ async function inbound(req, res) {
         : '已生成待确认操作；如果用户已在对话内确认，可在下次请求带 execute_confirmed=true 直接执行非敏感写入',
     }, '已生成待确认操作');
   } catch (err) {
+    console.error('Agent inbound error:', err);
     if (request) await request.update({ status: 'failed', error_message: err.message }).catch(() => {});
-    return error(res, err.message || 'Agent 输入处理失败', 1, 500);
+    return error(res, clientMessage(err, 'Agent 输入处理失败'), 1, 500);
   }
 }
 
@@ -256,7 +267,8 @@ async function confirmDraft(req, res) {
     await AgentRequest.update({ status: 'executed' }, { where: { id: draft.request_id } });
     success(res, { draft: publicDraft(await AgentOperationDraft.findByPk(draft.id)), result }, '执行成功');
   } catch (err) {
-    error(res, err.message || '确认执行失败', 1, 400);
+    console.error('Agent confirmDraft error:', err);
+    error(res, clientMessage(err, '确认执行失败'), 1, 400);
   }
 }
 
@@ -311,7 +323,8 @@ async function revert(req, res) {
     const effects = await revertDraft(draft, req.user);
     success(res, { count: effects.length }, '已撤销 Agent 输入影响');
   } catch (err) {
-    error(res, err.message || '撤销失败', 1, 400);
+    console.error('Agent revert error:', err);
+    error(res, clientMessage(err, '撤销失败'), 1, 400);
   }
 }
 

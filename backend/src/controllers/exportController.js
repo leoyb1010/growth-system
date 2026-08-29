@@ -213,7 +213,7 @@ async function exportModule(req, res) {
     }, '导出成功');
   } catch (err) {
     console.error('导出失败:', err);
-    error(res, '导出失败: ' + err.message, 1, 500);
+    error(res, '导出失败', 1, 500);
   }
 }
 

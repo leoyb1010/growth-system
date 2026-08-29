@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
@@ -39,16 +39,22 @@ function AsoKeywordsTab() {
 
   const updateFilters = (patch) => { setFilters(f => ({ ...f, ...patch })); setPagination(p => ({ ...p, page: 1 })); };
 
+  // 2026-08-29 审计 FE-N1：筛选/翻页连点时旧响应可能后到，只认最后一次请求
+  const fetchSeq = useRef(0);
+
   const fetchData = () => {
+    const my = ++fetchSeq.current;
     setLoading(true);
     setLoadError('');
     asoApi.getDailyMetrics({ ...filters, page: pagination.page, pageSize: pagination.pageSize })
-      .then(res => { if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
-      .catch((error) => setLoadError(notifyFetchError(error, '加载关键词日报失败')))
-      .finally(() => setLoading(false));
+      .then(res => { if (my !== fetchSeq.current) return; if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
+      .catch((error) => { if (my !== fetchSeq.current) return; setLoadError(notifyFetchError(error, '加载关键词日报失败')); })
+      .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
 
   useEffect(() => { fetchData(); }, [filters, pagination.page, pagination.pageSize]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { fetchSeq.current += 1; }, []);
   useEffect(() => { const off = asoBus.on((event) => { if (event === 'daily-metrics:changed') fetchData(); }); return off; }, []);
 
   const rankDelta = (v) => {

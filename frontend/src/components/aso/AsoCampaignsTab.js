@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
@@ -29,16 +29,22 @@ function AsoCampaignsTab() {
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
   }, []);
+  // 2026-08-29 审计 FE-N1：快速切产品时旧响应可能后到，只认最后一次请求
+  const fetchSeq = useRef(0);
+
   useEffect(() => { fetchData(); }, [selProduct]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { fetchSeq.current += 1; }, []);
 
   const fetchData = () => {
+    const my = ++fetchSeq.current;
     setLoading(true);
     setLoadError('');
     const params = {};
     if (selProduct) params.product_ids = String(selProduct);
-    asoApi.getCampaigns(params).then(res => { if (res.code === 0) setData(res.data || []); })
-      .catch((error) => setLoadError(notifyFetchError(error, '加载投放计划失败')))
-      .finally(() => setLoading(false));
+    asoApi.getCampaigns(params).then(res => { if (my !== fetchSeq.current) return; if (res.code === 0) setData(res.data || []); })
+      .catch((error) => { if (my !== fetchSeq.current) return; setLoadError(notifyFetchError(error, '加载投放计划失败')); })
+      .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
 
   const handleEdit = (record) => { setEditingRecord(record); form.setFieldsValue(record); setModalVisible(true); };

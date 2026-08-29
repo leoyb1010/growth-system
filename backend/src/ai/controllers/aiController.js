@@ -4,6 +4,7 @@
  */
 
 const { success, error } = require('../../utils/response');
+const { clientErrorMessage } = require('../../utils/clientError');
 const orchestrator = require('../services/aiOrchestrator');
 const { logAudit } = require('../../services/auditLogService');
 const { VALID_AI_ACTIONS } = require('../../middleware/validateAiRequest');
@@ -124,7 +125,7 @@ async function getPanel(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI panel 错误:', err);
-    return error(res, `AI 分析失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 分析失败'), 1, 500);
   }
 }
 
@@ -155,7 +156,7 @@ async function analyze(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI analyze 错误:', err);
-    return error(res, `AI 分析失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 分析失败'), 1, 500);
   }
 }
 
@@ -209,7 +210,7 @@ async function chat(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI chat 错误:', err);
-    return error(res, `AI 问答失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 问答失败'), 1, 500);
   }
 }
 
@@ -239,7 +240,7 @@ async function generateBriefing(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI briefing 错误:', err);
-    return error(res, `AI 简报生成失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 简报生成失败'), 1, 500);
   }
 }
 
@@ -269,7 +270,7 @@ async function getBadgeSummary(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI badge-summary 错误:', err);
-    return error(res, `AI 角标获取失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 角标获取失败'), 1, 500);
   }
 }
 
@@ -292,7 +293,7 @@ async function generateWeeklyOperatingBrief(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI weekly-operating-brief 错误:', err);
-    return error(res, `AI 备会分析生成失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 备会分析生成失败'), 1, 500);
   }
 }
 
@@ -310,7 +311,7 @@ async function getPersonalDigest(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI personal-digest 错误:', err);
-    return error(res, `AI 个人提醒生成失败: ${err.message}`, 1, 500);
+    return error(res, clientErrorMessage(err, 'AI 个人提醒生成失败'), 1, 500);
   }
 }
 
@@ -527,7 +528,7 @@ async function executeAction(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI Action 错误:', err);
-    return error(res, `操作执行失败: ${err.message}`, 1, 500);
+    return error(res, '操作执行失败', 1, 500);
   }
 }
 

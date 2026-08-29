@@ -4,6 +4,7 @@
  * LLM 不可用/失败时回退规则诊断（与全站 AI 降级哲学一致）；结果缓存 5 分钟。
  */
 const { Op } = require('sequelize');
+const { clientErrorMessage } = require('../../utils/clientError');
 const { ForecastAlertEvent } = require('../../models');
 const { success, error } = require('../../utils/response');
 const dashboardForecastService = require('../../services/dashboardForecastService');
@@ -171,7 +172,7 @@ async function forecastDiagnosis(req, res) {
     }
   } catch (err) {
     console.error('forecastDiagnosis error:', err);
-    return error(res, err.message || 'AI 预测诊断失败');
+    return error(res, clientErrorMessage(err, 'AI 预测诊断失败'));
   }
 }
 

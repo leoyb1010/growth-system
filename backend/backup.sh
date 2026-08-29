@@ -14,6 +14,34 @@ MODE="${1:-manual}"
 DATE=$(date +%Y%m%d_%H%M)
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
+# ---------------------------------------------------------------------------
+# 备份失败必须外发告警（2026-08-29 审计 OPS-N2）：此前失败只写日志，
+# 次日 iCloud 同步取「最新一份」会拿到昨天的文件且报 already_synced——连败多日无人知，
+# 直到需要恢复那天。POPO 契约同 scripts/health-check.sh；告警自身失败不改变退出码。
+# ---------------------------------------------------------------------------
+notify_backup_failure() {
+  local exit_code=$?
+  [ "${exit_code}" -eq 0 ] && return 0
+  local env_file="${SCRIPT_DIR}/.env" key secret receiver base tok payload
+  _rd() { [ -f "${env_file}" ] || { echo ""; return 0; }; grep -E "^$1=" "${env_file}" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r'; }
+  key="$(_rd POPO_APP_KEY)"; secret="$(_rd POPO_APP_SECRET)"; receiver="$(_rd POPO_ADMIN_RECEIVER)"
+  base="$(_rd POPO_BASE_URL)"; base="${base:-https://open.popo.netease.com}"
+  { [ -z "${key}" ] || [ -z "${secret}" ] || [ -z "${receiver}" ]; } && return 0
+  payload="$(P_K="${key}" P_S="${secret}" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))' 2>/dev/null)" || return 0
+  tok="$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' -d "${payload}" "${base}/open-apis/robots/v1/token" 2>/dev/null \
+        | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin); print(d["data"]["accessToken"] if d.get("errcode")==0 else "")
+except Exception:
+    print("")' 2>/dev/null)"
+  [ -z "${tok}" ] && return 0
+  payload="$(P_TO="${receiver}" P_TEXT="【增长系统备份】${MODE} 备份失败（退出码 ${exit_code}，$(date '+%F %T')），请查看 backend/backup.log。异地副本今晚不会更新。" \
+    python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))' 2>/dev/null)" || return 0
+  curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' -H "Open-Access-Token: ${tok}" \
+    -d "${payload}" "${base}/open-apis/robots/v1/im/send-msg" >/dev/null 2>&1 || true
+}
+trap notify_backup_failure EXIT
+
 # 创建备份目录
 mkdir -p "${BACKUP_DIR}"
 

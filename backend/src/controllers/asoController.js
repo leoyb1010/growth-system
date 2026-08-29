@@ -27,7 +27,7 @@ async function getDashboard(req, res) {
     return success(res, data);
   } catch (err) {
     console.error('ASO dashboard error:', err);
-    return error(res, err.message || '获取ASO看板失败');
+    return error(res, '获取ASO看板失败');
   }
 }
 
@@ -64,7 +64,7 @@ async function getDailyMetrics(req, res) {
     return success(res, { rows, total: result.count, page, pageSize });
   } catch (err) {
     console.error('ASO getDailyMetrics error:', err);
-    return error(res, err.message || '获取ASO日报明细失败');
+    return error(res, '获取ASO日报明细失败');
   }
 }
 
@@ -122,7 +122,7 @@ async function upsertDailyMetric(req, res) {
   } catch (err) {
     await t.rollback();
     console.error('ASO upsertDailyMetric error:', err);
-    return error(res, err.message || '保存ASO日报数据失败');
+    return error(res, '保存ASO日报数据失败');
   }
 }
 
@@ -155,7 +155,7 @@ async function updateDailyMetric(req, res) {
     return success(res, asoCalc.attachDerivedFields(row.toJSON()));
   } catch (err) {
     console.error('ASO updateDailyMetric error:', err);
-    return error(res, err.message || '更新ASO日报数据失败');
+    return error(res, '更新ASO日报数据失败');
   }
 }
 
@@ -165,7 +165,7 @@ async function deleteDailyMetric(req, res) {
     if (!row) return error(res, '数据不存在', 404, 404);
     await row.destroy();
     return success(res, true);
-  } catch (err) { return error(res, err.message || '删除失败'); }
+  } catch (err) { console.error('ASO deleteDailyMetric error:', err); return error(res, '删除失败'); }
 }
 
 async function getMetricSnapshots(req, res) {
@@ -175,7 +175,7 @@ async function getMetricSnapshots(req, res) {
       order: [['created_at', 'DESC']],
     });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取快照失败'); }
+  } catch (err) { console.error('ASO getMetricSnapshots error:', err); return error(res, '获取快照失败'); }
 }
 
 // ==================== Import / Export ====================
@@ -194,7 +194,7 @@ async function previewDailyMetricsImport(req, res) {
     }
   } catch (err) {
     console.error('ASO import preview error:', err);
-    return error(res, err.message || '导入预检失败');
+    return error(res, '导入预检失败');
   }
 }
 
@@ -216,7 +216,10 @@ async function importDailyMetrics(req, res) {
     }
   } catch (err) {
     console.error('ASO import error:', err);
-    return error(res, err.message || '导入失败');
+    // importErrors 是 asoImportService 显式抛出的业务校验错误（预检后数据变化等），文案面向用户可回传；
+    // 其余（ExcelJS 解析/fs/数据库）不回传内部细节。
+    if (err.importErrors) return error(res, err.message || '导入失败');
+    return error(res, '导入失败');
   }
 }
 
@@ -257,7 +260,7 @@ async function exportDailyMetrics(req, res) {
     res.setHeader('Content-Disposition', `attachment; filename="aso_metrics_${Date.now()}.csv"`);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     return res.send(csv);
-  } catch (err) { return error(res, err.message || '导出失败'); }
+  } catch (err) { console.error('ASO exportDailyMetrics error:', err); return error(res, '导出失败'); }
 }
 
 // ==================== Campaigns ====================
@@ -274,7 +277,7 @@ async function getCampaigns(req, res) {
       order: [['campaign_month', 'DESC']],
     });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取计划失败'); }
+  } catch (err) { console.error('ASO getCampaigns error:', err); return error(res, '获取计划失败'); }
 }
 
 async function createCampaign(req, res) {
@@ -290,7 +293,7 @@ async function createCampaign(req, res) {
       updated_by: req.user?.id,
     });
     return success(res, row, '创建成功');
-  } catch (err) { return error(res, err.message || '创建计划失败'); }
+  } catch (err) { console.error('ASO createCampaign error:', err); return error(res, '创建计划失败'); }
 }
 
 async function updateCampaign(req, res) {
@@ -299,7 +302,7 @@ async function updateCampaign(req, res) {
     if (!row) return error(res, '计划不存在', 404, 404);
     await row.update({ ...req.body, updated_by: req.user?.id });
     return success(res, row);
-  } catch (err) { return error(res, err.message || '更新计划失败'); }
+  } catch (err) { console.error('ASO updateCampaign error:', err); return error(res, '更新计划失败'); }
 }
 
 async function deleteCampaign(req, res) {
@@ -308,7 +311,7 @@ async function deleteCampaign(req, res) {
     if (!row) return error(res, '计划不存在', 404, 404);
     await row.destroy();
     return success(res, true);
-  } catch (err) { return error(res, err.message || '删除计划失败'); }
+  } catch (err) { console.error('ASO deleteCampaign error:', err); return error(res, '删除计划失败'); }
 }
 
 // ==================== Metadata Versions ====================
@@ -324,7 +327,7 @@ async function getMetadataVersions(req, res) {
       order: [['version_date', 'DESC']],
     });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取元数据版本失败'); }
+  } catch (err) { console.error('ASO getMetadataVersions error:', err); return error(res, '获取元数据版本失败'); }
 }
 
 async function createMetadataVersion(req, res) {
@@ -340,7 +343,7 @@ async function createMetadataVersion(req, res) {
       updated_by: req.user?.id,
     });
     return success(res, row, '创建成功');
-  } catch (err) { return error(res, err.message || '创建元数据版本失败'); }
+  } catch (err) { console.error('ASO createMetadataVersion error:', err); return error(res, '创建元数据版本失败'); }
 }
 
 async function updateMetadataVersion(req, res) {
@@ -349,7 +352,7 @@ async function updateMetadataVersion(req, res) {
     if (!row) return error(res, '元数据版本不存在', 404, 404);
     await row.update({ ...req.body, updated_by: req.user?.id });
     return success(res, row);
-  } catch (err) { return error(res, err.message || '更新元数据版本失败'); }
+  } catch (err) { console.error('ASO updateMetadataVersion error:', err); return error(res, '更新元数据版本失败'); }
 }
 
 // ==================== Baseline Metrics ====================
@@ -368,7 +371,7 @@ async function getBaselineMetrics(req, res) {
       order: [['stat_date', 'DESC']],
     });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取基础指标失败'); }
+  } catch (err) { console.error('ASO getBaselineMetrics error:', err); return error(res, '获取基础指标失败'); }
 }
 
 async function upsertBaselineMetric(req, res) {
@@ -382,7 +385,7 @@ async function upsertBaselineMetric(req, res) {
       source: payload.source || 'manual',
     });
     return success(res, row);
-  } catch (err) { return error(res, err.message || '保存基础指标失败'); }
+  } catch (err) { console.error('ASO upsertBaselineMetric error:', err); return error(res, '保存基础指标失败'); }
 }
 
 async function importBaselineMetrics(req, res) {
@@ -398,7 +401,8 @@ async function importBaselineMetrics(req, res) {
       fs.unlink(req.file.path, () => {});
     }
   } catch (err) {
-    return error(res, err.message || '导入失败');
+    console.error('ASO importBaselineMetrics error:', err);
+    return error(res, '导入失败');
   }
 }
 

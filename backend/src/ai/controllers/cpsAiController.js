@@ -1,4 +1,5 @@
 const dayjs = require('dayjs');
+const { clientErrorMessage } = require('../../utils/clientError');
 const { success, error } = require('../../utils/response');
 const cpsAiContextBuilder = require('../services/cpsAiContextBuilder');
 const cpsPromptBuilder = require('../services/cpsAiPromptBuilder');
@@ -68,7 +69,7 @@ async function dailyInsight(req, res) {
     }
   } catch (err) {
     console.error('CPS dailyInsight error:', err);
-    return error(res, err.message || 'AI 日洞察失败');
+    return error(res, clientErrorMessage(err, 'AI 日洞察失败'));
   }
 }
 
@@ -100,7 +101,7 @@ async function periodAnalysis(req, res) {
     }
   } catch (err) {
     console.error('CPS periodAnalysis error:', err);
-    return error(res, err.message || 'AI 周期分析失败');
+    return error(res, clientErrorMessage(err, 'AI 周期分析失败'));
   }
 }
 
@@ -181,7 +182,7 @@ async function forecastInsight(req, res) {
     }
   } catch (err) {
     console.error('CPS forecastInsight error:', err);
-    return error(res, err.message || 'AI 预测解读失败');
+    return error(res, clientErrorMessage(err, 'AI 预测解读失败'));
   }
 }
 

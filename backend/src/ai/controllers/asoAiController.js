@@ -1,4 +1,5 @@
 const dayjs = require('dayjs');
+const { clientErrorMessage } = require('../../utils/clientError');
 const { success, error } = require('../../utils/response');
 const asoAiContextBuilder = require('../services/asoAiContextBuilder');
 const asoAiPromptBuilder = require('../services/asoAiPromptBuilder');
@@ -70,7 +71,7 @@ async function dailyInsight(req, res) {
     }
   } catch (err) {
     console.error('ASO dailyInsight error:', err);
-    return error(res, err.message || 'AI ASO洞察失败');
+    return error(res, clientErrorMessage(err, 'AI ASO洞察失败'));
   }
 }
 

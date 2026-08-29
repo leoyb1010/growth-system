@@ -154,8 +154,22 @@ async function runMigrations(sequelize) {
       continue;
     }
     console.log(`[迁移] ▶ 执行 ${m.id} — ${m.description}`);
-    await m.up(sequelize, helpers);
-    await markApplied(sequelize, m.id);
+    // 事务包裹（2026-08-29 审计）：数据回填型迁移中途失败不能留半执行状态——
+    // 文件头「失败即停不留半执行状态」的承诺此前没有实现兜底。
+    // 用裸 BEGIN/COMMIT 而非 sequelize.transaction()：迁移内部的 query 不带事务句柄，
+    // 而 sqlite pool.max=1 下 sequelize.transaction 会占死唯一连接与内部 query 互等；
+    // pool.max=1 保证所有语句走同一连接，裸 BEGIN 语义完整。Postgres(pool>1)不满足
+    // 该前提，维持原样（生产为 sqlite）。
+    const txWrap = sequelize.getDialect() === 'sqlite';
+    if (txWrap) await sequelize.query('BEGIN IMMEDIATE');
+    try {
+      await m.up(sequelize, helpers);
+      await markApplied(sequelize, m.id);
+      if (txWrap) await sequelize.query('COMMIT');
+    } catch (e) {
+      if (txWrap) { try { await sequelize.query('ROLLBACK'); } catch (_) { /* 保留现场 */ } }
+      throw e;
+    }
     applied.push(m.id);
     console.log(`[迁移] ✅ 完成 ${m.id}`);
   }

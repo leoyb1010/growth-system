@@ -34,7 +34,9 @@ async function diagnose(context) {
     riskSources,
     staleDays: projectSignal?.staleDays || 0,
     dueInDays: projectSignal?.dueInDays,
-    progressRisk: projectSignal?.progressRisk || 'on_track',
+    // null = 无进度数据、无从判断，不能兜回 'on_track'——那是替没填进度的项目断言「进度正常」
+    // （e2720d3 已把 null 语义定下来，这里是漏改的同类点）
+    progressRisk: projectSignal?.progressRisk ?? null,
   };
 
   if (!llmProvider.isAvailable()) {

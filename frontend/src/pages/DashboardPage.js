@@ -242,7 +242,11 @@ function DashboardPage() {
   );
 
   const modeLabel = viewMode === 'year' ? '全年累计' : `${data.current_quarter} 季度`;
+  // 「风险」一词的唯一判据：status=风险 的项目计数（2026-08-29 产品决策）。
+  // AI 规则判定的进度/偏差类信号不再冠以「风险」，按今天/本周两个时间箱分栏盯办。
   const riskCount = data.kpi_cards?.risk_project_count || 0;
+  const todayDueCount = (data.recent_projects || [])
+    .filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成').length;
   const showQuarterFallback = data.quarter_fallback && viewMode !== 'year';
 
   // 长期未更新项目分级
@@ -294,7 +298,8 @@ function DashboardPage() {
       key: 'pace', label: 'GMV 进度 vs 时间',
       value: paceGap == null ? null : Math.abs(paceGap), unit: '%',
       valuePrefix: paceGap == null ? '' : paceGap >= 0 ? '领先 ' : '落后 ',
-      tone: paceGap == null ? 'graphite' : paceGap >= 0 ? 'up' : paceGap >= -5 ? 'downSoft' : 'down',
+      // 收敛到 paceTokenName 唯一出处：此前手写中间档为 downSoft，与规范的 upSoft 相反（真语义漂移）
+      tone: paceGap == null ? 'graphite' : paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
       compare: paceGap == null ? null : [
         { label: '完成率', pct: Number(data.kpi_cards?.total_gmv_rate) || 0, tone: paceGap >= 0 ? 'up' : 'down' },
         { label: '时间进度', pct: timeProgress, tone: 'graphite' },
@@ -465,7 +470,8 @@ function DashboardPage() {
   };
 
   const typeLabel = (type) => ({
-    project_risk: '风险',
+    // 「风险」一词只归 status=风险 的项目（产品决策）；AI 规则信号标「关注」
+    project_risk: '关注',
     project_progress: '进度',
     kpi: '指标',
     action_item: '待办',
@@ -726,8 +732,9 @@ function DashboardPage() {
         profit={bandItems[1]}
         timeProgress={timeProgress}
         watch={[
-          { key: 'risk', label: '风险项目', count: data.kpi_cards?.risk_project_count ?? 0, tone: 'down', hint: '需要本周处置', okText: '当前无风险项', to: '/projects' },
-          { key: 'due', label: '7 日内到期', count: data.kpi_cards?.due_this_week_count ?? 0, tone: 'downSoft', hint: '重点工作', okText: '无到期', to: '/week' },
+          // 「今天要盯的」三行全部锚定今天（7 日内到期挪去下方「本周要盯的」）
+          { key: 'risk', label: '风险项目', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects' },
+          { key: 'due', label: '今日到期', count: todayDueCount, tone: 'downSoft', hint: '重点工作', okText: '今日无到期', to: '/today' },
           { key: 'stale', label: '超 3 天未更新', count: staleCount ?? 0, tone: 'downSoft', hint: '进度已断更', okText: '推进记录完整', to: '/today' },
         ]}
       />
@@ -755,10 +762,12 @@ function DashboardPage() {
         </div>
       )}
 
-      {/* ===== 今日风险与提醒 + 目标偏差：并排两栏，不再各占整行留大片空白 ===== */}
+      {/* ===== 本周要盯的 + 目标偏差：并排两栏（2026-08-29 产品决策）。
+           「风险」一词只归 status=风险 的项目（上方「今天要盯的」+ 这条 alert-strip），
+           本栏是周时间箱的盯办清单，不再与风险混叫。 ===== */}
       <div className="section-title">
-        今日风险与目标偏差
-        <span className="section-title-sub">到期 / 风险 / 待更新 / 完成率落后于时间进度</span>
+        本周要盯的与目标偏差
+        <span className="section-title-sub">7 日内到期 / 断更 / 周关注 / 完成率落后于时间进度</span>
       </div>
       {riskCount > 0 && (
         <div className="alert-strip">
@@ -768,21 +777,20 @@ function DashboardPage() {
       )}
       <div className="dash-split">
         <div className="rm">
-          <div className="rm-title">今日风险与提醒<button type="button" onClick={openTodayDrawer}>查看详情 →</button></div>
+          <div className="rm-title">本周要盯的<button type="button" onClick={openTodayDrawer}>查看详情 →</button></div>
           {(() => {
             const reminders = [];
             const seen = new Set();
             const add = (r) => { const k = `${r.type}_${r.text}`; if (!seen.has(k)) { seen.add(k); reminders.push(r); } };
-            const todayDue = (data.recent_projects || []).filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成');
-            if (todayDue.length > 0) add({ type: 'due_today', text: `${todayDue.length} 个项目今日到期`, count: todayDue.length });
+            if (todayDueCount > 0) add({ type: 'due_today', text: `${todayDueCount} 个项目今日到期`, count: todayDueCount });
             const dueSoon = data.due_soon_projects || [];
             if (dueSoon.length > 0) add({ type: 'due_soon', text: `${dueSoon.length} 个项目 7 天内到期`, count: dueSoon.length });
-            if (riskCount > 0) add({ type: 'risk', text: `${riskCount} 个项目存在风险`, count: riskCount });
+            // 风险项目不在此重复——它在「今天要盯的」与上方红条里，一个事实一个出口
             (data.week_focus || []).forEach(f => add(f));
             const staleN = staleProjects.length;
-            if (staleN > 0) add({ type: 'stale', text: `${staleN} 个项目超过 7 天未更新`, count: staleN });
-            if (reminders.length === 0) return <div className="rm-none">今日暂无风险或提醒</div>;
-            const toneOf = (t) => (t === 'risk' || t === 'due_today' ? 'down' : t === 'due_soon' || t === 'stale' ? 'downSoft' : 'graphite');
+            if (staleN > 0) add({ type: 'stale', text: `${staleN} 个项目超过 3 天未更新`, count: staleN });
+            if (reminders.length === 0) return <div className="rm-none">本周暂无需要盯办的事项</div>;
+            const toneOf = (t) => (t === 'due_today' ? 'down' : t === 'due_soon' || t === 'stale' ? 'downSoft' : 'graphite');
             return (
               <div className="rm-list">
                 {reminders.map((r, idx) => (

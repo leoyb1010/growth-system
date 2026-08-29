@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, Modal, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
@@ -106,7 +106,11 @@ function CpsDashboardTab({ channelId }) {
     cpsApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); }).catch(() => {});
   }, []);
 
+  // 2026-08-29 审计 FE-N1：快速切粒度/日期/渠道时旧响应可能后到，只认最后一次请求
+  const reqSeq = useRef(0);
+
   const fetchDashboard = useCallback(async () => {
+    const seq = ++reqSeq.current;
     setLoading(true);
     setLoadError('');
     try {
@@ -118,16 +122,20 @@ function CpsDashboardTab({ channelId }) {
       if (selChannels.length) params.channel_ids = selChannels.join(',');
       if (selProducts.length) params.product_ids = selProducts.join(',');
       const res = await cpsApi.getDashboard(params);
+      if (seq !== reqSeq.current) return;
       if (res.code === 0) setData(res.data);
     } catch (error) {
+      if (seq !== reqSeq.current) return;
       setData(null);
       setLoadError(notifyFetchError(error, '加载 CPS 看板失败'));
     } finally {
-      setLoading(false);
+      if (seq === reqSeq.current) setLoading(false);
     }
   }, [granularity, range, selChannels, selProducts]);
 
   useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { reqSeq.current += 1; }, []);
   useEffect(() => { const off = cpsBus.on(() => { fetchDashboard(); }); return off; }, [fetchDashboard]);
 
   const openAiInsight = async () => {

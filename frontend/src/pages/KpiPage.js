@@ -187,7 +187,20 @@ function KpiPage() {
       }
       else { await api.post('/kpis', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
-    } catch (err) { message.error(err?.message || '操作失败'); }
+    } catch (err) {
+      // 409 后必须取回最新 updated_at：停在旧值的话弹窗里重试永远 409，
+      // 用户只能关掉重开（审计 L-2 的死循环）。表单内容保留，由用户核对后重存。
+      if (err?.__status === 409 && editingRecord) {
+        try {
+          const res = await api.get('/kpis', { params: { quarter: editingRecord.quarter, year: editingRecord.year } });
+          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
+          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
+        } catch (_) { /* 取不到就让用户手动刷新 */ }
+        message.error('这条指标已被他人修改，已取回最新版本——请核对数值后重新保存');
+        return;
+      }
+      message.error(err?.message || '操作失败');
+    }
   };
 
   const handleEdit = (record) => {

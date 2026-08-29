@@ -21,6 +21,9 @@ const CONF_LABEL = { high: '高置信', medium: '中置信', low: '低置信·�
 
 function GlanceItem({ ind }) {
   const fy = ind.achievement?.full_year;
+  // 目标未覆盖全年时后端不做达成判断，改发说明（reason/target_quarters）。
+  // 此前前端不消费它：null 被画成「全年目标 0」还挂着「高置信」——错误的肯定断言（审计遗留 2）
+  const note = ind.achievement?.full_year_target_note;
   const prob = fy?.prob_pct == null ? null : Math.round(fy.prob_pct);
   const yearH = ind.horizons?.[3];
   const closeQ = ind.horizons?.[0];
@@ -28,7 +31,7 @@ function GlanceItem({ ind }) {
 
   const target = fy?.target ?? null;
   const forecast = yearH?.p50 ?? null;
-  const actual = fy?.actual_ytd ?? null;
+  const actual = fy?.actual_ytd ?? note?.actual_ytd ?? null;
   const gap = fy?.gap;
   const probTone = prob == null ? 'graphite' : prob >= 70 ? 'up' : prob >= 40 ? 'downSoft' : 'down';
 
@@ -36,6 +39,28 @@ function GlanceItem({ ind }) {
   const verdict = gap == null ? '—'
     : gap > 0 ? `照当前势头全年缺口 ${wan(gap)} ${unit}`
       : `照当前势头全年超目标 ${wan(-gap)} ${unit}`;
+
+  if (note) {
+    return (
+      <div className="fg-cell">
+        <div className="fg-head">
+          <span className="fg-name">{ind.name}<em>{unit}</em></span>
+          {/* 不作全年判断时置信标签一并隐藏，避免「不判断」旁边挂着「高置信」 */}
+        </div>
+        <div className="fg-lead">
+          <b style={{ color: 'var(--faint)' }}>—</b>
+          <span className="fg-lead-l">全年达成概率</span>
+          <span className="fg-verdict" style={{ color: 'var(--faint)' }}>{note.reason || '目标未覆盖全年，不作达成判断'}</span>
+        </div>
+        <div className="fg-nums">
+          <span><i className="fg-k-actual" />累计实际 <b>{wan(actual)}</b></span>
+          <span><i className="fg-k-forecast" />预测收官 <b>{wan(forecast)}</b></span>
+          <span><i className="fg-k-target" />目标({note.target_quarters ?? '部分'}季) <b>{wan(note.target_partial)}</b></span>
+        </div>
+        <div className="fg-gap">本季收官 {wan(closeQ?.p50)} {unit}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="fg-cell">

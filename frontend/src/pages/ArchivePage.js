@@ -10,7 +10,7 @@ const { Title } = Typography;
 const MODULE_OPTIONS = [
   { value: 'kpis', label: '核心指标' },
   { value: 'projects', label: '重点工作' },
-  { value: 'performances', label: '业务线业绩' },
+  // 业务线业绩已摘出（2026-08-29 产品决策）：业绩表无季度维度，归档锁对它无效
   { value: 'monthly_tasks', label: '月度工作' },
   { value: 'achievements', label: '季度成果' }
 ];

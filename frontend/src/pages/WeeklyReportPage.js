@@ -285,8 +285,10 @@ function WeeklyReportPage() {
       // 基于当前(可能正在编辑的)内容写回，避免覆盖未保存的正文改动
       const base = (editing && editData) ? editData : (currentReport.content || currentReport);
       const nextContent = { ...base, png_sections: sectionsDraft };
-      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent });
+      // base_rev：并发编辑乐观锁，版本不符后端回 409（两端先后编辑不再互抹）
+      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent, base_rev: Number(base?.content_rev) || 0 });
       if (res.code === 0) {
+        nextContent.content_rev = res.data?.content_rev ?? nextContent.content_rev;
         message.success('导出区块已保存，下次导出 PNG 生效');
         setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
         if (editing) setEditData(nextContent);
@@ -370,8 +372,9 @@ function WeeklyReportPage() {
         if (idx >= 0 && copy[idx]) copy[idx]._hidden = hiddenDraft[key];
         parent[last] = copy;
       });
-      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent });
+      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent, base_rev: Number(base?.content_rev) || 0 });
       if (res.code === 0) {
+        nextContent.content_rev = res.data?.content_rev ?? nextContent.content_rev;
         const parts = [];
         if (paths.length) parts.push(`${paths.length} 处文案`);
         if (hideKeys.length) parts.push(`${hideKeys.length} 条显隐`);
@@ -397,8 +400,9 @@ function WeeklyReportPage() {
     if (!currentReport?.id || !editData) return;
     setSaving(true);
     try {
-      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: editData });
+      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: editData, base_rev: Number(editData?.content_rev) || 0 });
       if (res.code === 0) {
+        if (res.data?.content_rev !== undefined) editData.content_rev = res.data.content_rev;
         message.success('周报内容保存成功');
         setCurrentReport(prev => ({ ...prev, content: editData, ...editData }));
         setPreviewKey(k => k + 1);

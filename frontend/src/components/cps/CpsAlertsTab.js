@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Table, Tag, Button, message, Select, Space } from 'antd';
 
 import { cpsApi, cpsBus } from '../../services/cpsService';
@@ -37,7 +37,12 @@ function CpsAlertsTab() {
   const [checking, setChecking] = useState(false);
   const [status, setStatus] = useState('open');
 
+  // 2026-08-29 审计 FE-N1：快速切状态时旧响应可能后到，只认最后一次请求
+  const fetchSeq = useRef(0);
+
   useEffect(() => { fetchData(); }, [status]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { fetchSeq.current += 1; }, []);
 
   useEffect(() => {
     const off = cpsBus.on((event) => {
@@ -47,12 +52,17 @@ function CpsAlertsTab() {
   }, []);
 
   const fetchData = async () => {
+    const my = ++fetchSeq.current;
     setLoading(true);
     try {
       const res = await cpsApi.getAlerts({ status, limit: 200 });
+      if (my !== fetchSeq.current) return;
       if (res.code === 0) setData(res.data || []);
       else message.error(res.message || '加载预警失败');
-    } catch (e) { message.error(typeof e === 'string' ? e : '加载预警失败'); }
+    } catch (e) {
+      if (my !== fetchSeq.current) return;
+      message.error(typeof e === 'string' ? e : '加载预警失败');
+    }
     setLoading(false);
   };
 

@@ -3,7 +3,8 @@ const { QuarterArchive } = require('../models');
 const MODULE_MAP = {
   'kpis': 'kpis',
   'projects': 'projects',
-  'performances': 'performances',
+  // performances 已摘出可归档列表（2026-08-29 产品决策）：业绩表是 q1~q4 宽表，
+  // 没有季度维度可锁，归档锁对它从来锁不住——承诺锁得住但锁不住比不提供更糟。
   'monthly_tasks': 'monthly_tasks',
   'achievements': 'achievements'
 };

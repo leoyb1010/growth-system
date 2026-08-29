@@ -59,6 +59,9 @@ async function generateReport(req, res) {
       order: [['generated_at', 'DESC']],
     });
     if (report) {
+      // 重生成是显式的整体替换（前端有二次确认），但版本号要延续递增：
+      // 正在编辑的人保存时会撞 409 而不是把编辑内容盖回重生成前的底版
+      reportData.content_rev = (Number(report.content_json?.content_rev) || 0) + 1;
       await report.update({ content_json: reportData, generated_at: new Date() });
     } else {
       report = await WeeklyReport.create({
@@ -267,14 +270,24 @@ async function saveReportContent(req, res) {
       }
     }
 
+    // 乐观锁（2026-08-29 审计 M-3）：整份 content_json 是覆盖写，两个会话（或电脑+手机）
+    // 先后编辑时，后写方会把先写方静默抹掉且双方都提示成功。前端把读到的 content_rev
+    // 原样回传（老内容没有 rev 时按 0），不一致即 409。base_rev 缺省不拒绝——
+    // 周报编辑入口多（含移动端），灰度期先兼容旧面板，前端全部带上后再收紧。
+    const currentRev = Number(report.content_json?.content_rev) || 0;
+    if (req.body.base_rev !== undefined && Number(req.body.base_rev) !== currentRev) {
+      return error(res, '这份周报已被他人修改，请刷新页面后再编辑', 409, 409);
+    }
+
     // 合并更新：保留原始数据，用编辑后的字段覆盖
     const merged = { ...report.content_json, ...content_json };
+    merged.content_rev = currentRev + 1;
     // 记下手工编辑过的顶层 key：周五 cron 原地重生成时要保留这些 key，
     // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）
     merged.manual_edited_keys = [...new Set([
       ...(Array.isArray(report.content_json?.manual_edited_keys) ? report.content_json.manual_edited_keys : []),
       ...Object.keys(content_json),
-    ])];
+    ])].filter((k) => !['content_rev', 'manual_edited_keys', 'base_rev'].includes(k)); // 元数据不算编辑
     await report.update({ content_json: merged });
     success(res, { id: report.id, ...merged }, '周报内容保存成功');
   } catch (err) {
@@ -599,6 +612,9 @@ const DEPT_VISIBLE_TOP_KEYS = new Set([
   // 漏在白名单外的话，同一份周报管理员和部门经理读到/导出到的是两份不同内容，界面还没有任何提示。
   // 这两个是纯渲染元数据，不含跨部门业务数据，可整体透出。
   'png_overrides', 'png_sections',
+  // 内容版本号（并发编辑乐观锁的基线）与手工编辑 key 清单：纯元数据，必须透出——
+  // 部门经理也能编辑，滤掉它等于把部门侧的锁关掉。
+  'content_rev', 'manual_edited_keys',
   // 下面两个按调用方权限决定去留，见函数末尾
   'cps_summary', 'aso_summary', 'business_summary',
 ]);

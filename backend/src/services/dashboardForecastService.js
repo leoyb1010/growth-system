@@ -23,8 +23,8 @@ const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
 
 // 指标方向：lower_better = 越低越好(如客诉率)。达成概率/缺口按方向计算,
 // 缺口恒为"预计不利量"(正向=缺多少,反向=预计超标多少),>0 都是坏消息。
-const INDICATOR_DIRECTIONS = { '客诉率': 'lower_better' };
-function directionOf(name) { return INDICATOR_DIRECTIONS[name] || 'higher_better'; }
+// 方向表唯一出处在 utils/indicatorDirection（周报预警/KPI 状态同用），此处只转发。
+const { INDICATOR_DIRECTIONS, directionOf } = require('../utils/indicatorDirection');
 // 金额类(产值)指标，用于分组产值预测。只取部门级汇总指标，不含 GMV 拆分行(私域/学习会员等)，避免与「GMV」汇总行重复计入分组产值
 // 参与「分组产值」预测的金额指标。只放彼此不重叠的口径：
 //  - 'GMV'：白名单部门 GMV 汇总行（拓展组 + 私域组，均为手工录入）
@@ -202,7 +202,9 @@ function projectIndicator(name, unit, perQ, ctx) {
   // 纯确定性(二分)，只对正向指标、有全年目标、且还有未来季度时计算。
   const yearTargetForPath = QUARTERS.reduce((s, q) => s + num(perQ[q]?.target), 0);
   let pathToTarget = null;
-  if (direction === 'higher_better' && yearTargetForPath > 0 && closeQ > 0) {
+  // targetCoversYear 门：目标只覆盖 1~2 季时，「全年目标」是残缺的，
+  // 用它反解 Q4 执行数会系统性低估，还与页面「不作达成判断」的免责声明自相矛盾（审计遗留 3）
+  if (direction === 'higher_better' && targetCoversYear && yearTargetForPath > 0 && closeQ > 0) {
     const doneSum = QUARTERS.reduce((s, q) => s + (getQuarterTimeProgress(q, year, now) >= 100 ? num(perQ[q]?.actual) : 0), 0);
     const futures = QUARTERS
       .map((q, idx) => ({ q, steps: idx - cqIdx }))

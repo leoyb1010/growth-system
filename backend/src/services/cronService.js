@@ -185,6 +185,8 @@ function initCronJobs() {
           if (oldContent[k] !== undefined) preserved[k] = oldContent[k];
         }
         if (editedKeys.length) preserved.manual_edited_keys = editedKeys;
+        // 版本号递增：cron 覆写期间还开着编辑器的人，保存时会撞 409 而不是盖掉 cron 数据
+        preserved.content_rev = (Number(oldContent.content_rev) || 0) + 1;
         await existingReport.update({ content_json: { ...reportData, ...preserved }, generated_at: new Date() });
       } else {
         await WeeklyReport.create({

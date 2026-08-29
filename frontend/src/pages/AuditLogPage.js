@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import PageHeader from '../components/ui/PageHeader';
 import { Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
-import { tableLabelOf, TABLE_LABELS } from '../utils/constants';
+import { tableLabelOf, TABLE_LABELS, notifyFetchError } from '../utils/constants';
 import dayjs from 'dayjs';
 import { useAuth } from '../hooks/useAuth';
 
@@ -27,7 +27,11 @@ function AuditLogPage() {
   const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 20 });
   const [filters, setFilters] = useState({ table_name: undefined, action: undefined });
 
+  // 2026-08-29 审计 FE-N1：快速切筛选/翻页时旧响应可能后到，只认最后一次请求
+  const fetchSeq = useRef(0);
+
   const fetchLogs = async (page = 1, pageSize = 20) => {
+    const seq = ++fetchSeq.current;
     setLoading(true);
     try {
       const params = { page, pageSize };
@@ -35,14 +39,19 @@ function AuditLogPage() {
       if (filters.action) params.action = filters.action;
 
       const res = await api.get('/audit-logs', { params });
+      if (seq !== fetchSeq.current) return;      // 迟到的旧响应不许覆盖新筛选的结果
       if (res.code === 0) {
         setLogs(res.data.list);
         setPagination(res.data.pagination);
       }
     } catch (err) {
-      console.error('获取审计日志失败:', err);
+      if (seq !== fetchSeq.current) return;
+      // 原来只 console.error：接口挂了页面零提示，旧筛选的记录还挂在新筛选条下面。
+      // 明说失败 + 清空旧行（参考 KpiPage 同款处理），比"看起来有数据"安全得多。
+      notifyFetchError(err, '获取审计日志失败');
+      setLogs([]);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeq.current) setLoading(false);
     }
   };
 
@@ -50,6 +59,8 @@ function AuditLogPage() {
     fetchLogs(1, 20);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
+  // 卸载即作废在途请求，防卸载后 setState
+  useEffect(() => () => { fetchSeq.current += 1; }, []);
 
   const columns = [
     {

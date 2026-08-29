@@ -4,6 +4,7 @@
  * 的主动推送同源单一实现）,本控制器只做 HTTP 适配。
  */
 const { buildRemindersForUser } = require('../services/workReminderService');
+const { clientErrorMessage } = require('../utils/clientError');
 const { success, error } = require('../utils/response');
 
 async function getDailyReminders(req, res) {
@@ -12,7 +13,7 @@ async function getDailyReminders(req, res) {
     return success(res, data);
   } catch (err) {
     console.error('getDailyReminders error:', err);
-    return error(res, err.message || '获取每日提醒失败');
+    return error(res, clientErrorMessage(err, '获取每日提醒失败'));
   }
 }
 

@@ -95,7 +95,7 @@ async function importExcel(req, res) {
     success(res, results, '导入完成');
   } catch (err) {
     console.error('导入 Excel 失败:', err);
-    error(res, '导入失败: ' + err.message, 1, 500);
+    error(res, '导入失败', 1, 500);
   } finally {
     if (req.file?.path) {
       fs.unlink(req.file.path, () => {});

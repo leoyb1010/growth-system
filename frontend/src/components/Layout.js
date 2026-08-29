@@ -56,6 +56,9 @@ function AppLayout() {
 
   // ===== 更新日志弹窗 =====
   const [changelogVisible, setChangelogVisible] = useState(false);
+  // 更新弹窗默认只铺最近几版：148 个版本一次全铺出来弹窗高 6 万多像素（审计遗留 12）
+  const [changelogShowAll, setChangelogShowAll] = useState(false);
+  const CHANGELOG_PREVIEW_COUNT = 5;
   const [changelogPending, setChangelogPending] = useState(false);
   const [changelogChecked, setChangelogChecked] = useState(false);
   const [changelogData, setChangelogData] = useState(null);
@@ -236,8 +239,10 @@ function AppLayout() {
     { key: '/agent-admin', icon: <LedgerIcon name="api" />, label: 'Agent输入' },
   ].filter(item => canSeeMenu(role, item.key, cpsRole, asoRole));
 
-  // ========== 系统管理菜单（仅 super_admin）==========
-  const systemMenuItems = can(role, 'user.read') ? [
+  // ========== 系统管理菜单 ==========
+  // 只对 admin 显示（2026-08-29 产品决策）：supervisor 虽有 user.read 等只读权限点，
+  // 但页面里的全部写按钮点了都是 403——「全副武装但全按不动」比看不见更糟，整组藏掉。
+  const systemMenuItems = (can(role, 'user.read') && ['admin', 'super_admin'].includes(role)) ? [
     { type: 'divider' },
     { key: 'system-group', label: '系统管理', type: 'group', children: [
       { key: '/departments', icon: <LedgerIcon name="bank" />, label: '部门管理' },
@@ -610,8 +615,9 @@ function AppLayout() {
         footer={null}
         width={560}
         centered
+        styles={{ body: { maxHeight: '62vh', overflowY: 'auto' } }}
       >
-        {changelogData?.releases?.map((release, idx) => (
+        {(changelogShowAll ? (changelogData?.releases || []) : (changelogData?.releases || []).slice(0, CHANGELOG_PREVIEW_COUNT)).map((release, idx) => (
           <div key={release.version} style={{
             marginBottom: idx < changelogData.releases.length - 1 ? 20 : 0,
             paddingBottom: idx < changelogData.releases.length - 1 ? 20 : 0,
@@ -646,6 +652,13 @@ function AppLayout() {
             </div>
           </div>
         ))}
+        {!changelogShowAll && (changelogData?.releases?.length || 0) > CHANGELOG_PREVIEW_COUNT && (
+          <div style={{ textAlign: 'center', paddingTop: 4 }}>
+            <Button type="link" size="small" onClick={() => setChangelogShowAll(true)}>
+              查看更早的 {changelogData.releases.length - CHANGELOG_PREVIEW_COUNT} 个版本 →
+            </Button>
+          </div>
+        )}
       </Modal>
 
       {/* 通知录入引导弹窗:未录邮箱的内部用户每次登录弹,录入后条件不满足即永不再弹 */}

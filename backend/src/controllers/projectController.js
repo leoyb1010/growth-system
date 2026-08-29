@@ -717,6 +717,7 @@ module.exports = {
   quickUpdateProject,
   getProjectUpdateLogs,
   getProjectRelations,
+  canReadProject,
   __private: {
     applyProjectRoleFilter,
     appendDailyProgress,

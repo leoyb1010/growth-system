@@ -1,4 +1,5 @@
 const { Kpi, Project, Performance, Department, AuditLog, sequelize } = require('../models');
+const { clientErrorMessage } = require('../utils/clientError');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
@@ -6,6 +7,7 @@ const { getQuarterTimeProgress, getYearTimeProgress, getProgressStatus, getWarni
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
+const { effectiveRate } = require('../utils/indicatorDirection');
 const { readableDiffs } = require('../utils/auditDiff');
 
 // raw:true 的查询拿到的是 SQLite 原样字符串 "2026-08-23 14:07:25.211 +00:00"，
@@ -33,7 +35,7 @@ async function getForecast(req, res) {
     return success(res, data);
   } catch (err) {
     console.error('dashboard forecast error:', err);
-    return error(res, err.message || '获取经营预测失败');
+    return error(res, clientErrorMessage(err, '获取经营预测失败'));
   }
 }
 
@@ -531,9 +533,12 @@ async function getTodayChanges(req, res) {
       const deptMap = {};
       for (const [table, ids] of Object.entries(grouped)) {
         try {
+          // paranoid:false 与 getDashboard(:368) 同款：删除类审计对应的行已软删，
+          // 不带它查不到 dept_id，「今日删除」会被静默过滤——同一个数两个出口两个值（DT-N3）
           const records = await models[table].findAll({
             where: { id: { [Op.in]: ids } },
             attributes: ['id', 'dept_id'],
+            paranoid: false,
           });
           records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
         } catch (e) { /* 静默 */ }
@@ -661,7 +666,8 @@ async function getWeekFocus(req, res) {
     const deviations = [];
     kpis.forEach(k => {
       const rate = k.target > 0 ? (k.actual / k.target) * 100 : 0;
-      const status = getProgressStatus(rate, qTimeProgress);
+      // 反向指标（客诉率等）判定先过方向折算，展示仍用原始完成率（DT-N4）
+      const status = getProgressStatus(effectiveRate(k.indicator_name, k.actual, k.target, rate), qTimeProgress);
       if (status === 'behind') {
         deviations.push({
           dept: k.Department?.name,
@@ -757,7 +763,8 @@ async function getWeekSummary(req, res) {
       for (const [table, ids] of Object.entries(grouped)) {
         try {
           // eslint-disable-next-line no-await-in-loop
-          const rows = await models[table].findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'dept_id'], raw: true });
+          // paranoid:false 同上：周节奏条不能把「删除」那天的计数吞掉（DT-N3）
+          const rows = await models[table].findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'dept_id'], raw: true, paranoid: false });
           rows.forEach((r) => { deptMap[`${table}_${r.id}`] = r.dept_id; });
         } catch (e) { /* 该表无 dept_id 时跳过 */ }
       }

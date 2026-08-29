@@ -24,7 +24,7 @@ async function getNotifications(req, res) {
     return success(res, { items: rows, has_more: rows.length === size });
   } catch (err) {
     console.error('getNotifications error:', err);
-    return error(res, err.message || '获取通知失败');
+    return error(res, '获取通知失败');
   }
 }
 
@@ -34,7 +34,8 @@ async function getUnreadCount(req, res) {
     const count = await Notification.count({ where: { user_id: req.user.id, read_at: null } });
     return success(res, { count });
   } catch (err) {
-    return error(res, err.message || '获取未读数失败');
+    console.error('getUnreadCount error:', err);
+    return error(res, '获取未读数失败');
   }
 }
 
@@ -46,7 +47,8 @@ async function markRead(req, res) {
     if (!row.read_at) await row.update({ read_at: new Date() });
     return success(res, { read: true });
   } catch (err) {
-    return error(res, err.message || '标记已读失败');
+    console.error('markRead error:', err);
+    return error(res, '标记已读失败');
   }
 }
 
@@ -59,7 +61,8 @@ async function markAllRead(req, res) {
     );
     return success(res, { marked: count });
   } catch (err) {
-    return error(res, err.message || '全部已读失败');
+    console.error('markAllRead error:', err);
+    return error(res, '全部已读失败');
   }
 }
 
@@ -82,7 +85,8 @@ async function getPreference(req, res) {
       exists: true,
     });
   } catch (err) {
-    return error(res, err.message || '获取通知偏好失败');
+    console.error('getPreference error:', err);
+    return error(res, '获取通知偏好失败');
   }
 }
 
@@ -138,7 +142,8 @@ async function updatePreference(req, res) {
       popo_test: popoTest,
     });
   } catch (err) {
-    return error(res, err.message || '保存通知偏好失败');
+    console.error('updatePreference error:', err);
+    return error(res, '保存通知偏好失败');
   }
 }
 
@@ -149,7 +154,8 @@ async function pushWorkRemindersNow(req, res) {
     const stats = await pushDailyWorkReminders();
     return success(res, stats);
   } catch (err) {
-    return error(res, err.message || '手动推送失败');
+    console.error('pushWorkRemindersNow error:', err);
+    return error(res, '手动推送失败');
   }
 }
 

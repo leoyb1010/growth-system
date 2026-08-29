@@ -7,7 +7,7 @@ async function getProducts(req, res) {
   try {
     const rows = await AsoProduct.findAll({ order: [['id', 'ASC']] });
     return success(res, rows);
-  } catch (err) { return error(res, err.message || '获取产品失败'); }
+  } catch (err) { console.error('ASO admin getProducts error:', err); return error(res, '获取产品失败'); }
 }
 
 async function createProduct(req, res) {
@@ -30,7 +30,8 @@ async function createProduct(req, res) {
     if (isUniqueConstraintError(err)) {
       return error(res, '产品编码已存在', 400, 400);
     }
-    return error(res, err.message || '创建产品失败');
+    console.error('ASO admin createProduct error:', err);
+    return error(res, '创建产品失败');
   }
 }
 
@@ -48,7 +49,7 @@ async function updateProduct(req, res) {
       status: status || p.status,
     });
     return success(res, p);
-  } catch (err) { return error(res, err.message || '更新产品失败'); }
+  } catch (err) { console.error('ASO admin updateProduct error:', err); return error(res, '更新产品失败'); }
 }
 
 // ==================== 关键词字典 ====================
@@ -71,7 +72,7 @@ async function getKeywords(req, res) {
       offset: (page - 1) * pageSize,
     });
     return success(res, { rows: result.rows, total: result.count, page, pageSize });
-  } catch (err) { return error(res, err.message || '获取关键词失败'); }
+  } catch (err) { console.error('ASO admin getKeywords error:', err); return error(res, '获取关键词失败'); }
 }
 
 async function createKeyword(req, res) {
@@ -95,7 +96,8 @@ async function createKeyword(req, res) {
     if (isUniqueConstraintError(err)) {
       return error(res, '该产品下已存在相同关键词', 400, 400);
     }
-    return error(res, err.message || '创建关键词失败');
+    console.error('ASO admin createKeyword error:', err);
+    return error(res, '创建关键词失败');
   }
 }
 
@@ -114,7 +116,7 @@ async function updateKeyword(req, res) {
       status: status || kw.status,
     });
     return success(res, kw);
-  } catch (err) { return error(res, err.message || '更新关键词失败'); }
+  } catch (err) { console.error('ASO admin updateKeyword error:', err); return error(res, '更新关键词失败'); }
 }
 
 async function importKeywords(req, res) {
@@ -131,7 +133,8 @@ async function importKeywords(req, res) {
       fs.unlink(req.file.path, () => {});
     }
   } catch (err) {
-    return error(res, err.message || '导入失败');
+    console.error('ASO admin importKeywords error:', err);
+    return error(res, '导入失败');
   }
 }
 

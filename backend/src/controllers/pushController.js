@@ -1,4 +1,5 @@
 const { DeviceToken } = require('../models');
+const { clientErrorMessage } = require('../utils/clientError');
 const { success, error } = require('../utils/response');
 const apns = require('../services/apnsService');
 const pushService = require('../services/pushService');
@@ -27,7 +28,7 @@ async function registerDevice(req, res) {
     return success(res, { registered: true, push_enabled: apns.isConfigured() });
   } catch (err) {
     console.error('registerDevice error:', err);
-    return error(res, err.message || '设备注册失败');
+    return error(res, clientErrorMessage(err, '设备注册失败'));
   }
 }
 
@@ -40,7 +41,7 @@ async function unregisterDevice(req, res) {
     return success(res, { unregistered: true });
   } catch (err) {
     console.error('unregisterDevice error:', err);
-    return error(res, err.message || '设备注销失败');
+    return error(res, clientErrorMessage(err, '设备注销失败'));
   }
 }
 
@@ -56,7 +57,7 @@ async function testPush(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('testPush error:', err);
-    return error(res, err.message || '测试推送失败');
+    return error(res, clientErrorMessage(err, '测试推送失败'));
   }
 }
 

@@ -55,6 +55,7 @@ function AchievementPage() {
 
   // 季度/优先级/负责人连着改时，慢的旧响应后到会把上一组筛选的成果列在新条件下，只认最后一次
   const dataSeq = useRef(0);
+  const [loadError, setLoadError] = useState(null);
   const fetchData = async () => {
     const seq = ++dataSeq.current;
     setLoading(true);
@@ -68,19 +69,38 @@ function AchievementPage() {
       if (res.code === 0) setData(res.data);
     } catch (err) {
       if (seq !== dataSeq.current) return;
-      notifyFetchError(err, '获取数据失败');
+      // 失败必须清旧行 + 常驻错误态（审计 M-5）
+      setData([]);
+      setLoadError(notifyFetchError(err, '获取数据失败'));
+      return;
     }
     finally { if (seq === dataSeq.current) setLoading(false); }
+    setLoadError(null);
   };
 
   // 创建接口后端无去重，双击就是两条重复成果——必须上提交锁（审计 FE-N2）
   const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       const payload = { ...values, completed_at: values.completed_at ? values.completed_at.format('YYYY-MM-DD') : null };
-      if (editingRecord) { await api.put(`/achievements/${editingRecord.id}`, payload); message.success('更新成功'); }
-      else { await api.post('/achievements', payload); message.success('创建成功'); }
+      if (editingRecord) {
+        // 乐观锁：回传读到的 updated_at，版本不符 409（与 KPI/月度同款）
+        await api.put(`/achievements/${editingRecord.id}`, { ...payload, updated_at: editingRecord.updated_at });
+        message.success('更新成功');
+      } else { await api.post('/achievements', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
-    } catch (err) { message.error(err?.message || '操作失败'); }
+    } catch (err) {
+      if (err?.__status === 409 && editingRecord) {
+        // 自动取回最新版本号，避免 updated_at 停在旧值导致重试永远 409
+        try {
+          const res = await api.get('/achievements');
+          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
+          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
+        } catch (_) { /* 取不到就让用户手动刷新 */ }
+        message.error('这条成果已被他人修改，已取回最新版本——请核对内容后重新保存');
+        return;
+      }
+      message.error(err?.message || '操作失败');
+    }
   });
 
   const handleEdit = (record) => {
@@ -193,6 +213,12 @@ function AchievementPage() {
 
   return (
     <div className="app-page">
+      {loadError && (
+        <div className="alert-strip" style={{ marginBottom: 12 }}>
+          季度成果没能加载出来：{loadError}。下方列表此刻不可信。
+          <a onClick={fetchData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+        </div>
+      )}
       <PageHeader help="achievement"
         title="季度成果"
         subtitle="来源于项目推进的季度成果记录"

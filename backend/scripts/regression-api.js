@@ -53,7 +53,8 @@ if (/58931/.test(BASE)) { console.error('拒绝对生产端口 58931 执行写�
 
   r = await call('POST', '/kpis', { dept_id: dept.id, indicator_name: '__回归验收指标__', unit: '万元', target: 100, actual: 10, quarter: q, year: y });
   chk('新增指标', r.code === 0); const kid = r.data?.id;
-  r = await call('PUT', `/kpis/${kid}`, { actual: 20 }); chk('编辑指标', r.code === 0);
+  // 编辑必须带乐观锁版本号（与前端契约一致；缺 updated_at 后端按 400 拒绝）
+  r = await call('PUT', `/kpis/${kid}`, { actual: 20, updated_at: r.data?.updated_at }); chk('编辑指标', r.code === 0, r.message || '');
   r = await call('GET', `/kpis/weekly-delta?quarter=${q}&year=${y}`); chk('指标周环比', r.code === 0 && r.data?.deltas != null);
   r = await call('DELETE', `/kpis/${kid}`); chk('删除指标', r.code === 0);
 
@@ -130,8 +131,9 @@ if (/58931/.test(BASE)) { console.error('拒绝对生产端口 58931 执行写�
     let a = await call('POST', '/monthly-tasks', { dept_id: dept.id, task: '__回归验收月度__', month: m, quarter: q, owner_name: '验收', category: '业务推进', status: '进行中', completion_rate: 20 });
     chk('新增月度重点', a.code === 0, a.message || '');
     if (a.data?.id) {
-      const u = await call('PUT', `/monthly-tasks/${a.data.id}`, { completion_rate: 60 });
-      chk('  ↳ 编辑月度重点', u.code === 0);
+      // 编辑必须带乐观锁版本号（2026-08-29 起与 KPI 同契约）
+      const u = await call('PUT', `/monthly-tasks/${a.data.id}`, { completion_rate: 60, updated_at: a.data.updated_at });
+      chk('  ↳ 编辑月度重点', u.code === 0, u.message || '');
       // 新建的行必须能被「按季度查」捞回来：year 派生错了的话它会当场从列表里消失
       const back = (await call('GET', `/monthly-tasks?quarter=${q}&year=${y}`)).data;
       const arr = Array.isArray(back) ? back : (back?.list || []);

@@ -111,9 +111,13 @@ async function updateAchievement(req, res) {
       return error(res, '无权修改其他部门数据', 403, 403);
     }
 
-    // self 范围：只能修改自己创建的
+    // self 范围：只能修改自己创建的。creator_id 为空失败关闭、仅回退 owner_name 匹配
+    // （此前空值整段跳过收窄，Excel 导入行读窄写宽，AC-N3）
     if (req.dataScope && req.dataScope.type === 'self') {
-      if (achievement.creator_id && achievement.creator_id !== req.user.id) {
+      const isMine = achievement.creator_id
+        ? achievement.creator_id === req.user.id
+        : (achievement.owner_name && achievement.owner_name === req.user.name);
+      if (!isMine) {
         return error(res, '只能修改自己创建的成果', 403, 403);
       }
     }
@@ -135,7 +139,19 @@ async function updateAchievement(req, res) {
     }
 
     const oldValues = achievement.toJSON();
-    await achievement.update(updateData);
+    // 乐观锁：口径与 kpiController/monthlyTaskController 一致（缺 updated_at 拒绝，版本不符 409）
+    const providedUpdatedAt = req.body.updated_at;
+    if (!providedUpdatedAt) {
+      return error(res, '缺少 updated_at 参数，无法验证数据版本', 400, 400);
+    }
+    const [affectedRows] = await Achievement.update(updateData, {
+      where: { id: achievement.id, updated_at: providedUpdatedAt },
+      individualHooks: false,
+    });
+    if (affectedRows === 0) {
+      return error(res, '这条成果已被他人修改，请刷新页面后重试', 409, 409);
+    }
+    await achievement.reload();
     await logAudit('achievements', achievement.id, 'update', getOperator(req), oldValues, achievement.toJSON());
     success(res, achievement, '成果更新成功');
   } catch (err) {
@@ -161,9 +177,12 @@ async function deleteAchievement(req, res) {
       return error(res, '无权删除其他部门数据', 403, 403);
     }
 
-    // self 范围：只能删除自己创建的
+    // self 范围：只能删除自己创建的（creator_id 为空失败关闭，同 update，AC-N3）
     if (req.dataScope && req.dataScope.type === 'self') {
-      if (achievement.creator_id && achievement.creator_id !== req.user.id) {
+      const isMine = achievement.creator_id
+        ? achievement.creator_id === req.user.id
+        : (achievement.owner_name && achievement.owner_name === req.user.name);
+      if (!isMine) {
         return error(res, '只能删除自己创建的成果', 403, 403);
       }
     }

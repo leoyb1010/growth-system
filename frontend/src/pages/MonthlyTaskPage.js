@@ -55,6 +55,7 @@ function MonthlyTaskPage() {
   const [latestMonth, setLatestMonth] = useState(null);
   // 切月份时慢的旧响应后到会把上一个月的清单钉在新月份标题下，只认最后一次筛选
   const dataSeq = useRef(0);
+  const [loadError, setLoadError] = useState(null);
   const fetchData = async () => {
     const seq = ++dataSeq.current;
     setLoading(true);
@@ -77,10 +78,15 @@ function MonthlyTaskPage() {
       }
     } catch (err) {
       if (seq !== dataSeq.current) return;
-      notifyFetchError(err, '获取数据失败');
+      // 失败必须清旧行 + 常驻错误态：旧筛选的数据挂在新标题下比空白更危险（审计 M-5）
+      setData([]);
+      setLatestMonth(null);
+      setLoadError(notifyFetchError(err, '获取数据失败'));
+      return;
     } finally {
       if (seq === dataSeq.current) setLoading(false);
     }
+    setLoadError(null);
   };
 
   // 新增走的是「创建」且服务端没有去重：双击弹窗确定就多一条一模一样的月度工作。
@@ -92,10 +98,26 @@ function MonthlyTaskPage() {
         ...values,
         month: values.month ? (dayjs.isDayjs(values.month) ? values.month.format('YYYY-MM') : values.month) : undefined,
       };
-      if (editingRecord) { await api.put(`/monthly-tasks/${editingRecord.id}`, payload); message.success('更新成功'); }
-      else { await api.post('/monthly-tasks', payload); message.success('创建成功'); }
+      if (editingRecord) {
+        // 乐观锁：把读到的 updated_at 原样回传，后端版本不符回 409（与 KPI 同款）
+        await api.put(`/monthly-tasks/${editingRecord.id}`, { ...payload, updated_at: editingRecord.updated_at });
+        message.success('更新成功');
+      } else { await api.post('/monthly-tasks', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
-    } catch (err) { message.error(err?.message || '操作失败'); }
+    } catch (err) {
+      // 409 = 别人先改了：自动取回最新版本号，用户确认表单内容后可直接重存，
+      // 不然 updated_at 停在旧值，重试永远 409（KpiPage 曾有的死循环）
+      if (err?.__status === 409 && editingRecord) {
+        try {
+          const res = await api.get('/monthly-tasks');
+          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
+          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
+        } catch (_) { /* 取不到就让用户手动刷新 */ }
+        message.error('这条工作已被他人修改，已取回最新版本——请核对内容后重新保存');
+        return;
+      }
+      message.error(err?.message || '操作失败');
+    }
   });
   const handleSubmit = (values) => guardedSubmit(values);
 
@@ -178,6 +200,12 @@ function MonthlyTaskPage() {
 
   return (
     <div className="app-page">
+      {loadError && (
+        <div className="alert-strip" style={{ marginBottom: 12 }}>
+          月度工作没能加载出来：{loadError}。下方列表此刻不可信。
+          <a onClick={fetchData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+        </div>
+      )}
       <PageHeader help="monthlyTask"
         title="月度重点"
         subtitle={`${filters.month} · 来源于项目推进的月度重点事项`}

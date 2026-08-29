@@ -109,9 +109,13 @@ async function updateMonthlyTask(req, res) {
       return error(res, '无权修改其他部门数据', 403, 403);
     }
 
-    // self 范围：只能修改自己创建的
+    // self 范围：只能修改自己创建的。creator_id 为空时失败关闭、仅回退 owner_name 匹配——
+    // 此前 `creator_id && ...` 写法在 creator_id 为空（Excel 导入行）时整段跳过，读窄写宽（AC-N3）
     if (req.dataScope && req.dataScope.type === 'self') {
-      if (task.creator_id && task.creator_id !== req.user.id) {
+      const isMine = task.creator_id
+        ? task.creator_id === req.user.id
+        : (task.owner_name && task.owner_name === req.user.name);
+      if (!isMine) {
         return error(res, '只能修改自己创建的月度工作', 403, 403);
       }
     }
@@ -133,7 +137,20 @@ async function updateMonthlyTask(req, res) {
     }
 
     const oldValues = task.toJSON();
-    await task.update(updateData);
+    // 乐观锁：口径与 kpiController 一致——前端把读到的 updated_at 原样回传，缺它拒绝，
+    // 版本不匹配 409（周会前集中编辑，裸 update 会让后写方静默覆盖先写方）
+    const providedUpdatedAt = req.body.updated_at;
+    if (!providedUpdatedAt) {
+      return error(res, '缺少 updated_at 参数，无法验证数据版本', 400, 400);
+    }
+    const [affectedRows] = await MonthlyTask.update(updateData, {
+      where: { id: task.id, updated_at: providedUpdatedAt },
+      individualHooks: false,
+    });
+    if (affectedRows === 0) {
+      return error(res, '这条月度工作已被他人修改，请刷新页面后重试', 409, 409);
+    }
+    await task.reload();
     await logAudit('monthly_tasks', task.id, 'update', getOperator(req), oldValues, task.toJSON());
     success(res, task, '月度工作更新成功');
   } catch (err) {
@@ -159,9 +176,12 @@ async function deleteMonthlyTask(req, res) {
       return error(res, '无权删除其他部门数据', 403, 403);
     }
 
-    // self 范围：只能删除自己创建的
+    // self 范围：只能删除自己创建的（creator_id 为空失败关闭，同 update，AC-N3）
     if (req.dataScope && req.dataScope.type === 'self') {
-      if (task.creator_id && task.creator_id !== req.user.id) {
+      const isMine = task.creator_id
+        ? task.creator_id === req.user.id
+        : (task.owner_name && task.owner_name === req.user.name);
+      if (!isMine) {
         return error(res, '只能删除自己创建的月度工作', 403, 403);
       }
     }
