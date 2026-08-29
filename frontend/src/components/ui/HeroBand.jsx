@@ -105,8 +105,9 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
                 <span>全年达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoft' : 'down'})` }}>
                   {Math.round(m.forecast.prob)}%</b></span>
               )}
+              {/* 区间数字不进正文（2026-08-29 用户拍板）：收敛带图形本身已画出区间，悬停可看数值 */}
               {m.forecast.lo != null && m.forecast.hi != null && (
-                <span>五成把握落在 <b>{fmtNum(m.forecast.lo)} ~ {fmtNum(m.forecast.hi)}</b> · 推算、非对账数字</span>
+                <span title={`预测区间 ${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}`} style={{ cursor: 'help' }}>推算、非对账数字</span>
               )}
             </div>
           </div>

@@ -810,7 +810,7 @@ function ProjectPage() {
                               <div className="mk-vhead">
                                 <h5>{a.briefing.headline}</h5>
                                 <span className="mk-score" style={{ color: scoreColor(a.score) }}>{a.score}</span>
-                                <span className="mk-conf">分 · 把握 {a.confidence || '—'}</span>
+                                <span className="mk-conf">分 · 置信 {a.confidence || '—'}</span>
                               </div>
                               {a.briefing.summary && <p>{a.briefing.summary}</p>}
                               <div className="mk-next">

@@ -322,7 +322,7 @@ export default function AIAssistantDrawer({
             {/* 置信度 */}
             {typeof data.confidence === 'number' && (
               <div style={{ marginTop: 8, fontSize: 11.5, color: data.confidence >= 0.7 ? 'var(--down)' : data.confidence >= 0.4 ? 'var(--downSoft)' : 'var(--up)' }}>
-                分析把握 {Math.round(data.confidence * 100)}%
+                置信度 {Math.round(data.confidence * 100)}%
               </div>
             )}
 

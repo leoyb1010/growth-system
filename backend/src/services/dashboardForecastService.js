@@ -402,7 +402,7 @@ function applyCompositionCheck(indicators) {
     for (const h of gmv.horizons || []) {
       if (h.key === 'full_year' || h.key === 'half_year') h.confidence = 'low';
     }
-    gmv.basis.composition_note = `构成法合计 ${composed} 万与汇总法 ${round2(direct)} 万分歧 ${divergencePct}%（>10%），全年/半年预测已按「把握有限」处理；建议核对构成行与汇总行录入`;
+    gmv.basis.composition_note = `构成法合计 ${composed} 万与汇总法 ${round2(direct)} 万分歧 ${divergencePct}%（>10%），全年/半年置信已下调；建议核对构成行与汇总行录入`;
   }
 }
 

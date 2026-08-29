@@ -61,7 +61,7 @@ struct AchieveHero: View {
                     SettleBandView(lo: h.p25, p50: h.p50, hi: h.p75, target: fullYear.target,
                                    labelP50: "预测 \(Achieve.amount(h.p50, unit))",
                                    labelTarget: "目标")
-                    Text("五成把握落在 \(Achieve.amount(h.p25, unit)) ~ \(Achieve.amount(h.p75, unit)) · 推算、非对账数字")
+                    Text("推算、非对账数字")
                         .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
                 } else {
                     ProbBar(pct: pct, tint: tint)
@@ -314,7 +314,7 @@ struct QuarterBandChart: View {
             if hasTarget { legendItem(color: Theme.textTertiary, text: "目标", dashed: true) }
             HStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 1).fill(Theme.primary.opacity(0.16)).frame(width: 14, height: 8)
-                Text("五成把握范围").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                Text("预测区间").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
             }
         }
     }

@@ -30,10 +30,10 @@ const COLORS = lazyPalette({
 // 置信是序数量表不是风险信号：高=达成红、中=石墨、低=静默灰（与 ForecastPage CONF 同口径）。
 // 旧版把中置信配成 warning(浅红字) + downWash(绿底)——语义打架且深色只有 2.65:1。
 const CONFIDENCE = {
-  // 文案与 ForecastPage 同步翻成人话（2026-08-29 用户反馈：置信是行话读不懂）
-  high:   { label: '把握较大',          get color() { return COLORS.success; } },
-  medium: { label: '把握中等',          get color() { return COLORS.cyan; } },
-  low:    { label: '把握有限·仅供参考', get color() { return COLORS.muted; } },
+  // 2026-08-29 用户拍板：「置信」保留，区间不进正文只进悬停
+  high:   { label: '高置信',      get color() { return COLORS.success; } },
+  medium: { label: '中置信',      get color() { return COLORS.cyan; } },
+  low:    { label: '低置信·参考', get color() { return COLORS.muted; } },
 };
 
 const FACTOR_PRESETS = [
@@ -73,8 +73,10 @@ function ForecastCard({ h, scenarioActive }) {
         <span style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--text-1)' }}>{h.label}</span>
         <ConfidenceBadge level={h.confidence} />
       </div>
-      <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.baseline.p50)}</div>
-      <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>五成把握 ¥{fmtMoney(h.baseline.p25)} ~ ¥{fmtMoney(h.baseline.p75)}</div>
+      {/* 区间不进正文（2026-08-29 用户拍板），悬停主数字可看 */}
+      <Tooltip title={`预测区间 ¥${fmtMoney(h.baseline.p25)} ~ ¥${fmtMoney(h.baseline.p75)}（推算、非对账数字）`}>
+        <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)', cursor: 'help' }}>¥{fmtMoney(h.baseline.p50)}</div>
+      </Tooltip>
       <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 6 }}>
         已落袋 ¥{fmtMoney(h.actual_to_date)} · 待预测 {h.projected_days} 天
       </div>
@@ -342,7 +344,7 @@ function CpsForecastTab({ channelId }) {
             </Card>
           )}
 
-          <SectionHeader title="分周期预测" subtitle="最可能值 + 五成把握范围 + 把握程度；情景开启后显示对比与缺口" icon={<LedgerIcon name="target" style={{ color: COLORS.primary }} />} />
+          <SectionHeader title="分周期预测" subtitle="悬停主数字看预测区间；情景开启后显示对比与缺口" icon={<LedgerIcon name="target" style={{ color: COLORS.primary }} />} />
           <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
             {(data?.horizons || []).map(h => (
               <Col xs={24} sm={12} lg={6} key={h.key}><ForecastCard h={h} scenarioActive={scenarioActive} /></Col>
