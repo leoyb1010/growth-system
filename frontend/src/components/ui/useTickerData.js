@@ -26,18 +26,28 @@ export function buildTickerItems(d) {
 
   push('部门 GMV', wan(k.total_gmv_actual), '万元', paceTone(k.total_gmv_rate, tp));
   if (k.total_gmv_rate != null) push('GMV 完成率', `${Number(k.total_gmv_rate).toFixed(1)}`, '%', paceTone(k.total_gmv_rate, tp));
+  // 各部门 GMV 分项（2026-08-29 产品决策：数据条加密关键指标）。
+  // 只列设了 GMV 目标的部门；后端已按数据范围收窄，部门账号只会拿到本部门行。
+  (k.dept_cards || []).forEach((c) => {
+    if (!c.dept_name || !(Number(c.gmv_target) > 0)) return;
+    push(`${c.dept_name} GMV`, wan(c.gmv_actual), '万元', paceTone(c.gmv_rate, tp));
+  });
   push('净利润', wan(k.total_profit_actual), '万元', paceTone(k.total_profit_rate, tp));
   if (k.total_profit_rate != null) push('利润完成率', `${Number(k.total_profit_rate).toFixed(1)}`, '%', paceTone(k.total_profit_rate, tp));
   if (d.time_progress != null) push('时间进度', `${Number(d.time_progress).toFixed(1)}`, '%', null);
-  if (k.risk_project_count) push('风险项目', k.risk_project_count, '个', 'down');
-  if (k.due_this_week_count) push('本周到期', k.due_this_week_count, '个', 'downSoft');
 
-  // 重点业务指标（CPS / 学习会员等），按各自完成率着色
-  (k.business_cards || []).slice(0, 4).forEach((c) => {
+  // 重点业务指标（CPS / 学习会员 / 其他新形态等），按各自完成率着色
+  (k.business_cards || []).slice(0, 6).forEach((c) => {
     const name = c.indicator || c.name;
     if (!name || c.actual == null) return;
     push(name, wan(c.actual), c.unit || '万元', c.rate == null ? null : paceTone(c.rate, tp));
   });
+
+  // 项目面：进行中体量 + 两类需要盯的数
+  const inProgress = (d.project_status_distribution || []).find((s) => s.status === '进行中');
+  if (inProgress?.count) push('进行中项目', inProgress.count, '个', null);
+  if (k.risk_project_count) push('风险项目', k.risk_project_count, '个', 'down');
+  if (k.due_this_week_count) push('本周到期', k.due_this_week_count, '个', 'downSoft');
 
   return out;
 }
