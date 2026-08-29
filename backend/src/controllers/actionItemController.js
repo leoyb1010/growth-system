@@ -109,6 +109,25 @@ async function list(req, res) {
 }
 
 /**
+ * 指派目标必须落在操作者的数据范围内。create 与 update 共用同一个闸门——
+ * 只锁 create 不锁 update，等于先建给自己再改指派就能绕过（2026-08-29 审计 AC-N1）。
+ * @returns {{msg: string, code: number}|null} 违规时返回错误，通过返回 null
+ */
+async function validateOwnerScope(req, owner_id) {
+  const scope = req.dataScope;
+  if (!owner_id || !scope || scope.type === 'all') return null;
+  const target = await User.findByPk(owner_id, { attributes: ['id', 'dept_id'] });
+  if (!target) return { msg: '负责人不存在', biz: 1, http: 400 };
+  if (scope.type === 'self' && Number(owner_id) !== Number(req.user?.id)) {
+    return { msg: '无权指派给其他负责人', biz: 403, http: 403 };
+  }
+  if (scope.type === 'department' && Number(target.dept_id) !== Number(scope.deptId)) {
+    return { msg: '无权指派给其他部门成员', biz: 403, http: 403 };
+  }
+  return null;
+}
+
+/**
  * POST /api/action-items
  */
 async function create(req, res) {
@@ -122,17 +141,8 @@ async function create(req, res) {
     // owner_id 是客户端传的，必须按数据范围校验：路由虽然挂了 applyDataScope('action_item')，
     // 但 create 从来没读过 req.dataScope —— self 范围能指派给任何人，department 范围能指派到别的部门。
     // 读路径（:11-41 的 buildActionItemScopeWhere）是收窄的，写路径不能敞开。
-    const scope = req.dataScope;
-    if (owner_id && scope && scope.type !== 'all') {
-      const target = await User.findByPk(owner_id, { attributes: ['id', 'dept_id'] });
-      if (!target) return error(res, '负责人不存在', 1, 400);
-      if (scope.type === 'self' && Number(owner_id) !== Number(req.user?.id)) {
-        return error(res, '无权指派给其他负责人', 403, 403);
-      }
-      if (scope.type === 'department' && Number(target.dept_id) !== Number(scope.deptId)) {
-        return error(res, '无权指派给其他部门成员', 403, 403);
-      }
-    }
+    const ownerErr = await validateOwnerScope(req, owner_id);
+    if (ownerErr) return error(res, ownerErr.msg, ownerErr.biz, ownerErr.http);
 
     const operator = getOperator(req);
     const item = await ActionItem.create({
@@ -173,6 +183,12 @@ async function update(req, res) {
     if (!item) return error(res, '行动项不存在', 1, 404);
     if (!(await canAccessActionItem(req, item))) {
       return error(res, '无权修改此行动项', 1, 403);
+    }
+
+    // 改指派与新建指派走同一个数据范围闸门（AC-N1）
+    if (req.body.owner_id !== undefined && Number(req.body.owner_id) !== Number(item.owner_id)) {
+      const ownerErr = await validateOwnerScope(req, req.body.owner_id);
+      if (ownerErr) return error(res, ownerErr.msg, ownerErr.biz, ownerErr.http);
     }
 
     const operator = getOperator(req);

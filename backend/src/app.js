@@ -175,6 +175,15 @@ function frontendReadyNow() {
 //  - 确认前端产物还在：回滚路径里 vite build 失败会留下被清空的 build 目录，
 //    此时全站 404，而只看进程活没活的探针照样判 OK；
 //  - 任一项不满足返回 503。返回 200 就等于告诉部署流程"这版能用"，不能轻易给。
+// 启动时钉住的版本号：部署门禁的「线上当前版本」基线必须来自**正在跑的进程**。
+// /api/changelog 是首请求才读盘的惰性缓存，reset --hard 之后冷缓存会读到磁盘上的
+// 新 changelog——基线=本次版本 → 正常发版被误判「未递增」，还把未上线版本号灌进
+// 旧进程缓存触发假更新弹窗（2026-08-29 审计 S-2）。这里在 require 时读一次并钉死，
+// 进程活多久它就是多久前启动时的版本，与磁盘后续怎么变无关。
+const BOOT_VERSION = (() => {
+  try { return require('../package.json').version || ''; } catch (e) { return ''; }
+})();
+
 app.get('/health', async (req, res) => {
   const { isDbReadOnly } = require('./middleware/dbHealthCheck');
   const llmProvider = require('./ai/services/aiLLMProvider');
@@ -209,6 +218,8 @@ app.get('/health', async (req, res) => {
       db_reachable: dbReachable,
       db_writable: dbWritable,
       frontend_ready: frontendOk,
+      // 启动时钉住，供部署门禁当递增基线用；不参与健康判定
+      version: BOOT_VERSION,
       ai_llm: llmProvider.getStatus(),
       time: new Date().toISOString()
     },

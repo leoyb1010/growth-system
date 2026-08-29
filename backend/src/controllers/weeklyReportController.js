@@ -93,7 +93,9 @@ async function generateReport(req, res) {
 async function getReports(req, res) {
   try {
     const reports = await WeeklyReport.findAll({
-      order: [['generated_at', 'DESC']],
+      // 按周排序而非生成时间：重生成历史周报会刷新 generated_at，
+      // 按 generated_at 排会把 7 月的周报顶成「最新」（2026-08-29 审计 DT-N2）
+      order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
       limit: 20
     });
 
@@ -136,7 +138,8 @@ async function getReports(req, res) {
 async function getLatestReport(req, res) {
   try {
     const reports = await WeeklyReport.findAll({
-      order: [['generated_at', 'DESC']],
+      // 同 getReports：锚定周本体，防重生成历史周报顶位（DT-N2）
+      order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
       limit: 50
     });
 
@@ -266,6 +269,12 @@ async function saveReportContent(req, res) {
 
     // 合并更新：保留原始数据，用编辑后的字段覆盖
     const merged = { ...report.content_json, ...content_json };
+    // 记下手工编辑过的顶层 key：周五 cron 原地重生成时要保留这些 key，
+    // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）
+    merged.manual_edited_keys = [...new Set([
+      ...(Array.isArray(report.content_json?.manual_edited_keys) ? report.content_json.manual_edited_keys : []),
+      ...Object.keys(content_json),
+    ])];
     await report.update({ content_json: merged });
     success(res, { id: report.id, ...merged }, '周报内容保存成功');
   } catch (err) {

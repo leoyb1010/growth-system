@@ -502,14 +502,17 @@ function detectPersistent(series, targetDate, scopeLabel = '整体') {
  */
 async function runSentinel(targetDate, channelIds = null) {
   const from = dateMinus(targetDate, BASELINE_DAYS);
-  // 持续偏离要看更长的历史，单独取一份（同一张表，一次多读几十天，代价可忽略）
-  const longFrom = dateMinus(targetDate, LONG_BASELINE_DAYS);
-  const [rows90, channels, products] = await Promise.all([
+  // 持续偏离要看更长的历史，单独取一份（同一张表，一次多读几十天，代价可忽略）。
+  // 窗口必须取 REF_LOOKBACK_DAYS 而非 LONG_BASELINE_DAYS：detectPersistent 的
+  // 「往 180 天前找常态参照」依赖这批数据，只取 90 天会让参照循环永远 miss，
+  // 超过 90 天的持续偏离在被异常侵蚀的窗口里算不出常态、天天报「无异动」。
+  const longFrom = dateMinus(targetDate, REF_LOOKBACK_DAYS);
+  const [rowsLong, channels, products] = await Promise.all([
     loadRows(longFrom, targetDate, channelIds),
     CpsChannel.findAll({ attributes: ['id', 'name', 'status'], raw: true }),
     CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }),
   ]);
-  const rows = rows90.filter((r) => r.stat_date >= from);
+  const rows = rowsLong.filter((r) => r.stat_date >= from);
   const chName = new Map(channels.map((c) => [c.id, c.name]));
   const prName = new Map(products.map((p) => [p.id, p.name]));
 
@@ -554,11 +557,11 @@ async function runSentinel(targetDate, channelIds = null) {
   ]);
 
   // 3) 持续偏离（缓慢崩塌）：与突发异动互补，两者都要
-  const persistent = detectPersistent(aggregate(rows90), targetDate, scopedTo);
+  const persistent = detectPersistent(aggregate(rowsLong), targetDate, scopedTo);
   // 逐渠道也要跑：单个渠道缓慢崩塌、别家在涨时，整体看不出来，
   // detectOn 又因基线漂移看不出来 —— 两个检测器会同时失明。
   if (!(Array.isArray(channelIds) && channelIds.length === 1)) {
-    const chSeries90 = aggregate(rows90, 'channel_id');
+    const chSeries90 = aggregate(rowsLong, 'channel_id');
     for (const id of [...new Set(chSeries90.map((x) => x.dim))]) {
       const one = chSeries90.filter((x) => x.dim === id);
       const label = chName.get(Number(id)) || `渠道#${id}`;
@@ -575,7 +578,7 @@ async function runSentinel(targetDate, channelIds = null) {
   // 但产品有二十几个，逐个报会把简报淹掉：**只报整体没报过的指标**，
   // 整体已经在报的（比如全线新签归零），产品级再报一遍纯属复读。
   const overallMetrics = new Set(persistent.filter((x) => x.scope === scopedTo).map((x) => x.metric));
-  const prSeries90 = aggregate(rows90, 'product_id');
+  const prSeries90 = aggregate(rowsLong, 'product_id');
   for (const id of [...new Set(prSeries90.map((x) => x.dim))]) {
     const one = prSeries90.filter((x) => x.dim === id);
     const label = prName.get(Number(id)) || `产品#${id}`;
@@ -632,7 +635,7 @@ async function runSentinel(targetDate, channelIds = null) {
     date: targetDate,
     baseline_days: BASELINE_DAYS,
     no_data: noData,
-    last_data_date: rows90.reduce((mx, r) => (r.stat_date > mx ? r.stat_date : mx), ''),
+    last_data_date: rowsLong.reduce((mx, r) => (r.stat_date > mx ? r.stat_date : mx), ''),
     anomalies,
     stale_channels: stale,
     never_active_channels: neverActive,

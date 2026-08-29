@@ -39,14 +39,29 @@ function clearStoredAuth() {
 
 async function refreshAccessToken() {
   if (!refreshPromise) {
-    const legacyRefreshToken = localStorage.getItem('refreshToken');
-    refreshPromise = axios.post(
-      `${API_BASE}/api/auth/refresh`,
-      legacyRefreshToken ? { refreshToken: legacyRefreshToken } : {},
-      { withCredentials: true }
-    )
-      .then((res) => res.data)
-      .finally(() => { refreshPromise = null; });
+    const attempt = async () => {
+      const legacyRefreshToken = localStorage.getItem('refreshToken');
+      // timeout 必须有：刷新请求悬死时，所有排队等它的 401 重试会一起悬死
+      const res = await axios.post(
+        `${API_BASE}/api/auth/refresh`,
+        legacyRefreshToken ? { refreshToken: legacyRefreshToken } : {},
+        { withCredentials: true, timeout: 10000 }
+      ).then((r) => r.data);
+      if (res.code !== 0 || !res.data?.token) throw new Error(res.message || '刷新登录态失败');
+      return res;
+    };
+    refreshPromise = (async () => {
+      try {
+        return await attempt();
+      } catch (e) {
+        // 双 tab 并发刷新时输家必 401（refresh cookie 全 tab 共享、轮转即撤销）：
+        // 此刻 cookie 罐里已是赢家轮转出的新 token，稍等后原地重试一次即可自愈，
+        // 不能一次失败就清掉全浏览器共享的会话标记（2026-08-29 审计 S-5）。
+        // 真过期的场景重试只多花几百毫秒，随后照常落到登录页。
+        await new Promise((r) => setTimeout(r, 300 + Math.random() * 400));
+        return await attempt();
+      }
+    })().finally(() => { refreshPromise = null; });
   }
   const res = await refreshPromise;
   if (res.code === 0 && res.data?.token) {

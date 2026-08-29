@@ -91,7 +91,9 @@ function WeekPage() {
 
   const openQuickEdit = (item) => {
     setQuickEditItem(item);
-    setQuickProgress(item.weekly_progress || '');
+    // 只填新增内容：后端 quick-update 是追加语义（自动加 [今日] 前缀），
+    // 预填整段历史再提交会让标记嵌套、历史段翻倍（2026-08-29 审计 S-1）。历史在弹窗里只读展示。
+    setQuickProgress('');
     setQuickSyncMonthly(false);
     setQuickSyncAchievement(false);
     setQuickEditVisible(true);
@@ -339,7 +341,15 @@ function WeekPage() {
               <Progress percent={quickEditItem.progress_pct} strokeColor={getProgressColor(quickEditItem.progress_pct)} />
             </div>
             <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 14.5 }}>今日进展</div>
-            <Input.TextArea rows={4} value={quickProgress} onChange={(e) => setQuickProgress(e.target.value)} placeholder="输入今日进展（追加模式，不会覆盖已有内容）..." />
+            <Input.TextArea rows={4} value={quickProgress} onChange={(e) => setQuickProgress(e.target.value)} placeholder="只填新增内容，保存后自动带上今天的日期标记追加到最前..." />
+            {quickEditItem.weekly_progress ? (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ marginBottom: 6, fontSize: 11.5, color: 'var(--faint)' }}>已有进展记录（只读）</div>
+                <div style={{ maxHeight: 140, overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: 13, color: 'var(--dim)', background: 'var(--sunk)', padding: '8px 10px' }}>
+                  {quickEditItem.weekly_progress}
+                </div>
+              </div>
+            ) : null}
             <div style={{ marginTop: 16, background: 'var(--sunk)', borderRadius: 0, padding: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <Checkbox checked={quickSyncMonthly} onChange={(e) => setQuickSyncMonthly(e.target.checked)} />

@@ -92,3 +92,30 @@ test('createProject returns 400 when required owner_name is missing', async () =
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /负责人/);
 });
+
+// ------------------------------------------------------------------
+// appendDailyProgress：quick-update 的进展追加契约（2026-08-29 审计 S-1 守卫）。
+// 前端只提交新增文本；历史绝不能被嵌套标记或整段替换破坏。
+// ------------------------------------------------------------------
+const { appendDailyProgress } = __private;
+
+test('progress append: 今天首条新起一段追加到最前，历史原样保留', () => {
+  const out = appendDailyProgress('[08/28] 旧B\n[08/27] 旧C', '新A', '08/29');
+  assert.equal(out, '[08/29] 新A\n[08/28] 旧B\n[08/27] 旧C');
+});
+
+test('progress append: 同日多次更新往今天段落续接，不丢当天早前记录', () => {
+  let s = appendDailyProgress('[08/28] 旧B', '新A', '08/29');
+  s = appendDailyProgress(s, '再补一条', '08/29');
+  assert.equal(s, '[08/29] 新A；再补一条\n[08/28] 旧B');
+  // 历史段永不膨胀：再保存一次也只动今天的段落
+  s = appendDailyProgress(s, '第三条', '08/29');
+  assert.equal(s, '[08/29] 新A；再补一条；第三条\n[08/28] 旧B');
+  assert.equal((s.match(/\[08\/28\]/g) || []).length, 1);
+  assert.equal((s.match(/\[08\/29\]/g) || []).length, 1);
+});
+
+test('progress append: 空历史与空白输入的边界', () => {
+  assert.equal(appendDailyProgress('', '首条', '08/29'), '[08/29] 首条\n');
+  assert.equal(appendDailyProgress(null, ' 带空格 ', '08/29'), '[08/29] 带空格\n');
+});

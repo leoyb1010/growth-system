@@ -309,4 +309,28 @@ module.exports = [
       );
     },
   },
+
+  // ----------------------------------------------------------------
+  // 009：清洗 audit_logs 里的凭证字段（2026-08-29 审计 S-4）。
+  // users 表的增删改此前以整行 toJSON 入审计，password_hash（bcrypt 散列）与
+  // token_version 落进 old_values/new_values/changed_fields，并经 /api/audit-logs
+  // 回传给持 audit.read 的角色（生产实测 33 行）。写入口已在 auditLogService 剥除，
+  // 这里清洗存量。例外说明：runner 原则「只增不改不删」，此处改的是审计行内的
+  // 凭证泄露字段而非业务事实，同 008 前置去重的口径。幂等：json_remove 对不存在
+  // 的路径是空操作，重复执行结果不变。
+  // ----------------------------------------------------------------
+  {
+    id: '009_audit_logs_strip_credentials',
+    description: 'audit_logs 剥除 users 行审计里的 password_hash/token_version 存量',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'audit_logs'))) return;
+      for (const col of ['old_values', 'new_values', 'changed_fields']) {
+        await sequelize.query(
+          `UPDATE audit_logs SET ${col} = json_remove(${col}, '$.password_hash', '$.token_version')`
+          + ` WHERE table_name = 'users' AND ${col} IS NOT NULL`
+          + ` AND (${col} LIKE '%password_hash%' OR ${col} LIKE '%token_version%')`
+        );
+      }
+    },
+  },
 ];

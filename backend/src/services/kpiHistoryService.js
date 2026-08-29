@@ -41,6 +41,7 @@ async function getKpiActualsAsOf(asOf, filter = {}) {
   const where = { };
   if (filter.year) where.year = filter.year;
   if (filter.quarter) where.quarter = filter.quarter;
+  if (filter.dept_id) where.dept_id = filter.dept_id;
 
   const kpis = await Kpi.findAll({ where, attributes: ['id', 'actual'], raw: true });
   const result = new Map();

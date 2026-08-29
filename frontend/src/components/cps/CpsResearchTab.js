@@ -240,8 +240,12 @@ function DerivedPanel({ kind, meta }) {
   const [enrichForm] = Form.useForm();
   const canEnrich = !!meta?.can_see_sensitive;
 
+  // 真锁必须是 ref：state 锁同 tick 双击双双放行（同 TodayUpdateDrawer 的教训），
+  // 补录重复提交会把台账行写乱。state 只驱动按钮 loading。
+  const enrichLockRef = useRef(false);
   const saveEnrich = async (values) => {
-    if (enrichSaving || !enrichRow) return;
+    if (enrichLockRef.current || enrichSaving || !enrichRow) return;
+    enrichLockRef.current = true;
     setEnrichSaving(true);
     try {
       // 专用 PATCH:只碰四列。绝不能走 PUT /cps/metrics/:id —— 那是整行重算语义,
@@ -257,7 +261,7 @@ function DerivedPanel({ kind, meta }) {
       load(range);
     } catch (e) {
       message.error('补录失败: ' + (e.response?.data?.message || e.message));
-    } finally { setEnrichSaving(false); }
+    } finally { enrichLockRef.current = false; setEnrichSaving(false); }
   };
 
   const load = async (r) => {
@@ -413,8 +417,12 @@ function LedgerPanel({ resource, meta, onReload }) {
   const canWrite = !!meta?.can_write;
   const canSee = !!meta?.can_see_sensitive;
 
+  // 真锁必须是 ref：state 锁同 tick 双击双双放行。台账（尤其客诉）重复行会抬高
+  // 滚动客诉率、算出假触线，真金白银去买冲量单对冲——这里不能省。
+  const submitLockRef = useRef(false);
   const submit = async (values) => {
-    if (saving) return;
+    if (submitLockRef.current || saving) return;
+    submitLockRef.current = true;
     setSaving(true);
     const payload = { ...values };
     ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => {
@@ -429,7 +437,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       load(); onReload?.();
     } catch (err) {
       message.error('保存失败: ' + (err.response?.data?.message || err.message));
-    } finally { setSaving(false); }
+    } finally { submitLockRef.current = false; setSaving(false); }
   };
 
   const del = (row) => Modal.confirm({

@@ -35,15 +35,18 @@ export default function Ticker({ items = [] }) {
       const wrap = wrapRef.current;
       const track = trackRef.current;
       if (!wrap || !track) return;
-      // track 里是两份内容，一份的宽度取一半
-      const oneWidth = track.scrollWidth / 2;
+      // 渲染的是几份内容就除以几：滚动态两份、静止态一份。
+      // 之前固定 /2，静止态下宽度被低估一半——缩窗/条目变多时不恢复滚动，
+      // 右侧数值被 overflow 静默裁掉（2026-08-29 审计回归项）。
+      const copies = scrolling ? 2 : 1;
+      const oneWidth = track.scrollWidth / copies;
       setScrolling(oneWidth > wrap.clientWidth);
     };
     measure();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     if (ro && wrapRef.current) ro.observe(wrapRef.current);
     return () => ro?.disconnect();
-  }, [items]);
+  }, [items, scrolling]);
 
   // 滚动要无缝，内容必须复制一份首尾相接；不滚时只渲染一份，副本不会露出来
   const rendered = useMemo(() => (scrolling ? [...items, ...items] : items), [items, scrolling]);

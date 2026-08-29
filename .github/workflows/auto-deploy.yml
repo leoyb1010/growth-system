@@ -199,9 +199,15 @@ jobs:
           # 这台机器既是开发机又是生产机，直接在工作目录里提交是常态，
           # 于是 pull 之前 HEAD 就可能已经领先于线上——用它当基线会把
           # 「本次 1.83.0 vs 线上 1.83.0」判成未递增，把一次正常发布挡在门外（实际踩过）。
-          # 服务不可达时（首次部署 / 服务已挂）跳过递增校验，不阻断修复性发布。
-          PREV_VERSION="$(curl -sf --noproxy '*' --max-time 5 http://localhost:58931/api/changelog 2>/dev/null \
-                          | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["latestVersion"])' 2>/dev/null || echo '')"
+          #
+          # 基线取 /health 的 version（进程启动时钉住），不能取 /api/changelog：
+          # 后者是首请求才读盘的惰性缓存，而本步跑在 reset --hard 之后——缓存冷时
+          # （回滚重启后无人访问、内存墙重启后的清晨发版）这记 curl 会让旧进程读到
+          # 磁盘上的**新** changelog，基线=本次版本 → 正常发版被误拦；同时还把未上线
+          # 版本号灌进旧进程缓存，全体在线用户弹假更新提示（2026-08-29 审计 S-2）。
+          # 服务不可达/旧进程还没有 version 字段时跳过递增校验，不阻断修复性发布。
+          PREV_VERSION="$(curl -sf --noproxy '*' --max-time 5 "$HEALTH_URL" 2>/dev/null \
+                          | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"].get("version") or "")' 2>/dev/null || echo '')"
           export PREV_VERSION
           echo "线上当前版本: ${PREV_VERSION:-（取不到，跳过递增校验）}"
           node -e '
@@ -356,6 +362,7 @@ jobs:
       # 6) 重启后端（仅在前面全部成功后才走到这里）
       # ------------------------------------------------------------------
       - name: Restart backend (PM2)
+        id: restart
         run: |
           cd "$APP_DIR"
           set -a; . backend/.env; set +a
@@ -372,12 +379,15 @@ jobs:
       #    （自动还原会丢失部署后产生的真实写入，风险更高）。
       # ------------------------------------------------------------------
       - name: Health check (with auto-rollback)
+        id: health
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
 
           OK=0
-          for i in 1 2 3 4 5 6; do
+          # 10 次 × 3s ≈ 30s 预算：冷启动要预热（迁移 + 模型同步 + cron 启动补偿），
+          # 老的 6 次 ×3s≈20s 偏紧，健康的新版可能被误回滚（2026-08-29 审计 OPS-N4）
+          for i in 1 2 3 4 5 6 7 8 9 10; do
             sleep 3
             # 判据必须与被探测的端点对齐：HEALTH_URL 现在指向 /health，
             # 它的 data 是 {status, db_reachable, db_writable, frontend_ready, ai_llm, time}，
@@ -416,11 +426,69 @@ jobs:
           "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
           "$PM2" save
 
-          sleep 5
-          if curl -sf --noproxy '*' "$HEALTH_URL" >/dev/null 2>&1; then
+          # 复检也给足预算：旧的 sleep 5 单次复检对冷启动太苛刻，
+          # 会把「回滚成功但还在预热」误报成「🚨 回滚后仍不健康」
+          ROLLBACK_OK=0
+          for i in 1 2 3 4 5 6; do
+            sleep 3
+            if curl -sf --noproxy '*' "$HEALTH_URL" >/dev/null 2>&1; then ROLLBACK_OK=1; break; fi
+          done
+          if [ "$ROLLBACK_OK" = "1" ]; then
             echo "↩️ 已回滚到上一个可用版本，线上恢复正常。"
           else
             echo "🚨 回滚后仍不健康，需要人工介入。最近一次 predeploy 备份位于 backend/backups/。"
           fi
-          # 让本次工作流标红，提醒「这次部署被回滚了」
+          # 让本次工作流标红，提醒「这次部署被回滚了」；POPO 告警由下一步统一外发
           exit 1
+
+      # ------------------------------------------------------------------
+      # 8) 重启/健康检查阶段失败的 POPO 告警。此前部署链最坏的两个结局
+      #    ——「健康检查失败已回滚」与「回滚后仍不健康/重启步自身失败」——
+      #    只有 workflow 标红，没有任何外发告警（2026-08-29 审计 OPS-N1）。
+      #    条件收窄到 restart/health 两步：更早的失败已由 5.5 步告警，不重复外发。
+      # ------------------------------------------------------------------
+      - name: Alert on restart/health failure
+        if: failure() && (steps.restart.outcome == 'failure' || steps.health.outcome == 'failure')
+        run: |
+          cd "$APP_DIR"
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
+          notify_admin() {
+            local text="$1" base tok
+            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
+              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
+            fi
+            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
+            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
+                    "$base/open-apis/robots/v1/token" \
+                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
+            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
+            if curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                 -H "Open-Access-Token: $tok" \
+                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
+                 "$base/open-apis/robots/v1/im/send-msg" \
+               | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("errcode")==0 else 1)' 2>/dev/null; then
+              echo "✅ 已发送 POPO 告警"; return 0
+            fi
+            echo "⚠️ POPO 告警发送失败"; return 1
+          }
+
+          # 以「此刻服务到底健不健康」为第一事实，两个失败来源共用一条告警
+          if curl -sf --noproxy '*' --max-time 5 "$HEALTH_URL" >/dev/null 2>&1; then
+            LIVE="服务当前健康（应为已自动回滚到旧版本）"
+          else
+            LIVE="🚨 服务当前不健康，需要立即人工介入（./start-prod.sh；predeploy 备份在 backend/backups/）"
+          fi
+          if [ "${{ steps.restart.outcome }}" = "failure" ]; then
+            SRC="重启步失败（pm2 delete 可能已执行而 start 未成功）"
+          else
+            SRC="健康检查失败，已触发自动回滚"
+          fi
+          notify_admin "$(printf '%s\n' \
+            "【增长系统部署】部署在重启/健康检查阶段失败" \
+            "失败来源：${SRC}" \
+            "现场状态：${LIVE}" \
+            "运行记录：${RUN_URL}")" || true

@@ -6,6 +6,18 @@ const { AuditLog } = require('../models');
 const FAIL_ALERT_THRESHOLD = 5;
 let failCount = 0;
 
+// 凭证类字段绝不进审计流水：users 表的增删改都以 user.toJSON() 整行入参，
+// password_hash / token_version 会原样落进 old_values/new_values 并经
+// /api/audit-logs 回传给持 audit.read 的角色（2026-08-29 审计 S-4，生产实证 33 行）。
+// 在唯一入口统一剥除；对其他表这些键本就不存在，剥除无副作用。
+const SENSITIVE_KEYS = ['password_hash', 'token_version'];
+function stripSensitive(values) {
+  if (!values || typeof values !== 'object') return values;
+  const out = { ...values };
+  for (const k of SENSITIVE_KEYS) delete out[k];
+  return out;
+}
+
 /**
  * 记录审计日志
  * @param {string} tableName - 表名
@@ -17,6 +29,8 @@ let failCount = 0;
  */
 async function logAudit(tableName, recordId, action, operator, oldValues = null, newValues = null) {
   try {
+    oldValues = stripSensitive(oldValues);
+    newValues = stripSensitive(newValues);
     let changedFields = null;
     if (action === 'update' && oldValues && newValues) {
       changedFields = {};

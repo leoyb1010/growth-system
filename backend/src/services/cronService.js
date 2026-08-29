@@ -175,7 +175,17 @@ function initCronJobs() {
         order: [['generated_at', 'DESC']],
       });
       if (existingReport) {
-        await existingReport.update({ content_json: reportData, generated_at: new Date() });
+        // 不能整体覆盖：已有行可能是管理员手动生成并编辑过的（结论、显隐、PNG 设置都在
+        // content_json 里）。数据面用新生成的，手工编辑过的 key 与 PNG 设置原样保留
+        // （2026-08-29 审计：cron 覆盖曾把手工修改全灭，id=126 实证）。
+        const oldContent = existingReport.content_json || {};
+        const editedKeys = Array.isArray(oldContent.manual_edited_keys) ? oldContent.manual_edited_keys : [];
+        const preserved = {};
+        for (const k of [...editedKeys, 'png_overrides', 'png_sections']) {
+          if (oldContent[k] !== undefined) preserved[k] = oldContent[k];
+        }
+        if (editedKeys.length) preserved.manual_edited_keys = editedKeys;
+        await existingReport.update({ content_json: { ...reportData, ...preserved }, generated_at: new Date() });
       } else {
         await WeeklyReport.create({
           week_start: reportData.week_start,

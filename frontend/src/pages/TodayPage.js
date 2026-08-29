@@ -4,6 +4,7 @@ import CountUp from '../components/ui/CountUp';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -48,7 +49,7 @@ function TodayPage() {
   };
 
   // 快速更新
-  const handleQuickUpdate = async () => {
+  const { submit: handleQuickUpdate, isSubmitting } = useSubmitGuard(async () => {
     if (!quickEditItem || !quickProgress.trim()) return;
     try {
       await api.put(`/projects/${quickEditItem.id}/quick-update`, { weekly_progress: quickProgress, updated_at: quickEditItem.updated_at });
@@ -60,7 +61,7 @@ function TodayPage() {
     } catch (err) {
       message.error(err?.message || '更新失败');
     }
-  };
+  });
 
   // 未完成项目 = 表的主体；今天更没更 = 今日变更里 table_name=projects 的 record_id 集合
   const openProjects = projects.filter((p) => p.status !== '完成');
@@ -162,8 +163,9 @@ function TodayPage() {
                 {days == null ? '从未' : days === 0 ? '今天' : `${days} 天前`}
               </span>
               <span className="dl-act">
+                {/* 打开时只留空输入不预填：后端是追加语义，预填整段历史会让 [MM/DD] 标记嵌套翻倍（审计 S-1） */}
                 {isAdmin && (
-                  <button type="button" onClick={() => { setQuickEditItem(p); setQuickProgress(p.weekly_progress || ''); setQuickEditVisible(true); }}>
+                  <button type="button" onClick={() => { setQuickEditItem(p); setQuickProgress(''); setQuickEditVisible(true); }}>
                     {updatedToday ? '再更新' : '更新'}
                   </button>
                 )}
@@ -202,9 +204,7 @@ function TodayPage() {
         onClose={() => { setQuickEditVisible(false); setQuickEditItem(null); setQuickProgress(''); }}
         width={480}
         extra={(
-          // 空进展时置灰而不是点了没反应：弹窗预填了现有进展，
-          // 「清空后想保存」是真实场景，静默返回读起来就是按钮坏了。
-          <Button type="primary" onClick={handleQuickUpdate}
+          <Button type="primary" onClick={() => handleQuickUpdate()} loading={isSubmitting}
             disabled={!quickProgress.trim()}
             title={!quickProgress.trim() ? '请输入进展内容' : undefined}>保存</Button>
         )}
@@ -219,13 +219,21 @@ function TodayPage() {
             <div style={{ marginBottom: 16 }}>
               <Progress percent={quickEditItem.progress_pct} strokeColor={getProgressColor(quickEditItem.progress_pct)} />
             </div>
-            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 14.5 }}>本周进展 <span className="subtle-text" style={{ fontWeight: 400, fontSize: 11.5 }}>（在项目推进页统一维护）</span></div>
+            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 14.5 }}>今日进展 <span className="subtle-text" style={{ fontWeight: 400, fontSize: 11.5 }}>（在项目推进页统一维护）</span></div>
             <Input.TextArea
               rows={4}
               value={quickProgress}
               onChange={(e) => setQuickProgress(e.target.value)}
-              placeholder="输入本周进展..."
+              placeholder="只填新增内容，保存后自动带上今天的日期标记追加到最前..."
             />
+            {quickEditItem.weekly_progress ? (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ marginBottom: 6, fontSize: 11.5, color: 'var(--faint)' }}>已有进展记录（只读）</div>
+                <div style={{ maxHeight: 140, overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: 13, color: 'var(--dim)', background: 'var(--sunk)', padding: '8px 10px' }}>
+                  {quickEditItem.weekly_progress}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </PanelModal>

@@ -394,6 +394,9 @@ async function getWeeklyDelta(req, res) {
     const filter = {};
     if (req.query.year) filter.year = parseInt(req.query.year, 10);
     if (req.query.quarter) filter.quarter = req.query.quarter;
+    // 部门角色只给本部门指标的增量：本文件其余接口都消费 deptFilter，
+    // 此前唯独这里全量透出全公司 KPI 增量（2026-08-29 审计 AC-N2）
+    if (req.deptFilter) filter.dept_id = req.deptFilter;
 
     const map = await getKpiWeeklyDeltas(weekStart, weekEnd, filter);
     const out = {};

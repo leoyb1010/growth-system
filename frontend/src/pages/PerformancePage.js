@@ -4,6 +4,7 @@ import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';
 import DepartmentSelect from '../components/DepartmentSelect';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { paceTokenName } from '../theme/tokens';
 
@@ -35,7 +36,8 @@ function PerformancePage() {
     }
   };
 
-  const handleSubmit = async (values) => {
+  // 创建接口后端无去重，双击就是两条重复业绩——必须上提交锁（审计 FE-N2）
+  const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       if (editingRecord) {
         await api.put(`/performances/${editingRecord.id}`, values);
@@ -51,7 +53,7 @@ function PerformancePage() {
     } catch (err) {
       message.error(err?.message || '操作失败');
     }
-  };
+  });
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -145,6 +147,7 @@ function PerformancePage() {
         title={editingRecord ? '编辑业绩' : '新增业绩'}
         open={modalVisible}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         width={800}
       >

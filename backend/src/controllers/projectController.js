@@ -78,6 +78,27 @@ function canReadProject(project, req) {
 }
 
 /**
+ * 进展日志追加（quick-update 专用，纯函数便于测试）。
+ * 契约：调用方只传**新增文本**，这里负责挂 [MM/DD] 标记——
+ *   · 今天首条：新起一段追加到最前；
+ *   · 同日多次：往今天的段落里追加（用「；」续接），绝不整段替换——
+ *     替换会把当天早前保存的记录静默丢掉（2026-08-29 审计 S-1 的连带修复）。
+ */
+function appendDailyProgress(existing, newInput, today) {
+  const prev = existing || '';
+  const newText = String(newInput).trim();
+  if (!prev.includes(`[${today}]`)) {
+    return `[${today}] ${newText}\n${prev}`;
+  }
+  const regex = new RegExp(`\\[${today}\\][\\s\\S]*?(?=\\[\\d{2}/\\d{2}\\]|$)`, 'g');
+  return prev.replace(regex, (seg) => {
+    const trimmed = seg.replace(/\s+$/, '');
+    const tail = seg.slice(trimmed.length); // 保留段落间原有的换行分隔
+    return `${trimmed}；${newText}${tail}`;
+  });
+}
+
+/**
  * 获取重点工作列表
  * GET /api/projects?quarter=Q1&status=进行中&dept_id=1
  */
@@ -469,19 +490,10 @@ async function quickUpdateProject(req, res) {
       if (req.body[f] !== undefined) updateData[f] = req.body[f];
     });
 
-    // weekly_progress 追加模式：同一天的内容追加而非覆盖
+    // weekly_progress 追加模式：前端只提交新增文本（不预填历史），这里负责挂日期标记。
     if (updateData.weekly_progress) {
-      const today = moment().format('MM/DD');
-      const existing = project.weekly_progress || '';
-      // 检查是否已包含今天的标记
-      if (existing.includes(`[${today}]`)) {
-        // 今天已有记录，替换今天的内容
-        const regex = new RegExp(`\\[${today}\\][\\s\\S]*?(?=\\[\\d{2}/\\d{2}\\]|$)`, 'g');
-        updateData.weekly_progress = existing.replace(regex, `[${today}] ${updateData.weekly_progress}`);
-      } else {
-        // 今天新记录，追加到前面
-        updateData.weekly_progress = `[${today}] ${updateData.weekly_progress}\n${existing}`;
-      }
+      updateData.weekly_progress = appendDailyProgress(
+        project.weekly_progress, updateData.weekly_progress, moment().format('MM/DD'));
     }
 
     updateData.updater_id = req.user?.id || null;
@@ -707,5 +719,6 @@ module.exports = {
   getProjectRelations,
   __private: {
     applyProjectRoleFilter,
+    appendDailyProgress,
   },
 };

@@ -9,6 +9,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import DepartmentSelect from '../components/DepartmentSelect';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Option } = Select;
@@ -72,14 +73,15 @@ function AchievementPage() {
     finally { if (seq === dataSeq.current) setLoading(false); }
   };
 
-  const handleSubmit = async (values) => {
+  // 创建接口后端无去重，双击就是两条重复成果——必须上提交锁（审计 FE-N2）
+  const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       const payload = { ...values, completed_at: values.completed_at ? values.completed_at.format('YYYY-MM-DD') : null };
       if (editingRecord) { await api.put(`/achievements/${editingRecord.id}`, payload); message.success('更新成功'); }
       else { await api.post('/achievements', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) { message.error(err?.message || '操作失败'); }
-  };
+  });
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -300,6 +302,7 @@ function AchievementPage() {
         title={editingRecord ? '编辑成果' : '新增成果'}
         open={modalVisible}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         width={700}
       >
