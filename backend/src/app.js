@@ -18,6 +18,7 @@ const { initCronJobs } = require('./services/cronService');
 const { initCpsCron } = require('./services/cpsCronService');
 const { initForecastCron } = require('./services/forecastCronService');
 const { initWorkReminderCron } = require('./services/workReminderService');
+const { closeBrowser } = require('./services/reportScreenshotService');
 const { dbWriteGuard, dbReadOnlyGuard, checkDbWritable, periodicCheck } = require('./middleware/dbHealthCheck');
 
 const app = express();
@@ -416,5 +417,48 @@ async function startServer() {
 }
 
 startServer();
+
+let shutdownStarted = false;
+async function shutdown(signal) {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  console.log(`[shutdown] 收到 ${signal}，正在回收自动化浏览器`);
+  const forceExitTimer = setTimeout(() => {
+    console.error('[shutdown] 浏览器回收超时，强制退出');
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref?.();
+
+  try {
+    await closeBrowser();
+    clearTimeout(forceExitTimer);
+    process.exit(0);
+  } catch (err) {
+    console.error('[shutdown] 自动化浏览器回收失败:', err.message);
+    clearTimeout(forceExitTimer);
+    process.exit(1);
+  }
+}
+
+process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
+process.once('SIGINT', () => { void shutdown('SIGINT'); });
+
+// Express 4 不接管 async 路由抛出的错误，兜底中间件收不到；而 Node 22 默认
+// --unhandled-rejections=throw，任何一个漏 try/catch 的 async handler 都会直接
+// 杀掉进程、掐断所有在途请求。这里保住进程并把现场告警出去。
+function reportFatal(kind, err) {
+  const detail = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
+  console.error(`[${kind}]`, detail);
+  if (process.env.AUDIT_MODE === '1') return;
+  try {
+    const { notifyAdmin } = require('./services/adminAlertService');
+    notifyAdmin(`后端未捕获异常（${kind}）`, detail.slice(0, 1500)).catch(() => {});
+  } catch (e) {
+    console.error('[fatal] 告警外发失败:', e.message);
+  }
+}
+
+process.on('unhandledRejection', (reason) => reportFatal('unhandledRejection', reason));
+process.on('uncaughtException', (err) => reportFatal('uncaughtException', err));
 
 module.exports = app;

@@ -12,6 +12,7 @@
  */
 const path = require('path');
 const puppeteer = require(path.join(__dirname, '../../backend/node_modules/puppeteer'));
+const { automationLaunchOptions } = require('../../backend/src/utils/puppeteerRuntime');
 
 const OUT = path.join(__dirname, '../public/icons');
 const ACCENT = '#2A2E35', FG = '#FFFFFF', UP = '#B32619';
@@ -34,9 +35,9 @@ function svg(px, { maskable = false } = {}) {
 }
 
 (async () => {
-  const browser = await puppeteer.launch({ headless: 'new',
-    executablePath: process.env.CHROME_PATH
-      || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+  let browser = null;
+  try {
+  browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
   const page = await browser.newPage();
   const JOBS = [
     ...[16, 32, 48, 64, 96, 128, 192, 256, 384, 512].map((n) => [`icon-${n}.png`, n, {}]),
@@ -50,6 +51,8 @@ function svg(px, { maskable = false } = {}) {
     await page.setContent(svg(px, opts));
     await (await page.$('#s')).screenshot({ path: path.join(OUT, name) });
   }
-  await browser.close();
   console.log(`已生成 ${JOBS.length} 个图标 → public/icons/`);
-})().catch((e) => { console.error(e.message); process.exit(1); });
+  } finally {
+    if (browser) await browser.close();
+  }
+})().catch((e) => { console.error(e.message); process.exitCode = 1; });

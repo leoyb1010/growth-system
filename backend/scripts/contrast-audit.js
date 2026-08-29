@@ -22,6 +22,7 @@ const EXTRA_TABS = {
 
 (async () => {
   const { b, p, sleep } = await open('/');
+  try {
   const report = {};
   for (const theme of ['light', 'dark']) {
     await p.evaluate((t) => localStorage.setItem('leobms_theme', t), theme);
@@ -63,6 +64,7 @@ const EXTRA_TABS = {
       console.log(`  ${x.c.toFixed(2)}:1 (需 ${x.need}) ${x.fs}px  .${x.cls}  「${x.txt}」  ${x.route}`);
     }
   }
-  await b.close();
-  process.exit(0);
-})().catch((e) => { console.error(e.message); process.exit(1); });
+  } finally {
+    await b.close();
+  }
+})().catch((e) => { console.error(e.message); process.exitCode = 1; });

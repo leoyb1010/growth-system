@@ -23,6 +23,34 @@ test('ui-acceptance 与 probe 必须校验 verify.sqlite + AUDIT_MODE', () => {
   assert.doesNotMatch(read('backend/scripts/ui-acceptance.js'), /path\.resolve\(__dirname, '\.\.\/\.env'\)/);
 });
 
+test('所有 Puppeteer 自动化必须隔离日用 Chrome，并保证退出回收', () => {
+  const automationFiles = [
+    'backend/src/services/reportScreenshotService.js',
+    'backend/scripts/ui-acceptance.js',
+    'backend/scripts/lib/probe.js',
+    'frontend/tools/make-pwa-icons.js',
+    'ios/tools/make-app-icon.js',
+  ];
+  for (const file of automationFiles) {
+    const src = read(file);
+    assert.match(src, /automationLaunchOptions/);
+    assert.doesNotMatch(src, /executablePath:\s*['"]\/Applications\/Google Chrome\.app/);
+  }
+
+  const runtime = read('backend/src/utils/puppeteerRuntime.js');
+  assert.match(runtime, /Chrome for Testing/);
+  assert.match(runtime, /拒绝使用本机日用 Google Chrome/);
+
+  const screenshotService = read('backend/src/services/reportScreenshotService.js');
+  assert.match(screenshotService, /scheduleBrowserIdleClose/);
+  assert.match(screenshotService, /browserIdleTimer\.unref/);
+
+  const app = read('backend/src/app.js');
+  assert.match(app, /process\.once\('SIGTERM'/);
+  assert.match(app, /process\.once\('SIGINT'/);
+  assert.match(app, /await closeBrowser\(\)/);
+});
+
 test('隔离 env 使用凭证允许列表，且 app 在 AUDIT_MODE 下不启动 cron', () => {
   const env = read('backend/scripts/verify/mkenv.sh');
   assert.match(env, /grep -E '\^JWT_SECRET='/);

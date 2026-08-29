@@ -19,6 +19,7 @@ const path = require('path');
 // puppeteer 装在 backend 下（前端不依赖它）。从这里显式解析，
 // 免得非要 cd 到 backend 才能跑这个脚本。
 const puppeteer = require(path.join(__dirname, '../../backend/node_modules/puppeteer'));
+const { automationLaunchOptions } = require('../../backend/src/utils/puppeteerRuntime');
 
 const OUT = path.join(__dirname, '../GrowthApp/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png');
 const ACCENT = '#2A2E35';   // --accent 墨（品牌标底色）
@@ -38,15 +39,15 @@ const HTML = `<!doctype html><html><body style="margin:0">
 </svg></body></html>`;
 
 (async () => {
-  const browser = await puppeteer.launch({
-    headless: 'new',
-    executablePath: process.env.CHROME_PATH
-      || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  });
+  let browser = null;
+  try {
+  browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
   const page = await browser.newPage();
   await page.setViewport({ width: 1024, height: 1024 });
   await page.setContent(HTML);
   await (await page.$('#s')).screenshot({ path: OUT });
-  await browser.close();
   console.log('已生成', OUT);
-})().catch((e) => { console.error(e.message); process.exit(1); });
+  } finally {
+    if (browser) await browser.close();
+  }
+})().catch((e) => { console.error(e.message); process.exitCode = 1; });

@@ -17,6 +17,7 @@ const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps'
 
 (async () => {
   const { b, p, sleep } = await open('/');
+  try {
   const rows = [];
   // 只注册一次：evaluateOnNewDocument 是累积的，放在循环里会让第 N 个页面挂上 N 个
   // 观察者，配合 buffered:true 把历史条目反复累加 —— 实测把 /kpis 的 CLS 从真实的
@@ -85,6 +86,7 @@ const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps'
 
   console.log('\n=== 超预算 ===');
   console.log(over.length ? over.map((x) => '  ' + x).join('\n') : '  无');
-  await b.close();
-  process.exit(0);
-})().catch((e) => { console.error(e.message); process.exit(1); });
+  } finally {
+    await b.close();
+  }
+})().catch((e) => { console.error(e.message); process.exitCode = 1; });

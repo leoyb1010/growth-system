@@ -26,6 +26,7 @@ if (process.env.DB_STORAGE !== '/private/tmp/growth-verify/verify.sqlite' || pro
   throw new Error('拒绝运行：ui-acceptance 必须使用 verify.sqlite 且 AUDIT_MODE=1');
 }
 const puppeteer = require('puppeteer');
+const { automationLaunchOptions } = require('../src/utils/puppeteerRuntime');
 
 const BASE = process.argv[2] || process.env.ACCEPTANCE_BASE || 'http://localhost:3000';
 const WIDTHS = [1440, 1280, 914];
@@ -40,6 +41,8 @@ const ROUTES = [
 ];
 
 async function main() {
+  let browser = null;
+  try {
   console.log(`  验收目标：${BASE}`);
   if (/:58931(\/|$)/.test(BASE)) {
     throw new Error('拒绝对生产 58931 运行浏览器验收');
@@ -54,12 +57,10 @@ async function main() {
   });
   await sequelize.close();
 
-  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-  const browser = await puppeteer.launch({
+  browser = await puppeteer.launch(automationLaunchOptions(puppeteer, {
     headless: 'new',
-    executablePath: require('fs').existsSync(chrome) ? chrome : undefined,
     args: ['--disable-dev-shm-usage', '--disable-gpu'],
-  });
+  }));
 
   const failures = [];
   const page = await browser.newPage();
@@ -452,8 +453,6 @@ async function main() {
   if (dark.overflow > 1) failures.push(`深色模式下横向溢出 ${dark.overflow}px`);
   console.log(`  ${failures.length ? '' : '✓'} 深色模式 theme=${dark.theme} --bg=${dark.bg} 溢出=${dark.overflow}px`);
 
-  await browser.close();
-
   console.log('');
   if (throttled) {
     console.log(`  提示：${throttled} 次 429 已忽略——脚本连打整页加载撞到 AI 接口 20 次/分限流，非界面缺陷。`);
@@ -461,9 +460,13 @@ async function main() {
   if (failures.length) {
     console.log(`❌ 验收未通过（${failures.length} 项）：`);
     failures.forEach((f) => console.log('   - ' + f));
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   console.log('✅ 界面验收全部通过');
+  } finally {
+    if (browser) await browser.close();
+  }
 }
 
-main().catch((e) => { console.error('验收脚本异常:', e.message); process.exit(1); });
+main().catch((e) => { console.error('验收脚本异常:', e.message); process.exitCode = 1; });

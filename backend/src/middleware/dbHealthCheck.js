@@ -1,74 +1,85 @@
 /**
- * SQLite 只读检测 + 自动恢复中间件
+ * SQLite 只读检测 + 降级中间件
  *
- * 问题：pm2 restart 会导致 SQLite 文件句柄残留，新进程无法写入
- * 解决：定期检测写入能力，发现只读时自动重连，并向客户端返回明确错误
+ * 问题：pm2 restart 会导致 SQLite 文件句柄残留，新进程无法写入。
+ * 策略：定期做真实写入探测；一旦只读，写请求返回 503 并告警，读请求继续服务。
+ *
+ * 这里刻意不做「关连接再重连」：Sequelize v6 的 close() 会把 getConnection
+ * 永久替换成抛异常的函数（见 dialects/abstract/connection-manager.js），
+ * 之后连读都恢复不了——那等于把「写降级」升级成「全站瘫痪」。
+ * 只读句柄只能靠 pm2 delete + start（./start-prod.sh）真正解决。
  */
 
 const sequelize = require('../../config/database');
-const { Sequelize } = require('sequelize');
 
 let dbReadOnly = false;
 let lastCheckTime = 0;
-const CHECK_INTERVAL = 30 * 1000; // 30秒检测一次
-const RECONNECT_COOLDOWN = 60 * 1000; // 重连冷却60秒
-let lastReconnectTime = 0;
+let probeTableReady = false;
+let lastAlertTime = 0;
+const CHECK_INTERVAL = 30 * 1000; // 30秒探测一次
+const RECHECK_INTERVAL = 10 * 1000; // 只读期间的重试探测间隔
+const ALERT_COOLDOWN = 30 * 60 * 1000; // 告警节流，避免宕机期间刷屏
 
-/**
- * 检测数据库是否可写
- * 执行一个轻量级写操作（创建临时表 → 删除），判断 SQLITE_READONLY
- */
-async function checkDbWritable() {
+const READONLY_MESSAGE = '数据库暂时无法写入，读取不受影响。请管理员在服务器执行 ./start-prod.sh（pm2 delete + start）恢复写入。';
+
+function isReadOnlyError(err) {
+  if (!err) return false;
+  const code = err.code || err.original?.code || err.parent?.code;
+  return code === 'SQLITE_READONLY' || /readonly database/i.test(err.message || '');
+}
+
+async function alertReadOnly(context) {
+  const now = Date.now();
+  if (now - lastAlertTime < ALERT_COOLDOWN) return;
+  lastAlertTime = now;
+  if (process.env.AUDIT_MODE === '1') return;
   try {
-    // 用原始 SQL 做最小化写测试
-    await sequelize.query('CREATE TEMP TABLE __health_check (id INTEGER); DROP TABLE IF EXISTS __health_check;');
-    dbReadOnly = false;
-    return true;
-  } catch (err) {
-    if (err.original && (err.original.code === 'SQLITE_READONLY' || err.message.includes('readonly'))) {
-      console.error('[DB健康检查] ⚠️ 检测到 SQLITE_READONLY，数据库进入只读状态！');
-      dbReadOnly = true;
-      return false;
-    }
-    // 其他错误不算只读
-    return true;
+    const { notifyAdmin } = require('../services/adminAlertService');
+    await notifyAdmin(
+      'SQLite 进入只读状态',
+      `${context}\n\n写请求正在返回 503，读请求仍正常。\n恢复方式：在服务器执行 ./start-prod.sh（pm2 delete + start，普通 restart 无效）。`,
+    );
+  } catch (e) {
+    console.error('[DB健康检查] 告警外发失败:', e.message);
   }
 }
 
 /**
- * 尝试重连数据库
+ * 检测数据库是否可写。
+ *
+ * 必须真的写主库文件：早先版本用 CREATE TEMP TABLE 探测，
+ * 而 TEMP 表落在独立的临时库里，主库只读时它照样成功——探测恒为真。
+ * 另外 sqlite3 驱动一次 query 只执行第一条语句，所以建表与写入分两次发。
  */
-async function tryReconnect() {
-  const now = Date.now();
-  if (now - lastReconnectTime < RECONNECT_COOLDOWN) {
-    console.log('[DB健康检查] 重连冷却中，跳过');
-    return false;
-  }
-  lastReconnectTime = now;
-
+async function checkDbWritable() {
   try {
-    console.log('[DB健康检查] 尝试关闭旧连接并重连...');
-    await sequelize.close();
-
-    // 等待一小段时间让文件句柄释放
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    await sequelize.authenticate();
-    console.log('[DB健康检查] ✅ 重连成功');
-
-    // 重连后验证写入
-    const writable = await checkDbWritable();
-    if (writable) {
-      dbReadOnly = false;
-      console.log('[DB健康检查] ✅ 数据库写入恢复正常');
-      return true;
-    } else {
-      console.error('[DB健康检查] ❌ 重连后仍然只读，可能需要 pm2 delete + start');
+    if (!probeTableReady) {
+      await sequelize.query('CREATE TABLE IF NOT EXISTS _db_write_probe (id INTEGER PRIMARY KEY, checked_at TEXT)');
+      probeTableReady = true;
+    }
+    await sequelize.query(
+      'INSERT INTO _db_write_probe (id, checked_at) VALUES (1, :ts) '
+      + 'ON CONFLICT(id) DO UPDATE SET checked_at = excluded.checked_at',
+      { replacements: { ts: new Date().toISOString() } },
+    );
+    if (dbReadOnly) {
+      console.log('[DB健康检查] ✅ 数据库写入已恢复');
+    }
+    dbReadOnly = false;
+    return true;
+  } catch (err) {
+    if (isReadOnlyError(err)) {
+      if (!dbReadOnly) {
+        console.error('[DB健康检查] ⚠️ 检测到 SQLITE_READONLY，写入已降级');
+      }
+      dbReadOnly = true;
+      probeTableReady = false;
+      alertReadOnly('写入探测失败：SQLITE_READONLY').catch(() => {});
       return false;
     }
-  } catch (err) {
-    console.error('[DB健康检查] ❌ 重连失败:', err.message);
-    return false;
+    // 其他错误（表锁、超时等）不判定为只读，但也不能吞掉
+    console.error('[DB健康检查] 写入探测异常（非只读）:', err.message);
+    return true;
   }
 }
 
@@ -79,72 +90,61 @@ async function periodicCheck() {
   const now = Date.now();
   if (now - lastCheckTime < CHECK_INTERVAL) return;
   lastCheckTime = now;
-
-  const writable = await checkDbWritable();
-  if (!writable) {
-    await tryReconnect();
-  }
+  await checkDbWritable();
 }
 
 /**
- * Express 中间件：拦截 SQLITE_READONLY 错误
- * 放在路由之前，作为全局错误拦截器
+ * Express 错误中间件：拦截 SQLITE_READONLY，返回明确的 503
  */
 function dbReadOnlyGuard(err, req, res, next) {
-  if (err && (err.code === 'SQLITE_READONLY' ||
-      (err.original && err.original.code === 'SQLITE_READONLY') ||
-      (err.parent && err.parent.code === 'SQLITE_READONLY') ||
-      err.message?.includes('readonly database'))) {
-
+  if (isReadOnlyError(err)) {
     console.error(`[DB只读拦截] ${req.method} ${req.url} → SQLITE_READONLY`);
-
-    // 异步尝试重连（不阻塞响应）
-    tryReconnect().catch(() => {});
+    dbReadOnly = true;
+    alertReadOnly(`请求 ${req.method} ${req.url} 触发 SQLITE_READONLY`).catch(() => {});
 
     return res.status(503).json({
       code: 503,
-      message: '数据库暂时无法写入，系统正在自动恢复中，请稍后重试。如果问题持续，请联系管理员执行 pm2 delete + start。',
+      message: READONLY_MESSAGE,
       error_type: 'DB_READONLY',
-      data: null
+      data: null,
     });
   }
   next(err);
 }
 
 /**
- * 请求前置检查中间件：在写操作前检查数据库状态
+ * 请求前置检查：写操作前确认数据库状态
  */
 function dbWriteGuard(req, res, next) {
-  // 只拦截写操作
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    if (dbReadOnly) {
-      // 尝试重连
-      tryReconnect().then(ok => {
-        if (ok) {
-          next();
-        } else {
-          return res.status(503).json({
-            code: 503,
-            message: '数据库暂时无法写入，系统正在自动恢复中，请稍后重试。',
-            error_type: 'DB_READONLY',
-            data: null
-          });
-        }
-      }).catch(() => {
-        return res.status(503).json({
-          code: 503,
-          message: '数据库暂时无法写入，请稍后重试。',
-          error_type: 'DB_READONLY',
-          data: null
-        });
-      });
-      return;
-    }
-
-    // 周期性检查（不阻塞请求）
-    periodicCheck().catch(() => {});
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return next();
   }
-  next();
+
+  if (!dbReadOnly) {
+    // 周期性探测，不阻塞请求
+    periodicCheck().catch(() => {});
+    return next();
+  }
+
+  // 已处于只读态：节流重探一次，恢复了就放行（探测本身是安全的，不会毁连接池）
+  const now = Date.now();
+  if (now - lastCheckTime < RECHECK_INTERVAL) {
+    return res.status(503).json({
+      code: 503, message: READONLY_MESSAGE, error_type: 'DB_READONLY', data: null,
+    });
+  }
+  lastCheckTime = now;
+
+  checkDbWritable()
+    .then((writable) => {
+      if (writable) return next();
+      return res.status(503).json({
+        code: 503, message: READONLY_MESSAGE, error_type: 'DB_READONLY', data: null,
+      });
+    })
+    .catch(() => res.status(503).json({
+      code: 503, message: READONLY_MESSAGE, error_type: 'DB_READONLY', data: null,
+    }));
 }
 
 /**
@@ -159,5 +159,5 @@ module.exports = {
   dbWriteGuard,
   checkDbWritable,
   isDbReadOnly,
-  periodicCheck
+  periodicCheck,
 };

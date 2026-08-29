@@ -465,10 +465,16 @@ router.use('/files', fileRoutes);
 		  ws['!cols'] = headers.map(() => ({ wch: 14 }));
 		  const wb = xlsx.utils.book_new();
 		  xlsx.utils.book_append_sheet(wb, ws, 'ASO_Daily_Import_Template');
-		  const buf = await xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
-		  res.setHeader('Content-Disposition', 'attachment; filename=ASO_Daily_Import_Template.xlsx');
-		  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-		  res.send(buf);
+		  try {
+		    const buf = await xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+		    res.setHeader('Content-Disposition', 'attachment; filename=ASO_Daily_Import_Template.xlsx');
+		    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+		    res.send(buf);
+		  } catch (err) {
+		    // Express 4 不接管 async 抛错，这里不兜住就是整个进程退出
+		    console.error('[ASO模板] 生成失败:', err.message);
+		    res.status(500).json({ code: 500, message: '模板生成失败', data: null });
+		  }
 		});
 
 return router;

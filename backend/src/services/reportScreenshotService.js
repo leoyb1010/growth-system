@@ -5,9 +5,12 @@
 
 const puppeteer = require('puppeteer');
 const path = require('path');
+const { automationLaunchOptions } = require('../utils/puppeteerRuntime');
 
 let browserInstance = null;
 let browserLaunchPromise = null;
+let browserIdleTimer = null;
+const BROWSER_IDLE_TIMEOUT_MS = Math.max(1000, Number(process.env.PUPPETEER_IDLE_TIMEOUT_MS) || 5 * 60 * 1000);
 
 // 轻量并发信号量：限制同时渲染的 page 数量，避免晨会多人同点导致内存尖峰
 const MAX_CONCURRENT_RENDERS = 2;
@@ -29,9 +32,33 @@ function releaseRenderSlot() {
   }
 }
 
+function clearBrowserIdleTimer() {
+  if (!browserIdleTimer) return;
+  clearTimeout(browserIdleTimer);
+  browserIdleTimer = null;
+}
+
+function scheduleBrowserIdleClose() {
+  clearBrowserIdleTimer();
+  if (!browserInstance) return;
+  browserIdleTimer = setTimeout(async () => {
+    browserIdleTimer = null;
+    if (activeRenders > 0) {
+      scheduleBrowserIdleClose();
+      return;
+    }
+    try {
+      await closeBrowser();
+    } catch (err) {
+      console.warn('[report-screenshot] 空闲浏览器关闭失败:', err.message);
+    }
+  }, BROWSER_IDLE_TIMEOUT_MS);
+  browserIdleTimer.unref?.();
+}
+
 /**
  * 获取或启动浏览器实例（复用，避免每次截图都启动）
- * macOS 优先使用本机 Chrome，fallback 到 puppeteer 自带 Chromium
+ * 始终使用 Puppeteer 专用 Chrome for Testing，避免无头进程污染日用 Chrome 的链接分发。
  * 单飞锁：并发调用共享同一个 launch promise，避免各自 launch 一个 Chrome 导致先启动的实例泄漏。
  */
 async function getBrowser() {
@@ -40,21 +67,14 @@ async function getBrowser() {
 
   browserLaunchPromise = (async () => {
     const needsNoSandbox = process.env.PUPPETEER_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0);
-    const launchOptions = {
+    const launchOptions = automationLaunchOptions(puppeteer, {
       headless: 'new',
       args: [
         ...(needsNoSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
         '--disable-dev-shm-usage',
         '--disable-gpu',
       ],
-    };
-
-    // macOS 优先使用本机 Chrome
-    const chromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-    const fs = require('fs');
-    if (fs.existsSync(chromePath)) {
-      launchOptions.executablePath = chromePath;
-    }
+    });
 
     browserInstance = await puppeteer.launch(launchOptions);
     return browserInstance;
@@ -202,6 +222,7 @@ async function generateReportPng(content, assets = null, opts = {}) {
       if (page) await page.close();
     } finally {
       releaseRenderSlot();
+      scheduleBrowserIdleClose();
     }
   }
 }
@@ -789,10 +810,13 @@ function buildReportHtml(content, assets = null) {
  * 关闭浏览器实例
  */
 async function closeBrowser() {
-  if (browserInstance) {
-    await browserInstance.close();
-    browserInstance = null;
+  clearBrowserIdleTimer();
+  if (browserLaunchPromise) {
+    try { await browserLaunchPromise; } catch (e) { /* launch failure has no browser to close */ }
   }
+  const browser = browserInstance;
+  browserInstance = null;
+  if (browser && browser.isConnected()) await browser.close();
 }
 
 module.exports = { generateReportPng, closeBrowser, buildReportHtml, buildTemplateHtml, renderTemplateStatic };

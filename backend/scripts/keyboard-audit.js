@@ -13,6 +13,7 @@ const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps'
 
 (async () => {
   const { b, p, sleep } = await open('/');
+  try {
   const issues = [];
 
   for (const route of PAGES) {
@@ -63,6 +64,7 @@ const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps'
   console.log('\n=== 问题 ===');
   if (!issues.length) console.log('  无');
   issues.slice(0, 20).forEach(x => console.log(' ', x));
-  await b.close();
-  process.exit(0);
-})().catch((e) => { console.error(e.message); process.exit(1); });
+  } finally {
+    await b.close();
+  }
+})().catch((e) => { console.error(e.message); process.exitCode = 1; });

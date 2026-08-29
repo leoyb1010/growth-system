@@ -1,5 +1,6 @@
 // 探针公共库：登录注入 + 关掉引导弹窗（更新日志点×，POPO 邮箱点稍后）
 const puppeteer=require('puppeteer');
+const {automationLaunchOptions}=require('../../src/utils/puppeteerRuntime');
 // as: 用哪个账号打开（默认超管）。不给这个参数时，验收只覆盖超管视角——
 // 部门用户/渠道账号看到的是被数据域裁过的页面，空态与缺指标的分支跟超管完全不同。
 module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5,as=null}={}){
@@ -13,7 +14,7 @@ module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5,as=null}=
   const t=generateToken({id:a.id,username:a.username,role:a.role,dept_id:a.dept_id,token_version:a.token_version||0});
   const uj=JSON.stringify({id:a.id,username:a.username,name:a.name,role:a.role,dept_id:a.dept_id,cps_role:a.cps_role,aso_role:a.aso_role});
   await sequelize.close();
-  const b=await puppeteer.launch({headless:'new',executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+  const b=await puppeteer.launch(automationLaunchOptions(puppeteer,{headless:'new'}));
   const p=await b.newPage();await p.setViewport({width,height,deviceScaleFactor:dpr});
   p.on('pageerror',e=>console.log('  [pageerror]',String(e).slice(0,160)));
   await p.evaluateOnNewDocument((tk,u)=>{localStorage.setItem('token',tk);localStorage.setItem('user',u);},t,uj);

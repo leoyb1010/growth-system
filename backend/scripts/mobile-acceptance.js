@@ -22,6 +22,7 @@ const WIDTHS = [375, 390, 430];
 
 (async () => {
   const { b, p, sleep } = await open('/', { width: 390, height: 844, dpr: 2 });
+  try {
   let fails = 0;
   const chk = (ok, msg) => { console.log(`  ${ok ? '✓' : '✗'} ${msg}`); if (!ok) fails += 1; };
 
@@ -61,7 +62,9 @@ const WIDTHS = [375, 390, 430];
     chk(bad.length === 0, `${w}px  ${bad.length ? bad.join('  ‖  ') : '14 路由全部达标'}`);
   }
 
-  await b.close();
   console.log(fails ? `\n❌ 移动端验收 ${fails} 档未通过` : '\n✅ 移动端验收全部通过');
-  process.exit(fails ? 1 : 0);
-})().catch((e) => { console.error('ERR', e.message); process.exit(1); });
+  process.exitCode = fails ? 1 : 0;
+  } finally {
+    await b.close();
+  }
+})().catch((e) => { console.error('ERR', e.message); process.exitCode = 1; });

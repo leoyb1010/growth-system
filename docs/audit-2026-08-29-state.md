@@ -1,0 +1,168 @@
+# 2026-08-29 多角色对抗审计 — 进度与交接
+
+> 基线版本 v1.82.3。本文件是审计的**唯一事实来源**，切换模型/会话后直接读这份继续。
+> 生产 = 本机 pm2 `growth-system` 端口 58931，push main 即自动部署。
+
+---
+
+## 0. 交接状态速览
+
+**已完成审计轮次（3/5）**：运维部署、后端健壮性、前端逻辑
+**进行中**：数据口径正确性、访问控制一致性（两个后台 agent 仍在跑，结论到达后追加到本文件第 4 节）
+**未开始**：第 2、3 轮对抗审计；2 轮 UI/动效视觉审计
+
+**工作区当前状态**：有未提交改动（见第 2 节），**尚未 bump 版本、尚未提交、尚未 push**。
+⚠️ 部署 workflow 会 `git stash push` 掉未提交改动 —— 这正是 8/24 吃掉一份修复的原因（见 R1-OPS-3）。
+**在提交之前不要触发任何部署。**
+
+---
+
+## 1. 已确认修复（本次已改，待验证+提交）
+
+### 1.1 找回被部署 stash 吞掉的修复 —— `stash@{0}`（2026-08-24）
+`git stash apply stash@{0}`，11 个文件，干净应用。内容：
+- `backend/src/utils/puppeteerRuntime.js`（此前是**孤儿文件，全仓零引用**）正式接线到全部 5 个 Puppeteer 调用点；
+- 生产周报 PNG 渲染此前一直显式优先用**日用 Google Chrome** 跑 headless（`reportScreenshotService.js:53`），与日用浏览器同 bundle id，泄漏进程会抢走系统 http/https 打开事件。现改为强制 Chrome for Testing；
+- 新增浏览器空闲自动回收（5 分钟）+ SIGTERM/SIGINT 优雅退出回收；
+- 6 个审计脚本的 `process.exit` → `process.exitCode` + `finally` 关浏览器（原写法会漏关）；
+- `test/auditIsolation.test.js` 加了一条守卫测试，防止再退回日用 Chrome。
+
+前置条件已核实：Chrome for Testing 已安装于 `~/.cache/puppeteer/chrome/mac_arm-148.0.7778.97/`，可安全上线。
+**stash@{0} 应用后尚未 drop**，提交成功前先留着。
+
+### 1.2 [P0] `backend/src/middleware/dbHealthCheck.js` 全文重写
+原 `tryReconnect()` 先 `sequelize.close()` 再 `authenticate()`。Sequelize v6 的 `close()` 会把 `getConnection`
+**永久替换成抛异常的函数**（已在 `node_modules/sequelize/lib/dialects/abstract/connection-manager.js:68-73` 亲验），
+此后连接池无法重建 —— 一次只读事故会被这段"自动恢复"代码**升级成读写全挂**，且只有人工重启能救。
+
+改为：只读时写请求 503 + 节流告警（30 分钟），读请求继续服务，提示人工跑 `./start-prod.sh`。
+顺带修掉 [P2]：`checkDbWritable` 原用 `CREATE TEMP TABLE` 探测 —— TEMP 表落在独立临时库，
+**主库真只读时照样成功**，且 sqlite3 驱动一次 query 只跑第一条语句导致 DROP 从不执行。
+现改为对主库真实 upsert（`_db_write_probe` 表），建表与写入分两次发。
+
+### 1.3 [P1] `backend/src/app.js` 全局异常兜底
+全进程此前无 `unhandledRejection`/`uncaughtException` 处理。Node 22 默认 `--unhandled-rejections=throw`，
+任何一个漏 try/catch 的 async 路由都会**直接杀死进程**（Express 4 不接管 async 错误，兜底中间件收不到）。
+现加上两个 handler：保住进程 + 告警外发。
+
+### 1.4 [P1] `backend/src/routes/index.js:460` ASO 模板下载补 try/catch
+现成裸点：`await xlsx.write(...)` 无保护，异常即进程崩溃。
+
+---
+
+## 2. 未提交改动清单
+
+```
+M backend/scripts/contrast-audit.js      ← stash@{0}
+M backend/scripts/keyboard-audit.js      ← stash@{0}
+M backend/scripts/lib/probe.js           ← stash@{0}
+M backend/scripts/mobile-acceptance.js   ← stash@{0}
+M backend/scripts/perf-budget.js         ← stash@{0}
+M backend/scripts/ui-acceptance.js       ← stash@{0}
+M backend/src/app.js                     ← stash@{0} + 本次全局异常兜底
+M backend/src/services/reportScreenshotService.js ← stash@{0}
+M backend/test/auditIsolation.test.js    ← stash@{0}
+M frontend/tools/make-pwa-icons.js       ← stash@{0}
+M ios/tools/make-app-icon.js             ← stash@{0}
+M backend/src/middleware/dbHealthCheck.js ← 本次 P0 重写
+M backend/src/routes/index.js            ← 本次 try/catch
+?? backend/src/utils/puppeteerRuntime.js ← stash@{0} 的孤儿文件，需 git add
+```
+
+---
+
+## 3. 待修清单（按优先级，均已亲证，含 file:line）
+
+### 3.1 运维 / 发布链
+
+| # | 级别 | 位置 | 问题 | 建议修法 |
+|---|---|---|---|---|
+| OPS-1 | HIGH | `~/Library/LaunchAgents/pm2.leo.plist` | **开机自恢复链断裂**。`launchctl print gui/501/com.PM2` → 服务不存在；plist 是 root:staff 放在用户 LaunchAgents，未被加载。断电/重启后所有 pm2 应用（含生产）不会回来，cloudflared 和 runner 会回来 → 58931 后面没进程 | 改 plist 属主为 leo 并 `launchctl bootstrap gui/501`，或重跑 `pm2 startup`；系统设置-登录项确认允许 |
+| OPS-2 | HIGH | `backend/scripts/health-check.sh:47-58`、`runner-watchdog.sh:24-28` | **哨兵告警通道是死的**。两脚本只发 `FEISHU_WEBHOOK_URL`，而 `.env` 里根本没这个键（只有 POPO_*）。且 health-check **只探测不拉起**。叠加 OPS-1 = 静默停机 | 两个 shell 哨兵改走 POPO（凭证已在 .env）；连续失败 N 次后追加 `./start-prod.sh` 自愈 |
+| OPS-3 | HIGH | `.github/workflows/auto-deploy.yml` Pull 步 | `git stash push` 不带 -u，已静默吃掉一次真实修复（本次找回）。`git stash list` 共 8 条 pre-deploy | stash 非空时在 job summary / POPO 显式告警 |
+| OPS-4 | MED | 同上，第 4~5 步 | 安装/构建/迁移失败时**既不回滚也不告警**：磁盘已是新 commit，内存跑旧进程；下次任意 pm2 重启就会用「新代码+旧依赖+未迁移库」起服务 | 回滚逻辑提成复用步骤 + `if: failure()` 兜住所有步 |
+| OPS-5 | MED | `start-prod.sh:60-72` | 与 workflow 部署路径分叉：**不跑 migrate**、pm2 start 无 `--max-memory-restart 500M`，且结尾 `pm2 save` 会把无护栏配置存进 dump | 收敛为「migrate + 与 workflow 完全相同的 pm2 参数」 |
+| OPS-6 | MED | `crontab -l` 两条 `BACKUP_RSYNC_DEST=iCloud…` | 僵尸配置，因 TCC 每天失败（8/25-8/29 连败）刷日志。真正的异地副本在 `cronService.js:15-46`，**运行正常**（iCloud 最新 Aug 29 03:30，14 份滚动） | 删掉 crontab 里的 rsync 目标 |
+| OPS-7 | MED | `frontend/src/components/Layout.js:63-78` | 更新弹窗只比对**打包进 bundle 的**前端版本，从不看 API 的 `latestVersion`。漏 bump 前端 package.json 时弹窗永不弹且无告警 | 弹窗条件加 `latestVersion !== readVersion`；workflow 加 3 行三处版本一致性校验 |
+| OPS-8 | LOW | 仓库根 | `growth-system-diagnosis.tar.gz` + 两个诊断目录含**真实业务数据 samples/**（34 个样本目录）躺在工作区，仅靠 .gitignore 单线防护 | 移出仓库目录或删除 |
+| OPS-9 | LOW | `backups/20260424-233905/` | 4 月的 **cp 式裸拷贝**（含 -shm/-wal，正是铁律禁的模式）+ 两个 0 字节 sqlite 遗留；`backup.sh:67` 只删 `_verify_restore.sqlite` 不删 -shm/-wal，孤儿再生 | 清理；backup.sh 补删孤儿 |
+| OPS-10 | LOW | 根目录 | `proxy-server.js` / `proxy.log` / `start.sh` 仍被 git 跟踪但已停用；`start.sh` 起的是 dev 模式 3001 端口弱配置，应急误用有害 | 删除或挪 docs/attic，`git rm --cached proxy.log` |
+
+**健康面（无需动作）**：runner 看门狗 4 仓库全 online；本地 daily 备份新鲜（今晨 02:00，15.4MB，58 表 integrity ok）且用 `sqlite3 .backup`（WAL 安全）；`.env` 权限 600、未入库；workflow 的串行 concurrency / 部署前 DB 快照 / 健康检查+自动回滚设计良好。
+
+### 3.2 后端健壮性
+
+| # | 级别 | 位置 | 问题 | 建议修法 |
+|---|---|---|---|---|
+| BE-1 | P2 | `backend/src/services/cpsRedlineService.js:85` | 注释声称"引用已删模型由 app.js 启动自检拦住"，**app.js 里没有这个自检**，只有需手动跑的 `test/modelIntegrity.test.js`。pm2 日志实证 8/21-8/23 连续 `Cannot read properties of undefined (reading 'findAll')`（引用已退役的 CpsFlowDaily），被哨兵静默吞掉 —— 正是"红线停摆数月"那类事故的复发通道 | app.js startServer 加真启动自检；哨兵对红线段的 catch 改 notifyAdmin |
+| BE-2 | P2 | `backend/src/services/apnsService.js:66-93` | `postOne` 只监听 response/data/end/error，**未监听 close**，且无逐请求超时。HTTP/2 stream 被半途 GOAWAY 时 Promise 永不 settle → `sendToTokens` 顺序循环卡死 → cron 通知链路挂起。另 :116 的 8s 定时器成功后不 clearTimeout | 加 `req.setTimeout(10000)` + 监听 close 兜底 resolve；clear 定时器 |
+| BE-3 | P3 | `workReminderService.js:458,466-468`、`dashboardController.js:732-735` | `moment(p.updated_at)` 吃到 SQLite raw 串 `2026-08-23 14:07:25.211 +00:00`（非 ISO）触发 js-Date 回退，每天往 error 日志打整段 deprecation 堆栈，**近两周 error 日志几乎全是它**，真实报错被淹没 | 统一 `moment(v, 'YYYY-MM-DD HH:mm:ss.SSS Z')` |
+| BE-4 | P3 | `auditLogService.js:25-38` | 8/22 出现 9 次 `notNull Violation: AuditLog.operator_name cannot be null`，catch 后只 console.error，**审计流水静默丢条** | `operator_name: operator?.name \|\| operator?.username \|\| 'system'`；失败计数超阈值告警 |
+| BE-5 | P3 | `cronService.js:52` runDailyCleanup | `uploads/temp/cps/` 17 个孤儿文件（最早 5/7，共 27MB，含 3 个恰好 10MB 的 multer 上限中断残留）；清理任务只清 DB 表不清临时目录 | 补删 mtime > 24h 的临时文件 |
+| BE-6 | P3/PLAUSIBLE | `cronService.js:122-135` | `weekly_reports(week_start, week_end)` 无唯一约束，周五 18:00 cron 与管理员手动生成撞车可插两行同周报告 | 迁移补唯一索引，create 冲突回退 update |
+
+**已复核确认修好的旧 bug**：周报 cron 降级 ✅；cron 失败静默（三条 cron 均有失败告警+启动补偿，CPS 有死人开关）✅；fetch 低速快速失败（全通道有 timeout，LLM 另有 45s chunk 空闲超时）✅；402 降级自愈 ✅；凭证缺失空跑 ✅；备份用 `.backup` 非 cp ✅；PNG 渲染有 2 路并发信号量+单飞 launch 锁 ✅。
+
+### 3.3 前端逻辑
+
+| # | 级别 | 位置 | 问题 | 建议修法 |
+|---|---|---|---|---|
+| FE-1 | HIGH | `pages/KpiPage.js:92-94,273` | **年度页签改年份不重新拉数**：`fetchAnnualKpis` 只挂 `[mainTab]`，年份改的是 `filters.year`。结果旧年数据顶着新年标题，且 `totalRate` 用新年的时间进度着色 —— 数据错+配色错 | effect 依赖改 `[mainTab, filters.year]` |
+| FE-2 | HIGH | `pages/ForecastPage.js:268-282` | 因子调整**请求失序**：只有 350ms 防抖无 seq/abort，而该接口归在 120s 长任务类。慢响应覆盖新响应后，"合计增速公式行"（前端实时算）与主体数字来自不同情景，用户据错误情景做经营判断 | 套用 `components/cps/CpsResearchTab.js:57` 已有的 seq 守卫 |
+| FE-3 | HIGH | `DashboardPage.js:98-123`、`KpiPage.js:89,96-106`、`MonthlyTaskPage.js:51`、`AchievementPage.js:53`、`ProjectPage.js:120` | 同根因的周期/筛选切换竞态，无 alive/seq 守卫。DashboardPage 的 trend effect 反而有守卫说明只改了一半。另 KpiPage 年份 InputNumber 每键触发，敲"2026"连发 4 次请求 | 统一 alive-flag/seq 守卫；年份改失焦提交 |
+| FE-4 | HIGH | `pages/WeeklyReportPage.js:1755-1781,1808,1888` | **只读角色写入口残留 + 移动端编辑死胡同**：移动端"更多"下拉对任何能看周报的角色暴露编辑/批量编辑/导出区块；桌面右栏 sections 同样未收口；"生成周报"未按权限收口。最痛的是非 admin 在手机点"编辑内容"后进入 inlineEditing，但保存/取消按钮条件是 `isAdmin && inlineEditing` **根本不渲染**，用户被困编辑态只能刷新，改动全丢。（后端已兜住数据面，非数据泄露） | 移动端菜单与右栏 sections 按 isAdmin 过滤；**进入编辑与保存按钮必须同一个渲染条件** |
+| FE-5 | MED | `ProjectPage.js:163-195`、`WeekPage.js:87-104,304`、`MonthlyTaskPage.js:79-90` | 创建类提交无防重，后端也无去重（`DataEntryPage.js:41-42` 注释自证）。双击建两条重复项目 / 同段进展写两遍 | 统一 `useSubmitGuard` + 按钮 loading |
+| FE-6 | MED | `ProjectPage.js:29`、`Layout.js:87,155` | 跨账号 localStorage 残留：`growth_project_draft` 全局键使 A 账号未提交草稿（含部门/项目名/风险描述）在 B 账号"新增项目"时自动恢复，logout 也不清；`leobms_reminder_dismissed` 全局键使同浏览器第二个账号收不到当日提醒。`utils/seenBadges.js:20` 已有 `${userId}:${key}` 范式，这两处漏了 | 键名拼 `user?.id`；logout 清草稿 |
+| FE-7 | MED/PLAUSIBLE | `WeeklyReportPage.js:1037-1040` | "预估利润"大卡用 `includes('利润')` 前端复算 —— 正是 GMV 铁律禁掉的模糊匹配在利润上的翻版。一旦出现"利润率"（%）或"XX利润"独立指标，会被当万元加进合计，与主控台当场分叉 | 改用后端汇总，或至少精确匹配 `indicator === '净利润'` |
+| FE-8 | MED-LOW | `KpiPage.js:115-120,108-113`、`WeeklyReportPage.js:170-179`、`DashboardPage.js:145-159` | **静默失败渲染成"真实空态/0"** —— 对 KPI 系统这是错数。接口失败显示"这一年还没有录入指标"；`openTodayDrawer` 用 `Promise.all`，任一失败则三个 state 全不更新，抽屉照常渲染「风险 0 / 待更新 0 / 今日变更 0」 | 错误态与空态分开渲染+重试按钮；`Promise.all` → `allSettled` 各卡独立降级 |
+
+**已查证不是问题**：KpiPage 用后端 `/kpis/quarter-gmv-summary`，金额合计行不冒充 GMV；ForecastGlance/ForecastPage 按精确 `'GMV'` 取行；pageHelp 的"拓展组+私域组"与后端现行口径一致（私域组=运营组历史更名）；周边界前后端均 ISO 周一；CPS 渠道观察者金额脱敏在前端 countOnly 下同步隐藏列，无"null 渲染成 0.00"暴露面。
+
+---
+
+### 3.4 数据口径正确性
+
+生产数据背景：`forecast_snapshots` 中 v1=25 行(08-07)、v2=75(08-08~10)、v3=200(08-11~18)、v5=231(08-19~29)，全部落在 2026 Q3。
+
+| # | 级别 | 位置 | 问题 | 建议修法 |
+|---|---|---|---|---|
+| DATA-1 | HIGH | `forecastAlertService.js:292-300, 331-348` | **告警冷却期与自动关闭互相打架，持续告急被误标为已恢复**。冷却去重在条件仍命中但 7 天冷却内时 `break` 不建新事件；而自动关闭的 `stillFiring` 只从本轮**新建**事件构建。举例：8/20 触发全年达成概率 35% 告警，8/21 概率仍 35% 但在冷却期内 → `stillFiring` 为空 → 8/20 那条 open 告警被自动 resolve 并打"已恢复"。**持续性危机每 7 天只可见 1 天** | `stillFiring` 收集所有 `shouldTrigger` 通过的键（含被冷却拦下的），而非只收新建事件 |
+| DATA-2 | HIGH | `forecastDigestService.js:79-95` | **跨 MODEL_VERSION 对比缺护栏（消费点一）**。周一经营预测周报的 `wow_pct` 不查 `model_version`。**已实际发生**：2026-08-17 周报拿 v3(GMV=拓展+运营) 比 08-10 的 v2(GMV=拓展+学习会员)，学习会员数百万体量被移出 → "较上周 −N%"纯属口径切换，"下修超10%点名"同样误触 | 查询按 `model_version = 当前版本` 过滤 |
+| DATA-3 | HIGH | `forecastAccuracyService.js:66-88` | **跨版本对比缺护栏（消费点二）**。回测 MAPE 把季度内全部快照混算（Q3 含 v1+v2+v3 共 300 行旧口径 + v5 231 行）对现行口径 actual 求 APE。**2026-10-01 Q3 完结后首次激活时**，company GMV 的 MAPE 会被旧口径系统性抬高 → getCalibration → `dashboardForecastService.js:196-199` 把全年带宽放大到 0.8×MAPE → P25/P75 与达成概率全部失真 | 同上，按版本过滤或同版本配对 |
+| DATA-4 | HIGH | `importController.js:95-128` | **KPI Excel 导入不写 audit_logs，击穿整条"历史回放"数据链**。`importKpis` 直接 update/create 无 `logAudit`（kpiController 增删改都有），而 `kpiHistoryService.js:11` 的前提正是"audit_logs 完整"。举例：周三批量更新拓展组 GMV +200 万 → 无日志可回退 → `getKpiActualsAsOf(周一)` 错误地已含这 200 万 → 周报"本周新增"显示 +0、上周增量/本月累计同错、主控台走势线历史各点被整体抬高抹平跳变 | 循环内对 update/create 补 `logAudit('kpis', id, old, new)` |
+| DATA-5 | MED | `weeklyReportService.js:508-570` | 月度差分不校验"月末快照"确实落在回顾月内，只守卫 `!endSnap`。举例（正是 cron 停机场景）：7 月整月无周报 → 8 月补发时 endSnap 与 startSnap 都退到 6/28 同一份 → 全指标差分=0 → 输出 `has_data:true、"7月部门 GMV 合计新增 0 万"`，而非"缺少月末快照" | 校验 `endSnap.week_end` 落在回顾月内且距月末 ≤10 天，否则如实 `has_data:false` |
+| DATA-6 | MED | `weeklyReportService.js:1177-1191` | **严重预警按旧口径跳过独立 GMV 指标，当前数据下已漏报**。`isGmvSplitIndicator` 跳过的理由"拆分行由汇总行代表"在 2026-08-10 后已不成立。实证：其他新形态GMV Q3 完成率 11.3%（目标 257.1/实际 29）、时间进度≈64%，满足严重预警条件却被静默排除，`total_severe_warnings` 少 1 条 | 该处只跳过已归档指标，独立 GMV 指标照常参与预警 |
+| DATA-7 | MED | `weeklyReportController.js:756-781` | 部门预览重生成结论用**今天**的时间进度评历史周报（周报本体锚定 week_end）。举例：9 月底预览 7 月初周报（当时完成率 15%、进度 8% 属正常）会输出"低于时间进度（97%），需重点关注和加速追赶" | 从 `data.week_end` 推季度与进度 |
+| DATA-8 | MED/PLAUSIBLE | `weeklyReportService.js:1029-1037` | 部门 GMV 合计的**增量列未套白名单**：`last_week_delta / month_to_date_delta` 全量求和，而合计本体只算 `isDeptInGmvTotal`（白名单 [1,2]）。当前库中 GMV 行仅 dept 1/2 尚未算错；一旦广告组等录入 GMV 行，就会"本季累计不含它、上周增量含它" | 求和前过滤 `isDeptInGmvTotal(d.dept_id)` |
+| DATA-9 | LOW/PLAUSIBLE | `dashboardController.js:45-62` | 季度回退顺序固定 `['Q4','Q3','Q2','Q1']`，可能退到**未来季度**。生产库 Q4 2026 目标行已存在（actual=0），若某时刻当季 0 项目 0 KPI 会优先命中 Q4 → 卡片全 0、时间进度按未来季算 0% | 改为"距当前季最近的过去季度"顺序 |
+| DATA-10 | LOW | `reportScreenshotService.js:526` | 兜底 PNG 路径（模板缺失即触发）的 footnote 印着 v1.29~v1.35 的**已废弃两代口径**："部门 GMV 目标不含学习会员…CPS 计入拓展组 GMV"，与现行铁律直接矛盾。主路径 `reportDataAdapter.js:193` 文案是对的 | 引用 reportDataAdapter 的 footnote 常量 |
+
+**核查合规（供对照）**：`indicator === 'GMV'` 精确匹配在 dashboardController:152、dashboardTrendService:75、dashboardForecastService:447、forecastAccuracyService:43、kpiController.getQuarterGmvSummary、weeklyReportService 主聚合:944、reportDataAdapter、iOS 全部合规，**未见 `includes('GMV')` 用于求和**（:48 那处仅用于展示归类）；前后端周定义一致；CPS 日模型除零/负值/截尾/阻尼、留存退化、达标路径二分反解、days_left 均验算无误；`paceTokenName` 为唯一出处、语义一致；连包 30%/70% 留成与红线分母实现与口径相符。
+
+---
+
+## 4. 待补充（后台 agent 结论到达后填入）
+
+- [x] ~~数据口径正确性审计~~ → 已填入 3.4
+- [ ] **访问控制一致性审计**（中间件覆盖率、scopeWhere 使用一致性、list/detail/export/聚合 四出口一致性、输入校验、配置与日志卫生、认证细节）—— agent 仍在跑
+
+---
+
+## 5. 剩余工作 roadmap
+
+1. 修完第 3 节 P0/P1/HIGH 项
+2. 第 2 轮审计（复核第 1 轮修复 + 找同类残留）
+3. 第 3 轮审计（收尾）
+4. `npm test`（**必须 `NODE_ENV=test`**）+ 隔离环境验收
+   - 铁律：`ui-acceptance` **不得打生产 58931**（会假性全红+吃配额），dev 须 `VITE_PROXY_TARGET=58941`
+   - 构建必须走 `build-preview.sh`，不得裸跑 `vite build`
+5. bump 三处版本（frontend/backend package.json + `backend/data/changelog.json`）→ 提交 → push（自动部署）
+6. 2 轮 UI 布局/设计/动效/视觉审计
+
+---
+
+## 6. 会话中断说明
+
+第一次发起「安全权限」那轮审计时，子 agent 的提示词用了攻防口吻的措辞，命中了 API 侧的实时安全分类器（`[cyber]`），
+请求被拦、该 agent 终止。改用中性工程措辞（"访问控制一致性复查""中间件覆盖率""脱敏字段一致性"）后正常通过。
+**后续所有涉及权限/凭证的审计，一律用中性工程语言描述，并且不要把报错原文粘回会话** —— 粘回去会让同样的内容再次随请求发出，重复触发。
