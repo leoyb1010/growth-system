@@ -4,6 +4,7 @@ import PanelModal from '../components/ui/PanelModal';
 
 import { useSearchParams } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import { fetchAIAnalyze } from '../services/aiService';
 import { can } from '../permissions/ability';
 import dayjs from 'dayjs';
@@ -26,7 +27,10 @@ const { TextArea } = Input;
 
 const { useBreakpoint } = Grid;
 
-const PROJECT_DRAFT_KEY = 'growth_project_draft';
+// 草稿键必须按账号隔离（同 utils/seenBadges 的 `${userId}:${key}` 约定）：
+// 全局键会让 A 账号未提交的草稿（部门、项目名、风险描述）在 B 账号点「新增项目」时被自动恢复。
+const PROJECT_DRAFT_KEY_LEGACY = 'growth_project_draft';
+const projectDraftKeyOf = (userId) => `${userId || 'anon'}:growth_project_draft`;
 
 function ProjectPage() {
   const [data, setData] = useState([]);
@@ -71,6 +75,11 @@ function ProjectPage() {
   const [sortMode, setSortMode] = useState('priority'); // priority | time
   const [form] = Form.useForm();
   const { isAdmin, isDeptManager, user } = useAuth();
+  const PROJECT_DRAFT_KEY = projectDraftKeyOf(user?.id);
+  // 旧版全局键里可能残留别的账号的草稿：本次起不再读它，顺手清掉，别把内容留在共用浏览器里
+  useEffect(() => {
+    try { localStorage.removeItem(PROJECT_DRAFT_KEY_LEGACY); } catch (e) { /* 隐私模式等：静默 */ }
+  }, []);
   const screens = useBreakpoint();
   const isMobile = !screens.md;
   // 就地更新状态
@@ -142,7 +151,10 @@ function ProjectPage() {
     return acc;
   }, {}), [data]);
 
+  // 季度/部门/排序/搜索连着改时，慢的旧响应后到会把上一组条件的项目列在新条件下
+  const dataSeq = useRef(0);
   const fetchData = async () => {
+    const seq = ++dataSeq.current;
     setLoading(true);
     try {
       const params = { ...filters };
@@ -151,16 +163,18 @@ function ProjectPage() {
         params.sort = 'priority';
       }
       const res = await api.get('/projects', { params });
+      if (seq !== dataSeq.current) return;
       if (res.code === 0) setData(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
+      if (seq !== dataSeq.current) return;
       setData([]);
       notifyFetchError(err, '获取数据失败');
     } finally {
-      setLoading(false);
+      if (seq === dataSeq.current) setLoading(false);
     }
   };
 
-  const handleSubmit = async (values) => {
+  const doSubmit = async (values) => {
     try {
       const isNextWeek = values.type === '下周重点';
       const payload = {
@@ -193,6 +207,11 @@ function ProjectPage() {
       }
     } catch (err) { message.error(err?.message || '操作失败'); }
   };
+
+  // 新增项目是「创建」且服务端没有去重：弹窗确定被双击就建两条一模一样的项目。
+  // 提交期间上锁 + 弹窗 confirmLoading。
+  const { submit: guardedSubmit, isSubmitting } = useSubmitGuard(doSubmit);
+  const handleSubmit = (values) => guardedSubmit(values);
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -937,6 +956,7 @@ function ProjectPage() {
         title={editingRecord ? '编辑项目' : '新增项目'}
         open={modalVisible}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         onCancel={() => {
           const values = form.getFieldsValue();
           const hasContent = values.name || values.goal || values.weekly_progress || values.owner_name;

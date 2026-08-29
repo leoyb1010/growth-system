@@ -3,6 +3,7 @@ import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col,
 import { notifyFetchError } from '../utils/constants';
 
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
+import { can } from '../permissions/ability';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
 import WeeklyReportCanvas from '../components/WeeklyReportCanvas';
 import WeeklyReportEditor from '../components/WeeklyReportEditor';
@@ -106,9 +107,10 @@ function addRowSpan(items) {
 }
 
 function WeeklyReportPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, role } = useAuth();
   const [reports, setReports] = useState([]);
   const [currentReport, setCurrentReport] = useState(null);
+  const [latestError, setLatestError] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [genStep, setGenStep] = useState(0);
   const [exportingPng, setExportingPng] = useState(false);
@@ -138,6 +140,13 @@ function WeeklyReportPage() {
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const [sectionsDraft, setSectionsDraft] = useState(null);
   const [savingSections, setSavingSections] = useState(false);
+
+  // 写周报的准入只有这一个表达式：进入就地编辑、保存/取消按钮、移动端「更多」里的
+  // 编辑类菜单项、右栏的编辑与区块入口都必须读它。
+  // 两边条件一旦分叉（桌面按 isAdmin 收、移动端菜单不收），非授权用户在手机上点进编辑态后
+  // 保存/取消根本不渲染 —— 人被困在可编辑画布里，只能刷新页面，改动全丢。
+  const canEditReport = isAdmin && !!currentReport?.id;
+  const canGenerateReport = can(role, 'weekly_report.generate');
 
   // 表格单元格样式
   const cellStyle = { whiteSpace: 'pre-wrap', wordBreak: 'break-word' };
@@ -172,9 +181,16 @@ function WeeklyReportPage() {
       const res = await api.get('/weekly-reports/latest');
       if (res.code === 0) {
         setCurrentReport(res.data);
+        setLatestError(null);
       }
     } catch (err) {
-      // 无周报时不报错
+      // 后端这三种响应的 body 长得一样（都是 code:1），只有 HTTP 状态能区分：
+      //   400「暂无周报数据」/ 404「暂无可见周报数据」 = 真的没有，渲染空态；
+      //   500「获取最新周报失败」/ 403 / 网络失败(__status=0) = 故障，必须显式报错。
+      // 靠 code===1 判空态会把 500 也当成「还没有周报」——把故障说成没数据。
+      const status = err?.__status;
+      if (status === 400 || status === 404) { setLatestError(null); return; }
+      setLatestError(notifyFetchError(err, '获取最新周报失败'));
     }
   };
 
@@ -254,6 +270,7 @@ function WeeklyReportPage() {
   ];
 
   const openSections = () => {
+    if (!canEditReport) return;   // 区块配置最终写回 content_json，与编辑同一道门
     const saved = (currentReport?.content || currentReport)?.png_sections || {};
     const draft = {};
     PNG_SECTIONS.forEach(s => { draft[s.key] = saved[s.key] !== false; });
@@ -300,7 +317,10 @@ function WeeklyReportPage() {
     setSectionDraft(prev => ({ ...prev, [key]: hidden }));
   }, []);
 
-  const startInlineEdit = () => { setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(true); };
+  const startInlineEdit = () => {
+    if (!canEditReport) return;   // 与保存/取消按钮同一个条件，杜绝"进得去出不来"
+    setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(true);
+  };
   const cancelInlineEdit = () => { setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1); };
 
   const saveInlineEdit = async () => {
@@ -1033,8 +1053,11 @@ td.text-cell { white-space: pre-wrap; }
     };
     // 单部门视图：口径与「部门不展示推算利润」一致，隐藏预估利润卡
     const isDeptView = Array.isArray(dept.departments) && dept.departments.length === 1;
-    // 预估利润（推算口径，季度累计）：从 kpi_summary 汇总
-    const profitRows = (data.kpi_summary || []).filter(k => String(k.indicator || '').includes('利润'));
+    // 预估利润（推算口径，季度累计）：从 kpi_summary 汇总。
+    // 必须精确匹配指标名，与 GMV 聚合同一条铁律：includes('利润') 会把将来出现的
+    // 「利润率」(%) 或别的带利润字样的独立指标当万元加进合计，
+    // 周报头卡与主控台（后端 total_profit_*）当场分叉。
+    const profitRows = (data.kpi_summary || []).filter(k => k.indicator === '净利润');
     const profitTarget = profitRows.reduce((s, k) => s + (Number(k.target) || 0), 0);
     const profitActual = Math.round(profitRows.reduce((s, k) => s + (Number(k.actual) || 0), 0));
     const profitRate = profitTarget > 0 ? Math.round((profitActual / profitTarget) * 100) : 0;
@@ -1757,11 +1780,14 @@ td.text-cell { white-space: pre-wrap; }
       <Dropdown
         trigger={['click']}
         menu={{
+          // 编辑类入口按 canEditReport 过滤：只读角色在手机上点进去也没有保存按钮可点
           items: [
             { key: 'images', icon: <LedgerIcon name="image" />, label: '配图', disabled: !currentReport?.id },
-            { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容', disabled: !currentReport?.id },
-            { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）', disabled: !currentReport?.id },
-            { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块', disabled: !currentReport?.id },
+            ...(canEditReport ? [
+              { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容' },
+              { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）' },
+              { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块' },
+            ] : []),
             { key: 'png', icon: <LedgerIcon name="fileImage" />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
             { key: 'word', icon: <LedgerIcon name="fileDoc" />, label: '导出 Word' },
             { key: 'md', icon: <LedgerIcon name="fileMd" />, label: '导出 MD' },
@@ -1784,7 +1810,7 @@ td.text-cell { white-space: pre-wrap; }
         {currentReport?.id && (
           <Button icon={<LedgerIcon name="image" />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
         )}
-        {currentReport?.id && (
+        {canEditReport && (
           <Tooltip title="选择导出图里显示哪些区块">
             <Button icon={<LedgerIcon name="layout" />} onClick={openSections}>区块</Button>
           </Tooltip>
@@ -1805,20 +1831,26 @@ td.text-cell { white-space: pre-wrap; }
         subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"
         extra={[
           <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,
-          <Button key="gen" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerate} loading={generating}>
-            生成周报
-          </Button>,
-          isAdmin && currentReport && !inlineEditing && (
+          canGenerateReport && (
+            <Button key="gen" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerate} loading={generating}>
+              生成周报
+            </Button>
+          ),
+          canEditReport && !inlineEditing && (
             <Tooltip key="edit" title="在报告上直接点文字修改">
               <Button icon={<LedgerIcon name="edit" />} onClick={startInlineEdit}>编辑内容</Button>
             </Tooltip>
           ),
-          isAdmin && inlineEditing && (
+          canEditReport && inlineEditing && (
             <Button key="save" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit} loading={saving}>
               保存{(Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length) ? `（${Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length} 处）` : ''}
             </Button>
           ),
-          isAdmin && inlineEditing && (
+          // 退出编辑态的出口不挂任何前置条件：只要人在编辑态就必须能出来。
+          // 保存按钮依赖 canEditReport（含 currentReport?.id），一旦编辑期间报告被换成
+          // 无 id 的形态（部门口径是不落库的预览），保存和取消会一起消失，
+          // 人被困在可编辑画布里只能刷新、改动全丢——这正是本次要杜绝的那种死胡同。
+          inlineEditing && (
             <Button key="cancel" icon={<LedgerIcon name="close" />} onClick={cancelInlineEdit}>取消</Button>
           ),
           // 桌面端导出入口已收进右栏「导出与分发」；移动端仍用下拉
@@ -1867,6 +1899,9 @@ td.text-cell { white-space: pre-wrap; }
                 {renderReportContent(currentReport.content || currentReport)}
               </div>
             )
+          ) : latestError ? (
+            <EmptyState variant="error" title="周报没能加载出来" reason={latestError}
+              extra={<Button onClick={fetchLatestReport}>重试</Button>} />
           ) : (
             <EmptyState variant="report" title="还没有周报" reason="当前周期尚未生成周报。点击页头「生成周报」汇总本周数据。" />
           )}
@@ -1885,8 +1920,8 @@ td.text-cell { white-space: pre-wrap; }
                       word: () => handleExportDoc(),
                       md: () => handleExportMarkdown(),
                       images: () => setImagesDrawerOpen(true),
-                      sections: openSections,
-                      edit: isAdmin ? startInlineEdit : null,
+                      sections: canEditReport ? openSections : null,
+                      edit: canEditReport ? startInlineEdit : null,
                     }}
                   />
                 )}

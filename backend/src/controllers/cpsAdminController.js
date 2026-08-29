@@ -4,6 +4,23 @@ const { success, error } = require('../utils/response');
 const { uniqueCode, isUniqueConstraintError } = require('../utils/cpsCode');
 const { scopeFilters } = require('../utils/cpsAccess');
 
+/**
+ * 预警规则是内部配置：规则里有 notify_emails（内部同事邮箱）与阈值口径（threshold_value /
+ * min_base_value），渠道账号一律不给读写，与 cpsResearchController 的 denyChannel 同款。
+ * 判定必须看范围类型本身而不是有没有 channel 值：cps_channel_viewer 不在
+ * validateCpsUserPayload 的强制绑定校验范围内，用「有没有绑定渠道」判会失败敞开。
+ */
+function isChannelAccount(req) {
+  const a = req.access || {};
+  return a.cpsDataScopeType === 'cps_channel' || a.dataScopeType === 'cps_channel' || a.cpsCountOnly === true;
+}
+
+function denyChannel(req, res) {
+  if (!isChannelAccount(req)) return false;
+  error(res, '预警规则为内部配置，渠道账号无权访问', 403, 403);
+  return true;
+}
+
 async function getChannels(req, res) {
   try {
     const where = {};
@@ -102,6 +119,7 @@ async function updateProduct(req, res) {
 
 async function getAlertRules(req, res) {
   try {
+    if (denyChannel(req, res)) return;
     const rows = await CpsAlertRule.findAll({ order: [['id', 'ASC']] });
     return success(res, rows);
   } catch (err) { return error(res, err.message || '获取预警规则失败'); }
@@ -109,6 +127,7 @@ async function getAlertRules(req, res) {
 
 async function upsertAlertRule(req, res) {
   try {
+    if (denyChannel(req, res)) return;
     const { id, code, name, level, metric, operator, threshold_value, min_base_value, scope_type, enabled, notify_enabled, notify_emails } = req.body || {};
     if (!code || !name || !metric) return error(res, 'code/name/metric必填', 400, 400);
     let rule;
@@ -125,6 +144,7 @@ async function upsertAlertRule(req, res) {
 
 async function deleteAlertRule(req, res) {
   try {
+    if (denyChannel(req, res)) return;
     const rule = await CpsAlertRule.findByPk(req.params.id);
     if (!rule) return error(res, '规则不存在', 404, 404);
     await rule.destroy();

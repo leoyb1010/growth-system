@@ -52,7 +52,10 @@ function AchievementPage() {
 
   useEffect(() => { fetchData(); }, [filters]);
 
+  // 季度/优先级/负责人连着改时，慢的旧响应后到会把上一组筛选的成果列在新条件下，只认最后一次
+  const dataSeq = useRef(0);
   const fetchData = async () => {
+    const seq = ++dataSeq.current;
     setLoading(true);
     try {
       const params = {};
@@ -60,9 +63,13 @@ function AchievementPage() {
       if (filters.priority) params.priority = filters.priority;
       if (filters.owner_name) params.owner_name = filters.owner_name;
       const res = await api.get('/achievements', { params });
+      if (seq !== dataSeq.current) return;
       if (res.code === 0) setData(res.data);
-    } catch (err) { notifyFetchError(err, '获取数据失败'); }
-    finally { setLoading(false); }
+    } catch (err) {
+      if (seq !== dataSeq.current) return;
+      notifyFetchError(err, '获取数据失败');
+    }
+    finally { if (seq === dataSeq.current) setLoading(false); }
   };
 
   const handleSubmit = async (values) => {

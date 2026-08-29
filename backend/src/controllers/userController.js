@@ -262,10 +262,16 @@ async function disableUser(req, res) {
  */
 async function getUserOptions(req, res) {
   try {
+    const access = req.access;
+    // 失败关闭：没有访问上下文一律不给，不能退回「无过滤」
+    if (!access) return error(res, '权限上下文未初始化', 403, 403);
+
     const where = { status: 'active' };
-    // 非管理员只返回本部门
-    if (req.access && req.access.role !== 'super_admin' && req.access.deptId) {
-      where.dept_id = req.access.deptId;
+    // 非管理员只返回本部门；部门为空（如外部渠道账号 dept_id IS NULL）时返回空数组——
+    // 「deptId 为空就跳过过滤」等于把全公司姓名 + 登录名抖给无部门账号。
+    if (access.role !== 'super_admin') {
+      if (!access.deptId) return success(res, []);
+      where.dept_id = access.deptId;
     }
     const users = await User.findAll({
       where,

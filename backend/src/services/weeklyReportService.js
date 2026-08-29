@@ -451,6 +451,10 @@ function snapKey(row) {
 // 生成日与 week_end 相隔过大(阈值：10 天)即视为「事后补生成」，其快照非当周口径，不可用于差分。
 const SNAPSHOT_STALE_MAX_DAYS = 10;
 
+// 月度差分的「月末快照」允许距月末的最大天数：正常周节奏下当月最后一份周报的 week_end
+// 最多早于月末 6 天，留 10 天余量。超出即说明当月末根本没有周报(如 cron 停机整月漏跑)。
+const MONTH_END_SNAPSHOT_MAX_LAG_DAYS = 10;
+
 // 取指定日期界内最近一份周报快照的 kpi_summary（按 scope 过滤），返回 {week_end, quarter, year, rows} 或 null。
 async function loadReportKpiSnapshot(cutoffDateStr, inclusive, scopePred) {
   try {
@@ -520,6 +524,16 @@ async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
 
   if (!endSnap || !endSnap.rows.length) {
     return { has_data: false, reason: '缺少本月末周报快照，无法重建月度业务数据' };
+  }
+  // 月末快照必须真的落在回顾月内：loadReportKpiSnapshot 只保证 week_end ≤ 月末，
+  // 回顾月整月没有周报时它会一路退到上月甚至更早，与 startSnap 取到同一份 →
+  // 全指标差分恒为 0，会被当成「本月零增长」输出，而不是「缺快照」。
+  const endLagDays = moment(mEnd).diff(moment(endSnap.week_end), 'days');
+  if (moment(endSnap.week_end).isBefore(mStart) || endLagDays > MONTH_END_SNAPSHOT_MAX_LAG_DAYS) {
+    return {
+      has_data: false,
+      reason: `缺少本月末周报快照（最近一份为 ${endSnap.week_end}，距 ${mEnd} 已 ${endLagDays} 天），无法重建月度业务数据`,
+    };
   }
 
   const sameQ = (a, b) => !!(a && b && a.quarter === b.quarter && a.year === b.year);
@@ -1026,8 +1040,12 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       attach(d.dept_id, 'GMV', d.gmv);
       (d.others || []).forEach((o) => attach(d.dept_id, o.indicator, o));
     });
-    // 部门 GMV 合计：把各部门 GMV 行的两项增量相加（任一部门缺失则整体留空）
-    const gmvRows = (kpiDeptSummary.departments || []).map((d) => d.gmv).filter(Boolean);
+    // 部门 GMV 合计：把各部门 GMV 行的两项增量相加（任一部门缺失则整体留空）。
+    // 必须与合计本体同口径(isDeptInGmvTotal 白名单)，否则新团队一录 GMV 行就会出现
+    // 「本季累计不含它、上周增量含它」的劈叉。
+    const gmvRows = (kpiDeptSummary.departments || [])
+      .filter((d) => isDeptInGmvTotal(d.dept_id))
+      .map((d) => d.gmv).filter(Boolean);
     const sumOrNull = (field) => {
       if (!gmvRows.length || gmvRows.some((g) => g[field] == null)) return null;
       return Math.round(gmvRows.reduce((s, g) => s + g[field], 0) * 100) / 100;
@@ -1174,9 +1192,14 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
 
   // 优先从 KPI 数据中提取完成率低于时间进度的指标
   const currentTimeProgress = getQuarterTimeProgress(quarterLabel, currentYear);
+  // 2026-08-10 口径下「学习会员GMV / CPS GMV / 其他新形态GMV」等已是独立指标，
+  // 不再由任何汇总行代表——按旧的「拆分行」逻辑跳过它们会直接漏报严重预警。
+  // 已归档指标无需在此再判：kpiSummary 构造时已由 excludeArchivedKpis 剔除。
   kpiSummary.forEach(k => {
-    // GMV 拆分行由汇总行「GMV」代表，跳过避免同一部门 GMV 预警重复列出(汇总+私域+学习会员三条)
-    if (isGmvSplitIndicator(k.indicator)) return;
+    // 没定目标的指标要跳过：completion_rate 的算法是 target>0 ? ... : 0，
+    // 所以「只录了实际、没录目标」的季度会恒等于 0%，无条件命中严重预警。
+    // 这类行不是落后，是还没定目标——报出去只会淹没真正的预警。
+    if (!(k.target > 0)) return;
     if (k.completion_rate < currentTimeProgress * SEVERE_WARNING_TIME_RATIO && k.completion_rate < SEVERE_WARNING_MAX_RATE) {
       severeWarnings.push({
         dept_id: k.dept_id,

@@ -5,6 +5,7 @@ import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
+import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import SectionHeader from '../components/ui/SectionHeader';
@@ -16,6 +17,27 @@ import LedgerIcon from '../components/ui/LedgerIcon';
 import { paceTokenName } from '../theme/tokens';
 
 const { Option } = Select;
+
+// 年份输入：受控 onChange 会把「2026」敲成 2 / 20 / 202 / 2026 四次筛选变更，
+// 每次都发一轮请求，慢的中间态后到就把表格钉死在某个不存在的年份上。
+// 输入过程中只动本地草稿，停手 500ms 后才把**完整且在区间内**的年份提交出去。
+function YearInput({ value, onCommit, style }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { setDraft(value); }, [value]);
+  useEffect(() => {
+    if (draft === value) return;
+    const n = Number(draft);
+    if (!Number.isInteger(n) || n < 2020 || n > 2100) return;   // 半截年份（如 202）不提交
+    const t = setTimeout(() => onCommit(n), 500);
+    return () => clearTimeout(t);
+    // onCommit 每次渲染都是新函数，进依赖会让定时器永远重置
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, value]);
+  return (
+    <InputNumber value={draft} onChange={setDraft}
+      min={2020} max={2100} precision={0} style={style} />
+  );
+}
 
 const toneVar = (tone, text = false) => `var(--${text && tone === 'upSoft' ? 'upSoftText' : tone})`;
 const periodProgress = (year, quarter = null, now = new Date()) => {
@@ -58,7 +80,6 @@ function KpiPage() {
   const now = new Date();
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
   const [filters, setFilters] = useState({ quarter: currentQuarter, year: now.getFullYear() });
-  const [performances, setPerformances] = useState([]);
   // 支持 /kpis?tab=performance 深链：/performances 这条老直链重定向过来时要落在业绩页签，
   // 否则用户点开书签看到的是「核心指标」，会以为业绩页没了。
   const [searchParams, setSearchParams] = useSearchParams();
@@ -74,6 +95,11 @@ function KpiPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlTab]);
   const [annualKpis, setAnnualKpis] = useState([]);
+  const [annualError, setAnnualError] = useState(null);
+  const [dataError, setDataError] = useState(null);
+  // 请求序号：季度/年份连点时慢的旧响应必须丢弃，否则表格与筛选条对不上
+  const dataSeq = useRef(0);
+  const annualSeq = useRef(0);
   const [annualModalVisible, setAnnualModalVisible] = useState(false);
   const [annualForm] = Form.useForm();
   // 「较上周」取自指标历史回放（audit_logs），不是周报快照
@@ -86,37 +112,45 @@ function KpiPage() {
     return () => { alive = false; };
   }, [filters.quarter, filters.year]);
 
-  useEffect(() => { fetchData(); fetchPerformances(); }, [filters]);
+  useEffect(() => { fetchData(); }, [filters]);
 
-  // 年度指标数据在切换Tab时加载
+  // 年度指标按「页签 + 年份」取数：年份只挂在 filters 上，少了它改年份就是旧数据顶着新标题，
+  // 连完成率配色都是拿新年的时间进度去染旧年的完成率。
   useEffect(() => {
     if (mainTab === 'annual') fetchAnnualKpis();
-  }, [mainTab]);
+  }, [mainTab, filters.year]);
 
   const fetchData = async () => {
+    const seq = ++dataSeq.current;
     setLoading(true);
     try {
       const res = await api.get('/kpis', { params: filters });
-      if (res.code === 0) setData(res.data);
+      if (seq !== dataSeq.current) return;      // 迟到的旧响应不许覆盖新筛选的结果
+      if (res.code === 0) { setData(res.data); setDataError(null); }
     } catch (err) {
-      notifyFetchError(err, '获取数据失败');
+      if (seq !== dataSeq.current) return;
+      // 接口挂了却渲染「暂无指标数据」＝ 把故障说成没数据，指标系统里这是错数
+      setDataError(notifyFetchError(err, '获取数据失败'));
+      // 同时清空旧行：不清的话「先成功、再换季度/年份失败」会让上一组筛选的表格
+      // 继续挂在新的季度标题下，只有一条转瞬即逝的 toast——筛选条与数字对不上，
+      // 比空表更容易被当成真数据读走。
+      setData([]);
     } finally {
-      setLoading(false);
+      if (seq === dataSeq.current) setLoading(false);
     }
   };
 
-  const fetchPerformances = async () => {
-    try {
-      const res = await api.get('/performances');
-      if (res.code === 0) setPerformances(res.data);
-    } catch (err) { /* 静默处理 */ }
-  };
-
   const fetchAnnualKpis = async () => {
+    const seq = ++annualSeq.current;
     try {
       const res = await api.get('/kpis', { params: { year: filters.year } });
-      if (res.code === 0) setAnnualKpis(res.data);
-    } catch (err) { /* 静默处理 */ }
+      if (seq !== annualSeq.current) return;
+      if (res.code === 0) { setAnnualKpis(res.data); setAnnualError(null); }
+    } catch (err) {
+      if (seq !== annualSeq.current) return;
+      setAnnualKpis([]);
+      setAnnualError(notifyFetchError(err, '获取年度指标失败'));
+    }
   };
 
   // 年度指标录入：后端单事务批量创建；未填写目标的季度不建行。
@@ -270,8 +304,7 @@ function KpiPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>年度指标汇总</h2>
         <div style={{ display: 'flex', gap: 8 }}>
-          <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })}
-            min={2020} max={2100} precision={0} style={{ width: 100 }} />
+          <YearInput value={filters.year} onCommit={(v) => setFilters((prev) => ({ ...prev, year: v }))} style={{ width: 100 }} />
           {isDeptManager && (
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }}>
               新增年度指标
@@ -282,7 +315,10 @@ function KpiPage() {
       </Card>
 
       {/* 按部门和指标名分组，全年累计 */}
-      {(() => {
+      {annualError ? (
+        <EmptyState variant="error" title="年度指标没能加载出来" reason={annualError}
+          extra={<Button onClick={fetchAnnualKpis}>重试</Button>} />
+      ) : (() => {
         // 按部门+指标名聚合
         const grouped = {};
         annualKpis.forEach(item => {
@@ -349,8 +385,7 @@ function KpiPage() {
           <Select value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }}>
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
           </Select>
-          <InputNumber value={filters.year} onChange={(v) => setFilters({ ...filters, year: v })}
-            min={2020} max={2100} precision={0} style={{ width: 100 }} />
+          <YearInput value={filters.year} onCommit={(v) => setFilters((prev) => ({ ...prev, year: v }))} style={{ width: 100 }} />
           {isDeptManager && (
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增指标
@@ -363,7 +398,10 @@ function KpiPage() {
       <QuarterCards items={quarterCards} unit="万元" />
 
       {/* 指标明细表：单位提到列名，完成率条带时间进度刻度 */}
-      {kpiRows.length === 0 ? (
+      {dataError && kpiRows.length === 0 ? (
+        <EmptyState variant="error" title="指标数据没能加载出来" reason={dataError}
+          extra={<Button onClick={fetchData}>重试</Button>} />
+      ) : kpiRows.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无指标数据，请先录入" />
       ) : (
         <KpiTable

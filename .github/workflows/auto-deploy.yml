@@ -62,6 +62,35 @@ jobs:
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          # POPO 告警（契约同 backend/src/services/popoService.js）。
+          # 这里用 curl 而非 node 调 popoService：需要告警的场景恰恰包含
+          # 「node_modules 半装/不可用」，走依赖会在最需要它的时候哑掉。
+          # 调用方一律写成 `notify_admin "..." || true`：告警失败绝不能反过来打断部署。
+          if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
+          notify_admin() {
+            local text="$1" base tok
+            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
+              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
+            fi
+            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
+            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
+                    "$base/open-apis/robots/v1/token" \
+                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
+            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
+            # HTTP 200 不代表成功，必须判 errcode===0；正文 3000 字硬上限
+            if curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                 -H "Open-Access-Token: $tok" \
+                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
+                 "$base/open-apis/robots/v1/im/send-msg" \
+               | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("errcode")==0 else 1)' 2>/dev/null; then
+              echo "✅ 已发送 POPO 告警"; return 0
+            fi
+            echo "⚠️ POPO 告警发送失败"; return 1
+          }
+
           ok=0
           for attempt in 1 2 3 4 5; do
             # http.lowSpeed*: 单次 fetch 卡死(如 SSL 握手僵住)30s 内自行失败，
@@ -78,12 +107,80 @@ jobs:
           fi
           # 本机既是开发机又是生产机：reset --hard 会静默清掉未提交的本地改动。
           # 先把「已跟踪文件的未提交修改」stash 起来留个找回点（不含 -u，避免动到 untracked 产物）。
-          if ! git diff --quiet; then
-            git stash push -m "pre-deploy $(date +%Y%m%d_%H%M%S)" || echo "⚠️ pre-deploy stash 失败(已忽略)"
-            echo "📦 已 stash 未提交改动，可用 git stash list 找回"
+          #
+          # stash 只是「留了个找回点」，不等于有人知道。8/24 那次真实修复就是被静默 stash 掉、
+          # 数周后才发现的 —— 所以这里必须把 stash 事实显式推到 job summary + POPO。
+          # 门禁必须同时看工作区和索引：git diff 只比「工作区 vs 索引」，
+          # 文件一旦 git add 过，它就返回 0，整个告警块被跳过，而下面的 reset --hard
+          # 照样把已 staged 的改动永久销毁——正是本条要堵的那类静默丢失。
+          # 清单同理用 `git diff --name-only HEAD`（相对提交，staged + unstaged 全覆盖）。
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            CHANGED_FILES="$(git diff --name-only HEAD)"
+            if git stash push -m "pre-deploy $(date +%Y%m%d_%H%M%S)"; then
+              STASH_COUNT="$(git stash list | wc -l | tr -d ' ')"
+              echo "📦 已 stash 未提交改动，可用 git stash list 找回"
+              echo "$CHANGED_FILES"
+              {
+                echo "### ⚠️ 本次部署 stash 了未提交的本地改动"
+                echo ""
+                echo "reset --hard 前，以下**已跟踪文件的未提交修改**被 stash 到本机 stash 栈："
+                echo ""
+                echo '```'
+                echo "$CHANGED_FILES"
+                echo '```'
+                echo ""
+                echo "当前 stash 栈共 **${STASH_COUNT}** 条。找回方式："
+                echo '`git stash list` → `git stash show -p "stash@{0}"` → `git stash pop`'
+                echo ""
+                echo "> 这些改动**不在** origin/main 里；无人认领的话会一直躺在栈上直到被遗忘。"
+              } >> "$GITHUB_STEP_SUMMARY"
+              # 告警正文用 printf 逐行拼：YAML 块标量里直接写多行字符串会破坏缩进
+              notify_admin "$(printf '%s\n' \
+                "【增长系统部署】本次部署 stash 了未提交改动" \
+                "被 stash 的文件：" \
+                "${CHANGED_FILES}" \
+                "当前 stash 栈共 ${STASH_COUNT} 条，请用 git stash list 确认是否有需要找回的真实修复。" \
+                "（曾发生过被静默 stash 数周无人发现的情况）" \
+                "运行记录：${RUN_URL}")" || true
+            else
+              # stash 失败还继续 reset --hard，会把这些未提交改动彻底销毁且无处找回，
+              # 宁可中止部署（线上旧服务此刻完全不受影响）。
+              notify_admin "$(printf '%s\n' \
+                "【增长系统部署】部署已中止：pre-deploy stash 失败" \
+                "工作区有未提交改动但 stash 失败，继续 reset --hard 会永久销毁它们，故中止部署。" \
+                "线上旧服务不受影响，请登录生产机人工处理工作区。" \
+                "运行记录：${RUN_URL}")" || true
+              echo "❌ pre-deploy stash 失败，已中止部署（继续 reset --hard 会永久销毁未提交改动）"
+              exit 1
+            fi
           fi
           git reset --hard origin/main
           echo "✅ 工作区已对齐 origin/main: $(git rev-parse HEAD)"
+
+      # ------------------------------------------------------------------
+      # 3.5) 版本一致性校验：三处版本必须同时 bump，否则前端「有新版本」弹窗永不触发，
+      #      而且漏 bump 时没有任何信号——过去全靠人肉记忆。放在装依赖之前，失败得越早越好。
+      # ------------------------------------------------------------------
+      - name: Verify version consistency
+        run: |
+          cd "$APP_DIR"
+          node -e '
+            const fs = require("fs");
+            const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
+            const fe = read("frontend/package.json").version;
+            const be = read("backend/package.json").version;
+            const cl = read("backend/data/changelog.json").latestVersion;
+            if (fe === be && be === cl) {
+              console.log(`✅ 版本一致: ${be}`);
+              process.exit(0);
+            }
+            console.error("❌ 版本不一致，中止部署（三处必须同时 bump）：");
+            console.error(`   frontend/package.json          = ${fe}`);
+            console.error(`   backend/package.json           = ${be}`);
+            console.error(`   backend/data/changelog.json    = ${cl}  (latestVersion)`);
+            console.error("   影响：版本号不一致时前端更新提示不会弹，用户会一直停在旧前端。");
+            process.exit(1);
+          '
 
       # ------------------------------------------------------------------
       # 4) 安装依赖 + 构建前端
@@ -118,6 +215,89 @@ jobs:
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           npm run db:migrate --prefix backend
+
+      # ------------------------------------------------------------------
+      # 5.5) 重启前失败的兜底回滚（覆盖第 1~5 步：拉代码/版本校验/装依赖/构建/迁移）。
+      #      此前回滚只写在最后的健康检查步里，可 reset --hard 之后任一步失败 job 就终止了：
+      #      磁盘已经是新 commit（依赖可能半装、前端可能没 build、迁移可能没跑），
+      #      内存里却还是旧进程在跑。这个「磁盘新、内存旧」的状态一直留到下一次
+      #      pm2 重启（500M 触发 / 崩溃 / 开机 resurrect / 手滑），届时会用
+      #      「新代码 + 旧依赖 + 未迁移库」把服务起起来 —— 静默且难查。
+      #      所以这里把磁盘退回部署前 commit 并重建产物，让磁盘与在跑的旧进程重新一致。
+      #      刻意不重启 pm2：旧进程此刻是健康的，重启只会平白引入一次风险。
+      # ------------------------------------------------------------------
+      - name: Rollback disk state on pre-restart failure
+        if: failure()
+        run: |
+          cd "$APP_DIR"
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          PREV="${{ steps.rollback.outputs.prev_sha }}"
+
+          if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
+          notify_admin() {
+            local text="$1" base tok
+            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
+              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
+            fi
+            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
+            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
+                    "$base/open-apis/robots/v1/token" \
+                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
+            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
+            if curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                 -H "Open-Access-Token: $tok" \
+                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
+                 "$base/open-apis/robots/v1/im/send-msg" \
+               | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("errcode")==0 else 1)' 2>/dev/null; then
+              echo "✅ 已发送 POPO 告警"; return 0
+            fi
+            echo "⚠️ POPO 告警发送失败"; return 1
+          }
+
+          if [ -z "$PREV" ]; then
+            echo "⚠️ 没拿到回滚点（Record rollback point 步就失败了），磁盘未被改动过，无需回滚"
+            notify_admin "$(printf '%s\n' \
+              "【增长系统部署】部署失败且未取到回滚点" \
+              "Record rollback point 步即失败，磁盘未被改动，线上服务不受影响，但请查明 runner 状态。" \
+              "运行记录：${RUN_URL}")" || true
+            exit 0
+          fi
+
+          CUR="$(git rev-parse HEAD)"
+          echo "当前磁盘 commit: ${CUR}，回滚点: ${PREV}"
+          if [ "$CUR" = "$PREV" ]; then
+            # 失败发生在 reset --hard 之前，装依赖/构建/迁移都还没跑过，磁盘本就是一致的
+            ACTION="磁盘仍在部署前 commit，未做任何回退"
+            echo "ℹ️ ${ACTION}（失败发生在 reset --hard 之前）"
+          else
+            git -c credential.helper='store --file /Users/leo/.git-credentials-growth-system' \
+                reset --hard "$PREV"
+            echo "↩️ 磁盘已退回部署前 commit: $(git rev-parse HEAD)"
+            # 依赖与前端产物也要退回：半装的 node_modules / 新版 build 产物留在盘上，
+            # 与在跑的旧进程同样是不一致状态。失败只告警不中断（已经在失败路径上了）。
+            npm install --prefix backend || echo "⚠️ 回滚后端依赖安装告警"
+            ( cd frontend && npm install && npm run build ) || echo "⚠️ 回滚前端构建告警"
+            ACTION="磁盘已从 ${CUR} 退回 ${PREV}，并已重装依赖、重建前端"
+          fi
+
+          {
+            echo "### ↩️ 部署在重启前失败"
+            echo ""
+            echo "- 线上旧进程未被动过，服务不受影响（本次没走到重启步）。"
+            echo "- 处置：${ACTION}。"
+            echo "- 未重启 PM2：旧进程此刻是健康的，重启只会平白引入风险。"
+            echo ""
+            echo "请查看失败步骤日志定位根因后再重新部署。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          notify_admin "$(printf '%s\n' \
+            "【增长系统部署】部署在重启前失败，已做磁盘侧兜底" \
+            "线上服务未受影响（旧进程仍在跑，本次没走到重启步）。" \
+            "处置：${ACTION}。" \
+            "未重启 PM2（旧进程健康，不做多余动作）。" \
+            "请查看失败步骤日志定位根因：${RUN_URL}")" || true
 
       # ------------------------------------------------------------------
       # 6) 重启后端（仅在前面全部成功后才走到这里）

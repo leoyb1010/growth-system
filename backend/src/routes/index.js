@@ -159,13 +159,15 @@ router.delete('/performances/:id', ...auth, requirePermission('performance.delet
 router.get('/monthly-tasks', ...auth, requirePermission('monthly_task.read'), applyDataScope('monthly_task'), monthlyTaskController.getMonthlyTasks);
 router.post('/monthly-tasks', ...auth, requirePermission('monthly_task.create'), applyDataScope('monthly_task'), monthlyTaskController.createMonthlyTask);
 router.put('/monthly-tasks/:id', ...auth, requirePermission('monthly_task.update'), applyDataScope('monthly_task'), monthlyTaskController.updateMonthlyTask);
-router.delete('/monthly-tasks/:id', ...auth, requirePermission('monthly_task.delete'), monthlyTaskController.deleteMonthlyTask);
+// 删除同样要挂 applyDataScope：控制器里的 self 收窄读的是 req.dataScope，不挂就恒不生效（闸门静默失效）
+router.delete('/monthly-tasks/:id', ...auth, requirePermission('monthly_task.delete'), applyDataScope('monthly_task'), monthlyTaskController.deleteMonthlyTask);
 
 // ==================== E表：季度成果 ====================
 router.get('/achievements', ...auth, requirePermission('achievement.read'), applyDataScope('achievement'), achievementController.getAchievements);
 router.post('/achievements', ...auth, requirePermission('achievement.create'), applyDataScope('achievement'), achievementController.createAchievement);
 router.put('/achievements/:id', ...auth, requirePermission('achievement.update'), applyDataScope('achievement'), achievementController.updateAchievement);
-router.delete('/achievements/:id', ...auth, requirePermission('achievement.delete'), achievementController.deleteAchievement);
+// 同上：不挂 applyDataScope 的话 achievementController 里的 self 收窄形同虚设
+router.delete('/achievements/:id', ...auth, requirePermission('achievement.delete'), applyDataScope('achievement'), achievementController.deleteAchievement);
 
 // ==================== 仪表盘 ====================
 router.get('/dashboard', ...auth, requirePermission('dashboard.read'), applyDataScope('dashboard'), dashboardController.getDashboard);
@@ -249,13 +251,24 @@ router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), ap
   const { success, error } = require('../utils/response');
   const compass = require('../services/compassService');
   const { createCacheKey, getCached, setCached } = require('../services/aiCacheService');
+  const { Project } = require('../models');
   try {
     const projectId = Number(req.params.id);
+    // 与 POST 同款前置校验：这里返回的 analysis 里 hypothesis 就是项目 goal/name 原文，
+    // 只把 id 当缓存键而不校验归属，等于任何持 ai.use 的人都能读别的部门项目的商机验证结果。
+    const where = { id: projectId };
+    if (req.deptFilter) where.dept_id = req.deptFilter;
+    const project = await Project.findOne({ where });
+    if (!project) return error(res, '项目不存在或无权访问', 403, 403);
+
+    const last = await getCached(createCacheKey('compass_task', { projectId }));
+    // task_id 由客户端传入时必须属于这个项目，否则项目校验会被绕过：
+    // 换一个别人项目的 task_id 照样能读到那份结果（前端本身从不传 task_id）。
     let taskId = req.query.task_id || null;
-    if (!taskId) {
-      const last = await getCached(createCacheKey('compass_task', { projectId }));
-      taskId = last?.taskId || null;
+    if (taskId && String(taskId) !== String(last?.taskId || '')) {
+      return error(res, '该任务不属于此项目', 403, 403);
     }
+    if (!taskId) taskId = last?.taskId || null;
     if (!taskId) return success(res, { task: null, never_scanned: true });
 
     // 已完成的任务结果不再回源，直接吃缓存（罗盘按用户算配额，重复拉没必要）
@@ -329,7 +342,9 @@ router.post('/risk-register', ...auth, requirePermission('risk_register.create')
 router.patch('/risk-register/:id', ...auth, requirePermission('risk_register.update'), applyDataScope('risk_register'), riskRegisterController.update);
 
 // ==================== 轻量用户选项（部门内可见用户，供行动项/风险选择负责人） ====================
-router.get('/users/options', ...auth, userController.getUserOptions);
+// 用途就是行动项/风险的负责人下拉，因此按 action_item.read 收口：
+// CPS/ASO 及外部渠道账号本就碰不到这两个模块，不该拿到内部通讯录。
+router.get('/users/options', ...auth, requirePermission('action_item.read'), userController.getUserOptions);
 
 // ==================== Dashboard 增强 ====================
 router.get('/dashboard/top3', ...auth, requirePermission('dashboard.read'), applyDataScope('dashboard'), dashboardController.getTop3Priorities);
@@ -342,8 +357,8 @@ router.put('/cps/channels/:id', ...auth, requirePermission('cps.admin'), cpsAdmi
 router.get('/cps/products', ...auth, requirePermission('cps.read'), applyDataScope('cps'), cpsAdminController.getProducts);
 router.post('/cps/products', ...auth, requirePermission('cps.admin'), cpsAdminController.createProduct);
 router.put('/cps/products/:id', ...auth, requirePermission('cps.admin'), cpsAdminController.updateProduct);
-// 预警规则
-router.get('/cps/alert-rules', ...auth, requirePermission('cps.read'), cpsAdminController.getAlertRules);
+// 预警规则（含内部通知邮箱与阈值口径，读也要 cps.admin；前端入口本就只对 cps.admin 显示）
+router.get('/cps/alert-rules', ...auth, requirePermission('cps.admin'), cpsAdminController.getAlertRules);
 router.post('/cps/alert-rules', ...auth, requirePermission('cps.admin'), cpsAdminController.upsertAlertRule);
 router.delete('/cps/alert-rules/:id', ...auth, requirePermission('cps.admin'), cpsAdminController.deleteAlertRule);
 // 看板 & 明细 (cps.read + 数据范围)

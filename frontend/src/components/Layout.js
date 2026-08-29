@@ -82,9 +82,14 @@ function AppLayout() {
   const [reminderVisible, setReminderVisible] = useState(false);
   const [reminderPending, setReminderPending] = useState(false);
   const todayKey = new Date().toLocaleDateString('sv');  // YYYY-MM-DD（本地日历日）
+  // 「今天已弹过」是按人按天的事实：用全局键的话，同一浏览器里当天第二个登录的账号
+  // 会被前一个账号的记录挡掉，永远收不到自己的今日提醒（同 utils/seenBadges 的账号隔离约定）。
+  const reminderDismissKey = `${user?.id || 'anon'}:leobms_reminder_dismissed`;
 
   useEffect(() => {
-    if (localStorage.getItem('leobms_reminder_dismissed') === todayKey) return; // 今天已弹过
+    // 顺手清掉改造前的全局键，否则它会永久留在每个人的浏览器里当垃圾
+    try { localStorage.removeItem('leobms_reminder_dismissed'); } catch (e) { /* 隐私模式下不可用 */ }
+    if (localStorage.getItem(reminderDismissKey) === todayKey) return; // 今天已弹过
     api.get('/me/daily-reminders').then(res => {
       if (res.code === 0 && res.data?.count > 0) {
         setReminderData(res.data);
@@ -152,7 +157,7 @@ function AppLayout() {
   }, [changelogChecked, onboardChecked, changelogPending, onboardPending, reminderPending, changelogVisible, onboardVisible, reminderVisible]);
 
   const dismissReminder = () => {
-    localStorage.setItem('leobms_reminder_dismissed', todayKey);
+    localStorage.setItem(reminderDismissKey, todayKey);
     setReminderVisible(false);
   };
 

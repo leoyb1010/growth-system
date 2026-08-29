@@ -1,7 +1,12 @@
 const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { sequelize, Kpi, Project, Performance, MonthlyTask, Achievement, Department } = require('../models');
 const { success, error } = require('../utils/response');
+const { logAudit } = require('../services/auditLogService');
 const fs = require('fs');
+
+function getOperator(req) {
+  return { id: req.user?.id, name: req.user?.name || req.user?.username || '' };
+}
 
 /**
  * Excel 导入数据
@@ -33,6 +38,8 @@ async function importExcel(req, res) {
       return keywords.some(k => headersLower.some(h => h.includes(k.toLowerCase())));
     }
 
+    const operator = getOperator(req);
+
     // 获取部门映射（受 deptFilter 约束，防止跨部门导入）
     const scopeDeptId = req.deptFilter || null;
     const whereOpt = scopeDeptId ? { where: { id: scopeDeptId } } : {};
@@ -53,13 +60,17 @@ async function importExcel(req, res) {
       const headers = jsonData[0];
       const rows = jsonData.slice(1);
 
+      // KPI 审计日志必须在事务提交后才落库：logAudit 走独立连接、不参与本 sheet 的事务，
+      // 若 sheet 回滚而日志已写，kpiHistoryService 回放会把一次并未发生的修改当成真实变更。
+      const kpiAudits = [];
+
       try {
         await sequelize.transaction(async (t) => {
           const sheetLower = sheetName.toLowerCase();
           const headersLower = headers.map(h => String(h).toLowerCase());
 
           if (matchSheet(sheetLower, ['核心指标','a','kpi','指标']) || matchHeader(headersLower, ['指标名','指标','indicator','gmv'])) {
-            await importKpis(rows, headers, deptMap, results, t);
+            await importKpis(rows, headers, deptMap, results, t, kpiAudits);
           } else if (matchSheet(sheetLower, ['重点工作','b','项目','project']) || matchHeader(headersLower, ['项目类型','项目名称','项目'])) {
             await importProjects(rows, headers, deptMap, results, t);
           } else if (matchSheet(sheetLower, ['业绩','c','业绩追踪','performance']) || matchHeader(headersLower, ['业务类型','业务线','业绩'])) {
@@ -73,6 +84,9 @@ async function importExcel(req, res) {
           }
         });
         results.sheets.push({ sheet: sheetName, status: 'success' });
+        for (const a of kpiAudits) {
+          await logAudit('kpis', a.id, a.action, operator, a.oldValues, a.newValues);
+        }
       } catch (sheetErr) {
         results.errors.push({ sheet: sheetName, error: sheetErr.message });
       }
@@ -91,8 +105,12 @@ async function importExcel(req, res) {
 
 /**
  * 导入 A 表：核心指标
+ *
+ * auditQueue：本 sheet 的 KPI 变更记录，由调用方在事务提交后统一写 audit_logs。
+ * KPI 表只存季度累计单值，周报的「本周/上周/本月新增」全靠 audit_logs 回放还原
+ * （见 services/kpiHistoryService.js），批量导入若不留痕，历史时点会被整体抬高、增量被抹平。
  */
-async function importKpis(rows, headers, deptMap, results, transaction) {
+async function importKpis(rows, headers, deptMap, results, transaction, auditQueue = []) {
   let count = 0;
   let updated = 0;
   for (const row of rows) {
@@ -117,10 +135,13 @@ async function importKpis(rows, headers, deptMap, results, transaction) {
       transaction,
     });
     if (existing) {
+      const oldValues = existing.toJSON();
       await existing.update(payload, { transaction });
+      auditQueue.push({ id: existing.id, action: 'update', oldValues, newValues: existing.toJSON() });
       updated++;
     } else {
-      await Kpi.create({ dept_id: deptId, quarter, year, indicator_name: indicatorName, ...payload }, { transaction });
+      const created = await Kpi.create({ dept_id: deptId, quarter, year, indicator_name: indicatorName, ...payload }, { transaction });
+      auditQueue.push({ id: created.id, action: 'create', oldValues: null, newValues: created.toJSON() });
       count++;
     }
   }

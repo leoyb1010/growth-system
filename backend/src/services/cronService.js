@@ -46,6 +46,51 @@ async function syncLatestBackupOffsite() {
 }
 
 /**
+ * 上传目录清理：DB 清理管不到磁盘。
+ * uploads/temp 是 multer 的落地目录——导入流程正常结束会自己 unlink，但请求中断/超限
+ * (10MB 上限打断)/解析抛错都会留下孤儿文件，没人删就一直堆（实测最早的残留躺了三个多月）。
+ * uploads/exports 是导出产物，用完即走，只对近期下载链接有意义。
+ * 只删文件不删目录；目录不存在直接跳过（新机器 / 隔离实例）。
+ */
+const UPLOAD_CLEAN_RULES = [
+  { dir: 'temp', ttlMs: 24 * 60 * 60 * 1000 },
+  { dir: 'exports', ttlMs: 7 * 24 * 60 * 60 * 1000 },
+];
+function cleanupUploadDirs() {
+  const fs = require('fs');
+  const path = require('path');
+  const now = Date.now();
+  const out = {};
+  for (const rule of UPLOAD_CLEAN_RULES) {
+    const root = path.join(__dirname, '../../uploads', rule.dir);
+    let removed = 0;
+    let failed = 0;
+    const walk = (d) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(d, { withFileTypes: true });
+      } catch (e) {
+        return; // 目录不存在或不可读：这是清理任务，不该因此中断
+      }
+      for (const ent of entries) {
+        const p = path.join(d, ent.name);
+        if (ent.isDirectory()) { walk(p); continue; }
+        try {
+          if (now - fs.statSync(p).mtimeMs <= rule.ttlMs) continue;
+          fs.unlinkSync(p);
+          removed += 1;
+        } catch (e) {
+          failed += 1;
+        }
+      }
+    };
+    if (fs.existsSync(root)) walk(root);
+    out[`uploads_${rule.dir}`] = failed ? `${removed} 删除/${failed} 失败` : removed;
+  }
+  return out;
+}
+
+/**
  * 每日清理：控制只增不减的表无限增长（refresh_tokens / ai_result_cache / ai digest / audit_logs）。
  * 全部按保留策略硬删除，均为非 paranoid 表。用 Sequelize + Op 保持 SQLite/Postgres 双方言可移植。
  */
@@ -53,6 +98,12 @@ async function runDailyCleanup() {
   const now = Date.now();
   const daysAgo = (n) => new Date(now - n * 24 * 60 * 60 * 1000);
   const stats = {};
+  // 磁盘侧先做：它和 DB 无关，放在 DB 事务块外面，任何一条 destroy 失败都不该连累它
+  try {
+    Object.assign(stats, cleanupUploadDirs());
+  } catch (e) {
+    stats.uploads = 'failed:' + e.message;
+  }
   try {
     // refresh_tokens：已撤销的、或过期超过 7 天的（保留近 7 天已撤销行用于重放检测）
     stats.refresh_tokens = await RefreshToken.destroy({

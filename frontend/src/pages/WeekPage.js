@@ -3,6 +3,7 @@ import { Card, Row, Col, Button, Tag, Progress, Tooltip, Empty, Input, message, 
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -84,7 +85,9 @@ function WeekPage() {
     setQuickEditVisible(true);
   };
 
-  const handleQuickUpdate = async () => {
+  // 每日更新是**追加**写入：双击保存会把同一段进展写两遍，而服务端没有去重。
+  // 提交期间上锁 + 按钮 loading。
+  const { submit: handleQuickUpdate, isSubmitting } = useSubmitGuard(async () => {
     if (!quickEditItem || !quickProgress.trim()) return;
     try {
       await api.put(`/projects/${quickEditItem.id}/quick-update`, {
@@ -101,7 +104,7 @@ function WeekPage() {
     } catch (err) {
       message.error(err?.message || '更新失败');
     }
-  };
+  });
 
   // ===== 分桶（MECE：每个项目只进一个最高优先级的桶，杜绝重复）=====
   const staleIds = new Set(staleProjects.map(s => s.id));
@@ -301,7 +304,7 @@ function WeekPage() {
         open={quickEditVisible}
         onClose={() => { setQuickEditVisible(false); setQuickEditItem(null); setQuickProgress(''); }}
         width={480}
-        extra={<Button type="primary" onClick={handleQuickUpdate}>保存</Button>}
+        extra={<Button type="primary" onClick={() => handleQuickUpdate()} loading={isSubmitting}>保存</Button>}
       >
         {quickEditItem && (
           <div>

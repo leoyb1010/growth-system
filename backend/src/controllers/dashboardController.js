@@ -8,6 +8,24 @@ const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
 const { readableDiffs } = require('../utils/auditDiff');
 
+// raw:true 的查询拿到的是 SQLite 原样字符串 "2026-08-23 14:07:25.211 +00:00"，
+// 既不是 ISO 也不是 RFC2822：moment(串) 会退到 js Date() 并打一整段 deprecation 堆栈，
+// 把真实报错埋进噪音。显式声明格式；已经是 Date / moment 对象或 ISO 串的照常走。
+const DB_TIME_FORMATS = [
+  moment.ISO_8601,
+  'YYYY-MM-DD HH:mm:ss.SSS Z',
+  'YYYY-MM-DD HH:mm:ss Z',
+  'YYYY-MM-DD HH:mm:ss.SSS',
+  'YYYY-MM-DD HH:mm:ss',
+];
+function toMoment(v) {
+  if (v == null) return moment.invalid();
+  if (v instanceof Date || moment.isMoment(v)) return moment(v);
+  const m = moment(String(v), DB_TIME_FORMATS, true);
+  // 兜底也不能退回 moment(串)——那条路径就是 deprecation 的来源；交给 Date 解析后再包
+  return m.isValid() ? m : moment(new Date(String(v)));
+}
+
 async function getForecast(req, res) {
   try {
     const body = req.body || {};
@@ -46,17 +64,21 @@ async function getDashboard(req, res) {
       const currentQuarterCount = await Project.count({ where: { quarter: currentQuarter, year: currentYear, ...deptFilter } });
       const currentKpiCount = await Kpi.count({ where: { quarter: currentQuarter, year: currentYear, ...deptFilter } });
       if (currentQuarterCount === 0 && currentKpiCount === 0) {
-        // 尝试回退到最近有数据的季度
-        const quarterOrder = ['Q4', 'Q3', 'Q2', 'Q1'];
-        for (const q of quarterOrder) {
-          if (q === currentQuarter) continue;
-          // Q1 回退到 Q4 时应使用上一年
-          const searchYear = (currentQuarter === 'Q1' && q === 'Q4') ? currentYear - 1 : currentYear;
+        // 回退顺序必须是「距当前季最近的过去季度」，逐季往回退（跨年自动退到上一年）。
+        // 旧写法固定 ['Q4','Q3','Q2','Q1']：在 Q2/Q3 时会先撞上本年 Q4——那是未来季，
+        // 而未来季的 KPI 目标行早就录好了(actual=0)，于是命中一个全 0 的季度，
+        // 卡片全 0、时间进度按未来季算 0%，还盖住了真正有数据的上一季。
+        const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
+        const curIdx = QUARTERS.indexOf(currentQuarter);
+        for (let back = 1; back <= 4; back++) {
+          const abs = curIdx - back;
+          const searchYear = currentYear + Math.floor(abs / 4);
+          const q = QUARTERS[((abs % 4) + 4) % 4];
           const pCount = await Project.count({ where: { quarter: q, year: searchYear, ...deptFilter } });
           const kCount = await Kpi.count({ where: { quarter: q, year: searchYear, ...deptFilter } });
           if (pCount > 0 || kCount > 0) {
             effectiveQuarter = q;
-            effectiveYear = searchYear; // 关键：回退到上一年 Q4 时后续查询/时间进度必须跟着用该年，否则卡片全空、进度错算
+            effectiveYear = searchYear; // 关键：回退到上一年时后续查询/时间进度必须跟着用该年，否则卡片全空、进度错算
             quarterFallback = true;
             break;
           }
@@ -113,7 +135,9 @@ async function getDashboard(req, res) {
       // 否则 includes('GMV') 会把汇总行与拆分行一起命中(且赋值 last-wins)，导致取错/重复计入部门GMV总计
       if (k.indicator_name === 'GMV') {
         deptKpiMap[k.dept_id].gmv = k;
-      } else if (k.indicator_name.includes('利润')) {
+      } else if (k.indicator_name === '净利润') {
+        // 与 GMV 同一条铁律：模糊匹配会在出现「利润率」(%单位) 或「XX利润」独立指标那天
+        // 把它们混进利润卡（且 last-wins 取错行）。全库现行唯一规范名就是「净利润」。
         deptKpiMap[k.dept_id].profit = k;
       }
     });
@@ -161,8 +185,10 @@ async function getDashboard(req, res) {
     // 部门利润总计：净利润是公司级单一指标，可能被录在管理部门(如袁博 type=manager)名下——
     // 首页 KPI 卡片刻意排除管理部门(不显示其独立 GMV/利润卡)，若总利润只从 team 部门卡片求和，
     // 某季度利润挂在管理部门时「部门利润完成率」会整条丢失、显示为空(2026 Q3/Q4 净利润即录在袁博)。
-    // 故总利润改为汇总本次范围内所有含「利润」的 KPI(dept-scoped 用户的 kpis 已按其部门过滤，不越权)。
-    const profitKpis = kpis.filter(k => k.indicator_name && k.indicator_name.includes('利润'));
+    // 故总利润改为汇总本次范围内所有净利润 KPI(dept-scoped 用户的 kpis 已按其部门过滤，不越权)。
+    // 精确匹配而非 includes('利润')：同 GMV 铁律——「利润率」是百分比、与万元不同量纲，
+    // 混进求和会得到一个没有意义的数；周报头卡也已收敛到同一判据，两边不能各算各的。
+    const profitKpis = kpis.filter(k => k.indicator_name === '净利润');
     const totalProfitTarget = profitKpis.reduce((s, k) => s + (Number(k.target) || 0), 0);
     const totalProfitActual = profitKpis.reduce((s, k) => s + (Number(k.actual) || 0), 0);
     const totalProfitRate = calcRate(totalProfitActual, totalProfitTarget);
@@ -732,7 +758,7 @@ async function getWeekSummary(req, res) {
     }
     const byDay = {};
     scopedLogs.forEach((l) => {
-      const k = moment(l.created_at).format('YYYY-MM-DD');
+      const k = toMoment(l.created_at).format('YYYY-MM-DD');
       byDay[k] = (byDay[k] || 0) + 1;
     });
     const todayKey = moment().format('YYYY-MM-DD');

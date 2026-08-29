@@ -4,6 +4,7 @@ import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePi
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -52,16 +53,21 @@ function MonthlyTaskPage() {
 
   // 本月为空时，告诉用户最近哪个月有记录，一键切过去——不能每月初都先见整页空态
   const [latestMonth, setLatestMonth] = useState(null);
+  // 切月份时慢的旧响应后到会把上一个月的清单钉在新月份标题下，只认最后一次筛选
+  const dataSeq = useRef(0);
   const fetchData = async () => {
+    const seq = ++dataSeq.current;
     setLoading(true);
     try {
       const res = await api.get('/monthly-tasks', { params: filters });
+      if (seq !== dataSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
         if (Array.isArray(res.data) && res.data.length === 0 && filters.month) {
           // 只查本季 + 上季，找最近一个有记录的月份
           const yr = Number(String(filters.month).slice(0, 4));
           const all = await api.get('/monthly-tasks', { params: { year: yr } }).catch(() => null);
+          if (seq !== dataSeq.current) return;
           const rows = Array.isArray(all?.data) ? all.data : [];
           const months = [...new Set(rows.map((r) => r.month).filter(Boolean))].sort().reverse();
           setLatestMonth(months.find((m) => m !== filters.month) || null);
@@ -70,13 +76,16 @@ function MonthlyTaskPage() {
         }
       }
     } catch (err) {
+      if (seq !== dataSeq.current) return;
       notifyFetchError(err, '获取数据失败');
     } finally {
-      setLoading(false);
+      if (seq === dataSeq.current) setLoading(false);
     }
   };
 
-  const handleSubmit = async (values) => {
+  // 新增走的是「创建」且服务端没有去重：双击弹窗确定就多一条一模一样的月度工作。
+  // 提交期间上锁 + 弹窗 confirmLoading，把重复挡在源头。
+  const { submit: guardedSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       // 月份字段：DatePicker 返回 dayjs 对象，转为 YYYY-MM 字符串
       const payload = {
@@ -87,7 +96,8 @@ function MonthlyTaskPage() {
       else { await api.post('/monthly-tasks', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) { message.error(err?.message || '操作失败'); }
-  };
+  });
+  const handleSubmit = (values) => guardedSubmit(values);
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -280,6 +290,7 @@ function MonthlyTaskPage() {
         open={modalVisible}
         onOk={() => form.submit()}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
+        confirmLoading={isSubmitting}
         width={700}
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical">

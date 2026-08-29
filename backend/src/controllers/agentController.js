@@ -1,9 +1,9 @@
 const { success, error } = require('../utils/response');
-const { AgentIdentity, AgentRequest, AgentOperationDraft, AgentOperationEffect, User } = require('../models');
+const { AgentIdentity, AgentRequest, AgentOperationDraft, AgentOperationEffect, User, Project } = require('../models');
 const { Op } = require('sequelize');
 const identityService = require('../services/agentIdentityService');
 const { parseIntent } = require('../services/agentIntentService');
-const { resolveProject } = require('../services/agentResolverService');
+const { resolveProject, buildProjectWhere } = require('../services/agentResolverService');
 const { executeDraft } = require('../services/agentExecutorService');
 const { revertDraft } = require('../services/agentRollbackService');
 
@@ -182,14 +182,25 @@ async function inbound(req, res) {
     let matchResult = null;
     if (parsed.intent === 'project.quick_update' || parsed.intent === 'risk_register.create') {
       if (selected_project_id) {
-        targetProject = await require('../models').Project.findByPk(selected_project_id);
-        matchResult = { status: targetProject ? 'matched' : 'no_match', selected_project_id };
+        // 这是公开端点，选定项目必须过与 resolveProject 同款的数据范围收窄：
+        // 不收窄就能拿别的部门项目 id 换回项目名（preview_text 会随响应回显），
+        // 也能把风险台账挂到别人部门的项目上。
+        const projectId = Number(selected_project_id);
+        if (Number.isInteger(projectId) && projectId > 0) {
+          const scopedWhere = buildProjectWhere(user);
+          scopedWhere.id = projectId;
+          targetProject = await Project.findOne({ where: scopedWhere });
+        }
+        matchResult = targetProject
+          ? { status: 'matched', selected_project_id }
+          : { status: 'no_match', selected_project_id, message: '选定的项目不存在或你无权操作' };
       } else {
         matchResult = await resolveProject({ user, targetHint: parsed.targetHint, rawText: text });
         if (matchResult.status === 'matched') targetProject = matchResult.project;
       }
       await request.update({ match_result: matchResult });
-      if (!targetProject && parsed.intent === 'project.quick_update') {
+      // 显式指定了项目却没匹配上：不能静默降级成「不关联项目」继续写，必须让对方重选
+      if (!targetProject && (parsed.intent === 'project.quick_update' || selected_project_id)) {
         await request.update({ status: matchResult.status === 'ambiguous' ? 'ambiguous' : 'needs_clarification' });
         return success(res, { status: request.status, message: matchResult.message, candidates: matchResult.candidates });
       }

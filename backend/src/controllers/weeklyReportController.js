@@ -765,11 +765,12 @@ function regenerateConclusion(data) {
   const totalActual = kpis.reduce((s, k) => s + parseFloat(k.actual || 0), 0);
   const totalRate = totalTarget > 0 ? (totalActual / totalTarget * 100) : 0;
 
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const currentQuarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
-  const timeProgress = getQuarterTimeProgress(currentQuarter, currentYear);
+  // 时间进度锚定周报自身的 week_end（与 weeklyReportService 的季度锚定一致）：
+  // 用「今天」评历史周报会把当时正常的进度判成严重落后
+  // （9 月底预览 7 月初周报 → 完成率 15% vs 时间进度 97%）。week_end 缺失才退回当前时刻。
+  const anchor = data.week_end && moment(data.week_end).isValid() ? moment(data.week_end) : moment();
+  const currentQuarter = `Q${anchor.quarter()}`;
+  const timeProgress = getQuarterTimeProgress(currentQuarter, anchor.year(), moment(anchor).endOf('day').toDate());
   const status = getProgressStatus(totalRate, timeProgress);
 
   if (status === 'ahead') {

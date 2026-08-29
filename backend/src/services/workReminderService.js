@@ -38,6 +38,24 @@ function currentQuarter() {
   return m < 3 ? 'Q1' : m < 6 ? 'Q2' : m < 9 ? 'Q3' : 'Q4';
 }
 
+// SQLite 取回的时间戳形如 "2026-08-23 14:07:25.211 +00:00"：既不是 ISO 也不是 RFC2822，
+// moment(串) 会退到 js Date() 并打一整段 deprecation 堆栈（raw:true 的查询必然踩到），
+// 把真实报错埋进噪音。这里显式声明格式；已经是 Date / moment 对象或标准 ISO 串的照常走。
+const DB_TIME_FORMATS = [
+  moment.ISO_8601,
+  'YYYY-MM-DD HH:mm:ss.SSS Z',
+  'YYYY-MM-DD HH:mm:ss Z',
+  'YYYY-MM-DD HH:mm:ss.SSS',
+  'YYYY-MM-DD HH:mm:ss',
+];
+function toMoment(v) {
+  if (v == null) return moment.invalid();
+  if (v instanceof Date || moment.isMoment(v)) return moment(v);
+  const m = moment(String(v), DB_TIME_FORMATS, true);
+  // 兜底也不能退回 moment(串)——那条路径就是 deprecation 的来源；交给 Date 解析后再包
+  return m.isValid() ? m : moment(new Date(String(v)));
+}
+
 function projectScope(user) {
   const role = user.role;
   if (role === 'admin' || role === 'super_admin') return {};
@@ -110,14 +128,14 @@ async function buildRemindersForUser(user) {
   if (staleProjects.length) {
     groups.push({
       type: 'stale', title: '进度未更新（超3天）', count: staleProjects.length,
-      items: staleProjects.map(p => ({ id: p.id, name: p.name, dept: p.Department?.name || '', days: moment().diff(moment(p.updated_at), 'days'), link: `/week` })),
+      items: staleProjects.map(p => ({ id: p.id, name: p.name, dept: p.Department?.name || '', days: moment().diff(toMoment(p.updated_at), 'days'), link: `/week` })),
     });
   }
   if (actionItems.length) {
     groups.push({
       type: 'action_due', title: '动作项临期/逾期', count: actionItems.length,
       items: actionItems.map(a => {
-        const overdue = moment(a.due_date).isBefore(today);
+        const overdue = toMoment(a.due_date).isBefore(today);
         return { id: a.id, name: a.title, due_date: a.due_date, overdue, priority: a.priority, link: `/action-items` };
       }),
     });
@@ -465,7 +483,7 @@ async function projectsBlock(u, ctx) {
   const asoUser = hasAso(u);
   const pl = projs.map((p) => ({
     ...p,
-    stale: moment(p.updated_at).isBefore(staleDate) ? moment().diff(moment(p.updated_at), 'days') : 0,
+    stale: toMoment(p.updated_at).isBefore(staleDate) ? moment().diff(toMoment(p.updated_at), 'days') : 0,
     star: asoUser && /aso/i.test(p.name || ''),
   })).sort((x, y) => (y.star - x.star) || ((y.status === '风险') - (x.status === '风险')) || (y.stale - x.stale));
 
@@ -488,11 +506,11 @@ async function actionsBlock(u) {
     order: [['due_date', 'ASC']],
     raw: true,
   }).catch(() => []);
-  const due = acts.filter((a) => a.due_date && moment(a.due_date).isBefore(moment().add(3, 'days').endOf('day')));
+  const due = acts.filter((a) => a.due_date && toMoment(a.due_date).isBefore(moment().add(3, 'days').endOf('day')));
   if (!due.length) return { icon: '⏰', heading: null, lines: [], signals: [], focus: 0, total: acts.length };
-  const overdue = due.filter((a) => moment(a.due_date).isBefore(moment())).length;
+  const overdue = due.filter((a) => toMoment(a.due_date).isBefore(moment())).length;
   const lines = due.slice(0, 4).map((a, i) =>
-    `${i + 1}. ${String(a.title || '').slice(0, 34)} — 截止 ${moment(a.due_date).format('M/D')}${moment(a.due_date).isBefore(moment()) ? ' ⚠️已逾期' : ''}${a.priority ? ` · ${a.priority}` : ''}`);
+    `${i + 1}. ${String(a.title || '').slice(0, 34)} — 截止 ${toMoment(a.due_date).format('M/D')}${toMoment(a.due_date).isBefore(moment()) ? ' ⚠️已逾期' : ''}${a.priority ? ` · ${a.priority}` : ''}`);
   const signals = [];
   if (overdue) signals.push({ sev: 1, text: `${overdue} 个行动项已逾期` });
   if (due.length - overdue > 0) signals.push({ sev: 5, text: `${due.length - overdue} 个行动项临期` });

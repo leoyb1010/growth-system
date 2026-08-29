@@ -3,7 +3,22 @@ const { Kpi, Project, Performance, MonthlyTask, Achievement, Department } = requ
 const { success, error } = require('../utils/response');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { getYearTimeProgress, getWarningStatus } = require('../utils/timeProgress');
+const { buildScopeWhere } = require('../utils/scopeWhere');
+
+// 导出模块 → 真实资源类型。
+// 路由挂的是 applyDataScope('export')，'export' 只是别名（一个入口对五张表），
+// 直接用 req.deptFilter 会让 self 范围的成员把整个部门同事的数据导出去，
+// 与列表接口（/api/projects 等只给本人）口径不一致。这里按模块换成具体资源，
+// 再走单一事实源 buildScopeWhere，保证导出与列表两个出口收窄完全一致。
+const MODULE_RESOURCE = {
+  kpis: 'kpi',
+  projects: 'project',
+  performances: 'performance',
+  'monthly-tasks': 'monthly_task',
+  achievements: 'achievement',
+};
 
 /**
  * 导出指定模块数据为 Excel
@@ -13,12 +28,33 @@ async function exportModule(req, res) {
   try {
     const { module } = req.params;
     const { quarter, dept_id } = req.query;
+
+    const resourceType = MODULE_RESOURCE[module];
+    if (!resourceType) return error(res, '未知的导出模块');
+
     const where = {};
     if (quarter) where.quarter = quarter;
+    if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
+      return error(res, '无权导出其他部门数据', 403, 403);
+    }
     if (dept_id) where.dept_id = parseInt(dept_id);
 
-    // 数据范围过滤：非 admin 只能导出自己部门的数据
-    if (req.deptFilter) where.dept_id = req.deptFilter;
+    // 数据范围过滤：范围收窄条件最后覆盖，query 参数不得放大可见范围
+    const scope = req.dataScope || {};
+    let scopeWhere;
+    try {
+      scopeWhere = buildScopeWhere(resourceType, {
+        type: scope.type || req.access?.dataScopeType,
+        value: scope.value !== undefined ? scope.value : req.access?.dataScopeValue,
+        deptId: scope.deptId !== undefined ? scope.deptId : req.access?.deptId,
+        userId: scope.userId !== undefined ? scope.userId : req.access?.userId,
+        // owner_name 过渡兼容列：与列表接口一样按姓名兜底匹配，否则老数据在导出里会缺行
+        userName: req.user?.name || req.user?.username,
+      });
+    } catch (err) {
+      return error(res, err.message || '数据范围配置异常，请联系管理员', 403, 403);
+    }
+    Object.assign(where, scopeWhere);
 
     let data = [];
     let sheetName = '';
@@ -144,6 +180,7 @@ async function exportModule(req, res) {
         break;
 
       default:
+        // MODULE_RESOURCE 已在入口挡掉未知模块，这里只是兜底
         return error(res, '未知的导出模块');
     }
 
@@ -157,7 +194,15 @@ async function exportModule(req, res) {
       fs.mkdirSync(exportDir, { recursive: true });
     }
 
-    const fileName = `${module}_${Date.now()}.xlsx`;
+    // 文件名 = 模块__u<导出人id>__<32位随机>.xlsx
+    // 随机串保证不可枚举，用户段供 fileRoutes 下载时二次校验归属：
+    // 只有 export.data 权限而不校验归属，等于谁都能下别人导的整表。
+    const ownerId = Number(req.access?.userId || req.user?.id);
+    if (!Number.isInteger(ownerId) || ownerId <= 0) {
+      // 落不下归属就别落盘：文件名里没有合法用户段，下载侧无从校验归属
+      return error(res, '无法确定导出归属，请重新登录后重试', 403, 403);
+    }
+    const fileName = `${module}__u${ownerId}__${crypto.randomBytes(16).toString('hex')}.xlsx`;
     const filePath = path.join(exportDir, fileName);
     await xlsx.writeFile(wb, filePath);
 

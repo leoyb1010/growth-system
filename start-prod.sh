@@ -2,6 +2,10 @@
 # Growth System 生产环境启动脚本
 # 使用方式: ./start-prod.sh
 #
+# 这是应急/手动重启的唯一入口（health-check.sh 自愈也调它），因此必须与
+# .github/workflows/auto-deploy.yml 的部署路径保持一致：先迁移、再用同一组 pm2 参数启动。
+# 两条路径一旦分叉，pm2 save 出来的 dump 就不是线上那一个，开机 resurrect 会起错形态。
+#
 # 安全要求：
 # - JWT_SECRET 必须在 .env 或环境变量中设置，否则启动失败
 # - AI 配置从 backend/.env 读取，不再硬编码在此脚本中
@@ -57,22 +61,42 @@ if [ ! -d "frontend/build" ]; then
   (cd frontend && npm install && npm run build)
 fi
 
+# 数据库迁移（只增不改不删、幂等、可重放）。
+# 本脚本是应急手动重启入口，必须与 .github/workflows/auto-deploy.yml 走同一条路径：
+# 否则「代码已是新版、库还没迁移」的组合会被这里悄悄拉起来。
+# 迁移失败即中止：schema 与代码不匹配时起服务只会写坏数据，比继续停机更糟。
+# 确因迁移阻塞需强行拉起时：SKIP_MIGRATE=1 ./start-prod.sh
+if [ "${SKIP_MIGRATE:-0}" = "1" ]; then
+  echo "⚠️  SKIP_MIGRATE=1，已跳过数据库迁移（仅限应急，事后必须补跑 npm run db:migrate）"
+else
+  echo "执行数据库迁移..."
+  if ! npm run db:migrate --prefix backend; then
+    echo "❌ 数据库迁移失败，已中止启动（代码与库 schema 不一致时启动会写坏数据）"
+    echo "   排查后重试；确需强行拉起：SKIP_MIGRATE=1 ./start-prod.sh"
+    exit 1
+  fi
+fi
+
 # 使用 pm2 启动（如果已安装），否则直接 node
 if command -v pm2 &> /dev/null; then
   echo "使用 pm2 启动..."
-  cd backend
-  # pm2 delete + start 避免 restart 导致的 SQLITE_READONLY 问题
   # ⚠️ 必须显式 export AI 环境变量，pm2 start 只继承当前 shell 环境
   export AI_LLM_PROVIDER="${AI_LLM_PROVIDER}"
   export AI_LLM_API_KEY="${AI_LLM_API_KEY}"
   export AI_LLM_MODEL="${AI_LLM_MODEL}"
   export AI_LLM_BASE_URL="${AI_LLM_BASE_URL}"
+  # pm2 delete + start 避免 restart 导致的 SQLITE_READONLY 问题（刻意为之，勿改回 restart）
   pm2 delete growth-system 2>/dev/null || true
-  pm2 start src/app.js --name growth-system || true
+  # 启动参数必须与 auto-deploy.yml 的 Restart 步逐字一致（含仓库根为 cwd 的脚本路径）：
+  # 两边不一致时，本脚本的 pm2 save 会把另一种形态的进程存进 dump，
+  # 之后 pm2 resurrect 恢复出来的就不是线上那一个（曾丢过 --max-memory-restart 护栏）。
+  if ! pm2 start backend/src/app.js --name growth-system --update-env --max-memory-restart 500M; then
+    echo "❌ pm2 启动失败，未执行 pm2 save（避免把空进程列表写进 dump，导致开机 resurrect 起不来）"
+    exit 1
+  fi
   pm2 save
   echo "pm2 启动完成。使用 'pm2 logs growth-system' 查看日志"
 else
   echo "使用 node 启动..."
-  cd backend
-  node src/app.js
+  node backend/src/app.js
 fi

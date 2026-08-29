@@ -108,6 +108,17 @@ async function executeActionCreate(draft, user) {
 
 async function executeRiskCreate(draft, user) {
   const payload = draft.payload || {};
+  const projectId = draft.target_type === 'project' ? draft.target_id : (payload.project_id || null);
+
+  // 关联项目要过归属校验，口径同 riskRegisterController.validateRiskPayloadScope：
+  // 草稿可能来自公开 inbound 端点，target_id / payload.project_id 都是外部可控输入，
+  // 不校验就能把风险记录挂到别的部门项目上。
+  if (projectId) {
+    const project = await Project.findByPk(projectId);
+    if (!project) throw new Error('关联项目不存在');
+    if (!canModifyProject(project, user)) throw new Error('无权关联此项目');
+  }
+
   const risk = await RiskRegister.create({
     title: String(payload.title || 'Agent 记录的风险').slice(0, 200),
     description: payload.description ? String(payload.description).slice(0, 2000) : null,
@@ -117,7 +128,7 @@ async function executeRiskCreate(draft, user) {
     probability: ['low', 'medium', 'high'].includes(payload.probability) ? payload.probability : 'medium',
     mitigation_plan: payload.mitigation_plan || null,
     owner_id: payload.owner_id || user.id,
-    project_id: draft.target_type === 'project' ? draft.target_id : (payload.project_id || null),
+    project_id: projectId,
     status: 'open',
     detected_by: 'agent',
     source_type: 'agent',

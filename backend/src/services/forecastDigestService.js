@@ -81,6 +81,9 @@ async function buildDigest(date) {
       scope_type: 'company', scope_id: 0, indicator: s.indicator, date: compareDate,
     });
     const p50 = num(s.p50_year); const old = num(prev?.p50_year);
+    // 口径护栏（同 forecastAlertService.computeMetric）：跨 model_version 的 p50 环比比的是口径不是业绩，
+    // v2→v3 把学习会员移出公司 GMV 聚合就会算出数百万的假跌。版本不一致时不给数字，只标"不可比"。
+    const versionMismatch = !!(prev && prev.model_version && s.model_version && prev.model_version !== s.model_version);
     indicators.push({
       indicator: s.indicator,
       unit: s.unit || '',
@@ -89,7 +92,8 @@ async function buildDigest(date) {
       gap_year: num(s.gap_year),
       p50_quarter: num(s.p50_quarter),
       prob_quarter: num(s.prob_quarter),
-      wow_pct: p50 != null && old > 0 ? Number((((p50 - old) / old) * 100).toFixed(2)) : null,
+      wow_pct: !versionMismatch && p50 != null && old > 0 ? Number((((p50 - old) / old) * 100).toFixed(2)) : null,
+      wow_incomparable: versionMismatch,
       confidence: s.confidence,
     });
   }
@@ -119,7 +123,9 @@ function coreLine(i) {
   }
   // 环比只在有意义的幅度上提示；反向指标的「下降」是好事，不加恶化色彩
   let wow = '';
-  if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
+  if (i.wow_incomparable) {
+    wow = '，较上周口径变更、不可比';
+  } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
     wow = `，较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
   }
   return `${label}：全年 P50 推算 ${fmtAmount(i.p50_year, i.unit)}${prob}${gap}${wow}（非对账数字）`;
@@ -222,7 +228,9 @@ function renderImText(d) {
       detail += i.gap_year > 0 ? `　缺口 ${fmtAmount(i.gap_year, i.unit)}` : `　超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
     }
     out.push(detail);
-    if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
+    if (i.wow_incomparable) {
+      out.push('    较上周：口径变更，不可比');
+    } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
       out.push(`    较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`);
     }
   });

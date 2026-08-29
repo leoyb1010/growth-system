@@ -62,6 +62,10 @@ function buildPayload({ title, body, badge, sound = 'default', data = {} }) {
   return JSON.stringify({ aps, ...data });
 }
 
+// 建连超时；逐请求超时（HTTP/2 流被对端半途 GOAWAY 或静默丢弃时，response/end/error 一个都不来）
+const CONNECT_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 10000;
+
 // 向单个 session 发一条；resolve { token, ok, status, reason }
 function postOne(session, providerToken, deviceToken, payload, collapseId) {
   return new Promise((resolve) => {
@@ -75,20 +79,48 @@ function postOne(session, providerToken, deviceToken, payload, collapseId) {
     };
     if (collapseId) headers['apns-collapse-id'] = String(collapseId).slice(0, 64);
 
-    const req = session.request(headers);
     let status = 0;
     let respBody = '';
+    let settled = false;
+    let timer = null;
+    // 这个 Promise 必须在任何路径下都 settle：sendToTokens 是顺序 for 循环 await 它，
+    // 一条卡住就把整条通知链路(cron 里 await notify)永久挂起，而不是发失败。
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(r);
+    };
+
+    let req;
+    try {
+      req = session.request(headers);
+    } catch (e) {
+      return finish({ token: deviceToken, ok: false, status: 0, reason: e.message });
+    }
+
+    timer = setTimeout(() => {
+      finish({ token: deviceToken, ok: false, status: 0, reason: `APNs 请求超时(${REQUEST_TIMEOUT_MS}ms)` });
+      try { req.close(http2.constants.NGHTTP2_CANCEL); } catch (e) { /* noop */ }
+    }, REQUEST_TIMEOUT_MS);
+
     req.on('response', (h) => { status = Number(h[':status']) || 0; });
     req.setEncoding('utf8');
     req.on('data', (c) => { respBody += c; });
     req.on('end', () => {
       let reason = null;
       if (status !== 200) { try { reason = JSON.parse(respBody).reason; } catch (e) { reason = respBody || `HTTP ${status}`; } }
-      resolve({ token: deviceToken, ok: status === 200, status, reason });
+      finish({ token: deviceToken, ok: status === 200, status, reason });
     });
-    req.on('error', (err) => resolve({ token: deviceToken, ok: false, status: 0, reason: err.message }));
-    req.write(payload);
-    req.end();
+    req.on('error', (err) => finish({ token: deviceToken, ok: false, status: 0, reason: err.message }));
+    // close 兜底：流被 RST/GOAWAY 掐断时只有 close 会来，end/error 都不会
+    req.on('close', () => finish({ token: deviceToken, ok: false, status, reason: `连接中断(无响应，HTTP ${status || 0})` }));
+    try {
+      req.write(payload);
+      req.end();
+    } catch (e) {
+      finish({ token: deviceToken, ok: false, status: 0, reason: e.message });
+    }
   });
 }
 
@@ -111,9 +143,12 @@ async function sendToTokens(tokens, notification) {
   const results = [];
   try {
     await new Promise((resolve, reject) => {
-      session.once('connect', resolve);
-      session.once('error', reject);
-      setTimeout(() => reject(new Error('APNs 连接超时')), 8000);
+      // 连上之后必须把超时定时器清掉：不清的话事件循环还要被它拖住 8 秒，
+      // 短命进程(cron 跑完就退)会平白多挂一截。
+      const t = setTimeout(() => reject(new Error('APNs 连接超时')), CONNECT_TIMEOUT_MS);
+      const settle = (fn) => (arg) => { clearTimeout(t); fn(arg); };
+      session.once('connect', settle(resolve));
+      session.once('error', settle(reject));
     });
     for (const t of list) {
       // eslint-disable-next-line no-await-in-loop

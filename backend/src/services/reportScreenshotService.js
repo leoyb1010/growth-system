@@ -544,7 +544,11 @@ function buildReportHtml(content, assets = null) {
         deptRows += `<div class="dept-row"><span class="dept-name">${escapeHtml(d.dept_name || '-')}</span><div class="dept-extra">${extras}</div></div>`;
       }
     });
-    const gmvNote = `<div style="margin-top:8px;font-size:10.5px;color:#9CA3AF">口径：部门 GMV 目标不含「学习会员」（参考业务，计入实际、不计入目标）；CPS 计入拓展组 GMV。</div>`;
+    // 口径说明必须与 utils/gmvComposition.js 的现行口径一致，并与主路径
+    // services/reportDataAdapter.js 的 meta.footnoteRight 保持同文：
+    // 部门 GMV 总计 = 拓展组 GMV + 私域组 GMV，学习会员 / CPS GMV 等为独立指标不计入。
+    // （旧文案「目标不含学习会员、CPS 计入拓展组」是 v1.29~v1.35 已退役口径，勿回退。）
+    const gmvNote = `<div style="margin-top:8px;font-size:10.5px;color:#9CA3AF">口径：部门 GMV 总计 = 拓展组 GMV + 私域组 GMV；学习会员 / CPS GMV 等为独立指标，不计入总计。</div>`;
     boardHtml = `<div class="board"><div class="board-title">经营看板 · ${escapeHtml(qLabel)} 季度累计</div>${hero}${deptRows}${gmvNote}</div>`;
   } else if (grouped && (grouped.row2?.length || grouped.row3?.length)) {
     boardHtml = `<div class="board"><div style="display:flex;flex-wrap:wrap;gap:6px">`;

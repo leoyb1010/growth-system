@@ -172,11 +172,20 @@ module.exports = { runMigrations, helpers };
 
 // ---------- 独立运行入口 ----------
 if (require.main === module) {
-  require('dotenv').config({ path: path.resolve(__dirname, '../../.env'), override: true });
+  // DOTENV_PATH 必须与 app.js:5 同款支持：这里以前写死 ../../.env，
+  // 于是「拿隔离库试跑迁移」这个动作会静默打到生产库上——迁移正是最不该试错的地方。
+  const envPath = process.env.DOTENV_PATH || path.resolve(__dirname, '../../.env');
+  require('dotenv').config({ path: envPath, override: true });
   const sequelize = require('../../config/database');
   (async () => {
     try {
       await sequelize.authenticate();
+      // 迁移会改数据，动手前先把「到底连的哪个库」打在最显眼的位置
+      const target = sequelize.getDialect() === 'sqlite'
+        ? (sequelize.options.storage || '(未知)')
+        : `${sequelize.config.host}/${sequelize.config.database}`;
+      console.log(`[迁移] env=${envPath}`);
+      console.log(`[迁移] 目标库=${target}`);
       console.log(`[迁移] 数据库连接成功 (${sequelize.getDialect()})`);
       await runMigrations(sequelize);
       await sequelize.close();

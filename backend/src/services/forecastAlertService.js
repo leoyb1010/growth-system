@@ -263,6 +263,9 @@ async function evaluateForDate(date) {
   }
 
   const events = [];
+  // 本轮"条件仍成立"的 (scope, indicator, metric) 键：含被冷却期拦下、未新建事件的那些。
+  // 自动关闭只能按条件是否仍成立判定；若只统计本轮新建事件，持续告急在 7 天冷却期内会被误关成"已恢复"。
+  const firingKeys = new Set();
   for (const snap of snaps) {
     const isInverse = INVERSE_INDICATORS.includes(snap.indicator);
     // 7 日前同位快照（惰性加载，一个行最多查一次）
@@ -286,6 +289,7 @@ async function evaluateForDate(date) {
         // scope 过滤：all 通吃；company/dept/cps 只作用于对应 scope_type
         if (rule.scope_type !== 'all' && rule.scope_type !== snap.scope_type) continue;
         if (!shouldTrigger(m.value, rule.operator, rule.threshold_value)) continue;
+        firingKeys.add(`${snap.scope_type}|${snap.scope_id}|${snap.indicator}|${metric}`);
 
         try {
           // 冷却期去重（任意状态都算已告过）
@@ -332,12 +336,15 @@ async function evaluateForDate(date) {
   // 此前告警只增不减（实测全表 12 条全是 open、最早的两周前还挂着），
   // 导致同一问题在周报里反复堆叠、越积越多。
   try {
-    const stillFiring = new Set(events.map((e) => `${e.scope_type}|${e.scope_id}|${e.indicator}|${e.metric}`));
+    // 只有"本轮真的评估过"的 scope 才有资格关它的旧告警：某个 scope 当日快照生成失败时，
+    // 条件是否消失无从判断，宁可多挂一天也不能打出"已恢复"。
+    const evaluatedScopes = new Set(snaps.map((s) => `${s.scope_type}|${s.scope_id}`));
     const stale = await ForecastAlertEvent.findAll({
       where: { status: 'open', snapshot_date: { [Op.lt]: day } },
       raw: true,
     });
-    const toResolve = stale.filter((a) => !stillFiring.has(`${a.scope_type}|${a.scope_id}|${a.indicator}|${a.metric}`));
+    const toResolve = stale.filter((a) => evaluatedScopes.has(`${a.scope_type}|${a.scope_id}`)
+      && !firingKeys.has(`${a.scope_type}|${a.scope_id}|${a.indicator}|${a.metric}`));
     if (toResolve.length) {
       // 表里没有 resolved_at 列，updated_at 即关闭时间（模型 timestamps 自动维护）
       await ForecastAlertEvent.update(

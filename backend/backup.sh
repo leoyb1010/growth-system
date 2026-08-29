@@ -64,7 +64,8 @@ if [ "${BACKUP_TABLE_COUNT}" != "${DB_TABLE_COUNT}" ]; then
   exit 1
 fi
 
-rm -f "${TEMP_RESTORE}"
+# 校验期间 sqlite3 会在临时库旁产生 -shm/-wal（WAL 模式），只删主文件会留下孤儿文件
+rm -f "${TEMP_RESTORE}" "${TEMP_RESTORE}-shm" "${TEMP_RESTORE}-wal"
 echo "[${TIMESTAMP}] ✅ 备份验证通过 (${BACKUP_TABLE_COUNT} 张表, 完整性ok)"
 # ====== 验证完成 ======
 

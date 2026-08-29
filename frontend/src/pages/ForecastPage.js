@@ -203,6 +203,7 @@ function ForecastPage() {
   const [season, setSeason] = useState(100);
   const [event, setEvent] = useState(0);
   const firstLoad = useRef(true);
+  const reqSeq = useRef(0);   // 因子请求序号：只接受最后一次的响应
   const { user } = useAuth();
   const isAdmin = ['admin', 'super_admin'].includes(user?.role);
 
@@ -266,16 +267,24 @@ function ForecastPage() {
   }, []);
 
   const fetchForecast = useCallback(async () => {
+    // 预测走 120s 长任务超时（见 useAuth 的 LONG_TIMEOUT_PATTERNS），慢响应是常态：
+    // 拖滑杆连发两次时旧响应后到会把新情景的数字覆盖回上一档，而公式行按当前 state 实时算，
+    // 页面会出现「公式是这一档、主体数字是上一档」的错位，用户据此做经营判断。只认最后一次请求。
+    const seq = ++reqSeq.current;
     // 首屏用 Spin；因子调整时保留旧数据平滑过渡，避免整页闪烁
     if (firstLoad.current) setLoading(true);
     try {
       const res = await api.post('/dashboard/forecast', { factors: buildFactors() });
+      if (seq !== reqSeq.current) return;
       if (res.code === 0) setData(res.data);
     } catch (err) {
+      if (seq !== reqSeq.current) return;
       notifyFetchError(err, '获取经营预测失败');   // 它自己会弹，外面再包一层就是两条
     } finally {
-      setLoading(false);
-      firstLoad.current = false;
+      if (seq === reqSeq.current) {
+        setLoading(false);
+        firstLoad.current = false;
+      }
     }
   }, [buildFactors]);
 

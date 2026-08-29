@@ -246,4 +246,67 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'cps_daily_metrics', 'traffic_source_id', 'INTEGER');
     },
   },
+
+  // ----------------------------------------------------------------
+  // 008_weekly_reports_unique_week
+  // weekly_reports(week_start, week_end) 只有普通索引，去重全靠应用层「先 findOne 再 create」。
+  // 周五 18:00 的 cron 与管理员手动生成撞在一起时，两边都查不到、两边都插，同一周两行报告，
+  // 之后谁读到哪一行看排序运气。补唯一索引把它钉死在数据库层。
+  //
+  // 建索引前必须先去重，否则 CREATE UNIQUE INDEX 直接报错 → 迁移失败 → 中止部署。
+  // 生产库实测确有 1 组重复（2026-06-08~2026-06-14 的 id=113/114）。
+  // 例外说明：本 runner 原则是「只增不改不删」，这里是建约束的前置去重，同 003/004 的口径。
+  //   保留同周 generated_at 最新的一行（并列取 id 最大）——旧行本就被所有读取路径的
+  //   order by generated_at DESC 遮住，删掉不改变任何对外结果。幂等：去重后无行再匹配。
+  //
+  // 删之前必须先把待删行名下的 report_assets 改嫁给存活行：
+  //   被删的 113 名下挂着 2 张用户上传图片（cover + project），存活的 114 名下是 0 张。
+  //   表结构虽写了 ON DELETE CASCADE，但生产库 PRAGMA foreign_keys=0，级联根本不触发——
+  //   直接删父行只会让这两张图变成永远读不到的孤儿行。report_assets 上没有唯一约束
+  //   （只有两个普通索引），改嫁不会撞键。
+  // ----------------------------------------------------------------
+  {
+    id: '008_weekly_reports_unique_week',
+    description: 'weekly_reports 增加 (week_start,week_end) 唯一索引（先去重，防 cron 与手动生成撞车插重复行）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'weekly_reports'))) return;
+      const idxName = 'uniq_weekly_reports_week';
+      if (await h.indexExists(sequelize, idxName)) return;
+      // 「存在同周更新的兄弟行」即为被覆盖的旧行。写成相关子查询而非窗口函数，SQLite/Postgres 通吃。
+      const staleRowPredicate =
+        '  SELECT 1 FROM weekly_reports w2'
+        + '  WHERE w2.week_start = wd.week_start'
+        + '    AND w2.week_end = wd.week_end'
+        + '    AND (w2.generated_at > wd.generated_at'
+        + '         OR (w2.generated_at = wd.generated_at AND w2.id > wd.id))';
+
+      // 资产改嫁：把待删行名下的图片挂到同周存活行（generated_at 最新、并列取 id 最大）。
+      if (await h.tableExists(sequelize, 'report_assets')) {
+        await sequelize.query(
+          'UPDATE report_assets SET report_id = ('
+          + '  SELECT w2.id FROM weekly_reports w1'
+          + '  JOIN weekly_reports w2'
+          + '    ON w2.week_start = w1.week_start AND w2.week_end = w1.week_end'
+          + '  WHERE w1.id = report_assets.report_id'
+          + '  ORDER BY w2.generated_at DESC, w2.id DESC'
+          + '  LIMIT 1'
+          + ') WHERE report_id IN ('
+          + `  SELECT wd.id FROM weekly_reports wd WHERE EXISTS (${staleRowPredicate})`
+          + ')'
+        );
+      }
+
+      await sequelize.query(
+        'DELETE FROM weekly_reports WHERE EXISTS (' +
+        '  SELECT 1 FROM weekly_reports w2' +
+        '  WHERE w2.week_start = weekly_reports.week_start' +
+        '    AND w2.week_end = weekly_reports.week_end' +
+        '    AND (w2.generated_at > weekly_reports.generated_at' +
+        '         OR (w2.generated_at = weekly_reports.generated_at AND w2.id > weekly_reports.id)))'
+      );
+      await sequelize.query(
+        `CREATE UNIQUE INDEX IF NOT EXISTS ${idxName} ON weekly_reports (week_start, week_end)`
+      );
+    },
+  },
 ];

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Empty, Tooltip } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 
@@ -93,8 +93,11 @@ function DashboardPage() {
   const [todayChanges, setTodayChanges] = useState([]);
   const [todayStale, setTodayStale] = useState([]);
   const [todayProjects, setTodayProjects] = useState([]);
+  // 三块数据各自的加载失败标记：某块挂了就在卡上显示「—」，不拿 0 冒充"今天没事"
+  const [todayErrors, setTodayErrors] = useState({});
 
   // 只有驾驶舱数据依赖 viewMode(季度/全年)；切换视图时重新拉取。
+  const dashSeq = useRef(0);
   useEffect(() => {
     fetchDashboard();
   }, [viewMode]);
@@ -106,19 +109,24 @@ function DashboardPage() {
   }, []);
 
   const fetchDashboard = async () => {
+    // 「Q3 季度 ↔ 全年累计」连点时慢的旧响应后到，会把季度数字挂在"全年累计"标题下 ——
+    // 页头口径与卡片数字来自两次不同请求，读的人无从察觉。只接受最后一次切换的响应。
+    const seq = ++dashSeq.current;
     setLoading(true);
     try {
       const res = await api.get(`/dashboard?mode=${viewMode}`);
+      if (seq !== dashSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
       }
     } catch (err) {
+      if (seq !== dashSeq.current) return;
       // axios 拦截器 reject 的是响应体本身：403 读 err.code，不是 err.response.status。
       // 403 = 没有这个页面的权限（渠道账号就是这样），不是故障，别弹「获取失败」吓人。
       if (err?.code === 403 || err?.status === 403) setForbidden(true);
       else notifyFetchError(err, '获取仪表盘数据失败');
     } finally {
-      setLoading(false);
+      if (seq === dashSeq.current) setLoading(false);
     }
   };
 
@@ -141,22 +149,43 @@ function DashboardPage() {
     }
   };
 
-  // 打开今日更新 Drawer 并加载数据
+  // 打开今日更新 Drawer 并加载数据。
+  // Promise.all 时任一接口失败，三个 state 一起不更新，抽屉照样渲染「风险 0 / 待更新 0 / 今日变更 0」——
+  // 一条一闪而过的 toast 换来三个假的"今天没事"。改为各卡独立降级：谁挂了谁显示「—」。
   const openTodayDrawer = async () => {
     setTodayDrawerVisible(true);
-    try {
-      const [changesRes, staleRes, projectsRes] = await Promise.all([
-        api.get('/dashboard/today-changes'),
-        api.get('/projects/stale', { params: { days: 3 } }),
-        api.get('/projects', { params: { sort: 'priority' } }),
-      ]);
-      if (changesRes.code === 0) setTodayChanges(changesRes.data);
-      if (staleRes.code === 0) setTodayStale(staleRes.data);
-      if (projectsRes.code === 0) setTodayProjects(projectsRes.data);
-    } catch (err) {
-      notifyFetchError(err, '加载今日数据失败');
-    }
+    const settled = await Promise.allSettled([
+      api.get('/dashboard/today-changes'),
+      api.get('/projects/stale', { params: { days: 3 } }),
+      api.get('/projects', { params: { sort: 'priority' } }),
+    ]);
+    const errs = {};
+    const take = (result, key, setter) => {
+      if (result.status === 'fulfilled' && result.value?.code === 0) {
+        setter(Array.isArray(result.value.data) ? result.value.data : []);
+        return;
+      }
+      errs[key] = result.status === 'rejected'
+        ? (result.reason?.message || '加载失败')
+        : (result.value?.message || '加载失败');
+    };
+    take(settled[0], 'changes', setTodayChanges);
+    take(settled[1], 'stale', setTodayStale);
+    take(settled[2], 'projects', setTodayProjects);
+    setTodayErrors(errs);
+    if (Object.keys(errs).length) message.error('部分今日数据没能加载，卡片以「—」标出');
   };
+
+  // 抽屉里的计数：该块加载失败就是「—」，颜色退回中性，不参与风险配色
+  const todayNum = (key, count) => (todayErrors[key] ? '—' : count);
+  const todayColor = (key, color) => (todayErrors[key] ? 'var(--faint)' : color);
+  const todayLoadFailed = Object.keys(todayErrors).length > 0;
+  const todayRetryBar = todayLoadFailed ? (
+    <div style={{ marginBottom: 16, padding: '8px 12px', background: 'var(--sunk)', fontSize: 13, color: 'var(--dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <span>部分数据没能加载，「—」表示未知，不代表没有。</span>
+      <Button size="small" onClick={openTodayDrawer}>重试</Button>
+    </div>
+  ) : null;
 
   const handleGenerateReport = async () => {
     try {
@@ -610,22 +639,23 @@ function DashboardPage() {
             <Col span={8}>
               <Card className="surface-card" styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">风险项目</div>
-                <div className="metric-value" style={{ fontSize: 22, color: todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length}</div>
+                <div className="metric-value" style={{ fontSize: 22, color: todayColor('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
               <Card className="surface-card" styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">待更新</div>
-                <div className="metric-value" style={{ fontSize: 22, color: todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoft)' : 'var(--down)' }}>{todayStale.filter(p => p.owner_name === user?.name).length}</div>
+                <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoft)' : 'var(--down)') }}>{todayNum('stale', todayStale.filter(p => p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
               <Card className="surface-card" styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">今日变更</div>
-                <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayChanges.length}</div>
+                <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
               </Card>
             </Col>
           </Row>
+          {todayRetryBar}
 
           {/* 待更新项目 */}
           <div style={{ marginBottom: 20 }}>
@@ -633,6 +663,7 @@ function DashboardPage() {
               待更新项目
             </div>
             {(() => {
+              if (todayErrors.stale) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>这份清单没能加载，暂时看不到是否有未更新项目</div>;
               const myStale = todayStale.filter(p => p.owner_name === user?.name);
               if (myStale.length === 0) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>所有项目均近期更新 </div>;
               return myStale.map(p => {
@@ -842,33 +873,38 @@ function DashboardPage() {
           <Col span={8}>
             <Card className="surface-card" styles={{ body: { padding: 14 } }}>
               <div className="metric-label">风险项目</div>
-              <div className="metric-value" style={{ fontSize: 22, color: todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)' }}>{todayProjects.filter(p => p.is_risk).length}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayProjects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
+              <div className="metric-value" style={{ fontSize: 22, color: todayColor('projects', todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk).length)}</div>
+              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.projects ? '未能加载' : todayProjects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
             </Card>
           </Col>
           <Col span={8}>
             <Card className="surface-card" styles={{ body: { padding: 14 } }}>
               <div className="metric-label">待更新</div>
-              <div className="metric-value" style={{ fontSize: 22, color: todayStale.length > 0 ? 'var(--downSoft)' : 'var(--down)' }}>{todayStale.length}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>超3天未更新</div>
+              <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.length > 0 ? 'var(--downSoft)' : 'var(--down)') }}>{todayNum('stale', todayStale.length)}</div>
+              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.stale ? '未能加载' : '超3天未更新'}</div>
             </Card>
           </Col>
           <Col span={8}>
             <Card className="surface-card" styles={{ body: { padding: 14 } }}>
               <div className="metric-label">数据变更</div>
-              <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayChanges.length}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>条操作记录</div>
+              <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
+              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.changes ? '未能加载' : '条操作记录'}</div>
             </Card>
           </Col>
         </Row>
+        {todayRetryBar}
 
         {/* 今日变更流 */}
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
             今日变更
-            {todayChanges.length > 0 && <Badge count={todayChanges.length} style={{ backgroundColor: 'var(--up)' }} />}
+            {/* 角标也要跟着错误态收口：这一栏加载失败时 state 里可能还留着上一次的旧数组，
+                标题挂着「12」、正文却写「没能加载」，三处自相矛盾比不显示更糟。 */}
+            {!todayErrors.changes && todayChanges.length > 0 && <Badge count={todayChanges.length} style={{ backgroundColor: 'var(--up)' }} />}
           </div>
-          {todayChanges.length === 0 ? (
+          {todayErrors.changes ? (
+            <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0, fontSize: 13 }}>变更流没能加载，不代表今天没有变更</div>
+          ) : todayChanges.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>
               <LedgerIcon name="today" style={{ fontSize: 22, marginBottom: 6, display: 'block', opacity: 0.4 }} />
               <div style={{ fontSize: 13 }}>今日暂无数据变更</div>
@@ -884,9 +920,11 @@ function DashboardPage() {
         <div style={{ marginBottom: 20 }}>
           <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
             待更新项目
-            {todayStale.length > 0 && <Badge count={todayStale.length} style={{ backgroundColor: 'var(--downSoft)' }} />}
+            {!todayErrors.stale && todayStale.length > 0 && <Badge count={todayStale.length} style={{ backgroundColor: 'var(--downSoft)' }} />}
           </div>
-          {todayStale.length === 0 ? (
+          {todayErrors.stale ? (
+            <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0, fontSize: 13 }}>这份清单没能加载，暂时看不到是否有未更新项目</div>
+          ) : todayStale.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>所有项目均近期更新 </div>
           ) : (
             todayStale.map(p => {

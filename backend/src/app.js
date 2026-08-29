@@ -283,6 +283,86 @@ async function seedAsoProducts() {
   }
 }
 
+// 启动自检：services / controllers / ai 里从 ../models 解构出来的模型名必须真实存在。
+// 2026-08-22 事故：cpsRedlineService 解构了已退役的 CpsFlowDaily，require 得 undefined，
+// 每次调用抛 "Cannot read properties of undefined (reading 'findAll')"，而调用方(哨兵)
+// 把它 catch 成「今日无异动」——红线倒计时在生产停摆而无人察觉。这类错必须在启动时炸出来，
+// 不能等某条被 catch 包住的支路默默失灵。同名回归测试在 test/ 下，但后端 npm test 不在
+// 部署流水线里(只跑前端)，所以护栏必须落在运行时启动路径上。
+// 大写开头但并非模型的合法导出名（models 未导出它们，解构会拿到 undefined）
+const KNOWN_NON_MODEL_NAMES = new Set(['Sequelize', 'Op', 'DataTypes', 'QueryTypes']);
+
+function collectMissingModels() {
+  const fs = require('fs');
+  const models = require('./models');
+  const missing = [];
+  const walk = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const f of fs.readdirSync(dir)) {
+      const p = path.join(dir, f);
+      if (fs.statSync(p).isDirectory()) { walk(p); continue; }
+      if (!p.endsWith('.js')) continue;
+      const src = fs.readFileSync(p, 'utf8');
+      // 末尾的 (?:\/index)? 不能省：写成 require('../models/index') 是等价写法，漏了就是护栏盲区
+      const re = /const\s*\{([^}]+)\}\s*=\s*require\(['"][./]*models(?:\/index)?['"]\)/g;
+      let m;
+      while ((m = re.exec(src))) {
+        for (const raw of m[1].split(',')) {
+          const name = raw.split(':')[0].trim();
+          // 只查模型类(大写开头)；sequelize / Op 这类工具导出跳过
+          if (!name || !/^[A-Z]/.test(name)) continue;
+          // Sequelize / Op / DataTypes 是「大写但不是模型」的常见写法。models 并不导出它们，
+          // 于是「大写即模型」这条启发式会把一句无害的解构变成生产拒绝启动。
+          // 这类名字仍然是 undefined、仍然值得喊一声，但不该由它决定服务起不起得来。
+          if (KNOWN_NON_MODEL_NAMES.has(name)) {
+            if (models[name] === undefined) {
+              console.warn(`[启动自检] ⚠️ ${path.relative(__dirname, p)} 从 models 解构了 ${name}，但 models 并不导出它（该处会拿到 undefined）`);
+            }
+            continue;
+          }
+          if (models[name] === undefined) missing.push(`${path.relative(__dirname, p)} → ${name}`);
+        }
+      }
+    }
+  };
+  ['services', 'controllers', 'ai'].forEach((d) => walk(path.join(__dirname, d)));
+  return [...new Set(missing)];
+}
+
+async function assertModelIntegrity() {
+  let missing;
+  try {
+    missing = collectMissingModels();
+  } catch (scanErr) {
+    // 自检本身不该成为新的启动故障点，所以扫描失败只降级不中止。
+    // 但「护栏静默失效」和「护栏通过」在日志里长得太像了——这正是本护栏要根治的病，
+    // 所以必须外发一次，让人知道这一轮启动其实是裸奔的。
+    console.warn('[启动自检] ⚠️ 模型引用扫描失败，本次启动未做完整性校验:', scanErr.message);
+    if (process.env.AUDIT_MODE !== '1') {
+      try {
+        const { notifyAdmin } = require('./services/adminAlertService');
+        notifyAdmin('model_integrity_scan_failed', '启动自检未能执行', `扫描失败：${scanErr.message}\n本次启动跳过了模型引用完整性校验。`).catch(() => {});
+      } catch (e) { /* 告警不可用时不阻断启动 */ }
+    }
+    return;
+  }
+  if (!missing.length) {
+    console.log('[启动自检] ✅ 模型引用完整性通过');
+    return;
+  }
+  console.error('❌❌❌ 致命错误：以下文件解构了不存在的模型，运行时必然抛 undefined，且往往被 catch 静默吞掉：');
+  missing.forEach((item) => console.error('❌   ' + item));
+  if (process.env.AUDIT_MODE !== '1') {
+    try {
+      const { notifyAdmin } = require('./services/adminAlertService');
+      await notifyAdmin('model_integrity_failed', '启动自检失败：引用了不存在的模型', missing.join('\n').slice(0, 1200));
+    } catch (alertErr) {
+      console.error('[启动自检] 告警外发失败:', alertErr.message);
+    }
+  }
+  throw new Error(`模型引用完整性自检失败：${missing.join('; ')}`);
+}
+
 // 种子数据初始化
 async function seedDatabase() {
   try {
@@ -330,6 +410,10 @@ async function seedDatabase() {
 // 数据库连接并启动服务
 async function startServer() {
   try {
+    // 先于一切：引用了不存在的模型就别起了。部署流水线在重启后有健康检查+自动回滚，
+    // 启动失败会被回滚到上一个 commit，比带着一条哑掉的支路跑几个月安全。
+    await assertModelIntegrity();
+
     await sequelize.authenticate();
     console.log('数据库连接成功');
 

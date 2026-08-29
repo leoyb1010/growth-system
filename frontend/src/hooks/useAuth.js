@@ -123,7 +123,17 @@ api.interceptors.response.use(
         detail: { message: error.response.data.message }
       }));
     }
-    return Promise.reject(error.response?.data || { message: '请求失败' });
+    // 把 HTTP 状态一并带给调用方（__status，0 表示压根没拿到响应）。
+    // 后端的业务空态与服务端故障在 body 里长得一模一样（都是 code:1），
+    // 只丢 body 出去的话，页面只能靠匹配文案来区分空态和 5xx——那很脆，
+    // 而把 500 渲染成「还没有数据」是最糟的一类错误：把故障说成没数据。
+    // blob/数组等非普通对象保持原样透传，避免破坏导出下载的错误处理。
+    const status = error.response?.status ?? 0;
+    const data = error.response?.data;
+    if (data && typeof data === 'object' && !(data instanceof Blob) && !Array.isArray(data)) {
+      return Promise.reject({ ...data, __status: status });
+    }
+    return Promise.reject(data || { message: '请求失败', __status: status });
   }
 );
 

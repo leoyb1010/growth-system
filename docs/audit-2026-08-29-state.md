@@ -141,10 +141,38 @@ M backend/src/routes/index.js            ← 本次 try/catch
 
 ---
 
-## 4. 待补充（后台 agent 结论到达后填入）
+### 3.5 访问控制一致性
 
-- [x] ~~数据口径正确性审计~~ → 已填入 3.4
-- [ ] **访问控制一致性审计**（中间件覆盖率、scopeWhere 使用一致性、list/detail/export/聚合 四出口一致性、输入校验、配置与日志卫生、认证细节）—— agent 仍在跑
+**整体结论**：中间件覆盖率**合格**——`routes` 下所有路由（含 `ai/routes/aiRoutes.js`）都挂了 `authenticate + injectAccessContext`，无鉴权的只有 `/changelog`、`/auth/login|register|refresh`、`/agent/bind/complete`、`/agent/inbound`、`/health`，前三类是设计上的公开接口，后两个已挂 `agentPublicLimiter`。认证细节**合格**：access token 15 分钟、refresh 7 天 sha256 落库+轮转+撤销、`token_version` 校验、首登强制改密真实生效（白名单仅 3 条路径）。凭证卫生**合格**：全部来自 env，无硬编码、无 token/密码日志，`jwt.js:13-19` 还有"非 dev/test 用默认密钥直接 throw"的启动拦截。
+
+**规范一系统性偏离**：`utils/scopeWhere.js` 的产物 `req.dataScope.where` 全仓**只有 CPS 一族在消费**；KPI/项目/业绩/月度/成果/仪表盘/导出/周报全部走 `req.deptFilter` 手写口径，另有 4 份独立手写实现。
+
+| # | 级别 | 位置 | 问题 | 建议修法 |
+|---|---|---|---|---|
+| AC-1 | 高 | `exportController.js:21` | **导出出口缺"本人收窄"**。路由挂了 `applyDataScope('export')` 但控制器不读 `req.dataScope.where`。dept_staff 在 `/api/projects` 只看得到自己的项目，但 `GET /api/export/projects` 拿到**整个部门所有同事**的项目/月度工作/季度成果 Excel。生产库确有 1 个 dept_staff 账号 | list 侧 where 构造提成公共函数，export 复用同一个 |
+| AC-2 | 高 | `userController.js:263-269` + `routes/index.js:332` | **`/users/options` 无权限校验且失败敞开**。`deptId` 为空即跳过过滤返回全部 active 用户。生产库确有 1 个 `cps_channel_viewer` 且 `dept_id IS NULL`（外部渠道伙伴），它调这个接口能拿到**全公司 15 个内部账号的姓名与登录名**。根因：`auth.js:184` 把"未配部门"和"管理员"都编码成 `null` | 改 fail-closed + 补 `requirePermission` |
+| AC-3 | 高 | `agentController.js:184-186` | **公开 inbound 端点的 `selected_project_id` 不过范围**。`Project.findByPk` 无归属校验（对照 `agentResolverService.js:23-34` 是有收窄的）。后果 a：可遍历 id 读出其他部门所有项目名；后果 b：`risk_register.create` 意图下 `isSensitiveOperation` 恒 false，带 `execute_confirmed=true` 立即执行，而 `agentExecutorService.js:109-131` 对 `project_id` 零校验，可往别部门项目挂风险记录 | 走同款收窄；executeRiskCreate 补归属校验 |
+| AC-4 | 中 | `routes/index.js:248-276` | `GET /projects/:id/market-scan` 缺归属校验（同文件 POST 版本有）。任意持 `ai.use` 的成员用别部门项目 id 就能读到商机验证结果，其中 `hypothesis` 是对方项目的 goal/name 原文 | GET 分支照抄 POST 的前置校验 |
+| AC-5 | 中 | `auth.js:184` + `scopeWhere.js:41-54` | **两条路径失败方向相反**：`scopeWhere.js:41,45` 给 `action_item`/`risk_register` 生成 `where.dept_id`，但这两张表根本没有 dept_id 列（`models/index.js:450-498`），谁改用它就 500；self 分支缺 monthly_task/achievement/export 的 owner 列。而 `userController.js:73` 允许创建 dept_id 为空的部门经理——这账号走 deptFilter 会看到**全公司 KPI**，走 scopeWhere 则查不到任何行。目前生产库 dept 角色都配了部门，属**潜伏** | 先补齐 scopeWhere 使其真的可用，再逐步替换 deptFilter；createUser 对 department_* 角色强制要求 dept_id |
+| AC-6 | 中 | `routes/index.js:346` + `cpsAdminController.js:103-108` | `/cps/alert-rules` 既无 applyDataScope 也无渠道账号拒绝（同模块其他接口都对 `cps_channel_viewer` 403）。外部渠道只读账号能读到全部告警规则，含 `notify_emails`（内部同事邮箱）与阈值——等于告诉渠道"退款率到多少我们才报警" | 加 denyChannel，读规则改 `cps.admin` |
+| AC-7 | 中 | 全仓 130 处 `error(res, err.message …)` | 错误响应回传内部信息：Sequelize 列名/约束名、fs 的 `ENOENT …/uploads/temp/xxx` 绝对路径。项目自己已写明正确做法（`cpsResearchController.js:237-240`、`app.js:247-254` 只在 development 回传） | 收敛为固定文案 + console.error 留堆栈 |
+| AC-8 | 中低 | `fileRoutes.js:16-35` | 导出文件下载只校验权限不校验归属，文件名是可猜的时间戳，且**永不清理**（4 月的 `projects_1776871813530.xlsx` 还在） | 导出记录绑 user_id + scope 摘要，下载二次校验；加 TTL 清理 |
+| AC-9 | 低 | `routes/index.js:162,168` | 两条 DELETE 路由没挂 `applyDataScope`，导致控制器里"只能删自己创建的"校验**永远为假**（当前不可利用，但闸门静默失效） | 补挂中间件 |
+| AC-10 | 低/PLAUSIBLE | `dashboardController.js` 多处 + `kpiController.js:336` | 聚合出口对 self 范围按部门口径展示：dept_staff 在 `/api/projects` 只见自己，但 `/api/dashboard` 给的是整个部门的项目数与**风险项目明细** | 先定口径，再决定收窄还是文档化 |
+
+**确认无问题**：路径拼接（`fileRoutes.js:20,45` 拦 `..` `/` `\`，其余 `path.join` 全常量，compassService 用了 `encodeURIComponent`）；无用户可控 raw SQL（`sequelize.query` 只在 PRAGMA 与迁移里，`literal()` 全固定串）；CPS 字段级脱敏四出口自洽（list/detail/快照/导出 + create/update 返回值都走 `maskOne`），确实堵住了"只在 list 脱敏"的后门；Agent token 为 sha256 落库比对，绑定码 6 位内存态 10 分钟 TTL 用后即删。
+
+---
+
+## 4. 主控直接处理的运维项（已生效，不在代码 diff 里）
+
+| 项 | 处理 | 验证 |
+|---|---|---|
+| **OPS-1 开机自恢复链断裂** | 旧 `pm2.leo.plist` 是 root 属主（无法改）且 `KeepAlive=true` 与 `LaunchOnlyOnce=true` 组合矛盾——`pm2 resurrect` 秒退会被 launchd 当崩溃反复重拉。新建用户属主的 `~/Library/LaunchAgents/com.leo.pm2-resurrect.plist`：`RunAtLoad=true`、`KeepAlive=false`、显式 PATH/PM2_HOME、日志写 `~/.pm2/`（不写 /tmp，本机会日清） | `launchctl bootstrap gui/501` 成功，`runs=1`；生产 growth-system PID 21384 未变、重启计数仍 0；`/health` 返回 200 且 `db_writable:true` |
+| **OPS-6 僵尸 crontab** | 两条备份 cron 的 `BACKUP_RSYNC_DEST=iCloud…` 因 TCC 每天失败刷日志；真正的异地副本在 `cronService.js:15-46`（iCloud 每天 03:30 落盘、14 份滚动，运行正常）。已去掉该 env 前缀，4 行 cron 全部保留 | 原 crontab 备份于 `backups/crontab-backup-20260829.txt`；`crontab -l` 残留 0 条 |
+| **OPS-8 诊断产物含真实业务数据** | `growth-system-diagnosis/`、`.tar.gz`、`ai-diagnosis-export/` 共 8.2MB（含 34 个真实样本目录）躺在仓库工作区，仅靠 .gitignore 单线防护。已移出到 `../_diagnosis-archive-20260829/` | 仓库根无残留 |
+| **OPS-9 备份区误导性遗留** | 删除 2 个真孤儿 `_verify_restore.sqlite-shm/-wal`（主文件已不存在）；把根目录 0 字节空壳 `growth_system.sqlite`（真库在 `backend/` 下，15.4MB）、0 字节假备份、4 月的 cp 式裸拷贝备份目录移出到归档区。**其余 `-shm/-wal` 都有对应主文件，未动** | `backups/` 现仅剩 crontab 备份 |
+| **OPS-10 `start.sh` 应急误用隐患** | 它设 `NODE_ENV=development` 且连的是**同一个生产库**——开发模式下全局错误兜底会把 `err.message` 原文返回前端，且写操作直接落真实业务数据。已加闸：检测到 pm2 里 growth-system 在跑就拒绝启动并指向 `start-prod.sh`，需 `ALLOW_DEV_ON_PROD_DB=1` 才能强行越过 | 实测返回退出码 1 并给出正确指引 |
 
 ---
 
