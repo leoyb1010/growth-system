@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse } from 'antd';
+import { Button, Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse } from 'antd';
+import EmptyState from '../components/EmptyState';
 import { notifyFetchError } from '../utils/constants';
 import FactorHelp from '../components/ui/FactorHelp';
 
@@ -214,6 +215,7 @@ function ForecastPage() {
   const [season, setSeason] = useState(100);
   const [event, setEvent] = useState(0);
   const firstLoad = useRef(true);
+  const [loadError, setLoadError] = useState(null);
   const reqSeq = useRef(0);   // 因子请求序号：只接受最后一次的响应
   const { user } = useAuth();
   const isAdmin = ['admin', 'super_admin'].includes(user?.role);
@@ -296,10 +298,12 @@ function ForecastPage() {
     try {
       const res = await api.post('/dashboard/forecast', { factors: buildFactors() });
       if (seq !== reqSeq.current) return;
-      if (res.code === 0) setData(res.data);
+      if (res.code === 0) { setData(res.data); setLoadError(null); }
     } catch (err) {
       if (seq !== reqSeq.current) return;
-      notifyFetchError(err, '获取经营预测失败');   // 它自己会弹，外面再包一层就是两条
+      // 不记错误的话，data 保持 null 会落进下面那个「请先录入本季数据」空态 ——
+      // 服务端 500 被渲染成一条具体但完全错误的诊断和行动指引，而且没有重试入口。
+      setLoadError(notifyFetchError(err, '获取经营预测失败'));   // 它自己会弹，外面再包一层就是两条
     } finally {
       if (seq === reqSeq.current) {
         setLoading(false);
@@ -409,7 +413,10 @@ function ForecastPage() {
       </Card>
 
       <Spin spinning={loading}>
-        {!data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="预测需要本季已录入的指标实际值作为基数。请先在「指标与目标」录入本季数据。" /> : (
+        {!data && loadError ? (
+          <EmptyState variant="error" title="经营预测没能加载出来" reason={loadError}
+            extra={<Button onClick={fetchForecast}>重试</Button>} />
+        ) : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="预测需要本季已录入的指标实际值作为基数。请先在「指标与目标」录入本季数据。" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 13, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag>锚点 {data.as_of}</Tag>

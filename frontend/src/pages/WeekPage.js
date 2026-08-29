@@ -34,6 +34,7 @@ function WeekPage() {
       .catch(() => {});
     return () => { alive = false; };
   }, [changeDate]);
+  const [loadError, setLoadError] = useState(null);
   const [projects, setProjects] = useState([]);
   const [staleProjects, setStaleProjects] = useState([]);
   const [quickEditVisible, setQuickEditVisible] = useState(false);
@@ -70,8 +71,11 @@ function WeekPage() {
       // today-changes 改由 changeDate 驱动的 effect 取，避免两处写同一 state
       if (projectsRes.code === 0) setProjects(projectsRes.data);
       if (staleRes.code === 0) setStaleProjects(staleRes.data);
+      setLoadError(null);
     } catch (err) {
-      notifyFetchError(err, '加载本周数据失败');
+      // 只弹一条 3 秒就消失的 toast 的话，屏幕上留下的是「无风险 / 都已更新」这类**肯定断言**——
+      // 空数组被当成了"确实没有"。故障必须留在页面上，而不是三秒后蒸发。
+      setLoadError(notifyFetchError(err, '加载本周数据失败'));
     } finally {
       setLoading(false);
     }
@@ -195,6 +199,12 @@ function WeekPage() {
 
   return (
     <div className="app-page">
+      {loadError && (
+        <div className="alert-strip" style={{ marginBottom: 12 }}>
+          本周数据没能加载出来：{loadError}。下方的「无风险 / 都已更新」等结论此刻不可信。
+          <a onClick={fetchAllData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+        </div>
+      )}
       <PageHeader help="week"
         title="本周管理"
         subtitle={`${weekRange.label} · 项目推进页数据的自动汇总，无需重复填写`}

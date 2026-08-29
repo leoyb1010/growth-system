@@ -24,7 +24,20 @@ const dueText = (d) => {
 const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 
 
-export default function ProjectList({ items = [], selectedId, onSelect, onToday }) {
+export default function ProjectList({ items = [], selectedId, onSelect, onToday, loading = false, error = null, onRetry }) {
+  // 「还没到」不是「不存在」。此前这三种状态共用同一句为"筛选无结果"写的文案，
+  // 于是取数在途的一秒多里，页面在劝用户去改筛选、去新增——而数据其实马上就到。
+  if (loading && !items.length) {
+    return <div className="dl-empty">正在加载项目…</div>;
+  }
+  if (error && !items.length) {
+    return (
+      <div className="dl-empty">
+        项目列表没能加载出来：{error}
+        {onRetry ? <><br /><a onClick={onRetry} style={{ cursor: 'pointer' }}>重试</a></> : null}
+      </div>
+    );
+  }
   if (!items.length) {
     return <div className="dl-empty">当前视角下没有项目。换个部门或季度筛选，或点右上角「新增项目」。</div>;
   }

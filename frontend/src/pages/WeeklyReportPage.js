@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch } from 'antd';
+import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
@@ -1832,9 +1832,31 @@ td.text-cell { white-space: pre-wrap; }
         extra={[
           <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,
           canGenerateReport && (
-            <Button key="gen" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerate} loading={generating}>
-              生成周报
-            </Button>
+            // 生成会对同周已有记录整体替换 content_json —— 手工改过的结论、隐藏区块、
+            // PNG 区块设置会被一次误点全部抹掉，且没有版本、没有撤销。
+            // 已有本周报告时必须二次确认；页面本身没加载出来时（latestError）禁用，
+            // 因为那种时候用户的第一反应恰好是点它。
+            <Popconfirm
+              key="gen"
+              title="重新生成会覆盖当前周报"
+              description={currentReport?.id
+                ? '这一周已经有报告了。重新生成会用最新数据整体替换正文，手工改过的结论与区块设置会丢失且无法撤销。'
+                : '将按最新数据生成上一完整自然周的周报。'}
+              okText="确认生成"
+              cancelText="取消"
+              disabled={!currentReport?.id}
+              onConfirm={handleGenerate}
+            >
+              <Button
+                type="primary"
+                icon={<LedgerIcon name="report" />}
+                loading={generating}
+                disabled={!!latestError}
+                onClick={currentReport?.id ? undefined : handleGenerate}
+              >
+                生成周报
+              </Button>
+            </Popconfirm>
           ),
           canEditReport && !inlineEditing && (
             <Tooltip key="edit" title="在报告上直接点文字修改">

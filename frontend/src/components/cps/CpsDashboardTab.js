@@ -253,9 +253,17 @@ function CpsDashboardTab({ channelId }) {
         <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight}>AI 经营分析</Button>
       </div>
 
+      {/* 这一行原本是「日期范围 Tag + 共 N 笔 · X 万元」，但那个总计取的是 data.total ——
+          服务端算它时不带任何日期过滤，是**建库全量累计**。于是切到「今日」后
+          标签变成「08-29 ~ 08-29」而数字一字不动，正下方的卡片却是 0，
+          两处相差几十倍且垂直只隔 12px，会被直接读成「这一天成交 6,518 万」。
+          区间行只说区间的事；全量累计另起一行并写明它是全量。 */}
       <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 14.5 }}>
         <Tag>{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
-        共 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}
+        本期 {fmtCount(data?.period?.actual_count)} · {fmtMoney(data?.period?.actual_amount)}
+      </div>
+      <div style={{ marginBottom: 12, color: 'var(--faint)', fontSize: 11.5 }}>
+        建库以来累计 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}（不随上方日期筛选变化）
       </div>
 
       {/* 四指标格（方案 §4.7）：本期实收 / 有效签约 / 退款率 / 开放预警。

@@ -189,13 +189,18 @@ async function getDashboard(req, res) {
     // 精确匹配而非 includes('利润')：同 GMV 铁律——「利润率」是百分比、与万元不同量纲，
     // 混进求和会得到一个没有意义的数；周报头卡也已收敛到同一判据，两边不能各算各的。
     const profitKpis = kpis.filter(k => k.indicator_name === '净利润');
-    const totalProfitTarget = profitKpis.reduce((s, k) => s + (Number(k.target) || 0), 0);
-    const totalProfitActual = profitKpis.reduce((s, k) => s + (Number(k.actual) || 0), 0);
-    const totalProfitRate = calcRate(totalProfitActual, totalProfitTarget);
+    // 本视角内一行都没有 = 这个部门不承担这项指标，不是"这项指标是 0"。
+    // 返回 0 的话，顶栏数据条会在每一页每一秒对运营组/拓展组的每个人显示
+    // 「净利润 0 万元 / 利润完成率 0.0%」并标成风险绿——系统不是在说"你看不到"，
+    // 是在说"净利润是零"。经营系统里没有比这更严重的读数错误。返回 null，前端已能挡住。
+    const hasProfitRows = profitKpis.length > 0;
+    const totalProfitTarget = hasProfitRows ? profitKpis.reduce((s, k) => s + (Number(k.target) || 0), 0) : null;
+    const totalProfitActual = hasProfitRows ? profitKpis.reduce((s, k) => s + (Number(k.actual) || 0), 0) : null;
+    const totalProfitRate = hasProfitRows ? calcRate(totalProfitActual, totalProfitTarget) : null;
 
     // 总体状态用时间进度判断
     const totalGmvStatus = getProgressColorKey(totalGmvRate, activeTimeProgress);
-    const totalProfitStatus = getProgressColorKey(totalProfitRate, activeTimeProgress);
+    const totalProfitStatus = totalProfitRate == null ? 'none' : getProgressColorKey(totalProfitRate, activeTimeProgress);
 
     // ========== 首页「重点业务指标」卡片（替代原「各组指标」）==========
     // 按业务线(而非部门)展示的关键指标。配置化，改这里即可增删。
@@ -688,6 +693,8 @@ async function getWeekSummary(req, res) {
     const now = new Date();
     const month = now.getMonth() + 1;
     const currentQuarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
+    // 只按 quarter 不按 year 会在跨年时把去年同季的行混进来（Q3 2025 与 Q3 2026 同名）
+    const currentYear = now.getFullYear();
     const weekStart = moment().startOf('isoWeek').toDate();
     const weekEnd = moment().endOf('isoWeek').toDate();
     const deptFilter = req.deptFilter ? { dept_id: req.deptFilter } : {};
@@ -799,6 +806,7 @@ async function getTop3Priorities(req, res) {
     const now = new Date();
     const month = now.getMonth() + 1;
     const currentQuarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
+    const currentYear = now.getFullYear();   // 同 getWeekSummary：季度名跨年重复，必须带年份
     const deptFilter = req.deptFilter ? { dept_id: req.deptFilter } : {};
     const today = moment().format('YYYY-MM-DD');
     const staleDate = moment().subtract(3, 'days').toDate();

@@ -14,6 +14,7 @@ import { notifyFetchError } from '../utils/constants';
 
 function TodayPage() {
   const { isAdmin, user } = useAuth();
+  const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [todayChanges, setTodayChanges] = useState([]);
   const [staleProjects, setStaleProjects] = useState([]);
@@ -37,8 +38,10 @@ function TodayPage() {
       if (changesRes.code === 0) setTodayChanges(changesRes.data);
       if (staleRes.code === 0) setStaleProjects(staleRes.data);
       if (projectsRes.code === 0) setProjects(projectsRes.data);
+      setLoadError(null);
     } catch (err) {
-      notifyFetchError(err, '加载今日数据失败');
+      // 同 WeekPage：空数组会被渲染成「都已更新」这类肯定断言，故障必须常驻页面
+      setLoadError(notifyFetchError(err, '加载今日数据失败'));
     } finally {
       setLoading(false);
     }
@@ -90,6 +93,12 @@ function TodayPage() {
 
   return (
     <div className="app-page">
+      {loadError && (
+        <div className="alert-strip" style={{ marginBottom: 12 }}>
+          今日数据没能加载出来：{loadError}。下方的「都已更新」等结论此刻不可信。
+          <a onClick={fetchAllData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+        </div>
+      )}
       <PageHeader help="today"
         title="今日更新"
         subtitle={`${today} · 日更新节奏 · 快速录入与提醒`}

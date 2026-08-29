@@ -34,7 +34,8 @@ const projectDraftKeyOf = (userId) => `${userId || 'anon'}:growth_project_draft`
 
 function ProjectPage() {
   const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);   // 首屏默认加载中：false 会让空列表先被渲染成「没有项目」
+  const [listError, setListError] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
@@ -164,11 +165,11 @@ function ProjectPage() {
       }
       const res = await api.get('/projects', { params });
       if (seq !== dataSeq.current) return;
-      if (res.code === 0) setData(Array.isArray(res.data) ? res.data : []);
+      if (res.code === 0) { setData(Array.isArray(res.data) ? res.data : []); setListError(null); }
     } catch (err) {
       if (seq !== dataSeq.current) return;
       setData([]);
-      notifyFetchError(err, '获取数据失败');
+      setListError(notifyFetchError(err, '获取数据失败'));
     } finally {
       if (seq === dataSeq.current) setLoading(false);
     }
@@ -504,6 +505,9 @@ function ProjectPage() {
         <ProjectKanban items={lensed} onSelect={showDetail} />
       ) : (
         <ProjectList
+          loading={loading}
+          error={listError}
+          onRetry={fetchData}
           items={lensed}
           selectedId={detailRecord?.id}
           onSelect={showDetail}

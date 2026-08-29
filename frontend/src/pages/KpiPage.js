@@ -5,6 +5,7 @@ import { notifyFetchError } from '../utils/constants';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
+import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -51,7 +52,7 @@ const periodProgress = (year, quarter = null, now = new Date()) => {
 
 function KpiPage() {
   const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);   // 首屏默认加载中，避免空数组先被渲染成「暂无指标数据，请先录入」
   const [modalVisible, setModalVisible] = useState(false);
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
@@ -398,7 +399,11 @@ function KpiPage() {
       <QuarterCards items={quarterCards} unit="万元" />
 
       {/* 指标明细表：单位提到列名，完成率条带时间进度刻度 */}
-      {dataError && kpiRows.length === 0 ? (
+      {loading && kpiRows.length === 0 ? (
+        /* 加载支必须排在空态之前：/kpis 的写入口就在同屏，
+           把「还没到」说成「请先录入」会直接诱发重复录入 */
+        <PageSkeleton variant="table" />
+      ) : dataError && kpiRows.length === 0 ? (
         <EmptyState variant="error" title="指标数据没能加载出来" reason={dataError}
           extra={<Button onClick={fetchData}>重试</Button>} />
       ) : kpiRows.length === 0 ? (
