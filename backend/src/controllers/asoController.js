@@ -4,11 +4,27 @@ const { success, error } = require('../utils/response');
 const asoCalc = require('../services/asoCalcService');
 const asoDashboardService = require('../services/asoDashboardService');
 const asoImportService = require('../services/asoImportService');
+const asoAnalysisService = require('../services/asoAnalysisService');
+const { logAudit } = require('../services/auditLogService');
+// 面向客户端的错误文案收敛：中文业务提示原样回传，英文技术串（列名、堆栈、路径）只进日志
+const { clientErrorMessage } = require('../utils/clientError');
 
 function parseIds(value) {
   if (!value) return [];
   if (Array.isArray(value)) return value.map(Number).filter(Boolean);
   return String(value).split(',').map(Number).filter(Boolean);
+}
+
+/**
+ * 正整数守卫（口径与 cpsResearchController.toPositiveInt 一致）：
+ * NaN / 负数 / 0 / 小数一律回 null。2026-09-02 审计 M-6 的原型故障是
+ * `Number('abc')` = NaN 直接进 where，SQLite 抛 `no such column: NaN`、用户看到 500。
+ */
+function toPositiveInt(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
 }
 
 function todayString() {
@@ -214,13 +230,108 @@ async function updateDailyMetric(req, res) {
   }
 }
 
+function getOperator(req) {
+  return { id: req.user?.id, name: req.user?.name || req.user?.username };
+}
+
 async function deleteDailyMetric(req, res) {
   try {
-    const row = await AsoDailyKeywordMetric.findByPk(req.params.id);
+    // 主键守卫：`Number('abc')` = NaN 进 where 会被拼成 `id = NaN`（SQLite: no such column: NaN）→ 500
+    const id = toPositiveInt(req.params.id);
+    if (!id) return error(res, 'id 必须是正整数', 400, 400);
+    const row = await AsoDailyKeywordMetric.findByPk(id);
     if (!row) return error(res, '数据不存在', 404, 404);
-    await row.destroy();
+    const oldValues = row.toJSON();
+    await row.destroy();   // 模型 paranoid:true → 软删（只写 deleted_at），数据可追可恢复
+    await logAudit('aso_daily_keyword_metrics', id, 'delete', getOperator(req), oldValues, null);
     return success(res, true);
-  } catch (err) { console.error('ASO deleteDailyMetric error:', err); return error(res, '删除失败'); }
+  } catch (err) { console.error('ASO deleteDailyMetric error:', err); return error(res, clientErrorMessage(err, '删除失败')); }
+}
+
+// 单次批量删除上限。上限存在的意义不是"性能"，是防止误操作：
+// 前端全选 + 无过滤条件时一次能勾出几千行，一次事务删光后只能靠 deleted_at 逐条捞回来。
+const MAX_BATCH_DELETE = 500;
+
+/**
+ * POST /aso/daily-metrics/batch-delete   body: { ids: number[] }
+ *
+ * 与单条删除同口径：paranoid 软删（写 deleted_at，不 force），每条写一行审计。
+ * 整批放同一个事务：删一半失败时不能留下"删了 30 条、剩下 20 条还在"的中间态，
+ * 用户看到的报错和实际数据必须一致。
+ */
+async function batchDeleteDailyMetrics(req, res) {
+  const raw = req.body?.ids;
+  if (!Array.isArray(raw) || raw.length === 0) return error(res, '请先选择要删除的日报明细', 400, 400);
+  if (raw.length > MAX_BATCH_DELETE) {
+    return error(res, `一次最多删除 ${MAX_BATCH_DELETE} 条，请分批操作`, 400, 400);
+  }
+
+  // 先守卫再去重：NaN / 负数 / 0 / 小数 / '3; DROP...' 一律剔除，绝不进 where
+  const ids = [...new Set(raw.map(toPositiveInt).filter(id => id !== null))];
+  if (!ids.length) return error(res, 'ids 必须是正整数数组', 400, 400);
+
+  const t = await sequelize.transaction();
+  try {
+    // 先查再删：一是拿到删除前的整行内容写审计，二是能回真实删除条数（传进来的 id 可能已被别人删过）
+    const rows = await AsoDailyKeywordMetric.findAll({ where: { id: { [Op.in]: ids } }, transaction: t });
+    if (!rows.length) {
+      await t.rollback();
+      return error(res, '所选数据不存在或已被删除', 404, 404);
+    }
+    const foundIds = rows.map(row => row.id);
+    const deleted = await AsoDailyKeywordMetric.destroy({ where: { id: { [Op.in]: foundIds } }, transaction: t });
+    await t.commit();
+
+    // 审计放在 commit 之后：logAudit 内部自吞异常（失败会累计告警），
+    // 不能因为审计表写不进去就把已经确认删除的业务操作回滚掉
+    const operator = getOperator(req);
+    for (const row of rows) {
+      await logAudit('aso_daily_keyword_metrics', row.id, 'delete', operator, row.toJSON(), null);
+    }
+
+    return success(res, { deleted }, `已删除 ${deleted} 条`);
+  } catch (err) {
+    if (!t.finished) await t.rollback();
+    console.error('ASO batchDeleteDailyMetrics error:', err);
+    return error(res, clientErrorMessage(err, '批量删除失败'));
+  }
+}
+
+// ==================== 关键词优化分析 / 覆盖分析 ====================
+
+/**
+ * 分析类接口的统一出口：
+ * service 抛的参数错带 status（400/404）且文案是中文，可以原样回给用户；
+ * 其余（数据库、驱动、编码问题）只进日志，回固定中文文案 —— 不把 err.message 原文漏出去。
+ */
+function handleAnalysisError(res, err, fallback, tag) {
+  if (err && err.status) return error(res, err.message, err.status, err.status);
+  console.error(`${tag} error:`, err);
+  return error(res, clientErrorMessage(err, fallback));
+}
+
+async function getKeywordAnalysis(req, res) {
+  try {
+    return success(res, await asoAnalysisService.getKeywordAnalysis(req.query));
+  } catch (err) {
+    return handleAnalysisError(res, err, '获取关键词优化分析失败', 'ASO getKeywordAnalysis');
+  }
+}
+
+async function getKeywordRankHistory(req, res) {
+  try {
+    return success(res, await asoAnalysisService.getKeywordRankHistory(req.query));
+  } catch (err) {
+    return handleAnalysisError(res, err, '获取关键词排名历史失败', 'ASO getKeywordRankHistory');
+  }
+}
+
+async function getCoverageAnalysis(req, res) {
+  try {
+    return success(res, await asoAnalysisService.getCoverageAnalysis(req.query));
+  } catch (err) {
+    return handleAnalysisError(res, err, '获取关键词覆盖分析失败', 'ASO getCoverageAnalysis');
+  }
 }
 
 async function getMetricSnapshots(req, res) {
@@ -465,9 +576,11 @@ async function importBaselineMetrics(req, res) {
 
 module.exports = {
   getDashboard,
-  getDailyMetrics, upsertDailyMetric, updateDailyMetric, deleteDailyMetric,
+  getDailyMetrics, upsertDailyMetric, updateDailyMetric, deleteDailyMetric, batchDeleteDailyMetrics,
+  getKeywordAnalysis, getKeywordRankHistory, getCoverageAnalysis,
   getMetricSnapshots, previewDailyMetricsImport, importDailyMetrics, exportDailyMetrics,
   getCampaigns, createCampaign, updateCampaign, deleteCampaign,
   getMetadataVersions, createMetadataVersion, updateMetadataVersion,
   getBaselineMetrics, upsertBaselineMetric, importBaselineMetrics,
+  _internal: { toPositiveInt, MAX_BATCH_DELETE },
 };

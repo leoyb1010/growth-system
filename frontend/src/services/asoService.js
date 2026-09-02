@@ -33,6 +33,18 @@ export const asoApi = {
     return res;
   },
   getSnapshots: (id) => api.get(`/aso/daily-metrics/${id}/snapshots`),
+  // 批量删除日报明细（2026-09-02 需求：明细页支持多选后批量删）
+  batchDeleteDailyMetrics: async (ids) => {
+    const res = await api.post('/aso/daily-metrics/batch-delete', { ids });
+    if (res.code === 0) asoBus.emit('daily-metrics:changed', { ids });
+    return res;
+  },
+  // 关键词优化分析：选产品 + 选对比日期区间 → 关键词排名/变动/指数/流行度
+  getKeywordAnalysis: (params) => api.get('/aso/analysis/keywords', { params }),
+  // 单个关键词在区间内的排名历史（按天），供折线图
+  getKeywordRankHistory: (params) => api.get('/aso/analysis/keyword-history', { params }),
+  // 关键词覆盖分析：选产品 + 区间 → 覆盖变动明细 + 覆盖趋势
+  getCoverageAnalysis: (params) => api.get('/aso/analysis/coverage', { params }),
   // 导入导出
   previewDailyMetricsImport: (formData) => api.post('/aso/import/daily-metrics/preview', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   importDailyMetrics: async (formData) => {

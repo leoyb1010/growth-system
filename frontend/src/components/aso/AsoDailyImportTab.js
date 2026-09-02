@@ -4,12 +4,26 @@ import { Button, Card, message, Table, Tag, Space, Modal, Typography, Select, Gr
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
-import StatusButton from '../ui/motion/StatusButton';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
 
 const { Text, Paragraph } = Typography;
 
+/** 弹窗里最多逐条列出的问题条数，超出只报总数——列一屏错误没人看得完 */
+const MAX_LISTED = 8;
+
+/**
+ * ASO 日报导入
+ * ------------------------------------------------------------------
+ * 流程（2026-09-02 改版）：选文件 → 自动预检 → 干净就直接导入；
+ * 预检发现问题才弹确认框，把服务端原文的错误摆出来让用户决定。
+ *
+ * 为什么不再有独立的「预检」按钮：预检从来不是用户想做的事，
+ * 他想做的是导入。两段式点击只是把系统的内部步骤转嫁给了用户。
+ *
+ * 为什么 can_commit === false 时不给「仍然继续」：服务端一定会拒绝整批，
+ * 给一个必然失败的按钮是骗人。这时唯一的出口就是回去改表格。
+ */
 function AsoDailyImportTab() {
   const screens = Grid.useBreakpoint();
   const compactPreview = !screens.sm;
@@ -21,20 +35,11 @@ function AsoDailyImportTab() {
   const [importResult, setImportResult] = useState(null);
   const [preview, setPreview] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
-  const [previewVisible, setPreviewVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [products, setProducts] = useState([]);
   const [selProductId, setSelProductId] = useState(null);
-
-  const ignoredRows = preview?.ignored_rows || [];
-  const blockingErrors = preview?.errors || [];
-  const canCommit = preview?.can_commit === true;
-  const actionableRows = (preview?.create || 0) + (preview?.update || 0);
-  const commitBlockReason = blockingErrors.length > 0
-    ? `提交已锁定：请先修复下方 ${blockingErrors.length} 行真实数据错误，再重新预检。`
-    : actionableRows <= 0
-      ? '提交已锁定：本次预检没有可新增或更新的数据行。'
-      : '提交已锁定：预检未返回可提交状态，请重新选择文件预检。';
 
   useEffect(() => {
     const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); })
@@ -44,49 +49,39 @@ function AsoDailyImportTab() {
     return off;
   }, []);
 
+  const ignoredRows = preview?.ignored_rows || [];
+  const blockingErrors = preview?.errors || [];
+  const canCommit = preview?.can_commit === true;
+  const actionableRows = (preview?.create || 0) + (preview?.update || 0);
+
   if (!canWrite) {
     return <Text type="secondary">当前账号无写入权限，仅管理员和运营可操作导入</Text>;
   }
 
-  // 选择文件只做预检，确认前数据库保持零变化。
-  const handleImport = () => new Promise((resolve, reject) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.xlsx,.csv';
-    let picked = false;
-    input.onchange = async (e) => {
-      picked = true;
-      const file = e.target.files[0];
-      if (!file) { resolve(); return; }
-      const fd = new FormData();
-      fd.append('file', file);
-      if (selProductId) fd.append('default_product_id', selProductId);
-      try {
-        const res = await asoApi.previewDailyMetricsImport(fd);
-        if (res.code !== 0) { reject(new Error(res.message || '预检失败')); return; }
-        setPendingFile(file);
-        setPreview(res.data || null);
-        setPreviewVisible(true);
-        resolve();
-      } catch (error) { notifyFetchError(error, '导入预检失败'); reject(error); }
-    };
-    // 用户直接关掉文件选择框时 onchange 不触发：焦点回来后若未选文件则静默 resolve
-    window.addEventListener('focus', () => { setTimeout(() => { if (!picked) resolve(); }, 300); }, { once: true });
-    input.click();
-  });
+  const buildForm = (file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (selProductId) fd.append('default_product_id', selProductId);
+    return fd;
+  };
 
-  const commitImport = async () => {
-    if (!pendingFile || !preview?.can_commit) return;
+  const closeConfirm = () => {
+    if (committing) return;
+    setConfirmVisible(false);
+    setPreview(null);
+    setPendingFile(null);
+  };
+
+  // 真正写库：预检干净时直接调用，有问题时由用户在确认弹窗里点「仍然继续」调用。
+  const runImport = async (file) => {
+    if (!file) return;
     setCommitting(true);
     try {
-      const fd = new FormData();
-      fd.append('file', pendingFile);
-      if (selProductId) fd.append('default_product_id', selProductId);
-      const res = await asoApi.importDailyMetrics(fd);
+      const res = await asoApi.importDailyMetrics(buildForm(file));
       if (res.code !== 0) throw new Error(res.message || '导入失败');
       const result = res.data || {};
       setImportResult(result);
-      setPreviewVisible(false);
+      setConfirmVisible(false);
       setPreview(null);
       setPendingFile(null);
       message.success(`导入完成：成功 ${result.success || 0} 条；本批次已原子提交`);
@@ -95,6 +90,40 @@ function AsoDailyImportTab() {
     } finally {
       setCommitting(false);
     }
+  };
+
+  // 选择文件 → 自动预检 → 没问题直接导入，有问题才打断用户
+  const pickFileAndImport = () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.xlsx,.csv';
+    input.onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      setChecking(true);
+      try {
+        const res = await asoApi.previewDailyMetricsImport(buildForm(file));
+        if (res.code !== 0) { message.error(res.message || '预检失败'); return; }
+        const data = res.data || {};
+        const errs = data.errors || [];
+        const ignored = data.ignored_rows || [];
+        const clean = data.can_commit === true && errs.length === 0 && ignored.length === 0;
+        if (clean) {
+          setPreview(null);
+          setPendingFile(null);
+          await runImport(file);
+          return;
+        }
+        setPreview(data);
+        setPendingFile(file);
+        setConfirmVisible(true);
+      } catch (error) {
+        notifyFetchError(error, '导入预检失败');
+      } finally {
+        setChecking(false);
+      }
+    };
+    input.click();
   };
 
   const handleDownloadTemplate = async () => {
@@ -109,12 +138,19 @@ function AsoDailyImportTab() {
     } catch (error) { notifyFetchError(error, '模板下载失败'); }
   };
 
+  const confirmTitle = !canCommit
+    ? '这份文件无法导入'
+    : blockingErrors.length > 0
+      ? `预检发现 ${blockingErrors.length} 处数据问题，是否继续导入？`
+      : `预检发现 ${ignoredRows.length} 行会被忽略，是否继续导入？`;
+
   return (
     <div>
       <Card size="small" style={{ marginBottom: 16 }}>
         <Paragraph type="secondary">
           <LedgerIcon name="info" style={{ marginRight: 4 }} />
-          支持导入标准 ASO 日报模板。系统会自动匹配产品和关键词，不存在时自动创建。同日同产品同关键词重复导入将更新数据并保留快照。
+          支持导入标准 ASO 日报模板。选好文件后系统会自动预检并导入；只有预检发现问题时才会停下来问你。
+          系统会自动匹配产品和关键词，不存在时自动创建；同日同产品同关键词重复导入将更新数据并保留快照。
         </Paragraph>
         <Space wrap>
           <div>
@@ -123,66 +159,94 @@ function AsoDailyImportTab() {
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
           </div>
-          <StatusButton type="primary" icon={<LedgerIcon name="upload" />} onClick={handleImport} successText="预检完成" errorText="预检失败">选择文件并预检</StatusButton>
+          <Button
+            type="primary"
+            icon={<LedgerIcon name="upload" />}
+            loading={checking || committing}
+            onClick={pickFileAndImport}
+          >{checking ? '预检中' : committing ? '导入中' : '选择文件并导入'}</Button>
           <Button icon={<LedgerIcon name="download" />} onClick={handleDownloadTemplate}>下载标准模板</Button>
         </Space>
       </Card>
 
       <Modal
         className="aso-import-preview-modal"
-        title="导入预检 · 尚未写入数据"
-        open={previewVisible}
-        onCancel={() => { if (!committing) { setPreviewVisible(false); setPreview(null); setPendingFile(null); } }}
-        onOk={commitImport}
-        okText="确认并原子提交"
-        cancelText="取消，不写入"
-        okButtonProps={{
-          disabled: !canCommit,
-          loading: committing,
-          title: !canCommit ? commitBlockReason : undefined,
-          'aria-describedby': 'aso-import-commit-status',
-        }}
+        title={confirmTitle}
+        open={confirmVisible}
+        onCancel={closeConfirm}
         width={820}
+        maskClosable={!committing}
+        // 关闭即销毁：rc-dialog 在隐藏时会冻结上一次的内容，不销毁的话
+        // 下次选文件的瞬间会闪出上一份文件的预检结果
+        destroyOnHidden
+        footer={canCommit ? [
+          <Button key="cancel" onClick={closeConfirm} disabled={committing}>取消，我去改表格</Button>,
+          <Button key="go" type="primary" loading={committing} onClick={() => runImport(pendingFile)}>仍然继续导入</Button>,
+        ] : [
+          <Button key="cancel" type="primary" onClick={closeConfirm}>取消，我去改表格</Button>,
+        ]}
       >
         <Paragraph>
-          共 {preview?.total || 0} 行：可提交 <strong>{actionableRows}</strong>（预计新增 <strong>{preview?.create || 0}</strong>、更新 <strong>{preview?.update || 0}</strong>）；
-          安全忽略 <strong>{preview?.ignored_count || 0}</strong>；需修复 <strong>{blockingErrors.length}</strong>。<br />
-          新产品 {preview?.new_products?.length || 0} 个，新关键词 {preview?.new_keywords || 0} 个。
+          共 {preview?.total || 0} 行：将写入 <strong>{actionableRows}</strong>（新增 <strong>{preview?.create || 0}</strong>、更新 <strong>{preview?.update || 0}</strong>）；
+          忽略 <strong>{ignoredRows.length || preview?.ignored_count || 0}</strong>；需修复 <strong>{blockingErrors.length}</strong>。
+          {(preview?.new_products?.length || preview?.new_keywords)
+            ? <> 将新建产品 {preview?.new_products?.length || 0} 个、关键词 {preview?.new_keywords || 0} 个。</>
+            : null}
+          <br />
+          <Text type="secondary">此刻数据库仍是零变化，取消不会写入任何数据。</Text>
         </Paragraph>
-        <Paragraph
-          id="aso-import-commit-status"
-          role={canCommit ? 'status' : 'alert'}
-          style={{ color: canCommit ? 'var(--dim)' : 'var(--downSoftText)' }}
-        >
-          {canCommit
-            ? (ignoredRows.length > 0
-              ? `预检通过。已识别并安全忽略 ${ignoredRows.length} 行结构行：${ignoredRows.slice(0, 8).map(item => `第 ${item.row} 行（${item.reason}）`).join('、')}${ignoredRows.length > 8 ? '……' : ''}`
-              : '预检通过，可以原子提交。')
-            : commitBlockReason}
-        </Paragraph>
+
         {blockingErrors.length > 0 && (
-          <pre role="alert" style={{ whiteSpace: 'pre-wrap', maxHeight: 150, overflow: 'auto', background: 'var(--downWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
-            {blockingErrors.join('\n')}
-          </pre>
-        )}
-        {compactPreview ? (
-          <div className="aso-import-preview-list">
-            {(preview?.sample || []).map((item) => (
-              <div className="aso-import-preview-item" key={item.row}>
-                <span className="aso-import-preview-main"><b>{item.keyword}</b><em>{item.product} · {item.date}</em></span>
-                <Tag color={item.action === '新增' ? 'var(--up)' : 'var(--graphite)'}>{item.action}</Tag>
-              </div>
-            ))}
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--downSoftText)', marginBottom: 4 }}>
+              预检报出的问题（服务端原文，行号对应 Excel 行）：
+            </div>
+            <pre role="alert" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto', background: 'var(--downWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
+              {blockingErrors.slice(0, MAX_LISTED).join('\n')}
+              {blockingErrors.length > MAX_LISTED ? `\n……等 ${blockingErrors.length} 条` : ''}
+            </pre>
           </div>
-        ) : (
-          <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ y: 360 }}
-            columns={[
-              { title: 'Excel 行', dataIndex: 'row', width: 80 },
-              { title: '日期', dataIndex: 'date', width: 110 },
-              { title: '产品', dataIndex: 'product', width: 120 },
-              { title: '关键词', dataIndex: 'keyword' },
-              { title: '动作', dataIndex: 'action', width: 80, render: (value) => <Tag color={value === '新增' ? 'var(--up)' : 'var(--graphite)'}>{value}</Tag> },
-            ]} />
+        )}
+
+        {ignoredRows.length > 0 && (
+          <Paragraph style={{ fontSize: 13, color: 'var(--dim)' }}>
+            以下 {ignoredRows.length} 行会被安全忽略（表头、小计等结构行，不写入）：
+            {ignoredRows.slice(0, MAX_LISTED).map(item => `第 ${item.row} 行（${item.reason}）`).join('、')}
+            {ignoredRows.length > MAX_LISTED ? ` ……等 ${ignoredRows.length} 条` : ''}
+          </Paragraph>
+        )}
+
+        {!canCommit && (
+          <Paragraph role="alert" style={{ fontSize: 13, color: 'var(--downSoftText)' }}>
+            {blockingErrors.length > 0
+              ? '这些是阻断性错误：服务端会拒绝整批文件，所以这里不提供「仍然继续」——继续也一定失败。请按上面的行号修改表格后，重新选择文件导入。'
+              : '本次预检没有可新增或更新的数据行，服务端不会接受这批文件。请检查表格内容后重新选择文件。'}
+          </Paragraph>
+        )}
+
+        {canCommit && (preview?.sample || []).length > 0 && (
+          <>
+            <div style={{ fontSize: 13, color: 'var(--dim)', margin: '8px 0 4px' }}>继续导入将写入以下数据（示例）：</div>
+            {compactPreview ? (
+              <div className="aso-import-preview-list">
+                {(preview?.sample || []).map((item) => (
+                  <div className="aso-import-preview-item" key={item.row}>
+                    <span className="aso-import-preview-main"><b>{item.keyword}</b><em>{item.product} · {item.date}</em></span>
+                    <Tag color={item.action === '新增' ? 'var(--up)' : 'var(--graphite)'}>{item.action}</Tag>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ y: 300 }}
+                columns={[
+                  { title: 'Excel 行', dataIndex: 'row', width: 80 },
+                  { title: '日期', dataIndex: 'date', width: 110 },
+                  { title: '产品', dataIndex: 'product', width: 120 },
+                  { title: '关键词', dataIndex: 'keyword' },
+                  { title: '动作', dataIndex: 'action', width: 80, render: (value) => <Tag color={value === '新增' ? 'var(--up)' : 'var(--graphite)'}>{value}</Tag> },
+                ]} />
+            )}
+          </>
         )}
       </Modal>
 
@@ -194,6 +258,9 @@ function AsoDailyImportTab() {
         <Paragraph type="secondary">
           <strong>必须先在上方选择产品</strong>。量级和金额为空时默认为0。排名支持"未覆盖"。系统根据提供的标准模版自动匹配相关信息。
         </Paragraph>
+        <Paragraph type="secondary">
+          <strong>日期列必须能被识别</strong>：表头需含「日期」。识别不出来会直接报错并列出行号，不会再默默按导入当天写入。
+        </Paragraph>
       </Card>
 
       {importResult && (
@@ -201,7 +268,7 @@ function AsoDailyImportTab() {
           title={`导入回执 · 共 ${importResult.total || 0} 行（成功 ${importResult.success || 0} / 跳过 ${importResult.skip || 0}）`}
           open={!!importResult}
           onCancel={() => setImportResult(null)}
-          footer={null}
+          footer={<Button type="primary" onClick={() => setImportResult(null)}>知道了</Button>}
           width={900}
         >
           {importResult.errors?.length > 0 && (

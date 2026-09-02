@@ -472,7 +472,13 @@ router.use('/files', fileRoutes);
 	router.post('/aso/daily-metrics', ...auth, requirePermission('aso.write'), asoController.upsertDailyMetric);
 	router.put('/aso/daily-metrics/:id', ...auth, requirePermission('aso.write'), asoController.updateDailyMetric);
 	router.delete('/aso/daily-metrics/:id', ...auth, requirePermission('aso.write'), asoController.deleteDailyMetric);
+	// 批量删除走 POST（body 带 ids 数组；DELETE 带 body 在部分代理/网关上会被丢掉）
+	router.post('/aso/daily-metrics/batch-delete', ...auth, requirePermission('aso.write'), asoController.batchDeleteDailyMetrics);
 	router.get('/aso/daily-metrics/:id/snapshots', ...auth, requirePermission('aso.read'), asoController.getMetricSnapshots);
+	// 关键词优化分析 / 覆盖分析（只读，aso.read 即可）
+	router.get('/aso/analysis/keywords', ...auth, requirePermission('aso.read'), asoController.getKeywordAnalysis);
+	router.get('/aso/analysis/keyword-history', ...auth, requirePermission('aso.read'), asoController.getKeywordRankHistory);
+	router.get('/aso/analysis/coverage', ...auth, requirePermission('aso.read'), asoController.getCoverageAnalysis);
 	router.post('/aso/import/daily-metrics', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.importDailyMetrics);
 	router.post('/aso/import/daily-metrics/preview', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.previewDailyMetricsImport);
 	router.get('/aso/export/daily-metrics', ...auth, requirePermission('aso.read'), asoController.exportDailyMetrics);

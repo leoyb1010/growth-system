@@ -36,6 +36,25 @@ const fmtMoney = (value) => {
   return n.toFixed(0);
 };
 
+// 后端可能还没吐这几个新字段（率是 0~1 小数或 null）。
+// 有值才算，拿不到一律给 null —— MetricBand 会画「—」，别把「没算出来」写成 0%。
+const hasNum = (v) => v != null && Number.isFinite(Number(v));
+const toPct = (v) => (hasNum(v) ? Number(v) * 100 : null);
+const fmtPct = (v) => (hasNum(v) ? `${(Number(v) * 100).toFixed(1)}%` : '—');
+// 月度总量级能到六七位数，紧凑格里放原数会被裁掉尾巴，沿用本页 fmtMoney 的「万」进位
+const fmtCount = (v) => {
+  if (!hasNum(v)) return '—';
+  const n = Number(v);
+  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)}万`;
+  return n.toLocaleString('zh-CN', { maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 1 });
+};
+
+// 走势序列：整列缺数就返回空数组。画一条平线等于编造「持平」，宁可留白。
+const seriesOf = (rows, key) => {
+  const pts = (rows || []).map((r) => Number(r?.[key])).filter((n) => Number.isFinite(n));
+  return pts.length >= 2 ? pts : [];
+};
+
 function AsoKpiCard({ label, value, suffix, delta, inverse, color, icon, sparkline, hint }) {
   return (
     <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%' }}>
@@ -168,6 +187,24 @@ function AsoDashboardTab() {
   const rangeTrend = useMemo(() => trendData?.trend || [], [trendData]);
   const keywordChanges = trendData?.keyword_changes || {};
   const noDataToday = !current.has_data;
+  // 月度维度：老后端 / 无数据时整块不渲染，不能因为少个字段就白屏
+  const monthly = data?.monthly || null;
+
+  const monthlyCells = useMemo(() => {
+    if (!monthly) return [];
+    const n = (k, label, full, unit) => ({ k, label, full, text: fmtCount(monthly[k]), unit: hasNum(monthly[k]) ? unit : '' });
+    const p = (k, label, full) => ({ k, label, full, text: fmtPct(monthly[k]), unit: '' });
+    return [
+      n('new_keywords', '新增词数', '本月新增词数', '词'),
+      n('new_kw_t3_count', '新增词到榜 T3', '新增词到榜 T3 词数', '词'),
+      p('new_kw_t3_rate', '新增词 T3 到榜率', '月度新增词 T3 到榜率'),
+      n('new_kw_t1_count', '新增词到榜 T1', '新增词到榜 T1 词数', '词'),
+      p('new_kw_t1_rate', '新增词 T1 到榜率', '月度新增词 T1 到榜率'),
+      n('opt_days', '优化天数', '本月优化天数', '天'),
+      n('total_volume', '总量级', '月度总量级数', ''),
+      n('avg_volume', '平均量级', '本月平均量级数', ''),
+    ];
+  }, [monthly]);
 
   // 今天还没导日报是常态（日报一般次日上传）。首次打开若今天为空，自动跳到最近有数据的一天，
   // 并说明"已切到 X 日"，而不是让用户每天先看一整页空态。只自动跳一次，用户手选日期后不再干预。
@@ -246,7 +283,8 @@ function AsoDashboardTab() {
         </Empty>
       ) : (
         <>
-          {/* 四指标格（方案 §4.8）：优化关键词 / 到榜 T3 / 总量级 / 消耗。
+          {/* 指标格（方案 §4.8）：优化关键词 / 到榜 T3 与 T3 率 / 到榜 T1 与 T1 率 / 总量级 / 消耗。
+              dense 网格按 auto-fit 自适应换行，格数变多也不横向溢出。
               排名类（总榜/分类榜）是"越小越好"，不放进带完成率语义的指标带，单独在下方给出。 */}
           <MetricBand dense items={[
             { key: 'kw', label: '优化关键词', value: current.optimized_keywords || 0, unit: '词',
@@ -254,7 +292,18 @@ function AsoDashboardTab() {
               series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
             { key: 't3', label: '到榜 T3', value: current.t3_keywords || 0, unit: '词',
               delta: delta.t3_keywords ?? null, deltaUnit: '词', tone: 'up',
-              series: rangeTrend.map((x) => x.t3_keywords), hint: `T1 ${current.t1_keywords || 0} 词` },
+              series: rangeTrend.map((x) => x.t3_keywords), hint: '较前一日' },
+            { key: 't3r', label: '到榜 T3 率', value: toPct(current.t3_rate), unit: hasNum(current.t3_rate) ? '%' : '',
+              delta: toPct(delta.t3_rate), deltaUnit: '%', tone: 'up',
+              series: seriesOf(rangeTrend, 't3_rate').map((v) => v * 100),
+              hint: hasNum(delta.t3_rate) ? '较前一日' : '' },
+            { key: 't1', label: '到榜 T1', value: hasNum(current.t1_keywords) ? current.t1_keywords : null, unit: '词',
+              delta: delta.t1_keywords ?? null, deltaUnit: '词', tone: 'up',
+              series: seriesOf(rangeTrend, 't1_keywords'), hint: '较前一日' },
+            { key: 't1r', label: '到榜 T1 率', value: toPct(current.t1_rate), unit: hasNum(current.t1_rate) ? '%' : '',
+              delta: toPct(delta.t1_rate), deltaUnit: '%', tone: 'up',
+              series: seriesOf(rangeTrend, 't1_rate').map((v) => v * 100),
+              hint: hasNum(delta.t1_rate) ? '较前一日' : '' },
             { key: 'vol', label: '总量级', value: current.total_volume ?? null, unit: '',
               delta: delta.total_volume ?? null, tone: 'upSoft',
               series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
@@ -267,6 +316,27 @@ function AsoDashboardTab() {
             {current.overall_rank == null && current.category_rank == null && <span style={{ color: 'var(--faint)' }}>本日未记录总榜 / 分类榜排名</span>}
             <em>排名越小越好，不参与上方完成率着色</em>
           </div>
+
+          {/* 月度维度：八个数走紧凑横带（与 /today、/users 同款 stat-strip），
+              不摊成八张大卡 —— 同尺寸卡片堆叠会把「这是一组汇总数」读成八件事。
+              后端缺 monthly 时整块不渲染。 */}
+          {monthly ? (
+            <>
+              <div className="section-title">
+                月度维度
+                {monthly.month ? <span className="section-title-sub">{monthly.month}</span> : null}
+              </div>
+              <div className="stat-strip l1">
+                {monthlyCells.map((c) => (
+                  <div className="stat-cell" key={c.k}>
+                    <span className="stat-label" title={c.full}>{c.label}</span>
+                    <span className="stat-n">{c.text}</span>
+                    {c.unit ? <span className="stat-unit">{c.unit}</span> : null}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
 
           <div className="dash-split" style={{ marginTop: 14 }}>
             <RankBuckets data={data?.rank_buckets} />

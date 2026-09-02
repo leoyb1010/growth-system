@@ -9,11 +9,52 @@ function norm(v) {
   return String(v || '').trim().toLowerCase();
 }
 
+// 表头归一：去掉零宽字符/BOM、反引号、星号、括号注释、冒号、空白。
+//
+// 为什么要做这件事（2026-09-02 ASO 需求同批修复）：用户的真实日报模板里，
+// 日期列表头写的是「日期`」（尾部多一个反引号，多半是从别处粘贴带出来的）。
+// getCell 原本是**精确匹配**，匹配不上就返回空，日期于是走了兜底 → 被替换成
+// 「导入操作当天」。9 月 1 日的数据在 9 月 2 日导入，全被记成 9 月 2 日。
+// 已复现：表头「日期」正常，「日期`」「统计日期」「日期(必填)」全部落成当天。
+function normalizeHeaderKey(key) {
+  return String(key || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')       // 零宽字符与 BOM
+    .replace(/[`'"*]/g, '')                       // 粘贴常带出来的引号/星号
+    .replace(/[（(【\[].*?[）)】\]]/g, '')          // 「日期(必填)」这类括号注释
+    .replace(/[:：\s]/g, '')                       // 冒号与所有空白
+    .toLowerCase();
+}
+
 function getCell(raw, keys) {
+  // 先精确匹配（最快也最不容易误伤），再归一化匹配
   for (const key of keys) {
     if (raw[key] !== undefined && raw[key] !== null && String(raw[key]).trim() !== '') return raw[key];
   }
+  const wanted = new Set(keys.map(normalizeHeaderKey).filter(Boolean));
+  for (const actualKey of Object.keys(raw)) {
+    if (!wanted.has(normalizeHeaderKey(actualKey))) continue;
+    const v = raw[actualKey];
+    if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+  }
   return '';
+}
+
+// 日期列的所有可能写法。归一化之后「日期`」「日期(必填)」「统计日期」都会落到这里。
+const DATE_KEYS = ['stat_date', '日期', '统计日期', '数据日期', 'date'];
+
+/**
+ * 解析行内日期。**取不到就返回空串让调用方报错，绝不兜底成今天**。
+ *
+ * 原实现是 parseBusinessDate(值, todayString())：值为空时静默返回当天。
+ * 对「日报导入」这个场景这个兜底是错的——日报的日期就是数据的身份，
+ * 猜错了会把昨天的数据写进今天，而且没有任何提示。宁可让这一行导入失败。
+ * opts.stat_date（调用方显式指定的日期）仍可作为兜底，那是人明确给的。
+ */
+function resolveRowDate(raw, opts) {
+  const cell = getCell(raw, DATE_KEYS);
+  const explicit = cell === '' ? (opts && opts.stat_date) : cell;
+  if (explicit === undefined || explicit === null || String(explicit).trim() === '') return '';
+  return parseBusinessDate(explicit, '');
 }
 
 const DAILY_METRIC_VALUE_KEYS = [
@@ -158,10 +199,18 @@ async function previewDailyMetrics(filePath, opts = {}) {
     const productCode = String(getCell(raw, ['product_code', '产品编码', 'code']) || '').trim();
     const product = byProductName.get(norm(normalizeAsoProductName(productName))) || byProductCode.get(norm(productCode)) || defaultProduct;
     const keywordText = String(getCell(raw, ['keyword', '关键词']) || '').trim();
-    const statDate = formatDate(getCell(raw, ['stat_date', '日期']) || opts.stat_date);
+    const statDate = resolveRowDate(raw, opts);
     if (!product && !productName) { errors.push(`第 ${rowNumber} 行：无法识别产品`); continue; }
     if (!keywordText) { errors.push(`第 ${rowNumber} 行：缺少关键词`); continue; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) { errors.push(`第 ${rowNumber} 行：日期无效`); continue; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
+      // 分清两种失败：表头没认出来（整列都取不到）与这一行的日期本身写错了。
+      // 前者是模板问题、一改全好；后者只是个别行。提示必须让人看得出是哪一种。
+      const rawCell = getCell(raw, DATE_KEYS);
+      errors.push(rawCell === ''
+        ? `第 ${rowNumber} 行：没找到日期列（表头需含「日期」；当前表头：${Object.keys(raw).slice(0, 8).join('、') || '空'}）`
+        : `第 ${rowNumber} 行：日期无法识别（${String(rawCell).slice(0, 20)}）`);
+      continue;
+    }
 
     const plannedProduct = product || { id: null, name: normalizeAsoProductName(productName), code: productCode || stableAsoCode(productName) };
     if (!product) newProducts.add(plannedProduct.name);
@@ -243,11 +292,14 @@ async function importDailyMetrics(filePath, opts = {}) {
       const keywordType = getCell(raw, ['keyword_type', '关键词类型', '分类']);
       const keyword = await ensureKeyword(product.id, keywordStr, keywordType, transaction);
 
-      const statDate = formatDate(getCell(raw, ['stat_date', '日期']) || opts.stat_date);
+      const statDate = resolveRowDate(raw, opts);
       // 校验日期合法：parseBusinessDate 对「总计/汇总」等非日期行会返回 'Invalid date'，
       // 不拦截会写入 stat_date='Invalid date' 脏行并占用唯一索引槽(历史上已产生 5 行脏数据)。
       if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
-        errors.push(`行 ${success + skip + 1}: 日期无效(${getCell(raw, ['stat_date', '日期']) || opts.stat_date || '(空)'})，已跳过`);
+        const rawCell = getCell(raw, DATE_KEYS) || (opts && opts.stat_date) || '';
+        errors.push(rawCell === ''
+          ? `行 ${success + skip + 1}: 没找到日期列（表头需含「日期」），已跳过`
+          : `行 ${success + skip + 1}: 日期无法识别(${String(rawCell).slice(0, 20)})，已跳过`);
         skip++; continue;
       }
       // 移除日期晚于今天的限制（系统调整 3.0）
@@ -452,7 +504,7 @@ async function importBaselineMetrics(filePath, opts = {}) {
         continue;
       }
 
-      const statDate = formatDate(getCell(raw, ['stat_date', '日期']));
+      const statDate = resolveRowDate(raw, {});
       // 移除日期晚于今天的限制（系统调整 3.0）
       // if (statDate > todayString()) { errors.push(`${keywordStr}: 日期不能晚于今天`); skip++; continue; }
       const payload = {
@@ -476,4 +528,8 @@ async function importBaselineMetrics(filePath, opts = {}) {
   return { success, total: rows.length, errors };
 }
 
-module.exports = { previewDailyMetrics, importDailyMetrics, importKeywords, importBaselineMetrics };
+module.exports = {
+  previewDailyMetrics, importDailyMetrics, importKeywords, importBaselineMetrics,
+  // 供单测直接验「表头识别 / 日期解析」这两件最容易静默出错的事
+  __private: { normalizeHeaderKey, getCell, resolveRowDate, DATE_KEYS },
+};

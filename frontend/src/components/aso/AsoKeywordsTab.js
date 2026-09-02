@@ -3,16 +3,15 @@ import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, Inpu
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
-import { can } from '../../permissions/ability';
+import { canUser } from '../../permissions/ability';
+import useSubmitGuard from '../../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
 
 function AsoKeywordsTab() {
   const { user } = useAuth();
-  const role = user?.role || 'dept_staff';
-  const asoRole = user?.aso_role;
-  const canWrite = can(role, 'aso.write', null, asoRole);
+  const canWrite = canUser(user, 'aso.write');
 
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState([]);
@@ -21,8 +20,8 @@ function AsoKeywordsTab() {
   const [keywords, setKeywords] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
-  const [snapshotVisible, setSnapshotVisible] = useState(false);
-  const [snapshots, setSnapshots] = useState([]);
+  // 多选只在当前页内有效：每次取数都清空，避免翻页后拿着一批看不见的 id 去删
+  const [selectedKeys, setSelectedKeys] = useState([]);
   const [form] = Form.useForm();
   const [filters, setFilters] = useState({});
   const [loadError, setLoadError] = useState('');
@@ -46,6 +45,7 @@ function AsoKeywordsTab() {
     const my = ++fetchSeq.current;
     setLoading(true);
     setLoadError('');
+    setSelectedKeys([]);
     asoApi.getDailyMetrics({ ...filters, page: pagination.page, pageSize: pagination.pageSize })
       .then(res => { if (my !== fetchSeq.current) return; if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
       .catch((error) => { if (my !== fetchSeq.current) return; setLoadError(notifyFetchError(error, '加载关键词日报失败')); })
@@ -75,16 +75,29 @@ function AsoKeywordsTab() {
     { title: '排名变化', dataIndex: 'rank_delta', width: 90, render: v => rankDelta(v) },
     { title: '量级', dataIndex: 'today_volume', width: 80 },
     { title: '消耗金额', dataIndex: 'cost_amount', width: 90, render: v => `¥${Number(v || 0).toFixed(0)}` },
-    ...(canWrite ? [{ title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => (
+    // 「历史」入口已下线（2026-09-02）：快照弹窗只列版本号/修改人/时间，看不出改了什么，
+    // 这一页的定位是日报明细记录，留 编辑 / 删除 / 批量删除 就够。
+    ...(canWrite ? [{ title: '操作', key: 'actions', width: 120, fixed: 'right', render: (_, r) => (
       <Space size="small">
         <Button className="icon-action" size="small" aria-label="编辑关键词日报" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
-        <Button className="icon-action" size="small" aria-label="查看关键词日报历史" title="历史" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
           <Button className="icon-action" size="small" danger aria-label="删除关键词日报" title="删除" icon={<LedgerIcon name="trash" />} />
         </Popconfirm>
       </Space>
     ) }] : []),
   ];
+
+  // 选中行只可能来自当前页（换页/刷新会清空），所以描述文案能直接从 data 里取到日期
+  const selectedRows = data.filter((r) => selectedKeys.includes(r.id));
+  const selectedDates = [...new Set(selectedRows.map((r) => r.stat_date).filter(Boolean))].sort();
+  const selectedDateText = selectedDates.length === 0 ? ''
+    : selectedDates.length === 1 ? selectedDates[0]
+      : `${selectedDates[0]} ~ ${selectedDates[selectedDates.length - 1]}（${selectedDates.length} 天）`;
+
+  const rowSelection = canWrite ? {
+    selectedRowKeys: selectedKeys,
+    onChange: (keys) => setSelectedKeys(keys),
+  } : undefined;
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -109,10 +122,21 @@ function AsoKeywordsTab() {
     catch (error) { notifyFetchError(error, '删除失败'); }
   };
 
-  const viewSnapshots = async (id) => {
-    try { const res = await asoApi.getSnapshots(id); if (res.code === 0) setSnapshots(res.data || []); setSnapshotVisible(true); }
-    catch (error) { notifyFetchError(error, '获取快照失败'); }
-  };
+  // 批量删除走提交锁：服务端不去重，双击就是两次删除请求
+  const { submit: submitBatchDelete, isSubmitting: batchDeleting } = useSubmitGuard(async () => {
+    const ids = selectedKeys;
+    if (!ids.length) return;
+    try {
+      const res = await asoApi.batchDeleteDailyMetrics(ids);
+      if (res.code === 0) {
+        message.success(`已删除 ${res.data?.deleted ?? ids.length} 条`);
+        setSelectedKeys([]);
+        fetchData();
+      } else {
+        message.error(res.message || '批量删除失败');
+      }
+    } catch (error) { notifyFetchError(error, '批量删除失败'); }
+  });
 
   const handleExport = async () => {
     try { const res = await asoApi.exportDailyMetrics(filters); const url = window.URL.createObjectURL(new Blob([res])); const a = document.createElement('a'); a.href = url; a.download = `aso_metrics_${dayjs().format('YYYYMMDD')}.csv`; a.click(); }
@@ -131,10 +155,21 @@ function AsoKeywordsTab() {
           <Col><Space>
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>新增</Button>
             <Button icon={<LedgerIcon name="download" />} onClick={handleExport}>导出CSV</Button>
+            {selectedKeys.length > 0 && (
+              <Popconfirm
+                title={`删除选中 ${selectedKeys.length} 条？`}
+                description={selectedDateText ? `${selectedDateText} 的日报明细，删除后不可恢复` : '删除后不可恢复'}
+                okText="删除"
+                okButtonProps={{ danger: true, loading: batchDeleting }}
+                onConfirm={submitBatchDelete}
+              >
+                <Button danger icon={<LedgerIcon name="trash" />} loading={batchDeleting}>删除选中 {selectedKeys.length} 条</Button>
+              </Popconfirm>
+            )}
           </Space></Col>
         )}
       </Row>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1500 }}
+      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1500 }} rowSelection={rowSelection}
         locale={{ emptyText: loadError ? <Empty description={`${loadError}。请检查网络后重试。`} /> : <Empty description="当前筛选范围内没有关键词日报。可调整日期或点击「新增」录入。" /> }}
         pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small" />
 
@@ -166,15 +201,6 @@ function AsoKeywordsTab() {
             </Row>
           </details>
         </Form>
-      </Modal>
-
-      <Modal title="版本快照" open={snapshotVisible} onCancel={() => setSnapshotVisible(false)} footer={null} width={700}>
-        <Table dataSource={snapshots} rowKey="id" columns={[
-          { title: '版本', dataIndex: 'version', width: 70 },
-          { title: '修改人', dataIndex: 'changed_by_name', width: 100 },
-          { title: '原因', dataIndex: 'change_reason', width: 120 },
-          { title: '时间', dataIndex: 'created_at', width: 160 },
-        ]} size="small" pagination={false} />
       </Modal>
     </div>
   );

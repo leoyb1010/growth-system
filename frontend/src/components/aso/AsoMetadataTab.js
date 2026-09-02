@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, Select, DatePicker, Modal, Form, InputNumber, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
@@ -21,6 +21,8 @@ function AsoMetadataTab() {
   const [editingRecord, setEditingRecord] = useState(null);
   const [form] = Form.useForm();
   const [selProduct, setSelProduct] = useState(undefined);
+  // 指定日期查覆盖：不选＝保持原来的"全部日期"行为
+  const [selDate, setSelDate] = useState(null);
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
@@ -33,7 +35,7 @@ function AsoMetadataTab() {
   // 2026-08-29 审计 FE-N1：快速切产品时旧响应可能后到，只认最后一次请求
   const fetchSeq = useRef(0);
 
-  useEffect(() => { fetchData(); }, [selProduct]);
+  useEffect(() => { fetchData(); }, [selProduct, selDate]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
 
@@ -43,17 +45,28 @@ function AsoMetadataTab() {
     setLoadError('');
     const params = {};
     if (selProduct) params.product_ids = String(selProduct);
+    // 日期参数名与后端约定为 stat_date；后端若尚未支持会原样忽略，前端不因此报错
+    if (selDate) params.stat_date = selDate.format('YYYY-MM-DD');
     asoApi.getBaselineMetrics(params).then(res => { if (my !== fetchSeq.current) return; if (res.code === 0) setData(res.data || []); })
       .catch((error) => { if (my !== fetchSeq.current) return; setLoadError(notifyFetchError(error, '加载关键词覆盖失败')); })
       .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
+
+  // 优雅降级：后端若还没接 stat_date，会把全部日期都返回来。
+  // 这里按所选日期再筛一遍，保证"选了日期"这件事在界面上一定生效。
+  const viewData = useMemo(() => {
+    if (!selDate) return data;
+    const target = selDate.format('YYYY-MM-DD');
+    return (data || []).filter(r => String(r?.stat_date || '').slice(0, 10) === target);
+  }, [data, selDate]);
 
   const handleEdit = (record) => {
     setEditingRecord(record);
     form.setFieldsValue({ ...record, stat_date: record.stat_date ? dayjs(record.stat_date) : null });
     setModalVisible(true);
   };
-  const handleAdd = () => { setEditingRecord(null); form.resetFields(); form.setFieldsValue({ stat_date: dayjs() }); setModalVisible(true); };
+  // 新增时沿用筛选区已选的产品与日期，省掉一次重复选择
+  const handleAdd = () => { setEditingRecord(null); form.resetFields(); form.setFieldsValue({ stat_date: selDate || dayjs(), product_id: selProduct }); setModalVisible(true); };
 
   const handleSave = async () => {
     try {
@@ -107,6 +120,7 @@ function AsoMetadataTab() {
     <div>
       <Row gutter={8} style={{ marginBottom: 16 }}>
         <Col><Select placeholder="产品(全部)" allowClear value={selProduct} onChange={setSelProduct} style={{ width: 180 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
+        <Col><DatePicker placeholder="日期(全部)" allowClear value={selDate} onChange={setSelDate} style={{ width: 160 }} /></Col>
         {canWrite && (
           <Col><Space>
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>更新信息</Button>
@@ -114,8 +128,12 @@ function AsoMetadataTab() {
           </Space></Col>
         )}
       </Row>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 1000 }}
-        locale={{ emptyText: loadError ? <Empty description={`${loadError}。请重试。`} /> : <Empty description="当前没有关键词覆盖数据。请选择产品后点击「更新信息」或批量导入。" /> }} />
+      <Table columns={columns} dataSource={viewData} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 1000 }}
+        locale={{ emptyText: loadError
+          ? <Empty description={`${loadError}。请重试。`} />
+          : selDate
+            ? <Empty description={`${selDate.format('YYYY-MM-DD')} 没有关键词覆盖数据。可清空日期看全部，或点击「更新信息」补录。`} />
+            : <Empty description="当前没有关键词覆盖数据。请选择产品后点击「更新信息」或批量导入。" /> }} />
 
       <Modal title={editingRecord ? '编辑基准指标' : '新增基准指标'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={650}>
         <Form form={form} layout="vertical">
