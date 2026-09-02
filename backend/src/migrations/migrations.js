@@ -333,4 +333,27 @@ module.exports = [
       }
     },
   },
+  // ----------------------------------------------------------------
+  // 010_refresh_tokens_revoked_at（2026-09-02 第七轮审计复审 S-A）
+  // v1.90.0 加了 refresh token 重放检测：一枚已撤销但未过期的 token 再次出现即判为
+  // 重放，撤销该用户全部令牌。但「怎么区分重放与多标签并发轮转」当时只能靠进程内
+  // 的 30 秒记忆 —— 而 pm2 delete+start 每次发版都会把它清零，于是：
+  //   客户端 refresh 成功、响应在重启中丢失 → 用同一枚 token 重试 → 内存已空
+  //   → 判成重放 → 这个人的 web 与 iOS 会话被一起踢掉。
+  // 发版当天必然存在这个窗口，等于把安全加固变成了一次可预期的自伤。
+  // 加一列 revoked_at 把「什么时候撤销的」落库，宽限判定改成查库，重启后依然成立。
+  // 纯新增可空列；存量行为 NULL，判定时按「无时间戳 → 不是刚轮转 → 保守放行不烧族」处理。
+  // ----------------------------------------------------------------
+  {
+    id: '010_refresh_tokens_revoked_at',
+    description: 'refresh_tokens 新增 revoked_at：让重放宽限窗口跨进程重启依然有效',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'refresh_tokens'))) return;
+      const dialect = h.getDialect(sequelize);
+      await h.addColumnIfMissing(
+        sequelize, 'refresh_tokens', 'revoked_at',
+        dialect === 'sqlite' ? 'DATETIME' : 'TIMESTAMP',
+      );
+    },
+  },
 ];

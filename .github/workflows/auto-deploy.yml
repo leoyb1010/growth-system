@@ -257,9 +257,20 @@ jobs:
       # v1.89.2 的登录后全站崩溃）——门禁里只有 5 个前端用例和一次构建，挡不住任何一个。
       # 放在前端构建之前：后端挂了就不该继续往下走。
       - name: Backend unit tests
+        # 步级超时（复审 C-3）：node:test 默认没有单测超时，任何一个测试挂住（DB 锁等待、
+        # 未关闭的 handle、永不 settle 的 promise）都会一路撑到 job 的 timeout-minutes: 20 ——
+        # 那正是本次要修的 S-6 路径。给门禁自己加上界，别让新门禁成为新的超时入口。
+        timeout-minutes: 6
         run: |
           cd "$APP_DIR/backend"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          # 显式钉死测试用的数据库（复审 C-5）：backend/.env 里是 DB_DIALECT=sqlite，
+          # 而 config/database.js 的 sqlite 分支兜底路径就是**生产库**，且以读写模式打开。
+          # 现在这一步恰好不 source .env 所以是安全的 —— 但那是隐式不变量：
+          # 哪天有人为了「统一一下」给这步也加上 `. backend/.env`，27 个没自带 DB_STORAGE 的
+          # 测试文件就会在部署过程中、生产进程在线时打开生产库。把约束写死，不靠运气。
+          export DB_DIALECT=sqlite
+          export DB_STORAGE=:memory:
           NODE_ENV=test node --test
 
       - name: Install frontend dependencies & build
@@ -312,6 +323,7 @@ jobs:
       #      刻意不重启 pm2：旧进程此刻是健康的，重启只会平白引入一次风险。
       # ------------------------------------------------------------------
       - name: Rollback disk state on pre-restart failure
+        id: prerestart_rollback
         if: failure()
         run: |
           cd "$APP_DIR"
@@ -584,7 +596,23 @@ jobs:
       #    盲目 reset 比停在原地更危险，交给人来判断。
       # ------------------------------------------------------------------
       - name: Alert on cancelled/timeout
-        if: cancelled()
+        # 条件用 always() 而不是 cancelled()（复审 C-4）：
+        # 这一步是 S-6（job 超时既不回滚也不告警）的唯一兜底，而 cancelled() 在
+        # **job 级 timeout-minutes 到点**时是否为真，官方措辞是「workflow was cancelled」，
+        # 并不明确。把 S-6 的兜底押在一条存疑语义上不划算——always() 一定会跑，
+        # 代价只是多一次条件判断。
+        # 用 job.status != 'success' 收窄，避免正常成功的部署也发一条告警；
+        # 失败路径已由第 8/12 步覆盖，这里再判一次 health/restart 的 outcome 去重：
+        # 只有「两步都没有明确失败、但 job 又没成功」才是取消/超时这一类。
+        # 三个排除项对应三条已有告警路径，避免同一次失败发两条：
+        #   · prerestart_rollback 跑过 = 重启前失败，它自己会外发；
+        #   · restart/health 明确 failure = 第 12 步会外发。
+        # 剩下的「job 没成功、但这三条都没管」正是取消/超时这一类。
+        if: >-
+          always() && job.status != 'success'
+          && steps.prerestart_rollback.outcome == 'skipped'
+          && steps.health.outcome != 'failure'
+          && steps.restart.outcome != 'failure'
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy

@@ -41,7 +41,15 @@ test('M-13 已撤销未过期的 token 被重放时撤销整个令牌族', async
   const aliveAfterRace = await RefreshToken.count({ where: { user_id: user.id, revoked: false } });
   assert.equal(aliveAfterRace, 2, '并发刷新不得连累其他有效令牌');
 
-  // ② 真重放：清掉本进程的「刚刚轮转过」记忆后再出示，等价于窗口外的旧 token 被别人使用
+  // ② 真重放：光清内存记忆**不够**了 —— 复审 S-A 之后，落库的 revoked_at 会接住
+  //    「刚轮转完就重试」这种情形（那是发版重启的正常现象，不是攻击）。
+  //    要构造真正的旧票重放，必须把撤销时刻推到宽限窗口之外。
+  //    这不是放宽判据：窗口外照样烧整个令牌族，下面的断言没改。
+  const hashedToken = require('node:crypto').createHash('sha256').update(token).digest('hex');
+  await RefreshToken.update(
+    { revoked_at: new Date(Date.now() - refreshTokenService.__private.ROTATION_GRACE_MS - 60 * 1000) },
+    { where: { token: hashedToken } },
+  );
   refreshTokenService.__private.recentlyRotated.clear();
   const replay = await refreshTokenService.verifyAndRotateRefreshToken(token);
   assert.equal(replay, null);
@@ -81,4 +89,78 @@ test('M-13 每日清理必须保留「已撤销但未过期」的行，检测窗
 
   assert.match(block, /expires_at/);
   assert.doesNotMatch(block, /revoked:\s*true/, 'cron 不得再按 revoked 直接删除，否则重放检测证据当天就没了');
+});
+
+/**
+ * S-A（2026-09-02 复审）：宽限窗口必须跨进程重启依然成立。
+ *
+ * 复审实测指出的场景：生产发版是 pm2 delete + start，进程内的 recentlyRotated
+ * 会被清零。客户端 refresh 成功但响应在重启中丢失、拿同一枚 token 重试时，
+ * 旧实现查不到「刚轮转过」，判成重放并撤销该用户全部设备的会话 ——
+ * 也就是说这次安全加固会在它自己上线那一刻先伤一批人。
+ *
+ * 这里用「清空内存记忆」模拟重启，断言落库的 revoked_at 接住了它。
+ */
+test('S-A 进程重启清空内存记忆后，宽限窗口内的并发轮转仍不得被判为重放', async () => {
+  await sequelize.sync();
+  const user = await User.create({
+    username: 'restart_probe', name: '重启宽限测试', role: 'dept_staff',
+    password_hash: 'x'.repeat(20), status: 'active',
+  });
+
+  const token = await refreshTokenService.generateRefreshToken(user);
+  await refreshTokenService.generateRefreshToken(user); // 另一台设备
+
+  const rotated = await refreshTokenService.verifyAndRotateRefreshToken(token);
+  assert.ok(rotated && rotated.refreshToken, '首次轮转应当成功');
+
+  // 撤销时刻必须落库，否则重启后无从判断
+  const hashed = require('node:crypto').createHash('sha256').update(token).digest('hex');
+  const row = await RefreshToken.findOne({ where: { token: hashed } });
+  assert.ok(row, '轮转掉的行应当仍在（供重放检测）');
+  assert.ok(row.revoked, '应已标记撤销');
+  assert.ok(row.revoked_at, 'revoked_at 必须落库，这是跨重启宽限的唯一依据');
+
+  // 模拟重启：进程内记忆清零
+  refreshTokenService.__private.recentlyRotated.clear();
+  assert.equal(
+    refreshTokenService.__private.isConcurrentRotation(hashed), false,
+    '内存已清空，进程内判定必然失效——这正是 S-A 的触发条件',
+  );
+  // 落库的 revoked_at 必须接住
+  assert.equal(
+    refreshTokenService.__private.isRecentlyRevoked(row), true,
+    'revoked_at 在宽限窗口内，应判为并发轮转而非重放',
+  );
+
+  const retry = await refreshTokenService.verifyAndRotateRefreshToken(token);
+  assert.equal(retry, null, '重试仍应失败（这枚票确实已作废）');
+
+  // 关键断言：另一台设备的会话不能被误杀
+  const alive = await RefreshToken.count({ where: { user_id: user.id, revoked: false } });
+  assert.ok(alive >= 1, `重启后的并发重试不得撤销令牌族，当前存活 ${alive} 枚`);
+});
+
+test('S-A 宽限窗口之外的已撤销 token 仍按重放处理（别把安全性一起改没了）', async () => {
+  await sequelize.sync();
+  const user = await User.create({
+    username: 'replay_still_works', name: '窗口外重放', role: 'dept_staff',
+    password_hash: 'x'.repeat(20), status: 'active',
+  });
+
+  const token = await refreshTokenService.generateRefreshToken(user);
+  await refreshTokenService.generateRefreshToken(user);
+  await refreshTokenService.verifyAndRotateRefreshToken(token);
+
+  const hashed = require('node:crypto').createHash('sha256').update(token).digest('hex');
+  // 把撤销时刻推到宽限窗口之外，并清掉内存记忆 = 真正的「旧票再来」
+  const past = new Date(Date.now() - refreshTokenService.__private.ROTATION_GRACE_MS - 60 * 1000);
+  await RefreshToken.update({ revoked_at: past }, { where: { token: hashed } });
+  refreshTokenService.__private.recentlyRotated.clear();
+
+  const replay = await refreshTokenService.verifyAndRotateRefreshToken(token);
+  assert.equal(replay, null);
+
+  const alive = await RefreshToken.count({ where: { user_id: user.id, revoked: false } });
+  assert.equal(alive, 0, '窗口外重放必须撤销整个令牌族');
 });

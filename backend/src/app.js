@@ -124,16 +124,21 @@ const agentPublicLimiter = rateLimit({
 
 // 限流 - /health（2026-09-02 审计，低危）：
 // 这个端点公网可达、无需鉴权、且每次都真查一次库，此前不在任何限流里，等于一个免费的探测/压库入口。
-// 阈值必须远高于真实调用方，否则会把部署流水线卡成"误判回滚"：
-//   · auto-deploy.yml 的健康循环：一次部署内几十次；
-//   · backend/scripts/health-check.sh 哨兵：每 5 分钟 1 次；
-//   · 加上人工排查和多副本探针，量级仍在个位数/分钟。
-// 取 60 次/分/IP —— 比它们高两个数量级，同时挡住脚本化的高频轰击。
+//
+// 阈值的取法要看清两边的代价不对称：挡住刷探针是**低危**收益，而把部署流水线卡成
+// 429 会让健康检查全轮失败 → **自动回滚一个其实健康的新版本**，是严重后果。
+// 所以宁可放宽也不要卡紧。真实调用方（都从 127.0.0.1 走，共用一个计数桶）：
+//   · auto-deploy.yml：健康循环最多 10 次 + 版本号 1 次 + 回滚复检 6 次 + 告警探活 1 次
+//   · health-check.sh 哨兵：每 5 分钟 3 次（连续 3 次抗抖）
+//   · 人工排查若干
+// 单分钟最坏叠加约 20 次。取 120 次/分/IP ≈ 6 倍余量；而脚本化轰击是每分钟成千上万次，
+// 120 依然拦得死。cloudflared 隧道进来的公网流量按 X-Forwarded-For 分桶，与本机探针互不挤占计数。
+//
 // 【勿动返回体】status / db_writable / frontend_ready / version 是部署门禁与哨兵的判据，
 // 结构一旦变化会被判成不健康 → 误回滚。
 const healthLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: Number(process.env.HEALTH_RATE_LIMIT_MAX) || 60,
+  max: Number(process.env.HEALTH_RATE_LIMIT_MAX) || 120,
   message: { code: 429, data: null, message: '健康检查请求过于频繁，请稍后再试' }
 });
 

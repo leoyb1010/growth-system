@@ -5,7 +5,9 @@ import {
   Tabs, Form, Input, InputNumber, Select, DatePicker, Button, message, Row, Col, Checkbox
 } from 'antd';
 
-import { api } from '../hooks/useAuth';
+import { api, useAuth } from '../hooks/useAuth';
+import { canUser, homeRouteFor } from '../permissions/ability';
+import { Navigate } from 'react-router-dom';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import DepartmentSelect from '../components/DepartmentSelect';
 import dayjs from 'dayjs';
@@ -17,16 +19,31 @@ const { TextArea } = Input;
 
 // 五大模块的录入约定。状态/频率/责任来自系统实际规则，与各页问号说明保持一致。
 const ENTRY_CARDS = [
-  { key: 'kpi', title: '核心指标', status: '按季录入', desc: '指标名 / 单位 / 周期 / 目标与完成值；部门 GMV 总计 = 拓展组 + 私域组（两行均需手工录入，系统不自动派生）', freq: '每季设目标，每周更新完成值', role: '部门负责人' },
-  { key: 'project', title: '重点工作', status: '持续维护', desc: '项目是唯一维护入口，其他页面只引用；每日推进在「今日更新」抽屉里做', freq: '每日更新进展', role: '项目负责人' },
-  { key: 'performance', title: '业务线业绩', status: '按需录入', desc: '业务线维度的收入 / 目标，与部门指标并行、不合并计入 GMV 总计', freq: '按月', role: '业务线负责人' },
-  { key: 'monthly-task', title: '月度工作', status: '按月录入', desc: '季度目标的月度拆解层，指标管数字、这里管要做的事', freq: '月初立项，月中更新', role: '部门负责人' },
-  { key: 'achievement', title: '季度成果', status: '沉淀', desc: '可复用的方法 / 工具 / 流程；周报「新增成果」直接取自这里', freq: '随时沉淀，季末归档', role: '全员' },
+  { key: 'kpi', perm: 'kpi.create', title: '核心指标', status: '按季录入', desc: '指标名 / 单位 / 周期 / 目标与完成值；部门 GMV 总计 = 拓展组 + 私域组（两行均需手工录入，系统不自动派生）', freq: '每季设目标，每周更新完成值', role: '部门负责人' },
+  { key: 'project', perm: 'project.create', title: '重点工作', status: '持续维护', desc: '项目是唯一维护入口，其他页面只引用；每日推进在「今日更新」抽屉里做', freq: '每日更新进展', role: '项目负责人' },
+  { key: 'performance', perm: 'performance.create', title: '业务线业绩', status: '按需录入', desc: '业务线维度的收入 / 目标，与部门指标并行、不合并计入 GMV 总计', freq: '按月', role: '业务线负责人' },
+  { key: 'monthly-task', perm: 'monthly_task.create', title: '月度工作', status: '按月录入', desc: '季度目标的月度拆解层，指标管数字、这里管要做的事', freq: '月初立项，月中更新', role: '部门负责人' },
+  { key: 'achievement', perm: 'achievement.create', title: '季度成果', status: '沉淀', desc: '可复用的方法 / 工具 / 流程；周报「新增成果」直接取自这里', freq: '随时沉淀，季末归档', role: '全员' },
 ];
 
 function DataEntryPage() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('kpi');
+  const { user } = useAuth();
+
+  // 按权限点过滤可录入的模块（2026-09-02 复审 C-2）。
+  //
+  // 这一页是 S-5 收口时唯一没加路由守卫的业务页，而它恰好是「五张能提交的创建表单」：
+  // 督导敲一下地址就能看到完整录入台，填完点提交才被后端 403 —— 与 r7 亲验 /users
+  // 时看到的现象一模一样。之所以不能整页套 RequireMenu：那道菜单门槛是 project.create，
+  // 会把「只能录月度重点/季度成果」的部门成员一起挡在门外。正解是按页签逐个判。
+  //
+  // 权限点必须与 Layout 顶栏「录入」下拉的 dataEntryItems 同一套，两边分叉就会出现
+  // 「下拉里有、点进来没有」这类只在某个角色上复现的怪 bug。
+  const visibleCards = ENTRY_CARDS.filter((c) => canUser(user, c.perm));
+  const allowedKeys = visibleCards.map((c) => c.key);
+
+  const [activeTab, setActiveTab] = useState(() => allowedKeys[0] || 'kpi');
+
   const [kpiForm] = Form.useForm();
   const [projectForm] = Form.useForm();
   const [performanceForm] = Form.useForm();
@@ -89,6 +106,16 @@ function DataEntryPage() {
     </Select>
   );
 
+  // 一个模块都录不了的账号（督导、CPS/ASO 各角色）不该看到录入台。
+  // 直接送回该账号自己的首页，与 RequireMenu 的处置一致：地址多半来自旧书签或
+  // 别人转发，对当事人不是「操作失败」，只是「这页不归你用」。
+  //
+  // 这个早退必须放在所有 hook 调用之后：放在 useState/useForm 之前会让不同角色
+  // 走出不同的 hook 数量，直接违反 hooks 规则。
+  if (!visibleCards.length) {
+    return <Navigate to={homeRouteFor(user?.role, user?.cps_role, user?.aso_role)} replace />;
+  }
+
   return (
     <div>
       <PageHeader
@@ -104,11 +131,11 @@ function DataEntryPage() {
       <div className="entry-layout">
         <div className="entry-mobile-nav" aria-label="选择录入模块">
           <Select value={activeTab} onChange={setActiveTab} aria-label="当前录入模块"
-            options={ENTRY_CARDS.map((card) => ({ value: card.key, label: `${card.title} · ${card.status}` }))} />
+            options={visibleCards.map((card) => ({ value: card.key, label: `${card.title} · ${card.status}` }))} />
           <Button onClick={() => navigate('/cps')} icon={<LedgerIcon name="rise" />}>专项录入</Button>
         </div>
         <aside className="entry-rail l1" aria-label="录入模块">
-          {ENTRY_CARDS.map((c) => (
+          {visibleCards.map((c) => (
             <button type="button" key={c.key}
               className={activeTab === c.key ? 'entry-nav entry-nav-on' : 'entry-nav'}
               onClick={() => setActiveTab(c.key)}>
@@ -116,13 +143,17 @@ function DataEntryPage() {
               <span className="entry-nav-meta">{c.freq} · {c.role}</span>
             </button>
           ))}
-          <button type="button" className="entry-nav entry-nav-link" onClick={() => navigate('/cps')}>
-            <span className="entry-nav-h"><b>连包投流日报</b><em>专项 →</em></span>
-            <span className="entry-nav-meta">每日 · 渠道账号 / CPS 运营 · 在连包投流页录入或导入</span>
-          </button>
+          {/* 这是跳去连包投流页的快捷入口，本身不录数据；但对没有 cps.read 的账号，
+              点过去会被路由守卫原地弹回，等于给人一个死链接，所以同样按权限显示。 */}
+          {canUser(user, 'cps.read') && (
+            <button type="button" className="entry-nav entry-nav-link" onClick={() => navigate('/cps')}>
+              <span className="entry-nav-h"><b>连包投流日报</b><em>专项 →</em></span>
+              <span className="entry-nav-meta">每日 · 渠道账号 / CPS 运营 · 在连包投流页录入或导入</span>
+            </button>
+          )}
         </aside>
         <section className="entry-doc l2">
-          {(() => { const c = ENTRY_CARDS.find((x) => x.key === activeTab) || ENTRY_CARDS[0]; return (
+          {(() => { const c = visibleCards.find((x) => x.key === activeTab) || visibleCards[0]; return (
             <header className="entry-doc-head">
               <div className="entry-doc-title">{c.title}<em>{c.status}</em></div>
               <div className="entry-doc-desc">{c.desc}</div>
@@ -134,6 +165,7 @@ function DataEntryPage() {
         onChange={setActiveTab}
         renderTabBar={() => null}
         animated={false}
+        // 表单本体同样按权限过滤：只藏导航不藏表单等于没藏（activeTab 可被 URL/状态带到越权页签）
         items={[
           {
             key: 'kpi',
@@ -517,7 +549,7 @@ function DataEntryPage() {
               </>
             ),
           },
-        ]}
+        ].filter((tab) => allowedKeys.includes(tab.key))}
       />
         </section>
       </div>

@@ -26,9 +26,12 @@ function hashToken(token) {
 // 旧实现对两者一视同仁地 return null：攻击者手上的整个令牌族照样活着，下一枚接着用。
 // 现在按 OAuth refresh-token-rotation 的惯例处理 (a)：撤销该用户的全部 refresh token，逼全端重登录。
 //
-// 区分 (a)(b) 需要「这一行是什么时候被撤销的」，但 refresh_tokens 表没有 revoked_at
-// （models/index.js 里 updatedAt:false），所以用本进程的短期记忆兜：刚被我们自己轮转掉的 token
-// 在宽限窗口内再次出现，判定为并发竞态，不烧令牌族。窗口外一律按重放处理。
+// 区分 (a)(b) 需要「这一行是什么时候被撤销的」。迁移 010 给 refresh_tokens 加了
+// revoked_at 列（此前该表 updatedAt:false，一个可用时间戳都没有）。
+// 判定走两路：本进程的短期记忆 + 落库的 revoked_at —— 后者是关键，因为生产每次发版都是
+// pm2 delete + start，只靠内存的话「刚轮转过」这件事会在重启瞬间失忆，
+// 把发版窗口里的正常重试判成攻击并踢掉用户全部设备（2026-09-02 复审 S-A）。
+// 宽限窗口内再次出现 = 并发竞态，不烧令牌族；窗口外才按重放处理。
 const ROTATION_GRACE_MS = Number(process.env.REFRESH_ROTATION_GRACE_MS) || 30 * 1000;
 const recentlyRotated = new Map(); // tokenHash → 宽限截止时间戳
 
@@ -48,6 +51,28 @@ function isConcurrentRotation(tokenHash) {
     return false;
   }
   return true;
+}
+
+/**
+ * 落库版的宽限判定（2026-09-02 复审 S-A）。
+ *
+ * 上面那个 Map 只活在当前进程里，而生产每次发版都是 pm2 delete + start —— 内存清零。
+ * 于是这个序列会在**每次部署时**发生：
+ *   客户端 refresh → 服务端事务已提交 → 响应在重启中丢失 → 客户端拿同一枚票重试
+ *   → 内存里查不到「刚轮转过」→ 判成重放 → revokeAllUserTokens 把这个人的
+ *     web 与 iOS 会话一起踢下线。
+ * refresh_tokens 表原本没有任何可用的时间戳（updatedAt:false），所以迁移 010 加了
+ * revoked_at。这里优先信它：撤销时间在宽限窗口内 = 并发轮转，不是攻击。
+ *
+ * 存量行的 revoked_at 是 NULL。此时**不**当作重放：宁可漏判一次真攻击，
+ * 也不要因为一列历史数据缺失就把无辜用户全端登出 —— 何况真攻击者手里的旧票
+ * 通常早已过期，走不到这个分支。
+ */
+function isRecentlyRevoked(stored) {
+  if (!stored || !stored.revoked_at) return false;
+  const revokedAt = new Date(stored.revoked_at).getTime();
+  if (!Number.isFinite(revokedAt)) return false;
+  return Date.now() - revokedAt <= ROTATION_GRACE_MS;
 }
 
 function getRoleLevel(role) {
@@ -125,14 +150,17 @@ async function verifyAndRotateRefreshToken(token) {
 
   if (stored.revoked) {
     const stillValid = new Date(stored.expires_at) >= new Date();
-    if (stillValid && !isConcurrentRotation(tokenHash)) {
+    // 两路宽限：进程内记忆（本进程刚轮转的）+ 落库的 revoked_at（跨重启依然成立）。
+    // 缺了后者，发版重启就会把并发轮转误判成重放，见 isRecentlyRevoked 的说明。
+    const withinGrace = isConcurrentRotation(tokenHash) || isRecentlyRevoked(stored);
+    if (stillValid && !withinGrace) {
       await handleRefreshTokenReplay(stored);
     }
     return null;
   }
 
   if (new Date(stored.expires_at) < new Date()) {
-    await stored.update({ revoked: true });
+    await stored.update({ revoked: true, revoked_at: new Date() });
     return null;
   }
 
@@ -153,7 +181,7 @@ async function verifyAndRotateRefreshToken(token) {
     const recheck = await RefreshToken.findOne({ where: { id: stored.id, revoked: false } });
     if (!recheck) return null;
     if (new Date(recheck.expires_at) < new Date()) {
-      await recheck.update({ revoked: true });
+      await recheck.update({ revoked: true, revoked_at: new Date() });
       return null;
     }
 
@@ -165,7 +193,7 @@ async function verifyAndRotateRefreshToken(token) {
     // 避免中途抛错烧掉用户唯一有效的 refresh token。
     const newToken = crypto.randomBytes(64).toString('hex');
     await sequelize.transaction(async (t) => {
-      await recheck.update({ revoked: true }, { transaction: t });
+      await recheck.update({ revoked: true, revoked_at: new Date() }, { transaction: t });
       await RefreshToken.create({
         user_id: user.id,
         token: hashToken(newToken),
@@ -185,7 +213,7 @@ async function verifyAndRotateRefreshToken(token) {
 
 async function revokeAllUserTokens(userId) {
   await RefreshToken.update(
-    { revoked: true },
+    { revoked: true, revoked_at: new Date() },
     { where: { user_id: userId, revoked: false } }
   );
 }
@@ -196,5 +224,5 @@ module.exports = {
   verifyAndRotateRefreshToken,
   revokeAllUserTokens,
   hashToken,
-  __private: { recentlyRotated, markRotated, isConcurrentRotation, ROTATION_GRACE_MS },
+  __private: { recentlyRotated, markRotated, isConcurrentRotation, isRecentlyRevoked, ROTATION_GRACE_MS },
 };

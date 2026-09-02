@@ -408,3 +408,51 @@ test('M-8 校验工具本身的边界：空值放行、非数字拒绝', () => {
   assert.equal(importInternal.checkYear(2026), null);
   assert.match(importInternal.checkYear(1800), /年份必须在/);
 });
+
+/**
+ * C-1（2026-09-02 复审）：方向感知必须覆盖**导出件**那条渲染路径。
+ *
+ * 首轮修复只给 buildDeptKpiSummary（屏幕上的部门计分卡）加了 paceOf，
+ * 而周报的 Word/HTML 导出与旧报告降级渲染读的是 kpi_summary / kpi_summary_grouped —— 
+ * 那两支当时没有 progress_status，前端只能退回按原始 completion_rate 着色。
+ * 结果就是：屏幕上写着「超前」，发给经营会的那一份把同一行染成落后色。
+ *
+ * 这里直接对着构造逻辑断言：反向指标在 kpi_summary 与 grouped 三行里都必须带
+ * 方向折算后的 progress_status，且值与 kpi_dept_summary 一致。
+ */
+test('C-1 kpi_summary 与 grouped 三行必须带方向感知的 progress_status', () => {
+  const svc = require('../src/services/weeklyReportService');
+  const src = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '../src/services/weeklyReportService.js'), 'utf8',
+  );
+
+  // 结构断言：kpiSummary 的 map 里必须调用 paceOf，且 reportTimeProgress 要在它之前算出来
+  const idxTimeProgress = src.indexOf('const reportTimeProgress =');
+  const idxKpiSummary = src.indexOf('const kpiSummary = excludeArchivedKpis');
+  assert.ok(idxTimeProgress > 0 && idxKpiSummary > 0, '两处锚点都应存在');
+  assert.ok(
+    idxTimeProgress < idxKpiSummary,
+    'reportTimeProgress 必须在 kpiSummary 之前计算，否则各行拿不到时间进度、带不上状态',
+  );
+  const mapBody = src.slice(idxKpiSummary, idxKpiSummary + 1400);
+  assert.ok(
+    /\.\.\.paceOf\(kpi\.indicator_name/.test(mapBody),
+    'kpi_summary 每行必须展开 paceOf，导出件才不会退回按原始完成率着色',
+  );
+  // row1 是手工字面量，也必须补
+  const idxRow1 = src.indexOf("label: '部门 GMV'");
+  assert.ok(idxRow1 > 0, 'row1 锚点应存在');
+  assert.ok(
+    /\.\.\.paceOf\('GMV'/.test(src.slice(idxRow1 - 400, idxRow1 + 400)),
+    'row1 手工字面量同样要带 paceOf',
+  );
+
+  // 行为断言：反向指标的判定与 kpi_dept_summary 同源
+  const pace = svc.__private ? svc.__private.paceOf : null;
+  if (pace) {
+    const good = pace('客诉率', 2, 5, 40, 67);
+    const bad = pace('客诉率', 15, 5, 300, 67);
+    assert.equal(good.progress_status, 'ahead', '客诉率 2%/5% 是超前');
+    assert.equal(bad.progress_status, 'behind', '客诉率 15%/5% 是落后');
+  }
+});

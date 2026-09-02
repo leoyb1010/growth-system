@@ -588,7 +588,12 @@ const RefreshToken = sequelize.define('RefreshToken', {
   user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
   token: { type: DataTypes.STRING(500), allowNull: false, unique: true },
   expires_at: { type: DataTypes.DATE, allowNull: false },
-  revoked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
+  revoked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // 撤销时刻（迁移 010）：重放检测要区分「攻击者拿旧票再来」与「多标签并发轮转，
+  // 慢的那个拿着刚被换掉的票」。两者唯一的差别就是「这枚票是多久前被撤的」，
+  // 而这个表 updatedAt:false，没有任何时间戳可用 —— 早先只能靠进程内存记，
+  // 一重启就失忆，把并发误判成攻击。落库后跨重启依然成立。
+  revoked_at: { type: DataTypes.DATE, allowNull: true }
 }, {
   tableName: 'refresh_tokens',
   timestamps: true,

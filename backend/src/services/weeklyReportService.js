@@ -1025,6 +1025,20 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     where: kpiWhere
   });
 
+  // 时间进度必须锚到 week_end，不能落回 new Date()：季度本身就是按 week_end 判的（见上方注释），
+  // 而 cron 周五 18:00 生成上一完整周，恒偏后 5 天≈5.4 个百分点。实测 id=126 存了 64%（生成时刻的
+  // Q3 进度），按 week_end 应为 59%——这 5 个点会把「完成率 44%」的指标推过严重预警线，
+  // 报出一条本不该存在的预警；跨季更离谱（id=119 存 11%，真值 5.4%，翻倍）。
+  //
+  // 位置说明（2026-09-02 复审 C-1）：这两行原本在下方 kpiSummaryGrouped 处才计算，
+  // 于是 kpiSummary 各行拿不到时间进度、也就带不上 progress_status —— 结果是
+  // 屏幕上的部门计分卡（走 kpi_dept_summary）方向感知正确，而**导出的 Word/HTML
+  // 与旧报告降级渲染**（走 kpi_summary / kpi_summary_grouped）仍按原始完成率着色：
+  // 客诉率 2%/5% 在发给经营会的那一份里照旧染成「落后绿」。前移到 kpiSummary 之前，
+  // 让两条渲染路径共用同一份判定。
+  const quarterAnchor = moment(weekEnd).endOf('day').toDate();
+  const reportTimeProgress = Math.round(getQuarterTimeProgress(quarterLabel, currentYear, quarterAnchor));
+
   const { excludeArchived: excludeArchivedKpis } = require('../utils/indicatorLifecycle');
   // 已归档指标不进周报（历史数据在核心指标页仍可查看编辑）
   const kpiSummary = excludeArchivedKpis(currentKpis).map(kpi => {
@@ -1038,7 +1052,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       target: fmtNum(kpi.target, kpi.unit),
       actual: fmtNum(kpi.actual, kpi.unit),
       completion_rate: rate,
-      unit: dUnit
+      unit: dUnit,
+      // 方向感知的状态：反向指标（客诉率等）不能用原始完成率判好坏。
+      // 导出件与降级渲染都读这里，别再各自用 completion_rate 自算。
+      ...paceOf(kpi.indicator_name, kpi.actual, kpi.target, rate, reportTimeProgress)
     };
   });
 
@@ -1072,13 +1089,18 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 而 cron 周五 18:00 生成上一完整周，恒偏后 5 天≈5.4 个百分点。实测 id=126 存了 64%（生成时刻的
   // Q3 进度），按 week_end 应为 59%——这 5 个点会把「完成率 44%」的指标推过严重预警线，
   // 报出一条本不该存在的预警；跨季更离谱（id=119 存 11%，真值 5.4%，翻倍）。
-  const quarterAnchor = moment(weekEnd).endOf('day').toDate();
-  const reportTimeProgress = Math.round(getQuarterTimeProgress(quarterLabel, currentYear, quarterAnchor));
   const kpiSummaryGrouped = {
     time_progress: reportTimeProgress,
     row1: [
       // 只保留部门 GMV；部门利润是推算值，经营会不展示（去净利润）
-      { label: '部门 GMV', rate: totalGmvRate, target: totalGmvTarget, actual: totalGmvActual, unit: '万元', indicator: 'GMV' },
+      // row1 是手工字面量（不来自 kpiSummary.map），所以要单独补一次方向感知状态，
+      // 否则导出件里这一行会退回按原始 rate 着色（复审 C-1）。GMV 是正向指标，
+      // paceOf 对它等价于原判据，补上只是为了让三行走同一条取色路径。
+      {
+        label: '部门 GMV', rate: totalGmvRate, target: totalGmvTarget, actual: totalGmvActual,
+        unit: '万元', indicator: 'GMV',
+        ...paceOf('GMV', totalGmvActual, totalGmvTarget, totalGmvRate, reportTimeProgress),
+      },
     ].filter(item => item.target > 0 || item.actual > 0),
     // Row2：各部门 GMV + 独立业务线(学习会员GMV 不隶属任何部门，直接用指标名作标签)
     row2: gmvKpis.map(k => ({ label: `${k.dept_name} GMV`, ...k }))
