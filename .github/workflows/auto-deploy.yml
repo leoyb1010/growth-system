@@ -32,7 +32,7 @@ jobs:
         id: rollback
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           PREV_SHA=$(git rev-parse HEAD)
           echo "prev_sha=$PREV_SHA" >> "$GITHUB_OUTPUT"
           echo "🔖 回滚点（部署前 commit）: $PREV_SHA"
@@ -44,7 +44,7 @@ jobs:
       - name: Pre-deploy DB backup
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           if [ -f backend/growth_system.sqlite ]; then
             bash backend/backup.sh predeploy
           else
@@ -63,7 +63,7 @@ jobs:
         timeout-minutes: 8
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
           # POPO 告警（契约同 backend/src/services/popoService.js）。
@@ -249,18 +249,44 @@ jobs:
       - name: Install backend dependencies
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           npm install --prefix backend
+
+      # 后端单测（node:test，335 例）：与前端 vitest 同理，此前一直存在却从没进过 CI。
+      # 2026-08-29 一晚连发 5 个版本、其中两个是坏版本（v1.89.0 的内联脚本被 CSP 拦、
+      # v1.89.2 的登录后全站崩溃）——门禁里只有 5 个前端用例和一次构建，挡不住任何一个。
+      # 放在前端构建之前：后端挂了就不该继续往下走。
+      - name: Backend unit tests
+        run: |
+          cd "$APP_DIR/backend"
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          NODE_ENV=test node --test
 
       - name: Install frontend dependencies & build
         run: |
           cd "$APP_DIR/frontend"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           npm install
           # 前端单测（vitest）：此前一直存在却从没进过 CI —— 存在但无人跑的测试
           # 等于没有。放在 build 之前：测试挂了就不该出产物。
           npm test
-          npm run build
+          # 原子切换产物（2026-09-02 第七轮审计 M-27）：
+          # vite 默认 emptyOutDir 会先把 build/ 清空，而此刻旧进程仍在对外服务 ——
+          # 从清空到重启成功之间，index.html 缺失让 sendFile 抛 ENOENT（500），
+          # 旧 hash 的 /assets/* 直接 404。8/29 一晚 8 次部署就是 8 个这样的窗口。
+          # 改成先构建到同盘的临时目录，成功后再 mv 换名，窗口收敛到一次目录 rename。
+          BUILD_TMP="build.next.$$"
+          rm -rf "$BUILD_TMP"
+          # prebuild 必须显式跑：绕开 `npm run build` 就绕开了它（PWA revision + CSS 语法闸门）
+          npm run prebuild
+          npx vite build --outDir "$BUILD_TMP" --emptyOutDir
+          if [ ! -f "$BUILD_TMP/index.html" ]; then
+            echo "❌ 构建产物缺少 index.html，保留线上旧产物并中止"; rm -rf "$BUILD_TMP"; exit 1
+          fi
+          rm -rf build.prev
+          if [ -d build ]; then mv build build.prev; fi
+          mv "$BUILD_TMP" build
+          rm -rf build.prev
 
       # ------------------------------------------------------------------
       # 5) 运行数据库迁移（只增不改不删、幂等、可重放）。
@@ -269,7 +295,7 @@ jobs:
       - name: Run DB migrations
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           set -a; . backend/.env; set +a
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
@@ -289,7 +315,7 @@ jobs:
         if: failure()
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           PREV="${{ steps.rollback.outputs.prev_sha }}"
 
@@ -369,14 +395,58 @@ jobs:
           # pm2 --update-env 把 HTTP_PROXY=127.0.0.1:7890 灌进进程 → POPO 告警与 DeepSeek
           # 调用全押在本机代理存活上，代理挂掉时「shell 哨兵通、应用告警/AI 全哑」。
           # POPO(网易)与 DeepSeek 均为国内直连可达，解除依赖不影响响应速度。
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          #
+          # 2026-09-02 第七轮审计补：此前只 unset 了 HTTP_/HTTPS_ 两族，而 runner 的 launchd
+          # 环境同时带 ALL_PROXY/all_proxy —— axios 的 proxy-from-env 在没有 https_proxy 时
+          # 会回落到 all_proxy（proxy-from-env/index.js:44），于是 OPS-N3 只修掉了一半：
+          # pm2 env 实证生产进程仍带 ALL_PROXY=127.0.0.1:7890。ALL_PROXY 必须一并 unset。
+          #
+          # 两次 unset 是刻意的：第一次保证下面这几条命令自身不走代理；第二次在加载 .env
+          # 之后，防止将来有人往 backend/.env 里写代理键又被 set -a 灌回进程
+          # （start-prod.sh 的 unset 就在 source 之后，两条路径的语义必须一致）。
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           set -a; . backend/.env; set +a
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           if [ -z "$JWT_SECRET" ]; then echo "❌ backend/.env 缺少 JWT_SECRET，中止部署"; exit 1; fi
           "$PM2" delete "$PM2_APP" 2>/dev/null || true
           # --max-memory-restart 500M：内存泄漏/异常膨胀时自动重启兜底
           "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
+
+      # ------------------------------------------------------------------
+      # 6.5) 重启步自身失败的回滚（2026-09-02 第七轮审计 M-28）。
+      #      pm2 delete 已执行而 start 未成功时，进程列表里已经没有 growth-system，
+      #      而第 7 步（含回滚）因前一步失败被跳过 —— 此前只剩一条 POPO 告警，
+      #      真正的恢复要等 crontab 哨兵 15 分钟后自愈，且它拉起的还是这份新代码。
+      #      这里把磁盘退回部署前 commit 再拉起，让停机窗口收敛到一次构建的时间。
+      # ------------------------------------------------------------------
+      - name: Rollback on restart failure
+        if: failure() && steps.restart.outcome == 'failure'
+        run: |
+          cd "$APP_DIR"
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          PREV="${{ steps.rollback.outputs.prev_sha }}"
+          if [ -z "$PREV" ]; then echo "⚠️ 无回滚点，跳过（告警由下一步外发）"; exit 0; fi
+          echo "❌ 重启步失败，回滚磁盘到 ${PREV} 并重新拉起"
+          git -c credential.helper='store --file /Users/leo/.git-credentials-growth-system' \
+              reset --hard "$PREV"
+          npm install --prefix backend || echo "⚠️ 回滚后端依赖安装告警"
+          ( cd frontend && npm install && npm run build ) || echo "⚠️ 回滚前端构建告警"
+          set -a; . backend/.env; set +a
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          export NODE_ENV="${NODE_ENV:-production}"
+          export DB_DIALECT="${DB_DIALECT:-sqlite}"
+          "$PM2" delete "$PM2_APP" 2>/dev/null || true
+          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
+          "$PM2" save
+          for i in 1 2 3 4 5 6; do
+            sleep 3
+            if curl -sf --noproxy '*' --max-time 8 "$HEALTH_URL" >/dev/null 2>&1; then
+              echo "↩️ 已回滚到上一个可用版本，线上恢复正常。"; exit 0
+            fi
+          done
+          echo "🚨 回滚后仍不健康，需要人工介入。"
 
       # ------------------------------------------------------------------
       # 7) 健康检查；失败 → 自动回滚代码到部署前 commit 并重启。
@@ -387,7 +457,7 @@ jobs:
         id: health
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
 
           OK=0
           # 10 次 × 3s ≈ 30s 预算：冷启动要预热（迁移 + 模型同步 + cron 启动补偿），
@@ -399,10 +469,15 @@ jobs:
             # **没有 latestVersion**。继续按老判据解析会 KeyError → 6 次全败 →
             # 无条件回滚刚上线的这批代码，而回滚后的复检不解析 body 反而会通过，
             # 于是打印「已回滚，线上恢复正常」把真实原因盖掉。
-            if curl -sf --noproxy '*' "$HEALTH_URL" \
+            # --max-time 8 不能省（2026-09-02 第七轮审计 S-6）：这条 curl 此前没有超时，
+            # 新进程若 accept 之后挂住（事件循环阻塞、DB 锁等待），curl 会无限等待，
+            # 一路撑到 job 的 timeout-minutes: 20 —— 而 job 超时把步骤置为 cancelled，
+            # failure() 为假，于是既不回滚也不告警，新代码留在盘上、进程挂着没人知道。
+            # 有了超时，卡死会走正常的「10 次未通过 → 回滚 → 告警」路径。
+            if curl -sf --noproxy '*' --max-time 8 "$HEALTH_URL" \
                  | python3 -c "import sys,json; d=json.load(sys.stdin)['data']; sys.exit(0 if d.get('status')=='ok' and d.get('db_writable') and d.get('frontend_ready') else 1)" 2>/dev/null; then
               # 版本号另取，且取不到也不影响健康判定
-              VER="$(curl -sf --noproxy '*' http://localhost:58931/api/changelog \
+              VER="$(curl -sf --noproxy '*' --max-time 8 http://localhost:58931/api/changelog \
                      | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['latestVersion'])" 2>/dev/null || echo '未知')"
               echo "Deployed: V${VER}"
               OK=1; break
@@ -436,7 +511,8 @@ jobs:
           ROLLBACK_OK=0
           for i in 1 2 3 4 5 6; do
             sleep 3
-            if curl -sf --noproxy '*' "$HEALTH_URL" >/dev/null 2>&1; then ROLLBACK_OK=1; break; fi
+            # 同上：复检也必须带超时，否则回滚后的挂死进程会把这里也拖到 job 超时
+            if curl -sf --noproxy '*' --max-time 8 "$HEALTH_URL" >/dev/null 2>&1; then ROLLBACK_OK=1; break; fi
           done
           if [ "$ROLLBACK_OK" = "1" ]; then
             echo "↩️ 已回滚到上一个可用版本，线上恢复正常。"
@@ -456,7 +532,7 @@ jobs:
         if: failure() && (steps.restart.outcome == 'failure' || steps.health.outcome == 'failure')
         run: |
           cd "$APP_DIR"
-          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
           if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
@@ -496,4 +572,50 @@ jobs:
             "【增长系统部署】部署在重启/健康检查阶段失败" \
             "失败来源：${SRC}" \
             "现场状态：${LIVE}" \
+            "运行记录：${RUN_URL}")" || true
+
+      # ------------------------------------------------------------------
+      # 9) job 被取消/超时的兜底告警（2026-09-02 第七轮审计 S-6）。
+      #    timeout-minutes: 20 到点时，GitHub 把在跑的步骤置为 cancelled 而非 failure，
+      #    于是 5.5 / 6.5 / 8 三个 `if: failure()` 全部不触发：新代码留在盘上、
+      #    进程可能挂着、既不回滚也不告警，只剩哨兵 15 分钟后拉起同一份新代码。
+      #    这一步用 cancelled() 兜住，并以「此刻服务健不健康」为唯一事实播报。
+      #    刻意不在这里自动回滚：取消可能发生在任意阶段（也可能是人工点了取消），
+      #    盲目 reset 比停在原地更危险，交给人来判断。
+      # ------------------------------------------------------------------
+      - name: Alert on cancelled/timeout
+        if: cancelled()
+        run: |
+          cd "$APP_DIR"
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          notify_admin() {
+            local text="$1" base tok
+            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
+              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
+            fi
+            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
+            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
+                    "$base/open-apis/robots/v1/token" \
+                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
+            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
+            curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
+                 -H "Open-Access-Token: $tok" \
+                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
+                 "$base/open-apis/robots/v1/im/send-msg" >/dev/null 2>&1 || true
+            echo "已尝试发送 POPO 告警"
+          }
+          if curl -sf --noproxy '*' --max-time 8 "$HEALTH_URL" >/dev/null 2>&1; then
+            LIVE="服务当前健康，但盘上代码可能已是新版而进程未必是 —— 请核对 /health 的 version"
+          else
+            LIVE="🚨 服务当前不健康，需要立即人工介入（./start-prod.sh；predeploy 备份在 backend/backups/）"
+          fi
+          notify_admin "$(printf '%s\n' \
+            "【增长系统部署】部署被取消或超时（job timeout 20 分钟）" \
+            "磁盘 commit：$(git rev-parse --short HEAD 2>/dev/null || echo 未知)（部署前：${{ steps.rollback.outputs.prev_sha }}）" \
+            "现场状态：${LIVE}" \
+            "未自动回滚，需人工确认" \
             "运行记录：${RUN_URL}")" || true

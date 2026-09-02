@@ -28,6 +28,22 @@ function isReadOnlyError(err) {
   return code === 'SQLITE_READONLY' || /readonly database/i.test(err.message || '');
 }
 
+/**
+ * 磁盘写满（2026-09-02 第七轮审计 M-26）。
+ *
+ * 此前只认 SQLITE_READONLY，其余写探测异常一律 `return true`（当作可写），
+ * 于是磁盘满时：所有业务写 500，而 /health 的 db_writable 恒为 true → 探针全绿 →
+ * 哨兵不自愈、部署不回滚、无任何告警。审计当天 Data 卷已用 93%（余 14Gi），
+ * 这不是理论风险。SQLITE_FULL / ENOSPC 与只读同属「写不进去」，必须一起降级。
+ */
+function isDiskFullError(err) {
+  if (!err) return false;
+  const code = err.code || err.original?.code || err.parent?.code;
+  const errno = err.errno || err.original?.errno || err.parent?.errno;
+  return code === 'SQLITE_FULL' || code === 'ENOSPC' || errno === 28
+    || /database or disk is full|no space left/i.test(err.message || '');
+}
+
 async function alertReadOnly(context) {
   const now = Date.now();
   if (now - lastAlertTime < ALERT_COOLDOWN) return;
@@ -78,6 +94,18 @@ async function checkDbWritable() {
       dbReadOnly = true;
       probeTableReady = false;
       alertReadOnly('写入探测失败：SQLITE_READONLY').catch(() => {});
+      return false;
+    }
+    if (isDiskFullError(err)) {
+      // 磁盘满与只读同样是「写不进去」，必须让 /health 变红、让告警发出去。
+      // 恢复方式不同（清盘而非重启进程），所以正文单独写一份。
+      if (!dbReadOnly) {
+        console.error('[DB健康检查] ⚠️ 磁盘写满（SQLITE_FULL/ENOSPC），写入已降级');
+      }
+      dbReadOnly = true;
+      probeTableReady = false;
+      alertReadOnly('写入探测失败：磁盘已满（SQLITE_FULL/ENOSPC）。请先清理磁盘空间，'
+        + '重启进程无效。备份目录 backend/backups/ 与 pm2 日志是常见的大头。').catch(() => {});
       return false;
     }
     // 其他错误（表锁、超时等）不判定为只读，但也不能吞掉

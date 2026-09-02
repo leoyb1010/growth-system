@@ -8,6 +8,7 @@
 const { WeeklyReport, ReportAsset, Project } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
+const { buildScopeWhere } = require('../utils/scopeWhere');
 
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const MAX_BYTES = 5 * 1024 * 1024; // 单图 5MB
@@ -49,6 +50,34 @@ async function assetBelongsToDept(asset, deptFilter) {
   }
   // 封面这类不挂部门也不挂项目的图：只有全量视角能看
   return false;
+}
+
+/**
+ * 附图挂载的 project_id 必须落在调用方自己的数据范围内（2026-09-02 审计 M-12）。
+ *
+ * loadAccessibleReport 只回答「这份周报里本部门有没有数据」，通过之后 project_id 是完全自由的
+ * 外部输入：部门经理可以把图挂到别部门的项目 id 上。而公司周报 PNG 导出正是按 project_id 分组
+ * 渲染（getExportableAssetsGrouped → weeklyReportController），于是这张图就注入进了别人的章节。
+ *
+ * 范围 where 一律走 utils/scopeWhere 这个单一事实源，不自己拼：自写 where 一旦漏条件是**敞开**的，
+ * 而 buildScopeWhere 对未知范围直接抛错（失败关闭）。
+ *
+ * @returns {Promise<object|null>} 命中的项目；null = 不存在或越权（两者对调用方一视同仁，不做存在性区分）
+ */
+async function findProjectInScope(req, projectId) {
+  const id = Number(projectId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const scope = req.dataScope || {};
+  const where = buildScopeWhere('project', {
+    // 路由挂的是 applyDataScope('weekly_report')，type/value/deptId/userId 与资源无关可直接复用；
+    // 缺失时按 self 兜底（最窄），绝不退回 all。
+    type: scope.type || 'self',
+    value: scope.value,
+    deptId: scope.deptId ?? req.user?.dept_id,
+    userId: scope.userId ?? req.user?.id,
+    userName: req.user?.name,
+  });
+  return Project.findOne({ where: { ...where, id }, attributes: ['id', 'dept_id'] });
 }
 
 function publicAsset(a) {
@@ -152,6 +181,12 @@ async function uploadAsset(req, res) {
     }
     if (!buf || buf.length === 0) return error(res, '图片为空', 1, 400);
     if (buf.length > MAX_BYTES) return error(res, '单张图片不能超过 5MB', 1, 400);
+
+    // 关联项目必须在自己的数据范围内（见 findProjectInScope）
+    if (project_id != null && project_id !== '') {
+      const project = await findProjectInScope(req, project_id);
+      if (!project) return error(res, '关联项目不存在或无权访问', 403, 403);
+    }
     // 归一化 base64：以解码后的字节重新编码，剔除非法字符，避免导出时被内插进 img src 造成属性注入
     data_base64 = buf.toString('base64');
 
@@ -210,7 +245,16 @@ async function updateAsset(req, res) {
     if (req.body.caption !== undefined) patch.caption = req.body.caption ? String(req.body.caption).slice(0, 200) : null;
     if (req.body.sort_order !== undefined) patch.sort_order = Number(req.body.sort_order) || 0;
     if (req.body.include_in_export !== undefined) patch.include_in_export = !!req.body.include_in_export;
-    if (req.body.project_id !== undefined) patch.project_id = req.body.project_id != null ? Number(req.body.project_id) : null;
+    if (req.body.project_id !== undefined) {
+      // 改挂载点和首次挂载是同一个洞：不校验就能把已有图迁到别部门的项目下（审计 M-12）
+      if (req.body.project_id == null || req.body.project_id === '') {
+        patch.project_id = null;
+      } else {
+        const project = await findProjectInScope(req, req.body.project_id);
+        if (!project) return error(res, '关联项目不存在或无权访问', 403, 403);
+        patch.project_id = project.id;
+      }
+    }
 
     await asset.update(patch);
     success(res, publicAsset(asset), '更新成功');
@@ -274,4 +318,5 @@ module.exports = {
   updateAsset,
   deleteAsset,
   getExportableAssetsGrouped,
+  __private: { findProjectInScope, assetBelongsToDept },
 };

@@ -11,6 +11,21 @@ import { flushSync } from 'react-dom';
  * 浏览器就会给新旧两帧做交叉过渡。
  * 不支持的浏览器（或 reduced-motion）直接切换，零成本降级。
  * 只做淡切、不做位移——数据页切页是"换一张纸"，不是"翻页"。
+ *
+ * 【过渡窗口里的 location 一致性 —— 2026-09-02 r7 审计 M-17 的核对结论】
+ * 审计怀疑：过渡这一帧里旧页仍挂载，而它的 useSearchParams() 读的是路由器的**新**
+ * location，于是跨页深链 `?entry=new` 会被旧页先消费掉、摘掉参数，目标页再也弹不出表单。
+ * 实测（react-router-dom 6.30.3，嵌套 Outlet + Suspense 结构，见同目录 .test.jsx）：
+ * **不成立**。`<Routes location={x}>` 会给匹配出来的整棵子树再套一层自己的
+ * LocationContext.Provider（react-router 源码 useRoutesImpl 末尾的
+ * `if (locationArg && renderedMatches)` 分支），所以子页的 useLocation /
+ * useSearchParams 拿到的是 displayLocation，也就是它自己那一页的 URL：
+ *   导航发生、过渡未完成时旧页读到的是 ["/a", "", entry=null]；
+ *   过渡回调 flushSync 之后才轮到新页读到 ["/b", "?entry=new", entry="new"]。
+ * 这条「渲染哪一页就只看得见哪一页的 URL」是本组件的承载性保证，页面侧一切
+ * entry 深链逻辑都建立在它之上；它是路由库内部实现，升级可能变——因此用同目录的
+ * TransitionRoutes.test.jsx 把它钉死。测试一旦变红，修法是在这里自己套一层
+ * UNSAFE_LocationContext.Provider 下发 displayLocation，而不是去改各个页面。
  */
 export default function TransitionRoutes({ children }) {
   const location = useLocation();
@@ -26,9 +41,16 @@ export default function TransitionRoutes({ children }) {
       setDisplayLocation(location);
       return;
     }
-    document.startViewTransition(() => {
-      flushSync(() => setDisplayLocation(location));
-    });
+    try {
+      document.startViewTransition(() => {
+        flushSync(() => setDisplayLocation(location));
+      });
+    } catch (e) {
+      // 兜底：startViewTransition 在个别实现里可能抛（文档被卸载 / 实验开关关掉）。
+      // 一旦抛出而这里不接住，displayLocation 就永远停在旧页——URL 已经换了、
+      // 屏幕还是上一页，用户只能刷新。宁可不要动效也不能卡在半路。
+      setDisplayLocation(location);
+    }
   }, [location, displayLocation]);
 
   return <Routes location={displayLocation}>{children}</Routes>;

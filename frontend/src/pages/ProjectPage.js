@@ -2,11 +2,11 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import { fetchAIAnalyze } from '../services/aiService';
-import { can } from '../permissions/ability';
+import { canUser } from '../permissions/ability';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -40,9 +40,14 @@ function ProjectPage() {
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
   const [entryParams, setEntryParams] = useSearchParams();
+  const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
     if (entryHandled.current) return;
+    // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，
+    // useSearchParams 却已经读到新 URL —— 不校验 pathname 的话，
+    // 上一页会抢先消费 entry=new 并把参数摘掉，目标页的表单就永远不弹。
+    if (entryLocation.pathname !== '/projects') return;
     if (entryParams.get('entry') !== 'new') return;
     entryHandled.current = true;
     setEditingRecord(null);
@@ -54,7 +59,7 @@ function ProjectPage() {
     next.delete('entry');
     setEntryParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryParams]);
+  }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
   // 延展机会：手动触发，不自动跑、不进周报（业务方要求保持克制）
@@ -75,7 +80,15 @@ function ProjectPage() {
   const [allVisible, setAllVisible] = useState(false);
   const [sortMode, setSortMode] = useState('priority'); // priority | time
   const [form] = Form.useForm();
-  const { isAdmin, isDeptManager, user } = useAuth();
+  const { user } = useAuth();
+  // 写按钮按权限点判（r7 M-23）。旧写法 isDeptManager = roleLevel<=1，而后端把
+  // cps_admin 的 roleLevel 也算作 1 —— CPS 管理员因此看到「新增项目 / 编辑 / 删除 /
+  // 今日更新」全套按钮，点了全 403；反过来部门成员有 project.quick_update
+  // （后端一直放行），却连「今日更新」入口都看不到。
+  const canCreateProject = canUser(user, 'project.create');
+  const canUpdateProject = canUser(user, 'project.update');
+  const canDeleteProject = canUser(user, 'project.delete');
+  const canQuickUpdate = canUser(user, 'project.quick_update');
   const PROJECT_DRAFT_KEY = projectDraftKeyOf(user?.id);
   // 旧版全局键里可能残留别的账号的草稿：本次起不再读它，顺手清掉，别把内容留在共用浏览器里
   useEffect(() => {
@@ -206,7 +219,22 @@ function ProjectPage() {
       } else {
         fetchData();
       }
-    } catch (err) { message.error(err?.message || '操作失败'); }
+    } catch (err) {
+      // 409 = 这条项目已被别人改过。此前只弹一句 toast，弹窗里的 editingRecord.updated_at
+      // 还停在打开表单那一刻的旧值，于是用户在弹窗内点几次「确定」就 409 几次，
+      // 只能关掉重开、内容全丢（r7 M-22，KpiPage/月度/成果已修，这里补齐）。
+      // 取回最新版本号后表单内容保留，用户核对完可直接重存。
+      if (err?.__status === 409 && editingRecord) {
+        try {
+          const res = await api.get('/projects', { params: { quarter: editingRecord.quarter } });
+          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
+          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
+        } catch (_) { /* 取不到就让用户手动刷新 */ }
+        message.error('这个项目已被他人修改，已取回最新版本——请核对内容后重新保存');
+        return;
+      }
+      message.error(err?.message || '操作失败');
+    }
   };
 
   // 新增项目是「创建」且服务端没有去重：弹窗确定被双击就建两条一模一样的项目。
@@ -273,6 +301,16 @@ function ProjectPage() {
     loadMarketScan(record.id);
   };
 
+  // 商机罗盘轮询句柄。原来 timer 只是 startMarketScan 里的局部变量：
+  //   · 连点两次「开始扫描」就并存两条轮询（每条最长 200 秒），返回值互相覆盖；
+  //   · 关抽屉/离开页面都不会停，卸载后回调仍在 setScanTask → React 状态更新警告 + 空跑请求。
+  // 收进 ref，开新轮询前先清旧的，抽屉关闭与组件卸载时统一清（r7 低危项）。
+  const scanTimerRef = useRef(null);
+  const stopScanPolling = () => {
+    if (scanTimerRef.current) { clearInterval(scanTimerRef.current); scanTimerRef.current = null; }
+  };
+  useEffect(() => stopScanPolling, []);
+
   const loadMarketScan = async (projectId) => {
     setScanTask(null); setScanError(null);
     try {
@@ -290,16 +328,18 @@ function ProjectPage() {
         setScanTask(r.data?.task || null);
         message.success('已提交到商机罗盘，扫描需要一到几分钟，可稍后回来看');
         // 轮询：罗盘是异步任务，每 10 秒拉一次，最多 20 次（约 3 分半）
+        stopScanPolling();                 // 连点两次只留最后一条
         let n = 0;
-        const timer = setInterval(async () => {
+        const scanProjectId = detailRecord.id;   // 轮询期间抽屉可能换项目，锁住发起时那一个
+        scanTimerRef.current = setInterval(async () => {
           n += 1;
           try {
-            const g = await api.get(`/projects/${detailRecord.id}/market-scan`);
+            const g = await api.get(`/projects/${scanProjectId}/market-scan`);
             const t = g.data?.task;
             if (t) setScanTask(t);
             const finished = t && ['succeeded', 'completed', 'failed', 'cancelled'].includes(t.status);
-            if (finished || n >= 20) clearInterval(timer);
-          } catch (e) { clearInterval(timer); }
+            if (finished || n >= 20) stopScanPolling();
+          } catch (e) { stopScanPolling(); }
         }, 10000);
       } else {
         setScanError(r.message || '发起失败');
@@ -394,7 +434,8 @@ function ProjectPage() {
 
   // 进度条点击就地更新
   const handleProgressClick = (item) => {
-    if (!isDeptManager) return;
+    // 就地改进度走的是 /projects/:id/quick-update，门槛是 project.quick_update
+    if (!canQuickUpdate) return;
     setEditingProgressId(item.id);
     setEditingProgressValue(item.progress_pct);
   };
@@ -407,6 +448,12 @@ function ProjectPage() {
       setEditingProgressId(null);
       fetchData();
     } catch (err) {
+      // 409 同样要把本地行刷新掉，否则重试拿的还是那个过期的 updated_at（r7 M-22）
+      if (err?.__status === 409) {
+        fetchData();
+        message.error('这个项目已被他人修改，列表已刷新——请重新输入进度');
+        return;
+      }
       message.error(err?.message || '更新失败');
     }
   };
@@ -434,7 +481,7 @@ function ProjectPage() {
             <Option value="time">更新时间</Option>
           </Select>,
           <Button key="ai_risk" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>AI 风险</Button>,
-          isDeptManager && (
+          canCreateProject && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => {
               setEditingRecord(null);
               form.resetFields();
@@ -511,7 +558,7 @@ function ProjectPage() {
           items={lensed}
           selectedId={detailRecord?.id}
           onSelect={showDetail}
-          onToday={isDeptManager ? openTodayUpdate : undefined}
+          onToday={canQuickUpdate ? openTodayUpdate : undefined}
         />
       )}
 
@@ -522,14 +569,14 @@ function ProjectPage() {
         items={data}
         logsOf={fetchProjectLogs}
         onOpenDetail={showDetail}
-        onToday={isDeptManager ? openTodayUpdate : undefined}
+        onToday={canQuickUpdate ? openTodayUpdate : undefined}
       />
 
       {/* 详情抽屉 */}
       <PanelModal
         title={detailRecord?.name || '项目详情'}
         open={drawerVisible}
-        onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
+        onClose={() => { stopScanPolling(); setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
         extra={detailRecord ? (
           <Space>
@@ -542,12 +589,12 @@ function ProjectPage() {
                 <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)}>方向验证</Button>
               </Tooltip>
             )}
-            {isDeptManager && (
+            {canQuickUpdate && (
               <Button icon={<LedgerIcon name="form" />} onClick={() => { setDrawerVisible(false); openTodayUpdate(detailRecord); }}>今日更新</Button>
             )}
-            {isDeptManager && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
+            {canUpdateProject && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
             {/* 删除入口原本在卡片/表格行上；列表单行化后那两个视图不再渲染，抽屉成为唯一入口 */}
-            {isDeptManager && (
+            {canDeleteProject && (
               <Popconfirm title="确定删除该项目？" okText="删除" okType="danger"
                 onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
                 <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
@@ -1144,11 +1191,14 @@ function ProjectPage() {
               {log.progress_pct !== null && <Tag>进度 {log.progress_pct}%</Tag>}
               {log.risk_desc && <Tag color="var(--down)">风险</Tag>}
             </div>
+            {/* 风险一律 --down 系：红=达成，把风险描述染成达成红是语义反转（r7 M-20）。
+                同一行的「风险」Tag 用的就是 --down，此前两者自相矛盾。 */}
             {log.risk_desc && (
-              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--up)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
+              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--down)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
             )}
+            {/* 「下一步」是中性的待办，既不是达成也不是风险，用中性文字色 */}
             {log.next_action && (
-              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--up)' }}>➡下一步：{log.next_action}</div>
+              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--dim)' }}>➡下一步：{log.next_action}</div>
             )}
           </div>
         ))}

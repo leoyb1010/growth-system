@@ -68,6 +68,58 @@ async function markAllRead(req, res) {
 
 const PREF_DEFAULTS = { email_enabled: true, popo_enabled: true, push_enabled: true, digest_enabled: true, min_level: 'info' };
 
+// ==================== 通知邮箱白名单（2026-09-02 审计 L-4） ====================
+// 这个字段是 POPO/邮件的实际投递地址，日报正文里带部门 KPI、项目进展、风险台账。
+// 旧实现只校验「长得像邮箱」，任何账号都能把它改成任意外部地址，一条 PUT 就把部门数据
+// 定向外发到私人邮箱——这是纯粹的数据外带通道，且不留任何痕迹。
+//
+// 采用最小改动的收敛方案（三选一放行）：
+//  1. 清空 → 允许（回退到账号邮箱，行为不变）；
+//  2. 与本人账号邮箱相同 → 允许（这是最常见的正常用法）；
+//  3. 其他地址 → 必须同时满足：域名在白名单内（默认取本人账号邮箱的域名，可用
+//     NOTIFY_EMAIL_DOMAINS 追加企业别名域），且不是任何其他账号已注册的邮箱
+//     （防止把日报投给同事的收件箱冒名行事）。
+// 本人账号无邮箱且未配 NOTIFY_EMAIL_DOMAINS 时只能留空 —— 失败关闭，让管理员先补账号邮箱。
+const EXTRA_EMAIL_DOMAINS = String(process.env.NOTIFY_EMAIL_DOMAINS || '')
+  .split(',')
+  .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+  .filter(Boolean);
+
+function emailDomain(value) {
+  return String(value || '').toLowerCase().split('@')[1] || '';
+}
+
+/**
+ * @returns {string|null} 不为 null 即拒绝原因（中文用户文案）
+ */
+async function rejectNotificationEmail(userId, email) {
+  const target = String(email || '').trim().toLowerCase();
+  if (!target) return null;
+
+  const own = (await accountEmail(userId)).toLowerCase();
+  if (own && target === own) return null;
+
+  const allowedDomains = [...EXTRA_EMAIL_DOMAINS];
+  if (own) allowedDomains.push(emailDomain(own));
+  if (!allowedDomains.includes(emailDomain(target))) {
+    return own
+      ? '通知邮箱只能使用与账号邮箱相同域名的地址，请联系管理员调整账号邮箱'
+      : '当前账号未设置邮箱，无法自定义通知邮箱，请联系管理员补充账号邮箱';
+  }
+
+  // 大小写不敏感地比对已注册邮箱：SQLite 的 `=` 对非 ASCII 不折叠大小写，
+  // 直接 where email=target 会漏判（漏判方向是放行 = 不安全）。用户表只有十几行，全表比对代价可忽略。
+  const others = await User.findAll({
+    where: { email: { [Op.ne]: null }, id: { [Op.ne]: userId } },
+    attributes: ['id', 'email'],
+    raw: true,
+  });
+  if (others.some((u) => String(u.email || '').trim().toLowerCase() === target)) {
+    return '该邮箱已属于其他账号，不能作为你的通知邮箱';
+  }
+  return null;
+}
+
 /** GET /me/notification-preference 当前用户偏好（无行返回默认值 + 回退邮箱） */
 async function getPreference(req, res) {
   try {
@@ -100,6 +152,9 @@ async function updatePreference(req, res) {
     if (body.email !== undefined) {
       const email = String(body.email || '').trim();
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error(res, '邮箱格式不正确', 400, 400);
+      // 格式合法还不够，必须过投递地址白名单（见 rejectNotificationEmail 的说明）
+      const reason = await rejectNotificationEmail(req.user.id, email);
+      if (reason) return error(res, reason, 403, 403);
       patch.email = email || null;
     }
     for (const k of ['email_enabled', 'popo_enabled', 'push_enabled', 'digest_enabled']) {
@@ -159,4 +214,8 @@ async function pushWorkRemindersNow(req, res) {
   }
 }
 
-module.exports = { getNotifications, getUnreadCount, markRead, markAllRead, getPreference, updatePreference, pushWorkRemindersNow };
+module.exports = {
+  getNotifications, getUnreadCount, markRead, markAllRead,
+  getPreference, updatePreference, pushWorkRemindersNow,
+  __private: { rejectNotificationEmail, emailDomain },
+};

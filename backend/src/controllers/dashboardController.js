@@ -320,6 +320,21 @@ async function getDashboard(req, res) {
       limit: 10
     });
 
+    // 「今日到期」的全量计数（2026-09-02 审计 M-5）。
+    // 首页 Hero 此前是从 recent_projects（最近更新 Top10）里数今日到期的条数，
+    // 项目超过 10 个之后只要有别的项目被更新过，今天真正到期的就会被挤出那 10 条 → 少报。
+    // due_soon_projects 也有 limit 10（7 天窗口），同样不能当计数用。这里单独 count 一次，
+    // 数据范围走共享 scopeWhere 的产物 req.dataScope.where（applyDataScope('dashboard') 注入，
+    // 全范围为 {}、部门/本人范围为 { dept_id }），与本接口其余部分口径一致且不自写过滤。
+    const projectScopeWhere = req.dataScope?.where || deptFilter;
+    const dueTodayCount = await Project.count({
+      where: {
+        due_date: today,
+        status: { [Op.ne]: '完成' },
+        ...projectScopeWhere,
+      },
+    });
+
     // ========== 8. 季度对比柱状图数据 ==========
     const quarterComparison = [];
     if (mode === 'year') {
@@ -370,7 +385,11 @@ async function getDashboard(req, res) {
             paranoid: false, // 删除类审计记录对应的行已软删，不加此项会查不到 dept_id → 部门过滤把「今日删除」变更吞掉
           });
           records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
-        } catch (e) { /* 静默 */ }
+        } catch (e) {
+          // 同 M-3：静默 catch 会让「归属查不出来 → 整段被过滤掉」看起来像「今天没人改过东西」。
+          // 行为保持失败关闭（查不到归属就不展示），但必须留日志。
+          console.error(`今日变更部门归属查询失败（表 ${table}）:`, e.message);
+        }
       }
       filteredTodayChanges = todayChanges.filter(c => deptMap[`${c.table_name}_${c.record_id}`] === scopeDeptId);
     }
@@ -453,6 +472,8 @@ async function getDashboard(req, res) {
         ...p.toJSON(),
         days_until: moment(p.due_date).diff(moment(), 'days')
       })),
+      // 全量「今日到期」计数：前端 Hero 直接读这个数，不要再去 recent_projects 里数（审计 M-5）
+      due_today_count: dueTodayCount,
       today_changes: filteredTodayChanges.map(c => ({
         id: c.id,
         table_name: c.table_name,
@@ -541,7 +562,11 @@ async function getTodayChanges(req, res) {
             paranoid: false,
           });
           records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
-        } catch (e) { /* 静默 */ }
+        } catch (e) {
+          // 同 M-3：静默 catch 会让「归属查不出来 → 整段被过滤掉」看起来像「今天没人改过东西」。
+          // 行为保持失败关闭（查不到归属就不展示），但必须留日志。
+          console.error(`今日变更部门归属查询失败（表 ${table}）:`, e.message);
+        }
       }
       changes = changes.filter(c => deptMap[`${c.table_name}_${c.record_id}`] === deptFilter);
     }
@@ -552,9 +577,14 @@ async function getTodayChanges(req, res) {
       monthly_tasks: require('../models').MonthlyTask,
       achievements: require('../models').Achievement,
     };
+    // 列名必须与 models/index.js 逐字一致（2026-09-02 审计 M-3）：
+    // 这里原本写的是 performances.business_line / monthly_tasks.content / achievements.content，
+    // 三个列在库里都不存在 → SELECT 直接 SQLITE_ERROR，被下面的 catch 吞掉，
+    // 于是这三张表的 record_name 从上线起恒为 null，时间轴只显示表名。
+    // 对照：Performance.business_type、MonthlyTask.task、Achievement.project_name。
     const nameFields = {
-      projects: 'name', kpis: 'indicator_name', performances: 'business_line',
-      monthly_tasks: 'content', achievements: 'content',
+      projects: 'name', kpis: 'indicator_name', performances: 'business_type',
+      monthly_tasks: 'task', achievements: 'project_name',
     };
     const idsByTable = {};
     changes.forEach((c) => {
@@ -571,7 +601,11 @@ async function getTodayChanges(req, res) {
           raw: true,
         });
         rows.forEach((r) => { nameMap[`${table}_${r.id}`] = r[nameFields[table]]; });
-      } catch (e) { /* 字段缺失时留空，前端显示表名 */ }
+      } catch (e) {
+        // 不再静默：这个 catch 曾把「列名写错」这类必现 bug 藏了整整一版（审计 M-3）。
+        // 行为仍是降级（record_name 留空、前端显示表名），但必须在日志里留下痕迹。
+        console.error(`今日变更取记录名失败（表 ${table}，列 ${nameFields[table]}）:`, e.message);
+      }
     }
 
     success(res, changes.map(c => ({

@@ -82,7 +82,7 @@ function DashboardPage() {
   const [aiDigest, setAiDigest] = useState(null);
   const [aiDigestLoading, setAiDigestLoading] = useState(false);
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();   // isAdmin 本页未用；权限判定一律走 can()/canUser()
   const homeRoute = homeRouteFor(user?.role, user?.cps_role, user?.aso_role);
   const role = user?.role || 'dept_staff';
   const canonicalRole = getCanonicalRole(role);
@@ -245,15 +245,23 @@ function DashboardPage() {
   // 「风险」一词的唯一判据：status=风险 的项目计数（2026-08-29 产品决策）。
   // AI 规则判定的进度/偏差类信号不再冠以「风险」，按今天/本周两个时间箱分栏盯办。
   const riskCount = data.kpi_cards?.risk_project_count || 0;
-  const todayDueCount = (data.recent_projects || [])
-    .filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成').length;
+  // 今日到期：优先读后端的全量统计 due_today_count（r7 M-5）。
+  // 回退路径是从 recent_projects 里数，而那是「最近更新 Top10」——一旦今日到期的项目
+  // 之后还有 10 个项目被更新过，它就被挤出列表，首屏直接显示「今日无到期」。
+  // 后端字段缺失（老版本后端）时仍走旧算法，不至于把数字变成 0。
+  const todayDueCount = data.due_today_count != null
+    ? Number(data.due_today_count) || 0
+    : (data.recent_projects || [])
+      .filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成').length;
   const showQuarterFallback = data.quarter_fallback && viewMode !== 'year';
 
   // 长期未更新项目分级
   const getStaleLevel = (days) => {
     if (days >= 14) return { label: `${days} 天`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
-    if (days >= 10) return { label: `${days} 天`, level: 'warning', color: 'var(--downSoft)', bg: 'var(--downWash)' };
-    return { label: `${days} 天`, level: 'caution', color: 'var(--downSoft)', bg: 'var(--downWash)' };
+    // color 是当文字色用的：--downSoft 是图形色（tokens.js 明令禁止当 color），
+    // 文字必须取 --downSoftText，否则小字对比度不达 AA。
+    if (days >= 10) return { label: `${days} 天`, level: 'warning', color: 'var(--downSoftText)', bg: 'var(--downWash)' };
+    return { label: `${days} 天`, level: 'caution', color: 'var(--downSoftText)', bg: 'var(--downWash)' };
   };
 
   // KPI 指标行 — 分主次两层
@@ -574,7 +582,9 @@ function DashboardPage() {
                   return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="你名下还没有项目。项目在「重点工作」页新增，负责人选到你即可。" />;
                 }
                 return myProjects.map(p => (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--upWash)' : 'var(--sunk)', borderRadius: 0 }}>
+                  /* 风险行底必须是 --downWash：红=达成、绿=风险是本项目刻意的语义，
+                     用 --upWash 等于把「有风险」画成「已达成」（r7 M-20） */
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--downWash)' : 'var(--sunk)', borderRadius: 0 }}>
                     {p.status === '风险' && <Tag color="var(--down)" style={{ margin: 0, fontSize: 11.5 }}>风险</Tag>}
                     {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11.5 }}>临期</Tag>}
                     <span style={{ flex: 1, fontSize: 14.5, color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
@@ -604,7 +614,10 @@ function DashboardPage() {
                   return <Empty description="今天没有待办。有到期、有风险、或超 3 天未更新的项目会自动出现在这里。" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
                 }
                 return todos.map((t, idx) => (
-                  <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'risk' ? 'var(--upWash)' : t.type === 'due' ? 'var(--downWash)' : 'var(--sunk)', borderRadius: 0, fontSize: 14.5 }}>
+                  /* 同屏此前自相矛盾：risk 用达成红底 --upWash、due 用风险绿底 --downWash。
+                     两者都是负面待办，统一 --downWash；靠左侧竖条区分严重度
+                     （风险=实心 --down，临期=较浅的图形色 --downSoft，边框是图形不是文字，可用）。 */
+                  <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'stale' ? 'var(--sunk)' : 'var(--downWash)', borderLeft: `3px solid ${t.type === 'risk' ? 'var(--down)' : t.type === 'due' ? 'var(--downSoft)' : 'var(--line)'}`, borderRadius: 0, fontSize: 14.5 }}>
                     {t.text}
                   </div>
                 ));

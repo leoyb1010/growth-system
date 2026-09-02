@@ -14,7 +14,15 @@ const { todayString } = require('../utils/businessDate');
 // 版本号变更让告警的 7 日对比自动跳过跨版本快照,防止把口径切换误报成"预测下修"。
 // v5(2026-08-18)：目标未覆盖全年的指标不再给全年达成概率/缺口（此前 CPS GMV 拿 1 季目标比 4 季预测得出 +7489/100%）；
 //               CPS 下季度投影改用日模型，与全年口径一致
-const MODEL_VERSION = 'v5';
+// v6(2026-09-02, 第七轮审计 M-1 补记)：v1.82.1(2610946, 2026-08-23)把 utils/gmvComposition.js 的
+//               部门 GMV 总计成员由「排除列表」改成显式白名单 [1,2]（拓展组 + 私域组），
+//               dashboardForecastService 的 aggregateRows(companyView) 直接消费它，
+//               公司级 GMV 的 p50 / gap / 达成概率随之改口径 —— 那次改动漏了 bump，
+//               导致 forecastAlertService / forecastDigestService 的 model_version 护栏失明，
+//               跨口径的 7 日对比会印出纯属口径切换的假「预测下修 / 缺口扩大」。
+//               补 bump 到 v6：v5 及更早的历史快照与 v6 不再互相比较（护栏本来的语义）。
+// 【铁律】只要改动会让同一份数据算出不同的 p50/gap/prob，就必须在这里 bump 并补一行「什么时候因为什么」。
+const MODEL_VERSION = 'v6';
 // CPS 快照的指标名（快照/告警/前端共用，勿随意改，改了历史对比会断档）
 const CPS_INDICATOR = 'CPS实收';
 

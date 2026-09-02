@@ -24,6 +24,16 @@ function parseIds(value) {
   return String(value).split(',').map(Number).filter(Boolean);
 }
 
+/**
+ * 列表 limit 守卫（2026-09-02 审计，低危）：非法/缺省回 fallback，超界收到 max。
+ * 无上限的 limit 是最省事的内存放大器——一个 ?limit=999999 就能把整表拉进进程。
+ */
+function clampLimit(value, fallback, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(Math.floor(n), max);
+}
+
 function buildMetricWhere(query) {
   const where = {};
   if (query.start_date && query.end_date) {
@@ -371,31 +381,67 @@ async function updateFlowDims(req, res) {
   }
 }
 
+/**
+ * PUT /cps/metrics/:id —— 整行重算式更新。
+ *
+ * 2026-09-02 审计 M-7：这里原本 ① 快照 create 与 row.update 各走各的连接（不在事务里），
+ * ② version 只在 JS 里 +1、UPDATE 的 where 只有主键。两个人同时改同一行时：
+ *   A 读到 version=3 → B 读到 version=3 → A 写入 version=4 → B 也写入 version=4，
+ * B 的整行覆盖把 A 的修改静默抹掉，且库里留下两条 version=3 的快照（孤儿）。
+ * 现在与 upsertMetric（:289 起）对齐：整段包进一个事务，UPDATE 的 where 带上读到的
+ * version 做乐观锁，命中 0 行即说明期间有人改过 → 回滚 + 409（契约同 kpiController）。
+ */
 async function updateMetric(req, res) {
+  const t = await sequelize.transaction();
   try {
     const row = await CpsDailyMetric.findOne({
       where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+      transaction: t,
     });
-    if (!row) return error(res, '数据不存在或无权访问', 404, 404);
+    if (!row) {
+      await t.rollback();
+      return error(res, '数据不存在或无权访问', 404, 404);
+    }
 
     const payload = req.body || {};
     const input = cpsCalc.sanitizeInput(payload);
     const unitPrice = parseUnitPrice(payload.unit_price, row.unit_price);
-    if (unitPrice === null) return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
+    if (unitPrice === null) {
+      await t.rollback();
+      return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
+    }
     const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
     const flowDims = pickFlowDims(req, payload);
+    const baseVersion = row.version;
 
     await CpsDailyMetricSnapshot.create({
       metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id,
-      product_id: row.product_id, version: row.version,
+      product_id: row.product_id, version: baseVersion,
       payload_json: JSON.stringify(row.toJSON()),
       changed_by: req.user?.id, changed_by_name: req.user?.name || req.user?.username,
       change_reason: payload.change_reason || 'manual_update',
-    });
+    }, { transaction: t });
 
-    await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, version: row.version + 1, remark: payload.remark, uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username });
+    // 乐观锁：where 必须带 version，否则并发写就是「后写的赢，先写的无声消失」
+    const [affected] = await CpsDailyMetric.update(
+      {
+        ...input, ...derived, ...flowDims, unit_price: unitPrice,
+        version: baseVersion + 1, remark: payload.remark,
+        uploader_id: req.user?.id, uploader_name: req.user?.name || req.user?.username,
+      },
+      { where: { id: row.id, version: baseVersion }, transaction: t, individualHooks: false },
+    );
+    if (affected === 0) {
+      // 回滚会把上面那条快照一并撤掉，不留孤儿
+      await t.rollback();
+      return error(res, '这条 CPS 日报已被他人修改，请刷新页面后重试', 409, 409);
+    }
+
+    await row.reload({ transaction: t });
+    await t.commit();
     return success(res, maskCpsResponse(req, cpsCalc.attachRates(row.toJSON())));
   } catch (err) {
+    if (!t.finished) await t.rollback();
     console.error('CPS updateMetric error:', err);
     return error(res, err.scopeError ? err.message : '更新CPS数据失败');
   }
@@ -454,6 +500,12 @@ async function importMetrics(req, res) {
         uploader_id: req.user?.id,
         uploader_name: req.user?.name || req.user?.username,
         auto_create_dim: req.body.auto_create_dim !== 'false',
+        // 「能不能自动建字典 / 能不能用 Excel 的单价列覆盖产品定价」必须按权限判，
+        // 不能按 source 推断（2026-09-02 第七轮审计 M-10）。service 侧的兜底是
+        // 「source !== channel_excel_import 即当作管理员」，那会把 cps_ops
+        // （有 cps.write、无 cps.admin，数据范围又是全量）算进管理员分支。
+        // 这里显式补传权限判定结果，让 service 用它而不是用兜底。
+        can_admin_dim: !!req.access?.permissions?.includes('cps.admin'),
         forced_channel_id: channelScoped ? ownChannelId : (req.body.forced_channel_id || null),
         default_product_id: req.body.default_product_id || null,
         allowed_product_ids: allowedProductIds,
@@ -494,7 +546,10 @@ async function getAlerts(req, res) {
         { model: CpsChannel, as: 'channel', attributes: ['id', 'name'] },
         { model: CpsProduct, as: 'product', attributes: ['id', 'name'] },
       ],
-      order: [['created_at', 'DESC']], limit: Number(req.query.limit) || 100,
+      // limit 必须封顶（2026-09-02 审计，低危）：原本 `Number(req.query.limit) || 100` 无上限，
+      // ?limit=999999 会把整张预警表连 include 一起拉进内存再逐行脱敏。
+      // 上限 1000 与研究台列表（cpsResearchController.clampPageSize）取同一档，别再各设各的。
+      order: [['created_at', 'DESC']], limit: clampLimit(req.query.limit, 100, 1000),
     });
     return success(res, stripAlertInternalForChannel(req, maybeMask(req, rows.map(r => r.toJSON()))));
   } catch (err) {

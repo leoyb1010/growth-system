@@ -76,6 +76,15 @@ async function createMonthlyTask(req, res) {
       return error(res, '无权为其他部门创建数据', 403, 403);
     }
 
+    // 归档锁（2026-09-02 审计 M-8）：此前只有 update/delete 查归档，create 不查 ——
+    // 封了账的季度照样能塞新条目进去，季度复盘的分母就变了。
+    // 年份口径与 update 分支保持一致：从 month(2026-04) 前四位取，缺失退当前年。
+    const recordYear = data.month ? parseInt(String(data.month).split('-')[0], 10) : new Date().getFullYear();
+    const createBlocked = await checkArchived(
+      'monthly_tasks', data.quarter, Number.isFinite(recordYear) ? recordYear : new Date().getFullYear(), error, res,
+    );
+    if (createBlocked) return;
+
     // 字段白名单
     const allowedFields = ['dept_id', 'project_id', 'month', 'owner_name', 'category', 'task', 'goal', 'actual_result', 'output', 'completion_rate', 'status', 'highlights', 'next_month_plan', 'quarter'];
     const payload = {};

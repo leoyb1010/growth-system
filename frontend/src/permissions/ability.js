@@ -1,12 +1,21 @@
 /**
  * V4 统一权限中心
- * 所有菜单、按钮、Tab、快捷入口统一走 can(permission)
+ * 所有菜单、按钮、Tab、快捷入口统一走 can(permission) / canUser(user, permission)
  * 禁止在各页面散落使用 isAdmin / isDeptManager 做零碎显隐
  *
  * 注意：此文件维护了一份与后端 middleware/auth.js 重复的权限定义
  * （ROLE_PERMISSIONS, ROLE_COMPAT, CPS_ROLE_PERMS, ASO_ROLE_PERMS）。
- * TODO：权限应以后端为唯一数据源，前端通过 /api/auth/me 返回的 permissions
- * 数组推导菜单可见性，避免双写不一致风险。
+ *
+ * 【2026-09-02 r7 M-23】下面四张表已与 backend/src/middleware/auth.js 逐条对齐，
+ * 后端是唯一事实源；改后端权限表时必须同步改这里，否则又会出现
+ * 「前端放行 → 点了 403」（正向漂移）或「后端有能力 → 前端全藏」（反向漂移）。
+ * 与后端的差异清单必须为空，本轮修掉的差异：
+ *   · super_admin 缺 department.create/update/delete、ai.use
+ *   · department_manager 缺 5 个 *.delete、department.read、ai.use
+ *   · department_member 缺 department.read、ai.use
+ *   · supervisor / cps_* / aso_* 缺 ai.use
+ *   · ROLE_COMPAT 缺 cps_channel_viewer
+ * TODO：终态应由 /api/auth/me 直接返回 permissions 数组，前端不再维护副本。
  */
 
 // 角色兼容映射（与后端 ROLE_COMPAT 一致）
@@ -18,6 +27,9 @@ const ROLE_COMPAT = {
   cps_admin: 'cps_admin',
   cps_ops: 'cps_ops',
   cps_channel_user: 'cps_channel_user',
+  // 后端 ROLE_COMPAT 有这一条；前端漏写时靠「找不到就用原值」兜住，
+  // 但那是巧合不是设计——补齐，别让下一个改名的人踩空。
+  cps_channel_viewer: 'cps_channel_viewer',
   aso_admin: 'aso_admin',
   aso_ops: 'aso_ops',
   aso_viewer: 'aso_viewer',
@@ -34,46 +46,54 @@ const ROLE_PERMISSIONS = {
     'achievement.read', 'achievement.create', 'achievement.update', 'achievement.delete',
     'weekly_report.read', 'weekly_report.generate', 'weekly_report.update',
     'user.read', 'user.create', 'user.update', 'user.disable', 'user.reset_password',
+    // 部门四件套只有超管有：/departments 页的可见性门槛就取自这里
+    'department.read', 'department.create', 'department.update', 'department.delete',
     'audit.read', 'archive.read', 'archive.create', 'archive.delete',
-    'import.excel', 'export.data', 'search.use', 'agent.use', 'agent.admin',
+    'import.excel', 'export.data', 'search.use', 'ai.use', 'agent.use', 'agent.admin',
     'cps.read', 'cps.write', 'cps.admin', 'cps.channel_upload', 'cps.channel_read_own',
     'aso.read', 'aso.write', 'aso.admin',
     'action_item.read', 'action_item.create', 'action_item.update', 'action_item.delete',
     'risk_register.read', 'risk_register.create', 'risk_register.update'
   ],
-  cps_admin: ['cps.read', 'cps.write', 'cps.admin', 'agent.use'],
-  cps_ops: ['cps.read', 'cps.write', 'agent.use'],
+  cps_admin: ['cps.read', 'cps.write', 'cps.admin', 'ai.use', 'agent.use'],
+  cps_ops: ['cps.read', 'cps.write', 'ai.use', 'agent.use'],
   cps_channel_user: ['cps.read', 'cps.channel_upload', 'cps.channel_read_own', 'agent.use'],
   // 渠道只读观察者：只能查询授权产品的签约数据，无录入/导入/导出（与后端 ROLE_PERMISSIONS 保持一致）
   cps_channel_viewer: ['cps.read', 'cps.channel_read_own'],
-  aso_admin: ['aso.read', 'aso.write', 'aso.admin', 'agent.use'],
-  aso_ops: ['aso.read', 'aso.write', 'agent.use'],
-  aso_viewer: ['aso.read', 'agent.use'],
+  aso_admin: ['aso.read', 'aso.write', 'aso.admin', 'ai.use', 'agent.use'],
+  aso_ops: ['aso.read', 'aso.write', 'ai.use', 'agent.use'],
+  aso_viewer: ['aso.read', 'ai.use', 'agent.use'],
   supervisor: [
     'dashboard.read', 'kpi.read', 'project.read', 'performance.read', 'monthly_task.read',
     'achievement.read', 'weekly_report.read', 'department.read', 'audit.read', 'archive.read',
-    'export.data', 'search.use', 'agent.use', 'cps.read', 'aso.read', 'action_item.read', 'risk_register.read',
+    'export.data', 'search.use', 'ai.use', 'agent.use', 'cps.read', 'aso.read',
+    'action_item.read', 'risk_register.read',
     'user.read'
   ],
   department_manager: [
-    'dashboard.read', 'kpi.read', 'kpi.create', 'kpi.update',
-    'project.read', 'project.create', 'project.update', 'project.quick_update',
-    'performance.read', 'performance.create', 'performance.update',
-    'monthly_task.read', 'monthly_task.create', 'monthly_task.update',
-    'achievement.read', 'achievement.create', 'achievement.update',
+    // 后端给部门负责人的是完整的增删改（含 5 个 *.delete）——前端此前只写到 update，
+    // 于是「删除」按钮对部门负责人一律不渲染，而他们本来有权删自己部门的数据。
+    'dashboard.read', 'kpi.read', 'kpi.create', 'kpi.update', 'kpi.delete',
+    'project.read', 'project.create', 'project.update', 'project.delete', 'project.quick_update',
+    'performance.read', 'performance.create', 'performance.update', 'performance.delete',
+    'monthly_task.read', 'monthly_task.create', 'monthly_task.update', 'monthly_task.delete',
+    'achievement.read', 'achievement.create', 'achievement.update', 'achievement.delete',
     'weekly_report.read', 'weekly_report.generate', 'weekly_report.update',
-    'export.data', 'search.use', 'agent.use',
+    'department.read',
+    'export.data', 'search.use', 'ai.use', 'agent.use',
     'action_item.read', 'action_item.create', 'action_item.update', 'action_item.delete',
     'risk_register.read', 'risk_register.create', 'risk_register.update'
   ],
   department_member: [
+    // 部门成员有月度/成果的建改与项目快更（后端一直放行），前端此前按 isDeptManager 全藏
     'dashboard.read', 'kpi.read',
     'project.read', 'project.quick_update',
     'performance.read',
     'monthly_task.read', 'monthly_task.create', 'monthly_task.update',
     'achievement.read', 'achievement.create', 'achievement.update',
     'weekly_report.read',
-    'export.data', 'search.use', 'agent.use',
+    'department.read',
+    'export.data', 'search.use', 'ai.use', 'agent.use',
     'action_item.read', 'action_item.create', 'action_item.update',
     'risk_register.read'
   ],
@@ -128,18 +148,47 @@ export function can(role, permission, cpsRole, asoRole) {
 }
 
 /**
+ * 页面里判按钮显隐的唯一入口（r7 M-23）。
+ * 直接吃 useAuth() 给的 user 对象，省得每个调用点自己去拆 role / cps_role / aso_role
+ * —— 少拆一个参数就是少一次「叠加权限没算进去」的漏判。
+ *
+ *   const { user } = useAuth();
+ *   {canUser(user, 'kpi.delete') && <Button danger>删除</Button>}
+ */
+export function canUser(user, permission) {
+  if (!user) return false;
+  return can(user.role, permission, user.cps_role, user.aso_role);
+}
+
+/**
  * 创建权限判断 hook 工具
  * 使用方式：
  *   const { can } = useAbility(user.role);
  *   if (can('kpi.create')) { ... }
  */
-export function useAbility(role) {
+export function useAbility(role, cpsRole, asoRole) {
   const permissions = getPermissions(role);
+  // 走 can() 而不是直接 includes：否则 CPS/ASO 叠加权限在这条路径上会被漏掉
   return {
-    can: (permission) => permissions.includes(permission),
+    can: (permission) => can(role, permission, cpsRole, asoRole),
     permissions,
   };
 }
+
+/**
+ * 系统管理组：入口只对超级管理员开放（2026-09-02 r7 S-5）。
+ *
+ * 后端确实给 supervisor 发了 user.read / department.read / audit.read / archive.read
+ * ——那是接口层的只读许可。但这四个页面的主体是写操作（建号/改权限/重置密码/建部门/
+ * 封存季度），前端若照「读权限」放行入口，督导看到的是一整组点了必 403 的按钮，
+ * 实测确认过（r7 S-5 亲验）。所以门槛取「这一页真正要用的写权限」：
+ *   /users       → user.create      （仅 super_admin）
+ *   /departments → department.create（仅 super_admin）
+ *   /archives    → archive.create   （仅 super_admin）
+ * 审计日志没有对应的写权限点，无法用同样方式表达，显式列在下面这张表里。
+ * 若产品上决定把审计日志重新开放给督导，删掉这一行即可（后端本来就允许）。
+ */
+const ADMIN_ONLY_MENUS = new Set(['/audit-logs']);
 
 /**
  * 菜单可见性配置
@@ -153,10 +202,10 @@ export const MENU_PERMISSIONS = {
   '/monthly-tasks': 'monthly_task.read',
   '/achievements': 'achievement.read',
   '/weekly-reports': 'weekly_report.read',
-  '/users': 'user.read',
+  '/users': 'user.create',
   '/audit-logs': 'audit.read',
   '/agent-admin': 'agent.use',
-  '/archives': 'archive.read',
+  '/archives': 'archive.create',
   // /action-items、/risks、/settlement 已改为重定向路由（内容分别并入
   // 重点工作详情的「风险与行动」页签、月度重点），不再单独做权限门槛：
   // 门槛留在重定向到的目标页上，否则旧链接会卡在一个空白的权限拒绝页。
@@ -166,16 +215,20 @@ export const MENU_PERMISSIONS = {
   '/today': 'dashboard.read',
   '/data-entry': 'project.create',
   '/performances': 'performance.read',
-  '/departments': 'user.read',
+  '/departments': 'department.create',
 };
 
 /**
  * 判断菜单是否可见
+ * 侧栏、⌘K 命令面板、登录后落地页都只走这一个函数——任何一处自己另写一套过滤，
+ * 就等于开了一条绕过权限的旁路（r7 S-5 里 Layout 那三个死变量就是这么来的）。
  * @param {string} role
- * @param {string} menuKey 
+ * @param {string} menuKey
  * @param {string} cpsRole - 可选，CPS权限叠加
  */
 export function canSeeMenu(role, menuKey, cpsRole, asoRole) {
+  // 管理员专属页：读权限够不够都不放行，见 ADMIN_ONLY_MENUS 的说明
+  if (ADMIN_ONLY_MENUS.has(menuKey) && getCanonicalRole(role) !== 'super_admin') return false;
   const permission = MENU_PERMISSIONS[menuKey];
   if (!permission) return true;
   return can(role, permission, cpsRole, asoRole);
@@ -208,5 +261,5 @@ export function isCpsChannelViewer(user) {
   return user?.role === 'cps_channel_viewer';
 }
 
-const ability = { can, getCanonicalRole, getPermissions, useAbility, canSeeMenu, homeRouteFor, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
+const ability = { can, canUser, getCanonicalRole, getPermissions, useAbility, canSeeMenu, homeRouteFor, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
 export default ability;

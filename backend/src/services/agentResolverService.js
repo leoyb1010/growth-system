@@ -1,5 +1,15 @@
 const { Op } = require('sequelize');
 const { Project } = require('../models');
+const { agentHasPermission } = require('./agentIdentityService');
+
+// 真正的「全公司可见」角色只有系统管理员。
+// 不能用 roleLevel===0 之外的任何近似：middleware/auth.js 的 authenticate 把 cps_admin 也算成
+// roleLevel=1，而 cps_admin 通常没有 dept_id（它的数据范围是 CPS 资源的 all，不是项目的 all）。
+const GLOBAL_PROJECT_ROLES = new Set(['admin', 'super_admin']);
+
+// 永不匹配的 where：id 是自增主键非空，`id IS NULL` 恒假 → 空集。
+// 用它表达「失败关闭」，语义比 id:-1 更明确。
+const NEVER_MATCH_WHERE = Object.freeze({ id: null });
 
 function tokens(text) {
   const s = String(text || '').toLowerCase();
@@ -21,12 +31,23 @@ function currentQuarter() {
   return m <= 3 ? 'Q1' : m <= 6 ? 'Q2' : m <= 9 ? 'Q3' : 'Q4';
 }
 
+/**
+ * Agent 侧的项目可见范围。
+ *
+ * 旧实现是失败敞开的（2026-09-02 审计 M-11）：roleLevel===1 且 dept_id 为空时，
+ * `if (user.dept_id)` 不成立、`if (roleLevel === 2)` 也不成立，函数直接返回 {} ——
+ * 等同于「无任何过滤 = 全公司」。cps_admin 正好命中这组条件（roleLevel=1 且通常无部门），
+ * 于是经 /agent/inbound 就能把全公司项目名/负责人/进度当候选列表拿走。
+ *
+ * 改为失败关闭：只有明确的全局角色返回空 where，其余账号没有部门就返回空集。
+ */
 function buildProjectWhere(user) {
-  const where = {};
-  const roleLevel = user.roleLevel;
-  if (roleLevel === 0) return where;
-  if (user.dept_id) where.dept_id = user.dept_id;
-  if (roleLevel === 2) {
+  if (GLOBAL_PROJECT_ROLES.has(user?.role)) return {};
+  // 非全局角色而无部门归属 → 无法表达可见范围，返回空集而不是「不过滤」
+  if (!user?.dept_id) return { ...NEVER_MATCH_WHERE };
+
+  const where = { dept_id: user.dept_id };
+  if (user.roleLevel === 2) {
     const or = [{ owner_user_id: user.id }, { creator_id: user.id }];
     if (user.name) or.push({ owner_name: user.name });
     where[Op.or] = or;
@@ -65,6 +86,13 @@ function scoreProject(project, hint, fullText, user) {
 }
 
 async function resolveProject({ user, targetHint, rawText }) {
+  // 候选回显（名称/负责人/状态/进度）等价于一次项目读取，因此必须先过 project.read。
+  // cps_* / aso_* 这类只有 agent.use 没有 project.read 的账号，不该从公开的 /agent/inbound
+  // 把项目台账换出来（2026-09-02 审计 M-11 的第二半）。
+  if (!agentHasPermission(user, 'project.read')) {
+    return { status: 'no_match', confidence: 0, candidates: [], message: '当前账号没有项目查看权限，无法匹配项目' };
+  }
+
   const projects = await Project.findAll({
     where: buildProjectWhere(user),
     order: [['updated_at', 'DESC']],

@@ -1,3 +1,9 @@
+# ⚠️ 未使用（2026-09-02 第七轮审计标注）
+# 本文件描述的是 Postgres + 3001 端口 + 两个 Dockerfile 的形态，与线上完全不符：
+# 生产是本机 pm2 + SQLite + 58931 + cloudflared 隧道（见 start-prod.sh 与
+# .github/workflows/auto-deploy.yml）。保留它只为将来可能的容器化，
+# 现在照着它跑起来的东西连不上任何真实数据。改造前先读 README 的部署章节。
+#
 version: '3.8'
 
 services:

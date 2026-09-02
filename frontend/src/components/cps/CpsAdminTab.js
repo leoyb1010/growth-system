@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, Switch, Popconfirm, message, Divider, Tag } from 'antd';
 
 import { cpsApi } from '../../services/cpsService';
+import useSubmitGuard from '../../hooks/useSubmitGuard';
 import PercentInput from './PercentInput';
 import MoneyInput from './MoneyInput';
 import LedgerIcon from '../ui/LedgerIcon';
@@ -32,6 +33,7 @@ function CpsAdminTab() {
   const [chForm] = Form.useForm();
   const [prForm] = Form.useForm();
   const [ruleForm] = Form.useForm();
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => { loadAll(); }, []);
 
@@ -41,28 +43,51 @@ function CpsAdminTab() {
       if (ch.code === 0) setChannels(ch.data || []);
       if (pr.code === 0) setProducts(pr.data || []);
       if (rl.code === 0) setRules(rl.data || []);
-    } catch (e) { /* ignore */ }
+      setLoadError('');
+    } catch (e) {
+      // 不能吞（原来是 /* ignore */）：加载失败时三张表全空，看上去就像「本来就没有
+      // 渠道/产品/规则」，管理员会照着空表重新建一遍，直接造出重复字典。必须说清是加载失败。
+      setLoadError(notifyFetchError(e, '加载字典失败'));
+    }
   };
 
-  const saveChannel = async () => {
+  // 创建类操作全部套 useSubmitGuard：Modal 的确定键在请求返回前不会禁用，
+  // 同一 tick 双击会创建两条渠道/产品/规则（非幂等），只能在提交侧上锁。
+  const { submit: saveChannel, isSubmitting: chSubmitting } = useSubmitGuard(async () => {
     try { const vals = await chForm.validateFields(); const res = editCh ? await cpsApi.updateChannel(editCh.id, vals) : await cpsApi.createChannel(vals);
       if (res.code === 0) { setChModal(false); loadAll(); message.success(editCh ? '已更新' : '渠道已创建'); }
+      else message.error(res.message || '保存失败');
     } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
-  };
+  });
 
-  const saveProduct = async () => {
+  const { submit: saveProduct, isSubmitting: prSubmitting } = useSubmitGuard(async () => {
     try { const vals = await prForm.validateFields(); const res = editPr ? await cpsApi.updateProduct(editPr.id, vals) : await cpsApi.createProduct(vals);
-      if (res.code === 0) { setPrModal(false); loadAll(); }
+      if (res.code === 0) { setPrModal(false); loadAll(); message.success(editPr ? '已更新' : '产品已创建'); }
+      else message.error(res.message || '保存失败');
     } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
+  });
+
+  // 删规则同样要接住失败：原来裸 await，403/500 时既没提示也留未处理 rejection
+  const deleteRule = async (id) => {
+    try { const res = await cpsApi.deleteAlertRule(id); if (res.code === 0) message.success('已删除'); else message.error(res.message || '删除失败'); loadAll(); }
+    catch (e) { notifyFetchError(e, '删除失败'); }
   };
 
-  const saveRule = async () => {
-    try { const vals = await ruleForm.validateFields(); const code = vals.name ? String(vals.name).trim().toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'') : 'rule'; const res = await cpsApi.upsertAlertRule({ ...vals, code: code || 'rule_'+Date.now().toString(36), id: editRule?.id }); if (res.code === 0) { setRuleModal(false); loadAll(); } }
-    catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
-  };
+  const { submit: saveRule, isSubmitting: ruleSubmitting } = useSubmitGuard(async () => {
+    try { const vals = await ruleForm.validateFields(); const code = vals.name ? String(vals.name).trim().toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'') : 'rule'; const res = await cpsApi.upsertAlertRule({ ...vals, code: code || 'rule_'+Date.now().toString(36), id: editRule?.id });
+      if (res.code === 0) { setRuleModal(false); loadAll(); message.success(editRule ? '已更新' : '规则已创建'); }
+      else message.error(res.message || '保存失败');
+    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
+  });
 
   return (
     <div>
+      {loadError && (
+        <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--downWash)', borderLeft: '3px solid var(--down)', color: 'var(--down)', fontSize: 13 }}>
+          {loadError}
+          <Button type="link" size="small" style={{ padding: '0 6px', height: 'auto' }} onClick={loadAll}>重试</Button>
+        </div>
+      )}
       <h4>渠道管理</h4>
       <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditCh(null); chForm.resetFields(); setChModal(true); }} style={{ marginBottom: 12 }}>新增渠道</Button>
       <Table dataSource={channels} rowKey="id" size="small" pagination={false} columns={[
@@ -104,13 +129,13 @@ function CpsAdminTab() {
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">
             <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }} />
-            <Popconfirm title="确定删除？" onConfirm={async () => { await cpsApi.deleteAlertRule(r.id); loadAll(); }}><Button size="small" danger icon={<LedgerIcon name="trash" />} /></Popconfirm>
+            <Popconfirm title="确定删除？" onConfirm={() => deleteRule(r.id)}><Button size="small" danger icon={<LedgerIcon name="trash" />} /></Popconfirm>
           </Space>
         ) }
       ]} />
 
       {/* Modal for channels */}
-      <Modal forceRender title={editCh ? '编辑渠道' : '新增渠道'} open={chModal} onOk={saveChannel} onCancel={() => setChModal(false)}>
+      <Modal forceRender title={editCh ? '编辑渠道' : '新增渠道'} open={chModal} onOk={saveChannel} confirmLoading={chSubmitting} onCancel={() => setChModal(false)}>
         <Form form={chForm} layout="vertical">
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="contact_name" label="联系人"><Input /></Form.Item>
@@ -121,7 +146,7 @@ function CpsAdminTab() {
       </Modal>
 
       {/* Modal for products */}
-      <Modal forceRender title={editPr ? '编辑产品' : '新增产品'} open={prModal} onOk={saveProduct} onCancel={() => setPrModal(false)}>
+      <Modal forceRender title={editPr ? '编辑产品' : '新增产品'} open={prModal} onOk={saveProduct} confirmLoading={prSubmitting} onCancel={() => setPrModal(false)}>
         <Form form={prForm} layout="vertical">
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="product_type" label="类型"><Input /></Form.Item>
@@ -131,7 +156,7 @@ function CpsAdminTab() {
       </Modal>
 
       {/* Modal for rules */}
-      <Modal forceRender title={editRule ? '编辑规则' : '新增规则'} open={ruleModal} onOk={saveRule} onCancel={() => setRuleModal(false)} width={500}>
+      <Modal forceRender title={editRule ? '编辑规则' : '新增规则'} open={ruleModal} onOk={saveRule} confirmLoading={ruleSubmitting} onCancel={() => setRuleModal(false)} width={500}>
         <Form form={ruleForm} layout="vertical">
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="metric" label="监控指标" rules={[{ required: true }]}>

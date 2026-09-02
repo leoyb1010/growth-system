@@ -1,11 +1,32 @@
 import { useState, useCallback, useRef } from 'react';
-import { getAccessToken } from './useAuth';
+import { getAccessToken, refreshAccessToken } from './useAuth';
 
 const API_BASE = import.meta.env.REACT_APP_API_URL || import.meta.env.VITE_API_URL || '';
+
+// 多久没收到任何数据就判定这条流死了。SSE 没有超时语义，服务端进程挂掉/网关掐断时
+// reader.read() 会一直挂着，isStreaming 永远为 true，输入框永久失能（r7 审计 M-19）。
+// 45s：推理模型首包最慢约 25s，留够余量又不至于让用户干等两分钟。
+const STREAM_IDLE_MS = 45000;
+
+/** HTTP 状态 → 一句话中文错误态（短，说清是哪一类，用户知道下一步做什么） */
+function httpErrorText(status) {
+  if (status === 401) return '登录状态已过期，请重新登录';
+  if (status === 403) return '你的账号没有 AI 副驾驶权限';
+  if (status === 429) return '问得太快了，稍等一下再试';
+  if (status >= 500) return `AI 服务出错（${status}），请重试`;
+  return `AI 请求失败（${status}）`;
+}
 
 /**
  * AI 流式输出 Hook
  * 使用 SSE (Server-Sent Events) 接收流式 AI 响应
+ *
+ * 契约（2026-09-02 r7 审计 M-19 加固）：
+ *   ① streamChat 一定会 resolve，返回 { content, error, aborted }，
+ *      **失败路径也返回**——调用方据此收尾，不会出现「没人回调 → loading 永久挂着」。
+ *   ② isStreaming 在 finally 里落回 false，任何异常路径都不会卡住输入框。
+ *   ③ 401 自动复用 useAuth 的刷新机制重试一次：这里是裸 fetch，走不到 axios 响应拦截器，
+ *      闲置超过 access token 有效期后打开副驾驶提问必 401，是这个卡死最常见的触发路径。
  *
  * @returns {{ streamChat: Function, content: string, isStreaming: boolean, error: string|null, abort: Function }}
  */
@@ -21,24 +42,58 @@ function useAIStream() {
     setError(null);
     setIsStreaming(true);
 
-    const token = getAccessToken();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    let idleTimer = null;
+    let timedOut = false;
+    const armIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => { timedOut = true; controller.abort(); }, STREAM_IDLE_MS);
+    };
+
+    // 累计一份本地副本：setContent 是异步的，读不回来；返回值必须给调用方确切内容
+    let acc = '';
+    let failure = null;
+
+    const doFetch = (token) => fetch(`${API_BASE}/api/ai/chat-stream`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ query, currentPage }),
+      signal: controller.signal,
+    });
+
     try {
-      const response = await fetch(`${API_BASE}/api/ai/chat-stream`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ query, currentPage }),
-        signal: controller.signal,
-      });
+      armIdleTimer();
+      let token = getAccessToken();
+      if (!token) {
+        // 刚恢复会话、access token 还没拿到时先换一张，省掉一次注定 401 的往返
+        try { token = await refreshAccessToken(); } catch (e) { token = null; }
+      }
+      let response = await doFetch(token);
+
+      if (response.status === 401) {
+        let fresh = null;
+        try { fresh = await refreshAccessToken(); } catch (e) { fresh = null; }
+        if (fresh) {
+          armIdleTimer();
+          response = await doFetch(fresh);
+        }
+      }
 
       if (!response.ok) {
-        throw new Error(`请求失败: ${response.status}`);
+        const e = new Error(httpErrorText(response.status));
+        e.__classified = true;
+        throw e;
+      }
+      if (!response.body) {
+        const e = new Error('这个浏览器不支持流式输出，请刷新后重试');
+        e.__classified = true;
+        throw e;
       }
 
       const reader = response.body.getReader();
@@ -48,6 +103,7 @@ function useAIStream() {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        armIdleTimer();   // 有数据就续命，只有真正停摆才超时
 
         buffer += decoder.decode(value, { stream: true });
 
@@ -65,17 +121,16 @@ function useAIStream() {
 
             switch (event.type) {
               case 'content':
-                setContent(prev => prev + event.text);
+                acc += event.text;
+                setContent(acc);
                 break;
               case 'warning':
                 console.warn('[AI Stream Warning]', event.message);
                 break;
               case 'done':
-                setIsStreaming(false);
                 break;
               case 'error':
-                setError(event.message || 'AI 流式输出出错');
-                setIsStreaming(false);
+                failure = event.message || 'AI 流式输出出错';
                 break;
               default:
                 break;
@@ -85,18 +140,32 @@ function useAIStream() {
           }
         }
       }
-
-      // 流式正常结束
-      setIsStreaming(false);
     } catch (err) {
-      if (err.name === 'AbortError') {
-        // 用户主动取消
-        setIsStreaming(false);
-        return;
+      if (err?.name === 'AbortError') {
+        if (timedOut) failure = 'AI 响应超时，请重试';
+        else {
+          // 用户主动取消：不算错误，把已收到的内容原样交回去
+          if (idleTimer) clearTimeout(idleTimer);
+          abortControllerRef.current = null;
+          setIsStreaming(false);
+          return { content: acc, error: null, aborted: true };
+        }
+      } else if (err?.__classified) {
+        failure = err.message;
+      } else if (/Failed to fetch|NetworkError|ERR_NETWORK/i.test(String(err?.message || ''))) {
+        failure = '连不上服务器，请检查网络';
+      } else {
+        failure = err?.message || 'AI 请求失败，请重试';
       }
-      setError(err.message || '流式请求失败');
+    } finally {
+      // 必须在 finally：任何路径都要把流式状态落回去，否则输入框永久失能
+      if (idleTimer) clearTimeout(idleTimer);
+      abortControllerRef.current = null;
       setIsStreaming(false);
     }
+
+    if (failure) setError(failure);
+    return { content: acc, error: failure, aborted: false };
   }, []);
 
   const abort = useCallback(() => {

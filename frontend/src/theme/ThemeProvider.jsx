@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ConfigProvider } from 'antd';
 import AntdStaticProvider from '../utils/antdStatic';
 import zhCN from 'antd/locale/zh_CN';
@@ -14,7 +14,9 @@ import { appTheme, appThemeDark } from './index';
  * 决策改为可选项：默认仍是 light，选了 auto 才跟随，不强加给所有人。
  * 令牌统一挂到 <html> 的 inline style 上，子元素一律 var(--x)；
  * 切主题只换这一串，不用 [data-theme=dark] 满仓覆盖。
- * 首帧防闪：index.html 里有一段内联引导脚本先落底色，与这里的 STORAGE_KEY 契约一致。
+ * 首帧防闪：index.html 里用同源外部脚本 public/theme-boot.js 先落深色令牌
+ * （CSP 是 script-src 'self'，内联脚本会被拦，v1.89.0 踩过），与这里的 STORAGE_KEY
+ * 及 tokens.js 的 DARK 值契约一致。
  */
 const ThemeCtx = createContext({ mode: 'light', pref: 'light', cycle: () => {}, toggle: () => {} });
 export const useTheme = () => useContext(ThemeCtx);
@@ -36,8 +38,9 @@ function applyTokens(mode) {
   // 供少数需要按主题分支的场景使用（如 ECharts 主题），不作为样式选择器
   el.setAttribute('data-theme', mode);
   el.style.colorScheme = mode;
-  // 根节点底色跟随（index.html 首帧引导只会预落深底色；auto 会话内切回浅色时要覆盖掉，
-  // 否则橡皮筋过滚动区域会露出残留的深底）
+  // 根节点底色跟随（theme-boot.js 首帧引导只会预落深色令牌；auto 会话内切回浅色时要覆盖掉，
+  // 否则橡皮筋过滚动区域会露出残留的深底）。
+  // 注意：boot 写的每个变量都是 DARK 的键，这里 setProperty 会逐个覆盖，不会留残值。
   el.style.backgroundColor = tokens.bg;
 }
 
@@ -61,8 +64,11 @@ export function ThemeProvider({ children }) {
     return () => mq.removeEventListener?.('change', sync);
   }, [pref]);
 
-  // 首帧同步应用，避免切换时闪白
-  useEffect(() => { applyTokens(mode); }, [mode]);
+  // 必须是 useLayoutEffect：被动 useEffect 排在浏览器绘制**之后**，
+  // 于是「CSS 静态浅色兜底 → 挂载后才写深色令牌」中间会实打实多出一帧浅色翻转
+  // （2026-09-02 r7 审计 M-16 实测：DOMContentLoaded 起 body 一直是 #F2F3F4，
+  // 约 200ms 后才变深）。useLayoutEffect 在 DOM 变更后、绘制前同步跑，令牌先于像素落地。
+  useLayoutEffect(() => { applyTokens(mode); }, [mode]);
 
   const value = useMemo(() => ({
     mode,           // 实际生效的 light/dark（auto 已解析），图表等消费方只看它

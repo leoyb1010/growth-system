@@ -3,6 +3,8 @@ import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm } from 'ant
 import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
+import { canUser } from '../permissions/ability';
 import PageHeader from '../components/ui/PageHeader';
 import LedgerIcon from '../components/ui/LedgerIcon';
 
@@ -12,7 +14,13 @@ function DepartmentPage() {
   const [modalVisible, setModalVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [form] = Form.useForm();
-  const { isAdmin } = useAuth();
+  const { user } = useAuth();
+  // 三个写按钮各判各的权限点（r7 S-5/M-23）。此前只有「新增」挂了 isAdmin，
+  // 表格行里的「编辑 / 删除」对任何进得来的人都渲染 —— 督导有 department.read，
+  // 侧栏又放了它进来，于是两个必 403 的按钮就摆在那儿。
+  const canCreate = canUser(user, 'department.create');
+  const canUpdate = canUser(user, 'department.update');
+  const canDelete = canUser(user, 'department.delete');
 
   useEffect(() => {
     fetchData();
@@ -32,7 +40,9 @@ function DepartmentPage() {
     }
   };
 
-  const handleSubmit = async (values) => {
+  // 建部门没有服务端去重，双击「确定」就是两个同名部门（后续所有数据都会按 dept_id 分岔）。
+  // 与项目/月度/成果同款，提交期间上锁。
+  const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       if (editingRecord) {
         await api.put(`/departments/${editingRecord.id}`, values);
@@ -48,7 +58,7 @@ function DepartmentPage() {
     } catch (err) {
       notifyFetchError(err, '操作失败');
     }
-  };
+  });
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -86,19 +96,21 @@ function DepartmentPage() {
       title: '操作', key: 'action', width: 150, fixed: 'right',
       render: (_, record) => (
         <span>
-          <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>
-          <Popconfirm
-            title="确定删除该部门？"
-            description="如果部门下有用户或业务数据，将无法删除"
-            onConfirm={() => handleDelete(record.id)}
-            okType="danger"
-          >
-            <Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button>
-          </Popconfirm>
+          {canUpdate && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>}
+          {canDelete && (
+            <Popconfirm
+              title="确定删除该部门？"
+              description="如果部门下有用户或业务数据，将无法删除"
+              onConfirm={() => handleDelete(record.id)}
+              okType="danger"
+            >
+              <Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button>
+            </Popconfirm>
+          )}
         </span>
       )
     }
-  ];
+  ].filter((col) => col.key !== 'action' || canUpdate || canDelete);   // 只读账号不渲染整列
 
   const totalUsers = data.reduce((s, d) => s + (d.user_count || 0), 0);
 
@@ -109,7 +121,7 @@ function DepartmentPage() {
         subtitle="管理组织架构中的部门，支持新增、编辑和删除"
         extra={[
           <Button key="refresh" onClick={fetchData}>刷新</Button>,
-          isAdmin && (
+          canCreate && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增部门
             </Button>
@@ -146,6 +158,7 @@ function DepartmentPage() {
         title={editingRecord ? '编辑部门' : '新增部门'}
         open={modalVisible}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         width={480}
       >

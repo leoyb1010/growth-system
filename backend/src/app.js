@@ -122,6 +122,21 @@ const agentPublicLimiter = rateLimit({
   message: { code: 429, data: null, message: 'Agent 请求过于频繁，请稍后再试' }
 });
 
+// 限流 - /health（2026-09-02 审计，低危）：
+// 这个端点公网可达、无需鉴权、且每次都真查一次库，此前不在任何限流里，等于一个免费的探测/压库入口。
+// 阈值必须远高于真实调用方，否则会把部署流水线卡成"误判回滚"：
+//   · auto-deploy.yml 的健康循环：一次部署内几十次；
+//   · backend/scripts/health-check.sh 哨兵：每 5 分钟 1 次；
+//   · 加上人工排查和多副本探针，量级仍在个位数/分钟。
+// 取 60 次/分/IP —— 比它们高两个数量级，同时挡住脚本化的高频轰击。
+// 【勿动返回体】status / db_writable / frontend_ready / version 是部署门禁与哨兵的判据，
+// 结构一旦变化会被判成不健康 → 误回滚。
+const healthLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: Number(process.env.HEALTH_RATE_LIMIT_MAX) || 60,
+  message: { code: 429, data: null, message: '健康检查请求过于频繁，请稍后再试' }
+});
+
 // CORS（同源模式无需跨域，仅开发环境需要）
 app.use(cors({
   origin: process.env.NODE_ENV === 'production' ? false : ['http://localhost:3000', 'http://localhost:3456'],
@@ -184,17 +199,18 @@ const BOOT_VERSION = (() => {
   try { return require('../package.json').version || ''; } catch (e) { return ''; }
 })();
 
-app.get('/health', async (req, res) => {
+app.get('/health', healthLimiter, async (req, res) => {
   const { isDbReadOnly } = require('./middleware/dbHealthCheck');
   const llmProvider = require('./ai/services/aiLLMProvider');
 
   let dbReachable = true;
-  let dbError = null;
   try {
     await sequelize.query('SELECT 1');
   } catch (e) {
     dbReachable = false;
-    dbError = e.message;
+    // 审计 M-14：/health 无鉴权、公网可达，DB 报错原文（含数据库文件绝对路径、
+    // SQLITE_* 错误码与表名）绝不能回给匿名调用方。运维要看细节就看进程日志。
+    console.error('/health 数据库探测失败:', e);
   }
 
   let dbWritable = true;
@@ -206,8 +222,9 @@ app.get('/health', async (req, res) => {
   const frontendOk = indexHtmlExists || frontendReadyNow();
   const healthy = dbReachable && dbWritable && frontendOk;
 
+  // reasons 是回给匿名调用方的 message：只说「哪一项不健康」，不带任何底层错误原文（M-14）
   const reasons = [];
-  if (!dbReachable) reasons.push(`数据库不可达：${dbError}`);
+  if (!dbReachable) reasons.push('数据库不可达');
   if (!dbWritable) reasons.push('数据库只读，写入功能不可用');
   if (!frontendOk) reasons.push('前端产物缺失（index.html 不存在），页面会 404');
 

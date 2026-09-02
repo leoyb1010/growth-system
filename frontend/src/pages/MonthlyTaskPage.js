@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Popconfirm, Empty } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
@@ -11,6 +11,7 @@ import PanelCard from '../components/ui/PanelCard';
 import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
 import DepartmentSelect from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { canUser } from '../permissions/ability';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -22,9 +23,14 @@ function MonthlyTaskPage() {
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
   const [entryParams, setEntryParams] = useSearchParams();
+  const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
     if (entryHandled.current) return;
+    // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，
+    // useSearchParams 却已经读到新 URL —— 不校验 pathname 的话，
+    // 上一页会抢先消费 entry=new 并把参数摘掉，目标页的表单就永远不弹。
+    if (entryLocation.pathname !== '/monthly-tasks') return;
     if (entryParams.get('entry') !== 'new') return;
     entryHandled.current = true;
     setEditingRecord(null);
@@ -36,13 +42,20 @@ function MonthlyTaskPage() {
     next.delete('entry');
     setEntryParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryParams]);
+  }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [viewMode, setViewMode] = useState('card');
   const [form] = Form.useForm();
-  const { isAdmin, isDeptManager } = useAuth();
+  const { user } = useAuth();
+  // 写按钮按权限点判（r7 M-23）：
+  //  · 正向漂移 —— cps_admin 的 roleLevel 也是 1，isDeptManager 为真，于是它看到
+  //    「新增工作 / 编辑 / 删除」三个必 403 的按钮；
+  //  · 反向漂移 —— 部门成员后端有 monthly_task.create/update，前端却一律隐藏。
+  const canCreateTask = canUser(user, 'monthly_task.create');
+  const canUpdateTask = canUser(user, 'monthly_task.update');
+  const canDeleteTask = canUser(user, 'monthly_task.delete');
 
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -161,8 +174,10 @@ function MonthlyTaskPage() {
             styles={{ body: { padding: 20 } }}
             actions={[
               <LedgerIcon name="eye" key="view" onClick={() => showDetail(item)} />,
-              ...(isDeptManager ? [
+              ...(canUpdateTask ? [
                 <LedgerIcon name="edit" key="edit" onClick={() => handleEdit(item)} />,
+              ] : []),
+              ...(canDeleteTask ? [
                 <Popconfirm key="del" title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><LedgerIcon name="trash" style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
               ] : [])
             ]}
@@ -227,7 +242,7 @@ function MonthlyTaskPage() {
           >
             {viewMode === 'card' ? '列表' : '卡片'}
           </Button>,
-          isDeptManager && (
+          canCreateTask && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增工作
             </Button>
@@ -267,8 +282,8 @@ function MonthlyTaskPage() {
                     </td>
                     <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
                       <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)}>详情</Button>
-                      {isDeptManager && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
-                      {isDeptManager && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
+                      {canUpdateTask && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
+                      {canDeleteTask && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
                     </td>
                   </tr>
                 ))}
@@ -284,7 +299,7 @@ function MonthlyTaskPage() {
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
-        extra={isDeptManager && detailRecord ? (
+        extra={canUpdateTask && detailRecord ? (
           <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
         ) : null}
       >

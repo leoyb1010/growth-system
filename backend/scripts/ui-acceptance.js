@@ -314,17 +314,30 @@ async function main() {
     return true;
   });
 
-  await interaction('主题切换 → 令牌与图表同步换色', async () => {
+  await interaction('主题三档循环 → 令牌与图表同步换色', async () => {
+    // 选择器不能再写死 [aria-label="切换主题"]：v1.89.0 把按钮改成三档循环后
+    // aria-label 变成「主题：浅色，点击切到深色」这类动态文案，旧选择器恒 null，
+    // 这条验收从那次发版起就一直假失败（2026-09-02 第七轮审计 R-9）。
+    // 按前缀匹配，同时把「三档循环回到原点」也一起验了。
+    const clickTheme = () => page.evaluate(() => document.querySelector('button[aria-label^="主题："]')?.click());
+    const readBg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
     await page.goto(`${BASE}/`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1500));
-    const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
-    await page.evaluate(() => document.querySelector('[aria-label="切换主题"]')?.click());
-    await new Promise((r) => setTimeout(r, 800));
-    const after = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
-    // 切回去，免得影响后面的深色验收
-    await page.evaluate(() => document.querySelector('[aria-label="切换主题"]')?.click());
-    await new Promise((r) => setTimeout(r, 500));
-    return before && after && before !== after;
+    // 更新日志弹窗会盖住顶栏按钮，先清场
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
+    await new Promise((r) => setTimeout(r, 400));
+    const seen = [];
+    const start = await readBg();
+    if (!start) return false;
+    seen.push(start);
+    for (let i = 0; i < 3; i += 1) {
+      await clickTheme();
+      await new Promise((r) => setTimeout(r, 450));
+      seen.push(await readBg());
+    }
+    // 三档 light → dark → auto → light：至少出现过两种底色，且转一圈回到起点
+    const distinct = new Set(seen);
+    return distinct.size >= 2 && seen[seen.length - 1] === start;
   });
 
   await interaction('撤掉的四个入口 → 旧链接重定向而非 404（含 /performances 落到业绩页签）', async () => {

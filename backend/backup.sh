@@ -23,7 +23,12 @@ notify_backup_failure() {
   local exit_code=$?
   [ "${exit_code}" -eq 0 ] && return 0
   local env_file="${SCRIPT_DIR}/.env" key secret receiver base tok payload
-  _rd() { [ -f "${env_file}" ] || { echo ""; return 0; }; grep -E "^$1=" "${env_file}" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r'; }
+  # ⚠️ `|| true` 不能省（2026-09-02 第七轮审计 S-4）：本脚本开头是 `set -euo pipefail`，
+  # 而 grep 找不到键时退出码为 1 —— pipefail 会把整条管道判失败，命令替换随之失败，
+  # errexit 当场终止这个 trap 函数。生产 .env 里恰好没有 POPO_BASE_URL，
+  # 于是「备份失败要外发告警」这段从上线起就一次都没执行到（读到 key 那行就断了）。
+  # 已用最小脚本复现：无该键时 trap 停在取值处，走不到 curl。
+  _rd() { [ -f "${env_file}" ] || { echo ""; return 0; }; grep -E "^$1=" "${env_file}" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r' || true; }
   key="$(_rd POPO_APP_KEY)"; secret="$(_rd POPO_APP_SECRET)"; receiver="$(_rd POPO_ADMIN_RECEIVER)"
   base="$(_rd POPO_BASE_URL)"; base="${base:-https://open.popo.netease.com}"
   { [ -z "${key}" ] || [ -z "${secret}" ] || [ -z "${receiver}" ]; } && return 0

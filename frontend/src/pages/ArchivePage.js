@@ -3,6 +3,8 @@ import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfi
 import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
+import { canUser } from '../permissions/ability';
 import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { Title } = Typography;
@@ -23,7 +25,11 @@ const QUARTER_OPTIONS = [
 ];
 
 function ArchivePage() {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
+  // 归档是「把一个季度锁成只读」的破坏性动作，权限点是 archive.create / archive.delete
+  // （只有超管有）。督导只有 archive.read，此前这一页对它照样渲染「新建归档 / 取消归档」（r7 S-5）。
+  const canCreate = canUser(user, 'archive.create');
+  const canDelete = canUser(user, 'archive.delete');
   const [archives, setArchives] = useState([]);
   const [loading, setLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
@@ -48,7 +54,9 @@ function ArchivePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleCreate = async (values) => {
+  // 归档是 findOrCreate 语义，双击「确定」第二次会返回「该模块季度已归档」的报错，
+  // 用户看到的是一个既成功又失败的弹窗。提交期间上锁，与其它创建入口一致。
+  const { submit: handleCreate, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       const res = await api.post('/archives', {
         ...values,
@@ -65,7 +73,7 @@ function ArchivePage() {
     } catch (err) {
       message.error(err.message || '归档失败');
     }
-  };
+  });
 
   const handleDelete = async (id) => {
     try {
@@ -104,7 +112,7 @@ function ArchivePage() {
       dataIndex: 'note',
       ellipsis: true
     },
-    {
+    ...(canDelete ? [{
       title: '操作',
       width: 120,
       render: (_, record) => (
@@ -118,7 +126,7 @@ function ArchivePage() {
           <Button type="link" danger icon={<LedgerIcon name="unlock" />}>取消归档</Button>
         </Popconfirm>
       )
-    }
+    }] : []),
   ];
 
   return (
@@ -127,11 +135,11 @@ function ArchivePage() {
           原来塞在卡片内左上角，是唯一一个不合位的主按钮。 */}
       <PageHeader
         help="archive" title="归档管理" subtitle="季度结束后锁定数据为只读，防止事后改数"
-        extra={
+        extra={canCreate ? (
           <Button type="primary" icon={<LedgerIcon name="lock" />} onClick={() => setModalVisible(true)}>
             新建归档
           </Button>
-        }
+        ) : null}
       />
       <Card style={{ marginTop: 16 }}>
         <Table
@@ -156,6 +164,7 @@ function ArchivePage() {
         open={modalVisible}
         onCancel={() => setModalVisible(false)}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={handleCreate}>

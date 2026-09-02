@@ -1,9 +1,12 @@
 const { WeeklyReport } = require('../models');
 const { Department } = require('../models');
-const { generateWeeklyReportData } = require('../services/weeklyReportService');
+// summarizeGmvRollup 是「整体完成率」的唯一口径出处（GMV 聚合铁律），
+// 与周报正文/PNG/驾驶舱共用同一份实现，禁止在本文件另写一套模糊匹配（审计 M-2）
+const { generateWeeklyReportData, summarizeGmvRollup } = require('../services/weeklyReportService');
 const { sendWeeklyReportToFeishu } = require('../services/feishuService');
 const { generateReportPng } = require('../services/reportScreenshotService');
 const { success, error } = require('../utils/response');
+const { clientErrorMessage } = require('../utils/clientError');
 const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
 const moment = require('moment');
 
@@ -84,7 +87,10 @@ async function generateReport(req, res) {
     if (err.original && err.original.code === 'SQLITE_READONLY') {
       error(res, '数据库只读，请重启服务（pm2 delete + start）', 1, 500);
     } else {
-      error(res, `生成周报失败: ${err.message || '未知错误'}`, 1, 500);
+      // 审计 M-14：原本把 err.message 原样回传，Sequelize 的列名/约束片段与部门数据结构
+      // 会直接落到部门用户屏幕上。clientErrorMessage 只放行自家 throw 的中文业务提示，
+      // 英文技术串一律收敛成通用文案，细节留在上面那行 console.error 里。
+      error(res, clientErrorMessage(err, '生成周报失败，请稍后重试'), 1, 500);
     }
   }
 }
@@ -267,6 +273,14 @@ async function saveReportContent(req, res) {
       const incomingScope = getOutOfScopeDeptData(content_json, deptFilter, deptName);
       if (incomingScope.length) {
         return error(res, '无权写入包含其他部门数据的周报', 403, 403);
+      }
+      // 2026-09-02 审计（低危）：逐条 dept_id 判不出「整段被本地重算过」的键。
+      // 部门视角读到的 week_conclusion / 月度季度回顾结论 / kpi_dept_summary.total_gmv /
+      // kpi_summary_grouped.row1 都是 filterReportContentForDept 按本部门就地重算的结果，
+      // 原样 PUT 回去等于用部门口径覆盖掉共享行里的公司级汇总。这些键对部门账号一律只读。
+      const derivedKeys = getDeptReadOnlyDerivedKeys(content_json);
+      if (derivedKeys.length) {
+        return error(res, `以下内容按部门口径实时重算，不能由部门账号写回：${derivedKeys.join('、')}`, 403, 403);
       }
     }
 
@@ -456,7 +470,9 @@ async function exportReportPng(req, res) {
     res.send(pngBuffer);
   } catch (err) {
     console.error('导出周报 PNG 失败:', err);
-    error(res, `导出 PNG 失败: ${err.message || '未知错误'}`, 1, 500);
+    // 审计 M-14：puppeteer 的报错原文含临时目录绝对路径、Chromium 版本与 target id，
+    // 对使用者毫无意义、对攻击者是环境指纹。只回中文通用提示，原文留服务端日志。
+    error(res, clientErrorMessage(err, '导出 PNG 失败，请稍后重试'), 1, 500);
   }
 }
 
@@ -473,6 +489,8 @@ module.exports = {
   __private: {
     filterReportContentForDept,
     getOutOfScopeDeptData,
+    getDeptReadOnlyDerivedKeys,
+    regenerateConclusion,
     isSafeWeeklyReportFileUrl,
     resolveWeeklyReportRange
   }
@@ -536,6 +554,25 @@ function collectOutOfScopeItems(items, deptId, deptName, pathLabel, out) {
   });
 }
 
+/**
+ * 部门账号只读的「就地重算」键（2026-09-02 审计，低危项）。
+ * 这些值部门视角看到的从来不是库里那一份：
+ *   · week_conclusion —— regenerateConclusion 按本部门 GMV 重算；
+ *   · monthly_recap / quarterly_recap 的 conclusion.text 与 kpi 合计 —— 按本部门重算；
+ *   · kpi_dept_summary.total_gmv、kpi_summary_grouped.row1 —— 按本部门 GMV 行重算。
+ * 所以「保存我看到的内容」对部门账号必然是拿部门口径覆盖公司口径。返回被触碰的键名（中文，直接进提示）。
+ */
+function getDeptReadOnlyDerivedKeys(content) {
+  if (!content || typeof content !== 'object') return [];
+  const hit = [];
+  if (content.week_conclusion !== undefined) hit.push('本周结论');
+  if (content.monthly_recap?.conclusion !== undefined || content.monthly_recap?.kpi !== undefined) hit.push('月度回顾结论');
+  if (content.quarterly_recap?.conclusion !== undefined || content.quarterly_recap?.kpi !== undefined) hit.push('季度回顾结论');
+  if (content.kpi_dept_summary?.total_gmv !== undefined) hit.push('部门 GMV 合计');
+  if (content.kpi_summary_grouped?.row1 !== undefined) hit.push('部门 GMV 汇总卡');
+  return hit;
+}
+
 function getOutOfScopeDeptData(content, deptId, deptName = '') {
   if (!content || !deptId) return [];
   const out = [];
@@ -549,6 +586,14 @@ function getOutOfScopeDeptData(content, deptId, deptName = '') {
   collectOutOfScopeItems(content.next_week_focus?.follow_up_items, deptId, deptName, 'next_week_focus.follow_up_items', out);
   collectOutOfScopeItems(content.kpi_summary_grouped?.row2, deptId, deptName, 'kpi_summary_grouped.row2', out);
   collectOutOfScopeItems(content.kpi_summary_grouped?.row3, deptId, deptName, 'kpi_summary_grouped.row3', out);
+  // 2026-09-02 审计（低危）：下面这几个键此前不在越界检查里，于是「单部门周报」这条路径下
+  // 部门经理仍能把别的部门的行、乃至公司级汇总（kpi_dept_summary.total_gmv / 月度季度回顾的
+  // departments+groups）原样 PUT 回共享的 content_json —— 读侧收窄了，写侧没收。
+  // 这几段都带 dept_id / dept_name 标记，与项目进展同口径逐条判。
+  collectOutOfScopeItems(content.kpi_dept_summary?.departments, deptId, deptName, 'kpi_dept_summary.departments', out);
+  collectOutOfScopeItems(content.monthly_recap?.kpi?.departments, deptId, deptName, 'monthly_recap.kpi.departments', out);
+  collectOutOfScopeItems(content.quarterly_recap?.kpi?.departments, deptId, deptName, 'quarterly_recap.kpi.departments', out);
+  collectOutOfScopeItems(content.week_attention, deptId, deptName, 'week_attention', out);
   return out;
 }
 
@@ -838,17 +883,25 @@ async function filterReportContentForDept(content, deptId, deptNameHint, opts = 
   return { content: filtered, hasData };
 }
 
+/**
+ * 部门视角下重算 week_conclusion（filterReportContentForDept 每次都会调它）。
+ *
+ * 2026-09-02 审计 M-2：这里原来用的是
+ *   `unit === '万元' && !indicator.includes('利润') && !（含 GMV 且不等于 GMV）`
+ * ——两条 GMV 聚合铁律同时违反：
+ *   ① includes('利润') 挡不住「净利润率」之外的任何新利润指标，也误伤名字里带「利润」的非利润行；
+ *   ② 「所有万元行求和」把「高意向客户金额」「B端兜底价GMV」等独立指标一起塞进同一个分母，
+ *      分母虚高 → 整体完成率被系统性算低 → 部门经理每周都收到一句假的「低于时间进度，需加速追赶」。
+ * 现在统一走 weeklyReportService.summarizeGmvRollup（与周报正文、PNG、驾驶舱同一口径）：
+ * 只认 exact indicator === 'GMV' 的部门汇总行。
+ *
+ * companyView=false 的理由：进到这里的 data.kpi_summary 已被上游按部门过滤过，
+ * 再套「拓展组+私域组」白名单会让白名单外的部门恒得 0%（真·0 分母），
+ * 所以部门视角用当前范围内的 GMV 汇总行，公司视角的白名单口径由周报正文那条链负责。
+ */
 function regenerateConclusion(data) {
   const parts = [];
-  // 整体完成率只按「金额类 GMV 汇总行」算：去净利润(推算值)、去 GMV 拆分行、去非金额单位，避免混单位/重复计入
-  const kpis = (data.kpi_summary || []).filter(k =>
-    k.unit === '万元'
-    && !(k.indicator && k.indicator.includes('利润'))
-    && !(k.indicator && k.indicator.includes('GMV') && k.indicator !== 'GMV')
-  );
-  const totalTarget = kpis.reduce((s, k) => s + parseFloat(k.target || 0), 0);
-  const totalActual = kpis.reduce((s, k) => s + parseFloat(k.actual || 0), 0);
-  const totalRate = totalTarget > 0 ? (totalActual / totalTarget * 100) : 0;
+  const rollup = summarizeGmvRollup(data.kpi_summary || [], { companyView: false });
 
   // 时间进度锚定周报自身的 week_end（与 weeklyReportService 的季度锚定一致）：
   // 用「今天」评历史周报会把当时正常的进度判成严重落后
@@ -856,14 +909,21 @@ function regenerateConclusion(data) {
   const anchor = data.week_end && moment(data.week_end).isValid() ? moment(data.week_end) : moment();
   const currentQuarter = `Q${anchor.quarter()}`;
   const timeProgress = getQuarterTimeProgress(currentQuarter, anchor.year(), moment(anchor).endOf('day').toDate());
-  const status = getProgressStatus(totalRate, timeProgress);
 
-  if (status === 'ahead') {
-    parts.push(`整体完成率${totalRate.toFixed(0)}%，超过时间进度（${timeProgress.toFixed(0)}%），进度良好。`);
-  } else if (status === 'on_track') {
-    parts.push(`整体完成率${totalRate.toFixed(0)}%，与时间进度（${timeProgress.toFixed(0)}%）基本持平，需持续保持。`);
+  if (!rollup.has_data || !(rollup.target > 0)) {
+    // 没有可用的 GMV 汇总行时宁可不报：报 0% 会被读成「一分没做」，
+    // 而真实含义是「本部门这季没有 GMV 汇总行/没定目标」。
+    parts.push('本部门本季暂无可用的 GMV 汇总数据，整体完成率不作判断。');
   } else {
-    parts.push(`整体完成率${totalRate.toFixed(0)}%，低于时间进度（${timeProgress.toFixed(0)}%），需重点关注和加速追赶。`);
+    const totalRate = rollup.rate;
+    const status = getProgressStatus(totalRate, timeProgress);
+    if (status === 'ahead') {
+      parts.push(`GMV 完成率${totalRate.toFixed(0)}%，超过时间进度（${timeProgress.toFixed(0)}%），进度良好。`);
+    } else if (status === 'on_track') {
+      parts.push(`GMV 完成率${totalRate.toFixed(0)}%，与时间进度（${timeProgress.toFixed(0)}%）基本持平，需持续保持。`);
+    } else {
+      parts.push(`GMV 完成率${totalRate.toFixed(0)}%，低于时间进度（${timeProgress.toFixed(0)}%），需重点关注和加速追赶。`);
+    }
   }
 
   const riskCount = (data.risk_and_warnings?.risk_projects || []).length;

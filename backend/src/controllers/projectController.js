@@ -212,6 +212,14 @@ async function createProject(req, res) {
       return error(res, '无权创建项目', 403, 403);
     }
 
+    // 归档锁（2026-09-02 审计 M-8）：此前只有 update/delete 查归档，create 不查 ——
+    // 归档意味着这个季度封账了，还能往里建新项目就等于封了个寂寞。
+    // 年份缺省与模型/列表口径一致：漏传 year 按当前年。
+    const createBlocked = await checkArchived(
+      'projects', data.quarter, data.year || new Date().getFullYear(), error, res,
+    );
+    if (createBlocked) return;
+
     // 字段白名单
     const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason'];
     const payload = {};

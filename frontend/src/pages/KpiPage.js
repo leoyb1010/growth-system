@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
@@ -13,9 +13,9 @@ import SectionHeader from '../components/ui/SectionHeader';
 import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';
 import QuarterCards from '../components/ui/QuarterCards';
-import KpiTable from '../components/ui/KpiTable';
+import KpiTable, { paceTokenOf, paceColorOf } from '../components/ui/KpiTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
-import { paceTokenName } from '../theme/tokens';
+import { canUser } from '../permissions/ability';
 
 const { Option } = Select;
 
@@ -40,7 +40,6 @@ function YearInput({ value, onCommit, style }) {
   );
 }
 
-const toneVar = (tone, text = false) => `var(--${text && tone === 'upSoft' ? 'upSoftText' : tone})`;
 const periodProgress = (year, quarter = null, now = new Date()) => {
   const qIndex = quarter ? { Q1: 0, Q2: 1, Q3: 2, Q4: 3 }[quarter] : null;
   const start = new Date(Number(year), qIndex == null ? 0 : qIndex * 3, 1);
@@ -57,9 +56,15 @@ function KpiPage() {
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
   const [entryParams, setEntryParams] = useSearchParams();
+  const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
     if (entryHandled.current) return;
+    // 必须先确认地址栏就是本页（r7 M-17）：页面过渡期间旧页还挂在屏幕上，
+    // 而 useSearchParams 读的已经是**新** URL —— 从 /kpis 点「录入 → 录入项目」时，
+    // 尚未卸载的 KpiPage 会先看到 entry=new、弹出自己的表单并把参数摘掉，
+    // ProjectPage 挂载时参数已经没了，表单不弹，看起来就是「按钮坏了」。
+    if (entryLocation.pathname !== '/kpis') return;
     if (entryParams.get('entry') !== 'new') return;
     entryHandled.current = true;
     setEditingRecord(null);
@@ -71,12 +76,17 @@ function KpiPage() {
     next.delete('entry');
     setEntryParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryParams]);
+  }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [form] = Form.useForm();
-  const { isAdmin, isDeptManager, user } = useAuth();
+  const { user } = useAuth();
+  // 写按钮按具体权限点判（r7 M-23）。此前统一用 isDeptManager(roleLevel<=1)：
+  // cps_admin 的 roleLevel 也是 1，于是 CPS 管理员看到「新增指标 / 编辑 / 删除」，点了全 403。
+  const canCreateKpi = canUser(user, 'kpi.create');
+  const canUpdateKpi = canUser(user, 'kpi.update');
+  const canDeleteKpi = canUser(user, 'kpi.delete');
 
   const now = new Date();
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
@@ -216,8 +226,10 @@ function KpiPage() {
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
 
-  const getCompletionColor = (rate, timeProgress) => toneVar(paceTokenName(rate, timeProgress));
-  const getCompletionTextColor = (rate, timeProgress) => toneVar(paceTokenName(rate, timeProgress), true);
+  // 着色一律先吃后端的 progress_status（已按指标方向折算），拿不到才回退到「完成率 vs 时间进度」。
+  // 客诉率 target 5 / actual 2 那一行就是靠这个才不会一边写「✓ 超前」一边染落后绿（r7 M-4）。
+  const getCompletionColor = (status, rate, timeProgress) => paceColorOf(status, rate, timeProgress);
+  const getCompletionTextColor = (status, rate, timeProgress) => paceColorOf(status, rate, timeProgress, true);
 
   // ===== 明细表与四季度卡的数据（方案 §4.5）=====
   // 时间进度：季度视图看本季，用于完成率条上的刻度与「节奏」列
@@ -241,6 +253,8 @@ function KpiPage() {
     target: Number(item.target) || 0,
     actual: Number(item.actual) || 0,
     wow: wowMap[item.id] ?? null,
+    // 后端方向感知状态原样带给明细表着色（r7 M-4），前端不再自算
+    status: item.progress_status,
     _raw: item,
   })), [data, wowMap]);
 
@@ -280,30 +294,10 @@ function KpiPage() {
     return () => { alive = false; };
   }, [filters.year]);
 
-  // 按部门和指标分组
-  const grouped = {};
-  data.forEach(item => {
-    const dept = item.Department?.name || '未知';
-    if (!grouped[dept]) grouped[dept] = [];
-    grouped[dept].push(item);
-  });
-
-  // 指标卡片颜色
-  const indicatorColors = {
-    'GMV': { color: 'var(--up)', gradient: 'var(--up)', icon: <LedgerIcon name="fund" /> },
-    '净利润': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <LedgerIcon name="money" /> },
-    '新客数': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <LedgerIcon name="team" /> },
-    '客单价': { color: 'var(--graphite)', gradient: 'var(--graphite)', icon: <LedgerIcon name="rise" /> },
-  };
-  const defaultColor = { color: 'var(--downSoft)', gradient: 'var(--downSoft)', icon: <LedgerIcon name="fund" /> };
-
-  // 按指标名分组
-  const indicatorGroups = {};
-  data.forEach(item => {
-    const name = item.indicator_name;
-    if (!indicatorGroups[name]) indicatorGroups[name] = [];
-    indicatorGroups[name].push(item);
-  });
+  // 2026-09-02 r7：删掉 grouped / indicatorColors / defaultColor / indicatorGroups 四段死代码。
+  // 卡片网格换成明细表之后就没有任何地方读它们了，却每次渲染都重算一遍，
+  // 其中 defaultColor 还把图形色 --downSoft 当 color 用（tokens.js 明令禁止，对比度不达标）。
+  // 需要恢复指标卡时请连同配色一起重新设计，不要复活这段。
 
   return (
     <div className="app-page">
@@ -325,7 +319,7 @@ function KpiPage() {
         <h2 style={{ margin: 0 }}>年度指标汇总</h2>
         <div style={{ display: 'flex', gap: 8 }}>
           <YearInput value={filters.year} onCommit={(v) => setFilters((prev) => ({ ...prev, year: v }))} style={{ width: 100 }} />
-          {isDeptManager && (
+          {canCreateKpi && (
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }}>
               新增年度指标
             </Button>
@@ -344,7 +338,8 @@ function KpiPage() {
         annualKpis.forEach(item => {
           const key = `${item.Department?.name || '未知'}_${item.indicator_name}`;
           if (!grouped[key]) grouped[key] = { dept: item.Department?.name || '未知', indicator: item.indicator_name, unit: item.unit, quarters: {}, totalTarget: 0, totalActual: 0 };
-          grouped[key].quarters[item.quarter] = { target: parseFloat(item.target), actual: parseFloat(item.actual), completion_rate: item.completion_rate };
+          // progress_status 一起带上：季度格的着色要吃后端方向折算后的状态（r7 M-4）
+          grouped[key].quarters[item.quarter] = { target: parseFloat(item.target), actual: parseFloat(item.actual), completion_rate: item.completion_rate, progress_status: item.progress_status };
           grouped[key].totalTarget += parseFloat(item.target);
           grouped[key].totalActual += parseFloat(item.actual);
         });
@@ -357,8 +352,12 @@ function KpiPage() {
             {items.map((item, idx) => {
               const totalRate = item.totalTarget > 0 ? parseFloat(((item.totalActual / item.totalTarget) * 100).toFixed(2)) : 0;
               const tpNum = periodProgress(filters.year);
-              const statusTone = paceTokenName(totalRate, tpNum);
-              const statusColor = toneVar(statusTone, true);
+              // 全年合计是前端把四个季度加起来算的，后端没有对应的方向感知状态可吃，
+              // 只能走回退口径（第二个参数传 undefined 即显式声明「无状态」）。
+              // 反向指标（客诉率）的年度卡因此仍按原始完成率判，属已知回退——
+              // 要根治得由后端补一条带 progress_status 的年度汇总。
+              const statusTone = paceTokenOf(undefined, totalRate, tpNum);
+              const statusVar = `var(--${statusTone})`;
               const statusLabel = statusTone === 'up' ? '超前' : statusTone === 'upSoft' ? '接近' : '落后';
               return (
                 <Col xs={24} sm={12} lg={8} key={idx}>
@@ -368,9 +367,9 @@ function KpiPage() {
                         <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
                         <div style={{ fontSize: 13, color: 'var(--dim)' }}>{item.dept}</div>
                       </div>
-                      <Tag color={toneVar(statusTone)}>{statusLabel} {totalRate}%</Tag>
+                      <Tag color={statusVar}>{statusLabel} {totalRate}%</Tag>
                     </div>
-                    <Progress percent={Math.min(totalRate, 100)} strokeColor={toneVar(statusTone)} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
+                    <Progress percent={Math.min(totalRate, 100)} strokeColor={statusVar} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--dim)', marginBottom: 8 }}>
                       <span>全年目标 {Number(item.totalTarget).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                       <span>全年完成 {Number(item.totalActual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
@@ -381,7 +380,7 @@ function KpiPage() {
                         return (
                           <div key={q} style={{ textAlign: 'center', background: 'var(--sunk)', borderRadius: 0, padding: '6px 4px' }}>
                             <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
-                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionTextColor(qd.completion_rate, periodProgress(filters.year, q)) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
+                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionTextColor(qd.progress_status, qd.completion_rate, periodProgress(filters.year, q)) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
@@ -406,7 +405,7 @@ function KpiPage() {
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
           </Select>
           <YearInput value={filters.year} onCommit={(v) => setFilters((prev) => ({ ...prev, year: v }))} style={{ width: 100 }} />
-          {isDeptManager && (
+          {canCreateKpi && (
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增指标
             </Button>
@@ -443,14 +442,17 @@ function KpiPage() {
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={480}
-        extra={isDeptManager && detailRecord ? (
+        extra={detailRecord && (canDeleteKpi || canUpdateKpi) ? (
           <Space>
-            {/* 删除入口原本在卡片网格上，网格换成明细表后这里是唯一入口 */}
-            <Popconfirm title="确定删除该指标？" okText="删除" okType="danger"
-              onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
-              <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
-            </Popconfirm>
-            <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+            {/* 删除入口原本在卡片网格上，网格换成明细表后这里是唯一入口。
+                删和改是两个权限点：只有 kpi.update 的人应该看到「编辑」而看不到「删除」。 */}
+            {canDeleteKpi && (
+              <Popconfirm title="确定删除该指标？" okText="删除" okType="danger"
+                onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
+                <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
+              </Popconfirm>
+            )}
+            {canUpdateKpi && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
           </Space>
         ) : null}
       >
@@ -460,11 +462,13 @@ function KpiPage() {
               <Progress
                 type="dashboard"
                 percent={Math.min(detailRecord.completion_rate, 100)}
-                strokeColor={getCompletionColor(detailRecord.completion_rate, detailRecord.time_progress)}
+                strokeColor={getCompletionColor(detailRecord.progress_status, detailRecord.completion_rate, detailRecord.time_progress)}
                 format={() => `${detailRecord.completion_rate}%`}
                 size={160}
               />
-              <div style={{ marginTop: 12, fontSize: 17, fontWeight: 600, color: getCompletionTextColor(detailRecord.completion_rate, detailRecord.time_progress) }}>
+              {/* 这句文案读的是 progress_label，颜色就必须读同一来源的 progress_status，
+                  否则会出现「✓ 超前于时间进度」配一身落后绿的自打脸（r7 M-4） */}
+              <div style={{ marginTop: 12, fontSize: 17, fontWeight: 600, color: getCompletionTextColor(detailRecord.progress_status, detailRecord.completion_rate, detailRecord.time_progress) }}>
                 {detailRecord.progress_label === '超前' ? '✓ 超前于时间进度' : detailRecord.progress_label === '正常' ? '与时间进度持平' : '落后于时间进度'}
               </div>
             </div>
@@ -476,7 +480,7 @@ function KpiPage() {
               <Descriptions.Item label="完成值">{Number(detailRecord.actual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {detailRecord.unit}</Descriptions.Item>
               <Descriptions.Item label="差距">{(parseFloat(detailRecord.actual) - parseFloat(detailRecord.target)).toLocaleString(undefined, { maximumFractionDigits: 0 })} {detailRecord.unit}</Descriptions.Item>
               <Descriptions.Item label="完成率">
-                <span style={{ color: getCompletionTextColor(detailRecord.completion_rate), fontWeight: 600 }}>{detailRecord.completion_rate}%</span>
+                <span style={{ color: getCompletionTextColor(detailRecord.progress_status, detailRecord.completion_rate, detailRecord.time_progress), fontWeight: 600 }}>{detailRecord.completion_rate}%</span>
               </Descriptions.Item>
             </Descriptions>
           </div>

@@ -15,6 +15,52 @@ const path = require('node:path');
 const FE = path.join(__dirname, '../../frontend/src');
 const read = (p) => fs.readFileSync(path.join(FE, p), 'utf8');
 
+/**
+ * 把注释内容抹成空格（保留换行与总长度，因此所有 index 仍与原文一一对应）。
+ *
+ * 为什么必须有这个（2026-09-02 第七轮审计）：下面几条守卫是纯文本匹配，
+ * 而注释里天然会出现它们要抓的东西 —— 记录一次事故就得写下当时的色值、
+ * 解释一个 API 的行为就得提它的名字。第七轮修复后同时红了三条，全是注释误报：
+ *   · ThemeProvider.jsx 的注释写了实测到的 #F2F3F4
+ *   · TransitionRoutes.jsx 的注释解释了 useSearchParams 的归属
+ * 守卫一旦分不清代码和注释，就会开始「狼来了」，几次之后没人再认真看它。
+ *
+ * 字符串内的 // 与 /* 不能当注释（URL 里全是 //），所以要跟着引号状态走。
+ * 正则字面量不处理：这几个文件里没有，且误判方向是「少剥一点」，不会漏报。
+ */
+function stripComments(src) {
+  const out = src.split('');
+  let i = 0;
+  const n = src.length;
+  let state = 'code';   // code | line | block | str
+  let quote = '';
+  const blank = (idx) => { if (out[idx] !== '\n') out[idx] = ' '; };
+  while (i < n) {
+    const c = src[i];
+    const d = src[i + 1];
+    if (state === 'code') {
+      if (c === '/' && d === '/') { state = 'line'; blank(i); blank(i + 1); i += 2; continue; }
+      if (c === '/' && d === '*') { state = 'block'; blank(i); blank(i + 1); i += 2; continue; }
+      if (c === '"' || c === "'" || c === '`') { state = 'str'; quote = c; i += 1; continue; }
+      i += 1; continue;
+    }
+    if (state === 'line') {
+      if (c === '\n') { state = 'code'; i += 1; continue; }
+      blank(i); i += 1; continue;
+    }
+    if (state === 'block') {
+      if (c === '*' && d === '/') { blank(i); blank(i + 1); state = 'code'; i += 2; continue; }
+      blank(i); i += 1; continue;
+    }
+    // str
+    if (c === '\\') { i += 2; continue; }
+    if (c === quote) { state = 'code'; quote = ''; }
+    i += 1;
+  }
+  return out.join('');
+}
+const readCode = (f) => stripComments(fs.readFileSync(f, 'utf8'));
+
 test('设计令牌两套齐备，且深浅色键名一一对应', () => {
   const src = read('theme/tokens.js');
   const keys = (block) => [...block.matchAll(/^\s{2}([a-zA-Z]+):/gm)].map((m) => m[1]);
@@ -167,7 +213,8 @@ test('全站不得残留硬编码十六进制色（令牌定义文件除外）',
   const bad = [];
   for (const f of ALL_SRC) {
     if (allow.has(rel(f))) continue;
-    const hits = (fs.readFileSync(f, 'utf8').match(/#[0-9a-fA-F]{6}\b/g) || []);
+    // 只扫代码：注释里记录事故色值是合理的（见 stripComments 的说明）
+    const hits = (readCode(f).match(/#[0-9a-fA-F]{6}\b/g) || []);
     if (hits.length) bad.push(`${rel(f)}: ${[...new Set(hits)].join(',')}`);
   }
   assert.deepStrictEqual(bad, [], `硬编码色应改为 var(--token)：\n${bad.join('\n')}`);
@@ -266,7 +313,8 @@ test('用到的标识符必须有对应导入（漏 import 时构建不一定报
   const bad = [];
   for (const f of ALL_SRC) {
     if (!/\.(js|jsx)$/.test(f)) continue;
-    const src = fs.readFileSync(f, 'utf8');
+    // 同样只看代码：注释里解释 useSearchParams / dayjs 的行为不该算「用到」
+    const src = readCode(f);
     const body = src.replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?$/gm, '');
 
     for (const id of WATCH) {
@@ -573,13 +621,22 @@ test('notifyFetchError 的错误变量必须来自最近的 catch（否则运行
   const bad = [];
   for (const f of ALL_SRC) {
     if (!/\.(js|jsx)$/.test(f)) continue;
-    const src = fs.readFileSync(f, 'utf8');
+    const src = readCode(f);
     // 跳过定义处（function notifyFetchError(err, ...)），只查调用点
     for (const m of src.matchAll(/(?<!function\s)notifyFetchError\((\w+)\s*,/g)) {
       const head = src.slice(0, m.index);
-      const catches = [...head.matchAll(/catch\s*\(\s*(\w+)\s*\)|\.catch\(\s*\(?\s*(\w+)\s*\)?\s*=>/g)];
-      const last = catches[catches.length - 1];
-      const bound = last && (last[1] || last[2]);
+      // 绑定来源有两类，都算数（2026-09-02 第七轮审计）：
+      //   1. catch 的形参 —— 原始意图
+      //   2. 外层函数的形参 —— 把「怎么报错」抽成 reportXxxError(err) 这种小函数是
+      //      好写法，不该被守卫判成「不在任何 catch 里」。DepartmentSelect 的
+      //      reportDeptError(err) 就是这样被误报的，而它的调用点确实在 catch 里。
+      // 判据仍然严格：取「调用点之前最近的一次绑定」，名字必须对得上，
+      // 所以真正的错拼（catch(err) 里写 notifyFetchError(e)）照样会红。
+      const binds = [...head.matchAll(
+        /catch\s*\(\s*(\w+)\s*\)|\.catch\(\s*\(?\s*(\w+)\s*\)?\s*=>|function\s+\w+\s*\(\s*(\w+)\s*[,)]|=>\s*\{|\(\s*(\w+)\s*\)\s*=>/g,
+      )];
+      const last = binds[binds.length - 1];
+      const bound = last && (last[1] || last[2] || last[3] || last[4]);
       if (!bound) { bad.push(`${rel(f)}: notifyFetchError(${m[1]}) 不在任何 catch 里`); continue; }
       if (bound !== m[1]) bad.push(`${rel(f)}: catch(${bound}) 却用了 ${m[1]}`);
     }

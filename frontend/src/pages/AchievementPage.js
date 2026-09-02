@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
@@ -11,6 +11,7 @@ import PanelCard from '../components/ui/PanelCard';
 import DepartmentSelect from '../components/DepartmentSelect';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { canUser } from '../permissions/ability';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -22,9 +23,14 @@ function AchievementPage() {
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
   const [entryParams, setEntryParams] = useSearchParams();
+  const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
     if (entryHandled.current) return;
+    // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，
+    // useSearchParams 却已经读到新 URL —— 不校验 pathname 的话，
+    // 上一页会抢先消费 entry=new 并把参数摘掉，目标页的表单就永远不弹。
+    if (entryLocation.pathname !== '/achievements') return;
     if (entryParams.get('entry') !== 'new') return;
     entryHandled.current = true;
     setEditingRecord(null);
@@ -36,7 +42,7 @@ function AchievementPage() {
     next.delete('entry');
     setEntryParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entryParams]);
+  }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -45,7 +51,17 @@ function AchievementPage() {
   const [archives, setArchives] = useState([]);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [form] = Form.useForm();
-  const { isAdmin, isDeptManager } = useAuth();
+  const { user } = useAuth();
+  // 写按钮按权限点判（r7 M-23）：部门成员后端本来就有 achievement.create/update，
+  // 而 cps_admin 虽然 roleLevel=1（旧 isDeptManager 判真）却一个成果权限都没有。
+  const canCreateAch = canUser(user, 'achievement.create');
+  const canUpdateAch = canUser(user, 'achievement.update');
+  const canDeleteAch = canUser(user, 'achievement.delete');
+  // 季度归档走的是 /archives 系列接口（archive.read/create/delete，仅超管），
+  // 与成果的增删改完全是两套权限——此前一起挂在 isDeptManager 上，部门负责人点开必 403。
+  const canReadArchive = canUser(user, 'archive.read');
+  const canCreateArchive = canUser(user, 'archive.create');
+  const canDeleteArchive = canUser(user, 'archive.delete');
 
   const now = new Date();
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
@@ -128,13 +144,20 @@ function AchievementPage() {
 
   const handleCreateArchive = async () => {
     try {
-      const res = await api.post('/archives', {});
+      // 后端 createArchive 要求 module/quarter/year 三个字段齐全，缺一个直接 400。
+      // 这里原来发的是空对象 `{}`，也就是说这个按钮从上线起就没成功过一次。
+      // 本页只归档「季度成果」，季度取当前筛选值（未筛选时取本季）。
+      const res = await api.post('/archives', {
+        module: 'achievements',
+        quarter: filters.quarter || currentQuarter,
+        year: now.getFullYear(),
+      });
       if (res.code === 0) {
         message.success('归档创建成功');
         fetchArchives();
       }
     } catch (err) {
-      message.error('归档失败: ' + (err.response?.data?.message || err.message));
+      notifyFetchError(err, '归档失败');
     }
   };
 
@@ -171,8 +194,10 @@ function AchievementPage() {
             styles={{ body: { padding: 20 } }}
             actions={[
               <LedgerIcon name="eye" key="view" onClick={() => showDetail(item)} />,
-              ...(isDeptManager ? [
+              ...(canUpdateAch ? [
                 <LedgerIcon name="edit" key="edit" onClick={() => handleEdit(item)} />,
+              ] : []),
+              ...(canDeleteAch ? [
                 <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><LedgerIcon name="trash" style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
               ] : [])
             ]}
@@ -232,12 +257,12 @@ function AchievementPage() {
           <Button key="view" icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />} onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}>
             {viewMode === 'card' ? '列表' : '卡片'}
           </Button>,
-          isDeptManager && (
+          canCreateAch && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               新增成果
             </Button>
           ),
-          isDeptManager && (
+          canReadArchive && (
             <Button key="archive" icon={<LedgerIcon name="shield" />} onClick={openArchiveModal}>
               季度归档
             </Button>
@@ -249,7 +274,7 @@ function AchievementPage() {
       {data.length === 0 && (
         <div className="alert-strip alert-strip-info">
           <span className="alert-strip-txt">当前季度暂无成果记录。项目完成时会自动生成成果草稿，您也可以手动新增成果进行沉淀。</span>
-          {isDeptManager && (
+          {canCreateAch && (
             <Button type="link" size="small" onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
               立即新增 →
             </Button>
@@ -280,8 +305,8 @@ function AchievementPage() {
                   <td style={{ padding: '10px 8px', fontSize: 14.5, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.quantified_result}</td>
                   <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
                     <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)}>详情</Button>
-                    {isDeptManager && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
-                    {isDeptManager && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
+                    {canUpdateAch && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
+                    {canDeleteAch && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
                   </td>
                 </tr>
               ))}
@@ -296,7 +321,7 @@ function AchievementPage() {
         open={drawerVisible}
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
-        extra={isDeptManager && detailRecord ? (
+        extra={canUpdateAch && detailRecord ? (
           <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
         ) : null}
       >
@@ -378,10 +403,13 @@ function AchievementPage() {
         onCancel={() => setArchiveModalVisible(false)}
         footer={[
           <Button key="close" onClick={() => setArchiveModalVisible(false)}>关闭</Button>,
-          <Button key="create" type="primary" icon={<LedgerIcon name="shield" />} onClick={handleCreateArchive}>
-            创建归档
-          </Button>,
-        ]}
+          // 建归档需要 archive.create（仅超管）：没这个权限的人看到按钮也只会吃 403
+          canCreateArchive && (
+            <Button key="create" type="primary" icon={<LedgerIcon name="shield" />} onClick={handleCreateArchive}>
+              创建归档
+            </Button>
+          ),
+        ].filter(Boolean)}
         width={700}
       >
         <div style={{ marginBottom: 16, color: 'var(--dim)', fontSize: 14.5 }}>
@@ -395,16 +423,22 @@ function AchievementPage() {
           pagination={false}
           scroll={{ x: 'max-content' }}
           columns={[
-            { title: '归档名称', dataIndex: 'archive_name', key: 'name' },
+            // 列名对齐 quarter_archives 表的真实字段：archive_name / created_at 这两列
+            // 后端从来没返回过，整张表在页面上一直是三列「-」。年份统一读 year 列。
+            { title: '模块', dataIndex: 'module', key: 'module', render: (v) => (v === 'achievements' ? '季度成果' : v) },
             { title: '归档季度', dataIndex: 'quarter', key: 'quarter' },
-            { title: '创建时间', dataIndex: 'created_at', key: 'created' },
-            {
+            { title: '年份', dataIndex: 'year', key: 'year' },
+            { title: '归档时间', dataIndex: 'archived_at', key: 'archived_at', render: (v) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '—') },
+            ...(canDeleteArchive ? [{
               title: '操作',
               key: 'action',
               render: (_, record) => (
-                <Button size="small" type="link" danger onClick={() => handleDeleteArchive(record.id)}>删除</Button>
+                <Popconfirm title="确定取消该归档？取消后该季度数据可再次编辑" okType="danger"
+                  onConfirm={() => handleDeleteArchive(record.id)}>
+                  <Button size="small" type="link" danger>取消归档</Button>
+                </Popconfirm>
               )
-            }
+            }] : []),
           ]}
         />
       </Modal>

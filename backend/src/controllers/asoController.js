@@ -20,6 +20,37 @@ function todayString() {
   ].join('-');
 }
 
+/**
+ * 字段白名单（2026-09-02 审计，低危）。
+ * 计划 / 元数据版本 / 基础指标三处原本是 `{ ...req.body }` 整体透传给 create/update/upsert：
+ * 客户端可以顺手带上 id、created_by、created_at、updated_at —— 改写作者、伪造建档时间，
+ * upsert 甚至能靠自带 id 覆盖任意一行。口径与 kpiController / monthlyTaskController 的
+ * allowedFields 写法一致：只认列出来的业务列，归属列一律由服务端按登录态填。
+ */
+function pickFields(source, allowedFields) {
+  const out = {};
+  if (!source || typeof source !== 'object') return out;
+  allowedFields.forEach((f) => { if (source[f] !== undefined) out[f] = source[f]; });
+  return out;
+}
+
+// 投放计划：product_id/campaign_month/name 是唯一索引三元组，允许改；created_by/updated_by 由服务端填
+const CAMPAIGN_FIELDS = [
+  'product_id', 'campaign_month', 'name', 'total_plan_volume', 'total_plan_cost',
+  'objective', 'strategy', 'status', 'owner_name',
+];
+// 元数据版本
+const METADATA_VERSION_FIELDS = [
+  'product_id', 'version_date', 'locale', 'before_keywords', 'after_keywords',
+  'change_type', 'expected_effect', 'actual_effect', 'status',
+];
+// 产品基础指标（upsert 的唯一键是 stat_date + product_id，两者都在白名单里；source 单独兜底）
+const BASELINE_METRIC_FIELDS = [
+  'stat_date', 'product_id', 'keyword_coverage', 'effective_keyword_coverage',
+  'effective_t3_keywords', 'effective_t10_keywords', 'overall_rank', 'category_rank',
+  'rating', 'rating_count', 'source', 'remark',
+];
+
 // ==================== Dashboard ====================
 async function getDashboard(req, res) {
   try {
@@ -126,34 +157,58 @@ async function upsertDailyMetric(req, res) {
   }
 }
 
+/**
+ * PUT /aso/daily-metrics/:id
+ *
+ * 2026-09-02 审计 M-7（与 cpsController.updateMetric 同一个毛病，同一种修法）：
+ * 快照 create 与 row.update 原先各走各的连接、UPDATE 的 where 只有主键、version 只在 JS 里 +1。
+ * 两人并发编辑同一行 → 后写方整行覆盖先写方（双方都提示成功），并在 aso_snapshots 里
+ * 留下两条同 version 的孤儿快照。现在整段进事务 + version 乐观锁，冲突回 409。
+ */
 async function updateDailyMetric(req, res) {
+  const t = await sequelize.transaction();
   try {
-    const row = await AsoDailyKeywordMetric.findByPk(req.params.id);
-    if (!row) return error(res, '数据不存在', 404, 404);
+    const row = await AsoDailyKeywordMetric.findByPk(req.params.id, { transaction: t });
+    if (!row) {
+      await t.rollback();
+      return error(res, '数据不存在', 404, 404);
+    }
 
     const payload = req.body || {};
     const sanitized = asoCalc.sanitizeDailyMetricInput(payload);
     const derived = asoCalc.buildDerivedDailyFields(sanitized);
+    const baseVersion = row.version;
 
     await AsoSnapshot.create({
       record_type: 'aso_daily_keyword_metric',
       record_id: row.id,
-      version: row.version,
+      version: baseVersion,
       payload_json: JSON.stringify(row.toJSON()),
       changed_by: req.user?.id,
       changed_by_name: req.user?.name || req.user?.username,
       change_reason: payload.change_reason || 'manual_update',
-    });
+    }, { transaction: t });
 
-    await row.update({
-      ...sanitized, ...derived,
-      version: row.version + 1,
-      remark: payload.remark,
-      uploader_id: req.user?.id,
-      uploader_name: req.user?.name || req.user?.username,
-    });
+    const [affected] = await AsoDailyKeywordMetric.update(
+      {
+        ...sanitized, ...derived,
+        version: baseVersion + 1,
+        remark: payload.remark,
+        uploader_id: req.user?.id,
+        uploader_name: req.user?.name || req.user?.username,
+      },
+      { where: { id: row.id, version: baseVersion }, transaction: t, individualHooks: false },
+    );
+    if (affected === 0) {
+      await t.rollback();   // 回滚同时撤掉上面那条快照，不留孤儿
+      return error(res, '这条 ASO 日报已被他人修改，请刷新页面后重试', 409, 409);
+    }
+
+    await row.reload({ transaction: t });
+    await t.commit();
     return success(res, asoCalc.attachDerivedFields(row.toJSON()));
   } catch (err) {
+    if (!t.finished) await t.rollback();
     console.error('ASO updateDailyMetric error:', err);
     return error(res, '更新ASO日报数据失败');
   }
@@ -288,7 +343,8 @@ async function createCampaign(req, res) {
     if (!payload.name) return error(res, '缺少计划名称', 400, 400);
 
     const row = await AsoCampaign.create({
-      ...payload,
+      // 白名单：整体透传时客户端可自带 id/created_by/created_at 篡改归属与建档时间
+      ...pickFields(payload, CAMPAIGN_FIELDS),
       created_by: req.user?.id,
       updated_by: req.user?.id,
     });
@@ -300,7 +356,7 @@ async function updateCampaign(req, res) {
   try {
     const row = await AsoCampaign.findByPk(req.params.id);
     if (!row) return error(res, '计划不存在', 404, 404);
-    await row.update({ ...req.body, updated_by: req.user?.id });
+    await row.update({ ...pickFields(req.body, CAMPAIGN_FIELDS), updated_by: req.user?.id });
     return success(res, row);
   } catch (err) { console.error('ASO updateCampaign error:', err); return error(res, '更新计划失败'); }
 }
@@ -338,7 +394,7 @@ async function createMetadataVersion(req, res) {
     if (!payload.locale) return error(res, '缺少 locale', 400, 400);
 
     const row = await AsoMetadataVersion.create({
-      ...payload,
+      ...pickFields(payload, METADATA_VERSION_FIELDS),   // 同上：禁止客户端自带 id/归属列
       created_by: req.user?.id,
       updated_by: req.user?.id,
     });
@@ -350,7 +406,7 @@ async function updateMetadataVersion(req, res) {
   try {
     const row = await AsoMetadataVersion.findByPk(req.params.id);
     if (!row) return error(res, '元数据版本不存在', 404, 404);
-    await row.update({ ...req.body, updated_by: req.user?.id });
+    await row.update({ ...pickFields(req.body, METADATA_VERSION_FIELDS), updated_by: req.user?.id });
     return success(res, row);
   } catch (err) { console.error('ASO updateMetadataVersion error:', err); return error(res, '更新元数据版本失败'); }
 }
@@ -380,8 +436,9 @@ async function upsertBaselineMetric(req, res) {
   if (!payload.product_id) return error(res, '缺少 product_id', 400, 400);
 
   try {
+    // 白名单尤其重要：upsert 认主键，客户端自带一个 id 就能覆盖任意一行基础指标
     const [row] = await AsoProductBaselineMetric.upsert({
-      ...payload,
+      ...pickFields(payload, BASELINE_METRIC_FIELDS),
       source: payload.source || 'manual',
     });
     return success(res, row);

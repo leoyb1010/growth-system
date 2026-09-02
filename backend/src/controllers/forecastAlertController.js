@@ -8,7 +8,7 @@ const { success, error } = require('../utils/response');
 const { takeDailySnapshots } = require('../services/forecastSnapshotService');
 const { evaluateForDate } = require('../services/forecastAlertService');
 const { sendWeeklyDigest } = require('../services/forecastDigestService');
-const { todayString } = require('../utils/businessDate');
+const { todayString, addDays } = require('../utils/businessDate');
 
 const VALID_METRICS = ['prob_year', 'p50_year_drop_pct', 'gap_widen_pct', 'cps_renewal_drop_pct', 'data_stale_days'];
 
@@ -148,7 +148,11 @@ async function getSnapshots(req, res) {
   try {
     const { indicator, scope_type, scope_id, days } = req.query || {};
     const range = Math.min(Math.max(parseInt(days, 10) || 30, 1), 180);
-    const since = new Date(Date.now() - range * 86400000).toISOString().slice(0, 10);
+    // 起始日必须按业务时区算（2026-09-02 审计，低危）：原写法是
+    // `new Date(Date.now() - range*86400000).toISOString()` —— toISOString 是 UTC，
+    // 东八区早 8 点前会整体前移一天，「近 30 天」实际取到 31 天，
+    // 而 snapshot_date 是按业务时区写入的日期字符串，两边口径不同即错位。
+    const since = addDays(todayString(), -range);
     const where = { snapshot_date: { [Op.gte]: since } };
 
     if (hasAllScope(req)) {

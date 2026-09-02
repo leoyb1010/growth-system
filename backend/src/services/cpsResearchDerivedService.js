@@ -22,13 +22,27 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const r2 = (v) => Number(num(v).toFixed(2));
 
 /**
+ * where 用的正整数守卫（2026-09-02 审计 M-6）。
+ * 这里原本是 `if (channelId) where.channel_id = Number(channelId)` ——
+ * 'abc' 是真值，Number('abc') 是 NaN，NaN 进 where 后 SQLite 报
+ * `no such column: NaN`，整个派生视图 500。控制器侧已经做了 400 拦截，
+ * 服务侧再兜一层：拿不到正整数就当「没传这个筛选」，绝不把 NaN 递给 Sequelize。
+ */
+function positiveIntOrNull(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
  * 投流日表的合并视图：现有日报的真实数字 + 手工补录的投流维度。
  * 一条日报行即便还没人补投流维度，也照样出现在列表里（补录列显示为空），
  * 这样用户看到的是"待补充"，而不是"什么都没有"。
  */
 async function getFlowDailyMerged({ from, to, channelId = null, limit = 500 }) {
   const where = { stat_date: { [Op.between]: [from, to] } };
-  if (channelId) where.channel_id = Number(channelId);
+  const safeChannelId = positiveIntOrNull(channelId);
+  if (safeChannelId !== null) where.channel_id = safeChannelId;
 
   const [daily, channels, products, payChannels] = await Promise.all([
     CpsDailyMetric.findAll({
@@ -285,4 +299,7 @@ async function getShareEconomics({ from, to, defaultShare = 0.3 }) {
 }
 
 module.exports = {
-  getShareEconomics, getFlowDailyMerged, getProviderScorecard, getRenewalOverview };
+  getShareEconomics, getFlowDailyMerged, getProviderScorecard, getRenewalOverview,
+  // 导出仅供单测锁死 NaN 守卫（审计 M-6）
+  _internal: { positiveIntOrNull },
+};

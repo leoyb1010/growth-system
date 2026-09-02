@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
+import useSubmitGuard from '../../hooks/useSubmitGuard';
 import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import LedgerIcon from '../ui/LedgerIcon';
@@ -50,14 +51,17 @@ function AsoCampaignsTab() {
   const handleEdit = (record) => { setEditingRecord(record); form.setFieldsValue(record); setModalVisible(true); };
   const handleAdd = () => { setEditingRecord(null); form.resetFields(); setModalVisible(true); };
 
-  const handleSave = async () => {
+  // 新建计划是非幂等写：Modal 的确定键在请求返回前不禁用，双击就是两条一模一样的投放计划。
+  // useSubmitGuard 内部用 ref 上锁（state 要等下一次渲染，同 tick 双击拦不住），
+  // isSubmitting 只负责把按钮切成 loading。
+  const { submit: handleSave, isSubmitting } = useSubmitGuard(async () => {
     try {
       const vals = await form.validateFields();
       const res = editingRecord ? await asoApi.updateCampaign(editingRecord.id, vals) : await asoApi.createCampaign(vals);
       if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
     } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
-  };
+  });
 
   const handleDelete = async (id) => {
     try { await asoApi.deleteCampaign(id); message.success('已删除'); fetchData(); }
@@ -102,7 +106,7 @@ function AsoCampaignsTab() {
         locale={{ emptyText: loadError ? <Empty description={`${loadError}。请重试。`} /> : <Empty description="当前没有投放计划。可调整产品筛选或点击「新增计划」。" /> }}
         pagination={{ pageSize: 20 }} />
 
-      <Modal title={editingRecord ? '编辑投放计划' : '新增投放计划'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={500}>
+      <Modal title={editingRecord ? '编辑投放计划' : '新增投放计划'} open={modalVisible} onOk={handleSave} confirmLoading={isSubmitting} onCancel={() => setModalVisible(false)} width={500}>
         <Form form={form} layout="vertical">
           <Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item>
           <Form.Item name="campaign_month" label="月份" rules={[{ required: true }]}><Input placeholder="如 2026-05" /></Form.Item>

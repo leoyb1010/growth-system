@@ -2,8 +2,48 @@ const moment = require('moment');
 const { Project, ProjectUpdateLog, ActionItem, RiskRegister, AgentOperationEffect } = require('../models');
 const { logAudit } = require('./auditLogService');
 const { isArchived } = require('./archiveCheckService');
+const { agentHasPermission } = require('./agentIdentityService');
 
 const PROJECT_FIELDS = ['weekly_progress', 'risk_desc', 'next_action', 'block_reason'];
+
+// operation_type → 真正需要的权限点。口径与 HTTP 侧完全一致：
+//   ai/routes/aiRoutes.js:54-57 的 materialize-actions / materialize-risks 就是这么挂的，
+//   routes/index.js 的 action_item / risk_register / project 写接口也是这三个权限点。
+// Agent 是同一批写操作的另一个入口，不能只靠 agent.use 就放行（2026-09-02 审计 S-1）。
+const OPERATION_PERMISSION = {
+  'project.quick_update': 'project.quick_update',
+  'action_item.create': 'action_item.create',
+  'risk_register.create': 'risk_register.create',
+};
+
+const OPERATION_LABEL = {
+  'project.quick_update': '更新项目进展',
+  'action_item.create': '创建行动项',
+  'risk_register.create': '记录风险台账',
+};
+
+/**
+ * Agent 写操作的权限闸门。
+ *
+ * 放在 executeDraft 的最前面（早于状态/过期判定）：这是纯授权判定，没权限的账号连
+ * 「草稿被标记为 expired」这种副作用都不该产生，更不能落 AgentOperationEffect / 审计流水。
+ * 两条执行入口（inbound 的 execute_confirmed 直执 与 confirmDraft 二次确认）都汇聚到
+ * executeDraft，所以只要守住这里就同时覆盖了两条路。
+ *
+ * 注意：project.quick_update 另有 canModifyProject，但那只判 roleLevel 与部门归属
+ * （「这个项目是不是你能碰的」），不判「你这个角色有没有写权限」——supervisor 是只读角色，
+ * 却因为 roleLevel 判定照样能过 canModifyProject，所以权限点这一道必须单独补。
+ */
+function assertOperationPermission(operationType, user) {
+  const permission = OPERATION_PERMISSION[operationType];
+  if (!permission) throw new Error('不支持的 Agent 操作');
+  if (!agentHasPermission(user, permission)) {
+    const err = new Error(`当前账号无「${OPERATION_LABEL[operationType]}」权限（需要 ${permission}），Agent 不能代为写入`);
+    // 供控制器把状态码映射成 403（默认 400/500 会让调用方误以为是输入问题而反复重试）
+    err.permissionDenied = true;
+    throw err;
+  }
+}
 
 function operatorFromUser(user) {
   return { id: user.id, name: user.name || user.username };
@@ -142,6 +182,8 @@ async function executeRiskCreate(draft, user) {
 }
 
 async function executeDraft(draft, user) {
+  // 权限闸门必须在所有副作用之前（见 assertOperationPermission 的说明）
+  assertOperationPermission(draft.operation_type, user);
   if (draft.status !== 'pending') throw new Error('草稿状态不可执行');
   if (new Date(draft.expires_at).getTime() < Date.now()) {
     await draft.update({ status: 'expired' });
@@ -158,4 +200,10 @@ async function executeDraft(draft, user) {
   return result;
 }
 
-module.exports = { executeDraft, canModifyProject, filterProjectPayload };
+module.exports = {
+  executeDraft,
+  canModifyProject,
+  filterProjectPayload,
+  assertOperationPermission,
+  __private: { OPERATION_PERMISSION, OPERATION_LABEL },
+};

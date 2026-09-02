@@ -87,19 +87,28 @@ export const tableLabelOf = (t) => TABLE_LABELS[t] || t;
  *      于是 m 恒为 undefined、if (m?.error) 恒不成立 —— 所有调用点都以为自己提示过了，
  *      实际上一条都没弹。现在直接用 antd 的 message（已在根部接管为带主题上下文的实例）。
  *
- * axios 拦截器 reject 的是响应体本身，所以判 err.code 而不是 err.response.status；
- * 网络层失败则拿不到 code，落在 err.message / err.name 上。
+ * 分流依据（2026-09-02 r7 审计 M-18 改）：
+ *   __kind / __status 是 useAuth 响应拦截器写进来的**可靠字段**（timeout/offline/canceled/http）；
+ *   以前这里靠正则匹配 err.message 里的 "timeout of 10000ms exceeded" / "Network Error" 分流，
+ *   但拦截器早把原始 message 抹成了「请求失败」，两个分支恒不成立，用户一律看到
+ *   「xx失败：请求失败」。现在读字段，正则只留给不经拦截器的错误（裸 fetch 等）兜底。
+ *   err.code 是后端业务码（权限中间件会写 403），不是 HTTP 状态，故与 __status 同时参考。
  */
 export function notifyFetchError(err, fallback = '获取数据失败', messageApi) {
   const m = messageApi || message;
-  const code = err?.code ?? err?.status;
+  const kind = err?.__kind;
+  const status = err?.__status ?? err?.status;
+  const code = err?.code ?? status;
   const raw = String(err?.message || '');
+  const httpCode = Number(status || code);
   let text;
-  if (code === 403) text = err?.message || '你的账号没有这部分数据的权限';
-  else if (code === 401) text = '登录状态已过期，请重新登录';
-  else if (err?.name === 'AbortError' || /timeout/i.test(raw)) text = `${fallback}：请求超时，可能是网络慢或数据量大，请重试`;
-  else if (/Network Error|Failed to fetch|ERR_NETWORK/i.test(raw)) text = `${fallback}：连不上服务器，请检查网络后重试`;
-  else if (Number(code) >= 500) text = `${fallback}：服务端出错（${code}），请重试；反复出现请找管理员看日志`;
+  // 主动取消（组件卸载 / 竞态守卫作废在途请求）不是故障，静默处理，别弹提示吓人
+  if (kind === 'canceled' || err?.name === 'CanceledError') return '';
+  if (code === 403 || status === 403) text = err?.message || '你的账号没有这部分数据的权限';
+  else if (code === 401 || status === 401) text = '登录状态已过期，请重新登录';
+  else if (kind === 'timeout' || err?.name === 'AbortError' || /timeout/i.test(raw)) text = `${fallback}：请求超时，请重试`;
+  else if (kind === 'offline' || /Network Error|Failed to fetch|ERR_NETWORK/i.test(raw)) text = `${fallback}：连不上服务器，请检查网络`;
+  else if (httpCode >= 500) text = `${fallback}：服务端出错（${httpCode}），请重试；反复出现请找管理员看日志`;
   else if (raw && !/^\[object/.test(raw)) text = `${fallback}：${raw}`;
   else text = fallback;
   if (m?.error) m.error(text);

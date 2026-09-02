@@ -1,9 +1,15 @@
 /**
  * useAIAssistant - 管理 AI 助手状态
  */
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import { markSeen, shouldShow } from '../utils/seenBadges';
+import { useAuth } from './useAuth';
 import { fetchAIPanel, fetchAIAnalyze, fetchAIChat, fetchAIBriefing, fetchBadgeSummary } from '../services/aiService';
+
+// 角标的「看过即消」记录按账号隔离，键名与侧栏统一走 seenBadges 的 userId 维度。
+// 以前写死 markSeen('ai','fab',…)：userId 位置被塞了常量，共用一台浏览器换账号后
+// 副驾驶红点会被上一个账号的记录压掉（r7 审计低危项）。
+const AI_BADGE_KEY = 'ai:fab';
 
 const MODES = [
   { key: 'free_ask', label: '问我任何问题' },
@@ -13,6 +19,8 @@ const MODES = [
 ];
 
 export function useAIAssistant() {
+  const { user } = useAuth() || {};
+  const userId = user?.id;
   const [open, setOpen] = useState(false);
   const [activeMode, setActiveMode] = useState('free_ask');
   const [loading, setLoading] = useState(false);
@@ -62,12 +70,25 @@ export function useAIAssistant() {
    * @param {string} currentPage
    * @param {object} currentObject
    * @param {boolean} userOnly - true=仅添加用户消息（SSE模式由Drawer自行管理流式）
-   * @param {string} streamResult - SSE 流式完成后的完整回复内容
+   * @param {string|{content:string,error:string|null,aborted?:boolean}} streamResult
+   *        SSE 流式的最终结果。**成功和失败都会传**（r7 审计 M-19）：
+   *        以前只有拿到非空内容才回调，401/500/超时/首包前断流一律不回调，
+   *        loading 就永远停在 true，副驾驶输入框失能到只能刷新整页。
+   *        兼容旧签名的纯字符串。
    */
   const sendChat = useCallback(async (query, currentPage, currentObject, userOnly = false, streamResult = null) => {
-    // SSE 流式完成回调：将流式结果推入 chatHistory
+    // SSE 流式完成回调：把结果（或错误态）推入 chatHistory
     if (streamResult) {
-      setChatHistory(prev => [...prev, { role: 'assistant', content: streamResult }]);
+      const isPlain = typeof streamResult === 'string';
+      const content = isPlain ? streamResult : (streamResult.content || '');
+      const failure = isPlain ? null : (streamResult.error || null);
+      const aborted = !isPlain && streamResult.aborted;
+      if (content) {
+        setChatHistory(prev => [...prev, { role: 'assistant', content, isError: !!failure }]);
+      } else if (!aborted) {
+        // 一个字都没吐出来：给明确的错误气泡，别留空白让人以为自己没点上
+        setChatHistory(prev => [...prev, { role: 'assistant', content: failure || 'AI 没有返回内容，请重试', isError: true }]);
+      }
       setLoading(false);
       return;
     }
@@ -130,16 +151,16 @@ export function useAIAssistant() {
   const openDrawer = useCallback((mode) => {
     setOpen(true);
     if (mode) setActiveMode(mode);
-    // 打开即视为看过：数字不变就不再挂在按钮上闪
-    markSeen('ai', 'fab', badgeData.totalBadge);
+    // 打开即视为看过：数字不变就不再挂在按钮上闪（按账号记，见 AI_BADGE_KEY 注释）
+    markSeen(userId, AI_BADGE_KEY, badgeData.totalBadge);
     setBadgeData((b) => ({ ...b, seen: true }));
-  }, [badgeData.totalBadge]);
+  }, [badgeData.totalBadge, userId]);
 
   const closeDrawer = useCallback(() => {
     setOpen(false);
   }, []);
 
-  const visibleBadge = shouldShow('ai', 'fab', badgeData.totalBadge) ? badgeData.totalBadge : 0;
+  const visibleBadge = shouldShow(userId, AI_BADGE_KEY, badgeData.totalBadge) ? badgeData.totalBadge : 0;
   return {
     open,
     activeMode,

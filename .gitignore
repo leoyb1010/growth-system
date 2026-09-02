@@ -49,3 +49,7 @@ backend/uploads/exports/*
 ai-diagnosis-export/
 growth-system-diagnosis/
 growth-system-diagnosis*.tar.gz
+
+# 原子切换前端产物时的中间目录（auto-deploy.yml 构建步）
+frontend/build.next.*/
+frontend/build.prev/

@@ -5,6 +5,8 @@ const fs = require('fs');
 
 const { authenticate, injectAccessContext, requirePermission, applyDataScope, requireAdmin, requireDeptAccess } = require('../middleware/auth');
 const { error } = require('../utils/response');
+// 面向客户端的错误文案收敛：中文业务提示原样回传，英文技术串（ECONNREFUSED、堆栈、路径）只进日志
+const { clientErrorMessage } = require('../utils/clientError');
 
 const authController = require('../controllers/authController');
 const userController = require('../controllers/userController');
@@ -210,7 +212,11 @@ router.get('/compass/status', ...auth, requirePermission('dashboard.read'), asyn
     out.capabilities = h.capabilities || null;
     out.contract_version = h.contractVersion || null;
   } catch (e) {
-    out.error = e.message;
+    // 审计 M-14：这里原样回 e.message，前端就直接印出
+    // 「连不上商机罗盘：connect ECONNREFUSED 127.0.0.1:xxxx」——把内网地址和端口告诉了所有人。
+    // 原文留服务端日志，回给客户端的只有中文状态。
+    console.error('商机罗盘健康检查失败:', e);
+    out.error = clientErrorMessage(e, '商机罗盘暂时不可用');
   }
   return success(res, out);
 });
@@ -241,8 +247,12 @@ router.post('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), a
     }
     return success(res, { task });
   } catch (e) {
-    if (e.code) return error(res, e.message, e.code, e.status || 502);
+    // 审计 M-14：e.message 有两个来源都不能直出 ——
+    // ① fetch/axios 的网络错（connect ECONNREFUSED 127.0.0.1:xxxx，暴露内网端口）；
+    // ② 罗盘服务端回传的 error.message（外部系统的英文原文，我们不背书）。
+    // clientErrorMessage 只放行中文业务提示（如「缺少任务 id」「商机罗盘返回 HTTP 502」）。
     console.error('市场验证发起失败:', e);
+    if (e.code) return error(res, clientErrorMessage(e, '商机罗盘暂时不可用，请稍后重试'), e.code, e.status || 502);
     return error(res, '市场验证发起失败，请稍后重试', 1, 500);
   }
 });
@@ -283,8 +293,9 @@ router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), ap
     }
     return success(res, { task });
   } catch (e) {
-    if (e.code) return error(res, e.message, e.code, e.status || 502);
+    // 同上（审计 M-14）：技术串与外部系统原文一律收敛，细节只进服务端日志
     console.error('市场验证读取失败:', e);
+    if (e.code) return error(res, clientErrorMessage(e, '商机罗盘暂时不可用，请稍后重试'), e.code, e.status || 502);
     return error(res, '市场验证读取失败', 1, 500);
   }
 });

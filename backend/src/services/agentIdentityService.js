@@ -1,7 +1,30 @@
 const crypto = require('crypto');
 const { AgentIdentity, User, Department } = require('../models');
+const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../middleware/auth');
 
 const bindCodes = new Map();
+
+// ==================== Agent 链路的权限计算（单一出处） ====================
+// 为什么需要它：/agent/inbound 是公开端点，认证靠 agent_token 而不是 JWT，请求上没有
+// injectAccessContext 注入的 req.access，于是 requirePermission 这套中间件根本覆盖不到它。
+// 结果整条 Agent 执行链此前只被 agent.use 挡了一道，而 agent.use 的语义是「能不能用 Agent 说话」，
+// 不是「能不能写行动项 / 风险台账 / 改项目」——supervisor、cps_*、aso_* 全都持有 agent.use 却没有写权限
+// （2026-09-02 审计 S-1）。这里把权限判定收敛成一个函数，让 Agent 侧和 HTTP 侧共用
+// middleware/auth 的同一张角色矩阵，杜绝两边各自维护造成漂移。
+function getAgentPermissions(user) {
+  // 已经过 injectAccessContext 的调用方（如 /agent/drafts/:id/confirm）可以直接把算好的
+  // permissions 传进来，优先采信，避免同一请求出现两套判定结果。
+  if (Array.isArray(user?.permissions)) return user.permissions;
+  const canonical = ROLE_COMPAT[user?.role] || user?.role;
+  // 注：CPS/ASO 叠加权限(cps_role/aso_role)只会追加 cps.* / aso.* 权限点，
+  // 不可能授予 action_item.create / risk_register.create / project.quick_update，
+  // 所以这里不复制那两张叠加表——复制才会制造新的漂移点。
+  return ROLE_PERMISSIONS[canonical] || [];
+}
+
+function agentHasPermission(user, permission) {
+  return getAgentPermissions(user).includes(permission);
+}
 
 function minutes(name, fallback) {
   const value = Number(process.env[name]);
@@ -82,7 +105,11 @@ async function resolveIdentity({ provider, externalUserId, agentToken }) {
     include: [{ model: User, include: [{ model: Department, attributes: ['id', 'name'] }] }]
   });
   if (!identity) return null;
-  if (identity.agent_token_hash && hashToken(agentToken || '') !== identity.agent_token_hash) {
+  // 失败关闭：没有 token hash 的绑定行一律拒绝（2026-09-02 审计 L-1）。
+  // 旧写法是「hash 为空就跳过校验」——provider + external_user_id 随外部消息明文流转，
+  // 任何拿到这两个值的人都能冒名调 /agent/inbound 写数据。历史脏行只能重新绑定，不能放行。
+  if (!identity.agent_token_hash) return null;
+  if (hashToken(agentToken || '') !== identity.agent_token_hash) {
     return null;
   }
   await identity.update({ last_used_at: new Date() });
@@ -94,4 +121,6 @@ module.exports = {
   completeBind,
   resolveIdentity,
   hashToken,
+  getAgentPermissions,
+  agentHasPermission,
 };

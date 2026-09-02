@@ -9,6 +9,22 @@ function getOperator(req) {
 }
 
 /**
+ * 成果所属年份的唯一口径（2026-09-02 审计，低危）。
+ * 模型早已有持久化 year 列（models/index.js:190，历史行由迁移回填、新行由 beforeValidate 从
+ * completed_at 派生），而归档判定这里却每次从 completed_at 现推 ——
+ * 两者一旦不一致（completed_at 被改过、或迁移回填时用的是 created_at），
+ * 就会出现「列表按 year 查得到、归档锁按推算年份查不到」的错位：封了账的季度还能改。
+ * 一律以持久化的 year 为准，只有它缺失时才退回 completed_at / 当前年（与模型 hook 同序）。
+ */
+function achievementYear(row) {
+  const persisted = Number(row?.year);
+  if (Number.isInteger(persisted) && persisted >= 2000 && persisted <= 2199) return persisted;
+  const src = row?.completed_at ? new Date(row.completed_at) : null;
+  if (src && !Number.isNaN(src.getTime())) return src.getFullYear();
+  return new Date().getFullYear();
+}
+
+/**
  * 获取季度成果列表
  * GET /api/achievements?quarter=Q1&priority=高&owner_name=张三
  */
@@ -78,6 +94,14 @@ async function createAchievement(req, res) {
       return error(res, '无权为其他部门创建数据', 403, 403);
     }
 
+    // 归档锁（2026-09-02 审计 M-8）：此前只有 update/delete 查归档，create 不查，
+    // 于是「已封账的季度」还能继续新增成果，季度复盘的条目数和内容都会在归档后继续变。
+    // 年份口径与 update/delete 一致：走 achievementYear（模型 hook 也是这个顺序）。
+    const createBlocked = await checkArchived(
+      'achievements', data.quarter, achievementYear(data), error, res,
+    );
+    if (createBlocked) return;
+
     // 字段白名单
     const allowedFields = ['dept_id', 'project_id', 'quarter', 'owner_name', 'achievement_type', 'project_name', 'description', 'quantified_result', 'business_value', 'reusable_content', 'include_next_quarter', 'archive_owner', 'completed_at', 'priority', 'achievement_status'];
     const payload = {};
@@ -122,8 +146,8 @@ async function updateAchievement(req, res) {
       }
     }
 
-    // Achievement 模型无 year 字段，从 completed_at 提取年份，无则用当前年份
-    const recordYear = achievement.completed_at ? new Date(achievement.completed_at).getFullYear() : new Date().getFullYear();
+    // 年份以持久化的 year 列为准（见 achievementYear 注释，审计低危项）
+    const recordYear = achievementYear(achievement);
     const isBlocked = await checkArchived('achievements', achievement.quarter, recordYear, error, res);
     if (isBlocked) return;
 
@@ -187,8 +211,8 @@ async function deleteAchievement(req, res) {
       }
     }
 
-    // Achievement 模型无 year 字段，从 completed_at 提取年份，无则用当前年份
-    const recordYear = achievement.completed_at ? new Date(achievement.completed_at).getFullYear() : new Date().getFullYear();
+    // 年份以持久化的 year 列为准（见 achievementYear 注释，审计低危项）
+    const recordYear = achievementYear(achievement);
     const isBlocked = await checkArchived('achievements', achievement.quarter, recordYear, error, res);
     if (isBlocked) return;
 

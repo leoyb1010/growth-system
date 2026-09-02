@@ -86,7 +86,11 @@ fi
 
 # 生产进程不携带代理变量（与 auto-deploy.yml Restart 步一致，2026-08-29 产品决策）：
 # 本机 shell 常年带全局代理，pm2 会把它灌进进程，POPO/DeepSeek 就押在代理存活上。
-unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+#
+# 2026-09-02 第七轮审计补 ALL_PROXY/all_proxy：axios 的 proxy-from-env 在没有 https_proxy
+# 时会回落到 all_proxy，只 unset HTTP_/HTTPS_ 两族等于没解除依赖（pm2 env 实证）。
+# 这条 unset 刻意放在 source backend/.env 之后：.env 里若出现代理键也要被清掉。
+unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
 
 # 使用 pm2 启动（如果已安装），否则直接 node
 if command -v pm2 &> /dev/null; then

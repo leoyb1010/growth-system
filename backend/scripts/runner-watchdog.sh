@@ -21,10 +21,26 @@ UID_NUM="$(id -u)"
 
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
 
-# 从 backend/.env 取单个键：cron 下不整体 source .env，避免把生产变量带进本脚本环境
+# 从 backend/.env 取单个键：cron 下不整体 source .env，避免把生产变量带进本脚本环境。
+# 末尾 `|| true`：本脚本是 `set -uo pipefail`，grep 找不到键时 pipefail 会让整条管道
+# 返回 1；虽然这里没有 errexit 不会当场退出，但 backup.sh 同款写法就是这样被 trap
+# 吞掉整段告警的（2026-09-02 第七轮审计 S-4），统一按安全写法收口。
 read_env() {
   [ -f "${BACKEND_DIR}/.env" ] || { echo ""; return 0; }
-  grep -E "^$1=" "${BACKEND_DIR}/.env" | head -1 | cut -d= -f2- | tr -d '"'"'"'' | tr -d '\r'
+  grep -E "^$1=" "${BACKEND_DIR}/.env" | head -1 | cut -d= -f2- | tr -d '"'"'"'' | tr -d '\r' || true
+}
+
+# 运维专用凭证文件（2026-09-02 第七轮审计 M-15）。
+#
+# 此前 RUNNER_WATCHDOG_GH_TOKEN 与业务变量同放 backend/.env，而 start-prod.sh 与
+# auto-deploy 的 Restart 步都会 `set -a; . backend/.env`，于是一个 GitHub 全权限
+# 用户令牌被整份注入生产 node 进程的环境（pm2 env 实证），任何能读进程环境或
+# pm2 dump 的路径都能拿到它——而这个令牌只有这个看门狗脚本需要。
+# 拆到 backend/.env.ops（不进 dotenv、不被 source），并保留对 .env 的兜底读取，
+# 这样其他机器上还没拆的环境不会因为这次改动突然失去令牌。
+read_ops_env() {
+  [ -f "${BACKEND_DIR}/.env.ops" ] || { echo ""; return 0; }
+  grep -E "^$1=" "${BACKEND_DIR}/.env.ops" | head -1 | cut -d= -f2- | tr -d '"'"'"'' | tr -d '\r' || true
 }
 
 # 告警通道凭证（复用 backend/.env，未配置则只记日志不外发）
@@ -35,9 +51,11 @@ POPO_BASE_URL="$(read_env POPO_BASE_URL)"
 POPO_BASE_URL="${POPO_BASE_URL:-https://open.popo.netease.com}"
 FEISHU_WEBHOOK_URL="$(read_env FEISHU_WEBHOOK_URL)"
 
-# GitHub token：优先 backend/.env 的 RUNNER_WATCHDOG_GH_TOKEN（cron 可读），
-# 兜底 gh keyring（交互 shell 可用，cron 下 Keychain 不可达会拿不到）。
-GH_TOKEN_VAL="$(read_env RUNNER_WATCHDOG_GH_TOKEN)"
+# GitHub token：优先 backend/.env.ops（运维专用，不进生产进程环境），
+# 其次 backend/.env 的同名键（老布局兜底），最后 gh keyring
+# （交互 shell 可用，cron 下 Keychain 不可达会拿不到）。
+GH_TOKEN_VAL="$(read_ops_env RUNNER_WATCHDOG_GH_TOKEN)"
+[ -z "${GH_TOKEN_VAL}" ] && GH_TOKEN_VAL="$(read_env RUNNER_WATCHDOG_GH_TOKEN)"
 [ -z "${GH_TOKEN_VAL}" ] && GH_TOKEN_VAL="$(${GH_BIN} auth token 2>/dev/null || true)"
 
 # 监控清单：repo|runnerName|launchdLabel|listenerDir

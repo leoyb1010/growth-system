@@ -1,3 +1,5 @@
+const { todayString, addDays } = require('../utils/businessDate');
+
 const PROJECT_STATUSES = ['未启动', '进行中', '合作中', '阻塞中', '风险', '完成'];
 const PRIORITY_MAP = [
   { words: ['紧急', '马上', '立刻', 'urgent'], value: 'urgent' },
@@ -29,14 +31,16 @@ function extractStatus(text) {
 }
 
 function extractDueDate(text) {
-  const today = new Date();
-  if (/今天/.test(text)) return today.toISOString().slice(0, 10);
-  if (/明天/.test(text)) {
-    const d = new Date(today); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10);
-  }
+  // 日期一律走 utils/businessDate 的业务时区（Asia/Shanghai），不能用 toISOString().slice(0,10) ——
+  // 那取的是 UTC 日期，北京时间 0:00-8:00 之间会整体差一天，「今天/明天」创建的行动项
+  // 截止日直接错位（2026-09-02 审计 L-2）。全站其他取日处（cpsAlertService / cpsController 等）
+  // 用的也是这套工具，保持同一口径。
+  const today = todayString();
+  if (/今天/.test(text)) return today;
+  if (/明天/.test(text)) return addDays(today, 1);
   const m = text.match(/(\d{1,2})[月/-](\d{1,2})[日号]?/);
   if (m) {
-    const y = today.getFullYear();
+    const y = today.slice(0, 4);
     const mm = String(m[1]).padStart(2, '0');
     const dd = String(m[2]).padStart(2, '0');
     return `${y}-${mm}-${dd}`;

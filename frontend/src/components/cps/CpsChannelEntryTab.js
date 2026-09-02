@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Form, InputNumber, Select, DatePicker, Button, message, Card, Space, Typography, Upload } from 'antd';
 
 import { cpsApi } from '../../services/cpsService';
@@ -16,6 +16,7 @@ function CpsChannelEntryTab() {
   const { user } = useAuth();
   const [products, setProducts] = useState([]);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);   // 真锁：同一 tick 双击只放行一次（见 handleSubmit 注释）
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
   const [form] = Form.useForm();
@@ -26,10 +27,15 @@ function CpsChannelEntryTab() {
   }, []);
 
   const handleSubmit = async () => {
+    // 锁必须在 await 之前置位。原来 setSaving 排在 validateFields() 之后，
+    // 同一 tick 的两次点击拿到的都是 saving=false 的闭包，双双放行 → 录两条重复日报。
+    // 用 ref 当真锁（state 要等下一次渲染才更新，只驱动按钮 loading），同 useSubmitGuard 的做法。
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     try {
       const vals = await form.validateFields();
       if (!channelId) { message.error('未绑定渠道，请联系管理员'); return; }
-      setSaving(true);
       const res = await cpsApi.channelEntry({
         stat_date: vals.stat_date.format('YYYY-MM-DD'),
         channel_id: channelId,
@@ -54,6 +60,7 @@ function CpsChannelEntryTab() {
     } catch (e) {
       if (!e?.errorFields) notifyFetchError(e, '提交失败');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

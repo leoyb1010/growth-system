@@ -37,6 +37,38 @@ function clearStoredAuth() {
   try { localStorage.removeItem(SESSION_FLAG); } catch { /* 隐私模式 */ }
 }
 
+// 刷新失败的退避表（毫秒）：每档再叠加同量级随机抖动，实际总窗口约 0.25~5s。
+// 双 tab 时一次重试就够；三个以上标签同时 bootstrap（浏览器恢复会话）时，
+// 两个输家的重试窗口会重叠、再输一次——所以必须多轮且窗口逐轮拉开
+// （2026-09-02 r7 审计 M-25：只重试一次时 ≥3 标签仍会互杀）。
+const REFRESH_RETRY_DELAYS = [250, 700, 1800];
+
+/**
+ * 这次刷新失败，是不是「这份凭证服务端不认了」？
+ * 只有服务端明确回了 400/401/403 才算数（/api/auth/refresh 对缺失/无效/过期就是这几档）。
+ * 超时、断网、502 一律不算 —— 它们说明「没问上」，不说明「没资格」，
+ * 拿它们去 clearStoredAuth 会把全浏览器共享的 hasSession 标记误清掉，
+ * 把其它标签页一起踢下线（这正是多标签互杀的放大器）。
+ */
+function isCredentialFailure(err) {
+  const status = err?.__status ?? err?.response?.status ?? 0;
+  return status === 400 || status === 401 || status === 403;
+}
+
+// 「刚刚有别的标签成功轮转过」的跨标签信号。
+// 只靠退避重试的话，真过期的用户也要白等几秒才落到登录页；有了这个标记就能分开处理：
+// 竞争失败（近 10s 内有人刚成功轮转）→ 值得多试几轮；真过期（没人成功过）→ 试一次就收手。
+// 存的是时间戳，不含任何凭证信息。
+const LAST_REFRESH_KEY = 'leobms.lastRefreshAt';
+const RACE_WINDOW_MS = 10000;
+function markRefreshSuccess() {
+  try { localStorage.setItem(LAST_REFRESH_KEY, String(Date.now())); } catch (e) { /* 隐私模式 */ }
+}
+function refreshedRecently() {
+  try { return Date.now() - Number(localStorage.getItem(LAST_REFRESH_KEY) || 0) < RACE_WINDOW_MS; }
+  catch (e) { return false; }
+}
+
 async function refreshAccessToken() {
   if (!refreshPromise) {
     const attempt = async () => {
@@ -47,20 +79,37 @@ async function refreshAccessToken() {
         legacyRefreshToken ? { refreshToken: legacyRefreshToken } : {},
         { withCredentials: true, timeout: 10000 }
       ).then((r) => r.data);
-      if (res.code !== 0 || !res.data?.token) throw new Error(res.message || '刷新登录态失败');
+      if (res.code !== 0 || !res.data?.token) {
+        // HTTP 200 但业务码非 0：服务端明确否掉了这份凭证，按凭证失效处理，不再重试。
+        const err = new Error(res.message || '刷新登录态失败');
+        err.__status = 401;
+        throw err;
+      }
       return res;
     };
     refreshPromise = (async () => {
-      try {
-        return await attempt();
-      } catch (e) {
-        // 双 tab 并发刷新时输家必 401（refresh cookie 全 tab 共享、轮转即撤销）：
-        // 此刻 cookie 罐里已是赢家轮转出的新 token，稍等后原地重试一次即可自愈，
-        // 不能一次失败就清掉全浏览器共享的会话标记（2026-08-29 审计 S-5）。
-        // 真过期的场景重试只多花几百毫秒，随后照常落到登录页。
-        await new Promise((r) => setTimeout(r, 300 + Math.random() * 400));
-        return await attempt();
+      // 并发刷新时输家必 401（refresh cookie 全 tab 共享、轮转即撤销）：
+      // 此刻 cookie 罐里已是赢家轮转出的新 token，退避后原地重试即可自愈。
+      // 真过期的场景只多花几秒，随后照常落到登录页。
+      let lastError;
+      for (let i = 0; ; i += 1) {
+        try {
+          const ok = await attempt();
+          markRefreshSuccess();   // 给其它标签留下「刚刚有人成功轮转」的信号
+          return ok;
+        } catch (e) {
+          lastError = e;
+          // 第 1 次失败一律再试一次（赢家可能还没来得及落地标记）；
+          // 之后只有「不是凭证问题（断网/超时/5xx）」或「近 10s 内确有人成功轮转」才继续退避重试。
+          // 这样真过期的用户不必白等满一轮，几百毫秒后就干脆地落到登录页。
+          const worthRetry = i < REFRESH_RETRY_DELAYS.length
+            && (i === 0 || !isCredentialFailure(e) || refreshedRecently());
+          if (!worthRetry) break;
+          const base = REFRESH_RETRY_DELAYS[i];
+          await new Promise((r) => setTimeout(r, base + Math.random() * base));
+        }
       }
+      throw lastError;
     })().finally(() => { refreshPromise = null; });
   }
   const res = await refreshPromise;
@@ -87,7 +136,11 @@ const LONG_TIMEOUT_PATTERNS = [
   /\/weekly-reports\/[^/]+\/(png|pdf|export)/,
   /\/ai\//,
   /\/dashboard\/forecast/,
-  /\/(import|export)(\/|$)/,
+  /\/cps\/forecast/,
+  // 连字符形式也要算数：/cps/channel-import 曾因为旧正则要求 import 独占一个路径段而漏网，
+  // 走默认 10s 必超时——后端还在导，前端已报「请求失败」，渠道同事会重传出重复数据
+  // （2026-09-02 r7 审计 M-24）。前后各允许 / 或 - 作边界，import-preview 之类同样覆盖。
+  /(^|[/-])(import|export)([/-]|$)/,
 ];
 
 // 请求拦截器：自动附加 Token + 长任务超时分级
@@ -106,6 +159,31 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+/**
+ * 传输层失败分类（2026-09-02 r7 审计 M-18）
+ * ---------------------------------------------------------------------------
+ * 拿不到响应时，axios 只在 error.code / error.message 上留线索
+ * （ECONNABORTED + "timeout of 10000ms exceeded" / ERR_NETWORK + "Network Error"）。
+ * 老实现把它们统统压成「请求失败」，于是 constants.js 里靠文案正则分流超时/断网的
+ * 两个分支成了死代码，用户永远只看到「xx失败：请求失败」——超时该等、断网该查网络，
+ * 两件事的下一步动作完全不同，不能混成一句。
+ * 这里把结论固化成 __kind 字段，不让下游再去猜英文文案。
+ */
+const TRANSPORT_TEXT = {
+  timeout: '请求超时',
+  offline: '连不上服务器',
+  canceled: '请求已取消',
+  unknown: '请求失败',
+};
+function classifyTransportError(error) {
+  const code = error?.code || '';
+  const raw = String(error?.message || '');
+  if (code === 'ERR_CANCELED' || error?.name === 'CanceledError' || raw === 'canceled') return 'canceled';
+  if (code === 'ECONNABORTED' || code === 'ETIMEDOUT' || /timeout/i.test(raw)) return 'timeout';
+  if (code === 'ERR_NETWORK' || /Network Error|Failed to fetch/i.test(raw)) return 'offline';
+  return 'unknown';
+}
+
 // 响应拦截器：统一处理错误
 api.interceptors.response.use(
   (response) => response.data,
@@ -121,10 +199,14 @@ api.interceptors.response.use(
         };
         return api(originalRequest);
       } catch (refreshError) {
-        // fall through to clear local auth state
+        // 退避重试都用尽了才走到这里。仍要区分两种失败：
+        // 只有服务端明确否掉凭证才下线；断网/超时导致的刷新失败保留本地会话，
+        // 否则一次地铁进隧道就把所有标签页一起清空（r7 审计 M-25）。
+        if (isCredentialFailure(refreshError)) {
+          clearStoredAuth();
+          window.location.href = '/login';
+        }
       }
-      clearStoredAuth();
-      window.location.href = '/login';
     }
     if (error.response?.data?.error_type === 'PASSWORD_CHANGE_REQUIRED') {
       window.dispatchEvent(new CustomEvent('password-change-required', {
@@ -146,9 +228,23 @@ api.interceptors.response.use(
     const status = error.response?.status ?? 0;
     const data = error.response?.data;
     if (data && typeof data === 'object' && !(data instanceof Blob) && !Array.isArray(data)) {
-      return Promise.reject({ ...data, __status: status });
+      return Promise.reject({ ...data, __status: status, __kind: 'http' });
     }
-    return Promise.reject(data || { message: '请求失败', __status: status });
+    // blob/数组等非普通对象保持原样透传（导出下载的错误处理依赖它）
+    if (data) return Promise.reject(data);
+    if (status) {
+      // 有响应但 body 不是可读对象（网关 HTML 错误页、空 body）
+      return Promise.reject({ message: `服务返回 ${status}`, __status: status, __kind: 'http' });
+    }
+    // 压根没拿到响应：把 axios 的原始判据带出去，别再抹平成一句「请求失败」
+    const kind = classifyTransportError(error);
+    return Promise.reject({
+      message: TRANSPORT_TEXT[kind],
+      __status: 0,
+      __kind: kind,
+      __code: error?.code || null,
+      __rawMessage: String(error?.message || ''),
+    });
   }
 );
 
@@ -183,8 +279,13 @@ export function AuthProvider({ children }) {
           localStorage.removeItem('refreshToken');
         }
       } catch (err) {
-        clearStoredAuth();
-        setUser(null);
+        // 同上：只有服务端明确否掉凭证才清本地会话。多标签一起恢复会话时，
+        // 任何一次网络抖动都清 hasSession 的话，会把其它标签页一并踢下线（r7 审计 M-25）。
+        // 网络类失败保留登录态：网络恢复后下一次 401 会自动刷新并续上。
+        if (isCredentialFailure(err)) {
+          clearStoredAuth();
+          setUser(null);
+        }
       } finally {
         setLoading(false);
       }
@@ -242,4 +343,6 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
-export { api, getAccessToken };
+// refreshAccessToken 一并导出：SSE 流式接口用的是裸 fetch，走不了上面的响应拦截器，
+// 401 后必须能复用这里的刷新机制（含并发去重与退避），而不是自己再造一套（r7 审计 M-19）。
+export { api, getAccessToken, refreshAccessToken };

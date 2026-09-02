@@ -6,13 +6,48 @@ const cpsPromptBuilder = require('../services/cpsAiPromptBuilder');
 const cpsForecastService = require('../../services/cpsForecastService');
 const aiLLMProvider = require('../services/aiLLMProvider');
 const aiCache = require('../../services/aiCacheService');
+const { canSeeCpsSensitive, maskMetricSensitive } = require('../../utils/cpsAccess');
 
 // CPS AI 结果缓存 TTL（秒）：同一日期/筛选维度的分析在窗口内秒回，避免重复 10s+ 的 LLM 调用
 const CPS_AI_TTL = 300;
 
+function parseIdList(value) {
+  if (!value) return [];
+  const list = Array.isArray(value) ? value : String(value).split(',');
+  return list.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+}
+
+// ==================== 出口脱敏（与 cpsController 同口径） ====================
+// cpsController.maskCpsResponse 定义在控制器内部且未导出，从 ai 层反向 require 控制器会绕出
+// 一圈依赖，这里按同样两步就地实现：先剔金额（只读观察者），再剔成本类敏感字段。
+// 两处口径必须一起改（后续应把 maskCpsResponse 整体下沉进 utils/cpsAccess，届时删掉这段）。
+const AMOUNT_KEY_RE = /(_amount$|^amount$|unit_price|price$|revenue|income|gmv)/i;
+function stripAmounts(data) {
+  if (Array.isArray(data)) return data.map(stripAmounts);
+  if (data && typeof data === 'object' && !(data instanceof Date)) {
+    const out = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (AMOUNT_KEY_RE.test(k)) continue;
+      out[k] = stripAmounts(v);
+    }
+    return out;
+  }
+  return data;
+}
+function isCountOnly(req) {
+  return !!(req.dataScope?.countOnly || req.access?.cpsCountOnly);
+}
+function maskCpsAiResponse(req, data) {
+  return maskMetricSensitive(isCountOnly(req) ? stripAmounts(data) : data, canSeeCpsSensitive(req));
+}
+
 /**
- * 解析生效的 CPS 筛选条件，并强制套用数据范围（与 cpsController.getDashboard 一致）。
- * cps_channel 账号只能分析自己绑定的渠道，忽略前端传入的 channel_ids，避免越权看到其它渠道数据。
+ * 解析生效的 CPS 筛选条件，并强制套用**三层收窄**（渠道 → 产品白名单 → 金额脱敏），
+ * 与 utils/cpsAccess + cpsController 的口径保持一致。
+ *
+ * 2026-09-02 审计 M-9：这里此前只套了渠道层，产品白名单（req.dataScope.productIds，
+ * 由 middleware/auth 从 users.cps_product_ids 解析）完全没用上，product_ids 直接取客户端 body ——
+ * 于是「只授权看某系列产品」的渠道账号，能让 AI 分析并复述本渠道全部产品的数据。
  */
 function resolveCpsScope(req) {
   const body = req.body || {};
@@ -20,12 +55,45 @@ function resolveCpsScope(req) {
     channel_ids: body.channel_ids || null,
     product_ids: body.product_ids || null,
   };
+  // 第 1 层：渠道。渠道账号忽略前端传入的 channel_ids，只能分析自己绑定的渠道。
   if (req.dataScope?.type === 'cps_channel' && req.dataScope.value) {
     filters.channel_ids = String(req.dataScope.value);
   }
-  // scopeTag 纳入缓存 key，确保不同数据范围的用户绝不命中彼此的缓存
-  const scopeTag = req.dataScope?.type === 'cps_channel' ? `ch:${req.dataScope.value}` : (req.dataScope?.type || 'all');
-  return { filters, scopeTag };
+
+  // 第 2 层：产品白名单。客户端传入的 product_ids 与白名单取交集；越界即拒（不是静默裁剪）——
+  // 静默裁剪会让越权请求看起来"成功"，白名单外的产品 id 也就成了可探测的存在性信号。
+  const allowedProductIds = parseIdList(req.dataScope?.productIds);
+  if (allowedProductIds.length) {
+    const requested = parseIdList(body.product_ids);
+    const outside = requested.filter((id) => !allowedProductIds.includes(id));
+    if (outside.length) {
+      const err = new Error('无权分析未授权产品的数据');
+      err.scopeError = true;
+      throw err;
+    }
+    filters.product_ids = (requested.length ? requested : allowedProductIds).join(',');
+  }
+
+  // scopeTag 纳入缓存 key，确保不同数据范围的用户绝不命中彼此的缓存。
+  // 产品白名单也必须进 tag：同一渠道下白名单不同的两个账号，结果集是不一样的。
+  const base = req.dataScope?.type === 'cps_channel' ? `ch:${req.dataScope.value}` : (req.dataScope?.type || 'all');
+  const scopeTag = allowedProductIds.length ? `${base}|p:${allowedProductIds.join('.')}` : base;
+  return { filters, scopeTag, allowedProductIds };
+}
+
+/**
+ * 情景模拟里的 target_product_ids 同样是客户端可控的产品维度，必须过同一道白名单。
+ * 不校验的话，白名单账号可以借"只对这些产品加系数"反推出白名单外产品的量级。
+ */
+function assertScenarioProductsInScope(body, allowedProductIds) {
+  if (!allowedProductIds.length) return;
+  const targets = parseIdList(body.target_product_ids);
+  const outside = targets.filter((id) => !allowedProductIds.includes(id));
+  if (outside.length) {
+    const err = new Error('无权对未授权产品做情景模拟');
+    err.scopeError = true;
+    throw err;
+  }
 }
 
 function fallbackPeriodAnalysis(ctx) {
@@ -52,22 +120,24 @@ async function dailyInsight(req, res) {
     const { filters, scopeTag } = resolveCpsScope(req);
     const cacheKey = aiCache.createCacheKey('cps_daily_insight', { statDate, ...filters, scopeTag });
     const cached = await aiCache.getCached(cacheKey);
-    if (cached) return success(res, { ...cached, cached: true });
+    if (cached) return success(res, maskCpsAiResponse(req, { ...cached, cached: true }));
 
     const ctx = await cpsAiContextBuilder.buildDailyContext(statDate, { ...req.body, ...filters });
     const fallback = fallbackPeriodAnalysis(ctx);
-    if (!aiLLMProvider.isAvailable()) return success(res, fallback);
+    if (!aiLLMProvider.isAvailable()) return success(res, maskCpsAiResponse(req, fallback));
     try {
       const prompt = cpsPromptBuilder.buildDailyInsightPrompt(ctx);
       const result = await aiLLMProvider.chat({ prompt, user: req.user, taskType: 'cps_daily_insight', responseFormat: false, fallback, maxTokens: 4000 });
       if (result && !result.isMock) aiCache.setCached(cacheKey, 'cps_daily_insight', result, CPS_AI_TTL).catch(() => {});
-      return success(res, result || fallback);
+      return success(res, maskCpsAiResponse(req, result || fallback));
     } catch (llmErr) {
       // LLM 临时不可用：降级为规则分析，绝不把错误抛给前端
       console.error('CPS dailyInsight LLM 降级:', llmErr.message);
-      return success(res, { ...fallback, degraded: true });
+      return success(res, maskCpsAiResponse(req, { ...fallback, degraded: true }));
     }
   } catch (err) {
+    // scopeError 是本文件显式抛出的越权拒绝（中文用户文案），必须回 403 而不是默认 400
+    if (err.scopeError) return error(res, err.message, 403, 403);
     console.error('CPS dailyInsight error:', err);
     return error(res, clientErrorMessage(err, 'AI 日洞察失败'));
   }
@@ -85,21 +155,22 @@ async function periodAnalysis(req, res) {
       scopeTag,
     });
     const cached = await aiCache.getCached(cacheKey);
-    if (cached) return success(res, { ...cached, cached: true });
+    if (cached) return success(res, maskCpsAiResponse(req, { ...cached, cached: true }));
 
     const ctx = await cpsAiContextBuilder.buildPeriodContext({ ...body, ...filters });
     const fallback = fallbackPeriodAnalysis(ctx);
-    if (!aiLLMProvider.isAvailable()) return success(res, fallback);
+    if (!aiLLMProvider.isAvailable()) return success(res, maskCpsAiResponse(req, fallback));
     try {
       const prompt = cpsPromptBuilder.buildPeriodAnalysisPrompt(ctx);
       const result = await aiLLMProvider.chat({ prompt, user: req.user, taskType: 'cps_period_analysis', responseFormat: false, fallback, maxTokens: 4000 });
       if (result && !result.isMock) aiCache.setCached(cacheKey, 'cps_period_analysis', result, CPS_AI_TTL).catch(() => {});
-      return success(res, result || fallback);
+      return success(res, maskCpsAiResponse(req, result || fallback));
     } catch (llmErr) {
       console.error('CPS periodAnalysis LLM 降级:', llmErr.message);
-      return success(res, { ...fallback, degraded: true });
+      return success(res, maskCpsAiResponse(req, { ...fallback, degraded: true }));
     }
   } catch (err) {
+    if (err.scopeError) return error(res, err.message, 403, 403);
     console.error('CPS periodAnalysis error:', err);
     return error(res, clientErrorMessage(err, 'AI 周期分析失败'));
   }
@@ -149,7 +220,8 @@ function fallbackForecastInsight(forecast) {
 async function forecastInsight(req, res) {
   try {
     const body = req.body || {};
-    const { filters, scopeTag } = resolveCpsScope(req);
+    const { filters, scopeTag, allowedProductIds } = resolveCpsScope(req);
+    assertScenarioProductsInScope(body, allowedProductIds);
     const scenario = {
       new_sign_factor: body.new_sign_factor,
       effective_from: body.effective_from,
@@ -163,11 +235,13 @@ async function forecastInsight(req, res) {
       as_of: forecast.as_of, ...filters, ...scenario, scopeTag,
     });
     const cached = await aiCache.getCached(cacheKey);
-    if (cached) return success(res, { ...cached, forecast, cached: true });
+    // forecast 里全是金额（p50/p25/p75、日均、缺口），此前整块裸奔直出，
+    // 只读观察者与非敏感可见者拿到的是未脱敏数字（审计 M-9 的第二半）。三条返回路径都得过脱敏。
+    if (cached) return success(res, maskCpsAiResponse(req, { ...cached, forecast, cached: true }));
 
     const fallback = fallbackForecastInsight(forecast);
     if (forecast.insufficient_data || !aiLLMProvider.isAvailable()) {
-      return success(res, { ...fallback, forecast });
+      return success(res, maskCpsAiResponse(req, { ...fallback, forecast }));
     }
     try {
       // 周序列对叙事无用且占 token，剥掉再喂 LLM（防 prompt 过长/输出截断）
@@ -175,12 +249,13 @@ async function forecastInsight(req, res) {
       const prompt = cpsPromptBuilder.buildForecastInsightPrompt(leanForecast);
       const result = await aiLLMProvider.chat({ prompt, user: req.user, taskType: 'cps_forecast_insight', responseFormat: false, fallback, maxTokens: 4000 });
       if (result && !result.isMock) aiCache.setCached(cacheKey, 'cps_forecast_insight', result, CPS_AI_TTL).catch(() => {});
-      return success(res, { ...(result || fallback), forecast });
+      return success(res, maskCpsAiResponse(req, { ...(result || fallback), forecast }));
     } catch (llmErr) {
       console.error('CPS forecastInsight LLM 降级:', llmErr.message);
-      return success(res, { ...fallback, forecast, degraded: true });
+      return success(res, maskCpsAiResponse(req, { ...fallback, forecast, degraded: true }));
     }
   } catch (err) {
+    if (err.scopeError) return error(res, err.message, 403, 403);
     console.error('CPS forecastInsight error:', err);
     return error(res, clientErrorMessage(err, 'AI 预测解读失败'));
   }
@@ -190,4 +265,5 @@ module.exports = {
   dailyInsight,
   periodAnalysis,
   forecastInsight,
+  __private: { resolveCpsScope, assertScenarioProductsInScope, maskCpsAiResponse, parseIdList },
 };

@@ -7,6 +7,12 @@ import { getPermissions } from '../../permissions/ability';
  * 三色方块：可读写 --up / 只读 --upSoft / 无权限 --sunk。
  * 数据直接从 ability.js 的角色权限表推导，不另维护一份——
  * 另写一份说明性表格必然会和真实权限判定漂移，看着有据实则骗人。
+ *
+ * 2026-09-02 r7 M-23：ability.js 的权限表此前与后端 middleware/auth.js 有出入
+ * （部门负责人的 5 个 delete、部门的 department.*、成员的 department.read 都缺），
+ * 所以这张「与实际判定同源」的矩阵展示的并不是后端真实矩阵。权限表对齐后本组件不用改，
+ * 但补两行常被问到的模块（部门 / 归档），并把 supervisor 的显示名统一成「督导」——
+ * 用户管理页的角色下拉里就是这么叫的，两处叫法不同会让人以为是两种角色。
  */
 const MODULES = [
   { key: 'dashboard', label: '经营主控台', read: 'dashboard.read', write: null },
@@ -20,12 +26,14 @@ const MODULES = [
   { key: 'cps', label: '连包投流', read: 'cps.read', write: 'cps.write' },
   { key: 'aso', label: 'ASO 优化', read: 'aso.read', write: 'aso.write' },
   { key: 'user', label: '用户管理', read: 'user.read', write: 'user.update' },
+  { key: 'department', label: '部门管理', read: 'department.read', write: 'department.update' },
+  { key: 'archive', label: '归档管理', read: 'archive.read', write: 'archive.create' },
   { key: 'audit', label: '审计日志', read: 'audit.read', write: null },
 ];
 
 const ROLES = [
   { key: 'super_admin', label: '超管' },
-  { key: 'supervisor', label: '观察者' },
+  { key: 'supervisor', label: '督导' },
   { key: 'department_manager', label: '部门负责人' },
   { key: 'dept_staff', label: '部门成员' },
 ];

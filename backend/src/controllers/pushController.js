@@ -11,6 +11,14 @@ async function registerDevice(req, res) {
     if (!token || String(token).length < 8) return error(res, '无效的设备 token');
 
     const existing = await DeviceToken.findOne({ where: { token } });
+    // 设备 token 是 APNs 发给「这台设备上的这个 App」的标识，不是账号资产（2026-09-02 审计 L-3）。
+    // 旧实现无条件把 user_id 改写成当前登录用户：任意登录用户只要拿到别人的设备 token
+    // （它会随注册请求、日志、抓包流转），就能把对方手机的推送改绑到自己名下 ——
+    // 既接管了对方的通知内容，又让对方静默失联。
+    // 只在原绑定已被正常释放（active=false，登出时 /push/unregister 做的事）时才允许改绑。
+    if (existing && Number(existing.user_id) !== Number(req.user.id) && existing.active) {
+      return error(res, '该设备已绑定其他账号，请先在原账号退出登录后再注册', 1, 409);
+    }
     if (existing) {
       await existing.update({
         user_id: req.user.id,

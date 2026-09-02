@@ -42,6 +42,30 @@ function formatDate(v) {
   return parseBusinessDate(v);
 }
 
+/**
+ * 调用方是否有资格「建字典 + 定单价」（2026-09-02 审计 M-10）。
+ *
+ * 问题：auto_create_dim 默认 true，于是只有 cps.channel_upload 的渠道账号一次导入就能
+ * 自动创建 cps_channels / cps_products 字典行——而 POST /cps/products 本身要求 cps.admin
+ * （routes/index.js）。同一件事换个入口就不要权限了。每行的「单价/产品金额」列还会直接
+ * 参与 buildDerivedFields 派生金额，等于让渠道自己定义我方收入口径。
+ *
+ * 判定顺序（默认安全）：
+ *  1. 调用方显式传 can_admin_dim（控制器可由 req.access.permissions.includes('cps.admin') 得出）——最准，优先；
+ *  2. 传了 caller_permissions 数组就自己查 cps.admin；
+ *  3. 都没传时按已有上下文推断：cpsController.importMetrics 对渠道范围账号强制
+ *     source='channel_excel_import'（客户端字段覆盖不了），这是渠道侧唯一可靠的存量信号。
+ *     这一步是过渡措施，控制器补传 can_admin_dim 后即可去掉。
+ */
+function callerCanManageDim(opts) {
+  if (opts.can_admin_dim !== undefined) return opts.can_admin_dim === true;
+  if (Array.isArray(opts.caller_permissions)) return opts.caller_permissions.includes('cps.admin');
+  return String(opts.source || '') !== 'channel_excel_import';
+}
+
+// 渠道侧遇到未知维度时的提示：告诉他们该找谁，而不是留一句「未知产品」让人反复重传
+const UNKNOWN_DIM_HINT = '（当前账号无权自动创建字典，请联系管理员先在 CPS 管理中建好渠道/产品再导入）';
+
 async function importFromExcel(filePath, opts = {}) {
   const wb = await readWorkbook(filePath);
   const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -60,7 +84,9 @@ async function importFromExcel(filePath, opts = {}) {
     };
   }
 
-  const autoCreate = opts.auto_create_dim !== false;
+  // 建字典是 cps.admin 的能力：无此资格时无论 opts.auto_create_dim 传什么都强制关闭
+  const canManageDim = callerCanManageDim(opts);
+  const autoCreate = canManageDim && opts.auto_create_dim !== false;
   const forcedChannelId = opts.forced_channel_id ? Number(opts.forced_channel_id) : null;
   const allowedProductIds = Array.isArray(opts.allowed_product_ids)
     ? opts.allowed_product_ids.map(Number).filter(Number.isFinite)
@@ -145,8 +171,9 @@ async function importFromExcel(filePath, opts = {}) {
         ? products.find(p => Number(p.id) === dim.productId)
         : maps.productByCode.get(dim.productCode) || maps.productByName.get(norm(dim.productName));
 
-      if (!ch) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知渠道 ${dim.channelCode || dim.channelName || '(空)'}`); skip++; continue; }
-      if (!pr) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知产品 ${dim.productCode || dim.productName || '(空)'}`); skip++; continue; }
+      const dimHint = canManageDim ? '' : UNKNOWN_DIM_HINT;
+      if (!ch) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知渠道 ${dim.channelCode || dim.channelName || '(空)'}${dimHint}`); skip++; continue; }
+      if (!pr) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知产品 ${dim.productCode || dim.productName || '(空)'}${dimHint}`); skip++; continue; }
       if (allowedProductIds?.length && !allowedProductIds.includes(Number(pr.id))) {
         errors.push(`行 ${raw.__rowNum__ || '?'}: 产品不在当前账号授权范围`);
         skip++;
@@ -165,7 +192,11 @@ async function importFromExcel(filePath, opts = {}) {
 
       const importSource = opts.source || 'admin_excel_import';
       const input = cpsCalc.sanitizeInput(payload);
-      const unitPrice = Number(raw.unit_price || raw['单价'] || raw['产品金额'] || pr.unit_price || 0);
+      // 单价直接进 buildDerivedFields 派生出全部金额口径，等同于「定价权」，
+      // 因此只有 cps.admin 才能用 Excel 列覆盖；渠道侧一律以产品字典里的单价为准。
+      const unitPrice = canManageDim
+        ? Number(raw.unit_price || raw['单价'] || raw['产品金额'] || pr.unit_price || 0)
+        : Number(pr.unit_price || 0);
       const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
 
       // Excel 中可能包含原始的"实际订单数/金额"和"有效签约数/金额"，优先使用原始值
@@ -237,4 +268,4 @@ async function importFromExcel(filePath, opts = {}) {
   };
 }
 
-module.exports = { importFromExcel, __private: { formatDate } };
+module.exports = { importFromExcel, __private: { formatDate, callerCanManageDim } };

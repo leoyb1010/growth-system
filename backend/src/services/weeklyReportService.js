@@ -2,9 +2,9 @@ const { Kpi, Project, Performance, MonthlyTask, Achievement, WeeklyReport, Depar
 const moment = require('moment');
 const { Op } = require('sequelize');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
-const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
+const { getQuarterTimeProgress, getProgressStatus, getProgressLabel } = require('../utils/timeProgress');
 const { DEPT_TOTAL_EXTRA_INDICATORS, sumExtraGmvIndicators, isDeptInGmvTotal, isProfitIndicator } = require('../utils/gmvComposition');
-const { effectiveRate } = require('../utils/indicatorDirection');
+const { effectiveRate, directionOf } = require('../utils/indicatorDirection');
 const asoDashboardService = require('./asoDashboardService');
 const cpsDashboardService = require('./cpsDashboardService');
 
@@ -61,6 +61,59 @@ function normIndicator(ind) {
 }
 
 /**
+ * 「整体完成率 / 部门 GMV 合计」的唯一判据（2026-09-02 审计 M-2）。
+ * ------------------------------------------------------------------
+ * 为什么单独抽出来：weeklyReportController.regenerateConclusion 曾自己写了一份
+ * `unit === '万元' && !includes('利润') && !includes('GMV')` 的模糊匹配，
+ * 于是「高意向客户金额(万元)」「XX利润率」这类行被无差别加进同一个分母 ——
+ * 违反 GMV 聚合铁律，而且与本文件的口径两套算法各算各的。
+ * 现行口径（见 utils/gmvComposition.js 文件头）：
+ *   · 只认 exact indicator === 'GMV' 的部门汇总行，严禁 includes('GMV')；
+ *   · 净利润是推算值，永远不进这个分母（也不是 GMV 行，天然被挡掉）；
+ *   · 公司视角再按显式白名单收窄到「拓展组 + 私域组」(dept 1/2)，
+ *     并叠加 DEPT_TOTAL_EXTRA_INDICATORS（当前为空）；
+ *   · 部门视角（行已被上游按部门过滤）不再套白名单，否则白名单外的部门
+ *     会算出恒为 0 的「整体完成率 0%，低于时间进度」。
+ * @param {Array} kpiRows  KPI 行（周报口径用 indicator，DB 口径用 indicator_name，两种都认）
+ * @param {{companyView?:boolean}} opts
+ */
+function summarizeGmvRollup(kpiRows, { companyView = true } = {}) {
+  const nameOf = (k) => (k.indicator !== undefined ? k.indicator : k.indicator_name);
+  const rows = (kpiRows || []).filter((k) => String(nameOf(k)) === 'GMV'
+    && (!companyView || isDeptInGmvTotal(k.dept_id)));
+  const extra = companyView ? sumExtraGmvIndicators(kpiRows) : { target: 0, actual: 0 };
+  const target = rows.reduce((s, k) => s + (parseFloat(k.target) || 0), 0) + extra.target;
+  const actual = rows.reduce((s, k) => s + (parseFloat(k.actual) || 0), 0) + extra.actual;
+  return {
+    target: round(target, 2),
+    actual: round(actual, 2),
+    rate: target > 0 ? Math.round((actual / target) * 100) : 0,
+    // 有没有可用的 GMV 行：调用方据此决定「不报整体完成率」还是「报 0%」
+    has_data: rows.length > 0 || extra.target > 0 || extra.actual > 0,
+  };
+}
+
+/**
+ * 方向感知的状态三件套（2026-08-29 DT-N4 / 2026-09-02 审计 M-4）。
+ * 反向指标（客诉率等 lower_better）的原始完成率 actual/target 语义是反的：
+ * 健康的 2%/5% 算出 40% 会被判「落后」，恶化的 15%/5% 算出 300% 反而判「超前」。
+ * 判定/着色一律走 effectiveRate 折算后的有效完成率；展示的 rate 仍是原始值。
+ * 返回的 progress_status / progress_label 沿用全站既有契约
+ * （progress_status ∈ ahead|on_track|behind，同 projectController；label 为中文，同 kpiController）。
+ */
+function paceOf(indicator, actual, target, rawRate, timeProgress) {
+  const judged = effectiveRate(indicator, actual, target, rawRate);
+  const status = getProgressStatus(judged, timeProgress);
+  return {
+    effective_rate: judged,
+    direction: directionOf(indicator),
+    status,                                   // 兼容既有字段名（周报模板/PNG 已在读）
+    progress_status: status,                  // 前端着色统一入口（M-4：不要再用原始 rate 自算）
+    progress_label: getProgressLabel(judged, timeProgress),
+  };
+}
+
+/**
  * 部门级 KPI 汇总（经营会口径）。
  * - 去掉「净利润/利润」：这里的利润是推算值，非财务口径，部门会不展示。
  * - GMV 合并分组：优先部门汇总行 indicator==='GMV'，缺失则由拆分行(私域/学习会员)求和兜底。
@@ -107,12 +160,26 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
     let gmv = d.gmv;
     if (gmv) {
       const pg = p && p.gmv;
-      gmv = { ...gmv, wow_actual_delta: pg ? round(gmv.actual - pg.actual, 0) : null, wow_rate_delta: pg ? gmv.rate - pg.rate : null, status: getProgressStatus(gmv.rate, timeProgress) };
+      // GMV 是 higher_better，paceOf 会原样返回原始完成率；走同一个出口是为了让
+      // GMV 行与其它指标行都带上 progress_status/progress_label（前端着色的唯一依据）
+      gmv = {
+        ...gmv,
+        wow_actual_delta: pg ? round(gmv.actual - pg.actual, 0) : null,
+        wow_rate_delta: pg ? gmv.rate - pg.rate : null,
+        ...paceOf('GMV', gmv.actual, gmv.target, gmv.rate, timeProgress),
+      };
     }
     const pOthers = p ? new Map(p.others.map((o) => [normIndicator(o.indicator), o])) : new Map();
     const others = d.others.map((o) => {
       const po = pOthers.get(normIndicator(o.indicator));
-      return { ...o, wow_actual_delta: po ? round(o.actual - po.actual, 1) : null, wow_rate_delta: po ? o.rate - po.rate : null, status: getProgressStatus(o.rate, timeProgress) };
+      // 反向指标（客诉率等）就躺在 others 里：这里若直接 getProgressStatus(o.rate)，
+      // 健康的 2%/5% 会被判 behind 并写进「关键变化」——即审计 M-4 说的「话说反了」
+      return {
+        ...o,
+        wow_actual_delta: po ? round(o.actual - po.actual, 1) : null,
+        wow_rate_delta: po ? o.rate - po.rate : null,
+        ...paceOf(o.indicator, o.actual, o.target, o.rate, timeProgress),
+      };
     });
     departments.push({ dept_id: id, dept_name: d.dept_name, gmv, others });
   }
@@ -137,6 +204,9 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
       actual: round(totalActual, 0), target: round(totalTarget, 0),
       rate: totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0,
       wow_actual_delta: hasPrev ? round(totalActual - prevTotalActual, 0) : null,
+      // 合计行同样透出 progress_status/progress_label：前端合计卡此前自己用原始 rate 判色（M-4）
+      ...paceOf('GMV', totalActual, totalTarget,
+        totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0, timeProgress),
     },
   };
 }
@@ -152,7 +222,12 @@ function formatDeptSummaryForPrompt(deptSummary, projectProgress = [], riskList 
     const seg = [`【${d.dept_name}】`];
     if (d.gmv) seg.push(`GMV ${d.gmv.actual} 万 / 完成率 ${d.gmv.rate}%${d.gmv.wow_actual_delta != null ? `（较上周 ${d.gmv.wow_actual_delta >= 0 ? '+' : ''}${d.gmv.wow_actual_delta} 万 / ${d.gmv.wow_rate_delta >= 0 ? '+' : ''}${d.gmv.wow_rate_delta}pct）` : ''}`);
     (d.others || []).forEach((o) => {
-      seg.push(`${o.indicator} ${o.actual}${o.unit || ''} / 完成率 ${o.rate}%${o.status === 'behind' ? '（低于时间进度）' : ''}${o.wow_actual_delta != null ? `（较上周 ${o.wow_actual_delta >= 0 ? '+' : ''}${o.wow_actual_delta}）` : ''}`);
+      // 反向指标喂给 LLM 的必须是「上限 + 是否超标」，不是原始完成率：
+      // 只给「客诉率 完成率 40%」这一串，模型会照着写成「客诉率完成率偏低需加力」（审计 M-4）
+      const pace = o.direction === 'lower_better'
+        ? `上限 ${o.target}${o.unit || ''}（越低越好，${o.status === 'behind' ? '已超标' : '未超标'}）`
+        : `完成率 ${o.rate}%${o.status === 'behind' ? '（低于时间进度）' : ''}`;
+      seg.push(`${o.indicator} ${o.actual}${o.unit || ''} / ${pace}${o.wow_actual_delta != null ? `（较上周 ${o.wow_actual_delta >= 0 ? '+' : ''}${o.wow_actual_delta}）` : ''}`);
     });
     lines.push(seg.join('；'));
   });
@@ -184,10 +259,18 @@ function generateDeptRuleConclusion(deptSummary, riskList = [], projectProgress 
   }
   const behind = [];
   (deptSummary.departments || []).forEach((d) => {
-    if (d.gmv && d.gmv.status === 'behind') behind.push(`${d.dept_name} GMV 完成率 ${d.gmv.rate}%`);
-    (d.others || []).forEach((o) => { if (o.status === 'behind') behind.push(`${d.dept_name}${o.indicator} ${o.rate}%`); });
+    if (d.gmv && d.gmv.status === 'behind') behind.push(`${d.dept_name} GMV 完成率 ${d.gmv.rate}%（低于时间进度）`);
+    // 同 buildKeyChanges：反向指标报「实际值 vs 上限」，报原始完成率会把话说反（审计 M-4）。
+    // 「低于时间进度」这句也随之下沉到每一条里——正反两种条目混在一起时，
+    // 统一挂在句尾的那句话必然对其中一半是错的。
+    (d.others || []).forEach((o) => {
+      if (o.status !== 'behind') return;
+      behind.push(o.direction === 'lower_better'
+        ? `${d.dept_name}${o.indicator} ${o.actual}${o.unit || ''}（已超上限 ${o.target}${o.unit || ''}）`
+        : `${d.dept_name}${o.indicator} ${o.rate}%（低于时间进度）`);
+    });
   });
-  if (behind.length) parts.push(`需重点关注：${behind.join('、')}，低于时间进度。`);
+  if (behind.length) parts.push(`需重点关注：${behind.join('、')}。`);
   parts.push(riskList.length ? `当前有 ${riskList.length} 个风险项目。` : '风险项目 0 个。');
   if (projectProgress.length === 0) parts.push('本周无项目更新，请各负责人及时录入进展。');
   return parts.join('');
@@ -233,7 +316,13 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
     (d.others || []).forEach((o) => {
       if (o.status === 'behind') {
         const flat = o.wow_rate_delta === 0 ? '，连续两周未动' : '';
-        items.push({ w: W.deviation, type: 'deviation', text: `${d.dept_name} ${o.indicator} 完成率 ${o.rate}%，低于时间进度${flat}` });
+        // 反向指标（客诉率等）落后时，「完成率 300%，低于时间进度」是自相矛盾的一句话：
+        // 300% 是 actual/target 的原始比值，对 lower_better 指标越大越糟。
+        // 这类指标改说人话——实际值超了上限多少（审计 M-4）。
+        const text = o.direction === 'lower_better'
+          ? `${d.dept_name} ${o.indicator} ${o.actual}${o.unit || ''}，已超上限 ${o.target}${o.unit || ''}${flat}`
+          : `${d.dept_name} ${o.indicator} 完成率 ${o.rate}%，低于时间进度${flat}`;
+        items.push({ w: W.deviation, type: 'deviation', text });
       }
     });
   });
@@ -251,9 +340,13 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
 
   (deptSummary.departments || []).forEach((d) => {
     (d.others || []).forEach((o) => {
-      if (o.status !== 'behind' && o.wow_actual_delta != null && o.wow_actual_delta > 0) {
-        items.push({ w: W.steady, type: 'progress', text: `${d.dept_name} ${o.indicator} 环比 +${o.wow_actual_delta}${o.unit || ''}` });
-      }
+      if (o.status === 'behind' || o.wow_actual_delta == null || o.wow_actual_delta === 0) return;
+      // 「环比上升」对反向指标是坏消息：客诉率 +1% 被当成亮点写进关键变化，就是把话说反了。
+      // lower_better 只有下降才进正向条目，上升交给上面的 behind 分支（没落后就不必报）。
+      const good = o.direction === 'lower_better' ? o.wow_actual_delta < 0 : o.wow_actual_delta > 0;
+      if (!good) return;
+      const sign = o.wow_actual_delta > 0 ? '+' : '';
+      items.push({ w: W.steady, type: 'progress', text: `${d.dept_name} ${o.indicator} 环比 ${sign}${o.wow_actual_delta}${o.unit || ''}` });
     });
   });
 
@@ -1430,114 +1523,18 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   };
 }
 
-/**
- * 规则驱动生成周报结论
- */
-function generateWeekConclusion(kpiSummary, riskList, severeWarnings, updatedProjects, timeProgress, businessSummary = {}) {
-  const conclusions = [];
-  
-  // 1. 整体完成率判断（基于时间进度）
-  // 只对「金额类」指标(万元)做整体汇总：不同单位(个/人/次/%)不可与金额相加；
-  // 且排除 GMV 拆分行(私域/学习会员等)避免与汇总行「GMV」重复计入 → 分母虚高、完成率失真。
-  const moneyKpis = kpiSummary.filter(k => k.unit === '万元' && !isGmvSplitIndicator(k.indicator));
-  const totalTarget = moneyKpis.reduce((s, k) => s + parseFloat(k.target || 0), 0);
-  const totalActual = moneyKpis.reduce((s, k) => s + parseFloat(k.actual || 0), 0);
-  const totalRate = totalTarget > 0 ? (totalActual / totalTarget * 100) : 0;
-  
-  const overallStatus = getProgressStatus(totalRate, timeProgress);
+// 【已删除·2026-09-02 审计 R7】generateWeekConclusion / extractKeyChanges 两个函数原本躺在这里：
+// 无任何调用方、不在 module.exports 里，却各自维护着一套与现行口径相左的判据
+// （unit === '万元' 全量求和当整体完成率、getProgressStatus(原始 completion_rate) 无方向感知）。
+// 留着的唯一作用是让下一个人照抄错口径 —— 现行实现是 buildDeptKpiSummary + generateDeptRuleConclusion
+// + buildKeyChanges，整体完成率一律走 summarizeGmvRollup。
 
-  if (overallStatus === 'ahead') {
-    conclusions.push(`整体完成率${totalRate.toFixed(0)}%，超过时间进度（${timeProgress.toFixed(0)}%），进度良好。`);
-  } else if (overallStatus === 'on_track') {
-    conclusions.push(`整体完成率${totalRate.toFixed(0)}%，与时间进度（${timeProgress.toFixed(0)}%）基本持平，需持续保持。`);
-  } else {
-    conclusions.push(`整体完成率${totalRate.toFixed(0)}%，低于时间进度（${timeProgress.toFixed(0)}%），需重点关注和加速追赶。`);
-  }
-
-  // 2. 落后于时间进度的指标
-  const lowKpis = kpiSummary.filter(k => {
-    const status = getProgressStatus(k.completion_rate, timeProgress);
-    return status === 'behind';
-  });
-  if (lowKpis.length > 0) {
-    const worst = lowKpis.sort((a, b) => a.completion_rate - b.completion_rate)[0];
-    conclusions.push(`${worst.dept_name}${worst.indicator}完成率最低（${worst.completion_rate}%），偏差最大。`);
-  }
-
-  // 3. 风险项
-  if (riskList.length > 0) {
-    conclusions.push(`当前有${riskList.length}个风险项目需关注。`);
-  }
-
-  const aso = businessSummary.aso;
-  if (aso?.enabled && aso.has_data && Math.abs(aso.delta?.t3_keywords || 0) > 0) {
-    const direction = aso.delta.t3_keywords > 0 ? '增加' : '减少';
-    conclusions.push(`ASO 到榜 T3 关键词较上周${direction}${Math.abs(aso.delta.t3_keywords)}个。`);
-  }
-
-  // 4. 严重预警
-  if (severeWarnings.length > 0) {
-    conclusions.push(`${severeWarnings.length}项业务线指标严重预警。`);
-  }
-
-  // 5. 本周活跃度
-  if (updatedProjects.length === 0) {
-    conclusions.push('本周无项目更新，请各负责人及时录入进展。');
-  }
-
-  return conclusions.join('；').replace(/。；/g, '；');
-}
-
-/**
- * 提取关键变化（基于时间进度判断，非硬阈值）
- */
-function extractKeyChanges(kpiSummary, updatedProjects, riskList, timeProgress, businessSummary = {}) {
-  const changes = [];
-
-  // 状态变更 -> 风险的项目
-  riskList.forEach(p => {
-    changes.push({ type: 'risk', text: `${p.dept_name}·${p.name} 状态变为风险` });
-  });
-
-  // 进度有推进的项目
-  updatedProjects.forEach(p => {
-    if (p.progress_pct >= PROJECT_HIGH_PROGRESS_PCT) {
-      changes.push({ type: 'progress', text: `${p.name} 进度达${p.progress_pct}%` });
-    }
-  });
-
-  // KPI 偏差（基于时间进度判断，而非硬阈值60%）
-  kpiSummary.forEach(k => {
-    const status = getProgressStatus(k.completion_rate, timeProgress);
-    if (status === 'behind') {
-      // 落后于时间进度才标记为偏差
-      changes.push({ type: 'deviation', text: `${k.dept_name}·${k.indicator} 完成率${k.completion_rate}%（低于时间进度${timeProgress.toFixed(0)}%）` });
-    } else if (status === 'ahead') {
-      // 超前于时间进度
-      changes.push({ type: 'achieved', text: `${k.dept_name}·${k.indicator} 完成率${k.completion_rate}%（超前时间进度）` });
-    }
-    // on_track 的不列入关键变化，避免噪音
-  });
-
-  const cps = businessSummary.cps;
-  if (cps?.enabled && cps.has_data) {
-    if (Math.abs(cps.delta?.actual_amount || 0) > 0) {
-      changes.push({
-        type: cps.delta.actual_amount >= 0 ? 'progress' : 'deviation',
-        text: `CPS 投流实收较上周${cps.delta.actual_amount >= 0 ? '增加' : '减少'} ${Math.abs(cps.delta.actual_amount).toFixed(0)} 元`,
-      });
-    }
-  }
-
-  const aso = businessSummary.aso;
-  if (aso?.enabled && aso.has_data && Math.abs(aso.delta?.t3_keywords || 0) > 0) {
-    changes.push({
-      type: aso.delta.t3_keywords >= 0 ? 'progress' : 'deviation',
-      text: `ASO 到榜 T3 关键词较上周${aso.delta.t3_keywords >= 0 ? '增加' : '减少'} ${Math.abs(aso.delta.t3_keywords)} 个`,
-    });
-  }
-
-  return changes;
-}
-
-module.exports = { generateWeeklyReportData, generateMonthlyRuleConclusion, generateQuarterlyRuleConclusion };
+// summarizeGmvRollup / paceOf 导出给 weeklyReportController 复用：
+// 部门视角的 week_conclusion 由控制器重算，它此前自己写了一份模糊匹配的口径（审计 M-2）。
+// 口径 helper 只能有一份，改这里就等于同时改了两个出口。
+module.exports = {
+  generateWeeklyReportData, generateMonthlyRuleConclusion, generateQuarterlyRuleConclusion,
+  summarizeGmvRollup, paceOf,
+  // 仅供单测锁死方向感知与口径不变量（审计 M-2 / M-4）
+  _internal: { buildDeptKpiSummary, buildKeyChanges, generateDeptRuleConclusion },
+};

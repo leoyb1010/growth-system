@@ -120,21 +120,13 @@ export default function AIAssistantDrawer({
   const [actionResults, setActionResults] = useState([]);
   const { streamChat, content: streamContent, isStreaming, error: streamError } = useAIStream();
   const chatEndRef = useRef(null);
-  const pushedStreamRef = useRef(false);
+  const lastQueryRef = useRef('');
 
-  // 流式完成后，把 SSE 内容推入 chatHistory（每次流仅推一次）
-  // 用 ref 守卫，避免补齐依赖后 currentPage/currentObject 变化导致重复推送，
-  // 同时修复原先 onChat/currentPage/currentObject 的陈旧闭包问题。
-  useEffect(() => {
-    if (isStreaming) {
-      pushedStreamRef.current = false;
-      return;
-    }
-    if (streamContent && !pushedStreamRef.current) {
-      pushedStreamRef.current = true;
-      onChat?.(null, currentPage, currentObject, false, streamContent);
-    }
-  }, [isStreaming, streamContent, onChat, currentPage, currentObject]);
+  // 收尾改到 handleChat 里 await 流式结果后直接做（见下）。
+  // 原先靠「isStreaming 落回 false 且 streamContent 非空」的 effect 推送，
+  // 失败且一个字都没吐出来时（401 / 500 / 超时 / 首包前断流）条件恒不成立 →
+  // 永不回调 → 上层 loading 永久为 true，副驾驶输入框失能，关开抽屉也不复位
+  // （2026-09-02 r7 审计 M-19）。
 
   // 自动滚动到底部
   useEffect(() => {
@@ -196,8 +188,17 @@ export default function AIAssistantDrawer({
   // 自由问答 — SSE 流式
   const handleChat = useCallback(async (query) => {
     if (isStreaming) return;
+    lastQueryRef.current = query;          // 失败后「重试」要用
     onChat?.(query, currentPage, currentObject, true);
-    await streamChat(query, currentPage);
+    let result;
+    try {
+      result = await streamChat(query, currentPage);
+    } catch (e) {
+      // streamChat 自己会兜住所有异常，这里只是最后一道保险：
+      // 无论如何都要把结果回调出去，上层 loading 才有人清
+      result = { content: '', error: e?.message || 'AI 请求失败，请重试' };
+    }
+    onChat?.(null, currentPage, currentObject, false, result);
   }, [currentPage, currentObject, isStreaming, streamChat, onChat]);
 
   // 复制内容
@@ -512,11 +513,20 @@ export default function AIAssistantDrawer({
                   padding: '8px 12px',
                   borderRadius: 'var(--r-ctl)',
                   fontSize: 14.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
                 }}>
-                  {streamError}
+                  <span>{streamError}</span>
+                  {/* 明确的重试入口：失败后不该只留一句红字，让用户自己猜要不要刷新整页 */}
+                  {lastQueryRef.current && !isStreaming && (
+                    <Button size="small" type="link" style={{ padding: 0, height: 'auto' }}
+                      onClick={() => handleChat(lastQueryRef.current)}>重试</Button>
+                  )}
                 </div>
               </div>
             )}
+            {/* 「AI 正在思考」只认流式状态之外的同步降级路径；流式自己有光标提示 */}
             {loading && chatHistory.length > 0 && !isStreaming && (
               <div style={{ textAlign: 'center', padding: 8, color: 'var(--dim)', fontSize: 13 }}>
                 AI 正在思考...
@@ -529,9 +539,12 @@ export default function AIAssistantDrawer({
 
       {/* 底部输入框（自由问答模式） */}
       {activeMode === 'free_ask' && (
+        // 输入框禁用只认本地 isStreaming：它由 useAIStream 的 finally 保证一定会落回 false。
+        // 外部 loading 挂在 Layout 层的 hook 上，任何一条没清干净的失败路径都会让输入框
+        // 永久失能、且关开抽屉都不复位（r7 审计 M-19）——不接它，从根上断掉这类卡死。
         <AIChatInput
           onSend={handleChat}
-          loading={loading}
+          loading={isStreaming}
           suggestedFollowUps={
             chatHistory.length === 0
               ? (data?.actions?.filter(a => a.type === 'action').map(a => a.label) || ['当前有哪些风险项目？', '本周指标达成情况如何？', '下周应该优先做什么？'])

@@ -4,28 +4,80 @@ const cpsCalc = require('./cpsCalcService');
 const pushService = require('./pushService');
 const { todayString } = require('../utils/businessDate');
 
-// 预警推送收件人（严格按数据范围，避免越权）：
-//  - 管理员(super_admin/admin) 与 全量 CPS 角色(cps_admin/cps_ops) → 全部预警
-//  - 渠道用户(cps_role=channel_user，受限于本渠道) → 仅其绑定渠道的预警
-// 注意：不能用 cps_role != null，否则会把渠道用户也广播进来 → 收到他渠道预警(越权)。
+// ==================== 预警推送收件人（2026-09-02 审计 S-2 重写） ====================
+// 收件人分两组，正文也分两份，绝不混发：
+//  A. 内部组（管理员 + CPS 管理/运营）→ 完整正文（含 metric、实测值、阈值）
+//  B. 渠道组（绑定了该渠道的账号）      → 脱敏正文（不含阈值/金额）
+//
+// 旧实现两处都错：
+//  1) `cps_role IN ('cps_admin','cps_ops')` 是错词表。cps_role 这一列的取值是
+//     'admin' / 'ops' / 'channel_user'（见 middleware/auth.js 的 CPS_ROLE_PERMS 与前端 UserPage
+//     的下拉项，生产库实测也是 'admin'），库里根本没有 'cps_admin' 这种值 → 条件恒不命中；
+//     而把 CPS 角色写在主角色列 role 上的账号（role='cps_admin'/'cps_ops'）又完全不在条件里。
+//     两者叠加的结果是：CPS 运营从来没收到过任何预警推送。
+//  2) 第三个 OR 分支只按 cps_channel_id 匹配，把只读观察者(cps_channel_viewer)也拉了进来，
+//     而正文里带着 `阈值${operator}${threshold}` —— 阈值是内部报警口径，API 出口早已在
+//     cpsController.stripAlertInternalForChannel 剥掉（审计 AC-N4），APNs 这条出口漏了。
+const INTERNAL_ROLES = ['admin', 'super_admin', 'cps_admin', 'cps_ops'];
+const INTERNAL_CPS_ROLES = ['admin', 'ops'];
+// 渠道侧收件人里要排除的角色：只读观察者是给外部渠道看签约量的账号，
+// 内部运营告警（尤其是带口径的那种）不该进它的手机。
+const CHANNEL_EXCLUDED_ROLES = ['cps_channel_viewer'];
+
+function internalRecipientWhere() {
+  return {
+    status: 'active',
+    [Op.or]: [
+      { role: { [Op.in]: INTERNAL_ROLES } },
+      { cps_role: { [Op.in]: INTERNAL_CPS_ROLES } },
+    ],
+  };
+}
+
+function channelRecipientWhere(channelId) {
+  return {
+    status: 'active',
+    cps_channel_id: channelId,
+    role: { [Op.notIn]: CHANNEL_EXCLUDED_ROLES },
+  };
+}
+
+// 渠道侧正文：只说「你的渠道哪个指标触发了预警，去系统看详情」。
+// 不带阈值（内部报警口径）、不带任何数值（部分规则的 metric 是金额）。
+function channelSafeNotification(evt) {
+  return {
+    title: 'CPS 预警提醒',
+    body: `你的渠道「${evt.metric || '指标'}」触发预警，请登录系统查看详情`,
+    data: { type: 'cps_alert', alert_id: evt.id, channel_id: evt.channel_id, level: evt.level },
+    collapseId: `cps_alert_${evt.rule_code}_${evt.channel_id || 'all'}`,
+  };
+}
+
+function internalNotification(evt) {
+  return {
+    title: evt.title || 'CPS 预警',
+    body: evt.message || '出现新的 CPS 预警',
+    data: { type: 'cps_alert', alert_id: evt.id, channel_id: evt.channel_id, level: evt.level },
+    collapseId: `cps_alert_${evt.rule_code}_${evt.channel_id || 'all'}`,
+  };
+}
+
 async function notifyAlert(evt) {
   try {
-    const where = {
-      status: 'active',
-      [Op.or]: [
-        { role: { [Op.in]: ['admin', 'super_admin'] } },
-        { cps_role: { [Op.in]: ['cps_admin', 'cps_ops'] } },
-        ...(evt.channel_id ? [{ cps_channel_id: evt.channel_id }] : []),
-      ],
-    };
-    const users = await User.findAll({ where, attributes: ['id'], raw: true });
-    if (!users.length) return;
-    await pushService.sendToUsers(users.map(u => u.id), {
-      title: evt.title || 'CPS 预警',
-      body: evt.message || '出现新的 CPS 预警',
-      data: { type: 'cps_alert', alert_id: evt.id, channel_id: evt.channel_id, level: evt.level },
-      collapseId: `cps_alert_${evt.rule_code}_${evt.channel_id || 'all'}`,
-    });
+    const internal = await User.findAll({ where: internalRecipientWhere(), attributes: ['id'], raw: true });
+    const internalIds = internal.map(u => u.id);
+    const internalIdSet = new Set(internalIds);
+
+    let channelIds = [];
+    if (evt.channel_id) {
+      const rows = await User.findAll({ where: channelRecipientWhere(evt.channel_id), attributes: ['id'], raw: true });
+      // 同时属于内部组的账号（例如运营顺便绑了渠道）只收完整版，避免同一事件推两条
+      channelIds = rows.map(u => u.id).filter(id => !internalIdSet.has(id));
+    }
+
+    // 两组分别发送：一条消息塞两种正文做不到按人脱敏，只会退化成「按最宽的人群发最全的内容」
+    if (internalIds.length) await pushService.sendToUsers(internalIds, internalNotification(evt));
+    if (channelIds.length) await pushService.sendToUsers(channelIds, channelSafeNotification(evt));
   } catch (e) {
     console.error('notifyAlert 失败(已忽略):', e.message);
   }
@@ -84,4 +136,18 @@ async function checkAlertsForDate(date) {
   return events;
 }
 
-module.exports = { checkAlertsForDate, raiseAlert, shouldTrigger };
+module.exports = {
+  checkAlertsForDate,
+  raiseAlert,
+  shouldTrigger,
+  notifyAlert,
+  __private: {
+    internalRecipientWhere,
+    channelRecipientWhere,
+    channelSafeNotification,
+    internalNotification,
+    INTERNAL_ROLES,
+    INTERNAL_CPS_ROLES,
+    CHANNEL_EXCLUDED_ROLES,
+  },
+};

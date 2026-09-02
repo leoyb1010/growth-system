@@ -1,3 +1,9 @@
+// ⚠️ 未使用（2026-09-02 第七轮审计标注）
+// 这个独立代理进程与 backend/src/app.js 的静态服务逻辑重复（app.js:231 的 TODO
+// 就是指它），线上没有任何地方启动它：生产由 pm2 起 backend/src/app.js 一个进程
+// 同时服务 API 与前端产物。改缓存策略只需改 app.js，不必两边同步。
+// 保留仅为本地调试备用。
+//
 const express = require('express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const path = require('path');

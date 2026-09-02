@@ -105,9 +105,16 @@ async function runDailyCleanup() {
     stats.uploads = 'failed:' + e.message;
   }
   try {
-    // refresh_tokens：已撤销的、或过期超过 7 天的（保留近 7 天已撤销行用于重放检测）
+    // refresh_tokens：只删「过期超过 7 天」的行（2026-09-02 审计 M-13）。
+    // 旧条件里的 `revoked: true` 分支每天把所有已撤销行删光，
+    // refreshTokenService 的重放检测（已撤销但未过期的 token 又被出示）因此永远无从命中 ——
+    // 注释声称的「保留近 7 天已撤销行用于重放检测」从未成立过。
+    // 表里没有 revoked_at 列（models/index.js 的 RefreshToken 是 updatedAt:false），
+    // 撤销时刻拿不到；但 refresh token 自签发起最长只活 7 天（REFRESH_EXPIRES_MS），
+    // 而重放检测只对「已撤销且尚未过期」的行有意义，所以按 expires_at 保留就完整覆盖了检测窗口，
+    // 行数上界也只是「7 天寿命 + 7 天留存」，不会失控。
     stats.refresh_tokens = await RefreshToken.destroy({
-      where: { [Op.or]: [{ revoked: true }, { expires_at: { [Op.lt]: daysAgo(7) } }] },
+      where: { expires_at: { [Op.lt]: daysAgo(7) } },
     });
     // ai_result_cache：已过期
     stats.ai_result_cache = await AiResultCache.destroy({ where: { expires_at: { [Op.lt]: new Date(now) } } });

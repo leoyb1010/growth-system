@@ -156,6 +156,43 @@ read_counter() {
   echo "${v}"
 }
 
+# 顺带轮转 crontab 那几条只增不减的运维日志（成本是三次 stat）。
+# 失败不影响健康探测本身，所以 `|| true`。
+bash "${BACKEND_DIR}/scripts/rotate-ops-logs.sh" >/dev/null 2>&1 || true
+
+# ---------------------------------------------------------------------------
+# 磁盘余量哨兵（2026-09-02 第七轮审计 M-26）
+#
+# 全链此前没有任何磁盘监控：审计当天数据卷已用 93%（余 14Gi），而磁盘一旦写满，
+# 业务写全部 500、备份脚本也会失败，探针却仍然全绿——因为 /health 只看只读位。
+# 应用侧已把 SQLITE_FULL 纳入降级（backend/src/middleware/dbHealthCheck.js），
+# 这里补上「写满之前就提醒」的那一半：低于阈值即告警，节流复用 THROTTLE_SEC。
+# 刻意只告警不自愈：清盘要人判断删什么。
+# ---------------------------------------------------------------------------
+DISK_MIN_FREE_PCT="${DISK_MIN_FREE_PCT:-10}"
+DISK_STATE="${STATE_DIR}/.health_disk_state"
+disk_used_pct="$(df -P "${ROOT_DIR}" 2>/dev/null | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
+case "${disk_used_pct}" in ''|*[!0-9]*) disk_used_pct='' ;; esac
+if [ -n "${disk_used_pct}" ] && [ "$((100 - disk_used_pct))" -lt "${DISK_MIN_FREE_PCT}" ]; then
+  disk_now=$(date +%s)
+  disk_last=0
+  [ -f "${DISK_STATE}" ] && disk_last="$(cat "${DISK_STATE}" 2>/dev/null || echo 0)"
+  case "${disk_last}" in ''|*[!0-9]*) disk_last=0 ;; esac
+  if [ $((disk_now - disk_last)) -ge "${THROTTLE_SEC}" ]; then
+    disk_free="$(df -h "${ROOT_DIR}" 2>/dev/null | awk 'NR==2 {print $4}')"
+    if notify "【增长系统告警】磁盘余量不足
+挂载点已用 ${disk_used_pct}%，剩余 ${disk_free}（告警阈值：剩余 < ${DISK_MIN_FREE_PCT}%）。
+写满后业务写入会全部失败、备份也会失败。
+常见大头：backend/backups/、~/.pm2/logs/、~/.cloudflared/*.log。
+时间：${TS}"; then
+      echo "${disk_now}" > "${DISK_STATE}"
+    fi
+  fi
+  echo "[${TS}] ⚠️ 磁盘已用 ${disk_used_pct}%"
+elif [ -n "${disk_used_pct}" ]; then
+  rm -f "${DISK_STATE}" 2>/dev/null || true
+fi
+
 # 探测：连续 3 次(间隔 5s)都失败才判定为宕机，避免瞬时抖动误报
 ok=0
 for i in 1 2 3; do

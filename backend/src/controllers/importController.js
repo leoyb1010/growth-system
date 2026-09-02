@@ -2,10 +2,67 @@ const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { sequelize, Kpi, Project, Performance, MonthlyTask, Achievement, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
+const { isArchived } = require('../services/archiveCheckService');
 const fs = require('fs');
 
 function getOperator(req) {
   return { id: req.user?.id, name: req.user?.name || req.user?.username || '' };
+}
+
+/**
+ * ============================ 导入校验（2026-09-02 审计 M-8）============================
+ * Excel 导入此前是「后门」：
+ *   · 归档锁：controller 的 create/update 路径查 checkArchived，导入完全不查 ——
+ *     把一份含已归档季度的表拖进来，封了账的 Q1 数据当场被批量覆盖/新增。
+ *   · 数值边界：kpiController.checkNumericBounds 拦得住负目标/离谱年份，导入直接 parseFloat 落库 ——
+ *     负 target 会让完成率、时间进度对照、主控台 HeroBand 一起算出反向的荒谬值。
+ * 现在两道校验都补上，并且**逐行**报错（第几行、哪个部门、哪一季、为什么），
+ * 而不是整个 sheet 抛一句「导入失败」让人自己去 Excel 里找。
+ */
+const YEAR_MIN = 2020;
+const YEAR_MAX = 2100;
+const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
+
+// rowNo：给用户看的行号 = 数据行下标 + 2（1 是表头，Excel 从 1 开始数）
+function rowLabel(index) { return index + 2; }
+
+function pushRowError(results, sheetLabel, index, message) {
+  results.rowErrors.push({ sheet: sheetLabel, row: rowLabel(index), message });
+}
+
+/** 非负数字校验：空值放行（按 0 处理），负数/非数字拒绝。返回中文错误或 null。 */
+function checkNonNegative(value, fieldLabel) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return `${fieldLabel}必须是数字（填的是「${value}」）`;
+  if (n < 0) return `${fieldLabel}不能为负数（填的是 ${n}）`;
+  return null;
+}
+
+/** 年份校验：与 kpiController.checkNumericBounds 同一档 [2020, 2100]。 */
+function checkYear(year) {
+  if (!Number.isInteger(year) || year < YEAR_MIN || year > YEAR_MAX) {
+    return `年份必须在 ${YEAR_MIN}–${YEAR_MAX} 之间（填的是 ${year}）`;
+  }
+  return null;
+}
+
+/** 季度校验：非 Q1~Q4 一律拒绝，不再静默兜底成 Q1（兜底会把数据默默塞进错的季度）。 */
+function checkQuarter(quarter) {
+  return QUARTERS.includes(quarter) ? null : `季度必须是 Q1/Q2/Q3/Q4（填的是「${quarter}」）`;
+}
+
+/**
+ * 归档判定缓存：一次导入里同一个 (module, quarter, year) 会被问几百次，
+ * 每次都打一趟 quarter_archives 是纯浪费。缓存只活在单次导入内。
+ */
+function makeArchiveGuard() {
+  const cache = new Map();
+  return async function guard(moduleName, quarter, year) {
+    const key = `${moduleName}|${quarter}|${year}`;
+    if (!cache.has(key)) cache.set(key, await isArchived(moduleName, quarter, year));
+    return cache.get(key);
+  };
 }
 
 /**
@@ -49,7 +106,10 @@ async function importExcel(req, res) {
 
     // 逐 sheet 独立事务：每个 sheet 成功/失败互不影响
     // 避免单 sheet 异常导致全部回滚，适合生产环境大数据量分批导入
-    const results = { sheets: [], errors: [], skipped: [] };
+    // rowErrors：逐行的中文拒绝理由（归档 / 负数 / 年份 / 季度非法），前端按行号回显（审计 M-8）
+    const results = { sheets: [], errors: [], skipped: [], rowErrors: [] };
+    // 归档判定在整份文件内共享缓存
+    const archiveGuard = makeArchiveGuard();
 
     for (const sheetName of sheetNames) {
       const worksheet = workbook.Sheets[sheetName];
@@ -70,15 +130,15 @@ async function importExcel(req, res) {
           const headersLower = headers.map(h => String(h).toLowerCase());
 
           if (matchSheet(sheetLower, ['核心指标','a','kpi','指标']) || matchHeader(headersLower, ['指标名','指标','indicator','gmv'])) {
-            await importKpis(rows, headers, deptMap, results, t, kpiAudits);
+            await importKpis(rows, headers, deptMap, results, t, kpiAudits, archiveGuard);
           } else if (matchSheet(sheetLower, ['重点工作','b','项目','project']) || matchHeader(headersLower, ['项目类型','项目名称','项目'])) {
-            await importProjects(rows, headers, deptMap, results, t);
+            await importProjects(rows, headers, deptMap, results, t, archiveGuard);
           } else if (matchSheet(sheetLower, ['业绩','c','业绩追踪','performance']) || matchHeader(headersLower, ['业务类型','业务线','业绩'])) {
             await importPerformances(rows, headers, deptMap, results, t);
           } else if (matchSheet(sheetLower, ['月度','d','月度工作','monthly']) || matchHeader(headersLower, ['工作类别','月度','month'])) {
-            await importMonthlyTasks(rows, headers, deptMap, results, t);
+            await importMonthlyTasks(rows, headers, deptMap, results, t, archiveGuard);
           } else if (matchSheet(sheetLower, ['成果','e','季度成果','achievement']) || matchHeader(headersLower, ['成果类型','成果','achievement'])) {
-            await importAchievements(rows, headers, deptMap, results, t);
+            await importAchievements(rows, headers, deptMap, results, t, archiveGuard);
           } else {
             results.skipped.push({ sheet: sheetName, reason: '未识别到对应模块' });
           }
@@ -92,7 +152,12 @@ async function importExcel(req, res) {
       }
     }
 
-    success(res, results, '导入完成');
+    // 有行被拒时要在 message 里说清楚，否则用户只看到「导入完成」，
+    // 却不知道归档季度那几十行根本没进去（审计 M-8）
+    const msg = results.rowErrors.length
+      ? `导入完成，${results.rowErrors.length} 行未导入（详见错误明细）`
+      : '导入完成';
+    success(res, results, msg);
   } catch (err) {
     console.error('导入 Excel 失败:', err);
     error(res, '导入失败', 1, 500);
@@ -110,18 +175,41 @@ async function importExcel(req, res) {
  * KPI 表只存季度累计单值，周报的「本周/上周/本月新增」全靠 audit_logs 回放还原
  * （见 services/kpiHistoryService.js），批量导入若不留痕，历史时点会被整体抬高、增量被抹平。
  */
-async function importKpis(rows, headers, deptMap, results, transaction, auditQueue = []) {
+async function importKpis(rows, headers, deptMap, results, transaction, auditQueue = [], archiveGuard = null) {
   let count = 0;
   let updated = 0;
-  for (const row of rows) {
+  let rejected = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     if (!row[0]) continue;
     const deptName = row[0];
     const deptId = deptMap[deptName];
-    if (!deptId) continue;
+    if (!deptId) {
+      // 以前这里是静默 continue：导入完提示「成功」，人却发现少了半张表。
+      pushRowError(results, '核心指标', i, `部门「${deptName}」不存在或不在你的数据范围内，本行已跳过`);
+      rejected++;
+      continue;
+    }
 
     const quarter = row[1] || 'Q1';
     const year = parseInt(row[2]) || new Date().getFullYear();
     const indicatorName = row[3] || '';
+
+    // —— 逐行校验（审计 M-8）：季度/年份/负数，任一不过就跳过这一行并给出中文理由 ——
+    const rowErr = checkQuarter(quarter) || checkYear(year)
+      || checkNonNegative(row[4], '目标值') || checkNonNegative(row[5], '完成值');
+    if (rowErr) {
+      pushRowError(results, '核心指标', i, `${deptName} ${quarter} 「${indicatorName}」：${rowErr}`);
+      rejected++;
+      continue;
+    }
+    // 归档锁：封了账的季度不接受任何写入，包括批量导入
+    if (archiveGuard && await archiveGuard('kpis', quarter, year)) {
+      pushRowError(results, '核心指标', i, `${year} ${quarter} 已归档，不可导入（${deptName}「${indicatorName}」）`);
+      rejected++;
+      continue;
+    }
+
     const payload = {
       target: parseFloat(row[4]) || 0,
       actual: parseFloat(row[5]) || 0,
@@ -145,24 +233,51 @@ async function importKpis(rows, headers, deptMap, results, transaction, auditQue
       count++;
     }
   }
-  results.sheets.push({ name: '核心指标', imported: count, updated });
+  results.sheets.push({ name: '核心指标', imported: count, updated, rejected });
 }
 
 /**
  * 导入 B 表：重点工作
  */
-async function importProjects(rows, headers, deptMap, results, transaction) {
+async function importProjects(rows, headers, deptMap, results, transaction, archiveGuard = null) {
   let count = 0;
-  for (const row of rows) {
+  let rejected = 0;
+  const currentYear = new Date().getFullYear();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     if (!row[0]) continue;
     const deptName = row[0];
     const deptId = deptMap[deptName];
-    if (!deptId) continue;
+    if (!deptId) {
+      pushRowError(results, '重点工作', i, `部门「${deptName}」不存在或不在你的数据范围内，本行已跳过`);
+      rejected++;
+      continue;
+    }
+
+    const quarter = row[10] || 'Q1';
+    const projectName = row[2] || '';
+    // 逐行校验（审计 M-8）：季度合法 + 进度 0~100（模板没有年份列，按当前年归档判定）
+    const progressRaw = row[6];
+    let rowErr = checkQuarter(quarter);
+    if (!rowErr && progressRaw !== undefined && progressRaw !== null && progressRaw !== '') {
+      const pct = Number(progressRaw);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) rowErr = `进度必须在 0–100 之间（填的是「${progressRaw}」）`;
+    }
+    if (rowErr) {
+      pushRowError(results, '重点工作', i, `${deptName}「${projectName}」：${rowErr}`);
+      rejected++;
+      continue;
+    }
+    if (archiveGuard && await archiveGuard('projects', quarter, currentYear)) {
+      pushRowError(results, '重点工作', i, `${currentYear} ${quarter} 已归档，不可导入（${deptName}「${projectName}」）`);
+      rejected++;
+      continue;
+    }
 
     await Project.create({
       dept_id: deptId,
       type: row[1] || '',
-      name: row[2] || '',
+      name: projectName,
       owner_name: row[3] || '',
       goal: row[4] || '',
       weekly_progress: row[5] || '',
@@ -170,11 +285,11 @@ async function importProjects(rows, headers, deptMap, results, transaction) {
       status: ['未启动', '进行中', '合作中', '阻塞中', '风险', '完成'].includes(row[7]) ? row[7] : '未启动',
       risk_desc: row[8] || '',
       due_date: row[9] || null,
-      quarter: row[10] || 'Q1'
+      quarter
     }, { transaction });
     count++;
   }
-  results.sheets.push({ name: '重点工作', imported: count });
+  results.sheets.push({ name: '重点工作', imported: count, rejected });
 }
 
 /**
@@ -182,11 +297,31 @@ async function importProjects(rows, headers, deptMap, results, transaction) {
  */
 async function importPerformances(rows, headers, deptMap, results, transaction) {
   let count = 0;
-  for (const row of rows) {
+  let rejected = 0;
+  // 说明：performances 已被摘出可归档清单（archiveCheckService.MODULE_MAP 有注释：
+  // 它是 q1~q4 宽表，没有季度维度可锁），所以这里只做数值边界，不做归档判定。
+  const Q_LABELS = ['Q1 目标', 'Q1 完成', 'Q2 目标', 'Q2 完成', 'Q3 目标', 'Q3 完成', 'Q4 目标', 'Q4 完成'];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     if (!row[0]) continue;
     const deptName = row[0];
     const deptId = deptMap[deptName];
-    if (!deptId) continue;
+    if (!deptId) {
+      pushRowError(results, '业务线业绩', i, `部门「${deptName}」不存在或不在你的数据范围内，本行已跳过`);
+      rejected++;
+      continue;
+    }
+
+    // 逐行校验（审计 M-8）：八个季度数字一律不许为负，负目标会让完成率与预警状态整体反向
+    let rowErr = null;
+    for (let c = 0; c < Q_LABELS.length && !rowErr; c++) {
+      rowErr = checkNonNegative(row[4 + c], Q_LABELS[c]);
+    }
+    if (rowErr) {
+      pushRowError(results, '业务线业绩', i, `${deptName}「${row[2] || ''}」：${rowErr}`);
+      rejected++;
+      continue;
+    }
 
     await Performance.create({
       dept_id: deptId,
@@ -204,26 +339,57 @@ async function importPerformances(rows, headers, deptMap, results, transaction) 
     }, { transaction });
     count++;
   }
-  results.sheets.push({ name: '业务线业绩', imported: count });
+  results.sheets.push({ name: '业务线业绩', imported: count, rejected });
 }
 
 /**
  * 导入 D 表：月度工作
  */
-async function importMonthlyTasks(rows, headers, deptMap, results, transaction) {
+async function importMonthlyTasks(rows, headers, deptMap, results, transaction, archiveGuard = null) {
   let count = 0;
-  for (const row of rows) {
+  let rejected = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     if (!row[0]) continue;
     const deptName = row[0];
     const deptId = deptMap[deptName];
-    if (!deptId) continue;
+    if (!deptId) {
+      pushRowError(results, '月度工作', i, `部门「${deptName}」不存在或不在你的数据范围内，本行已跳过`);
+      rejected++;
+      continue;
+    }
+
+    const month = row[1] || '';
+    const quarter = row[12] || 'Q1';
+    const taskName = row[4] || '';
+    // 年份口径与模型 beforeValidate 一致：从 month(2026-04) 前四位取
+    const parsedYear = parseInt(String(month).slice(0, 4), 10);
+    const year = Number.isFinite(parsedYear) ? parsedYear : new Date().getFullYear();
+
+    // 逐行校验（审计 M-8）：季度 / 年份 / 完成度 0~100
+    const completionRaw = row[8];
+    let rowErr = checkQuarter(quarter) || checkYear(year);
+    if (!rowErr && completionRaw !== undefined && completionRaw !== null && completionRaw !== '') {
+      const pct = Number(completionRaw);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) rowErr = `完成度必须在 0–100 之间（填的是「${completionRaw}」）`;
+    }
+    if (rowErr) {
+      pushRowError(results, '月度工作', i, `${deptName}「${taskName}」：${rowErr}`);
+      rejected++;
+      continue;
+    }
+    if (archiveGuard && await archiveGuard('monthly_tasks', quarter, year)) {
+      pushRowError(results, '月度工作', i, `${year} ${quarter} 已归档，不可导入（${deptName}「${taskName}」）`);
+      rejected++;
+      continue;
+    }
 
     await MonthlyTask.create({
       dept_id: deptId,
-      month: row[1] || '',
+      month,
       owner_name: row[2] || '',
       category: row[3] || '',
-      task: row[4] || '',
+      task: taskName,
       goal: row[5] || '',
       actual_result: row[6] || '',
       output: row[7] || '',
@@ -231,27 +397,53 @@ async function importMonthlyTasks(rows, headers, deptMap, results, transaction) 
       status: ['未启动', '进行中', '风险', '完成'].includes(row[9]) ? row[9] : '未启动',
       highlights: row[10] || '',
       next_month_plan: row[11] || '',
-      quarter: row[12] || 'Q1'
+      quarter
     }, { transaction });
     count++;
   }
-  results.sheets.push({ name: '月度工作', imported: count });
+  results.sheets.push({ name: '月度工作', imported: count, rejected });
 }
 
 /**
  * 导入 E 表：季度成果
  */
-async function importAchievements(rows, headers, deptMap, results, transaction) {
+async function importAchievements(rows, headers, deptMap, results, transaction, archiveGuard = null) {
   let count = 0;
-  for (const row of rows) {
+  let rejected = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     if (!row[0]) continue;
     const deptName = row[0];
     const deptId = deptMap[deptName];
-    if (!deptId) continue;
+    if (!deptId) {
+      pushRowError(results, '季度成果', i, `部门「${deptName}」不存在或不在你的数据范围内，本行已跳过`);
+      rejected++;
+      continue;
+    }
+
+    const quarter = row[1] || 'Q1';
+    const projName = row[4] || '';
+    // 年份口径与模型 beforeValidate / achievementController.achievementYear 一致：completed_at 优先
+    const completedAt = row[11] || null;
+    const completedDate = completedAt ? new Date(completedAt) : null;
+    const year = (completedDate && !Number.isNaN(completedDate.getTime()))
+      ? completedDate.getFullYear() : new Date().getFullYear();
+
+    const rowErr = checkQuarter(quarter) || checkYear(year);
+    if (rowErr) {
+      pushRowError(results, '季度成果', i, `${deptName}「${projName}」：${rowErr}`);
+      rejected++;
+      continue;
+    }
+    if (archiveGuard && await archiveGuard('achievements', quarter, year)) {
+      pushRowError(results, '季度成果', i, `${year} ${quarter} 已归档，不可导入（${deptName}「${projName}」）`);
+      rejected++;
+      continue;
+    }
 
     await Achievement.create({
       dept_id: deptId,
-      quarter: row[1] || 'Q1',
+      quarter,
       owner_name: row[2] || '',
       achievement_type: row[3] || '',
       project_name: row[4] || '',
@@ -266,7 +458,11 @@ async function importAchievements(rows, headers, deptMap, results, transaction) 
     }, { transaction });
     count++;
   }
-  results.sheets.push({ name: '季度成果', imported: count });
+  results.sheets.push({ name: '季度成果', imported: count, rejected });
 }
 
-module.exports = { importExcel };
+module.exports = {
+  importExcel,
+  // 导出给单测锁死逐行校验与归档守卫（审计 M-8）
+  _internal: { checkNonNegative, checkYear, checkQuarter, makeArchiveGuard, importKpis, rowLabel },
+};

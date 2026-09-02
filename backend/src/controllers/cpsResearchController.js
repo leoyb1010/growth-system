@@ -22,6 +22,26 @@ const { SENSITIVE_USERNAMES, canSeeCpsSensitive } = require('../utils/cpsAccess'
 // 我方留成默认比例。通道档案里 our_share_rate 为空时取此值。
 const DEFAULT_OUR_SHARE = 0.30;
 
+/**
+ * 查询参数数值守卫（2026-09-02 审计 M-6）。
+ * `Number(req.query.x)` 对 'abc' / '' / '1e999' 分别得 NaN / 0 / Infinity，
+ * 这三种值进 where 或 limit 都会变成难查的 500（NaN 在 SQLite 上报「no such column: NaN」）。
+ * toPositiveInt：不是正整数就返回 null，由调用方决定 400 还是当未传。
+ */
+function toPositiveInt(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+
+/** 分页大小：非法值回默认，超界收到 [1, max]，杜绝负 limit / Infinity limit。 */
+function clampPageSize(value, fallback, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(Math.floor(n), max);
+}
+
 /** 敏感字段：非授权用户读取时抹成 null，而不是整行不给 —— 结构一致前端才好渲染。 */
 const SENSITIVE_FIELDS = {
   cps_pay_channels: ['our_share_rate', 'fee_rate'],
@@ -199,9 +219,19 @@ async function list(req, res) {
       if (req.query.from) where[dateCol][Op.gte] = req.query.from;
       if (req.query.to) where[dateCol][Op.lte] = req.query.to;
     }
-    if (req.query.channel_id && !where.channel_id) where.channel_id = Number(req.query.channel_id);
+    // 数值守卫（2026-09-02 审计 M-6）：`Number('abc')` 得 NaN，直接进 where 会让
+    // Sequelize 生成 `channel_id = NaN`，SQLite 把裸 NaN 当标识符 →
+    // `SQLITE_ERROR: no such column: NaN` → 整个研究台列表 500。
+    // 传了但不是正整数一律 400 明确报错（静默忽略会让人以为筛选生效了）。
+    if (req.query.channel_id !== undefined && req.query.channel_id !== '') {
+      const channelId = toPositiveInt(req.query.channel_id);
+      if (channelId === null) return error(res, 'channel_id 必须是正整数', 400, 400);
+      if (!where.channel_id) where.channel_id = channelId;
+    }
 
-    const limit = Math.min(Number(req.query.pageSize) || 200, 1000);
+    // pageSize 同理：'abc' 走 `|| 200` 没事，但 -5 会原样进 limit（Math.min(-5,1000) = -5），
+    // 负 limit 在 SQLite 上是「不限制」，在别的方言上直接报错。统一收进 [1, 1000]。
+    const limit = clampPageSize(req.query.pageSize, 200, 1000);
     const rows = await spec.model.findAll({ where, order: spec.order, limit, raw: true });
     return success(res, maskRows(rows, spec.table, canSeeSensitive(req)));
   } catch (err) {
@@ -331,4 +361,4 @@ async function meta(req, res) {
   }
 }
 
-module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, hasSensitiveInput, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields } };
+module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, hasSensitiveInput, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields, toPositiveInt, clampPageSize } };

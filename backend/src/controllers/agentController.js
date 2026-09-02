@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const identityService = require('../services/agentIdentityService');
 const { parseIntent } = require('../services/agentIntentService');
 const { resolveProject, buildProjectWhere } = require('../services/agentResolverService');
-const { executeDraft } = require('../services/agentExecutorService');
+const { executeDraft, assertOperationPermission, __private: executorPrivate } = require('../services/agentExecutorService');
 const { revertDraft } = require('../services/agentRollbackService');
 
 function isAgentEnabled() {
@@ -188,6 +188,20 @@ async function inbound(req, res) {
       return success(res, { status: 'needs_clarification', message: '查询类输入已记录，首版请在系统内查看对应页面' });
     }
 
+    const operationType = parsed.intent;
+    // 权限闸门前移到「建草稿 / 回显候选项目」之前：
+    // agent.use 只是「能不能用 Agent 说话」，写行动项/风险/项目要各自的权限点（审计 S-1）。
+    // 没权限的账号不该拿到 preview_text 与候选项目这类业务信息，更不该在库里留下待确认草稿。
+    // executeDraft 里还有同一道闸门兜底，覆盖 confirmDraft 那条入口。
+    if (executorPrivate.OPERATION_PERMISSION[operationType]) {
+      try {
+        assertOperationPermission(operationType, user);
+      } catch (permErr) {
+        await request.update({ status: 'rejected', error_message: permErr.message });
+        return error(res, permErr.message, 1, 403);
+      }
+    }
+
     let targetProject = null;
     let matchResult = null;
     if (parsed.intent === 'project.quick_update' || parsed.intent === 'risk_register.create') {
@@ -216,7 +230,6 @@ async function inbound(req, res) {
       }
     }
 
-    const operationType = parsed.intent;
     const draft = await createDraft({
       request,
       user,
@@ -250,7 +263,8 @@ async function inbound(req, res) {
   } catch (err) {
     console.error('Agent inbound error:', err);
     if (request) await request.update({ status: 'failed', error_message: err.message }).catch(() => {});
-    return error(res, clientMessage(err, 'Agent 输入处理失败'), 1, 500);
+    // 兜底：即使权限错误漏到这里（正常应在上面的前置闸门就拦下），也不能报 500
+    return error(res, clientMessage(err, 'Agent 输入处理失败'), 1, err.permissionDenied ? 403 : 500);
   }
 }
 
@@ -268,7 +282,9 @@ async function confirmDraft(req, res) {
     success(res, { draft: publicDraft(await AgentOperationDraft.findByPk(draft.id)), result }, '执行成功');
   } catch (err) {
     console.error('Agent confirmDraft error:', err);
-    error(res, clientMessage(err, '确认执行失败'), 1, 400);
+    // 权限不足是 403 而不是 400：草稿本身没问题，是这个账号不该写（审计 S-1）。
+    // 回 400 会让 Skill/CLI 端把它当成输入问题反复重试。
+    error(res, clientMessage(err, '确认执行失败'), 1, err.permissionDenied ? 403 : 400);
   }
 }
 

@@ -17,13 +17,17 @@ import StepProgress from '../components/ui/motion/StepProgress';
 import { getProgressColor } from '../utils/constants';
 import ReportSideRail from '../components/ui/ReportSideRail';
 import LedgerIcon from '../components/ui/LedgerIcon';
-import { paceTokenName } from '../theme/tokens';
+import { paceColorOf } from '../components/ui/KpiTable';
 
 const { TextArea } = Input;
-const paceColor = (rate, timeProgress, text = false) => {
-  const tone = paceTokenName(rate, timeProgress);
-  return `var(--${text && tone === 'upSoft' ? 'upSoftText' : tone})`;
-};
+/**
+ * 周报着色（r7 M-4）
+ * status = 后端算好的 progress_status（周报的部门汇总 gmv / others 都带，
+ * 见 weeklyReportService.paceOf）。反向指标（客诉率）必须吃它：
+ * 拿原始 completion_rate 自己判，2%/5% 这种健康值会被染成落后绿。
+ * 老周报快照没有这个字段 → paceColorOf 内部回退到「完成率 vs 时间进度」。
+ */
+const paceColor = (rate, timeProgress, text = false, status) => paceColorOf(status, rate, timeProgress, text);
 
 const renderTextLines = (text) => {
   if (!text) return '-';
@@ -402,9 +406,14 @@ function WeeklyReportPage() {
     try {
       const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: editData, base_rev: Number(editData?.content_rev) || 0 });
       if (res.code === 0) {
-        if (res.data?.content_rev !== undefined) editData.content_rev = res.data.content_rev;
+        // 不可变写法：原来直接 `editData.content_rev = …` 就地改 state 对象，
+        // React 认不出变化（引用没变），下一次保存拿到的 base_rev 到底新不新全靠运气；
+        // 而紧接着又把这个同一引用塞进 currentReport，两处 state 从此共享同一对象。
+        const savedData = res.data?.content_rev !== undefined
+          ? { ...editData, content_rev: res.data.content_rev }
+          : editData;
         message.success('周报内容保存成功');
-        setCurrentReport(prev => ({ ...prev, content: editData, ...editData }));
+        setCurrentReport(prev => ({ ...prev, content: savedData, ...savedData }));
         setPreviewKey(k => k + 1);
         setEditing(false);
         setEditData(null);
@@ -611,8 +620,10 @@ function WeeklyReportPage() {
         <tbody>
           {rows.map((p, rowIdx) => {
             const origIdx = p._origIdx !== undefined ? p._origIdx : rowIdx;
+            // 风险行底走 --downWash：红=达成、绿=风险是本项目刻意的语义，
+            // 同一行状态列的「风险」Tag 用的就是 --down，此前底色与它自相矛盾（r7 M-20）
             return (
-              <tr key={origIdx} style={p.status === '风险' ? { background: 'var(--upWash)' } : { borderBottom: '1px solid var(--sunk)' }}>
+              <tr key={origIdx} style={p.status === '风险' ? { background: 'var(--downWash)' } : { borderBottom: '1px solid var(--sunk)' }}>
                 {p.deptRowSpan > 0 ? (
                   <td rowSpan={p.deptRowSpan} style={{ ...colStyles.dept, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>{p.dept_name}</td>
                 ) : null}
@@ -652,7 +663,7 @@ function WeeklyReportPage() {
     if (!items || items.length === 0) return '';
     const rows = addRowSpan(items);
     return rows.map(p => {
-      const rowStyle = p.status === '风险' ? ' style="background:var(--upWash)"' : '';
+      const rowStyle = p.status === '风险' ? ' style="background:var(--downWash)"' : '';   // 同上：风险=--down 系
       const deptCell = p.deptRowSpan > 0 ? `<td rowspan="${p.deptRowSpan}" style="width:80px;white-space:nowrap">${docEsc(p.dept_name)}</td>` : '';
       return `<tr${rowStyle}>${deptCell}<td style="width:180px">${docEsc(p.name)}</td><td class="text-cell">${textFn(p)}</td><td style="width:60px;text-align:center">${p.progress_pct}%</td><td style="width:70px;text-align:center">${p.status === '风险' ? '<span style="background:var(--down);color:#fff;padding:2px 8px;border-radius:0;font-size:11.5px">风险</span>' : (docEsc(p.status || '-'))}</td></tr>`;
     }).join('');
@@ -834,7 +845,7 @@ th, td { border: 1px solid var(--line); padding: 8px 12px; font-size: 13px; word
 th { background: var(--sunk); font-weight: 600; }
 td.text-cell { white-space: pre-wrap; }
 .risk { color: var(--down); font-weight: 600; }
-.conclusion-box { background: var(--upWash); border: 1px solid var(--upWash); padding: 14px 18px; margin: 16px 0; color: var(--upSoft); line-height: 1.7; }
+.conclusion-box { background: var(--upWash); border: 1px solid var(--upWash); padding: 14px 18px; margin: 16px 0; color: var(--upSoftText); line-height: 1.7; }
 .business-row { display: flex; gap: 12px; margin: 14px 0; }
 .business-card { flex: 1; border: 1px solid var(--line); border-left: 4px solid var(--up); padding: 14px 16px; background: #fff; }
 .business-card h3 { margin: 0 0 10px 0; color: var(--ink); }
@@ -855,7 +866,7 @@ td.text-cell { white-space: pre-wrap; }
         if (grouped.row1?.length) {
           html += `<h3>部门级指标</h3><table><tr><th>指标</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
           grouped.row1.forEach(k => {
-            const color = paceColor(k.rate, tp, true);
+            const color = paceColor(k.rate, tp, true, k.progress_status);
             html += `<tr><td>${docEsc(k.label)}</td><td style="color:${color};font-weight:600">${k.rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
           });
           html += `</table>`;
@@ -863,7 +874,7 @@ td.text-cell { white-space: pre-wrap; }
         if (grouped.row2?.length) {
           html += `<h3>各组 GMV</h3><table><tr><th>部门</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
           grouped.row2.forEach(k => {
-            const color = paceColor(k.completion_rate, tp, true);
+            const color = paceColor(k.completion_rate, tp, true, k.progress_status);
             html += `<tr><td>${docEsc(k.label)}</td><td style="color:${color};font-weight:600">${k.completion_rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
           });
           html += `</table>`;
@@ -871,7 +882,7 @@ td.text-cell { white-space: pre-wrap; }
         if (grouped.row3?.length) {
           html += `<h3>其他业务指标</h3><table><tr><th>部门·指标</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
           grouped.row3.forEach(k => {
-            const color = paceColor(k.completion_rate, tp, true);
+            const color = paceColor(k.completion_rate, tp, true, k.progress_status);
             html += `<tr><td>${docEsc(k.label)}</td><td style="color:${color};font-weight:600">${k.completion_rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
           });
           html += `</table>`;
@@ -879,7 +890,7 @@ td.text-cell { white-space: pre-wrap; }
       } else {
         html += `<table><tr><th>部门</th><th>指标</th><th>完成率</th><th>目标</th><th>实际</th><th>单位</th></tr>`;
         kpi_summary.forEach(k => {
-          const color = paceColor(k.completion_rate, tp, true);
+          const color = paceColor(k.completion_rate, tp, true, k.progress_status);
           html += `<tr><td>${docEsc(k.dept_name)}</td><td>${docEsc(k.indicator)}</td><td style="color:${color};font-weight:600">${k.completion_rate}%</td><td>${k.target}</td><td>${k.actual}</td><td>${docEsc(k.unit)}</td></tr>`;
         });
         html += `</table>`;
@@ -985,17 +996,17 @@ td.text-cell { white-space: pre-wrap; }
     if (riskProjects.length) {
       html += `<h3>风险项目（${riskProjects.length} 项）</h3>`;
       html += `<table><thead><tr><th style="width:80px">部门</th><th style="width:180px">项目名称</th><th>风险描述</th></tr></thead><tbody>`;
-      riskProjects.forEach(p => { html += `<tr style="background:var(--upWash)"><td>${docEsc(p.dept_name)}</td><td>${docEsc(p.name)}</td><td class="text-cell">${textToHtml(p.risk_desc)}</td></tr>`; });
+      riskProjects.forEach(p => { html += `<tr style="background:var(--downWash)"><td>${docEsc(p.dept_name)}</td><td>${docEsc(p.name)}</td><td class="text-cell">${textToHtml(p.risk_desc)}</td></tr>`; });
       html += `</tbody></table>`;
     }
     if (severeWarnings.length) {
       html += `<h3>严重预警指标（${severeWarnings.length} 项）</h3>`;
       html += `<table><thead><tr><th>部门</th><th>业务类型</th><th>指标</th><th>完成率</th><th>差额</th></tr></thead><tbody>`;
-      severeWarnings.forEach(w => { html += `<tr><td>${docEsc(w.dept_name)}</td><td>${docEsc(w.business_type)}</td><td>${docEsc(w.indicator)}</td><td style="color:var(--up);font-weight:600">${w.completion_rate}%</td><td>${docEsc(w.gap)}</td></tr>`; });
+      severeWarnings.forEach(w => { html += `<tr><td>${docEsc(w.dept_name)}</td><td>${docEsc(w.business_type)}</td><td>${docEsc(w.indicator)}</td><td style="color:var(--down);font-weight:600">${w.completion_rate}%</td><td>${docEsc(w.gap)}</td></tr>`; });
       html += `</tbody></table>`;
     }
     if (!riskProjects.length && !severeWarnings.length) {
-      html += `<p style="color:var(--down)">本周无风险项目或严重预警指标</p>`;
+      html += `<p style="color:var(--up)">本周无风险项目或严重预警指标</p>`;
     }
 
     html += `<h2>四、下周重点工作</h2>`;
@@ -1048,7 +1059,8 @@ td.text-cell { white-space: pre-wrap; }
     const tp = dept.time_progress;
     const qLabel = reportQuarterLabel(data);
     const quarterEnded = tp === 100;
-    const rateColor = (r) => paceColor(r, tp, true);
+    // 部门计分卡：同一行的数字与「较上周」都按后端状态着色，行内不再自算方向
+    const rateColor = (r, status) => paceColor(r, tp, true, status);
     const wow = (v, unit = '万') => {
       if (v == null || v === 0) return null;
       const up = v > 0;
@@ -1082,13 +1094,13 @@ td.text-cell { white-space: pre-wrap; }
         <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
           <Col xs={24} sm={12} md={8}>
             <div className="surface-card" style={cardStyle}>
-              <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate) }} />
+              <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate, t.progress_status) }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>部门 GMV 合计 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计</span></div>
-                <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(t.rate)}14`, color: rateColor(t.rate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="dashboard" /></div>
+                <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(t.rate, t.progress_status)}14`, color: rateColor(t.rate, t.progress_status), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="dashboard" /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
-                <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate) }}>{tRateDisplay}</span>
+                <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate, t.progress_status) }}>{tRateDisplay}</span>
                 <span style={{ fontSize: 14.5, color: 'var(--text-3)' }}>%</span>
                 {quarterEnded && <span style={{ fontSize: 11.5, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{qLabel} 收官</span>}
               </div>
@@ -1140,7 +1152,7 @@ td.text-cell { white-space: pre-wrap; }
               {d.gmv && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                   <span style={{ color: 'var(--dim)' }}>GMV·{qLabel}累计</span>
-                  <span style={{ fontWeight: 700, color: rateColor(d.gmv.rate) }}>{d.gmv.rate}%</span>
+                  <span style={{ fontWeight: 700, color: rateColor(d.gmv.rate, d.gmv.progress_status) }}>{d.gmv.rate}%</span>
                   <span style={{ color: 'var(--faint)' }}>· {d.gmv.actual}万</span>
                   {wow(d.gmv.wow_actual_delta)}
                   {monthChip(monthIncOfDept(d.dept_id))}
@@ -1149,7 +1161,7 @@ td.text-cell { white-space: pre-wrap; }
               {(d.others || []).map((o) => (
                 <span key={o.indicator} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
                   <span style={{ color: 'var(--dim)' }}>{o.indicator}</span>
-                  <span style={{ fontWeight: 700, color: rateColor(o.rate) }}>{o.rate}%</span>
+                  <span style={{ fontWeight: 700, color: rateColor(o.rate, o.progress_status) }}>{o.rate}%</span>
                   {o.wow_actual_delta != null && o.wow_actual_delta !== 0 && wow(o.wow_actual_delta, o.unit || '')}
                 </span>
               ))}
@@ -1185,7 +1197,7 @@ td.text-cell { white-space: pre-wrap; }
       suffix: '%',
       target: `目标 ${item.target}${item.unit}`,
       actual: `实际 ${item.actual}${item.unit}`,
-      color: paceColor(item.rate, tp),
+      color: paceColor(item.rate, tp, false, item.progress_status),
       icon: idx === 0 ? <LedgerIcon name="dashboard" /> : <LedgerIcon name="money" />,
     }));
 
@@ -1233,7 +1245,7 @@ td.text-cell { white-space: pre-wrap; }
         {(row2.length > 0 || row3.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
             {row2.map(k => {
-              const color = paceColor(k.completion_rate, tp, true);
+              const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || '万元'} · 完成 ${k.actual}${k.unit || '万元'}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
@@ -1244,7 +1256,7 @@ td.text-cell { white-space: pre-wrap; }
               );
             })}
             {row3.map(k => {
-              const color = paceColor(k.completion_rate, tp, true);
+              const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
@@ -1264,7 +1276,7 @@ td.text-cell { white-space: pre-wrap; }
         {cards.length === 0 && (data.kpi_summary || []).length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
             {(data.kpi_summary || []).map(k => {
-              const color = paceColor(k.completion_rate, tp, true);
+              const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
                 <Tooltip key={`${k.dept_name}-${k.indicator}`} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}`}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
@@ -1506,8 +1518,9 @@ td.text-cell { white-space: pre-wrap; }
                   <div key={idx} style={{
                     padding: compact ? '6px 10px' : '8px 12px',
                     borderRadius: 0,
-                    background: isRisk ? 'var(--upWash)' : 'rgba(0,0,0,0.02)',
-                    borderLeft: `3px solid ${isRisk ? 'var(--up)' : 'var(--line)'}`,
+                    // 本周关注卡：风险一律 --down 系（r7 M-20）
+                    background: isRisk ? 'var(--downWash)' : 'rgba(0,0,0,0.02)',
+                    borderLeft: `3px solid ${isRisk ? 'var(--down)' : 'var(--line)'}`,
                     fontSize: compact ? 11.5 : 13,
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -1519,7 +1532,7 @@ td.text-cell { white-space: pre-wrap; }
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                       {reasons.map((r, ri) => (
-                        <span key={ri} style={{ fontSize: 11.5, color: isRisk ? 'var(--up)' : 'var(--dim)' }}>{r}</span>
+                        <span key={ri} style={{ fontSize: 11.5, color: isRisk ? 'var(--down)' : 'var(--dim)' }}>{r}</span>
                       ))}
                       {p.risk_desc && <span style={{ fontSize: 11.5, color: 'var(--down)' }}>— {p.risk_desc}</span>}
                     </div>
@@ -1562,7 +1575,7 @@ td.text-cell { white-space: pre-wrap; }
           <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>二、风险与预警</div>
           {riskProjects.length > 0 && (
             <>
-              <h4 style={{ color: 'var(--up)', fontSize: compact ? 13 : 14.5 }}>风险项目（{riskProjects.length} 项）</h4>
+              <h4 style={{ color: 'var(--down)', fontSize: compact ? 13 : 14.5 }}>风险项目（{riskProjects.length} 项）</h4>
               {isMobile ? (
                 <div className="weekly-mobile-card-list">
                   {riskProjects.map((p, idx) => (
@@ -1602,7 +1615,7 @@ td.text-cell { white-space: pre-wrap; }
                   <thead><tr><th>部门</th><th>项目名称</th><th>风险描述</th></tr></thead>
                   <tbody>
                     {riskProjects.map((p, idx) => (
-                      <tr key={idx} style={{ background: 'var(--upWash)' }}><td>{p.dept_name}</td><td>{p.name}</td>
+                      <tr key={idx} style={{ background: 'var(--downWash)' }}><td>{p.dept_name}</td><td>{p.name}</td>
                         <td style={cellStyle}>
                           <EditableCell
                             editing={editing}
@@ -1649,15 +1662,16 @@ td.text-cell { white-space: pre-wrap; }
                   <tbody>
                     {severeWarnings.map((w, idx) => (
                       <tr key={idx}><td>{w.dept_name}</td><td>{w.business_type}</td><td>{w.indicator}</td>
-                      <td style={{ color: 'var(--up)', fontWeight: 600 }}>{w.completion_rate}%</td><td>{w.gap}</td></tr>
+                      <td style={{ color: 'var(--down)', fontWeight: 600 }}>{w.completion_rate}%</td><td>{w.gap}</td></tr>
                     ))}
                   </tbody>
                 </table>
               )}
             </>
           )}
+          {/* 「无风险」是好消息，红=达成 → 用 --up；此前用 --down 等于把好消息画成风险（r7 M-20） */}
           {riskProjects.length === 0 && severeWarnings.length === 0 && (
-            <p style={{ color: 'var(--down)' }}>本周无风险项目或严重预警指标</p>
+            <p style={{ color: 'var(--up)' }}>本周无风险项目或严重预警指标</p>
           )}
         </div>
 

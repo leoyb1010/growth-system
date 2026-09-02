@@ -3,7 +3,9 @@ import PageHeader from '../components/ui/PageHeader';
 import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Popconfirm, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
-import { api } from '../hooks/useAuth';
+import { api, useAuth } from '../hooks/useAuth';
+import useSubmitGuard from '../hooks/useSubmitGuard';
+import { canUser } from '../permissions/ability';
 import DepartmentSelect from '../components/DepartmentSelect';
 import PermissionMatrix from '../components/ui/PermissionMatrix';
 import LedgerIcon from '../components/ui/LedgerIcon';
@@ -58,6 +60,17 @@ function UserPage() {
   const [resetPwdForm] = Form.useForm();
   const [cpsChannels, setCpsChannels] = useState([]);
   const [cpsProducts, setCpsProducts] = useState([]);
+  const { user: currentUser } = useAuth();
+  // 页内写操作门槛（r7 S-5）。这一页此前完全没有权限判断：督导有 user.read，
+  // 侧栏又把它放进来了，于是进来就是「新增用户 / 编辑 / 重置密码 / 禁用 / 删除」
+  // 五个必 403 的按钮（实测确认）。侧栏入口已按 user.create 收窄，但路由没有守卫，
+  // 直接敲地址仍进得来 —— 所以每个按钮都必须自带门槛，不能只靠菜单藏。
+  // 权限点对齐后端 routes/index.js：DELETE /users/:id 要的是 user.update，不是独立的删除权限。
+  const canCreate = canUser(currentUser, 'user.create');
+  const canUpdate = canUser(currentUser, 'user.update');
+  const canResetPwd = canUser(currentUser, 'user.reset_password');
+  const canDisable = canUser(currentUser, 'user.disable');
+  const canAnyWrite = canUpdate || canResetPwd || canDisable;
 
   useEffect(() => {
     fetchUsers();
@@ -91,7 +104,9 @@ function UserPage() {
     }
   };
 
-  const handleSubmit = async (values) => {
+  // 创建用户没有服务端去重：弹窗「确定」被双击就会建出两个同名账号（第二个多半以
+  // 用户名冲突失败，但网络慢时两条都能落库）。与项目/月度/成果同款，提交期间上锁。
+  const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       if (editingUser) {
         await api.put(`/users/${editingUser.id}`, values);
@@ -107,7 +122,7 @@ function UserPage() {
     } catch (err) {
       notifyFetchError(err, '操作失败');
     }
-  };
+  });
 
   const handleDelete = async (id) => {
     try {
@@ -205,13 +220,17 @@ function UserPage() {
       width: 320,   // 四个带图标的按钮需要 ~310px；260 时 flex 把图标压到 1px
       render: (_, record) => (
         <Space size="small">
-          <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
-            编辑
-          </Button>
-          <Button type="link" size="small" icon={<LedgerIcon name="key" />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }}>
-            重置密码
-          </Button>
-          {record.username !== 'admin' && (
+          {canUpdate && (
+            <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
+              编辑
+            </Button>
+          )}
+          {canResetPwd && (
+            <Button type="link" size="small" icon={<LedgerIcon name="key" />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }}>
+              重置密码
+            </Button>
+          )}
+          {canDisable && record.username !== 'admin' && (
             record.status === 'disabled' ? (
               <Button type="link" size="small" icon={<LedgerIcon name="checkCircle" />} style={{ color: 'var(--dim)' }} onClick={() => handleToggleStatus(record)}>
                 启用
@@ -222,7 +241,7 @@ function UserPage() {
               </Popconfirm>
             )
           )}
-          {record.username !== 'admin' && (
+          {canUpdate && record.username !== 'admin' && (
             <Popconfirm title={`确定删除 ${record.name}？此操作不可恢复`} onConfirm={() => handleDelete(record.id)}>
               <Button type="link" size="small" danger icon={<LedgerIcon name="trash" />}>删除</Button>
             </Popconfirm>
@@ -230,7 +249,7 @@ function UserPage() {
         </Space>
       )
     }
-  ];
+  ].filter((col) => col.key !== 'action' || canAnyWrite);   // 一个写权限都没有就整列不渲染
 
   return (
     <div>
@@ -239,11 +258,11 @@ function UserPage() {
         help="users"
         title="用户管理"
         subtitle="账号、角色与叠加权限维护"
-        extra={
+        extra={canCreate ? (
           <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }}>
             新增用户
           </Button>
-        }
+        ) : null}
       />
       {/* 统计条走 /today 同款 stat-strip（与部门管理一致），
           替换四张 antd Statistic 默认白卡：数字非等宽、四卡抢戏。 */}
@@ -276,6 +295,7 @@ function UserPage() {
         title={editingUser ? '编辑用户' : '新增用户'}
         open={modalVisible}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         onCancel={() => { setModalVisible(false); setEditingUser(null); }}
         width={560}
       >

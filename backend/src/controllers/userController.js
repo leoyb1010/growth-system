@@ -130,6 +130,18 @@ async function updateUser(req, res) {
     const cpsValidationError = validateCpsUserPayload(req.body);
     if (cpsValidationError) return error(res, cpsValidationError, 400, 400);
 
+    // 主管理员账号保护（2026-09-02 审计 L-5）：deleteUser / disableUser 早就堵了这条，
+    // 唯独 PUT /users/:id 没堵——持 user.update 的人一步就能把系统唯一的超管降级或禁用，
+    // 之后没人能再改回来（改回来同样需要管理员权限）。角色与状态在这里一律拒绝。
+    if (user.username === 'admin') {
+      if (role !== undefined && role !== user.role) {
+        return error(res, '不能修改管理员账号的角色', 400, 400);
+      }
+      if (status !== undefined && status !== user.status) {
+        return error(res, '不能修改管理员账号的状态（禁用/停用）', 400, 400);
+      }
+    }
+
     // 改角色/改部门同样要守住：把一个已有账号改成「部门角色 + 无部门」，
     // 与直接创建这样的账号是同一个洞。未传的字段沿用原值再判。
     const nextRole = role !== undefined ? role : user.role;

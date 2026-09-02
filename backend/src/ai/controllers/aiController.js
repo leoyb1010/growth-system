@@ -528,7 +528,10 @@ async function executeAction(req, res) {
     return success(res, result);
   } catch (err) {
     console.error('AI Action 错误:', err);
-    return error(res, '操作执行失败', 1, 500);
+    // 与本文件其余 8 处出口对齐（审计低危项）：固定文案会把自家 throw 的中文业务提示
+    // （配额不足 / 数据范围拒绝 / 目标不存在…）一并吞掉，用户只看到「操作执行失败」无从下手。
+    // clientErrorMessage 放行中文提示，英文技术串仍收敛成通用文案。
+    return error(res, clientErrorMessage(err, '操作执行失败'), 1, 500);
   }
 }
 

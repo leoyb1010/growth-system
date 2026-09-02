@@ -15,6 +15,7 @@ import ChangeTimeline from '../components/ui/ChangeTimeline';
 import WeekRhythm from '../components/ui/WeekRhythm';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import { canUser } from '../permissions/ability';
 
 const TABLE_LABEL = { projects: '项目', kpis: '指标', performances: '业绩', monthly_tasks: '月度', achievements: '成果' };
 // 变更流的动作是中性事件，只有删除带风险语义
@@ -22,7 +23,11 @@ const ACTION_CFG = { create: { label: '新增', tag: 'var(--up)' }, update: { la
 
 function WeekPage() {
   const navigate = useNavigate();
-  const { isDeptManager } = useAuth();
+  const { user } = useAuth();
+  // 「每日更新」= /projects/:id/quick-update，门槛就是 project.quick_update（r7 M-23）。
+  // 旧写法 isDeptManager(roleLevel<=1) 两头都不对：cps_admin 会看到按钮但点了 403，
+  // 部门成员有这个权限却看不到按钮；而 TodayPage 的同一个动作当时写的又是 isAdmin。
+  const canQuickUpdate = canUser(user, 'project.quick_update');
   const [loading, setLoading] = useState(true);
   const [weekSummary, setWeekSummary] = useState(null);
   const [todayChanges, setTodayChanges] = useState([]);
@@ -116,6 +121,17 @@ function WeekPage() {
       setQuickProgress('');
       fetchAllData();
     } catch (err) {
+      // 409 = 别人先改了这条。弹窗不关、quickEditItem.updated_at 又不刷新的话，
+      // 在弹窗里重试永远是 409，用户只能关掉重来、已敲好的进展全丢（r7 M-22）。
+      if (err?.__status === 409) {
+        try {
+          const res = await api.get('/projects', { params: { quarter: getCurrentQuarter() } });
+          const fresh = (res?.data || []).find((r) => r.id === quickEditItem.id);
+          if (fresh) setQuickEditItem((prev) => ({ ...prev, updated_at: fresh.updated_at, weekly_progress: fresh.weekly_progress }));
+        } catch (_) { /* 取不到就让用户手动刷新 */ }
+        message.error('这个项目已被他人更新，已取回最新版本——请核对后重新保存');
+        return;
+      }
       message.error(err?.message || '更新失败');
     }
   });
@@ -195,7 +211,7 @@ function WeekPage() {
         )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: '1px solid var(--sunk)' }}>
           <span className="subtle-text" style={{ fontSize: 11.5 }}>{item.updated_at ? `更新于 ${dayjs(item.updated_at).fromNow()}` : '尚未更新'}</span>
-          {isDeptManager && <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
+          {canQuickUpdate && <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => openQuickEdit(item)}>每日更新</Button>}
         </div>
       </Card>
     );
@@ -238,7 +254,7 @@ function WeekPage() {
           <DecisionCard
             item={needAction[0]}
             peers={needAction.slice(1)}
-            onOpen={isDeptManager ? openQuickEdit : undefined}
+            onOpen={canQuickUpdate ? openQuickEdit : undefined}
             onDetail={(p) => navigate(`/projects?focus=${p.id}`)}
           />
 
@@ -290,7 +306,7 @@ function WeekPage() {
               <div className="wk-open-empty">所有项目近期都有更新</div>
             ) : notUpdatedShow.slice(0, 10).map((p) => (
               <button type="button" className="wk-open-row" key={p.id}
-                onClick={() => (isDeptManager ? openQuickEdit(p) : navigate(`/projects?focus=${p.id}`))}>
+                onClick={() => (canQuickUpdate ? openQuickEdit(p) : navigate(`/projects?focus=${p.id}`))}>
                 <span className="wk-open-n">{p.name}</span>
                 <span className="wk-open-d">{p.days_since_update} 天</span>
               </button>

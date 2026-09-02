@@ -143,11 +143,22 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
   };
 
-  const handleDelete = async (id) => { await cpsApi.deleteMetric(id); message.success('已删除'); fetchData(); };
+  // 删除必须自己接住：403/409/500 时不接，用户点了没反应，还会留一条未处理 rejection
+  const handleDelete = async (id) => {
+    try {
+      await cpsApi.deleteMetric(id);
+      message.success('已删除');
+      fetchData();
+    } catch (e) {
+      notifyFetchError(e, '删除失败');
+    }
+  };
 
   const viewSnapshots = async (id) => {
+    // catch 必须带绑定变量：写成 `catch { notifyFetchError(e, …) }` 时 e 未定义，
+    // ReferenceError 从 catch 里再抛出去，提示一次都弹不出来（r7 审计 M-21）
     try { const res = await cpsApi.getSnapshots(id); if (res.code === 0) setSnapshots(res.data || []); setSnapshotVisible(true); }
-    catch { notifyFetchError(e, '获取快照失败'); }
+    catch (e) { notifyFetchError(e, '获取快照失败'); }
   };
 
   const [importChannelId, setImportChannelId] = useState(null);
@@ -224,14 +235,14 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         } else {
           fetchData();
         }
-      } catch { notifyFetchError(e, '导入失败'); }
+      } catch (e) { notifyFetchError(e, '导入失败'); }   // 同上：catch 必须带 (e)
     };
     input.click();
   };
 
   const handleExport = async () => {
     try { const res = await cpsApi.exportMetrics(filters); const url = window.URL.createObjectURL(new Blob([res])); const a = document.createElement('a'); a.href = url; a.download = `cps_metrics_${dayjs().format('YYYYMMDD')}.xlsx`; a.click(); }
-    catch { notifyFetchError(e, '导出失败'); }
+    catch (e) { notifyFetchError(e, '导出失败'); }   // 同上：catch 必须带 (e)
   };
 
   return (

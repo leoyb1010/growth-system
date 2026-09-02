@@ -3,6 +3,7 @@ import { Table, Button, Modal, Form, Input, InputNumber, Select, message, Tag, R
 import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';
+import { canUser } from '../permissions/ability';
 import DepartmentSelect from '../components/DepartmentSelect';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
@@ -16,7 +17,15 @@ function PerformancePage() {
   const [modalVisible, setModalVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [form] = Form.useForm();
-  const { isDeptManager } = useAuth();
+  // 权限点判定（2026-09-02 第七轮审计 M-23）：
+  // isDeptManager 判的是 roleLevel，而后端 cps_admin 的 roleLevel 恰好也是 1 却没有
+  // 任何 performance 写权限 —— 于是这几个按钮对它渲染出来、点了必 403；
+  // 反向上，后端给了写权限的角色也可能因为 roleLevel 不够被这里藏掉。
+  // 与其他页面一致，改为直接判后端那份权限点。
+  const { user } = useAuth();
+  const canCreatePerf = canUser(user, 'performance.create');
+  const canUpdatePerf = canUser(user, 'performance.update');
+  const canDeletePerf = canUser(user, 'performance.delete');
 
   useEffect(() => {
     fetchData();
@@ -110,15 +119,18 @@ function PerformancePage() {
       width: 100,
       render: (status) => <Tag color={getWarningColor(status)}>{status}</Tag>
     },
-    ...(isDeptManager ? [{
+    // 编辑与删除是两个权限点，不能一个条件管两个（部门负责人有 update 无 delete 的情形存在）
+    ...((canUpdatePerf || canDeletePerf) ? [{
       title: '操作',
       key: 'action',
       width: 150,
       fixed: 'right',
       render: (_, record) => (
         <span>
-          <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>
-          <Popconfirm title="确定删除该业绩记录？" onConfirm={() => handleDelete(record.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>
+          {canUpdatePerf && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>}
+          {canDeletePerf && (
+            <Popconfirm title="确定删除该业绩记录？" onConfirm={() => handleDelete(record.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>
+          )}
         </span>
       )
     }] : [])
@@ -128,7 +140,7 @@ function PerformancePage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
         <h2>业务线业绩追踪</h2>
-        {isDeptManager && (
+        {canCreatePerf && (
           <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
             新增业绩
           </Button>

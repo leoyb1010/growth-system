@@ -240,40 +240,25 @@ function AppLayout() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // ========== 主导航菜单（业务主线）==========
-  const businessMenuItems = [
-    { key: '/', icon: <LedgerIcon name="dashboard" />, label: '总览' },
-    { key: '/week', icon: <LedgerIcon name="week" />, label: '周｜月｜季度' },
-    { key: '/kpis', icon: <LedgerIcon name="dashboard" />, label: '指标与目标' },
-    { key: '/projects', icon: <LedgerIcon name="project" />, label: '项目推进' },
-    { key: '/weekly-reports', icon: <LedgerIcon name="report" />, label: '周报与复盘' },
-    { key: '/cps', icon: <LedgerIcon name="money" />, label: '连包投流' },
-    { key: '/aso', icon: <LedgerIcon name="apple" />, label: 'ASO优化' },
-    { key: '/agent-admin', icon: <LedgerIcon name="api" />, label: 'Agent输入' },
-  ].filter(item => canSeeMenu(role, item.key, cpsRole, asoRole));
+  // ========== 主导航 / 系统管理菜单（已删除）==========
+  // 2026-09-02 r7 S-5：这里原本算出 businessMenuItems / systemMenuItems / menuItems 三个变量，
+  // 全文没有任何地方渲染它们——真正的侧栏与 ⌘K 面板走的都是下面的 navGroups（NAV_GROUPS
+  // 经 canSeeMenu 过滤）。那段死代码里写着「系统管理组只对 admin 显示」，于是复查时以为
+  // 已经收好了，实际督导侧栏照样列着部门/用户/审计/归档四页。删掉，别再留一份骗人的注释；
+  // 系统管理组的真实门槛现在写在 permissions/ability.js 的 MENU_PERMISSIONS + ADMIN_ONLY_MENUS。
 
-  // ========== 系统管理菜单 ==========
-  // 只对 admin 显示（2026-08-29 产品决策）：supervisor 虽有 user.read 等只读权限点，
-  // 但页面里的全部写按钮点了都是 403——「全副武装但全按不动」比看不见更糟，整组藏掉。
-  const systemMenuItems = (can(role, 'user.read') && ['admin', 'super_admin'].includes(role)) ? [
-    { type: 'divider' },
-    { key: 'system-group', label: '系统管理', type: 'group', children: [
-      { key: '/departments', icon: <LedgerIcon name="bank" />, label: '部门管理' },
-      { key: '/users', icon: <LedgerIcon name="team" />, label: '用户管理' },
-      { key: '/audit-logs', icon: <LedgerIcon name="history" />, label: '审计日志' },
-      { key: '/archives', icon: <LedgerIcon name="inbox" />, label: '归档管理' },
-    ]}
-  ] : [];
-
-  const menuItems = [...businessMenuItems, ...systemMenuItems];
-
-  // 数据录入快捷下拉项 — department_manager 及以上可见
+  // 数据录入快捷下拉项：逐项按各自的创建权限过滤。
+  // 此前整块只由外面的 can(role,'project.create') 一个条件控制，于是
+  // 部门成员（有 monthly_task.create / achievement.create、没有 project.create）
+  // 连「录入」按钮都看不到；而看得到的人里又混着点了必 403 的条目。
   const dataEntryItems = [
-    { key: '/projects?entry=new', label: '录入项目', icon: <LedgerIcon name="project" /> },
-    { key: '/kpis?entry=new', label: '录入指标', icon: <LedgerIcon name="dashboard" /> },
-    { key: '/monthly-tasks?entry=new', label: '录入月度重点', icon: <LedgerIcon name="form" /> },
-    { key: '/achievements?entry=new', label: '录入季度成果', icon: <LedgerIcon name="star" /> },
-  ];
+    { key: '/projects?entry=new', label: '录入项目', icon: <LedgerIcon name="project" />, perm: 'project.create' },
+    { key: '/kpis?entry=new', label: '录入指标', icon: <LedgerIcon name="dashboard" />, perm: 'kpi.create' },
+    { key: '/monthly-tasks?entry=new', label: '录入月度重点', icon: <LedgerIcon name="form" />, perm: 'monthly_task.create' },
+    { key: '/achievements?entry=new', label: '录入季度成果', icon: <LedgerIcon name="star" />, perm: 'achievement.create' },
+  ].filter((item) => can(role, item.perm, cpsRole, asoRole))
+    .map(({ perm, ...item }) => item);   // perm 只用于过滤，不能透给 antd Dropdown
+  const canEnterData = dataEntryItems.length > 0;
 
   // 修改密码弹窗
   const [changePwdVisible, setChangePwdVisible] = useState(false);
@@ -323,8 +308,10 @@ function AppLayout() {
   const userMenuItems = [
     { key: 'profile', label: user?.name || '用户', icon: <LedgerIcon name="user" />, disabled: true },
     { type: 'divider' },
-    // 手机顶栏放不下「录入」与主题切换，收进这里；桌面它们在顶栏，这里就不重复
-    ...(isMobile && can(role, 'project.create')
+    // 手机顶栏放不下「录入」与主题切换，收进这里；桌面它们在顶栏，这里就不重复。
+    // 准入必须与桌面顶栏同一个条件（canEnterData），两边分叉就会出现
+    // 「手机能录、桌面看不到」这类只在某一端复现的怪 bug。
+    ...(isMobile && canEnterData
       ? [{ key: 'entry-mobile', label: '数据录入', icon: <LedgerIcon name="form" /> }] : []),
     ...(isMobile ? [{ key: 'toggle-theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, icon: <LedgerIcon name="settings" /> }] : []),
     { key: 'change-password', label: '修改密码', icon: <LedgerIcon name="settings" /> },
@@ -387,7 +374,14 @@ function AppLayout() {
     } else if (key === 'toggle-theme') {
       cycle();
     } else if (key === 'entry-mobile') {
-      navigate('/data-entry');
+      // 录入总台自身的门槛是 project.create。部门成员只有月度/成果的创建权，
+      // 直接丢到总台会看到一页点不动的卡片——把他送到第一个真正能用的录入入口。
+      if (canSeeMenu(role, '/data-entry', cpsRole, asoRole)) {
+        navigate('/data-entry');
+      } else if (dataEntryItems[0]) {
+        const [path, search] = dataEntryItems[0].key.split('?');
+        navigate(path + (search ? `?${search}` : ''));
+      }
     } else if (key === 'change-password') {
       changePwdForm.resetFields();
       setChangePwdVisible(true);
@@ -445,7 +439,8 @@ function AppLayout() {
               </button>
             </Tooltip>
           )}
-          {can(role, 'project.create') && !isMobile && (
+          {/* 一条也录不了才隐藏整个入口；能录哪几样由 dataEntryItems 自己过滤 */}
+          {canEnterData && !isMobile && (
             <Dropdown menu={{ items: dataEntryItems, onClick: handleMenuClick }} placement="bottomRight">
               <button type="button" className="topbar-cta">录入</button>
             </Dropdown>

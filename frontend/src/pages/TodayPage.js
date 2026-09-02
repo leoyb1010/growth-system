@@ -12,9 +12,14 @@ import { getStatusStyle, getProgressColor, projectBarTone } from '../utils/const
 import { STATUS_COLORS } from '../utils/constants';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { notifyFetchError } from '../utils/constants';
+import { canUser } from '../permissions/ability';
 
 function TodayPage() {
-  const { isAdmin, user } = useAuth();
+  const { user } = useAuth();
+  // 快速更新走 /projects/:id/quick-update，门槛是 project.quick_update（r7 M-23）。
+  // 此前这里写的是 isAdmin —— 部门负责人、部门成员后端都有这个权限，却在本页看不到
+  // 「更新」按钮；而同一个动作在 WeekPage 用的是 isDeptManager，两页口径还不一样。
+  const canQuickUpdate = canUser(user, 'project.quick_update');
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [todayChanges, setTodayChanges] = useState([]);
@@ -59,6 +64,18 @@ function TodayPage() {
       setQuickProgress('');
       fetchAllData();
     } catch (err) {
+      // 409 = 别人先改了这条。弹窗保持打开、quickEditItem.updated_at 却停在旧值的话，
+      // 用户在弹窗里按几次「保存」就 409 几次，只能关掉重打、已经敲好的进展全丢（r7 M-22）。
+      // 取回最新版本号，输入内容保留，用户核对后可直接重存。
+      if (err?.__status === 409) {
+        try {
+          const res = await api.get('/projects', { params: { sort: 'priority' } });
+          const fresh = (res?.data || []).find((r) => r.id === quickEditItem.id);
+          if (fresh) setQuickEditItem((prev) => ({ ...prev, updated_at: fresh.updated_at, weekly_progress: fresh.weekly_progress }));
+        } catch (_) { /* 取不到就让用户手动刷新 */ }
+        message.error('这个项目已被他人更新，已取回最新版本——请核对后重新保存');
+        return;
+      }
       message.error(err?.message || '更新失败');
     }
   });
@@ -164,7 +181,7 @@ function TodayPage() {
               </span>
               <span className="dl-act">
                 {/* 打开时只留空输入不预填：后端是追加语义，预填整段历史会让 [MM/DD] 标记嵌套翻倍（审计 S-1） */}
-                {isAdmin && (
+                {canQuickUpdate && (
                   <button type="button" onClick={() => { setQuickEditItem(p); setQuickProgress(''); setQuickEditVisible(true); }}>
                     {updatedToday ? '再更新' : '更新'}
                   </button>

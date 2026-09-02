@@ -2,7 +2,8 @@ const { sequelize, Kpi, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
-const { checkArchived } = require('../services/archiveCheckService');
+// isArchived 是不带响应副作用的版本，事务里要先 rollback 再回错，不能用 checkArchived 直接写响应
+const { checkArchived, isArchived } = require('../services/archiveCheckService');
 const { getQuarterTimeProgress, getYearTimeProgress, getProgressLabel, getProgressColorKey } = require('../utils/timeProgress');
 const { effectiveRate } = require('../utils/indicatorDirection');
 const { recomputeDeptGmvRollup, isDerivedGmvRow, summarizeQuarterGmvRows } = require('../utils/gmvComposition');
@@ -140,6 +141,13 @@ async function createKpi(req, res) {
 
     // year 默认用「当前年」，不能硬编码 2026（否则 2027 起漏传 year 的创建会静默落入 2026）
     const effectiveYear = year || new Date().getFullYear();
+
+    // 归档锁（2026-09-02 审计 M-8）：此前只有 update/delete 查归档，create 完全不查。
+    // 归档的语义是「这个季度封账了」，能往里新增一行就等于没封——季度总计照样会变，
+    // 而复盘/周报/预测都以为这季不会再动了。
+    const createBlocked = await checkArchived('kpis', quarter, effectiveYear, error, res);
+    if (createBlocked) return;
+
     // 去重：同 部门+季度+年+指标 已存在则禁止重复创建（防止重复录入导致目标总计虚高、完成度错乱）
     const dup = await Kpi.findOne({ where: { dept_id, quarter, year: effectiveYear, indicator_name } });
     if (dup) {
@@ -212,6 +220,17 @@ async function createAnnualKpis(req, res) {
 
     const effectiveYear = Number(year || new Date().getFullYear());
     const quarters = rows.map((row) => row.quarter);
+
+    // 归档锁（审计 M-8）：年度批量同样要逐季度查，只要有一个季度封了账就整批拒绝
+    // （四季全有或全无是这个接口的既定语义，不能只写没归档的那几季）。
+    for (const q of quarters) {
+      const archived = await isArchived('kpis', q, effectiveYear);
+      if (archived) {
+        await t.rollback();
+        return error(res, `${effectiveYear} ${q} 数据已归档，不可新增指标`, 400, 400);
+      }
+    }
+
     const duplicate = await Kpi.findOne({
       where: { dept_id, year: effectiveYear, indicator_name, quarter: { [Op.in]: quarters } },
       transaction: t,
