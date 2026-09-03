@@ -622,6 +622,9 @@ function CpsForecastTab({ channelId }) {
                 {cohortOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
                 <LedgerIcon name="monthly" style={{ color: COLORS.primary }} />
                 <span>月度队列</span>
+                <Tooltip title="正式口径是上面的分周期预测（日流速模型），经营预测页的 CPS 行也取它。月度队列按签约月推演生命周期价值，是另一只眼，用来交叉看新签断档对后续月份的拖累；两边数字不必相等。">
+                  <Tag style={{ margin: 0 }} onClick={(e) => e.stopPropagation()}>参考视角</Tag>
+                </Tooltip>
                 <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>按签约月推演：这个月签的人，往后每个月还会付多少</span>
                 {cohort?.cohort_gap && (
                   <Tag style={{ margin: 0, color: 'var(--downSoftText)', background: 'var(--downWash)', borderColor: 'transparent' }}>
