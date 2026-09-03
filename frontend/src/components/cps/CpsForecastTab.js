@@ -316,6 +316,7 @@ function CpsForecastTab({ channelId }) {
   const [targetProducts, setTargetProducts] = useState([]); // 情景作用的产品线(空=全部)
 
   const [breakdownOpen, setBreakdownOpen] = useState(false);   // 产品线拆分默认折叠
+  const [cohortOpen, setCohortOpen] = useState(false);         // 月度队列默认折叠：分周期预测才是这页的主体
   const [showAllProducts, setShowAllProducts] = useState(false); // 展开后是否显示全部产品线
 
   const [data, setData] = useState(null);
@@ -600,19 +601,6 @@ function CpsForecastTab({ channelId }) {
             </Card>
           )}
 
-          <SectionHeader
-            title="月度队列"
-            subtitle="按签约月推演：这个月签的人，往后每个月还会付多少"
-            icon={<LedgerIcon name="monthly" style={{ color: COLORS.primary }} />}
-          />
-          <div style={{ marginBottom: 18 }}>
-            <CohortSection
-              data={cohort} loading={cohortLoading} error={cohortError}
-              onRetry={fetchCohort} overrides={overrides}
-              onOverride={handleOverride} onResetOverrides={resetOverrides}
-            />
-          </div>
-
           <SectionHeader title="分周期预测" subtitle="悬停主数字看预测区间；情景开启后显示对比与缺口" icon={<LedgerIcon name="target" style={{ color: COLORS.primary }} />} />
           <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
             {(data?.horizons || []).map(h => (
@@ -621,10 +609,38 @@ function CpsForecastTab({ channelId }) {
           </Row>
 
           {chartOption && (
-            <Card size="small" title="周实收：历史实际 → 预测分叉" style={{ marginBottom: 8 }}>
+            <Card size="small" title="周实收：历史实际 → 预测分叉" style={{ marginBottom: 12 }}>
               <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 300 }} notMerge />
             </Card>
           )}
+
+          {/* 月度队列（默认折叠，点标题展开）：这页的主体是分周期预测与周实收，队列推演是补充视角。
+              折叠时标题上仍带断档结论，重要信息不因折叠而看不见。 */}
+          <Card size="small" style={{ marginBottom: 12 }} styles={{ body: cohortOpen ? undefined : { padding: 0 } }}
+            title={(
+              <div onClick={() => setCohortOpen((o) => !o)} style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {cohortOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
+                <LedgerIcon name="monthly" style={{ color: COLORS.primary }} />
+                <span>月度队列</span>
+                <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>按签约月推演：这个月签的人，往后每个月还会付多少</span>
+                {cohort?.cohort_gap && (
+                  <Tag style={{ margin: 0, color: 'var(--downSoftText)', background: 'var(--downWash)', borderColor: 'transparent' }}>
+                    断档 {cohort.cohort_gap.anchor_month} · 新签 −{cohort.cohort_gap.drop_pct}%
+                  </Tag>
+                )}
+                {cohort?.params && !cohortOpen && (
+                  <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>月留存 {cohort.params.retention} · 生命周期 {cohort.params.lifetime_months ?? '—'} 月</span>
+                )}
+              </div>
+            )}>
+            {cohortOpen && (
+              <CohortSection
+                data={cohort} loading={cohortLoading} error={cohortError}
+                onRetry={fetchCohort} overrides={overrides}
+                onOverride={handleOverride} onResetOverrides={resetOverrides}
+              />
+            )}
+          </Card>
           <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
             * 预测为统计模型(续费地板+新签弹性+阻尼趋势)推演，越长周期不确定性越大；本年度等长周期请按"情景参考"看待。
           </div>
