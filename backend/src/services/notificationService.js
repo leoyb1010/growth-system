@@ -62,7 +62,7 @@ async function loadRecipients(userIds) {
     const p = prefMap.get(u.id) || {};
     return {
       user_id: u.id,
-      email: (p.email || u.email || '').trim(),
+      email: String(p.email || '').trim() || String(u.email || '').trim(),
       email_enabled: p.email_enabled !== false && p.email_enabled !== 0,
       popo_enabled: p.popo_enabled !== false && p.popo_enabled !== 0,
       push_enabled: p.push_enabled !== false && p.push_enabled !== 0,
@@ -85,6 +85,10 @@ async function notify(userIds, event) {
     // 用于把「实时事件」限制在站内，外发(邮件/POPO/推送)统一交给每日摘要一次性送达，
     // 避免同一个人一早收到十几条零碎推送。
     const allow = (ch) => !Array.isArray(event.channels) || event.channels.includes(ch);
+    // 隔离验收兜底（2026-09-03 复审 M5）：AUDIT_MODE 下站内照落（隔离库里无害），
+    // 外发三通道一律不走——不再指望每个新增的调用点都记得自己判一次。
+    const audit = process.env.AUDIT_MODE === '1';
+    const allowOut = (ch) => !audit && allow(ch);
 
     const recipients = await loadRecipients(userIds);
     if (!recipients.length) return result;
@@ -110,7 +114,7 @@ async function notify(userIds, event) {
     result.inapp = created.length;
 
     // 2) APNs（best-effort）
-    const pushIds = allow('push') ? targets.filter((r) => r.push_enabled).map((r) => r.user_id) : [];
+    const pushIds = allowOut('push') ? targets.filter((r) => r.push_enabled).map((r) => r.user_id) : [];
     if (pushIds.length) {
       const pr = await pushService.sendToUsers(pushIds, {
         title: event.title,
@@ -123,7 +127,7 @@ async function notify(userIds, event) {
 
     // 3) POPO 机器人私聊（best-effort；receiver=生效邮箱=POPO 账号，同邮箱去重）。
     // 对方未添加机器人时 65611 → popoService 内部按预期失败跳过，不影响其他通道。
-    const popoReceivers = allow('popo') ? [...new Set(targets.filter((r) => r.popo_enabled && r.email).map((r) => r.email))] : [];
+    const popoReceivers = allowOut('popo') ? [...new Set(targets.filter((r) => r.popo_enabled && r.email).map((r) => r.email))] : [];
     if (popoReceivers.length && popoService.isConfigured()) {
       const popoText = event.popo?.content || `【${event.title}】${event.body ? `\n${event.body}` : ''}`;
       for (const to of popoReceivers) {
@@ -134,7 +138,7 @@ async function notify(userIds, event) {
     }
 
     // 4) 邮件（best-effort；同一邮箱去重，避免共享邮箱重复收）
-    const emails = allow('email') ? [...new Set(targets.filter((r) => r.email_enabled && r.email).map((r) => r.email))] : [];
+    const emails = allowOut('email') ? [...new Set(targets.filter((r) => r.email_enabled && r.email).map((r) => r.email))] : [];
     if (emails.length) {
       const subject = event.email?.subject || `【增长系统】${event.title}`;
       const html = event.email?.html || emailService.renderBasicEmail({

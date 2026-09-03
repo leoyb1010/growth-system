@@ -179,6 +179,8 @@ async function getKpiActualAsOfMap(kpiRows = []) {
       raw: true,
     });
     const settled = new Set();
+    const seenParsed = new Set();     // 窗口内至少有一条可解析的日志
+    const seenUnparsed = new Set();   // 窗口内有解析不了的日志（结论不可靠，保留 updated_at 兜底）
     for (const log of logs) {
       const id = Number(log.record_id);
       if (!out.has(id) || settled.has(id)) continue;      // 只取每条 KPI 最近的一次
@@ -187,8 +189,17 @@ async function getKpiActualAsOfMap(kpiRows = []) {
       if (log.action === 'create') { settled.add(id); out.set(id, day); continue; }
       const oldV = parseValues(log.old_values);
       const newV = parseValues(log.new_values);
-      if (!oldV || !newV) continue;                        // 日志不全 → 跳过，继续往前找
+      if (!oldV || !newV) { seenUnparsed.add(id); continue; }   // 日志不全 → 跳过，继续往前找
+      seenParsed.add(id);
       if (num(oldV.actual) !== num(newV.actual)) { settled.add(id); out.set(id, day); }
+    }
+    // 窗口内有完整日志、却没有一条改过 actual → 实际值至少 LOOKBACK_DAYS 没动过。
+    // 这时不能用 updated_at（只改目标也会刷新它）把观测点推到今天：观测点取窗口起点与 updated_at 中更早的。
+    const windowStartDay = toBusinessDate(new Date(Date.now() - LOOKBACK_DAYS * 86400000));
+    for (const id of seenParsed) {
+      if (settled.has(id) || seenUnparsed.has(id) || !windowStartDay) continue;
+      const cur = out.get(id);
+      if (!cur || windowStartDay < cur) out.set(id, windowStartDay);
     }
   } catch (e) {
     // 审计日志不可用不能拖垮预测：保留 updated_at 兜底

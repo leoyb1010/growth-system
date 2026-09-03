@@ -56,6 +56,7 @@ const MAX_PERIODS = 24;          // 单个队列最多算 24 期
 const TAIL_CUTOFF = 0.005;       // 某期贡献低于队列规模的 0.5% 即截断
 const NEWSIGN_TAIL_DAYS = 14;    // 当月剩余天数按近 14 日均值补齐
 const MIN_POOL_RATIOS = 2;       // 池递推法估留存至少要 2 个可用环比
+const MIN_CALIB_DAYS = 20;       // 参数校准只用「按日上报」的月份：1–4 月是整月汇总行（day_count=1），口径与日报不同，混进来会把 keep/留存/区间一起带偏
 const RETENTION_MIN = 0.3;
 const RETENTION_MAX = 0.99;
 
@@ -170,7 +171,7 @@ function retentionFromPoolRecursion(months) {
     const denom = prev.renewal_count + prev.new_sign_count * keepPrev;
     if (!(denom > 0) || !(cur.renewal_count > 0)) continue;
     const r = cur.renewal_count / denom;
-    if (!Number.isFinite(r) || r <= 0 || r > 1.2) continue;   // >1.2 必是补录/口径变更
+    if (!Number.isFinite(r) || r <= 0 || r > 1) continue;     // >1 = 池子自己变大，只能是补录/口径变更，剔除而不是夹到 0.99
     samples.push(Number(r.toFixed(4)));
   }
   if (samples.length < MIN_POOL_RATIOS) return { value: null, samples, source: 'pool_recursion' };
@@ -190,7 +191,10 @@ function calibrateParams(months, opts = {}) {
   const overrides = opts.overrides || {};
 
   // 参数窗口只用**完整月**：锚点月是半个月，把它算进 keep/ARPU 会被月初结构带偏。
-  const complete = months.filter((m) => m.month !== anchor || opts.anchor_complete);
+  const complete = months
+    .filter((m) => m.month !== anchor || opts.anchor_complete)
+    // 汇总月（day_count 很小）只留在历史展示里，不进参数窗口（2026-09-03 复审 M5）
+    .filter((m) => m.day_count == null || m.day_count >= MIN_CALIB_DAYS);
   const tail = (n) => complete.slice(-Math.max(1, n));
 
   const sum = (rows, key) => rows.reduce((s, r) => s + num(r[key]), 0);
@@ -212,6 +216,8 @@ function calibrateParams(months, opts = {}) {
     arpu_new: aNs > 0 ? aNsa / aNs : null,
     arpu_ren: aRc > 0 ? aRa / aRc : null,
     after_sale_rate: asrBase > 0 ? clamp(asr / asrBase, 0, 1) : null,
+    // 续费退款率（金额口径）：净口径线要扣它，历史行就是这么扣的（actual − 新签退款 − 续费退款）
+    renewal_refund_rate: aRa > 0 ? clamp(sum(arpuRows, 'renewal_refund_amount') / aRa, 0, 1) : null,
   };
 
   const pool = retentionFromPoolRecursion(complete);
@@ -256,6 +262,7 @@ function calibrateParams(months, opts = {}) {
     .map((m) => clamp(1 - m.new_refund_count / m.new_sign_count, 0, 1));
 
   const overridden = [];
+  const defaulted = [];
   const pick = (key, value) => {
     const ov = overrides[key];
     if (ov !== undefined && ov !== null && ov !== '' && Number.isFinite(Number(ov))) {
@@ -263,7 +270,7 @@ function calibrateParams(months, opts = {}) {
       return Number(ov);
     }
     if (value != null) return value;
-    if (opts.allow_defaults && DEFAULTS[key] !== undefined) return DEFAULTS[key];
+    if (opts.allow_defaults && DEFAULTS[key] !== undefined) { defaulted.push(key); return DEFAULTS[key]; }
     return null;
   };
 
@@ -272,6 +279,7 @@ function calibrateParams(months, opts = {}) {
   const arpuRen = pick('arpu_ren', measured.arpu_ren);
   const r = pick('retention', retention);
   const afterSaleRate = pick('after_sale_rate', measured.after_sale_rate);
+  const renRefundRate = pick('renewal_refund_rate', measured.renewal_refund_rate);
 
   return {
     keep: keep == null ? null : round4(clamp(keep, 0, 1)),
@@ -279,12 +287,19 @@ function calibrateParams(months, opts = {}) {
     arpu_ren: arpuRen == null ? null : round2(Math.max(0, arpuRen)),
     retention: r == null ? null : round4(clamp(r, RETENTION_MIN, RETENTION_MAX)),
     after_sale_rate: afterSaleRate == null ? null : round4(clamp(afterSaleRate, 0, 1)),
+    renewal_refund_rate: renRefundRate == null ? null : round4(clamp(renRefundRate, 0, 1)),
     // 区间用的标准误（逐月离散度）
     se_keep: round4(standardError(monthlyKeep, 0.01, keep)),
-    se_retention: round4(standardError(pool.samples.slice(-4), 0.015, r)),
-    // 口径透明化
-    source: overridden.length ? 'override' : 'calibrated',
+    // 区间必须盖住两个留存候选的分歧：点估计取了保守一侧，但 pool 与 refund 之差
+    //（生命周期 5.3× vs 4.2×）才是当前最大的不确定源，只用 pool 样本离散度会把带画得比真实把握窄
+    se_retention: round4(Math.max(
+      standardError(pool.samples.slice(-4), 0.015, r),
+      (pool.value != null && refund != null) ? Math.abs(pool.value - refund) / 2 : 0,
+    )),
+    // 口径透明化：拍的经验值不能冒充实测（渠道/产品切片上数据薄，回落默认值是常态）
+    source: overridden.length ? 'override' : (defaulted.length ? 'calibrated_with_defaults' : 'calibrated'),
     overrides_applied: overridden,
+    defaults_applied: defaulted,
     retention_source: overridden.includes('retention') ? 'override' : (retentionSource || 'unknown'),
     retention_candidates: {
       // 业务先验：用户给的「生命周期 3.2 倍」按实测 ARPU 反解出的 r，
@@ -377,6 +392,7 @@ function projectMonthly(input) {
   const arpuNew = params.arpu_new;
   const arpuRen = params.arpu_ren;
   const asRate = params.after_sale_rate || 0;
+  const renRefundRate = params.renewal_refund_rate || 0;
 
   const byMonth = new Map(history.map((h) => [h.month, h]));
   const completeMonths = history.map((h) => h.month);
@@ -473,8 +489,15 @@ function projectMonthly(input) {
       ? (N * arpuNew + renewalUnits * arpuRen) / (N + renewalUnits) : arpuRen;
     const afterSale = (N + renewalUnits) * asRate * blendArpu;
 
-    let totalBoard = firstGmv + renewalGmv - afterSale;
-    let totalNet = firstGmv + renewalGmv;
+    // 看板口径 total_gmv 必须与历史行同式（2026-09-03 复审 M1）：actual_amount = 毛额 − 售后退款，
+    // **不扣**新签排退与续费退款（生产 8 月核对：毛额−实收 2,181,028 ≈ 售后 50,952 单×客单价；
+    // 新签退款 31,491、续费退款 261,970 都没扣）。所以看板线的首月用 N×ARPU（毛），
+    // 而不是用户口径的 C×ARPU（排退后）——否则预测段系统性比历史段低 5–7%，锚点处一个台阶。
+    // 净口径 total_gmv_net = 看板 − 新签退款 − 续费退款，与历史行同式；first_month_gmv 仍是用户口径（排退后）。
+    const firstGross = N * arpuNew;
+    const renewalRefund = renewalGmv * renRefundRate;
+    let totalBoard = firstGross + renewalGmv - afterSale;
+    let totalNet = totalBoard - (firstGross - firstGmv) - renewalRefund;
     let actualToDate = null;
 
     if (step.partial && anchorPartial) {
@@ -780,24 +803,26 @@ async function getCohortForecast(params = {}) {
     ? clamp(Math.round(Number(params.horizon_months)), 1, 24) : HORIZON_MONTHS;
 
   // 锚点日：显式传入必须是 YYYY-MM-DD（正则守卫，防 NaN/注入进 where）
-  let asOf = null;
+  let requestedAsOf = null;
   if (params.as_of !== undefined && params.as_of !== null && params.as_of !== '') {
     if (!isDateStr(String(params.as_of).slice(0, 10))) {
       const err = new Error('as_of 需为 YYYY-MM-DD');
       err.badRequest = true;
       throw err;
     }
-    asOf = String(params.as_of).slice(0, 10);
+    requestedAsOf = String(params.as_of).slice(0, 10);
   }
-  if (!asOf) {
-    const latest = await CpsDailyMetric.findOne({
-      where: buildWhere(filters, null, null),
-      attributes: [[fn('MAX', col('stat_date')), 'd']],
-      raw: true,
-    });
-    asOf = latest?.d ? String(monthOf(latest.d) === null ? latest.d : latest.d).slice(0, 10) : null;
-    if (latest?.d instanceof Date) asOf = latest.d.toISOString().slice(0, 10);
-  }
+  // 观测点 = 「数据到哪天」，不是「问的是哪天」（2026-09-03 复审 M2）：
+  // as_of=2026-09-30 而日报只到 9/2 时，原来把 9 月当成已完结整月——2 天的新签当一个月，
+  // legacy 池清零、10 月预测塌一半、断档 −97% critical。现在按 ≤as_of 的最新数据日锚定，并把裁剪留痕。
+  const latest = await CpsDailyMetric.findOne({
+    where: buildWhere(filters, null, requestedAsOf),
+    attributes: [[fn('MAX', col('stat_date')), 'd']],
+    raw: true,
+  });
+  let asOf = null;
+  if (latest?.d) asOf = latest.d instanceof Date ? latest.d.toISOString().slice(0, 10) : String(latest.d).slice(0, 10);
+  const asOfClamped = !!(requestedAsOf && asOf && asOf < requestedAsOf);
   if (!asOf) {
     return {
       as_of: null, insufficient_data: true, reason: '所选维度下没有任何日报数据',
@@ -928,7 +953,9 @@ async function getCohortForecast(params = {}) {
     insufficient_data: false,
     model_version: CPS_COHORT_MODEL_VERSION,
     interval_source: 'param_sensitivity',
-    gmv_basis: 'board_actual_amount',   // total_gmv 与看板 actual_amount 同口径；total_gmv_net 为用户排退净口径
+    requested_as_of: requestedAsOf,     // 调用方问的日期；as_of 是真正锚定的数据日
+    as_of_clamped: asOfClamped,
+    gmv_basis: 'board_actual_amount',   // total_gmv 与看板 actual_amount 同式（毛额−售后退款，预测段首月按 N×ARPU 毛额）；total_gmv_net = 看板 − 新签退款 − 续费退款
     monthly,
     scenario: scenario ? { ...scenario, monthly: scenarioMonthly } : null,
     quarters: rollupQuarters(monthly),
@@ -939,6 +966,8 @@ async function getCohortForecast(params = {}) {
       arpu_ren: calParams.arpu_ren,
       retention: calParams.retention,
       after_sale_rate: calParams.after_sale_rate,
+      renewal_refund_rate: calParams.renewal_refund_rate,
+      defaults_applied: calParams.defaults_applied || [],   // 哪些参数回落了经验值（source=calibrated_with_defaults 时非空）
       lifetime_months: calParams.lifetime_months,
       source: calParams.source,
       overrides_applied: calParams.overrides_applied.concat(planApplied.length ? ['new_sign_monthly'] : []),

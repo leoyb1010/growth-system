@@ -501,6 +501,8 @@ function detectPersistent(series, targetDate, scopeLabel = '整体') {
  * @param {Array<number>|null} channelIds 数据范围收窄（渠道账号只看自己的）
  */
 async function runSentinel(targetDate, channelIds = null) {
+  // 传错形状（对象/字符串）不能静默当成「全部渠道」——那是把收窄条件丢掉
+  if (channelIds != null && !Array.isArray(channelIds)) throw new TypeError('channelIds 需为数组或 null');
   const from = dateMinus(targetDate, BASELINE_DAYS);
   // 持续偏离要看更长的历史，单独取一份（同一张表，一次多读几十天，代价可忽略）。
   // 窗口必须取 REF_LOOKBACK_DAYS 而非 LONG_BASELINE_DAYS：detectPersistent 的

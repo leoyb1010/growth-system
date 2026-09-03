@@ -1,5 +1,6 @@
 import React from 'react';
 import { Tabs } from 'antd';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { useAuth } from '../hooks/useAuth';
 import { can, isCpsChannelUser, isCpsChannelViewer } from '../permissions/ability';
@@ -15,6 +16,12 @@ import CpsChannelEntryTab from '../components/cps/CpsChannelEntryTab';
 
 function CpsPage() {
   const { user } = useAuth();
+  // 页签跟着地址栏走：告警/周报里的深链接是 /cps?tab=forecast，此前 Tabs 只有 defaultActiveKey，
+  // 点进来永远落在看板（2026-09-03 复审）。只在地址栏确实是本页时才读 query——
+  // 切页那一帧旧页还在屏幕上、useSearchParams 却已读到新 URL（见 AchievementPage 的同款注释）。
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const urlTab = location.pathname === '/cps' ? searchParams.get('tab') : null;
   const role = user?.role || 'dept_staff';
   const cpsRole = user?.cps_role;
   const channelId = user?.cps_channel_id;
@@ -63,7 +70,13 @@ function CpsPage() {
   return (
     <div>
       <PageHeader help="cps" title="连包投流" subtitle="CPS 渠道签约数据看板、明细、预警与字典管理" />
-      <PanelCard><Tabs defaultActiveKey="dashboard" items={tabItems} /></PanelCard>
+      <PanelCard>
+        <Tabs
+          activeKey={tabItems.some((t) => t.key === urlTab) ? urlTab : 'dashboard'}
+          onChange={(k) => setSearchParams(k === 'dashboard' ? {} : { tab: k }, { replace: true })}
+          items={tabItems}
+        />
+      </PanelCard>
     </div>
   );
 }

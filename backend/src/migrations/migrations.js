@@ -375,7 +375,7 @@ module.exports = [
     id: '011_cps_renewal_cohorts_index',
     description: 'cps_renewal_cohorts 补唯一键与期数索引（队列预测的真实曲线来源）',
     async up(sequelize, h) {
-      if (!(await h.tableExists(sequelize, 'cps_renewal_cohorts'))) return;
+      if (!(await h.tableExists(sequelize, 'cps_renewal_cohorts'))) return false;   // 表还没建：不记 applied，下次再来
 
       const uniqName = 'cps_renewal_cohorts_uniq_key';
       if (!(await h.indexExists(sequelize, uniqName))) {

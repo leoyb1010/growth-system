@@ -99,9 +99,11 @@ async function buildDigest(date) {
     const revision = !versionMismatch && prev
       ? require('./forecastAlertService')._internal.detectDataRevision(s, prev)
       : null;
+    const insufficient = (() => { try { return !!JSON.parse(s.horizons_json || '{}').basis?.insufficient_data; } catch (e) { return false; } })();
     indicators.push({
       indicator: s.indicator,
       unit: s.unit || '',
+      insufficient_data: insufficient,   // 零实际：prob/gap 列存的是占位值，周报不能拿它下结论
       p50_year: p50,
       prob_year: num(s.prob_year),
       gap_year: num(s.gap_year),
@@ -132,7 +134,7 @@ async function buildDigest(date) {
 /** 单条指标的完整表述（用于主版面三条） */
 function coreLine(i) {
   const label = CORE_LABEL[i.indicator] || i.indicator;
-  const prob = i.prob_year == null ? '' : `，达成概率 ${Math.round(i.prob_year)}%`;
+  const prob = i.insufficient_data ? '，本季尚无实际录入' : (i.prob_year == null ? '' : `，达成概率 ${Math.round(i.prob_year)}%`);
   let gap = '';
   if (i.gap_year != null && !isRatio(i.unit)) {
     gap = i.gap_year > 0 ? `，预计缺口 ${fmtAmount(i.gap_year, i.unit)}` : `，预计超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
@@ -166,6 +168,7 @@ const REST_DROP_PCT = 10;        // 本周下修超过此幅度才点名
 function restSummary(rest) {
   if (!rest.length) return null;
   const notable = rest.filter((i) => {
+    if (i.insufficient_data) return false;   // 占位值不点名
     const lowProb = i.prob_year != null && i.prob_year < REST_PROB_FLOOR;
     const bigDrop = i.wow_pct != null && !isInverse(i.indicator) && i.wow_pct <= -REST_DROP_PCT;
     return lowProb || bigDrop;
@@ -297,7 +300,14 @@ async function sendWeeklyDigest(date) {
     // 于是自 2026-08-17 起周报邮件一封都没发出去，管理层两周没收到任何形式的预测周报。
     // 周报是「给管理层看的定期读物」，不是「只推我一人」的告警——收件人应当是
     // 全部有邮箱的管理员（digest_enabled 仍然按人生效，退订的人不会被强发）。
-    const res = await pushTargetService.notifyTarget({
+    // 收件人一次算清、只发一次（2026-09-03 复审 debug 抓到的重复）：
+    // 之前是 notifyTarget（它自己会在目标账号收不到时并入兜底管理员）之后再对管理员
+    // 补发一次 —— 兜底一旦触发，同一个人就落两条站内通知（隔离栈实测 Iris/yuanbo 各 2 条）。
+    // notify 内部不按 collapseId 去重（那只是 APNs 折叠键），所以去重必须在这里做。
+    const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
+    const adminIds = await pushTargetService.resolveFallbackUserIds();
+    const userIds = [...new Set([targetId, ...adminIds].filter((id) => Number.isInteger(id)))];
+    const res = await notificationService.notify(userIds, {
       type: 'digest',
       channels: ['inapp', 'email'],
       level: 'info',
@@ -309,28 +319,8 @@ async function sendWeeklyDigest(date) {
       email: { subject: `【增长系统】经营预测周报 ${d.date}`, html: renderEmailHtml(d) },
     });
 
-    // 目标账号之外，再补一份给有邮箱的管理员（notifyTarget 只在目标账号收不到外发时才兜底，
-    // 这里是周报的常规收件面，所以显式再发一次；notify 内部按 user_id 去重不会重复落站内）。
-    const adminIds = await pushTargetService.resolveFallbackUserIds();
-    const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
-    const extra = adminIds.filter((id) => id !== targetId);
-    let extraRes = { inapp: 0, emailed: 0 };
-    if (extra.length) {
-      extraRes = await notificationService.notify(extra, {
-        type: 'digest',
-        channels: ['inapp', 'email'],
-        level: 'info',
-        title: `经营预测周报 ${d.date}`,
-        body,
-        link: '/forecast',
-        data: { digest_date: d.date },
-        collapseId: `fc_digest_${d.date}`,
-        email: { subject: `【增长系统】经营预测周报 ${d.date}`, html: renderEmailHtml(d) },
-      });
-    }
-
-    console.log(`[预测周报] ${d.date} 已发送: 站内${res.inapp + extraRes.inapp} 邮件${res.emailed + extraRes.emailed} 推送${res.pushed}`);
-    return { ok: true, ...res, inapp: res.inapp + extraRes.inapp, emailed: res.emailed + extraRes.emailed };
+    console.log(`[预测周报] ${d.date} 已发送: 收件 ${userIds.length} 人 · 站内${res.inapp} 邮件${res.emailed} 推送${res.pushed}`);
+    return { ok: true, ...res };
   } catch (err) {
     console.error('[预测周报] 发送失败:', err.message);
     return { ok: false, error: err.message };

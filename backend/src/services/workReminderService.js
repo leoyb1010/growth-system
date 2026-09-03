@@ -551,7 +551,11 @@ function alertsBlock(u, ctx) {
 async function forecastAlertsBlock(u, ctx) {
   if (!pushTargetService.isTargetUser(u)) return null;
   const { ForecastAlertEvent } = require('../models');
-  const dayStart = moment().startOf('day').toDate();
+  // 窗口从「昨天 00:00」起（2026-09-03 复审 H1）：预测评估在每天 18:30 跑、只落站内，
+  // 日报是次日 09:40。按「今天 00:00」取，昨晚 18:30 建的事件永远进不了任何一份日报——
+  // 预测告警从此没有外发出口。改成昨天 00:00 起，每条事件恰好进一份日报（次日那份），
+  // 第三天的窗口已经越过它，不会重复。
+  const dayStart = moment().subtract(1, 'day').startOf('day').toDate();
   const where = { status: 'open', created_at: { [Op.gte]: dayStart } };
   if (!isAdminRole(u)) where[Op.or] = [{ scope_type: 'dept', scope_id: u.dept_id }];
   const rows = await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], raw: true });
@@ -569,7 +573,7 @@ async function forecastAlertsBlock(u, ctx) {
   crit.forEach((a) => lines.push(`🔴 ${a.indicator}：${String(a.message || a.title).replace(/^\[[^\]]+\]\s*/, '').slice(0, 60)}`));
   warn.forEach((a) => lines.push(`🟡 ${a.indicator}：${String(a.message || a.title).replace(/^\[[^\]]+\]\s*/, '').slice(0, 60)}`));
   const signals = crit.length ? [{ sev: 1, text: `${crit.length} 项预测告急` }] : (warn.length ? [{ sev: 2, text: `${warn.length} 项预测预警` }] : []);
-  return { icon: '📈', heading: `预测告警(今日 ${uniq.length} 项，原始 ${rows.length} 条已去重)`, lines, signals, focus: uniq.length };
+  return { icon: '📈', heading: `预测告警(近一日 ${uniq.length} 项，原始 ${rows.length} 条已去重)`, lines, signals, focus: uniq.length };
 }
 
 /**

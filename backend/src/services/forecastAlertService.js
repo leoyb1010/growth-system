@@ -111,8 +111,16 @@ function revisionFields(snap, prev) {
     .map(([label, old, cur]) => ({ label, old, cur }));
 }
 function detectDataRevision(snap, prev) {
+  if (!prev) return null;
+  // 跨季不判（2026-09-03 复审 H3）：季度一切换，「已完结季实际」必然多出上季、「本季目标」必然换成新季，
+  // 两个判据字段都会变——那是日历翻页，不是有人改了历史。不拦的话每个季初 7 天全量假「修订」，
+  // 周报与前端一起印「不可比」。
+  const prevQ = parseHorizons(prev).basis?.current_quarter;
+  const curQ = parseHorizons(snap).basis?.current_quarter;
+  if (prevQ && curQ && prevQ !== curQ) return null;
+  // 容差：0.05（万元/单/%）或 0.1% 取大——改 100 元也封 7 天趋势对比，等于把护栏变成噪声源
   const changed = revisionFields(snap, prev)
-    .filter((f) => Math.abs(f.cur - f.old) > Math.max(0.01, Math.abs(f.old) * 1e-6));
+    .filter((f) => Math.abs(f.cur - f.old) > Math.max(0.05, Math.abs(f.old) * 1e-3));
   return changed.length ? changed : null;
 }
 
@@ -125,7 +133,9 @@ function computeMetric(metric, snap, prev) {
   // 口径护栏：模型/口径版本变更后(如 GMV 目标公式调整)，跨版本的 7 日对比无意义，
   // 会把"口径切换"误报成"预测下修/缺口扩大"。版本不一致时对比类指标一律不适用。
   const prevMismatch = !!(prev && prev.model_version && snap.model_version && prev.model_version !== snap.model_version);
-  if (prevMismatch && TREND_COMPARE_METRICS.includes(metric)) {
+  // cps_renewal_drop_pct 比的是 renewal_daily——输入统计量，与模型版本无关；
+  // 跟着全局版本一起封 7 天，等于每次发版后 CPS 续费下滑告警失明一周（2026-09-03 复审 M6）。
+  if (prevMismatch && TREND_COMPARE_METRICS.includes(metric) && metric !== 'cps_renewal_drop_pct') {
     return null;
   }
   // 数据不足（零实际的指标，见 dashboardForecastService 的 insufficient_data）：
@@ -137,6 +147,14 @@ function computeMetric(metric, snap, prev) {
   const eitherInsufficient = !!parsed.basis?.insufficient_data || !!prevParsedBasis?.insufficient_data;
   if (parsed.basis?.insufficient_data && metric === 'prob_year') return null;
   if (eitherInsufficient && TREND_COMPARE_METRICS.includes(metric)) return null;
+  // 零实际那一端不看进度（2026-09-03 复审 M1）：insufficient_data 只在季度过了 25% 才标，
+  // 季初 25% 内 a=0 的 p50 同样是「剩余时间按目标节奏」的占位值，拿它做对比基准照样是假下修。
+  const zeroSide = num(parsed.basis?.current_actual) === 0 || num(prevParsedBasis?.current_actual) === 0;
+  if (zeroSide && (metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct')) return null;
+  // 停更门：两份快照的观测点（实际值最后变化日）相同 = 期间没有任何新录入，
+  // p50 若仍有差异只可能来自校准/季节因子/版本这类模型内部量，不是业务变化，不报。
+  const asOfSame = !!parsed.basis?.data_as_of && parsed.basis.data_as_of === prevParsedBasis?.data_as_of;
+  if (asOfSame && (metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct')) return null;
   // 数据修订：本期对比不可比 —— 只发 info 说明，不报 DROP/WIDEN
   const revision = detectDataRevision(snap, prev);
   if (revision && TREND_COMPARE_METRICS.includes(metric)) return null;
@@ -287,6 +305,8 @@ async function dispatchGroupedAlerts(events) {
     attributes: ['id'], raw: true,
   });
   const adminIds = admins.map((u) => u.id);
+  const { Department } = require('../models');
+  const deptNames = new Map((await Department.findAll({ attributes: ['id', 'name'], raw: true })).map((d) => [Number(d.id), d.name]));
 
   for (const [, list] of groups) {
     // 代表事件优先取 company：它的口径最全，正文里再列出涉及的部门
@@ -295,7 +315,8 @@ async function dispatchGroupedAlerts(events) {
     try {
       await notifyEvent(lead, {
         userIds: adminIds,
-        extraScopes: others.map((e) => e.title.split(' · ')[0].replace(/^\[[^\]]*\]\s*/, '')).filter(Boolean),
+        // 范围名直接按 scope_type/scope_id 取，不从标题反解（规则名可改、可含分隔符）
+        extraScopes: others.map((e) => (e.scope_type === 'dept' ? (deptNames.get(Number(e.scope_id)) || `部门${e.scope_id}`) : '公司')).filter(Boolean),
       });
       // 部门经理只收自己部门那条，内容不变
       for (const evt of list) {

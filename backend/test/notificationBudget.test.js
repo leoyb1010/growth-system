@@ -17,9 +17,11 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '../src/services', f), 
 test('notify() 具备通道白名单，且四条外发通道都受其约束', () => {
   const src = read('notificationService.js');
   assert.ok(/const allow = \(ch\) =>/.test(src), '应有 allow(ch) 白名单判定');
-  assert.ok(/allow\('push'\)/.test(src), 'push 通道应受白名单约束');
-  assert.ok(/allow\('popo'\)/.test(src), 'popo 通道应受白名单约束');
-  assert.ok(/allow\('email'\)/.test(src), 'email 通道应受白名单约束');
+  // 外发三通道走 allowOut = 白名单 ∧ 非 AUDIT_MODE（隔离验收兜底），比裸 allow 更严；站内不受 AUDIT_MODE 影响
+  assert.ok(/const allowOut = \(ch\) => !audit && allow\(ch\)/.test(src), '外发通道应叠加 AUDIT_MODE 兜底');
+  assert.ok(/allowOut\('push'\)/.test(src), 'push 通道应受白名单约束');
+  assert.ok(/allowOut\('popo'\)/.test(src), 'popo 通道应受白名单约束');
+  assert.ok(/allowOut\('email'\)/.test(src), 'email 通道应受白名单约束');
 });
 
 test('预测告警实时只落站内，不再逐条外发', () => {

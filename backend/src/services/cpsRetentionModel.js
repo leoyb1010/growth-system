@@ -73,7 +73,7 @@ function retentionFromRefunds(rows) {
   const value = 1 - monthlyChurn;
   // 落到合理区间之外 = 口径异常（负流失 / 流失 >50%），返回 null 交给上层标 unknown
   if (!(value > RETENTION_FLOOR) || value > RETENTION_CEIL) {
-    return value > RETENTION_CEIL ? RETENTION_CEIL : null;
+    return null;   // >1 = 负流失（退款为负数/口径错），和 <FLOOR 一样不可信，交给上层标 unknown
   }
   return value;
 }

@@ -245,8 +245,12 @@ async function getCalibration({ scope_type = 'company', scope_id = 0, indicator,
   if (hit && Date.now() - hit.at < CALIB_TTL_MS) return hit.value;
   try {
     const acc = await getAccuracy({ scope_type, scope_id, indicator, year });
-    const value = acc.overall_mape_pct != null && !acc.insufficient_samples
-      ? { mape_pct: acc.overall_mape_pct, samples: acc.samples, model_version: acc.model_version }
+    // 这份校准喂给的是**全年**带宽（dashboardForecastService.yearUnc），所以只认全年视界的 MAPE；
+    // 顶层 overall_mape_pct 是本季视界、三桶混算——正是文件头警告的「用季末的准去收窄季初的带」。
+    // 没有全年视界样本就返回 null（回落基础带宽），宁可不校准也不用错的尺子。
+    const fy = acc.by_horizon && acc.by_horizon.full_year;
+    const value = fy && fy.mape_pct != null && !acc.insufficient_samples && (fy.samples || 0) >= MIN_CALIB_SAMPLES
+      ? { mape_pct: fy.mape_pct, samples: fy.samples, model_version: acc.model_version, horizon: 'full_year' }
       : null;
     calibCache.set(key, { at: Date.now(), value });
     return value;

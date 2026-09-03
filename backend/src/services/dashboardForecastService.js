@@ -26,9 +26,9 @@ const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
 const PACE_PRIOR = 0.25;
 // MIN_OBS_PROGRESS：季度极早期地板。a/q 在头几天会把偶发值放大几十倍，进度不低于 5%。
 const MIN_OBS_PROGRESS = 0.05;
-// MAX_STALE_FREEZE_DAYS：观测点最多向前冻结多少天。KPI 是手工季度累计，两次录入之间
-//   actual 不动，那几天是「没录」不是「没发生」；但连续两周没有新数据就不该继续假装照旧在跑。
-const MAX_STALE_FREEZE_DAYS = 14;
+// 观测点不设「冻结上限」（2026-09-03 复审 H2）：曾有 14 天上限，之后观测点每天前推——
+// pace = a/qObs 逐日缩水，p50 掉得比旧式还陡（实跑 −40～−50/天），DROP/WIDEN 假告警整批回来。
+// 长期不录的风险改由 stale_days / confidence=low 明示，而不是让数字偷偷往下走。
 // ZERO_ACTUAL_PROGRESS：过了这个时间进度还是 0 实际 → 判「数据不足」，不给乐观 p50、不参与告警。
 const ZERO_ACTUAL_PROGRESS = 0.25;
 // NARROW_MIN_SAMPLES：回测校准允许**收窄**区间所需的最少样本（放宽不设门槛，宁可保守）。
@@ -200,15 +200,13 @@ function projectIndicator(name, unit, perQ, ctx) {
    *   qObs = 观测口径进度      数据只观测到 as_of（实际值最后一次变化）那天为止；
    *                            未录入的日子是「未知」不是「零」，故用 qObs 而不是今天的 q。
    *                            两次录入之间 qObs 冻结 → closeQ 恒定 → 锯齿消失。
-   *                            冻结上限 MAX_STALE_FREEZE_DAYS：长期不录不能一直假装照旧在跑。
+   *                            不设冻结上限：长期不录由 stale_days / 置信 low 明示，数字本身不动。
    *   λ    = qObs/(qObs+PACE_PRIOR)  信息权重：季初偏目标（信息少）、季末偏流速（信息足）；
    *                            叠加 MIN_OBS_PROGRESS 地板，保留季度极早期的防爆保护。
    * 极端核对：qObs→1 时 closeQ→a（季末等于实际）；a=0 见下方 insufficient 分支。
    * ------------------------------------------------------------------------ */
   const asOfDate = cqData.as_of || null;
   const qAsOf = quarterProgressAt(asOfDate, cq, year);
-  // 冻结上限：观测点最早只认「今天往前 MAX_STALE_FREEZE_DAYS 天」对应的进度
-  const freezeFloor = getQuarterTimeProgress(cq, year, new Date(now.getTime() - MAX_STALE_FREEZE_DAYS * 86400000)) / 100;
   // 观测进度的上界按「今天结束时」算，不按此刻：as_of 的粒度就是天，
   // 用此刻会让「今天刚录完」的那一份比明天多算半天分母，凭空造出一次日内跳变。
   const qToday = Math.max(
@@ -219,7 +217,7 @@ function projectIndicator(name, unit, perQ, ctx) {
   // closeQ 必须收敛回实际值本身，不能再按"剩余时间"补一段——那是把已经发生的事又预测一遍。
   const quarterOver = qProgress >= 1;
   const qObs = quarterOver ? 1
-    : clamp(qAsOf != null ? qAsOf : qProgress, Math.max(freezeFloor, MIN_OBS_PROGRESS), qToday);
+    : clamp(qAsOf != null ? qAsOf : qProgress, MIN_OBS_PROGRESS, qToday);
   const staleDays = (quarterOver || qAsOf == null) ? null
     : Math.max(0, Math.round((qProgress - qAsOf) * quarterDays(cq, year)));
 
@@ -229,7 +227,9 @@ function projectIndicator(name, unit, perQ, ctx) {
     // 零实际：旧式 runRate 兜底成 t，于是「一条没录」的指标被预测成刚好达标
     // （生产实测「其他新形态GMV」8/7–8/14：a=0 → p50 = 目标 257.1、全年概率 97.63%）。
     // 现在只按剩余时间给目标节奏，并标 insufficient_data：置信 low、不参与告警评估。
-    closeQ = Math.max(0, 1 - qObs) * t;
+    // 零实际没有「观测点」可言（行从建起就是 0，as_of 落在季初甚至季前）：剩余节奏按**今天**的进度给，
+    // 否则 qObs 被地板压到 5%，p50 ≈ 0.95×目标——又变回「一条没录预测成刚好达标」。
+    closeQ = Math.max(0, 1 - qProgress) * t;
     insufficient = qProgress >= ZERO_ACTUAL_PROGRESS;
   } else {
     pace = a / qObs;
@@ -536,7 +536,10 @@ function dominantUnitOf(rows) {
 function aggregateRows(rows, companyView, asOfMap = null) {
   const byIndicator = new Map();
   const byDeptInd = new Map();
-  const units = dominantUnitOf(rows);
+  // 主单位投票只数会进合计的行：白名单外的部门若是多数派，会把真正入账的那几行当「单位冲突」整体剔掉，
+  // 公司 GMV 直接消失而不是变小（2026-09-03 复审 M6）
+  const unitRows = companyView ? rows.filter((r) => !(r.indicator_name === 'GMV' && !isDeptInGmvTotal(r.dept_id))) : rows;
+  const units = dominantUnitOf(unitRows);
   const unitConflicts = new Map();
   // 该行实际值的观测日（as_of）：同一聚合格取参与行里**最新**的一个
   //（合计值最后一次变化就在那天；某个部门陈旧不代表合计没动）
@@ -714,6 +717,6 @@ module.exports = {
     normalizeFactors, historicalQoQ, currentQuarterOf, projectIndicator, normCdf, achieveProb,
     seasonalRatios, aggregateRows, applyCpsDailyOverride, enrichGmvPath,
     quarterProgressAt, quarterDays, capConf, dominantUnitOf,
-    PACE_PRIOR, MIN_OBS_PROGRESS, MAX_STALE_FREEZE_DAYS, ZERO_ACTUAL_PROGRESS, NARROW_MIN_SAMPLES,
+    PACE_PRIOR, MIN_OBS_PROGRESS, ZERO_ACTUAL_PROGRESS, NARROW_MIN_SAMPLES,
   },
 };

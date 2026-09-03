@@ -163,7 +163,14 @@ async function runMigrations(sequelize) {
     const txWrap = sequelize.getDialect() === 'sqlite';
     if (txWrap) await sequelize.query('BEGIN IMMEDIATE');
     try {
-      await m.up(sequelize, helpers);
+      const outcome = await m.up(sequelize, helpers);
+      if (outcome === false) {
+        // up() 明确返回 false = 前置表还不存在（全新库：迁移先于 sync 跑）。不记 applied，
+        // 下次启动 sync 建完表再来；否则模型里表达不了的索引（如 011 的 COALESCE 唯一键）永远建不上。
+        if (txWrap) await sequelize.query('COMMIT');
+        console.log(`[迁移] ⏭ 跳过 ${m.id}（前置表不存在，下次启动再试）`);
+        continue;
+      }
       await markApplied(sequelize, m.id);
       if (txWrap) await sequelize.query('COMMIT');
     } catch (e) {

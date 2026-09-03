@@ -260,8 +260,14 @@ async function getCohortForecast(req, res) {
     if (denyCountOnly(req, res)) return;   // 队列预测含收入口径，超出只读观察者授权范围
     // 参数校验放在数据范围收窄之前：脏参数应当稳定得到 400，而不是先撞上别的异常
     const rawQuery = req.query || {};
-    if (rawQuery.as_of && !/^\d{4}-\d{2}-\d{2}$/.test(String(rawQuery.as_of).slice(0, 10))) {
-      return error(res, 'as_of 需为 YYYY-MM-DD', 400, 400);
+    // 只查格式不够：2026-13-40 也能过正则，然后在 toISOString 处抛 RangeError，
+    // 被兜底成一句「获取失败」——参数错要在门口说清楚（复审 debug 抓到）。
+    if (rawQuery.as_of && (
+      !/^\d{4}-\d{2}-\d{2}$/.test(String(rawQuery.as_of).slice(0, 10))
+      || Number.isNaN(Date.parse(`${String(rawQuery.as_of).slice(0, 10)}T00:00:00Z`))
+      || new Date(`${String(rawQuery.as_of).slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) !== String(rawQuery.as_of).slice(0, 10)
+    )) {
+      return error(res, 'as_of 需为有效日期（YYYY-MM-DD）', 400, 400);
     }
     const { overrides, errors: ovErrors } = pickOverrides(rawQuery);
     if (ovErrors.length) return error(res, ovErrors[0], 400, 400);

@@ -14,6 +14,11 @@ const ALERT_RETRY_MS = 5 * 60 * 1000;     // 外发失败时的退避，远短�
 const lastSentAt = new Map();
 
 async function notifyAdmin(key, title, detail) {
+  // 隔离验收兜底：只记日志，不外发（cron 不注册 + mkenv 不带凭证是前两道，这是最后一道）
+  if (process.env.AUDIT_MODE === '1') {
+    console.log(`[隔离验收] 管理员告警仅记录不外发: ${key} · ${title}`);
+    return false;
+  }
   let now = 0;
   try {
     now = Date.now();

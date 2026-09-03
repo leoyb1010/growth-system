@@ -28,6 +28,7 @@ const { todayString } = require('../utils/businessDate');
 //               同时零实际不再兜底成目标（insufficient_data）。同一份数据的 p50/gap/prob 全部变化 → 必须 bump。
 // 【铁律】只要改动会让同一份数据算出不同的 p50/gap/prob，就必须在这里 bump 并补一行「什么时候因为什么」。
 // 守卫：test/forecastGolden.test.js 用固定输入算输出哈希，公式变了没 bump 会直接失败。
+// 2026-09-03 复审（v7 尚未发布，仍记 v7）：去掉观测点 14 天冻结上限（上限后逐日衰减比旧式更陡）；零实际按今日进度给剩余节奏。
 const MODEL_VERSION = 'v7';
 
 /**

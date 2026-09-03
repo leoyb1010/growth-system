@@ -37,6 +37,29 @@ async function runCohortGapAlert(date) {
       '要看的是「这个月还能签回多少」，不是「这个月收了多少」。',
     ];
     const text = lines.join('\n');
+    // 真去重（2026-09-03 复审 S1）：collapseId 只是 APNs 的折叠键，站内与 POPO 都不认它——
+    // 不查一下，同一个月的断档会从触发那天起每天一条 critical 直到月底，
+    // 正是这条告警自己要防的「狼来了」。规则：同一个月只发一次；等级升高再发一次。
+    const { Notification } = require('../models');
+    const { Op } = require('sequelize');
+    const already = await Notification.findOne({
+      where: {
+        type: 'cps_alert',
+        created_at: { [Op.gte]: new Date(Date.now() - 45 * 86400000) },
+        data_json: { [Op.like]: `%"cohort_gap_month":"${gap.anchor_month}"%` },
+      },
+      order: [['created_at', 'DESC']],
+      raw: true,
+    });
+    if (already) {
+      let prevLevel = null;
+      try { prevLevel = JSON.parse(already.data_json || '{}').cohort_gap_level || null; } catch (e) { prevLevel = null; }
+      const escalated = gap.level === 'critical' && prevLevel !== 'critical';
+      if (!escalated) {
+        console.log(`[CPS 队列] ${date} ${gap.anchor_month} 断档已通知过（${prevLevel || '?'}，${already.created_at}），本次不重发`);
+        return { ...gap, deduped: true };
+      }
+    }
     await pushTargetService.notifyTarget({
       type: 'cps_alert',
       channels: ['inapp', 'popo'],
@@ -45,7 +68,8 @@ async function runCohortGapAlert(date) {
       body: text,
       link: '/cps?tab=forecast',
       popo: { content: text },
-      // 按月折叠：同一个月的断档每天重发只会让人学会忽略它
+      // 去重键落在 data_json 里（上面的 findOne 就查它），collapseId 只服务 APNs 折叠
+      data: { cohort_gap_month: gap.anchor_month, cohort_gap_level: gap.level, drop_pct: gap.drop_pct },
       collapseId: `cps_cohort_gap_${gap.anchor_month}`,
     });
     console.log(`[CPS 队列] ${date} 断档告警已推送（${gap.level}，新签 −${gap.drop_pct}%）`);
@@ -89,7 +113,10 @@ async function runSentinelAndNotify(date) {
     // notifyAdmin 走的是 .env 里独立配置的 POPO_ADMIN_RECEIVER，与用户表无关，
     // 是当前唯一一条不依赖账号配置的外发路径。两路都发，重复一条远好过一条都没有。
     const failText = `哨兵未能产出当日报告：${err.message}\n今天没有「无异动」那行，不代表没有异动。`;
-    adminAlertService.notifyAdmin('cps_sentinel_failed', `CPS 异动哨兵执行失败 ${date}`, failText)
+    // 串联而不是并联（2026-09-03 复审 H2）：生产上 POPO_ADMIN_RECEIVER 与目标账号是同一个人，
+    // 两路同时发 = 同一个人每次收两条。先走目标路径；它没能送出 POPO（或抛错）时才走管理员通道，
+    // 「死人开关」的独立性不变，重复没了。
+    const adminFallback = () => adminAlertService.notifyAdmin('cps_sentinel_failed', `CPS 异动哨兵执行失败 ${date}`, failText)
       .catch((e) => console.error('[CPS 哨兵] 管理员告警未送达:', e.message));
     pushTargetService.notifyTarget({
       type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
@@ -97,7 +124,9 @@ async function runSentinelAndNotify(date) {
       body: failText,
       link: '/cps?tab=research',
       collapseId: 'cps_sentinel_failed',
-    }).catch((notifyError) => console.error('[CPS 哨兵] 失败通知未送达:', notifyError.message));
+    })
+      .then((r) => ((r && r.popo > 0) ? null : adminFallback()))
+      .catch((notifyError) => { console.error('[CPS 哨兵] 失败通知未送达:', notifyError.message); return adminFallback(); });
     return null;
   }
 }

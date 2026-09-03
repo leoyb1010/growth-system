@@ -18,13 +18,17 @@ function notifyForecastFailure(detail) {
   // 双路外发（2026-09-03 审计 S2）：notifyTarget 依赖目标账号有邮箱，而生产上没有，
   // 于是这条「死人开关」自己也是哑的。notifyAdmin 走 .env 的 POPO_ADMIN_RECEIVER，
   // 不依赖用户表配置，是唯一不会被账号问题连累的路径。
-  adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', detail)
+  // 串联（2026-09-03 复审 H2）：管理员 receiver 与目标账号在生产是同一个人，并联 = 每次两条。
+  // 目标路径送出了 POPO 就到此为止；没送出（或抛错）才走不依赖用户表的管理员通道。
+  const adminFallback = () => adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', detail)
     .catch((error) => console.error('[预测 Cron] 管理员告警未送达:', error.message));
   return pushTargetService.notifyTarget({
     type: 'forecast_alert', channels: ['inapp', 'popo'], level: 'critical',
     title: '预测定时任务失败', body: detail, link: '/forecast',
     collapseId: 'forecast_cron_failed',
-  }).catch((error) => console.error('[预测 Cron] 失败通知未送达:', error.message));
+  })
+    .then((r) => ((r && r.popo > 0) ? r : adminFallback()))
+    .catch((error) => { console.error('[预测 Cron] 失败通知未送达:', error.message); return adminFallback(); });
 }
 
 async function runDailyForecastJob() {
@@ -68,7 +72,9 @@ function initForecastCron() {
     console.log('[预测 Cron] 开始周一经营预测周报...');
     try {
       await takeDailySnapshots(todayString());
-      await sendWeeklyDigest(todayString());
+      const sent = await sendWeeklyDigest(todayString());
+      // sendWeeklyDigest 自己吞错返回 {ok:false}：不看返回值，「周报没发出去」和「发出去了」长得一样
+      if (!sent || sent.ok === false) throw new Error(`周报未发出：${(sent && sent.error) || '未知原因'}`);
     } catch (err) {
       console.error('[预测 Cron] 周报任务失败:', err.message);
       notifyForecastFailure(err.message);

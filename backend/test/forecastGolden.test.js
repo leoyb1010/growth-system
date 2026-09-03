@@ -24,7 +24,7 @@ const { MODEL_VERSION } = require('../src/services/forecastSnapshotService');
 
 const GOLDEN = {
   model_version: 'v7',
-  hash: '419087cf11f9fdd0ed2b501df6c8aa2191522cea543efc102919bf705dfa2a11',
+  hash: '354d0fc63b4cb16074cec96bca24201523f9744f9676b98a42ab84edc4aeaf10',
 };
 
 function ctxAt(iso, extra = {}) {

@@ -142,8 +142,11 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
     const actualTail = monthly.filter((m) => m.is_actual).slice(-6);
     const future = monthly.filter((m) => !m.is_actual);
     const rows = actualTail.concat(future);
-    const lastActual = actualTail.length ? actualTail[actualTail.length - 1].total_gmv : null;
-    // 语义色：实际=中性石墨；预测按方向着色（高于最近实际=达成红，低于=风险绿）
+    // 着色基准 = 近 3 个实际月均值，不是最近一个月：最近月若是塌方月（2026-08），
+    // 之后每个月只要比它高就全红，视觉上像「回升」，其实仍远低于常态
+    const baseRows = actualTail.slice(-3);
+    const lastActual = baseRows.length ? baseRows.reduce((s, m) => s + Number(m.total_gmv || 0), 0) / baseRows.length : null;
+    // 语义色：实际=中性石墨；预测按方向着色（高于近 3 月均值=达成红，低于=风险绿）
     const barColor = (r) => {
       if (r.is_actual) return 'var(--graphite)';
       if (lastActual == null) return 'var(--graphite)';
@@ -276,7 +279,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
           title="月 GMV：实际 → 队列推演"
           extra={(
             <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
-              石墨=实际 · <span style={{ color: 'var(--up)' }}>红=高于最近实际</span> · <span style={{ color: 'var(--down)' }}>绿=低于（下滑）</span>
+              石墨=实际 · <span style={{ color: 'var(--up)' }}>红=高于近 3 月均值</span> · <span style={{ color: 'var(--down)' }}>绿=低于（下滑）</span>
             </span>
           )}>
           <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 260 }} notMerge />

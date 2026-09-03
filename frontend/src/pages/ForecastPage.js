@@ -103,6 +103,20 @@ function AchievementHero({ ind, base }) {
   const yearH = ind.horizons?.[3] || {};
   const yearP50 = yearH.p50 || 0;
   if (!fy) return null;
+  if (ind.basis?.insufficient_data) {
+    // 零实际：后端的 prob/gap 是「剩余时间按目标节奏」的占位值，大数字一挂上去就是结论
+    return (
+      <div className="fc-hero">
+        <div className="fc-hero-h">
+          <span className="fc-hero-t">{ind.name} · 全年目标达成概率</span>
+          <span className="forecast-basis-tag">数据不足</span>
+        </div>
+        <div className="fc-hero-sub" style={{ marginTop: 6 }}>
+          本季尚无实际录入，达成概率与缺口暂不给出；录入后自动恢复。目标 <b>{fmt(fy.target, ind.unit)}</b>
+        </div>
+      </div>
+    );
+  }
   const color = probColor(prob);
   const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计超目标 ${fmt(-fy.gap, ind.unit)}`;
 
@@ -152,18 +166,33 @@ function AchievementHero({ ind, base }) {
  */
 function AccuracyCard({ indicators, isAdmin }) {
   const [rows, setRows] = useState(null);
-  const names = useMemo(() => (indicators || []).filter((i) => PRIMARY.includes(i.name)).map((i) => i.name), [indicators]);
+  const [failed, setFailed] = useState(false);
+  // 依赖用名字串而不是数组引用：indicators 每次拖因子滑杆都换新数组，回测与因子无关，不该跟着重拉
+  const namesKey = (indicators || []).filter((i) => PRIMARY.includes(i.name)).map((i) => i.name).join('|');
+  const names = useMemo(() => (namesKey ? namesKey.split('|') : []), [namesKey]);
   useEffect(() => {
-    if (!names.length) return;
+    if (!names.length) return undefined;
     let alive = true;
     Promise.all(names.map((n) => api
       .get('/forecast/accuracy', { params: { indicator: n, ...(isAdmin ? { scope_type: 'company', scope_id: 0 } : {}) } })
       .then((res) => (res.code === 0 ? { name: n, ...res.data } : null))
       .catch(() => null)))
-      .then((list) => { if (alive) setRows(list.filter(Boolean)); });
+      .then((list) => {
+        if (!alive) return;
+        const ok = list.filter(Boolean);
+        setRows(ok);
+        setFailed(ok.length === 0);   // 全部失败：给错误态，不能整张卡悄悄消失
+      });
     return () => { alive = false; };
   }, [names, isAdmin]);
 
+  if (failed) {
+    return (
+      <div className="fc-muted" style={{ fontSize: 11.5, color: 'var(--faint)', padding: '4px 0 8px' }}>
+        预测准确率暂时取不到（回测接口未响应），刷新后重试。
+      </div>
+    );
+  }
   if (!rows || !rows.length) return null;
   const anySample = rows.some((r) => r.samples > 0);
   return (
@@ -302,10 +331,16 @@ function IndicatorCard({ ind, index = 0, wow, base }) {
               <b>{fmt(fy.actual_ytd)}</b>
               {fy.target > 0 && fy.actual_ytd != null
                 ? `（${((fy.actual_ytd / fy.target) * 100).toFixed(1)}%）` : ''}
-              {' · '}预测年收官 <b>{fmt(yearP50)}</b>
-              {fy.gap > 0
-                ? <span className="short">（缺口 {fmt(fy.gap)}）</span>
-                : <span className="surplus">（超目标 {fmt(-fy.gap)}）</span>}
+              {ind.basis?.insufficient_data
+                ? <>{' · '}本季尚无实际录入，收官与缺口暂不给出</>
+                : (
+                  <>
+                    {' · '}预测年收官 <b>{fmt(yearP50)}</b>
+                    {fy.gap > 0
+                      ? <span className="short">（缺口 {fmt(fy.gap)}）</span>
+                      : <span className="surplus">（超目标 {fmt(-fy.gap)}）</span>}
+                  </>
+                )}
               {' · 单位：'}{ind.unit}
             </div>
           )}
@@ -360,7 +395,7 @@ function ForecastPage() {
         // 数据修订护栏：两份快照之间「已完结季度实际 / 本季目标」变了，差值里含的是录入修订，
         // 不是业务变化。字段随快照下发（后端 012 迁移新增列）；老快照没有这两列时按原样显示。
         const changed = (f) => prev[f] != null && latest[f] != null
-          && Math.abs(Number(latest[f]) - Number(prev[f])) > 0.01;
+          && Math.abs(Number(latest[f]) - Number(prev[f])) > Math.max(0.05, Math.abs(Number(prev[f])) * 1e-3);
         const revised = changed('actual_completed_sum') || changed('current_target');
         map[name] = {
           pct: ((Number(latest.p50_year) - Number(prev.p50_year)) / Number(prev.p50_year)) * 100,
@@ -468,7 +503,7 @@ function ForecastPage() {
     <div className="app-page">
       <PageHeader help="forecast" title="经营预测" subtitle="推算、非对账数字 · 本季度流速 + 历史环比 + 可调因素" />
 
-      {/* 主动预测告警横幅（每日 09:30 自动检测;admin 可管理规则/立即检测） */}
+      {/* 主动预测告警横幅（每日 18:30 自动检测;admin 可管理规则/立即检测） */}
       <ForecastAlertBanner isAdmin={isAdmin} />
 
       <Card size="small" style={{ marginBottom: 16 }}

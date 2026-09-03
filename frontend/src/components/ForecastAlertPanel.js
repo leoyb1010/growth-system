@@ -12,6 +12,7 @@ const METRIC_OPTIONS = [
   { value: 'gap_widen_pct', label: '缺口7日扩大(占全年目标%)' },
   { value: 'cps_renewal_drop_pct', label: 'CPS续费日均7日下滑(%)' },
   { value: 'data_stale_days', label: 'CPS数据断更天数' },
+  { value: 'data_revision', label: '历史数据被修订' },
 ];
 const SCOPE_OPTIONS = [
   { value: 'all', label: '全部' },

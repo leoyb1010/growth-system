@@ -82,7 +82,8 @@ test('CPS 新推送不得回退管理员广播或通用 receiver', () => {
   const research = read('backend/src/controllers/cpsResearchController.js');
   assert.match(cron, /pushTargetService\.notifyTarget/);
   assert.match(forecastCron, /pushTargetService\.notifyTarget/);
-  assert.match(digest, /pushTargetService\.notifyTarget/);
+  // 周报改成「收件人一次算清、只发一次」后不再经 notifyTarget，但目标/兜底名单仍必须来自 pushTargetService
+  assert.match(digest, /pushTargetService\.(resolveTargetUserId|resolveFallbackUserIds)/);
   assert.match(research, /pushTargetService\.notifyTarget/);
   for (const src of [cron, forecastCron, digest, research]) {
     // 判据是「有没有真的去读通用 receiver」，不是「注释里有没有提到它」。

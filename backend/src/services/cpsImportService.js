@@ -286,7 +286,13 @@ async function importFromExcel(filePath, opts = {}) {
           skip++; continue;
         }
         const pay = resolvePayChannel(raw);
-        if (pay.raw && !pay.id) payChannelUnknown.add(pay.raw);
+        if (pay.raw && !pay.id) {
+          // 通道写了但没建档：这行不能落成 pay_channel_id=NULL——建档后重导会以另一把键再落一行，
+          // 队列曲线直接翻倍且肉眼看不出（2026-09-03 复审 S2）。报错跳过，先去研究台建档再导。
+          payChannelUnknown.add(pay.raw);
+          errors.push(`行 ${raw.__rowNum__ || '?'}: 支付通道「${pay.raw}」未建档，队列行已跳过`);
+          skip++; continue;
+        }
         if (pay.id) payChannelMatched.add(pay.id);
         const key = {
           cohort_month: cohortMonth,
