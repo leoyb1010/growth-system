@@ -525,9 +525,14 @@ function alertsBlock(u, ctx) {
   if (isChannel(u) && u.cps_channel_id) alerts = ctx.openAlerts.filter((a) => a.channel_id === u.cps_channel_id);
   else if (isAdminRole(u) || hasCpsOps(u)) alerts = ctx.openAlerts;
   if (!alerts.length) return null;
+  // 阈值是内部报警口径，不能给渠道侧看（2026-09-03 审计 S3）。
+  // cpsAlertService 已在推送出口按内部组/渠道组分别脱敏，日报这条出口当时漏了：
+  // 渠道账号每天都能从日报里读到「实际 X%（阈值 Y%）」。
+  const showNumbers = !isChannel(u);
   const lines = alerts.slice(0, 4).map((c, i) => {
     const mv = Number(c.metric_value); const th = Number(c.threshold_value);
-    const nums = Number.isFinite(mv) && Number.isFinite(th) ? ` — ${(mv * 100).toFixed(1)}%(阈值 ${(th * 100).toFixed(0)}%)` : '';
+    const nums = showNumbers && Number.isFinite(mv) && Number.isFinite(th)
+      ? ` — ${(mv * 100).toFixed(1)}%(阈值 ${(th * 100).toFixed(0)}%)` : '';
     return `${i + 1}. ${String(c.title || '').replace('[售后退款率监控] ', '')}${nums}`;
   });
   if (alerts.length > 4) lines.push(`…等 ${alerts.length} 条`);
@@ -776,7 +781,14 @@ function initWorkReminderCron() {
   cron.schedule('40 9 * * 1-5', async () => {
     console.log('[工作日报] 开始每日推送...');
     try { await pushDailyWorkReminders(); }
-    catch (err) { console.error('[工作日报] 推送失败:', err.message); }
+    catch (err) {
+      // 日报是覆盖面最广的一条主动链路，它整条失败时必须有人知道（2026-09-03 审计 S2）。
+      // 原来只写 console.error —— 生产上没人盯 pm2 日志，等于静默。
+      console.error('[工作日报] 推送失败:', err.message);
+      require('./adminAlertService')
+        .notifyAdmin('work_reminder_failed', '每日工作日报推送失败', `今天的日报没有发出去：${err.message}`)
+        .catch((e) => console.error('[工作日报] 管理员告警未送达:', e.message));
+    }
   }, { timezone: 'Asia/Shanghai' });
 
   setTimeout(async () => {

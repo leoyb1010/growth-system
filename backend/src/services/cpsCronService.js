@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const cpsAlertService = require('./cpsAlertService');
 const cpsSentinelService = require('./cpsSentinelService');
 const pushTargetService = require('./pushTargetService');
+const adminAlertService = require('./adminAlertService');
 const { yesterdayString } = require('../utils/businessDate');
 
 /**
@@ -30,10 +31,17 @@ async function runSentinelAndNotify(date) {
     // 上面那句注释写着"无异动时也发一行，让没消息和系统挂了可区分"——
     // 而原来这个 catch 恰恰把"系统挂了"变回了"没消息"：detectStale / detectBlank /
     // aggregate / redline 任一抛错，当天一条推送都不会有，收件人看到的和"今日无异动"一模一样。
+    // 双路外发（2026-09-03 审计 S2）：原来只走 notifyTarget，而 notifyTarget 依赖
+    // 目标账号有邮箱——目标账号恰恰没有，于是「死人开关」自己也死在同一条链路上。
+    // notifyAdmin 走的是 .env 里独立配置的 POPO_ADMIN_RECEIVER，与用户表无关，
+    // 是当前唯一一条不依赖账号配置的外发路径。两路都发，重复一条远好过一条都没有。
+    const failText = `哨兵未能产出当日报告：${err.message}\n今天没有「无异动」那行，不代表没有异动。`;
+    adminAlertService.notifyAdmin('cps_sentinel_failed', `CPS 异动哨兵执行失败 ${date}`, failText)
+      .catch((e) => console.error('[CPS 哨兵] 管理员告警未送达:', e.message));
     pushTargetService.notifyTarget({
       type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
       title: `CPS 异动哨兵执行失败 ${date}`,
-      body: `哨兵未能产出当日报告：${err.message}\n今天没有「无异动」那行，不代表没有异动。`,
+      body: failText,
       link: '/cps?tab=research',
       collapseId: 'cps_sentinel_failed',
     }).catch((notifyError) => console.error('[CPS 哨兵] 失败通知未送达:', notifyError.message));

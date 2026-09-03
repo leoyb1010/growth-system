@@ -8,12 +8,18 @@
  */
 const cron = require('node-cron');
 const pushTargetService = require('./pushTargetService');
+const adminAlertService = require('./adminAlertService');
 const { takeDailySnapshots, hasSnapshotForDate } = require('./forecastSnapshotService');
 const { evaluateForDate, ensureDefaultRules } = require('./forecastAlertService');
 const { sendWeeklyDigest } = require('./forecastDigestService');
 const { todayString } = require('../utils/businessDate');
 
 function notifyForecastFailure(detail) {
+  // 双路外发（2026-09-03 审计 S2）：notifyTarget 依赖目标账号有邮箱，而生产上没有，
+  // 于是这条「死人开关」自己也是哑的。notifyAdmin 走 .env 的 POPO_ADMIN_RECEIVER，
+  // 不依赖用户表配置，是唯一不会被账号问题连累的路径。
+  adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', detail)
+    .catch((error) => console.error('[预测 Cron] 管理员告警未送达:', error.message));
   return pushTargetService.notifyTarget({
     type: 'forecast_alert', channels: ['inapp', 'popo'], level: 'critical',
     title: '预测定时任务失败', body: detail, link: '/forecast',

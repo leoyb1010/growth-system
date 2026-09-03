@@ -24,7 +24,12 @@ test('notify() 具备通道白名单，且四条外发通道都受其约束', ()
 
 test('预测告警实时只落站内，不再逐条外发', () => {
   const src = read('forecastAlertService.js');
-  const seg = src.slice(src.indexOf('async function notifyEvent'), src.indexOf('async function notifyEvent') + 900);
+  // 锚定完整签名：只写 'async function notifyEvent' 会被同前缀的新函数
+  // （如 notifyEventsGrouped）抢先命中，切出来的片段里没有 channels 行，
+  // 守卫会在「其实没问题」的改动上误红（2026-09-03 踩过一次）。
+  const at = src.indexOf('async function notifyEvent(evt');
+  assert.ok(at >= 0, '找不到 notifyEvent(evt 定义');
+  const seg = src.slice(at, at + 1200);
   assert.ok(/channels:\s*\['inapp'\]/.test(seg), 'notifyEvent 必须限制为 inapp');
 });
 

@@ -63,6 +63,10 @@ function daysBetweenStr(a, b) {
 function num(v) { return v == null ? null : Number(v); }
 function fmtAmount(v, unit) {
   const n = Number(v) || 0;
+  // 见 forecastDigestService.fmtAmount 的同款说明：单位已是「万元/万单」时不再压万，
+  // 否则 10312.49 万元会被拼成「1.0万万元」。
+  const isWanUnit = /^万/.test(String(unit || ''));
+  if (isWanUnit) return `${Math.round(n).toLocaleString('en-US')}${unit}`;
   const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
   return unit ? `${s}${unit}` : s;
 }
@@ -193,10 +197,64 @@ async function resolveRecipients(evt) {
   return users.map((u) => u.id);
 }
 
-async function notifyEvent(evt) {
+/**
+ * 按「规则 + 指标」合并发送（2026-09-03 审计 M1/M6）。
+ *
+ * 同一个指标的同一条规则会同时在 company 与 dept 两个 scope 上命中，
+ * 事件表里两条都要留（它们是不同范围的审计事实），但通知不该发两遍：
+ * 三个管理员 × 两个 scope = 一件事六条通知，实测 30 天 27 事件产出 86 条。
+ *
+ * 合并只对**管理员**做：他们本来就同时看得到公司与部门口径。
+ * 部门经理仍然按原样只收自己部门那一条 —— 合并后的正文含公司级数字，
+ * 不能因为「顺手合并」就把越权数据发过去。
+ */
+async function dispatchGroupedAlerts(events) {
+  if (!events.length) return;
+  const groups = new Map();
+  for (const evt of events) {
+    const key = `${evt.rule_code}|${evt.indicator}|${evt.metric}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(evt);
+  }
+  const admins = await User.findAll({
+    where: { status: 'active', role: { [Op.in]: ['admin', 'super_admin'] } },
+    attributes: ['id'], raw: true,
+  });
+  const adminIds = admins.map((u) => u.id);
+
+  for (const [, list] of groups) {
+    // 代表事件优先取 company：它的口径最全，正文里再列出涉及的部门
+    const lead = list.find((e) => e.scope_type === 'company') || list[0];
+    const others = list.filter((e) => e.id !== lead.id);
+    try {
+      await notifyEvent(lead, {
+        userIds: adminIds,
+        extraScopes: others.map((e) => e.title.split(' · ')[0].replace(/^\[[^\]]*\]\s*/, '')).filter(Boolean),
+      });
+      // 部门经理只收自己部门那条，内容不变
+      for (const evt of list) {
+        if (evt.scope_type !== 'dept' || !evt.scope_id) continue;
+        const mgrs = await User.findAll({
+          where: { status: 'active', role: { [Op.in]: ['dept_manager', 'dept'] }, dept_id: evt.scope_id },
+          attributes: ['id'], raw: true,
+        });
+        const ids = mgrs.map((u) => u.id).filter((id) => !adminIds.includes(id));
+        if (ids.length) await notifyEvent(evt, { userIds: ids });
+      }
+    } catch (e) {
+      console.error('[预测告警] 分组通知失败(已忽略):', e.message);
+    }
+  }
+}
+
+async function notifyEvent(evt, opts = {}) {
   try {
-    const userIds = await resolveRecipients(evt);
+    const userIds = Array.isArray(opts.userIds) ? opts.userIds : await resolveRecipients(evt);
     if (!userIds.length) return;
+    // 合并发送时把同规则同指标的其它范围列进正文，避免「只报了公司、部门那条无人知」
+    const scopeSuffix = Array.isArray(opts.extraScopes) && opts.extraScopes.length
+      ? `\n同时命中：${[...new Set(opts.extraScopes)].join('、')}`
+      : '';
     const appUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/+$/, '');
     const icon = evt.level === 'critical' ? '🚨' : '⚠️';
     const suggestion = evt.suggestion ? evt.suggestion.replace(/^建议[:：]\s*/, '') : '';
@@ -207,7 +265,7 @@ async function notifyEvent(evt) {
       channels: ['inapp'],
       level: evt.level === 'critical' ? 'critical' : 'warning',
       title: evt.title,
-      body: evt.message,
+      body: `${evt.message}${scopeSuffix}`,
       link: '/forecast',
       data: { alert_id: evt.id, indicator: evt.indicator, scope_type: evt.scope_type, scope_id: evt.scope_id },
       collapseId: `fc_${evt.rule_code}_${evt.scope_type}_${evt.scope_id}_${evt.indicator}`,
@@ -331,7 +389,9 @@ async function evaluateForDate(date) {
             status: 'open',
           });
           events.push(evt);
-          notifyEvent(evt).catch((e) => console.error('[预测告警] notify 未捕获(已忽略):', e?.message));
+          // 不在这里逐条 notify：同一个指标会同时命中 company 与 dept 两个 scope，
+          // 逐条发等于每个管理员为同一件事收两条（实测 27 事件 → 86 条通知）。
+          // 改为循环结束后按「规则+指标」合并一次发（见下方 dispatchGroupedAlerts）。
         } catch (e) {
           console.error(`[预测告警] rule ${rule.code} on ${snap.indicator} 失败:`, e.message);
         }
@@ -339,7 +399,10 @@ async function evaluateForDate(date) {
       }
     }
   }
-  if (events.length) console.log(`[预测告警] ${day} 新建 ${events.length} 条告警`);
+  if (events.length) {
+    console.log(`[预测告警] ${day} 新建 ${events.length} 条告警`);
+    await dispatchGroupedAlerts(events).catch((e) => console.error('[预测告警] 分组通知未捕获:', e?.message));
+  }
 
   // 自动关闭：本轮已不再命中规则的旧告警予以 resolve。
   // 此前告警只增不减（实测全表 12 条全是 open、最早的两周前还挂着），

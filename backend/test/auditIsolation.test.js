@@ -85,9 +85,18 @@ test('CPS 新推送不得回退管理员广播或通用 receiver', () => {
   assert.match(digest, /pushTargetService\.notifyTarget/);
   assert.match(research, /pushTargetService\.notifyTarget/);
   for (const src of [cron, forecastCron, digest, research]) {
-    assert.doesNotMatch(src, /CPS_SENTINEL_RECEIVER|POPO_ADMIN_RECEIVER/);
+    // 判据是「有没有真的去读通用 receiver」，不是「注释里有没有提到它」。
+    // 原来的裸字符串匹配会把解释性注释也判成违规（2026-09-03 踩过：
+    // 给死人开关补 notifyAdmin 时，注释里写明了它走哪条通道就被判红）。
+    assert.doesNotMatch(src, /process\.env\.(CPS_SENTINEL_RECEIVER|POPO_ADMIN_RECEIVER)/);
     assert.doesNotMatch(src, /notifyRoles\(\['admin'/);
   }
+
+  // 反向要求：cron 类任务的失败路径必须走 adminAlertService。
+  // 业务内容按人分发（notifyTarget），但「任务自己挂了」不能依赖用户表配置——
+  // 目标账号没邮箱时，死人开关会跟着一起哑掉（2026-09-03 审计 S2 的根因）。
+  assert.match(cron, /adminAlertService\.notifyAdmin/, 'CPS cron 失败路径必须有管理员告警');
+  assert.match(forecastCron, /adminAlertService\.notifyAdmin/, '预测 cron 失败路径必须有管理员告警');
 });
 
 test('PWA 名称/方向统一，图标变化必须改变 cache revision', () => {

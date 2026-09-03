@@ -7,6 +7,7 @@
 const { Op } = require('sequelize');
 const { ForecastSnapshot, ForecastAlertEvent } = require('../models');
 const pushTargetService = require('./pushTargetService');
+const notificationService = require('./notificationService');
 const emailService = require('./emailService');
 const { findSnapshotAtOrBefore, CPS_INDICATOR } = require('./forecastSnapshotService');
 const { todayString } = require('../utils/businessDate');
@@ -29,6 +30,11 @@ function num(v) { return v == null ? null : Number(v); }
 function fmtAmount(v, unit) {
   const n = Number(v) || 0;
   if (isRatio(unit)) return `${Number(n.toFixed(2))}%`;
+  // 单位本身已是「万元 / 万单」时不能再压一次万（2026-09-03 审计）：
+  // 全年 P50 自 8/27 起 >10000 万元，旧写法拼出「1.0万万元」，
+  // 8/31 的周报正文与告警已经这么印出去过。带单位的量级压缩只对「元/单」这类基础单位成立。
+  const isWanUnit = /^万/.test(String(unit || ''));
+  if (isWanUnit) return `${Math.round(n).toLocaleString('en-US')}${unit}`;
   const s = Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}万` : `${Math.round(n)}`;
   return unit ? `${s}${unit}` : s;
 }
@@ -274,6 +280,11 @@ async function sendWeeklyDigest(date) {
 
     // 周报只落站内 + 邮件（订阅者）；不再单独 POPO/推送——周一的工作日报会带一段周报摘要，
     // 保证每人每天外发仍是「一封邮件 + 一条 POPO」。
+    //
+    // 收件人（2026-09-03 审计 S4）：此前走 notifyTarget，而目标账号没有邮箱，
+    // 于是自 2026-08-17 起周报邮件一封都没发出去，管理层两周没收到任何形式的预测周报。
+    // 周报是「给管理层看的定期读物」，不是「只推我一人」的告警——收件人应当是
+    // 全部有邮箱的管理员（digest_enabled 仍然按人生效，退订的人不会被强发）。
     const res = await pushTargetService.notifyTarget({
       type: 'digest',
       channels: ['inapp', 'email'],
@@ -286,8 +297,28 @@ async function sendWeeklyDigest(date) {
       email: { subject: `【增长系统】经营预测周报 ${d.date}`, html: renderEmailHtml(d) },
     });
 
-    console.log(`[预测周报] ${d.date} 已发送: 站内${res.inapp} 邮件${res.emailed} 推送${res.pushed}`);
-    return { ok: true, ...res };
+    // 目标账号之外，再补一份给有邮箱的管理员（notifyTarget 只在目标账号收不到外发时才兜底，
+    // 这里是周报的常规收件面，所以显式再发一次；notify 内部按 user_id 去重不会重复落站内）。
+    const adminIds = await pushTargetService.resolveFallbackUserIds();
+    const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
+    const extra = adminIds.filter((id) => id !== targetId);
+    let extraRes = { inapp: 0, emailed: 0 };
+    if (extra.length) {
+      extraRes = await notificationService.notify(extra, {
+        type: 'digest',
+        channels: ['inapp', 'email'],
+        level: 'info',
+        title: `经营预测周报 ${d.date}`,
+        body,
+        link: '/forecast',
+        data: { digest_date: d.date },
+        collapseId: `fc_digest_${d.date}`,
+        email: { subject: `【增长系统】经营预测周报 ${d.date}`, html: renderEmailHtml(d) },
+      });
+    }
+
+    console.log(`[预测周报] ${d.date} 已发送: 站内${res.inapp + extraRes.inapp} 邮件${res.emailed + extraRes.emailed} 推送${res.pushed}`);
+    return { ok: true, ...res, inapp: res.inapp + extraRes.inapp, emailed: res.emailed + extraRes.emailed };
   } catch (err) {
     console.error('[预测周报] 发送失败:', err.message);
     return { ok: false, error: err.message };

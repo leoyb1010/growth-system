@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const { CpsDailyMetric, CpsChannel, CpsProduct, CpsAlertRule, CpsAlertEvent, User } = require('../models');
 const cpsCalc = require('./cpsCalcService');
 const pushService = require('./pushService');
+const notificationService = require('./notificationService');
 const { todayString } = require('../utils/businessDate');
 
 // ==================== 预警推送收件人（2026-09-02 审计 S-2 重写） ====================
@@ -76,8 +77,23 @@ async function notifyAlert(evt) {
     }
 
     // 两组分别发送：一条消息塞两种正文做不到按人脱敏，只会退化成「按最宽的人群发最全的内容」
-    if (internalIds.length) await pushService.sendToUsers(internalIds, internalNotification(evt));
-    if (channelIds.length) await pushService.sendToUsers(channelIds, channelSafeNotification(evt));
+    //
+    // 通道（2026-09-03 审计 S3）：此前只调 pushService.sendToUsers = **仅 APNs**，
+    // 而生产既无 APNs 凭证也无任何设备令牌（device_tokens 0 行）——
+    // 这条告警链路即使有规则也一条都发不出去。改走 notificationService，
+    // 站内必达 + POPO 外发；APNs 由 notify 内部按设备存在与否自行处理。
+    const toEvent = (n) => ({
+      type: 'cps_alert',
+      channels: ['inapp', 'popo', 'push'],
+      level: evt.level === 'critical' ? 'critical' : 'warning',
+      title: n.title,
+      body: n.body,
+      link: '/cps?tab=alerts',
+      data: n.data,
+      collapseId: n.collapseId,
+    });
+    if (internalIds.length) await notificationService.notify(internalIds, toEvent(internalNotification(evt)));
+    if (channelIds.length) await notificationService.notify(channelIds, toEvent(channelSafeNotification(evt)));
   } catch (e) {
     console.error('notifyAlert 失败(已忽略):', e.message);
   }

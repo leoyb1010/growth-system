@@ -148,7 +148,12 @@ async function runDailyCleanup() {
     stats.offsite = await syncLatestBackupOffsite();
     console.log('[' + new Date().toISOString() + '] 每日清理完成:', JSON.stringify(stats));
   } catch (err) {
+    // 清理失败会让 WAL 与日志无限增长、异地副本停更（磁盘余量本就吃紧），
+    // 而它此前只写 console —— 没人盯 pm2 日志时等于静默（2026-09-03 审计 S2）。
     console.error('[' + new Date().toISOString() + '] 每日清理失败:', err.message);
+    require('./adminAlertService')
+      .notifyAdmin('daily_cleanup_failed', '每日清理任务失败', `清理/异地副本未完成：${err.message}`)
+      .catch((e) => console.error('[每日清理] 管理员告警未送达:', e.message));
   }
   return stats;
 }
