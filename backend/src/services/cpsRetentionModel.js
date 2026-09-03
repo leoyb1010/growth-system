@@ -38,6 +38,12 @@ const { CpsDailyMetric } = require('../models');
 const MIN_DAYS = 28;              // 少于四周不足以判定留存
 const MIN_RENEWAL_SAMPLE = 1000;  // 续费单少于 1000 的样本（典型是产品级切片）不足以判定
 const NEWSIGN_STOPPED_RATIO = 0.05; // 新签量低于历史均值的 5% 视作"已停"
+function parseIds(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.map(Number).filter(Boolean);
+  return String(value).split(',').map(Number).filter(Boolean);
+}
+
 const RETENTION_FLOOR = 0.5;      // 低于此值多半是数据异常 → 返回 null，不再夹到边界冒充测量值
 const RETENTION_CEIL = 1.0;       // 不允许 >1（池子不会自己变大）
 
@@ -116,8 +122,13 @@ function retentionFromPoolDecay(rows) {
  */
 async function estimateRetention(filters = {}, windowStart, asOf) {
   const where = { deleted_at: null, stat_date: { [Op.between]: [windowStart, asOf] } };
-  if (filters.channel_ids?.length) where.channel_id = { [Op.in]: filters.channel_ids };
-  if (filters.product_ids?.length) where.product_id = { [Op.in]: filters.product_ids };
+  // 调用方有两种：队列模型传已解析的数组，日预测服务把前端拼的逗号字符串（'1,2'）原样传下来。
+  // 字符串也有 .length，此前直接塞进 Op.in → Sequelize 拿它当数组 `value.map` 炸掉，
+  // CPS 预测页一选渠道就 400（生产错误日志 11 次，2026-09-03 热修）。统一在这里归一成数组。
+  const ch = parseIds(filters.channel_ids);
+  const pr = parseIds(filters.product_ids);
+  if (ch.length) where.channel_id = { [Op.in]: ch };
+  if (pr.length) where.product_id = { [Op.in]: pr };
 
   const raw = await CpsDailyMetric.findAll({
     where,
