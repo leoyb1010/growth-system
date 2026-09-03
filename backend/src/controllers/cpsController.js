@@ -4,10 +4,12 @@ const { success, error } = require('../utils/response');
 const cpsCalc = require('../services/cpsCalcService');
 const cpsDashboardService = require('../services/cpsDashboardService');
 const cpsForecastService = require('../services/cpsForecastService');
+const cpsCohortForecastService = require('../services/cpsCohortForecastService');
 const cpsImportService = require('../services/cpsImportService');
 const cpsExportService = require('../services/cpsExportService');
 const cpsAlertService = require('../services/cpsAlertService');
 const { yesterdayString } = require('../utils/businessDate');
+const { clientErrorMessage } = require('../utils/clientError');
 const {
   canSeeCpsSensitive,
   mergeScopeWhere,
@@ -207,6 +209,110 @@ async function getForecast(req, res) {
   } catch (err) {
     console.error('CPS forecast error:', err);
     return error(res, err.scopeError ? err.message : '获取CPS预测失败');
+  }
+}
+
+/**
+ * GET /api/cps/forecast/cohort —— 月度队列预测（一期）
+ *
+ * 与 /cps/forecast（日流速模型）并列而不是合并：
+ *  · 日模型回答「照现在这个流速跑，本季/全年收多少」；
+ *  · 队列模型回答「这个月签的人，往后每个月还会付多少」——8 月新签塌方的滞后影响
+ *    只有后者算得出来。两者口径不同，硬塞进同一个响应会让人以为是同一个数的两种写法。
+ *  · 另一个现实理由：日模型那条路径被 forecastSnapshotService 每天调用，
+ *    把队列查询挂上去等于给快照链路平白加一倍查询。
+ *
+ * 参数全部走守卫：id 只收正整数（NaN 进 where 在 SQLite 上是 500），日期只收 YYYY-MM-DD，
+ * 覆盖值只收有限数字，越界一律 400 明说，不静默忽略（静默会让人以为人工口径生效了）。
+ */
+function pickOverrides(query) {
+  const out = {};
+  const errors = [];
+  const numeric = {
+    keep: [0, 1], arpu_new: [0, 10000], arpu_ren: [0, 10000],
+    retention: [0.3, 0.99], after_sale_rate: [0, 1],
+  };
+  for (const [key, [lo, hi]] of Object.entries(numeric)) {
+    const raw = query[key];
+    if (raw === undefined || raw === null || raw === '') continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) { errors.push(`${key} 必须是数字`); continue; }
+    if (n < lo || n > hi) { errors.push(`${key} 需在 ${lo}~${hi} 之间`); continue; }
+    out[key] = n;
+  }
+  // new_sign_monthly=2026-10:50000,2026-11:60000
+  if (query.new_sign_monthly) {
+    const plan = {};
+    for (const part of String(query.new_sign_monthly).split(',')) {
+      const [m, v] = part.split(':');
+      if (!/^\d{4}-\d{2}$/.test(String(m || '').trim())) { errors.push('new_sign_monthly 月份需为 YYYY-MM'); continue; }
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1e9) { errors.push(`new_sign_monthly ${m} 的数值不合法`); continue; }
+      plan[String(m).trim()] = n;
+    }
+    if (Object.keys(plan).length) out.new_sign_monthly = plan;
+  }
+  return { overrides: out, errors };
+}
+
+async function getCohortForecast(req, res) {
+  try {
+    if (denyCountOnly(req, res)) return;   // 队列预测含收入口径，超出只读观察者授权范围
+    // 参数校验放在数据范围收窄之前：脏参数应当稳定得到 400，而不是先撞上别的异常
+    const rawQuery = req.query || {};
+    if (rawQuery.as_of && !/^\d{4}-\d{2}-\d{2}$/.test(String(rawQuery.as_of).slice(0, 10))) {
+      return error(res, 'as_of 需为 YYYY-MM-DD', 400, 400);
+    }
+    const { overrides, errors: ovErrors } = pickOverrides(rawQuery);
+    if (ovErrors.length) return error(res, ovErrors[0], 400, 400);
+
+    // 维度 id：传了但一个正整数都解析不出来 → 400。
+    // 静默忽略比 500 更坏：用户以为筛了渠道，看到的其实是全量（研究台 2026-09-02 已按同一条修过）。
+    for (const key of ['channel_ids', 'product_ids', 'pay_channel_ids']) {
+      const raw = rawQuery[key];
+      if (raw === undefined || raw === null || raw === '') continue;
+      if (!cpsCohortForecastService._internal.parseIds(raw).length) {
+        return error(res, `${key} 必须是正整数（可用逗号分隔）`, 400, 400);
+      }
+    }
+
+    const horizonRaw = req.query.horizon_months;
+    let horizon;
+    if (horizonRaw !== undefined && horizonRaw !== '') {
+      const n = Number(horizonRaw);
+      if (!Number.isInteger(n) || n < 1 || n > 24) return error(res, 'horizon_months 需为 1~24 的整数', 400, 400);
+      horizon = n;
+    }
+
+    const scenario = req.query.pause_from ? {
+      pause_from: String(req.query.pause_from).slice(0, 7),
+      pause_months: req.query.pause_months,
+      pause_ratio: req.query.pause_ratio,
+      resume_ratio: req.query.resume_ratio,
+      resume_ramp_months: req.query.resume_ramp_months,
+    } : null;
+    if (scenario && !/^\d{4}-\d{2}$/.test(scenario.pause_from)) {
+      return error(res, 'pause_from 需为 YYYY-MM', 400, 400);
+    }
+
+    // 数据范围收窄（渠道账号会被强制改写成自己的渠道）
+    const q = applyScopeFilters(req, rawQuery);
+
+    const data = await cpsCohortForecastService.getCohortForecast({
+      channel_ids: q.channel_ids,
+      product_ids: q.product_ids,
+      pay_channel_ids: req.query.pay_channel_ids,
+      as_of: q.as_of,
+      horizon_months: horizon,
+      overrides,
+      scenario,
+    });
+    return success(res, maskCpsResponse(req, data));
+  } catch (err) {
+    if (err && err.badRequest) return error(res, clientErrorMessage(err, '参数不合法'), 400, 400);
+    console.error('CPS cohort forecast error:', err);
+    // 不回传 err.message 原文：Sequelize 的错误里带列名与约束片段
+    return error(res, err.scopeError ? err.message : clientErrorMessage(err, '获取CPS队列预测失败'));
   }
 }
 
@@ -582,4 +688,4 @@ async function checkAlertsNow(req, res) {
   }
 }
 
-module.exports = { getDashboard, getDailyHeat, getForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow, updateFlowDims };
+module.exports = { getDashboard, getDailyHeat, getForecast, getCohortForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow, updateFlowDims };

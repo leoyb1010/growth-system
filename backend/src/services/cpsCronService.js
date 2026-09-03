@@ -1,9 +1,62 @@
 const cron = require('node-cron');
 const cpsAlertService = require('./cpsAlertService');
 const cpsSentinelService = require('./cpsSentinelService');
+const cpsCohortForecastService = require('./cpsCohortForecastService');
 const pushTargetService = require('./pushTargetService');
 const adminAlertService = require('./adminAlertService');
 const { yesterdayString } = require('../utils/businessDate');
+
+const wan = (v) => `${(Number(v || 0) / 10000).toFixed(1)} 万元`;
+
+/**
+ * 队列断档告警（2026-09-03 一期新增）。
+ *
+ * 要说的是一件现有告警说不出口的事：**当月新签塌了，塌的是未来几个月的续费**。
+ * 2026 年 8 月新签 −93%，当月实收只 −20%（收的还是 5–7 月队列的续费），
+ * 所有基于「当日/当月实收」的规则于是全程沉默；真正的窟窿在 9/10/11 月才逐月显形。
+ * 这条告警在断档发生的当月就把滞后影响算出来，正文里必须写清楚这是滞后影响，
+ * 免得收件人拿它去对当月的实收对不上再反过来怀疑系统。
+ *
+ * best-effort：任何失败只记日志 + 走 notifyAdmin，绝不影响上游的预警检测与哨兵。
+ */
+async function runCohortGapAlert(date) {
+  try {
+    const gap = await cpsCohortForecastService.checkCohortGap(date);
+    if (!gap) {
+      console.log(`[CPS 队列] ${date} 未触发断档（新签相对前 3 月均值下滑未达 40%）`);
+      return null;
+    }
+    const lines = [
+      `CPS 队列断档 · ${gap.anchor_month}`,
+      `本月排退后新签 ${gap.current_cohort.toLocaleString()} 单，前 3 个月均值 ${gap.baseline_cohort.toLocaleString()} 单，下滑 ${gap.drop_pct}%。`,
+      '',
+      '影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费），',
+      `按队列模型（月留存 ${gap.retention}，续费 ARPU ${gap.arpu_ren}）往后推：`,
+      ...gap.impacts.map((i) => `· ${i.month}（第 ${i.horizon} 个月）续费预计 ${wan(i.renewal_gmv)}，比不断档少 ${wan(i.lost_gmv)}（${i.drop_pct}%）`),
+      '',
+      '要看的是「这个月还能签回多少」，不是「这个月收了多少」。',
+    ];
+    const text = lines.join('\n');
+    await pushTargetService.notifyTarget({
+      type: 'cps_alert',
+      channels: ['inapp', 'popo'],
+      level: gap.level,
+      title: `CPS 队列断档 ${gap.anchor_month}（新签 −${gap.drop_pct}%）`,
+      body: text,
+      link: '/cps?tab=forecast',
+      popo: { content: text },
+      // 按月折叠：同一个月的断档每天重发只会让人学会忽略它
+      collapseId: `cps_cohort_gap_${gap.anchor_month}`,
+    });
+    console.log(`[CPS 队列] ${date} 断档告警已推送（${gap.level}，新签 −${gap.drop_pct}%）`);
+    return gap;
+  } catch (err) {
+    console.error('[CPS 队列] 断档检测失败:', err.message);
+    adminAlertService.notifyAdmin('cps_cohort_gap_failed', `CPS 队列断档检测失败 ${date}`, err.message)
+      .catch((e) => console.error('[CPS 队列] 管理员告警未送达:', e.message));
+    return null;
+  }
+}
 
 /**
  * 跑哨兵并推 POPO。best-effort：任何失败只记日志，绝不影响既有预警检测。
@@ -58,6 +111,8 @@ function initCpsCron() {
       const events = await cpsAlertService.checkAlertsForDate(date);
       console.log(`[CPS Cron] 检测完成，产生 ${events.length} 条预警`);
       await runSentinelAndNotify(date);
+      // 队列断档：独立 try（在函数内部），哨兵失败不该连带掐掉它，反之亦然
+      await runCohortGapAlert(date);
     } catch (err) {
       console.error('[CPS Cron] 执行失败:', err.message);
       // 死人开关:cron 挂了必须有人知道。红线段曾因下游抛错被 catch 静默吞掉数月,
@@ -85,7 +140,7 @@ function initCpsCron() {
     }
   }, 90 * 1000); // 延迟 90s 避开启动/迁移负载
 
-  console.log('[CPS Cron] 定时任务已注册 (每日 09:00 预警 + 异动哨兵 + 启动补偿)');
+  console.log('[CPS Cron] 定时任务已注册 (每日 09:00 预警 + 异动哨兵 + 队列断档 + 启动补偿)');
 }
 
-module.exports = { initCpsCron };
+module.exports = { initCpsCron, runCohortGapAlert };

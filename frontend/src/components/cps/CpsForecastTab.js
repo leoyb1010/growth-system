@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Modal, Space, message } from 'antd';
+import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Modal, Space, Table, Alert, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
-import { LineChart } from 'echarts/charts';
+import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi } from '../../services/cpsService';
@@ -12,7 +12,7 @@ import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
 
-echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
 // 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
 const COLORS = lazyPalette({
@@ -99,6 +99,207 @@ function ForecastCard({ h, scenarioActive }) {
   );
 }
 
+/* ══════════════════════════════════════════════════════════════════
+ * 月度队列（cohort）区块
+ * 回答的是日流速模型答不出的那个问题：**这个月签的人，往后每个月还会付多少**。
+ * 2026-08 新签塌方 93%，当月实收只掉 20%（收的是 5–7 月队列的续费），
+ * 真正的窟窿在 9/10/11 月才逐月显形 —— 这一块就是把它提前摆出来。
+ * ══════════════════════════════════════════════════════════════════ */
+
+// 参数来源标签：让人一眼看出这个数是「从数据滚出来的」还是「人工填的」
+function ParamChip({ label, value, suffix = '', hint, overridden }) {
+  return (
+    <Tooltip title={hint}>
+      <span style={{
+        display: 'inline-flex', alignItems: 'baseline', gap: 6, padding: '3px 10px',
+        border: `1px solid ${overridden ? 'var(--up)' : 'var(--border-soft)'}`,
+        background: overridden ? 'var(--upWash)' : 'var(--bg-muted)',
+        borderRadius: 4, fontSize: 13, color: 'var(--text-2)', cursor: 'help',
+      }}>
+        <span>{label}</span>
+        <b style={{ color: 'var(--text-1)', fontSize: 13 }}>{value == null ? '—' : value}{suffix}</b>
+        {overridden && <span style={{ fontSize: 11.5, color: 'var(--up)' }}>人工口径</span>}
+      </span>
+    </Tooltip>
+  );
+}
+
+const OVERRIDE_FIELDS = [
+  { key: 'keep', label: '排退存活率 keep', step: 0.01, min: 0, max: 1, hint: '1 − 新签退款/新签。默认按渠道近 90 天滚算（实测 0.83–0.87）。' },
+  { key: 'arpu_new', label: '首单 ARPU', step: 0.1, min: 0, max: 1000, hint: '新签金额/新签单，实测 49.9。首月 GMV = 新签 × keep × 首单 ARPU。' },
+  { key: 'arpu_ren', label: '续费 ARPU', step: 0.1, min: 0, max: 1000, hint: '续费金额/续费单，实测 36.8–42.5，默认取最近一个月（这个数在往上走）。' },
+  { key: 'retention', label: '月留存 r', step: 0.01, min: 0.3, max: 0.99, hint: '第 k 期存活比例按 r^k 衰减（几何长尾，不是 3 个月断崖）。默认用池递推口径实测值。' },
+];
+
+function CohortSection({ data, loading, error, onRetry, overrides, onOverride, onResetOverrides }) {
+  const monthly = useMemo(() => data?.monthly || [], [data]);
+  const params = data?.params || {};
+  const gap = data?.cohort_gap;
+
+  const chartOption = useMemo(() => {
+    if (!monthly.length) return null;
+    // 只画最近 6 个实际月 + 全部预测月，太长的历史会把未来挤没
+    const actualTail = monthly.filter((m) => m.is_actual).slice(-6);
+    const future = monthly.filter((m) => !m.is_actual);
+    const rows = actualTail.concat(future);
+    const lastActual = actualTail.length ? actualTail[actualTail.length - 1].total_gmv : null;
+    // 语义色：实际=中性石墨；预测按方向着色（高于最近实际=达成红，低于=风险绿）
+    const barColor = (r) => {
+      if (r.is_actual) return 'var(--graphite)';
+      if (lastActual == null) return 'var(--graphite)';
+      return r.total_gmv >= lastActual ? 'var(--up)' : 'var(--down)';
+    };
+    return {
+      tooltip: {
+        trigger: 'axis',
+        formatter: (ps) => {
+          const r = rows[ps[0].dataIndex];
+          const band = r.is_actual ? '' : `<br/>区间 ¥${fmtMoney(r.p25)} ~ ¥${fmtMoney(r.p75)}`;
+          return [
+            `<b>${r.month}</b>${r.is_actual ? '（实际）' : r.is_partial ? '（当月·未完）' : '（预测）'}`,
+            `合计 ¥${fmtMoney(r.total_gmv)}${band}`,
+            `首月 ¥${fmtMoney(r.first_month_gmv)}｜续费 ¥${fmtMoney(r.renewal_gmv)}`,
+            `新签 ${Number(r.new_sign_count || 0).toLocaleString()} 单｜续费 ${Number(r.renewal_count || 0).toLocaleString()} 单`,
+          ].join('<br/>');
+        },
+      },
+      grid: { left: 56, right: 20, top: 16, bottom: 34 },
+      xAxis: { type: 'category', data: rows.map((r) => r.month.slice(2)), axisLabel: { fontSize: 11.5, color: COLORS.muted } },
+      yAxis: { type: 'value', name: '月 GMV(万)', axisLabel: { color: COLORS.muted, formatter: (v) => (v / 10000).toFixed(0) }, splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } } },
+      series: [{
+        type: 'bar', barMaxWidth: 34,
+        data: rows.map((r) => ({ value: r.total_gmv, itemStyle: { color: barColor(r), opacity: r.is_actual ? 1 : 0.85 } })),
+      }],
+    };
+  }, [monthly]);
+
+  const columns = [
+    { title: '月份', dataIndex: 'month', width: 92, render: (v, r) => (<span style={{ fontWeight: r.is_actual ? 400 : 600 }}>{v}{r.is_partial ? ' ·未完' : ''}</span>) },
+    { title: '口径', dataIndex: 'is_actual', width: 68, render: (v) => (<span style={{ fontSize: 11.5, color: v ? 'var(--text-3)' : 'var(--text-2)' }}>{v ? '实际' : '预测'}</span>) },
+    { title: '新签(单)', dataIndex: 'new_sign_count', align: 'right', render: (v) => Number(v || 0).toLocaleString() },
+    { title: '续费(单)', dataIndex: 'renewal_count', align: 'right', render: (v) => Number(v || 0).toLocaleString() },
+    { title: '首月 GMV', dataIndex: 'first_month_gmv', align: 'right', render: (v) => `¥${fmtMoney(v)}` },
+    { title: '续费 GMV', dataIndex: 'renewal_gmv', align: 'right', render: (v) => `¥${fmtMoney(v)}` },
+    {
+      title: '合计',
+      dataIndex: 'total_gmv',
+      align: 'right',
+      render: (v, r) => (
+        <Tooltip title={r.is_actual ? '已发生，不含区间' : `区间 ¥${fmtMoney(r.p25)} ~ ¥${fmtMoney(r.p75)}（参数敏感度）`}>
+          <b style={{ cursor: 'help' }}>¥{fmtMoney(v)}</b>
+        </Tooltip>
+      ),
+    },
+    { title: '贡献队列', dataIndex: 'cohorts_contributing', align: 'right', render: (v) => (v == null ? '—' : `${v} 个`) },
+  ];
+
+  if (error) {
+    return (
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${error}。这不是“没有数据”，请重试。`}>
+        <Button onClick={onRetry}>重新加载队列模型</Button>
+      </Empty>
+    );
+  }
+  if (!data && loading) return <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-3)' }}>队列模型计算中…</div>;
+  if (data?.insufficient_data) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.reason || '月度历史不足，队列模型暂不可用'} />;
+  }
+  if (!data) return null;
+
+  const ovList = params.overrides_applied || [];
+  const isOv = (k) => ovList.includes(k);
+
+  return (
+    <Spin spinning={loading}>
+      {gap && (
+        <Alert
+          type="error"
+          showIcon={false}
+          style={{ marginBottom: 12, borderRadius: 4, borderLeft: '3px solid var(--down)' }}
+          message={<span style={{ fontWeight: 700 }}>队列断档：{gap.anchor_month} 排退后新签比前 3 个月均值低 {gap.drop_pct}%</span>}
+          description={(
+            <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
+              <div style={{ marginBottom: 4 }}>影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费）。按队列模型：</div>
+              {(gap.impacts || []).map((i) => (
+                <div key={i.month}>· {i.month}（第 {i.horizon} 个月）续费预计 ¥{fmtMoney(i.renewal_gmv)}，比不断档少 ¥{fmtMoney(i.lost_gmv)}（{i.drop_pct}%）</div>
+              ))}
+            </div>
+          )}
+        />
+      )}
+
+      {/* 参数行：用了什么数、从哪来的、被谁改过 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+        <ParamChip label="排退存活" value={params.keep} overridden={isOv('keep')} hint="keep = 1 − 新签退款/新签，按渠道近 90 天滚算" />
+        <ParamChip label="首单 ARPU" value={params.arpu_new} suffix=" 元" overridden={isOv('arpu_new')} hint="新签金额/新签单。首月 GMV = 新签 × keep × 首单 ARPU" />
+        <ParamChip label="续费 ARPU" value={params.arpu_ren} suffix=" 元" overridden={isOv('arpu_ren')} hint={`续费金额/续费单，取窗口 ${(params.arpu_window_months || []).join('、') || '—'}`} />
+        <ParamChip label="月留存" value={params.retention} overridden={isOv('retention')} hint={`来源：${params.retention_source}｜池递推 ${params.retention_candidates?.pool_recursion ?? '—'}，退款口径 ${params.retention_candidates?.refund_adjusted ?? '—'}`} />
+        <ParamChip label="生命周期" value={params.lifetime_months} suffix=" 月" hint="几何长尾的期数和 1/(1−r)：r=0.69 对应 3.2 个月，r=0.84 对应 6.4 个月" />
+        <ParamChip label="支付通道覆盖" value={params.pay_channel_coverage_pct} suffix="%" hint={`日报里带支付通道的行占比。8 月新签塌方的根因就是支付通道风控，覆盖率为 0 时这个维度在系统里等于不存在（已标记 ${params.pay_channel_tagged_rows || 0}/${params.pay_channel_total_rows || 0} 行）`} />
+        <ParamChip label="真实队列曲线" value={params.cohort_table_rows} suffix=" 行" hint="续费队列台账（cps_renewal_cohorts）的行数。有数据的签约月会用实测第 k 期扣费成功率替换几何 r^k；为 0 时全部走几何近似" />
+      </div>
+
+      {/* 人工口径覆盖 */}
+      <Card size="small" style={{ marginBottom: 14, background: 'var(--bg-muted)' }}
+        title={(
+          <Space>
+            <LedgerIcon name="edit" style={{ color: 'var(--graphite)' }} />
+            <span>人工口径</span>
+            <Tooltip title="不确定就留空 —— 留空时用数据滚算值。填了的项会在上面的参数行标成「人工口径」，并进入区间重算。">
+              <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} />
+            </Tooltip>
+          </Space>
+        )}
+        extra={ovList.length > 0 && <Button size="small" type="link" onClick={onResetOverrides}>恢复实测值</Button>}
+      >
+        <Row gutter={[16, 10]}>
+          {OVERRIDE_FIELDS.map((f) => (
+            <Col xs={12} md={6} key={f.key}>
+              <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 4 }}>
+                {f.label}
+                <Tooltip title={f.hint}><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 4 }} /></Tooltip>
+              </div>
+              <InputNumber
+                size="small" style={{ width: '100%' }}
+                min={f.min} max={f.max} step={f.step}
+                placeholder={params[f.key] == null ? '实测值不可用' : `实测 ${params[f.key]}`}
+                value={overrides[f.key] ?? null}
+                onChange={(v) => onOverride(f.key, v)}
+              />
+            </Col>
+          ))}
+        </Row>
+      </Card>
+
+      {chartOption && (
+        <Card size="small" style={{ marginBottom: 12 }}
+          title="月 GMV：实际 → 队列推演"
+          extra={(
+            <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+              石墨=实际 · <span style={{ color: 'var(--up)' }}>红=高于最近实际</span> · <span style={{ color: 'var(--down)' }}>绿=低于（下滑）</span>
+            </span>
+          )}>
+          <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 260 }} notMerge />
+        </Card>
+      )}
+
+      <Table
+        size="small" rowKey="month" pagination={false}
+        dataSource={monthly.slice(-12)} columns={columns} scroll={{ x: 760 }}
+      />
+
+      <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.7 }}>
+        * 口径：首月 GMV = 新签 × keep × 首单 ARPU；第 k 期续费 = 新签 × keep × r<sup>k</sup> × 续费 ARPU；
+        月 GMV = 首月 + Σ 各队列当期续费 − 售后退款（与看板实收同口径）。
+        <br />
+        * 区间来自参数敏感度（keep 与月留存各 ±1 个标准误重算），不是拍出来的常数带；已发生的月份不带区间。
+        <br />
+        * 未来月新签默认沿用当月水平，不做趋势外推；要看别的假设就在上面填「人工口径」。
+      </div>
+    </Spin>
+  );
+}
+
 function CpsForecastTab({ channelId }) {
   const [channels, setChannels] = useState([]);
   const [products, setProducts] = useState([]);
@@ -120,6 +321,12 @@ function CpsForecastTab({ channelId }) {
   const [aiInsight, setAiInsight] = useState(null);
   const [aiVisible, setAiVisible] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+
+  // 月度队列模型（独立取数：与日流速模型口径不同，且不该拖慢那条被快照任务复用的路径）
+  const [cohort, setCohort] = useState(null);
+  const [cohortLoading, setCohortLoading] = useState(true);
+  const [cohortError, setCohortError] = useState(null);
+  const [overrides, setOverrides] = useState({});
 
   const scenarioActive = factor !== 100 || decay > 0;
 
@@ -167,6 +374,52 @@ function CpsForecastTab({ channelId }) {
     // 调参/卸载即作废在途请求，防旧响应倒灌与卸载后 setState
     return () => { clearTimeout(t); reqSeq.current += 1; };
   }, [fetchForecast]);
+
+  // ── 月度队列：独立的 seq/alive 竞态守卫（与上面那条互不干扰）──
+  const cohortSeq = useRef(0);
+  const buildCohortParams = useCallback(() => {
+    const p = {};
+    if (selChannels.length) p.channel_ids = selChannels.join(',');
+    if (selProducts.length) p.product_ids = selProducts.join(',');
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v !== null && v !== undefined && v !== '') p[k] = v;
+    }
+    return p;
+  }, [selChannels, selProducts, overrides]);
+
+  const fetchCohort = useCallback(async () => {
+    const seq = ++cohortSeq.current;
+    setCohortLoading(true);
+    setCohortError(null);
+    try {
+      const res = await cpsApi.getCohortForecast(buildCohortParams());
+      if (seq !== cohortSeq.current) return;
+      if (res.code === 0) setCohort(res.data);
+      else setCohortError(res.message || '加载队列模型失败');
+    } catch (err) {
+      if (seq !== cohortSeq.current) return;
+      // 失败必须说是失败：画成「暂无数据」等于把故障说成空态
+      setCohortError(notifyFetchError(err, '加载队列模型失败'));
+      setCohort(null);
+    } finally {
+      if (seq === cohortSeq.current) setCohortLoading(false);
+    }
+  }, [buildCohortParams]);
+
+  useEffect(() => {
+    const t = setTimeout(() => { fetchCohort(); }, 350);
+    return () => { clearTimeout(t); cohortSeq.current += 1; };
+  }, [fetchCohort]);
+
+  const handleOverride = useCallback((key, value) => {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      if (value === null || value === undefined || value === '') delete next[key];
+      else next[key] = value;
+      return next;
+    });
+  }, []);
+  const resetOverrides = useCallback(() => setOverrides({}), []);
 
   const openAi = async () => {
     setAiLoading(true);
@@ -343,6 +596,19 @@ function CpsForecastTab({ channelId }) {
               )}
             </Card>
           )}
+
+          <SectionHeader
+            title="月度队列"
+            subtitle="按签约月推演：这个月签的人，往后每个月还会付多少"
+            icon={<LedgerIcon name="monthly" style={{ color: COLORS.primary }} />}
+          />
+          <div style={{ marginBottom: 18 }}>
+            <CohortSection
+              data={cohort} loading={cohortLoading} error={cohortError}
+              onRetry={fetchCohort} overrides={overrides}
+              onOverride={handleOverride} onResetOverrides={resetOverrides}
+            />
+          </div>
 
           <SectionHeader title="分周期预测" subtitle="悬停主数字看预测区间；情景开启后显示对比与缺口" icon={<LedgerIcon name="target" style={{ color: COLORS.primary }} />} />
           <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>

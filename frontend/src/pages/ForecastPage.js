@@ -143,7 +143,85 @@ function AchievementHero({ ind, base }) {
   );
 }
 
+/**
+ * 历史准确率小卡（2026-09-03 二期 M-3）。
+ * /forecast/accuracy 端点早就有，前端零调用——于是"这套预测到底准不准"没有任何出口，
+ * 只能在 basis.backtest 里以一个 MAPE 标签露一小角。
+ * 这里把回测摊开：整体误差 + 按「距季末天数」分层 + 样本量 + 可比口径版本。
+ * 分层是关键：季末的样本天然准，混在一起看会高估季初的可信度。
+ */
+function AccuracyCard({ indicators, isAdmin }) {
+  const [rows, setRows] = useState(null);
+  const names = useMemo(() => (indicators || []).filter((i) => PRIMARY.includes(i.name)).map((i) => i.name), [indicators]);
+  useEffect(() => {
+    if (!names.length) return;
+    let alive = true;
+    Promise.all(names.map((n) => api
+      .get('/forecast/accuracy', { params: { indicator: n, ...(isAdmin ? { scope_type: 'company', scope_id: 0 } : {}) } })
+      .then((res) => (res.code === 0 ? { name: n, ...res.data } : null))
+      .catch(() => null)))
+      .then((list) => { if (alive) setRows(list.filter(Boolean)); });
+    return () => { alive = false; };
+  }, [names, isAdmin]);
+
+  if (!rows || !rows.length) return null;
+  const anySample = rows.some((r) => r.samples > 0);
+  return (
+    <PanelCard
+      title={<span><LedgerIcon name="target" style={{ color: 'var(--graphite)', marginRight: 6 }} />历史准确率（回测）</span>}
+      style={{ marginBottom: 12 }}
+    >
+      {/* 说明行写在卡体里：PanelCard 不认 subtitle 属性（会被原样透给 antd Card 后丢掉） */}
+      <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginBottom: 8 }}>
+        {anySample
+          ? '已完结周期内的每份快照与最终实际对账 · MAPE 越小越准 · 按距季末天数分层：季初的误差才是季初的可信度'
+          : '样本积累中：快照自 2026-08 起留存，首个可回测周期为 2026 Q3 完结之后'}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {rows.map((r) => (
+          <div key={r.name} className="fc-chip" style={{ flex: 1, minWidth: 240, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
+            <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
+              {r.name}
+              {r.comparable_versions?.length > 1 && (
+                <Tooltip title={`只与同口径世代的快照对账：${r.comparable_versions.join(' / ')}。跨口径的样本被剔除 ${r.excluded_samples || 0} 个。`}>
+                  <span style={{ marginLeft: 6, color: 'var(--text-3)', cursor: 'help' }}>口径 {r.comparable_versions.join('/')}</span>
+                </Tooltip>
+              )}
+            </div>
+            {r.samples > 0 ? (
+              <>
+                <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>
+                  MAPE {r.overall_mape_pct}%<span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-3)', marginLeft: 6 }}>{r.samples} 个样本</span>
+                </div>
+                <div style={{ marginTop: 4, display: 'flex', gap: 10, fontSize: 11.5, color: 'var(--text-2)', flexWrap: 'wrap' }}>
+                  {(r.buckets || []).map((b) => (
+                    <span key={b.key}>距季末{b.label} <b style={{ color: 'var(--text-1)' }}>{b.mape_pct == null ? '—' : `${b.mape_pct}%`}</b>
+                      <i style={{ color: 'var(--text-3)', fontStyle: 'normal' }}>（{b.samples}）</i>
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 4 }}>暂无可对账样本（需要一个已完结且有快照的周期）</div>
+            )}
+          </div>
+        ))}
+      </div>
+    </PanelCard>
+  );
+}
+
 function WowTag({ wow }) {
+  if (wow?.revised) {
+    // 两份快照之间「已完结季度实际 / 目标」被改过：相减得到的含录入修订量，不是业务变化。
+    // 8/26 运营组 Q1/Q2 GMV 由 12.19/9.59 改成 125/840，次日全年 P50 +21.7%，
+    // 其中 +19.7pp 来自这次修订、只有 +0.8pp 是预测本身动了。
+    return (
+      <Tooltip title={`上周快照之后，已完结季度的实际或目标被修订过（${wow.from} → ${wow.to}）。两份预测不同底，差值含数据修订量，不能当作业务变化读。`}>
+        <Tag color="var(--mute)" style={{ marginLeft: 6 }}>较上周 {wow.pct == null ? '—' : `${wow.pct > 0 ? '+' : ''}${wow.pct.toFixed(1)}%`} · 含数据修订</Tag>
+      </Tooltip>
+    );
+  }
   if (wow?.incomparable) {
     // 有上周快照但模型版本已变：不给百分比，明说不可比，措辞与经营周报一致
     return (
@@ -164,6 +242,31 @@ function WowTag({ wow }) {
   );
 }
 
+/**
+ * 数据口径标（2026-09-03 二期 S-1/S-3）。
+ * 收官预测现在按「实际值最后一次变化那天」的观测口径算：没录入的日子是未知，不是零。
+ * 这两件事必须让人看得见，否则「为什么今天的数和昨天一样」会被当成系统卡住：
+ *  · 数据不足：本季一条实际都没录，p50 只是占位值，不作达成判断；
+ *  · 数据陈旧：观测点离今天太久，后面那段是外推出来的。
+ */
+function DataBasisTag({ b }) {
+  if (b?.insufficient_data) {
+    return (
+      <Tooltip title="本季尚无实际值录入。此前这种情况会按目标节奏预测出「刚好达标」，现在只给一个不作数的占位值，并且不参与告警。">
+        <Tag color="var(--mute)" style={{ marginLeft: 6 }}>数据不足 · 不作达成判断</Tag>
+      </Tooltip>
+    );
+  }
+  if (b?.stale_days >= 7 && b?.data_as_of) {
+    return (
+      <Tooltip title={`本季实际值最后一次变化在 ${b.data_as_of}（${b.stale_days} 天前）。收官预测按那天的流速外推到季末，未录入的日子按「未知」处理而不是按零，因此这个数在下次录入前不会逐日下滑。`}>
+        <Tag color="var(--mute)" style={{ marginLeft: 6 }}>数据截至 {b.data_as_of} · {b.stale_days} 天未更新</Tag>
+      </Tooltip>
+    );
+  }
+  return null;
+}
+
 function IndicatorCard({ ind, index = 0, wow, base }) {
   const b = ind.basis || {};
   const fy = ind.achievement?.full_year;
@@ -176,6 +279,7 @@ function IndicatorCard({ ind, index = 0, wow, base }) {
         {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'var(--down)' : 'var(--up)'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
         <WowTag wow={wow} />
         <ModelBadges ind={ind} />
+        <DataBasisTag b={b} />
       </span>
     } extra={<span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>
@@ -253,9 +357,15 @@ function ForecastPage() {
           if (anyOlder) map[name] = { incomparable: true, from: cutoff };
           continue;
         }
+        // 数据修订护栏：两份快照之间「已完结季度实际 / 本季目标」变了，差值里含的是录入修订，
+        // 不是业务变化。字段随快照下发（后端 012 迁移新增列）；老快照没有这两列时按原样显示。
+        const changed = (f) => prev[f] != null && latest[f] != null
+          && Math.abs(Number(latest[f]) - Number(prev[f])) > 0.01;
+        const revised = changed('actual_completed_sum') || changed('current_target');
         map[name] = {
           pct: ((Number(latest.p50_year) - Number(prev.p50_year)) / Number(prev.p50_year)) * 100,
-          from: prev.snapshot_date, oldP50: Number(prev.p50_year), newP50: Number(latest.p50_year),
+          from: prev.snapshot_date, to: latest.snapshot_date,
+          oldP50: Number(prev.p50_year), newP50: Number(latest.p50_year), revised,
         };
       }
       setWowMap(map);
@@ -273,11 +383,14 @@ function ForecastPage() {
   const basisGrowth = gmvBasis?.hist_qoq_pct ?? null;
   const appliedGrowth = (growth === 0 ? (basisGrowth ?? 0) : growth)
     + SCENARIO_BIAS[scenario] + event;
-  const seasonSourceText = gmvBasis?.season_source === 'none' || !gmvBasis?.season_source
-    ? '历史季度不足，自动季节比未启用（按 1.00× 处理）'
-    : `自动季节比已启用（来源：${gmvBasis.season_source}）`;
-  const seasonAutoText = gmvBasis?.season_source && gmvBasis.season_source !== 'none'
-    ? '（另有自动季节比）' : '（自动季节比未启用）';
+  // 季节比的文案必须与「库里到底有没有上年数据」一致（2026-09-03 二期 M-8）：
+  // 上年（2025）各季实际在库里是零行，season_source 因此恒为 'none'，
+  // 而页面此前仍在解释「系统另有一道自动季节比」——一个永远不会发生的承诺。
+  const seasonOn = !!gmvBasis?.season_source && gmvBasis.season_source !== 'none';
+  const seasonSourceText = seasonOn
+    ? `自动季节比已启用（来源：${gmvBasis.season_source}）`
+    : '上年各季实际尚未入库，自动季节比未启用（按 1.00× 处理），补齐上年数据后自动生效';
+  const seasonAutoText = seasonOn ? '（另有自动季节比）' : '（无自动季节比：上年数据未入库）';
 
   const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
 
@@ -360,7 +473,7 @@ function ForecastPage() {
 
       <Card size="small" style={{ marginBottom: 16 }}
         title={<span><LedgerIcon name="bolt" style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
-          <Tooltip title="预测基准 = 本季度收官(实际流速与目标按时间进度加权) + 历史季度环比。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
+          <Tooltip title="预测基准 = 本季度收官 + 历史季度环比。本季收官 = 已录入实际 + 剩余时间按「实际流速与目标节奏的混合」补齐；流速取自最后一次录入那天的进度，季初偏目标、季末偏流速。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
         </span>}>
         <Row gutter={[20, 12]} align="middle">
           <Col xs={24} md={6}>
@@ -388,7 +501,7 @@ function ForecastPage() {
             <div className="fc-flabel">季节系数：<b>{(season / 100).toFixed(2)}×</b>
               <FactorHelp title="季节系数"
                 formula="乘在预测值上（不是加进增速）：预测 = … × 自动季节比 × 本系数。"
-                idle={`1.00×，即不额外调整。系统另有一道自动季节比：按去年同指标各季占比推算，需要至少 3 个已结季度；当前${seasonSourceText}。`}
+                idle={`1.00×，即不额外调整。自动季节比要按去年同指标各季占比推算，需要上年至少 3 个已结季度的实际值；当前${seasonSourceText}。`}
                 range="0.50×–1.50×，步长 0.05。1.20× 表示比常规季节水平再高两成。"
                 effect="只影响未来季度的预测值，不改变已结季度的实际值，也不改变本季至今。" />
             </div>
@@ -458,6 +571,9 @@ function ForecastPage() {
               </div>
             )}
 
+            {/* 历史准确率（回测）：这套预测过去准不准，是读上面所有数字的前提 */}
+            <AccuracyCard indicators={data.indicators} isAdmin={isAdmin} />
+
             {/* 达标路径(反解) + AI 诊断 */}
             <PathToTargetPanel indicators={data.indicators} />
             <AiDiagnosisCard factors={buildFactors()} />
@@ -524,6 +640,8 @@ function ForecastPage() {
 
             <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)' }}>
               * 所有预测均为推算、非对账数字；悬停各周期卡可看预测区间。本季已过 {data.quarter_time_progress_pct}%，越靠后的季度越依赖外推与因素假设。
+              <br />
+              * 收官预测按「实际值最后一次录入」的口径算：没录入的日子按未知处理，因此在下一次录入之前，这些数字不会逐日下滑。
             </div>
           </>
         )}

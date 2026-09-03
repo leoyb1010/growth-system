@@ -69,6 +69,9 @@ export const cpsApi = {
   },
   // 经营预测（续费地板 + 新签弹性 + What-if 情景）
   getForecast: (params) => api.get('/cps/forecast', { params }),
+  // 月度队列预测（签约月 → 逐期续费；回答「这个月签的人往后还会付多少」）
+  // 与日流速模型分开取数：口径不同，且日模型那条路径每天被快照任务调用，不宜再加查询
+  getCohortForecast: (params) => api.get('/cps/forecast/cohort', { params }),
   // AI 洞察（推理模型单次约 15-25s，需放宽超时，避免默认 10s 误判失败）
   dailyInsight: (data) => api.post('/cps/ai/daily-insight', data, { timeout: 60000 }),
   periodAnalysis: (data) => api.post('/cps/ai/period-analysis', data, { timeout: 60000 }),

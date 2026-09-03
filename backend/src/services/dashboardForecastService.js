@@ -2,8 +2,7 @@
  * 驾驶舱「经营预测」引擎（自然季度口径，区别于"往前3个月"）。
  *
  * 方法（严谨、可解释、对稀疏数据稳健）：
- *  1. 本季度收官 = run-rate 与目标按"季度时间进度"加权混合：
- *     收官 = w·(actual/时间进度) + (1−w)·target，w=时间进度。
+ *  1. 本季度收官 = 已录入实际 + 剩余期按「实际流速与目标节奏的混合」补齐（v7，详见 projectIndicator）。
  *  2. 环比基准 = 本年已完成自然季度的实际 QoQ 增速(数据不足则 0)。
  *  3. 下季度/本半年度/本年度 = 以收官为起点，按 (环比+自定义因子) 逐季滚动；已完成季度用实际。
  *  4. 输出 P50 + 区间 + 置信(已发生越多越准)。
@@ -15,11 +14,27 @@
  */
 const { Kpi, Department } = require('../models');
 const { getQuarterTimeProgress, getYearTimeProgress } = require('../utils/timeProgress');
-const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS, GMV_COMPOSITION } = require('../utils/gmvComposition');
+const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS } = require('../utils/gmvComposition');
 const cpsForecastService = require('./cpsForecastService');
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
 const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
+
+// ── 本季收官（v7）的四个常数，改动任意一个都必须 bump 快照 MODEL_VERSION ──
+// PACE_PRIOR：流速权重的先验强度，单位是「季度」。λ = qObs/(qObs+PACE_PRIOR)，
+//   季初观测短 → 偏目标节奏；季末观测长 → 偏实际流速。0.25 ≈ 「先给目标一个季度四分之一的底子」。
+const PACE_PRIOR = 0.25;
+// MIN_OBS_PROGRESS：季度极早期地板。a/q 在头几天会把偶发值放大几十倍，进度不低于 5%。
+const MIN_OBS_PROGRESS = 0.05;
+// MAX_STALE_FREEZE_DAYS：观测点最多向前冻结多少天。KPI 是手工季度累计，两次录入之间
+//   actual 不动，那几天是「没录」不是「没发生」；但连续两周没有新数据就不该继续假装照旧在跑。
+const MAX_STALE_FREEZE_DAYS = 14;
+// ZERO_ACTUAL_PROGRESS：过了这个时间进度还是 0 实际 → 判「数据不足」，不给乐观 p50、不参与告警。
+const ZERO_ACTUAL_PROGRESS = 0.25;
+// NARROW_MIN_SAMPLES：回测校准允许**收窄**区间所需的最少样本（放宽不设门槛，宁可保守）。
+const NARROW_MIN_SAMPLES = 8;
+// STALE_LOW_CONF_DAYS：数据陈旧到这个天数，本季置信直接降到 low（外推的成分已超过观测）。
+const STALE_LOW_CONF_DAYS = 10;
 
 // 指标方向：lower_better = 越低越好(如客诉率)。达成概率/缺口按方向计算,
 // 缺口恒为"预计不利量"(正向=缺多少,反向=预计超标多少),>0 都是坏消息。
@@ -105,6 +120,27 @@ function gradeConf(actualShare, projectedQuarters) {
   return 'medium';
 }
 
+const CONF_RANK = { high: 2, medium: 1, low: 0 };
+/** 置信只降不升（数据陈旧/数据不足时把结论往保守方向压） */
+function capConf(level, ceiling) {
+  return (CONF_RANK[level] ?? 0) <= (CONF_RANK[ceiling] ?? 0) ? level : ceiling;
+}
+
+/** 自然季度天数（Q1 90/91、Q2 91、Q3/Q4 92）；把「进度差」换算成天数用 */
+function quarterDays(quarter, year) {
+  const i = QUARTERS.indexOf(quarter);
+  if (i < 0) return 92;
+  return Math.round((new Date(year, i * 3 + 3, 1) - new Date(year, i * 3, 1)) / 86400000);
+}
+
+/** 'YYYY-MM-DD' → 该日**结束时**的季度时间进度(0~1)；当天录入覆盖到当天为止 */
+function quarterProgressAt(dateStr, quarter, year) {
+  if (!dateStr) return null;
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return getQuarterTimeProgress(quarter, year, new Date(y, m - 1, d, 23, 59, 59)) / 100;
+}
+
 // 标准正态 CDF（Abramowitz-Stegun 近似，误差 <7.5e-8）
 function normCdf(z) {
   const t = 1 / (1 + 0.2316419 * Math.abs(z));
@@ -147,15 +183,58 @@ function projectIndicator(name, unit, perQ, ctx) {
 
   const cqData = perQ[cq] || { target: 0, actual: 0 };
   const t = num(cqData.target), a = num(cqData.actual);
-  let closeQ;
+
+  /* ── 本季收官 v7（2026-09-03，替换 v1~v6 的加权混合式）──────────────────────
+   * 旧式：effProgress = max(q,0.05)；runRate = a>0 ? a/effProgress : t；
+   *       w = clamp(q,0.1,1)；closeQ = w·runRate + (1−w)·t
+   * 缺陷（代数级，非参数级）：q ≥ 0.1 时 w 与 runRate 的分母同为 q，w·runRate ≡ a，
+   *       于是 closeQ ≡ a + (1−q)·t —— 「已录入 + 剩余时间按目标节奏」，
+   *       **实际流速被完全消掉**。后果三条，生产全部实测到：
+   *         ① 落后者被预测追平（本季达成 50%/69% 的指标一律预测成 81% 目标）；
+   *         ② 领先者被压低（运营组达成 292%，收官只给 774 而非按流速的 1016）；
+   *         ③ a 不动而 q 每天涨 → p50 每天掉 t/92（GMV 24.1 万/天），
+   *            8 月 15 条「下修/缺口扩大」告警全部出自这条锯齿，无一对应真实下滑。
+   *
+   * 新式：closeQ = a + (1 − qObs) · [ λ·pace + (1−λ)·t ]
+   *   pace = a / qObs          实际流速（季初至观测点的季度化速度），真正参与结果
+   *   qObs = 观测口径进度      数据只观测到 as_of（实际值最后一次变化）那天为止；
+   *                            未录入的日子是「未知」不是「零」，故用 qObs 而不是今天的 q。
+   *                            两次录入之间 qObs 冻结 → closeQ 恒定 → 锯齿消失。
+   *                            冻结上限 MAX_STALE_FREEZE_DAYS：长期不录不能一直假装照旧在跑。
+   *   λ    = qObs/(qObs+PACE_PRIOR)  信息权重：季初偏目标（信息少）、季末偏流速（信息足）；
+   *                            叠加 MIN_OBS_PROGRESS 地板，保留季度极早期的防爆保护。
+   * 极端核对：qObs→1 时 closeQ→a（季末等于实际）；a=0 见下方 insufficient 分支。
+   * ------------------------------------------------------------------------ */
+  const asOfDate = cqData.as_of || null;
+  const qAsOf = quarterProgressAt(asOfDate, cq, year);
+  // 冻结上限：观测点最早只认「今天往前 MAX_STALE_FREEZE_DAYS 天」对应的进度
+  const freezeFloor = getQuarterTimeProgress(cq, year, new Date(now.getTime() - MAX_STALE_FREEZE_DAYS * 86400000)) / 100;
+  // 观测进度的上界按「今天结束时」算，不按此刻：as_of 的粒度就是天，
+  // 用此刻会让「今天刚录完」的那一份比明天多算半天分母，凭空造出一次日内跳变。
+  const qToday = Math.max(
+    getQuarterTimeProgress(cq, year, new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)) / 100,
+    MIN_OBS_PROGRESS,
+  );
+  // 季度已结束（查历史年份时锚点落在 12/31，本季即已完结季）：观测窗就是整季，
+  // closeQ 必须收敛回实际值本身，不能再按"剩余时间"补一段——那是把已经发生的事又预测一遍。
+  const quarterOver = qProgress >= 1;
+  const qObs = quarterOver ? 1
+    : clamp(qAsOf != null ? qAsOf : qProgress, Math.max(freezeFloor, MIN_OBS_PROGRESS), qToday);
+  const staleDays = (quarterOver || qAsOf == null) ? null
+    : Math.max(0, Math.round((qProgress - qAsOf) * quarterDays(cq, year)));
+
+  let closeQ; let pace = null; let paceWeight = null; let insufficient = false;
   if (t <= 0 && a <= 0) closeQ = 0;
-  else {
-    // 季度极早期(前 ~5%)run-rate = a/进度 会把头几天的偶发值放大几十倍。
-    // 进度地板 0.05 + 权重地板不变，使早期收官以目标为主、run-rate 只做微调。
-    const effProgress = Math.max(qProgress, 0.05);
-    const runRate = a > 0 ? a / effProgress : t;
-    const w = clamp(qProgress, 0.1, 1);
-    closeQ = w * runRate + (1 - w) * t;
+  else if (a <= 0) {
+    // 零实际：旧式 runRate 兜底成 t，于是「一条没录」的指标被预测成刚好达标
+    // （生产实测「其他新形态GMV」8/7–8/14：a=0 → p50 = 目标 257.1、全年概率 97.63%）。
+    // 现在只按剩余时间给目标节奏，并标 insufficient_data：置信 low、不参与告警评估。
+    closeQ = Math.max(0, 1 - qObs) * t;
+    insufficient = qProgress >= ZERO_ACTUAL_PROGRESS;
+  } else {
+    pace = a / qObs;
+    paceWeight = qObs / (qObs + PACE_PRIOR);
+    closeQ = a + Math.max(0, 1 - qObs) * (paceWeight * pace + (1 - paceWeight) * t);
   }
 
   const projByQ = {};
@@ -175,10 +254,12 @@ function projectIndicator(name, unit, perQ, ctx) {
   const half = cqIdx < 2 ? ['Q1', 'Q2'] : ['Q3', 'Q4'];
   const halfTotal = half.reduce((s, q) => s + num(projByQ[q]), 0);
   const yearTotal = QUARTERS.reduce((s, q) => s + num(projByQ[q]), 0);
-  const actualSum = completedQs.reduce((s, q) => s + num(perQ[q]?.actual), 0) + (qProgress >= 1 ? 0 : a);
+  const completedActualSum = completedQs.reduce((s, q) => s + num(perQ[q]?.actual), 0);
+  const actualSum = completedActualSum + (qProgress >= 1 ? 0 : a);
   const yearActualShare = yearTotal > 0 ? clamp(actualSum / yearTotal, 0, 1) : 0;
   const futureQs = QUARTERS.filter((q) => getQuarterTimeProgress(q, year, now) < 100).length;
-  const cqUnc = clamp((1 - qProgress) * 0.25, 0.02, 0.25);
+  // 本季带宽：剩余时间越多越宽 + 「观测点到今天」这段外推期的额外不确定（数据越陈旧越宽）
+  const cqUnc = clamp((1 - qProgress) * 0.25 + Math.min(staleDays || 0, 30) / 92 * 0.3, 0.02, 0.35);
   const band = (p50, u) => ({ p25: round2(Math.max(0, p50 * (1 - u))), p50: round2(p50), p75: round2(p50 * (1 + u)) });
   const yearTarget = QUARTERS.reduce((s, q) => s + num(perQ[q]?.target), 0);
   // 全年达成判断的前提：目标真的覆盖了全年。
@@ -192,10 +273,20 @@ function projectIndicator(name, unit, perQ, ctx) {
     const hasActual = num(perQ[q]?.actual) > 0;
     return hasTarget || (ended && !hasActual);
   });
-  // 全年带宽：基础(未来季度越多越宽) + 回测校准(历史 MAPE 大于基础带宽时按 0.8×MAPE 放宽)
+  // 置信天花板：零实际(数据不足) → low；数据陈旧 → low；否则不限制
+  const confCeiling = insufficient || (staleDays != null && staleDays >= STALE_LOW_CONF_DAYS) ? 'low' : 'high';
+  // 全年带宽：基础(未来季度越多越宽) + 回测校准（双向）。
+  // 此前只放宽不收窄：回测证明模型很准时，区间仍按经验常数张着，P25/P75 与达成概率一起虚。
+  // 现在：MAPE 大于基础带宽 → 放宽（老行为）；MAPE 明显更小且样本够厚 → 收窄，但不低于 0.05
+  //（5% 是"模型再准也测不出来"的地板：口径变更、漏录、季末补录都在这个量级）。
   let yearUnc = clamp(0.05 + futureQs * 0.06, 0.05, 0.4);
+  let calibDirection = null;
   if (calib && calib.mape_pct != null) {
-    yearUnc = clamp(Math.max(yearUnc, (calib.mape_pct / 100) * 0.8), 0.05, 0.5);
+    const fromMape = (calib.mape_pct / 100) * 0.8;
+    if (fromMape > yearUnc) { yearUnc = clamp(fromMape, 0.05, 0.5); calibDirection = 'widen'; }
+    else if ((calib.samples || 0) >= NARROW_MIN_SAMPLES) {
+      yearUnc = clamp(Math.max(fromMape, 0.05), 0.05, yearUnc); calibDirection = 'narrow';
+    }
   }
 
   // 达标路径反解：解"剩余季度需要统一环比 g*"使全年合计恰好命中目标。
@@ -256,9 +347,21 @@ function projectIndicator(name, unit, perQ, ctx) {
       attainment_pct: t > 0 ? round2((a / t) * 100) : null,
       hist_qoq_pct: round2(histG), applied_growth_pct: round2(baseGrowthPct), completed_quarters: completedQs,
       direction,
+      // ── 观测口径（v7 新增，前端/告警/回放都读这几个）──
+      data_as_of: asOfDate,                                  // 实际值最后一次变化的业务日
+      observed_progress_pct: round2(qObs * 100),             // 收官公式真正用的进度（冻结点）
+      stale_days: staleDays,                                 // 观测点到今天的天数（外推期）
+      pace: pace != null ? round2(pace) : null,              // 实际流速折年化到整季
+      pace_weight: paceWeight != null ? round2(paceWeight) : null,
+      insufficient_data: insufficient,                       // 零实际：不给乐观结论、不参与告警
+      // ── 数据修订护栏用（快照落库成独立列，见 forecastSnapshotService）──
+      completed_actual_sum: round2(completedActualSum),      // 已完结季度实际之和
+      year_target: round2(yearTarget),
       season_source: seas ? 'prev_year_actual' : 'none',
       season_ratios: seas ? Object.fromEntries(QUARTERS.map((q) => [q, Number(seasAdj(q).toFixed(3))])) : null,
       backtest: calib || null, // {mape_pct, samples}:历史预测准确率(样本≥3 才参与带宽校准)
+      calibration: calibDirection,                           // widen / narrow / null
+      unit_conflict: ctx.unitConflict || null,               // 同名指标跨部门单位不一致时的留痕
     },
     quarter_projection: QUARTERS.map((q) => ({
       quarter: q, value: round2(projByQ[q]),
@@ -267,11 +370,13 @@ function projectIndicator(name, unit, perQ, ctx) {
       target: round2(num(perQ[q]?.target)),
       is_actual: getQuarterTimeProgress(q, year, now) >= 100, is_current: q === cq,
     })),
+    // 置信上限：数据不足(零实际) → 一律 low；数据陈旧 ≥STALE_LOW_CONF_DAYS 天 → 本季/半年也压到 low。
+    // 这里只降不升，避免「一条没录」或「两周没更新」的指标顶着「高置信」进周报。
     horizons: [
-      { key: 'current_quarter', label: '本季度', ...band(closeQ, cqUnc), confidence: gradeConf(qProgress >= 1 ? 1 : qProgress, 1) },
-      { key: 'next_quarter', label: '下季度', ...band(nextQ, 0.18), confidence: 'medium' },
-      { key: 'half_year', label: '本半年度', ...band(halfTotal, half.includes(cq) ? cqUnc + 0.05 : 0.15), confidence: gradeConf(yearActualShare, futureQs) },
-      { key: 'full_year', label: '本年度', ...band(yearTotal, yearUnc), confidence: gradeConf(yearActualShare, futureQs) },
+      { key: 'current_quarter', label: '本季度', ...band(closeQ, cqUnc), confidence: capConf(gradeConf(qProgress >= 1 ? 1 : qProgress, 1), confCeiling) },
+      { key: 'next_quarter', label: '下季度', ...band(nextQ, 0.18), confidence: capConf('medium', confCeiling) },
+      { key: 'half_year', label: '本半年度', ...band(halfTotal, half.includes(cq) ? cqUnc + 0.05 : 0.15), confidence: capConf(gradeConf(yearActualShare, futureQs), confCeiling) },
+      { key: 'full_year', label: '本年度', ...band(yearTotal, yearUnc), confidence: capConf(gradeConf(yearActualShare, futureQs), confCeiling) },
     ],
     // 目标达成概率：本季 vs 本季目标、全年 vs 全年目标(四季目标合计)；方向感知(客诉率等反向指标按 P(X≤target))
     achievement: {
@@ -374,54 +479,23 @@ function applyCpsDailyOverride(proj, cf) {
   return proj;
 }
 
-// 公司级 GMV 当前直接由白名单部门汇总行组成；构成清单为空。
-// 保留交叉校验入口，未来只有在业务明确重启构成项时才由 gmvComposition 配置启用。
-const GMV_COMPOSITION_PARTS = [
-  ...(GMV_COMPOSITION[1] || []).map((c) => c.indicator),
-  ...DEPT_TOTAL_EXTRA_INDICATORS,
-];
-
-/** 构成法 vs 汇总法交叉校验：分歧>10% 把 GMV 半年/全年置信降为 low 并输出提示 */
-function applyCompositionCheck(indicators) {
-  const gmv = indicators.find((i) => i.name === 'GMV');
-  if (!gmv) return;
-  const parts = indicators.filter((i) => GMV_COMPOSITION_PARTS.includes(i.name));
-  if (parts.length < 2) return;
-  const direct = num(gmv.horizons?.find((h) => h.key === 'full_year')?.p50);
-  if (!(direct > 0)) return;
-  const composed = round2(parts.reduce((s, p) => s + num(p.horizons?.find((h) => h.key === 'full_year')?.p50), 0));
-  const divergencePct = round2((Math.abs(composed - direct) / direct) * 100);
-  gmv.basis.composition_check = {
-    composed_p50: composed,
-    direct_p50: round2(direct),
-    divergence_pct: divergencePct,
-    components: parts.map((p) => p.name),
-    diverged: divergencePct > 10,
-  };
-  if (divergencePct > 10) {
-    for (const h of gmv.horizons || []) {
-      if (h.key === 'full_year' || h.key === 'half_year') h.confidence = 'low';
-    }
-    gmv.basis.composition_note = `构成法合计 ${composed} 万与汇总法 ${round2(direct)} 万分歧 ${divergencePct}%（>10%），全年/半年置信已下调；建议核对构成行与汇总行录入`;
-  }
-}
-
-/** 公司级 GMV 达标路径增强：缺口按业务线全年占比分摊 + CPS 日均增量参考 */
+/**
+ * 公司级 GMV 达标路径增强：CPS 日均增量参考。
+ *
+ * 【2026-09-03 二期 M-9 删档说明】此处原有两段代码，随本次一起删除：
+ *   ① applyCompositionCheck（构成法 vs 汇总法交叉校验，分歧>10% 降置信）
+ *   ② path_to_target.line_contributions（缺口按业务线全年占比分摊）
+ * 两段都依赖 GMV_COMPOSITION_PARTS = GMV_COMPOSITION[1] ∪ DEPT_TOTAL_EXTRA_INDICATORS，
+ * 而 2026-08-10 业务方拍板「派生整体退役、各业务线独立手工录入」后这两份配置双双为空
+ *（见 utils/gmvComposition.js 的口径说明），parts 恒为 0 → 两段自 v1.35 起从未执行过一次。
+ * 留着的代价不只是死代码：AI 诊断的 system prompt 至今仍向模型宣称输入里有「构成交叉校验」，
+ * 前端也留着「构成校验」标签位——一个永远不会出现的承诺。
+ * 选「删」而不是「补配置」的理由：构成配置的取舍是业务口径决定，不该由预测引擎替业务重启；
+ * 真要恢复，gmvComposition.js 填回配置后从 git 历史取回这两段即可（口径唯一出处仍在那个文件）。
+ */
 function enrichGmvPath(indicators, cpsDaily) {
   const gmv = indicators.find((i) => i.name === 'GMV');
   if (!gmv?.path_to_target || !(gmv.path_to_target.gap > 0)) return;
-  const parts = indicators.filter((i) => GMV_COMPOSITION_PARTS.includes(i.name));
-  const shares = parts
-    .map((p) => ({ name: p.name, fy: Math.max(0, num(p.horizons?.find((h) => h.key === 'full_year')?.p50)) }))
-    .filter((p) => p.fy > 0);
-  const total = shares.reduce((s, p) => s + p.fy, 0);
-  if (total > 0) {
-    gmv.path_to_target.line_contributions = shares.map((p) => ({
-      name: p.name,
-      share_pct: round2((p.fy / total) * 100),
-      needed_extra: round2(gmv.path_to_target.gap * (p.fy / total)),
-    }));
-  }
   if (cpsDaily?.as_of) {
     const asOf = String(cpsDaily.as_of).slice(0, 10);
     const daysLeft = Math.max(1, Math.round((Date.parse(`${asOf.slice(0, 4)}-12-31T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / 86400000));
@@ -436,36 +510,77 @@ function enrichGmvPath(indicators, cpsDaily) {
  *    仅 gmvComposition 白名单部门进入公司级'GMV'聚合；其它部门仍保留各自分组视图。
  *  - 部门视图不套用该公式：部门经理仍看自己完整的 GMV。
  */
-function aggregateRows(rows, companyView) {
+/**
+ * 单位一致性（M-11）：同名指标跨部门/跨季相加前必须同单位。
+ * 「合作客户(个)」和一个万元口径的同名行相加得到的数没有物理意义，
+ * 而它会一路流进 p50 / 缺口 / 告警文案（实录「预计缺口 0百分比」）。
+ * 按行数选出主单位；异单位行不参与该指标聚合，只记日志 + 在 basis 留痕。
+ */
+function dominantUnitOf(rows) {
+  const byName = new Map();
+  for (const r of rows || []) {
+    const unit = String(r.unit || '').trim();
+    if (!byName.has(r.indicator_name)) byName.set(r.indicator_name, new Map());
+    const m = byName.get(r.indicator_name);
+    m.set(unit, (m.get(unit) || 0) + 1);
+  }
+  const out = new Map();
+  for (const [name, m] of byName) {
+    let unit = '', best = -1;
+    for (const [u, n] of m) if (n > best) { best = n; unit = u; }
+    out.set(name, { unit, others: [...m.keys()].filter((u) => u !== unit) });
+  }
+  return out;
+}
+
+function aggregateRows(rows, companyView, asOfMap = null) {
   const byIndicator = new Map();
   const byDeptInd = new Map();
-  const addToIndicator = (name, unit, quarter, target, actual) => {
+  const units = dominantUnitOf(rows);
+  const unitConflicts = new Map();
+  // 该行实际值的观测日（as_of）：同一聚合格取参与行里**最新**的一个
+  //（合计值最后一次变化就在那天；某个部门陈旧不代表合计没动）
+  const rowAsOf = (r) => (asOfMap ? asOfMap.get(Number(r.id)) || null : null);
+  const mergeAsOf = (cell, day) => { if (day && (!cell.as_of || day > cell.as_of)) cell.as_of = day; };
+  const addToIndicator = (name, unit, quarter, target, actual, asOf) => {
     if (!byIndicator.has(name)) byIndicator.set(name, { unit: unit || '', perQ: emptyPerQ() });
     const gi = byIndicator.get(name);
-    if (!gi.perQ[quarter]) gi.perQ[quarter] = { target: 0, actual: 0 };
+    if (!gi.perQ[quarter]) gi.perQ[quarter] = { target: 0, actual: 0, as_of: null };
     gi.perQ[quarter].target += num(target);
     gi.perQ[quarter].actual += num(actual);
+    mergeAsOf(gi.perQ[quarter], asOf);
   };
   for (const r of rows || []) {
+    const du = units.get(r.indicator_name) || { unit: String(r.unit || '').trim(), others: [] };
+    if (du.others.length && String(r.unit || '').trim() !== du.unit) {
+      // 单位不一致：本行整体退出聚合（公司级与分组产值都不要），只留痕
+      const c = unitConflicts.get(r.indicator_name) || { unit: du.unit, others: du.others, dropped: 0 };
+      c.dropped += 1;
+      unitConflicts.set(r.indicator_name, c);
+      console.warn(`[预测聚合] 指标「${r.indicator_name}」单位不一致（主单位 ${du.unit || '空'}，本行 ${r.unit || '空'}，dept ${r.dept_id} ${r.quarter}），该行不参与聚合`);
+      continue;
+    }
+    const asOf = rowAsOf(r);
     if (companyView && r.indicator_name === 'GMV' && !isDeptInGmvTotal(r.dept_id)) {
       // 不进公司级'GMV'，但仍参与下方分组产值聚合
     } else {
-      addToIndicator(r.indicator_name, r.unit, r.quarter, r.target, r.actual);
+      addToIndicator(r.indicator_name, r.unit, r.quarter, r.target, r.actual, asOf);
     }
     if (companyView && DEPT_TOTAL_EXTRA_INDICATORS.includes(r.indicator_name)) {
-      addToIndicator('GMV', '万元', r.quarter, r.target, r.actual);
+      addToIndicator('GMV', units.get('GMV')?.unit || '万元', r.quarter, r.target, r.actual, asOf);
     }
 
     if (MONEY_INDICATORS.includes(r.indicator_name)) {
       const key = `${r.dept_id}||${r.indicator_name}`;
       if (!byDeptInd.has(key)) byDeptInd.set(key, { dept_id: r.dept_id, name: r.indicator_name, unit: r.unit || '', perQ: emptyPerQ() });
       const gd = byDeptInd.get(key);
-      if (!gd.perQ[r.quarter]) gd.perQ[r.quarter] = { target: 0, actual: 0 };
+      if (!gd.perQ[r.quarter]) gd.perQ[r.quarter] = { target: 0, actual: 0, as_of: null };
       gd.perQ[r.quarter].target += num(r.target);
       gd.perQ[r.quarter].actual += num(r.actual);
+      mergeAsOf(gd.perQ[r.quarter], asOf);
     }
   }
-  return { byIndicator, byDeptInd };
+  return { byIndicator, byDeptInd, unitConflicts };
 }
 
 async function getForecast(params = {}) {
@@ -486,9 +601,14 @@ async function getForecast(params = {}) {
   if (params.deptFilter) kpiWhere.dept_id = params.deptFilter;
   const { excludeArchived } = require('../utils/indicatorLifecycle');
   // 已归档指标（业务已停）不参与预测：否则会每周固定刷出「达成概率 0%」的假告急
+  // id/updated_at 是「观测口径」用的：收官公式要知道 actual 最后一次变化在哪天（见 projectIndicator v7）
   const rows = excludeArchived(
-    await Kpi.findAll({ where: kpiWhere, attributes: ['indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id'], raw: true })
+    await Kpi.findAll({ where: kpiWhere, attributes: ['id', 'indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id', 'updated_at'], raw: true })
   );
+  // 实际值最后一次变化的业务日（审计日志优先、updated_at 兜底；60s 缓存，失败不阻塞）
+  let asOfMap = null;
+  try { asOfMap = await require('./kpiHistoryService').getKpiActualAsOfMap(rows); }
+  catch (e) { console.error('[经营预测] 观测口径读取失败，退回今天:', e.message); }
   // 上年同范围行：推导自动季节系数（同聚合口径，保证同尺度可比）
   const prevRows = await Kpi.findAll({
     where: { ...kpiWhere, year: year - 1 },
@@ -499,7 +619,7 @@ async function getForecast(params = {}) {
   const deptName = new Map(depts.map((d) => [d.id, d.name]));
 
   const companyView = !params.deptFilter;
-  const { byIndicator, byDeptInd } = aggregateRows(rows, companyView);
+  const { byIndicator, byDeptInd, unitConflicts } = aggregateRows(rows, companyView, asOfMap);
   const prevAgg = aggregateRows(prevRows, companyView);
 
   // CPS 日流速模型（一次查询复用：CPS GMV 指标覆盖 + 公司级联动展示）。
@@ -529,6 +649,7 @@ async function getForecast(params = {}) {
       ...ctx,
       prevPerQ: prevAgg.byIndicator.get(name)?.perQ || null,
       calib: calibMap.get(name) || null,
+      unitConflict: unitConflicts.get(name) || null,
     });
     // CPS GMV：季度环比换成日流速模型（精度远高于环比外推）
     if (name === 'CPS GMV' && cpsDaily) applyCpsDailyOverride(proj, cpsDaily);
@@ -537,15 +658,13 @@ async function getForecast(params = {}) {
   const priorityName = (n) => (n === 'GMV' ? 0 : n === '净利润' ? 1 : 2);
   indicators.sort((x, y) => priorityName(x.name) - priorityName(y.name) || y._yearTotal - x._yearTotal);
 
-  // 公司级：构成法交叉校验（CPS 日模型+其余构成环比 合计 vs 汇总法 QoQ），分歧>10% 降置信
-  if (companyView) applyCompositionCheck(indicators);
-
   // 按部门分组：每个部门的各金额指标产值预测（同样启用季节系数与 CPS 日模型覆盖）
   const deptMap = new Map();
   for (const { dept_id, name, unit, perQ } of byDeptInd.values()) {
     const proj = projectIndicator(name, unit, perQ, {
       ...ctx,
       prevPerQ: prevAgg.byDeptInd.get(`${dept_id}||${name}`)?.perQ || null,
+      unitConflict: unitConflicts.get(name) || null,
     });
     if (name === 'CPS GMV' && cpsDaily) applyCpsDailyOverride(proj, cpsDaily);
     if (!deptMap.has(dept_id)) deptMap.set(dept_id, { dept_id, dept_name: deptName.get(dept_id) || `部门${dept_id}`, indicators: [], _total: 0 });
@@ -593,6 +712,8 @@ module.exports = {
   directionOf,
   _internal: {
     normalizeFactors, historicalQoQ, currentQuarterOf, projectIndicator, normCdf, achieveProb,
-    seasonalRatios, aggregateRows, applyCpsDailyOverride, applyCompositionCheck, enrichGmvPath,
+    seasonalRatios, aggregateRows, applyCpsDailyOverride, enrichGmvPath,
+    quarterProgressAt, quarterDays, capConf, dominantUnitOf,
+    PACE_PRIOR, MIN_OBS_PROGRESS, MAX_STALE_FREEZE_DAYS, ZERO_ACTUAL_PROGRESS, NARROW_MIN_SAMPLES,
   },
 };

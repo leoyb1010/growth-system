@@ -35,11 +35,15 @@ function GlanceItem({ ind }) {
   const actual = fy?.actual_ytd ?? note?.actual_ytd ?? null;
   const gap = fy?.gap;
   const probTone = prob == null ? 'graphite' : prob >= 70 ? 'up' : prob >= 40 ? 'downSoft' : 'down';
+  // 数据不足（本季零录入）：p50 只是占位值，速览里不能拿它下「照当前势头会怎样」的结论
+  // —— 此前这类指标被预测成刚好达标、概率 97%，在首屏是最刺眼的一条假消息。
+  const insufficient = !!ind.basis?.insufficient_data;
 
   // 一句话结论放最前面：不用先看小字才知道好坏
-  const verdict = gap == null ? '—'
-    : gap > 0 ? `照当前势头全年缺口 ${wan(gap)} ${unit}`
-      : `照当前势头全年超目标 ${wan(-gap)} ${unit}`;
+  const verdict = insufficient ? '本季尚无实际录入，暂不作势头判断'
+    : gap == null ? '—'
+      : gap > 0 ? `照当前势头全年缺口 ${wan(gap)} ${unit}`
+        : `照当前势头全年超目标 ${wan(-gap)} ${unit}`;
 
   if (note) {
     return (
@@ -67,14 +71,14 @@ function GlanceItem({ ind }) {
     <div className="fg-cell">
       <div className="fg-head">
         <span className="fg-name">{ind.name}<em>{unit}</em></span>
-        <span className="fg-conf">{CONF_LABEL[yearH?.confidence] || ''}</span>
+        <span className="fg-conf">{insufficient ? '数据不足' : (CONF_LABEL[yearH?.confidence] || '')}</span>
       </div>
 
       {/* 第一行：达成概率大数字 + 结论 */}
       <div className="fg-lead">
-        <b style={{ color: `var(--${probTone})` }}>{prob == null ? '—' : prob}<i>%</i></b>
+        <b style={{ color: `var(--${insufficient ? 'faint' : probTone})` }}>{insufficient || prob == null ? '—' : prob}{!insufficient && prob != null && <i>%</i>}</b>
         <span className="fg-lead-l">全年达成概率</span>
-        <span className="fg-verdict" style={{ color: gap > 0 ? 'var(--down)' : 'var(--up)' }}>{verdict}</span>
+        <span className="fg-verdict" style={{ color: insufficient ? 'var(--faint)' : gap > 0 ? 'var(--down)' : 'var(--up)' }}>{verdict}</span>
       </div>
 
       {/* 第二行：三个量并排大数字，颜色与下方条一致——不需要再看图例 */}

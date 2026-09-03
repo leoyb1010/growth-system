@@ -356,4 +356,76 @@ module.exports = [
       );
     },
   },
+  // ----------------------------------------------------------------
+  // 011_cps_renewal_cohorts_index（2026-09-03 预测升级一期 · CPS 队列模型）
+  // cps_renewal_cohorts 这张表 2026-08 就建好了，但一直没有模型、没有路由、没有导入口，
+  // 生产 0 行 —— 队列预测因此只能用几何 r^k 近似真实的第 k 期扣费成功率。
+  // 这一期把模型 / 研究台 / 导入模板补上；迁移这边只做 sync 不会做的那件事：
+  // 加一条**幂等的唯一键**，防止同一个 (签约月, 渠道, 产品, 支付通道, 期数) 被重复录两遍
+  // —— 台账重复行会让队列曲线直接翻倍，而且很难被肉眼发现。
+  //
+  // 为什么用 COALESCE 表达式索引：channel_id / product_id / pay_channel_id 都可空，
+  // 而 SQLite 与 Postgres 的唯一索引都**不认为两个 NULL 相等**，直接建普通唯一索引
+  // 等于对「维度留空」那类行毫无约束。COALESCE(x,0) 两个方言都支持。
+  //
+  // 只增不删：表已存在时只加索引；若存量数据里已有重复（本次上线时是 0 行，
+  // 别的环境未必），跳过建索引并打日志，绝不删行、也不让整条迁移链失败。
+  // ----------------------------------------------------------------
+  {
+    id: '011_cps_renewal_cohorts_index',
+    description: 'cps_renewal_cohorts 补唯一键与期数索引（队列预测的真实曲线来源）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'cps_renewal_cohorts'))) return;
+
+      const uniqName = 'cps_renewal_cohorts_uniq_key';
+      if (!(await h.indexExists(sequelize, uniqName))) {
+        const [dupes] = await sequelize.query(
+          'SELECT COUNT(*) AS c FROM ('
+          + '  SELECT cohort_month, COALESCE(channel_id, 0) ch, COALESCE(product_id, 0) pr,'
+          + '         COALESCE(pay_channel_id, 0) pay, period_no'
+          + '  FROM cps_renewal_cohorts'
+          + '  GROUP BY 1, 2, 3, 4, 5 HAVING COUNT(*) > 1'
+          + ') t'
+        );
+        const dupCount = Number(dupes?.[0]?.c ?? dupes?.[0]?.count ?? 0);
+        if (dupCount > 0) {
+          console.warn(`[迁移 011] cps_renewal_cohorts 存在 ${dupCount} 组重复键，跳过建唯一索引（请先人工合并）`);
+        } else {
+          await sequelize.query(
+            `CREATE UNIQUE INDEX IF NOT EXISTS ${uniqName} ON cps_renewal_cohorts `
+            + '(cohort_month, COALESCE(channel_id, 0), COALESCE(product_id, 0), '
+            + 'COALESCE(pay_channel_id, 0), period_no)'
+          );
+        }
+      }
+
+      // 期数单列索引：队列曲线按 period_no 扫，缺了它台账变大后就是全表扫
+      const periodIdx = 'cps_renewal_cohorts_period_no';
+      if (!(await h.indexExists(sequelize, periodIdx))) {
+        await sequelize.query(
+          `CREATE INDEX IF NOT EXISTS ${periodIdx} ON cps_renewal_cohorts (period_no)`
+        );
+      }
+    },
+  },
+  // ----------------------------------------------------------------
+  // 012_forecast_snapshots_revision_guard（2026-09-03 预测二期 S-4）
+  // 预测告警的 7 日对比只看 p50/gap 的变化，分不清两件性质完全相反的事：
+  //   ① 业务真的走弱 → 该报「全年预测下修 / 缺口扩大」；
+  //   ② 有人把历史季度的实际或目标改了 → 输入换了，两次预测本就不可比。
+  // 生产实录：8/26 运营组 Q1/Q2 GMV 由 12.19/9.59 改为 125/840（目标同改），
+  // 次日全年 P50 8525 → 10378（+21.7%），周报把它印成「较上周 +19.2%」的业务改善；
+  // 反向（误录回退）则会同时触发 DROP + WIDEN 两条假告警。
+  // 两列纯新增可空：已完结季度实际之和 + 本季目标。存量行为 NULL，
+  // 判定时按「缺基线 → 不判修订」处理（保守：宁可漏判一次，不可把修订误报成业务变化）。
+  // ----------------------------------------------------------------
+  {
+    id: '012_forecast_snapshots_revision_guard',
+    description: 'forecast_snapshots 新增 actual_completed_sum / current_target：区分数据修订与预测变化',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'forecast_snapshots'))) return;
+      await h.addColumnIfMissing(sequelize, 'forecast_snapshots', 'actual_completed_sum', 'DECIMAL(18,2)');
+      await h.addColumnIfMissing(sequelize, 'forecast_snapshots', 'current_target', 'DECIMAL(18,2)');
+    },
+  },
 ];

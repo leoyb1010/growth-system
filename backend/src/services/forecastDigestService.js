@@ -29,7 +29,9 @@ function isInverse(indicator) { return INDICATOR_DIRECTIONS[indicator] === 'lowe
 function num(v) { return v == null ? null : Number(v); }
 function fmtAmount(v, unit) {
   const n = Number(v) || 0;
-  if (isRatio(unit)) return `${Number(n.toFixed(2))}%`;
+  // 「百分比」也是比率单位的一种写法：isRatio 只认 % 时，
+  // fmtAmount(0,'百分比') 会拼出「0百分比」（生产实录 7/8「预计缺口 0百分比」）。
+  if (isRatio(unit) || String(unit || '').includes('百分比')) return `${Number(n.toFixed(2))}%`;
   // 单位本身已是「万元 / 万单」时不能再压一次万（2026-09-03 审计）：
   // 全年 P50 自 8/27 起 >10000 万元，旧写法拼出「1.0万万元」，
   // 8/31 的周报正文与告警已经这么印出去过。带单位的量级压缩只对「元/单」这类基础单位成立。
@@ -90,6 +92,13 @@ async function buildDigest(date) {
     // 口径护栏（同 forecastAlertService.computeMetric）：跨 model_version 的 p50 环比比的是口径不是业绩，
     // v2→v3 把学习会员移出公司 GMV 聚合就会算出数百万的假跌。版本不一致时不给数字，只标"不可比"。
     const versionMismatch = !!(prev && prev.model_version && s.model_version && prev.model_version !== s.model_version);
+    // 数据修订护栏（2026-09-03 审计 S-4）：两份快照之间「已完成季度实际」或「本季目标」
+    // 变了，说明变的是历史数据本身，不是预测。8/26 那次把 Q1/Q2 实际从 12/9.6 改成
+    // 125/840，全年 P50 跳 +20.4%，其中 19.7 个点纯属修订——周报却会印成
+    // 「较上周 +19.2%」当业务改善。复用告警侧同一个检测器，判据只有一处。
+    const revision = !versionMismatch && prev
+      ? require('./forecastAlertService')._internal.detectDataRevision(s, prev)
+      : null;
     indicators.push({
       indicator: s.indicator,
       unit: s.unit || '',
@@ -98,8 +107,9 @@ async function buildDigest(date) {
       gap_year: num(s.gap_year),
       p50_quarter: num(s.p50_quarter),
       prob_quarter: num(s.prob_quarter),
-      wow_pct: !versionMismatch && p50 != null && old > 0 ? Number((((p50 - old) / old) * 100).toFixed(2)) : null,
+      wow_pct: !versionMismatch && !revision && p50 != null && old > 0 ? Number((((p50 - old) / old) * 100).toFixed(2)) : null,
       wow_incomparable: versionMismatch,
+      wow_revised: !!revision,
       confidence: s.confidence,
     });
   }
@@ -131,6 +141,8 @@ function coreLine(i) {
   let wow = '';
   if (i.wow_incomparable) {
     wow = '，较上周口径变更、不可比';
+  } else if (i.wow_revised) {
+    wow = '，期间修订过历史数据、环比不可比';
   } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
     wow = `，较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
   }

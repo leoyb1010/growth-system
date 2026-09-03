@@ -835,6 +835,38 @@ const CpsComplaint = sequelize.define('CpsComplaint', {
   ],
 });
 
+// 续费队列台账（表 2026-08 就建好了，一直没有模型也没有写入路径 → 0 行）。
+// 它是队列预测唯一能拿到「真实第 k 期扣费成功率」的地方：日报表的续费行不带签约月，
+// 精确归因做不到，只能用几何 r^k 近似。渠道对账单里的「第 N 期扣费成功数」录进来之后，
+// cpsCohortForecastService 会自动用真实曲线替换几何近似（survivalAt）。
+const CpsRenewalCohort = sequelize.define('CpsRenewalCohort', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  // 签约月 'YYYY-MM'：队列的身份
+  cohort_month: { type: DataTypes.STRING(7), allowNull: false },
+  channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  product_id: { type: DataTypes.INTEGER, allowNull: true },
+  pay_channel_id: { type: DataTypes.INTEGER, allowNull: true },
+  // 第几期续费（1 = 签约后第一次扣费）
+  period_no: { type: DataTypes.INTEGER, allowNull: false },
+  due_count: { type: DataTypes.INTEGER, allowNull: true },        // 应扣数
+  paid_count: { type: DataTypes.INTEGER, allowNull: true },       // 扣费成功数
+  paid_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  terminate_count: { type: DataTypes.INTEGER, allowNull: true },  // 解约数
+  refund_count: { type: DataTypes.INTEGER, allowNull: true },
+  remark: { type: DataTypes.TEXT, allowNull: true },
+}, {
+  tableName: 'cps_renewal_cohorts', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [
+    { fields: ['cohort_month'] },
+    { fields: ['cohort_month', 'channel_id'] },
+    { fields: ['period_no'] },
+  ],
+});
+
+CpsRenewalCohort.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
+CpsRenewalCohort.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
+CpsRenewalCohort.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
+
 CpsComplaint.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
 CpsComplaint.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
 CpsComplaint.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
@@ -1118,6 +1150,11 @@ const ForecastSnapshot = sequelize.define('ForecastSnapshot', {
   prob_year: { type: DataTypes.DECIMAL(6, 2), allowNull: true },
   gap_year: { type: DataTypes.DECIMAL(18, 2), allowNull: true }, // >0 缺口 <0 富余
   confidence: { type: DataTypes.STRING(16), allowNull: true },
+  // 数据修订护栏（2026-09-03 二期 S-4）：把「输入变了」与「预测变了」分开。
+  // 已完结季度的实际之和 / 本季目标，两者任一在两份快照之间变化 → 那是历史数据修订，
+  // 不是业务下滑或改善，不得报 DROP/WIDEN（见 forecastAlertService.computeMetric）。
+  actual_completed_sum: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
+  current_target: { type: DataTypes.DECIMAL(18, 2), allowNull: true },
   horizons_json: { type: DataTypes.TEXT, allowNull: true },
   model_version: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'v1' },
 }, {
@@ -1215,6 +1252,7 @@ module.exports = {
   CpsAlertRule,
   CpsAlertEvent,
   CpsPayChannel,
+  CpsRenewalCohort,
   CpsIntelFeed, CpsComplaint,
   AsoProduct,
   AsoKeyword,

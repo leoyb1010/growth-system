@@ -17,6 +17,7 @@
 
 const { Op } = require('sequelize');
 const { Kpi, AuditLog } = require('../models');
+const { formatDateInTimeZone } = require('../utils/businessDate');
 
 function num(v) {
   const n = Number(v);
@@ -119,4 +120,84 @@ async function getKpiWeeklyDeltas(weekStart, weekEnd, filter = {}) {
   return out;
 }
 
-module.exports = { getKpiActualsAsOf, getKpiWeeklyDeltas };
+/* ------------------------------------------------------------------
+ * 「实际值最后一次变化的业务日期」（预测引擎的观测口径）
+ * ------------------------------------------------------------------
+ * kpis 表是季度累计手工录入：两次录入之间 actual 一动不动，而时间进度天天涨。
+ * 把「没录的那几天」当成「没发生」，收官预测就会每天线性衰减出一条锯齿
+ * （生产实测 GMV 每天 −24.1 万，8 月 15 条「下修/缺口扩大」告警全出自这里）。
+ * 正确口径是：数据只观测到最后一次录入那天，之后的日子是**未知**，不是零。
+ *
+ * 判据只认 actual 的变化：只改 target 的编辑不算「数据变新」
+ *   —— 否则一次目标修订会把观测点拉到今天、流速凭空变低，看着像业务下滑。
+ * 审计日志缺失（超出 365 天保留窗 / 系统上线前）时回退到 kpis.updated_at。
+ * 60 秒进程内缓存，键含 max(updated_at)：任何写入都会自然让缓存失效。
+ * ---------------------------------------------------------------- */
+const AS_OF_TTL_MS = 60 * 1000;
+const asOfCache = new Map();
+
+function toBusinessDate(v) {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(String(v).replace(' +00:00', 'Z').replace(' ', 'T'));
+  return Number.isNaN(d.getTime()) ? null : formatDateInTimeZone(d);
+}
+
+/**
+ * @param {Array<{id:number, updated_at?:any}>} kpiRows 调用方已取到的 KPI 行（避免重复查 kpis）
+ * @returns {Promise<Map<number, string|null>>} kpi_id → 'YYYY-MM-DD'（无法判定为 null）
+ */
+async function getKpiActualAsOfMap(kpiRows = []) {
+  const rows = (kpiRows || []).filter((r) => r && r.id != null);
+  const out = new Map();
+  if (!rows.length) return out;
+
+  const ids = rows.map((r) => Number(r.id)).sort((a, b) => a - b);
+  const maxUpd = rows.reduce((s, r) => {
+    const v = r.updated_at ? String(r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at) : '';
+    return v > s ? v : s;
+  }, '');
+  const key = `${ids.join(',')}@${maxUpd}`;
+  const hit = asOfCache.get(key);
+  if (hit && Date.now() - hit.at < AS_OF_TTL_MS) return new Map(hit.value);
+
+  // 兜底层：updated_at（任何编辑都会刷新它，粒度粗但一定存在）
+  for (const r of rows) out.set(Number(r.id), toBusinessDate(r.updated_at));
+
+  try {
+    // 只回看 LOOKBACK_DAYS：比这更久没动过的行，用 updated_at 兜底得到的结论一样
+    //（预测那边有冻结上限，超过两周的观测点都会被压到同一个下界），
+    // 而不设时间下界的话这张表会随年份线性变长。created_at 上有索引。
+    const LOOKBACK_DAYS = 120;
+    const logs = await AuditLog.findAll({
+      where: {
+        table_name: 'kpis',
+        record_id: { [Op.in]: ids },
+        created_at: { [Op.gte]: new Date(Date.now() - LOOKBACK_DAYS * 86400000) },
+      },
+      order: [['created_at', 'DESC'], ['id', 'DESC']],
+      attributes: ['record_id', 'action', 'old_values', 'new_values', 'created_at'],
+      raw: true,
+    });
+    const settled = new Set();
+    for (const log of logs) {
+      const id = Number(log.record_id);
+      if (!out.has(id) || settled.has(id)) continue;      // 只取每条 KPI 最近的一次
+      const day = toBusinessDate(log.created_at);
+      if (!day) continue;
+      if (log.action === 'create') { settled.add(id); out.set(id, day); continue; }
+      const oldV = parseValues(log.old_values);
+      const newV = parseValues(log.new_values);
+      if (!oldV || !newV) continue;                        // 日志不全 → 跳过，继续往前找
+      if (num(oldV.actual) !== num(newV.actual)) { settled.add(id); out.set(id, day); }
+    }
+  } catch (e) {
+    // 审计日志不可用不能拖垮预测：保留 updated_at 兜底
+    console.error('[KPI 观测口径] 审计日志读取失败，回退 updated_at:', e.message);
+  }
+
+  asOfCache.set(key, { at: Date.now(), value: [...out] });
+  if (asOfCache.size > 64) asOfCache.delete(asOfCache.keys().next().value);
+  return out;
+}
+
+module.exports = { getKpiActualsAsOf, getKpiWeeklyDeltas, getKpiActualAsOfMap, _internal: { toBusinessDate, asOfCache } };

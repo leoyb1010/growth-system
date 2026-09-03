@@ -1,6 +1,6 @@
 /**
  * 主动预测定时任务：
- *  - 每日 09:30 生成预测快照 + 评估告警（CPS 预警在 09:00，错峰）
+ *  - 每日 18:30 生成预测快照 + 评估告警（避开 09–11 点录入高峰；日内新鲜度由录入后重拍保证）
  *  - 每周一 09:00 经营预测周报（先确保当日快照存在）
  *  - 启动补偿（照 cpsCronService 模式）：部署/宕机错过定时点时，启动后补跑一次；
  *    快照 upsert 幂等 + 告警冷却期去重，重复跑无副作用。
@@ -43,8 +43,14 @@ function initForecastCron() {
   // 默认告警规则补种（异步 best-effort，不阻塞启动）
   ensureDefaultRules().catch((e) => console.error('[预测 Cron] 默认规则补种失败:', e.message));
 
-  // 每日 09:30 快照 + 告警
-  cron.schedule('30 9 * * *', async () => {
+  // 每日 18:30 快照 + 告警（2026-09-03 二期 M-7，原 09:30）
+  // 改时间的理由：audit_logs 显示 KPI 录入集中在 09–11 点，09:30 正落在录入高峰中间，
+  // 拍到的是「今天录了一半」的状态；7 日对比于是变成「半截 vs 半截」，噪声全进了告警。
+  // 18:30 在录入结束之后，是当天最完整的一次；日内的新鲜度由「录入后 debounce 重拍」
+  // （forecastSnapshotService.scheduleSnapshotRebuild，kpiController 触发）保证，两者互补：
+  // 重拍管「刚录完就要看到」，18:30 管「没人录的日子也有一份基线」。
+  // 告警仍只在这一次统一评估：重拍不评估告警，否则每改一个数就刷一批通知。
+  cron.schedule('30 18 * * *', async () => {
     console.log('[预测 Cron] 开始每日快照与告警评估...');
     try {
       const r = await runDailyForecastJob();
@@ -56,6 +62,8 @@ function initForecastCron() {
   }, { timezone: 'Asia/Shanghai' });
 
   // 每周一 09:00 经营预测周报（先补当日快照，保证周报数据是新鲜的）
+  // 周一早上还没人录数据，这一份快照与上周日 18:30 那份同底，「较上周」比的是两个完整日，
+  // 不再是「衰减到第 N 天 vs 衰减到第 M 天」（收官公式改成观测口径后，同底即同值）。
   cron.schedule('0 9 * * 1', async () => {
     console.log('[预测 Cron] 开始周一经营预测周报...');
     try {
@@ -80,7 +88,7 @@ function initForecastCron() {
     }
   }, 3 * 60 * 1000);
 
-  console.log('[预测 Cron] 定时任务已注册（每日 09:30 快照告警 + 周一 09:00 周报 + 启动补偿）');
+  console.log('[预测 Cron] 定时任务已注册（每日 18:30 快照告警 + 周一 09:00 周报 + 录入后重拍 + 启动补偿）');
 }
 
 module.exports = { initForecastCron, runDailyForecastJob };

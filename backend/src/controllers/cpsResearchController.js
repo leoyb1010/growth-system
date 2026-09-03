@@ -12,7 +12,7 @@
  */
 const { Op } = require('sequelize');
 const {
-  CpsPayChannel, CpsIntelFeed, CpsComplaint, CpsChannel, CpsProduct,
+  CpsPayChannel, CpsIntelFeed, CpsComplaint, CpsChannel, CpsProduct, CpsRenewalCohort,
 } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
@@ -143,6 +143,15 @@ const REGISTRY = {
   complaints: { model: CpsComplaint, table: 'cps_complaints', order: [['stat_date', 'DESC'], ['id', 'DESC']] },
   'pay-channels': { model: CpsPayChannel, table: 'cps_pay_channels', order: [['id', 'ASC']] },
   intel: { model: CpsIntelFeed, table: 'cps_intel_feed', order: [['happened_at', 'DESC'], ['id', 'DESC']] },
+  // 续费队列台账（2026-09-03 一期）：渠道对账单里的「第 N 期扣费成功数」录到这里，
+  // 队列预测就能用真实曲线替掉几何 r^k 近似。日报表的续费行不带签约月，这件事只能靠它。
+  // 日期列是 cohort_month（'YYYY-MM'），不是 DATE —— from/to 过滤在 list 里单独处理。
+  cohorts: {
+    model: CpsRenewalCohort,
+    table: 'cps_renewal_cohorts',
+    monthCol: 'cohort_month',
+    order: [['cohort_month', 'DESC'], ['period_no', 'ASC'], ['id', 'DESC']],
+  },
 };
 
 /**
@@ -172,6 +181,20 @@ const FIELD_RULES = {
     fee_rate: { min: 0, max: 1 },
     our_share_rate: { min: 0, max: 1 },
   },
+  // 队列台账：负的 paid_count 会让存活率变负 → 预测直接崩；期数必须 ≥1（第 1 期 = 签约后首次扣费）。
+  // cohort_month 走 'YYYY-MM' 正则 + 不许是未来月：录错年份的行会安静潜伏，届时无从追溯。
+  cohorts: {
+    cohort_month: { month: true, notFuture: true },
+    period_no: { int: true, min: 1, max: 60 },
+    due_count: { int: true, min: 0 },
+    paid_count: { int: true, min: 0 },
+    terminate_count: { int: true, min: 0 },
+    refund_count: { int: true, min: 0 },
+    paid_amount: { min: 0 },
+    channel_id: { int: true, min: 1 },
+    product_id: { int: true, min: 1 },
+    pay_channel_id: { int: true, min: 1 },
+  },
 };
 
 function validateFields(resourceKey, payload) {
@@ -180,6 +203,13 @@ function validateFields(resourceKey, payload) {
   for (const [field, r] of Object.entries(rules)) {
     const v = payload[field];
     if (v === undefined || v === null || v === '') continue;
+    // 月粒度列（cohort_month）：'YYYY-MM'，不许是未来月
+    if (r.month) {
+      const m = String(v).slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(m)) return `${field} 需为 YYYY-MM（填的是 ${v}）`;
+      if (r.notFuture && m > todayStr().slice(0, 7)) return `${field} 不能是未来月份（填的是 ${m}）`;
+      continue;
+    }
     if (r.notFuture) {
       const d = String(v).slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return `${field} 日期格式不对`;
@@ -218,6 +248,13 @@ async function list(req, res) {
       where[dateCol] = {};
       if (req.query.from) where[dateCol][Op.gte] = req.query.from;
       if (req.query.to) where[dateCol][Op.lte] = req.query.to;
+    }
+    // 月粒度台账（cohorts）：cohort_month 是 'YYYY-MM' 字符串，把 from/to 截到前 7 位再比。
+    // 直接拿 'YYYY-MM-DD' 去比字符串会把整个起始月漏掉（'2026-05' < '2026-05-01'）。
+    if (spec.monthCol && (req.query.from || req.query.to)) {
+      where[spec.monthCol] = {};
+      if (req.query.from) where[spec.monthCol][Op.gte] = String(req.query.from).slice(0, 7);
+      if (req.query.to) where[spec.monthCol][Op.lte] = String(req.query.to).slice(0, 7);
     }
     // 数值守卫（2026-09-02 审计 M-6）：`Number('abc')` 得 NaN，直接进 where 会让
     // Sequelize 生成 `channel_id = NaN`，SQLite 把裸 NaN 当标识符 →

@@ -21,8 +21,32 @@ const { todayString } = require('../utils/businessDate');
 //               导致 forecastAlertService / forecastDigestService 的 model_version 护栏失明，
 //               跨口径的 7 日对比会印出纯属口径切换的假「预测下修 / 缺口扩大」。
 //               补 bump 到 v6：v5 及更早的历史快照与 v6 不再互相比较（护栏本来的语义）。
+// v7(2026-09-03, 二期 S-1/S-3)：本季收官公式重写。
+//               旧式 closeQ = w·(a/q) + (1−w)·t 在 q≥0.1 时代数上恒等于 a + (1−q)·t，
+//               实际流速被消掉；新式 closeQ = a + (1−qObs)·[λ·pace + (1−λ)·t]，
+//               pace=a/qObs 真正参与，qObs 是「实际值最后一次变化」那天的进度（未录入的日子算未知不算零）。
+//               同时零实际不再兜底成目标（insufficient_data）。同一份数据的 p50/gap/prob 全部变化 → 必须 bump。
 // 【铁律】只要改动会让同一份数据算出不同的 p50/gap/prob，就必须在这里 bump 并补一行「什么时候因为什么」。
-const MODEL_VERSION = 'v6';
+// 守卫：test/forecastGolden.test.js 用固定输入算输出哈希，公式变了没 bump 会直接失败。
+const MODEL_VERSION = 'v7';
+
+/**
+ * 「口径可比世代」：回测/对比只要求**聚合口径**一致，不要求公式版本相同。
+ * 公式改了（v6→v7）预测值当然会变，但它与「最终实际」仍然可比 —— 那正是回测要衡量的东西；
+ * 真正不可比的是**口径**变了（如公司级 GMV 的成员部门换了），此时 actual 本身换了定义。
+ * 只按「最新版本」过滤会把 8/19–9/2 的 v5 样本在 9/2 bump 到 v6 的当天全部踢掉（M-3 实录）。
+ *  gen1: v1–v4  学习会员等业务线并入公司级 GMV 的老口径
+ *  gen2: v5–v7  部门白名单 [1,2]（拓展组 + 私域组）口径。v6 是对 v1.82.1 漏 bump 的补记，
+ *               v5 的样本其实已经是这个口径；v7 只改公式不改口径。
+ */
+const VERSION_GENERATIONS = [
+  ['v1', 'v2', 'v3', 'v4'],
+  ['v5', 'v6', 'v7'],
+];
+function comparableVersions(version) {
+  const gen = VERSION_GENERATIONS.find((g) => g.includes(version));
+  return gen ? [...gen] : (version ? [version] : []);
+}
 // CPS 快照的指标名（快照/告警/前端共用，勿随意改，改了历史对比会断档）
 const CPS_INDICATOR = 'CPS实收';
 
@@ -58,6 +82,11 @@ function indicatorToRow(ind, { date, scopeType, scopeId, year }) {
     prob_year: num(ind.achievement?.full_year?.prob_pct),
     gap_year: num(ind.achievement?.full_year?.gap),
     confidence: hY.confidence || null,
+    // 数据修订护栏（S-4）：这两列让「预测变了」与「历史数据被改了」区分得开。
+    // 8/26 运营组 Q1/Q2 GMV 由 12.19/9.59 改成 125/840（目标同改）→ 次日全年 P50 8525→10378(+21.7%)，
+    // 周报按「较上周 +19.2%」当成业务改善印了出去。那不是预测下的判断，是录入口径的修订。
+    actual_completed_sum: num(ind.basis?.completed_actual_sum),
+    current_target: num(ind.basis?.current_target),
     horizons_json: JSON.stringify({ basis: ind.basis, horizons: ind.horizons }),
     model_version: MODEL_VERSION,
   };
@@ -145,10 +174,48 @@ async function hasSnapshotForDate(date) {
   return !!row;
 }
 
+/* ------------------------------------------------------------------
+ * 录入后重拍当日快照（M-7）
+ * ------------------------------------------------------------------
+ * 原来快照只在每日 09:30 拍一次，而 audit_logs 显示录入集中在 09–11 点：
+ * 快照正好落在录入高峰的中间，拍到的是「今天录了一半」的状态；
+ * 周一 09:00 的周报又拿这种半截数据去比上周的半截数据。
+ * 现在：KPI 写入后 debounce 重拍当日快照（saveRow 幂等，重复跑只是原地更新）。
+ * 只重拍、不评估告警 —— 告警仍由 cron 一天一次统一评估，免得每次编辑都刷一批通知。
+ * FORECAST_SNAPSHOT_ON_WRITE=false 可关闭；测试环境默认不启用（避免测试进程挂着定时器）。
+ * ---------------------------------------------------------------- */
+const REBUILD_DEBOUNCE_MS = Number(process.env.FORECAST_SNAPSHOT_DEBOUNCE_MS || 90 * 1000);
+let rebuildTimer = null;
+
+function snapshotOnWriteEnabled() {
+  if (String(process.env.FORECAST_SNAPSHOT_ON_WRITE).toLowerCase() === 'false') return false;
+  if (String(process.env.FORECAST_SNAPSHOT_ON_WRITE).toLowerCase() === 'true') return true;
+  return process.env.NODE_ENV !== 'test';
+}
+
+function scheduleSnapshotRebuild(reason = 'kpi_write') {
+  if (!snapshotOnWriteEnabled()) return false;
+  if (rebuildTimer) clearTimeout(rebuildTimer);          // 连续录入合并成一次
+  rebuildTimer = setTimeout(async () => {
+    rebuildTimer = null;
+    try {
+      const r = await takeDailySnapshots(todayString());
+      console.log(`[预测快照] 录入后重拍（${reason}）：${r.date} ${r.saved} 行`);
+    } catch (e) {
+      console.error('[预测快照] 录入后重拍失败(不影响录入):', e.message);
+    }
+  }, REBUILD_DEBOUNCE_MS);
+  if (typeof rebuildTimer.unref === 'function') rebuildTimer.unref();  // 不拖住进程退出
+  return true;
+}
+
 module.exports = {
   takeDailySnapshots,
   findSnapshotAtOrBefore,
   hasSnapshotForDate,
+  scheduleSnapshotRebuild,
+  comparableVersions,
+  MODEL_VERSION,
   CPS_INDICATOR,
-  _internal: { indicatorToRow, saveRow },
+  _internal: { indicatorToRow, saveRow, VERSION_GENERATIONS, snapshotOnWriteEnabled },
 };

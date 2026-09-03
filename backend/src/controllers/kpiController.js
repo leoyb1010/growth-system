@@ -21,6 +21,21 @@ async function syncGmvRollup(quarter, year) {
 }
 
 /**
+ * KPI 写入后重拍当日预测快照（2026-09-03 二期 M-7）。
+ * ------------------------------------------------------------------
+ * 快照原本一天只在 09:30 拍一次，而录入集中在 09–11 点：快照落在录入高峰中间，
+ * 存下来的是「今天录了一半」的中间态，7 日对比与周报都在拿半截数据比半截数据。
+ * 这里只登记一个 debounce 定时器（默认 90s，连续录入合并成一次），真正的重拍在
+ * forecastSnapshotService 里做，saveRow 幂等、重复跑只是原地更新同一行。
+ * 不评估告警：告警仍由每日 18:30 的 cron 统一评估，否则改一个数就刷一批通知。
+ * 失败只记日志——录入本身已经成功，重拍失败不能反过来把录入判成失败。
+ */
+function touchForecastSnapshot(reason) {
+  try { require('../services/forecastSnapshotService').scheduleSnapshotRebuild(reason); }
+  catch (e) { console.error('预测快照重拍登记失败(不影响录入):', e.message); }
+}
+
+/**
  * 获取 KPI 列表
  * GET /api/kpis?quarter=Q1&year=2026
  */
@@ -167,6 +182,7 @@ async function createKpi(req, res) {
     await logAudit('kpis', kpi.id, 'create', getOperator(req), null, kpi.toJSON());
     // 新增的是构成指标 → 重算派生 GMV 汇总；新增的是 GMV 行本身 → 不触发(尊重管理员手工值)
     if (!isDerivedGmvRow(dept_id, indicator_name)) await syncGmvRollup(quarter, effectiveYear);
+    touchForecastSnapshot('kpi_create');
 
     success(res, kpi, 'KPI 创建成功');
   } catch (err) {
@@ -254,6 +270,7 @@ async function createAnnualKpis(req, res) {
       await logAudit('kpis', kpi.id, 'create', getOperator(req), null, kpi.toJSON());
       if (!isDerivedGmvRow(kpi.dept_id, kpi.indicator_name)) await syncGmvRollup(kpi.quarter, kpi.year);
     }
+    touchForecastSnapshot('kpi_annual_create');
     return success(res, {
       created: created.map((kpi) => ({ id: kpi.id, quarter: kpi.quarter })),
       count: created.length,
@@ -319,6 +336,7 @@ async function updateKpi(req, res) {
     await logAudit('kpis', kpi.id, 'update', getOperator(req), oldValues, kpi.toJSON());
     // 编辑的是构成指标 → 重算派生 GMV 汇总；管理员直接编辑 GMV 行 → 保留其手工值(不自我覆盖)
     if (!editingDerivedGmv) await syncGmvRollup(kpi.quarter, kpi.year);
+    touchForecastSnapshot('kpi_update');
     success(res, kpi, 'KPI 更新成功');
   } catch (err) {
     console.error('更新 KPI 失败:', err);
@@ -352,6 +370,7 @@ async function deleteKpi(req, res) {
     await logAudit('kpis', id, 'delete', getOperator(req), oldValues, null);
     // 删除的是构成指标 → 重算派生 GMV 汇总；删除的是 GMV 行本身 → 不重建(尊重管理员操作)
     if (!isDerivedGmvRow(delDept, delInd)) await syncGmvRollup(delQuarter, delYear);
+    touchForecastSnapshot('kpi_delete');
     success(res, null, 'KPI 删除成功');
   } catch (err) {
     console.error('删除 KPI 失败:', err);

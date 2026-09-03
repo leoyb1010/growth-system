@@ -16,6 +16,14 @@
 const { Op, fn, col, literal } = require('sequelize');
 const { CpsDailyMetric, CpsProduct } = require('../models');
 
+/**
+ * CPS 日流速模型的子版本号（2026-09-03 池补水量纲修正后 v2）。
+ * 与公司级 forecastSnapshotService.MODEL_VERSION 解耦：CPS 改口径不该把公司级预测的
+ * 7 日对比一起切断，反之亦然。改本文件里任何影响数值的公式都必须 bump 它，
+ * 并请主控同步 bump 全局 MODEL_VERSION（快照层不归本模块管）。
+ */
+const CPS_MODEL_VERSION = 'cps-daily-v2';
+
 const MS_DAY = 86400000;
 const LOOKBACK_DAYS = 60;        // 取最近 60 天作为可用历史窗口
 const RENEWAL_WINDOW = 28;       // 续费基准窗口（更长更稳）
@@ -143,6 +151,7 @@ async function loadDailySeries(filters, windowStart, asOf) {
       [fn('COALESCE', fn('SUM', col('renewal_refund_amount')), 0), 'renewal_refund_amount'],
       [fn('COALESCE', fn('SUM', col('actual_amount')), 0), 'actual_amount'],
       [fn('COALESCE', fn('SUM', col('new_sign_count')), 0), 'new_sign_count'],
+      [fn('COALESCE', fn('SUM', col('new_refund_count')), 0), 'new_refund_count'],
       [fn('COALESCE', fn('SUM', col('renewal_count')), 0), 'renewal_count'],
     ],
     group: ['stat_date'],
@@ -166,7 +175,12 @@ async function loadDailySeries(filters, windowStart, asOf) {
       actual_amount: actual,
       newsign_net,
       renewal_net,
+      // 毛额与订单数：池补水量纲修正要用「新签单 × keep × r × 续费 ARPU」这条链路，
+      // 只有金额是算不出来的（2026-09-03 审计 S-1）。
+      new_sign_gross: newGross,
+      renewal_gross: renewGross,
       new_sign_count: Number(r.new_sign_count) || 0,
+      new_refund_count: Number(r.new_refund_count) || 0,
       renewal_count: Number(r.renewal_count) || 0,
     };
   });
@@ -287,6 +301,44 @@ function normalizeScenario(scenario = {}, asOf) {
   };
 }
 
+/* ------------------- 池补水比：按「月」算，不按「日」算 ------------------- */
+/**
+ * 维持续费池所需的补水 vs 当期新签实际能补的水，两者都按**月**算。
+ *
+ * ── 修的是什么（2026-09-03 审计 S-1，主控用生产数据亲验）──
+ * 旧实现：
+ *     needInflow(日) = renewal_daily × (1 − r^(1/30))
+ *     baseRatio      = min(1, newsign_daily(金额) / needInflow)
+ * 三处量纲错位叠在一起：
+ *   ① 池子的泄漏按「日几何」算 —— r^(1/30) 让每日泄漏只有 1.2%，
+ *      而真正要补的是**整月**的 (1 − r) ≈ 24%，被低估约 20–26 倍；
+ *   ② 分子是「当日新签**金额**」，分母是「续费池**每日应补的续费额**」，
+ *      两边不是同一件商品：一笔 49.9 元的新签，下个月只会带来 r × 39.5 元的续费；
+ *   ③ 于是 baseRatio 恒等于 1，续费衰减从上线起**从未触发过**。
+ * 生产实测（2026-09-02 锚点）：needInflow 2,554 元/日 vs newsign_daily 12,148 元/日，
+ * 8 月新签塌方 93% 时衰减因子仍是 1.0，Q4 续费地板被平推。
+ *
+ * 修正后（同一锚点）：
+ *     需求/月 = renewal_daily × 30 × (1 − r)          ≈ 198 万
+ *     供给/月 = 新签单/日 × 30 × keep × r × ARPU_ren   ≈ 13 万（8 月）
+ *     缺口 ≈ 185 万/月 —— 这才是 8 月那个窟窿。
+ *
+ * 参数缺失（老调用方 / 单测里的精简 model）时返回 1，即维持"不衰减"的旧行为，
+ * 由 retention_source / pool_ratio_source 标注出来，不静默假装算过。
+ */
+function poolInflowRatio(model, factor = 1) {
+  const r = model.monthly_retention;
+  if (!(r != null && r > 0 && r < 1)) return 1;                 // 留存不可判定 → 不衰减
+  const needMonthly = Math.max(0, model.renewal_daily) * 30 * (1 - r);
+  if (!(needMonthly > 0)) return 1;
+  const cnt = model.newsign_count_daily;
+  const keep = model.keep;
+  const arpuRen = model.arpu_renewal;
+  if (!(cnt > 0 && keep > 0 && arpuRen > 0)) return 1;          // 缺口径 → 不衰减（并已标注）
+  const supplyMonthly = cnt * 30 * Math.max(0, factor) * keep * r * arpuRen;
+  return clamp(supplyMonthly / needMonthly, 0, 1);
+}
+
 /* ------------------- 逐日投影：基准 & 情景 ------------------- */
 // 返回某日的 { baseline, scenario }（净实收）
 // 情景只作用于"目标产品线那部分份额"：share=1 即作用于全部(默认)，share<1 即只动选中的产品线。
@@ -317,11 +369,8 @@ function projectDay(k, dateStr, model, scenario) {
     const decayed = Math.pow(dailyRet, k);
     return steadyShare + (1 - steadyShare) * decayed;
   };
-  // 基准：新签维持当前水平。当前新签相对"维持当前续费池所需的补水量"的比例
-  //   所需补水/日 ≈ 当前池 × (1 - 日留存)，用金额口径近似为 renewal_daily × (1-日留存)
-  const dailyRetForBase = ret != null && ret > 0 && ret < 1 ? Math.pow(ret, 1 / 30) : 1;
-  const needInflow = model.renewal_daily * (1 - dailyRetForBase);
-  const baseInflowRatio = needInflow > 0 ? Math.min(1, model.newsign_daily / needInflow) : 1;
+  // 基准：新签维持当前水平。补水比按月算（见 poolInflowRatio 的量纲说明）。
+  const baseInflowRatio = poolInflowRatio(model, 1);
   const renewalBase = model.renewal_daily * wf * renewalDecay(baseInflowRatio);
 
   const nShare = model.newsign_target_share ?? 1;   // 目标产品线占新签的份额
@@ -339,8 +388,7 @@ function projectDay(k, dateStr, model, scenario) {
   const newsignScenario = newsignBase * (1 - nShare * (1 - dayFactor));
 
   // 情景续费：新签因子改变补水量 → 稳态改变 → 续费路径随之分叉（这是新签停止的主要影响所在）
-  const scenarioInflow = model.newsign_daily * dayFactor;
-  const scenarioInflowRatio = needInflow > 0 ? Math.min(1, scenarioInflow / needInflow) : 1;
+  const scenarioInflowRatio = poolInflowRatio(model, dayFactor);
   const renewalScenarioBase = model.renewal_daily * wf * renewalDecay(scenarioInflowRatio);
 
   // 额外的手动续费衰减：作为压力测试叠加在上面（与新签无关，只作用于目标份额）
@@ -425,11 +473,26 @@ async function getForecast(params = {}) {
 
   const retention = await require('./cpsRetentionModel').estimateRetention(filters, windowStart, asOf);
 
+  // 池补水量纲修正所需的口径（2026-09-03 审计 S-1）：
+  //   · 新签**单量**日均（不是金额）——一笔新签下个月只会带来 r × 续费ARPU 的续费额；
+  //   · keep = 1 − 新签退款/新签（排退后才进续费池）；
+  //   · 续费 ARPU = 续费毛额 / 续费单。
+  const newsign_count_daily = trimmedMean(modelSeries.slice(-NEWSIGN_WINDOW).map((r) => Math.max(0, r.new_sign_count)));
+  const nsSum = modelSeries.reduce((s, r) => s + r.new_sign_count, 0);
+  const nrSum = modelSeries.reduce((s, r) => s + r.new_refund_count, 0);
+  const keep = nsSum > 0 ? clamp(1 - nrSum / nsSum, 0, 1) : null;
+  const renCntSum = modelSeries.reduce((s, r) => s + r.renewal_count, 0);
+  const renAmtSum = modelSeries.reduce((s, r) => s + r.renewal_gross, 0);
+  const arpu_renewal = renCntSum > 0 ? renAmtSum / renCntSum : null;
+
   const model = {
     monthly_retention: retention.monthly_retention,
     retention_source: retention.source,
     retention_detail: retention.detail,
     newsign_daily,
+    newsign_count_daily,
+    keep,
+    arpu_renewal,
     renewal_daily,
     newsign_slope: fit.slope,
     r2: fit.r2,
@@ -547,6 +610,23 @@ async function getForecast(params = {}) {
       monthly_retention: model.monthly_retention,
       retention_source: model.retention_source,
       retention_detail: model.retention_detail,
+      // 池补水（按月口径）：让「新签补得上补不上续费池」这件事在接口层可核对，
+      // 而不是埋在 projectDay 里靠人读代码（旧版恒为 1 就是这么躲过审阅的）。
+      newsign_count_daily: round2(newsign_count_daily),
+      keep: keep == null ? null : Number(keep.toFixed(4)),
+      arpu_renewal: arpu_renewal == null ? null : round2(arpu_renewal),
+      pool_need_monthly: round2(Math.max(0, renewal_daily) * 30 * (model.monthly_retention != null ? 1 - model.monthly_retention : 0)),
+      pool_supply_monthly: round2(
+        (model.monthly_retention != null && keep != null && arpu_renewal != null)
+          ? newsign_count_daily * 30 * keep * model.monthly_retention * arpu_renewal : 0
+      ),
+      pool_inflow_ratio: Number(poolInflowRatio(model, 1).toFixed(4)),
+      pool_ratio_source: (model.monthly_retention != null && keep != null && arpu_renewal != null)
+        ? 'monthly_units' : 'unavailable',
+      // CPS 子版本：全局 MODEL_VERSION 归 forecastSnapshotService 管，CPS 改模型不该
+      // 切断公司级 7 日对比。快照把整个 model 序列化进 horizons_json，这一行就随之落库。
+      cps_model_version: CPS_MODEL_VERSION,
+      cps_cohort_model_version: require('./cpsCohortForecastService').CPS_COHORT_MODEL_VERSION,
     },
     horizons,
     series_weekly,
@@ -556,6 +636,7 @@ async function getForecast(params = {}) {
 
 module.exports = {
   getForecast,
+  CPS_MODEL_VERSION,
   // 导出纯函数便于单测
-  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors },
+  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors, poolInflowRatio },
 };

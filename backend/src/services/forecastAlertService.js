@@ -32,6 +32,9 @@ const DEFAULT_RULES = [
   { code: 'FC_GAP_WIDEN', name: '全年缺口扩大', metric: 'gap_widen_pct', operator: '>=', threshold_value: 3, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年预计缺口较 7 日前扩大超过全年目标的 3%' },
   { code: 'FC_CPS_RENEWAL_DROP', name: 'CPS 续费流速下滑', metric: 'cps_renewal_drop_pct', operator: '>=', threshold_value: 15, level: 'warning', scope_type: 'cps', cooldown_days: 7, remark: 'CPS 续费净日均较 7 日前下滑超 15%，连包地板松动' },
   { code: 'FC_DATA_STALE', name: 'CPS 数据断更', metric: 'data_stale_days', operator: '>=', threshold_value: 3, level: 'warning', scope_type: 'cps', cooldown_days: 3, remark: 'CPS 日数据超过 3 天未更新，预测已不可信' },
+  // 数据修订不是告警，是「这次对比不可比」的说明；info 级，冷却期与 7 日对比窗一致，
+  // 免得同一次修订在窗口内的 7 天里天天播报。
+  { code: 'FC_DATA_REVISION', name: '历史数据修订', metric: 'data_revision', operator: '>=', threshold_value: 1, level: 'info', scope_type: 'all', cooldown_days: 7, remark: '已完结季度实际或本季目标被修改，7 日对比含口径变化，本期不做下修/缺口判断' },
 ];
 
 /** 启动时补齐默认规则（只建缺失的 code，不覆盖管理员已调过的阈值） */
@@ -76,17 +79,72 @@ function scopeLabel(snap, deptNameMap) {
   return '公司';
 }
 
+const TREND_COMPARE_METRICS = ['p50_year_drop_pct', 'gap_widen_pct', 'cps_renewal_drop_pct'];
+
+/**
+ * 数据修订检测（2026-09-03 二期 S-4）。
+ * ------------------------------------------------------------------
+ * 「全年 P50 变了」有两种完全不同的成因，此前一律按业务变化处理：
+ *   ① 预测变了：本季流速、环比、因子的变化 —— 这才是该报的 DROP/WIDEN；
+ *   ② 输入变了：已完结季度的实际或本季目标被人改了 —— 两次预测根本不同底，
+ *      相减得到的是录入修订量，不是业务变化。
+ * 生产实录：8/26 运营组 Q1/Q2 GMV 12.19/9.59 → 125/840（目标 61/80 → 123/160），
+ * 次日全年 P50 8525.51 → 10377.76（+21.7%），周报按「较上周 +19.2%」印成业务改善；
+ * 反向的误录回退则会同时触发 DROP + WIDEN 两条假告警。
+ * 判据：actual_completed_sum / current_target（快照列，012 迁移新增）+ basis.year_target。
+ * 缺基线（老快照没这些列）→ 返回 null，即「不判修订」：宁可漏判一次，也不把真实下滑吞掉。
+ */
+function parseHorizons(row) {
+  try { return JSON.parse(row?.horizons_json || '{}'); } catch (e) { return {}; }
+}
+/** 两份快照之间**可比**的修订判据字段（老快照没有这些列 → 该字段不参与判定） */
+function revisionFields(snap, prev) {
+  if (!prev) return [];
+  const prevBasis = parseHorizons(prev).basis || {};
+  const curBasis = parseHorizons(snap).basis || {};
+  return [
+    ['已完结季度实际', num(prev.actual_completed_sum), num(snap.actual_completed_sum)],
+    ['本季目标', num(prev.current_target), num(snap.current_target)],
+    ['全年目标', num(prevBasis.year_target), num(curBasis.year_target)],
+  ]
+    .filter(([, old, cur]) => old != null && cur != null)
+    .map(([label, old, cur]) => ({ label, old, cur }));
+}
+function detectDataRevision(snap, prev) {
+  const changed = revisionFields(snap, prev)
+    .filter((f) => Math.abs(f.cur - f.old) > Math.max(0.01, Math.abs(f.old) * 1e-6));
+  return changed.length ? changed : null;
+}
+
 /**
  * 对某快照行计算某 metric 的当前值。返回 {value, extra} 或 null（不适用）。
  * prev 为 7 日前（或更早最近一次）的同位快照，可能为 null。
  */
 function computeMetric(metric, snap, prev) {
-  const parsed = (() => { try { return JSON.parse(snap.horizons_json || '{}'); } catch (e) { return {}; } })();
+  const parsed = parseHorizons(snap);
   // 口径护栏：模型/口径版本变更后(如 GMV 目标公式调整)，跨版本的 7 日对比无意义，
   // 会把"口径切换"误报成"预测下修/缺口扩大"。版本不一致时对比类指标一律不适用。
   const prevMismatch = !!(prev && prev.model_version && snap.model_version && prev.model_version !== snap.model_version);
-  if (prevMismatch && (metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct' || metric === 'cps_renewal_drop_pct')) {
+  if (prevMismatch && TREND_COMPARE_METRICS.includes(metric)) {
     return null;
+  }
+  // 数据不足（零实际的指标，见 dashboardForecastService 的 insufficient_data）：
+  // p50 只是「剩余时间按目标节奏」的占位值，拿它报概率/下修/缺口都是拿占位值当结论。
+  // 对比基准那一端同样要看：8/18「其他新形态GMV 全年预测下修 41.3%、缺口扩大 82.6%」
+  // 就是拿 8/11 的占位值（a=0 时旧式 p50 = 目标 257.1）去比 8/17 首次录入后的真实值，
+  // 一条真实录入被印成了一次业务塌方——四条告警（company+dept 各两条）全出自这里。
+  const prevParsedBasis = prev ? parseHorizons(prev).basis : null;
+  const eitherInsufficient = !!parsed.basis?.insufficient_data || !!prevParsedBasis?.insufficient_data;
+  if (parsed.basis?.insufficient_data && metric === 'prob_year') return null;
+  if (eitherInsufficient && TREND_COMPARE_METRICS.includes(metric)) return null;
+  // 数据修订：本期对比不可比 —— 只发 info 说明，不报 DROP/WIDEN
+  const revision = detectDataRevision(snap, prev);
+  if (revision && TREND_COMPARE_METRICS.includes(metric)) return null;
+  if (metric === 'data_revision') {
+    // 没有对比基准、或两份快照都缺判据列（012 迁移之前的老快照）→ 判不了，不是"没修订"
+    if (!prev || !revisionFields(snap, prev).length) return null;
+    // 有可比字段而没检出修订 = 明确的"本期无修订"，返回 0 让旧的修订说明能被自动关闭
+    return revision ? { value: 1, extra: { changes: revision, prevDate: dateStr(prev.snapshot_date) } } : { value: 0 };
   }
   switch (metric) {
     case 'prob_year': {
@@ -154,6 +212,14 @@ function ruleMessage(rule, snap, m, deptNameMap) {
         message: `CPS 日数据已 ${Math.round(m.value)} 天未更新（最新数据日 ${m.extra.as_of}），当前预测基于过期数据，参考价值有限。`,
         suggestion: '建议：提醒渠道运营尽快补录/导入 CPS 日数据；数据恢复后预测自动回到可信状态。',
       };
+    case 'data_revision': {
+      const list = (m.extra.changes || [])
+        .map((c) => `${c.label} ${fmtAmount(c.old, unit)} → ${fmtAmount(c.cur, unit)}`).join('；');
+      return {
+        message: `${label}·${snap.indicator} 的历史录入被修订（对比基准 ${m.extra.prevDate}）：${list}。本期「较上周」含数据修订，不作业务下修/缺口扩大判断。`,
+        suggestion: '建议：确认修订后的数值为准确口径；若修订涉及已归档季度，请同步周报与复盘口径，避免同一数字在两处不一致。',
+      };
+    }
     default:
       return { message: `${label}·${snap.indicator} ${rule.metric}=${v2(m.value)}，阈值${rule.operator}${Number(rule.threshold_value)}`, suggestion: rule.remark || '' };
   }
@@ -256,14 +322,17 @@ async function notifyEvent(evt, opts = {}) {
       ? `\n同时命中：${[...new Set(opts.extraScopes)].join('、')}`
       : '';
     const appUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/+$/, '');
-    const icon = evt.level === 'critical' ? '🚨' : '⚠️';
+    // info 级（目前只有「历史数据修订」）保持 info：它是一条说明，不是告警，
+    // 压成 warning 会让「本期不可比」和「业务在下滑」在收件箱里长得一样。
+    const level = evt.level === 'critical' ? 'critical' : evt.level === 'info' ? 'info' : 'warning';
+    const icon = level === 'critical' ? '🚨' : level === 'info' ? 'ℹ️' : '⚠️';
     const suggestion = evt.suggestion ? evt.suggestion.replace(/^建议[:：]\s*/, '') : '';
     // 实时告警只落站内：邮件/POPO/推送一律不单发，统一并入每日 09:40 的工作日报一次送达。
     // 此前每条告警都实时外发，一早 6 条告警 × 3 通道就是十几条打扰，业务方明确要求每人每天一封。
     await notificationService.notify(userIds, {
       type: 'forecast_alert',
       channels: ['inapp'],
-      level: evt.level === 'critical' ? 'critical' : 'warning',
+      level,
       title: evt.title,
       body: `${evt.message}${scopeSuffix}`,
       link: '/forecast',
@@ -282,7 +351,7 @@ async function notifyEvent(evt, opts = {}) {
         subject: `【增长系统·预测告警】${evt.title}`,
         html: require('./emailService').renderBasicEmail({
           title: evt.title,
-          level: evt.level === 'critical' ? 'critical' : 'warning',
+          level,
           paragraphs: [evt.message, suggestion ? `💡 建议：${suggestion}` : ''].filter(Boolean),
           ctaUrl: appUrl ? `${appUrl}/forecast` : undefined,
           ctaText: '查看预测与确认告警',
@@ -341,7 +410,7 @@ async function evaluateForDate(date) {
     for (const [metric, metricRules] of byMetric) {
       // 反向指标：prob_year 已方向感知可用;下修/缺口扩大方向相反,跳过
       if (isInverse && TREND_METRICS.includes(metric)) continue;
-      const needsPrev = metric === 'p50_year_drop_pct' || metric === 'gap_widen_pct' || metric === 'cps_renewal_drop_pct';
+      const needsPrev = TREND_COMPARE_METRICS.includes(metric) || metric === 'data_revision';
       const m = computeMetric(metric, snap, needsPrev ? await loadPrev() : null);
       if (!m) {
         // 「算不出来」不等于「条件消失了」。computeMetric 返回空的典型原因是
@@ -440,5 +509,5 @@ module.exports = {
   evaluateForDate,
   DEFAULT_RULES,
   INVERSE_INDICATORS,
-  _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr },
+  _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr, detectDataRevision, TREND_COMPARE_METRICS },
 };

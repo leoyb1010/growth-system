@@ -3,14 +3,14 @@
  *  - 方向感知达成概率(反向指标)
  *  - 季节系数推导与投影接入
  *  - 达标路径反解(回代验证)
- *  - CPS 日模型覆盖 / 构成法交叉校验
+ *  - CPS 日模型覆盖 / 构成法交叉校验已删除（M-9）的防复活守卫
  *  - 准确率回测的日期口径
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { _internal, INDICATOR_DIRECTIONS, directionOf } = require('../src/services/dashboardForecastService');
-const { normalizeFactors, projectIndicator, achieveProb, seasonalRatios, applyCpsDailyOverride, applyCompositionCheck } = _internal;
+const { normalizeFactors, projectIndicator, achieveProb, seasonalRatios, applyCpsDailyOverride } = _internal;
 const accInternal = require('../src/services/forecastAccuracyService')._internal;
 
 test('directionOf:客诉率为反向指标,未知指标默认正向', () => {
@@ -111,14 +111,15 @@ test('applyCpsDailyOverride:元→万元覆盖+达成概率重算+日均增量�
   assert.ok(proj.path_to_target.days_left > 100 && proj.path_to_target.days_left < 150, '8/14 到年末约 139 天');
 });
 
-test('applyCompositionCheck:2026-08-10 派生退役后构成清单为空,校验自然空转', () => {
-  // GMV 构成配置已清空(全部指标独立手工),交叉校验没有可比对象 → 必须不动任何置信/不留痕。
-  // 若未来恢复构成配置,此测试应改回"分歧>10% 降置信"的断言。
-  const mk = (name, fy) => ({ name, horizons: [{ key: 'half_year', p50: fy / 2, confidence: 'medium' }, { key: 'full_year', p50: fy, confidence: 'medium' }], basis: {} });
-  const set1 = [mk('GMV', 1000), mk('CPS GMV', 900), mk('学习会员GMV', 400)];
-  applyCompositionCheck(set1);
-  assert.equal(set1[0].basis.composition_check, undefined, '无构成配置不产出校验结果');
-  assert.equal(set1[0].horizons.find((h) => h.key === 'full_year').confidence, 'medium', '置信不被改动');
+test('M-9 构成交叉校验/业务线分摊 已随派生退役删除,不得复活', () => {
+  // 2026-09-03 二期：GMV_COMPOSITION 与 DEPT_TOTAL_EXTRA_INDICATORS 自 2026-08-10 双双为空,
+  // applyCompositionCheck 与 path_to_target.line_contributions 自那时起从未执行过一条分支,
+  // 却让 AI 诊断 prompt 与前端标签位一直宣称「有构成交叉校验」。已整段删除。
+  // 若业务恢复构成配置,应先改 utils/gmvComposition.js,再从 git 历史取回这两段并改回本测试。
+  assert.equal(_internal.applyCompositionCheck, undefined, '构成校验应已删除,不得再挂回 _internal');
+  const src = require('fs').readFileSync(require.resolve('../src/services/dashboardForecastService'), 'utf8');
+  assert.ok(!/composition_check\s*=/.test(src), '不得再写出 composition_check 字段');
+  assert.ok(!/line_contributions\s*=/.test(src), '不得再写出 line_contributions 字段');
 });
 
 test('准确率回测:季度区间与完结判断', () => {

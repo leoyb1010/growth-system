@@ -1,6 +1,9 @@
 const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { Op } = require('sequelize');
-const { CpsChannel, CpsProduct, CpsDailyMetric, CpsDailyMetricSnapshot, CpsUploadLog } = require('../models');
+const {
+  CpsChannel, CpsProduct, CpsDailyMetric, CpsDailyMetricSnapshot, CpsUploadLog,
+  CpsPayChannel, CpsRenewalCohort,
+} = require('../models');
 const cpsCalc = require('./cpsCalcService');
 const { uniqueCode, isUniqueConstraintError } = require('../utils/cpsCode');
 
@@ -22,11 +25,70 @@ function norm(v) {
   return String(v || '').trim().toLowerCase();
 }
 
+/**
+ * 表头归一：去掉零宽字符/BOM、反引号、星号、括号注释、冒号、空白。
+ *
+ * 与 asoImportService.normalizeHeaderKey 同一套规则（2026-09-02 ASO 那边先踩的坑）：
+ * 用户真实模板里写的是「日期`」「期数(必填)」「支付通道：」这类表头，精确匹配一律落空。
+ * ASO 那次的后果是日期兜底成了导入当天，整批数据记错日子还没有任何提示；
+ * CPS 这边新增的「期数 / 签约月 / 支付通道」三列从第一天起就走归一化匹配，不再重蹈。
+ */
+function normalizeHeaderKey(key) {
+  return String(key || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')       // 零宽字符与 BOM
+    .replace(/[`'"*]/g, '')                       // 粘贴常带出来的引号/星号
+    .replace(/[（(【\[].*?[）)】\]]/g, '')          // 「期数(必填)」这类括号注释
+    .replace(/[:：\s]/g, '')                       // 冒号与所有空白
+    .toLowerCase();
+}
+
 function getCell(raw, keys) {
+  // 先精确匹配（最快也最不容易误伤），再归一化匹配
   for (const key of keys) {
     if (raw[key] !== undefined && raw[key] !== null && String(raw[key]).trim() !== '') return raw[key];
   }
+  const wanted = new Set(keys.map(normalizeHeaderKey).filter(Boolean));
+  for (const actualKey of Object.keys(raw)) {
+    if (!wanted.has(normalizeHeaderKey(actualKey))) continue;
+    const v = raw[actualKey];
+    if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+  }
   return '';
+}
+
+// ── 2026-09-03 一期新增的三组列（全部走归一化匹配，不用精确匹配）──
+const PERIOD_KEYS = ['period_no', '期数', '第几期', '续费期数', '扣费期数'];
+const COHORT_MONTH_KEYS = ['cohort_month', '签约月', '队列月', '签约月份', '首签月'];
+const PAY_CHANNEL_KEYS = ['pay_channel', 'pay_channel_name', '支付通道', '通道', '收单通道', '支付渠道'];
+const COHORT_DUE_KEYS = ['due_count', '应扣数', '应扣笔数', '待扣数'];
+const COHORT_PAID_KEYS = ['paid_count', '扣费成功数', '成功数', '扣款成功数', '续费成功数'];
+const COHORT_AMOUNT_KEYS = ['paid_amount', '扣费成功金额', '成功金额', '续费金额'];
+const COHORT_TERMINATE_KEYS = ['terminate_count', '解约数', '退订数'];
+const COHORT_REFUND_KEYS = ['refund_count', '退款数', '续费退款数'];
+
+/** 'YYYY-MM'：接受 2026-05 / 2026/5 / 202605 / 2026年5月 几种常见写法 */
+function parseCohortMonth(value) {
+  const text = String(value === undefined || value === null ? '' : value).trim();
+  if (!text) return '';
+  let m = text.match(/^(\d{4})[-/年.]?\s*(\d{1,2})/);
+  if (!m) m = text.match(/^(\d{4})(\d{2})$/);
+  if (!m) return '';
+  const month = Number(m[2]);
+  if (!(month >= 1 && month <= 12)) return '';
+  return `${m[1]}-${String(month).padStart(2, '0')}`;
+}
+
+function toIntOrNull(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.round(n));
+}
+function toAmountOrNull(value) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
 }
 
 function extractRowDim(raw) {
@@ -95,6 +157,17 @@ async function importFromExcel(filePath, opts = {}) {
 
   let channels = await CpsChannel.findAll({ where: { status: 'active' } });
   let products = await CpsProduct.findAll({ where: { status: 'active' } });
+  // 支付通道：只匹配已建档的通道，**绝不自动创建**。红线是按支付通道算的，
+  // 让上报方随手造一个通道名等于把红线的分母交给对方定义（与 pickFlowDims 同一条约束）。
+  const payChannels = await CpsPayChannel.findAll({ where: { status: 'active' } });
+  const payByName = new Map(payChannels.map(p => [norm(p.name), p]));
+  const payByCode = new Map(payChannels.map(p => [norm(p.code), p]));
+  const resolvePayChannel = (raw) => {
+    const text = norm(getCell(raw, PAY_CHANNEL_KEYS));
+    if (!text) return { id: null, raw: '' };
+    const hit = payByName.get(text) || payByCode.get(text);
+    return { id: hit ? hit.id : null, raw: text };
+  };
 
   const rebuildMaps = () => {
     const channelByCode = new Map(channels.map(c => [norm(c.code), c]));
@@ -139,6 +212,10 @@ async function importFromExcel(filePath, opts = {}) {
   let lastChannelCode = '';
   const affectedDates = new Set();
   const affectedChannelIds = new Set();
+  // 队列台账（带「期数」的行）单独计数：它们不是日报行，不该混进 success
+  let cohortRows = 0;
+  const payChannelMatched = new Set();
+  const payChannelUnknown = new Set();
 
   for (const raw of rows) {
     try {
@@ -180,6 +257,58 @@ async function importFromExcel(filePath, opts = {}) {
         continue;
       }
 
+      // ── 期数列（2026-09-03 一期）：带「期数」的行是**续费队列台账**，不是日报行 ──
+      // 为什么必须分流而不是写进 cps_daily_metrics：日报表的唯一键是 (日期,渠道,产品)，
+      // 同一天同一产品的第 1/2/3 期会互相覆盖，最后只剩一行还看不出少了什么。
+      // 队列台账有自己的唯一键 (签约月,渠道,产品,支付通道,期数)，两边互不干扰。
+      const periodRaw = getCell(raw, PERIOD_KEYS);
+      if (String(periodRaw).trim() !== '') {
+        const periodNo = Number(periodRaw);
+        if (!Number.isInteger(periodNo) || periodNo < 1 || periodNo > 60) {
+          errors.push(`行 ${raw.__rowNum__ || '?'}: 期数需为 1-60 的整数（填的是 ${periodRaw}）`);
+          skip++; continue;
+        }
+        if (!canManageDim) {
+          // 队列台账属于内部研究台，渠道账号一律不可写（与 cpsResearchController 同一条边界）
+          errors.push(`行 ${raw.__rowNum__ || '?'}: 当前账号无权写入续费队列台账（期数列）`);
+          skip++; continue;
+        }
+        // 签约月：优先显式列；缺省按「扣费月 − 期数」反推 —— 第 k 期发生在签约后第 k 个月
+        const rowDateForCohort = formatDate(getCell(raw, ['stat_date', '日期', '月份']) || statDate);
+        let cohortMonth = parseCohortMonth(getCell(raw, COHORT_MONTH_KEYS));
+        if (!cohortMonth && /^\d{4}-\d{2}-\d{2}$/.test(String(rowDateForCohort))) {
+          const [yy, mm] = String(rowDateForCohort).slice(0, 7).split('-').map(Number);
+          const d = new Date(Date.UTC(yy, mm - 1 - periodNo, 1));
+          cohortMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        }
+        if (!cohortMonth) {
+          errors.push(`行 ${raw.__rowNum__ || '?'}: 有期数但推不出签约月（请补「签约月」列或「日期」列）`);
+          skip++; continue;
+        }
+        const pay = resolvePayChannel(raw);
+        if (pay.raw && !pay.id) payChannelUnknown.add(pay.raw);
+        if (pay.id) payChannelMatched.add(pay.id);
+        const key = {
+          cohort_month: cohortMonth,
+          channel_id: ch.id,
+          product_id: pr.id,
+          pay_channel_id: pay.id,
+          period_no: periodNo,
+        };
+        const values = {
+          due_count: toIntOrNull(getCell(raw, COHORT_DUE_KEYS)),
+          paid_count: toIntOrNull(getCell(raw, COHORT_PAID_KEYS)),
+          paid_amount: toAmountOrNull(getCell(raw, COHORT_AMOUNT_KEYS)),
+          terminate_count: toIntOrNull(getCell(raw, COHORT_TERMINATE_KEYS)),
+          refund_count: toIntOrNull(getCell(raw, COHORT_REFUND_KEYS)),
+        };
+        const existing = await CpsRenewalCohort.findOne({ where: key });
+        if (existing) await existing.update(values);
+        else await CpsRenewalCohort.create({ ...key, ...values });
+        cohortRows++;
+        continue;   // 队列行到此为止，绝不落 cps_daily_metrics
+      }
+
       const payload = {
         new_sign_count: Number(raw.new_sign_count || raw['新签数'] || raw['新签约数'] || 0),
         new_terminate_count: Number(raw.new_terminate_count || raw['解约数'] || raw['新签解约数'] || 0),
@@ -218,8 +347,18 @@ async function importFromExcel(filePath, opts = {}) {
       if (excelNewRefundAmount !== null && Number.isFinite(excelNewRefundAmount)) { derived.new_refund_amount = excelNewRefundAmount; }
       if (excelRenewalAmount !== null && Number.isFinite(excelRenewalAmount)) { derived.renewal_amount = excelRenewalAmount; }
       if (excelRenewalRefundAmount !== null && Number.isFinite(excelRenewalRefundAmount)) { derived.renewal_refund_amount = excelRenewalRefundAmount; }
+      // 支付通道列（2026-09-03 一期）：cps_daily_metrics.pay_channel_id 生产全 NULL，
+      // 于是 8 月「支付通道风控」这个根因维度在系统里根本不存在。补上导入通路。
+      // 只有 cps.admin 能写：红线按支付通道算，分母维度不能由上报方自报（同 pickFlowDims）。
+      const flowDims = {};
+      if (canManageDim) {
+        const pay = resolvePayChannel(raw);
+        if (pay.raw && !pay.id) payChannelUnknown.add(pay.raw);
+        if (pay.id) { flowDims.pay_channel_id = pay.id; payChannelMatched.add(pay.id); }
+      }
+
       // 每行独立解析日期，支持多日期导入
-      const rowDate = formatDate(raw.stat_date || raw['日期'] || raw['月份'] || statDate);
+      const rowDate = formatDate(getCell(raw, ['stat_date', '日期', '月份', '统计日期', '数据日期']) || statDate);
       const where = { stat_date: rowDate, channel_id: ch.id, product_id: pr.id };
       // paranoid:false：查找包含软删除行，避免唯一索引冲突
       let row = await CpsDailyMetric.findOne({ where, paranoid: false });
@@ -233,7 +372,7 @@ async function importFromExcel(filePath, opts = {}) {
             changed_by: opts.uploader_id, changed_by_name: opts.uploader_name, change_reason: 'hard_delete_before_reimport',
           });
           await row.destroy({ force: true });
-          row = await CpsDailyMetric.create({ ...where, ...input, ...derived, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 });
+          row = await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 });
         } else {
           // 正常数据：快照 → 更新
           await CpsDailyMetricSnapshot.create({
@@ -241,10 +380,10 @@ async function importFromExcel(filePath, opts = {}) {
             version: row.version, payload_json: JSON.stringify(row.toJSON()),
             changed_by: opts.uploader_id, changed_by_name: opts.uploader_name, change_reason: importSource,
           });
-          await row.update({ ...input, ...derived, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: row.version + 1 });
+          await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: row.version + 1 });
         }
       } else {
-        await CpsDailyMetric.create({ ...where, ...input, ...derived, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 });
+        await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 });
       }
       affectedDates.add(where.stat_date);
       affectedChannelIds.add(ch.id);
@@ -253,6 +392,12 @@ async function importFromExcel(filePath, opts = {}) {
       errors.push(`行 ${raw.__rowNum__ || '?'}: ${e.message}`);
       skip++;
     }
+  }
+
+  // 支付通道名匹配不上时必须说出来：静默丢弃 = 红线维度继续全 NULL，
+  // 而这正是 8 月「支付通道风控」看不见的直接原因。
+  if (payChannelUnknown.size) {
+    errors.push(`支付通道未匹配（需先在研究台建档）：${Array.from(payChannelUnknown).slice(0, 5).join('、')}`);
   }
 
   return {
@@ -265,7 +410,17 @@ async function importFromExcel(filePath, opts = {}) {
     created_products,
     affected_dates: Array.from(affectedDates).sort(),
     affected_channel_ids: Array.from(affectedChannelIds),
+    // 新增：队列台账行数与支付通道匹配情况（前端导入结果里要能看见）
+    cohort_rows: cohortRows,
+    pay_channel_matched: Array.from(payChannelMatched),
+    pay_channel_unknown: Array.from(payChannelUnknown),
   };
 }
 
-module.exports = { importFromExcel, __private: { formatDate, callerCanManageDim } };
+module.exports = {
+  importFromExcel,
+  __private: {
+    formatDate, callerCanManageDim, normalizeHeaderKey, getCell,
+    parseCohortMonth, PERIOD_KEYS, COHORT_MONTH_KEYS, PAY_CHANNEL_KEYS,
+  },
+};
