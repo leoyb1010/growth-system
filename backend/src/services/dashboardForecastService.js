@@ -29,9 +29,13 @@ const MIN_OBS_PROGRESS = 0.05;
 // ── v8（2026-09-04）两道流速防爆护栏。5% 地板挡不住「季初集中录入后长期不更新」：
 //   Q3 实际 1806、as_of=7/3 → qObs 被地板压到 5%，pace=36120（16 倍目标），
 //   λ=0.167 仍把 closeQ 顶到 9279（目标 4.2 倍）。地板本身就是放大器。
-// PACE_CAP_MULTIPLE：pace 夹到 ≤ 3×本季目标。一个季度跑到目标三倍已是极端，再高的
-//   「流速」只可能是分母失真（观测窗太短），不是业务。
+// PACE_CAP_MULTIPLE：pace 夹到 ≤ 3×本季目标，但**只在观测窗不足半季时**生效。
+//   这条护栏针对的是分母失真：as_of 停在季初（qObs 5%~20%）时 pace=a/qObs 会把一笔集中
+//   录入放大成 4~20 倍的「流速」。而当 qObs 已过半，pace 是拿半个季度的真实时间量出来的——
+//   此时再夹，受伤的恰好是真正跑在前面的指标：运营组 Q3 达成 292%、qObs≈0.67，
+//   pace 4.3×目标被夹成 3× 后收官从 956 掉到 886，系统对做得最好的那条线反而更悲观。
 const PACE_CAP_MULTIPLE = 3;
+const PACE_CAP_MAX_OBS = 0.5;   // qObs ≥ 半季 → 流速可信，不夹
 // EARLY_OBS_PROGRESS：观测进度不足 15% 时 λ 直接置 0，只用目标节奏——两周以内的
 //   「流速」是噪声，先验强度 PACE_PRIOR 给的 λ=qObs/(qObs+0.25) 在 5% 时仍有 0.17，不够。
 const EARLY_OBS_PROGRESS = 0.15;
@@ -244,7 +248,7 @@ function projectIndicator(name, unit, perQ, ctx) {
     pace = a / qObs;
     // v8 护栏：pace 夹到 ≤ 3×目标（有目标时）；观测进度 <15% 时 λ=0 只按目标节奏。
     // basis.pace 仍报测得的原始流速（供核对），pace_capped / pace_weight 说明实际用了什么。
-    paceCapped = t > 0 && pace > PACE_CAP_MULTIPLE * t;
+    paceCapped = t > 0 && qObs < PACE_CAP_MAX_OBS && pace > PACE_CAP_MULTIPLE * t;
     const paceUsed = paceCapped ? PACE_CAP_MULTIPLE * t : pace;
     paceWeight = qObs < EARLY_OBS_PROGRESS ? 0 : qObs / (qObs + PACE_PRIOR);
     closeQ = a + Math.max(0, 1 - qObs) * (paceWeight * paceUsed + (1 - paceWeight) * t);
@@ -366,7 +370,7 @@ function projectIndicator(name, unit, perQ, ctx) {
       stale_days: staleDays,                                 // 观测点到今天的天数（外推期）
       pace: pace != null ? round2(pace) : null,              // 实际流速折年化到整季（测得值，未夹）
       pace_weight: paceWeight != null ? round2(paceWeight) : null,   // 实际用的 λ（观测 <15% 时为 0）
-      pace_capped: paceCapped,                               // v8：pace 被夹到 3×目标（观测窗太短）
+      pace_capped: paceCapped,                               // v8：观测窗不足半季且 pace>3×目标时被夹
       insufficient_data: insufficient,                       // 零实际：不给乐观结论、不参与告警
       // ── 数据修订护栏用（快照落库成独立列，见 forecastSnapshotService）──
       completed_actual_sum: round2(completedActualSum),      // 已完结季度实际之和

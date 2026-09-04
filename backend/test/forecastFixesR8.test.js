@@ -177,6 +177,23 @@ test('M2 pace 夹到 3×目标：观测 15–30% 且流速失真时被限住；�
   assert.ok(Math.abs(closeQOf(normal) - (A3 + (1 - q2) * (l2 * normal.basis.pace + (1 - l2) * T3))) < 2);
 });
 
+test('M2 观测过半后不夹：真正跑在前面的指标不该被护栏压低（运营组 Q3 实况）', () => {
+  const ctx = ctxAt('2026-09-02T09:30:00');
+  // 运营组 Q3：目标 700、实际已 2045（达成 292%），as_of 8/20 → qObs≈55%。
+  // pace≈3.7×目标 > 3×，但观测已过半季，pace 是拿真实时间量出来的，不是分母失真。
+  const lead = projectIndicator('GMV', '万元', { Q3: { target: 700, actual: 2045, as_of: '2026-08-20' } }, ctx);
+  assert.ok(lead.basis.observed_progress_pct / 100 >= 0.5, '前提：观测已过半季');
+  assert.ok(lead.basis.pace > 3 * 700, '前提：流速确实超过 3×目标');
+  assert.equal(lead.basis.pace_capped, false, '观测过半 → 不夹');
+  const q = lead.basis.observed_progress_pct / 100; const lam = q / (q + 0.25);
+  const expected = 2045 + (1 - q) * (lam * lead.basis.pace + (1 - lam) * 700);
+  assert.ok(Math.abs(closeQOf(lead) - expected) < 2, '收官按未夹的流速算');
+
+  // 同样的达成率，但 as_of 停在季初（qObs≈21%）→ 分母失真，仍要夹
+  const early = projectIndicator('GMV', '万元', { Q3: { target: 700, actual: 2045, as_of: '2026-07-19' } }, ctx);
+  assert.equal(early.basis.pace_capped, true, '观测不足半季 → 夹');
+});
+
 test('M2 无目标时不夹（没有可比的基准），极早期仍只取实际', () => {
   const ctx = ctxAt('2026-09-02T09:30:00');
   const r = projectIndicator('GMV', '万元', { Q3: { target: 0, actual: 500, as_of: '2026-07-03' } }, ctx);
