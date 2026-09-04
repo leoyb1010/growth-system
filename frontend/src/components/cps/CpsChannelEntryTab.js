@@ -40,7 +40,8 @@ function CpsChannelEntryTab() {
         stat_date: vals.stat_date.format('YYYY-MM-DD'),
         channel_id: channelId,
         product_id: vals.product_id,
-        unit_price: vals.unit_price || 0,
+        // 留空就不传：后端按字典单价；传 0 会被当成「单价 0」把整行金额算成 0（2026-09-04 热修）
+        unit_price: vals.unit_price || undefined,
         new_sign_count: vals.new_sign_count || 0,
         new_terminate_count: vals.new_terminate_count || 0,
         new_refund_count: vals.new_refund_count || 0,
@@ -104,7 +105,7 @@ function CpsChannelEntryTab() {
             {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name} (￥{Number(p.unit_price).toFixed(2)})</Select.Option>)}
           </Select>
         </Form.Item>
-        <Form.Item name="unit_price" label="产品金额"><MoneyInput /></Form.Item>
+        <Form.Item name="unit_price" label="产品金额" extra="留空按字典单价；字典单价为 0 时才用这里填的"><MoneyInput /></Form.Item>
         <Space style={{ width: '100%' }} direction="vertical">
           <Space>
             <Form.Item name="new_sign_count" label="新签数" style={{ width: 110 }}><InputNumber /></Form.Item>

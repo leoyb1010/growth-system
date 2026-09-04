@@ -20,6 +20,7 @@ async function createWithUniqueCode(Model, name, prefix, buildRow) {
   }
 }
 const { parseBusinessDate } = require('../utils/businessDate');
+const { priceFromName, resolveUnitPrice } = require('../utils/cpsPrice');
 
 function norm(v) {
   return String(v || '').trim().toLowerCase();
@@ -57,6 +58,12 @@ function getCell(raw, keys) {
 }
 
 // ── 2026-09-03 一期新增的三组列（全部走归一化匹配，不用精确匹配）──
+/** 数值列：空 → null（保留「文件里没有这列」与「填了 0」的区别），其余转 Number */
+function numCell(raw, keys) {
+  const v = getCell(raw, keys);
+  return v === '' ? null : Number(v);
+}
+
 const PERIOD_KEYS = ['period_no', '期数', '第几期', '续费期数', '扣费期数'];
 const COHORT_MONTH_KEYS = ['cohort_month', '签约月', '队列月', '签约月份', '首签月'];
 const PAY_CHANNEL_KEYS = ['pay_channel', 'pay_channel_name', '支付通道', '通道', '收单通道', '支付渠道'];
@@ -199,7 +206,8 @@ async function importFromExcel(filePath, opts = {}) {
       created_channels.push({ id: ch.id, code: ch.code, name: ch.name });
     }
     for (const name of needProducts.values()) {
-      const pr = await createWithUniqueCode(CpsProduct, name, 'pr', (code) => ({ code, name, unit_price: 0, status: 'active' }));
+      // 单价按名称末尾推断（echo49.8 → 49.8），推不出才是 0；此前一律写 0，字典里长期没人补
+      const pr = await createWithUniqueCode(CpsProduct, name, 'pr', (code) => ({ code, name, unit_price: priceFromName(name) || 0, status: 'active' }));
       products.push(pr);
       created_products.push({ id: pr.id, code: pr.code, name: pr.name });
     }
@@ -208,6 +216,15 @@ async function importFromExcel(filePath, opts = {}) {
 
   let success = 0, skip = 0;
   const errors = [];
+  // 字典缺价的产品：每个产品只提醒一次，随导入结果回显给上传者
+  const priceNotes = new Map();
+  const notePrice = (pr, priced) => {
+    if (priceNotes.has(pr.id)) return;
+    const how = priced.source === 'name' ? `按名称推断 ¥${priced.price}`
+      : priced.source === 'given_fallback' ? `按文件里的单价 ¥${priced.price}`
+        : '按 0 计算';
+    priceNotes.set(pr.id, `产品「${pr.name}」字典单价为 0，本次金额${how} —— 请管理员到 CPS 管理 → 产品 补上单价${priced.source === 'none' ? '后重传' : ''}`);
+  };
   let lastChannelName = '';
   let lastChannelCode = '';
   const affectedDates = new Set();
@@ -316,33 +333,37 @@ async function importFromExcel(filePath, opts = {}) {
       }
 
       const payload = {
-        new_sign_count: Number(raw.new_sign_count || raw['新签数'] || raw['新签约数'] || 0),
-        new_terminate_count: Number(raw.new_terminate_count || raw['解约数'] || raw['新签解约数'] || 0),
-        new_refund_count: Number(raw.new_refund_count || raw['新签退款数'] || 0),
-        renewal_count: Number(raw.renewal_count || raw['续费数'] || raw['续费订单'] || 0),
-        renewal_refund_count: Number(raw.renewal_refund_count || raw['续费退款数'] || raw['续费退款'] || 0),
-        after_sale_refund_count: Number(raw.after_sale_refund_count || raw['售后退款数'] || 0),
-        complaint_count: Number(raw.complaint_count || raw['客诉数'] || 0),
+        // 计数列也走 getCell：表头带括号/反引号/星号时精确匹配会静默落成 0（复审 R2 实证）
+        new_sign_count: Number(getCell(raw, ['new_sign_count', '新签数', '新签约数']) || 0),
+        new_terminate_count: Number(getCell(raw, ['new_terminate_count', '解约数', '新签解约数']) || 0),
+        new_refund_count: Number(getCell(raw, ['new_refund_count', '新签退款数']) || 0),
+        renewal_count: Number(getCell(raw, ['renewal_count', '续费数', '续费订单']) || 0),
+        renewal_refund_count: Number(getCell(raw, ['renewal_refund_count', '续费退款数', '续费退款']) || 0),
+        after_sale_refund_count: Number(getCell(raw, ['after_sale_refund_count', '售后退款数']) || 0),
+        complaint_count: Number(getCell(raw, ['complaint_count', '客诉数']) || 0),
       };
 
       const importSource = opts.source || 'admin_excel_import';
       const input = cpsCalc.sanitizeInput(payload);
       // 单价直接进 buildDerivedFields 派生出全部金额口径，等同于「定价权」，
       // 因此只有 cps.admin 才能用 Excel 列覆盖；渠道侧一律以产品字典里的单价为准。
-      const unitPrice = canManageDim
-        ? Number(raw.unit_price || raw['单价'] || raw['产品金额'] || pr.unit_price || 0)
-        : Number(pr.unit_price || 0);
+      // 字典价为 0 时不能再让整行金额归零（2026-09-04 热修）：渠道侧先用文件里的单价兜底、
+      // 再按名称推断，并把「字典缺价」记进 price_notes 提醒管理员去补。
+      const givenPrice = Number(getCell(raw, ['unit_price', '单价', '产品金额', '产品单价']) || 0);
+      const priced = resolveUnitPrice({ dictPrice: pr.unit_price, givenPrice, name: pr.name, canOverride: canManageDim });
+      const unitPrice = priced.price;
+      if (priced.source !== 'given' && priced.source !== 'dict') notePrice(pr, priced);
       const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
 
       // Excel 中可能包含原始的"实际订单数/金额"和"有效签约数/金额"，优先使用原始值
-      const excelActualCount = raw.actual_count !== undefined && raw.actual_count !== '' ? Number(raw.actual_count) : (raw['实际订单数'] !== undefined && raw['实际订单数'] !== '' ? Number(raw['实际订单数']) : null);
-      const excelActualAmount = raw.actual_amount !== undefined && raw.actual_amount !== '' ? Number(raw.actual_amount) : (raw['实际订单金额'] !== undefined && raw['实际订单金额'] !== '' ? Number(raw['实际订单金额']) : null);
-      const excelEffectiveCount = raw.effective_count !== undefined && raw.effective_count !== '' ? Number(raw.effective_count) : (raw['有效签约数'] !== undefined && raw['有效签约数'] !== '' ? Number(raw['有效签约数']) : null);
-      const excelEffectiveAmount = raw.effective_amount !== undefined && raw.effective_amount !== '' ? Number(raw.effective_amount) : (raw['有效收入'] !== undefined && raw['有效收入'] !== '' ? Number(raw['有效收入']) : null);
-      const excelNewSignAmount = raw.new_sign_amount !== undefined && raw.new_sign_amount !== '' ? Number(raw.new_sign_amount) : (raw['新签约金额'] !== undefined && raw['新签约金额'] !== '' ? Number(raw['新签约金额']) : null);
-      const excelNewRefundAmount = raw.new_refund_amount !== undefined && raw.new_refund_amount !== '' ? Number(raw.new_refund_amount) : (raw['新签退款金额'] !== undefined && raw['新签退款金额'] !== '' ? Number(raw['新签退款金额']) : null);
-      const excelRenewalAmount = raw.renewal_amount !== undefined && raw.renewal_amount !== '' ? Number(raw.renewal_amount) : (raw['续费金额'] !== undefined && raw['续费金额'] !== '' ? Number(raw['续费金额']) : null);
-      const excelRenewalRefundAmount = raw.renewal_refund_amount !== undefined && raw.renewal_refund_amount !== '' ? Number(raw.renewal_refund_amount) : (raw['续费退款金额'] !== undefined && raw['续费退款金额'] !== '' ? Number(raw['续费退款金额']) : null);
+      const excelActualCount = numCell(raw, ['actual_count', '实际订单数']);
+      const excelActualAmount = numCell(raw, ['actual_amount', '实际订单金额']);
+      const excelEffectiveCount = numCell(raw, ['effective_count', '有效签约数']);
+      const excelEffectiveAmount = numCell(raw, ['effective_amount', '有效收入']);
+      const excelNewSignAmount = numCell(raw, ['new_sign_amount', '新签约金额']);
+      const excelNewRefundAmount = numCell(raw, ['new_refund_amount', '新签退款金额']);
+      const excelRenewalAmount = numCell(raw, ['renewal_amount', '续费金额']);
+      const excelRenewalRefundAmount = numCell(raw, ['renewal_refund_amount', '续费退款金额']);
 
       // 如果 Excel 中有原始值（含0和负数），优先覆盖派生计算；否则保留派生值
       if (excelActualCount !== null && Number.isFinite(excelActualCount)) { derived.actual_count = excelActualCount; }
@@ -414,6 +435,7 @@ async function importFromExcel(filePath, opts = {}) {
     errors: errors.slice(0, 20),
     created_channels,
     created_products,
+    price_notes: [...priceNotes.values()],
     affected_dates: Array.from(affectedDates).sort(),
     affected_channel_ids: Array.from(affectedChannelIds),
     // 新增：队列台账行数与支付通道匹配情况（前端导入结果里要能看见）

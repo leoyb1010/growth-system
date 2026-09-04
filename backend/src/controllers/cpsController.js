@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const { sequelize, CpsChannel, CpsProduct, CpsDailyMetric, CpsDailyMetricSnapshot, CpsAlertEvent } = require('../models');
 const { success, error } = require('../utils/response');
 const cpsCalc = require('../services/cpsCalcService');
+const { resolveUnitPrice } = require('../utils/cpsPrice');
 const cpsDashboardService = require('../services/cpsDashboardService');
 const cpsForecastService = require('../services/cpsForecastService');
 const cpsCohortForecastService = require('../services/cpsCohortForecastService');
@@ -392,8 +393,16 @@ async function upsertMetric(req, res) {
   if (!product) return error(res, '产品不存在', 404, 404);
 
   const input = cpsCalc.sanitizeInput(payload);
-  const unitPrice = parseUnitPrice(payload.unit_price, product.unit_price);
-  if (unitPrice === null) return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
+  // 渠道账号无定价权、也不能自报来源/状态（复审 R2）：来源固定 channel_entry，状态走默认
+  const channelScope = isCpsChannelScope(req);
+  if (channelScope) {
+    payload.source = 'channel_entry';
+    delete payload.status;
+  }
+  // 表单留空 / 填 0 都视为「没给」，按字典价；字典也是 0 才用表单价或名称推断（2026-09-04 热修）
+  const givenPrice = parseUnitPrice(payload.unit_price, null);
+  if (givenPrice === null) return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
+  const unitPrice = resolveUnitPrice({ dictPrice: product.unit_price, givenPrice, name: product.name, canOverride: !channelScope }).price;
   const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
   const flowDims = pickFlowDims(req, payload);
 

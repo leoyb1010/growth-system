@@ -6,7 +6,7 @@ import React from 'react';
  * 四格：成功 / 跳过 / 失败 / 自动新建；下方逐行列出拒绝原因。
  * 此前拒绝原因只用 message.warning 弹三条、几秒就消失，用户根本记不住哪几行错了；
  * 现在原样列出来（后端最多回 20 条），可以对着 Excel 一行行改。
- * result 形状：{ success, skip, errors:[string], created_channels:[], created_products:[], total }
+ * result 形状：{ success, skip, errors:[string], created_channels:[], created_products:[], price_notes:[string], total }
  */
 export default function ImportReview({ result, onClose }) {
   if (!result) return null;
@@ -47,6 +47,12 @@ export default function ImportReview({ result, onClose }) {
           自动新建：
           {(result.created_channels || []).map((c) => { const n = c?.name ?? c; return <span key={`c-${n}`}>渠道「{n}」</span>; })}
           {(result.created_products || []).map((p) => { const n = p?.name ?? p; return <span key={`p-${n}`}>产品「{n}」</span>; })}
+        </div>
+      )}
+      {(result.price_notes || []).length > 0 && (
+        <div className="ir-errors">
+          <div className="ir-errors-title">单价提醒（已写入，但字典缺价）</div>
+          {result.price_notes.map((e, i) => <div className="ir-err" key={`pn-${i}`} style={{ color: 'var(--downSoftText)' }}>{e}</div>)}
         </div>
       )}
       {result.success > 0 && failed === 0 && (

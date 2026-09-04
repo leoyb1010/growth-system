@@ -428,4 +428,60 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'forecast_snapshots', 'current_target', 'DECIMAL(18,2)');
     },
   },
+
+  // ----------------------------------------------------------------
+  // 013（2026-09-04 热修）：CPS 产品字典单价回填 + 日报行单价补齐 + 补建产品
+  // 根因：导入自动建的产品单价默认写 0，字典里长期没人补；v1.91.0 把渠道导入改为
+  // 「一律以字典单价为准」后，9/2 起渠道上报的行 unit_price 全是 0（金额列来自 Excel 原值，未受影响）。
+  // 幂等：只动 unit_price=0 且名称末尾带价格的产品；只补 unit_price=0 的行的 unit_price 字段，
+  // 金额列一律不动；产品已存在则不建。
+  // ----------------------------------------------------------------
+  {
+    id: '013_cps_product_price_backfill',
+    description: 'CPS 产品单价：按名称末尾价格回填 0 价产品，补齐日报行 unit_price，补建「新商号-Echo三合一英语49.8」',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'cps_products'))) return;
+      const { priceFromName } = require('../utils/cpsPrice');
+      const { safeCode } = require('../utils/cpsCode');
+
+      const [zeroPriced] = await sequelize.query('SELECT id, name FROM cps_products WHERE COALESCE(unit_price, 0) = 0');
+      let fixedProducts = 0;
+      for (const p of zeroPriced) {
+        const price = priceFromName(p.name);
+        if (!price) continue;
+        await sequelize.query('UPDATE cps_products SET unit_price = :price, updated_at = CURRENT_TIMESTAMP WHERE id = :id', { replacements: { price, id: p.id } });
+        fixedProducts++;
+        console.log(`[迁移 013] 产品「${p.name}」单价 0 → ${price}`);
+      }
+
+      if (await h.tableExists(sequelize, 'cps_daily_metrics')) {
+        const where = `COALESCE(m.unit_price, 0) = 0 AND m.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM cps_products p WHERE p.id = m.product_id AND p.unit_price > 0)`;
+        const [[before]] = await sequelize.query(`SELECT COUNT(*) AS n FROM cps_daily_metrics m WHERE ${where}`);
+        if (Number(before.n) > 0) {
+          await sequelize.query(`UPDATE cps_daily_metrics SET unit_price = (SELECT p.unit_price FROM cps_products p WHERE p.id = cps_daily_metrics.product_id)
+            WHERE id IN (SELECT m.id FROM cps_daily_metrics m WHERE ${where})`);
+        }
+        console.log(`[迁移 013] 日报行 unit_price 补齐 ${before.n} 行（金额列未动）`);
+      }
+
+      const wanted = '新商号-Echo三合一英语49.8';
+      const [exists] = await sequelize.query('SELECT id FROM cps_products WHERE lower(trim(name)) = lower(:n)', { replacements: { n: wanted } });
+      if (!exists.length) {
+        const base = safeCode(wanted, 'pr');
+        let code = base;
+        for (let i = 2; i < 100; i++) {
+          const [hit] = await sequelize.query('SELECT id FROM cps_products WHERE code = :c', { replacements: { c: code } });
+          if (!hit.length) break;
+          code = `${base}_${i}`;
+        }
+        await sequelize.query(
+          "INSERT INTO cps_products (code, name, unit_price, status, created_at, updated_at) VALUES (:code, :name, 49.8, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+          { replacements: { code, name: wanted } },
+        );
+        console.log(`[迁移 013] 补建产品「${wanted}」code=${code} 单价 49.8`);
+      }
+      console.log(`[迁移 013] 完成：回填产品 ${fixedProducts} 个`);
+    },
+  },
 ];
