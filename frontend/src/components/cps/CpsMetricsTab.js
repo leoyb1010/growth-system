@@ -16,7 +16,8 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const role = user?.role || 'dept_staff';
   const cpsRole = user?.cps_role;
   // readOnly 由调用方(只读观察者视图)强制置为只读；否则按权限判断
-  const canWrite = !readOnly && (can(role, 'cps.write', cpsRole) || can(role, 'cps.channel_upload', cpsRole));
+  // 后端 POST/PUT/DELETE /cps/metrics 只认 cps.write；渠道账号（channel_upload）点了必 403，录入走「日报录入」页签（复审 R3）
+  const canWrite = !readOnly && can(role, 'cps.write', cpsRole);
   const isChannelUser = isCpsChannelUser(user) || readOnly;
 
   const [loading, setLoading] = useState(false);
@@ -71,16 +72,19 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
 
-  // 事件总线：只注册一次，稳定监听所有变更
+  // 事件总线：只注册一次，但回调要拿到**最新的** fetchData（带当前筛选/分页）——
+  // 否则跨页签变更后会按首轮闭包里的初始筛选、第 1 页重拉，列表与分页器脱节（复审 R3）
+  const fetchRef = useRef(null);
+  useEffect(() => { fetchRef.current = fetchData; });
   useEffect(() => {
     const off = cpsBus.on((event) => {
-      if (event === 'metrics:changed') fetchData();
+      if (event === 'metrics:changed' && fetchRef.current) fetchRef.current();
     });
     return off;
   }, []);
 
   const columns = [
-    { title: '日期', dataIndex: 'stat_date', width: 100, sorter: true, fixed: 'left' },
+    { title: '日期', dataIndex: 'stat_date', width: 100, fixed: 'left' },   // sorter 未接 onChange，箭头会亮数据不动 → 去掉（复审 R3）
     { title: '渠道', dataIndex: ['channel', 'name'], width: 90 },
     { title: '产品', dataIndex: ['product', 'name'], width: 90 },
     { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtMoney(v, { decimals: 2 }) },

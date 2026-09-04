@@ -86,7 +86,9 @@ function AppLayout() {
 
     // 拉取 changelog
     api.get('/changelog').then(res => {
-      if (res.code === 0 && res.data?.releases?.length > 0) {
+      // changelog.latestVersion 与前端版本不一致 = 发版漏更 changelog：不弹旧日志、也不标已读（复审 R3）
+      const latest = res.data?.latestVersion;
+      if (res.code === 0 && res.data?.releases?.length > 0 && (!latest || latest === appVersion)) {
         setChangelogData(res.data);
         setChangelogPending(true);
       }
@@ -330,7 +332,7 @@ function AppLayout() {
   useEffect(() => {
     let alive = true;
     Promise.allSettled([
-      api.get('/dashboard'),
+      can(role, 'dashboard.read') ? api.get('/dashboard') : Promise.resolve(null),
       can(role, 'dashboard.read') ? api.get('/forecast/alerts?status=open') : Promise.resolve(null),
     ]).then(([dashRes, alertRes]) => {
       if (!alive) return;

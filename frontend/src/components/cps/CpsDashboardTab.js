@@ -80,14 +80,17 @@ function CpsDashboardTab({ channelId }) {
   const [openAlerts, setOpenAlerts] = useState([]);
   useEffect(() => {
     let alive = true;
-    cpsApi.getAlerts({ status: 'open', pageSize: 6 })
+    const load = () => cpsApi.getAlerts({ status: 'open', limit: 100 })
       .then((res) => {
         if (!alive || res.code !== 0) return;
         const list = Array.isArray(res.data) ? res.data : (res.data?.list || res.data?.rows || []);
         setOpenAlerts(list);
       })
       .catch(() => { /* 预警拉不到不影响看板主流程 */ });
-    return () => { alive = false; };
+    load();
+    // 确认预警后回到看板，计数要跟着降：Tabs 不销毁非活动页签，只靠挂载时取一次不够（复审 R3）
+    const off = cpsBus.on((event) => { if (event === 'alerts:changed' || event === 'metrics:changed') load(); });
+    return () => { alive = false; off(); };
   }, []);
 
   const [range, setRange] = useState([dayjs().subtract(6, 'day'), dayjs()]);
@@ -291,7 +294,8 @@ function CpsDashboardTab({ channelId }) {
         },
         {
           key: 'refund', label: '退款率', value: period.refund_rate != null ? period.refund_rate * 100 : null, unit: '%',
-          series: trend.map((x) => (x.count ? (x.refund / x.count) * 100 : null)),
+          // 走势点直接用后端同口径的 refund_rate（分母 新签+续费）；此前用 refund/count（分母实收单）与主数字口径不同（复审 R3）
+          series: trend.map((x) => (x.refund_rate != null ? Number(x.refund_rate) * 100 : (x.count ? (x.refund / x.count) * 100 : null))),
           tone: period.refund_rate != null && period.refund_rate * 100 >= 25 ? 'down' : period.refund_rate != null && period.refund_rate * 100 >= 15 ? 'downSoft' : 'upSoft',
           hint: `新签+续费退款 ${refundCount} 笔（不含售后）· 阈值 25%`,
         },

@@ -191,7 +191,7 @@
   min-width: 0;          /* 关键：不给 0 的话内部定宽表格会把整页顶出横向滚动 */
   /* 底部留出 AI 悬浮按钮的安全区：它是 fixed 定位，滚到底时会压住最后一行内容 */
   padding: 16px 16px 84px;
-  overflow-x: hidden;
+  overflow-x: clip;      /* 不用 hidden：hidden 会让 .app-main 成为 sticky 的参照容器，筛选行粘不住（2026-09-04） */
   /* 超宽屏封顶：2560px 下内容区会到 2374px，进度条被拉成 1111px、
      「到期」甩到屏幕另一头，眼睛要横扫一米才能把一行读完。
      1760px 是 1920 屏的自然内容宽度，所以 1920 及以下完全不受影响，
@@ -871,11 +871,7 @@
 }
 
 /* 筛选行下方的正交筛选（部门/搜索）与口径说明 */
-.pfb-sub {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.pfb-sub-note { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+/* .pfb-sub 已并入 .pfb（2026-09-04 去堆叠）*/
 
 /* ══════════════════════════════════════════════════════════════
    全部项目弹层 · 设计方案 §4.4
@@ -2429,3 +2425,106 @@ body { line-height: var(--lh-body); }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* ══════════════════════════════════════════════════════════════
+   三页去堆叠（2026-09-04）：本周管理 / 今日更新 / 重点工作
+   原则：空区块不占版面（一行说清）；同形态方块不叠放；
+   动效只做三式 —— 选中指示条滑移 / 保存回执淡出 / 列表淡切，
+   全部走 --t-* 四档与唯一 --ease，reduced-motion 由全局规则直达终值。
+   ══════════════════════════════════════════════════════════════ */
+/* 空区块压成一行：不画空盒子 */
+.sec-inline { display: flex; align-items: center; gap: 8px; margin: -6px 0 16px; font-size: var(--fs-5); color: var(--faint); }
+.sec-inline b { font-weight: 600; color: var(--dim); }
+
+/* 主决策区：主角在上、同级队列在下。原右栏 210px 窄列塞 10 行，把卡片撑到 400px，主角下半是空白 */
+.dc { grid-template-columns: minmax(0, 1fr); }
+/* 主角区分左右两栏：右栏放事实格，别让 1000px 宽的卡只用左边一半 */
+.dc-main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 24px; }
+.dc-main > * { grid-column: 1; }
+.dc-facts {
+  grid-column: 2; grid-row: 1 / span 6; align-self: start; margin: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 6px;
+  padding: 4px 0 0 24px; border-left: 1px solid var(--line); font-size: var(--fs-5);
+}
+.dc-facts dt { color: var(--faint); white-space: nowrap; }
+.dc-facts dd { margin: 0; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.dc-facts dd.dc-facts-text { font-family: inherit; }
+@media (max-width: 1100px) {
+  .dc-main { grid-template-columns: minmax(0, 1fr); }
+  .dc-facts { grid-column: 1; grid-row: auto; border-left: 0; padding: 8px 0 0; margin-top: 8px; border-top: 1px solid var(--line); }
+}
+.dc-peers { border-left: 0; border-top: 1px solid var(--line); padding: 0; }
+.dc-peers-title { padding: 8px 16px 4px; margin: 0; }
+.dc-queue {
+  display: grid; grid-template-columns: 8px minmax(0, 1.4fr) minmax(0, 2fr) 92px 46px 44px;
+  column-gap: 12px; align-items: center; width: 100%;
+  padding: 7px 16px; border: 0; border-top: 1px solid var(--line); background: transparent;
+  cursor: pointer; text-align: left; font-family: inherit;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.dc-queue:hover { background: var(--hover); }
+.dc-queue:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dc-queue i { width: 7px; height: 7px; display: block; }
+.dc-queue-n { min-width: 0; font-size: var(--fs-5); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-queue-r { min-width: 0; display: flex; gap: 6px; overflow: hidden; }
+.dc-queue-r span { font-size: var(--fs-6); line-height: 17px; padding: 0 6px; border: 1px solid currentColor; white-space: nowrap; }
+.dc-queue-d { font-family: var(--font-mono); font-size: var(--fs-6); color: var(--dim); text-align: right; white-space: nowrap; }
+.dc-queue-p { font-family: var(--font-mono); font-size: var(--fs-6); color: var(--dim); text-align: right; }
+.dc-queue-a { text-align: right; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
+.dc-queue:hover .dc-queue-a { color: var(--ink); }
+.dc-prog-track i { transform-origin: left center; animation: dl-grow var(--t-slow) var(--ease) both; }
+.week-split { grid-template-columns: minmax(0, 1fr) 320px; }
+
+/* 本周右栏：未来 7 天到期改竖排清单。横向 7 格里常年 6 格是「—」，是最典型的空盒子 */
+.wk-due { background: var(--panel); border: 1px solid var(--line); }
+.wk-due-row {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; width: 100%;
+  padding: 7px 12px; border: 0; border-top: 1px solid var(--line); background: transparent;
+  cursor: pointer; text-align: left; font-family: inherit;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.wk-due-row:first-of-type { border-top: 0; }
+.wk-due-row:hover { background: var(--hover); }
+.wk-due-day { font-family: var(--font-mono); font-size: var(--fs-6); color: var(--dim); white-space: nowrap; }
+.wk-due-day.today { color: var(--down); }
+.wk-due-n { min-width: 0; font-size: var(--fs-5); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-due-s { font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
+.wk-open { margin-top: 0; }
+
+/* 统一列表：分组头（按负责人聚合）+ 单行密度 */
+.dl-group {
+  display: flex; align-items: baseline; gap: 8px; padding: 6px 16px;
+  background: var(--sunk); border-top: 1px solid var(--line); font-size: var(--fs-6); color: var(--dim);
+}
+.dl-group b { font-size: var(--fs-5); font-weight: 600; color: var(--ink); }
+.dl-group em { font-style: normal; font-family: var(--font-mono); color: var(--faint); margin-left: auto; }
+.dl-group + .dl-row { border-top: 0; }
+.dl-row-1 { grid-template-rows: auto; min-height: 44px; }
+/* 保存回执：那一行淡出一层达成红，480ms 单调收敛；红点从 0 放大到位 */
+.dl-row-settle { animation: dl-settle var(--t-settle) var(--ease) both; }
+@keyframes dl-settle { from { background-color: var(--upWash); } to { background-color: transparent; } }
+.dl-done-dot { transform-origin: center; animation: dot-in var(--t-fast) var(--ease) both; }
+@keyframes dot-in { from { transform: scale(0); } to { transform: scale(1); } }
+/* 列表淡切：换视角时整表 120ms 淡入，位置不跳 */
+.dl-fade { animation: cp-in var(--t-fast) var(--ease) both; }
+/* 行操作按钮：默认退成文字，悬停该行才描边 —— 15 行 15 个描边按钮是第二个堆叠源 */
+.dl-act button { border-color: transparent; background: transparent; }
+.dl-row:hover .dl-act button, .dl-act button:focus-visible { border-color: var(--line); background: var(--panel); color: var(--ink); }
+.dl-row:hover .dl-act button:hover { border-color: var(--accent); }
+
+/* 重点工作筛选行：部门/搜索并入同一行；粘顶；指示条在视角间滑移而不是各画各的 */
+.pfb { position: sticky; top: 42px; z-index: 3; }   /* 42px = .topbar 高度，它也是 sticky */
+.pfb-lenses { position: relative; }
+.pfb-lens-on::after { display: none; }
+.pfb-ind {
+  position: absolute; bottom: 0; height: 2px; background: var(--accent);
+  transition: left var(--t-base) var(--ease), width var(--t-base) var(--ease);
+}
+.pfb-filters { display: flex; align-items: center; gap: 8px; }
+
+/* 周节奏格：选中态有过渡，不硬切 */
+.rhythm2-day { transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
+
+/* 更新弹层：切到下一条时内容淡入 */
+.tu-swap { animation: cp-in var(--t-fast) var(--ease) both; }
+.tu-btn-ghost { background: transparent; }

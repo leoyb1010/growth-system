@@ -511,7 +511,8 @@ function ProjectPage() {
         ]}
       />
 
-      {/* 筛选行（方案 §4.4）：六个视角 + 列表/看板互斥 + 全部项目入口 */}
+      {/* 筛选行（方案 §4.4；2026-09-04 去堆叠）：六个视角 + 部门/搜索 + 列表/看板 + 全部项目，一行装完。
+          原来部门/搜索单开一行，列表上方叠着页头、视角行、筛选行三层。粘顶：滚到深处视角仍在手边。 */}
       <ProjectFilterBar
         lens={lens}
         onLens={setLens}
@@ -520,15 +521,12 @@ function ProjectPage() {
         onView={setViewMode}
         total={data.length}
         onOpenAll={() => setAllVisible(true)}
-      />
-
-      {/* 部门 / 搜索：与视角正交，单独一行 */}
-      <div className="pfb-sub">
+      >
         <Select
           placeholder="全部部门"
           value={filters.dept_id}
           onChange={(v) => setFilters({ ...filters, dept_id: v })}
-          style={{ width: 150 }}
+          style={{ width: 132 }}
           allowClear
           size="small"
         >
@@ -540,27 +538,26 @@ function ProjectPage() {
           size="small"
           onSearch={(v) => setSearchText(v)}
           onChange={(e) => { if (!e.target.value) setSearchText(''); }}
-          style={{ width: 220 }}
+          style={{ width: 200 }}
         />
-        <span className="pfb-sub-note">
-          当前视角 {lensed.length} 项 · 数据来源：projects 表（本页是项目数据的唯一维护入口）
-        </span>
-      </div>
+      </ProjectFilterBar>
 
-      {/* 列表与看板互斥渲染 */}
-      {viewMode === 'kanban' ? (
-        <ProjectKanban items={lensed} onSelect={showDetail} />
-      ) : (
-        <ProjectList
-          loading={loading}
-          error={listError}
-          onRetry={fetchData}
-          items={lensed}
-          selectedId={detailRecord?.id}
-          onSelect={showDetail}
-          onToday={canQuickUpdate ? openTodayUpdate : undefined}
-        />
-      )}
+      {/* 列表与看板互斥渲染；换视角 / 换视图时整块 120ms 淡入，位置不跳 */}
+      <div className="dl-fade" key={`${lens}-${viewMode}`}>
+        {viewMode === 'kanban' ? (
+          <ProjectKanban items={lensed} onSelect={showDetail} />
+        ) : (
+          <ProjectList
+            loading={loading}
+            error={listError}
+            onRetry={fetchData}
+            items={lensed}
+            selectedId={detailRecord?.id}
+            onSelect={showDetail}
+            onToday={canQuickUpdate ? openTodayUpdate : undefined}
+          />
+        )}
+      </div>
 
       {/* 全部项目弹层（方案 §4.4）：全量视图，不受上方视角筛选影响 */}
       <AllProjectsModal
@@ -1162,6 +1159,8 @@ function ProjectPage() {
       <TodayUpdateDrawer
         open={todayUpdateVisible}
         item={todayUpdateItem}
+        queue={lensed}
+        onNext={(p) => setTodayUpdateItem(p)}
         onClose={() => { setTodayUpdateVisible(false); setTodayUpdateItem(null); }}
         onSaved={fetchData}
       />

@@ -132,7 +132,8 @@ function DashboardPage() {
 
   const fetchStaleProjects = async () => {
     try {
-      const res = await api.get('/projects/stale', { params: { days: 7 } });
+      // 与 week_focus / 今日更新页同一口径（3 天）：此前取 7 天集合却写「超过 3 天未更新」，同屏两个数打架（复审 R3）
+      const res = await api.get('/projects/stale', { params: { days: 3 } });
       if (res.code === 0) setStaleProjects(res.data);
     } catch (err) { /* 静默 */ }
   };
@@ -252,7 +253,8 @@ function DashboardPage() {
   const todayDueCount = data.due_today_count != null
     ? Number(data.due_today_count) || 0
     : (data.recent_projects || [])
-      .filter(p => p.is_due_soon && p.due_date && dayjs().diff(dayjs(p.due_date), 'days') === 0 && p.status !== '完成').length;
+      // diff 向零截断：明天到期也会算成 0 天 → 用同一天判定（复审 R3）
+      .filter(p => p.is_due_soon && p.due_date && dayjs(p.due_date).isSame(dayjs(), 'day') && p.status !== '完成').length;
   const showQuarterFallback = data.quarter_fallback && viewMode !== 'year';
 
   // 长期未更新项目分级

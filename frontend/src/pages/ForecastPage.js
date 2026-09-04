@@ -254,8 +254,8 @@ function WowTag({ wow }) {
   if (wow?.incomparable) {
     // 有上周快照但模型版本已变：不给百分比，明说不可比，措辞与经营周报一致
     return (
-      <Tooltip title="上周快照的统计口径与本周不同（预测模型版本已变更），两者相减得到的是口径差异而非业务变化">
-        <Tag color="var(--mute)" style={{ marginLeft: 6 }}>较上周 口径变更·不可比</Tag>
+      <Tooltip title="上周快照来自不同的预测模型版本，两者相减得到的是模型差异而非业务变化（准确度卡片里的「口径」指可互相对账的版本世代，是另一回事）">
+        <Tag color="var(--mute)" style={{ marginLeft: 6 }}>较上周 模型版本变更·不可比</Tag>
       </Tooltip>
     );
   }
@@ -309,6 +309,11 @@ function IndicatorCard({ ind, index = 0, wow, base }) {
         <WowTag wow={wow} />
         <ModelBadges ind={ind} />
         <DataBasisTag b={b} />
+        {b?.unit_conflict && (
+          <Tooltip title={`同名指标在不同部门录的单位不一致（${b.unit_conflict.unit || '—'} vs ${(b.unit_conflict.others || []).join('/') || '—'}），单位不同的行已剔除，本卡数字不含它们`}>
+            <Tag color="var(--mute)" style={{ marginLeft: 6 }}>单位冲突·已剔除 {Array.isArray(b.unit_conflict.dropped) ? b.unit_conflict.dropped.length : (b.unit_conflict.dropped ?? '')} 行</Tag>
+          </Tooltip>
+        )}
       </span>
     } extra={<span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
       <Row gutter={[12, 12]}>
@@ -386,12 +391,14 @@ function ForecastPage() {
         const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null
           && (r.model_version == null || latest.model_version == null || r.model_version === latest.model_version));
         const prev = prevRows[prevRows.length - 1];
-        if (!prev || !(Number(prev.p50_year) > 0)) {
+        if (!prev) {
           // 有历史快照但全被版本护栏挡下 → 明确标为不可比，而不是悄悄不显示
           const anyOlder = rows.some((r) => r.snapshot_date <= cutoff && r.p50_year != null);
           if (anyOlder) map[name] = { incomparable: true, from: cutoff };
           continue;
         }
+        // 上周基数为 0：算不出百分比，但这不是「版本变更」，不打不可比标签（复审 R3）
+        if (!(Number(prev.p50_year) > 0)) continue;
         // 数据修订护栏：两份快照之间「已完结季度实际 / 本季目标」变了，差值里含的是录入修订，
         // 不是业务变化。字段随快照下发（后端 012 迁移新增列）；老快照没有这两列时按原样显示。
         const changed = (f) => prev[f] != null && latest[f] != null
@@ -635,7 +642,7 @@ function ForecastPage() {
                         return (
                           <div className="dg-row" key={ind.name}>
                             <span className="dg-name">{ind.name}<em>{ind.unit}</em></span>
-                            <span className="dg-num">{ind.current_quarter_close ? fmt(ind.current_quarter_close) : '—'}</span>
+                            <span className="dg-num">{ind.current_quarter_close != null ? fmt(ind.current_quarter_close) : '—'}</span>
                             <span className="dg-num">{fmt(ind.full_year)}<ConfBadge level={ind.confidence} /></span>
                             <span className="dg-att">
                               {att == null ? <i className="dg-att-none">未设目标</i> : (

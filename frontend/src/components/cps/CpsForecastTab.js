@@ -47,7 +47,7 @@ const fmtMoney = (value) => {
   const n = Number(value || 0);
   if (Math.abs(n) >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
   if (Math.abs(n) >= 1e4) return `${(n / 1e4).toFixed(1)} 万元`;
-  return n.toFixed(0);
+  return `${n.toFixed(0)} 元`;
 };
 const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
 
@@ -224,7 +224,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
             <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
               <div style={{ marginBottom: 4 }}>影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费）。按队列模型：</div>
               {(gap.impacts || []).map((i) => (
-                <div key={i.month}>· {i.month}（第 {i.horizon} 个月）续费预计 ¥{fmtMoney(i.renewal_gmv)}，比不断档少 ¥{fmtMoney(i.lost_gmv)}（{i.drop_pct}%）</div>
+                <div key={i.month}>· {i.month}（第 {i.horizon} 个月）续费预计 ¥{fmtMoney(i.renewal_gmv)}，比不断档少 ¥{fmtMoney(i.lost_gmv)}（少 {Math.abs(Number(i.drop_pct) || 0)}%）</div>
               ))}
             </div>
           )}

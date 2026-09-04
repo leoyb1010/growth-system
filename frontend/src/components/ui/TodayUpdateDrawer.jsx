@@ -16,7 +16,12 @@ import { STATUS_COLORS } from '../../utils/constants';
  */
 const STATUSES = ['未启动', '进行中', '合作中', '风险', '完成'];
 
-export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
+/**
+ * 队列模式（2026-09-04）：调用方传 queue（当前列表顺序）与 onNext，
+ * 弹层底部多一个「保存并下一条」—— 补 12 条进展不必关 12 次弹层、找 12 次行。
+ * 没改动时同一个按钮变成「跳过，下一条」。队列走完自然关闭。
+ */
+export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue = null, onNext }) {
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
   const [note, setNote] = useState('');
@@ -57,7 +62,14 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
 
   const dirty = progress !== origProgress || status !== origStatus || note.trim() || risk.trim();
 
-  const save = async () => {
+  const queueIdx = Array.isArray(queue) && item ? queue.findIndex((q) => q && q.id === item.id) : -1;
+  const nextItem = queueIdx >= 0 ? (queue[queueIdx + 1] || null) : null;
+  const goNext = () => {
+    if (nextItem && onNext) onNext(nextItem);
+    else onClose();
+  };
+
+  const save = async (andNext = false) => {
     if (!item || !dirty || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
@@ -92,9 +104,10 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
         }
       }
 
-      message.success('已保存并留痕');
-      onSaved && onSaved();
-      onClose();
+      message.success(andNext && nextItem ? `已保存 · 下一条：${nextItem.name}` : '已保存并留痕');
+      onSaved && onSaved(item);
+      if (andNext) goNext();
+      else onClose();
     } catch (err) {
       // 注意：axios 响应拦截器 reject 的是 error.response.data 本身，
       // 不是 axios 的 error 对象——所以这里读 err.code，读 err.response.status 永远拿不到。
@@ -117,7 +130,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
   return (
     <PanelModal
       title={`今日更新 · ${item.name}`}
-      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}`}
+      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}${queueIdx >= 0 ? ` · 队列 ${queueIdx + 1}/${queue.length}` : ''}`}
       open={open}
       onClose={onClose}
       width={560}
@@ -135,13 +148,21 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
             保存后写入 <b>{receipt.join(' / ')}</b>，并出现在主控台「今日变更」与本周管理的变更时间轴
           </div>
           <button type="button" className="tu-btn" onClick={onClose}>取消</button>
-          <button type="button" className="tu-btn tu-btn-primary"
-            disabled={!dirty || saving} onClick={save}>
+          <button type="button" className={nextItem ? 'tu-btn' : 'tu-btn tu-btn-primary'}
+            disabled={!dirty || saving} onClick={() => save(false)}>
             {saving ? '保存中…' : '保存并留痕'}
           </button>
+          {nextItem && (
+            <button type="button" className="tu-btn tu-btn-primary" disabled={saving}
+              onClick={() => (dirty ? save(true) : goNext())}
+              title={`下一条：${nextItem.name}`}>
+              {dirty ? '保存并下一条' : '跳过，下一条'}
+            </button>
+          )}
         </div>
       }
     >
+      <div className="tu-swap" key={item.id}>
       {/* ① 进度 */}
       <div className="tu-step">
         <div className="tu-step-h"><b>1</b>进度</div>
@@ -213,6 +234,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved }) {
         <div className="tu-hint">
           周报直接从项目数据取数，本次更新必然进入本周周报，无需勾选。
         </div>
+      </div>
       </div>
     </PanelModal>
   );

@@ -147,7 +147,7 @@ export default function AllProjectsModal({
         <span>7 日内到期 <b>{stats.due}</b></span>
         <span>已完成 <b>{stats.done}</b></span>
         <span>未指派负责人 <b>{stats.noOwner}</b></span>
-        <span className="ap-foot-src">数据来源：projects 表 · 本弹层为全量，不受上方视角筛选影响</span>
+        <span className="ap-foot-src">数据来源：projects 表 · 当前季度全量，不受上方视角筛选影响</span>
       </div>
     </Modal>
   );

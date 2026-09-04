@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../hooks/useAuth';
+import { api, useAuth } from '../../hooks/useAuth';
+import { can } from '../../permissions/ability';
 import { paceTokenName } from '../../theme/tokens';
 
 /**
@@ -54,9 +55,13 @@ export function buildTickerItems(d) {
 
 export default function useTickerData() {
   const [items, setItems] = useState([]);
+  const { user } = useAuth();
+  const role = user?.role;
 
   useEffect(() => {
     let alive = true;
+    // 渠道/只读账号没有 dashboard.read：不打接口，省掉每次切路由的 403（复审 R3）
+    if (!can(role, 'dashboard.read')) { setItems([]); return undefined; }
     api.get('/dashboard')
       .then((res) => {
         if (!alive) return;
@@ -64,7 +69,7 @@ export default function useTickerData() {
       })
       .catch(() => { /* 顶栏是装饰位，取数失败就整条不显示 */ });
     return () => { alive = false; };
-  }, []);
+  }, [role]);
 
   return items;
 }

@@ -2,14 +2,23 @@ import React from 'react';
 import { STATUS_COLORS, projectBarTone } from '../../utils/constants';
 
 /**
- * 本周主决策区（设计方案 §4.2）
+ * 本周主决策区（设计方案 §4.2；2026-09-04 去堆叠改版）
  * ------------------------------------------------------------------
  * 设计稿这里放的是「影响金额」大数字，但本系统的项目表没有金额字段
  * （只有进度、状态、到期、负责人），编一个金额出来是假数据。
  * 改用同样决定优先级、且确实存在的量：距到期天数作大数字，进度条在其下。
  *
- * 右侧「同级待解决」窄栏列出同优先级的其余项，避免主决策区被列表淹没。
+ * 同级待解决原来是右侧 210px 窄栏：10 行挤在窄栏里把整张卡撑到 400px，
+ * 主角区下半是空白（用户 9/3 指出的「堆叠」）。现在主角在上、队列在下，
+ * 队列每行把原因 / 到期 / 进度摆成列，点行直接更新。
  */
+
+const daysAgo = (iso) => {
+  if (!iso) return '从未';
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  return d <= 0 ? '今天' : `${d} 天前`;
+};
+const dueText = (d) => (d == null ? '未设到期' : d < 0 ? `逾期 ${-d} 天` : d === 0 ? '今天到期' : `${d} 天后`);
 
 export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
   if (!item) {
@@ -28,6 +37,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
         <div className="dc-tags">
           <span className="dc-tag" style={{ color: st.dot || 'var(--mute)' }}>{item.status}</span>
           {item.priority && <span className="dc-tag dc-tag-plain">{item.priority}优先级</span>}
+          {(item._reasons || []).map((r, i) => <span className="dc-tag" key={i} style={{ color: r.color }}>{r.text}</span>)}
           <span className="dc-dept">{item.Department?.name || item.dept_name || '—'} · {item.owner_name || '未指派'}</span>
         </div>
 
@@ -62,26 +72,39 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
         )}
 
         <div className="dc-actions">
-          <button type="button" className="dc-btn dc-btn-primary" onClick={() => onOpen && onOpen(item)}>更新进展</button>
+          {onOpen && <button type="button" className="dc-btn dc-btn-primary" onClick={() => onOpen(item)}>更新进展</button>}
           <button type="button" className="dc-btn" onClick={() => onDetail && onDetail(item)}>查看详情</button>
         </div>
+
+        {/* 事实格：主角卡原来只用左半边，右半边是空白；这几条本来就在数据里 */}
+        <dl className="dc-facts">
+          <dt>负责人</dt><dd className="dc-facts-text">{item.owner_name || '未指派'}</dd>
+          <dt>部门</dt><dd className="dc-facts-text">{item.Department?.name || item.dept_name || '—'}</dd>
+          <dt>到期日</dt><dd>{item.due_date ? String(item.due_date).slice(0, 10) : '未设'}</dd>
+          <dt>最近更新</dt><dd>{daysAgo(item.updated_at)}</dd>
+          <dt>时间进度</dt><dd>{Number.isFinite(Number(item.time_progress)) ? `${Math.round(Number(item.time_progress))}%` : '—'}</dd>
+          <dt>季度</dt><dd>{item.quarter || '—'}{item.year ? ` · ${item.year}` : ''}</dd>
+        </dl>
       </div>
 
       {peers.length > 0 && (
-      <aside className="dc-peers">
-        <div className="dc-peers-title">同级待解决 {peers.length}</div>
-        {peers.map((p) => (
-          <button type="button" className="dc-peer" key={p.id} onClick={() => onDetail && onDetail(p)}>
-            <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />
-            <span className="dc-peer-n">{p.name}</span>
-            <span className="dc-peer-s">
-              {p.days_until_due == null ? '未设到期'
-                : p.days_until_due < 0 ? `逾期 ${-p.days_until_due} 天` : `${p.days_until_due} 天后`}
-              {' · '}{p.progress_pct ?? 0}%
-            </span>
-          </button>
-        ))}
-      </aside>
+        <aside className="dc-peers">
+          <div className="dc-peers-title">同级待解决 {peers.length} · 按严重度排序 · 点行{onOpen ? '更新进展' : '看详情'}</div>
+          {peers.map((p) => (
+            <button type="button" className="dc-queue" key={p.id}
+              onClick={() => (onOpen ? onOpen(p) : onDetail && onDetail(p))}
+              title={`${p.name} · ${p.owner_name || '未指派'}`}>
+              <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />
+              <span className="dc-queue-n">{p.name}</span>
+              <span className="dc-queue-r">
+                {(p._reasons || []).map((r, i) => <span key={i} style={{ color: r.color }}>{r.text}</span>)}
+              </span>
+              <span className="dc-queue-d">{dueText(p.days_until_due)}</span>
+              <span className="dc-queue-p">{p.progress_pct ?? 0}%</span>
+              <span className="dc-queue-a">{onOpen ? '更新' : '详情'}</span>
+            </button>
+          ))}
+        </aside>
       )}
     </div>
   );

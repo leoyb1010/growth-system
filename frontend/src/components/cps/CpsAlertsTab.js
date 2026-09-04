@@ -44,9 +44,12 @@ function CpsAlertsTab() {
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
 
+  // 回调拿最新的 fetchData（带当前 status），否则切到「已确认」后收到事件会拉回未处理列表（复审 R3）
+  const fetchRef = useRef(null);
+  useEffect(() => { fetchRef.current = fetchData; });
   useEffect(() => {
     const off = cpsBus.on((event) => {
-      if (event === 'alerts:changed' || event === 'metrics:changed') fetchData();
+      if ((event === 'alerts:changed' || event === 'metrics:changed') && fetchRef.current) fetchRef.current();
     });
     return off;
   }, []);

@@ -32,7 +32,8 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力' }) {
       : 'days=63';
     api.get(`/cps/daily-heat?${q}`)
       .then((r) => { if (alive && r.code === 0) setData(r.data); else if (alive) setErr(true); })
-      .catch(() => { if (alive) setErr(true); });
+      // 403 = 本视角没有 CPS 数据权限，不是故障：整块不渲染，别显示成「暂不可用」（复审 R3）
+      .catch((e) => { if (alive) setErr((e && (e.__status === 403 || Number(e.code) === 403)) ? 'forbidden' : true); });
     return () => { alive = false; };
   }, [period]);
 
@@ -64,6 +65,8 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力' }) {
     return { cols, max, total, best, n: (data.days || []).length };
   }, [data]);
 
+  // 无 CPS 权限的视角：整块不渲染（403 不是故障）
+  if (err === 'forbidden') return null;
   return (
     <div className="hm">
       <div className="hm-head">
@@ -73,7 +76,7 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力' }) {
           <button type="button" className={period === '9w' ? 'on' : ''} onClick={() => setPeriod('9w')}>近 9 周</button>
         </span>
       </div>
-      {err && <div className="hm-none">日实收数据暂不可用</div>}
+      {err === true && <div className="hm-none">日实收数据暂不可用</div>}
       {!err && !grid && <div className="hm-none">加载中…</div>}
       {grid && (
         <>

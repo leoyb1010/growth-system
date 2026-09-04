@@ -1,37 +1,43 @@
-import React, { useEffect, useState } from 'react';
-import { Button, Tag, Progress, Input, message } from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import { Button } from 'antd';
 import CountUp from '../components/ui/CountUp';
-import PanelModal from '../components/ui/PanelModal';
-
 import { api, useAuth } from '../hooks/useAuth';
-import useSubmitGuard from '../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
-import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor, projectBarTone } from '../utils/constants';
-import { STATUS_COLORS } from '../utils/constants';
+import { projectBarTone, STATUS_COLORS, notifyFetchError } from '../utils/constants';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import { notifyFetchError } from '../utils/constants';
+import TodayUpdateDrawer from '../components/ui/TodayUpdateDrawer';
 import { canUser } from '../permissions/ability';
 
+/**
+ * 今日更新（2026-09-04 去堆叠改版）
+ * ------------------------------------------------------------------
+ * 这页的工作只有一件：把还没更新的项目一条条补上。改版前 12 行都是双行，
+ * 副行 12 次重复「今天还没更新」，信号被自己的噪声淹掉；补 12 条要开关 12 次弹层。
+ *
+ * 现在：
+ *   · 按负责人分组 —— 「该找谁补什么」一眼看出，组头带待更新数；
+ *   · 没有今日变更的行只占一行（44px），副行只在真有变更时出现；
+ *   · 更新弹层与重点工作页同一个（五步），带「保存并下一条」，队列 = 表里还没更新的行；
+ *   · 保存后那一行淡出一层达成红（回执），名字前的红点放大到位。
+ */
 function TodayPage() {
   const { user } = useAuth();
-  // 快速更新走 /projects/:id/quick-update，门槛是 project.quick_update（r7 M-23）。
-  // 此前这里写的是 isAdmin —— 部门负责人、部门成员后端都有这个权限，却在本页看不到
-  // 「更新」按钮；而同一个动作在 WeekPage 用的是 isDeptManager，两页口径还不一样。
+  // 快速更新走 /projects/:id/quick-update，门槛是 project.quick_update（r7 M-23）
   const canQuickUpdate = canUser(user, 'project.quick_update');
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [todayChanges, setTodayChanges] = useState([]);
   const [staleProjects, setStaleProjects] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [quickEditVisible, setQuickEditVisible] = useState(false);
-  const [quickEditItem, setQuickEditItem] = useState(null);
-  const [quickProgress, setQuickProgress] = useState('');
+  const [editItem, setEditItem] = useState(null);
+  const [settledId, setSettledId] = useState(null);
+  const settleTimer = useRef(null);
 
   const today = dayjs().format('YYYY年M月D日 dddd');
 
   useEffect(() => { fetchAllData(); }, []);
+  useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
 
   const fetchAllData = async () => {
     setLoading(true);
@@ -53,37 +59,18 @@ function TodayPage() {
     }
   };
 
-  // 快速更新
-  const { submit: handleQuickUpdate, isSubmitting } = useSubmitGuard(async () => {
-    if (!quickEditItem || !quickProgress.trim()) return;
-    try {
-      await api.put(`/projects/${quickEditItem.id}/quick-update`, { weekly_progress: quickProgress, updated_at: quickEditItem.updated_at });
-      message.success('更新成功');
-      setQuickEditVisible(false);
-      setQuickEditItem(null);
-      setQuickProgress('');
-      fetchAllData();
-    } catch (err) {
-      // 409 = 别人先改了这条。弹窗保持打开、quickEditItem.updated_at 却停在旧值的话，
-      // 用户在弹窗里按几次「保存」就 409 几次，只能关掉重打、已经敲好的进展全丢（r7 M-22）。
-      // 取回最新版本号，输入内容保留，用户核对后可直接重存。
-      if (err?.__status === 409) {
-        try {
-          const res = await api.get('/projects', { params: { sort: 'priority' } });
-          const fresh = (res?.data || []).find((r) => r.id === quickEditItem.id);
-          if (fresh) setQuickEditItem((prev) => ({ ...prev, updated_at: fresh.updated_at, weekly_progress: fresh.weekly_progress }));
-        } catch (_) { /* 取不到就让用户手动刷新 */ }
-        message.error('这个项目已被他人更新，已取回最新版本——请核对后重新保存');
-        return;
-      }
-      message.error(err?.message || '更新失败');
-    }
-  });
+  // 保存回执：刷新数据 + 让那一行淡出一层达成红
+  const handleSaved = (item) => {
+    fetchAllData();
+    if (!item) return;
+    setSettledId(item.id);
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => setSettledId(null), 700);
+  };
 
   // 未完成项目 = 表的主体；今天更没更 = 今日变更里 table_name=projects 的 record_id 集合
   const openProjects = projects.filter((p) => p.status !== '完成');
-  // 只算「当前还在列表里」的项目：今天新建又删掉的（回归测试、误录撤销）不该算进
-  // 「今日已更新 N 个」，否则副标题说 4 个、表里却一行红点都没有，读的人以为表坏了。
+  // 只算「当前还在列表里」的项目：今天新建又删掉的不该算进「今日已更新 N 个」
   const liveIds = new Set((projects || []).map((p) => p.id));
   const updatedTodayIds = new Set((todayChanges || [])
     .filter((c) => c.table_name === 'projects' && liveIds.has(c.record_id)).map((c) => c.record_id));
@@ -93,21 +80,76 @@ function TodayPage() {
   // 今日到期项目
   const todayDueProjects = projects.filter(p => {
     if (!p.due_date || p.status === '完成') return false;
-    return dayjs().diff(dayjs(p.due_date), 'days') >= 0 && dayjs().diff(dayjs(p.due_date), 'days') <= 0;
+    // diff 向零截断：明天到期也会算成 0 天 → 用同一天判定（复审 R3）
+    return dayjs(p.due_date).isSame(dayjs(), 'day');
   });
 
   // 长期未更新项目 — 分级：7天/10天/14天/14天以上
   const getStaleLevel = (days) => {
-    if (days >= 14) return { label: `${days} 天未更新`, level: 'critical', color: 'var(--down)', bg: 'var(--downWash)' };
-    if (days >= 10) return { label: `${days} 天未更新`, level: 'warning', color: 'var(--downSoftText)', bg: 'var(--downWash)' };
-    if (days >= 7) return { label: `${days} 天未更新`, level: 'caution', color: 'var(--downSoftText)', bg: 'var(--downWash)' };
+    if (days >= 14) return { label: `${days} 天未更新`, level: 'critical', color: 'var(--down)' };
+    if (days >= 10) return { label: `${days} 天未更新`, level: 'warning', color: 'var(--downSoftText)' };
+    if (days >= 7) return { label: `${days} 天未更新`, level: 'caution', color: 'var(--downSoftText)' };
     // 3–6 天：这一页的"超 3 天未更新"门槛就是 3，超过门槛就该有色，否则统计说 10 个、表里却全是灰
-    if (days >= 3) return { label: `${days} 天未更新`, level: 'notice', color: 'var(--downSoftText)', bg: 'var(--sunk)' };
-    return { label: `${days} 天未更新`, level: 'fresh', color: 'var(--dim)', bg: 'var(--sunk)' };
+    if (days >= 3) return { label: `${days} 天未更新`, level: 'notice', color: 'var(--downSoftText)' };
+    return { label: `${days} 天未更新`, level: 'fresh', color: 'var(--dim)' };
   };
+  const daysOf = (p) => p.days_since_update ?? (p.updated_at ? dayjs().startOf('day').diff(dayjs(p.updated_at).startOf('day'), 'days') : null);
 
-  // 今日变化渲染
+  // 按负责人分组（保持管理优先级顺序：组按首次出现排，组内按原顺序）
+  const groups = [];
+  const groupIdx = new Map();
+  openProjects.forEach((p) => {
+    const owner = p.owner_name || '未指派';
+    if (!groupIdx.has(owner)) { groupIdx.set(owner, groups.length); groups.push({ owner, items: [] }); }
+    groups[groupIdx.get(owner)].items.push(p);
+  });
+  // 更新队列 = 表的展示顺序里还没更新的行
+  const queue = groups.flatMap((g) => g.items).filter((p) => !updatedTodayIds.has(p.id));
+
   if (loading) return <PageSkeleton variant="list" />;
+
+  const renderRow = (p) => {
+    const updatedToday = updatedTodayIds.has(p.id);
+    const days = daysOf(p);
+    const sl = days == null ? null : getStaleLevel(days);
+    const change = changeByProject.get(p.id);
+    const hasSub = !!(change?.diffs?.length);
+    const cls = ['dl-row'];
+    if (!hasSub) cls.push('dl-row-1');
+    if (settledId === p.id) cls.push('dl-row-settle');
+    return (
+      <div className={cls.join(' ')} key={p.id}>
+        <span className="dl-name" title={p.name}>
+          {updatedToday ? <b className="dl-done-dot" title="今天已更新" /> : null}
+          {p.name}
+        </span>
+        <span className="dl-owner" title={p.owner_name || ''}>{p.owner_name || '—'}</span>
+        <span className="dl-status">
+          <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}
+        </span>
+        <span className="dl-track" title={`进度 ${p.progress_pct ?? 0}%`}>
+          <i style={{ width: `${Math.max(0, Math.min(100, Number(p.progress_pct) || 0))}%`,
+            background: `var(--${projectBarTone(p)})` }} />
+        </span>
+        <span className="dl-pct">{p.progress_pct ?? 0}%</span>
+        <span className="dl-days" style={{ color: sl ? sl.color : 'var(--faint)' }}>
+          {days == null ? '从未' : days === 0 ? '今天' : `${days} 天前`}
+        </span>
+        <span className="dl-act">
+          {canQuickUpdate && (
+            <button type="button" onClick={() => setEditItem(p)}>
+              {updatedToday ? '再更新' : '更新'}
+            </button>
+          )}
+        </span>
+        {hasSub && (
+          <span className="dl-sub">
+            {change.diffs.map((d) => d.longText ? `${d.label}已更新` : `${d.label} ${d.from}→${d.to}`).join(' · ')}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="app-page">
@@ -121,13 +163,16 @@ function TodayPage() {
         title="今日更新"
         subtitle={`${today} · 日更新节奏 · 快速录入与提醒`}
         extra={[
+          canQuickUpdate && queue.length > 0 && (
+            <Button key="run" type="primary" onClick={() => setEditItem(queue[0])}>
+              开始补更新 · {queue.length} 条
+            </Button>
+          ),
           <Button key="refresh" onClick={fetchAllData}>刷新</Button>,
         ]}
       />
 
-      {/* 今日提醒摘要 */}
-      {/* 四张统计卡压成一条 L1 横带（视觉升级二期）：这一页的主角是下面那张表，
-          四张同尺寸白卡在上面抢戏。数字用 count-up，条带只做"今天的四个数"。 */}
+      {/* 今天的四个数：一条 L1 横带 */}
       <div className="stat-strip l1">
         {[
           { k: 'due', label: '今日到期', n: todayDueProjects.length, tone: todayDueProjects.length > 0 ? 'down' : 'dim', hint: todayDueProjects.length > 0 ? '需关注' : '无到期' },
@@ -144,57 +189,27 @@ function TodayPage() {
         ))}
       </div>
 
-      {/* 一张表说清今天：每个未完成项目今天更没更、距上次多久、直接操作。
-          此前"操作记录"单独占一栏、大多数时候是空的；今天有没有更新本来就该写在项目那一行上。 */}
+      {/* 一张表说清今天：按负责人分组，每行今天更没更、距上次多久、直接操作 */}
       <div className="section-title">
         今日项目更新表
-        <span className="section-title-sub">未完成项目 {openProjects.length} 个 · 今日已更新 {updatedTodayIds.size} 个 · 超 3 天未更新 {staleProjects.length} 个</span>
+        <span className="section-title-sub">未完成 {openProjects.length} 个 · 今日已更新 {updatedTodayIds.size} 个 · 待补 {queue.length} 个 · 按负责人分组</span>
       </div>
       <div className="dl dl-today l2">
         <div className="dl-head">
           <span>项目 / 今日改了什么</span><span>负责人</span><span>状态</span><span>进度</span>
           <span style={{ textAlign: 'right' }}>%</span><span style={{ textAlign: 'right' }}>距上次更新</span><span />
         </div>
-        {openProjects.length === 0 ? <div className="dl-empty">没有进行中的项目</div> : openProjects.map((p) => {
-          const updatedToday = updatedTodayIds.has(p.id);
-          const days = p.days_since_update ?? (p.updated_at ? dayjs().startOf('day').diff(dayjs(p.updated_at).startOf('day'), 'days') : null);
-          const sl = days == null ? null : getStaleLevel(days);
-          const change = changeByProject.get(p.id);
+        {openProjects.length === 0 ? <div className="dl-empty">没有进行中的项目</div> : groups.map((g) => {
+          const pending = g.items.filter((p) => !updatedTodayIds.has(p.id)).length;
           return (
-            <div className="dl-row" key={p.id}>
-              <span className="dl-name" title={p.name}>
-                {/* 「今天已更新」做成名字前的一个红点，不再单占一列——那一列 12 行有 10 行是「—」 */}
-                {updatedToday ? <b className="dl-done-dot" title="今天已更新" /> : null}
-                {p.name}
-              </span>
-              <span className="dl-owner" title={p.owner_name || ''}>{p.owner_name || '—'}</span>
-              <span className="dl-status">
-                <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}
-              </span>
-              <span className="dl-track" title={`进度 ${p.progress_pct ?? 0}%`}>
-                <i style={{ width: `${Math.max(0, Math.min(100, Number(p.progress_pct) || 0))}%`,
-                  background: `var(--${projectBarTone(p)})` }} />
-              </span>
-              <span className="dl-pct">{p.progress_pct ?? 0}%</span>
-              <span className="dl-days" style={{ color: sl ? sl.color : 'var(--faint)' }}>
-                {days == null ? '从未' : days === 0 ? '今天' : `${days} 天前`}
-              </span>
-              <span className="dl-act">
-                {/* 打开时只留空输入不预填：后端是追加语义，预填整段历史会让 [MM/DD] 标记嵌套翻倍（审计 S-1） */}
-                {canQuickUpdate && (
-                  <button type="button" onClick={() => { setQuickEditItem(p); setQuickProgress(''); setQuickEditVisible(true); }}>
-                    {updatedToday ? '再更新' : '更新'}
-                  </button>
-                )}
-              </span>
-              {/* 副行：今天到底改了什么。没改过的行明说「今天还没更新」——
-                  这比整行刷成绿底有用得多：读的人要的是"该找谁补什么"，不是一屏色块。 */}
-              <span className={change?.diffs?.length ? 'dl-sub' : 'dl-sub dl-sub-none'}>
-                {change?.diffs?.length
-                  ? change.diffs.map((d) => d.longText ? `${d.label}已更新` : `${d.label} ${d.from}→${d.to}`).join(' · ')
-                  : (updatedToday ? '今天有更新记录' : '今天还没更新')}
-              </span>
-            </div>
+            <React.Fragment key={g.owner}>
+              <div className="dl-group">
+                <b>{g.owner}</b>
+                <span>{g.items.length} 个进行中</span>
+                <em>{pending ? `待更新 ${pending}` : '今天都已更新'}</em>
+              </div>
+              {g.items.map(renderRow)}
+            </React.Fragment>
           );
         })}
       </div>
@@ -204,56 +219,25 @@ function TodayPage() {
           <div className="section-title">今日到期<span className="section-title-sub">来源于项目截止日期</span></div>
           <div className="dl dl-today">
             {todayDueProjects.map((p) => (
-              <div className="dl-row" key={p.id}>
+              <div className="dl-row dl-row-1" key={p.id}>
                 <span className="dl-name">{p.name}</span>
                 <span className="dl-owner">{p.owner_name || '—'}</span>
                 <span className="dl-mark" style={{ color: 'var(--down)' }}>今日到期</span>
-                <span /><span /><span /><span /><span />
+                <span /><span /><span /><span />
               </div>
             ))}
           </div>
         </>
       )}
 
-      <PanelModal
-        title={quickEditItem ? `快速更新：${quickEditItem.name}` : '快速更新'}
-        open={quickEditVisible}
-        onClose={() => { setQuickEditVisible(false); setQuickEditItem(null); setQuickProgress(''); }}
-        width={480}
-        extra={(
-          <Button type="primary" onClick={() => handleQuickUpdate()} loading={isSubmitting}
-            disabled={!quickProgress.trim()}
-            title={!quickProgress.trim() ? '请输入进展内容' : undefined}>保存</Button>
-        )}
-      >
-        {quickEditItem && (
-          <div>
-            <div style={{ marginBottom: 16, display: 'flex', gap: 8 }}>
-              <Tag color={getStatusStyle(quickEditItem.status).tag}>{quickEditItem.status}</Tag>
-              <Tag>{quickEditItem.Department?.name}</Tag>
-              <span className="subtle-text">{quickEditItem.owner_name}</span>
-            </div>
-            <div style={{ marginBottom: 16 }}>
-              <Progress percent={quickEditItem.progress_pct} strokeColor={getProgressColor(quickEditItem.progress_pct)} />
-            </div>
-            <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 14.5 }}>今日进展 <span className="subtle-text" style={{ fontWeight: 400, fontSize: 11.5 }}>（在项目推进页统一维护）</span></div>
-            <Input.TextArea
-              rows={4}
-              value={quickProgress}
-              onChange={(e) => setQuickProgress(e.target.value)}
-              placeholder="只填新增内容，保存后自动带上今天的日期标记追加到最前..."
-            />
-            {quickEditItem.weekly_progress ? (
-              <div style={{ marginTop: 12 }}>
-                <div style={{ marginBottom: 6, fontSize: 11.5, color: 'var(--faint)' }}>已有进展记录（只读）</div>
-                <div style={{ maxHeight: 140, overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: 13, color: 'var(--dim)', background: 'var(--sunk)', padding: '8px 10px' }}>
-                  {quickEditItem.weekly_progress}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </PanelModal>
+      <TodayUpdateDrawer
+        open={!!editItem}
+        item={editItem}
+        queue={queue}
+        onNext={(p) => setEditItem(p)}
+        onClose={() => setEditItem(null)}
+        onSaved={handleSaved}
+      />
     </div>
   );
 }
