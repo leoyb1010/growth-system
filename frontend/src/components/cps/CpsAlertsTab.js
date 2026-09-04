@@ -1,3 +1,4 @@
+import { notifyFetchError } from '../../utils/constants';
 import React, { useEffect, useRef, useState } from 'react';
 import { Table, Tag, Button, message, Select, Space } from 'antd';
 
@@ -64,7 +65,7 @@ function CpsAlertsTab() {
       else message.error(res.message || '加载预警失败');
     } catch (e) {
       if (my !== fetchSeq.current) return;
-      message.error(typeof e === 'string' ? e : '加载预警失败');
+      notifyFetchError(e, '加载预警失败');
     }
     setLoading(false);
   };
@@ -79,13 +80,13 @@ function CpsAlertsTab() {
       } else {
         message.error(res.message || '检查失败');
       }
-    } catch (e) { message.error(typeof e === 'string' ? e : '预警检查失败'); }
+    } catch (e) { notifyFetchError(e, '预警检查失败'); }
     setChecking(false);
   };
 
   const handleAck = async (id) => {
     try { await cpsApi.ackAlert(id); message.success('已确认'); fetchData(); }
-    catch (e) { message.error(typeof e === 'string' ? e : '确认失败'); }
+    catch (e) { notifyFetchError(e, '确认失败'); }
   };
 
   const columns = [

@@ -260,7 +260,7 @@ function DerivedPanel({ kind, meta }) {
       setEnrichRow(null); enrichForm.resetFields();
       load(range);
     } catch (e) {
-      message.error('补录失败: ' + (e.response?.data?.message || e.message));
+      message.error('补录失败: ' + (e?.message || e.message));
     } finally { enrichLockRef.current = false; setEnrichSaving(false); }
   };
 
@@ -436,7 +436,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       setOpen(false); setEditing(null); form.resetFields();
       load(); onReload?.();
     } catch (err) {
-      message.error('保存失败: ' + (err.response?.data?.message || err.message));
+      message.error('保存失败: ' + (err?.message || err.message));
     } finally { submitLockRef.current = false; setSaving(false); }
   };
 
@@ -446,7 +446,7 @@ function LedgerPanel({ resource, meta, onReload }) {
     okText: '删除', cancelText: '取消',
     onOk: async () => {
       try { await api.delete(`/cps/research/${resource}/${row.id}`); message.success('已删除'); load(); }
-      catch (err) { message.error('删除失败: ' + (err.response?.data?.message || err.message)); }
+      catch (err) { message.error('删除失败: ' + (err?.message || err.message)); }
     },
   });
 
