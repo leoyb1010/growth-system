@@ -5,7 +5,7 @@
 const { Op } = require('sequelize');
 const { ForecastAlertRule, ForecastAlertEvent, ForecastSnapshot } = require('../models');
 const { success, error } = require('../utils/response');
-const { takeDailySnapshots } = require('../services/forecastSnapshotService');
+const { takeDailySnapshots, comparableVersions, MODEL_VERSION } = require('../services/forecastSnapshotService');
 const { evaluateForDate } = require('../services/forecastAlertService');
 const { sendWeeklyDigest } = require('../services/forecastDigestService');
 const { todayString, addDays } = require('../utils/businessDate');
@@ -183,7 +183,11 @@ async function getSnapshots(req, res) {
       order: [['snapshot_date', 'ASC']],
       raw: true,
     });
-    return success(res, rows);
+    // 同代可比的版本清单随行下发：前端算「较上周」时也要按世代判，不能严格相等——
+    // v7→v8 只改公式不改口径，严格比较会让前端整整 7 天印「不可比」，
+    // 而同一天服务端的告警与周报（comparableVersions 护栏）却照常对比。两个出口不能各说各话。
+    const gen = comparableVersions(MODEL_VERSION);
+    return success(res, rows.map((r) => ({ ...r, comparable_versions: gen })));
   } catch (err) { console.error('forecastAlert getSnapshots error:', err); return error(res, '获取预测快照失败'); }
 }
 

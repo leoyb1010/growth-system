@@ -389,7 +389,12 @@ function ForecastPage() {
         // 实测 v3(GMV=拓展+运营) 比 v1(含学习会员) 会印出约 −20% 的假跌，
         // 而同一天服务端的经营周报走的是「口径变更、不可比」。两个出口不能各说各话。
         const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null
-          && (r.model_version == null || latest.model_version == null || r.model_version === latest.model_version));
+          // 按「可比世代」判而不是严格相等：v7→v8 只改公式不改口径，服务端的告警与周报
+          // 用的就是这份清单（随快照下发）。严格比较会让前端整整 7 天印「不可比」。
+          && (r.model_version == null || latest.model_version == null
+            || (Array.isArray(latest.comparable_versions)
+              ? latest.comparable_versions.includes(r.model_version)
+              : r.model_version === latest.model_version)));
         const prev = prevRows[prevRows.length - 1];
         if (!prev) {
           // 有历史快照但全被版本护栏挡下 → 明确标为不可比，而不是悄悄不显示
