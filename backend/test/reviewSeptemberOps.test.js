@@ -31,3 +31,8 @@ test('rollback baseline must come from a successful deployment record rather tha
   assert.doesNotMatch(segment, /PREV_SHA=\$\(git rev-parse HEAD\)/);
   assert.match(segment, /last-successful|resolve-deployed/);
 });
+test('workflow-level environment cannot reference runner context before a job is assigned', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../../.github/workflows/auto-deploy.yml'), 'utf8');
+  const env = src.slice(src.indexOf('\nenv:'), src.indexOf('\njobs:'));
+  assert.doesNotMatch(env, /\$\{\{\s*runner\./);
+});
