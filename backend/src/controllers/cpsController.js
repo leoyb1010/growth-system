@@ -192,7 +192,18 @@ async function getDailyHeat(req, res) {
 async function getForecast(req, res) {
   try {
     if (denyCountOnly(req, res)) return; // 预测含收入口径，超出只读观察者授权范围
-    const q = applyScopeFilters(req, req.query || {});
+    // 维度 id：传了但一个正整数都解析不出来 → 400（2026-09-04 L1，与 /cps/forecast/cohort 同款，
+    // 同用队列服务那个只收正整数的 parseIds：本文件的 parseIds 会把 -1 当合法 id 放进 where）。
+    // 此前 ?channel_ids=abc 被静默清空、按全量返回：用户以为筛了渠道，看到的其实是全量。
+    const rawQuery = req.query || {};
+    for (const key of ['channel_ids', 'product_ids', 'target_product_ids']) {
+      const raw = rawQuery[key];
+      if (raw === undefined || raw === null || raw === '') continue;
+      if (!cpsCohortForecastService._internal.parseIds(raw).length) {
+        return error(res, `${key} 必须是正整数（可用逗号分隔）`, 400, 400);
+      }
+    }
+    const q = applyScopeFilters(req, rawQuery);
     const scopedQuery = {
       channel_ids: q.channel_ids,
       product_ids: q.product_ids,

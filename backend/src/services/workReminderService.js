@@ -544,6 +544,21 @@ function alertsBlock(u, ctx) {
 /* ================= 组装 ================= */
 
 /**
+ * 日报「预测告警」块的取数窗口起点（2026-09-04 M3）。
+ * 预测评估 18:30 **每天**跑，日报只在**工作日** 09:40：窗口若固定为「昨天 00:00」，
+ * 周五 18:30 与周六 18:30 建的事件在周一 09:40 已经落在窗口之外，永远进不了任何一份日报。
+ * 规则：周一取「上周五 00:00」起（覆盖周五/六/日三晚的评估）；其它工作日维持「昨天 00:00」。
+ * 周末本不发日报，若被手动触发也按「上周五 00:00」算，不留缝。
+ * @returns {{start: Date, days: number}} days = 窗口覆盖的自然日数（用于标题「近 N 日」）
+ */
+function forecastAlertWindowStart(now = new Date()) {
+  const m = moment(now);
+  const dow = m.isoWeekday();                       // 1=周一 … 7=周日
+  const back = dow === 1 ? 3 : dow === 7 ? 2 : 1;   // 周一→上周五；周日→周五；其余→昨天
+  return { start: m.clone().subtract(back, 'day').startOf('day').toDate(), days: back };
+}
+
+/**
  * 当日预测告警块：把上午实时产生（只落站内）的预测告警合并进日报，作为唯一的外发出口。
  * 去重规则与预测周报一致：同一指标只留一条，公司口径优先——否则同一问题会在
  * 「公司/部门 × 多条规则」下重复四五遍（今早实测：3 个问题刷出 12 条）。
@@ -554,8 +569,8 @@ async function forecastAlertsBlock(u, ctx) {
   // 窗口从「昨天 00:00」起（2026-09-03 复审 H1）：预测评估在每天 18:30 跑、只落站内，
   // 日报是次日 09:40。按「今天 00:00」取，昨晚 18:30 建的事件永远进不了任何一份日报——
   // 预测告警从此没有外发出口。改成昨天 00:00 起，每条事件恰好进一份日报（次日那份），
-  // 第三天的窗口已经越过它，不会重复。
-  const dayStart = moment().subtract(1, 'day').startOf('day').toDate();
+  // 第三天的窗口已经越过它，不会重复。周一的起点见 forecastAlertWindowStart（上周五 00:00）。
+  const { start: dayStart, days: windowDays } = forecastAlertWindowStart(ctx && ctx.now ? ctx.now : new Date());
   const where = { status: 'open', created_at: { [Op.gte]: dayStart } };
   if (!isAdminRole(u)) where[Op.or] = [{ scope_type: 'dept', scope_id: u.dept_id }];
   const rows = await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], raw: true });
@@ -573,7 +588,8 @@ async function forecastAlertsBlock(u, ctx) {
   crit.forEach((a) => lines.push(`🔴 ${a.indicator}：${String(a.message || a.title).replace(/^\[[^\]]+\]\s*/, '').slice(0, 60)}`));
   warn.forEach((a) => lines.push(`🟡 ${a.indicator}：${String(a.message || a.title).replace(/^\[[^\]]+\]\s*/, '').slice(0, 60)}`));
   const signals = crit.length ? [{ sev: 1, text: `${crit.length} 项预测告急` }] : (warn.length ? [{ sev: 2, text: `${warn.length} 项预测预警` }] : []);
-  return { icon: '📈', heading: `预测告警(近一日 ${uniq.length} 项，原始 ${rows.length} 条已去重)`, lines, signals, focus: uniq.length };
+  const span = windowDays === 1 ? '近一日' : `近 ${windowDays} 日`;
+  return { icon: '📈', heading: `预测告警(${span} ${uniq.length} 项，原始 ${rows.length} 条已去重)`, lines, signals, focus: uniq.length };
 }
 
 /**
@@ -793,7 +809,7 @@ function initWorkReminderCron() {
         .notifyAdmin('work_reminder_failed', '每日工作日报推送失败', `今天的日报没有发出去：${err.message}`)
         .catch((e) => console.error('[工作日报] 管理员告警未送达:', e.message));
     }
-  }, { timezone: 'Asia/Shanghai' });
+  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   setTimeout(async () => {
     try {
@@ -819,6 +835,6 @@ module.exports = {
   _internal: {
     projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct,
     asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock, sentinelBlock,
-    buildRunContext, buildDailyReport, forecastAlertsBlock,
+    buildRunContext, buildDailyReport, forecastAlertsBlock, forecastAlertWindowStart,
   },
 };

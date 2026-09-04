@@ -12,7 +12,7 @@
 const { Op } = require('sequelize');
 const { ForecastAlertRule, ForecastAlertEvent, ForecastSnapshot, User } = require('../models');
 const { shouldTrigger } = require('./cpsAlertService');
-const { findSnapshotAtOrBefore, CPS_INDICATOR } = require('./forecastSnapshotService');
+const { findSnapshotAtOrBefore, comparableVersions, CPS_INDICATOR } = require('./forecastSnapshotService');
 const notificationService = require('./notificationService');
 const { todayString } = require('../utils/businessDate');
 
@@ -132,11 +132,24 @@ function computeMetric(metric, snap, prev) {
   const parsed = parseHorizons(snap);
   // 口径护栏：模型/口径版本变更后(如 GMV 目标公式调整)，跨版本的 7 日对比无意义，
   // 会把"口径切换"误报成"预测下修/缺口扩大"。版本不一致时对比类指标一律不适用。
-  const prevMismatch = !!(prev && prev.model_version && snap.model_version && prev.model_version !== snap.model_version);
+  // 「不一致」按可比世代判（2026-09-04）：v5–v8 同口径只改公式，公式改了预测值当然会动，
+  // 但那正是 7 日对比要衡量的东西；严格相等会让每次 bump 后趋势告警失明整整一周
+  // （v7→v8 发版后 9/4–9/11 全部 null），只有跨世代（口径换了）才真的不可比。
+  const prevMismatch = !!(prev && prev.model_version && snap.model_version
+    && !comparableVersions(snap.model_version).includes(prev.model_version));
   // cps_renewal_drop_pct 比的是 renewal_daily——输入统计量，与模型版本无关；
   // 跟着全局版本一起封 7 天，等于每次发版后 CPS 续费下滑告警失明一周（2026-09-03 复审 M6）。
   if (prevMismatch && TREND_COMPARE_METRICS.includes(metric) && metric !== 'cps_renewal_drop_pct') {
     return null;
+  }
+  // 跨季护栏（2026-09-04，与 detectDataRevision 同款）：季度一翻页，「全年 P50 / 缺口」的
+  // 本季分量就从「Q3 收官预测」换成「Q4 收官预测」，两份快照比的是两个季度的公式，不是业务。
+  // 10/1–10/7 只要录一笔 Q4 实际，p50_year_drop 10% / gap_widen 15% 立刻假报（xq.js 复现）。
+  // 返回 null 即进 unevaluableKeys：既不新建，也不把旧告警误关成「已恢复」。
+  if (prev && TREND_METRICS.includes(metric)) {
+    const prevQ = parseHorizons(prev).basis?.current_quarter;
+    const curQ = parsed.basis?.current_quarter;
+    if (prevQ && curQ && prevQ !== curQ) return null;
   }
   // 数据不足（零实际的指标，见 dashboardForecastService 的 insufficient_data）：
   // p50 只是「剩余时间按目标节奏」的占位值，拿它报概率/下修/缺口都是拿占位值当结论。

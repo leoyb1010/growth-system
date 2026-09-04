@@ -10,6 +10,17 @@ function getOperator(req) {
 }
 
 /**
+ * KPI 批量导入后登记「录入后重拍快照」（2026-09-04 L6，与 kpiController.touchForecastSnapshot 同款）。
+ * 单条录入的四个入口都会 debounce 重拍当日预测快照，Excel 导入这条量最大的写入路径此前漏了：
+ * 一次导入几十行 KPI，预测页与 7 日对比要等到 18:30 的 cron 才看得到。
+ * 只登记 debounce 定时器、不评估告警；失败只记日志——导入已经成功，重拍失败不能反过来把导入判成失败。
+ */
+function touchForecastSnapshot(reason) {
+  try { require('../services/forecastSnapshotService').scheduleSnapshotRebuild(reason); }
+  catch (e) { console.error('预测快照重拍登记失败(不影响导入):', e.message); }
+}
+
+/**
  * ============================ 导入校验（2026-09-02 审计 M-8）============================
  * Excel 导入此前是「后门」：
  *   · 归档锁：controller 的 create/update 路径查 checkArchived，导入完全不查 ——
@@ -147,6 +158,8 @@ async function importExcel(req, res) {
         for (const a of kpiAudits) {
           await logAudit('kpis', a.id, a.action, operator, a.oldValues, a.newValues);
         }
+        // 事务已提交、KPI 真的落了表才登记重拍（回滚的 sheet 不重拍：kpiAudits 只在提交路径上有内容）
+        if (kpiAudits.length) touchForecastSnapshot('kpi_import');
       } catch (sheetErr) {
         results.errors.push({ sheet: sheetName, error: sheetErr.message });
       }

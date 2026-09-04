@@ -9,7 +9,7 @@ const { ForecastSnapshot, ForecastAlertEvent } = require('../models');
 const pushTargetService = require('./pushTargetService');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
-const { findSnapshotAtOrBefore, CPS_INDICATOR } = require('./forecastSnapshotService');
+const { findSnapshotAtOrBefore, comparableVersions, CPS_INDICATOR } = require('./forecastSnapshotService');
 const { todayString } = require('../utils/businessDate');
 
 const { INDICATOR_DIRECTIONS } = require('./dashboardForecastService');
@@ -91,7 +91,10 @@ async function buildDigest(date) {
     const p50 = num(s.p50_year); const old = num(prev?.p50_year);
     // 口径护栏（同 forecastAlertService.computeMetric）：跨 model_version 的 p50 环比比的是口径不是业绩，
     // v2→v3 把学习会员移出公司 GMV 聚合就会算出数百万的假跌。版本不一致时不给数字，只标"不可比"。
-    const versionMismatch = !!(prev && prev.model_version && s.model_version && prev.model_version !== s.model_version);
+    // 「不一致」按可比世代判（2026-09-04）：v5–v8 同口径只改公式，仍可比；严格相等会让
+    // bump 后第一个周一（9/7）整版「不可比」，管理层那周拿不到任何环比。
+    const versionMismatch = !!(prev && prev.model_version && s.model_version
+      && !comparableVersions(s.model_version).includes(prev.model_version));
     // 数据修订护栏（2026-09-03 审计 S-4）：两份快照之间「已完成季度实际」或「本季目标」
     // 变了，说明变的是历史数据本身，不是预测。8/26 那次把 Q1/Q2 实际从 12/9.6 改成
     // 125/840，全年 P50 跳 +20.4%，其中 19.7 个点纯属修订——周报却会印成

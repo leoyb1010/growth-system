@@ -499,6 +499,8 @@ function projectMonthly(input) {
     let totalBoard = firstGross + renewalGmv - afterSale;
     let totalNet = totalBoard - (firstGross - firstGmv) - renewalRefund;
     let actualToDate = null;
+    // 三个分项（首月 / 续费 / 售后扣减）默认就是整月模型值；锚点月按下面的比例折算
+    let firstOut = firstGmv; let renewalOut = renewalGmv; let afterSaleOut = afterSale;
 
     if (step.partial && anchorPartial) {
       // 锚点月 = 已落袋 + 剩余天数按整月模型等比切分
@@ -508,6 +510,20 @@ function projectMonthly(input) {
       totalNet = num(anchorPartial.actual.actual_amount)
         - num(anchorPartial.actual.new_refund_amount) - num(anchorPartial.actual.renewal_refund_amount)
         + totalNet * remainShare;
+      // 分项与合计同口径（2026-09-04 L3）：total_gmv 已按剩余天数折算，而三个分项此前仍是整月值，
+      // 明细加起来比合计还大。把整月模型的分项按同一比例 k 缩放到这一行的合计上，
+      // 保证 first + renewal − after_sale = total_gmv（±0.01）；各分项相对占比不变。
+      const rowTotal = round2(Math.max(0, totalBoard));
+      const modelSum = firstGmv + renewalGmv - afterSale;
+      if (modelSum > 0 && rowTotal > 0) {
+        const k = rowTotal / modelSum;
+        firstOut = round2(firstGmv * k);
+        afterSaleOut = round2(afterSale * k);
+        // 第三项由已四舍五入的两项反推，恒等式在分位上精确成立（四项各自四舍五入最多差 0.02）
+        renewalOut = Math.max(0, round2(rowTotal - firstOut + afterSaleOut));
+      } else if (rowTotal === 0) {
+        firstOut = 0; renewalOut = 0; afterSaleOut = 0;
+      }
     }
 
     // 「第 k 期」贡献明细：让「9 月缺的是 8 月队列的第 1 期」这句话可被点开验证
@@ -531,9 +547,9 @@ function projectMonthly(input) {
       surviving_cohort: Math.round(C),
       renewal_count: Math.round(renewalUnits),
       legacy_renewal_count: Math.round(legacy),
-      first_month_gmv: round2(firstGmv),
-      renewal_gmv: round2(renewalGmv),
-      after_sale_deduction: round2(afterSale),
+      first_month_gmv: round2(firstOut),
+      renewal_gmv: round2(renewalOut),
+      after_sale_deduction: round2(afterSaleOut),
       total_gmv: round2(Math.max(0, totalBoard)),
       total_gmv_net: round2(Math.max(0, totalNet)),
       cohorts_contributing: contributions.length,

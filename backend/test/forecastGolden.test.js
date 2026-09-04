@@ -22,9 +22,12 @@ const { _internal } = require('../src/services/dashboardForecastService');
 const { projectIndicator, normalizeFactors } = _internal;
 const { MODEL_VERSION } = require('../src/services/forecastSnapshotService');
 
+// v8（2026-09-04）：收官流速护栏（pace ≤ 3×目标；观测进度 <15% 时 λ=0）。
+//   五个用例里动的是「数据陈旧超冻结上限」（pace 8322 被夹到 6648）与「季度极早期」（λ 0.17→0），
+//   其余三例数值不变。v7 哈希 354d0fc6…eaf10。
 const GOLDEN = {
-  model_version: 'v7',
-  hash: '354d0fc63b4cb16074cec96bca24201523f9744f9676b98a42ab84edc4aeaf10',
+  model_version: 'v8',
+  hash: 'fb680f7aa90a25b42b9da1c3d9ceec464144e8cf8f48324fa1ffdd815ca24c73',
 };
 
 function ctxAt(iso, extra = {}) {
