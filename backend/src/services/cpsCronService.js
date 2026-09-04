@@ -18,7 +18,29 @@ const wan = (v) => `${(Number(v || 0) / 10000).toFixed(1)} 万元`;
  * 免得收件人拿它去对当月的实收对不上再反过来怀疑系统。
  *
  * best-effort：任何失败只记日志 + 走 notifyAdmin，绝不影响上游的预警检测与哨兵。
+ * （正文由下面的 formatCohortGapText 生成，外发与去重在 runCohortGapAlert。）
  */
+/**
+ * 断档推送正文（纯函数，便于单测）。
+ * impacts[].drop_pct 是「相对不断档的反事实」的跌幅，本身就是负数（-14.1）；
+ * 文案里已经写了「少」，再原样拼负号就成了「少 98.3 万元（-14.1%）」的双重否定
+ * （2026-09-04 修）。符号只写一次：数字取绝对值，方向由「少」承担。
+ */
+function formatCohortGapText(gap) {
+  const absPct = (v) => (Number.isFinite(Number(v)) ? Math.abs(Number(v)) : v);
+  const lines = [
+    `CPS 队列断档 · ${gap.anchor_month}`,
+    `本月排退后新签 ${gap.current_cohort.toLocaleString()} 单，前 3 个月均值 ${gap.baseline_cohort.toLocaleString()} 单，下滑 ${absPct(gap.drop_pct)}%。`,
+    '',
+    '影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费），',
+    `按队列模型（月留存 ${gap.retention}，续费 ARPU ${gap.arpu_ren}）往后推：`,
+    ...gap.impacts.map((i) => `· ${i.month}（第 ${i.horizon} 个月）续费预计 ${wan(i.renewal_gmv)}，比不断档少 ${wan(i.lost_gmv)}（${i.drop_pct == null ? '—' : `${absPct(i.drop_pct)}%`}）`),
+    '',
+    '要看的是「这个月还能签回多少」，不是「这个月收了多少」。',
+  ];
+  return lines.join('\n');
+}
+
 async function runCohortGapAlert(date) {
   try {
     const gap = await cpsCohortForecastService.checkCohortGap(date);
@@ -26,17 +48,7 @@ async function runCohortGapAlert(date) {
       console.log(`[CPS 队列] ${date} 未触发断档（新签相对前 3 月均值下滑未达 40%）`);
       return null;
     }
-    const lines = [
-      `CPS 队列断档 · ${gap.anchor_month}`,
-      `本月排退后新签 ${gap.current_cohort.toLocaleString()} 单，前 3 个月均值 ${gap.baseline_cohort.toLocaleString()} 单，下滑 ${gap.drop_pct}%。`,
-      '',
-      '影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费），',
-      `按队列模型（月留存 ${gap.retention}，续费 ARPU ${gap.arpu_ren}）往后推：`,
-      ...gap.impacts.map((i) => `· ${i.month}（第 ${i.horizon} 个月）续费预计 ${wan(i.renewal_gmv)}，比不断档少 ${wan(i.lost_gmv)}（${i.drop_pct}%）`),
-      '',
-      '要看的是「这个月还能签回多少」，不是「这个月收了多少」。',
-    ];
-    const text = lines.join('\n');
+    const text = formatCohortGapText(gap);
     // 真去重（2026-09-03 复审 S1）：collapseId 只是 APNs 的折叠键，站内与 POPO 都不认它——
     // 不查一下，同一个月的断档会从触发那天起每天一条 critical 直到月底，
     // 正是这条告警自己要防的「狼来了」。规则：同一个月只发一次；等级升高再发一次。
@@ -131,28 +143,54 @@ async function runSentinelAndNotify(date) {
   }
 }
 
+/**
+ * 每日三段各自独立（2026-09-04 L7）：预警检测 / 异动哨兵 / 队列断档。
+ * 此前三者写在同一个 try 里，注释却声称「独立」——checkAlertsForDate 一抛，
+ * 哨兵与断档当天一个都不跑，收件人只收到一条「每日检测失败」，看不出另外两段其实没跑。
+ * 现在：每段自己 try/catch，失败各自外发（目标账号 → 管理员通道兜底），后面的段照跑。
+ * 返回各段结果便于单测与补偿路径核对。
+ */
+async function runDailyCpsJob(date = yesterdayString()) {
+  const result = { date, alerts: null, sentinel: null, cohort_gap: null, errors: [] };
+  try {
+    const events = await cpsAlertService.checkAlertsForDate(date);
+    result.alerts = events.length;
+    console.log(`[CPS Cron] 检测完成，产生 ${events.length} 条预警`);
+  } catch (err) {
+    result.errors.push(`alerts: ${err.message}`);
+    console.error('[CPS Cron] 预警检测失败:', err.message);
+    // 死人开关:cron 挂了必须有人知道。红线段曾因下游抛错被 catch 静默吞掉数月,
+    // "没有推送"和"没有异常"在收件人眼里长得一模一样 —— 失败本身要成为一条推送。
+    // 串联兜底（同哨兵）：目标路径没送出 POPO 才走不依赖用户表的管理员通道。
+    const adminFallback = () => adminAlertService.notifyAdmin('cps_alert_check_failed', `CPS 预警检测失败 ${date}`, err.message)
+      .catch((e) => console.error('[CPS Cron] 管理员告警未送达:', e.message));
+    await pushTargetService.notifyTarget({
+      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
+      title: 'CPS 每日检测失败', body: err.message, link: '/cps',
+      collapseId: 'cps_cron_failed',
+    })
+      .then((r) => ((r && r.popo > 0) ? null : adminFallback()))
+      .catch((notifyError) => { console.error('[CPS Cron] 失败通知未送达:', notifyError.message); return adminFallback(); });
+  }
+  // 哨兵与断档各自在函数内部 try/catch（失败走 notifyAdmin），这里只保证「前一段挂了后一段照跑」
+  result.sentinel = await runSentinelAndNotify(date);
+  result.cohort_gap = await runCohortGapAlert(date);
+  return result;
+}
+
 function initCpsCron() {
-  // 每天 09:00 执行 CPS 预警检测
+  // 每天 09:00 执行 CPS 预警检测 + 异动哨兵 + 队列断档（三段独立，见 runDailyCpsJob）
+  // recoverMissedExecutions：进程若在整点前后被事件循环阻塞/系统休眠错过了 09:00，醒来即补跑
+  //（Asia/Shanghai 无夏令时，不存在重复触发的时钟回拨；各段内部均幂等/去重）。
   cron.schedule('0 9 * * *', async () => {
     console.log('[CPS Cron] 开始执行预警检测...');
     try {
-      const date = yesterdayString();
-      const events = await cpsAlertService.checkAlertsForDate(date);
-      console.log(`[CPS Cron] 检测完成，产生 ${events.length} 条预警`);
-      await runSentinelAndNotify(date);
-      // 队列断档：独立 try（在函数内部），哨兵失败不该连带掐掉它，反之亦然
-      await runCohortGapAlert(date);
+      await runDailyCpsJob(yesterdayString());
     } catch (err) {
+      // runDailyCpsJob 内部已分段兜底，这里只防「兜底本身抛错」把 cron 回调变成未处理拒绝
       console.error('[CPS Cron] 执行失败:', err.message);
-      // 死人开关:cron 挂了必须有人知道。红线段曾因下游抛错被 catch 静默吞掉数月,
-      // "没有推送"和"没有异常"在收件人眼里长得一模一样 —— 失败本身要成为一条推送。
-      pushTargetService.notifyTarget({
-        type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
-        title: 'CPS 每日检测失败', body: err.message, link: '/cps',
-        collapseId: 'cps_cron_failed',
-      }).catch((notifyError) => console.error('[CPS Cron] 失败通知未送达:', notifyError.message));
     }
-  }, { timezone: 'Asia/Shanghai' });
+  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   // 错过补偿：进程若在 09:00 因部署/宕机错过定时点，当天检测会被静默跳过。
   // 启动后延迟补跑一次；checkAlertsForDate 内部按 (rule_code, channel) 去重，重复跑幂等、不会产生重复预警。
@@ -172,4 +210,7 @@ function initCpsCron() {
   console.log('[CPS Cron] 定时任务已注册 (每日 09:00 预警 + 异动哨兵 + 队列断档 + 启动补偿)');
 }
 
-module.exports = { initCpsCron, runCohortGapAlert };
+module.exports = {
+  initCpsCron, runCohortGapAlert, runDailyCpsJob,
+  _internal: { formatCohortGapText, runSentinelAndNotify },
+};

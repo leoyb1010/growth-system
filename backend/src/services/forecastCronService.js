@@ -63,7 +63,7 @@ function initForecastCron() {
       console.error('[预测 Cron] 每日任务失败:', err.message);
       notifyForecastFailure(err.message);
     }
-  }, { timezone: 'Asia/Shanghai' });
+  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });  // 错过整点即补跑（无夏令时，安全；快照/告警幂等）
 
   // 每周一 09:00 经营预测周报（先补当日快照，保证周报数据是新鲜的）
   // 周一早上还没人录数据，这一份快照与上周日 18:30 那份同底，「较上周」比的是两个完整日，
@@ -79,7 +79,7 @@ function initForecastCron() {
       console.error('[预测 Cron] 周报任务失败:', err.message);
       notifyForecastFailure(err.message);
     }
-  }, { timezone: 'Asia/Shanghai' });
+  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   // 启动补偿：当天还没有快照则补跑（延迟 3 分钟避开启动/迁移负载，且排在 CPS 补偿(90s)之后）
   setTimeout(async () => {

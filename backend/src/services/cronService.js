@@ -242,14 +242,15 @@ function initCronJobs() {
     }
   }, {
     scheduled: true,
-    timezone: 'Asia/Shanghai'
+    timezone: 'Asia/Shanghai',
+    recoverMissedExecutions: true,   // 错过整点即补跑（Asia/Shanghai 无夏令时；同周报告原地更新，幂等）
   });
 
   // 每天 03:30 清理过期/无用数据
   cron.schedule('30 3 * * *', () => {
     console.log('[' + new Date().toISOString() + '] 开始每日清理...');
     runDailyCleanup();
-  }, { scheduled: true, timezone: 'Asia/Shanghai' });
+  }, { scheduled: true, timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   // 启动后延迟 2 分钟先跑一次，清掉历史积压（如 refresh_tokens 4990 行中大量已撤销/过期），
   // 延迟以避开部署重启时的启动负载。

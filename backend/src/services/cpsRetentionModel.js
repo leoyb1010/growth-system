@@ -45,9 +45,7 @@ function parseIds(value) {
 }
 
 const RETENTION_FLOOR = 0.5;      // 低于此值多半是数据异常 → 返回 null，不再夹到边界冒充测量值
-const RETENTION_CEIL = 1.0;       // 不允许 >1（池子不会自己变大）
-
-function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+const RETENTION_CEIL = 1.0;       // 不允许 >1（池子不会自己变大）→ 同样返回 null，不夹逼
 
 /**
  * 从退款口径推月留存率。
@@ -110,7 +108,11 @@ function retentionFromPoolDecay(rows) {
   // 与退款口径同一条诚实规则：低于合理下界说明观测被别的东西污染了（多半是补录或口径变更），
   // 返回 null 让上层标 unknown，而不是夹到 0.5 冒充测量值。
   if (monthly <= RETENTION_FLOOR) return null;
-  return clamp(monthly, RETENTION_FLOOR, RETENTION_CEIL);
+  // >1 同样是 null（2026-09-04）：池子不会自己变大，续费单在「新签已停」的窗口里还在涨，
+  // 只能是补录 / 口径变更 / 窗口没选对。旧代码把它夹到 1.0，等于把「我不知道」包装成
+  // 「测到零流失」——退款口径那边 >1 早就返回 null 了，两路规则要一致。
+  if (monthly > RETENTION_CEIL) return null;
+  return monthly;
 }
 
 /**

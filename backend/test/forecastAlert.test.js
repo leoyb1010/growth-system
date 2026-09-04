@@ -59,13 +59,14 @@ test('computeMetric data_stale_days 按快照日与数据日差值', () => {
   assert.equal(computeMetric('data_stale_days', { indicator: CPS_INDICATOR, snapshot_date: '2026-08-07', horizons_json: '{}' }, null), null, '无 as_of 不适用');
 });
 
-test('computeMetric 口径护栏:model_version 不一致时对比类指标不适用', () => {
-  const snap = { p50_year: 90, model_version: 'v2', horizons_json: '{}' };
-  const prev = { p50_year: 100, model_version: 'v1', snapshot_date: '2026-07-31', horizons_json: '{}' };
+test('computeMetric 口径护栏:model_version 跨世代时对比类指标不适用', () => {
+  // v4 → v5 是口径切换（学习会员移出公司 GMV / 部门白名单），跨世代不可比
+  const snap = { p50_year: 90, model_version: 'v5', horizons_json: '{}' };
+  const prev = { p50_year: 100, model_version: 'v4', snapshot_date: '2026-07-31', horizons_json: '{}' };
   assert.equal(computeMetric('p50_year_drop_pct', snap, prev), null, '跨口径版本不得误报下修');
-  assert.equal(computeMetric('gap_widen_pct', { gap_year: 50, p50_year: 90, model_version: 'v2', horizons_json: '{}' }, { gap_year: 10, model_version: 'v1', horizons_json: '{}' }), null);
+  assert.equal(computeMetric('gap_widen_pct', { gap_year: 50, p50_year: 90, model_version: 'v5', horizons_json: '{}' }, { gap_year: 10, model_version: 'v4', horizons_json: '{}' }), null);
   // 同版本正常计算
-  const same = computeMetric('p50_year_drop_pct', { p50_year: 95, model_version: 'v1', horizons_json: '{}' }, prev);
+  const same = computeMetric('p50_year_drop_pct', { p50_year: 95, model_version: 'v4', horizons_json: '{}' }, prev);
   assert.ok(Math.abs(same.value - 5) < 1e-9);
 });
 

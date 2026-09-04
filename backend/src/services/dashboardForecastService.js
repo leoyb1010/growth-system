@@ -26,6 +26,15 @@ const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
 const PACE_PRIOR = 0.25;
 // MIN_OBS_PROGRESS：季度极早期地板。a/q 在头几天会把偶发值放大几十倍，进度不低于 5%。
 const MIN_OBS_PROGRESS = 0.05;
+// ── v8（2026-09-04）两道流速防爆护栏。5% 地板挡不住「季初集中录入后长期不更新」：
+//   Q3 实际 1806、as_of=7/3 → qObs 被地板压到 5%，pace=36120（16 倍目标），
+//   λ=0.167 仍把 closeQ 顶到 9279（目标 4.2 倍）。地板本身就是放大器。
+// PACE_CAP_MULTIPLE：pace 夹到 ≤ 3×本季目标。一个季度跑到目标三倍已是极端，再高的
+//   「流速」只可能是分母失真（观测窗太短），不是业务。
+const PACE_CAP_MULTIPLE = 3;
+// EARLY_OBS_PROGRESS：观测进度不足 15% 时 λ 直接置 0，只用目标节奏——两周以内的
+//   「流速」是噪声，先验强度 PACE_PRIOR 给的 λ=qObs/(qObs+0.25) 在 5% 时仍有 0.17，不够。
+const EARLY_OBS_PROGRESS = 0.15;
 // 观测点不设「冻结上限」（2026-09-03 复审 H2）：曾有 14 天上限，之后观测点每天前推——
 // pace = a/qObs 逐日缩水，p50 掉得比旧式还陡（实跑 −40～−50/天），DROP/WIDEN 假告警整批回来。
 // 长期不录的风险改由 stale_days / confidence=low 明示，而不是让数字偷偷往下走。
@@ -221,7 +230,7 @@ function projectIndicator(name, unit, perQ, ctx) {
   const staleDays = (quarterOver || qAsOf == null) ? null
     : Math.max(0, Math.round((qProgress - qAsOf) * quarterDays(cq, year)));
 
-  let closeQ; let pace = null; let paceWeight = null; let insufficient = false;
+  let closeQ; let pace = null; let paceWeight = null; let paceCapped = false; let insufficient = false;
   if (t <= 0 && a <= 0) closeQ = 0;
   else if (a <= 0) {
     // 零实际：旧式 runRate 兜底成 t，于是「一条没录」的指标被预测成刚好达标
@@ -233,8 +242,12 @@ function projectIndicator(name, unit, perQ, ctx) {
     insufficient = qProgress >= ZERO_ACTUAL_PROGRESS;
   } else {
     pace = a / qObs;
-    paceWeight = qObs / (qObs + PACE_PRIOR);
-    closeQ = a + Math.max(0, 1 - qObs) * (paceWeight * pace + (1 - paceWeight) * t);
+    // v8 护栏：pace 夹到 ≤ 3×目标（有目标时）；观测进度 <15% 时 λ=0 只按目标节奏。
+    // basis.pace 仍报测得的原始流速（供核对），pace_capped / pace_weight 说明实际用了什么。
+    paceCapped = t > 0 && pace > PACE_CAP_MULTIPLE * t;
+    const paceUsed = paceCapped ? PACE_CAP_MULTIPLE * t : pace;
+    paceWeight = qObs < EARLY_OBS_PROGRESS ? 0 : qObs / (qObs + PACE_PRIOR);
+    closeQ = a + Math.max(0, 1 - qObs) * (paceWeight * paceUsed + (1 - paceWeight) * t);
   }
 
   const projByQ = {};
@@ -351,8 +364,9 @@ function projectIndicator(name, unit, perQ, ctx) {
       data_as_of: asOfDate,                                  // 实际值最后一次变化的业务日
       observed_progress_pct: round2(qObs * 100),             // 收官公式真正用的进度（冻结点）
       stale_days: staleDays,                                 // 观测点到今天的天数（外推期）
-      pace: pace != null ? round2(pace) : null,              // 实际流速折年化到整季
-      pace_weight: paceWeight != null ? round2(paceWeight) : null,
+      pace: pace != null ? round2(pace) : null,              // 实际流速折年化到整季（测得值，未夹）
+      pace_weight: paceWeight != null ? round2(paceWeight) : null,   // 实际用的 λ（观测 <15% 时为 0）
+      pace_capped: paceCapped,                               // v8：pace 被夹到 3×目标（观测窗太短）
       insufficient_data: insufficient,                       // 零实际：不给乐观结论、不参与告警
       // ── 数据修订护栏用（快照落库成独立列，见 forecastSnapshotService）──
       completed_actual_sum: round2(completedActualSum),      // 已完结季度实际之和

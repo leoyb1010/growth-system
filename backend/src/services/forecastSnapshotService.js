@@ -29,7 +29,11 @@ const { todayString } = require('../utils/businessDate');
 // 【铁律】只要改动会让同一份数据算出不同的 p50/gap/prob，就必须在这里 bump 并补一行「什么时候因为什么」。
 // 守卫：test/forecastGolden.test.js 用固定输入算输出哈希，公式变了没 bump 会直接失败。
 // 2026-09-03 复审（v7 尚未发布，仍记 v7）：去掉观测点 14 天冻结上限（上限后逐日衰减比旧式更陡）；零实际按今日进度给剩余节奏。
-const MODEL_VERSION = 'v7';
+// v8(2026-09-04)：收官公式加两道流速护栏（只改公式不改口径，仍在 gen2）。
+//               5% 观测地板挡不住「季初集中录入后长期不更新」：Q3 实际 1806、as_of=7/3 → qObs 压到 5%，
+//               pace=36120（16 倍目标），λ=0.167 仍把 closeQ 顶到 9279（目标 4.2 倍）。
+//               现在 pace 夹到 ≤3×本季目标，且观测进度 <15% 时 λ=0 只按目标节奏。同一份数据 p50/gap/prob 变 → bump。
+const MODEL_VERSION = 'v8';
 
 /**
  * 「口径可比世代」：回测/对比只要求**聚合口径**一致，不要求公式版本相同。
@@ -37,12 +41,14 @@ const MODEL_VERSION = 'v7';
  * 真正不可比的是**口径**变了（如公司级 GMV 的成员部门换了），此时 actual 本身换了定义。
  * 只按「最新版本」过滤会把 8/19–9/2 的 v5 样本在 9/2 bump 到 v6 的当天全部踢掉（M-3 实录）。
  *  gen1: v1–v4  学习会员等业务线并入公司级 GMV 的老口径
- *  gen2: v5–v7  部门白名单 [1,2]（拓展组 + 私域组）口径。v6 是对 v1.82.1 漏 bump 的补记，
- *               v5 的样本其实已经是这个口径；v7 只改公式不改口径。
+ *  gen2: v5–v8  部门白名单 [1,2]（拓展组 + 私域组）口径。v6 是对 v1.82.1 漏 bump 的补记，
+ *               v5 的样本其实已经是这个口径；v7 / v8 只改公式不改口径。
+ * 告警 7 日对比与周报环比（forecastAlertService / forecastDigestService）也按这张表判可比，
+ * 不再要求版本严格相等——否则每次 bump 后趋势告警失明一周、下个周一周报整版「不可比」。
  */
 const VERSION_GENERATIONS = [
   ['v1', 'v2', 'v3', 'v4'],
-  ['v5', 'v6', 'v7'],
+  ['v5', 'v6', 'v7', 'v8'],
 ];
 function comparableVersions(version) {
   const gen = VERSION_GENERATIONS.find((g) => g.includes(version));

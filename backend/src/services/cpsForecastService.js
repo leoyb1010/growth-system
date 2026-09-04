@@ -21,8 +21,10 @@ const { CpsDailyMetric, CpsProduct } = require('../models');
  * 与公司级 forecastSnapshotService.MODEL_VERSION 解耦：CPS 改口径不该把公司级预测的
  * 7 日对比一起切断，反之亦然。改本文件里任何影响数值的公式都必须 bump 它，
  * 并请主控同步 bump 全局 MODEL_VERSION（快照层不归本模块管）。
+ * v3（2026-09-04）：poolInflowRatio 不再把「近 14 天新签测得为 0」当成「缺口径」——
+ *   零供给的池子按留存衰减走（此前平推续费地板，深圳指尖 Q4 高估 1.8 倍）。
  */
-const CPS_MODEL_VERSION = 'cps-daily-v2';
+const CPS_MODEL_VERSION = 'cps-daily-v3';
 
 const MS_DAY = 86400000;
 const LOOKBACK_DAYS = 60;        // 取最近 60 天作为可用历史窗口
@@ -325,18 +327,42 @@ function normalizeScenario(scenario = {}, asOf) {
  *
  * 参数缺失（老调用方 / 单测里的精简 model）时返回 1，即维持"不衰减"的旧行为，
  * 由 retention_source / pool_ratio_source 标注出来，不静默假装算过。
+ *
+ * ── 2026-09-04（cps-daily-v3）「测得为 0」≠「缺口径」──
+ * 旧判据 `!(cnt > 0 && keep > 0 && arpuRen > 0) → 1` 把「近 14 天一单新签都没有」
+ * 和「字段根本没传」混成一档，都当缺口径退化成不衰减。于是新签彻底停掉的渠道
+ * （深圳指尖，近 14 天新签 0）续费地板被平推到季末，Q4 高估 1.8 倍——
+ * 恰恰是最该衰减的那种池子被豁免了。现在：
+ *   · newsign_count_daily == null（字段缺失）        → 1，source='missing'
+ *   · newsign_count_daily 测得 ≤ 0（无供给）          → 0，source='monthly_units'（供给 0 与 keep/ARPU 无关）
+ *   · keep / arpu_renewal 缺失（有新签但算不出供给）  → 1，source='missing'
+ *   · 其余                                            → clamp(供给/需求, 0, 1)，source='monthly_units'
+ * pool_supply_monthly 与 pool_inflow_ratio 出自同一个 poolRatioMeta，保证两者自洽。
  */
-function poolInflowRatio(model, factor = 1) {
+function poolRatioMeta(model, factor = 1) {
   const r = model.monthly_retention;
-  if (!(r != null && r > 0 && r < 1)) return 1;                 // 留存不可判定 → 不衰减
+  const unavailable = { ratio: 1, need_monthly: null, supply_monthly: null, source: 'unavailable' };
+  if (!(r != null && r > 0 && r < 1)) return unavailable;       // 留存不可判定 → 不衰减
   const needMonthly = Math.max(0, model.renewal_daily) * 30 * (1 - r);
-  if (!(needMonthly > 0)) return 1;
+  if (!(needMonthly > 0)) return { ...unavailable, need_monthly: needMonthly };
   const cnt = model.newsign_count_daily;
   const keep = model.keep;
   const arpuRen = model.arpu_renewal;
-  if (!(cnt > 0 && keep > 0 && arpuRen > 0)) return 1;          // 缺口径 → 不衰减（并已标注）
-  const supplyMonthly = cnt * 30 * Math.max(0, factor) * keep * r * arpuRen;
-  return clamp(supplyMonthly / needMonthly, 0, 1);
+  if (cnt == null || !Number.isFinite(Number(cnt))) {
+    return { ratio: 1, need_monthly: needMonthly, supply_monthly: null, source: 'missing' };
+  }
+  if (Number(cnt) <= 0) {
+    // 测得的零：池子没有补水，按留存一路衰减。keep/ARPU 缺不缺都不影响「0 × 任何数 = 0」
+    return { ratio: 0, need_monthly: needMonthly, supply_monthly: 0, source: 'monthly_units' };
+  }
+  if (!(keep > 0 && arpuRen > 0)) {
+    return { ratio: 1, need_monthly: needMonthly, supply_monthly: null, source: 'missing' };
+  }
+  const supplyMonthly = Number(cnt) * 30 * Math.max(0, factor) * keep * r * arpuRen;
+  return { ratio: clamp(supplyMonthly / needMonthly, 0, 1), need_monthly: needMonthly, supply_monthly: supplyMonthly, source: 'monthly_units' };
+}
+function poolInflowRatio(model, factor = 1) {
+  return poolRatioMeta(model, factor).ratio;
 }
 
 /* ------------------- 逐日投影：基准 & 情景 ------------------- */
@@ -575,6 +601,7 @@ async function getForecast(params = {}) {
 
   const renewalShare = (newsign_daily + renewal_daily) > 0
     ? renewal_daily / (newsign_daily + renewal_daily) : 0;
+  const poolMeta = poolRatioMeta(model, 1);
 
   const fullYearEnd = horizonsDef.find((h) => h.key === 'full_year').end;
   const series_weekly = buildWeeklySeries(modelSeries, asOf, fullYearEnd, model, scenario);
@@ -616,13 +643,11 @@ async function getForecast(params = {}) {
       keep: keep == null ? null : Number(keep.toFixed(4)),
       arpu_renewal: arpu_renewal == null ? null : round2(arpu_renewal),
       pool_need_monthly: round2(Math.max(0, renewal_daily) * 30 * (model.monthly_retention != null ? 1 - model.monthly_retention : 0)),
-      pool_supply_monthly: round2(
-        (model.monthly_retention != null && keep != null && arpu_renewal != null)
-          ? newsign_count_daily * 30 * keep * model.monthly_retention * arpu_renewal : 0
-      ),
-      pool_inflow_ratio: Number(poolInflowRatio(model, 1).toFixed(4)),
-      pool_ratio_source: (model.monthly_retention != null && keep != null && arpu_renewal != null)
-        ? 'monthly_units' : 'unavailable',
+      // 三个字段出自同一个 poolRatioMeta（cps-daily-v3）：供给算不出来就是 null，不再用 0 冒充；
+      // source 只在真算过时标 'monthly_units'，缺字段标 'missing'，留存不可判定标 'unavailable'。
+      pool_supply_monthly: poolMeta.supply_monthly == null ? null : round2(poolMeta.supply_monthly),
+      pool_inflow_ratio: Number(poolMeta.ratio.toFixed(4)),
+      pool_ratio_source: poolMeta.source,
       // CPS 子版本：全局 MODEL_VERSION 归 forecastSnapshotService 管，CPS 改模型不该
       // 切断公司级 7 日对比。快照把整个 model 序列化进 horizons_json，这一行就随之落库。
       cps_model_version: CPS_MODEL_VERSION,
@@ -638,5 +663,5 @@ module.exports = {
   getForecast,
   CPS_MODEL_VERSION,
   // 导出纯函数便于单测
-  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors, poolInflowRatio },
+  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors, poolInflowRatio, poolRatioMeta },
 };
