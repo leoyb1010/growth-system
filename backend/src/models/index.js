@@ -1215,6 +1215,16 @@ const EmailLog = sequelize.define('EmailLog', {
   error: { type: DataTypes.TEXT, allowNull: true },
 }, { tableName: 'email_logs', timestamps: true, createdAt: 'created_at', updatedAt: false });
 
+// 预测评估执行记录（2026-09-04 M8）：一天一行，是「当日是否已跑过快照 + 告警评估」的唯一依据。
+// 启动补偿此前用「当天有没有任意一行快照」判定，而录入后重拍（forecastSnapshotService.scheduleSnapshotRebuild）
+// 也会留下当日快照——18:30 之前重启过的日子，补偿看到快照就退出，当天的告警评估就此缺席。
+const ForecastEvalRun = sequelize.define('ForecastEvalRun', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  eval_date: { type: DataTypes.DATEONLY, allowNull: false, unique: true },
+  alerts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },   // 本次评估新建的告警数
+  source: { type: DataTypes.STRING(32), allowNull: true },                  // cron / startup / manual
+}, { tableName: 'forecast_eval_runs', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
 Notification.belongsTo(User, { foreignKey: 'user_id' });
 User.hasMany(Notification, { foreignKey: 'user_id', as: 'Notifications' });
 NotificationPreference.belongsTo(User, { foreignKey: 'user_id' });
@@ -1273,5 +1283,6 @@ module.exports = {
   ForecastSnapshot,
   ForecastAlertRule,
   ForecastAlertEvent,
+  ForecastEvalRun,
   EmailLog
 };

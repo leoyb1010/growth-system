@@ -70,13 +70,18 @@ async function getKpiActualsAsOf(asOf, filter = {}) {
       created_at: { [Op.gt]: asOf },
     },
     order: [['created_at', 'DESC'], ['id', 'DESC']],
-    attributes: ['record_id', 'action', 'old_values'],
+    attributes: ['record_id', 'action', 'old_values', 'new_values'],
     raw: true,
   });
 
+  // 链条连续性校验（2026-09-04 S2）：回放每一步之前，「当前推算值」必须等于这条日志
+  // 记录的 new_values.actual —— 否则说明这条日志与现值之间还夹着一次**没记审计**的写入
+  // （gmvComposition 曾直接 Kpi.update 不落 logAudit），继续回退只会得到一个系统性偏低的数
+  // （127 号周报 8 月「本月累计」555 万，真值 955 万）。按本文件承诺：还原不出来一律 null。
+  const broken = new Set();
   for (const log of logs) {
     const id = Number(log.record_id);
-    if (!result.has(id)) continue;
+    if (!result.has(id) || broken.has(id)) continue;
     if (log.action === 'create') {
       // 该时刻之后才创建 → 当时这条指标并不存在
       result.set(id, null);
@@ -84,10 +89,22 @@ async function getKpiActualsAsOf(asOf, filter = {}) {
     }
     const oldVals = parseValues(log.old_values);
     if (!oldVals) continue;                       // 日志缺失 → 保持当前推算值，不猜
+    const newVals = parseValues(log.new_values);
+    const after = newVals ? num(newVals.actual) : null;
+    const current = result.get(id);
+    if (after !== null && current !== null && current !== undefined
+      && Math.abs(current - after) > CHAIN_TOLERANCE) {
+      result.set(id, null);
+      broken.add(id);
+      continue;
+    }
     result.set(id, num(oldVals.actual));
   }
   return result;
 }
+
+// 回放链条校验容差：actual 为 DECIMAL(15,2)，两位小数之内的浮点尾巴不算断链。
+const CHAIN_TOLERANCE = 0.005;
 
 /**
  * 计算某一周内各 KPI 的增量（本周新增）。

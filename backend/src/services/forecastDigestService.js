@@ -5,7 +5,7 @@
  * 数据范围：内容为公司级口径，仅发管理员/超管，不发部门用户（数据隔离）。
  */
 const { Op } = require('sequelize');
-const { ForecastSnapshot, ForecastAlertEvent } = require('../models');
+const { ForecastSnapshot, ForecastAlertEvent, Notification } = require('../models');
 const pushTargetService = require('./pushTargetService');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
@@ -285,13 +285,39 @@ function renderImText(d) {
   return out.join('\n');
 }
 
-/** 发送周报：站内+邮件走通知中枢（digest_enabled 控制），飞书走管理员 webhook */
-async function sendWeeklyDigest(date) {
+/**
+ * 这一期周报是否已经发过：按 (type='digest', data_json.digest_date) 查（2026-09-04 M9）。
+ * data_json 是 TEXT，按序列化后的键值片段匹配；digest_date 形如 YYYY-MM-DD，不含 LIKE 通配符。
+ */
+async function findSentDigest(digestDate) {
+  return Notification.findOne({
+    where: { type: 'digest', data_json: { [Op.like]: `%"digest_date":"${digestDate}"%` } },
+    attributes: ['id', 'created_at'],
+    raw: true,
+  });
+}
+
+/**
+ * 发送周报：站内+邮件走通知中枢（digest_enabled 控制），飞书走管理员 webhook。
+ * @param {string} date
+ * @param {object} [opts]
+ * @param {boolean} [opts.force] 同一期已发过也强制重发（默认幂等：send-now 连按两次只发一封）
+ */
+async function sendWeeklyDigest(date, opts = {}) {
   try {
     const d = await buildDigest(date);
     if (!d.indicators.length && !d.cps) {
       console.log('[预测周报] 当日无快照数据，跳过发送');
       return { skipped: true };
+    }
+    // 幂等（2026-09-04 M9）：send-now 连点两次、cron 与手动撞车，此前各发一封。
+    // 只判「这一期发没发过」，不动收件人逻辑；force=true 才允许重发。
+    if (opts.force !== true) {
+      const sent = await findSentDigest(d.date);
+      if (sent) {
+        console.log(`[预测周报] ${d.date} 已于 ${sent.created_at} 发送过，跳过（传 force 可重发）`);
+        return { skipped: true, reason: 'already_sent', digest_date: d.date };
+      }
     }
     const lines = digestLines(d);
     const body = lines.join('；');   // 主版面已收敛为核心三条 + CPS，不再截断
@@ -331,6 +357,6 @@ async function sendWeeklyDigest(date) {
 }
 
 module.exports = {
-  buildDigest, sendWeeklyDigest,
+  buildDigest, sendWeeklyDigest, findSentDigest,
   _internal: { digestLines, renderEmailHtml, renderImText, splitIndicators, splitAlerts, restSummary, coreLine, CORE_INDICATORS },
 };

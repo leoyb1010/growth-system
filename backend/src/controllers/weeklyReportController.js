@@ -99,17 +99,20 @@ async function generateReport(req, res) {
  * 获取周报列表
  * GET /api/weekly-reports
  */
+const REPORT_LIST_LIMIT = 20;
+
 async function getReports(req, res) {
   try {
+    // 部门过滤：admin 看全部，其他只看本部门相关内容
+    const deptFilter = req.deptFilter || null;
     const reports = await WeeklyReport.findAll({
       // 按周排序而非生成时间：重生成历史周报会刷新 generated_at，
       // 按 generated_at 排会把 7 月的周报顶成「最新」（2026-08-29 审计 DT-N2）
       order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
-      limit: 20
+      // 部门视角先过滤再截断（2026-09-04 L3）：先 limit 再按部门过滤，本部门没参与的周多时
+      // 列表就只剩几条甚至为空。周报表体量小（一周一行），部门视角全量取回再筛。
+      limit: deptFilter ? undefined : REPORT_LIST_LIMIT,
     });
-
-    // 部门过滤：admin 看全部，其他只看本部门相关内容
-    const deptFilter = req.deptFilter || null;
     // 部门名请求级只查一次，传给循环内的过滤函数，避免每份报告都 findByPk 同一个部门（N+1）。
     let deptNameHint;
     if (deptFilter) {
@@ -123,6 +126,7 @@ async function getReports(req, res) {
         // 避免对每份 12-23KB JSON 跑 186 行的全量重建过滤(原实现 20 份串行深过滤)。
         if (!deptHasData(r.content_json, deptFilter, deptNameHint)) continue;
       }
+      if (visibleReports.length >= REPORT_LIST_LIMIT) break;
       const item = {
         id: r.id,
         week_start: r.week_start,
@@ -297,11 +301,12 @@ async function saveReportContent(req, res) {
     const merged = { ...report.content_json, ...content_json };
     merged.content_rev = currentRev + 1;
     // 记下手工编辑过的顶层 key：周五 cron 原地重生成时要保留这些 key，
-    // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）
-    merged.manual_edited_keys = [...new Set([
-      ...(Array.isArray(report.content_json?.manual_edited_keys) ? report.content_json.manual_edited_keys : []),
-      ...Object.keys(content_json),
-    ])].filter((k) => !['content_rev', 'manual_edited_keys', 'base_rev'].includes(k)); // 元数据不算编辑
+    // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）。
+    // 只记「与库中现值不同」的键（2026-09-04 M7）：前端是整份 content_json 回写，
+    // 旧写法 Object.keys(content_json) 会把全部键都记成手工编辑 → cron 重生成时一个字段都不刷新。
+    merged.manual_edited_keys = computeManualEditedKeys(
+      report.content_json, content_json, report.content_json?.manual_edited_keys,
+    );
     await report.update({ content_json: merged });
     success(res, { id: report.id, ...merged }, '周报内容保存成功');
   } catch (err) {
@@ -492,9 +497,37 @@ module.exports = {
     getDeptReadOnlyDerivedKeys,
     regenerateConclusion,
     isSafeWeeklyReportFileUrl,
-    resolveWeeklyReportRange
+    resolveWeeklyReportRange,
+    computeManualEditedKeys,
+    pruneOverridesForDept,
   }
 };
+
+// ===== 手工编辑 key 清单（2026-09-04 M7）=====
+// 永不进清单的键：元数据（版本号/清单本身/乐观锁基线）、周期与生成时间、kpi_* 派生段
+// （kpi_summary / kpi_summary_grouped / kpi_dept_summary 全部由 KPI 表派生，改了也该让 cron 刷新）。
+const NEVER_MANUAL_KEYS = new Set(['content_rev', 'manual_edited_keys', 'base_rev', 'week_start', 'week_end', 'generated_at']);
+function isNeverManualKey(key) {
+  return NEVER_MANUAL_KEYS.has(key) || String(key).startsWith('kpi_');
+}
+// JSON 往返后再深比较：库里读出来与前端回写的同一份内容，只差 undefined / Date 这类序列化差异
+function jsonEqual(a, b) {
+  const norm = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  try { return require('node:util').isDeepStrictEqual(norm(a), norm(b)); } catch (e) { return false; }
+}
+/**
+ * @param {object} existing   库中现有 content_json
+ * @param {object} incoming   本次 PUT 的 content_json（可能是整份回写）
+ * @param {string[]} previous 库中已有的 manual_edited_keys
+ * @returns {string[]} 去重后的清单：历史清单 ∪ 本次真正改动的顶层键
+ */
+function computeManualEditedKeys(existing, incoming, previous) {
+  const before = existing && typeof existing === 'object' ? existing : {};
+  const after = incoming && typeof incoming === 'object' ? incoming : {};
+  const changed = Object.keys(after).filter((k) => !isNeverManualKey(k) && !jsonEqual(before[k], after[k]));
+  const kept = (Array.isArray(previous) ? previous : []).filter((k) => typeof k === 'string' && !isNeverManualKey(k));
+  return [...new Set([...kept, ...changed])];
+}
 
 function sanitizeReportFileUrlForResponse(value) {
   if (!value) return null;
@@ -654,8 +687,9 @@ const DEPT_VISIBLE_TOP_KEYS = new Set([
   'next_week_key_work', 'next_week_focus', 'new_achievements',
   'summary', 'week_conclusion', 'week_conclusion_source', 'key_changes',
   // 管理员在周报页改的文案与勾掉的区块（reportDataAdapter 会消费它们做渲染修订）。
-  // 漏在白名单外的话，同一份周报管理员和部门经理读到/导出到的是两份不同内容，界面还没有任何提示。
-  // 这两个是纯渲染元数据，不含跨部门业务数据，可整体透出。
+  // png_sections 是纯显隐配置，可整体透出；png_overrides 是管理员写的**公司口径文案**
+  // （摘要/结论/条目改写），部门视角只保留其中的显隐标记（_hidden），文案一律丢弃
+  // （2026-09-04 M5）——否则公司级文案会原样叠加到部门预览与 PNG 上。
   'png_overrides', 'png_sections',
   // 内容版本号（并发编辑乐观锁的基线）与手工编辑 key 清单：纯元数据，必须透出——
   // 部门经理也能编辑，滤掉它等于把部门侧的锁关掉。
@@ -663,6 +697,37 @@ const DEPT_VISIBLE_TOP_KEYS = new Set([
   // 下面两个按调用方权限决定去留，见函数末尾
   'cps_summary', 'aso_summary', 'business_summary',
 ]);
+
+/**
+ * 部门视角的 png_overrides 收窄（2026-09-04 M5）：只保留显隐类标记（_hidden / hidden 的布尔值），
+ * 文案与数值类改写全部丢弃；空枝剪掉。数组按下标保位（null 占位），reportDataAdapter.applyOverrides
+ * 对 null 视为「未改写」，因此不会错位。
+ * @returns {object|undefined} 剪枝后的 overrides；没有任何显隐标记时返回 undefined（调用方删键）
+ */
+function pruneOverridesForDept(ov) {
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      const arr = node.map(walk);
+      return arr.some((x) => x !== undefined) ? arr.map((x) => (x === undefined ? null : x)) : undefined;
+    }
+    if (node && typeof node === 'object') {
+      const out = {};
+      let any = false;
+      for (const [k, v] of Object.entries(node)) {
+        if (k === '_hidden' || k === 'hidden') {
+          if (typeof v === 'boolean') { out[k] = v; any = true; }
+          continue;
+        }
+        const w = walk(v);
+        if (w !== undefined) { out[k] = w; any = true; }
+      }
+      return any ? out : undefined;
+    }
+    return undefined; // 文案 / 数值叶子：一律不透给部门视角
+  };
+  if (!ov || typeof ov !== 'object') return undefined;
+  return walk(ov);
+}
 
 async function filterReportContentForDept(content, deptId, deptNameHint, opts = {}) {
   // 默认失败关闭：调用方不显式说"这个人能看 CPS/ASO"，就一律不给
@@ -863,6 +928,22 @@ async function filterReportContentForDept(content, deptId, deptNameHint, opts = 
     if (!canSeeAso) delete bs.aso;
     if (Object.keys(bs).length) filtered.business_summary = bs;
     else delete filtered.business_summary;
+  }
+  // 月度 / 季度回顾里的 cps / aso 子段是公司级整月、整季数据，与 business_summary 同一条规则
+  // （2026-09-04 M4：此前只处理了 kpi 与 conclusion，两个回顾的 cps/aso 原样透给部门用户）。
+  for (const recapKey of ['monthly_recap', 'quarterly_recap']) {
+    const recap = filtered[recapKey];
+    if (!recap || typeof recap !== 'object') continue;
+    const next = { ...recap };
+    if (!canSeeCps) delete next.cps;
+    if (!canSeeAso) delete next.aso;
+    filtered[recapKey] = next;
+  }
+  // png_overrides：只留显隐标记，公司口径文案不下发（见 pruneOverridesForDept）
+  if (filtered.png_overrides !== undefined) {
+    const pruned = pruneOverridesForDept(filtered.png_overrides);
+    if (pruned === undefined) delete filtered.png_overrides;
+    else filtered.png_overrides = pruned;
   }
 
   // 白名单兜底：任何没被显式认领的顶层字段一律丢弃。

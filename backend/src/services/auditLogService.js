@@ -19,6 +19,49 @@ function stripSensitive(values) {
 }
 
 /**
+ * 变更字段差分（2026-09-04 L1）。
+ * 旧实现用 `!==` 逐键比较：old/new 都来自 model.toJSON()，created_at/updated_at 是两个
+ * 不同的 Date 对象，`!==` 恒 true → 每条 KPI update 都把时间戳记成「已变更」；
+ * `Kpi.findByPk(id, { include: [Department] })` 带出来的关联对象同理，每次都被记成改了部门。
+ * 现在：Date 按 valueOf 比、对象按 JSON 比、include 进来的关联对象（大写开头的键，值为对象）直接忽略。
+ */
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !(v instanceof Date);
+}
+function isAssociationKey(key, oldV, newV) {
+  return /^[A-Z]/.test(key) && (isPlainObject(oldV) || isPlainObject(newV) || oldV === null || newV === null);
+}
+function toTime(v) {
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'string' || typeof v === 'number') {
+    const t = new Date(v).getTime();
+    return Number.isNaN(t) ? null : t;
+  }
+  return null;
+}
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (a instanceof Date || b instanceof Date) {
+    const ta = toTime(a); const tb = toTime(b);
+    return ta !== null && ta === tb;
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; }
+  }
+  return false;
+}
+function computeChangedFields(oldValues, newValues) {
+  const changed = {};
+  for (const key of Object.keys(newValues)) {
+    if (oldValues[key] === undefined) continue;
+    if (isAssociationKey(key, oldValues[key], newValues[key])) continue;
+    if (sameValue(oldValues[key], newValues[key])) continue;
+    changed[key] = { old: oldValues[key], new: newValues[key] };
+  }
+  return Object.keys(changed).length ? changed : null;
+}
+
+/**
  * 记录审计日志
  * @param {string} tableName - 表名
  * @param {number} recordId - 记录ID
@@ -33,13 +76,7 @@ async function logAudit(tableName, recordId, action, operator, oldValues = null,
     newValues = stripSensitive(newValues);
     let changedFields = null;
     if (action === 'update' && oldValues && newValues) {
-      changedFields = {};
-      for (const key of Object.keys(newValues)) {
-        if (oldValues[key] !== undefined && oldValues[key] !== newValues[key]) {
-          changedFields[key] = { old: oldValues[key], new: newValues[key] };
-        }
-      }
-      if (Object.keys(changedFields).length === 0) changedFields = null;
+      changedFields = computeChangedFields(oldValues, newValues);
     }
 
     await AuditLog.create({
@@ -72,4 +109,4 @@ async function logAudit(tableName, recordId, action, operator, oldValues = null,
   }
 }
 
-module.exports = { logAudit };
+module.exports = { logAudit, __private: { computeChangedFields, sameValue } };

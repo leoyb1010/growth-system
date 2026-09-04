@@ -105,14 +105,25 @@ async function recomputeDeptGmvRollup(Kpi, { quarter, year }) {
       if (c.inTarget) target += agg.target;
     }
     if (!hasAny) continue; // 该部门本季无任何构成行 → 不动其 GMV 汇总行
-    const [gmvRow] = await Kpi.findOrCreate({
+    const [gmvRow, created] = await Kpi.findOrCreate({
       where: { dept_id: deptId, quarter, year, indicator_name: 'GMV' },
       defaults: { target: round2(target), actual: round2(actual), unit: '万元' },
     });
+    // 系统派生写入也必须记审计（2026-09-04 S2）：kpiHistoryService 靠 audit_logs 回放历史值，
+    // 这里曾是唯一一条不落 logAudit 的 Kpi 写入路径，链条一断，周报「本月累计」就系统性低估。
+    const before = created ? null : gmvRow.toJSON();
     await gmvRow.update({ target: round2(target), actual: round2(actual), unit: '万元' });
+    await logAudit('kpis', gmvRow.id, created ? 'create' : 'update', SYSTEM_OPERATOR, before, gmvRow.toJSON());
     updated.push({ dept_id: deptId, target: round2(target), actual: round2(actual) });
   }
   return updated;
+}
+
+// 派生写入的操作者：operator_id 无外键，0 = 系统上下文（与 auditLogService 的兜底一致）
+const SYSTEM_OPERATOR = Object.freeze({ id: 0, name: 'system:gmv_rollup' });
+// 惰性 require：auditLogService → models，避免 utils 层在模型初始化前就把 models 拉起来
+function logAudit(...args) {
+  return require('../services/auditLogService').logAudit(...args);
 }
 
 // 判断某 (dept_id, indicator_name) 是否为系统派生汇总行（前端置只读、写接口可拦截手工编辑）

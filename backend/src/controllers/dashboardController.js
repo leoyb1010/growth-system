@@ -353,46 +353,19 @@ async function getDashboard(req, res) {
     }
 
     // ========== 9. 今日变化（读AuditLog）==========
+    // 先按部门过滤再截断（2026-09-04 L3）：此前先 limit:20 再过滤，别的部门当天改得多时
+    // 本部门的变更被顶出前 20 条，部门用户看到的就是「今天没人改」。
     const todayStart = moment().startOf('day').toDate();
     const todayEnd = moment().endOf('day').toDate();
     const todayChanges = await AuditLog.findAll({
       where: {
         created_at: { [Op.between]: [todayStart, todayEnd] },
-        table_name: { [Op.in]: ['projects', 'kpis', 'performances', 'monthly_tasks', 'achievements'] }
+        table_name: { [Op.in]: CHANGE_TABLES }
       },
       order: [['created_at', 'DESC']],
-      limit: 20
+      limit: CHANGE_FETCH_CAP
     });
-
-    // 如果有部门过滤，过滤掉不属于当前部门的变更记录
-    let filteredTodayChanges = todayChanges;
-    if (scopeDeptId) {
-      const modelMap = { projects: Project, kpis: Kpi, performances: Performance, monthly_tasks: require('../models').MonthlyTask, achievements: require('../models').Achievement };
-      // 按表名分组，批量查询避免 N+1
-      const grouped = {};
-      for (const c of todayChanges) {
-        if (modelMap[c.table_name]) {
-          if (!grouped[c.table_name]) grouped[c.table_name] = [];
-          grouped[c.table_name].push(c.record_id);
-        }
-      }
-      const deptMap = {};
-      for (const [table, ids] of Object.entries(grouped)) {
-        try {
-          const records = await modelMap[table].findAll({
-            where: { id: { [Op.in]: ids } },
-            attributes: ['id', 'dept_id'],
-            paranoid: false, // 删除类审计记录对应的行已软删，不加此项会查不到 dept_id → 部门过滤把「今日删除」变更吞掉
-          });
-          records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
-        } catch (e) {
-          // 同 M-3：静默 catch 会让「归属查不出来 → 整段被过滤掉」看起来像「今天没人改过东西」。
-          // 行为保持失败关闭（查不到归属就不展示），但必须留日志。
-          console.error(`今日变更部门归属查询失败（表 ${table}）:`, e.message);
-        }
-      }
-      filteredTodayChanges = todayChanges.filter(c => deptMap[`${c.table_name}_${c.record_id}`] === scopeDeptId);
-    }
+    const filteredTodayChanges = (await filterChangesByDept(todayChanges, scopeDeptId)).slice(0, 20);
 
     // ========== 10. 本周关注（规则驱动）==========
     const weekFocus = [];
@@ -470,7 +443,9 @@ async function getDashboard(req, res) {
       })),
       due_soon_projects: dueSoonProjects.map(p => ({
         ...p.toJSON(),
-        days_until: moment(p.due_date).diff(moment(), 'days')
+        // 与 gantt_projects 同款按自然日算（2026-09-04 L4）：moment().diff 按 24 小时截断，
+        // 下午看「明天到期」会显示 0 天
+        days_until: computeDaysUntil(p.due_date)
       })),
       // 全量「今日到期」计数：前端 Hero 直接读这个数，不要再去 recent_projects 里数（审计 M-5）
       due_today_count: dueTodayCount,
@@ -532,44 +507,16 @@ async function getTodayChanges(req, res) {
 
     let changesWhere = {
       created_at: { [Op.between]: [todayStart, todayEnd] },
-      table_name: { [Op.in]: ['projects', 'kpis', 'performances', 'monthly_tasks', 'achievements'] }
+      table_name: { [Op.in]: CHANGE_TABLES }
     };
 
-    let changes = await AuditLog.findAll({
+    // 先过滤再截断（2026-09-04 L3，与 getDashboard 同款）
+    const fetched = await AuditLog.findAll({
       where: changesWhere,
       order: [['created_at', 'DESC']],
-      limit: 50
+      limit: CHANGE_FETCH_CAP
     });
-
-    // 如果有部门过滤，通过批量查询避免 N+1
-    if (deptFilter) {
-      const models = { projects: Project, kpis: Kpi, performances: Performance, monthly_tasks: require('../models').MonthlyTask, achievements: require('../models').Achievement };
-      const grouped = {};
-      for (const c of changes) {
-        if (models[c.table_name]) {
-          if (!grouped[c.table_name]) grouped[c.table_name] = [];
-          grouped[c.table_name].push(c.record_id);
-        }
-      }
-      const deptMap = {};
-      for (const [table, ids] of Object.entries(grouped)) {
-        try {
-          // paranoid:false 与 getDashboard(:368) 同款：删除类审计对应的行已软删，
-          // 不带它查不到 dept_id，「今日删除」会被静默过滤——同一个数两个出口两个值（DT-N3）
-          const records = await models[table].findAll({
-            where: { id: { [Op.in]: ids } },
-            attributes: ['id', 'dept_id'],
-            paranoid: false,
-          });
-          records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
-        } catch (e) {
-          // 同 M-3：静默 catch 会让「归属查不出来 → 整段被过滤掉」看起来像「今天没人改过东西」。
-          // 行为保持失败关闭（查不到归属就不展示），但必须留日志。
-          console.error(`今日变更部门归属查询失败（表 ${table}）:`, e.message);
-        }
-      }
-      changes = changes.filter(c => deptMap[`${c.table_name}_${c.record_id}`] === deptFilter);
-    }
+    let changes = (await filterChangesByDept(fetched, deptFilter)).slice(0, 50);
 
     // 记录名：时间轴上要说清"改的是哪个项目/哪条指标"，不能只给 id
     const nameModels = {
@@ -836,7 +783,55 @@ async function getWeekSummary(req, res) {
   }
 }
 
-module.exports = { getDashboard, getForecast, getTodayChanges, getWeekFocus, getWeekSummary, getTop3Priorities, getTrend };
+// ===== 今日变更的部门归属过滤（getDashboard / getTodayChanges 共用，2026-09-04 L3）=====
+const CHANGE_TABLES = ['projects', 'kpis', 'performances', 'monthly_tasks', 'achievements'];
+// 取数上限：一天的审计流水远到不了这个数，只是防止极端情况下把整表拉进内存；截断在过滤之后做。
+const CHANGE_FETCH_CAP = 500;
+
+module.exports = {
+  getDashboard, getForecast, getTodayChanges, getWeekFocus, getWeekSummary, getTop3Priorities, getTrend,
+  __private: { filterChangesByDept, computeDaysUntil, CHANGE_FETCH_CAP },
+};
+
+/**
+ * 按部门归属过滤审计变更（不截断，截断由调用方在过滤之后做）。
+ * 无部门范围时原样返回。归属查不到的记录失败关闭（不展示），但留日志。
+ */
+async function filterChangesByDept(changes, scopeDeptId) {
+  if (!scopeDeptId) return changes;
+  const modelMap = { projects: Project, kpis: Kpi, performances: Performance, monthly_tasks: require('../models').MonthlyTask, achievements: require('../models').Achievement };
+  // 按表名分组，批量查询避免 N+1
+  const grouped = {};
+  for (const c of changes) {
+    if (modelMap[c.table_name]) {
+      if (!grouped[c.table_name]) grouped[c.table_name] = [];
+      grouped[c.table_name].push(c.record_id);
+    }
+  }
+  const deptMap = {};
+  for (const [table, ids] of Object.entries(grouped)) {
+    try {
+      // paranoid:false：删除类审计对应的行已软删，不带它查不到 dept_id，
+      // 「今日删除」会被静默过滤——同一个数两个出口两个值（DT-N3）
+      const records = await modelMap[table].findAll({
+        where: { id: { [Op.in]: ids } },
+        attributes: ['id', 'dept_id'],
+        paranoid: false,
+      });
+      records.forEach(r => { deptMap[`${table}_${r.id}`] = r.dept_id; });
+    } catch (e) {
+      // 同 M-3：静默 catch 会让「归属查不出来 → 整段被过滤掉」看起来像「今天没人改过东西」。
+      // 行为保持失败关闭（查不到归属就不展示），但必须留日志。
+      console.error(`今日变更部门归属查询失败（表 ${table}）:`, e.message);
+    }
+  }
+  return changes.filter(c => deptMap[`${c.table_name}_${c.record_id}`] === scopeDeptId);
+}
+
+/** 距到期的自然日数：明天到期 = 1，今天 = 0，已过期为负（不按 24 小时截断，2026-09-04 L4） */
+function computeDaysUntil(dueDate, now = moment()) {
+  return moment(dueDate).startOf('day').diff(moment(now).startOf('day'), 'days');
+}
 
 /**
  * 今日三件事

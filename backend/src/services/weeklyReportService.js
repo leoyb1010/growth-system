@@ -549,23 +549,38 @@ const SNAPSHOT_STALE_MAX_DAYS = 10;
 // 最多早于月末 6 天，留 10 天余量。超出即说明当月末根本没有周报(如 cron 停机整月漏跑)。
 const MONTH_END_SNAPSHOT_MAX_LAG_DAYS = 10;
 
-// 取指定日期界内最近一份周报快照的 kpi_summary（按 scope 过滤），返回 {week_end, quarter, year, rows} 或 null。
+// 月初基线快照允许早于月初的最大天数：上月最后一份周报的 week_end 正常最多早于月初 6 天。
+// 超出即说明月初附近根本没有可用周报，基线缺失 → 月度差分不做（2026-09-04 S3）。
+const MONTH_START_SNAPSHOT_MAX_LAG_DAYS = 10;
+
+// stale 快照的回退深度：同一周可能有多份历史周报（早年每次生成都 insert），
+// 最新一份 stale 时继续往前找，找到第一份非 stale 的为止。
+const SNAPSHOT_CANDIDATES = 6;
+
+// 取指定日期界内最近一份【非 stale】周报快照的 kpi_summary（按 scope 过滤），返回 {week_end, quarter, year, rows} 或 null。
+// 2026-09-04 S3：此前最新一份 stale 就直接返回 null，月度回顾因此失去月初基线，
+// 而调用方又把「无基线」当成「跨季度」处理 → 整季累计被当成当月新增输出。现在 stale 的跳过继续找。
 async function loadReportKpiSnapshot(cutoffDateStr, inclusive, scopePred) {
   try {
     const where = { week_end: inclusive ? { [Op.lte]: cutoffDateStr } : { [Op.lt]: cutoffDateStr } };
-    const rep = await WeeklyReport.findOne({ where, order: [['week_end', 'DESC'], ['generated_at', 'DESC']] });
-    if (!rep || !rep.content_json || !Array.isArray(rep.content_json.kpi_summary)) return null;
-    // 守卫：生成日口径不等于历史快照口径，间隔过大则丢弃，避免毒化月度/季度差分。
-    if (rep.generated_at) {
-      const staleDays = Math.abs(moment(rep.generated_at).diff(moment(rep.week_end), 'days'));
-      if (staleDays > SNAPSHOT_STALE_MAX_DAYS) {
-        console.error(`周报快照口径可疑(生成日与 week_end 相隔 ${staleDays} 天)，跳过：week_end=${rep.week_end}`);
-        return null;
+    const reps = await WeeklyReport.findAll({
+      where, order: [['week_end', 'DESC'], ['generated_at', 'DESC']], limit: SNAPSHOT_CANDIDATES,
+    });
+    for (const rep of reps) {
+      if (!rep.content_json || !Array.isArray(rep.content_json.kpi_summary)) continue;
+      // 守卫：生成日口径不等于历史快照口径，间隔过大则丢弃，避免毒化月度/季度差分。
+      if (rep.generated_at) {
+        const staleDays = Math.abs(moment(rep.generated_at).diff(moment(rep.week_end), 'days'));
+        if (staleDays > SNAPSHOT_STALE_MAX_DAYS) {
+          console.error(`周报快照口径可疑(生成日与 week_end 相隔 ${staleDays} 天)，跳过并回退更早一份：week_end=${rep.week_end}`);
+          continue;
+        }
       }
+      const rows = rep.content_json.kpi_summary.filter(scopePred);
+      const qi = quarterOf(rep.week_end);
+      return { week_end: rep.week_end, quarter: qi.q, year: qi.year, rows };
     }
-    const rows = rep.content_json.kpi_summary.filter(scopePred);
-    const qi = quarterOf(rep.week_end);
-    return { week_end: rep.week_end, quarter: qi.q, year: qi.year, rows };
+    return null;
   } catch (e) {
     console.error('读取周报快照失败:', e.message);
     return null;
@@ -631,10 +646,40 @@ async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
   }
 
   const sameQ = (a, b) => !!(a && b && a.quarter === b.quarter && a.year === b.year);
-  const thisMap = buildIncrementMap(endSnap.rows, startSnap ? startSnap.rows : null, sameQ(endSnap, startSnap));
-  const lastMap = (startSnap && prevStartSnap)
-    ? buildIncrementMap(startSnap.rows, prevStartSnap.rows, sameQ(startSnap, prevStartSnap))
-    : null;
+  const lagDays = (later, earlier) => moment(later).diff(moment(earlier), 'days');
+  // 月初基线是否可用：存在、与月末同季度、且离月初不超过 MONTH_START_SNAPSHOT_MAX_LAG_DAYS。
+  const usableBaseline = (snap, laterSnap, monthStartStr) => !!(snap && sameQ(laterSnap, snap)
+    && lagDays(monthStartStr, snap.week_end) <= MONTH_START_SNAPSHOT_MAX_LAG_DAYS);
+  const isQuarterFirstMonth = (m) => moment(m).month() % 3 === 0; // 1/4/7/10 月
+
+  // 本月增量：季首月「当月新增 = 季度累计」，不需要基线；其余月份必须有月初基线（同季度的上月末快照）。
+  // 2026-09-04 S3：此前基线缺失（被 stale 守卫判掉）时 sameQ(endSnap, null) 恒 false，
+  // 整季累计被当成「当月新增」且 has_data=true（127 号周报 8 月 555 万 vs 真值 955 万）。
+  // 基线缺失就如实说缺失，不给错数。
+  let baseRows = null;
+  if (!isQuarterFirstMonth(recapMonthMoment)) {
+    if (!usableBaseline(startSnap, endSnap, mStart)) {
+      return {
+        has_data: false,
+        reason: startSnap
+          ? `缺少月初基线快照（最近一份可用为 ${startSnap.week_end}，与 ${mStart} 不在同一季度或相隔过久），无法重建月度业务数据`
+          : `缺少月初基线快照（${mStart} 之前没有可用的周报快照），无法重建月度业务数据`,
+      };
+    }
+    baseRows = startSnap.rows;
+  }
+  const thisMap = buildIncrementMap(endSnap.rows, baseRows, !!baseRows);
+
+  // 上月增量（环比用）：同一套判定——上月是季首月时用其季度累计；否则需要上上月末的同季度基线。
+  let lastMap = null;
+  const prevMonthMoment = moment(recapMonthMoment).subtract(1, 'month');
+  if (startSnap && lagDays(mStart, startSnap.week_end) <= MONTH_START_SNAPSHOT_MAX_LAG_DAYS) {
+    if (isQuarterFirstMonth(prevMonthMoment)) {
+      lastMap = buildIncrementMap(startSnap.rows, null, false);
+    } else if (usableBaseline(prevStartSnap, startSnap, pmStart)) {
+      lastMap = buildIncrementMap(startSnap.rows, prevStartSnap.rows, true);
+    }
+  }
 
   const thisDept = deptGmvIncrements(thisMap);
   const lastDept = lastMap ? deptGmvIncrements(lastMap) : null;
@@ -673,7 +718,7 @@ async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
     total_gmv_inc_mom: totalIncMom,
     departments,
     groups,
-    snapshot_dates: { month_end: endSnap.week_end, month_start: startSnap ? startSnap.week_end : null },
+    snapshot_dates: { month_end: endSnap.week_end, month_start: baseRows ? startSnap.week_end : null },
   };
 }
 
@@ -1557,6 +1602,10 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
 module.exports = {
   generateWeeklyReportData, generateMonthlyRuleConclusion, generateQuarterlyRuleConclusion,
   summarizeGmvRollup, paceOf,
-  // 仅供单测锁死方向感知与口径不变量（审计 M-2 / M-4）
-  _internal: { buildDeptKpiSummary, buildKeyChanges, generateDeptRuleConclusion },
+  // 仅供单测锁死方向感知与口径不变量（审计 M-2 / M-4）；月度差分与快照回退（2026-09-04 S3）
+  _internal: {
+    buildDeptKpiSummary, buildKeyChanges, generateDeptRuleConclusion,
+    buildMonthlyKpiRecap, loadReportKpiSnapshot,
+    SNAPSHOT_STALE_MAX_DAYS, MONTH_START_SNAPSHOT_MAX_LAG_DAYS, MONTH_END_SNAPSHOT_MAX_LAG_DAYS,
+  },
 };

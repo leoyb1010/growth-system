@@ -5,7 +5,7 @@
  * - 安全：仅允许图片 MIME；单图大小上限；防滥用的每报数量上限。
  */
 
-const { WeeklyReport, ReportAsset, Project } = require('../models');
+const { WeeklyReport, ReportAsset, Project, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
 const { buildScopeWhere } = require('../utils/scopeWhere');
@@ -16,20 +16,31 @@ const MAX_ASSETS_PER_REPORT = 80;
 
 /**
  * 校验当前用户是否有权访问该周报（与 weeklyReportController 一致的 deptFilter 语义）。
- * 返回 report 实例或 null。
+ * 返回 { report, code, message }：report 为 null 时 code 是 404/403。
+ *
+ * @param {object} [opts]
+ * @param {boolean} [opts.forWrite] 写操作（上传/改/删附图）还要过「周报是否含其他部门数据」这道门，
+ *   与 weeklyReportController.saveReportContent 同一判定（2026-09-04 M6）：
+ *   此前 PUT content 对含他部门数据的共享周报回 403，而 POST assets 却 200 ——
+ *   部门经理能往公司周报里塞图，导出 PNG 按项目分组渲染时图就进了别人的章节。
  */
-async function loadAccessibleReport(req, reportId) {
+async function loadAccessibleReport(req, reportId, opts = {}) {
   const report = await WeeklyReport.findByPk(reportId);
-  if (!report) return { report: null, code: 404 };
+  if (!report) return { report: null, code: 404, message: '周报不存在' };
   // deptFilter 为 null = admin/全量；否则需周报内含该部门数据才算可见
   const deptFilter = req.deptFilter || null;
   if (deptFilter) {
     // 复用 weeklyReportController 的过滤判定
     const { __private } = require('./weeklyReportController');
     const filtered = await __private.filterReportContentForDept(report.content_json, deptFilter);
-    if (!filtered.hasData) return { report: null, code: 403 };
+    if (!filtered.hasData) return { report: null, code: 403, message: '无权访问该周报' };
+    if (opts.forWrite) {
+      const dept = await Department.findByPk(deptFilter);
+      const outOfScope = __private.getOutOfScopeDeptData(report.content_json, deptFilter, dept ? dept.name : '');
+      if (outOfScope.length) return { report: null, code: 403, message: '无权修改包含其他部门数据的周报' };
+    }
   }
-  return { report, code: 0 };
+  return { report, code: 0, message: '' };
 }
 
 /**
@@ -154,8 +165,8 @@ async function getAssetRaw(req, res) {
  */
 async function uploadAsset(req, res) {
   try {
-    const { report, code } = await loadAccessibleReport(req, req.params.id);
-    if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
+    const { report, code, message } = await loadAccessibleReport(req, req.params.id, { forWrite: true });
+    if (!report) return error(res, message || '无权访问该周报', code, code);
 
     let { project_id, section, caption, filename, mime_type, data_base64, width, height } = req.body || {};
 
@@ -235,8 +246,8 @@ async function uploadAsset(req, res) {
 /** PUT /api/weekly-reports/:id/assets/:assetId  更新图注/排序/是否导出 */
 async function updateAsset(req, res) {
   try {
-    const { report, code } = await loadAccessibleReport(req, req.params.id);
-    if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
+    const { report, code, message } = await loadAccessibleReport(req, req.params.id, { forWrite: true });
+    if (!report) return error(res, message || '无权访问该周报', code, code);
     const asset = await ReportAsset.findOne({ where: { id: req.params.assetId, report_id: report.id } });
     if (!asset) return error(res, '附件不存在', 404, 404);
     if (!(await assetBelongsToDept(asset, req.deptFilter || null))) return error(res, '无权访问该附件', 403, 403);
@@ -267,8 +278,8 @@ async function updateAsset(req, res) {
 /** DELETE /api/weekly-reports/:id/assets/:assetId */
 async function deleteAsset(req, res) {
   try {
-    const { report, code } = await loadAccessibleReport(req, req.params.id);
-    if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
+    const { report, code, message } = await loadAccessibleReport(req, req.params.id, { forWrite: true });
+    if (!report) return error(res, message || '无权访问该周报', code, code);
     const asset = await ReportAsset.findOne({ where: { id: req.params.assetId, report_id: report.id } });
     if (!asset) return error(res, '附件不存在', 404, 404);
     if (!(await assetBelongsToDept(asset, req.deptFilter || null))) return error(res, '无权访问该附件', 403, 403);
@@ -318,5 +329,5 @@ module.exports = {
   updateAsset,
   deleteAsset,
   getExportableAssetsGrouped,
-  __private: { findProjectInScope, assetBelongsToDept },
+  __private: { findProjectInScope, assetBelongsToDept, loadAccessibleReport },
 };

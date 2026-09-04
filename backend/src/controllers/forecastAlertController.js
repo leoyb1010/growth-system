@@ -112,11 +112,14 @@ async function checkNow(req, res) {
   } catch (err) { console.error('forecastAlert checkNow error:', err); return error(res, '手动检测失败'); }
 }
 
-/** POST /forecast/digest/send-now（admin，验证邮件/飞书链路用） */
+/**
+ * POST /forecast/digest/send-now（admin，验证邮件/飞书链路用）
+ * 同一期已发过默认跳过（{skipped:true, reason:'already_sent'}）；body.force=true 才重发（2026-09-04 M9）。
+ */
 async function sendDigestNow(req, res) {
   try {
     await takeDailySnapshots(todayString());
-    const r = await sendWeeklyDigest(todayString());
+    const r = await sendWeeklyDigest(todayString(), { force: req.body?.force === true });
     return success(res, r);
   } catch (err) { console.error('forecastAlert sendDigestNow error:', err); return error(res, '发送周报失败'); }
 }

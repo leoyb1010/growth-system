@@ -4,12 +4,15 @@
  *  - 每周一 09:00 经营预测周报（先确保当日快照存在）
  *  - 启动补偿（照 cpsCronService 模式）：部署/宕机错过定时点时，启动后补跑一次；
  *    快照 upsert 幂等 + 告警冷却期去重，重复跑无副作用。
+ *    判据是「当日是否已评估」（forecast_eval_runs），不是「当日有没有快照」——
+ *    录入后重拍也会留下当日快照，拿它判会让 18:30 之前重启过的日子告警评估缺席（2026-09-04 M8）。
  *  - FORECAST_CRON_ENABLED=false 可整体关闭。
  */
 const cron = require('node-cron');
 const pushTargetService = require('./pushTargetService');
 const adminAlertService = require('./adminAlertService');
-const { takeDailySnapshots, hasSnapshotForDate } = require('./forecastSnapshotService');
+const { ForecastEvalRun } = require('../models');
+const { takeDailySnapshots } = require('./forecastSnapshotService');
 const { evaluateForDate, ensureDefaultRules } = require('./forecastAlertService');
 const { sendWeeklyDigest } = require('./forecastDigestService');
 const { todayString } = require('../utils/businessDate');
@@ -31,10 +34,32 @@ function notifyForecastFailure(detail) {
     .catch((error) => { console.error('[预测 Cron] 失败通知未送达:', error.message); return adminFallback(); });
 }
 
-async function runDailyForecastJob() {
+/** 当日是否已经跑过「快照 + 告警评估」（不是「有没有快照」）。 */
+async function hasEvaluatedForDate(day) {
+  const row = await ForecastEvalRun.findOne({ where: { eval_date: day }, attributes: ['id'], raw: true });
+  return !!row;
+}
+
+/** 记下「这一天评估过了」；同日重复跑只是原地更新。 */
+async function markEvaluated(day, alerts = 0, source = 'cron') {
+  const [row, created] = await ForecastEvalRun.findOrCreate({
+    where: { eval_date: day },
+    defaults: { alerts, source },
+  });
+  if (!created) await row.update({ alerts, source });
+  return row;
+}
+
+/** 启动补偿是否需要补跑：当日尚未评估即补（快照存在与否不作数）。 */
+async function shouldRunStartupCompensation(day) {
+  return !(await hasEvaluatedForDate(day));
+}
+
+async function runDailyForecastJob(source = 'cron') {
   const day = todayString();
   await takeDailySnapshots(day);
   const events = await evaluateForDate(day);
+  await markEvaluated(day, events.length, source);
   return { day, alerts: events.length };
 }
 
@@ -81,12 +106,13 @@ function initForecastCron() {
     }
   }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
-  // 启动补偿：当天还没有快照则补跑（延迟 3 分钟避开启动/迁移负载，且排在 CPS 补偿(90s)之后）
+  // 启动补偿：当天还没评估过则补跑（延迟 3 分钟避开启动/迁移负载，且排在 CPS 补偿(90s)之后）。
+  // 判据必须是「已评估」而不是「有快照」：录入后重拍留下的快照会让这里误以为今天跑过了。
   setTimeout(async () => {
     try {
-      if (await hasSnapshotForDate(todayString())) return;
-      console.log('[预测 Cron] 启动补偿：当日尚无快照，补跑...');
-      const r = await runDailyForecastJob();
+      if (!(await shouldRunStartupCompensation(todayString()))) return;
+      console.log('[预测 Cron] 启动补偿：当日尚未评估，补跑...');
+      const r = await runDailyForecastJob('startup');
       console.log(`[预测 Cron] 启动补偿完成：${r.day}，新告警 ${r.alerts} 条`);
     } catch (err) {
       console.error('[预测 Cron] 启动补偿失败:', err.message);
@@ -97,4 +123,7 @@ function initForecastCron() {
   console.log('[预测 Cron] 定时任务已注册（每日 18:30 快照告警 + 周一 09:00 周报 + 录入后重拍 + 启动补偿）');
 }
 
-module.exports = { initForecastCron, runDailyForecastJob };
+module.exports = {
+  initForecastCron, runDailyForecastJob,
+  hasEvaluatedForDate, markEvaluated, shouldRunStartupCompensation,
+};
