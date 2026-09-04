@@ -95,7 +95,7 @@ const registerLimiter = rateLimit({
 // 限流 - AI 接口：防滥用（LLM调用有成本）
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1分钟
-  max: 20, // 最多20次AI请求
+  max: process.env.AUDIT_MODE === '1' ? 100000 : 20, // 隔离遍历不挤占生产限额；生产仍每分钟20次
   message: { code: 429, data: null, message: 'AI请求过于频繁，请稍后再试' }
 });
 

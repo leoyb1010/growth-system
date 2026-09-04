@@ -484,4 +484,12 @@ module.exports = [
       console.log(`[迁移 013] 完成：回填产品 ${fixedProducts} 个`);
     },
   },
+  {
+    id: '014_notification_summary_consent',
+    description: '新增本人每日摘要订阅，默认仅站内（不改现有账号和通道设置）',
+    async up(sequelize, h) {
+      const bool = h.getDialect(sequelize) === 'sqlite' ? 'BOOLEAN NOT NULL DEFAULT 0' : 'BOOLEAN NOT NULL DEFAULT false';
+      await h.addColumnIfMissing(sequelize, 'notification_preferences', 'daily_summary_opt_in', bool);
+    },
+  },
 ];

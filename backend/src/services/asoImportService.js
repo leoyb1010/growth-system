@@ -91,7 +91,7 @@ function classifyDailyMetricRow(raw) {
   }
 
   const hasMetricPayload = DAILY_METRIC_VALUE_KEYS.some((key) => {
-    const value = raw?.[key];
+    const value = getCell(raw, [key]);
     return value !== undefined && value !== null && String(value).trim() !== '';
   });
   if (!keywordText && !hasMetricPayload) return { ignored: true, reason: '空分隔行' };
@@ -162,6 +162,19 @@ async function ensureKeyword(productId, keyword, keywordType, transaction = null
   return kw;
 }
 
+// 同一解析器用于预检与提交；显式产品身份优先，缺省时才使用默认产品。
+function resolveDailyProduct(raw, products, defaultId) {
+  const name = normalizeAsoProductName(getCell(raw, ['product_name', '产品', '产品名称', 'App', '应用']));
+  const code = String(getCell(raw, ['product_code', '产品编码', 'code'])).trim();
+  const byName = name && products.find((p) => norm(normalizeAsoProductName(p.name)) === norm(name));
+  const byCode = code && products.find((p) => norm(p.code) === norm(code));
+  if ((byName && byCode && byName.id !== byCode.id) || (byCode && name && norm(normalizeAsoProductName(byCode.name)) !== norm(name))) throw new Error('产品名称与编码不一致，请核对产品');
+  if (byName || byCode) return byName || byCode;
+  if (name) return { id: null, name, code: code || stableAsoCode(name) };
+  if (code) throw new Error(`无法识别产品编码：${code}`);
+  return products.find((p) => Number(p.id) === Number(defaultId)) || null;
+}
+
 async function previewDailyMetrics(filePath, opts = {}) {
   const wb = await readWorkbook(filePath);
   const sheet = wb.Sheets[wb.SheetNames[0]];
@@ -175,12 +188,7 @@ async function previewDailyMetrics(filePath, opts = {}) {
     AsoProduct.findAll({ raw: true }),
     AsoKeyword.findAll({ raw: true }),
   ]);
-  const byProductName = new Map(products.map((item) => [norm(normalizeAsoProductName(item.name)), item]));
-  const byProductCode = new Map(products.map((item) => [norm(item.code), item]));
   const byKeyword = new Map(keywords.map((item) => [`${item.product_id}|${String(item.keyword).trim()}`, item]));
-  const defaultProduct = opts.default_product_id
-    ? products.find((item) => Number(item.id) === Number(opts.default_product_id))
-    : null;
 
   const parsed = [];
   const errors = [];
@@ -195,12 +203,13 @@ async function previewDailyMetrics(filePath, opts = {}) {
       ignoredRows.push({ row: rowNumber, reason: structure.reason });
       continue;
     }
-    const productName = String(getCell(raw, ['product_name', '产品', '产品名称', 'App', '应用']) || '').trim();
-    const productCode = String(getCell(raw, ['product_code', '产品编码', 'code']) || '').trim();
-    const product = byProductName.get(norm(normalizeAsoProductName(productName))) || byProductCode.get(norm(productCode)) || defaultProduct;
+    let plannedProduct;
+    try { plannedProduct = resolveDailyProduct(raw, products, opts.default_product_id); }
+    catch (err) { errors.push(`第 ${rowNumber} 行：${err.message}`); continue; }
+    const product = plannedProduct?.id ? plannedProduct : null;
     const keywordText = String(getCell(raw, ['keyword', '关键词']) || '').trim();
     const statDate = resolveRowDate(raw, opts);
-    if (!product && !productName) { errors.push(`第 ${rowNumber} 行：无法识别产品`); continue; }
+    if (!plannedProduct) { errors.push(`第 ${rowNumber} 行：无法识别产品`); continue; }
     if (!keywordText) { errors.push(`第 ${rowNumber} 行：缺少关键词`); continue; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
       // 分清两种失败：表头没认出来（整列都取不到）与这一行的日期本身写错了。
@@ -212,7 +221,6 @@ async function previewDailyMetrics(filePath, opts = {}) {
       continue;
     }
 
-    const plannedProduct = product || { id: null, name: normalizeAsoProductName(productName), code: productCode || stableAsoCode(productName) };
     if (!product) newProducts.add(plannedProduct.name);
     const keyword = product ? byKeyword.get(`${product.id}|${keywordText}`) : null;
     if (!keyword) newKeywords.add(`${plannedProduct.name}|${keywordText}`);
@@ -270,19 +278,13 @@ async function importDailyMetrics(filePath, opts = {}) {
         skip++;
         continue;
       }
-      // 每行独立解析产品，避免多产品导入错归属
-      const rowProductName = getCell(raw, ['product_name', '产品', '产品名称', 'App', '应用']);
-      const rowProductCode = getCell(raw, ['product_code', '产品编码', 'code']);
-      let product = null;
-      if (rowProductName || rowProductCode) {
-        product = await ensureProduct(rowProductName, rowProductCode, transaction);
-      }
-      // 兜底：使用上传时选择的默认产品
-      if (!product && opts.default_product_id) {
-        product = await AsoProduct.findByPk(Number(opts.default_product_id), { transaction });
-      }
+      const products = await AsoProduct.findAll({ raw: true, transaction });
+      const planned = resolveDailyProduct(raw, products, opts.default_product_id);
+      const product = !planned ? null : planned.id
+        ? await AsoProduct.findByPk(planned.id, { transaction })
+        : await ensureProduct(planned.name, planned.code, transaction);
       if (!product) {
-        errors.push(`行 ${success + skip + 1}: 产品列无法识别（当前行产品名=${rowProductName || '(空)'}, 编码=${rowProductCode || '(空)'}）。请确认：①Excel有产品列 ②产品名/编码已录入系统 ③或上传时选择默认产品`);
+        errors.push(`行 ${success + skip + 1}: 无法识别产品，请填写产品名称/编码或选择默认产品`);
         skip++; continue;
       }
 

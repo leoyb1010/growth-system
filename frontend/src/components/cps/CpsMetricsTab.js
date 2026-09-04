@@ -113,7 +113,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '来源', dataIndex: 'source', width: 80, render: v => <Tag>{v}</Tag> },
     { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => canWrite ? (
       <Space size="small">
-        <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+        <Button size="small" aria-label="编辑数据" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
         <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
           <Button size="small" danger icon={<LedgerIcon name="trash" />} />
@@ -140,7 +140,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const handleSave = async () => {
     try {
       const vals = await form.validateFields();
-      const payload = { ...vals, stat_date: vals.stat_date.format('YYYY-MM-DD'), channel_id: vals.channel_id, product_id: vals.product_id };
+      const payload = { ...vals, stat_date: vals.stat_date.format('YYYY-MM-DD'), channel_id: vals.channel_id, product_id: vals.product_id, ...(editingRecord ? { version: editingRecord.version } : {}) };
       const res = editingRecord ? await cpsApi.updateMetric(editingRecord.id, payload) : await cpsApi.upsertMetric(payload);
       if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
@@ -279,12 +279,13 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
 
       <Modal forceRender title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={600}>
         <Form form={form} layout="vertical">
+          {editingRecord && <p style={{ color: 'var(--dim)' }}>日期、渠道和产品不可在此变更。仅改备注会保留原始金额；修改数量或单价会重新计算金额。</p>}
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
-            {!isChannelUser && <Col span={12}><Form.Item name="channel_id" label="渠道" rules={[{ required: true }]}><Select>{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Form.Item></Col>}
+            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker disabled={!!editingRecord} style={{ width: '100%' }} /></Form.Item></Col>
+            {!isChannelUser && <Col span={12}><Form.Item name="channel_id" label="渠道" rules={[{ required: true }]}><Select disabled={!!editingRecord}>{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Form.Item></Col>}
           </Row>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
+            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select disabled={!!editingRecord}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
             <Col span={12}><Form.Item name="unit_price" label="单价"><MoneyInput /></Form.Item></Col>
           </Row>
           <Row gutter={16}>

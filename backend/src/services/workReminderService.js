@@ -14,7 +14,7 @@
  * 当日站内去重幂等；启动补偿。重查询(ASO看板/预测/CPS流水)按次运行共享缓存，
  * 不随用户数线性放大。buildRemindersForUser 保持原样（登录弹窗 /me/daily-reminders 同源）。
  */
-const cron = require('node-cron');
+const cron = require('./safeCron');
 const pushTargetService = require('./pushTargetService');
 const { Op } = require('sequelize');
 const moment = require('moment');
@@ -677,6 +677,15 @@ async function buildDailyReport(u, ctx) {
 
   // 当日预测告警（唯一外发出口；实时告警只落站内）
   const fa = await forecastAlertsBlock(u, ctx); if (fa) blocks.push(fa);
+  if (pushTargetService.isTargetUser(u)) {
+    const previous = await Notification.findOne({ where: { user_id: u.id, type: 'work_reminder' }, order: [['created_at', 'DESC']], attributes: ['created_at'], raw: true });
+    const since = previous?.created_at || moment().subtract(7, 'days').toDate();
+    const extra = await Notification.findAll({
+      where: { user_id: u.id, type: { [Op.in]: ['cps_alert', 'digest'] }, created_at: { [Op.gt]: since }, data_json: { [Op.like]: '%"summary_extra":true%' } },
+      order: [['created_at', 'DESC']], limit: 10, attributes: ['title', 'body'], raw: true,
+    });
+    if (extra.length) blocks.push({ icon: '📌', heading: '待阅业务通知', lines: [...new Map(extra.map(r => [r.title, `${r.title}：${String(r.body || '').slice(0, 180)}`])).values()].slice(0, 3), signals: [] });
+  }
   const sb = sentinelBlock(u, ctx); if (sb) blocks.push(sb);
 
   // 周一：附带经营预测周报的核心三条（周报本身不再单独 POPO 广播，避免与日报叠加成两条）
@@ -762,7 +771,7 @@ async function hasWorkReminderSince(userId, since) {
 }
 
 async function pushDailyWorkRemindersOnce() {
-  const stats = { pushed: 0, skipped: 0, filtered: 0 };
+  const stats = { pushed: 0, skipped: 0, filtered: 0, popo: 0, emailed: 0 };
   const users = await User.findAll({
     where: { status: 'active', role: { [Op.notIn]: EXCLUDED_ROLES } },
     attributes: ['id', 'username', 'name', 'role', 'dept_id', 'cps_role', 'cps_channel_id', 'aso_role'],
@@ -810,11 +819,13 @@ async function pushDailyWorkRemindersOnce() {
       });
       if (r.inapp > 0) stats.pushed++;
       else stats.filtered++;
+      stats.popo += r.popo || 0;
+      stats.emailed += r.emailed || 0;
     } catch (e) {
       console.error(`[工作日报] 用户 ${u.id} 推送失败(已忽略):`, e.message);
     }
   }
-  console.log(`[工作日报] 完成: 推送 ${stats.pushed}、当日已推跳过 ${stats.skipped}、偏好过滤 ${stats.filtered}`);
+  console.log(`[工作日报] 完成: 站内 ${stats.pushed}、POPO ${stats.popo}、邮件 ${stats.emailed}、当日已推跳过 ${stats.skipped}、偏好过滤 ${stats.filtered}`);
   return stats;
 }
 

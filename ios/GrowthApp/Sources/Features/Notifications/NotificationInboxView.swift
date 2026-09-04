@@ -151,6 +151,7 @@ struct NotificationPrefsView: View {
     @State private var email = ""
     @State private var effectiveEmail = ""
     @State private var emailEnabled = true
+    @State private var dailySummaryOptIn = false
     @State private var popoEnabled = true
     @State private var pushEnabled = true
     @State private var digestEnabled = true
@@ -175,11 +176,12 @@ struct NotificationPrefsView: View {
 
                 Section {
                     Toggle("POPO 消息", isOn: $popoEnabled)
+                    Toggle("订阅工作日摘要", isOn: $dailySummaryOptIn)
                     Toggle("邮件通知", isOn: $emailEnabled)
                     Toggle("App 推送", isOn: $pushEnabled)
                     Toggle("经营预测周报（每周一）", isOn: $digestEnabled)
                 } header: { Text("通道") } footer: {
-                    Text("POPO 为机器人私聊推送，需先在 POPO 里添加过本系统机器人")
+                    Text("普通成员默认仅站内；本人订阅后，工作日最多一条 POPO 摘要，09:00–18:00 发送。外部渠道还需单独授权。保存设置不发测试消息。")
                 }
 
                 Section("接收的最低级别") {
@@ -216,6 +218,7 @@ struct NotificationPrefsView: View {
             email = p.email ?? ""
             effectiveEmail = p.effectiveEmail ?? ""
             emailEnabled = p.emailEnabled
+            dailySummaryOptIn = p.dailySummaryOptIn
             popoEnabled = p.popoEnabled
             pushEnabled = p.pushEnabled
             digestEnabled = p.digestEnabled
@@ -234,6 +237,7 @@ struct NotificationPrefsView: View {
             try await API.updateNotificationPreference([
                 "email": JSONValue(email.trimmingCharacters(in: .whitespaces)),
                 "email_enabled": .bool(emailEnabled),
+                "daily_summary_opt_in": .bool(dailySummaryOptIn),
                 "popo_enabled": .bool(popoEnabled),
                 "push_enabled": .bool(pushEnabled),
                 "digest_enabled": .bool(digestEnabled),

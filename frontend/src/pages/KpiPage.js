@@ -50,6 +50,7 @@ const periodProgress = (year, quarter = null, now = new Date()) => {
 };
 
 function KpiPage() {
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);   // 首屏默认加载中，避免空数组先被渲染成「暂无指标数据，请先录入」
   const [modalVisible, setModalVisible] = useState(false);
@@ -121,7 +122,7 @@ function KpiPage() {
       .then((res) => { if (alive && res.code === 0) setWowMap(res.data?.deltas || {}); })
       .catch(() => { /* 取不到就整列显示「—」，不编造 */ });
     return () => { alive = false; };
-  }, [filters.quarter, filters.year]);
+  }, [filters.quarter, filters.year, refreshVersion]);
 
   useEffect(() => { fetchData(); }, [filters]);
 
@@ -180,6 +181,8 @@ function KpiPage() {
       setAnnualModalVisible(false);
       annualForm.resetFields();
       fetchAnnualKpis();
+      fetchData();
+      setRefreshVersion((v) => v + 1);
     } catch (err) {
       notifyFetchError(err, '年度指标创建失败');
     }
@@ -197,6 +200,7 @@ function KpiPage() {
       }
       else { await api.post('/kpis', payload); message.success('创建成功'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
+      setRefreshVersion((v) => v + 1);
     } catch (err) {
       // 409 后必须取回最新 updated_at：停在旧值的话弹窗里重试永远 409，
       // 用户只能关掉重开（审计 L-2 的死循环）。表单内容保留，由用户核对后重存。
@@ -220,7 +224,7 @@ function KpiPage() {
   };
 
   const handleDelete = async (id) => {
-    try { await api.delete(`/kpis/${id}`); message.success('删除成功'); fetchData(); }
+    try { await api.delete(`/kpis/${id}`); message.success('删除成功'); fetchData(); setRefreshVersion((v) => v + 1); }
     catch (err) { message.error(err?.message || '删除失败'); }
   };
 
@@ -292,7 +296,7 @@ function KpiPage() {
         notifyFetchError(error, '获取季度部门 GMV 失败');
       });
     return () => { alive = false; };
-  }, [filters.year]);
+  }, [filters.year, refreshVersion]);
 
   // 2026-09-02 r7：删掉 grouped / indicatorColors / defaultColor / indicatorGroups 四段死代码。
   // 卡片网格换成明细表之后就没有任何地方读它们了，却每次渲染都重算一遍，

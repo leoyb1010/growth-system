@@ -627,7 +627,7 @@ function CpsForecastTab({ channelId }) {
                 </Tooltip>
                 <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>按签约月推演：这个月签的人，往后每个月还会付多少</span>
                 {cohort?.cohort_gap && (
-                  <Tag style={{ margin: 0, color: 'var(--downSoftText)', background: 'var(--downWash)', borderColor: 'transparent' }}>
+                  <Tag style={{ margin: 0, color: 'var(--ink)', background: 'var(--downWash)', borderColor: 'transparent', borderLeft: '2px solid var(--down)' }}>
                     断档 {cohort.cohort_gap.anchor_month} · 新签 −{cohort.cohort_gap.drop_pct}%
                   </Tag>
                 )}

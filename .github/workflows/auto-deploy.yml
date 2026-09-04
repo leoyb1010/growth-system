@@ -1,4 +1,7 @@
 name: Auto Deploy on Push
+permissions:
+  contents: read
+  actions: read
 
 on:
   push:
@@ -15,6 +18,7 @@ env:
   APP_DIR: /Users/leo/WorkBuddy/20260421163042/growth-system
   PM2: /Users/leo/.npm-global/bin/pm2
   PM2_APP: growth-system
+  NOTIFY_OPS_CACHE: ${{ runner.temp }}/growth-ops-${{ github.run_id }}
   # 见 backend/scripts/health-check.sh 的同名注释：/api/changelog 不碰库也不碰业务路由，
   # 用它当部署成功的判据等于没判。/health 不健康时返回 503。
   HEALTH_URL: http://localhost:58931/health
@@ -30,10 +34,18 @@ jobs:
       # ------------------------------------------------------------------
       - name: Record rollback point
         id: rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
-          PREV_SHA=$(git rev-parse HEAD)
+          # 开发与生产共用目录，HEAD 可能已是待部署提交。只认成功发布记录。
+          PREV_SHA="$(cat backend/backups/.last-successful-deploy-sha 2>/dev/null || true)"
+          if [ -z "$PREV_SHA" ]; then
+            PREV_SHA="$(/opt/homebrew/bin/gh api 'repos/${{ github.repository }}/actions/workflows/auto-deploy.yml/runs?status=success&per_page=1' --jq '.workflow_runs[0].head_sha')"
+          fi
+          [[ "$PREV_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '缺少可信的成功发布记录，中止'; exit 1; }
+          git cat-file -e "$PREV_SHA^{commit}" || exit 1
           echo "prev_sha=$PREV_SHA" >> "$GITHUB_OUTPUT"
           echo "🔖 回滚点（部署前 commit）: $PREV_SHA"
 
@@ -60,6 +72,7 @@ jobs:
       #    注意：reset --hard 只清掉 runner 工作区的临时改动，不碰数据库（DB 在 backend/ 下
       #    且 .gitignore 已忽略），生产数据安全。
       - name: Pull latest code
+        id: pull
         timeout-minutes: 8
         run: |
           cd "$APP_DIR"
@@ -67,30 +80,13 @@ jobs:
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
           # POPO 告警（契约同 backend/src/services/popoService.js）。
-          # 这里用 curl 而非 node 调 popoService：需要告警的场景恰恰包含
-          # 「node_modules 半装/不可用」，走依赖会在最需要它的时候哑掉。
+          # 独立 CLI 仅用 Node 内置模块：依赖半装、数据库故障时仍可告警，且共用发送策略。
           # 调用方一律写成 `notify_admin "..." || true`：告警失败绝不能反过来打断部署。
           if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
           notify_admin() {
-            local text="$1" base tok
-            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
-              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
-            fi
-            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
-            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
-                    "$base/open-apis/robots/v1/token" \
-                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
-            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
-            # HTTP 200 不代表成功，必须判 errcode===0；正文 3000 字硬上限
-            if curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                 -H "Open-Access-Token: $tok" \
-                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
-                 "$base/open-apis/robots/v1/im/send-msg" \
-               | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("errcode")==0 else 1)' 2>/dev/null; then
-              echo "✅ 已发送 POPO 告警"; return 0
-            fi
-            echo "⚠️ POPO 告警发送失败"; return 1
+            local tool="$NOTIFY_OPS_CACHE/scripts/notify-ops.js"
+            [ -f "$tool" ] || tool="$APP_DIR/backend/scripts/notify-ops.js"
+            DOTENV_PATH="$APP_DIR/backend/.env" POPO_LEDGER_DIR="$APP_DIR/backend/backups/popo-deliveries" /opt/homebrew/bin/node "$tool" "$1"
           }
 
           ok=0
@@ -186,12 +182,20 @@ jobs:
           fi
 
           git reset --hard origin/main
+          echo 'disk_changed=true' >> "$GITHUB_OUTPUT"
           echo "✅ 工作区已对齐 origin/main: $(git rev-parse HEAD)"
 
       # ------------------------------------------------------------------
       # 3.5) 版本一致性校验：三处版本必须同时 bump，否则前端「有新版本」弹窗永不触发，
       #      而且漏 bump 时没有任何信号——过去全靠人肉记忆。放在装依赖之前，失败得越早越好。
       # ------------------------------------------------------------------
+      - name: Preserve notifier across rollback
+        run: |
+          cd "$APP_DIR"
+          mkdir -p "$NOTIFY_OPS_CACHE/scripts" "$NOTIFY_OPS_CACHE/src/services"
+          cp backend/scripts/notify-ops.js "$NOTIFY_OPS_CACHE/scripts/notify-ops.js"
+          cp backend/src/services/popoDeliveryService.js "$NOTIFY_OPS_CACHE/src/services/popoDeliveryService.js"
+
       - name: Verify version consistency
         run: |
           cd "$APP_DIR"
@@ -216,13 +220,14 @@ jobs:
             const fe = read("frontend/package.json").version;
             const be = read("backend/package.json").version;
             const cl = read("backend/data/changelog.json").latestVersion;
+            const ios = fs.readFileSync("ios/project.yml", "utf8").match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
             const prev = process.env.PREV_VERSION || "";
             const cmp = (a, b) => {
               const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
               for (let i = 0; i < 3; i++) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) - (pb[i]||0); }
               return 0;
             };
-            if (fe === be && be === cl) {
+            if (fe === be && be === cl && be === ios) {
               // 三处一致还不够：判等不判增的话，一次都不 bump 也照样放行，
               // 而「上线了但版本没动」正是更新弹窗永不触发的那种情况。
               if (prev && cmp(be, prev) <= 0) {
@@ -333,24 +338,9 @@ jobs:
 
           if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
           notify_admin() {
-            local text="$1" base tok
-            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
-              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
-            fi
-            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
-            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
-                    "$base/open-apis/robots/v1/token" \
-                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
-            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
-            if curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                 -H "Open-Access-Token: $tok" \
-                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
-                 "$base/open-apis/robots/v1/im/send-msg" \
-               | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("errcode")==0 else 1)' 2>/dev/null; then
-              echo "✅ 已发送 POPO 告警"; return 0
-            fi
-            echo "⚠️ POPO 告警发送失败"; return 1
+            local tool="$NOTIFY_OPS_CACHE/scripts/notify-ops.js"
+            [ -f "$tool" ] || tool="$APP_DIR/backend/scripts/notify-ops.js"
+            DOTENV_PATH="$APP_DIR/backend/.env" POPO_LEDGER_DIR="$APP_DIR/backend/backups/popo-deliveries" /opt/homebrew/bin/node "$tool" "$1"
           }
 
           if [ -z "$PREV" ]; then
@@ -364,7 +354,7 @@ jobs:
 
           CUR="$(git rev-parse HEAD)"
           echo "当前磁盘 commit: ${CUR}，回滚点: ${PREV}"
-          if [ "$CUR" = "$PREV" ]; then
+          if [ '${{ steps.pull.outputs.disk_changed }}' != 'true' ]; then
             # 失败发生在 reset --hard 之前，装依赖/构建/迁移都还没跑过，磁盘本就是一致的
             ACTION="磁盘仍在部署前 commit，未做任何回退"
             echo "ℹ️ ${ACTION}（失败发生在 reset --hard 之前）"
@@ -500,6 +490,8 @@ jobs:
           if [ "$OK" = "1" ]; then
             echo "✅ 健康检查通过，部署成功"
             "$PM2" save
+            git rev-parse HEAD > backend/backups/.last-successful-deploy-sha.next
+            mv backend/backups/.last-successful-deploy-sha.next backend/backups/.last-successful-deploy-sha
             exit 0
           fi
 
@@ -549,24 +541,9 @@ jobs:
 
           if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
           notify_admin() {
-            local text="$1" base tok
-            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
-              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
-            fi
-            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
-            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
-                    "$base/open-apis/robots/v1/token" \
-                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
-            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
-            if curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                 -H "Open-Access-Token: $tok" \
-                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
-                 "$base/open-apis/robots/v1/im/send-msg" \
-               | python3 -c 'import json,sys;sys.exit(0 if json.load(sys.stdin).get("errcode")==0 else 1)' 2>/dev/null; then
-              echo "✅ 已发送 POPO 告警"; return 0
-            fi
-            echo "⚠️ POPO 告警发送失败"; return 1
+            local tool="$NOTIFY_OPS_CACHE/scripts/notify-ops.js"
+            [ -f "$tool" ] || tool="$APP_DIR/backend/scripts/notify-ops.js"
+            DOTENV_PATH="$APP_DIR/backend/.env" POPO_LEDGER_DIR="$APP_DIR/backend/backups/popo-deliveries" /opt/homebrew/bin/node "$tool" "$1"
           }
 
           # 以「此刻服务到底健不健康」为第一事实，两个失败来源共用一条告警
@@ -620,21 +597,9 @@ jobs:
           if [ -f backend/.env ]; then set -a; . backend/.env; set +a; fi
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           notify_admin() {
-            local text="$1" base tok
-            if [ -z "${POPO_APP_KEY:-}" ] || [ -z "${POPO_APP_SECRET:-}" ] || [ -z "${POPO_ADMIN_RECEIVER:-}" ]; then
-              echo "⚠️ backend/.env 未配置 POPO 凭证，跳过外发告警"; return 1
-            fi
-            base="${POPO_BASE_URL:-https://open.popo.netease.com}"
-            tok=$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                    -d "$(P_K="$POPO_APP_KEY" P_S="$POPO_APP_SECRET" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))')" \
-                    "$base/open-apis/robots/v1/token" \
-                  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["data"]["accessToken"] if d.get("errcode")==0 else "")' 2>/dev/null)
-            if [ -z "$tok" ]; then echo "⚠️ POPO 取 token 失败，跳过外发告警"; return 1; fi
-            curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-                 -H "Open-Access-Token: $tok" \
-                 -d "$(P_TO="$POPO_ADMIN_RECEIVER" P_TEXT="$text" python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))')" \
-                 "$base/open-apis/robots/v1/im/send-msg" >/dev/null 2>&1 || true
-            echo "已尝试发送 POPO 告警"
+            local tool="$NOTIFY_OPS_CACHE/scripts/notify-ops.js"
+            [ -f "$tool" ] || tool="$APP_DIR/backend/scripts/notify-ops.js"
+            DOTENV_PATH="$APP_DIR/backend/.env" POPO_LEDGER_DIR="$APP_DIR/backend/backups/popo-deliveries" /opt/homebrew/bin/node "$tool" "$1"
           }
           if curl -sf --noproxy '*' --max-time 8 "$HEALTH_URL" >/dev/null 2>&1; then
             LIVE="服务当前健康，但盘上代码可能已是新版而进程未必是 —— 请核对 /health 的 version"

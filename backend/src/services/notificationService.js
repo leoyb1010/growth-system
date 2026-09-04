@@ -50,7 +50,7 @@ async function loadRecipients(userIds) {
   if (!ids.length) return [];
   const users = await User.findAll({
     where: { id: { [Op.in]: ids }, status: 'active' },
-    attributes: ['id', 'email'],
+    attributes: ['id', 'email', 'username', 'role', 'cps_role'],
     raw: true,
   });
   const prefs = await NotificationPreference.findAll({
@@ -62,6 +62,10 @@ async function loadRecipients(userIds) {
     const p = prefMap.get(u.id) || {};
     return {
       user_id: u.id,
+      username: u.username,
+      target: u.username === (process.env.GROWTH_PUSH_TARGET_USERNAME || 'yuanbo'),
+      external: ['cps_channel_user', 'cps_channel_viewer'].includes(u.role) || ['channel_user', 'channel_viewer'].includes(u.cps_role),
+      daily_summary_opt_in: p.daily_summary_opt_in === true || p.daily_summary_opt_in === 1,
       email: String(p.email || '').trim() || String(u.email || '').trim(),
       email_enabled: p.email_enabled !== false && p.email_enabled !== 0,
       popo_enabled: p.popo_enabled !== false && p.popo_enabled !== 0,
@@ -96,8 +100,18 @@ async function notify(userIds, event) {
     const level = event.level || 'info';
     const isDigest = event.type === 'digest';
     // digest 走 digest_enabled 开关，不受 min_level 过滤（订阅了就整期收）
-    const targets = recipients.filter((r) => (isDigest ? r.digest_enabled : levelPass(level, r.min_level)));
+    const targets = recipients.filter((r) => event.type === 'work_reminder' || (isDigest ? r.digest_enabled : levelPass(level, r.min_level)));
     if (!targets.length) return result;
+    const { canDeliver } = require('./popoDeliveryService');
+    const channelAllowlist = new Set((process.env.POPO_CHANNEL_SUMMARY_USERS || '').split(',').map(s => s.trim()).filter(Boolean));
+    const deliveryPolicy = (r) => ({
+      kind: event.type === 'work_reminder' ? 'daily_summary' : event.deliveryClass === 'system_critical' && r.target ? 'critical_system' : 'inapp_only',
+      key: event.throttleKey || event.collapseId || event.title,
+      target: r.target, optedIn: r.daily_summary_opt_in,
+      external: r.external, channelAuthorized: channelAllowlist.has(r.username),
+    });
+    // 所有外发通道共用订阅/时间策略；普通业务事件只落站内，下一份工作摘要集中送达。
+    const externalTargets = targets.filter(r => canDeliver(r.email, deliveryPolicy(r)));
 
     // 1) 站内（必达）
     const dataJson = event.data ? JSON.stringify(event.data) : null;
@@ -114,7 +128,7 @@ async function notify(userIds, event) {
     result.inapp = created.length;
 
     // 2) APNs（best-effort）
-    const pushIds = allowOut('push') ? targets.filter((r) => r.push_enabled).map((r) => r.user_id) : [];
+    const pushIds = allowOut('push') ? externalTargets.filter((r) => r.push_enabled).map((r) => r.user_id) : [];
     if (pushIds.length) {
       const pr = await pushService.sendToUsers(pushIds, {
         title: event.title,
@@ -127,18 +141,19 @@ async function notify(userIds, event) {
 
     // 3) POPO 机器人私聊（best-effort；receiver=生效邮箱=POPO 账号，同邮箱去重）。
     // 对方未添加机器人时 65611 → popoService 内部按预期失败跳过，不影响其他通道。
-    const popoReceivers = allowOut('popo') ? [...new Set(targets.filter((r) => r.popo_enabled && r.email).map((r) => r.email))] : [];
+    const popoReceivers = allowOut('popo') ? [...new Set(externalTargets.filter((r) => r.popo_enabled && r.email).map((r) => r.email.toLowerCase()))] : [];
     if (popoReceivers.length && popoService.isConfigured()) {
       const popoText = event.popo?.content || `【${event.title}】${event.body ? `\n${event.body}` : ''}`;
       for (const to of popoReceivers) {
         // eslint-disable-next-line no-await-in-loop
-        const r = await popoService.sendTextSafe({ receiver: to, content: popoText });
+        const recipient = externalTargets.find(r => r.email.toLowerCase() === to);
+        const r = await popoService.sendTextSafe({ receiver: to, content: popoText, policy: deliveryPolicy(recipient) });
         if (r.ok) result.popo += 1;
       }
     }
 
     // 4) 邮件（best-effort；同一邮箱去重，避免共享邮箱重复收）
-    const emails = allowOut('email') ? [...new Set(targets.filter((r) => r.email_enabled && r.email).map((r) => r.email))] : [];
+    const emails = allowOut('email') ? [...new Set(externalTargets.filter((r) => r.email_enabled && r.email).map((r) => r.email))] : [];
     if (emails.length) {
       const subject = event.email?.subject || `【增长系统】${event.title}`;
       const html = event.email?.html || emailService.renderBasicEmail({

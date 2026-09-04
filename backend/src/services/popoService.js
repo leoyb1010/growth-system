@@ -89,7 +89,11 @@ async function getAccessToken() {
  * 发送文本消息（抛错版）。receiver：私聊传邮箱，群聊传 sessionId。
  * @returns {Promise<{errcode:number, messageId:string|null}>}
  */
-async function sendText({ receiver, content, atUids, isAtAll = false }, retryOnTokenError = true) {
+async function sendText(args) {
+  const { deliver } = require('./popoDeliveryService');
+  return deliver({ receiver: args.receiver, policy: args.policy, transport: () => sendTextTransport(args) });
+}
+async function sendTextTransport({ receiver, content, atUids, isAtAll = false }, retryOnTokenError = true) {
   if (!isConfigured()) { const e = new Error('POPO 未配置'); e.skipped = true; throw e; }
   const to = String(receiver || '').trim();
   if (!to) throw new TypeError('receiver 必填');
@@ -111,7 +115,7 @@ async function sendText({ receiver, content, atUids, isAtAll = false }, retryOnT
 
   if (retryOnTokenError && (body.errcode === TOKEN_EXPIRED || body.errcode === TOKEN_INVALID)) {
     tokenCache = null;
-    return sendText({ receiver, content, atUids, isAtAll }, false);
+    return sendTextTransport({ receiver, content, atUids, isAtAll }, false);
   }
   if (body.errcode !== 0) {
     const err = new Error(`POPO 发送失败(errcode=${body.errcode})`);
@@ -129,8 +133,8 @@ async function sendText({ receiver, content, atUids, isAtAll = false }, retryOnT
 async function sendTextSafe(args) {
   if (!isConfigured()) return { ok: false, skipped: true };
   try {
-    await sendText(args);
-    return { ok: true };
+    const result = await sendText(args);
+    return { ...result, ok: !result.skipped };
   } catch (e) {
     // 65611=对方未添加机器人/无权限：预期内的送达失败，降级 info 级日志
     const code = e.popoCode;
@@ -144,7 +148,7 @@ async function sendTextSafe(args) {
 /** 管理员通知（POPO_ADMIN_RECEIVER：群 sessionId 或管理员邮箱）。best-effort。 */
 async function sendToAdmin(title, detail) {
   if (!isConfigured() || !CFG.adminReceiver) return { ok: false, skipped: true };
-  return sendTextSafe({ receiver: CFG.adminReceiver, content: `【${title}】\n${detail || ''}` });
+  return sendTextSafe({ receiver: CFG.adminReceiver, content: `【${title}】\n${detail || ''}`, policy: { kind: 'critical_system', key: title } });
 }
 
 /**
@@ -153,7 +157,10 @@ async function sendToAdmin(title, detail) {
  * （探测时服务端接受 variables 键，未见字段名报错，待首个真实模板联调确认）。
  * 未配置模板时调用方应回退 sendTextSafe。
  */
-async function sendCard({ receiver, templateUuid, variables }, retryOnTokenError = true) {
+async function sendCard(args) {
+  return require('./popoDeliveryService').deliver({ receiver: args.receiver, policy: args.policy, transport: () => sendCardTransport(args) });
+}
+async function sendCardTransport({ receiver, templateUuid, variables }, retryOnTokenError = true) {
   if (!isConfigured()) { const e = new Error('POPO 未配置'); e.skipped = true; throw e; }
   const to = String(receiver || '').trim();
   if (!to) throw new TypeError('receiver 必填');
@@ -171,7 +178,7 @@ async function sendCard({ receiver, templateUuid, variables }, retryOnTokenError
   const body = resp.data || {};
   if (retryOnTokenError && (body.errcode === TOKEN_EXPIRED || body.errcode === TOKEN_INVALID)) {
     tokenCache = null;
-    return sendCard({ receiver, templateUuid, variables }, false);
+    return sendCardTransport({ receiver, templateUuid, variables }, false);
   }
   if (body.errcode !== 0) {
     const err = new Error(`POPO 卡片发送失败(errcode=${body.errcode})`);
@@ -185,8 +192,8 @@ async function sendCard({ receiver, templateUuid, variables }, retryOnTokenError
 async function sendCardSafe(args) {
   if (!isConfigured()) return { ok: false, skipped: true };
   try {
-    await sendCard(args);
-    return { ok: true };
+    const result = await sendCard(args);
+    return { ...result, ok: !result.skipped };
   } catch (e) {
     console.error(`[POPO] 卡片发送失败 receiver=${maskReceiver(args?.receiver)} code=${e.popoCode ?? e.message}`);
     return { ok: false, code: e.popoCode };

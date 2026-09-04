@@ -370,6 +370,7 @@ async function notifyHighImpactIntel(row) {
     link: '/cps?tab=research',
     popo: { content },
     collapseId: `cps_intel_${row.id}`,
+    data: { summary_extra: true, intel_id: row.id },
   });
 }
 

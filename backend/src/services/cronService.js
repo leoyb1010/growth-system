@@ -1,4 +1,4 @@
-const cron = require('node-cron');
+const cron = require('./safeCron');
 const { Op } = require('sequelize');
 const { generateWeeklyReportData } = require('./weeklyReportService');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
@@ -219,17 +219,19 @@ function initCronJobs() {
 
       // POPO 周报摘要（主 IM 通道；best-effort，未配置自动跳过）
       try {
-        const popoService = require('./popoService');
+        const pushTargetService = require('./pushTargetService');
         const s = reportData.summary || {};
         const kpiLines = (reportData.kpi_summary || []).slice(0, 6)
           .map(k => `${k.dept_name}·${k.indicator}: ${k.completion_rate}%`).join('；');
-        const r = await popoService.sendToAdmin(
-          `增长组周报 ${reportData.week_start} ~ ${reportData.week_end}`,
-          `本周更新项目 ${s.total_updated_projects || 0} · 风险项目 ${s.total_risk_projects || 0} · 严重预警 ${s.total_severe_warnings || 0} · 新增成果 ${s.total_new_achievements || 0}`
+        await pushTargetService.notifyTarget({
+          type: 'digest', channels: ['inapp'], level: 'info',
+          title: `增长组周报 ${reportData.week_start} ~ ${reportData.week_end}`,
+          body: `本周更新项目 ${s.total_updated_projects || 0} · 风险项目 ${s.total_risk_projects || 0} · 严重预警 ${s.total_severe_warnings || 0} · 新增成果 ${s.total_new_achievements || 0}`
           + (kpiLines ? `\nKPI 完成率：${kpiLines}` : '')
-          + '\n详细内容请登录系统查看'
-        );
-        console.log('[' + new Date().toISOString() + '] POPO 周报推送:', r.ok ? '成功' : (r.skipped ? '未配置跳过' : '失败'));
+          + '\n详细内容请登录系统查看',
+          data: { summary_extra: true }, link: '/weekly-reports',
+        });
+        console.log('[' + new Date().toISOString() + '] 周报摘要已收进下一份工作日通知');
       } catch (e) {
         console.error('[' + new Date().toISOString() + '] POPO 周报推送失败(已忽略):', e.message);
       }
@@ -249,7 +251,7 @@ function initCronJobs() {
   // 每天 03:30 清理过期/无用数据
   cron.schedule('30 3 * * *', () => {
     console.log('[' + new Date().toISOString() + '] 开始每日清理...');
-    runDailyCleanup();
+    return runDailyCleanup();
   }, { scheduled: true, timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   // 启动后延迟 2 分钟先跑一次，清掉历史积压（如 refresh_tokens 4990 行中大量已撤销/过期），

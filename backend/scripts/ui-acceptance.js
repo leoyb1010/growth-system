@@ -66,7 +66,7 @@ async function main() {
   const page = await browser.newPage();
   const consoleErrors = [];
   page.on('pageerror', (e) => consoleErrors.push(String(e.message).slice(0, 160)));
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 160)); });
+  page.on('console', (m) => { if (['error', 'warning', 'warn'].includes(m.type())) consoleErrors.push(m.text().slice(0, 160)); });
 
   // 真实登录以拿到 HttpOnly refresh cookie —— 否则前端 bootstrap 会走 /auth/refresh 拿 400，
   // 页面停在登录页，验收的就不是真实业务页面了。

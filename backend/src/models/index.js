@@ -1123,6 +1123,7 @@ const Notification = sequelize.define('Notification', {
 // 通知偏好：每用户一行。email 为空回退 users.email；录入邮箱即默认接收（email_enabled 默认开）。
 // popo_enabled：POPO 机器人私聊通道，receiver 即生效邮箱（POPO 账号=公司邮箱）。
 const NotificationPreference = sequelize.define('NotificationPreference', {
+  daily_summary_opt_in: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   user_id: { type: DataTypes.INTEGER, allowNull: false, unique: true, references: { model: User, key: 'id' } },
   email: { type: DataTypes.STRING(100), allowNull: true },
@@ -1231,7 +1232,9 @@ NotificationPreference.belongsTo(User, { foreignKey: 'user_id' });
 User.hasOne(NotificationPreference, { foreignKey: 'user_id', as: 'NotificationPreference' });
 ForecastAlertEvent.belongsTo(ForecastAlertRule, { foreignKey: 'rule_id', as: 'rule' });
 
+const { ScheduledRun, NotificationDelivery } = require('./operational');
 module.exports = {
+  ScheduledRun, NotificationDelivery,
   sequelize,
   Department,
   User,

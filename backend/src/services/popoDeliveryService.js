@@ -1,0 +1,58 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
+function businessClock(now) {
+  const date = new Date(now.getTime() + 8 * 3600000);
+  return { day: date.toISOString().slice(0, 10), weekday: date.getUTCDay(), hour: date.getUTCHours() };
+}
+function canDeliver(receiver, policy = {}, now = new Date()) {
+  if (process.env.AUDIT_MODE === '1') return false;
+  const admin = String(process.env.POPO_ADMIN_RECEIVER || '').trim().toLowerCase();
+  if (policy.kind === 'critical_system') return !!admin && admin.includes('@') && receiver.toLowerCase() === admin;
+  if (policy.kind !== 'daily_summary' || !(policy.target || policy.optedIn)) return false;
+  if (policy.external && !policy.channelAuthorized) return false;
+  const clock = businessClock(now);
+  return clock.weekday >= 1 && clock.weekday <= 5 && clock.hour >= 9 && clock.hour < 18;
+}
+
+// 故障告警用独立文件账本：数据库故障时仍能通知唯一运维收件人。
+async function deliverCritical(key, record, transport) {
+  const dir = process.env.POPO_LEDGER_DIR || path.resolve(__dirname, '../../backups/popo-deliveries');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${key}.json`);
+  try { fs.writeFileSync(file, JSON.stringify(record), { flag: 'wx', mode: 0o600 }); }
+  catch (err) { if (err.code === 'EEXIST') return { skipped: true, reason: 'deduplicated' }; throw err; }
+  try {
+    const result = await transport();
+    fs.writeFileSync(file, JSON.stringify({ ...record, status: 'sent', message_id: result.messageId || null }));
+    return result;
+  } catch (err) {
+    // 超时可能已经送达，保留不确定状态，不自动重试同一事件。新节流窗口可再次报告持续故障。
+    fs.writeFileSync(file, JSON.stringify({ ...record, status: err.popoCode ? 'failed' : 'unknown', error_code: String(err.popoCode || err.code || 'transport_error') }));
+    throw err;
+  }
+}
+async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
+  receiver = String(receiver || '').trim().toLowerCase();
+  if (!canDeliver(receiver, policy, now)) return { skipped: true, reason: 'notification_policy' };
+  const clock = businessClock(now);
+  const period = policy.kind === 'daily_summary' ? clock.day : `${Math.floor(now.getTime() / 1800000)}:${policy.key || 'system'}`;
+  const receiverHash = hash(receiver);
+  const key = hash(`${policy.kind}:${receiverHash}:${period}`);
+  const record = { key, receiver_hash: receiverHash, category: policy.kind, status: 'pending' };
+  if (policy.kind === 'critical_system') return deliverCritical(key, record, transport);
+  const { NotificationDelivery } = require('../models');
+  let row;
+  try { row = await NotificationDelivery.create(record); }
+  catch (err) { if (err.name === 'SequelizeUniqueConstraintError') return { skipped: true, reason: 'deduplicated' }; throw err; }
+  try {
+    const result = await transport();
+    await row.update({ status: 'sent', message_id: result.messageId || null });
+    return result;
+  } catch (err) {
+    await row.update({ status: err.popoCode ? 'failed' : 'unknown', error_code: String(err.popoCode || err.code || 'transport_error') });
+    throw err;
+  }
+}
+module.exports = { canDeliver, deliver, businessClock };

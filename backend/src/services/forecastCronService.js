@@ -8,7 +8,7 @@
  *    录入后重拍也会留下当日快照，拿它判会让 18:30 之前重启过的日子告警评估缺席（2026-09-04 M8）。
  *  - FORECAST_CRON_ENABLED=false 可整体关闭。
  */
-const cron = require('node-cron');
+const cron = require('./safeCron');
 const pushTargetService = require('./pushTargetService');
 const adminAlertService = require('./adminAlertService');
 const { ForecastEvalRun } = require('../models');
@@ -57,7 +57,10 @@ async function shouldRunStartupCompensation(day) {
 
 async function runDailyForecastJob(source = 'cron') {
   const day = todayString();
-  await takeDailySnapshots(day);
+  const batch = await takeDailySnapshots(day);
+  if (!batch || batch.saved === 0 || batch.errors?.length) {
+    throw new Error(`预测快照未完整生成：${(batch?.errors || ['没有快照']).join('；')}`);
+  }
   const events = await evaluateForDate(day);
   await markEvaluated(day, events.length, source);
   return { day, alerts: events.length };
@@ -86,7 +89,8 @@ function initForecastCron() {
       console.log(`[预测 Cron] 完成：${r.day}，新告警 ${r.alerts} 条`);
     } catch (err) {
       console.error('[预测 Cron] 每日任务失败:', err.message);
-      notifyForecastFailure(err.message);
+      await notifyForecastFailure(err.message);
+      throw err;
     }
   }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });  // 错过整点即补跑（无夏令时，安全；快照/告警幂等）
 

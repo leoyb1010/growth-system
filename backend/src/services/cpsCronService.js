@@ -1,4 +1,4 @@
-const cron = require('node-cron');
+const cron = require('./safeCron');
 const cpsAlertService = require('./cpsAlertService');
 const cpsSentinelService = require('./cpsSentinelService');
 const cpsCohortForecastService = require('./cpsCohortForecastService');
@@ -81,7 +81,7 @@ async function runCohortGapAlert(date) {
       link: '/cps?tab=forecast',
       popo: { content: text },
       // 去重键落在 data_json 里（上面的 findOne 就查它），collapseId 只服务 APNs 折叠
-      data: { cohort_gap_month: gap.anchor_month, cohort_gap_level: gap.level, drop_pct: gap.drop_pct },
+      data: { summary_extra: true, cohort_gap_month: gap.anchor_month, cohort_gap_level: gap.level, drop_pct: gap.drop_pct },
       collapseId: `cps_cohort_gap_${gap.anchor_month}`,
     });
     console.log(`[CPS 队列] ${date} 断档告警已推送（${gap.level}，新签 −${gap.drop_pct}%）`);

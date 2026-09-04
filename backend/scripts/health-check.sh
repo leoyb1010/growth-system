@@ -57,39 +57,7 @@ FEISHU_WEBHOOK_URL="$(read_env FEISHU_WEBHOOK_URL)"
 # 所有 curl 都带 --max-time：本脚本在 cron 里跑，任何一次网络僵死都不许阻塞。
 # ---------------------------------------------------------------------------
 send_popo() {
-  local text="$1" token_payload token_resp token msg_payload send_resp
-  if [ -z "${POPO_APP_KEY}" ] || [ -z "${POPO_APP_SECRET}" ] || [ -z "${POPO_ADMIN_RECEIVER}" ]; then
-    return 1
-  fi
-
-  # 用 python3 组 JSON 而非字符串拼接：正文含换行/引号时手拼会产出非法 JSON
-  token_payload="$(P_K="${POPO_APP_KEY}" P_S="${POPO_APP_SECRET}" python3 -c \
-    'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))' 2>/dev/null)" || return 1
-  token_resp="$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-    -d "${token_payload}" "${POPO_BASE_URL}/open-apis/robots/v1/token" 2>/dev/null)" || return 1
-  token="$(printf '%s' "${token_resp}" | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    print(d["data"]["accessToken"] if d.get("errcode") == 0 else "")
-except Exception:
-    print("")
-' 2>/dev/null)"
-  # token 只进变量不进日志
-  if [ -z "${token}" ]; then return 1; fi
-
-  msg_payload="$(P_TO="${POPO_ADMIN_RECEIVER}" P_TEXT="${text}" python3 -c \
-    'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))' 2>/dev/null)" || return 1
-  send_resp="$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' \
-    -H "Open-Access-Token: ${token}" -d "${msg_payload}" \
-    "${POPO_BASE_URL}/open-apis/robots/v1/im/send-msg" 2>/dev/null)" || return 1
-  printf '%s' "${send_resp}" | python3 -c '
-import json, sys
-try:
-    sys.exit(0 if json.load(sys.stdin).get("errcode") == 0 else 1)
-except Exception:
-    sys.exit(1)
-' 2>/dev/null
+  /opt/homebrew/bin/node "${BACKEND_DIR}/scripts/notify-ops.js" "$1"
 }
 
 send_feishu() {

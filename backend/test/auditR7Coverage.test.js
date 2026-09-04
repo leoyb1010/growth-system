@@ -288,7 +288,7 @@ test('M-7 冲突时回 409 且不留孤儿快照（整段事务回滚）', async
     await cpsController.updateMetric(
       {
         params: { id: String(row.id) },
-        body: { new_sign_count: 9 },
+        body: { new_sign_count: 9, version: 1 },
         user: { id: 1, name: '测试', role: 'admin' },
         access: { dataScopeType: 'all', role: 'admin' },
         // cpsAccess.requireScopeWhere 要求 dataScope.where 必须存在（失败关闭），

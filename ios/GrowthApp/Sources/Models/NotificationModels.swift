@@ -54,6 +54,7 @@ struct UnreadCountData: Decodable {
 }
 
 struct NotificationPreferenceData: Decodable {
+    var dailySummaryOptIn: Bool
     var email: String?
     var effectiveEmail: String?
     var emailEnabled: Bool
@@ -63,6 +64,7 @@ struct NotificationPreferenceData: Decodable {
     var minLevel: String
 
     enum CodingKeys: String, CodingKey {
+        case dailySummaryOptIn = "daily_summary_opt_in"
         case email
         case effectiveEmail = "effective_email"
         case emailEnabled = "email_enabled"
@@ -74,6 +76,7 @@ struct NotificationPreferenceData: Decodable {
 
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
+        dailySummaryOptIn = (try? c.decode(Bool.self, forKey: .dailySummaryOptIn)) ?? false
         email = try? c.decode(String.self, forKey: .email)
         effectiveEmail = try? c.decode(String.self, forKey: .effectiveEmail)
         emailEnabled = (try? c.decode(Bool.self, forKey: .emailEnabled)) ?? true

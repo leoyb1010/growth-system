@@ -1,0 +1,92 @@
+// 仅隔离栈：合成数据 + 实际 API + 浏览器表单，无真实外发。
+const fs = require('fs');
+require('dotenv').config({ path: '/private/tmp/growth-verify/verify.env', override: true });
+if (process.env.DB_STORAGE !== '/private/tmp/growth-verify/verify.sqlite' || process.env.AUDIT_MODE !== '1') throw Error('拒绝非隔离环境');
+const assert = require('node:assert/strict');
+const m = require('../src/models');
+const { generateToken } = require('../src/utils/jwt');
+const puppeteer = require('puppeteer');
+const { automationLaunchOptions } = require('../src/utils/puppeteerRuntime');
+const OUT = process.env.REVIEW_SHOTS || '/private/tmp/growth-verify/fix1940';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let browser; let token; let fixtureKpi;
+async function api(route, body, method = 'POST') {
+  const multipart = body instanceof FormData;
+  const r = await fetch(`http://127.0.0.1:58941/api${route}`, { method, headers: { Authorization: `Bearer ${token}`, ...(!multipart && body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? multipart ? body : JSON.stringify(body) : undefined });
+  return { status: r.status, ...(await r.json()) };
+}
+async function clickText(page, selector, text) {
+  const found = await page.evaluate((selector, text) => { const e = [...document.querySelectorAll(selector)].find(x => x.textContent.replace(/\s/g, '') === text && x.getClientRects().length); if (e) e.click(); return !!e; }, selector, text);
+  assert.ok(found, `没有找到 ${selector}: ${text}`);
+}
+(async () => {
+  try {
+    fs.mkdirSync(OUT, { recursive: true });
+    const admin = await m.User.findOne({ where: { username: 'yuanbo', status: 'active' } });
+    token = generateToken({ id: admin.id, username: admin.username, role: admin.role, dept_id: admin.dept_id, token_version: admin.token_version || 0 });
+    const stamp = Date.now();
+    const a = await m.AsoProduct.create({ name: `Review A ${stamp}`, code: `ra-${stamp}` });
+    const b = await m.AsoProduct.create({ name: `Review B ${stamp}`, code: `rb-${stamp}` });
+    const form = () => { const f = new FormData(); f.append('default_product_id', String(a.id)); f.append('file', new Blob([`日期,产品编码,关键词,今日排名\n2026-09-04,${b.code},review-keyword,5`], { type: 'text/csv' }), 'review.csv'); return f; };
+    const preview = await api('/aso/import/daily-metrics/preview', form());
+    assert.equal(preview.data.sample[0].product, b.name);
+    const imported = await api('/aso/import/daily-metrics', form()); assert.equal(imported.code, 0);
+    const savedAso = await m.AsoDailyKeywordMetric.findOne({ where: { product_id: b.id } }); assert.ok(savedAso);
+    console.log('PASS ASO actual HTTP preview/commit product identity');
+    const ch = await api('/cps/channels', { code: `rc-${stamp}`, name: `Review Channel ${stamp}` }); assert.equal(ch.code, 0);
+    const pr = await api('/cps/products', { code: `rp-${stamp}`, name: `Review Product ${stamp}`, unit_price: 10 }); assert.equal(pr.code, 0);
+    const base = { stat_date: '2026-09-05', channel_id: ch.data.id, product_id: pr.data.id, new_sign_count: 10, unit_price: 10 };
+    const created = await api('/cps/metrics', { ...base, actual_amount: 95 }); assert.equal(created.code, 0);
+    const id = created.data.id;
+    const remark = await api(`/cps/metrics/${id}`, { ...base, version: 1, remark: 'review' }, 'PUT');
+    assert.equal(remark.data.actual_amount, 95);
+    assert.equal((await api(`/cps/metrics/${id}`, { ...base, version: 1 }, 'PUT')).status, 409);
+    assert.equal((await api(`/cps/metrics/${id}`, { ...base, version: 2, stat_date: '2026-09-04' }, 'PUT')).status, 400);
+    console.log('PASS CPS actual HTTP original amounts / stale version / identity validation');
+    const oldFixtures = await api('/kpis?year=2029&quarter=Q3', null, 'GET');
+    const oldFixture = (oldFixtures.data || []).find(r => r.dept_id === 1 && r.indicator_name === 'GMV' && Number(r.target) === 321 && Number(r.actual) === 123);
+    if (oldFixture) await api(`/kpis/${oldFixture.id}`, null, 'DELETE');
+    const k = await api('/kpis', { dept_id: 1, indicator_name: 'GMV', quarter: 'Q3', year: 2029, target: 321, actual: 123, unit: '万元' });
+    assert.equal(k.code, 0, JSON.stringify(k));
+    fixtureKpi = k.data.id;
+    browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+    const page = await browser.newPage(); await page.setViewport({ width: 1440, height: 1100 });
+    const issues = []; page.on('pageerror', e => issues.push(e.message)); page.on('console', x => { if (['warning', 'warn', 'error'].includes(x.type())) issues.push(x.text()); });
+    await page.evaluateOnNewDocument((tk, u) => { localStorage.setItem('token', tk); localStorage.setItem('user', JSON.stringify(u)); }, token, { id: admin.id, name: admin.name, username: admin.username, role: admin.role, dept_id: admin.dept_id });
+    await page.goto('http://localhost:3000/kpis', { waitUntil: 'networkidle2' }); await sleep(700);
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach(e => e.click())); await sleep(300);
+    await page.focus('.kpi-filter input.ant-input-number-input'); await page.$eval('.kpi-filter input.ant-input-number-input', e => e.select()); await page.keyboard.type('2029'); await page.keyboard.press('Tab');
+    await page.waitForFunction(() => document.querySelector('.qc-cell:nth-child(3)')?.innerText.includes('321'), { timeout: 15000 });
+    assert.match(await page.$eval('.qc-cell:nth-child(3)', e => e.innerText), /321/);
+    await page.$eval('.kt-row:not(.kt-row-sum)', e => e.click()); await sleep(600);
+    await page.screenshot({ path: `${OUT}/kpi-detail.png` });
+    await clickText(page, 'button', '编辑'); await sleep(350);
+    await page.focus('#target'); await page.$eval('#target', e => e.select()); await page.keyboard.type('654');
+    await clickText(page, '.ant-modal-footer button', '确定');
+    await page.waitForFunction(() => document.querySelector('.qc-cell:nth-child(3)')?.innerText.includes('654'), { timeout: 15000 });
+    assert.match(await page.$eval('.qc-cell:nth-child(3)', e => e.innerText), /654/);
+    await page.screenshot({ path: `${OUT}/kpi-refreshed.png` });
+    console.log('PASS browser KPI save refreshes quarter card');
+    await page.goto('http://localhost:3000/cps?tab=metrics', { waitUntil: 'networkidle2' }); await sleep(700);
+    await page.$eval(`tr[data-row-key="${id}"] button[aria-label="编辑数据"]`, e => e.click()); await sleep(600);
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.ant-modal-wrap')].filter(e => getComputedStyle(e).display !== 'none').some(e => e.querySelector('#stat_date')?.disabled)));
+    await page.screenshot({ path: `${OUT}/cps-edit.png` });
+    await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach(e => e.click())); await sleep(300);
+    await page.$eval('[aria-label="关注中心"]', e => e.click());
+    await page.waitForSelector('button[aria-label="通知偏好"]'); await page.$eval('button[aria-label="通知偏好"]', e => e.click()); await sleep(1100);
+    assert.ok(await page.$('#daily_summary_opt_in'));
+    await page.screenshot({ path: `${OUT}/notification-preference.png` });
+    await page.evaluate(() => localStorage.setItem('leobms_theme', 'dark'));
+    await page.reload({ waitUntil: 'networkidle2' }); await sleep(500);
+    await page.$eval('[aria-label="关注中心"]', e => e.click()); await sleep(400);
+    await page.$eval('button[aria-label="通知偏好"]', e => e.click()); await sleep(1100);
+    await page.screenshot({ path: `${OUT}/notification-preference-dark.png` });
+    await page.setViewport({ width: 390, height: 844 });
+    await sleep(600);
+    await page.screenshot({ path: `${OUT}/notification-preference-mobile.png` });
+    console.log('PASS browser notification subscription control');
+    await api(`/kpis/${k.data.id}`, null, 'DELETE');
+    console.log(JSON.stringify({ consoleIssues: issues, screenshots: OUT }));
+    assert.deepEqual(issues, []);
+  } finally { if (fixtureKpi) await api(`/kpis/${fixtureKpi}`, null, 'DELETE'); if (browser) await browser.close(); await m.sequelize.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

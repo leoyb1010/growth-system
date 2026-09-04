@@ -325,14 +325,8 @@ async function sendWeeklyDigest(date, opts = {}) {
     // 周报只落站内 + 邮件（订阅者）；不再单独 POPO/推送——周一的工作日报会带一段周报摘要，
     // 保证每人每天外发仍是「一封邮件 + 一条 POPO」。
     //
-    // 收件人（2026-09-03 审计 S4）：此前走 notifyTarget，而目标账号没有邮箱，
-    // 于是自 2026-08-17 起周报邮件一封都没发出去，管理层两周没收到任何形式的预测周报。
-    // 周报是「给管理层看的定期读物」，不是「只推我一人」的告警——收件人应当是
-    // 全部有邮箱的管理员（digest_enabled 仍然按人生效，退订的人不会被强发）。
-    // 收件人一次算清、只发一次（2026-09-03 复审 debug 抓到的重复）：
-    // 之前是 notifyTarget（它自己会在目标账号收不到时并入兜底管理员）之后再对管理员
-    // 补发一次 —— 兜底一旦触发，同一个人就落两条站内通知（隔离栈实测 Iris/yuanbo 各 2 条）。
-    // notify 内部不按 collapseId 去重（那只是 APNs 折叠键），所以去重必须在这里做。
+    // 业务通知仅保留唯一目标的站内版本，外发统一并入工作日摘要。
+    // resolveFallbackUserIds 是兼容入口，现在也只会返回同一个目标账号。
     const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
     const adminIds = await pushTargetService.resolveFallbackUserIds();
     const userIds = [...new Set([targetId, ...adminIds].filter((id) => Number.isInteger(id)))];

@@ -547,15 +547,32 @@ async function updateMetric(req, res) {
     }
 
     const payload = req.body || {};
-    const input = cpsCalc.sanitizeInput(payload);
+    const baseVersion = Number(payload.version);
+    if (!Number.isInteger(baseVersion) || baseVersion < 1) {
+      await t.rollback();
+      return error(res, '缺少有效 version，请重新打开编辑表单', 400, 400);
+    }
+    if (baseVersion !== row.version) {
+      await t.rollback();
+      return error(res, '这条 CPS 日报已被他人修改，请刷新后重新打开表单', 409, 409);
+    }
+    for (const key of ['stat_date', 'channel_id', 'product_id']) {
+      if (payload[key] !== undefined && String(payload[key]) !== String(row[key])) {
+        await t.rollback();
+        return error(res, '编辑不支持变更日期、渠道或产品，请核对原始记录', 400, 400);
+      }
+    }
+    const input = cpsCalc.sanitizeInput({ ...row.toJSON(), ...payload });
     const unitPrice = parseUnitPrice(payload.unit_price, row.unit_price);
     if (unitPrice === null) {
       await t.rollback();
       return error(res, 'unit_price 不能为负数或非法数字', 400, 400);
     }
-    const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
+    const inputsChanged = Number(row.unit_price) !== unitPrice
+      || ['new_sign_count', 'new_refund_count', 'renewal_count', 'renewal_refund_count', 'after_sale_refund_count'].some((key) => Number(row[key]) !== input[key]);
+    // 只修改说明时保留原始对账数字；数量或单价变化才重算。
+    const derived = inputsChanged ? cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice }) : {};
     const flowDims = pickFlowDims(req, payload);
-    const baseVersion = row.version;
 
     await CpsDailyMetricSnapshot.create({
       metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id,

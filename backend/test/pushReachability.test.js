@@ -19,13 +19,14 @@ const path = require('node:path');
 
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', 'src', p), 'utf8');
 
-test('S1 目标账号收不到外发时必须有兜底收件人，且兜底要求真实邮箱', () => {
+test('目标账号不可达时只提醒唯一运维收件人，不能扩散到管理员列表', () => {
   const src = read('services/pushTargetService.js');
   assert.match(src, /hasOutboundReach/, '必须判断目标账号是否有生效邮箱');
-  assert.match(src, /resolveFallbackUserIds/, '必须有兜底收件人');
+  assert.match(src, /resolveFallbackUserIds/, '保留兼容入口');
   // 兜底只挑有邮箱的管理员：挑到另一个没邮箱的账号等于没兜底
   const seg = src.slice(src.indexOf('async function resolveFallbackUserIds'));
-  assert.match(seg, /prefEmail\.get\(a\.id\)/, '兜底必须校验偏好邮箱或账号邮箱');
+  assert.match(seg, /resolveTargetUserId/, '兼容入口只解析唯一目标');
+  assert.doesNotMatch(seg, /role:.*Op\.in|\.\.\.fallback/, '不能按管理员角色扩大收件范围');
   assert.match(src, /warnMisconfiguredOnce/, '走了兜底必须外发一次配置告警');
 });
 

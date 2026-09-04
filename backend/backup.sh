@@ -22,28 +22,8 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 notify_backup_failure() {
   local exit_code=$?
   [ "${exit_code}" -eq 0 ] && return 0
-  local env_file="${SCRIPT_DIR}/.env" key secret receiver base tok payload
-  # ⚠️ `|| true` 不能省（2026-09-02 第七轮审计 S-4）：本脚本开头是 `set -euo pipefail`，
-  # 而 grep 找不到键时退出码为 1 —— pipefail 会把整条管道判失败，命令替换随之失败，
-  # errexit 当场终止这个 trap 函数。生产 .env 里恰好没有 POPO_BASE_URL，
-  # 于是「备份失败要外发告警」这段从上线起就一次都没执行到（读到 key 那行就断了）。
-  # 已用最小脚本复现：无该键时 trap 停在取值处，走不到 curl。
-  _rd() { [ -f "${env_file}" ] || { echo ""; return 0; }; grep -E "^$1=" "${env_file}" | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r' || true; }
-  key="$(_rd POPO_APP_KEY)"; secret="$(_rd POPO_APP_SECRET)"; receiver="$(_rd POPO_ADMIN_RECEIVER)"
-  base="$(_rd POPO_BASE_URL)"; base="${base:-https://open.popo.netease.com}"
-  { [ -z "${key}" ] || [ -z "${secret}" ] || [ -z "${receiver}" ]; } && return 0
-  payload="$(P_K="${key}" P_S="${secret}" python3 -c 'import json,os;print(json.dumps({"appKey":os.environ["P_K"],"appSecret":os.environ["P_S"]}))' 2>/dev/null)" || return 0
-  tok="$(curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' -d "${payload}" "${base}/open-apis/robots/v1/token" 2>/dev/null \
-        | python3 -c 'import json,sys
-try:
-    d=json.load(sys.stdin); print(d["data"]["accessToken"] if d.get("errcode")==0 else "")
-except Exception:
-    print("")' 2>/dev/null)"
-  [ -z "${tok}" ] && return 0
-  payload="$(P_TO="${receiver}" P_TEXT="【增长系统备份】${MODE} 备份失败（退出码 ${exit_code}，$(date '+%F %T')），请查看 backend/backup.log。异地副本今晚不会更新。" \
-    python3 -c 'import json,os;print(json.dumps({"receiver":os.environ["P_TO"],"msgType":"text","message":{"content":os.environ["P_TEXT"][:3000]}}))' 2>/dev/null)" || return 0
-  curl -s --noproxy '*' --max-time 10 -H 'Content-Type: application/json' -H "Open-Access-Token: ${tok}" \
-    -d "${payload}" "${base}/open-apis/robots/v1/im/send-msg" >/dev/null 2>&1 || true
+  /opt/homebrew/bin/node "${SCRIPT_DIR}/scripts/notify-ops.js" "【增长系统备份】${MODE} 备份失败
+退出码 ${exit_code}，请查看 backend/backups/backup.log" || true
 }
 trap notify_backup_failure EXIT
 

@@ -372,7 +372,8 @@ function ForecastPage() {
   // 后端对部门用户强制收窄到本部门 scope,传参会被忽略,无越权面。
   const [wowMap, setWowMap] = useState({});
   useEffect(() => {
-    const params = { days: 14, ...(isAdmin ? { scope_type: 'company', scope_id: 0 } : {}) };
+    // 全量账号（含督导）请求公司视角；部门账号由后端强制收窄。
+    const params = { days: 14, scope_type: 'company', scope_id: 0 };
     api.get('/forecast/snapshots', { params }).then((res) => {
       if (res.code !== 0 || !Array.isArray(res.data)) return;
       const byInd = new Map();

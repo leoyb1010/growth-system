@@ -45,6 +45,7 @@ function PreferenceModal({ open, onClose }) {
       if (res.code === 0) {
         form.setFieldsValue({
           email: res.data.email || '',
+          daily_summary_opt_in: !!res.data.daily_summary_opt_in,
           email_enabled: !!res.data.email_enabled,
           popo_enabled: res.data.popo_enabled !== false,
           push_enabled: !!res.data.push_enabled,
@@ -76,13 +77,17 @@ function PreferenceModal({ open, onClose }) {
       open={open} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} okText="保存">
       <Spin spinning={loading}>
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
+          <Form.Item name="daily_summary_opt_in" label="订阅工作日摘要" valuePropName="checked"
+            extra="普通成员默认仅站内。订阅后工作日集中发送，POPO 每天最多一条（09:00–18:00）；外部渠道需单独授权。">
+            <Switch checkedChildren="订阅" unCheckedChildren="不订阅" />
+          </Form.Item>
           <Form.Item name="email" label={<span><LedgerIcon name="mail" style={{ marginRight: 4 }} />接收邮箱（同时是 POPO 账号）</span>}
             extra={effectiveEmail ? `当前生效邮箱：${effectiveEmail}（留空则使用账号邮箱）` : '留空则使用账号邮箱；两者都为空时不发邮件/POPO'}
             rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
             <Input placeholder="name@corp.netease.com" allowClear />
           </Form.Item>
           <Form.Item name="popo_enabled" label="POPO 消息" valuePropName="checked" style={{ marginBottom: 8 }}
-            extra="机器人私聊推送；需先在 POPO 里添加过本系统机器人">
+            extra="订阅摘要后的发送通道；保存设置不会发送测试或欢迎消息">
             <Switch checkedChildren="开" unCheckedChildren="关" />
           </Form.Item>
           <Form.Item name="email_enabled" label="邮件通知" valuePropName="checked" style={{ marginBottom: 8 }}>
@@ -185,7 +190,7 @@ function NotificationCenter({ attention = [] }) {
         extra={
           <div style={{ display: 'flex', gap: 4 }}>
             <Tooltip title="全部已读"><Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={handleReadAll} disabled={!unread} /></Tooltip>
-            <Tooltip title="通知偏好"><Button size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setPrefOpen(true)} /></Tooltip>
+            <Tooltip title="通知偏好"><Button aria-label="通知偏好" size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setPrefOpen(true)} /></Tooltip>
           </div>
         }
       >
