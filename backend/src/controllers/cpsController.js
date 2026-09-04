@@ -11,6 +11,7 @@ const cpsExportService = require('../services/cpsExportService');
 const cpsAlertService = require('../services/cpsAlertService');
 const { yesterdayString } = require('../utils/businessDate');
 const { clientErrorMessage } = require('../utils/clientError');
+const { logAudit } = require('../services/auditLogService');
 const {
   canSeeCpsSensitive,
   mergeScopeWhere,
@@ -72,7 +73,12 @@ function denyCountOnly(req, res) {
 
 // 3) 金额脱敏：只读观察者只能看订单数，递归剔除响应里所有金额/单价字段。
 //    白名单式做不到(响应结构多层且各服务不一)，故用键名黑名单递归过滤，新增金额字段也会被自动挡住。
-const AMOUNT_KEY_RE = /(_amount$|^amount$|unit_price|price$|revenue|income|gmv)/i;
+//    2026-09-04 S1：旧正则只挡 `_amount$` / `price$` 这类「以金额词结尾」的键，
+//    cpsDashboardService 的 day_over_day / top_channels 带的 actual_amount_delta、
+//    actual_amount_delta_pct、amount_delta、amount_delta_pct 全部漏网——
+//    delta ÷ pct 就能精确反推出绝对收入，脱敏形同虚设。现在只要键名里出现
+//    amount / price / revenue / income / gmv 任一金额词（不论前后缀、不论 _delta/_pct 派生）一律剔除。
+const AMOUNT_KEY_RE = /(amount|price|revenue|income|gmv)/i;
 function maskAmounts(data) {
   if (Array.isArray(data)) return data.map(maskAmounts);
   if (data && typeof data === 'object' && !(data instanceof Date)) {
@@ -406,15 +412,20 @@ async function upsertMetric(req, res) {
   const derived = cpsCalc.buildDerivedFields({ ...input, unit_price: unitPrice });
   const flowDims = pickFlowDims(req, payload);
 
-  // 前端可能直接传入实际订单数/有效签约数等值，优先使用传入值覆盖派生计算
-  if (payload.actual_count !== undefined && payload.actual_count !== null) { derived.actual_count = Number(payload.actual_count); }
-  if (payload.actual_amount !== undefined && payload.actual_amount !== null) { derived.actual_amount = Number(payload.actual_amount); }
-  if (payload.effective_count !== undefined && payload.effective_count !== null) { derived.effective_count = Number(payload.effective_count); }
-  if (payload.effective_amount !== undefined && payload.effective_amount !== null) { derived.effective_amount = Number(payload.effective_amount); }
-  if (payload.new_sign_amount !== undefined && payload.new_sign_amount !== null) { derived.new_sign_amount = Number(payload.new_sign_amount); }
-  if (payload.new_refund_amount !== undefined && payload.new_refund_amount !== null) { derived.new_refund_amount = Number(payload.new_refund_amount); }
-  if (payload.renewal_amount !== undefined && payload.renewal_amount !== null) { derived.renewal_amount = Number(payload.renewal_amount); }
-  if (payload.renewal_refund_amount !== undefined && payload.renewal_refund_amount !== null) { derived.renewal_refund_amount = Number(payload.renewal_refund_amount); }
+  // 前端可能直接传入实际订单数/有效签约数等值，优先使用传入值覆盖派生计算。
+  // 渠道账号（cps_channel 范围）一律不认这 8 个直传字段（2026-09-04 M1）：
+  // 单价/来源/状态在 v1.92.4 已收口，但金额与实际/有效数仍可由渠道直接写入——
+  // 等于让渠道改写我方收入口径。渠道侧只能报计数列，金额按「计数 × 字典单价」派生。
+  if (!channelScope) {
+    if (payload.actual_count !== undefined && payload.actual_count !== null) { derived.actual_count = Number(payload.actual_count); }
+    if (payload.actual_amount !== undefined && payload.actual_amount !== null) { derived.actual_amount = Number(payload.actual_amount); }
+    if (payload.effective_count !== undefined && payload.effective_count !== null) { derived.effective_count = Number(payload.effective_count); }
+    if (payload.effective_amount !== undefined && payload.effective_amount !== null) { derived.effective_amount = Number(payload.effective_amount); }
+    if (payload.new_sign_amount !== undefined && payload.new_sign_amount !== null) { derived.new_sign_amount = Number(payload.new_sign_amount); }
+    if (payload.new_refund_amount !== undefined && payload.new_refund_amount !== null) { derived.new_refund_amount = Number(payload.new_refund_amount); }
+    if (payload.renewal_amount !== undefined && payload.renewal_amount !== null) { derived.renewal_amount = Number(payload.renewal_amount); }
+    if (payload.renewal_refund_amount !== undefined && payload.renewal_refund_amount !== null) { derived.renewal_refund_amount = Number(payload.renewal_refund_amount); }
+  }
 
   const where = { stat_date: payload.stat_date, channel_id: payload.channel_id, product_id: payload.product_id };
   const t = await sequelize.transaction();
@@ -568,18 +579,42 @@ async function updateMetric(req, res) {
   }
 }
 
+/**
+ * DELETE /cps/metrics/:id —— 软删（paranoid）。
+ * 2026-09-04 L2：删除此前不落快照、不记审计，谁删了哪一行没有任何痕迹；
+ * 现在与 upsert/update 同款：删除前先把整行快照进 cps_snapshots（change_reason=delete，带操作人），
+ * 软删提交后再写 audit_logs（logAudit 走独立连接，须在事务提交之后）。
+ */
 async function deleteMetric(req, res) {
+  const t = await sequelize.transaction();
+  let before = null;
   try {
     const row = await CpsDailyMetric.findOne({
       where: mergeScopeWhere(req, { id: Number(req.params.id) }),
+      transaction: t,
     });
-    if (!row) return error(res, '数据不存在或无权访问', 404, 404);
-    await row.destroy();
-    return success(res, true);
+    if (!row) {
+      await t.rollback();
+      return error(res, '数据不存在或无权访问', 404, 404);
+    }
+    before = row.toJSON();
+    await CpsDailyMetricSnapshot.create({
+      metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id,
+      product_id: row.product_id, version: row.version,
+      payload_json: JSON.stringify(before),
+      changed_by: req.user?.id, changed_by_name: req.user?.name || req.user?.username,
+      change_reason: req.body?.change_reason || 'delete',
+    }, { transaction: t });
+    await row.destroy({ transaction: t });
+    await t.commit();
   } catch (err) {
+    if (!t.finished) await t.rollback();
     console.error('CPS deleteMetric error:', err);
     return error(res, err.scopeError ? err.message : '删除CPS数据失败');
   }
+  await logAudit('cps_daily_metrics', before.id, 'delete',
+    { id: req.user?.id, name: req.user?.name || req.user?.username }, before, null);
+  return success(res, true);
 }
 
 async function getMetricSnapshots(req, res) {
@@ -703,4 +738,9 @@ async function checkAlertsNow(req, res) {
   }
 }
 
-module.exports = { getDashboard, getDailyHeat, getForecast, getCohortForecast, getMetrics, upsertMetric, updateMetric, deleteMetric, getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow, updateFlowDims };
+module.exports = {
+  getDashboard, getDailyHeat, getForecast, getCohortForecast, getMetrics, upsertMetric, updateMetric, deleteMetric,
+  getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow, updateFlowDims,
+  // 仅供单测锁死脱敏与范围不变量
+  __private: { maskAmounts, AMOUNT_KEY_RE },
+};

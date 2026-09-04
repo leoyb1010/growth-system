@@ -722,7 +722,30 @@ async function buildDailyReport(u, ctx) {
 }
 
 /* ================= 推送与定时 ================= */
+// 进程内互斥（2026-09-04 M10）：cron 09:40 与管理员「立即推送」撞车、或 push-now 连点两次时，
+// 两轮 pushDailyWorkReminders 会同时跑到「查当日是否已发」→ 都查到没有 → 全员各发两遍。
+// notifications 没有 (user_id, type, day) 唯一键，「查后写」在并发下必然重复。
+// 同一时刻只允许一轮在跑，后来者复用同一个 Promise（拿到同一份统计），不再另起一轮；
+// 轮内落库前对每个人再查一次（二次校验），挡住 buildDailyReport 期间被别的路径写入的情况。
+let dailyPushInFlight = null;
 async function pushDailyWorkReminders() {
+  if (dailyPushInFlight) {
+    console.log('[工作日报] 已有一轮推送在进行，复用其结果');
+    return dailyPushInFlight;
+  }
+  dailyPushInFlight = pushDailyWorkRemindersOnce().finally(() => { dailyPushInFlight = null; });
+  return dailyPushInFlight;
+}
+
+async function hasWorkReminderSince(userId, since) {
+  const row = await Notification.findOne({
+    where: { user_id: userId, type: 'work_reminder', created_at: { [Op.gte]: since } },
+    attributes: ['id'], raw: true,
+  });
+  return !!row;
+}
+
+async function pushDailyWorkRemindersOnce() {
   const stats = { pushed: 0, skipped: 0, filtered: 0 };
   const users = await User.findAll({
     where: { status: 'active', role: { [Op.notIn]: EXCLUDED_ROLES } },
@@ -745,14 +768,12 @@ async function pushDailyWorkReminders() {
 
   for (const u of users) {
     try {
-      const exists = await Notification.findOne({
-        where: { user_id: u.id, type: 'work_reminder', created_at: { [Op.gte]: dayStart } },
-        attributes: ['id'], raw: true,
-      });
-      if (exists) { stats.skipped++; continue; }
+      if (await hasWorkReminderSince(u.id, dayStart)) { stats.skipped++; continue; }
 
       // 日报逻辑:人人必发(无内容也发"正常版")
       const rep = await buildDailyReport(u, ctx);
+      // 二次校验：buildDailyReport 是秒级重查询，期间若已被别的路径发过，这里再挡一次
+      if (await hasWorkReminderSince(u.id, dayStart)) { stats.skipped++; continue; }
       const pk = personKey(u.id);
       const externalAllowed = !pk || !sentPerson.has(pk);
       if (pk) sentPerson.add(pk);

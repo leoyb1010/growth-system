@@ -19,7 +19,7 @@ async function createWithUniqueCode(Model, name, prefix, buildRow) {
     }
   }
 }
-const { parseBusinessDate } = require('../utils/businessDate');
+const { parseBusinessDate, excelSerialToDateString } = require('../utils/businessDate');
 const { priceFromName, resolveUnitPrice } = require('../utils/cpsPrice');
 
 function norm(v) {
@@ -107,8 +107,35 @@ function extractRowDim(raw) {
   };
 }
 
+const STRICT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_KEYS = ['stat_date', '日期', '统计日期', '数据日期', '月份'];
+
+/**
+ * 严格日期解析（2026-09-04 M2）：解析不出来一律返回 ''，由调用方按行报错。
+ *
+ * 此前走 parseBusinessDate 的宽松兜底：取不到 → 今天；「9.1」→ 2001-09-01；
+ * 「总计」这类非日期 → 'Invalid date' 直接落库。与 ASO 2026-09-02 那次事故同源——
+ * 日期是日报行的身份，猜错了就是把数据写到别的日子且毫无提示。
+ * 只认：Date 对象 / Excel 序列号 / 带年月日的文本（2026-09-01、2026/9/1、2026.9.1、2026年9月1日、20260901，
+ * 可带时间尾巴）。没有年份、只有年月、日历不合法（2 月 30 日）的一律拒绝。
+ */
 function formatDate(v) {
-  return parseBusinessDate(v);
+  if (v === undefined || v === null || v === '') return '';
+  if (v instanceof Date) {
+    const s = parseBusinessDate(v, '');
+    return STRICT_DATE_RE.test(String(s)) ? s : '';
+  }
+  if (typeof v === 'number') {
+    return (v > 40000 && v < 60000) ? excelSerialToDateString(v) : '';
+  }
+  const text = String(v).trim();
+  let m = text.match(/^(\d{4})[-/.年]\s*(\d{1,2})[-/.月]\s*(\d{1,2})\s*[日号]?(?:[T\s].*)?$/);
+  if (!m) m = text.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (!m) return '';
+  const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
 /**
@@ -160,7 +187,20 @@ async function importFromExcel(filePath, opts = {}) {
   const allowedProductIds = Array.isArray(opts.allowed_product_ids)
     ? opts.allowed_product_ids.map(Number).filter(Number.isFinite)
     : null;
-  const statDate = opts.stat_date || formatDate(rows[0].stat_date || rows[0]['日期'] || rows[0]['stat_date']);
+  // 上传时显式指定的日期是人给的，可作为「行里没有日期列」的兜底，但它自己也必须是合法日期。
+  // 不再拿首行日期当全表兜底（2026-09-04 M2）：第二行起的空日期会静默继承首行，
+  // 与 ASO「整批记成导入当天」是同一类事故；行里取不到日期就按行报错。
+  let statDate = '';
+  if (opts.stat_date !== undefined && opts.stat_date !== null && String(opts.stat_date).trim() !== '') {
+    statDate = formatDate(opts.stat_date);
+    if (!statDate) {
+      return {
+        success: 0, skip: rows.length, error: 1, total: rows.length,
+        errors: [`上传指定的日期无法识别(${String(opts.stat_date).slice(0, 20)})，请用 YYYY-MM-DD`],
+        created_channels: [], created_products: [], affected_dates: [], affected_channel_ids: [],
+      };
+    }
+  }
 
   let channels = await CpsChannel.findAll({ where: { status: 'active' } });
   let products = await CpsProduct.findAll({ where: { status: 'active' } });
@@ -274,6 +314,11 @@ async function importFromExcel(filePath, opts = {}) {
         continue;
       }
 
+      // 行日期（2026-09-04 M2）：每行独立解析；取不到就用上传时显式指定的日期，两者都没有或解析不出
+      // → 日报行报错跳过（见下方校验），绝不兜底成今天/首行。队列行只在缺「签约月」时才需要它。
+      const rowDateCell = getCell(raw, DATE_KEYS);
+      const rowDate = rowDateCell !== '' ? formatDate(rowDateCell) : statDate;
+
       // ── 期数列（2026-09-03 一期）：带「期数」的行是**续费队列台账**，不是日报行 ──
       // 为什么必须分流而不是写进 cps_daily_metrics：日报表的唯一键是 (日期,渠道,产品)，
       // 同一天同一产品的第 1/2/3 期会互相覆盖，最后只剩一行还看不出少了什么。
@@ -291,10 +336,9 @@ async function importFromExcel(filePath, opts = {}) {
           skip++; continue;
         }
         // 签约月：优先显式列；缺省按「扣费月 − 期数」反推 —— 第 k 期发生在签约后第 k 个月
-        const rowDateForCohort = formatDate(getCell(raw, ['stat_date', '日期', '月份']) || statDate);
         let cohortMonth = parseCohortMonth(getCell(raw, COHORT_MONTH_KEYS));
-        if (!cohortMonth && /^\d{4}-\d{2}-\d{2}$/.test(String(rowDateForCohort))) {
-          const [yy, mm] = String(rowDateForCohort).slice(0, 7).split('-').map(Number);
+        if (!cohortMonth && STRICT_DATE_RE.test(String(rowDate))) {
+          const [yy, mm] = String(rowDate).slice(0, 7).split('-').map(Number);
           const d = new Date(Date.UTC(yy, mm - 1 - periodNo, 1));
           cohortMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
         }
@@ -330,6 +374,14 @@ async function importFromExcel(filePath, opts = {}) {
         else await CpsRenewalCohort.create({ ...key, ...values });
         cohortRows++;
         continue;   // 队列行到此为止，绝不落 cps_daily_metrics
+      }
+
+      // 日报行的日期必须是合法的 YYYY-MM-DD（与 ASO 导入同一条守卫）：落库前校验，宁可少一行也不写错日子
+      if (!STRICT_DATE_RE.test(String(rowDate))) {
+        errors.push(rowDateCell === ''
+          ? `行 ${raw.__rowNum__ || '?'}: 没找到日期列（表头需含「日期」）且上传时未指定日期，已跳过`
+          : `行 ${raw.__rowNum__ || '?'}: 日期无法识别(${String(rowDateCell).slice(0, 20)})，请用 YYYY-MM-DD，已跳过`);
+        skip++; continue;
       }
 
       const payload = {
@@ -384,8 +436,7 @@ async function importFromExcel(filePath, opts = {}) {
         if (pay.id) { flowDims.pay_channel_id = pay.id; payChannelMatched.add(pay.id); }
       }
 
-      // 每行独立解析日期，支持多日期导入
-      const rowDate = formatDate(getCell(raw, ['stat_date', '日期', '月份', '统计日期', '数据日期']) || statDate);
+      // rowDate 已在上方按行解析并校验，支持多日期导入
       const where = { stat_date: rowDate, channel_id: ch.id, product_id: pr.id };
       // paranoid:false：查找包含软删除行，避免唯一索引冲突
       let row = await CpsDailyMetric.findOne({ where, paranoid: false });
@@ -449,6 +500,6 @@ module.exports = {
   importFromExcel,
   __private: {
     formatDate, callerCanManageDim, normalizeHeaderKey, getCell,
-    parseCohortMonth, PERIOD_KEYS, COHORT_MONTH_KEYS, PAY_CHANNEL_KEYS,
+    parseCohortMonth, PERIOD_KEYS, COHORT_MONTH_KEYS, PAY_CHANNEL_KEYS, DATE_KEYS, STRICT_DATE_RE,
   },
 };

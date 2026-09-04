@@ -323,7 +323,7 @@ async function updateProject(req, res) {
         where: { project_id: project.id, quarter: project.quarter }
       });
       if (!existingAchievement) {
-        await Achievement.create({
+        const ach = await Achievement.create({
           dept_id: project.dept_id,
           project_id: project.id,
           quarter: project.quarter,
@@ -340,7 +340,11 @@ async function updateProject(req, res) {
           creator_id: req.user?.id || null,
           updater_id: req.user?.id || null,
         });
-        await logAudit('achievements', project.id, 'create', getOperator(req), null, { note: '项目完成时自动生成成果草稿' });
+        // record_id 必须是成果自己的 id（2026-09-04 M3）：此前写成 project.id，
+        // 「今日变更」按 achievements 表回查 dept_id 时命中的是另一条成果（或查不到），
+        // 这条变更就被归到别的部门或被静默吞掉。
+        await logAudit('achievements', ach.id, 'create', getOperator(req), null,
+          { ...ach.toJSON(), note: '项目完成时自动生成成果草稿' });
       }
     }
 

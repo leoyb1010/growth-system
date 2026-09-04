@@ -202,7 +202,11 @@ async function updatePreference(req, res) {
   }
 }
 
-/** POST /notifications/work-reminders/push-now（admin）:手动触发当日工作提醒推送(当日去重,幂等) */
+/**
+ * POST /notifications/work-reminders/push-now（admin）:手动触发当日工作提醒推送(当日去重,幂等)。
+ * 并发保护在 workReminderService.pushDailyWorkReminders 里（进程内互斥 + 落库前二次校验，2026-09-04 M10）：
+ * 连点两次 / 与 09:40 cron 撞车都只跑一轮，这里不需要再做任何判定。
+ */
 async function pushWorkRemindersNow(req, res) {
   try {
     const { pushDailyWorkReminders } = require('../services/workReminderService');
