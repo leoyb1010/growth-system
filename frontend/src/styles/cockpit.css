@@ -152,6 +152,10 @@
 }
 .ck-gal-btn:hover { color: var(--ink); border-color: var(--dim); }
 .ck-gal-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ck-gal-toggle { width: auto; padding: 0 10px; gap: 6px; font-size: 11.5px; }
+.ck-gal-toggle[aria-pressed="true"] { color: var(--ink); border-color: var(--dim); }
+.ck-gal-toggle i { width: 6px; height: 6px; border-radius: 50%; background: var(--mute); }
+.ck-gal-toggle[aria-pressed="true"] i { background: var(--up); animation: ck-pulse-up 2.4s ease-in-out infinite; }
 .ck-gal {
   position: relative; height: 286px; perspective: 1300px; overflow: hidden; outline: none;
   border-radius: var(--r-cockpit-card);   /* 不写 overscroll-behavior:contain：overflow:hidden 的容器会因此吞掉纵向滚轮 */
@@ -266,39 +270,68 @@
 .ck-panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; min-width: 0; }
 .ck-panel-title { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .ck-panel-hint { font-size: 11.5px; color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck-panel-head .hm-switch { margin-left: auto; border-radius: var(--r-ctl); overflow: hidden; }
+.ck-panel-head .hm-switch { margin-left: auto; border-radius: var(--r-ctl); overflow: hidden; flex: none; }
+.ck-panel-head .hm-switch button { white-space: nowrap; }
+.ck-hm-switch { flex: none; }
+.ck-hm-switch .hm-switch { margin-left: 0; }
 
-/* 时间轴 */
-.ck-tl-axis { position: relative; height: 22px; border-bottom: 1px solid var(--line); }
-.ck-tl-tick { position: absolute; top: 0; transform: translateX(-50%); font-family: var(--font-mono); font-weight: 500; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
-.ck-tl-tick-today { color: var(--up); }
-.ck-tl-rows { position: relative; margin-top: 6px; }
-.ck-tl-today { position: absolute; top: -28px; bottom: 0; width: 2px; background: var(--up); animation: ck-blink 2.4s ease-in-out infinite; pointer-events: none; }
-.ck-tl-row { height: 29px; position: relative; overflow: hidden; }
-.ck-tl-bar {
-  position: absolute; top: 4px; height: 18px; display: flex; align-items: center; gap: 6px; padding: 0 8px;
-  border-left: 3px solid var(--graphite); border-radius: 4px; background: var(--sunk);
-  font-size: 11.5px; color: var(--ink); white-space: nowrap; transform-origin: left;
-  animation: ck-growx .9s .55s var(--ease) both;
-}
+/* 时间轴（2026-09-06 重排：四列，名称不再写进条里） */
+.ck-tl-head, .ck-tl-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(0, 3fr) 44px 64px; align-items: center; gap: 12px; }
+.ck-tl-head { height: 24px; margin-bottom: 4px; }
+.ck-tl-col { font-size: 11.5px; color: var(--faint); white-space: nowrap; align-self: end; }
+.ck-tl-col-r { text-align: right; }
+.ck-tl-axis { position: relative; height: 100%; border-bottom: 1px solid var(--line); }
+.ck-tl-tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-family: var(--font-mono); font-weight: 500; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.ck-tl-tick-today { color: var(--up); font-weight: 600; }
+.ck-tl-rows { display: flex; flex-direction: column; gap: 2px; }
+.ck-tl-row { height: 28px; min-width: 0; }
+.ck-tl-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink); }
+.ck-tl-name i { width: 7px; height: 7px; border-radius: 50%; flex: none; display: block; }
+.ck-tl-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-tl-track { position: relative; display: block; height: 14px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
+.ck-tl-today { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--up); animation: ck-blink 2.4s ease-in-out infinite; pointer-events: none; }
+/* 条底用 --mute：--hover 与轨道 --sunk 几乎同色，条会「隐形」只剩 3px 左缘（2026-09-06 复验截图） */
+.ck-tl-bar { position: absolute; top: 2px; height: 10px; border-radius: 4px; background: var(--mute); border-left: 3px solid var(--graphite); box-sizing: border-box; transform-origin: left; animation: ck-growx .9s .55s var(--ease) both; }
 .ck-tl-bar-down { border-left-color: var(--down); background: var(--downWash); }
 .ck-tl-bar-downSoft { border-left-color: var(--downSoft); background: var(--downWash); }
-.ck-tl-bar b { font-family: var(--font-mono); font-weight: 600; font-size: 11.5px; color: var(--graphite); }
-.ck-tl-bar-down b { color: var(--down); }
-.ck-tl-bar-downSoft b { color: var(--downSoftText); }
-.ck-tl-bar em { font-family: var(--font-mono); font-style: normal; font-size: 11.5px; color: var(--faint); }
-.ck-tl-bar-over { border-left: 0; border-right: 3px solid var(--down); border-radius: 4px; justify-content: flex-end; }
-.ck-tl-note { margin-top: 8px; font-size: 11.5px; color: var(--faint); }
+.ck-tl-bar-over { border-left: 0; border-right: 3px solid var(--down); transform-origin: right; }
+.ck-tl-pct { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); text-align: right; white-space: nowrap; }
+.ck-tl-due { font-family: var(--font-mono); font-weight: 600; font-size: 11.5px; text-align: right; white-space: nowrap; color: var(--dim); }
+.ck-tl-due-down { color: var(--down); }
+.ck-tl-due-downSoft { color: var(--downSoftText); }
+.ck-tl-note { margin-top: 10px; font-size: 11.5px; color: var(--faint); }
 .ck-tl-empty { padding: 24px 0; font-size: 13px; color: var(--faint); text-align: center; }
 
-/* 热力：行 = 周，列 = 周一…周日 */
+/* 热力：行 = 周，列 = 周一…周日（2026-09-06：默认「环比」——红涨绿跌，深浅为涨跌幅；「金额」按分位分 5 档） */
 .ck-hm-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-.ck-hm-cell { display: block; height: 20px; border-radius: 4px; background: var(--up); animation: ck-fadein .4s var(--ease) both; }
+.ck-hm-cell { display: block; height: 20px; border-radius: 4px; background: var(--sunk); animation: ck-fadein .4s var(--ease) both; position: relative; }
 .ck-hm-cell-none { background: var(--sunk); }
 .ck-hm-cell-out { background: var(--sunk); opacity: .35; }
-.ck-hm-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 11.5px; color: var(--faint); flex-wrap: wrap; }
+.ck-hm-cell-flat { background: var(--mute); }
+/* 涨（红）五档 / 跌（绿）五档 / 金额五档：全部 color-mix 到面板色上，两主题各自成立 */
+.ck-hm-up-1 { background: color-mix(in srgb, var(--up) 18%, var(--panel)); }
+.ck-hm-up-2 { background: color-mix(in srgb, var(--up) 36%, var(--panel)); }
+.ck-hm-up-3 { background: color-mix(in srgb, var(--up) 55%, var(--panel)); }
+.ck-hm-up-4 { background: color-mix(in srgb, var(--up) 78%, var(--panel)); }
+.ck-hm-up-5 { background: var(--up); }
+.ck-hm-down-1 { background: color-mix(in srgb, var(--down) 18%, var(--panel)); }
+.ck-hm-down-2 { background: color-mix(in srgb, var(--down) 36%, var(--panel)); }
+.ck-hm-down-3 { background: color-mix(in srgb, var(--down) 55%, var(--panel)); }
+.ck-hm-down-4 { background: color-mix(in srgb, var(--down) 78%, var(--panel)); }
+.ck-hm-down-5 { background: var(--down); }
+.ck-hm-amt-1 { background: color-mix(in srgb, var(--up) 14%, var(--panel)); }
+.ck-hm-amt-2 { background: color-mix(in srgb, var(--up) 32%, var(--panel)); }
+.ck-hm-amt-3 { background: color-mix(in srgb, var(--up) 52%, var(--panel)); }
+.ck-hm-amt-4 { background: color-mix(in srgb, var(--up) 76%, var(--panel)); }
+.ck-hm-amt-5 { background: var(--up); }
+.ck-hm-cell-best::after { content: ''; position: absolute; inset: 3px auto auto 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--panel); }
+.ck-hm-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 11.5px; color: var(--faint); flex-wrap: wrap; align-items: center; }
 .ck-hm-foot b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.ck-hm-legend { display: inline-flex; align-items: center; gap: 3px; }
+.ck-hm-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 4px; }
+.ck-hm-legend em { font-style: normal; margin: 0 4px; }
 .ck-hm-none { padding: 24px 0; font-size: 13px; color: var(--faint); text-align: center; }
+.ck-hm-switch { display: inline-flex; gap: 6px; margin-left: auto; }
 
 /* ───────────── 数据口径状态条 ───────────── */
 .ck-status {

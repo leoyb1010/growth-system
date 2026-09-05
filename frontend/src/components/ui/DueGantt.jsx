@@ -10,12 +10,12 @@ import { STATUS_COLORS } from '../../utils/constants';
  *  · 逾期条从到期日画到今天线，长度即"拖了多久"
  *  · 窄屏做减法：只留 今天 / 中点 / 末点 三个刻度，不缩字号硬塞
  *
- * variant="cockpit"（驾驶舱环廊式升级 · 2026-09-05）：设计稿「项目时间轴」——
- *  · 轴按"天格"铺（14 天窗口就是 14 格日期 M/D，今日格红字），今天是一根呼吸的红线；
- *  · 条从今天画到到期日，名称与「N天」写在条内，左缘 3px 色条：≤3 天 down、≤7 天 downSoft、其余 graphite；
- *  · 逾期的从到期日画到今天线左侧（右缘 down 色条），条长仍是"拖了多久"；
- *  · 跨度超过 21 天（无临期项时后端退到"最近到期"窗口）仍按天格铺，只每隔 k 天标一个日期；
- *  · 进度百分比保留在条尾（稿里没有，但那是原甘特就有的事实，不丢）。
+ * variant="cockpit"（驾驶舱环廊式升级 · 2026-09-05；2026-09-06 按用户反馈重排）：
+ *  · 9/5 版把名称、天数、进度都写在条里，条从今天线起画——名字压着红线、短条装不下字、
+ *    七八条同长的灰条叠成一块（用户：「挤压重叠」）。
+ *  · 现在四列：名称（状态点 + 名字，省略号）| 轨道（今天呼吸红线 + 条，只表达时间跨度）| 进度 | 距到期。
+ *    条 10px 高、左缘 3px 语义色（≤3 天 down、≤7 天 downSoft、其余 graphite），逾期从到期日画到今天线；
+ *    刻度只在轨道列上方，按天格铺、每隔 k 天标一个日期，今天红字。
  * 刻度与条共用同一个 posOf，两套变体口径一致。
  */
 export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near', narrow = false, variant = 'default' }) {
@@ -35,7 +35,7 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
     const cells = span + 1;
     const posOf = (d) => ((d - minD + 0.5) / cells) * 100;
     const todayX = posOf(0);
-    const labelEvery = cells <= 21 ? 1 : Math.ceil(cells / 14);
+    const labelEvery = cells <= 16 ? 2 : Math.ceil(cells / 8);
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const label = (d) => {
       const t = new Date(today); t.setDate(t.getDate() + d);
@@ -46,35 +46,40 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
       : `已逾期 + 未来 ${nearDays} 天到期 · 共 ${items.length} 项`;
     return (
       <div className="ck-tl">
-        {/* 刻度绝对定位在 posOf 上（不用网格格子：窗口退到 56 天时一格只有十几像素，日期会被裁成「9/」） */}
-        <div className="ck-tl-axis" aria-hidden="true">
-          {Array.from({ length: cells }, (_, i) => {
-            const d = minD + i;
-            const show = d === 0 || (i % labelEvery === 0 && Math.abs(d) >= labelEvery);
-            if (!show) return null;
-            return (
-              <span key={d} className={d === 0 ? 'ck-tl-tick ck-tl-tick-today' : 'ck-tl-tick'} style={{ left: `${posOf(d)}%` }}>{label(d)}</span>
-            );
-          })}
+        <div className="ck-tl-head">
+          <span className="ck-tl-col">重点工作</span>
+          <div className="ck-tl-axis" aria-hidden="true">
+            {Array.from({ length: cells }, (_, i) => {
+              const d = minD + i;
+              const show = d === 0 || (d !== 0 && i % labelEvery === 0 && Math.abs(d) >= labelEvery);
+              if (!show) return null;
+              return (
+                <span key={d} className={d === 0 ? 'ck-tl-tick ck-tl-tick-today' : 'ck-tl-tick'} style={{ left: `${posOf(d)}%` }}>{d === 0 ? '今天' : label(d)}</span>
+              );
+            })}
+          </div>
+          <span className="ck-tl-col ck-tl-col-r">进度</span>
+          <span className="ck-tl-col ck-tl-col-r">距到期</span>
         </div>
         <div className="ck-tl-rows">
-          <i className="ck-tl-today" style={{ left: `calc(${todayX}% - 1px)` }} />
           {items.map((p) => {
             const d = Number(p.days_until);
             const overdue = d < 0;
             const left = overdue ? posOf(d) : todayX;
             const right = overdue ? todayX : posOf(d);
             const width = Math.max(0.8, right - left);
-            const toneCls = overdue || d <= 3 ? 'ck-tl-bar-down' : d <= 7 ? 'ck-tl-bar-downSoft' : '';
-            const daysText = overdue ? `逾期 ${-d} 天` : d === 0 ? '今天' : `${d}天`;
+            const tone = overdue || d <= 3 ? 'down' : d <= 7 ? 'downSoft' : 'graphite';
+            const st = STATUS_COLORS[p.status];
+            const dueText = overdue ? `逾期 ${-d} 天` : d === 0 ? '今天' : `${d} 天`;
             return (
               <div className="ck-tl-row" key={p.id} title={`${p.name} · ${p.due_date}${p.owner_name ? ` · ${p.owner_name}` : ''}`}>
-                <span className={['ck-tl-bar', toneCls, overdue ? 'ck-tl-bar-over' : ''].filter(Boolean).join(' ')}
-                  style={{ left: `${left}%`, width: `${width}%` }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
-                  <b>{daysText}</b>
-                  {p.progress_pct != null && <em>{p.progress_pct}%</em>}
+                <span className="ck-tl-name"><i style={{ background: st?.dot || 'var(--mute)' }} /><span>{p.name}</span></span>
+                <span className="ck-tl-track">
+                  <i className="ck-tl-today" style={{ left: `${todayX}%` }} />
+                  <span className={`ck-tl-bar ck-tl-bar-${tone}${overdue ? ' ck-tl-bar-over' : ''}`} style={{ left: `${left}%`, width: `${width}%` }} />
                 </span>
+                <span className="ck-tl-pct">{p.progress_pct != null ? `${p.progress_pct}%` : '—'}</span>
+                <span className={`ck-tl-due ck-tl-due-${tone}`}>{dueText}</span>
               </div>
             );
           })}

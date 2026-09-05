@@ -112,3 +112,25 @@
 ## 改动文件
 
 `frontend/src/components/ui/ProjectGallery.jsx`、`CockpitGallerySection.jsx`、`GalleryDetail.jsx`、`HeroBand.jsx`、`Heartbeat.jsx`、`frontend/src/hooks/useHealth.js`（新）、`frontend/src/pages/DashboardPage.js`、`frontend/src/styles/cockpit.css`；版本三件套 + iOS 版本 + changelog。后端无改动。
+
+---
+
+## 第四轮：用户实测反馈 9 条（v1.97.0）
+
+| # | 反馈 | 根因 | 处理 |
+|---|---|---|---|
+| 1 | 点首页环廊卡片后弹出的弹层，「取消 / 保存」被压成竖排 | `.pm-foot` 里回执文字 `flex:1` 把按钮挤到 0 宽（按钮没有 `flex:none` / `nowrap`） | 按钮 `flex:0 0 auto; white-space:nowrap`，页脚可换行；另：点当前卡改为打开重点工作里的项目详情，不再直接弹更新弹层 |
+| 2 | 重点工作详情弹层底部按钮被裁、上方两条分隔线 | 6 个按钮的 `Space` 不换行；antd 的 `.ant-modal-footer`（refined 皮肤加了 border + 24px margin）与 `.pm-foot` 各画一条线 | `Space` 允许换行；`.ui-refined.ui-modal .panel-modal .ant-modal-footer` 归零，只留 `.pm-foot` 一条线 |
+| 3 | 季度视图下主角卡显示的是全年预测；卡上文字要素太多 | 收敛带只取 `horizons[3]` + `achievement.full_year` | 取两套口径，跟随视图：季度 = `current_quarter` 收官 / 本季目标 / 本季达成概率；全年 = 全年三件套。减负：走势线去掉末点数字（与大数字重复）、目标只在收敛带刻度上写一次、脚注压成一行 |
+| 4 | 环廊要能开关自动轮播 | — | 环廊右上「轮播中 / 已停」开关，`aria-pressed`，本机记住（reduced-motion 下不显示、本来就不转） |
+| 5 | 项目时间轴挤压重叠 | 名称、天数、进度都写在条里，条从今天线起画，短条装不下字、同长灰条叠成一块，`--hover` 底色与轨道几乎同色 | 改四列：名称（状态点 + 省略号）· 轨道（今天呼吸红线只在轨道里，条底 `--mute`，左缘语义色）· 进度 · 距到期；刻度只在轨道上方、每隔 k 天标一个 |
+| 6 | 热力图看不出区别 | 用 `0.12 + 0.88 × 金额/最大值` 铺 opacity，多数日子接近最大值，整片一样红 | 默认「环比」：较前一日红涨绿跌、深浅按涨跌幅五档（<3/10/25/50%）；「金额」按分位五档，同档相近同色；持平 / 无前一日为中性灰；图例随视图 |
+| 7 | 本周管理选日期，下方没变化 | 变更时间轴在页面最底部，切换发生在视口外 | 时间轴挪到节奏条正下方（16px），标题带日期与条数 |
+| 8 | 预测告警不能折叠、占主要位置、不能已读 | 横幅只有每条一个无文字的 ✓ 图标；无折叠 | 横幅头部「全部已知悉」「收起 / 展开」（本机记住），每条「已知悉」文字按钮；收起后一行 50px |
+| 9 | 预测页主次模糊；「收官对照」不懂 | 主角卡与它的分周期明细之间隔着对照表、准确率、路径、AI 四块；对照表没有读法说明 | 重排：主角（L2 抬升 + 36px 数字）→ 分周期预测 → 达标路径 / AI 诊断 → 历史准确率 → 「全年收官对照」默认收起并写明读法 → 各部门 → 其他 |
+
+### 系统整体速度
+- 后端：28 条主要读接口在隔离栈单次 ≤ 40ms（最慢 `/aso/dashboard` 40ms、106KB），并发 8 下 p95 ≤ 50ms，零错误——后端不是瓶颈。
+- 前端：首屏必需 vendor-react 50KB + vendor-antd 380KB + index 88KB（gzip），echarts 549KB 只在用图表的页面按需加载（已核：主入口无静态引用）；静态资源 immutable 一年缓存、gzip 生效。
+- 本轮做的：数字字体改稳定地址（`public/fonts`）+ `<link rel=preload>`，首屏大数字不再先用回退字再换一次（此前字体 URL 带哈希、要等主 CSS 解析完才发现）。
+- 没做（收益 / 风险比不划算）：拆 antd vendor（1.2MB 但被壳层组件静态依赖，拆了也要首屏加载）；`/dashboard` 加缓存层（5–9ms）。

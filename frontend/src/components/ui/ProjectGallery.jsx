@@ -47,7 +47,7 @@ function CardBody({ p }) {
 }
 
 export default function ProjectGallery({
-  items = [], sel = 0, onSelect, onOpen, autoRotate = true, paused = false, flat = false,
+  items = [], sel = 0, onSelect, onOpen, autoRotate = true, onToggleAutoRotate, paused = false, flat = false,
   title = '重点项目档案', onEmptyAction,
 }) {
   const N = items.length;
@@ -207,10 +207,16 @@ export default function ProjectGallery({
     <div className="ck-gal-head">
       <span className="ck-gal-title">{title}</span>
       <span className="ck-gal-hint">
-        {N === 0 ? '' : flat ? '点选查看详情' : N < 3 ? '点选查看详情' : `点击卡片看详情 · ← → 或横滑切换${autoRotate && !reduce ? ' · 自动轮播' : ''}`}
+        {N === 0 ? '' : flat ? '点选查看详情' : N < 3 ? '点选查看详情' : '点卡片看详情 · 再点当前卡打开重点工作 · ← → 或横滑切换'}
       </span>
       {N >= 3 && !flat && (
         <span className="ck-gal-nav">
+          {onToggleAutoRotate && !reduce && (
+            <button type="button" className="ck-gal-btn ck-gal-toggle" aria-pressed={autoRotate}
+              title={autoRotate ? '正在自动轮播，点击停止' : '已停止轮播，点击开启'} onClick={onToggleAutoRotate}>
+              <i />{autoRotate ? '轮播中' : '已停'}
+            </button>
+          )}
           <button type="button" className="ck-gal-btn" aria-label="上一项" onClick={() => stepBy(-1)}>‹</button>
           <button type="button" className="ck-gal-btn" aria-label="下一项" onClick={() => stepBy(1)}>›</button>
         </span>

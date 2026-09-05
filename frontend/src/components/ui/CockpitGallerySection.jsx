@@ -19,6 +19,9 @@ export default function CockpitGallerySection({
   const [sel, setSel] = useState(0);
   const [editItem, setEditItem] = useState(null);
   const [railHover, setRailHover] = useState(false);
+  // 轮播开关（2026-09-06 用户要求）：本机记住；reduced-motion 下组件自己不转
+  const [autoRotate, setAutoRotate] = useState(() => { try { return localStorage.getItem('leobms_cockpit_autorotate') !== '0'; } catch (e) { return true; } });
+  const toggleAutoRotate = () => setAutoRotate((v) => { const n = !v; try { localStorage.setItem('leobms_cockpit_autorotate', n ? '1' : '0'); } catch (e) { /* 隐私模式 */ } return n; });
 
   const selIdx = items.length ? Math.max(0, Math.min(sel, items.length - 1)) : 0;
   const selProject = items[selIdx] || null;
@@ -52,7 +55,10 @@ export default function CockpitGallerySection({
 
   const gallery = (
     <ProjectGallery
-      items={items} sel={selIdx} onSelect={setSel} onOpen={canUpdate ? openUpdate : onOpenProject}
+      items={items} sel={selIdx} onSelect={setSel}
+      // 再点当前卡 / Enter：打开重点工作里的项目详情（弹出更新弹层曾让人以为点错了——2026-09-06 用户反馈）
+      onOpen={onOpenProject}
+      autoRotate={autoRotate} onToggleAutoRotate={toggleAutoRotate}
       paused={railHover || pausedExternal || !!editItem}
       flat={mobile}
       onEmptyAction={onEmptyAction}

@@ -405,6 +405,7 @@
         "api.get('/forecast/alerts',{params:{status:'open',limit:20}})",
         "api.post('/forecast/alert-rules',{...values,id:editRule?.id})",
         "api.post('/forecast/alerts/check-now')",
+        "api.post(`/forecast/alerts/${a.id}/ack`)",
         "api.post(`/forecast/alerts/${id}/ack`)"
       ],
       "fields": [

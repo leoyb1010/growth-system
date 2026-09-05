@@ -75,8 +75,9 @@ function HeroCard({ m, tp }) {
           <CountUp className="ck-hero-val" value={m.value} format={fmtNum} fromZero />
           <span className="ck-hero-unit">{m.unit || '万元'}</span>
         </div>
+        {/* 减负（2026-09-06）：有收敛带时目标写在收敛带的刻度上，这行只说节奏；没有收敛带才把目标带上 */}
         <div className="ck-hero-gap" style={gap != null ? { color: `var(--${gapTextTone})` } : undefined}>
-          {[gapText, m.hint].filter(Boolean).join(' · ')}
+          {[gapText, m.forecast ? null : m.hint].filter(Boolean).join(' · ')}
         </div>
         <div className="ck-bars">
           <span className="ck-bars-l">完成率</span>
@@ -91,31 +92,35 @@ function HeroCard({ m, tp }) {
         </div>
         <div className="ck-hero-spark">
           {hasSeries
-            ? <Sparkline2 data={m.series} tone={barTone} height={40} hollowLast={!!m.partial} showValue format={fmtNum} draw strokeWidth={1.8} />
+            ? <Sparkline2 data={m.series} tone={barTone} height={40} hollowLast={!!m.partial} draw strokeWidth={1.8} />
             : <div className="ck-spark-empty" />}
         </div>
         {/* 预测收敛带（签名）：有分位预测才画，没有就完全不占位 —— 不留空轨假装有预测 */}
-        {m.forecast && m.forecast.p50 != null && (
-          <div className="ck-hero-settle">
-            <SettleBand
-              lo={m.forecast.lo} p50={m.forecast.p50} hi={m.forecast.hi}
-              target={m.forecast.target}
-              labelP50={`预计收官 ${fmtNum(m.forecast.p50)}`}
-              // 这条轴整条是**全年**口径，而上方「目标 …」是本视角目标；两个周期的「目标」必须各自写清
-              labelTarget={m.forecast.target != null ? `全年目标 ${fmtNum(m.forecast.target)}` : '全年目标'}
-              height={40}
-            />
-            <div className="ck-hero-foot">
-              {m.forecast.prob != null && (
-                <span>全年达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoftText' : 'down'})` }}>
-                  {Math.round(m.forecast.prob)}%</b></span>
-              )}
-              {m.forecast.lo != null && m.forecast.hi != null && (
-                <span title={`预测区间 P25–P75：${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}`} style={{ cursor: 'help' }}>P25–P75 · 推算、非对账数字</span>
-              )}
+        {m.forecast && m.forecast.p50 != null && (() => {
+          // 口径跟视图走：季度视图 = 本季收官 vs 本季目标；全年视图 = 全年收官 vs 全年目标（两个周期的「目标」必须各自写清）
+          const yr = m.forecast.scope === 'year';
+          const scopeLabel = yr ? '全年' : '本季';
+          return (
+            <div className="ck-hero-settle">
+              <SettleBand
+                lo={m.forecast.lo} p50={m.forecast.p50} hi={m.forecast.hi}
+                target={m.forecast.target}
+                labelP50={`${yr ? '预计收官' : '预计季末'} ${fmtNum(m.forecast.p50)}`}
+                labelTarget={m.forecast.target != null ? `${scopeLabel}目标 ${fmtNum(m.forecast.target)}` : `${scopeLabel}目标`}
+                height={40}
+              />
+              <div className="ck-hero-foot">
+                {m.forecast.prob != null && (
+                  <span>{scopeLabel}达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoftText' : 'down'})` }}>
+                    {Math.round(m.forecast.prob)}%</b></span>
+                )}
+                {m.forecast.lo != null && m.forecast.hi != null && (
+                  <span title={`预测区间 P25–P75：${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}`} style={{ cursor: 'help' }}>P25–P75 推算 · 非对账</span>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         {/* 预测还在路上：先按收敛带 + 脚注的高度占位，弱网下不让下方整页跳一次（R1 弱网 CLS） */}
         {!m.forecast && m.forecastPending && <div className="ck-hero-settle ck-hero-settle-pending" aria-hidden="true" />}
         {!m.forecast && !m.forecastPending && hasSeries && (

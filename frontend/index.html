@@ -17,6 +17,9 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>LeoBms</title>
+    <!-- 数字字体预加载：首屏大数字用 600，其余数字 400；500 用得少，按需加载 -->
+    <link rel="preload" href="/fonts/ibm-plex-mono-latin-600.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/ibm-plex-mono-latin-400.woff2" as="font" type="font/woff2" crossorigin />
     <!-- 首帧主题引导必须是同源外部脚本且不带 defer：CSP script-src 'self' 拦内联（v1.89.0 踩过）；
          defer 会让它排到 bundle 后面，防闪就失效了。逻辑见 public/theme-boot.js。 -->
     <script src="/theme-boot.js"></script>

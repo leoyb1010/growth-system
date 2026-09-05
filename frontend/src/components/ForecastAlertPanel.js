@@ -156,10 +156,16 @@ function RulesModal({ open, onClose, onChecked }) {
  * 预测页顶部告警横幅：开放告警列表（可确认）+ admin 规则入口。
  * 无告警时渲染 null，不占空间。
  */
+const COLLAPSE_KEY = 'leobms_fc_alerts_collapsed';
+
 function ForecastAlertBanner({ isAdmin }) {
   const [alerts, setAlerts] = useState([]);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // 折叠态本机记住（2026-09-06 用户反馈：横幅占了主要位置、收不起来、也消不掉）
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) { return false; } });
+  const [acking, setAcking] = useState(false);
+  const toggleCollapsed = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch (e) { /* 隐私模式 */ } return n; });
 
   const load = useCallback(async () => {
     try {
@@ -176,6 +182,20 @@ function ForecastAlertBanner({ isAdmin }) {
       if (res.code === 0) { setAlerts((prev) => prev.filter((a) => a.id !== id)); }
       else message.error(res.message || '确认失败');
     } catch (err) { message.error(err.message || '确认失败'); }
+  };
+  // 全部已知悉：逐条确认（后端只有单条 ack），失败的留在横幅上并如实计数
+  const handleAckAll = async () => {
+    if (acking) return;
+    setAcking(true);
+    let failed = 0;
+    for (const a of alerts) {
+      try {
+        const res = await api.post(`/forecast/alerts/${a.id}/ack`);
+        if (res.code === 0) setAlerts((prev) => prev.filter((x) => x.id !== a.id)); else failed += 1;
+      } catch (e) { failed += 1; }
+    }
+    setAcking(false);
+    if (failed) message.warning(`${failed} 条没能确认，仍留在横幅上`); else message.success('全部已知悉');
   };
 
   const adminExtra = isAdmin && (
@@ -194,6 +214,13 @@ function ForecastAlertBanner({ isAdmin }) {
 
   const hasCritical = alerts.some((a) => a.level === 'critical');
   const shown = expanded ? alerts : alerts.slice(0, 3);
+  const headActions = (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <Button size="small" type="text" onClick={handleAckAll} loading={acking} className="ui-control">全部已知悉</Button>
+      <Button size="small" type="text" onClick={toggleCollapsed} aria-expanded={!collapsed} className="ui-control">{collapsed ? '展开' : '收起'}</Button>
+      {adminExtra}
+    </span>
+  );
 
   return (
     <>
@@ -203,12 +230,12 @@ function ForecastAlertBanner({ isAdmin }) {
         icon={<LedgerIcon name="alert" />}
         style={{ marginBottom: 12 }}
         message={
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontWeight: 700 }}>预测告警 {alerts.length} 条{hasCritical ? '（含告急）' : ''}</span>
-            <span>{adminExtra}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontWeight: 700 }}>预测告警 {alerts.length} 条{hasCritical ? '（含告急）' : ''}{collapsed ? ` · ${alerts[0]?.title || ''}${alerts.length > 1 ? ' 等' : ''}` : ''}</span>
+            {headActions}
           </div>
         }
-        description={
+        description={collapsed ? null : (
           <div>
             {shown.map((a) => (
               <div key={a.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', borderTop: '1px dashed rgba(0,0,0,0.06)' }}>
@@ -218,8 +245,8 @@ function ForecastAlertBanner({ isAdmin }) {
                   <div style={{ fontSize: 13, color: 'var(--dim)', marginTop: 2 }}>{a.message}</div>
                   {a.suggestion && <div style={{ fontSize: 13, color: 'var(--up)', marginTop: 2 }}>💡 {a.suggestion}</div>}
                 </div>
-                <Tooltip title="确认（已知悉，从横幅移除）">
-                  <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)}  className="ui-control"/>
+                <Tooltip title="已知悉：从横幅移除，不再提醒">
+                  <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)} className="ui-control">已知悉</Button>
                 </Tooltip>
               </div>
             ))}
@@ -229,7 +256,7 @@ function ForecastAlertBanner({ isAdmin }) {
               </Button>
             )}
           </div>
-        }
+        )}
       />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} onChecked={load} />
     </>

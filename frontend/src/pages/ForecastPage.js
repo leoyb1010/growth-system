@@ -601,32 +601,53 @@ function ForecastPage() {
               </Row>
             )}
 
-            {/* 全指标横向对照（方案 §4.3 底部）：同一张表里比"谁缺口最大、谁概率最低" */}
-            <div className="section-title">
-              全年收官对照
-              <span className="section-title-sub">
-                {isNeutral ? '中性情景' : `当前情景（${SCENARIOS.find((x) => x.value === scenario)?.label || scenario}${growth ? ` · 增速 ${growth > 0 ? '+' : ''}${growth}%` : ''}${season !== 100 ? ` · 季节 ${(season / 100).toFixed(2)}×` : ''}${event ? ` · 事件 ${event > 0 ? '+' : ''}${event}%` : ''}）`}
-                {' · 各指标量级不同，条按各自量归一，仅比"离目标多远"'}
-              </span>
-            </div>
-            <BulletTable rows={bulletRows} />
-            {partialTargetNotes.length > 0 && (
-              <div className="fc-partial-note">
-                未列入全年对照（目标未覆盖全年，不作达成判断）：
-                {partialTargetNotes.map((n, i) => (
-                  <span key={n.name}>{i ? '、' : ''}{n.name}<em>目标仅 {n.target_quarters} 季</em></span>
-                ))}
+            {/* 主角之后紧跟主角的分周期明细（2026-09-06 用户反馈「主次不分」：此前中间隔着对照表、准确率、路径、AI 四块） */}
+            {primary.length > 0 && (
+              <div className="section-title">
+                {primary.map((i) => i.name).join(' / ')} · 分周期预测
+                <span className="section-title-sub">本季 / 下季 / 半年 / 全年四个周期各一个区间，右侧四根柱是各季度预测 vs 目标</span>
               </div>
             )}
-
-            {/* 历史准确率（回测）：这套预测过去准不准，是读上面所有数字的前提 */}
-            <AccuracyCard indicators={data.indicators} isAdmin={isAdmin} />
+            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} wow={wowMap[ind.name]} base={baseOf(ind.name)} />)}
 
             {/* 达标路径(反解) + AI 诊断 */}
             <PathToTargetPanel indicators={data.indicators} />
             <AiDiagnosisCard factors={buildFactors()} />
 
-            {primary.map((ind, i) => <IndicatorCard key={ind.name} ind={ind} index={i} wow={wowMap[ind.name]} base={baseOf(ind.name)} />)}
+            {/* 历史准确率（回测）：这套预测过去准不准，是读上面所有数字的前提 */}
+            <AccuracyCard indicators={data.indicators} isAdmin={isAdmin} />
+
+            {/* 全指标横向对照（方案 §4.3 底部）：同一张表里比"谁缺口最大、谁概率最低"。
+                默认收起：它是对上面所有指标的一张汇总尺，不是新的预测 */}
+            {bulletRows.length > 0 && (
+              <Collapse ghost style={{ marginTop: 4 }} items={[{
+                key: 'bullet',
+                label: (
+                  <span className="section-title" style={{ margin: 0 }}>
+                    全年收官对照
+                    <span className="section-title-sub">把所有有全年目标的指标放在同一把尺上比「离目标多远」，不比金额大小 · {bulletRows.length} 项
+                      {isNeutral ? ' · 中性情景' : ` · 当前情景（${SCENARIOS.find((x) => x.value === scenario)?.label || scenario}${growth ? ` · 增速 ${growth > 0 ? '+' : ''}${growth}%` : ''}${season !== 100 ? ` · 季节 ${(season / 100).toFixed(2)}×` : ''}${event ? ` · 事件 ${event > 0 ? '+' : ''}${event}%` : ''}）`}
+                    </span>
+                  </span>
+                ),
+                children: (
+                  <>
+                    <div style={{ fontSize: 13, color: 'var(--dim)', margin: '0 0 8px' }}>
+                      读法：每行一条尺，条长 = 预计收官 ÷ 全年目标，竖线是目标位（100%）；条没到竖线就是有缺口，越短缺口越大。各指标量级不同，条按各自目标归一，所以只能比「远近」，不能比「大小」。
+                    </div>
+                    <BulletTable rows={bulletRows} />
+                    {partialTargetNotes.length > 0 && (
+                      <div className="fc-partial-note">
+                        未列入全年对照（目标未覆盖全年，不作达成判断）：
+                        {partialTargetNotes.map((n, i) => (
+                          <span key={n.name}>{i ? '、' : ''}{n.name}<em>目标仅 {n.target_quarters} 季</em></span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ),
+              }]} />
+            )}
 
             {/* 各部门产值预测（分组）：每部门一张表，本季达成率用条对着时间进度看，不再只是几行黑字 */}
             {(data.dept_groups || []).length > 0 && (

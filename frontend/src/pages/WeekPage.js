@@ -186,14 +186,25 @@ function WeekPage() {
 
       {/* 周节奏条：本周哪天在推、哪天停摆；点某天，下方时间轴切到那一天 */}
       <WeekRhythm days={weekSummary?.daily_updates || []} selected={changeDate} onSelect={setChangeDate} />
-      {/* 节奏条的一行注脚：当天有几条变更。没有就一句话，不画空盒子 */}
-      <div className="sec-inline">
-        {changesError
-          ? <span style={{ color: 'var(--down)' }}>{changesTitle}没能加载：{changesError}</span>
-          : todayChanges.length
-            ? <><b>{changesTitle} {todayChanges.length} 条</b>来自审计留痕 · 时间轴在页面下方</>
-            : <>{changeDate ? `${changeDate.slice(5)} 没有数据变更` : '今天还没有数据变更'} · 来自审计留痕{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</>}
-      </div>
+      {/* 变更时间轴紧跟节奏条（2026-09-06 用户反馈：点了日期「下方内容没有变化」——原来时间轴在页面最底部，
+          切换发生在视口外）。没有变更就一句话，不画空盒子 */}
+      {changesError
+        ? <div className="sec-inline"><span style={{ color: 'var(--down)' }}>{changesTitle}没能加载：{changesError}</span></div>
+        : todayChanges.length
+          ? (
+            <div className="wk-changes" key={changeDate || 'today'}>
+              <div className="section-title" style={{ marginTop: 8 }}>
+                {changesTitle}
+                <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</span>
+              </div>
+              <ChangeTimeline
+                emptyText={changeDate ? '这一天没有数据变更' : '今天还没有数据变更'}
+                items={todayChanges.slice(0, 20)}
+                onOpen={(c) => navigate(`/projects?focus=${c.record_id}`)}
+              />
+            </div>
+          )
+          : <div className="sec-inline">{changeDate ? `${changeDate.slice(5)} 没有数据变更` : '今天还没有数据变更'} · 来自审计留痕{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</div>}
 
       {/* 四个计量压成一条横带，与今日更新页同一语法 */}
       <div className="stat-strip l1">
@@ -294,21 +305,6 @@ function WeekPage() {
           )}
         </aside>
       </div>
-
-      {/* ④ 变更时间轴：有内容才占版面 */}
-      {todayChanges.length > 0 && (
-        <>
-          <div className="section-title">
-            {changesTitle}
-            <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</span>
-          </div>
-          <ChangeTimeline
-            emptyText={changeDate ? '这一天没有数据变更' : '今天还没有数据变更'}
-            items={todayChanges.slice(0, 20)}
-            onOpen={(c) => navigate(`/projects?focus=${c.record_id}`)}
-          />
-        </>
-      )}
 
       <TodayUpdateDrawer
         open={!!editItem}

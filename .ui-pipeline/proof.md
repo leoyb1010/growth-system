@@ -151,3 +151,9 @@
 三轮（对抗 + 压力 + 动效 + 系统）共 14 处，全部修复并复验；报告 docs/audit-2026-09-06-cockpit-r1-r3.md。
 门禁：backend 622/622、vitest 42/42、ui-acceptance 全过、contrast light/dark 7,938 处 0 不达标、keyboard 0、perf `/` TTI 867ms/长任务 0/CLS 0、motion 169 态 PASS、浏览器压力与 API 负载回归零错误；mobile 仅既有三路由小触点。
 结论：PASS。
+
+## 2026-09-06 用户实测反馈 9 条修复 v1.97.0 · Level 2
+
+修复清单见 docs/audit-2026-09-06-cockpit-r1-r3.md「第四轮」。浏览器复验（隔离栈，1440）：主角卡季度视图写「预计季末 / 本季目标 / 本季达成概率」、全年视图写全年三件套、走势末点数字已去；环廊「轮播中 / 已停」开关生效且本机记住、点当前卡跳到 /projects?focus=；更新弹层与项目详情弹层页脚单线、按钮不再被挤压/裁切（放不下换行）；时间轴四列、条底可见；热力环比 10 种色阶 / 金额 7 种；本周管理点日期后时间轴在节奏条下 16px；预测告警收起后 50px、主角卡从 931px 提到 526px。
+门禁：ui-acceptance 全过；contrast light/dark 7,908 处 0 不达标；keyboard 0；perf `/` TTI 863ms / 长任务 0 / CLS 0；motion 169 态 PASS；backend 622/622；vitest 42/42；build-preview 通过；mobile 仅既有 /today、/data-entry 小触点。
+结论：PASS。

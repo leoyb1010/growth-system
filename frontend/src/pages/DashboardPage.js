@@ -52,16 +52,19 @@ function DashboardPage() {
       .then((res) => {
         if (!alive) return;
         if (res?.code !== 0) { setHeroForecast({ gmv: null, profit: null }); return; }
+        // 两个口径都取：季度视图给本季收官（horizons[0] + achievement.current_quarter），
+        // 全年视图给全年收官（horizons[3] + achievement.full_year）。2026-09-06 用户反馈：
+        // 「选当前季度时预测就该是季度的」。后端给的是 P25/P75 四分位带，字段按实际口径，不许对不上。
         const pick = (name) => {
           const ind = (res.data?.indicators || []).find((i) => i.name === name);
           if (!ind) return null;
-          const yearH = (ind.horizons || [])[3];
-          const fy = ind.achievement?.full_year;
-          if (!yearH || yearH.p50 == null) return null;
-          // 后端给的是 P25/P75 四分位带，文案与字段都按实际口径来，不许对不上。
+          const hs = ind.horizons || [];
+          const band = (h, ach, scope) => (!h || h.p50 == null ? null : {
+            scope, lo: h.p25, p50: h.p50, hi: h.p75, target: ach?.target ?? null, prob: ach?.prob_pct ?? null,
+          });
           return {
-            lo: yearH.p25, p50: yearH.p50, hi: yearH.p75,
-            target: fy?.target ?? null, prob: fy?.prob_pct ?? null,
+            quarter: band(hs.find((h) => h.key === 'current_quarter') || hs[0], ind.achievement?.current_quarter, 'quarter'),
+            year: band(hs.find((h) => h.key === 'full_year') || hs[3], ind.achievement?.full_year, 'year'),
           };
         };
         setHeroForecast({ gmv: pick('GMV'), profit: pick('净利润') });
@@ -296,7 +299,7 @@ function DashboardPage() {
       // 目标口径跟视图走：后端在 mode=year 时返回的就是全年目标，
       // 写死「本季目标」会在全年视角下把全年盘子标成一个季度的盘子。
       hint: `${viewMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
-      forecast: heroForecast?.gmv || null, forecastPending: heroForecast === null,
+      forecast: heroForecast?.gmv?.[viewMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
     },
     {
       key: 'profit', label: '部门利润',
@@ -305,7 +308,7 @@ function DashboardPage() {
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
-      forecast: heroForecast?.profit || null, forecastPending: heroForecast === null,
+      forecast: heroForecast?.profit?.[viewMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
       hint: `${viewMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {

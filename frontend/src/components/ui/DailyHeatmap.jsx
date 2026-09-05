@@ -27,6 +27,7 @@ function level(v, max) {
 export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 'default', onAvailability }) {
   const cockpit = variant === 'cockpit';
   const [period, setPeriod] = useState(cockpit ? '5w' : '9w');   // '5w' | '9w' | 'month'
+  const [view, setView] = useState('wow');   // 驾驶舱：'wow' 环比 | 'amount' 金额
   const [data, setData] = useState(null);
   const [err, setErr] = useState(false);
 
@@ -80,15 +81,43 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
 
   if (cockpit) {
     const weeks = grid ? grid.cols : [];
+    // 环比：与前一天比（跨周也连续），涨红跌绿，深浅按涨跌幅分五档；金额：按分位分五档（同一档内金额相近的
+    // 日子颜色相同，差异才看得出来——9/5 版用 0.12+0.88×金额/最大值 铺 opacity，大多数日子都接近最大值，整片一样红）
+    const flat = weeks.flat();
+    const seq = flat.filter((c) => c.inRange && !c.future);
+    const amounts = seq.map((c) => c.amount).filter((v) => v != null && v > 0).sort((a, b) => a - b);
+    const quant = (v) => { if (v == null || v <= 0 || !amounts.length) return 0; const r = amounts.findIndex((x) => x >= v) / Math.max(1, amounts.length - 1); return r >= 0.8 ? 5 : r >= 0.6 ? 4 : r >= 0.4 ? 3 : r >= 0.2 ? 2 : 1; };
+    const magLevel = (pct) => { const a = Math.abs(pct); return a < 3 ? 1 : a < 10 ? 2 : a < 25 ? 3 : a < 50 ? 4 : 5; };
+    const prevOf = new Map();
+    for (let i = 1; i < seq.length; i += 1) prevOf.set(seq[i].key, seq[i - 1]);
     let idx = 0;
+    const cellOf = (c) => {
+      const out = !c.inRange || c.future;
+      if (out) return { cls: 'ck-hm-cell ck-hm-cell-out', title: c.future ? `${c.key} · 未到` : '' };
+      const has = c.amount != null && c.amount > 0;
+      const base = `${c.key} · ${c.amount == null ? '无数据' : `${wanFmt(c.amount)} · ${c.count} 笔`}`;
+      if (!has) return { cls: 'ck-hm-cell ck-hm-cell-none', title: base };
+      if (view === 'amount') return { cls: `ck-hm-cell ck-hm-amt-${quant(c.amount)}${grid.best && grid.best.date === c.key ? ' ck-hm-cell-best' : ''}`, title: base };
+      const prev = prevOf.get(c.key);
+      if (!prev || !(prev.amount > 0)) return { cls: 'ck-hm-cell ck-hm-cell-flat', title: `${base} · 无前一日可比` };
+      const pct = ((c.amount - prev.amount) / prev.amount) * 100;
+      if (Math.abs(pct) < 0.5) return { cls: 'ck-hm-cell ck-hm-cell-flat', title: `${base} · 与前一日持平` };
+      return { cls: `ck-hm-cell ck-hm-${pct > 0 ? 'up' : 'down'}-${magLevel(pct)}`, title: `${base} · 较前一日 ${pct > 0 ? '+' : ''}${pct.toFixed(1)}%` };
+    };
     return (
       <div className="ck-panel ck-hm">
         <div className="ck-panel-head">
           <span className="ck-panel-title">日实收热力</span>
-          <span className="ck-panel-hint">CPS 每日实收 · 越亮越高 · 单位万元</span>
-          <span className="hm-switch">
-            <button type="button" className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>本月</button>
-            <button type="button" className={period === '5w' ? 'on' : ''} onClick={() => setPeriod('5w')}>近 5 周</button>
+          <span className="ck-panel-hint" title={view === 'amount' ? 'CPS 每日实收 · 按分位分五档 · 单位万元' : 'CPS 每日实收 · 较前一日：红涨绿跌，越深变化越大'}>{view === 'amount' ? '按分位五档 · 万元' : '较前一日 · 红涨绿跌'}</span>
+          <span className="ck-hm-switch">
+            <span className="hm-switch">
+              <button type="button" className={view === 'wow' ? 'on' : ''} onClick={() => setView('wow')}>环比</button>
+              <button type="button" className={view === 'amount' ? 'on' : ''} onClick={() => setView('amount')}>金额</button>
+            </span>
+            <span className="hm-switch">
+              <button type="button" className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>本月</button>
+              <button type="button" className={period === '5w' ? 'on' : ''} onClick={() => setPeriod('5w')}>近 5 周</button>
+            </span>
           </span>
         </div>
         {err === true && <div className="ck-hm-none">日实收数据暂不可用</div>}
@@ -98,21 +127,16 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
             <div className="ck-hm-grid" role="img" aria-label={`近 ${weeks.length} 周日实收热力，合计 ${wanFmt(grid.total)}`}>
               {weeks.map((col) => col.map((c) => {
                 const i = idx; idx += 1;
-                const out = !c.inRange || c.future;
-                const has = !out && c.amount != null && c.amount > 0;
-                const op = has && grid.max ? 0.12 + 0.88 * (c.amount / grid.max) : 1;
-                return (
-                  <span key={c.key}
-                    className={out ? 'ck-hm-cell ck-hm-cell-out' : has ? 'ck-hm-cell' : 'ck-hm-cell ck-hm-cell-none'}
-                    style={{ opacity: out ? undefined : op, animationDelay: `${(0.4 + i * 0.018).toFixed(2)}s` }}
-                    title={c.inRange && !c.future
-                      ? `${c.key} · ${c.amount == null ? '无数据' : `${wanFmt(c.amount)} · ${c.count} 笔`}`
-                      : c.future ? `${c.key} · 未到` : ''} />
-                );
+                const { cls, title } = cellOf(c);
+                return <span key={c.key} className={cls} style={{ animationDelay: `${(0.4 + i * 0.018).toFixed(2)}s` }} title={title} />;
               }))}
             </div>
             <div className="ck-hm-foot">
-              <span>周一 → 周日 · {period === 'month' ? '本月' : period === '5w' ? '近 35 天' : '近 9 周'}</span>
+              <span className="ck-hm-legend">
+                {view === 'amount'
+                  ? <>低<i className="ck-hm-amt-1" /><i className="ck-hm-amt-2" /><i className="ck-hm-amt-3" /><i className="ck-hm-amt-4" /><i className="ck-hm-amt-5" />高<em>·</em>周一 → 周日</>
+                  : <>跌<i className="ck-hm-down-5" /><i className="ck-hm-down-3" /><i className="ck-hm-down-1" /><i className="ck-hm-cell-flat" style={{ background: 'var(--mute)' }} /><i className="ck-hm-up-1" /><i className="ck-hm-up-3" /><i className="ck-hm-up-5" />涨<em>·</em>周一 → 周日</>}
+              </span>
               <span>
                 {grid.n} 天合计 <b>{wanFmt(grid.total)}</b>
                 {grid.best && <> · 最高 {grid.best.date.slice(5)} <b>{wanFmt(grid.best.amount)}</b></>}
