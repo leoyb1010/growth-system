@@ -812,6 +812,16 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/CockpitBand.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/CockpitGallerySection.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/CommandPalette.jsx": {
       "api": [
         "api.get('/search',{params:{q:v}})"
@@ -846,6 +856,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/EditChangeSummary.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/FactorHelp.jsx": {
       "api": [],
       "fields": [],
@@ -855,6 +870,11 @@
       "api": [
         "api.post('/dashboard/forecast',{factors:{}})"
       ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/GalleryDetail.jsx": {
+      "api": [],
       "fields": [],
       "routes": []
     },
@@ -928,6 +948,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/ProjectGallery.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/ProjectKanban.jsx": {
       "api": [],
       "fields": [],
@@ -958,6 +983,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/RingGauge.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/SectionHeader.jsx": {
       "api": [],
       "fields": [],
@@ -979,6 +1009,11 @@
       "routes": []
     },
     "frontend/src/components/ui/Sparkline2.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/SurfaceModal.jsx": {
       "api": [],
       "fields": [],
       "routes": []
@@ -1031,6 +1066,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/refinedScope.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/useTickerData.js": {
       "api": [
         "api.get('/dashboard')"
@@ -1053,7 +1093,7 @@
     "backend/src/controllers/cpsResearchController.js": "2cca91893441915a47ec071185a3867e058aaa7b47d8992602cda5d49667825e",
     "backend/src/controllers/cpsResearchDerivedController.js": "87bc284201f5352afbebea4e6cfc8f08ced2f3f48db74d9c1a2e24a04d438561",
     "backend/src/controllers/cpsSentinelController.js": "f8b384d04f9d880366a027ff7a4192b2068adea588c0ec5c019af332e5e04dc1",
-    "backend/src/controllers/dashboardController.js": "ffcfc793c154309bc628e9d6612e54d47843222610226565d3025783c3a464b7",
+    "backend/src/controllers/dashboardController.js": "9e374b8c21f5c86a3df5b869b0c1fb64ee0ba6d31e2925387fd5169a32ce275e",
     "backend/src/controllers/departmentController.js": "5267794e34b917d83c35b462cf43198c0ebb7e06c105989848d8e188bf17e55a",
     "backend/src/controllers/exportController.js": "f6d9f10e30918175801b7ad8bd472598dd36bf8bc8b9f8ac7054fb71ecf1210e",
     "backend/src/controllers/forecastAlertController.js": "407a6635a2a83f7504ea8d1358cdd7f9dc543c5b8bff4795058f0398ccc83d45",
@@ -1107,7 +1147,7 @@
     "backend/src/services/cpsSentinelService.js": "9dd0f28f259f4b4bc6a026b29320be11c155e52855d6e756237880f70f5ec244",
     "backend/src/services/cronService.js": "4f4dd872c3ea117e45a7ebc8418307d68cc8f819964626168cb205e6eb7f911c",
     "backend/src/services/dashboardForecastService.js": "85a774ebeceab788c7ecc5a5c9ce7a5be81a46ef84c5b4c6fefb64e24d3d768d",
-    "backend/src/services/dashboardTrendService.js": "4982a97e5f31c9cbaad7bf8670fba449b075ee492f2f0d50ba9f14fe159d7c25",
+    "backend/src/services/dashboardTrendService.js": "7ea1b65de461c7fdbf339f360fd807f97b91ddf75f25cd65d396c288841fb968",
     "backend/src/services/feishuService.js": "fab564f899e44d4d170fa7d02c5b5335a3087f540fad82646f3812c2564e17a8",
     "backend/src/services/forecastAccuracyService.js": "f01f2e5a51f1b64ce6eb7149114907b2b66f634cab76af5961065734d0e97875",
     "backend/src/services/forecastAlertService.js": "cb23691566fb4cc4457ebc01b1d9a826ec278255cbe274113ddb1cbf1e58ca07",

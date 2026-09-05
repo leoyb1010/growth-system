@@ -306,6 +306,64 @@ async function getDashboard(req, res) {
       });
     }
 
+    // ========== 7c. 重点项目档案（驾驶舱环廊，2026-09-05）==========
+    // 环廊要的是「值得盯的重点项目」，不是「临期项目」：gantt_projects 只含逾期 + 14 天内到期，
+    // 季度中段大多数时候只有一两条。这里单独取：未完成/未启动之外的活跃项目，
+    // 风险 → 阻塞 → 其它，同档内高优先级在前，再按到期日近者优先；最多 9 张（设计稿槽位数）。
+    // 数据范围沿用本接口的 deptFilter（部门账号只见本部门），不自写过滤。
+    const FOCUS_LIMIT = 9;
+    const focusRows = await Project.findAll({
+      where: {
+        status: { [Op.in]: ['风险', '阻塞中', '进行中', '合作中'] },
+        quarter: effectiveQuarter, year: effectiveYear, ...deptFilter,
+      },
+      include: [{ model: Department, attributes: ['name'] }],
+      order: [
+        // 必须带表别名：departments 也有 status 列，JOIN 之后裸写 status 是 ambiguous column。
+        // 双引号标识符 SQLite 与 Postgres 都认，不用方言相关的反引号。
+        [sequelize.literal("CASE \"Project\".\"status\" WHEN '风险' THEN 0 WHEN '阻塞中' THEN 1 ELSE 2 END"), 'ASC'],
+        [sequelize.literal("CASE \"Project\".\"priority\" WHEN '高' THEN 0 WHEN '中' THEN 1 ELSE 2 END"), 'ASC'],
+        [sequelize.literal('"Project"."due_date" IS NULL'), 'ASC'],
+        ['due_date', 'ASC'],
+        ['updated_at', 'DESC'],
+      ],
+      limit: FOCUS_LIMIT,
+    });
+    const focusProjects = focusRows.map(p => {
+      const progressStatus = getProgressStatus(Number(p.progress_pct) || 0, quarterTimeProgress);
+      return {
+        id: p.id,
+        name: p.name,
+        type: p.type || null,
+        dept_name: p.Department?.name || null,
+        owner_name: p.owner_name,
+        priority: p.priority || '中',
+        status: p.status,
+        progress_pct: Number(p.progress_pct) || 0,
+        // 前端着色的唯一依据（同 projectController / 周报：ahead | on_track | behind）
+        progress_status: progressStatus,
+        time_progress: quarterTimeProgress,
+        goal: p.goal || null,
+        weekly_progress: p.weekly_progress || null,
+        next_action: p.next_action || null,
+        due_date: p.due_date || null,
+        days_until: p.due_date ? computeDaysUntil(p.due_date) : null,
+        days_running: p.created_at ? moment().startOf('day').diff(moment(p.created_at).startOf('day'), 'days') : null,
+        days_since_update: p.updated_at ? moment().startOf('day').diff(moment(p.updated_at).startOf('day'), 'days') : null,
+        // 乐观锁令牌：右栏「更新进展」直接复用今日更新弹层，弹层按它判冲突
+        updated_at: p.updated_at,
+      };
+    });
+
+    // 数据更新至：五张业务表最近一次写入的留痕时间（全局口径，不按部门收窄——
+    // 这是"库最后一次被写"的事实，不含任何业务数字）。取不到就给 null，前端写「暂无留痕」。
+    const lastChange = await AuditLog.findOne({
+      where: { table_name: { [Op.in]: CHANGE_TABLES } },
+      order: [['created_at', 'DESC']],
+      attributes: ['created_at'],
+    });
+    const dataAsOf = lastChange?.created_at ? toMoment(lastChange.created_at).toISOString() : null;
+
     // ========== 7. 即将到期项目（7天内）==========
     const nextWeek = moment().add(7, 'days').format('YYYY-MM-DD');
     const today = moment().format('YYYY-MM-DD');
@@ -449,6 +507,9 @@ async function getDashboard(req, res) {
       })),
       // 全量「今日到期」计数：前端 Hero 直接读这个数，不要再去 recent_projects 里数（审计 M-5）
       due_today_count: dueTodayCount,
+      // 驾驶舱环廊（2026-09-05）：重点项目档案 ≤ 9 条 + 库最近写入时间
+      focus_projects: focusProjects,
+      data_as_of: dataAsOf,
       today_changes: filteredTodayChanges.map(c => ({
         id: c.id,
         table_name: c.table_name,

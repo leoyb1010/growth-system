@@ -85,7 +85,12 @@
       "down-700": "#1B6F49",
       "down-500": "#4E9E76",
       "down-300": "#9CCDB5",
-      "down-100": "#DDEEE5"
+      "down-100": "#DDEEE5",
+      "card": "#FFFFFF",
+      "vig": "none",
+      "railBg": "#F8F9FA",
+      "accent-fg-soft": "rgba(255,255,255,.68)",
+      "accent-fg-track": "rgba(255,255,255,.22)"
     },
     "dark": {
       "bg": "#0D0E10",
@@ -125,7 +130,12 @@
       "down-700": "#3E9C72",
       "down-500": "#5DB48D",
       "down-300": "#245C42",
-      "down-100": "#132A20"
+      "down-100": "#132A20",
+      "card": "linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.012))",
+      "vig": "radial-gradient(1100px 520px at 50% -8%,rgba(255,255,255,.05),transparent 60%)",
+      "railBg": "rgba(255,255,255,.025)",
+      "accent-fg-soft": "rgba(21,23,26,.68)",
+      "accent-fg-track": "rgba(21,23,26,.22)"
     }
   }
 }

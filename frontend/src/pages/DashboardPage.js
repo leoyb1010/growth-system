@@ -1,37 +1,27 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Empty, Tooltip } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
-
-import ReactEChartsCore from 'echarts-for-react/lib/core';
-import * as echarts from 'echarts/core';
-import { PieChart } from 'echarts/charts';
-import { TooltipComponent, LegendComponent, GraphicComponent } from 'echarts/components';
-import { CanvasRenderer } from 'echarts/renderers';
-// 按需引入：本页只用一个环形饼图(含 tooltip/legend/中心文字 graphic)，
-// 避免全量 echarts-for-react 打进 entry(约 500KB raw)。
-echarts.use([PieChart, TooltipComponent, LegendComponent, GraphicComponent, CanvasRenderer]);
 import { useNavigate } from 'react-router-dom';
 import { api, useAuth } from '../hooks/useAuth';
-import { can, getCanonicalRole, homeRouteFor } from '../permissions/ability';
+import { can, canUser, getCanonicalRole, homeRouteFor } from '../permissions/ability';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor, tableLabelOf, notifyFetchError } from '../utils/constants';
-import useAIAssistant from '../hooks/useAIAssistant';
-import useAIContext from '../hooks/useAIContext';
+import { getProgressColor, tableLabelOf, notifyFetchError } from '../utils/constants';
 import { fetchPersonalDigest } from '../services/aiService';
-import ForecastGlance from '../components/ui/ForecastGlance';
 import StatusButton from '../components/ui/motion/StatusButton';
-import { resolveChartColors } from '../theme/chartColor';
-import MetricBand from '../components/ui/MetricBand';
 import HeroBand from '../components/ui/HeroBand';
+import CockpitBand from '../components/ui/CockpitBand';
+import CockpitGallerySection from '../components/ui/CockpitGallerySection';
 import MobileFold from '../components/ui/MobileFold';
-import { progressTokenName, paceTokenName } from '../theme/tokens';
+import { paceTokenName } from '../theme/tokens';
 import DueGantt from '../components/ui/DueGantt';
 import DailyHeatmap from '../components/ui/DailyHeatmap';
-import { STATUS_COLORS } from '../utils/constants';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import useMediaQuery from '../hooks/useMediaQuery';
+// 驾驶舱环廊式（2026-09-05）：所有 .ck-* 规则集中一处，随本页 chunk 加载
+import '../styles/cockpit.css';
 
 function DashboardPage() {
   const [data, setData] = useState(null);
@@ -95,6 +85,34 @@ function DashboardPage() {
   const [todayProjects, setTodayProjects] = useState([]);
   // 三块数据各自的加载失败标记：某块挂了就在卡上显示「—」，不拿 0 冒充"今天没事"
   const [todayErrors, setTodayErrors] = useState({});
+
+  // ===== 驾驶舱环廊式（2026-09-05）=====
+  // 环廊槽位 / 更新弹层 / 右栏悬停都住在 CockpitGallerySection 里（每几秒变一次，不能让整页跟着重渲染）
+  // ≥1620 右栏侧置；以下内联到环廊下方。≤640 环廊退化为竖排列表（触屏上滚轮 / 3D 都是死路）
+  const wide = useMediaQuery('(min-width: 1620px)');
+  const mobile = useMediaQuery('(max-width: 640px)');
+  // 无 CPS 权限时热力整块不渲染，时间轴要铺满整行
+  const [heatAvailable, setHeatAvailable] = useState(true);
+  const onHeatAvailability = useCallback((v) => setHeatAvailable(v), []);
+  // 数据口径状态条：/health 往返毫秒（与顶栏心跳同一探针，不新增业务请求）
+  const [sync, setSync] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const ping = async () => {
+      const t0 = performance.now();
+      try {
+        const r = await fetch('/health', { credentials: 'same-origin' });
+        const j = await r.json().catch(() => null);
+        if (!alive) return;
+        setSync({ ok: r.ok && j?.data?.db_writable !== false, ms: Math.round(performance.now() - t0) });
+      } catch (e) {
+        if (alive) setSync({ ok: false, ms: null });
+      }
+    };
+    ping();
+    const t = setInterval(ping, 60000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 
   // 只有驾驶舱数据依赖 viewMode(季度/全年)；切换视图时重新拉取。
   const dashSeq = useRef(0);
@@ -378,6 +396,8 @@ function DashboardPage() {
         key: `dept-gmv-${d.dept_id}`, label: `${d.dept_name} GMV`,
         value: d.gmv_actual, unit: '万元', rate: d.gmv_rate, timeProgress,
         tone: paceTokenName(d.gmv_rate, timeProgress), hint: `目标 ${fmt(d.gmv_target)} 万元`,
+        // 走势与主角卡同源（audit_logs 回放），取不到就不画
+        series: trend?.by_dept_gmv?.[d.dept_id] || null, partial: !!trend?.partial_last,
       });
     }
     if (d.profit_target > 0 || d.profit_actual > 0) {
@@ -402,6 +422,7 @@ function DashboardPage() {
       unit,
       rate: hasRate ? b.rate : null,
       timeProgress,
+      series: (b.indicator && trend?.by_indicator?.[b.indicator]) || null, partial: !!trend?.partial_last,
       tone: hasRate ? paceTokenName(b.rate, timeProgress) : 'graphite',
       hint: b.reference_note
         ? `目标 ${fmt(b.target)} ${unit} · ${b.reference_note}`
@@ -411,54 +432,6 @@ function DashboardPage() {
 
   // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）
   const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1100;
-
-  // 工作状态分布饼图 — 品牌色系（克制配色）
-  // 设计方案 §2.2：完成=达成红、进行中=中性石墨、风险=落后绿、未启动=静默灰
-  const CHART_COLORS = {
-    completed: 'var(--up)',
-    inProgress: 'var(--graphite)',
-    risk: 'var(--down)',
-    notStarted: 'var(--mute)',
-  };
-  const totalProjects = (data.project_status_distribution || []).reduce((sum, item) => sum + Number(item.count || 0), 0);
-
-  const statusChartOption = {
-    tooltip: { trigger: 'item', formatter: '{b}: {c}个 ({d}%)' },
-    legend: { bottom: 0, textStyle: { fontSize: 13, color: 'var(--dim)' } },
-    graphic: {
-      type: 'text',
-      left: 'center',
-      top: 'center',
-      style: {
-        text: `${totalProjects}\n项目总数`,
-        textAlign: 'center',
-        fill: 'var(--ink)',
-        fontSize: 17,
-        fontWeight: 700,
-        lineHeight: 24,
-      },
-    },
-    series: [{
-      name: '状态', type: 'pie', radius: ['42%', '72%'], avoidLabelOverlap: false,
-      // 分隔描边用面板色：写死 #fff 在深色主题下是每片扇区一圈白边
-      itemStyle: { borderRadius: 0, borderColor: 'var(--panel)', borderWidth: 2 },
-      label: { show: true, formatter: '{b}\n{c}个', fontSize: 13, color: 'var(--ink)' },
-      emphasis: {
-        itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0, 0, 0, 0.1)' },
-        scale: true,
-        scaleSize: 4,
-      },
-      data: (data.project_status_distribution || []).map(item => ({
-        name: item.status, value: item.count,
-        itemStyle: {
-          color: item.status === '完成' ? CHART_COLORS.completed
-            : item.status === '进行中' ? CHART_COLORS.inProgress
-            : item.status === '风险' ? CHART_COLORS.risk
-            : CHART_COLORS.notStarted
-        }
-      }))
-    }]
-  };
 
   // 今日变化渲染（Drawer 内复用）
   const renderChangeItem = (c, idx, total) => {
@@ -719,9 +692,28 @@ function DashboardPage() {
     );
   }
 
-  // ===== 管理员/部门负责人首页（原有仪表盘） =====
+  // ===== 管理员/部门负责人首页：经营主控台 · 环廊式（2026-09-05）=====
+  // 主区自上而下：指标完成度带（双主角 + 今天要盯的）→ 重点业务指标带 → 3D 项目环廊 →
+  // [<1620 内联智能详情] → 项目时间轴 + 日实收热力 → 数据口径状态条；≥1620 智能详情在右栏。
+  // 撤下的旧区块：AI 提醒条（进右栏 AI 卡）、本周要盯的（今日项在盯办三卡、7 日到期在时间轴）、
+  // 经营预测速览（收敛带留在主角卡，独立页有完整预测）、常用入口（侧栏 + ⌘K 覆盖）、目标偏差（进右栏）。
+  const focusItems = Array.isArray(data.focus_projects) ? data.focus_projects
+    // 老版本后端没有 focus_projects：退回到期甘特的项目集合（字段兼容），不至于空一块
+    : (data.gantt_projects || []).slice(0, 9);
+
+  // 目标偏差（口径同旧「目标偏差」栏）：主指标落后 + 各部门 GMV 落后
+  const deviationRows = [
+    ...primaryKpiCards.filter((c) => c.status === 'error').map((c) => ({ key: c.title, label: c.title, value: c.value })),
+    ...(data.kpi_cards?.dept_cards || []).filter((d) => d.gmv_status === 'error' && Number(d.gmv_target) > 0)
+      .map((d) => ({ key: `dept-${d.dept_id}`, label: `${d.dept_name} GMV`, value: `${Number(d.gmv_rate).toFixed(1)}%`, onClick: () => navigate('/kpis') })),
+  ];
+
+  // 快速更新走 /projects/:id/quick-update，门槛是 project.quick_update（同今日更新页，r7 M-23）
+  const canUpdateProject = canUser(user, 'project.quick_update');
+  const asOf = data.data_as_of ? dayjs(data.data_as_of).format('YYYY-MM-DD HH:mm') : null;
+
   return (
-    <div className={["app-page", 'ui-page-dashboard'].filter(Boolean).join(' ')}>
+    <div className={["app-page", 'ui-page-dashboard', 'ck'].filter(Boolean).join(' ')}>
       <PageHeader
         help="dashboard"
         title={canonicalRole === 'super_admin' ? '经营主控台' : '部门主控台'}
@@ -731,159 +723,86 @@ function DashboardPage() {
             key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
             options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
            className="ui-field"/>,
-          <Button key="forecast" type="primary" ghost icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">经营预测</Button>,
-          <Button key="today" type="primary" ghost icon={<LedgerIcon name="today" />} onClick={openTodayDrawer} className="ui-control">今日更新</Button>,
+          <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">经营预测</Button>,
+          <Button key="today" icon={<LedgerIcon name="today" />} onClick={openTodayDrawer} className="ui-control">今日更新</Button>,
           <Button key="ai" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')} className="ui-control">AI 分析</Button>,
           can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败" className="ui-control">生成周报</StatusButton>,
         ]}
       />
 
-      {/* ===== 首屏主角带（视觉升级一期）：GMV 主角 8 + 利润/今日三件事 4。
-           六格同尺寸 KPI 带退役；节奏差并进主角双条；风险/到期/超期成为「今天要盯的」三行 ===== */}
-      <HeroBand
-        gmv={bandItems[0]}
-        profit={bandItems[1]}
-        timeProgress={timeProgress}
-        watch={[
-          // 「今天要盯的」三行全部锚定今天（7 日内到期挪去下方「本周要盯的」）
-          { key: 'risk', label: '风险项目', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects' },
-          { key: 'due', label: '今日到期', count: todayDueCount, tone: 'downSoft', hint: '重点工作', okText: '今日无到期', to: '/today' },
-          { key: 'stale', label: '超 3 天未更新', count: staleCount ?? 0, tone: 'downSoft', hint: '进度已断更', okText: '推进记录完整', to: '/today' },
-        ]}
-      />
-
-      {renderAiDigestCompact('AI 经营提醒')}
-
-      {/* ===== 重点业务指标：CPS / 学习会员等，各自独立口径，不并入部门总计 ===== */}
-      {secondaryKpiCards.length > 0 && (
-        <>
-          <div className="section-title">重点业务指标</div>
-          <MetricBand items={[...secondaryBandItems, ...deptBandItems]} dense />
-        </>
-      )}
-
-      {/* ===== 经营预测速览（手机上默认折叠，见 MobileFold）===== */}
-      <MobileFold title="经营预测速览" hint="全年达成概率">
-        <ForecastGlance />
-      </MobileFold>
-
-      {/* 季度回退提示 */}
+      {/* 季度回退提示：数据诚实优先，仍放在主角带上方 */}
       {showQuarterFallback && (
-        <div style={{ marginBottom: 24, padding: '12px 20px', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <LedgerIcon name="alert" style={{ fontSize: 17, color: 'var(--downSoftText)' }} />
-          <span style={{ fontSize: 14.5, color: 'var(--downSoftText)' }}>
-            当前季度（{data.current_quarter}）暂无数据，已自动切换至 <strong>{data.effective_quarter}</strong> 季度数据
-          </span>
+        <div className="ck-note" role="status">
+          <LedgerIcon name="alert" style={{ fontSize: 17 }} />
+          <span>当前季度（{data.current_quarter}）暂无数据，已自动切换至 <strong>{data.effective_quarter}</strong> 季度数据</span>
         </div>
       )}
 
-      {/* ===== 本周要盯的 + 目标偏差：并排两栏（2026-08-29 产品决策）。
-           「风险」一词只归 status=风险 的项目（上方「今天要盯的」+ 这条 alert-strip），
-           本栏是周时间箱的盯办清单，不再与风险混叫。 ===== */}
-      <div className="section-title">
-        本周要盯的与目标偏差
-        <span className="section-title-sub">7 日内到期 / 断更 / 周关注 / 完成率落后于时间进度</span>
-      </div>
-      {riskCount > 0 && (
-        <div className="alert-strip">
-          <span className="alert-strip-txt">当前有 {riskCount} 个风险项目需要关注</span>
-          <Button type="link" size="small" onClick={() => navigate('/projects?lens=risk')} className="ui-control">查看详情 →</Button>
-        </div>
-      )}
-      <div className="dash-split">
-        <div className="rm">
-          <div className="rm-title">本周要盯的<button type="button" onClick={openTodayDrawer}>查看详情 →</button></div>
-          {(() => {
-            const reminders = [];
-            const seen = new Set();
-            const add = (r) => { const k = `${r.type}_${r.text}`; if (!seen.has(k)) { seen.add(k); reminders.push(r); } };
-            if (todayDueCount > 0) add({ type: 'due_today', text: `${todayDueCount} 个项目今日到期`, count: todayDueCount });
-            const dueSoon = data.due_soon_projects || [];
-            if (dueSoon.length > 0) add({ type: 'due_soon', text: `${dueSoon.length} 个项目 7 天内到期`, count: dueSoon.length });
-            // 风险项目不在此重复——它在「今天要盯的」与上方红条里，一个事实一个出口
-            (data.week_focus || []).forEach(f => add(f));
-            const staleN = staleProjects.length;
-            if (staleN > 0) add({ type: 'stale', text: `${staleN} 个项目超过 3 天未更新`, count: staleN });
-            if (reminders.length === 0) return <div className="rm-none">本周暂无需要盯办的事项</div>;
-            const toneOf = (t) => (t === 'due_today' ? 'down' : t === 'due_soon' || t === 'stale' ? 'downSoft' : 'graphite');
-            return (
-              <div className="rm-list">
-                {reminders.map((r, idx) => (
-                  <div className="rm-row" key={idx}>
-                    <i style={{ background: `var(--${toneOf(r.type)})` }} />
-                    <span>{r.text}</span>
-                    <b>{r.count}</b>
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
-        </div>
-
-        <div className="rm">
-          <div className="rm-title">目标偏差<span>完成率落后于时间进度</span></div>
-          {(() => {
-            const deviating = (data.kpi_cards?.dept_cards || []).filter(d => d.gmv_status === 'error' && Number(d.gmv_target) > 0);
-            const primaryBad = primaryKpiCards.filter(c => c.status === 'error');
-            if (deviating.length === 0 && primaryBad.length === 0) {
-              return <div className="rm-none rm-none-ok">各项指标均不落后于时间进度</div>;
-            }
-            return (
-              <div className="rm-list">
-                {primaryBad.map((c, idx) => (
-                  <div className="rm-row" key={`p-${idx}`}>
-                    <i style={{ background: 'var(--down)' }} /><span>{c.title}</span><b>{c.value}</b>
-                  </div>
-                ))}
-                {deviating.map((d) => (
-                  <div className="rm-row" key={d.dept_id}
-                    role="button" tabIndex={0} onClick={() => navigate('/kpis')}>
-                    <i style={{ background: 'var(--down)' }} />
-                    <span>{d.dept_name} GMV</span>
-                    <b>{Number(d.gmv_rate).toFixed(1)}%<em> / 时间进度 {timeProgress.toFixed(0)}%</em></b>
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
-        </div>
-      </div>
-
-      {/* ===== 到期甘特 + 状态华夫图（设计方案 §4.1-4）；手机上默认折叠 ===== */}
-      <MobileFold title="重点工作节奏 · 日实收热力" hint="甘特 / 热力">
-        <div className="section-title">
-          重点工作节奏 · 日实收热力
-          <span className="section-title-sub">左：重点工作距到期天数 · 右：CPS 每日实收，越深越高</span>
-        </div>
-        <div className="dash-split">
-          <DueGantt
-            items={data.gantt_projects || []}
-            nearDays={data.gantt_near_days || 14}
-            windowKind={data.gantt_window || 'near'}
-            narrow={isNarrow}
+      {/* .ck-body 是网格：列 1 自上而下放主区各块，≥1620 时列 2 是右栏（跨所有行、粘顶） */}
+      <div className={wide ? 'ck-body ck-body-rail' : 'ck-body'}>
+        {/* ═ 指标完成度带：双主角 + 今天要盯的 ═ */}
+        <div className="ck-block">
+          <HeroBand
+            gmv={bandItems[0]}
+            profit={bandItems[1]}
+            timeProgress={timeProgress}
+            watch={[
+              // 「今天要盯的」三件全部锚定今天（7 日内到期在下方时间轴）
+              { key: 'risk', label: '风险项目', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects?lens=risk' },
+              { key: 'due', label: '今日到期', count: todayDueCount, tone: 'downSoft', hint: '重点工作', okText: '今日无到期', to: '/today' },
+              { key: 'stale', label: '超 3 天未更新', count: staleCount ?? 0, tone: 'downSoft', hint: '进度已断更', okText: '推进记录完整', to: '/today' },
+            ]}
           />
-          <DailyHeatmap />
         </div>
-      </MobileFold>
 
-      {/* ===== 快捷入口；手机上折叠——导航抽屉里已有全部入口 ===== */}
-      <MobileFold title="常用入口">
-      <div className="section-title">常用入口</div>
-      <div className="quick-grid">
-        {[
-          { label: '今日更新', desc: '查看变更与待办', action: openTodayDrawer },
-          { label: '重点工作', desc: '项目数据唯一维护入口', path: '/projects' },
-          { label: '本周管理', desc: '过程管理，自动汇总', path: '/week' },
-          { label: '周报复盘', desc: '结果输出，自动生成', path: '/weekly-reports' },
-        ].map((item) => (
-          <button type="button" key={item.label} className="quick-item"
-            onClick={() => (item.action ? item.action() : navigate(item.path))}>
-            <span className="quick-label">{item.label}</span>
-            <span className="quick-desc">{item.desc}</span>
-          </button>
-        ))}
+        {/* ═ 重点业务指标带：CPS / 学习会员等各自独立口径，不并入部门总计 ═ */}
+        <div className="ck-block">
+          <CockpitBand items={[...secondaryBandItems, ...deptBandItems]} />
+        </div>
+
+        {/* ═ 3D 项目环廊 + 智能详情（右栏 / 内联）+ 更新弹层 ═ */}
+        <CockpitGallerySection
+          items={focusItems} wide={wide} mobile={mobile}
+          timeProgress={timeProgress} aiDigest={aiDigest} deviation={deviationRows}
+          canUpdate={canUpdateProject} pausedExternal={todayDrawerVisible}
+          onUpdated={() => { fetchDashboard(); fetchStaleProjects(); }}
+          onOpenProject={(p) => navigate(`/projects?focus=${p.id}`)}
+          onEmptyAction={() => navigate('/projects')}
+        />
+
+        {/* ═ 底部：项目时间轴 + 日实收热力 ═ */}
+        <div className="ck-block">
+          <MobileFold title="项目时间轴 · 日实收热力" hint="近 14 天 / 近 5 周">
+            <div className={heatAvailable ? 'ck-bottom' : 'ck-bottom ck-bottom-solo'}>
+              <div className="ck-panel">
+                <div className="ck-panel-head">
+                  <span className="ck-panel-title">项目时间轴</span>
+                  <span className="ck-panel-hint">今天为红线 · {data.gantt_window === 'upcoming' ? '最近到期' : `近 ${data.gantt_near_days || 14} 天`}</span>
+                </div>
+                <DueGantt
+                  variant="cockpit"
+                  items={data.gantt_projects || []}
+                  nearDays={data.gantt_near_days || 14}
+                  windowKind={data.gantt_window || 'near'}
+                  narrow={isNarrow}
+                />
+              </div>
+              <DailyHeatmap variant="cockpit" onAvailability={onHeatAvailability} />
+            </div>
+          </MobileFold>
+        </div>
+
+        {/* ═ 数据口径状态条：口径必须写实 —— GMV / 利润是录入口径，不是对账 ═ */}
+        <div className="ck-block">
+          <div className="ck-status" role="status">
+            <i className={sync && !sync.ok ? 'ck-status-dot ck-status-dot-bad' : 'ck-status-dot'} />
+            <span>数据更新至 {asOf || '暂无留痕'} · GMV / 利润为录入口径（指标与目标）· 预测为推算、非对账数字</span>
+            <span className="ck-status-r">
+              {sync == null ? 'SYNC …' : sync.ok ? `SYNC OK${sync.ms != null ? ` · ${sync.ms}ms` : ''}` : sync.ms == null ? 'SYNC 探测失败' : 'SYNC 只读'}
+            </span>
+          </div>
+        </div>
       </div>
-      </MobileFold>
 
       {/* ===== 今日更新 Drawer（从驾驶舱弹出） ===== */}
       <PanelModal

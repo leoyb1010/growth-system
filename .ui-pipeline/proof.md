@@ -126,3 +126,22 @@
 - 测试：vitest 34/34；uiTokens/uiFlowGuard 49/49；build-preview 通过。
 
 结论：PASS（移动端不在范围）。
+
+## 2026-09-05 经营主控台「环廊式」驾驶舱 v1.96.0 · Level 2
+
+范围：仅经营主控台管理员/部门负责人分支（成员「我的工作台」不动）；壳层、数据口径、权限范围、预测收敛带一字不改。
+方案与偏离表：docs/upgrade-plan-2026-09-cockpit-gallery.md（§7）。
+
+证据（隔离栈 :3000 → :58941，admin 自签 token，只读浏览；截图 /private/tmp/growth-verify/cockpit/）：
+- 布局：1920 右栏侧置（`.ck-rail` 粘顶）；1440 / 1280 / 914 详情内联在环廊下方；390 环廊退化为列表。五档 × 两主题 `scrollWidth − clientWidth = 0`，控制台 error/warning 0。
+- 环廊交互（真实鼠标 / 键盘事件，弹窗已压掉）：点第 3 张卡 → 详情 3/9、指示点第 3 个亮；→ 键 → 4/9；触控板横滑 deltaX 260 → 换一槽；纵向滚轮在环廊上滚动 → 页面 scrollY 0→300（放行）；4.5s 自动轮播后主角卡大数字仍是 1,930（不再重挂载重滚）；不在视口 / 列表模式不轮播。
+- 字体：`document.fonts` 中 IBM Plex Mono 400/500/600 三个 face 均 loaded，大数字 computed font-family 为 Plex Mono。
+- ui-acceptance：15 路由 × 1440/1280/914 + 交互检查 + 深色，全部通过。
+- contrast-audit：light 7,953 / dark 7,953 处文字，不达标 0（首轮深色 2 处胶囊红字落在红底 4.1:1，改用 `--up-900` 后清零）。
+- keyboard-audit：8 路由，焦点不可见 0、离屏 0。
+- mobile-acceptance：`/` 三档通过（首轮 37 处小字：cockpit.css 后加载盖过壳层地板，已显式抬到 12.5）；/today、/forecast、/data-entry 的「小触点」直达加载（不含 cockpit.css）同样复现，属既有问题，不在本次范围。
+- 测试：backend node:test 622/622；frontend vitest 42/42；uiTokens / uiFlowGuard / crossPlatformTokens（+5 令牌 → 43）/ uiUpgradeContract（基线按本次后端改动重生成）全绿；build-preview 通过，产物只写 /private/tmp/growth-ui-preview。
+- perf-budget：`/` TTI 847ms、长任务 0、CLS 0、DOM 824 节点（预算 3000 / 800 / 0.1 / 4000），8 页无超预算。
+- ui-upgrade-motion：914 / 1440 / 1920 × light / dark，169 态 PASS —— 无控制台、无溢出、reduced-motion 直达终值、焦点无逃逸；隔离栈零写入、零外发。
+
+结论：PASS（移动端 /today、/forecast、/data-entry 的既有小触点问题另开单）。

@@ -36,6 +36,39 @@ export default function PageSkeleton({ variant = 'dashboard' }) {
       </div>
     );
   }
+  // cockpit（驾驶舱环廊式，2026-09-05）：双主角 + 三小卡 → 指标带 → 环廊舞台 → 底部两块。
+  // 骨架逐块对齐新版式，数据到位是填充不是跳变（CLS 预算 0.1）。
+  if (variant === 'cockpit') {
+    return (
+      <div className="sk sk-cockpit" aria-busy="true" aria-label="加载中">
+        <div className="sk-top">
+          {[0, 1].map((i) => (
+            <div key={i} className="sk-card sk-card-r">
+              <Bar w="28%" h={13} />
+              <Bar w="52%" h={40} mt={10} />
+              <Bar w="100%" h={5} mt={18} />
+              <Bar w="100%" h={5} mt={8} />
+              <Bar w="100%" h={40} mt={12} flat />
+            </div>
+          ))}
+          <div className="sk-stack">
+            {[0, 1, 2].map((i) => <div key={i} className="sk-card sk-card-r"><Bar w="60%" h={11} /><Bar w="30%" h={22} mt={8} /></div>)}
+          </div>
+        </div>
+        <div className="sk-band">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="sk-cell"><Bar w="50%" h={11} /><Bar w="60%" h={22} mt={8} /><Bar w="100%" h={20} mt={8} flat /><Bar w="100%" h={3} mt={8} /></div>
+          ))}
+        </div>
+        <Bar w="28%" h={14} mt={6} />
+        <div className="sk-stage" />
+        <div className="sk-bottom">
+          <div className="sk-card sk-card-r">{[0, 1, 2, 3].map((i) => <Bar key={i} w={`${55 + i * 10}%`} h={18} mt={i ? 11 : 0} />)}</div>
+          <div className="sk-card sk-card-r"><Bar w="100%" h={20} /><Bar w="100%" h={20} mt={4} /><Bar w="100%" h={20} mt={4} /><Bar w="100%" h={20} mt={4} /></div>
+        </div>
+      </div>
+    );
+  }
   // dashboard：双主角卡 + 四指标 + 列表
   return (
     <div className="sk" aria-busy="true" aria-label="加载中">

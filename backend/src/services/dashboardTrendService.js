@@ -61,6 +61,12 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
 
   const gmv = [];
   const profit = [];
+  // 驾驶舱业务指标带（2026-09-05）：同一次回放顺手给出
+  //   by_indicator[指标名] —— 拆分行（CPS GMV / 学习会员GMV / 私域（语培）GMV…）各自的走势，
+  //   by_dept_gmv[dept_id] —— 各部门「GMV」汇总行的走势。
+  // 口径与 getDashboard 的 business_cards / dept_cards 一致（同名多行求和），末点同样是"至今"。
+  const byIndicator = {};
+  const byDeptGmv = {};
   for (const at of points) {
     // eslint-disable-next-line no-await-in-loop
     const actuals = await getKpiActualsAsOf(at, filter);
@@ -85,12 +91,27 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
       .filter((r) => isProfitIndicator(r.indicator_name))
       .reduce((s, r) => s + r.actual, 0);
     profit.push(Math.round(p * 100) / 100);
+
+    const indSum = {};
+    const deptSum = {};
+    rows.forEach((r) => {
+      if (r.indicator_name === 'GMV') {
+        if (teamIds.has(r.dept_id)) deptSum[r.dept_id] = (deptSum[r.dept_id] || 0) + r.actual;
+        return;
+      }
+      if (isProfitIndicator(r.indicator_name)) return;
+      indSum[r.indicator_name] = (indSum[r.indicator_name] || 0) + r.actual;
+    });
+    Object.keys(indSum).forEach((name) => { (byIndicator[name] = byIndicator[name] || []).push(Math.round(indSum[name] * 100) / 100); });
+    Object.keys(deptSum).forEach((id) => { (byDeptGmv[id] = byDeptGmv[id] || []).push(Math.round(deptSum[id] * 100) / 100); });
   }
 
   return {
     points: points.map((d) => d.toISOString().slice(0, 10)),
     gmv,
     profit,
+    by_indicator: byIndicator,
+    by_dept_gmv: byDeptGmv,
     // 末点是未走完的周期，前端据此画空心点、标「至今」
     partial_last: true,
   };

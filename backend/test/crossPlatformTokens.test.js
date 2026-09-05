@@ -56,7 +56,9 @@ test('语义色两端一致（红=达成 / 绿=风险 / 墨=交互）', () => {
 test('设计令牌生成物必须新鲜且每主题键集合完整', () => {
   execFileSync(process.execPath, [path.join(__dirname, '../../scripts/export-tokens.js'), '--check'], { stdio: 'pipe' });
   const doc = JSON.parse(fs.readFileSync(path.join(__dirname, '../../docs/client/design-tokens.json'), 'utf8'));
-  assert.equal(Object.keys(doc.color.light).length, 38);
+  // 2026-09-05 驾驶舱环廊式升级：+5（card / vig / railBg / accent-fg-soft / accent-fg-track），
+  // 这五枚是 Web 专用的表面与合成色，iOS 不消费；键集合仍要求深浅完全对应。
+  assert.equal(Object.keys(doc.color.light).length, 43);
   assert.deepStrictEqual(Object.keys(doc.color.light).sort(), Object.keys(doc.color.dark).sort());
   assert.deepStrictEqual(doc.radius, { control: 4, card: 6, float: 10, data: 0 });
   assert.deepStrictEqual(doc.motion, {

@@ -3,44 +3,43 @@ import { useNavigate } from 'react-router-dom';
 import Sparkline2 from './Sparkline2';
 import CountUp from './CountUp';
 import SettleBand from './SettleBand';
+import RingGauge from './RingGauge';
 import { paceTokenName } from '../../theme/tokens';
 
 /**
- * 主控台首屏主角带（视觉升级一期 · 8/4 版式）
+ * 主控台首屏「指标完成度带」（驾驶舱环廊式升级 · 2026-09-05）
  * ------------------------------------------------------------------
- * 以前是六格同尺寸 KPI 并排：GMV、利润、节奏差、风险、到期、超期各占 1/6，
- * 28px 的数字挤在 11.5px 标签堆里，读的人要自己找重点。
+ * 版式按设计稿：`1fr 1fr 176px` —— GMV | 利润 双主角 + 「今天要盯的」三张竖排小卡。
+ * 主角卡解剖（左列 → 右列）：
+ *   标签 + 环比胶囊 → 40px mono 大数字（挂载时 1.2s 从 0 滚到位）→ 节奏差 + 目标 →
+ *   完成率 / 时间进度 双细条（时间刻度 2px 墨线）→ 8 周描线走势 → 预测收敛带（有分位预测才画）
+ *   ‖ 118px 完成率环形仪表（从 0 生长 1.4s，环上刻度指向时间进度）
+ * 数据口径与 2026-08 的 HeroBand 一字不改：paceTokenName 是好坏判定的唯一出处，
+ * 数值本身用 ink，语义色只给增量、条、环。
  *
- * 2026-08-19 用户指出 GMV 与利润同权，不该 8/4。现在：
- *   · GMV | 利润 双主角 6/6，两张卡完全同一套解剖（大数字、完成率 vs 时间进度双条、走势线），都是 L2；
- *   · 「今天要盯的三件事」压成双主角正下方的一条横带（风险 / 到期 / 超期，各带出口）。
- * 节奏差（领先/落后 X%）并进各自的双条。同屏 L2 只有这两张。
+ * 2026-08-19 用户指出 GMV 与利润同权；部门用户没有利润指标时只渲染有内容的卡（hasContent）。
  */
 const fmtNum = (v) => (v == null ? '—'
   : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 1 }));
 
-function Delta({ value, unit }) {
-  if (value == null || !Number.isFinite(Number(value))) return null;
-  const v = Number(value);
-  if (v === 0) return <span className="mb-delta mb-delta-flat">持平</span>;
-  const up = v > 0;
-  return <span className={up ? 'mb-delta mb-delta-up' : 'mb-delta mb-delta-down'}>{up ? '↑' : '↓'}{fmtNum(Math.abs(v))}{unit || ''}</span>;
-}
-
-function RateBar({ rate, timeProgress, tone }) {
-  if (rate == null) return null;
-  const pct = Math.max(0, Math.min(100, Number(rate)));
-  return (
-    <div className="mb-rate">
-      <div className="mb-rate-track">
-        <i style={{ width: `${pct}%`, background: `var(--${tone})` }} />
-        {timeProgress != null && (
-          <b style={{ left: `${Math.max(0, Math.min(100, Number(timeProgress)))}%` }} title={`时间进度 ${Number(timeProgress).toFixed(0)}%`} />
-        )}
-      </div>
-      <span className="mb-rate-txt">{pct.toFixed(0)}%</span>
-    </div>
-  );
+/** 环比胶囊：优先用周序列算百分比（设计稿 ↑6.4%），前值为 0 时退回绝对增量 */
+function DeltaPill({ series, delta, unit }) {
+  const s = Array.isArray(series) ? series.map(Number).filter(Number.isFinite) : [];
+  let text = null; let dir = 0; let title = '';
+  if (s.length >= 2 && s[s.length - 2] !== 0) {
+    const pct = ((s[s.length - 1] - s[s.length - 2]) / Math.abs(s[s.length - 2])) * 100;
+    dir = Math.sign(Math.round(pct * 10));
+    text = dir === 0 ? '持平' : `${dir > 0 ? '↑' : '↓'}${Math.abs(pct).toFixed(1)}%`;
+    title = `较上周 ${dir >= 0 ? '+' : '−'}${fmtNum(Math.abs(s[s.length - 1] - s[s.length - 2]))}${unit || ''}`;
+  } else if (delta != null && Number.isFinite(Number(delta))) {
+    const v = Number(delta);
+    dir = Math.sign(v);
+    text = dir === 0 ? '持平' : `${dir > 0 ? '↑' : '↓'}${fmtNum(Math.abs(v))}${unit || ''}`;
+    title = '较上周';
+  }
+  if (text == null) return null;
+  const cls = dir > 0 ? 'ck-pill ck-pill-up' : dir < 0 ? 'ck-pill ck-pill-down' : 'ck-pill ck-pill-flat';
+  return <span className={cls} title={title}>{text}</span>;
 }
 
 /** 这个指标在当前视角下有没有内容：目标与实际都为 0/空 就是"本视角没有这个指标"。
@@ -49,97 +48,114 @@ function RateBar({ rate, timeProgress, tone }) {
 const hasContent = (m) => !!m && (Number(m.value) > 0 || Number(m.rate) > 0
   || /[1-9]/.test(String(m.hint || '')) || (Array.isArray(m.series) && m.series.some((v) => Number(v) > 0)));
 
-export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
-  const navigate = useNavigate();
-  const cards = [gmv, profit].filter(hasContent);
-  if (!cards.length) return null;
+const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 
-  const HeroCard = ({ m }) => {
-    if (!m) return <div className="hero-main hero-empty l1">暂无数据</div>;
-    const gap = m.rate == null || timeProgress == null ? null : Number(m.rate) - Number(timeProgress);
-    const gapTone = gap == null ? 'graphite' : paceTokenName(m.rate, timeProgress);
-    const gapTextTone = gapTone === 'upSoft' ? 'upSoftText' : gapTone;
-    const gapText = gap == null ? '' : `${gap >= 0 ? '领先' : '落后'}时间进度 ${Math.abs(gap).toFixed(1)}%`;
-    const barTone = gapTone === 'graphite' ? 'up' : gapTone;
-    return (
-      <section className="hero-main l2">
-        <div className="hero-head">
-          <span className="hero-label">{m.label}</span>
-          <Delta value={m.delta} unit={m.deltaUnit} />
+/**
+ * 主角卡。必须是模块级组件：定义在 HeroBand 渲染函数内部的话，每次父级重渲染都会换一个
+ * 组件类型，React 会把卡整个卸了再装 —— 环廊每 4.5s 换一张卡都会让大数字从 0 重滚、
+ * 进度条重长、仪表环重画（2026-09-05 截图里抓到的真回归）。
+ */
+function HeroCard({ m, tp }) {
+  const gap = m.rate == null || tp == null ? null : Number(m.rate) - tp;
+  const gapTone = gap == null ? 'graphite' : paceTokenName(m.rate, tp);
+  // 文字必须走文字安全档（图形色 upSoft/downSoft 当文字对比度不够）
+  const gapTextTone = gapTone === 'upSoft' ? 'upSoftText' : gapTone === 'downSoft' ? 'downSoftText' : gapTone;
+  const barTone = gapTone === 'graphite' || gapTone === 'mute' ? 'up' : gapTone;
+  const gapText = gap == null ? '' : `${gap >= 0 ? '领先' : '落后'}时间进度 ${Math.abs(gap).toFixed(1)}%`;
+  const hasSeries = Array.isArray(m.series) && m.series.length >= 2;
+  return (
+    <section className="ck-hero" aria-label={m.label}>
+      <div className="ck-hero-l">
+        <div className="ck-hero-head">
+          <span>{m.label}</span>
+          <DeltaPill series={m.series} delta={m.delta} unit={m.deltaUnit} />
           {m.partial ? <span className="mb-partial">至今</span> : null}
         </div>
-        <div className="hero-value-row">
-          <CountUp className="hero-value" value={m.value} format={fmtNum} />
-          <span className="hero-unit">{m.unit || '万元'}</span>
-          {gap != null && <span className="hero-gap" style={{ color: `var(--${gapTextTone})` }}>{gapText}</span>}
+        <div className="ck-hero-num">
+          <CountUp className="ck-hero-val" value={m.value} format={fmtNum} fromZero />
+          <span className="ck-hero-unit">{m.unit || '万元'}</span>
         </div>
-        <div className="hero-cmp">
-          <div className="mb-cmp-row"><span className="mb-cmp-l">完成率</span>
-            <span className="mb-cmp-track"><i style={{ width: `${Math.max(0, Math.min(100, Number(m.rate) || 0))}%`, background: `var(--${barTone})` }} /></span>
-            <b className="mb-cmp-v">{Number(m.rate || 0).toFixed(0)}%</b></div>
-          <div className="mb-cmp-row"><span className="mb-cmp-l">时间进度</span>
-            <span className="mb-cmp-track"><i style={{ width: `${Math.max(0, Math.min(100, Number(timeProgress) || 0))}%`, background: 'var(--mute)' }} /></span>
-            <b className="mb-cmp-v">{Number(timeProgress || 0).toFixed(0)}%</b></div>
+        <div className="ck-hero-gap" style={gap != null ? { color: `var(--${gapTextTone})` } : undefined}>
+          {[gapText, m.hint].filter(Boolean).join(' · ')}
         </div>
-        <div className="hero-spark">
-          {Array.isArray(m.series) && m.series.length >= 2
-            ? <Sparkline2 data={m.series} tone={barTone} height={52} hollowLast={!!m.partial} showValue format={fmtNum} />
+        <div className="ck-bars">
+          <span className="ck-bars-l">完成率</span>
+          <span className="ck-track">
+            <i style={{ width: `${clamp(m.rate)}%`, background: `var(--${barTone})` }} />
+            {tp != null && <b style={{ left: `${clamp(tp)}%` }} title={`时间进度 ${tp.toFixed(0)}%`} />}
+          </span>
+          <span className="ck-bars-l">时间进度</span>
+          <span className="ck-track ck-track-2">
+            <i style={{ width: `${clamp(tp)}%`, background: 'var(--mute)' }} />
+          </span>
+        </div>
+        <div className="ck-hero-spark">
+          {hasSeries
+            ? <Sparkline2 data={m.series} tone={barTone} height={40} hollowLast={!!m.partial} showValue format={fmtNum} draw strokeWidth={1.8} />
             : <div className="mb-spark-empty" />}
         </div>
-        {/* 预测收敛带(签名):有分位预测才画,没有就完全不占位 —— 不留空轨假装有预测 */}
+        {/* 预测收敛带（签名）：有分位预测才画，没有就完全不占位 —— 不留空轨假装有预测 */}
         {m.forecast && m.forecast.p50 != null && (
-          <div className="hero-settle">
+          <div className="ck-hero-settle">
             <SettleBand
               lo={m.forecast.lo} p50={m.forecast.p50} hi={m.forecast.hi}
               target={m.forecast.target}
               labelP50={`预计收官 ${fmtNum(m.forecast.p50)}`}
-              // 这条轴整条是**全年**口径（预计收官 / P25–P75 / 达成概率都是全年），
-              // 而卡片下方 hint 里的「目标 2,216 万元」是**本季**目标。
-              // 刻度只写「目标」两个字时，读者会把它对上唯一看得见的那个数字，
-              // 于是把「预计收官 10,350」读成超目标 4.7 倍（真实全年口径是 6,966 → 1.49 倍）。
-              // 同一张卡里并存两个周期的「目标」，必须各自写清是哪一个。
+              // 这条轴整条是**全年**口径，而上方「目标 …」是本视角目标；两个周期的「目标」必须各自写清
               labelTarget={m.forecast.target != null ? `全年目标 ${fmtNum(m.forecast.target)}` : '全年目标'}
+              height={40}
             />
-            <div className="hero-settle-foot">
+            <div className="ck-hero-foot">
               {m.forecast.prob != null && (
-                <span>全年达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoft' : 'down'})` }}>
+                <span>全年达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoftText' : 'down'})` }}>
                   {Math.round(m.forecast.prob)}%</b></span>
               )}
-              {/* 区间数字不进正文（2026-08-29 用户拍板）：收敛带图形本身已画出区间，悬停可看数值 */}
               {m.forecast.lo != null && m.forecast.hi != null && (
-                <span title={`预测区间 ${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}`} style={{ cursor: 'help' }}>推算、非对账数字</span>
+                <span title={`预测区间 P25–P75：${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}`} style={{ cursor: 'help' }}>P25–P75 · 推算、非对账数字</span>
               )}
             </div>
           </div>
         )}
-        <div className="hero-foot">
-          <span>{m.hint}</span>
-          <span className="hero-foot-r">近 {Array.isArray(m.series) ? m.series.length : 0} 周走势</span>
-        </div>
-      </section>
-    );
-  };
+        {!m.forecast && hasSeries && (
+          <div className="ck-hero-foot"><span /><span>近 {m.series.length} 周走势</span></div>
+        )}
+      </div>
+      <div className="ck-hero-r">
+        <RingGauge rate={m.rate} timeProgress={tp} tone={barTone} />
+        <span>完成率 vs 时间进度</span>
+      </div>
+    </section>
+  );
+}
+
+export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
+  const navigate = useNavigate();
+  const cards = [gmv, profit].filter(hasContent);
+  if (!cards.length) return null;
+  const tp = timeProgress == null ? null : Number(timeProgress);
 
   return (
-    <div className="hero-wrap" role="group" aria-label="首屏核心指标">
-      {/* 只渲染"本视角确实有内容"的指标：部门用户通常只有 GMV，
-          此时单卡整宽而不是留半屏 0 值。 */}
-      <div className={cards.length > 1 ? 'hero hero-twin' : 'hero hero-solo'}>
-        {cards.map((m) => <HeroCard key={m.key || m.label} m={m} />)}
-      </div>
-      <div className="hero-watch hero-watch-strip l1" role="list" aria-label="今天要盯的">
-        <span className="hero-label">今天要盯的</span>
-        {watch.map((w) => (
-          <div key={w.key} role="listitem" className={`hero-watch-item ${w.count > 0 ? '' : 'hero-watch-ok'}`}
-            tabIndex={w.to ? 0 : undefined}
-            onClick={() => w.to && navigate(w.to)}
-            onKeyDown={(e) => { if (w.to && e.key === 'Enter') navigate(w.to); }}>
-            <i style={{ background: w.count > 0 ? `var(--${w.tone || 'down'})` : 'var(--mute)' }} />
-            <b>{w.count}</b>
-            <span>{w.label}</span>
-            <em>{w.count > 0 ? (w.hint || '') : (w.okText || '无')}</em>
-          </div>
-        ))}
+    <div className={cards.length > 1 ? 'ck-top' : 'ck-top ck-top-solo'} role="group" aria-label="首屏核心指标">
+      {cards.map((m) => <HeroCard key={m.key || m.label} m={m} tp={tp} />)}
+      <div className="ck-watch" role="group" aria-label="今天要盯的">
+        {watch.map((w) => {
+          const on = Number(w.count) > 0;
+          const pulse = on && (w.tone || 'down') === 'down';
+          return (
+            <button type="button" key={w.key}
+              className={on ? 'ck-watch-item' : 'ck-watch-item ck-watch-ok'}
+              onClick={() => w.to && navigate(w.to)}
+              aria-label={`${w.label} ${w.count}${on ? `，${w.hint || ''}` : `，${w.okText || '无'}`}`}>
+              <i className={pulse ? 'ck-watch-dot ck-watch-dot-pulse' : 'ck-watch-dot'}
+                style={{ background: on ? `var(--${w.tone || 'down'})` : 'var(--mute)' }} />
+              <span className="ck-watch-txt">
+                <span className="ck-watch-l">{w.label}</span>
+                <span className="ck-watch-h">{on ? (w.hint || '') : (w.okText || '无')}</span>
+              </span>
+              <b className="ck-watch-n">{w.count}</b>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

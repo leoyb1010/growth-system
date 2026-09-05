@@ -54,6 +54,18 @@ export const LIGHT = {
   accent: '#2A2E35', 'accent-hover': '#3A4048', 'accent-fg': '#FFFFFF', 'tint-overlay': 'rgba(255,255,255,.86)',
   'up-900': '#7A1A10', 'up-700': '#B32619', 'up-500': '#D2695A', 'up-300': '#E8A79D', 'up-100': '#F6E1DD',
   'down-900': '#0F4A30', 'down-700': '#1B6F49', 'down-500': '#4E9E76', 'down-300': '#9CCDB5', 'down-100': '#DDEEE5',
+  // ── 驾驶舱环廊式升级（2026-09-05）新增 5 枚，深浅各一套 ──
+  // card：卡面 tint。浅色纯白；深色是一层 5.5%→1.5% 的白色 tint（设计稿 --card），让卡在 #14161A 面板上有"面"的感觉。
+  //   零渐变契约管的是数据面（条、图、表）；卡面 tint 与画布 texture 是表面层，方案 §3.4 记录的有意例外。
+  card: '#FFFFFF',
+  // vig：画布顶部 texture（径向提亮，设计稿 --vig）。浅色不需要
+  vig: 'none',
+  // railBg：右侧智能栏底
+  railBg: '#F8F9FA',
+  // 激活卡（accent 底）上的次要文字与轨道。设计稿写的是 color-mix(accentFg 68%/22%)：
+  // 这里预混成 rgba —— 对比度检测器只能核合成后的 rgba，color-mix 在它眼里是盲区。
+  'accent-fg-soft': 'rgba(255,255,255,.68)',
+  'accent-fg-track': 'rgba(255,255,255,.22)',
 };
 
 export const DARK = {
@@ -91,6 +103,16 @@ export const DARK = {
   accent: '#D5D9DE', 'accent-hover': '#E6E9ED', 'accent-fg': '#15171A', 'tint-overlay': 'rgba(20,22,26,.78)',
   'up-900': '#F0A196', 'up-700': '#DE4C3C', 'up-500': '#E27B6C', 'up-300': '#8A2E22', 'up-100': '#3A1712',
   'down-900': '#9FD9BC', 'down-700': '#3E9C72', 'down-500': '#5DB48D', 'down-300': '#245C42', 'down-100': '#132A20',
+  // ── 驾驶舱环廊式升级（2026-09-05）新增 5 枚（与 LIGHT 同键）──
+  // 设计稿卡面 tint 是 5.5%：叠在 #14161A 上 faint 文字只剩 4.45:1，
+  // 4% 让卡面顶端 faint 仍有 4.66:1（AA 小字 4.5），肉眼看不出差别。
+  // 卡面 tint（深色下 4%→1.2% 白）
+  card: 'linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.012))',
+  // 画布顶部 texture（径向提亮）
+  vig: 'radial-gradient(1100px 520px at 50% -8%,rgba(255,255,255,.05),transparent 60%)',
+  railBg: 'rgba(255,255,255,.025)',
+  'accent-fg-soft': 'rgba(21,23,26,.68)',
+  'accent-fg-track': 'rgba(21,23,26,.22)',
 };
 
 /** 字体栈：中文优先（数字/时间用 CSS 令牌 --font-mono，JS 侧无引用） */

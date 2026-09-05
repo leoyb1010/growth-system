@@ -19,6 +19,11 @@ import { isRefinedRoute } from './refinedScope';
  *  - area        是否画面积
  *  - showValue   末点旁标数值
  *  - format      数值格式化函数
+ *  - draw        描线入场（驾驶舱环廊式升级，2026-09-05）：线段 pathLength=1，
+ *                dashoffset 1→0 走 .ck-draw-line（1.6s，延迟 .4s），末点与数值随后淡入。
+ *                只在挂载时播一次；reduced-motion 由全局规则直达终值。
+ *  - showDot     是否画末点（指标带的 20px 迷你线不画）
+ *  - strokeWidth 线宽，默认 1.5
  */
 function monotonePath(xs, ys) {
   // Fritsch–Carlson 单调三次插值：不会在两点之间画出多余的峰谷
@@ -43,6 +48,7 @@ function monotonePath(xs, ys) {
 
 export default function Sparkline2({
   data = [], tone = 'up', height = 44, hollowLast = false, area = true, showValue = false, format,
+  draw = false, showDot = true, strokeWidth = 1.5,
 }) {
   const refined = isRefinedRoute(useLocation().pathname);
   const uid = useId().replace(/:/g, '');
@@ -61,7 +67,8 @@ export default function Sparkline2({
   const pts = (data || []).map(Number).filter((v) => Number.isFinite(v));
   const stroke = `var(--${tone})`;
   const H = height;
-  const PAD_X = showValue ? 6 : 4, PAD_Y = Math.max(5, H * 0.12), R = 3.5;
+  const R = showDot ? 3.5 : 0;
+  const PAD_X = showValue ? 6 : (showDot ? 4 : 1), PAD_Y = Math.max(showDot ? 5 : 2, H * 0.12);
   const valueW = showValue ? 56 : 0;
 
   if (pts.length < 2 || w < 24) {
@@ -85,11 +92,12 @@ export default function Sparkline2({
   const areaPath = `${line} L${xs[xs.length - 1].toFixed(1)},${H} L${xs[0].toFixed(1)},${H} Z`;
   const lx = xs[xs.length - 1], ly = ys[ys.length - 1];
   const lastText = typeof format === 'function' ? format(pts[pts.length - 1]) : String(pts[pts.length - 1]);
+  const lateClass = draw ? 'ck-draw-late' : undefined;
 
   return (
     <div ref={wrapRef} style={{ width: '100%', height: H }}>
       <svg width={w} height={H} role="img" aria-label={`走势 ${pts.length} 点，最新 ${lastText}`} style={{ display: 'block', overflow: 'visible' }}>
-        {area && (refined ? <path d={areaPath} fill={stroke} fillOpacity="0.08" /> : (
+        {area && (refined ? <path className={lateClass} d={areaPath} fill={stroke} fillOpacity="0.08" /> : (
           <>
             <defs>
               <linearGradient id={`sp-${uid}`} x1="0" y1="0" x2="0" y2="1">{/* skeleton-free area tint: mask-image 等价的淡出，非装饰 */}
@@ -97,13 +105,17 @@ export default function Sparkline2({
                 <stop offset="1" stopColor={stroke} stopOpacity="0" />
               </linearGradient>
             </defs>
-            <path d={areaPath} fill={`url(#sp-${uid})`} />
+            <path className={lateClass} d={areaPath} fill={`url(#sp-${uid})`} />
           </>
         ))}
-        <path d={line} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx={lx} cy={ly} r={R} fill={hollowLast ? 'var(--panel)' : stroke} stroke={stroke} strokeWidth="1.5" />
+        <path
+          className={draw ? 'ck-draw-line' : undefined}
+          d={line} fill="none" stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round"
+          pathLength={draw ? 1 : undefined} strokeDasharray={draw ? 1 : undefined}
+        />
+        {showDot && <circle className={lateClass} cx={lx} cy={ly} r={R} fill={hollowLast ? 'var(--panel)' : stroke} stroke={stroke} strokeWidth="1.5" />}
         {showValue && (
-          <text className="sparkline-value" x={lx + R + 5} y={ly + 4} fontFamily="var(--font-mono)" fontSize="11.5" fill="var(--dim)">{lastText}</text>
+          <text className={['sparkline-value', lateClass].filter(Boolean).join(' ')} x={lx + R + 5} y={ly + 4} fontFamily="var(--font-mono)" fontSize="11.5" fill="var(--dim)">{lastText}</text>
         )}
       </svg>
     </div>
