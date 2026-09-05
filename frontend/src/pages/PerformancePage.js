@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Row, Col, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
@@ -127,9 +128,9 @@ function PerformancePage() {
       fixed: 'right',
       render: (_, record) => (
         <span>
-          {canUpdatePerf && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>}
+          {canUpdatePerf && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)} className="ui-control">编辑</Button>}
           {canDeletePerf && (
-            <Popconfirm title="确定删除该业绩记录？" onConfirm={() => handleDelete(record.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>
+            <Popconfirm title="确定删除该业绩记录？" onConfirm={() => handleDelete(record.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>
           )}
         </span>
       )
@@ -137,11 +138,11 @@ function PerformancePage() {
   ];
 
   return (
-    <div>
+    <div className="ui-page-performance">
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
         <h2>业务线业绩追踪</h2>
         {canCreatePerf && (
-          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
             新增业绩
           </Button>
         )}
@@ -153,9 +154,9 @@ function PerformancePage() {
         rowKey="id"
         loading={loading}
         scroll={{ x: 'max-content' }}
-      />
+       className="ui-table"/>
 
-      <Modal
+      <SurfaceModal
         title={editingRecord ? '编辑业绩' : '新增业绩'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -163,69 +164,69 @@ function PerformancePage() {
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         width={800}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
             <DepartmentSelect />
           </Form.Item>
           <Form.Item name="business_type" label="业务类型" rules={[{ required: true }]}>
-            <Input placeholder="如：SaaS订阅、广告收入" />
+            <Input placeholder="如：SaaS订阅、广告收入"  className="ui-field"/>
           </Form.Item>
           <Form.Item name="indicator" label="指标" rules={[{ required: true }]}>
-            <Input placeholder="如：订阅收入、广告营收" />
+            <Input placeholder="如：订阅收入、广告营收"  className="ui-field"/>
           </Form.Item>
           <Form.Item name="unit" label="单位" initialValue="万元">
-            <Input />
+            <Input  className="ui-field"/>
           </Form.Item>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="q1_target" label="Q1目标" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="q1_actual" label="Q1完成" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="q2_target" label="Q2目标" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="q2_actual" label="Q2完成" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="q3_target" label="Q3目标" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="q3_actual" label="Q3完成" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="q4_target" label="Q4目标" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="q4_actual" label="Q4完成" initialValue={0}>
-                <InputNumber style={{ width: '100%' }} />
+                <InputNumber style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

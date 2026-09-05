@@ -15,11 +15,12 @@ final class ActionItemsVM: ObservableObject {
 struct ActionItemsView: View {
     @StateObject private var vm = ActionItemsVM()
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
                 VStack(spacing: 10) {
                     ForEach(vm.items) { i in
-                        CardView {
+                        CardView(refined: true) {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(i.title).font(.subheadline.weight(.semibold))
@@ -45,6 +46,7 @@ struct ActionItemsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await vm.load() }
         .task { if vm.items.isEmpty { await vm.load() } }
+            }.refinedSurface()
     }
     private func statusLabel(_ s: String) -> String {
         switch s { case "pending": return "待办"; case "in_progress": return "进行中"; case "done": return "完成"; case "cancelled": return "取消"; default: return s }

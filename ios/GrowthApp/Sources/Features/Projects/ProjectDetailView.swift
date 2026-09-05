@@ -59,6 +59,7 @@ struct ProjectDetailView: View {
     init(projectId: Int) { _vm = StateObject(wrappedValue: ProjectDetailVM(projectId: projectId)) }
 
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
                 if let rel = vm.relations {
@@ -86,10 +87,11 @@ struct ProjectDetailView: View {
             if let p = vm.relations?.project { QuickUpdateSheet(project: p, vm: vm) }
         }
         .task { if vm.relations == nil { await vm.load() } }
+            }.refinedSurface()
     }
 
     private func header(_ p: Project) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack { StatusTag(p.status); if let pr = p.priority { StatusTag(pr, color: Theme.priorityColor(pr)) }; Spacer(); Text("\(p.progress_pct)%").bold().foregroundStyle(Theme.rateColor(Double(p.progress_pct))) }
                 ProgressView(value: Double(min(p.progress_pct, 100)), total: 100).tint(Theme.statusColor(p.status))
@@ -128,7 +130,7 @@ struct ProjectDetailView: View {
     }
 
     private func actionItems(_ items: [ActionItem]) -> some View {
-        CardView { VStack(alignment: .leading, spacing: 8) {
+        CardView(refined: true) { VStack(alignment: .leading, spacing: 8) {
             SectionTitle(text: "关联动作项")
             ForEach(items) { i in
                 HStack { Text(i.title).font(.subheadline); Spacer(); if let s = i.status { StatusTag(actionStatusLabel(s)) } }
@@ -136,7 +138,7 @@ struct ProjectDetailView: View {
         }}
     }
     private func risksSection(_ risks: [RiskItem]) -> some View {
-        CardView { VStack(alignment: .leading, spacing: 8) {
+        CardView(refined: true) { VStack(alignment: .leading, spacing: 8) {
             SectionTitle(text: "关联风险")
             ForEach(risks) { r in
                 HStack { Text(r.title).font(.subheadline); Spacer(); if let l = r.risk_level { StatusTag(l, color: Theme.danger) } }
@@ -144,7 +146,7 @@ struct ProjectDetailView: View {
         }}
     }
     private func achievements(_ achs: [AchievementItem]) -> some View {
-        CardView { VStack(alignment: .leading, spacing: 8) {
+        CardView(refined: true) { VStack(alignment: .leading, spacing: 8) {
             SectionTitle(text: "关联成果")
             ForEach(achs) { a in
                 VStack(alignment: .leading) {
@@ -178,6 +180,7 @@ struct QuickUpdateSheet: View {
     }
 
     var body: some View {
+        Group {
         NavigationStack {
             Form {
                 Section("进度 \(Int(progress))%") {
@@ -222,5 +225,6 @@ struct QuickUpdateSheet: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 }

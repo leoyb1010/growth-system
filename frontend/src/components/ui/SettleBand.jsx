@@ -62,10 +62,10 @@ export default function SettleBand({
       {pTg != null && <div className="settle-target" style={{ left: `${pTg}%` }} />}
       {pMid != null && <div className="settle-p50" style={{ left: `${pMid}%` }} />}
       {labelP50 && pMid != null && (
-        <span className="settle-lab settle-lab-btm" style={{ left: `${pMid}%` }}>{labelP50}</span>
+        <span className="settle-lab settle-lab-btm" data-edge={pMid < 25 ? 'start' : pMid > 75 ? 'end' : 'middle'} style={{ left: `${pMid}%` }}>{labelP50}</span>
       )}
       {labelTarget && pTg != null && (
-        <span className="settle-lab settle-lab-top" style={{ left: `${pTg}%` }}>{labelTarget}</span>
+        <span className="settle-lab settle-lab-top" data-edge={pTg < 25 ? 'start' : pTg > 75 ? 'end' : 'middle'} style={{ left: `${pTg}%` }}>{labelTarget}</span>
       )}
     </div>
   );

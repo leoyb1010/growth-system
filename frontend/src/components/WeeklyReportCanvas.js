@@ -227,7 +227,7 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
   if (err) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`预览失败：${err}`} />;
 
   return (
-    <div ref={wrapRef} style={{ width: '100%', position: 'relative', minHeight: loading ? 240 : undefined }}>
+    <div ref={wrapRef} style={{ width: '100%', position: 'relative', minHeight: loading ? 240 : undefined }} className="ui-page-weeklyreportcanvas">
       {loading && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2, background: 'rgba(255,255,255,.6)' }}>
           <div style={{ textAlign: 'center' }}>

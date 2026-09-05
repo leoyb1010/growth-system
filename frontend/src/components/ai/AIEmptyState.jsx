@@ -25,7 +25,7 @@ export default function AIEmptyState({ type = 'empty', onRetry }) {
           showIcon
           style={{ marginBottom: 12 }}
         />
-        <Button size="small" onClick={onRetry}>重试</Button>
+        <Button size="small" onClick={onRetry} className="ui-control">重试</Button>
       </div>
     );
   }

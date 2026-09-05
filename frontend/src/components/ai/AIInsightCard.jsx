@@ -46,7 +46,7 @@ export default function AIInsightCard({ card, onAction }) {
               type={action.type === 'primary' ? 'primary' : 'default'}
               onClick={() => onAction?.(action)}
               style={{ fontSize: 13 }}
-            >
+             className="ui-control">
               {action.label}
             </Button>
           ))}

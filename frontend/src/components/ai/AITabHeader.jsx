@@ -20,6 +20,6 @@ export default function AITabHeader({ activeMode, onModeChange }) {
       items={MODES.map(m => ({ key: m.key, label: m.label }))}
       style={{ marginBottom: 0 }}
       tabBarStyle={{ marginBottom: 0, paddingLeft: 4, paddingRight: 4 }}
-    />
+     className="ui-tabs"/>
   );
 }

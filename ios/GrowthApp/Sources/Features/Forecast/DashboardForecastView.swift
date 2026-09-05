@@ -44,6 +44,7 @@ struct DashboardForecastView: View {
     @StateObject private var vm = DashForecastVM()
 
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }) {
                 content
@@ -55,6 +56,7 @@ struct DashboardForecastView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await vm.load() }
         .refreshable { await vm.load() }
+            }.refinedSurface()
     }
 
     private var content: some View {
@@ -87,7 +89,7 @@ struct DashboardForecastView: View {
                 // 否则用户只会发现"少了几个指标"，以为系统漏了（后端 v5 口径）。
                 let partial = partialTargetNotes(f)
                 if !partial.isEmpty {
-                    CardView {
+                    CardView(refined: true) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("未列入全年对照").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
                             ForEach(partial, id: \.0) { name, note in
@@ -130,7 +132,7 @@ struct DashboardForecastView: View {
     }
 
     private var factorCard: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "影响因素")
                 VStack(alignment: .leading, spacing: 6) {
@@ -159,7 +161,7 @@ struct DashboardForecastView: View {
     }
 
     private func deptGroupsCard(_ groups: [DashDeptGroup]) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "各部门产值预测")
                 Text("各部门 KPI 即该组产值（项目滚动进部门 KPI）").font(.caption2).foregroundStyle(Theme.textTertiary)
@@ -193,7 +195,7 @@ struct DashboardForecastView: View {
     }
 
     private func cpsLinkageCard(_ cps: DashCpsLinkage) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "CPS 业务联动")
                 Text("真实日流速 · 续费日均 ¥\(Fmt.money(cps.renewal_daily)) / 新签日均 ¥\(Fmt.money(cps.newsign_daily))")
@@ -220,7 +222,8 @@ private struct PathToTargetCard: View {
     }
 
     var body: some View {
-        CardView {
+        Group {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "达标路径 · 要达标需要什么")
                 ForEach(indicators) { ind in
@@ -259,6 +262,7 @@ private struct PathToTargetCard: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 }
 
@@ -270,7 +274,8 @@ private struct DiagnosisCard: View {
     @State private var errorText: String?
 
     var body: some View {
-        CardView {
+        Group {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     SectionTitle(text: "AI 经营诊断")
@@ -321,6 +326,7 @@ private struct DiagnosisCard: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 
     private func run() async {
@@ -341,7 +347,8 @@ private struct IndicatorCardView: View {
         return abs(v) >= 10000 ? String(format: "%.1f万%@", v / 10000, u) : "\(Int(v))\(u)"
     }
     var body: some View {
-        CardView(padding: 14) {
+        Group {
+        CardView(refined: true, padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(ind.name ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
@@ -385,5 +392,6 @@ private struct IndicatorCardView: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 }

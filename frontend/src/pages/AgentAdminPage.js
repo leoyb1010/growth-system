@@ -186,7 +186,7 @@ function AgentAdminPage() {
     { title: '目标', width: 110, render: (_, r) => r.target_type ? `${r.target_type}#${r.target_id}` : '-' },
     { title: '确认预览', dataIndex: 'preview_text', ellipsis: true },
     { title: '写入影响', dataIndex: 'Effects', width: 220, render: effects => (effects || []).length ? (effects || []).map(e => <Tag key={e.id} color={e.reverted_at ? undefined : 'var(--upSoft)'}>{e.table_name}#{e.record_id}{e.reverted_at ? ' 已撤销' : ''}</Tag>) : '-' },
-    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<LedgerIcon name="rollback" />} disabled={r.status !== 'executed'} onClick={() => revertDraft(r.id)}>撤销</Button> },
+    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<LedgerIcon name="rollback" />} disabled={r.status !== 'executed'} onClick={() => revertDraft(r.id)} className="ui-control">撤销</Button> },
   ];
 
   const identityColumns = [
@@ -196,7 +196,7 @@ function AgentAdminPage() {
     { title: '外部用户', width: 180, render: (_, r) => r.external_username || r.external_user_id },
     { title: '状态', dataIndex: 'status', width: 100, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v === 'active' ? '已启用' : '已禁用'}</Tag> },
     { title: '最近使用', dataIndex: 'last_used_at', width: 170, render: v => v ? new Date(v).toLocaleString('zh-CN') : '-' },
-    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<LedgerIcon name="trash" />} disabled={r.status !== 'active'} onClick={() => disableIdentity(r.id)}>禁用</Button> },
+    { title: '操作', width: 110, render: (_, r) => <Button size="small" danger icon={<LedgerIcon name="trash" />} disabled={r.status !== 'active'} onClick={() => disableIdentity(r.id)} className="ui-control">禁用</Button> },
   ];
 
   const hermesPrompt = `绑定码：${bindInfo?.code || '<先点击生成绑定码>'}\n系统地址：https://leoyuan.top\n账号：${user?.username || user?.name || '我的账号'}\n请调用 POST https://leoyuan.top/api/agent/bind/complete 完成绑定：\n{\n  "code": "${bindInfo?.code || '<绑定码>'}",\n  "provider": "hermesagent",\n  "external_user_id": "${user?.username || 'user'}-hermesagent",\n  "external_username": "${user?.username || user?.name || 'user'}"\n}\n绑定后保存 agent_token。之后我说业务进展时，调用 /api/agent/inbound；如果我在对话里已经确认项目和内容，可以带 execute_confirmed=true 直接写入非敏感新增进展。涉及进度百分比或状态修改时，必须让我二次确认。`;
@@ -204,11 +204,11 @@ function AgentAdminPage() {
   const openclawPrompt = hermesPrompt.replaceAll('hermesagent', 'openclaw').replaceAll('-hermesagent', '-openclaw');
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-agentadmin'].filter(Boolean).join(' ')}>
       <PageHeader help="agent" title="Agent 输入" subtitle="外部助手以你的权限提交草稿，确认后才写入" />
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={10}>
-          <Card title="我的 Agent 绑定" extra={<Button icon={<LedgerIcon name="link" />} loading={bindLoading || bindSubmitting} onClick={startBind}>生成绑定码</Button>}>
+          <Card title="我的 Agent 绑定" extra={<Button icon={<LedgerIcon name="link" />} loading={bindLoading || bindSubmitting} onClick={startBind} className="ui-control">生成绑定码</Button>} className="ui-card">
             <Paragraph>给 HermesAgent / OpenClaw / Telegram Agent 使用。普通用户只需要复制绑定码或下面的配置 Prompt。Agent 只能使用你的系统权限提交业务输入。</Paragraph>
             {bindInfo && (
               <Descriptions bordered size="small" column={1}>
@@ -221,7 +221,7 @@ function AgentAdminPage() {
           </Card>
         </Col>
         <Col xs={24} lg={14}>
-          <Card title="第一次如何配置进自己的 Agent">
+          <Card title="第一次如何配置进自己的 Agent" className="ui-card">
             <Steps size="small" direction="vertical" current={bindInfo ? 1 : 0} items={[
               { title: '生成绑定码', description: '点击左侧按钮，得到 6 位绑定码。' },
               { title: '复制配置 Prompt', description: '把下面 Hermes 或 OpenClaw 的配置 Prompt 发给你的 Agent。' },
@@ -231,29 +231,29 @@ function AgentAdminPage() {
         </Col>
       </Row>
 
-      <Card style={{ marginTop: 16 }} title="一键复制配置 Prompt">
+      <Card style={{ marginTop: 16 }} title="一键复制配置 Prompt" className="ui-card">
         {!bindInfo && <Alert type="info" showIcon message="请先生成绑定码，再复制下面 Prompt。" style={{ marginBottom: 12 }} />}
         <Row gutter={[16, 16]}>
           <Col xs={24} lg={12}>
-            <Card size="small" title="HermesAgent">
+            <Card size="small" title="HermesAgent" className="ui-card">
               <Paragraph>
                 <Button size="small" icon={<LedgerIcon name="copy" />} style={{ marginBottom: 8 }}
                   onClick={() => copyText(hermesPrompt, {
                     onOk: () => message.success('配置 Prompt 已复制'),
                     onFail: (m) => message.error(m),
-                  })}>复制 Prompt</Button>
+                  })} className="ui-control">复制 Prompt</Button>
                 <Text>{hermesPrompt}</Text>
               </Paragraph>
             </Card>
           </Col>
           <Col xs={24} lg={12}>
-            <Card size="small" title="OpenClaw">
+            <Card size="small" title="OpenClaw" className="ui-card">
               <Paragraph>
                 <Button size="small" icon={<LedgerIcon name="copy" />} style={{ marginBottom: 8 }}
                   onClick={() => copyText(openclawPrompt, {
                     onOk: () => message.success('配置 Prompt 已复制'),
                     onFail: (m) => message.error(m),
-                  })}>复制 Prompt</Button>
+                  })} className="ui-control">复制 Prompt</Button>
                 <Text>{openclawPrompt}</Text>
               </Paragraph>
             </Card>
@@ -261,7 +261,7 @@ function AgentAdminPage() {
         </Row>
       </Card>
 
-      <Card style={{ marginTop: 16 }} title="安全说明">
+      <Card style={{ marginTop: 16 }} title="安全说明" className="ui-card">
         <Space direction="vertical">
           <Text>• 默认以“新增进展”为主，不覆盖项目历史内容。</Text>
           <Text>• 涉及进度百分比或状态修改属于敏感操作，需要二次确认。</Text>
@@ -271,7 +271,7 @@ function AgentAdminPage() {
         </Space>
       </Card>
 
-      <Card style={{ marginTop: 16 }}>
+      <Card style={{ marginTop: 16 }} className="ui-card">
         <Space style={{ marginBottom: 16 }}>
           <Select
             allowClear
@@ -280,16 +280,16 @@ function AgentAdminPage() {
             value={filters.status}
             onChange={(v) => setFilters(f => ({ ...f, status: v }))}
             options={Object.entries(STATUS_META).map(([value, meta]) => ({ value, label: meta.label }))}
-          />
-          <Button icon={<LedgerIcon name="refresh" />} onClick={refreshAll}>刷新</Button>
+           className="ui-field"/>
+          <Button icon={<LedgerIcon name="refresh" />} onClick={refreshAll} className="ui-control">刷新</Button>
         </Space>
         <Tabs
           items={[
-            { key: 'requests', label: '输入日志', children: requests.length ? <Table rowKey="id" size="small" loading={loading} columns={requestColumns} dataSource={requests} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 调用过接口。绑定完成后，Agent 的每次请求都会记在这里，包括被拒绝的。" /> },
-            { key: 'drafts', label: '写入记录 / 回退', children: drafts.length ? <Table rowKey="id" size="small" columns={draftColumns} dataSource={drafts} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 写入过数据。Agent 每次调用 /api/agent/inbound 成功后，这里会留一条可回退的记录。" /> },
-            { key: 'identities', label: 'Agent 绑定', children: identities.length ? <Table rowKey="id" size="small" columns={identityColumns} dataSource={identities} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 绑定到你的账号。点上方「生成绑定码」，把码交给 HermesAgent / OpenClaw 即可完成绑定。" /> },
+            { key: 'requests', label: '输入日志', children: requests.length ? <Table rowKey="id" size="small" loading={loading} columns={requestColumns} dataSource={requests} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }}  className="ui-table"/> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 调用过接口。绑定完成后，Agent 的每次请求都会记在这里，包括被拒绝的。" /> },
+            { key: 'drafts', label: '写入记录 / 回退', children: drafts.length ? <Table rowKey="id" size="small" columns={draftColumns} dataSource={drafts} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }}  className="ui-table"/> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 写入过数据。Agent 每次调用 /api/agent/inbound 成功后，这里会留一条可回退的记录。" /> },
+            { key: 'identities', label: 'Agent 绑定', children: identities.length ? <Table rowKey="id" size="small" columns={identityColumns} dataSource={identities} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }}  className="ui-table"/> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有 Agent 绑定到你的账号。点上方「生成绑定码」，把码交给 HermesAgent / OpenClaw 即可完成绑定。" /> },
           ]}
-        />
+         className="ui-tabs"/>
       </Card>
     </div>
   );

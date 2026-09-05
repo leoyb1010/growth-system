@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
 import { Button, Card, message, Table, Tag, Space, Modal, Typography, Select, Grid } from 'antd';
 
@@ -145,8 +146,8 @@ function AsoDailyImportTab() {
       : `预检发现 ${ignoredRows.length} 行会被忽略，是否继续导入？`;
 
   return (
-    <div>
-      <Card size="small" style={{ marginBottom: 16 }}>
+    <div className="ui-page-asodailyimporttab">
+      <Card size="small" style={{ marginBottom: 16 }} className="ui-card">
         <Paragraph type="secondary">
           <LedgerIcon name="info" style={{ marginRight: 4 }} />
           支持导入标准 ASO 日报模板。选好文件后系统会自动预检并导入；只有预检发现问题时才会停下来问你。
@@ -155,7 +156,7 @@ function AsoDailyImportTab() {
         <Space wrap>
           <div>
             <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
-            <Select placeholder="请选择要导入的产品" allowClear value={selProductId} onChange={setSelProductId} style={{ width: 220 }}>
+            <Select placeholder="请选择要导入的产品" allowClear value={selProductId} onChange={setSelProductId} style={{ width: 220 }} className="ui-field">
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
           </div>
@@ -164,12 +165,12 @@ function AsoDailyImportTab() {
             icon={<LedgerIcon name="upload" />}
             loading={checking || committing}
             onClick={pickFileAndImport}
-          >{checking ? '预检中' : committing ? '导入中' : '选择文件并导入'}</Button>
-          <Button icon={<LedgerIcon name="download" />} onClick={handleDownloadTemplate}>下载标准模板</Button>
+           className="ui-control">{checking ? '预检中' : committing ? '导入中' : '选择文件并导入'}</Button>
+          <Button icon={<LedgerIcon name="download" />} onClick={handleDownloadTemplate} className="ui-control">下载标准模板</Button>
         </Space>
       </Card>
 
-      <Modal
+      <SurfaceModal
         className="aso-import-preview-modal"
         title={confirmTitle}
         open={confirmVisible}
@@ -180,10 +181,10 @@ function AsoDailyImportTab() {
         // 下次选文件的瞬间会闪出上一份文件的预检结果
         destroyOnHidden
         footer={canCommit ? [
-          <Button key="cancel" onClick={closeConfirm} disabled={committing}>取消，我去改表格</Button>,
-          <Button key="go" type="primary" loading={committing} onClick={() => runImport(pendingFile)}>仍然继续导入</Button>,
+          <Button key="cancel" onClick={closeConfirm} disabled={committing} className="ui-control">取消，我去改表格</Button>,
+          <Button key="go" type="primary" loading={committing} onClick={() => runImport(pendingFile)} className="ui-control">仍然继续导入</Button>,
         ] : [
-          <Button key="cancel" type="primary" onClick={closeConfirm}>取消，我去改表格</Button>,
+          <Button key="cancel" type="primary" onClick={closeConfirm} className="ui-control">取消，我去改表格</Button>,
         ]}
       >
         <Paragraph>
@@ -244,13 +245,13 @@ function AsoDailyImportTab() {
                   { title: '产品', dataIndex: 'product', width: 120 },
                   { title: '关键词', dataIndex: 'keyword' },
                   { title: '动作', dataIndex: 'action', width: 80, render: (value) => <Tag color={value === '新增' ? 'var(--up)' : 'var(--graphite)'}>{value}</Tag> },
-                ]} />
+                ]}  className="ui-table"/>
             )}
           </>
         )}
-      </Modal>
+      </SurfaceModal>
 
-      <Card size="small" title="导入模板说明">
+      <Card size="small" title="导入模板说明" className="ui-card">
         <Paragraph>
           模板包含以下列（第一行为表头，系统自动扫描匹配）：<br />
           <Text code>日期, 分类, 关键词, 关键词状态, 搜索指数, 流行度, 初始排名, 昨日量级, 今日计划量级, 实际完成量级, 昨日排名, 今日排名, 波动情况, 消耗金额, 分类榜排名</Text>
@@ -264,11 +265,11 @@ function AsoDailyImportTab() {
       </Card>
 
       {importResult && (
-        <Modal
+        <SurfaceModal
           title={`导入回执 · 共 ${importResult.total || 0} 行（成功 ${importResult.success || 0} / 跳过 ${importResult.skip || 0}）`}
           open={!!importResult}
           onCancel={() => setImportResult(null)}
-          footer={<Button type="primary" onClick={() => setImportResult(null)}>知道了</Button>}
+          footer={<Button type="primary" onClick={() => setImportResult(null)} className="ui-control">知道了</Button>}
           width={900}
         >
           {importResult.errors?.length > 0 && (
@@ -280,7 +281,7 @@ function AsoDailyImportTab() {
             </div>
           )}
           <Paragraph>本批次已由服务端单事务提交；若任一行失败，整批不会落库。</Paragraph>
-        </Modal>
+        </SurfaceModal>
       )}
     </div>
   );

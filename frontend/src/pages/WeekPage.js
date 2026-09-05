@@ -167,7 +167,7 @@ function WeekPage() {
   if (loading) return <PageSkeleton variant="list" />;
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-week'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           本周数据没能加载出来：{loadError}。下方的「无风险 / 都已更新」等结论此刻不可信。
@@ -178,9 +178,9 @@ function WeekPage() {
         title="本周管理"
         subtitle={`${weekRange.label} · 项目推进页数据的自动汇总，无需重复填写`}
         extra={[
-          <Button key="ai_closure" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>闭环检查</Button>,
-          <Button key="ai_meeting" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.runAction('prepare_meeting')}>准备周会</Button>,
-          <Button key="refresh" icon={<LedgerIcon name="refresh" />} onClick={fetchAllData}>刷新</Button>,
+          <Button key="ai_closure" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')} className="ui-control">闭环检查</Button>,
+          <Button key="ai_meeting" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.runAction('prepare_meeting')} className="ui-control">准备周会</Button>,
+          <Button key="refresh" icon={<LedgerIcon name="refresh" />} onClick={fetchAllData} className="ui-control">刷新</Button>,
         ]}
       />
 

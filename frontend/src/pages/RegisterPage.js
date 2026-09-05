@@ -13,19 +13,19 @@ function RegisterPage() {
     <div style={{
       height: '100vh',
       display: 'flex',
-      background: 'var(--sunk)',
+      background: 'var(--panel)',
       flexDirection: isMobile ? 'column' : 'row',
-    }}>
+    }} className="ui-page-register ui-refined ui-auth">
       {/* 左侧品牌区 — 移动端隐藏 */}
       {!isMobile && (
         <div style={{
           flex: 1,
-          background: 'var(--sunk)', borderRight: '1px solid var(--line)',
+          background: 'var(--surface1)', borderRight: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
-          padding: '60px 80px',
+          padding: 'var(--sp-7)',
           position: 'relative',
           overflow: 'hidden',
         }}>
@@ -70,7 +70,7 @@ function RegisterPage() {
           subTitle="当前系统不开放公开注册，请联系管理员创建账号"
           extra={[
             <Link to="/login" key="login">
-              <Button type="primary" size="large">返回登录</Button>
+              <Button type="primary" size="large" className="ui-control">返回登录</Button>
             </Link>
           ]}
         />

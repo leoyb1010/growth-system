@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
@@ -189,7 +190,7 @@ function AchievementPage() {
       {data.map(item => (
         <Col xs={24} sm={12} lg={8} key={item.id}>
           <Card
-            className="surface-card hover-lift"
+            className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')}
             style={{ borderLeft: `4px solid ${getPriorityColor(item.priority)}` }}
             styles={{ body: { padding: 20 } }}
             actions={[
@@ -237,7 +238,7 @@ function AchievementPage() {
   );
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-achievement'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           季度成果没能加载出来：{loadError}。下方列表此刻不可信。
@@ -248,17 +249,17 @@ function AchievementPage() {
         title="季度成果"
         subtitle="来源于项目推进的季度成果记录"
         extra={[
-          <Select key="q" placeholder="季度" allowClear value={filters.quarter || undefined} onChange={(v) => setFilters({ ...filters, quarter: v || '' })} style={{ width: 100 }}>
+          <Select key="q" placeholder="季度" allowClear value={filters.quarter || undefined} onChange={(v) => setFilters({ ...filters, quarter: v || '' })} style={{ width: 100 }} className="ui-field">
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
           </Select>,
-          <Select key="p" placeholder="优先级" allowClear value={filters.priority || undefined} onChange={(v) => setFilters({ ...filters, priority: v || '' })} style={{ width: 100 }}>
+          <Select key="p" placeholder="优先级" allowClear value={filters.priority || undefined} onChange={(v) => setFilters({ ...filters, priority: v || '' })} style={{ width: 100 }} className="ui-field">
             <Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option>
           </Select>,
-          <Button key="view" icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />} onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}>
+          <Button key="view" icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />} onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')} className="ui-control">
             {viewMode === 'card' ? '列表' : '卡片'}
           </Button>,
           canCreateAch && (
-            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
               新增成果
             </Button>
           ),
@@ -275,7 +276,7 @@ function AchievementPage() {
         <div className="alert-strip alert-strip-info">
           <span className="alert-strip-txt">当前季度暂无成果记录。项目完成时会自动生成成果草稿，您也可以手动新增成果进行沉淀。</span>
           {canCreateAch && (
-            <Button type="link" size="small" onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button type="link" size="small" onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
               立即新增 →
             </Button>
           )}
@@ -283,7 +284,7 @@ function AchievementPage() {
       )}
 
       {viewMode === 'card' ? renderCardView() : (
-        <PanelCard>
+        <PanelCard className="surface-card ui-card">
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
@@ -304,9 +305,9 @@ function AchievementPage() {
                   <td style={{ padding: '10px 8px', fontSize: 14.5 }}><Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag></td>
                   <td style={{ padding: '10px 8px', fontSize: 14.5, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.quantified_result}</td>
                   <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
-                    <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)}>详情</Button>
-                    {canUpdateAch && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
-                    {canDeleteAch && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
+                    <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)} className="ui-control">详情</Button>
+                    {canUpdateAch && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)} className="ui-control">编辑</Button>}
+                    {canDeleteAch && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>}
                   </td>
                 </tr>
               ))}
@@ -322,7 +323,7 @@ function AchievementPage() {
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
         extra={canUpdateAch && detailRecord ? (
-          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }} className="ui-control">编辑</Button>
         ) : null}
       >
         {detailRecord && (
@@ -349,7 +350,7 @@ function AchievementPage() {
       </PanelModal>
 
       {/* 编辑弹窗 */}
-      <Modal
+      <SurfaceModal
         title={editingRecord ? '编辑成果' : '新增成果'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -357,7 +358,7 @@ function AchievementPage() {
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         width={700}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -366,18 +367,18 @@ function AchievementPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="quarter" label="季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                <Select><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
+                <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="priority" label="优先级" rules={[{ required: true }]} initialValue="中">
-                <Select><Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option></Select>
+                <Select className="ui-field"><Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option></Select>
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="achievement_type" label="成果类型" rules={[{ required: true }]}><Input placeholder="如：流程优化、工具开发、方法论" /></Form.Item>
-          <Form.Item name="project_name" label="项目/工作名称" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
+          <Form.Item name="achievement_type" label="成果类型" rules={[{ required: true }]}><Input placeholder="如：流程优化、工具开发、方法论"  className="ui-field"/></Form.Item>
+          <Form.Item name="project_name" label="项目/工作名称" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
           <Form.Item name="description" label="成果描述"><TextArea rows={3} /></Form.Item>
           <Form.Item name="quantified_result" label="量化结果"><TextArea rows={2} placeholder="如：签约周期缩短40%" /></Form.Item>
           <Form.Item name="business_value" label="业务价值"><TextArea rows={2} /></Form.Item>
@@ -389,12 +390,12 @@ function AchievementPage() {
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item name="completed_at" label="完成时间"><DatePicker style={{ width: '100%' }} /></Form.Item>
+              <Form.Item name="completed_at" label="完成时间"><DatePicker style={{ width: '100%' }}  className="ui-field"/></Form.Item>
             </Col>
           </Row>
-          <Form.Item name="archive_owner" label="沉淀负责人"><Input /></Form.Item>
+          <Form.Item name="archive_owner" label="沉淀负责人"><Input  className="ui-field"/></Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
       {/* 季度归档弹窗 */}
       <Modal

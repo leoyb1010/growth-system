@@ -1,3 +1,4 @@
+import SurfaceModal from './SurfaceModal';
 import React, { useState } from 'react';
 import { Space, Modal, Popover } from 'antd';
 
@@ -63,7 +64,7 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
       </div>
 
       {doc && (
-        <Modal
+        <SurfaceModal
           title={doc.title}
           open={open}
           onCancel={() => setOpen(false)}
@@ -81,7 +82,7 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
               </ul>
             </div>
           )}
-        </Modal>
+        </SurfaceModal>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import SurfaceModal from './ui/SurfaceModal';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
@@ -73,10 +74,10 @@ function PreferenceModal({ open, onClose }) {
   };
 
   return (
-    <Modal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />通知偏好</span>}
+    <SurfaceModal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />通知偏好</span>}
       open={open} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} okText="保存">
       <Spin spinning={loading}>
-        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
+        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }} className="ui-form">
           <Form.Item name="daily_summary_opt_in" label="订阅工作日摘要" valuePropName="checked"
             extra="普通成员默认仅站内。订阅后工作日集中发送，POPO 每天最多一条（09:00–18:00）；外部渠道需单独授权。">
             <Switch checkedChildren="订阅" unCheckedChildren="不订阅" />
@@ -84,7 +85,7 @@ function PreferenceModal({ open, onClose }) {
           <Form.Item name="email" label={<span><LedgerIcon name="mail" style={{ marginRight: 4 }} />接收邮箱（同时是 POPO 账号）</span>}
             extra={effectiveEmail ? `当前生效邮箱：${effectiveEmail}（留空则使用账号邮箱）` : '留空则使用账号邮箱；两者都为空时不发邮件/POPO'}
             rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
-            <Input placeholder="name@corp.netease.com" allowClear />
+            <Input placeholder="name@corp.netease.com" allowClear  className="ui-field"/>
           </Form.Item>
           <Form.Item name="popo_enabled" label="POPO 消息" valuePropName="checked" style={{ marginBottom: 8 }}
             extra="订阅摘要后的发送通道；保存设置不会发送测试或欢迎消息">
@@ -104,11 +105,11 @@ function PreferenceModal({ open, onClose }) {
               { value: 'info', label: '全部（含普通消息）' },
               { value: 'warning', label: '仅预警及以上' },
               { value: 'critical', label: '仅告急' },
-            ]} />
+            ]}  className="ui-field"/>
           </Form.Item>
         </Form>
       </Spin>
-    </Modal>
+    </SurfaceModal>
   );
 }
 
@@ -189,8 +190,8 @@ function NotificationCenter({ attention = [] }) {
         onClose={() => setOpen(false)}
         extra={
           <div style={{ display: 'flex', gap: 4 }}>
-            <Tooltip title="全部已读"><Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={handleReadAll} disabled={!unread} /></Tooltip>
-            <Tooltip title="通知偏好"><Button aria-label="通知偏好" size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setPrefOpen(true)} /></Tooltip>
+            <Tooltip title="全部已读"><Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={handleReadAll} disabled={!unread}  className="ui-control"/></Tooltip>
+            <Tooltip title="通知偏好"><Button aria-label="通知偏好" size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setPrefOpen(true)}  className="ui-control"/></Tooltip>
           </div>
         }
       >
@@ -212,7 +213,7 @@ function NotificationCenter({ attention = [] }) {
         )}
         <Segmented block size="small" value={filter} onChange={setFilter}
           options={[{ label: '全部', value: 'all' }, { label: '未读', value: 'unread' }]}
-          style={{ marginBottom: 12 }} />
+          style={{ marginBottom: 12 }}  className="ui-field"/>
         <Spin spinning={listLoading}>
           {items.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : '暂无通知'} style={{ marginTop: 48 }} />

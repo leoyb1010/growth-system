@@ -81,7 +81,7 @@ function DataEntryPage() {
   const deptSelect = <DepartmentSelect placeholder="请选择部门" />;
 
   const quarterSelect = (
-    <Select placeholder="请选择季度">
+    <Select placeholder="请选择季度" className="ui-field">
       <Option value="Q1">Q1</Option>
       <Option value="Q2">Q2</Option>
       <Option value="Q3">Q3</Option>
@@ -90,7 +90,7 @@ function DataEntryPage() {
   );
 
   const statusSelect = (
-    <Select placeholder="请选择状态">
+    <Select placeholder="请选择状态" className="ui-field">
       <Option value="未启动">未启动</Option>
       <Option value="进行中">进行中</Option>
       <Option value="风险">风险</Option>
@@ -99,7 +99,7 @@ function DataEntryPage() {
   );
 
   const prioritySelect = (
-    <Select placeholder="请选择优先级">
+    <Select placeholder="请选择优先级" className="ui-field">
       <Option value="高">高</Option>
       <Option value="中">中</Option>
       <Option value="低">低</Option>
@@ -117,7 +117,7 @@ function DataEntryPage() {
   }
 
   return (
-    <div>
+    <div className="ui-page-dataentry">
       <PageHeader
         help="dataEntry"
         title="数据录入"
@@ -131,8 +131,8 @@ function DataEntryPage() {
       <div className="entry-layout">
         <div className="entry-mobile-nav" aria-label="选择录入模块">
           <Select value={activeTab} onChange={setActiveTab} aria-label="当前录入模块"
-            options={visibleCards.map((card) => ({ value: card.key, label: `${card.title} · ${card.status}` }))} />
-          <Button onClick={() => navigate('/cps')} icon={<LedgerIcon name="rise" />}>专项录入</Button>
+            options={visibleCards.map((card) => ({ value: card.key, label: `${card.title} · ${card.status}` }))}  className="ui-field"/>
+          <Button onClick={() => navigate('/cps')} icon={<LedgerIcon name="rise" />} className="ui-control">专项录入</Button>
         </div>
         <aside className="entry-rail l1" aria-label="录入模块">
           {visibleCards.map((c) => (
@@ -177,7 +177,7 @@ function DataEntryPage() {
                   form={kpiForm}
                   layout="vertical"
                   onFinish={(values) => handleSubmit('/kpis', kpiForm, values)}
-                >
+                 className="ui-form">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -191,25 +191,25 @@ function DataEntryPage() {
                     </Col>
                   </Row>
                   <Form.Item name="indicator_name" label="指标名称" rules={[{ required: true }]}>
-                    <Input placeholder="如：GMV、净利润、新客数" />
+                    <Input placeholder="如：GMV、净利润、新客数"  className="ui-field"/>
                   </Form.Item>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="target" label="目标值" rules={[{ required: true }]}>
-                        <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值" />
+                        <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值"  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="actual" label="完成值" rules={[{ required: true }]}>
-                        <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值" />
+                        <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值"  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Form.Item name="unit" label="单位" initialValue="万元">
-                    <Input placeholder="如：万元、个、%" />
+                    <Input placeholder="如：万元、个、%"  className="ui-field"/>
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
                       提交录入
                     </Button>
                   </Form.Item>
@@ -231,7 +231,7 @@ function DataEntryPage() {
                     ...p,
                     due_date: p.due_date ? p.due_date.format('YYYY-MM-DD') : null
                   }))}
-                >
+                 className="ui-form">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -245,13 +245,13 @@ function DataEntryPage() {
                     </Col>
                   </Row>
                   <Form.Item name="type" label="项目类型" rules={[{ required: true }]}>
-                    <Input placeholder="如：新客拓展、渠道合作、产品迭代" />
+                    <Input placeholder="如：新客拓展、渠道合作、产品迭代"  className="ui-field"/>
                   </Form.Item>
                   <Form.Item name="name" label="项目名称" rules={[{ required: true }]}>
-                    <Input />
+                    <Input  className="ui-field"/>
                   </Form.Item>
                   <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}>
-                    <Input />
+                    <Input  className="ui-field"/>
                   </Form.Item>
                   <Form.Item name="goal" label="工作目标">
                     <TextArea rows={4} placeholder="描述项目的整体目标" />
@@ -262,7 +262,7 @@ function DataEntryPage() {
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="progress_pct" label="进度%" rules={[{ required: true }]} initialValue={0}>
-                        <InputNumber min={0} max={100} style={{ width: '100%' }} />
+                        <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
@@ -275,10 +275,10 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="如有风险或问题请详细描述" />
                   </Form.Item>
                   <Form.Item name="due_date" label="预计完成时间">
-                    <DatePicker style={{ width: '100%' }} />
+                    <DatePicker style={{ width: '100%' }}  className="ui-field"/>
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
                       提交录入
                     </Button>
                   </Form.Item>
@@ -297,75 +297,75 @@ function DataEntryPage() {
                   form={performanceForm}
                   layout="vertical"
                   onFinish={(values) => handleSubmit('/performances', performanceForm, values)}
-                >
+                 className="ui-form">
                   <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
                     {deptSelect}
                   </Form.Item>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="business_type" label="业务类型" rules={[{ required: true }]}>
-                        <Input placeholder="如：SaaS订阅、广告收入" />
+                        <Input placeholder="如：SaaS订阅、广告收入"  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="indicator" label="指标" rules={[{ required: true }]}>
-                        <Input placeholder="如：订阅收入、广告营收" />
+                        <Input placeholder="如：订阅收入、广告营收"  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Form.Item name="unit" label="单位" initialValue="万元">
-                    <Input />
+                    <Input  className="ui-field"/>
                   </Form.Item>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="q1_target" label="Q1目标" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="q1_actual" label="Q1完成" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="q2_target" label="Q2目标" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="q2_actual" label="Q2完成" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="q3_target" label="Q3目标" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="q3_actual" label="Q3完成" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="q4_target" label="Q4目标" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="q4_actual" label="Q4完成" initialValue={0}>
-                        <InputNumber style={{ width: '100%' }} />
+                        <InputNumber style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
                       提交录入
                     </Button>
                   </Form.Item>
@@ -384,7 +384,7 @@ function DataEntryPage() {
                   form={taskForm}
                   layout="vertical"
                   onFinish={(values) => handleSubmit('/monthly-tasks', taskForm, values)}
-                >
+                 className="ui-form">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -393,19 +393,19 @@ function DataEntryPage() {
                     </Col>
                     <Col span={12}>
                       <Form.Item name="month" label="月份" rules={[{ required: true }]} initialValue={dayjs(currentMonth, 'YYYY-MM')}>
-                        <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} />
+                        <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}>
-                        <Input />
+                        <Input  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="category" label="工作类别" rules={[{ required: true }]}>
-                        <Input placeholder="如：客户拓展、内容运营" />
+                        <Input placeholder="如：客户拓展、内容运营"  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
@@ -430,7 +430,7 @@ function DataEntryPage() {
                   <Row gutter={16}>
                     <Col span={8}>
                       <Form.Item name="completion_rate" label="完成度" rules={[{ required: true }]} initialValue={0}>
-                        <InputNumber min={0} max={100} style={{ width: '100%' }} />
+                        <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={8}>
@@ -451,7 +451,7 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="下月计划或跟进事项" />
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
                       提交录入
                     </Button>
                   </Form.Item>
@@ -473,7 +473,7 @@ function DataEntryPage() {
                     ...p,
                     completed_at: p.completed_at ? p.completed_at.format('YYYY-MM-DD') : null
                   }))}
-                >
+                 className="ui-form">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -489,17 +489,17 @@ function DataEntryPage() {
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}>
-                        <Input />
+                        <Input  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={12}>
                       <Form.Item name="achievement_type" label="成果类型" rules={[{ required: true }]}>
-                        <Input placeholder="如：流程优化、工具开发、方法论" />
+                        <Input placeholder="如：流程优化、工具开发、方法论"  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
                   <Form.Item name="project_name" label="项目/工作名称" rules={[{ required: true }]}>
-                    <Input />
+                    <Input  className="ui-field"/>
                   </Form.Item>
                   <Form.Item name="description" label="成果描述">
                     <TextArea rows={4} placeholder="成果详细描述" />
@@ -527,12 +527,12 @@ function DataEntryPage() {
                     </Col>
                     <Col span={8}>
                       <Form.Item name="completed_at" label="完成时间">
-                        <DatePicker style={{ width: '100%' }} />
+                        <DatePicker style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
                     <Col span={8}>
                       <Form.Item name="archive_owner" label="沉淀负责人">
-                        <Input />
+                        <Input  className="ui-field"/>
                       </Form.Item>
                     </Col>
                   </Row>
@@ -540,7 +540,7 @@ function DataEntryPage() {
                     <Checkbox>纳入下季计划</Checkbox>
                   </Form.Item>
                   <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}>
+                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
                       提交录入
                     </Button>
                   </Form.Item>

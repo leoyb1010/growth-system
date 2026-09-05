@@ -56,6 +56,7 @@ struct DailyReminderView: View {
     }
 
     var body: some View {
+        Group {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -88,5 +89,6 @@ struct DailyReminderView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("知道了") { onClose() } } }
         }
+            }.refinedSurface()
     }
 }

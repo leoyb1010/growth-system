@@ -31,9 +31,9 @@ function CpsPage() {
   // 渠道只读观察者：只能查自己渠道下被授权产品的签约数据，无录入、无预测、无导出
   if (isViewer) {
     return (
-      <div>
+      <div className="ui-page-cps">
         <PageHeader help="cps" title="连包投流" subtitle="签约数据查询（只读）" />
-        <PanelCard>
+        <PanelCard className="surface-card ui-card">
           <CpsMetricsTab channelId={channelId} readOnly countOnly />
         </PanelCard>
       </div>
@@ -47,9 +47,9 @@ function CpsPage() {
       { key: 'metrics', label: <span><LedgerIcon name="project" /> 我的数据</span>, children: <CpsMetricsTab channelId={channelId} /> },
     ];
     return (
-      <div>
+      <div className="ui-page-cps">
         <PageHeader help="cps" title="连包投流" subtitle="渠道日报数据录入" />
-        <PanelCard><Tabs defaultActiveKey="entry" items={channelTabs} /></PanelCard>
+        <PanelCard className="surface-card ui-card"><Tabs defaultActiveKey="entry" items={channelTabs}  className="ui-tabs"/></PanelCard>
       </div>
     );
   }
@@ -68,14 +68,14 @@ function CpsPage() {
   }
 
   return (
-    <div>
+    <div className="ui-page-cps">
       <PageHeader help="cps" title="连包投流" subtitle="CPS 渠道签约数据看板、明细、预警与字典管理" />
-      <PanelCard>
+      <PanelCard className="surface-card ui-card">
         <Tabs
           activeKey={tabItems.some((t) => t.key === urlTab) ? urlTab : 'dashboard'}
           onChange={(k) => setSearchParams(k === 'dashboard' ? {} : { tab: k }, { replace: true })}
           items={tabItems}
-        />
+         className="ui-tabs"/>
       </PanelCard>
     </div>
   );

@@ -1,3 +1,5 @@
+import SurfaceModal from '../ui/SurfaceModal';
+import EditChangeSummary from '../ui/EditChangeSummary';
 import React, { useEffect, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
 
@@ -10,6 +12,18 @@ import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+
+const EDIT_FIELDS = [
+  {key:'new_sign_count',label:'新签数',numeric:true,affectsAmount:true},
+  {key:'new_terminate_count',label:'解约数',numeric:true},
+  {key:'new_refund_count',label:'新签退款',numeric:true,affectsAmount:true},
+  {key:'renewal_count',label:'续费数',numeric:true,affectsAmount:true},
+  {key:'renewal_refund_count',label:'续费退款',numeric:true,affectsAmount:true},
+  {key:'after_sale_refund_count',label:'售后退款',numeric:true,affectsAmount:true},
+  {key:'complaint_count',label:'客诉数',numeric:true},
+  {key:'unit_price',label:'单价',numeric:true,affectsAmount:true},
+  {key:'remark',label:'备注'},
+];
 
 function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const { user } = useAuth();
@@ -113,10 +127,10 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '来源', dataIndex: 'source', width: 80, render: v => <Tag>{v}</Tag> },
     { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => canWrite ? (
       <Space size="small">
-        <Button size="small" aria-label="编辑数据" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
-        <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)} />
+        <Button size="small" aria-label="编辑数据" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)}  className="ui-control"/>
+        <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)}  className="ui-control"/>
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<LedgerIcon name="trash" />} />
+          <Button size="small" danger icon={<LedgerIcon name="trash" />}  className="ui-control"/>
         </Popconfirm>
       </Space>
     ) : null }
@@ -250,19 +264,19 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   };
 
   return (
-    <div>
+    <div className="ui-page-cpsmetricstab">
       <Row gutter={8} style={{ marginBottom: 16 }}>
         <Col><DatePicker.RangePicker onChange={(dates) => {
           if (!dates) return updateFilters({ start_date: undefined, end_date: undefined });
           updateFilters({ start_date: dates[0].format('YYYY-MM-DD'), end_date: dates[1].format('YYYY-MM-DD') });
-        }} /></Col>
-        {!isChannelUser && <Col><Select placeholder="渠道" allowClear onChange={v => updateFilters({ channel_ids: v })} style={{ width: 150 }}>{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Col>}
-        <Col><Select placeholder="产品" allowClear onChange={v => updateFilters({ product_ids: v })} style={{ width: 150 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
+        }}  className="ui-field"/></Col>
+        {!isChannelUser && <Col><Select placeholder="渠道" allowClear onChange={v => updateFilters({ channel_ids: v })} style={{ width: 150 }} className="ui-field">{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Col>}
+        <Col><Select placeholder="产品" allowClear onChange={v => updateFilters({ product_ids: v })} style={{ width: 150 }} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
         {canWrite && (
           <Col><Space>
-            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>新增</Button>
-            {!isChannelUser && <><Button icon={<LedgerIcon name="upload" />} onClick={handleImport}>导入Excel</Button>
-            <Button icon={<LedgerIcon name="download" />} onClick={handleExport}>导出</Button></>}
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd} className="ui-control">新增</Button>
+            {!isChannelUser && <><Button icon={<LedgerIcon name="upload" />} onClick={handleImport} className="ui-control">导入Excel</Button>
+            <Button icon={<LedgerIcon name="download" />} onClick={handleExport} className="ui-control">导出</Button></>}
           </Space></Col>
         )}
       </Row>
@@ -270,52 +284,63 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         <div className="alert-strip alert-strip-warn"><span className="alert-strip-txt">当前账号无权查看该数据范围，请联系管理员</span></div>
       )}
       {errorState === 'error' && (
-        <div className="alert-strip"><span className="alert-strip-txt">数据加载失败</span><Button type="link" size="small" onClick={fetchData}>重试</Button></div>
+        <div className="alert-strip"><span className="alert-strip-txt">数据加载失败</span><Button type="link" size="small" onClick={fetchData} className="ui-control">重试</Button></div>
       )}
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1300 }}
         // 超阈值行整行底纹（方案 §4.7）
         rowClassName={(r) => (Number(r.new_refund_rate) * 100 >= 25 ? 'row-over-threshold' : '')}
-        pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small" />
+        pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small"  className="ui-table"/>
 
-      <Modal forceRender title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={600}>
-        <Form form={form} layout="vertical">
-          {editingRecord && <p style={{ color: 'var(--dim)' }}>日期、渠道和产品不可在此变更。仅改备注会保留原始金额；修改数量或单价会重新计算金额。</p>}
+      <SurfaceModal forceRender title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={editingRecord ? 880 : 600}>
+        <Form form={form} layout="vertical" className="ui-form">
+          {editingRecord && <dl className="ui-readonly-identity" aria-label="当前记录（只读）">
+            <div><dt>日期</dt><dd>{editingRecord.stat_date}</dd></div>
+            <div><dt>渠道</dt><dd>{editingRecord.channel?.name || channels.find(c => c.id === editingRecord.channel_id)?.name || '—'}</dd></div>
+            <div><dt>产品</dt><dd>{editingRecord.product?.name || products.find(p => p.id === editingRecord.product_id)?.name || '—'}</dd></div>
+          </dl>}
+          <div className={editingRecord ? 'ui-edit-columns' : ''}>
+          <div>
+          {editingRecord && <h3 className="ui-edit-group">业务数量</h3>}
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker disabled={!!editingRecord} style={{ width: '100%' }} /></Form.Item></Col>
-            {!isChannelUser && <Col span={12}><Form.Item name="channel_id" label="渠道" rules={[{ required: true }]}><Select disabled={!!editingRecord}>{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Form.Item></Col>}
+            <Col span={12} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker disabled={!!editingRecord} style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            {!isChannelUser && <Col span={12} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="channel_id" label="渠道" rules={[{ required: true }]}><Select disabled={!!editingRecord} className="ui-field">{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Form.Item></Col>}
           </Row>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select disabled={!!editingRecord}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
+            <Col span={12} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="product_id" label="产品" rules={[{ required: true }]}><Select disabled={!!editingRecord} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
             <Col span={12}><Form.Item name="unit_price" label="单价"><MoneyInput /></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={8}><Form.Item name="new_sign_count" label="新签数"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="new_terminate_count" label="解约数"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="new_refund_count" label="新签退款"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="new_sign_count" label="新签数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col span={8}><Form.Item name="new_terminate_count" label="解约数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col span={8}><Form.Item name="new_refund_count" label="新签退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={8}><Form.Item name="renewal_count" label="续费数"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="renewal_refund_count" label="续费退款"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="after_sale_refund_count" label="售后退款"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="renewal_count" label="续费数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col span={8}><Form.Item name="renewal_refund_count" label="续费退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col span={8}><Form.Item name="after_sale_refund_count" label="售后退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="remark" label="备注"><Input /></Form.Item></Col>
+            <Col span={12}><Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col span={12}><Form.Item name="remark" label="备注"><Input  className="ui-field"/></Form.Item></Col>
           </Row>
+          {editingRecord && <p className="ui-edit-hint">日期、渠道和产品保持不变；修改数量或单价时才按现有规则重新计算金额。</p>}
+          </div>
+          {editingRecord && <Form.Item noStyle shouldUpdate>{({getFieldsValue}) => <EditChangeSummary before={editingRecord} after={getFieldsValue(true)} fields={EDIT_FIELDS} />}</Form.Item>}
+          </div>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
-      <Modal forceRender title="版本快照" open={snapshotVisible} onCancel={() => setSnapshotVisible(false)} footer={null} width={700}>
+      <SurfaceModal forceRender title="版本快照" open={snapshotVisible} onCancel={() => setSnapshotVisible(false)} footer={null} width={700}>
         <Table dataSource={snapshots} rowKey="id" columns={[
           { title: '版本', dataIndex: 'version', width: 70 },
           { title: '修改人', dataIndex: 'changed_by_name', width: 100 },
           { title: '原因', dataIndex: 'change_reason', width: 120 },
           { title: '时间', dataIndex: 'created_at', width: 160 },
-        ]} size="small" pagination={false} />
-      </Modal>
+        ]} size="small" pagination={false}  className="ui-table"/>
+      </SurfaceModal>
 
       {/* 导入渠道选择 */}
-      <Modal
+      <SurfaceModal
         title="第 1 步 / 共 2 步：选择导入归属渠道和默认产品"
         open={importModalVisible}
         okText="下一步：选择 Excel 文件"
@@ -327,7 +352,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
         </div>
         <div style={{ marginBottom: 16 }}>
           <div style={{ marginBottom: 4, fontWeight: 500 }}>归属渠道 <span style={{ color: 'var(--down)' }}>*</span></div>
-          <Select placeholder="请选择数据归属渠道" value={importChannelId} onChange={setImportChannelId} style={{ width: '100%' }}>
+          <Select placeholder="请选择数据归属渠道" value={importChannelId} onChange={setImportChannelId} style={{ width: '100%' }} className="ui-field">
             {channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}
           </Select>
         </div>
@@ -336,13 +361,13 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           <div style={{ marginBottom: 8, color: 'var(--faint)', fontSize: 13 }}>
             如果 Excel 中没有产品列，所有行将使用此产品
           </div>
-          <Select placeholder="无产品列时使用此产品兜底" allowClear value={importDefaultProductId} onChange={setImportDefaultProductId} style={{ width: '100%' }}>
+          <Select placeholder="无产品列时使用此产品兜底" allowClear value={importDefaultProductId} onChange={setImportDefaultProductId} style={{ width: '100%' }} className="ui-field">
             {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
           </Select>
         </div>
-      </Modal>
+      </SurfaceModal>
 
-      <Modal
+      <SurfaceModal
         title={`导入复核 · 本次共 ${importResultModal?.total || 0} 行（成功 ${importResultModal?.success || 0} / 跳过 ${importResultModal?.skip || 0}）`}
         open={!!importResultModal}
         onCancel={() => setImportResultModal(null)}
@@ -369,8 +394,8 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
             { title: '实际收入', dataIndex: 'actual_amount', width: 110, render: v => <strong>{fmtMoney(v)}</strong> },
             { title: '版本', dataIndex: 'version', width: 60 },
           ]}
-        />
-      </Modal>
+         className="ui-table"/>
+      </SurfaceModal>
     </div>
   );
 }

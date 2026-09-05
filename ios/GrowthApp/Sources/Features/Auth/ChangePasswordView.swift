@@ -12,6 +12,7 @@ struct ChangePasswordView: View {
     @State private var loading = false
 
     var body: some View {
+        Group {
         NavigationStack {
             Form {
                 if forced {
@@ -45,6 +46,7 @@ struct ChangePasswordView: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 
     private func submit() {

@@ -124,7 +124,7 @@ function ForecastGlance() {
           经营预测速览
           <span className="section-title-sub">中性情景 · 全年目标达成概率与收官预测</span>
         </span>
-        <Button type="link" size="small" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')}>
+        <Button type="link" size="small" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">
           完整预测 →
         </Button>
       </div>

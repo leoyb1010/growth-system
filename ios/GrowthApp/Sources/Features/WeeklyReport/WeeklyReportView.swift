@@ -65,6 +65,7 @@ struct WeeklyReportView: View {
     @State private var showImages = false
 
     var body: some View {
+        Group {
         // ⚠️ 这里**没有** NavigationStack：本页唯一入口是 ProfileView 里的 NavigationLink，
         // 已经在别人的栈里了。原先自带一层栈会造成嵌套：iPad 上外层栏被 tab pill 占住，
         // 「周报」标题掉出导航栏、降级成内容区顶部一行小字，两个 toolbar 按钮被上提去和 pill 抢同一行。
@@ -76,19 +77,19 @@ struct WeeklyReportView: View {
                         if c.preview { previewBanner }
                         headerCard(c)
                         if let conclusion = c.week_conclusion, !conclusion.isEmpty {
-                            CardView { VStack(alignment: .leading, spacing: 6) {
+                            CardView(refined: true) { VStack(alignment: .leading, spacing: 6) {
                                 SectionTitle(text: "本周核心结论")
                                 Text(conclusion).font(.subheadline)
                             }}
                         }
                         if let projects = c.project_progress, !projects.isEmpty {
-                            CardView { VStack(alignment: .leading, spacing: 10) {
+                            CardView(refined: true) { VStack(alignment: .leading, spacing: 10) {
                                 SectionTitle(text: "重点工作进展（\(projects.count)）")
                                 ForEach(projects) { p in projectRow(p) }
                             }}
                         }
                         if let achs = c.new_achievements, !achs.isEmpty {
-                            CardView { VStack(alignment: .leading, spacing: 8) {
+                            CardView(refined: true) { VStack(alignment: .leading, spacing: 8) {
                                 SectionTitle(text: "新增成果（\(achs.count)）")
                                 ForEach(achs) { a in
                                     VStack(alignment: .leading) {
@@ -134,10 +135,11 @@ struct WeeklyReportView: View {
             }
         }
         .task { if vm.content == nil { await vm.loadLatest() } }
+            }.refinedSurface()
     }
 
     private func headerCard(_ c: WeeklyReportContent) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("增长组业务周报").font(.title3).bold()
                 Text("📅 \(c.week_start ?? "") 至 \(c.week_end ?? "")").font(.caption).foregroundStyle(Theme.textSecondary)

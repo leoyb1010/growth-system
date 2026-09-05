@@ -11,6 +11,6 @@ export default function MoneyInput(props) {
       formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
       parser={(v) => String(v || '').replace(/,/g, '')}
       style={{ width: '100%', ...(props.style || {}) }}
-    />
+     className="ui-field"/>
   );
 }

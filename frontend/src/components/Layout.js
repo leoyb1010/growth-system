@@ -1,5 +1,7 @@
+import SurfaceModal from './ui/SurfaceModal';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { isRefinedRoute } from './ui/refinedScope';
 import { markSeen, shouldShow } from '../utils/seenBadges';
 import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, Tag, Form, message } from 'antd';
 import BrandMark from './ui/BrandMark';
@@ -66,6 +68,7 @@ function AppLayout() {
   const role = user?.role || 'dept_staff';
   const cpsRole = user?.cps_role;
   const asoRole = user?.aso_role;
+  const hasAiAccess = can(role, 'ai.use', cpsRole, asoRole);
 
   // ===== 更新日志弹窗 =====
   const [changelogVisible, setChangelogVisible] = useState(false);
@@ -147,9 +150,9 @@ function AppLayout() {
     try {
       const res = await api.put('/me/notification-preference', { email: values.email });
       if (res.code === 0) {
-        if (res.data?.popo_test?.ok) message.success('已录入,POPO 已连通 ✅ 测试消息已发到你的 POPO');
-        else if (res.data?.popo_test?.code === 65611) message.warning('邮箱已保存;还需在 POPO 里添加本系统机器人才能收到私聊(邮件通道已生效)');
-        else message.success('已录入,通知通道已生效');
+        if (res.data?.popo_test?.ok) message.success('邮箱已保存，外发按通知偏好中的订阅与通道设置执行');
+        else if (res.data?.popo_test?.code === 65611) message.warning('邮箱已保存；如需 POPO 摘要，请在通知偏好中订阅，并添加本系统机器人');
+        else message.success('邮箱已保存；填写邮箱不会自动订阅，可在通知偏好中选择工作日摘要');
         setOnboardVisible(false);
       } else message.error(res.message || '保存失败');
     } catch (err) { message.error(err.message || '保存失败'); }
@@ -187,6 +190,7 @@ function AppLayout() {
   // 定期刷新角标：后台标签页暂停轮询、回到前台立即刷新一次并恢复。
   // 避免后台标签页每 60s 空跑一次（每次触发后端 4 条无索引表查询）。
   useEffect(() => {
+    if (!hasAiAccess) return undefined;
     let timer = null;
     const tick = () => {
       // 这个 effect 依赖 currentPage，切一次页就会重跑一次。若每次都立即打一发，
@@ -205,7 +209,7 @@ function AppLayout() {
     if (!document.hidden) start();
     document.addEventListener('visibilitychange', onVisibility);
     return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
-  }, [aiContext.currentPage]);
+  }, [aiContext.currentPage, hasAiAccess]);
 
   // 处理 AI 动作
   const handleAIAction = (actionKey, currentPage, currentObject) => {
@@ -396,7 +400,7 @@ function AppLayout() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isRefinedRoute(location.pathname) ? ' ui-refined' : ''}`}>
       {/* ═══════════ 顶栏 42px ═══════════ */}
       <header className="topbar">
         <div className="topbar-brand" onClick={() => navigate('/')} role="button" tabIndex={0}
@@ -428,6 +432,7 @@ function AppLayout() {
           {/* AI 副驾驶：桌面是胶囊，手机收成图标（v1.66 曾用 !isMobile 直接隐藏，
               加上浮球已撤 —— 手机用户当时根本打不开副驾驶，这是回归）。点击都走 PanelModal。 */}
           <button type="button" className={isMobile ? 'topbar-btn topbar-ai-sm' : 'topbar-ai'}
+            disabled={!hasAiAccess} title={!hasAiAccess ? '当前账号未开放 AI 功能' : undefined}
             onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
             <LedgerIcon name="agent" />
             {!isMobile && <span>AI 副驾驶</span>}
@@ -497,6 +502,7 @@ function AppLayout() {
         {/* ═══════════ 移动端导航抽屉 ═══════════ */}
         {isMobile && (
           <Drawer
+            rootClassName={isRefinedRoute(location.pathname) ? 'ui-refined ui-nav-drawer' : undefined}
             title={`LeoBMS v${appVersion}`}
             placement="left"
             onClose={() => setMobileMenuOpen(false)}
@@ -541,13 +547,13 @@ function AppLayout() {
         onClose={(to) => { setSearchVisible(false); if (to) navigate(to); }}
         commands={[
           ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
-          { key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } },
+          ...(hasAiAccess ? [{ key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
           { key: 'theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, desc: '主题', keywords: 'theme dark light auto 深色 浅色 自动', run: () => { cycle(); return null; } },
         ]}
       />
 
       {/* ===== 修改密码弹窗 ===== */}
-      <Modal
+      <SurfaceModal
         title={user?.must_change_password ? '首次登录必须修改密码' : '修改密码'}
         open={changePwdVisible}
         onCancel={() => {
@@ -560,15 +566,15 @@ function AppLayout() {
         maskClosable={!user?.must_change_password}
         cancelButtonProps={user?.must_change_password ? { style: { display: 'none' } } : undefined}
       >
-        <Form form={changePwdForm} onFinish={handleChangePassword} layout="vertical">
+        <Form form={changePwdForm} onFinish={handleChangePassword} layout="vertical" className="ui-form">
           <Form.Item name="old_password" label="当前密码" rules={[{ required: true, message: '请输入当前密码' }]}>
-            <Input.Password placeholder="输入当前密码" />
+            <Input.Password placeholder="输入当前密码"  className="ui-field"/>
           </Form.Item>
           <Form.Item name="new_password" label="新密码" rules={[
             { required: true, min: 8, message: '新密码不少于8位' },
             { pattern: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: '密码必须同时包含字母和数字' }
           ]}>
-            <Input.Password placeholder="输入新密码（不少于8位，包含字母和数字）" />
+            <Input.Password placeholder="输入新密码（不少于8位，包含字母和数字）"  className="ui-field"/>
           </Form.Item>
           <Form.Item
             name="confirm_password"
@@ -583,10 +589,10 @@ function AppLayout() {
               }),
             ]}
           >
-            <Input.Password placeholder="再次输入新密码" />
+            <Input.Password placeholder="再次输入新密码"  className="ui-field"/>
           </Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
       {/* ===== AI 助手：入口已移到顶栏胶囊，此处只保留弹层 ===== */}
       <AIAssistantDrawer
@@ -608,7 +614,7 @@ function AppLayout() {
       />
 
       {/* 更新日志弹窗 */}
-      <Modal
+      <SurfaceModal
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} />
@@ -665,54 +671,54 @@ function AppLayout() {
         ))}
         {!changelogShowAll && (changelogData?.releases?.length || 0) > CHANGELOG_PREVIEW_COUNT && (
           <div style={{ textAlign: 'center', paddingTop: 4 }}>
-            <Button type="link" size="small" onClick={() => setChangelogShowAll(true)}>
+            <Button type="link" size="small" onClick={() => setChangelogShowAll(true)} className="ui-control">
               查看更早的 {changelogData.releases.length - CHANGELOG_PREVIEW_COUNT} 个版本 →
             </Button>
           </div>
         )}
-      </Modal>
+      </SurfaceModal>
 
       {/* 通知录入引导弹窗:未录邮箱的内部用户每次登录弹,录入后条件不满足即永不再弹 */}
-      <Modal
-        title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />开通工作提醒推送</span>}
+      <SurfaceModal
+        title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />设置通知邮箱</span>}
         open={onboardVisible}
         onCancel={() => setOnboardVisible(false)}
         footer={[
           <Button key="later" onClick={() => {
             try { sessionStorage.setItem('leobms.onboardSnoozed', '1'); } catch (e) { /* 忽略 */ }
             setOnboardVisible(false);
-          }}>稍后（下次登录再提醒）</Button>,
-          <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()}>保存并开通</Button>,
+          }} className="ui-control">稍后（下次登录再提醒）</Button>,
+          <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()} className="ui-control">保存邮箱</Button>,
         ]}
         maskClosable={false}
         width={480}
       >
         <div style={{ fontSize: 14.5, color: 'var(--dim)', lineHeight: 1.8, marginBottom: 12 }}>
-          录入你的<b>公司邮箱(即 POPO 账号)</b>后,系统会在每个工作日 9:40 把<b>你负责的工作提醒</b>
-          (风险项目/进度断更/行动项临期/业务预警)推送到你的 POPO 和邮箱,重要告警实时推送。只需录入一次。
+          普通成员默认仅收站内通知。填写<b>公司邮箱（即 POPO 账号）</b>不会自动订阅；如需外发提醒，
+          请在<b>通知偏好</b>中订阅工作日摘要并选择接收通道。POPO 工作日 09:00–18:00 最多发送一条摘要，外部渠道还需单独授权。
         </div>
-        <Form form={onboardForm} onFinish={handleOnboardSave} layout="vertical">
+        <Form form={onboardForm} onFinish={handleOnboardSave} layout="vertical" className="ui-form">
           <Form.Item name="email" label="公司邮箱" rules={[
             { required: true, message: '请输入邮箱' },
             { type: 'email', message: '邮箱格式不正确' },
           ]}>
-            <Input placeholder="name@corp.netease.com" autoFocus />
+            <Input placeholder="name@corp.netease.com" autoFocus  className="ui-field"/>
           </Form.Item>
         </Form>
         <div style={{ fontSize: 13, color: 'var(--faint)' }}>
-          💡 要收到 POPO 私聊,请先在 POPO 里搜索并添加本系统机器人;未添加也不影响邮件与站内通知。
-          保存后可在顶栏铃铛 → ⚙️ 通知偏好中随时调整通道开关。
+          保存邮箱不会发送测试或欢迎消息。如需接收 POPO 摘要，请先在 POPO 添加本系统机器人。
+          可从顶栏关注中心 → 通知偏好随时调整订阅与通道；站内通知不受邮箱填写影响。
         </div>
-      </Modal>
+      </SurfaceModal>
 
-      <Modal
+      <SurfaceModal
         title={<span><LedgerIcon name="bell" style={{ color: 'var(--downSoftText)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
         open={reminderVisible}
         onCancel={dismissReminder}
         maskClosable={false}
         footer={[
-          <Button key="go" type="primary" onClick={() => { dismissReminder(); navigate('/week'); }}>去本周管理</Button>,
-          <Button key="close" onClick={dismissReminder}>知道了</Button>,
+          <Button key="go" type="primary" onClick={() => { dismissReminder(); navigate('/week'); }} className="ui-control">去本周管理</Button>,
+          <Button key="close" onClick={dismissReminder} className="ui-control">知道了</Button>,
         ]}
         width={560}
       >
@@ -742,7 +748,7 @@ function AppLayout() {
             </div>
           );
         })}
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

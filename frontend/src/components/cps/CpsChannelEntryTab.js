@@ -93,38 +93,38 @@ function CpsChannelEntryTab() {
   };
 
   return (
-    <Card style={{ maxWidth: 600 }}>
+    <Card style={{ maxWidth: 600 }} className="ui-card">
       <Title level={5}>渠道日报录入</Title>
       <ImportReview result={importResult} onClose={() => setImportResult(null)} />
-      <Form form={form} layout="vertical" initialValues={{ stat_date: dayjs().subtract(1, 'day') }}>
+      <Form form={form} layout="vertical" initialValues={{ stat_date: dayjs().subtract(1, 'day') }} className="ui-form">
         <Form.Item name="stat_date" label="数据日期" rules={[{ required: true }]}>
-          <DatePicker style={{ width: '100%' }} />
+          <DatePicker style={{ width: '100%' }}  className="ui-field"/>
         </Form.Item>
         <Form.Item name="product_id" label="产品" rules={[{ required: true }]}>
-          <Select placeholder="选择产品">
+          <Select placeholder="选择产品" className="ui-field">
             {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name} (￥{Number(p.unit_price).toFixed(2)})</Select.Option>)}
           </Select>
         </Form.Item>
         <Form.Item name="unit_price" label="产品金额" extra="留空按字典单价；字典单价为 0 时才用这里填的"><MoneyInput /></Form.Item>
         <Space style={{ width: '100%' }} direction="vertical">
           <Space>
-            <Form.Item name="new_sign_count" label="新签数" style={{ width: 110 }}><InputNumber /></Form.Item>
-            <Form.Item name="new_terminate_count" label="解约数" style={{ width: 110 }}><InputNumber /></Form.Item>
-            <Form.Item name="new_refund_count" label="退款数" style={{ width: 110 }}><InputNumber /></Form.Item>
+            <Form.Item name="new_sign_count" label="新签数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
+            <Form.Item name="new_terminate_count" label="解约数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
+            <Form.Item name="new_refund_count" label="退款数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
           </Space>
           <Space>
-            <Form.Item name="renewal_count" label="续费数" style={{ width: 110 }}><InputNumber /></Form.Item>
-            <Form.Item name="renewal_refund_count" label="续费退款" style={{ width: 110 }}><InputNumber /></Form.Item>
-            <Form.Item name="after_sale_refund_count" label="售后" style={{ width: 110 }}><InputNumber /></Form.Item>
+            <Form.Item name="renewal_count" label="续费数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
+            <Form.Item name="renewal_refund_count" label="续费退款" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
+            <Form.Item name="after_sale_refund_count" label="售后" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
           </Space>
         </Space>
-        <Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: 120 }} /></Form.Item>
+        <Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: 120 }}  className="ui-field"/></Form.Item>
         <Space direction="vertical" style={{ width: '100%' }}>
-          <Button type="primary" icon={<LedgerIcon name="save" />} onClick={handleSubmit} loading={saving} size="large" block>
+          <Button type="primary" icon={<LedgerIcon name="save" />} onClick={handleSubmit} loading={saving} size="large" block className="ui-control">
             提交数据
           </Button>
           <Upload accept=".xlsx,.csv" showUploadList={false} beforeUpload={handleImport} disabled={importing}>
-            <Button icon={<LedgerIcon name="upload" />} loading={importing} block>Excel 批量导入</Button>
+            <Button icon={<LedgerIcon name="upload" />} loading={importing} block className="ui-control">Excel 批量导入</Button>
           </Upload>
         </Space>
       </Form>

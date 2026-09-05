@@ -4,6 +4,7 @@
 import { useState, useCallback } from 'react';
 import { markSeen, shouldShow } from '../utils/seenBadges';
 import { useAuth } from './useAuth';
+import { canUser } from '../permissions/ability';
 import { fetchAIPanel, fetchAIAnalyze, fetchAIChat, fetchAIBriefing, fetchBadgeSummary } from '../services/aiService';
 
 // 角标的「看过即消」记录按账号隔离，键名与侧栏统一走 seenBadges 的 userId 维度。
@@ -21,6 +22,7 @@ const MODES = [
 export function useAIAssistant() {
   const { user } = useAuth() || {};
   const userId = user?.id;
+  const hasAiAccess = canUser(user, 'ai.use');
   const [open, setOpen] = useState(false);
   const [activeMode, setActiveMode] = useState('free_ask');
   const [loading, setLoading] = useState(false);
@@ -138,6 +140,10 @@ export function useAIAssistant() {
   }, []);
 
   const refreshBadge = useCallback(async (currentPage) => {
+    if (!hasAiAccess) {
+      setBadgeData({ highRiskCount: 0, unclosedCount: 0, staleCount: 0, totalBadge: 0 });
+      return;
+    }
     try {
       const res = await fetchBadgeSummary({ currentPage });
       if (res.code === 0) {
@@ -146,15 +152,16 @@ export function useAIAssistant() {
     } catch (err) {
       // 静默
     }
-  }, []);
+  }, [hasAiAccess]);
 
   const openDrawer = useCallback((mode) => {
+    if (!hasAiAccess) return;
     setOpen(true);
     if (mode) setActiveMode(mode);
     // 打开即视为看过：数字不变就不再挂在按钮上闪（按账号记，见 AI_BADGE_KEY 注释）
     markSeen(userId, AI_BADGE_KEY, badgeData.totalBadge);
     setBadgeData((b) => ({ ...b, seen: true }));
-  }, [badgeData.totalBadge, userId]);
+  }, [badgeData.totalBadge, userId, hasAiAccess]);
 
   const closeDrawer = useCallback(() => {
     setOpen(false);

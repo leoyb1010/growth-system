@@ -99,25 +99,25 @@ function CpsAlertsTab() {
     { title: '阈值', dataIndex: 'threshold_value', width: 80, render: (value, record) => fmtThreshold(record.metric, value) },
     { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={STATUS_TAG[v]?.color}>{STATUS_TAG[v]?.label || v}</Tag> },
     { title: '操作', key: 'actions', width: 100, render: (_, r) => r.status === 'open' && can(role, 'cps.write', cpsRole) ? (
-      <Button size="small" type="primary" ghost icon={<LedgerIcon name="check" />} onClick={() => handleAck(r.id)}>确认</Button>
+      <Button size="small" type="primary" ghost icon={<LedgerIcon name="check" />} onClick={() => handleAck(r.id)} className="ui-control">确认</Button>
     ) : null },
   ];
 
   return (
-    <div>
+    <div className="ui-page-cpsalertstab">
       <Space style={{ marginBottom: 16 }}>
-        <Select value={status} onChange={setStatus} style={{ width: 120 }}>
+        <Select value={status} onChange={setStatus} style={{ width: 120 }} className="ui-field">
           <Select.Option value="open">未处理</Select.Option>
           <Select.Option value="ack">已确认</Select.Option>
           <Select.Option value="closed">已关闭</Select.Option>
         </Select>
         {isAdmin && (
-          <Button icon={<LedgerIcon name="bolt" />} onClick={handleCheckNow} loading={checking}>
+          <Button icon={<LedgerIcon name="bolt" />} onClick={handleCheckNow} loading={checking} className="ui-control">
             检查昨日预警
           </Button>
         )}
       </Space>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} />
+      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }}  className="ui-table"/>
     </div>
   );
 }

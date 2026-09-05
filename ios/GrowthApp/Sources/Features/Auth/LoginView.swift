@@ -8,6 +8,7 @@ struct LoginView: View {
     @State private var showSettings = false
 
     var body: some View {
+        Group {
         ZStack {
             LinearGradient(colors: [Theme.primary.opacity(0.9), Theme.primary.opacity(0.6)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -49,6 +50,7 @@ struct LoginView: View {
             }
         }
         .sheet(isPresented: $showSettings) { ServerSettingsView() }
+            }.refinedSurface()
     }
 }
 
@@ -57,6 +59,7 @@ struct ServerSettingsView: View {
     @Environment(\.dismiss) var dismiss
     @State private var url = AppConfig.baseURL
     var body: some View {
+        Group {
         NavigationStack {
             Form {
                 Section("API 地址（必须 HTTPS）") {
@@ -76,5 +79,6 @@ struct ServerSettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             }
         }
+            }.refinedSurface()
     }
 }

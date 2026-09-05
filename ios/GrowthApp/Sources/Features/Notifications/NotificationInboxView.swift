@@ -10,6 +10,7 @@ struct NotificationInboxView: View {
     @State private var errorText: String?
 
     var body: some View {
+        Group {
         List {
             Section {
                 Picker("筛选", selection: $unreadOnly) {
@@ -53,6 +54,7 @@ struct NotificationInboxView: View {
         .onChange(of: unreadOnly) { _ in Task { await load() } }
         .refreshable { await load() }
         .overlay { if loading && items.isEmpty { ProgressView() } }
+            }.refinedSurface()
     }
 
     private func load() async {
@@ -103,6 +105,7 @@ private struct NotificationRow: View {
     }
 
     var body: some View {
+        Group {
         HStack(alignment: .top, spacing: 10) {
             Circle()
                 .fill(item.isUnread ? levelColor : Color.gray.opacity(0.3))
@@ -129,6 +132,7 @@ private struct NotificationRow: View {
         }
         .padding(.vertical, 2)
         .opacity(item.isUnread ? 1 : 0.65)
+            }.refinedSurface()
     }
 
     static func timeAgo(_ iso: String?) -> String {
@@ -161,6 +165,7 @@ struct NotificationPrefsView: View {
     @State private var errorText: String?
 
     var body: some View {
+        Group {
         NavigationStack {
             Form {
                 Section {
@@ -210,6 +215,7 @@ struct NotificationPrefsView: View {
             .overlay { if loading { ProgressView() } }
             .task { await load() }
         }
+            }.refinedSurface()
     }
 
     private func load() async {

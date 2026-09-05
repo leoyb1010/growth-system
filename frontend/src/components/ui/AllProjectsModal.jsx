@@ -1,3 +1,4 @@
+import SurfaceModal from './SurfaceModal';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Modal } from 'antd';
 import { STATUS_COLORS } from '../../utils/constants';
@@ -63,7 +64,7 @@ export default function AllProjectsModal({
   const tone = sel?.status === '风险' ? 'down' : sel?.status === '完成' ? 'up' : 'graphite';
 
   return (
-    <Modal open={open} onCancel={onClose} footer={null} width={1000} title="全部项目" destroyOnHidden>
+    <SurfaceModal open={open} onCancel={onClose} footer={null} width={1000} title="全部项目" destroyOnHidden>
       <div className="ap">
         <div className="ap-table">
           <div className="ap-head">
@@ -149,6 +150,6 @@ export default function AllProjectsModal({
         <span>未指派负责人 <b>{stats.noOwner}</b></span>
         <span className="ap-foot-src">数据来源：projects 表 · 当前季度全量，不受上方视角筛选影响</span>
       </div>
-    </Modal>
+    </SurfaceModal>
   );
 }

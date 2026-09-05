@@ -7,7 +7,7 @@ const { open } = require('./lib/probe');
 const { contrast, required, COLLECT_FN } = require('./lib/contrast');
 
 const PAGES = ['/', '/projects', '/kpis', '/monthly-tasks', '/achievements', '/weekly-reports',
-  '/today', '/week', '/forecast', '/cps', '/aso', '/data-entry', '/departments', '/users', '/audit-logs'];
+  '/today', '/week', '/forecast', '/cps', '/aso', '/data-entry', '/departments', '/users', '/audit-logs', '/agent-admin'];
 
 // 只扫默认页签是个真实盲区：研究台的「高」影响标签在深色下 3.98:1，
 // 全站审计跑了三轮都没看见它——它藏在 /cps → 投流研究 → 情报流 两层页签后面。
@@ -15,9 +15,11 @@ const PAGES = ['/', '/projects', '/kpis', '/monthly-tasks', '/achievements', '/w
 const EXTRA_TABS = {
   '/cps': [['投流研究'], ['投流研究', '投流日表'], ['投流研究', '渠道记分卡'],
            ['投流研究', '客诉台账'], ['投流研究', '支付通道'], ['投流研究', '情报流'],
-           ['预测'], ['预警'], ['字典管理']],
-  '/aso': [['关键词'], ['元数据'], ['投放']],
+           ['投流研究', '续费概览'], ['明细数据'], ['预测'], ['预警'], ['字典管理']],
+  '/aso': [['关键词明细'], ['关键词优化分析'], ['日报导入'], ['关键词覆盖'], ['关键词覆盖分析']],
   '/kpis': [['年度指标'], ['业务线业绩']],
+  '/weekly-reports': [['历史周报']],
+  '/agent-admin': [['写入记录 / 回退'], ['Agent 绑定']],
 };
 
 (async () => {
@@ -47,10 +49,11 @@ const EXTRA_TABS = {
       await scan(route);
       for (const chain of (EXTRA_TABS[route] || [])) {
         for (const t of chain) {
-          await p.evaluate((txt) => {
-            const el = [...document.querySelectorAll('.ant-tabs-tab')].find((x) => x.innerText.trim().includes(txt) && x.offsetParent);
-            el && el.click();
+          const found = await p.evaluate((txt) => {
+            const el = [...document.querySelectorAll('[role="tab"]')].find((x) => x.textContent.trim() === txt && x.getClientRects().length);
+            el?.click(); return !!el;
           }, t);
+          if (!found) throw new Error(`Missing required tab: ${route} / ${t}`);
           await sleep(1500);
         }
         await scan(`${route}»${chain.join('»')}`);
@@ -64,6 +67,7 @@ const EXTRA_TABS = {
       console.log(`  ${x.c.toFixed(2)}:1 (需 ${x.need}) ${x.fs}px  .${x.cls}  「${x.txt}」  ${x.route}`);
     }
   }
+  if (Object.values(report).some(r => r.bad.length)) process.exitCode = 1;
   } finally {
     await b.close();
   }

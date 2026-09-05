@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
@@ -468,19 +469,19 @@ function ProjectPage() {
   // ===== 卡片视图 — 统一展示本周+下周 =====
   // ===== 表格视图 =====
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-project'].filter(Boolean).join(' ')}>
       <PageHeader help="projects"
         title="重点工作"
         subtitle="项目数据的唯一维护入口 · 其他页面的项目信息均自动引用此处数据"
         extra={[
-          <Select key="q" value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }}>
+          <Select key="q" value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }} className="ui-field">
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
           </Select>,
-          <Select key="sort" value={sortMode} onChange={(v) => setSortMode(v)} style={{ width: 120 }}>
+          <Select key="sort" value={sortMode} onChange={(v) => setSortMode(v)} style={{ width: 120 }} className="ui-field">
             <Option value="priority">管理优先级</Option>
             <Option value="time">更新时间</Option>
           </Select>,
-          <Button key="ai_risk" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')}>AI 风险</Button>,
+          <Button key="ai_risk" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')} className="ui-control">AI 风险</Button>,
           canCreateProject && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => {
               setEditingRecord(null);
@@ -504,7 +505,7 @@ function ProjectPage() {
                 }
               } catch (e) { /* 草稿损坏则忽略 */ }
               setModalVisible(true);
-            }}>
+            }} className="ui-control">
               新增项目
             </Button>
           ),
@@ -529,7 +530,7 @@ function ProjectPage() {
           style={{ width: 132 }}
           allowClear
           size="small"
-        >
+         className="ui-field">
           {(departments || []).map(d => <Option key={d.id} value={d.id}>{d.name}</Option>)}
         </Select>
         <Input.Search
@@ -577,24 +578,24 @@ function ProjectPage() {
         width={560}
         extra={detailRecord ? (
           <Space>
-            <Button icon={<LedgerIcon name="agent" />} loading={aiDiagnosisLoading} onClick={() => handleAiDiagnosis(detailRecord)}>AI 诊断</Button>
+            <Button icon={<LedgerIcon name="agent" />} loading={aiDiagnosisLoading} onClick={() => handleAiDiagnosis(detailRecord)} className="ui-control">AI 诊断</Button>
             <Tooltip title="基于本项目已录入的信息，分析可延展的业务机会">
-              <Button icon={<LedgerIcon name="bulb" />} loading={oppLoading} onClick={() => handleOpportunities(detailRecord)}>延展机会</Button>
+              <Button icon={<LedgerIcon name="bulb" />} loading={oppLoading} onClick={() => handleOpportunities(detailRecord)} className="ui-control">延展机会</Button>
             </Tooltip>
             {compassUrl && canVerifyDirection(detailRecord) && (
               <Tooltip title="用商机罗盘验证这个方向的市场大盘（外部工具，仅适用于方向未定的拓新项目）">
-                <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)}>方向验证</Button>
+                <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)} className="ui-control">方向验证</Button>
               </Tooltip>
             )}
             {canQuickUpdate && (
-              <Button icon={<LedgerIcon name="form" />} onClick={() => { setDrawerVisible(false); openTodayUpdate(detailRecord); }}>今日更新</Button>
+              <Button icon={<LedgerIcon name="form" />} onClick={() => { setDrawerVisible(false); openTodayUpdate(detailRecord); }} className="ui-control">今日更新</Button>
             )}
-            {canUpdateProject && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
+            {canUpdateProject && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }} className="ui-control">编辑</Button>}
             {/* 删除入口原本在卡片/表格行上；列表单行化后那两个视图不再渲染，抽屉成为唯一入口 */}
             {canDeleteProject && (
               <Popconfirm title="确定删除该项目？" okText="删除" okType="danger"
                 onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
-                <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
+                <Button danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button>
               </Popconfirm>
             )}
           </Space>
@@ -929,12 +930,12 @@ function ProjectPage() {
                     <div className="pd-ra-add" style={{ display: 'flex', gap: 8 }}>
                       {compassStatus?.ready && (
                         <Button type="primary" loading={scanLoading} icon={<LedgerIcon name="compass" />}
-                          onClick={startMarketScan}>
+                          onClick={startMarketScan} className="ui-control">
                           {scanTask ? '重新扫描' : '开始扫描'}
                         </Button>
                       )}
                       {compassUrl && (
-                        <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)}>打开罗盘</Button>
+                        <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)} className="ui-control">打开罗盘</Button>
                       )}
                     </div>
                   </div>
@@ -966,30 +967,30 @@ function ProjectPage() {
                 )
               }
             ]}
-          />
+           className="ui-tabs"/>
         )}
       </PanelModal>
 
-      <Modal
+      <SurfaceModal
         title="项目 AI 诊断"
         open={aiDiagnosisVisible}
         onCancel={() => setAiDiagnosisVisible(false)}
-        footer={<Button type="primary" onClick={() => setAiDiagnosisVisible(false)}>关闭</Button>}
+        footer={<Button type="primary" onClick={() => setAiDiagnosisVisible(false)} className="ui-control">关闭</Button>}
         width={720}
       >
         <div style={{ color: 'var(--dim)', marginBottom: 12 }}>以下为只读建议，不会自动修改项目或创建待办。</div>
-        <Card size="small" style={{ marginBottom: 12 }}>
+        <Card size="small" style={{ marginBottom: 12 }} className="ui-card">
           <div style={{ fontWeight: 700, marginBottom: 8 }}>{aiDiagnosis?.headline || '暂无诊断'}</div>
           {aiDiagnosis?.rawAnalysis?.diagnosis_summary && <div>{aiDiagnosis.rawAnalysis.diagnosis_summary}</div>}
         </Card>
         {(aiDiagnosis?.cards || []).map(card => (
-          <Card key={card.id || card.title} size="small" title={card.title} style={{ marginBottom: 12 }}>
+          <Card key={card.id || card.title} size="small" title={card.title} style={{ marginBottom: 12 }} className="ui-card">
             <div style={{ whiteSpace: 'pre-wrap' }}>{card.description}</div>
             {(card.meta?.meeting_questions || []).length > 0 && <div style={{ marginTop: 8, color: 'var(--up)' }}>追问：{card.meta.meeting_questions.join('；')}</div>}
           </Card>
         ))}
         {(aiDiagnosis?.suggestedActions || []).length > 0 && (
-          <Card size="small" title="可确认生成的建议">
+          <Card size="small" title="可确认生成的建议" className="ui-card">
             {aiDiagnosis.suggestedActions.map(action => (
               <div key={action.key} style={{ marginBottom: 8 }}>
                 <Tag>需确认</Tag>{action.label}
@@ -997,10 +998,10 @@ function ProjectPage() {
             ))}
           </Card>
         )}
-      </Modal>
+      </SurfaceModal>
 
       {/* 编辑弹窗 */}
-      <Modal
+      <SurfaceModal
         title={editingRecord ? '编辑项目' : '新增项目'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -1045,7 +1046,7 @@ function ProjectPage() {
               } catch (e) { /* ignore */ }
             }
           }}
-        >
+         className="ui-form">
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -1054,12 +1055,12 @@ function ProjectPage() {
             </Col>
             <Col span={12}>
               <Form.Item name="quarter" label="所属季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                <Select><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
+                <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
               </Form.Item>
             </Col>
           </Row>
           <Form.Item name="type" label="项目类型" rules={[{ required: true }]}>
-            <Select placeholder="选择类型">
+            <Select placeholder="选择类型" className="ui-field">
               <Option value="新客拓展">新客拓展</Option>
               <Option value="渠道合作">渠道合作</Option>
               <Option value="产品迭代">产品迭代</Option>
@@ -1069,10 +1070,10 @@ function ProjectPage() {
             </Select>
           </Form.Item>
           <Form.Item name="name" label="项目名称" rules={[{ required: true }]}>
-            <Input placeholder="项目/工作名称" />
+            <Input placeholder="项目/工作名称"  className="ui-field"/>
           </Form.Item>
           <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}>
-            <Input />
+            <Input  className="ui-field"/>
           </Form.Item>
           <Form.Item name="goal" label="工作目标"><TextArea rows={3} placeholder="预期达成的目标" /></Form.Item>
           <Form.Item name="weekly_progress" label="本周进展">
@@ -1084,12 +1085,12 @@ function ProjectPage() {
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="progress_pct" label="进度%" initialValue={0}>
-                <InputNumber min={0} max={100} style={{ width: '100%' }} />
+                <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="status" label="状态" initialValue="进行中">
-                <Select>
+                <Select className="ui-field">
                   <Option value="未启动">未启动</Option>
                   <Option value="进行中">进行中</Option>
                   <Option value="合作中">合作中</Option>
@@ -1100,7 +1101,7 @@ function ProjectPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="due_date" label="预计完成时间">
-                  <DatePicker style={{ width: '100%' }} placeholder="选择日期" />
+                  <DatePicker style={{ width: '100%' }} placeholder="选择日期"  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
@@ -1110,7 +1111,7 @@ function ProjectPage() {
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="priority" label="优先级" initialValue="中">
-                <Select>
+                <Select className="ui-field">
                   <Option value="高">高</Option>
                   <Option value="中">中</Option>
                   <Option value="低">低</Option>
@@ -1124,7 +1125,7 @@ function ProjectPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="action_due_date" label="动作截止日">
-                <DatePicker style={{ width: '100%' }} placeholder="选择日期" />
+                <DatePicker style={{ width: '100%' }} placeholder="选择日期"  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
@@ -1153,7 +1154,7 @@ function ProjectPage() {
             </div>
           </div>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
       {/* 今日更新抽屉（方案 §4.10 五步）：进度 → 状态 → 进展 → 风险 → 同步去向 */}
       <TodayUpdateDrawer
@@ -1166,7 +1167,7 @@ function ProjectPage() {
       />
 
       {/* 日期更新记录弹卡 */}
-      <Modal
+      <SurfaceModal
         title={`${selectedDate} 更新记录`}
         open={logModalVisible}
         onCancel={() => setLogModalVisible(false)}
@@ -1201,7 +1202,7 @@ function ProjectPage() {
             )}
           </div>
         ))}
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

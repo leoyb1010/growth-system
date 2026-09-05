@@ -152,7 +152,7 @@ function TodayPage() {
   };
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-today'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           今日数据没能加载出来：{loadError}。下方的「都已更新」等结论此刻不可信。
@@ -164,11 +164,11 @@ function TodayPage() {
         subtitle={`${today} · 日更新节奏 · 快速录入与提醒`}
         extra={[
           canQuickUpdate && queue.length > 0 && (
-            <Button key="run" type="primary" onClick={() => setEditItem(queue[0])}>
+            <Button key="run" type="primary" onClick={() => setEditItem(queue[0])} className="ui-control">
               开始补更新 · {queue.length} 条
             </Button>
           ),
-          <Button key="refresh" onClick={fetchAllData}>刷新</Button>,
+          <Button key="refresh" onClick={fetchAllData} className="ui-control">刷新</Button>,
         ]}
       />
 

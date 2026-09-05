@@ -204,7 +204,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       <div className="tu-step">
         <div className="tu-step-h"><b>3</b>本周进展</div>
         <Input.TextArea rows={4} value={note} onChange={(e) => setNote(e.target.value)}
-          placeholder="今天推进了什么、卡在哪、下一步做什么" />
+          placeholder="今天推进了什么、卡在哪、下一步做什么"  className="ui-field"/>
         <div className="tu-hint">保存时自动追加 [{`${String(new Date().getMonth() + 1).padStart(2, '0')}/${String(new Date().getDate()).padStart(2, '0')}`}] 日期标记，同日多次更新会替换当天那段，不会越积越长</div>
       </div>
 
@@ -212,7 +212,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       <div className="tu-step">
         <div className="tu-step-h"><b>4</b>风险与问题</div>
         <Input.TextArea rows={3} value={risk} onChange={(e) => setRisk(e.target.value)}
-          placeholder="有阻塞、依赖或不确定性就写在这里；没有可留空" />
+          placeholder="有阻塞、依赖或不确定性就写在这里；没有可留空"  className="ui-field"/>
         <label className={risk.trim() ? 'tu-check' : 'tu-check tu-check-off'}>
           <input type="checkbox" checked={fileRisk} disabled={!risk.trim()}
             onChange={(e) => setFileRisk(e.target.checked)} />

@@ -66,6 +66,7 @@ struct ReportImagesView: View {
     }
 
     var body: some View {
+        Group {
         NavigationStack {
             VStack(spacing: 12) {
                 Picker("配图位置", selection: $selectedScope) {
@@ -114,6 +115,7 @@ struct ReportImagesView: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 
     private func assetCell(_ asset: ReportAsset) -> some View {
@@ -158,6 +160,7 @@ struct AuthAsyncImage: View {
 
     var body: some View {
         Group {
+        Group {
             switch phase {
             case .loaded(let img):
                 Image(uiImage: img).resizable().scaledToFill()
@@ -182,6 +185,7 @@ struct AuthAsyncImage: View {
         }
         .clipped()
         .task { await load() }
+            }.refinedSurface()
     }
 
     private func load() async {

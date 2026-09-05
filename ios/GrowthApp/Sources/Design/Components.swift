@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - 卡片
 
 struct CardView<Content: View>: View {
+    var refined: Bool = false
     var padding: CGFloat = 16
     @ViewBuilder var content: Content
     var body: some View {
@@ -12,7 +13,7 @@ struct CardView<Content: View>: View {
             .background(Theme.bgCard)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
-            .shadow(color: Theme.cardShadow, radius: 14, x: 0, y: 6)
+            .shadow(color: refined ? .clear : Theme.cardShadow, radius: refined ? 0 : 14, x: 0, y: refined ? 0 : 6)
     }
 }
 

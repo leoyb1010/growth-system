@@ -10,6 +10,7 @@ import customParseFormat from 'dayjs/plugin/customParseFormat';
 import App from './App';
 import ThemeProvider from './theme/ThemeProvider';
 import './index.css';
+import './styles/refined.css';
 
 dayjs.extend(isoWeek);
 dayjs.extend(quarterOfYear);

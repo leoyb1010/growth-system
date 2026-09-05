@@ -22,7 +22,7 @@ export function PathToTargetPanel({ indicators }) {
       title={<span><LedgerIcon name="target" style={{ color: 'var(--graphite)', marginRight: 6 }} />达标路径 · 要达标需要什么</span>}
       subtitle="按当前预测反解:全年目标 − 预计收官 = 缺口,以及补上缺口所需的力度"
       style={{ marginBottom: 12 }}
-    >
+     className="surface-card ui-card">
       {rows.map((ind) => {
         const p = ind.path_to_target;
         return (
@@ -106,9 +106,9 @@ export function AiDiagnosisCard({ factors }) {
     <PanelCard
       title={<span><LedgerIcon name="agent" style={{ color: 'var(--graphite)', marginRight: 6 }} />AI 经营诊断</span>}
       subtitle="结论 → 归因 → 可落地行动;AI 不可用时自动回退规则诊断"
-      extra={<Button size="small" type="primary" ghost icon={<LedgerIcon name="bulb" />} loading={loading} onClick={run}>{data ? '重新诊断' : '开始诊断'}</Button>}
+      extra={<Button size="small" type="primary" ghost icon={<LedgerIcon name="bulb" />} loading={loading} onClick={run} className="ui-control">{data ? '重新诊断' : '开始诊断'}</Button>}
       style={{ marginBottom: 12 }}
-    >
+     className="surface-card ui-card">
       {loading && !data ? <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
         : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击「开始诊断」,AI 将结合预测、告警与达标路径给出行动建议" />
           : (
@@ -124,7 +124,7 @@ export function AiDiagnosisCard({ factors }) {
                 <div style={{ marginTop: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-2)' }}>行动建议</span>
-                    <Button size="small" icon={<LedgerIcon name="checkCircle" />} loading={materializing} onClick={materialize}>一键生成行动项</Button>
+                    <Button size="small" icon={<LedgerIcon name="checkCircle" />} loading={materializing} onClick={materialize} className="ui-control">一键生成行动项</Button>
                   </div>
                   {data.actions.map((a, i) => (
                     <div key={i} style={{ padding: '6px 10px', background: 'var(--bg-muted)', borderRadius: 0, marginBottom: 6 }}>

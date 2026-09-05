@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Popconfirm, Empty } from 'antd';
@@ -169,7 +170,7 @@ function MonthlyTaskPage() {
       {data.map(item => (
         <Col xs={24} sm={12} lg={8} key={item.id}>
           <Card
-            className="surface-card hover-lift"
+            className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')}
             style={{ borderLeft: `4px solid ${getStatusStyle(item.status).border}` }}
             styles={{ body: { padding: 20 } }}
             actions={[
@@ -214,7 +215,7 @@ function MonthlyTaskPage() {
   );
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-monthlytask'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           月度工作没能加载出来：{loadError}。下方列表此刻不可信。
@@ -234,16 +235,16 @@ function MonthlyTaskPage() {
             placeholder="选择月份"
             style={{ width: 140 }}
             allowClear={false}
-          />,
+           className="ui-field"/>,
           <Button
             key="view"
             icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />}
             onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}
-          >
+           className="ui-control">
             {viewMode === 'card' ? '列表' : '卡片'}
           </Button>,
           canCreateTask && (
-            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
               新增工作
             </Button>
           ),
@@ -251,7 +252,7 @@ function MonthlyTaskPage() {
       />
 
       {viewMode === 'card' ? renderCardView() : (
-        <PanelCard>
+        <PanelCard className="surface-card ui-card">
           <div className="ant-table-wrapper">
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -281,9 +282,9 @@ function MonthlyTaskPage() {
                       {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
                     </td>
                     <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
-                      <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)}>详情</Button>
-                      {canUpdateTask && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)}>编辑</Button>}
-                      {canDeleteTask && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button></Popconfirm>}
+                      <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)} className="ui-control">详情</Button>
+                      {canUpdateTask && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)} className="ui-control">编辑</Button>}
+                      {canDeleteTask && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>}
                     </td>
                   </tr>
                 ))}
@@ -300,7 +301,7 @@ function MonthlyTaskPage() {
         onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
         width={560}
         extra={canUpdateTask && detailRecord ? (
-          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>
+          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }} className="ui-control">编辑</Button>
         ) : null}
       >
         {detailRecord && (
@@ -328,7 +329,7 @@ function MonthlyTaskPage() {
       </PanelModal>
 
       {/* 编辑弹窗 */}
-      <Modal
+      <SurfaceModal
         title={editingRecord ? '编辑工作' : '新增工作'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -336,7 +337,7 @@ function MonthlyTaskPage() {
         confirmLoading={isSubmitting}
         width={700}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -345,17 +346,17 @@ function MonthlyTaskPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="month" label="月份" rules={[{ required: true }]} initialValue={dayjs(currentMonth, 'YYYY-MM')}>
-                <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} onChange={(_, dateString) => form.setFieldsValue({ month: dateString ? dayjs(dateString, 'YYYY-MM') : undefined })} />
+                <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} onChange={(_, dateString) => form.setFieldsValue({ month: dateString ? dayjs(dateString, 'YYYY-MM') : undefined })}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="quarter" label="所属季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                <Select><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
+                <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="category" label="工作类别" rules={[{ required: true }]}><Input placeholder="如：客户拓展、内容运营" /></Form.Item>
+          <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
+          <Form.Item name="category" label="工作类别" rules={[{ required: true }]}><Input placeholder="如：客户拓展、内容运营"  className="ui-field"/></Form.Item>
           <Form.Item name="task" label="工作事项" rules={[{ required: true }]}><TextArea rows={4} /></Form.Item>
           <Form.Item name="goal" label="工作目标"><TextArea rows={4} /></Form.Item>
           <Form.Item name="actual_result" label="实际完成情况"><TextArea rows={4} /></Form.Item>
@@ -363,19 +364,19 @@ function MonthlyTaskPage() {
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="completion_rate" label="完成度" rules={[{ required: true }]} initialValue={0}>
-                <InputNumber min={0} max={100} style={{ width: '100%' }} />
+                <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="status" label="状态" rules={[{ required: true }]} initialValue="未启动">
-                <Select><Option value="未启动">未启动</Option><Option value="进行中">进行中</Option><Option value="风险">风险</Option><Option value="完成">完成</Option></Select>
+                <Select className="ui-field"><Option value="未启动">未启动</Option><Option value="进行中">进行中</Option><Option value="风险">风险</Option><Option value="完成">完成</Option></Select>
               </Form.Item>
             </Col>
           </Row>
           <Form.Item name="highlights" label="亮点与问题"><TextArea rows={4} /></Form.Item>
           <Form.Item name="next_month_plan" label="下月跟进"><TextArea rows={4} /></Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

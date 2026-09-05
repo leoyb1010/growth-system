@@ -30,7 +30,7 @@ function StatusButton({ onClick, children, successText = '完成', errorText = '
   }, [state, onClick, resetDelay]);
 
   return (
-    <Button {...rest} className={`status-btn ${rest.className || ''}`} data-state={state} onClick={run} disabled={rest.disabled || state === 'loading'}>
+    <Button {...rest} className={[`status-btn ${rest.className||''}`, 'ui-control'].filter(Boolean).join(' ')} data-state={state} onClick={run} disabled={rest.disabled || state === 'loading'}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         {state === 'idle' && icon}
         {state === 'loading' && <span className="status-btn-icon" />}

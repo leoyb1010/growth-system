@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
@@ -554,7 +555,7 @@ function WeeklyReportPage() {
                     icon={<LedgerIcon name="eyeOff" />}
                     style={{ color: 'var(--faint)', flexShrink: 0 }}
                     onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}
-                  />
+                   className="ui-control"/>
                 </Tooltip>
               )}
             </div>
@@ -646,7 +647,7 @@ function WeeklyReportPage() {
                 {showHideCol && (
                   <td style={{ padding: '4px 6px', textAlign: 'center', borderBottom: '1px solid var(--line)' }}>
                     <Tooltip title="隐藏此项目（导出时不显示）">
-                      <Button type="text" size="small" icon={<LedgerIcon name="eyeOff" />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)} />
+                      <Button type="text" size="small" icon={<LedgerIcon name="eyeOff" />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}  className="ui-control"/>
                     </Tooltip>
                   </td>
                 )}
@@ -1463,7 +1464,7 @@ td.text-cell { white-space: pre-wrap; }
         {/* 摘要卡片行 */}
         <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
           <Col xs={24} sm={12} md={8}>
-            <Card className="surface-card" styles={{ body: { padding: 16 } }}>
+            <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <LedgerIcon name="achievement" style={{ fontSize: 17, color: 'var(--graphite)' }} />
                 <span className="metric-label">关键成果</span>
@@ -1473,7 +1474,7 @@ td.text-cell { white-space: pre-wrap; }
             </Card>
           </Col>
           <Col xs={24} sm={12} md={8}>
-            <Card className="surface-card" styles={{ body: { padding: 16 } }}>
+            <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <LedgerIcon name="warn" style={{ fontSize: 17, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
                 <span className="metric-label">风险事项</span>
@@ -1483,7 +1484,7 @@ td.text-cell { white-space: pre-wrap; }
             </Card>
           </Col>
           <Col xs={24} sm={12} md={8}>
-            <Card className="surface-card" styles={{ body: { padding: 16 } }}>
+            <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                 <LedgerIcon name="schedule" style={{ fontSize: 17, color: 'var(--downSoftText)' }} />
                 <span className="metric-label">下周重点</span>
@@ -1787,7 +1788,7 @@ td.text-cell { white-space: pre-wrap; }
       key: 'action',
       render: (_, record) => (
         <Space>
-          <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => viewReport(record.id)}>查看</Button>
+          <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => viewReport(record.id)} className="ui-control">查看</Button>
         </Space>
       )
     }
@@ -1821,34 +1822,34 @@ td.text-cell { white-space: pre-wrap; }
           },
         }}
       >
-        <Button icon={<LedgerIcon name="more" />}>更多</Button>
+        <Button icon={<LedgerIcon name="more" />} className="ui-control">更多</Button>
       </Dropdown>
     ) : (
       <>
         {currentReport?.id && (
-          <Button icon={<LedgerIcon name="image" />} onClick={() => setImagesDrawerOpen(true)}>配图</Button>
+          <Button icon={<LedgerIcon name="image" />} onClick={() => setImagesDrawerOpen(true)} className="ui-control">配图</Button>
         )}
         {canEditReport && (
           <Tooltip title="选择导出图里显示哪些区块">
-            <Button icon={<LedgerIcon name="layout" />} onClick={openSections}>区块</Button>
+            <Button icon={<LedgerIcon name="layout" />} onClick={openSections} className="ui-control">区块</Button>
           </Tooltip>
         )}
         {currentReport?.id && (
-          <Button icon={<LedgerIcon name="fileImage" />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng}>PNG</Button>
+          <Button icon={<LedgerIcon name="fileImage" />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng} className="ui-control">PNG</Button>
         )}
-        <Button icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc()}>Word</Button>
-        <Button icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown()}>MD</Button>
+        <Button icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc()} className="ui-control">Word</Button>
+        <Button icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown()} className="ui-control">MD</Button>
       </>
     )
   );
 
   return (
-    <div className="app-page weekly-report-page">
+    <div className={["app-page weekly-report-page", 'ui-page-weeklyreport'].filter(Boolean).join(' ')}>
       <PageHeader help="weeklyReport"
         title="周报复盘"
         subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"
         extra={[
-          <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')}>AI 简报</Button>,
+          <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')} className="ui-control">AI 简报</Button>,
           canGenerateReport && (
             // 生成会对同周已有记录整体替换 content_json —— 手工改过的结论、隐藏区块、
             // PNG 区块设置会被一次误点全部抹掉，且没有版本、没有撤销。
@@ -1871,18 +1872,18 @@ td.text-cell { white-space: pre-wrap; }
                 loading={generating}
                 disabled={!!latestError}
                 onClick={currentReport?.id ? undefined : handleGenerate}
-              >
+               className="ui-control">
                 生成周报
               </Button>
             </Popconfirm>
           ),
           canEditReport && !inlineEditing && (
             <Tooltip key="edit" title="在报告上直接点文字修改">
-              <Button icon={<LedgerIcon name="edit" />} onClick={startInlineEdit}>编辑内容</Button>
+              <Button icon={<LedgerIcon name="edit" />} onClick={startInlineEdit} className="ui-control">编辑内容</Button>
             </Tooltip>
           ),
           canEditReport && inlineEditing && (
-            <Button key="save" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit} loading={saving}>
+            <Button key="save" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit} loading={saving} className="ui-control">
               保存{(Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length) ? `（${Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length} 处）` : ''}
             </Button>
           ),
@@ -1891,7 +1892,7 @@ td.text-cell { white-space: pre-wrap; }
           // 无 id 的形态（部门口径是不落库的预览），保存和取消会一起消失，
           // 人被困在可编辑画布里只能刷新、改动全丢——这正是本次要杜绝的那种死胡同。
           inlineEditing && (
-            <Button key="cancel" icon={<LedgerIcon name="close" />} onClick={cancelInlineEdit}>取消</Button>
+            <Button key="cancel" icon={<LedgerIcon name="close" />} onClick={cancelInlineEdit} className="ui-control">取消</Button>
           ),
           // 桌面端导出入口已收进右栏「导出与分发」；移动端仍用下拉
           currentReport && !editing && isMobile && <ExportButtons key="export" />,
@@ -1941,7 +1942,7 @@ td.text-cell { white-space: pre-wrap; }
             )
           ) : latestError ? (
             <EmptyState variant="error" title="周报没能加载出来" reason={latestError}
-              extra={<Button onClick={fetchLatestReport}>重试</Button>} />
+              extra={<Button onClick={fetchLatestReport} className="ui-control">重试</Button>} />
           ) : (
             <EmptyState variant="report" title="还没有周报" reason="当前周期尚未生成周报。点击页头「生成周报」汇总本周数据。" />
           )}
@@ -1974,31 +1975,31 @@ td.text-cell { white-space: pre-wrap; }
             label: '历史周报',
             children: (
               <>
-          <PanelCard>
-            <Table dataSource={reports} columns={reportColumns} rowKey="id" scroll={{ x: 'max-content' }} />
+          <PanelCard className="surface-card ui-card">
+            <Table dataSource={reports} columns={reportColumns} rowKey="id" scroll={{ x: 'max-content' }}  className="ui-table"/>
           </PanelCard>
               </>
             ),
           },
         ]}
-      />
+       className="ui-tabs"/>
 
-      <Modal
+      <SurfaceModal
         title={historyReport ? `周报：${historyReport.week_start} 至 ${historyReport.week_end}` : '周报详情'}
         open={historyModalVisible}
         onCancel={() => { setHistoryModalVisible(false); setHistoryReport(null); }}
         width={isMobile ? 'calc(100vw - 24px)' : 900}
         footer={[
-          <Button key="close" onClick={() => { setHistoryModalVisible(false); setHistoryReport(null); }}>关闭</Button>,
-          <Button key="png" icon={<LedgerIcon name="fileImage" />} onClick={() => { message.info('请在当前周报Tab中导出PNG'); }}>导出 PNG</Button>,
-          <Button key="word" icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc(historyReport?.content || historyReport)}>导出 Word</Button>,
-          <Button key="md" icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)}>导出 MD</Button>,
+          <Button key="close" onClick={() => { setHistoryModalVisible(false); setHistoryReport(null); }} className="ui-control">关闭</Button>,
+          <Button key="png" icon={<LedgerIcon name="fileImage" />} onClick={() => { message.info('请在当前周报Tab中导出PNG'); }} className="ui-control">导出 PNG</Button>,
+          <Button key="word" icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc(historyReport?.content || historyReport)} className="ui-control">导出 Word</Button>,
+          <Button key="md" icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)} className="ui-control">导出 MD</Button>,
         ]}
       >
         <div style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 20, borderRadius: 0, maxHeight: isMobile ? '72vh' : '70vh', overflowY: 'auto' }}>
           {renderReportContent(historyReport?.content || historyReport, true)}
         </div>
-      </Modal>
+      </SurfaceModal>
 
       <ReportImagesDrawer
         open={imagesDrawerOpen}
@@ -2020,7 +2021,7 @@ td.text-cell { white-space: pre-wrap; }
       />
 
       {/* 导出图区块显隐配置：勾掉的区块不进 PNG，版式自动收缩 */}
-      <Modal
+      <SurfaceModal
         title="导出区块"
         open={sectionsOpen}
         onCancel={() => setSectionsOpen(false)}
@@ -2048,7 +2049,7 @@ td.text-cell { white-space: pre-wrap; }
             />
           </div>
         ))}
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

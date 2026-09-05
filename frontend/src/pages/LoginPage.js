@@ -47,9 +47,9 @@ function LoginPage() {
     <div style={{
       height: '100vh',
       display: 'flex',
-      background: 'var(--sunk)',
+      background: 'var(--panel)',
       flexDirection: isMobile ? 'column' : 'row',
-    }}>
+    }} className="ui-page-login ui-refined ui-auth">
       {/* 左侧品牌区 — 移动端隐藏 */}
       {!isMobile && (
         <div style={{
@@ -57,9 +57,9 @@ function LoginPage() {
              与全站的白底 + 达成红语言完全脱节，且用户明确否掉黑色系。
              改为浅底 + 一条红色纵线做品牌锚点，字用 ink/dim 正常层级。 */
           flex: 1,
-          background: 'var(--sunk)',
+          background: 'var(--surface1)',
           /* 极淡的数据网格纹理：不是极光，是"坐标纸"，opacity 低到只在余光里存在 */
-          backgroundImage: 'linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px)', /* texture: 登录页坐标纸底纹，契约允许的唯一装饰纹理 */
+          backgroundImage: 'none',
           backgroundSize: '48px 48px',
           backgroundPosition: '-1px -1px',
           borderRight: '1px solid var(--line)',
@@ -67,7 +67,7 @@ function LoginPage() {
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
-          padding: '60px 80px',
+          padding: 'var(--sp-7)',
           position: 'relative',
           overflow: 'hidden',
         }}>
@@ -145,17 +145,17 @@ function LoginPage() {
           </div>
         )}
 
-        <Form onFinish={handleSubmit} autoComplete="off" layout="vertical" requiredMark={false}>
+        <Form onFinish={handleSubmit} autoComplete="off" layout="vertical" requiredMark={false} className="ui-form">
           <Form.Item name="username" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>用户名</span>} rules={[{ required: true, message: '请输入用户名' }]}>
-            <Input prefix={<LedgerIcon name="user" style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 0, height: 48 }} />
+            <Input prefix={<LedgerIcon name="user" style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 0, height: 48 }}  className="ui-field"/>
           </Form.Item>
           <Form.Item name="password" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>密码</span>} rules={[{ required: true, message: '请输入密码' }]}>
-            <Input.Password prefix={<LedgerIcon name="lock" style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 0, height: 48 }} />
+            <Input.Password prefix={<LedgerIcon name="lock" style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 0, height: 48 }}  className="ui-field"/>
           </Form.Item>
           <Form.Item style={{ marginTop: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large"
               style={{ height: 48, fontSize: 17, fontWeight: 600, borderRadius: 0, boxShadow: 'none',
- }}>
+ }} className="ui-control">
               登录
             </Button>
           </Form.Item>

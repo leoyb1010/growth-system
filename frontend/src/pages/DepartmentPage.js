@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
@@ -96,7 +97,7 @@ function DepartmentPage() {
       title: '操作', key: 'action', width: 150, fixed: 'right',
       render: (_, record) => (
         <span>
-          {canUpdate && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)}>编辑</Button>}
+          {canUpdate && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(record)} className="ui-control">编辑</Button>}
           {canDelete && (
             <Popconfirm
               title="确定删除该部门？"
@@ -104,7 +105,7 @@ function DepartmentPage() {
               onConfirm={() => handleDelete(record.id)}
               okType="danger"
             >
-              <Button type="link" danger icon={<LedgerIcon name="trash" />}>删除</Button>
+              <Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button>
             </Popconfirm>
           )}
         </span>
@@ -115,14 +116,14 @@ function DepartmentPage() {
   const totalUsers = data.reduce((s, d) => s + (d.user_count || 0), 0);
 
   return (
-    <div>
+    <div className="ui-page-department">
       <PageHeader help="department"
         title="部门管理"
         subtitle="管理组织架构中的部门，支持新增、编辑和删除"
         extra={[
-          <Button key="refresh" onClick={fetchData}>刷新</Button>,
+          <Button key="refresh" onClick={fetchData} className="ui-control">刷新</Button>,
           canCreate && (
-            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
               新增部门
             </Button>
           ),
@@ -152,9 +153,9 @@ function DepartmentPage() {
         rowKey="id"
         loading={loading}
         pagination={false}
-      />
+       className="ui-table"/>
 
-      <Modal
+      <SurfaceModal
         title={editingRecord ? '编辑部门' : '新增部门'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -162,12 +163,12 @@ function DepartmentPage() {
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         width={480}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Form.Item name="name" label="部门名称" rules={[{ required: true, message: '请输入部门名称' }]}>
-            <Input placeholder="如：拓展组、运营组" />
+            <Input placeholder="如：拓展组、运营组"  className="ui-field"/>
           </Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

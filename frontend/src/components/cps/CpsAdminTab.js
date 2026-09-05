@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
 import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, Switch, Popconfirm, message, Divider, Tag } from 'antd';
 
@@ -81,15 +82,15 @@ function CpsAdminTab() {
   });
 
   return (
-    <div>
+    <div className="ui-page-cpsadmintab">
       {loadError && (
         <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--downWash)', borderLeft: '3px solid var(--down)', color: 'var(--down)', fontSize: 13 }}>
           {loadError}
-          <Button type="link" size="small" style={{ padding: '0 6px', height: 'auto' }} onClick={loadAll}>重试</Button>
+          <Button type="link" size="small" style={{ padding: '0 6px', height: 'auto' }} onClick={loadAll} className="ui-control">重试</Button>
         </div>
       )}
       <h4>渠道管理</h4>
-      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditCh(null); chForm.resetFields(); setChModal(true); }} style={{ marginBottom: 12 }}>新增渠道</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditCh(null); chForm.resetFields(); setChModal(true); }} style={{ marginBottom: 12 }} className="ui-control">新增渠道</Button>
       <Table dataSource={channels} rowKey="id" size="small" pagination={false} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '联系人', dataIndex: 'contact_name', width: 100 },
@@ -99,27 +100,27 @@ function CpsAdminTab() {
         { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditCh(r); chForm.setFieldsValue(r); setChModal(true); }} />
+            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditCh(r); chForm.setFieldsValue(r); setChModal(true); }}  className="ui-control"/>
           </Space>
         ) }
-      ]} />
+      ]}  className="ui-table"/>
 
       <Divider />
       <h4>产品管理</h4>
-      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditPr(null); prForm.resetFields(); setPrModal(true); }} style={{ marginBottom: 12 }}>新增产品</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditPr(null); prForm.resetFields(); setPrModal(true); }} style={{ marginBottom: 12 }} className="ui-control">新增产品</Button>
       <Table dataSource={products} rowKey="id" size="small" pagination={false} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '类型', dataIndex: 'product_type', width: 80 },
         { title: '单价', dataIndex: 'unit_price', width: 80, render: v => Number(v).toFixed(2) },
         { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
-          <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }} />
+          <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }}  className="ui-control"/>
         ) }
-      ]} />
+      ]}  className="ui-table"/>
 
       <Divider />
       <h4>预警规则</h4>
-      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditRule(null); ruleForm.resetFields(); ruleForm.setFieldsValue({ level: 'warning', operator: '>=', scope_type: 'global', enabled: true }); setRuleModal(true); }} style={{ marginBottom: 12 }}>新增规则</Button>
+      <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditRule(null); ruleForm.resetFields(); ruleForm.setFieldsValue({ level: 'warning', operator: '>=', scope_type: 'global', enabled: true }); setRuleModal(true); }} style={{ marginBottom: 12 }} className="ui-control">新增规则</Button>
       <Table dataSource={rules} rowKey="id" size="small" pagination={false} columns={[
         { title: '名称', dataIndex: 'name', width: 140 },
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
@@ -128,39 +129,39 @@ function CpsAdminTab() {
         { title: '启用', dataIndex: 'enabled', width: 60, render: v => v ? '' : '⛔' },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }} />
-            <Popconfirm title="确定删除？" onConfirm={() => deleteRule(r.id)}><Button size="small" danger icon={<LedgerIcon name="trash" />} /></Popconfirm>
+            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }}  className="ui-control"/>
+            <Popconfirm title="确定删除？" onConfirm={() => deleteRule(r.id)}><Button size="small" danger icon={<LedgerIcon name="trash" />}  className="ui-control"/></Popconfirm>
           </Space>
         ) }
-      ]} />
+      ]}  className="ui-table"/>
 
       {/* Modal for channels */}
-      <Modal forceRender title={editCh ? '编辑渠道' : '新增渠道'} open={chModal} onOk={saveChannel} confirmLoading={chSubmitting} onCancel={() => setChModal(false)}>
-        <Form form={chForm} layout="vertical">
-          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="contact_name" label="联系人"><Input /></Form.Item>
-          <Form.Item name="contact_info" label="联系信息"><Input /></Form.Item>
+      <SurfaceModal forceRender title={editCh ? '编辑渠道' : '新增渠道'} open={chModal} onOk={saveChannel} confirmLoading={chSubmitting} onCancel={() => setChModal(false)}>
+        <Form form={chForm} layout="vertical" className="ui-form">
+          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
+          <Form.Item name="contact_name" label="联系人"><Input  className="ui-field"/></Form.Item>
+          <Form.Item name="contact_info" label="联系信息"><Input  className="ui-field"/></Form.Item>
           <Form.Item name="commission_rate" label="佣金率"><PercentInput /></Form.Item>
-          <Form.Item name="status" label="状态"><Select><Select.Option value="active">活跃</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
+          <Form.Item name="status" label="状态"><Select className="ui-field"><Select.Option value="active">活跃</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
       {/* Modal for products */}
-      <Modal forceRender title={editPr ? '编辑产品' : '新增产品'} open={prModal} onOk={saveProduct} confirmLoading={prSubmitting} onCancel={() => setPrModal(false)}>
-        <Form form={prForm} layout="vertical">
-          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="product_type" label="类型"><Input /></Form.Item>
+      <SurfaceModal forceRender title={editPr ? '编辑产品' : '新增产品'} open={prModal} onOk={saveProduct} confirmLoading={prSubmitting} onCancel={() => setPrModal(false)}>
+        <Form form={prForm} layout="vertical" className="ui-form">
+          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
+          <Form.Item name="product_type" label="类型"><Input  className="ui-field"/></Form.Item>
           <Form.Item name="unit_price" label="单价"><MoneyInput /></Form.Item>
-          <Form.Item name="status" label="状态"><Select><Select.Option value="active">活跃</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
+          <Form.Item name="status" label="状态"><Select className="ui-field"><Select.Option value="active">活跃</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
       {/* Modal for rules */}
-      <Modal forceRender title={editRule ? '编辑规则' : '新增规则'} open={ruleModal} onOk={saveRule} confirmLoading={ruleSubmitting} onCancel={() => setRuleModal(false)} width={500}>
-        <Form form={ruleForm} layout="vertical">
-          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
+      <SurfaceModal forceRender title={editRule ? '编辑规则' : '新增规则'} open={ruleModal} onOk={saveRule} confirmLoading={ruleSubmitting} onCancel={() => setRuleModal(false)} width={500}>
+        <Form form={ruleForm} layout="vertical" className="ui-form">
+          <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
           <Form.Item name="metric" label="监控指标" rules={[{ required: true }]}>
-            <Select>
+            <Select className="ui-field">
               <Select.Option value="new_refund_rate">新签退款率</Select.Option>
               <Select.Option value="renewal_refund_rate">续费退款率</Select.Option>
               <Select.Option value="after_sale_refund_rate">售后退款率</Select.Option>
@@ -168,22 +169,22 @@ function CpsAdminTab() {
               <Select.Option value="complaint_count">客诉数</Select.Option>
             </Select>
           </Form.Item>
-          <Form.Item name="operator" label="操作符"><Select><Select.Option value=">=">大于等于</Select.Option><Select.Option value=">">大于</Select.Option><Select.Option value="<">小于</Select.Option><Select.Option value="<=">小于等于</Select.Option></Select></Form.Item>
+          <Form.Item name="operator" label="操作符"><Select className="ui-field"><Select.Option value=">=">大于等于</Select.Option><Select.Option value=">">大于</Select.Option><Select.Option value="<">小于</Select.Option><Select.Option value="<=">小于等于</Select.Option></Select></Form.Item>
           <Form.Item noStyle shouldUpdate={(prev, cur) => prev.metric !== cur.metric}>
             {({ getFieldValue }) => {
               const metric = getFieldValue('metric');
               const isRate = RATE_METRICS.includes(metric);
               return (
                 <Form.Item name="threshold_value" label="阈值" tooltip={isRate ? '百分比，如输入30表示30%' : '直接输入数值'}>
-                  {isRate ? <PercentInput /> : <InputNumber step={1} min={0} style={{ width: '100%' }} />}
+                  {isRate ? <PercentInput /> : <InputNumber step={1} min={0} style={{ width: '100%' }}  className="ui-field"/>}
                 </Form.Item>
               );
             }}
           </Form.Item>
-          <Form.Item name="level" label="预警级别"><Select><Select.Option value="warning">警告</Select.Option><Select.Option value="critical">严重</Select.Option></Select></Form.Item>
+          <Form.Item name="level" label="预警级别"><Select className="ui-field"><Select.Option value="warning">警告</Select.Option><Select.Option value="critical">严重</Select.Option></Select></Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

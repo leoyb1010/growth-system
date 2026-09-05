@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, Select, DatePicker, Modal, Form, InputNumber, message, Row, Col, Empty } from 'antd';
 
@@ -112,19 +113,19 @@ function AsoMetadataTab() {
     { title: '分类榜排名', dataIndex: 'category_rank', width: 100 },
     { title: '来源', dataIndex: 'source', width: 100, render: v => <Tag>{v === 'excel_import' ? 'Excel导入' : '手动录入'}</Tag> },
     ...(canWrite ? [{ title: '操作', key: 'actions', width: 80, fixed: 'right', render: (_, r) => (
-      <Button className="icon-action" size="small" aria-label="编辑关键词覆盖" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
+      <Button className={["icon-action", 'ui-control'].filter(Boolean).join(' ')} size="small" aria-label="编辑关键词覆盖" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)} />
     ) }] : []),
   ];
 
   return (
-    <div>
+    <div className="ui-page-asometadatatab">
       <Row gutter={8} style={{ marginBottom: 16 }}>
-        <Col><Select placeholder="产品(全部)" allowClear value={selProduct} onChange={setSelProduct} style={{ width: 180 }}>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
-        <Col><DatePicker placeholder="日期(全部)" allowClear value={selDate} onChange={setSelDate} style={{ width: 160 }} /></Col>
+        <Col><Select placeholder="产品(全部)" allowClear value={selProduct} onChange={setSelProduct} style={{ width: 180 }} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
+        <Col><DatePicker placeholder="日期(全部)" allowClear value={selDate} onChange={setSelDate} style={{ width: 160 }}  className="ui-field"/></Col>
         {canWrite && (
           <Col><Space>
-            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd}>更新信息</Button>
-            <Button icon={<LedgerIcon name="upload" />} onClick={handleImport}>批量导入</Button>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd} className="ui-control">更新信息</Button>
+            <Button icon={<LedgerIcon name="upload" />} onClick={handleImport} className="ui-control">批量导入</Button>
           </Space></Col>
         )}
       </Row>
@@ -133,28 +134,28 @@ function AsoMetadataTab() {
           ? <Empty description={`${loadError}。请重试。`} />
           : selDate
             ? <Empty description={`${selDate.format('YYYY-MM-DD')} 没有关键词覆盖数据。可清空日期看全部，或点击「更新信息」补录。`} />
-            : <Empty description="当前没有关键词覆盖数据。请选择产品后点击「更新信息」或批量导入。" /> }} />
+            : <Empty description="当前没有关键词覆盖数据。请选择产品后点击「更新信息」或批量导入。" /> }}  className="ui-table"/>
 
-      <Modal title={editingRecord ? '编辑基准指标' : '新增基准指标'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={650}>
-        <Form form={form} layout="vertical">
+      <SurfaceModal title={editingRecord ? '编辑基准指标' : '新增基准指标'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={650}>
+        <Form form={form} layout="vertical" className="ui-form">
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select>{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
-            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
+            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="keyword_coverage" label="关键词覆盖数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="effective_keyword_coverage" label="有效关键词覆盖数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="keyword_coverage" label="关键词覆盖数"><InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/></Form.Item></Col>
+            <Col span={12}><Form.Item name="effective_keyword_coverage" label="有效关键词覆盖数"><InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="effective_t3_keywords" label="有效 T3 关键词数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="effective_t10_keywords" label="有效 T10 关键词数"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="effective_t3_keywords" label="有效 T3 关键词数"><InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/></Form.Item></Col>
+            <Col span={12}><Form.Item name="effective_t10_keywords" label="有效 T10 关键词数"><InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/></Form.Item></Col>
           </Row>
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="overall_rank" label="总榜排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="category_rank" label="分类榜排名"><InputNumber style={{ width: '100%' }} min={1} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="overall_rank" label="总榜排名"><InputNumber style={{ width: '100%' }} min={1}  className="ui-field"/></Form.Item></Col>
+            <Col span={12}><Form.Item name="category_rank" label="分类榜排名"><InputNumber style={{ width: '100%' }} min={1}  className="ui-field"/></Form.Item></Col>
           </Row>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

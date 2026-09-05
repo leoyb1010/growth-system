@@ -17,6 +17,7 @@ final class RiskListVM: ObservableObject {
 struct RiskListView: View {
     @StateObject private var vm = RiskListVM()
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
                 if vm.risks.isEmpty {
@@ -24,7 +25,7 @@ struct RiskListView: View {
                 } else {
                     LazyVStack(spacing: 12) {
                         ForEach(vm.risks) { r in
-                            CardView {
+                            CardView(refined: true) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack {
                                         Text(r.title).font(.subheadline.weight(.semibold))
@@ -45,6 +46,7 @@ struct RiskListView: View {
         .navigationTitle("风险台账")
         .navigationBarTitleDisplayMode(.inline)
         .task { if vm.risks.isEmpty { await vm.load() } }
+            }.refinedSurface()
     }
     private func riskLevelLabel(_ l: String) -> String {
         switch l { case "critical": return "严重"; case "high": return "高"; case "medium": return "中"; case "low": return "低"; default: return l }
@@ -124,6 +126,7 @@ struct FilteredProjectsView: View {
     var quarter: String? = nil
     @StateObject private var vm = FilteredProjectsVM()
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
                 let list = vm.filtered(kind)
@@ -133,7 +136,7 @@ struct FilteredProjectsView: View {
                     }
                     ForEach(list) { p in
                         NavigationLink { ProjectDetailView(projectId: p.id) } label: {
-                            CardView {
+                            CardView(refined: true) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ProjectRow(project: p)
                                     if kind == .dueSoon, let due = p.due_date, let d = daysUntil(due) {
@@ -155,5 +158,6 @@ struct FilteredProjectsView: View {
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { vm.quarter = quarter; if vm.all.isEmpty { await vm.load() } }
+            }.refinedSurface()
     }
 }

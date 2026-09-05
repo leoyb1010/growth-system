@@ -1,4 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { isRefinedRoute } from './refinedScope';
 
 /**
  * 走势线（内联 SVG，按真实像素绘制）
@@ -42,6 +44,7 @@ function monotonePath(xs, ys) {
 export default function Sparkline2({
   data = [], tone = 'up', height = 44, hollowLast = false, area = true, showValue = false, format,
 }) {
+  const refined = isRefinedRoute(useLocation().pathname);
   const uid = useId().replace(/:/g, '');
   const wrapRef = useRef(null);
   const [w, setW] = useState(0);
@@ -86,7 +89,7 @@ export default function Sparkline2({
   return (
     <div ref={wrapRef} style={{ width: '100%', height: H }}>
       <svg width={w} height={H} role="img" aria-label={`走势 ${pts.length} 点，最新 ${lastText}`} style={{ display: 'block', overflow: 'visible' }}>
-        {area && (
+        {area && (refined ? <path d={areaPath} fill={stroke} fillOpacity="0.08" /> : (
           <>
             <defs>
               <linearGradient id={`sp-${uid}`} x1="0" y1="0" x2="0" y2="1">{/* skeleton-free area tint: mask-image 等价的淡出，非装饰 */}
@@ -96,11 +99,11 @@ export default function Sparkline2({
             </defs>
             <path d={areaPath} fill={`url(#sp-${uid})`} />
           </>
-        )}
+        ))}
         <path d={line} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
         <circle cx={lx} cy={ly} r={R} fill={hollowLast ? 'var(--panel)' : stroke} stroke={stroke} strokeWidth="1.5" />
         {showValue && (
-          <text x={lx + R + 5} y={ly + 4} fontFamily="var(--font-mono)" fontSize="11.5" fill="var(--dim)">{lastText}</text>
+          <text className="sparkline-value" x={lx + R + 5} y={ly + 4} fontFamily="var(--font-mono)" fontSize="11.5" fill="var(--dim)">{lastText}</text>
         )}
       </svg>
     </div>

@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs,
@@ -87,8 +88,8 @@ function SentinelPanel() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false} />
-        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(date)} loading={loading}>重新检测</Button>
+        <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false}  className="ui-field"/>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(date)} loading={loading} className="ui-control">重新检测</Button>
         <span style={{ ...DIM, fontSize: 13 }}>
           与每日 09:00 推送的是同一份结果；基线 {data?.baseline_days || 28} 天
         </span>
@@ -185,7 +186,7 @@ function SentinelPanel() {
         <Alert type="error" showIcon style={{ marginBottom: 16 }}
           message="哨兵没能跑出结果"
           description={`${loadError}。这不代表"今日无异动" —— 请重试或检查后端。`}
-          action={<Button size="small" onClick={() => load(date)}>重试</Button>} />
+          action={<Button size="small" onClick={() => load(date)} className="ui-control">重试</Button>} />
       )}
       {loading && !data && <div style={{ ...DIM, padding: '32px 0', textAlign: 'center' }}>正在检测…</div>}
       {!loading && !loadError && data && !bad.length && !good.length && !data.no_data && (
@@ -305,7 +306,7 @@ function DerivedPanel({ kind, meta }) {
               boost_order_count: r.boost_order_count ?? undefined,
               boost_cost: r.boost_cost ?? undefined,
             });
-          }}>{r.enriched ? '改' : '补录'}</Button>
+          }} className="ui-control">{r.enriched ? '改' : '补录'}</Button>
         ),
       }] : []),
     ],
@@ -340,14 +341,14 @@ function DerivedPanel({ kind, meta }) {
       <Space style={{ marginBottom: 12 }} wrap>
         {kind !== 'renewal' && (
           <DatePicker.RangePicker value={range} allowClear={false}
-            onChange={(r) => { if (r && r[0] && r[1]) { setRange(r); load(r); } }} />
+            onChange={(r) => { if (r && r[0] && r[1]) { setRange(r); load(r); } }}  className="ui-field"/>
         )}
-        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(range)} loading={loading}>刷新</Button>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(range)} loading={loading} className="ui-control">刷新</Button>
         {data?.note && <span style={{ ...DIM, fontSize: 13 }}>{data.note}</span>}
       </Space>
       {err && (
         <Alert type="error" showIcon style={{ marginBottom: 12 }} message="没加载出来" description={err}
-          action={<Button size="small" onClick={() => load(range)}>重试</Button>} />
+          action={<Button size="small" onClick={() => load(range)} className="ui-control">重试</Button>} />
       )}
       {kind === 'flow-daily' && data && (
         <div style={{ ...DIM, fontSize: 13, marginBottom: 8 }}>
@@ -360,26 +361,26 @@ function DerivedPanel({ kind, meta }) {
         rowKey={(r) => r.id ?? r.channel_id ?? r.month}
         loading={loading} size="small" scroll={{ x: 'max-content' }}
         pagination={kind === 'flow-daily' ? { pageSize: 20, showSizeChanger: false } : false}
-        locale={{ emptyText: <Empty description={err ? `${err}（不是没有数据）` : '窗口内没有数据'} /> }} />
+        locale={{ emptyText: <Empty description={err ? `${err}（不是没有数据）` : '窗口内没有数据'} /> }}  className="ui-table"/>
       {kind === 'flow-daily' && (
-        <Modal forceRender title={enrichRow ? `补录投流维度 · ${enrichRow.stat_date} · ${enrichRow.channel_name} · ${enrichRow.product_name}` : ''}
+        <SurfaceModal forceRender title={enrichRow ? `补录投流维度 · ${enrichRow.stat_date} · ${enrichRow.channel_name} · ${enrichRow.product_name}` : ''}
           open={!!enrichRow} onCancel={() => setEnrichRow(null)} onOk={() => enrichForm.submit()}
           confirmLoading={enrichSaving} maskClosable={!enrichSaving} width={480} destroyOnHidden>
-          <Form form={enrichForm} layout="vertical" onFinish={saveEnrich} preserve={false}>
+          <Form form={enrichForm} layout="vertical" onFinish={saveEnrich} preserve={false} className="ui-form">
             <Form.Item name="pay_channel_id" label="支付通道" extra="红线按通道考核;不填该行不进通道级分母">
-              <Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} />
+              <Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="spend_amount" label="投放消耗（元）" extra="渠道垫付;用于回本估算,拿不到留空">
-              <InputNumber style={{ width: '100%' }} min={0} />
+              <InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="boost_order_count" label="冲量单数" extra="与自然单严格分列">
-              <InputNumber style={{ width: '100%' }} min={0} />
+              <InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="boost_cost" label="冲量成本（元）" extra="从我方留成里直接扣的利润减项">
-              <InputNumber style={{ width: '100%' }} min={0} />
+              <InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/>
             </Form.Item>
           </Form>
-        </Modal>
+        </SurfaceModal>
       )}
     </div>
   );
@@ -517,57 +518,57 @@ function LedgerPanel({ resource, meta, onReload }) {
         {/* 禁选未来：手滑把 2026 敲成 2027 的行会安静潜伏到明年才进滚动窗口，
             届时既算不进当期客诉率、又无从追溯。服务端也拒，这里只是少一次白填。 */}
         <Form.Item name="stat_date" label="客诉日期" rules={[{ required: true, message: '请选择日期' }]}>
-          <DatePicker style={{ width: '100%' }} disabledDate={(d) => d && d.isAfter(dayjs(), 'day')} />
+          <DatePicker style={{ width: '100%' }} disabledDate={(d) => d && d.isAfter(dayjs(), 'day')}  className="ui-field"/>
         </Form.Item>
         <Form.Item name="pay_channel_id" label="支付通道" rules={[{ required: true, message: '必须指定支付通道' }]}
           extra="红线是按支付通道考核的，不填这一项就算不出红线距离">
-          <Select showSearch optionFilterProp="label" options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} />
+          <Select showSearch optionFilterProp="label" options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))}  className="ui-field"/>
         </Form.Item>
-        <Form.Item name="complaint_count" label="客诉数" rules={[{ required: true, message: '请填客诉数' }]}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="complaint_count" label="客诉数" rules={[{ required: true, message: '请填客诉数' }]}><InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/></Form.Item>
         <Form.Item name="source" label="数据来源" initialValue="channel_official"
           extra="通道方通报的口径最权威，红线判定优先采用它给的官方客诉率">
-          <Select options={COMPLAINT_SOURCES} />
+          <Select options={COMPLAINT_SOURCES}  className="ui-field"/>
         </Form.Item>
         <Form.Item name="official_rate_bp" label="官方客诉率（万分比）"
           extra="通道方直接给了比率就填这里；填了就以它为准，不再用我们自己的分母去算">
-          <InputNumber style={{ width: '100%' }} min={0} step={0.01} />
+          <InputNumber style={{ width: '100%' }} min={0} step={0.01}  className="ui-field"/>
         </Form.Item>
         <Form.Item name="base_order_count" label="分母：当期订单数"
           extra="留空则自动回落到投流日表、再回落到日指标表的订单数，并在结果里标明用了哪一层">
-          <InputNumber style={{ width: '100%' }} min={0} />
+          <InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/>
         </Form.Item>
-        <Form.Item name="handled_count" label="已处理/已消解"><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+        <Form.Item name="handled_count" label="已处理/已消解"><InputNumber style={{ width: '100%' }} min={0}  className="ui-field"/></Form.Item>
         <Form.Item name="channel_id" label="归因渠道服务商" extra="这批客诉是谁的量带来的；用于把对冲成本追到源头">
-          <Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} />
+          <Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))}  className="ui-field"/>
         </Form.Item>
-        <Form.Item name="product_id" label="产品"><Select allowClear showSearch optionFilterProp="label" options={(meta?.products || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} placeholder="如：通道方本周通报口径、集中投诉的原因" /></Form.Item>
+        <Form.Item name="product_id" label="产品"><Select allowClear showSearch optionFilterProp="label" options={(meta?.products || []).map((p) => ({ value: p.id, label: p.name }))}  className="ui-field"/></Form.Item>
+        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} placeholder="如：通道方本周通报口径、集中投诉的原因"  className="ui-field"/></Form.Item>
       </>
     ),
     'pay-channels': (
       <>
-        <Form.Item name="code" label="编码" rules={[{ required: true, message: '请填编码' }]}><Input placeholder="如 alipay / wechat / unionpay" /></Form.Item>
-        <Form.Item name="name" label="通道名称" rules={[{ required: true, message: '请填名称' }]}><Input placeholder="如 支付宝代扣" /></Form.Item>
-        <Form.Item name="channel_type" label="类型"><Select allowClear options={['代扣', '主扫', '话费', '其他'].map((v) => ({ value: v, label: v }))} /></Form.Item>
-        <Form.Item name="settle_cycle" label="结算周期"><Select allowClear options={['T+1', 'T+7', '月结', '其他'].map((v) => ({ value: v, label: v }))} /></Form.Item>
-        <Form.Item name="complaint_redline_bp" label="客诉红线（万分比）" extra="如填 3 表示万分之三；到线即触发补充订单对冲"><InputNumber style={{ width: '100%' }} min={0} step={0.1} /></Form.Item>
-        {canSee && <Form.Item name="fee_rate" label="通道费率" extra="小数，如 0.006 表示 0.6%"><InputNumber style={{ width: '100%' }} min={0} step={0.0001} /></Form.Item>}
-        {canSee && <Form.Item name="our_share_rate" label="我方留成比例" extra={`小数；留空取全局默认 ${((meta?.default_our_share || 0.3) * 100).toFixed(0)}%`}><InputNumber style={{ width: '100%' }} min={0} max={1} step={0.01} /></Form.Item>}
-        <Form.Item name="redline_action" label="触线处置" extra="当前无处罚机制，触线即买入无客诉订单对冲，据实记录"><Input.TextArea rows={2} /></Form.Item>
-        <Form.Item name="status" label="状态" initialValue="active"><Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]} /></Form.Item>
+        <Form.Item name="code" label="编码" rules={[{ required: true, message: '请填编码' }]}><Input placeholder="如 alipay / wechat / unionpay"  className="ui-field"/></Form.Item>
+        <Form.Item name="name" label="通道名称" rules={[{ required: true, message: '请填名称' }]}><Input placeholder="如 支付宝代扣"  className="ui-field"/></Form.Item>
+        <Form.Item name="channel_type" label="类型"><Select allowClear options={['代扣', '主扫', '话费', '其他'].map((v) => ({ value: v, label: v }))}  className="ui-field"/></Form.Item>
+        <Form.Item name="settle_cycle" label="结算周期"><Select allowClear options={['T+1', 'T+7', '月结', '其他'].map((v) => ({ value: v, label: v }))}  className="ui-field"/></Form.Item>
+        <Form.Item name="complaint_redline_bp" label="客诉红线（万分比）" extra="如填 3 表示万分之三；到线即触发补充订单对冲"><InputNumber style={{ width: '100%' }} min={0} step={0.1}  className="ui-field"/></Form.Item>
+        {canSee && <Form.Item name="fee_rate" label="通道费率" extra="小数，如 0.006 表示 0.6%"><InputNumber style={{ width: '100%' }} min={0} step={0.0001}  className="ui-field"/></Form.Item>}
+        {canSee && <Form.Item name="our_share_rate" label="我方留成比例" extra={`小数；留空取全局默认 ${((meta?.default_our_share || 0.3) * 100).toFixed(0)}%`}><InputNumber style={{ width: '100%' }} min={0} max={1} step={0.01}  className="ui-field"/></Form.Item>}
+        <Form.Item name="redline_action" label="触线处置" extra="当前无处罚机制，触线即买入无客诉订单对冲，据实记录"><Input.TextArea rows={2}  className="ui-field"/></Form.Item>
+        <Form.Item name="status" label="状态" initialValue="active"><Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]}  className="ui-field"/></Form.Item>
       </>
     ),
     intel: (
       <>
-        <Form.Item name="happened_at" label="日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="intel_type" label="类型" rules={[{ required: true, message: '请选择类型' }]}><Select options={INTEL_TYPES} /></Form.Item>
-        <Form.Item name="title" label="标题" rules={[{ required: true, message: '请填标题' }]}><Input placeholder="一句话说清是什么事" /></Form.Item>
-        <Form.Item name="content" label="内容"><Input.TextArea rows={4} /></Form.Item>
-        <Form.Item name="pay_channel_id" label="关联支付通道"><Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-        <Form.Item name="channel_id" label="关联渠道"><Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))} /></Form.Item>
-        <Form.Item name="impact_level" label="影响级别" initialValue="medium" extra="选「高」会立即推送，不等日报"><Select options={[{ value: 'high', label: '高' }, { value: 'medium', label: '中' }, { value: 'low', label: '低' }]} /></Form.Item>
-        <Form.Item name="effective_date" label="生效日" extra="政策类填了会在生效前提醒重估"><DatePicker style={{ width: '100%' }} /></Form.Item>
-        <Form.Item name="source_url" label="来源链接"><Input placeholder="https://" /></Form.Item>
+        <Form.Item name="happened_at" label="日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }}  className="ui-field"/></Form.Item>
+        <Form.Item name="intel_type" label="类型" rules={[{ required: true, message: '请选择类型' }]}><Select options={INTEL_TYPES}  className="ui-field"/></Form.Item>
+        <Form.Item name="title" label="标题" rules={[{ required: true, message: '请填标题' }]}><Input placeholder="一句话说清是什么事"  className="ui-field"/></Form.Item>
+        <Form.Item name="content" label="内容"><Input.TextArea rows={4}  className="ui-field"/></Form.Item>
+        <Form.Item name="pay_channel_id" label="关联支付通道"><Select allowClear options={(meta?.pay_channels || []).map((p) => ({ value: p.id, label: p.name }))}  className="ui-field"/></Form.Item>
+        <Form.Item name="channel_id" label="关联渠道"><Select allowClear options={(meta?.channels || []).map((c) => ({ value: c.id, label: c.name }))}  className="ui-field"/></Form.Item>
+        <Form.Item name="impact_level" label="影响级别" initialValue="medium" extra="选「高」会立即推送，不等日报"><Select options={[{ value: 'high', label: '高' }, { value: 'medium', label: '中' }, { value: 'low', label: '低' }]}  className="ui-field"/></Form.Item>
+        <Form.Item name="effective_date" label="生效日" extra="政策类填了会在生效前提醒重估"><DatePicker style={{ width: '100%' }}  className="ui-field"/></Form.Item>
+        <Form.Item name="source_url" label="来源链接"><Input placeholder="https://"  className="ui-field"/></Form.Item>
       </>
     ),
   };
@@ -608,8 +609,8 @@ function LedgerPanel({ resource, meta, onReload }) {
             setOpen(true);
             // 必须先挂载 Form 再写值，否则首次点编辑会告警 useForm 未连接到任何 Form
             setTimeout(() => form.setFieldsValue(v), 0);
-          }} />
-          <Button type="text" size="small" danger icon={<LedgerIcon name="trash" />} onClick={() => del(r)} />
+          }}  className="ui-control"/>
+          <Button type="text" size="small" danger icon={<LedgerIcon name="trash" />} onClick={() => del(r)}  className="ui-control"/>
         </Space>
       ),
     });
@@ -619,11 +620,11 @@ function LedgerPanel({ resource, meta, onReload }) {
     <div>
       <Space style={{ marginBottom: 12 }}>
         {canWrite && (
-          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true); }}>
+          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditing(null); form.resetFields(); setOpen(true); }} className="ui-control">
             新增{RES[resource]}
           </Button>
         )}
-        <Button icon={<LedgerIcon name="refresh" />} onClick={load} loading={loading}>刷新</Button>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={load} loading={loading} className="ui-control">刷新</Button>
         {meta && !canSee && <span style={{ ...DIM, fontSize: 13 }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
         {!meta && <span style={{ ...DIM, fontSize: 13 }}>基础信息加载中…</span>}
       </Space>
@@ -634,17 +635,17 @@ function LedgerPanel({ resource, meta, onReload }) {
         locale={{ emptyText: listError
           ? <Empty description={`${listError}（不是台账为空）`} />
           : <Empty description={`还没有${RES[resource]}数据`} /> }}
-      />
-      <Modal
+       className="ui-table"/>
+      <SurfaceModal
         title={`${editing ? '编辑' : '新增'}${RES[resource]}`}
         open={open} onCancel={() => { setOpen(false); setEditing(null); }}
         onOk={() => form.submit()} width={560} destroyOnHidden
         confirmLoading={saving} maskClosable={!saving}
       >
-        <Form form={form} layout="vertical" onFinish={submit} preserve={false}>
+        <Form form={form} layout="vertical" onFinish={submit} preserve={false} className="ui-form">
           {FIELDS[resource]}
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }
@@ -757,10 +758,10 @@ export default function CpsResearchTab() {
         <Alert type="error" showIcon style={{ marginBottom: 12 }}
           message="基础信息没加载出来"
           description={`${metaErr}。下拉选项与可写判定都依赖它，请重试。`}
-          action={<Button size="small" onClick={loadMeta}>重试</Button>} />
+          action={<Button size="small" onClick={loadMeta} className="ui-control">重试</Button>} />
       )}
       <ShareBrief canSee={!!meta?.can_see_sensitive} />
-      <Tabs items={items} defaultActiveKey="sentinel" />
+      <Tabs items={items} defaultActiveKey="sentinel"  className="ui-tabs"/>
     </>
   );
 }

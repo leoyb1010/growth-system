@@ -121,7 +121,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
             onChange={setScope}
             showSearch
             optionFilterProp="label"
-          />
+           className="ui-field"/>
         </div>
 
         <Upload.Dragger
@@ -177,7 +177,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                       defaultValue={a.caption || ''}
                       maxLength={200}
                       onBlur={(e) => handleCaption(a, e.target.value)}
-                    />
+                     className="ui-field"/>
                     <Space size="small" wrap>
                       <span style={{ fontSize: 13, color: 'var(--faint)' }}>
                         {a.width}×{a.height} · {Math.round((a.byte_size || 0) / 1024)}KB
@@ -195,7 +195,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
                         unCheckedChildren="隐藏"
                       />
                       <Popconfirm title="删除这张配图？" onConfirm={() => handleDelete(a)} okText="删除" cancelText="取消">
-                        <Button size="small" danger icon={<LedgerIcon name="trash" />}>删除</Button>
+                        <Button size="small" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button>
                       </Popconfirm>
                     </Space>
                   </div>

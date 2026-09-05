@@ -44,6 +44,7 @@ struct BusinessView: View {
     }
 
     var body: some View {
+        Group {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
@@ -68,6 +69,7 @@ struct BusinessView: View {
             .task { await loadCurrent() }
             .onChange(of: seg) { _ in Task { await loadCurrent() } }
         }
+            }.refinedSurface()
     }
 
     private func label(_ s: Segment) -> String {
@@ -95,7 +97,7 @@ struct BusinessView: View {
                 }
             }
             if let trend = vm.aso?.trend, trend.count > 1 {
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: "T3 到榜趋势")
                         Chart(trend) { p in
@@ -109,7 +111,7 @@ struct BusinessView: View {
                 }
             }
             if let nt = vm.aso?.keyword_changes?.new_t1, !nt.isEmpty {
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionTitle(text: "新到 T1 关键词")
                         FlowTags(tags: Array(nt.prefix(12)), color: Theme.success)
@@ -127,7 +129,7 @@ struct BusinessView: View {
             // 藏掉入口，而不是让人撞一次错误页。
             if !ability.cpsCountOnly {
                 NavigationLink(destination: ForecastView()) {
-                    CardView(padding: 14) {
+                    CardView(refined: true, padding: 14) {
                         HStack(spacing: 12) {
                             Image(systemName: "chart.line.uptrend.xyaxis").font(.title3).foregroundStyle(Theme.primary)
                             VStack(alignment: .leading, spacing: 2) {
@@ -157,7 +159,7 @@ struct BusinessView: View {
             // 但没有绑定 channel_id 的用户。
             Gated([.cpsChannelUpload]) {
                 NavigationLink(destination: ChannelEntryView()) {
-                    CardView(padding: 14) {
+                    CardView(refined: true, padding: 14) {
                         HStack(spacing: 12) {
                             Image(systemName: "square.and.pencil").font(.title3).foregroundStyle(Theme.success)
                             VStack(alignment: .leading, spacing: 2) {
@@ -183,7 +185,7 @@ struct BusinessView: View {
                 }
             }
             if let dod = vm.cps?.day_over_day, dod.current_date != nil {
-                CardView {
+                CardView(refined: true) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("较前一日").font(.caption).foregroundStyle(Theme.textSecondary)
@@ -211,7 +213,7 @@ struct BusinessView: View {
             if let trend = vm.cps?.trend, trend.count > 1 {
                 // 金额被脱敏时改画签约单数：同一张图换口径，比留一张空图有用。
                 let hasAmount = trend.contains { $0.amount != nil }
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: hasAmount ? "实收金额趋势" : "签约单数趋势")
                         Chart(trend) { p in
@@ -224,7 +226,7 @@ struct BusinessView: View {
             }
             if let top = vm.cps?.top_channels, !top.isEmpty, top.contains(where: { $0.actual_amount != nil }) {
                 // 渠道排行只有金额一个维度，脱敏后整张卡无信息量，直接不渲染。
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: "渠道排行")
                         ForEach(top.prefix(5)) { ch in
@@ -247,10 +249,12 @@ struct FlowTags: View {
     let tags: [String]
     var color: Color = Theme.primary
     var body: some View {
+        Group {
         FlexibleWrap(data: tags) { tag in
             Text(tag).font(.caption).padding(.horizontal, 10).padding(.vertical, 5)
                 .background(color.opacity(0.12)).foregroundStyle(color).clipShape(Capsule())
         }
+            }.refinedSurface()
     }
 }
 
@@ -258,6 +262,7 @@ struct FlexibleWrap<Data: RandomAccessCollection, Content: View>: View where Dat
     let data: Data
     @ViewBuilder let content: (Data.Element) -> Content
     var body: some View {
+        Group {
         var width = CGFloat.zero
         var height = CGFloat.zero
         return GeometryReader { geo in
@@ -279,5 +284,6 @@ struct FlexibleWrap<Data: RandomAccessCollection, Content: View>: View where Dat
                 }
             }
         }.frame(height: 80)
+            }.refinedSurface()
     }
 }

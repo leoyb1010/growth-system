@@ -1,0 +1,1141 @@
+{
+  "frontend": {
+    "frontend/src/App.js": {
+      "api": [],
+      "fields": [],
+      "routes": [
+        "index:true",
+        "path:\"*\"",
+        "path:\"/\"",
+        "path:\"/login\"",
+        "path:\"/register\"",
+        "path:\"achievements\"",
+        "path:\"action-items\"",
+        "path:\"agent-admin\"",
+        "path:\"archives\"",
+        "path:\"aso/*\"",
+        "path:\"audit-logs\"",
+        "path:\"cps/*\"",
+        "path:\"data-entry\"",
+        "path:\"departments\"",
+        "path:\"forecast\"",
+        "path:\"kpis\"",
+        "path:\"monthly-tasks\"",
+        "path:\"performances\"",
+        "path:\"projects\"",
+        "path:\"risks\"",
+        "path:\"settlement\"",
+        "path:\"today\"",
+        "path:\"users\"",
+        "path:\"week\"",
+        "path:\"weekly-reports\""
+      ]
+    },
+    "frontend/src/pages/DashboardPage.js": {
+      "api": [
+        "api.get('/dashboard/today-changes')",
+        "api.get('/projects',{params:{sort:'priority'}})",
+        "api.get('/projects/stale',{params:{days:3}})",
+        "api.get('/projects/stale',{params:{days:3}})",
+        "api.get(`/dashboard/trend?weeks=8&mode=${viewMode}`)",
+        "api.get(`/dashboard?mode=${viewMode}`)",
+        "api.post('/dashboard/forecast',{})",
+        "api.post('/weekly-reports/generate',{})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/TodayPage.js": {
+      "api": [
+        "api.get('/dashboard/today-changes')",
+        "api.get('/projects',{params:{sort:'priority'}})",
+        "api.get('/projects/stale',{params:{days:3}})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/WeekPage.js": {
+      "api": [
+        "api.get('/dashboard/today-changes',{params:changeDate?{date:changeDate}:{}})",
+        "api.get('/dashboard/week-summary')",
+        "api.get('/projects',{params:{quarter:getCurrentQuarter()}})",
+        "api.get('/projects/stale',{params:{days:3}})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/ForecastPage.js": {
+      "api": [
+        "api.get('/forecast/accuracy',{params:{indicator:n,...(isAdmin?{scope_type:'company',scope_id:0}:{})}})",
+        "api.get('/forecast/snapshots',{params})",
+        "api.post('/dashboard/forecast',{factors:buildFactors()})",
+        "api.post('/dashboard/forecast',{factors:{}})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/KpiPage.js": {
+      "api": [
+        "api.delete(`/kpis/${id}`)",
+        "api.get('/kpis',{params:filters})",
+        "api.get('/kpis',{params:{quarter:editingRecord.quarter,year:editingRecord.year}})",
+        "api.get('/kpis',{params:{year:filters.year}})",
+        "api.get('/kpis/quarter-gmv-summary',{params:{year:filters.year}})",
+        "api.get('/kpis/weekly-delta',{params:{quarter:filters.quarter,year:filters.year}})",
+        "api.post('/kpis',payload)",
+        "api.post('/kpis/annual',{dept_id,year:filters.year,indicator_name,unit:unit||'万元',quarters:quarters.map((quarter,index)=>({quarter,target:targets[index],actual:actuals[index]}))})",
+        "api.put(`/kpis/${editingRecord.id}`,payload)"
+      ],
+      "fields": [
+        "\"actual\"",
+        "\"dept_id\"",
+        "\"dept_id\"",
+        "\"indicator_name\"",
+        "\"indicator_name\"",
+        "\"quarter\"",
+        "\"target\"",
+        "\"unit\"",
+        "\"unit\"",
+        "\"year\"",
+        "{`${q.toLowerCase()}_actual`}",
+        "{`${q.toLowerCase()}_target`}"
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/ProjectPage.js": {
+      "api": [
+        "api.delete(`/projects/${id}`)",
+        "api.get('/compass/status')",
+        "api.get('/config/integrations')",
+        "api.get('/projects',{params:{quarter:editingRecord.quarter}})",
+        "api.get('/projects',{params})",
+        "api.get(`/action-items?source_type=project&source_id=${projectId}&pageSize=50`)",
+        "api.get(`/projects/${id}/update-logs`)",
+        "api.get(`/projects/${projectId}/market-scan`)",
+        "api.get(`/projects/${record.id}/update-logs`)",
+        "api.get(`/projects/${scanProjectId}/market-scan`)",
+        "api.get(`/risk-register?project_id=${projectId}&pageSize=50`)",
+        "api.post('/projects',payload)",
+        "api.post(`/projects/${detailRecord.id}/market-scan`,{})",
+        "api.post(`/projects/${record.id}/opportunities`,{})",
+        "api.put(`/projects/${editingRecord.id}`,payload)",
+        "api.put(`/projects/${id}/quick-update`,{progress_pct:editingProgressValue,updated_at:item?.updated_at})"
+      ],
+      "fields": [
+        "\"action_due_date\"",
+        "\"decision_needed\"",
+        "\"dept_id\"",
+        "\"due_date\"",
+        "\"goal\"",
+        "\"name\"",
+        "\"next_action\"",
+        "\"next_week_focus\"",
+        "\"owner_name\"",
+        "\"priority\"",
+        "\"progress_pct\"",
+        "\"quarter\"",
+        "\"risk_desc\"",
+        "\"status\"",
+        "\"sync_to_achievement\"",
+        "\"sync_to_monthly\"",
+        "\"type\"",
+        "\"weekly_progress\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/MonthlyTaskPage.js": {
+      "api": [
+        "api.delete(`/monthly-tasks/${id}`)",
+        "api.get('/monthly-tasks')",
+        "api.get('/monthly-tasks',{params:filters})",
+        "api.get('/monthly-tasks',{params:{year:yr}})",
+        "api.post('/monthly-tasks',payload)",
+        "api.put(`/monthly-tasks/${editingRecord.id}`,{...payload,updated_at:editingRecord.updated_at})"
+      ],
+      "fields": [
+        "\"actual_result\"",
+        "\"category\"",
+        "\"completion_rate\"",
+        "\"dept_id\"",
+        "\"goal\"",
+        "\"highlights\"",
+        "\"month\"",
+        "\"next_month_plan\"",
+        "\"output\"",
+        "\"owner_name\"",
+        "\"quarter\"",
+        "\"status\"",
+        "\"task\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/AchievementPage.js": {
+      "api": [
+        "api.delete(`/achievements/${id}`)",
+        "api.delete(`/archives/${id}`)",
+        "api.get('/achievements')",
+        "api.get('/achievements',{params})",
+        "api.get('/archives')",
+        "api.post('/achievements',payload)",
+        "api.post('/archives',{module:'achievements',quarter:filters.quarter||currentQuarter,year:now.getFullYear()})",
+        "api.put(`/achievements/${editingRecord.id}`,{...payload,updated_at:editingRecord.updated_at})"
+      ],
+      "fields": [
+        "\"achievement_type\"",
+        "\"archive_owner\"",
+        "\"business_value\"",
+        "\"completed_at\"",
+        "\"dept_id\"",
+        "\"description\"",
+        "\"include_next_quarter\"",
+        "\"owner_name\"",
+        "\"priority\"",
+        "\"project_name\"",
+        "\"quantified_result\"",
+        "\"quarter\"",
+        "\"reusable_content\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/WeeklyReportPage.js": {
+      "api": [
+        "api.get('/weekly-reports')",
+        "api.get('/weekly-reports/latest')",
+        "api.get(`/weekly-reports/${id}`)",
+        "api.post('/weekly-reports/generate',{})",
+        "api.put(`/weekly-reports/${currentReport.id}/content`,{content_json:editData,base_rev:Number(editData?.content_rev)||0})",
+        "api.put(`/weekly-reports/${currentReport.id}/content`,{content_json:nextContent,base_rev:Number(base?.content_rev)||0})",
+        "api.put(`/weekly-reports/${currentReport.id}/content`,{content_json:nextContent,base_rev:Number(base?.content_rev)||0})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/DataEntryPage.js": {
+      "api": [
+        "api.post(endpoint,payload)"
+      ],
+      "fields": [
+        "\"achievement_type\"",
+        "\"actual\"",
+        "\"actual_result\"",
+        "\"archive_owner\"",
+        "\"business_type\"",
+        "\"business_value\"",
+        "\"category\"",
+        "\"completed_at\"",
+        "\"completion_rate\"",
+        "\"dept_id\"",
+        "\"dept_id\"",
+        "\"dept_id\"",
+        "\"dept_id\"",
+        "\"dept_id\"",
+        "\"description\"",
+        "\"due_date\"",
+        "\"goal\"",
+        "\"goal\"",
+        "\"highlights\"",
+        "\"include_next_quarter\"",
+        "\"indicator\"",
+        "\"indicator_name\"",
+        "\"month\"",
+        "\"name\"",
+        "\"next_month_plan\"",
+        "\"output\"",
+        "\"owner_name\"",
+        "\"owner_name\"",
+        "\"owner_name\"",
+        "\"priority\"",
+        "\"progress_pct\"",
+        "\"project_name\"",
+        "\"q1_actual\"",
+        "\"q1_target\"",
+        "\"q2_actual\"",
+        "\"q2_target\"",
+        "\"q3_actual\"",
+        "\"q3_target\"",
+        "\"q4_actual\"",
+        "\"q4_target\"",
+        "\"quantified_result\"",
+        "\"quarter\"",
+        "\"quarter\"",
+        "\"quarter\"",
+        "\"quarter\"",
+        "\"reusable_content\"",
+        "\"risk_desc\"",
+        "\"status\"",
+        "\"status\"",
+        "\"target\"",
+        "\"task\"",
+        "\"type\"",
+        "\"unit\"",
+        "\"unit\"",
+        "\"weekly_progress\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/UserPage.js": {
+      "api": [
+        "api.delete(`/users/${id}`)",
+        "api.get('/cps/channels')",
+        "api.get('/cps/products')",
+        "api.get('/users')",
+        "api.post('/users',values)",
+        "api.post(`/users/${resetPwdUser.id}/reset-password`,{new_password:values.new_password})",
+        "api.post(`/users/${user.id}/${action}`)",
+        "api.put(`/users/${editingUser.id}`,values)"
+      ],
+      "fields": [
+        "\"aso_role\"",
+        "\"confirm_password\"",
+        "\"cps_channel_id\"",
+        "\"cps_product_ids\"",
+        "\"cps_role\"",
+        "\"dept_id\"",
+        "\"email\"",
+        "\"mobile\"",
+        "\"must_change_password\"",
+        "\"name\"",
+        "\"new_password\"",
+        "\"password\"",
+        "\"role\"",
+        "\"status\"",
+        "\"username\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/DepartmentPage.js": {
+      "api": [
+        "api.delete(`/departments/${id}`)",
+        "api.get('/departments')",
+        "api.post('/departments',values)",
+        "api.put(`/departments/${editingRecord.id}`,values)"
+      ],
+      "fields": [
+        "\"name\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/AuditLogPage.js": {
+      "api": [
+        "api.get('/audit-logs',{params})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/CpsPage.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/AsoPage.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/AgentAdminPage.js": {
+      "api": [
+        "api.get('/agent/drafts',{params:{pageSize:50}})",
+        "api.get('/agent/identities')",
+        "api.get('/agent/requests',{params:{pageSize:50,status:filters.status}})",
+        "api.post('/agent/bind/start')",
+        "api.post(`/agent/drafts/${id}/revert`)",
+        "api.post(`/agent/identities/${id}/disable`)"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/LoginPage.js": {
+      "api": [],
+      "fields": [
+        "\"password\"",
+        "\"username\""
+      ],
+      "routes": []
+    },
+    "frontend/src/pages/RegisterPage.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/pages/PerformancePage.js": {
+      "api": [
+        "api.delete(`/performances/${id}`)",
+        "api.get('/performances')",
+        "api.post('/performances',values)",
+        "api.put(`/performances/${editingRecord.id}`,values)"
+      ],
+      "fields": [
+        "\"business_type\"",
+        "\"dept_id\"",
+        "\"indicator\"",
+        "\"q1_actual\"",
+        "\"q1_target\"",
+        "\"q2_actual\"",
+        "\"q2_target\"",
+        "\"q3_actual\"",
+        "\"q3_target\"",
+        "\"q4_actual\"",
+        "\"q4_target\"",
+        "\"unit\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/DepartmentSelect.js": {
+      "api": [
+        "api.get('/departments')",
+        "api.get('/departments')"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/EmptyState.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ErrorBoundary.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ForecastAlertPanel.js": {
+      "api": [
+        "api.delete(`/forecast/alert-rules/${id}`)",
+        "api.get('/forecast/alert-rules')",
+        "api.get('/forecast/alerts',{params:{status:'open',limit:20}})",
+        "api.post('/forecast/alert-rules',{...values,id:editRule?.id})",
+        "api.post('/forecast/alerts/check-now')",
+        "api.post(`/forecast/alerts/${id}/ack`)"
+      ],
+      "fields": [
+        "\"code\"",
+        "\"cooldown_days\"",
+        "\"enabled\"",
+        "\"level\"",
+        "\"metric\"",
+        "\"name\"",
+        "\"operator\"",
+        "\"remark\"",
+        "\"scope_type\"",
+        "\"threshold_value\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/ForecastInsightPanel.js": {
+      "api": [
+        "api.post('/ai/forecast-diagnosis',{factors})",
+        "api.post('/ai/materialize-actions',{actions:data.actions.map(a=>({title:a.title,description:a.description,priority:a.priority})),source_type:'forecast_diagnosis'})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/Layout.js": {
+      "api": [
+        "api.get('/changelog')",
+        "api.get('/dashboard')",
+        "api.get('/forecast/alerts?status=open')",
+        "api.get('/me/daily-reminders')",
+        "api.get('/me/notification-preference')",
+        "api.post('/auth/change-password',{old_password:values.old_password,new_password:values.new_password})",
+        "api.put('/me/notification-preference',{email:values.email})"
+      ],
+      "fields": [
+        "\"confirm_password\"",
+        "\"email\"",
+        "\"new_password\"",
+        "\"old_password\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/NotificationCenter.js": {
+      "api": [
+        "api.get('/me/notification-preference')",
+        "api.get('/notifications',{params:{unread_only:f==='unread'?1:0,limit:50}})",
+        "api.get('/notifications/unread-count')",
+        "api.post('/notifications/read-all')",
+        "api.post(`/notifications/${item.id}/read`)",
+        "api.put('/me/notification-preference',values)"
+      ],
+      "fields": [
+        "\"daily_summary_opt_in\"",
+        "\"digest_enabled\"",
+        "\"email\"",
+        "\"email_enabled\"",
+        "\"min_level\"",
+        "\"popo_enabled\"",
+        "\"push_enabled\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/ReportImagesDrawer.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/RequireMenu.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/WeeklyReportCanvas.js": {
+      "api": [
+        "api.get(`/weekly-reports/${reportId}/preview`)"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/WeeklyReportEditor.js": {
+      "api": [
+        "api.put(`/weekly-reports/${reportId}/content`,{content_json:nextContent,base_rev:Number(content?.content_rev)||0})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AIActionList.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AIAssistantDrawer.jsx": {
+      "api": [
+        "api.post('/ai/action',{actionKey:action.key,params:action.params||{}})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AIChatInput.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AIEmptyState.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AIInsightCard.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AIMarkdownContent.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ai/AITabHeader.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/aso/AsoCoverageAnalysisTab.js": {
+      "api": [
+        "asoApi.getCoverageAnalysis({product_id:selProduct,start_date:start.format('YYYY-MM-DD'),end_date:end.format('YYYY-MM-DD')})",
+        "asoApi.getProducts()"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/aso/AsoDailyImportTab.js": {
+      "api": [
+        "asoApi.downloadDailyTemplate()",
+        "asoApi.getProducts()",
+        "asoApi.importDailyMetrics(buildForm(file))",
+        "asoApi.previewDailyMetricsImport(buildForm(file))"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/aso/AsoDashboardTab.js": {
+      "api": [
+        "asoApi.dailyInsight(payload)",
+        "asoApi.getDashboard(params)",
+        "asoApi.getDashboard(params)",
+        "asoApi.getProducts()"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/aso/AsoKeywordAnalysisTab.js": {
+      "api": [
+        "asoApi.getKeywordAnalysis({product_id:selProduct,start_date:start.format('YYYY-MM-DD'),end_date:end.format('YYYY-MM-DD')})",
+        "asoApi.getKeywordRankHistory({product_id:selProduct,keyword_id:record.keyword_id,start_date:start.format('YYYY-MM-DD'),end_date:end.format('YYYY-MM-DD')})",
+        "asoApi.getProducts()"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/aso/AsoKeywordsTab.js": {
+      "api": [
+        "asoApi.batchDeleteDailyMetrics(ids)",
+        "asoApi.deleteDailyMetric(id)",
+        "asoApi.exportDailyMetrics(filters)",
+        "asoApi.getDailyMetrics({...filters,page:pagination.page,pageSize:pagination.pageSize})",
+        "asoApi.getKeywords({pageSize:500})",
+        "asoApi.getProducts()",
+        "asoApi.updateDailyMetric(editingRecord.id,payload)",
+        "asoApi.upsertDailyMetric(payload)"
+      ],
+      "fields": [
+        "\"best_rank\"",
+        "\"cost_amount\"",
+        "\"current_rank\"",
+        "\"initial_rank\"",
+        "\"keyword_id\"",
+        "\"keyword_status\"",
+        "\"popularity\"",
+        "\"product_id\"",
+        "\"remark\"",
+        "\"search_index\"",
+        "\"stat_date\"",
+        "\"today_volume\"",
+        "\"yesterday_rank\"",
+        "\"yesterday_volume\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/aso/AsoMetadataTab.js": {
+      "api": [
+        "asoApi.getBaselineMetrics(params)",
+        "asoApi.getProducts()",
+        "asoApi.importBaselineMetrics(fd)",
+        "asoApi.upsertBaselineMetric(payload)"
+      ],
+      "fields": [
+        "\"category_rank\"",
+        "\"effective_keyword_coverage\"",
+        "\"effective_t10_keywords\"",
+        "\"effective_t3_keywords\"",
+        "\"keyword_coverage\"",
+        "\"overall_rank\"",
+        "\"product_id\"",
+        "\"stat_date\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsAdminTab.js": {
+      "api": [
+        "cpsApi.createChannel(vals)",
+        "cpsApi.createProduct(vals)",
+        "cpsApi.deleteAlertRule(id)",
+        "cpsApi.getAlertRules()",
+        "cpsApi.getChannels()",
+        "cpsApi.getProducts()",
+        "cpsApi.updateChannel(editCh.id,vals)",
+        "cpsApi.updateProduct(editPr.id,vals)",
+        "cpsApi.upsertAlertRule({...vals,code:code||'rule_'+Date.now().toString(36),id:editRule?.id})"
+      ],
+      "fields": [
+        "\"commission_rate\"",
+        "\"contact_info\"",
+        "\"contact_name\"",
+        "\"enabled\"",
+        "\"level\"",
+        "\"metric\"",
+        "\"name\"",
+        "\"name\"",
+        "\"name\"",
+        "\"operator\"",
+        "\"product_type\"",
+        "\"status\"",
+        "\"status\"",
+        "\"threshold_value\"",
+        "\"unit_price\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsAlertsTab.js": {
+      "api": [
+        "cpsApi.ackAlert(id)",
+        "cpsApi.checkAlertsNow()",
+        "cpsApi.getAlerts({status,limit:200})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsChannelEntryTab.js": {
+      "api": [
+        "cpsApi.channelEntry({stat_date:vals.stat_date.format('YYYY-MM-DD'),channel_id:channelId,product_id:vals.product_id,unit_price:vals.unit_price||undefined,new_sign_count:vals.new_sign_count||0,new_terminate_count:vals.new_terminate_count||0,new_refund_count:vals.new_refund_count||0,renewal_count:vals.renewal_count||0,renewal_refund_count:vals.renewal_refund_count||0,after_sale_refund_count:vals.after_sale_refund_count||0,complaint_count:vals.complaint_count||0,source:'channel_entry'})",
+        "cpsApi.channelImportMetrics(formData)",
+        "cpsApi.getProducts()"
+      ],
+      "fields": [
+        "\"after_sale_refund_count\"",
+        "\"complaint_count\"",
+        "\"new_refund_count\"",
+        "\"new_sign_count\"",
+        "\"new_terminate_count\"",
+        "\"product_id\"",
+        "\"renewal_count\"",
+        "\"renewal_refund_count\"",
+        "\"stat_date\"",
+        "\"unit_price\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsDashboardTab.js": {
+      "api": [
+        "cpsApi.getAlerts({status:'open',limit:100})",
+        "cpsApi.getChannels()",
+        "cpsApi.getDashboard(params)",
+        "cpsApi.getProducts()",
+        "cpsApi.periodAnalysis(payload)"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsForecastTab.js": {
+      "api": [
+        "cpsApi.forecastInsight(buildScenarioParams())",
+        "cpsApi.getChannels()",
+        "cpsApi.getCohortForecast(buildCohortParams())",
+        "cpsApi.getForecast(buildScenarioParams())",
+        "cpsApi.getProducts()"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsMetricsTab.js": {
+      "api": [
+        "cpsApi.deleteMetric(id)",
+        "cpsApi.exportMetrics(filters)",
+        "cpsApi.getChannels()",
+        "cpsApi.getMetrics({...filters,page:pagination.page,pageSize:pagination.pageSize})",
+        "cpsApi.getMetrics({start_date:result.affected_dates[0],end_date:result.affected_dates[result.affected_dates.length-1],channel_ids:String(importChannelId),source:'excel_import',pageSize:200,page:1})",
+        "cpsApi.getProducts()",
+        "cpsApi.getSnapshots(id)",
+        "cpsApi.importMetrics(fd)",
+        "cpsApi.updateMetric(editingRecord.id,payload)",
+        "cpsApi.upsertMetric(payload)"
+      ],
+      "fields": [
+        "\"after_sale_refund_count\"",
+        "\"channel_id\"",
+        "\"complaint_count\"",
+        "\"new_refund_count\"",
+        "\"new_sign_count\"",
+        "\"new_terminate_count\"",
+        "\"product_id\"",
+        "\"remark\"",
+        "\"renewal_count\"",
+        "\"renewal_refund_count\"",
+        "\"stat_date\"",
+        "\"unit_price\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/cps/CpsResearchTab.js": {
+      "api": [
+        "api.delete(`/cps/research/${resource}/${row.id}`)",
+        "api.get('/cps/research-view/economics')",
+        "api.get('/cps/research/meta')",
+        "api.get(`/cps/research-view/${kind==='renewal'?'renewal':kind}${qs}`)",
+        "api.get(`/cps/research/${resource}?pageSize=500`)",
+        "api.get(`/cps/sentinel?date=${d.format('YYYY-MM-DD')}`)",
+        "api.patch(`/cps/metrics/${enrichRow.id}/flow-dims`,{pay_channel_id:values.pay_channel_id??null,spend_amount:values.spend_amount??null,boost_order_count:values.boost_order_count??null,boost_cost:values.boost_cost??null})",
+        "api.post(`/cps/research/${resource}`,payload)",
+        "api.put(`/cps/research/${resource}/${editing.id}`,payload)"
+      ],
+      "fields": [
+        "\"base_order_count\"",
+        "\"boost_cost\"",
+        "\"boost_order_count\"",
+        "\"channel_id\"",
+        "\"channel_id\"",
+        "\"channel_type\"",
+        "\"code\"",
+        "\"complaint_count\"",
+        "\"complaint_redline_bp\"",
+        "\"content\"",
+        "\"effective_date\"",
+        "\"fee_rate\"",
+        "\"handled_count\"",
+        "\"happened_at\"",
+        "\"impact_level\"",
+        "\"intel_type\"",
+        "\"name\"",
+        "\"official_rate_bp\"",
+        "\"our_share_rate\"",
+        "\"pay_channel_id\"",
+        "\"pay_channel_id\"",
+        "\"pay_channel_id\"",
+        "\"product_id\"",
+        "\"redline_action\"",
+        "\"remark\"",
+        "\"settle_cycle\"",
+        "\"source\"",
+        "\"source_url\"",
+        "\"spend_amount\"",
+        "\"stat_date\"",
+        "\"status\"",
+        "\"title\""
+      ],
+      "routes": []
+    },
+    "frontend/src/components/cps/MoneyInput.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/cps/PercentInput.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/AllProjectsModal.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/BrandMark.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/Bullet.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/BulletTable.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ChangeTimeline.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/Clock.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/CommandPalette.jsx": {
+      "api": [
+        "api.get('/search',{params:{q:v}})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/CountUp.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/DailyHeatmap.jsx": {
+      "api": [
+        "api.get(`/cps/daily-heat?${q}`)"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/DecisionCard.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/DeltaPill.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/DueGantt.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/FactorHelp.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ForecastGlance.js": {
+      "api": [
+        "api.post('/dashboard/forecast',{factors:{}})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/Heartbeat.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/HeroBand.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ImportReview.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/KpiTable.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/LedgerIcon.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/MetricBand.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/MiniMetric.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/MobileFold.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/PageHeader.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/PageSkeleton.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/PanelCard.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/PanelModal.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/PermissionMatrix.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ProjectFilterBar.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ProjectKanban.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ProjectList.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/QuarterBars.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/QuarterCards.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/RankBuckets.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ReportSideRail.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/SectionHeader.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/SettleBand.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ShareRing.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/Sparkline.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/Sparkline2.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/Ticker.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/TodayUpdateDrawer.jsx": {
+      "api": [
+        "api.post('/risk-register',{project_id:item.id,title:`${item.name} · 推进受阻`,description:risk.trim(),risk_level:status==='风险'?'high':'medium',status:'open',detected_by:'human',source_type:'project_update',source_id:item.id})",
+        "api.put(`/projects/${item.id}/quick-update`,payload)"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/TransitionRoutes.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/WeekCalendar.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/WeekRhythm.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/motion/StatusButton.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/motion/StepProgress.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/navConfig.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/pageHelp.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/useTickerData.js": {
+      "api": [
+        "api.get('/dashboard')"
+      ],
+      "fields": [],
+      "routes": []
+    }
+  },
+  "backend": {
+    "backend/src/controllers/achievementController.js": "4936f8e4bad0eb7f4a1e1f39c02fd9f9fa14f1f9e4f3e6590f37bb0c788d1d55",
+    "backend/src/controllers/actionItemController.js": "3e58a3eae678fbb0af76cb9667466e1eb1cb5eeedbadc81918024f25d6a3786f",
+    "backend/src/controllers/agentController.js": "43f642c13f15d3ff33796b233c8c8acb48f0f38f6bb0d4b1a47f882499bc3aab",
+    "backend/src/controllers/asoAdminController.js": "8053a3691c6f03cf9f847b73148cc1887427fa012350dd73723485552e52dec6",
+    "backend/src/controllers/asoController.js": "6ce621969c4bad2d5ae113c3ea64d2e78af2c5f243c8a4c2a02135ddd3bf7787",
+    "backend/src/controllers/auditLogController.js": "2529ad866d2655617fd64bb25b535de273b4e74b8649b76a49a9bc800497d7c9",
+    "backend/src/controllers/authController.js": "ac9114a82e9bc27cc3a1b956cc5d3e4702ba7082cbf694df9401cf2584b4ac4f",
+    "backend/src/controllers/cpsAdminController.js": "de52dd636838b213128bf3b42102b918407bc3ced9fd30061dfa6d707b3b5597",
+    "backend/src/controllers/cpsController.js": "6595ff5fb4541ef50f908d559deb05db027d2e7e1446da157ea5857c1b760b4a",
+    "backend/src/controllers/cpsRedlineController.js": "72cb541de20cd4f075016d3f41482299250537e09ab596d0df5c403348223cc0",
+    "backend/src/controllers/cpsResearchController.js": "2cca91893441915a47ec071185a3867e058aaa7b47d8992602cda5d49667825e",
+    "backend/src/controllers/cpsResearchDerivedController.js": "87bc284201f5352afbebea4e6cfc8f08ced2f3f48db74d9c1a2e24a04d438561",
+    "backend/src/controllers/cpsSentinelController.js": "f8b384d04f9d880366a027ff7a4192b2068adea588c0ec5c019af332e5e04dc1",
+    "backend/src/controllers/dashboardController.js": "ffcfc793c154309bc628e9d6612e54d47843222610226565d3025783c3a464b7",
+    "backend/src/controllers/departmentController.js": "5267794e34b917d83c35b462cf43198c0ebb7e06c105989848d8e188bf17e55a",
+    "backend/src/controllers/exportController.js": "f6d9f10e30918175801b7ad8bd472598dd36bf8bc8b9f8ac7054fb71ecf1210e",
+    "backend/src/controllers/forecastAlertController.js": "407a6635a2a83f7504ea8d1358cdd7f9dc543c5b8bff4795058f0398ccc83d45",
+    "backend/src/controllers/importController.js": "ec71d031ad45e34b50a809a5da704902a55697652599c46466bab81934de40de",
+    "backend/src/controllers/kpiController.js": "f7a6c9f080a976fe9c45e9cbf879ce5aa45e43a86bdb30e84d37b9fa03eb2261",
+    "backend/src/controllers/monthlyTaskController.js": "1bd7322fefff332c69ee96e2a0be37a16cafd670f56a5726e920c7868eace206",
+    "backend/src/controllers/notificationController.js": "1e8decd9751ec4b108213fbbe473f738290b4c0fcdf5e17bc64af6ed64aa8775",
+    "backend/src/controllers/performanceController.js": "faa5daff565fd623642554d0c682790dbd12f47feb24164d9e8733faf885fb0f",
+    "backend/src/controllers/projectController.js": "3275b4e9a54369842755e668358ec0a272416d074f33f6ca2dfa61030036a431",
+    "backend/src/controllers/pushController.js": "14a38691586ad49bc32f9a651d92a959ef8cc20f5cf6705f10ada0bf03523ba3",
+    "backend/src/controllers/reminderController.js": "d2eeed47cb1e0631f520f285c364d932212159da733b4450bdfa7b21f394f340",
+    "backend/src/controllers/reportAssetController.js": "07d2299c12c5950353b4205d3fc3f3046d107f8eee12d4d192a05b58fec48ccd",
+    "backend/src/controllers/riskRegisterController.js": "f2fc2e71002a865e22815b196d0ad7fb2cc0c12ecc6f64db54d4dace0e899696",
+    "backend/src/controllers/searchController.js": "cb95d3f9d7f8e014959dccea751f24c97fe5b28d27029f261ba53f141e4dabf1",
+    "backend/src/controllers/userController.js": "1a35c4723638fdd03d4b96b7ad8c40f55f849943b015ee4122eb20899015c2b4",
+    "backend/src/controllers/weeklyReportController.js": "2ceb5411a01c2f511c8332213db0d9431dd09d4ca78bebe9644d9ef8ae381150",
+    "backend/src/middleware/auth.js": "597f357344a60cf4f8cff480633ddf1f13790a5dd155fdbfdb11103e689e3c1a",
+    "backend/src/middleware/dbHealthCheck.js": "29a051140795caf20b290b87e3b7d2d0c203eb89df9d5959d3fee9e513ffbadc",
+    "backend/src/middleware/validateAiRequest.js": "75fe1fe5191fba4ceb888de5cd7df446cad53d5384b39fa3e2e1c8f2f54a497c",
+    "backend/src/routes/agentRoutes.js": "4651c8cdd4d41620ab2b1cc0cf2f1f86965f29371566925e035a54c3c60ccd5a",
+    "backend/src/routes/fileRoutes.js": "3cf9cef2d4d70cbe3d3fb275064f045efe5bafe6c785c186cc855321800d2c70",
+    "backend/src/routes/index.js": "f7ecb3c1d116c03f61c35fabb2dcb8eb41c5dc06a556fadc8b32019716a37ad5",
+    "backend/src/models/index.js": "9e62672a34bb8640ce5680e73eb459d46b1955ad29da8a53a1f7b0ab6a81deff",
+    "backend/src/models/operational.js": "20bb8e8af48764772f629bae3df77f4dcafd9d768297f2580fcab8e26612d4c5",
+    "backend/src/services/adminAlertService.js": "6a0c99dd6a8695765fd075beaafbc3c415729b52a3c8589e19dd0ac39f9c0a9f",
+    "backend/src/services/agentExecutorService.js": "2028dabaa0f74c44b49e08a5baaeefdc16eafe4c58dc6a79517747a6f77a2f1d",
+    "backend/src/services/agentIdentityService.js": "72cc55cdce273865ed2c21c2264f2aa3659b6e1a27508dcfbac0624298ed33ed",
+    "backend/src/services/agentIntentService.js": "f0961797b4a9f93d8bfc79e5d1265adee17a7adfb6d34b7903b087527855c6eb",
+    "backend/src/services/agentResolverService.js": "c5ef24e22d77c92899e823df62295549f7509a2067f8bb61842100cac3a94da1",
+    "backend/src/services/agentRollbackService.js": "276dde61e29d4437c830ef4a997f2debab2b9333414d3f15ac73288bc9359fed",
+    "backend/src/services/aiCacheService.js": "e8316859014671b98555926c12b6bce82b60353d2e56939862d6739d34018f2e",
+    "backend/src/services/aiCallLogService.js": "cc0720fb1b43264c77ab171dd8522064b689be6fd9708c4560aeb95200de7608",
+    "backend/src/services/apnsService.js": "273070af7ecb7c68a68b03668127f0bdd023212483e2743a5bdca27b630f6020",
+    "backend/src/services/asoAnalysisService.js": "af9a3f2a24f7c666006c57d648b7d6d11dfd25f393da3676599f6cf047177b81",
+    "backend/src/services/asoCalcService.js": "1ca7616bb3db27e3b61fa13ffe03e41162c05c8d5e76b18e44b55c733e47f03b",
+    "backend/src/services/asoDashboardService.js": "258b1cd5ffc87266e000b9d7e669c13111e9a5a5fc6fb5bf637a839accb44a85",
+    "backend/src/services/asoImportService.js": "3dc7e944064c5ca795962751285ad28bf2812cc0d0474c1c8a83038868d348ca",
+    "backend/src/services/auditLogService.js": "e88a161cf32afd5125c99be0099740abd73615fcd3c9b9d1791894309db7f9ec",
+    "backend/src/services/compassService.js": "734be481fa061080bf12115de29238ec9ca55c46dcc0a51e271634cc217d9546",
+    "backend/src/services/cpsAlertService.js": "51d31cb77cce30d8eb6a28516cc9052f56b7eaed1e5d5dadce5e8da1729805ea",
+    "backend/src/services/cpsCalcService.js": "e152d8df3dbde4a80854aa3643a8869ce422d5a23609c001d5b7155f01b6df13",
+    "backend/src/services/cpsCohortForecastService.js": "fc69a774b7478acb8e83925fb6c389d0dd99c8db66963c87311734b31c06f2fa",
+    "backend/src/services/cpsCronService.js": "9a57f3ce5164b3b4d35ce80580bcb0a2d235dacffd3483745dc6edc970eb6dc1",
+    "backend/src/services/cpsDashboardService.js": "00499af39158c0cef85deb767998c6101d5b5eb00fc34e77bd15cc07e3b6df57",
+    "backend/src/services/cpsExportService.js": "b19a61ea8abe14c5013955a3bdd59501c02b15d73afb9e1391cf7676a0bb3544",
+    "backend/src/services/cpsForecastService.js": "9f8241144d7306de8fdc9e9cea0ddae40f128a752250e8ce6b4a27ac4a89e95b",
+    "backend/src/services/cpsImportService.js": "5b6ab527f475660f59c7ed5a7f782cde3a79a2d60bd3663527862f3d0761a113",
+    "backend/src/services/cpsRedlineService.js": "b4a5f041ed29c18c95c8555221cacec4eebe564e0f3984fea7a2894d57ccb5bd",
+    "backend/src/services/cpsResearchDerivedService.js": "99b209b2a41d2497d3eaadeb09ffec15a5b83b34dc28cae00d30d4f4fcea27be",
+    "backend/src/services/cpsRetentionModel.js": "285bc26fe1525c11185054e97bb1bb95992a20eb1022089a34147702f94cdd5a",
+    "backend/src/services/cpsSentinelService.js": "9dd0f28f259f4b4bc6a026b29320be11c155e52855d6e756237880f70f5ec244",
+    "backend/src/services/cronService.js": "4f4dd872c3ea117e45a7ebc8418307d68cc8f819964626168cb205e6eb7f911c",
+    "backend/src/services/dashboardForecastService.js": "85a774ebeceab788c7ecc5a5c9ce7a5be81a46ef84c5b4c6fefb64e24d3d768d",
+    "backend/src/services/dashboardTrendService.js": "4982a97e5f31c9cbaad7bf8670fba449b075ee492f2f0d50ba9f14fe159d7c25",
+    "backend/src/services/feishuService.js": "fab564f899e44d4d170fa7d02c5b5335a3087f540fad82646f3812c2564e17a8",
+    "backend/src/services/forecastAccuracyService.js": "f01f2e5a51f1b64ce6eb7149114907b2b66f634cab76af5961065734d0e97875",
+    "backend/src/services/forecastAlertService.js": "cb23691566fb4cc4457ebc01b1d9a826ec278255cbe274113ddb1cbf1e58ca07",
+    "backend/src/services/forecastCronService.js": "12d9f0d3b262223f1ebb5dcc3afd9212a2f63e48f2f640dfa9dbe05efb24ccb4",
+    "backend/src/services/forecastDigestService.js": "e00cf0e7a74a50e8014d1cf791899d16cea6eff0f56efe23e6bc1af918520d03",
+    "backend/src/services/forecastSnapshotService.js": "33c631aac69535a0f688d30dae672f310e04f56d6dcf9221cd61d6a78a989e26",
+    "backend/src/services/kpiHistoryService.js": "07ca6eb45a3b001c496a899b9fa94df841009d612c9f3c77049005c417ee25cf",
+    "backend/src/services/notificationService.js": "b4fe87adec8d89e31b50b1450caeb9ca6c4f22b1f54826054e30bc0d84ce87a4",
+    "backend/src/services/popoDeliveryService.js": "469b7dd773bd85aed5703c08f36d4878939af582bc90b4132e705705288952a1",
+    "backend/src/services/popoService.js": "aaa0bb738475b815c0912b72f3d29691c08f4f99d19e565f50fa99de3aff4a6e",
+    "backend/src/services/pushService.js": "d94ba9cdc67526be4644fb05508fef5673e5c29af24026aee127366659d34790",
+    "backend/src/services/pushTargetService.js": "42749455abd0a701b8037dd604d7c4cae06364b80fbe19328183be269f6b9f51",
+    "backend/src/services/refreshTokenService.js": "7d81df98bb86550dc36a7b557d6ed4c01ab846da4b67606fca5b7797736b0867",
+    "backend/src/services/reportDataAdapter.js": "22800ba580e983a9b25bd9f53f1968d5f78fdae4d0241032de86dcb55e56f8c3",
+    "backend/src/services/reportScreenshotService.js": "1a2e197d4c075e276136da599cfa215f6c4de22e66143a424cd565d09f47f1dc",
+    "backend/src/services/safeCron.js": "4788b93411e543a7cf3c6a14021d706b370fb4720070c373e07a4b066cf8ee9e",
+    "backend/src/services/weeklyReportService.js": "348cdad5587b31f429331686afec29b3cc52a7535f93963bae1a7b01a4337c42",
+    "backend/src/services/workReminderService.js": "1552b2a9e602358c27e340bbb1e5ec0c4a34b58f9428776378cf6125eec572e6",
+    "backend/config/database.js": "b8584eed6071b770737f45b65d8fed2d8dc179f9237ebc6ec491e3122c74c1ef"
+  },
+  "emailLogic": {
+    "clawConfigured": "f43b42320c28bc8a31b6dad3caf73857d963c14c77530ca8bf884c3836715437",
+    "smtpConfigured": "6486a4a83611e511c0aab01d9feb219fe3f72c0645b39b04d6704cb25efdc59b",
+    "isConfigured": "689e7c5090622e48739b3ea662017e8f9e241e268899de530a80af9a877ba0d1",
+    "provider": "51af387ad98ecfd95727fa902a3ebd2ca5477960df461d0bdab87f2e4d6e75d4",
+    "getClawClient": "2d300990eed758559d1bdfee135d3b6165e0c82989e8072af71737185dc14eca",
+    "getTransporter": "9f7842cddc97a0446c98f4beb9ec5df46c1c5de80727e1fb3e62e7deb01473c2",
+    "logEmail": "c2e22810937953ec2c9347bb03fffc134be36336a7eeaabfc643baa1c3a6ce63",
+    "sendMail": "d4e194bfedfbe212ce6af65cf4486a3d9e33854e0d159f912122e24ddb2a707d"
+  }
+}

@@ -199,7 +199,7 @@ function AccuracyCard({ indicators, isAdmin }) {
     <PanelCard
       title={<span><LedgerIcon name="target" style={{ color: 'var(--graphite)', marginRight: 6 }} />历史准确率（回测）</span>}
       style={{ marginBottom: 12 }}
-    >
+     className="surface-card ui-card">
       {/* 说明行写在卡体里：PanelCard 不认 subtitle 属性（会被原样透给 antd Card 后丢掉） */}
       <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginBottom: 8 }}>
         {anySample
@@ -303,7 +303,7 @@ function IndicatorCard({ ind, index = 0, wow, base }) {
   const att = b.attainment_pct;
   const behind = att != null && att < (b.time_progress_pct || 0);
   return (
-    <Card size="small" className="fc-card" style={{ marginBottom: 12, '--stagger-index': index }} title={
+    <Card size="small" className={["fc-card", 'ui-card'].filter(Boolean).join(' ')} style={{ marginBottom: 12, '--stagger-index': index }} title={
       <span>{ind.name} <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
         {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'var(--down)' : 'var(--up)'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
         <WowTag wow={wow} />
@@ -513,7 +513,7 @@ function ForecastPage() {
     .map((i) => ({ name: i.name, ...i.achievement.full_year_target_note })), [data]);
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-forecast'].filter(Boolean).join(' ')}>
       <PageHeader help="forecast" title="经营预测" subtitle="推算、非对账数字 · 本季度流速 + 历史环比 + 可调因素" />
 
       {/* 主动预测告警横幅（每日 18:30 自动检测;admin 可管理规则/立即检测） */}
@@ -522,7 +522,7 @@ function ForecastPage() {
       <Card size="small" style={{ marginBottom: 16 }}
         title={<span><LedgerIcon name="bolt" style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
           <Tooltip title="预测基准 = 本季度收官 + 历史季度环比。本季收官 = 已录入实际 + 剩余时间按「实际流速与目标节奏的混合」补齐；流速取自最后一次录入那天的进度，季初偏目标、季末偏流速。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
-        </span>}>
+        </span>} className="ui-card">
         <Row gutter={[20, 12]} align="middle">
           <Col xs={24} md={6}>
             <div className="fc-flabel">情景
@@ -532,7 +532,7 @@ function ForecastPage() {
                 range="乐观 / 中性 / 保守三档，粒度固定 ±10 个百分点；要更细的调整用旁边的增速滑杆。"
                 effect="全部指标、全部未来季度的预测值与达成概率，以及首页速览里的预测收官。" />
             </div>
-            <Segmented options={SCENARIOS} value={scenario} onChange={setScenario} block />
+            <Segmented options={SCENARIOS} value={scenario} onChange={setScenario} block  className="ui-field"/>
             <div className="fc-fhint">乐观 / 保守 = 增速 ±10 个百分点</div>
           </Col>
           <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
@@ -580,7 +580,7 @@ function ForecastPage() {
       <Spin spinning={loading}>
         {!data && loadError ? (
           <EmptyState variant="error" title="经营预测没能加载出来" reason={loadError}
-            extra={<Button onClick={fetchForecast}>重试</Button>} />
+            extra={<Button onClick={fetchForecast} className="ui-control">重试</Button>} />
         ) : !data && loading ? (
           /* 加载支必须排在空态之前。预测走 120s 长任务超时、慢响应是常态，
              而 Spin 只是半透明遮罩、下面那句空态文字照样清晰可读 ——
@@ -673,7 +673,7 @@ function ForecastPage() {
 
             {data.cps_linkage && (
               <PanelCard title={<span><LedgerIcon name="rise" style={{ color: COLORS.success, marginRight: 6 }} />CPS 业务联动</span>}
-                subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }}>
+                subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }} className="surface-card ui-card">
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
                     <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>

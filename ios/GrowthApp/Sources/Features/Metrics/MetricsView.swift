@@ -40,6 +40,7 @@ struct MetricsView: View {
     @State private var seg = 0
 
     var body: some View {
+        Group {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
@@ -55,6 +56,7 @@ struct MetricsView: View {
             .refreshable { await vm.load() }
             .task { if vm.kpis.isEmpty && vm.perfs.isEmpty { await vm.load() } }
         }
+            }.refinedSurface()
     }
 
     private var kpiList: some View {
@@ -63,7 +65,7 @@ struct MetricsView: View {
         LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 12) {
             if vm.kpis.isEmpty { EmptyHint(icon: "target", text: "暂无 KPI 数据") }
             ForEach(Array(vm.kpis.enumerated()), id: \.element.id) { idx, k in
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -111,7 +113,7 @@ struct MetricsView: View {
         LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 12) {
             if vm.perfs.isEmpty { EmptyHint(icon: "chart.bar", text: "暂无业绩数据") }
             ForEach(vm.perfs) { p in
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {

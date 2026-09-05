@@ -53,7 +53,7 @@ function DepartmentSelect(props) {
   const { ...selectProps } = props;
 
   return (
-    <Select loading={loading} placeholder="请选择部门" {...selectProps}>
+    <Select loading={loading} placeholder="请选择部门" {...selectProps} className="ui-field">
       {departments.map(dept => (
         <Option key={dept.id} value={dept.id}>{dept.name}</Option>
       ))}

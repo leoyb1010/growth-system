@@ -119,9 +119,9 @@ function AuditLogPage() {
   ];
 
   return (
-    <div>
+    <div className="ui-page-auditlog">
       <PageHeader help="audit" title="审计日志" subtitle="全量写操作留痕，可按人、按对象、按时间回溯" />
-      <Card style={{ marginTop: 16 }}>
+      <Card style={{ marginTop: 16 }} className="ui-card">
         <Space style={{ marginBottom: 16 }}>
           <Select
             placeholder="选择模块"
@@ -130,7 +130,7 @@ function AuditLogPage() {
             value={filters.table_name}
             onChange={(v) => setFilters(f => ({ ...f, table_name: v }))}
             options={Object.entries(TABLE_LABELS).map(([value, label]) => ({ value, label }))}
-          />
+           className="ui-field"/>
           <Select
             placeholder="操作类型"
             allowClear
@@ -142,7 +142,7 @@ function AuditLogPage() {
               { value: 'update', label: '更新' },
               { value: 'delete', label: '删除' }
             ]}
-          />
+           className="ui-field"/>
         </Space>
         {/* 时间轴（方案 §4.9）：时间 + 3px 语义色条 + 变更内容 + 操作人。
             表格把「改了什么」压进一列 JSON，看不出改动本身；时间轴直接给旧值 → 新值。 */}

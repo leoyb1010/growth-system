@@ -63,10 +63,10 @@ class ErrorBoundary extends React.Component {
               ? '通常是系统刚发了新版，或网络中断。刷新即可拿到最新版本。'
               : '这个页面渲染失败了。可以先重新渲染一次；仍不行就刷新页面。'}
             extra={chunkFailed ? [
-              <Button key="refresh" type="primary" onClick={this.handleRefresh}>刷新页面</Button>,
+              <Button key="refresh" type="primary" onClick={this.handleRefresh} className="ui-control">刷新页面</Button>,
             ] : [
-              <Button key="recover" type="primary" onClick={this.handleReload}>重新渲染</Button>,
-              <Button key="refresh" onClick={this.handleRefresh}>刷新</Button>,
+              <Button key="recover" type="primary" onClick={this.handleReload} className="ui-control">重新渲染</Button>,
+              <Button key="refresh" onClick={this.handleRefresh} className="ui-control">刷新</Button>,
             ]}
           />
         </div>

@@ -156,7 +156,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
             {overridden && <Tag style={{ marginLeft: 8, transform: 'scale(.9)' }}>已自定义</Tag>}
           </span>
           {overridden && (
-            <Button type="link" size="small" onClick={() => resetField(path)} style={{ padding: 0, height: 'auto' }}>
+            <Button type="link" size="small" onClick={() => resetField(path)} style={{ padding: 0, height: 'auto' }} className="ui-control">
               恢复自动生成
             </Button>
           )}
@@ -196,8 +196,8 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
       width={560}
       extra={
         <Space>
-          <Button onClick={onClose}>取消</Button>
-          <Button type="primary" loading={saving} onClick={handleSave}>保存</Button>
+          <Button onClick={onClose} className="ui-control">取消</Button>
+          <Button type="primary" loading={saving} onClick={handleSave} className="ui-control">保存</Button>
         </Space>
       }
     >

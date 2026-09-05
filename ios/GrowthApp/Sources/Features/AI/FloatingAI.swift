@@ -24,6 +24,7 @@ struct FloatingAIOverlay: View {
     @State private var drag = CGSize.zero
 
     var body: some View {
+        Group {
         GeometryReader { geo in
             ZStack(alignment: .bottomTrailing) {
                 Color.clear
@@ -50,6 +51,7 @@ struct FloatingAIOverlay: View {
         }
         .ignoresSafeArea(.keyboard)
         .sheet(isPresented: $vm.open) { AIChatPanel() }
+            }.refinedSurface()
     }
 
     /// 底部要给 TabBar 留多少空间。
@@ -137,6 +139,7 @@ struct AIChatPanel: View {
     @Environment(\.horizontalSizeClass) private var hClass
 
     var body: some View {
+        Group {
         NavigationStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
@@ -184,10 +187,11 @@ struct AIChatPanel: View {
         // 对话面板在那个尺寸下只剩几行可见。regular 宽度下只给 .large。
         .presentationDetents(hClass == .regular ? [.large] : [.large, .medium])
         .presentationDragIndicator(.visible)
+            }.refinedSurface()
     }
 
     private var intro: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Image(systemName: "sparkles").foregroundStyle(Theme.primary); Text("AI 副驾").font(.headline) }
                 Text("基于你当前可见的业务数据回答。可以问风险、偏差归因、本周重点等。")
@@ -200,6 +204,7 @@ struct AIChatPanel: View {
 struct Bubble: View {
     let message: ChatMessage
     var body: some View {
+        Group {
         HStack {
             if message.isUser { Spacer(minLength: 40) }
             Text(message.text.isEmpty && !message.isUser ? "思考中…" : message.text)
@@ -211,5 +216,6 @@ struct Bubble: View {
                 .overlay(message.isUser ? nil : RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border))
             if !message.isUser { Spacer(minLength: 40) }
         }
+            }.refinedSurface()
     }
 }

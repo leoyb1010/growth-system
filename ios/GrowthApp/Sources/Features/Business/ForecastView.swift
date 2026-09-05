@@ -70,6 +70,7 @@ struct ForecastView: View {
     @StateObject private var vm = ForecastVM()
 
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }) {
                 if vm.forecast?.insufficient_data == true {
@@ -98,6 +99,7 @@ struct ForecastView: View {
         }
         .task { await vm.loadDicts(); await vm.load() }
         .refreshable { await vm.load() }
+            }.refinedSurface()
     }
 
     private var content: some View {
@@ -114,7 +116,7 @@ struct ForecastView: View {
 
     // MARK: 新签情景
     private var scenarioCard: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "新签情景模拟")
                 Text("续费(连包)是稳定地板，波动主要来自新签。拨动新签强度，看对各周期的冲击。")
@@ -166,7 +168,7 @@ struct ForecastView: View {
     private var modelMeta: some View {
         Group {
             if let m = vm.forecast?.model {
-                CardView(padding: 12) {
+                CardView(refined: true, padding: 12) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Label("锚点 \(vm.forecast?.as_of ?? "—")", systemImage: "calendar").font(.caption2).foregroundStyle(Theme.textSecondary)
@@ -204,7 +206,7 @@ struct ForecastView: View {
         Group {
             let weeks = vm.forecast?.series_weekly ?? []
             if weeks.count > 1 {
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: "周实收：实际 → 预测")
                         Chart {
@@ -275,7 +277,8 @@ private struct HorizonCard: View {
     }
 
     var body: some View {
-        CardView(padding: 14) {
+        Group {
+        CardView(refined: true, padding: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(h.label ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
@@ -307,5 +310,6 @@ private struct HorizonCard: View {
                 }
             }
         }
+            }.refinedSurface()
     }
 }

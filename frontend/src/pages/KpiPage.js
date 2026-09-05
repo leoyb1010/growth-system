@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
@@ -36,7 +37,7 @@ function YearInput({ value, onCommit, style }) {
   }, [draft, value]);
   return (
     <InputNumber value={draft} onChange={setDraft}
-      min={2020} max={2100} precision={0} style={style} />
+      min={2020} max={2100} precision={0} style={style}  className="ui-field"/>
   );
 }
 
@@ -304,7 +305,7 @@ function KpiPage() {
   // 需要恢复指标卡时请连同配色一起重新设计，不要复活这段。
 
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-kpi'].filter(Boolean).join(' ')}>
       <PageHeader help="kpi" title="指标与目标" subtitle="核心指标 + 业务线业绩统一管理中心" />
       <Tabs
         activeKey={mainTab}
@@ -315,16 +316,16 @@ function KpiPage() {
           { key: 'annual', label: '年度指标' },
           { key: 'performance', label: '业务线业绩' },
         ]}
-      />
+       className="ui-tabs"/>
       {mainTab === 'performance' ? <PerformancePage /> : mainTab === 'annual' ? (
       <>
-      <Card className="surface-card" styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 20 }}>
+      <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: '12px 16px' } }} style={{ marginBottom: 20 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>年度指标汇总</h2>
         <div style={{ display: 'flex', gap: 8 }}>
           <YearInput value={filters.year} onCommit={(v) => setFilters((prev) => ({ ...prev, year: v }))} style={{ width: 100 }} />
           {canCreateKpi && (
-            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }}>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { annualForm.resetFields(); setAnnualModalVisible(true); }} className="ui-control">
               新增年度指标
             </Button>
           )}
@@ -335,7 +336,7 @@ function KpiPage() {
       {/* 按部门和指标名分组，全年累计 */}
       {annualError ? (
         <EmptyState variant="error" title="年度指标没能加载出来" reason={annualError}
-          extra={<Button onClick={fetchAnnualKpis}>重试</Button>} />
+          extra={<Button onClick={fetchAnnualKpis} className="ui-control">重试</Button>} />
       ) : (() => {
         // 按部门+指标名聚合
         const grouped = {};
@@ -365,7 +366,7 @@ function KpiPage() {
               const statusLabel = statusTone === 'up' ? '超前' : statusTone === 'upSoft' ? '接近' : '落后';
               return (
                 <Col xs={24} sm={12} lg={8} key={idx}>
-                  <Card className="surface-card" style={{ borderRadius: 0, height: '100%' }} styles={{ body: { padding: 20 } }}>
+                  <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} style={{ borderRadius: 0, height: '100%' }} styles={{ body: { padding: 20 } }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                       <div>
                         <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
@@ -405,12 +406,12 @@ function KpiPage() {
       <div className="kpi-filter">
         <span className="kpi-filter-note">按季度查看各部门指标 · 完成率条上的竖线是当前时间进度</span>
         <div style={{ display: 'flex', gap: 8 }}>
-          <Select value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }}>
+          <Select value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }} className="ui-field">
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
           </Select>
           <YearInput value={filters.year} onCommit={(v) => setFilters((prev) => ({ ...prev, year: v }))} style={{ width: 100 }} />
           {canCreateKpi && (
-            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }}>
+            <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
               新增指标
             </Button>
           )}
@@ -427,7 +428,7 @@ function KpiPage() {
         <PageSkeleton variant="table" />
       ) : dataError && kpiRows.length === 0 ? (
         <EmptyState variant="error" title="指标数据没能加载出来" reason={dataError}
-          extra={<Button onClick={fetchData}>重试</Button>} />
+          extra={<Button onClick={fetchData} className="ui-control">重试</Button>} />
       ) : kpiRows.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无指标数据，请先录入" />
       ) : (
@@ -453,10 +454,10 @@ function KpiPage() {
             {canDeleteKpi && (
               <Popconfirm title="确定删除该指标？" okText="删除" okType="danger"
                 onConfirm={() => { setDrawerVisible(false); handleDelete(detailRecord.id); }}>
-                <Button danger icon={<LedgerIcon name="trash" />}>删除</Button>
+                <Button danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button>
               </Popconfirm>
             )}
-            {canUpdateKpi && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }}>编辑</Button>}
+            {canUpdateKpi && <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }} className="ui-control">编辑</Button>}
           </Space>
         ) : null}
       >
@@ -492,13 +493,13 @@ function KpiPage() {
       </PanelModal>
 
       {/* 编辑弹窗 */}
-      <Modal
+      <SurfaceModal
         title={editingRecord ? '编辑指标' : '新增指标'}
         open={modalVisible}
         onOk={() => form.submit()}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -507,45 +508,47 @@ function KpiPage() {
             </Col>
             <Col span={8}>
               <Form.Item name="quarter" label="季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                <Select><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
+                <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="year" label="年份" initialValue={now.getFullYear()}>
-                <InputNumber min={2020} max={2030} style={{ width: '100%' }} />
+                <InputNumber min={2020} max={2030} style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Form.Item name="indicator_name" label="指标名" rules={[{ required: true }]}>
-            <Input placeholder="如：GMV、净利润" />
+            <Input placeholder="如：GMV、净利润"  className="ui-field"/>
           </Form.Item>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="target" label="目标值" rules={[{ required: true }]}>
-                <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值" />
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值"  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="actual" label="完成值" rules={[{ required: true }]}>
-                <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值" />
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值"  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Form.Item name="unit" label="单位" initialValue="万元">
-            <Input placeholder="如：万元、个、%" />
+            <Input placeholder="如：万元、个、%"  className="ui-field"/>
           </Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
+
+      </>)}
 
       {/* 年度指标录入弹窗 */}
-      <Modal
+      <SurfaceModal
         title="新增年度指标"
         open={annualModalVisible}
         onOk={() => annualForm.submit()}
         onCancel={() => { setAnnualModalVisible(false); annualForm.resetFields(); }}
         width={640}
       >
-        <Form form={annualForm} onFinish={handleAnnualSubmit} layout="vertical">
+        <Form form={annualForm} onFinish={handleAnnualSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -554,12 +557,12 @@ function KpiPage() {
             </Col>
             <Col span={12}>
               <Form.Item name="indicator_name" label="指标名" rules={[{ required: true }]}>
-                <Input placeholder="如：GMV、净利润" />
+                <Input placeholder="如：GMV、净利润"  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Form.Item name="unit" label="单位" initialValue="万元">
-            <Input placeholder="如：万元、个、%" />
+            <Input placeholder="如：万元、个、%"  className="ui-field"/>
           </Form.Item>
           <div style={{ marginBottom: 12, padding: '8px 10px', background: 'var(--surface1)', borderLeft: '3px solid var(--accent)', fontSize: 13, color: 'var(--dim)' }}>
             只创建已填写“目标”的季度；完成值留空按 0 记录。四个季度由服务端单事务提交，失败不会留下半套数据。
@@ -570,19 +573,18 @@ function KpiPage() {
               <Col span={4} style={{ lineHeight: '32px', fontWeight: 600, textAlign: 'center' }}>{q}</Col>
               <Col span={10}>
                 <Form.Item name={`${q.toLowerCase()}_target`} label="目标" style={{ marginBottom: 8 }}>
-                  <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值" />
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="目标值"  className="ui-field"/>
                 </Form.Item>
               </Col>
               <Col span={10}>
                 <Form.Item name={`${q.toLowerCase()}_actual`} label="完成" style={{ marginBottom: 8 }}>
-                  <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值" />
+                  <InputNumber min={0} style={{ width: '100%' }} placeholder="完成值"  className="ui-field"/>
                 </Form.Item>
               </Col>
             </Row>
           ))}
         </Form>
-      </Modal>
-      </>)}
+      </SurfaceModal>
     </div>
   );
 }

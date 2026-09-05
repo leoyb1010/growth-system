@@ -1,3 +1,4 @@
+import SurfaceModal from './ui/SurfaceModal';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
 
@@ -86,9 +87,9 @@ function RulesModal({ open, onClose, onChecked }) {
     {
       title: '操作', width: 110, render: (r) => (
         <Space size={4}>
-          <Button size="small" type="link" onClick={() => openEditor(r)}>编辑</Button>
+          <Button size="small" type="link" onClick={() => openEditor(r)} className="ui-control">编辑</Button>
           <Popconfirm title="确认删除该规则？" onConfirm={() => handleDelete(r.id)}>
-            <Button size="small" type="link" danger>删除</Button>
+            <Button size="small" type="link" danger className="ui-control">删除</Button>
           </Popconfirm>
         </Space>
       ),
@@ -96,58 +97,58 @@ function RulesModal({ open, onClose, onChecked }) {
   ];
 
   return (
-    <Modal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />预测告警规则</span>}
+    <SurfaceModal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />预测告警规则</span>}
       open={open} onCancel={onClose} footer={null} width={760}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-        <Button size="small" onClick={() => openEditor(null)}>新建规则</Button>
+        <Button size="small" onClick={() => openEditor(null)} className="ui-control">新建规则</Button>
         <Tooltip title="立即生成今日快照并评估全部规则（冷却期内不会重复告警）">
-          <Button size="small" type="primary" ghost icon={<LedgerIcon name="play" />} loading={checking} onClick={handleCheckNow}>立即检测</Button>
+          <Button size="small" type="primary" ghost icon={<LedgerIcon name="play" />} loading={checking} onClick={handleCheckNow} className="ui-control">立即检测</Button>
         </Tooltip>
       </div>
-      <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false} />
+      <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false}  className="ui-table"/>
 
-      <Modal title={editRule?.id ? '编辑规则' : '新建规则'} open={editRule != null} onCancel={() => setEditRule(null)}
+      <SurfaceModal title={editRule?.id ? '编辑规则' : '新建规则'} open={editRule != null} onCancel={() => setEditRule(null)}
         onOk={() => form.submit()} okText="保存" destroyOnHidden>
-        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }}>
+        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }} className="ui-form">
           <Space.Compact block>
             <Form.Item name="code" label="代码" rules={[{ required: true, message: '必填' }]} style={{ flex: 1, marginRight: 8 }}>
-              <Input placeholder="FC_XXX" disabled={!!editRule?.id} />
+              <Input placeholder="FC_XXX" disabled={!!editRule?.id}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="name" label="名称" rules={[{ required: true, message: '必填' }]} style={{ flex: 1 }}>
-              <Input />
+              <Input  className="ui-field"/>
             </Form.Item>
           </Space.Compact>
           <Form.Item name="metric" label="指标" rules={[{ required: true }]}>
-            <Select options={METRIC_OPTIONS} />
+            <Select options={METRIC_OPTIONS}  className="ui-field"/>
           </Form.Item>
           <Space.Compact block>
             <Form.Item name="operator" label="比较" style={{ width: 90, marginRight: 8 }}>
-              <Select options={['<=', '<', '>=', '>', '=='].map((v) => ({ value: v, label: v }))} />
+              <Select options={['<=', '<', '>=', '>', '=='].map((v) => ({ value: v, label: v }))}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="threshold_value" label="阈值" rules={[{ required: true, message: '必填' }]} style={{ flex: 1, marginRight: 8 }}>
-              <InputNumber style={{ width: '100%' }} />
+              <InputNumber style={{ width: '100%' }}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="cooldown_days" label="冷却(天)" style={{ width: 100 }}>
-              <InputNumber min={1} max={90} style={{ width: '100%' }} />
+              <InputNumber min={1} max={90} style={{ width: '100%' }}  className="ui-field"/>
             </Form.Item>
           </Space.Compact>
           <Space.Compact block>
             <Form.Item name="level" label="级别" style={{ flex: 1, marginRight: 8 }}>
-              <Select options={[{ value: 'warning', label: '预警' }, { value: 'critical', label: '告急' }]} />
+              <Select options={[{ value: 'warning', label: '预警' }, { value: 'critical', label: '告急' }]}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="scope_type" label="作用范围" style={{ flex: 1, marginRight: 8 }}>
-              <Select options={SCOPE_OPTIONS} />
+              <Select options={SCOPE_OPTIONS}  className="ui-field"/>
             </Form.Item>
             <Form.Item name="enabled" label="启用" valuePropName="checked" style={{ width: 70 }}>
               <Switch />
             </Form.Item>
           </Space.Compact>
           <Form.Item name="remark" label="备注" style={{ marginBottom: 0 }}>
-            <Input.TextArea rows={2} />
+            <Input.TextArea rows={2}  className="ui-field"/>
           </Form.Item>
         </Form>
-      </Modal>
-    </Modal>
+      </SurfaceModal>
+    </SurfaceModal>
   );
 }
 
@@ -178,7 +179,7 @@ function ForecastAlertBanner({ isAdmin }) {
   };
 
   const adminExtra = isAdmin && (
-    <Button size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setRulesOpen(true)}>规则</Button>
+    <Button size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setRulesOpen(true)} className="ui-control">规则</Button>
   );
 
   if (!alerts.length) {
@@ -218,12 +219,12 @@ function ForecastAlertBanner({ isAdmin }) {
                   {a.suggestion && <div style={{ fontSize: 13, color: 'var(--up)', marginTop: 2 }}>💡 {a.suggestion}</div>}
                 </div>
                 <Tooltip title="确认（已知悉，从横幅移除）">
-                  <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)} />
+                  <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)}  className="ui-control"/>
                 </Tooltip>
               </div>
             ))}
             {alerts.length > 3 && (
-              <Button size="small" type="link" onClick={() => setExpanded(!expanded)} style={{ paddingLeft: 0 }}>
+              <Button size="small" type="link" onClick={() => setExpanded(!expanded)} style={{ paddingLeft: 0 }} className="ui-control">
                 {expanded ? '收起' : `展开全部 ${alerts.length} 条`}
               </Button>
             )}

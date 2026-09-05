@@ -1,3 +1,4 @@
+import SurfaceModal from './SurfaceModal';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from 'antd';
 import { getLastPointer } from '../../utils/lastPointer';
@@ -52,7 +53,7 @@ export default function PanelModal({
   }, [open]);
 
   return (
-    <Modal
+    <SurfaceModal
       open={open}
       onCancel={onClose}
       footer={resolvedFooter}
@@ -71,6 +72,6 @@ export default function PanelModal({
       {...rest}
     >
       <div className="pm-body" ref={ref}>{children}</div>
-    </Modal>
+    </SurfaceModal>
   );
 }

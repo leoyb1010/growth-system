@@ -20,6 +20,7 @@ struct MonthlyAchievementView: View {
     @StateObject private var vm = SettlementVM()
     @State private var seg = 0
     var body: some View {
+        Group {
         ScrollView {
             VStack(spacing: 16) {
                 Segmented(items: ["月度工作", "季度成果"], selection: $seg)
@@ -33,13 +34,14 @@ struct MonthlyAchievementView: View {
         .navigationTitle("沉淀")
         .navigationBarTitleDisplayMode(.inline)
         .task { if vm.monthly.isEmpty && vm.achievements.isEmpty { await vm.load() } }
+            }.refinedSurface()
     }
 
     private var monthlyList: some View {
         VStack(spacing: 12) {
             if vm.monthly.isEmpty { EmptyHint(icon: "calendar", text: "暂无月度工作") }
             ForEach(vm.monthly) { m in
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(m.task ?? m.category ?? "—").font(.subheadline.weight(.semibold)).lineLimit(2)
@@ -63,7 +65,7 @@ struct MonthlyAchievementView: View {
         VStack(spacing: 12) {
             if vm.achievements.isEmpty { EmptyHint(icon: "trophy", text: "暂无成果") }
             ForEach(vm.achievements) { a in
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(a.project_name ?? a.achievement_type ?? "成果").font(.subheadline.weight(.semibold))

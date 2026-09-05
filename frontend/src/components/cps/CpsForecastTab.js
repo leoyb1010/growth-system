@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Modal, Space, Table, Alert, message } from 'antd';
 
@@ -199,7 +200,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
   if (error) {
     return (
       <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${error}。这不是“没有数据”，请重试。`}>
-        <Button onClick={onRetry}>重新加载队列模型</Button>
+        <Button onClick={onRetry} className="ui-control">重新加载队列模型</Button>
       </Empty>
     );
   }
@@ -253,8 +254,8 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
             </Tooltip>
           </Space>
         )}
-        extra={ovList.length > 0 && <Button size="small" type="link" onClick={onResetOverrides}>恢复实测值</Button>}
-      >
+        extra={ovList.length > 0 && <Button size="small" type="link" onClick={onResetOverrides} className="ui-control">恢复实测值</Button>}
+       className="ui-card">
         <Row gutter={[16, 10]}>
           {OVERRIDE_FIELDS.map((f) => (
             <Col xs={12} md={6} key={f.key}>
@@ -268,7 +269,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
                 placeholder={params[f.key] == null ? '实测值不可用' : `实测 ${params[f.key]}`}
                 value={overrides[f.key] ?? null}
                 onChange={(v) => onOverride(f.key, v)}
-              />
+               className="ui-field"/>
             </Col>
           ))}
         </Row>
@@ -281,7 +282,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
             <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
               石墨=实际 · <span style={{ color: 'var(--up)' }}>红=高于近 3 月均值</span> · <span style={{ color: 'var(--down)' }}>绿=低于（下滑）</span>
             </span>
-          )}>
+          )} className="ui-card">
           <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 260 }} notMerge />
         </Card>
       )}
@@ -289,7 +290,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
       <Table
         size="small" rowKey="month" pagination={false}
         dataSource={monthly.slice(-12)} columns={columns} scroll={{ x: 760 }}
-      />
+       className="ui-table"/>
 
       <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.7 }}>
         * 口径：首月 GMV = 新签 × keep × 首单 ARPU；第 k 期续费 = 新签 × keep × r<sup>k</sup> × 续费 ARPU；
@@ -472,7 +473,7 @@ function CpsForecastTab({ channelId }) {
   }, [series, scenarioActive]);
 
   // 取数失败必须明说并给重试入口——「暂无预测数据」只留给真正的空结果
-  if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchForecast}>重新加载</Button></Empty>;
+  if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchForecast} className="ui-control">重新加载</Button></Empty>;
   if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" />;
   const insufficient = data?.insufficient_data;
 
@@ -481,14 +482,14 @@ function CpsForecastTab({ channelId }) {
       {/* 维度筛选 */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 14, borderBottom: '1px solid var(--border-soft)' }}>
         {!channelId && (
-          <Select mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={setSelChannels} style={{ minWidth: 170 }} maxTagCount={2}>
+          <Select mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={setSelChannels} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
             {channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}
           </Select>
         )}
-        <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 170 }} maxTagCount={2}>
+        <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
-        <Button size="small" type="primary" ghost icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAi} disabled={insufficient}>AI 预测解读</Button>
+        <Button size="small" type="primary" ghost icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAi} disabled={insufficient} className="ui-control">AI 预测解读</Button>
       </div>
 
       {insufficient ? (
@@ -500,11 +501,11 @@ function CpsForecastTab({ channelId }) {
             title={<Space><LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} /><span>新签情景模拟</span>
               <Tooltip title="续费(连包)是稳定地板，业务波动主要来自新签。拨动下面的新签强度，看它对各周期结果的冲击。">
                 <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} />
-              </Tooltip></Space>}>
+              </Tooltip></Space>} className="ui-card">
             <Row gutter={[20, 12]} align="middle">
               <Col xs={24} md={10}>
                 <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.success : factor > 100 ? COLORS.error : 'var(--text-1)' }}>{factor}%</b></div>
-                <Segmented size="small" options={FACTOR_PRESETS} value={factor} onChange={setFactor} style={{ marginBottom: 8 }} />
+                <Segmented size="small" options={FACTOR_PRESETS} value={factor} onChange={setFactor} style={{ marginBottom: 8 }}  className="ui-field"/>
                 <Slider min={0} max={300} step={10} value={factor} onChange={setFactor} marks={{ 0: '0', 100: '维持', 200: '2x', 300: '3x' }} />
               </Col>
               <Col xs={24} md={7}>
@@ -515,7 +516,7 @@ function CpsForecastTab({ channelId }) {
                   {/* antd 5 已弃用 InputNumber 的 addonAfter（会刷废弃警告）。
                       单位放在输入框外面，也更容易被读屏念对。 */}
                   <InputNumber size="small" min={1} max={180} disabled={!recover} value={recoverDays}
-                    onChange={v => setRecoverDays(v || 1)} style={{ width: 88 }} />
+                    onChange={v => setRecoverDays(v || 1)} style={{ width: 88 }}  className="ui-field"/>
                   <span style={{ marginLeft: 6, color: 'var(--text-2)' }}>天后恢复</span>
                 </Space>
               </Col>
@@ -536,7 +537,7 @@ function CpsForecastTab({ channelId }) {
                   </Tooltip>
                 </div>
                 <Select mode="multiple" allowClear placeholder="全部产品线（不指定）" value={targetProducts} onChange={setTargetProducts}
-                  style={{ width: '100%' }} maxTagCount={4} optionFilterProp="children">
+                  style={{ width: '100%' }} maxTagCount={4} optionFilterProp="children" className="ui-field">
                   {(data?.product_breakdown || []).map(p => (
                     <Select.Option key={p.product_id} value={p.product_id}>{p.name}（日均¥{fmtMoney(p.total_daily)}·{p.share_pct}%）</Select.Option>
                   ))}
@@ -568,7 +569,7 @@ function CpsForecastTab({ channelId }) {
                   <Tooltip title="按近窗净日均拆分各产品线。点「停此线」= 该线新签归零 + 续费按30%/月跑掉(可在上方继续调衰减)，看停掉这条线对各周期的影响。">
                     <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
                 </div>
-              )}>
+              )} className="ui-card">
               {breakdownOpen && (
                 <>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
@@ -584,14 +585,14 @@ function CpsForecastTab({ channelId }) {
                             onClick={() => {
                               if (isTarget) { setTargetProducts([]); setFactor(100); setDecay(0); }
                               else { setTargetProducts([p.product_id]); setFactor(0); setDecay(30); }
-                            }}>{isTarget ? '恢复' : '停此线'}</Button>
+                            }} className="ui-control">{isTarget ? '恢复' : '停此线'}</Button>
                         </div>
                       );
                     })}
                   </div>
                   {data.product_breakdown.length > 6 && (
                     <div style={{ textAlign: 'center', marginTop: 10 }}>
-                      <Button size="small" type="link" onClick={() => setShowAllProducts(v => !v)}>
+                      <Button size="small" type="link" onClick={() => setShowAllProducts(v => !v)} className="ui-control">
                         {showAllProducts ? '收起部分' : `全部展示（共 ${data.product_breakdown.length} 条）`}
                       </Button>
                     </div>
@@ -609,7 +610,7 @@ function CpsForecastTab({ channelId }) {
           </Row>
 
           {chartOption && (
-            <Card size="small" title="周实收：历史实际 → 预测分叉" style={{ marginBottom: 12 }}>
+            <Card size="small" title="周实收：历史实际 → 预测分叉" style={{ marginBottom: 12 }} className="ui-card">
               <ReactEChartsCore echarts={echarts} option={resolveChartColors(chartOption)} style={{ height: 300 }} notMerge />
             </Card>
           )}
@@ -635,7 +636,7 @@ function CpsForecastTab({ channelId }) {
                   <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>月留存 {cohort.params.retention} · 生命周期 {cohort.params.lifetime_months ?? '—'} 月</span>
                 )}
               </div>
-            )}>
+            )} className="ui-card">
             {cohortOpen && (
               <CohortSection
                 data={cohort} loading={cohortLoading} error={cohortError}
@@ -650,15 +651,15 @@ function CpsForecastTab({ channelId }) {
         </>
       )}
 
-      <Modal title="AI 预测解读" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)}>关闭</Button>} width={760}>
+      <SurfaceModal title="AI 预测解读" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)} className="ui-control">关闭</Button>} width={760}>
         <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>{aiInsight?.headline || '暂无结论'}</div>
         {aiInsight?.confidence_note && <p style={{ color: 'var(--text-2)' }}>{aiInsight.confidence_note}</p>}
-        {(aiInsight?.drivers || []).length > 0 && <Card size="small" title="关键因子" style={{ marginBottom: 12 }}>{aiInsight.drivers.map((d, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{d.factor}</b>：{d.reading}（{d.evidence}）</div>)}</Card>}
-        {(aiInsight?.horizon_reads || []).length > 0 && <Card size="small" title="分周期解读" style={{ marginBottom: 12 }}>{aiInsight.horizon_reads.map((h, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{h.horizon}</b>（{h.confidence}）：{h.read}</div>)}</Card>}
-        {aiInsight?.scenario_read && <Card size="small" title="情景解读" style={{ marginBottom: 12 }}><div>{aiInsight.scenario_read}</div></Card>}
-        {(aiInsight?.risks || []).length > 0 && <Card size="small" title="风险关注" style={{ marginBottom: 12 }}>{aiInsight.risks.map((r, i) => <div key={i} style={{ marginBottom: 6 }}>- [{r.level}] {r.risk}：{r.evidence ? `${r.evidence}，` : ''}{r.suggestion}</div>)}</Card>}
-        {(aiInsight?.actions || []).length > 0 && <Card size="small" title="建议动作">{aiInsight.actions.map((a, i) => <div key={i} style={{ marginBottom: 6 }}>- {a.owner} {a.action} {a.priority ? `（${a.priority}）` : ''}{a.watch_metric ? `｜盯：${a.watch_metric}` : ''}</div>)}</Card>}
-      </Modal>
+        {(aiInsight?.drivers || []).length > 0 && <Card size="small" title="关键因子" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.drivers.map((d, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{d.factor}</b>：{d.reading}（{d.evidence}）</div>)}</Card>}
+        {(aiInsight?.horizon_reads || []).length > 0 && <Card size="small" title="分周期解读" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.horizon_reads.map((h, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{h.horizon}</b>（{h.confidence}）：{h.read}</div>)}</Card>}
+        {aiInsight?.scenario_read && <Card size="small" title="情景解读" style={{ marginBottom: 12 }} className="ui-card"><div>{aiInsight.scenario_read}</div></Card>}
+        {(aiInsight?.risks || []).length > 0 && <Card size="small" title="风险关注" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.risks.map((r, i) => <div key={i} style={{ marginBottom: 6 }}>- [{r.level}] {r.risk}：{r.evidence ? `${r.evidence}，` : ''}{r.suggestion}</div>)}</Card>}
+        {(aiInsight?.actions || []).length > 0 && <Card size="small" title="建议动作" className="ui-card">{aiInsight.actions.map((a, i) => <div key={i} style={{ marginBottom: 6 }}>- {a.owner} {a.action} {a.priority ? `（${a.priority}）` : ''}{a.watch_metric ? `｜盯：${a.watch_metric}` : ''}</div>)}</Card>}
+      </SurfaceModal>
     </Spin>
   );
 }

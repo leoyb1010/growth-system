@@ -10,7 +10,7 @@ import React from 'react';
 function StepProgress({ steps = [], current = 0, style }) {
   if (!steps.length) return null;
   return (
-    <div style={style}>
+    <div style={style} className="ui-page-stepprogress">
       <div className="step-track">
         {steps.map((label, i) => (
           <React.Fragment key={label}>

@@ -17,6 +17,6 @@ export default function PercentInput({ value, onChange, ...rest }) {
       step={0.1}
       precision={2}
       style={{ width: '100%', ...(rest.style || {}) }}
-    />
+     className="ui-field"/>
   );
 }

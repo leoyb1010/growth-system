@@ -32,6 +32,7 @@ struct DashboardView: View {
     @State private var showForecast = false
 
     var body: some View {
+        Group {
         NavigationStack {
             ScrollView {
                 LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
@@ -70,6 +71,7 @@ struct DashboardView: View {
             .sheet(item: $detail) { DashDetailSheet(kind: $0, quarter: vm.data?.effective_quarter) }
             .navigationDestination(isPresented: $showForecast) { DashboardForecastView() }
         }
+            }.refinedSurface()
     }
 
     private var modeSwitch: some View {
@@ -127,7 +129,7 @@ struct DashboardView: View {
     /// 重点业务指标（CPS / 学习会员 / 私域）。与 Web DashboardPage 的次指标行同口径：
     /// 参考指标(学习会员)不背目标 → 展示实际值，不展示完成率。
     private func businessSection(_ cards: [BusinessCard], timeProgress: Double) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 14) {
                 SectionTitle(text: "重点业务指标")
                 ForEach(cards) { b in
@@ -194,7 +196,7 @@ struct DashboardView: View {
     }
 
     private func deptSection(_ depts: [DeptCard], timeProgress: Double) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 14) {
                 SectionTitle(text: "各部门达成")
                 ForEach(depts) { d in
@@ -217,7 +219,7 @@ struct DashboardView: View {
     }
 
     private func statusSection(_ dist: [StatusCount]) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "项目状态分布", action: { detail = .allProjects })
                 Chart(dist) { item in
@@ -237,7 +239,7 @@ struct DashboardView: View {
     }
 
     private func weekFocus(_ items: [WeekFocusItem]) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "⚡ 本周关注")
                 ForEach(items) { item in
@@ -252,7 +254,7 @@ struct DashboardView: View {
     }
 
     private func todayChanges(_ changes: [TodayChange]) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "📋 今日动态")
                 // 流水式进场：新条目从左滑入并逐条错开，读起来像"事件在发生"而不是一屏静态列表。
@@ -270,7 +272,7 @@ struct DashboardView: View {
     }
 
     private func dueSoon(_ ps: [ProjectBrief]) -> some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "⏰ 即将到期", action: { detail = .dueSoon })
                 ForEach(ps.prefix(6)) { p in
@@ -325,6 +327,7 @@ struct DashDetailSheet: View {
     var quarter: String? = nil
     @Environment(\.horizontalSizeClass) private var hClass
     var body: some View {
+        Group {
         NavigationStack {
             FilteredProjectsView(kind: kind.filterKind, quarter: quarter)
         }
@@ -334,5 +337,6 @@ struct DashDetailSheet: View {
         // 会被当成数据不一致去找运维。regular 宽度下只给 .large。
         .presentationDetents(hClass == .regular ? [.large] : [.large, .medium])
         .presentationDragIndicator(.visible)
+            }.refinedSurface()
     }
 }

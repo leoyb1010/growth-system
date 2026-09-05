@@ -71,9 +71,10 @@ struct ChannelEntryView: View {
     @StateObject private var vm = ChannelEntryVM()
 
     var body: some View {
+        Group {
         ScrollView {
             VStack(spacing: 14) {
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 14) {
                         SectionTitle(text: "渠道日报录入")
                         DatePicker("数据日期", selection: $vm.date, displayedComponents: .date)
@@ -100,7 +101,7 @@ struct ChannelEntryView: View {
                     }
                 }
 
-                CardView {
+                CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: "签约 / 退款")
                         intRow("新签数", $vm.newSign)
@@ -128,6 +129,7 @@ struct ChannelEntryView: View {
         .navigationTitle("日报录入")
         .navigationBarTitleDisplayMode(.inline)
         .task { await vm.loadProducts() }
+            }.refinedSurface()
     }
 
     private func intRow(_ label: String, _ value: Binding<Int>) -> some View {

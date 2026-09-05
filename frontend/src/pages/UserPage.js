@@ -1,3 +1,4 @@
+import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
 import PageHeader from '../components/ui/PageHeader';
 import { Table, Button, Modal, Form, Input, Select, message, Tag, Row, Col, Popconfirm, Space } from 'antd';
@@ -221,29 +222,29 @@ function UserPage() {
       render: (_, record) => (
         <Space size="small">
           {canUpdate && (
-            <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }}>
+            <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditingUser(record); form.setFieldsValue({ ...record, cps_product_ids: parseProductIds(record.cps_product_ids) }); setModalVisible(true); }} className="ui-control">
               编辑
             </Button>
           )}
           {canResetPwd && (
-            <Button type="link" size="small" icon={<LedgerIcon name="key" />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }}>
+            <Button type="link" size="small" icon={<LedgerIcon name="key" />} onClick={() => { setResetPwdUser(record); resetPwdForm.resetFields(); setResetPwdModalVisible(true); }} className="ui-control">
               重置密码
             </Button>
           )}
           {canDisable && record.username !== 'admin' && (
             record.status === 'disabled' ? (
-              <Button type="link" size="small" icon={<LedgerIcon name="checkCircle" />} style={{ color: 'var(--dim)' }} onClick={() => handleToggleStatus(record)}>
+              <Button type="link" size="small" icon={<LedgerIcon name="checkCircle" />} style={{ color: 'var(--dim)' }} onClick={() => handleToggleStatus(record)} className="ui-control">
                 启用
               </Button>
             ) : (
               <Popconfirm title={`确定禁用 ${record.name}？`} onConfirm={() => handleToggleStatus(record)}>
-                <Button type="link" size="small" danger icon={<LedgerIcon name="stop" />}>禁用</Button>
+                <Button type="link" size="small" danger icon={<LedgerIcon name="stop" />} className="ui-control">禁用</Button>
               </Popconfirm>
             )
           )}
           {canUpdate && record.username !== 'admin' && (
             <Popconfirm title={`确定删除 ${record.name}？此操作不可恢复`} onConfirm={() => handleDelete(record.id)}>
-              <Button type="link" size="small" danger icon={<LedgerIcon name="trash" />}>删除</Button>
+              <Button type="link" size="small" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button>
             </Popconfirm>
           )}
         </Space>
@@ -252,14 +253,14 @@ function UserPage() {
   ].filter((col) => col.key !== 'action' || canAnyWrite);   // 一个写权限都没有就整列不渲染
 
   return (
-    <div>
+    <div className="ui-page-user">
       {/* 统计卡 */}
       <PageHeader
         help="users"
         title="用户管理"
         subtitle="账号、角色与叠加权限维护"
         extra={canCreate ? (
-          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }}>
+          <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingUser(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
             新增用户
           </Button>
         ) : null}
@@ -281,7 +282,7 @@ function UserPage() {
         ))}
       </div>
 
-      <Table dataSource={users} columns={columns} rowKey="id" loading={loading} scroll={{ x: 'max-content' }} size="small" />
+      <Table dataSource={users} columns={columns} rowKey="id" loading={loading} scroll={{ x: 'max-content' }} size="small"  className="ui-table"/>
 
       {/* 权限矩阵（方案 §4.9）：三色方块，由权限表推导，与实际判定同源 */}
       <div className="section-title">
@@ -291,7 +292,7 @@ function UserPage() {
       <PermissionMatrix />
 
       {/* 用户编辑/创建弹窗 */}
-      <Modal
+      <SurfaceModal
         title={editingUser ? '编辑用户' : '新增用户'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -299,16 +300,16 @@ function UserPage() {
         onCancel={() => { setModalVisible(false); setEditingUser(null); }}
         width={560}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical">
+        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="username" label="用户名" rules={[{ required: true }]}>
-                <Input disabled={!!editingUser} />
+                <Input disabled={!!editingUser}  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="name" label="姓名" rules={[{ required: true }]}>
-                <Input />
+                <Input  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
@@ -317,25 +318,25 @@ function UserPage() {
               { required: true, min: 8, message: '密码不少于8位' },
               { pattern: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: '密码必须同时包含字母和数字' }
             ]}>
-              <Input.Password placeholder="不少于8位，包含字母和数字" />
+              <Input.Password placeholder="不少于8位，包含字母和数字"  className="ui-field"/>
             </Form.Item>
           )}
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="email" label="邮箱">
-                <Input placeholder="user@example.com" />
+                <Input placeholder="user@example.com"  className="ui-field"/>
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name="mobile" label="手机号">
-                <Input placeholder="13800138000" />
+                <Input placeholder="13800138000"  className="ui-field"/>
               </Form.Item>
             </Col>
           </Row>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="role" label="角色" rules={[{ required: true }]} initialValue="dept_manager">
-                <Select>
+                <Select className="ui-field">
                   <Option value="admin">超级管理员</Option>
                   <Option value="dept_manager">部门负责人</Option>
                   <Option value="dept_staff">普通成员</Option>
@@ -379,7 +380,7 @@ function UserPage() {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="cps_role" label="CPS权限叠加">
-                <Select allowClear placeholder="不叠加CPS权限">
+                <Select allowClear placeholder="不叠加CPS权限" className="ui-field">
                   <Option value="admin">CPS管理员</Option>
                   <Option value="ops">CPS运营</Option>
                   <Option value="channel_user">CPS渠道录入</Option>
@@ -388,7 +389,7 @@ function UserPage() {
             </Col>
             <Col span={12}>
               <Form.Item name="cps_channel_id" label="绑定CPS渠道">
-                <Select allowClear placeholder="选择渠道">
+                <Select allowClear placeholder="选择渠道" className="ui-field">
                   {(cpsChannels || []).map(c => <Option key={c.id} value={c.id}>{c.name}</Option>)}
                 </Select>
               </Form.Item>
@@ -401,7 +402,7 @@ function UserPage() {
                 label="CPS产品白名单"
                 tooltip="仅对绑定了CPS渠道的账号生效。留空 = 可见该渠道全部产品；选定后该账号只能查询所选产品的数据"
               >
-                <Select mode="multiple" allowClear placeholder="留空表示不限制（该渠道全部产品）" optionFilterProp="children">
+                <Select mode="multiple" allowClear placeholder="留空表示不限制（该渠道全部产品）" optionFilterProp="children" className="ui-field">
                   {(cpsProducts || []).map(p => <Option key={p.id} value={p.id}>{p.name}</Option>)}
                 </Select>
               </Form.Item>
@@ -410,7 +411,7 @@ function UserPage() {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="aso_role" label="ASO权限叠加">
-                <Select allowClear placeholder="不叠加ASO权限">
+                <Select allowClear placeholder="不叠加ASO权限" className="ui-field">
                   <Option value="admin">ASO管理员</Option>
                   <Option value="ops">ASO运营</Option>
                   <Option value="viewer">ASO查看者</Option>
@@ -419,7 +420,7 @@ function UserPage() {
             </Col>
             <Col span={12}>
               <Form.Item name="status" label="账号状态" initialValue="active">
-                <Select>
+                <Select className="ui-field">
                   <Option value="active">启用</Option>
                   <Option value="disabled">停用</Option>
                   <Option value="pending">待激活</Option>
@@ -430,7 +431,7 @@ function UserPage() {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="must_change_password" label="首次登录改密" initialValue={true}>
-                <Select>
+                <Select className="ui-field">
                   <Option value={false}>否</Option>
                   <Option value={true}>是</Option>
                 </Select>
@@ -438,22 +439,22 @@ function UserPage() {
             </Col>
           </Row>
         </Form>
-      </Modal>
+      </SurfaceModal>
 
       {/* 重置密码弹窗（管理员重置他人密码，不需要旧密码） */}
-      <Modal
+      <SurfaceModal
         title={`重置密码 - ${resetPwdUser?.name || ''}`}
         open={resetPwdModalVisible}
         onOk={() => resetPwdForm.submit()}
         onCancel={() => { setResetPwdModalVisible(false); setResetPwdUser(null); }}
       >
         <div className="alert-strip alert-strip-warn"><span className="alert-strip-txt">管理员重置密码操作将被审计日志记录。重置后请通知用户尽快修改密码。</span></div>
-        <Form form={resetPwdForm} onFinish={handleResetPassword} layout="vertical">
+        <Form form={resetPwdForm} onFinish={handleResetPassword} layout="vertical" className="ui-form">
           <Form.Item name="new_password" label="新密码" rules={[
             { required: true, min: 8, message: '密码不少于8位' },
             { pattern: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: '密码必须同时包含字母和数字' }
           ]}>
-            <Input.Password placeholder="输入新密码（不少于8位，包含字母和数字）" />
+            <Input.Password placeholder="输入新密码（不少于8位，包含字母和数字）"  className="ui-field"/>
           </Form.Item>
           <Form.Item
             name="confirm_password"
@@ -468,10 +469,10 @@ function UserPage() {
               }),
             ]}
           >
-            <Input.Password placeholder="再次输入新密码" />
+            <Input.Password placeholder="再次输入新密码"  className="ui-field"/>
           </Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

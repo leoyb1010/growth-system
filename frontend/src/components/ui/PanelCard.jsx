@@ -4,7 +4,7 @@ import { Card } from 'antd';
 const PanelCard = ({ title, extra, children, bodyStyle, ...rest }) => {
   return (
     <Card
-      className="surface-card"
+      className={["surface-card", 'ui-card'].filter(Boolean).join(' ')}
       title={title}
       extra={extra}
       styles={{ body: {

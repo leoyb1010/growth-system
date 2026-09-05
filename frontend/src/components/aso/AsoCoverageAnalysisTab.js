@@ -181,19 +181,19 @@ function AsoCoverageAnalysisTab() {
 
   const errorBlock = (
     <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${failure}。这不是"没有数据"，请重试。`} style={{ padding: 32 }}>
-      <Button onClick={fetchData}>重新加载</Button>
+      <Button onClick={fetchData} className="ui-control">重新加载</Button>
     </Empty>
   );
 
   return (
-    <div>
+    <div className="ui-page-asocoverageanalysistab">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 16 }}>
         <Select
           placeholder="选择产品"
           value={selProduct}
           onChange={setSelProduct}
           style={{ width: 180 }}
-        >
+         className="ui-field">
           {products.map((p) => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
         <DatePicker.RangePicker
@@ -205,8 +205,8 @@ function AsoCoverageAnalysisTab() {
             { label: '近 14 天', value: [dayjs().subtract(13, 'day'), dayjs()] },
             { label: '近 30 天', value: [dayjs().subtract(29, 'day'), dayjs()] },
           ]}
-        />
-        <Button icon={<LedgerIcon name="refresh" />} onClick={fetchData} loading={loading}>刷新</Button>
+         className="ui-field"/>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={fetchData} loading={loading} className="ui-control">刷新</Button>
       </div>
 
       {failure ? errorBlock : (
@@ -228,7 +228,7 @@ function AsoCoverageAnalysisTab() {
                 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请先选择要分析的产品" />
                 : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选区间内没有覆盖对照数据，可换个日期区间或先在「关键词覆盖」录入" />,
             }}
-          />
+           className="ui-table"/>
 
           <div style={{ marginTop: 24 }}>
             <SectionHeader

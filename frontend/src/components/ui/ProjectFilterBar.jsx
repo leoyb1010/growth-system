@@ -49,14 +49,14 @@ export default function ProjectFilterBar({
     const wrap = wrapRef.current;
     const el = wrap && wrap.querySelector('.pfb-lens-on');
     if (!el) { setInd(null); return; }
-    setInd({ left: el.offsetLeft + 8, width: Math.max(0, el.offsetWidth - 16) });
+    setInd({ left: el.offsetLeft + 8, width: Math.max(0, el.offsetWidth - 16), '--pfb-ind-top': `${el.offsetTop + el.offsetHeight - 2}px` });
   }, [lens, counts]);
 
   useEffect(() => {
     const onResize = () => {
       const wrap = wrapRef.current;
       const el = wrap && wrap.querySelector('.pfb-lens-on');
-      if (el) setInd({ left: el.offsetLeft + 8, width: Math.max(0, el.offsetWidth - 16) });
+      if (el) setInd({ left: el.offsetLeft + 8, width: Math.max(0, el.offsetWidth - 16), '--pfb-ind-top': `${el.offsetTop + el.offsetHeight - 2}px` });
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);

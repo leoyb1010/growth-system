@@ -36,6 +36,7 @@ struct ProjectsView: View {
     @StateObject private var vm = ProjectsVM()
 
     var body: some View {
+        Group {
         NavigationStack {
             ScrollView {
                 LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
@@ -45,7 +46,7 @@ struct ProjectsView: View {
                         filterChips
                         ForEach(vm.sorted) { p in
                             NavigationLink { ProjectDetailView(projectId: p.id) } label: {
-                                CardView { ProjectRow(project: p) }
+                                CardView(refined: true) { ProjectRow(project: p) }
                             }.pressable()
                         }
                         if vm.sorted.isEmpty { EmptyHint(icon: "folder", text: "没有匹配的项目") }
@@ -59,6 +60,7 @@ struct ProjectsView: View {
             .refreshable { await vm.load() }
             .task { if vm.projects.isEmpty { await vm.load() } }
         }
+            }.refinedSurface()
     }
 
     private var filterChips: some View {
@@ -88,6 +90,7 @@ struct ProjectsView: View {
 struct ProjectRow: View {
     let project: Project
     var body: some View {
+        Group {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(project.name).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -111,5 +114,6 @@ struct ProjectRow: View {
                 }
             }.frame(height: 6)
         }
+            }.refinedSurface()
     }
 }

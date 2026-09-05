@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Table, Select, DatePicker, Button, Empty, Modal, Spin } from 'antd';
 
@@ -246,7 +247,7 @@ function AsoKeywordAnalysisTab() {
       fixed: 'right',
       render: (_, r) => (
         <Button
-          className="icon-action"
+          className={["icon-action", 'ui-control'].filter(Boolean).join(' ')}
           size="small"
           aria-label={`查看「${r.keyword || ''}」的排名走势`}
           title="查看区间内排名走势"
@@ -262,7 +263,7 @@ function AsoKeywordAnalysisTab() {
   const emptyText = failure
     ? (
       <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${failure}。这不是"没有数据"，请重试。`}>
-        <Button onClick={fetchData}>重新加载</Button>
+        <Button onClick={fetchData} className="ui-control">重新加载</Button>
       </Empty>
     )
     : !selProduct
@@ -270,14 +271,14 @@ function AsoKeywordAnalysisTab() {
       : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选区间内没有关键词数据，可换个日期区间或先导入日报" />;
 
   return (
-    <div>
+    <div className="ui-page-asokeywordanalysistab">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 16 }}>
         <Select
           placeholder="选择产品"
           value={selProduct}
           onChange={setSelProduct}
           style={{ width: 180 }}
-        >
+         className="ui-field">
           {products.map((p) => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
         <DatePicker.RangePicker
@@ -289,8 +290,8 @@ function AsoKeywordAnalysisTab() {
             { label: '近 14 天', value: [dayjs().subtract(13, 'day'), dayjs()] },
             { label: '近 30 天', value: [dayjs().subtract(29, 'day'), dayjs()] },
           ]}
-        />
-        <Button icon={<LedgerIcon name="refresh" />} onClick={fetchData} loading={loading}>刷新</Button>
+         className="ui-field"/>
+        <Button icon={<LedgerIcon name="refresh" />} onClick={fetchData} loading={loading} className="ui-control">刷新</Button>
         {!failure && rows.length > 0 && (
           <span style={{ fontSize: 13, color: 'var(--dim)' }}>
             共 {rows.length} 词 ·{' '}
@@ -310,13 +311,13 @@ function AsoKeywordAnalysisTab() {
         scroll={{ x: 760 }}
         pagination={{ pageSize: 20, showSizeChanger: false }}
         locale={{ emptyText }}
-      />
+       className="ui-table"/>
 
-      <Modal
+      <SurfaceModal
         title={`排名走势 · ${historyKeyword || historyTarget?.keyword || '关键词'}`}
         open={historyOpen}
         onCancel={closeHistory}
-        footer={<Button type="primary" onClick={closeHistory}>关闭</Button>}
+        footer={<Button type="primary" onClick={closeHistory} className="ui-control">关闭</Button>}
         width={760}
         destroyOnHidden
       >
@@ -327,14 +328,14 @@ function AsoKeywordAnalysisTab() {
           <div style={{ padding: 40, textAlign: 'center' }}><Spin /></div>
         ) : historyError ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${historyError}。这不是"没有数据"，请重试。`}>
-            <Button onClick={() => loadHistory(historyTarget)}>重新加载</Button>
+            <Button onClick={() => loadHistory(historyTarget)} className="ui-control">重新加载</Button>
           </Empty>
         ) : historyOption ? (
           <ReactEChartsCore echarts={echarts} option={resolveChartColors(historyOption)} style={{ height: 320 }} notMerge />
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该关键词在所选区间内没有排名记录" />
         )}
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }

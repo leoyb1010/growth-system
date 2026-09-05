@@ -27,6 +27,7 @@ if (process.env.DB_STORAGE !== '/private/tmp/growth-verify/verify.sqlite' || pro
 }
 const puppeteer = require('puppeteer');
 const { automationLaunchOptions } = require('../src/utils/puppeteerRuntime');
+const { shellDimensions } = require('./lib/ui-shell-contract');
 
 const BASE = process.argv[2] || process.env.ACCEPTANCE_BASE || 'http://localhost:3000';
 const WIDTHS = [1440, 1280, 914];
@@ -117,6 +118,7 @@ async function main() {
           const tb = document.querySelector('.topbar');
           const rail = document.querySelector('.siderail');
           return {
+            refined: shell.classList.contains('ui-refined'),
             topbarH: tb ? Math.round(tb.getBoundingClientRect().height) : 0,
             railW: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
             hasLegend: !!document.querySelector('.siderail-legend'),
@@ -143,11 +145,12 @@ async function main() {
       }
       if (!m.up) failures.push(`${width}px ${route} 令牌 --up 未注入`);
       if (m.shell) {
-        if (m.shell.topbarH && Math.abs(m.shell.topbarH - 42) > 1) {
-          failures.push(`${width}px ${route} 顶栏高度应为 42px，实际 ${m.shell.topbarH}`);
+        const expected = shellDimensions(m.shell.refined, width);
+        if (m.shell.topbarH && Math.abs(m.shell.topbarH - expected.topbar) > 1) {
+          failures.push(`${width}px ${route} 顶栏高度应为 ${expected.topbar}px，实际 ${m.shell.topbarH}`);
         }
-        if (width >= 1280 && m.shell.railW && Math.abs(m.shell.railW - 186) > 1) {
-          failures.push(`${width}px ${route} 侧栏宽度应为 186px，实际 ${m.shell.railW}`);
+        if (width >= 1280 && m.shell.railW && Math.abs(m.shell.railW - expected.rail) > 1) {
+          failures.push(`${width}px ${route} 侧栏宽度应为 ${expected.rail}px，实际 ${m.shell.railW}`);
         }
         if (!m.shell.hasLegend) failures.push(`${width}px ${route} 侧栏底部图例缺失`);
         if (!m.shell.navOn) failures.push(`${width}px ${route} 导航无选中态`);

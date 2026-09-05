@@ -35,10 +35,10 @@ function AsoPage() {
   };
 
   return (
-    <div>
+    <div className="ui-page-aso">
       <PageHeader help="aso" title="ASO 优化" subtitle="苹果商店关键词优化、排名追踪、变动分析、日报复盘与关键词覆盖管理" />
-      <PanelCard><Tabs activeKey={activeKey} onChange={changeTab} items={tabItems}
-        more={{ trigger: 'click', icon: <span className="aso-tabs-more"><LedgerIcon name="more" /><span>更多</span></span> }} /></PanelCard>
+      <PanelCard className="surface-card ui-card"><Tabs activeKey={activeKey} onChange={changeTab} items={tabItems}
+        more={{ trigger: 'click', icon: <span className="aso-tabs-more"><LedgerIcon name="more" /><span>更多</span></span> }}  className="ui-tabs"/></PanelCard>
     </div>
   );
 }

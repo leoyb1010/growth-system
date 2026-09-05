@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Typography, Divider, Tag, Button, Space, message, Modal } from 'antd';
 import PanelModal from '../ui/PanelModal';
@@ -75,11 +76,11 @@ function AIActionCard({ action, onExecute }) {
           loading={executing}
           onClick={handleExecute}
           style={{ flexShrink: 0 }}
-        >
+         className="ui-control">
           执行
         </Button>
       </div>
-      <Modal
+      <SurfaceModal
         title="确认操作"
         open={confirming}
         onOk={doExecute}
@@ -92,7 +93,7 @@ function AIActionCard({ action, onExecute }) {
         <div style={{ fontSize: 14.5, lineHeight: 1.6 }}>
           {action.confirmMessage || `确认执行「${action.label}」？`}
         </div>
-      </Modal>
+      </SurfaceModal>
     </>
   );
 }
@@ -244,8 +245,8 @@ export default function AIAssistantDrawer({
             </div>
           </div>
           <Space size={2}>
-            <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh} loading={loading} aria-label="刷新" />
-            <Button type="text" size="small" icon={<LedgerIcon name="close" />} onClick={onClose} aria-label="关闭" />
+            <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh} loading={loading} aria-label="刷新"  className="ui-control"/>
+            <Button type="text" size="small" icon={<LedgerIcon name="close" />} onClick={onClose} aria-label="关闭"  className="ui-control"/>
           </Space>
         </div>
         {data?.headline && (
@@ -313,7 +314,7 @@ export default function AIAssistantDrawer({
                       icon={<LedgerIcon name="copy" />}
                       onClick={() => handleCopy(data.content)}
                       style={{ position: 'absolute', top: 4, right: 4, fontSize: 13 }}
-                    />
+                     className="ui-control"/>
                     <AIMarkdownContent content={data.content} />
                   </div>
                 )}
@@ -347,7 +348,7 @@ export default function AIAssistantDrawer({
                 {data.suggestedActions.map((action, i) => (
                   <Button key={i} size="small" type={action.confirmRequired ? 'default' : 'primary'}
                     onClick={() => handleActionExecute(action)}
-                    danger={action.key === 'flag_risk'}>
+                    danger={action.key === 'flag_risk'} className="ui-control">
                     {action.label}
                   </Button>
                 ))}
@@ -395,7 +396,7 @@ export default function AIAssistantDrawer({
                       icon={<LedgerIcon name="copy" />}
                       onClick={() => handleCopy(data.rawAnalysis)}
                       style={{ position: 'absolute', top: 4, right: 4, fontSize: 11.5 }}
-                    />
+                     className="ui-control"/>
                     <AIMarkdownContent content={data.rawAnalysis} style={{ fontSize: 13, color: 'var(--dim)' }} />
                   </div>
                 )}
@@ -521,7 +522,7 @@ export default function AIAssistantDrawer({
                   {/* 明确的重试入口：失败后不该只留一句红字，让用户自己猜要不要刷新整页 */}
                   {lastQueryRef.current && !isStreaming && (
                     <Button size="small" type="link" style={{ padding: 0, height: 'auto' }}
-                      onClick={() => handleChat(lastQueryRef.current)}>重试</Button>
+                      onClick={() => handleChat(lastQueryRef.current)} className="ui-control">重试</Button>
                   )}
                 </div>
               </div>

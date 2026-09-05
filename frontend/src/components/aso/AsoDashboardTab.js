@@ -1,3 +1,4 @@
+import SurfaceModal from '../ui/SurfaceModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Empty, Button, Modal, message } from 'antd';
 
@@ -87,7 +88,7 @@ function KeywordChangeBlock({ changes }) {
   if (!newT1.length && !newT3.length && !lostT3.length) return null;
 
   return (
-    <Card size="small" title="关键词变化" style={{ marginTop: 12 }}>
+    <Card size="small" title="关键词变化" style={{ marginTop: 12 }} className="ui-card">
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--up)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
@@ -264,18 +265,18 @@ function AsoDashboardTab() {
   return (
     <Spin spinning={loading}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--border-soft)' }}>
-        <DatePicker value={selectedDate} onChange={v => setSelectedDate(v || dayjs())} allowClear={false} size="small" />
+        <DatePicker value={selectedDate} onChange={v => setSelectedDate(v || dayjs())} allowClear={false} size="small"  className="ui-field"/>
         <span style={{ fontSize: 13, color: 'var(--text-3)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
         {jumpedFrom && <span style={{ fontSize: 13, color: 'var(--downSoftText)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
-        <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }}>
+        <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }} className="ui-field">
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
-        <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight}>AI ASO洞察</Button>
+        <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight} className="ui-control">AI ASO洞察</Button>
       </div>
 
       {loadError && !loading ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`} style={{ padding: 40 }}>
-          <Button onClick={fetchDashboard}>重新加载</Button>
+          <Button onClick={fetchDashboard} className="ui-control">重新加载</Button>
         </Empty>
       ) : noDataToday && !loading ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据，请先导入日报`} style={{ padding: 40 }}>
@@ -352,13 +353,13 @@ function AsoDashboardTab() {
         </>
       )}
 
-      <Modal title="ASO AI 洞察" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)}>关闭</Button>} width={760}>
+      <SurfaceModal title="ASO AI 洞察" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)} className="ui-control">关闭</Button>} width={760}>
         <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
         {aiInsight?.summary && <p style={{ color: 'var(--text-2)' }}>{aiInsight.summary}</p>}
-        {(aiInsight?.key_findings || []).length > 0 && <Card size="small" title="关键发现" style={{ marginBottom: 12 }}>{aiInsight.key_findings.map((f, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {f.metric || f.type}：{f.detail}</div>)}</Card>}
-        {(aiInsight?.keyword_focus || []).length > 0 && <Card size="small" title="关键词关注" style={{ marginBottom: 12 }}>{aiInsight.keyword_focus.map((k, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {k.keyword}：{k.suggestion}</div>)}</Card>}
-        {(aiInsight?.actions || []).length > 0 && <Card size="small" title="建议动作">{aiInsight.actions.map((a, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {a.owner || ''} {a.action}：{a.expected_effect || ''}</div>)}</Card>}
-      </Modal>
+        {(aiInsight?.key_findings || []).length > 0 && <Card size="small" title="关键发现" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.key_findings.map((f, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {f.metric || f.type}：{f.detail}</div>)}</Card>}
+        {(aiInsight?.keyword_focus || []).length > 0 && <Card size="small" title="关键词关注" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.keyword_focus.map((k, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {k.keyword}：{k.suggestion}</div>)}</Card>}
+        {(aiInsight?.actions || []).length > 0 && <Card size="small" title="建议动作" className="ui-card">{aiInsight.actions.map((a, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {a.owner || ''} {a.action}：{a.expected_effect || ''}</div>)}</Card>}
+      </SurfaceModal>
     </Spin>
   );
 }

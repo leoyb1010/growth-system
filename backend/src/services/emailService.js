@@ -146,8 +146,8 @@ function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], 
   const paras = paragraphs.filter(Boolean).map((p) => `<p style="margin:0 0 12px;font-size:14.5px;line-height:1.7;color:#1D2024;">${escNl(p)}</p>`).join('');
   const rows = items.map(({ label, value }) => `
     <tr>
-      <td style="padding:6px 12px 6px 0;font-size:13px;color:#64696F;white-space:nowrap;vertical-align:top;">${esc(label)}</td>
-      <td style="padding:6px 0;font-size:13px;color:#1D2024;font-weight:600;">${escNl(value)}</td>
+      <td style="padding:12px 16px 12px 0;border-bottom:1px solid #E1E3E6;font-size:13px;color:#64696F;white-space:nowrap;vertical-align:top;">${esc(label)}</td>
+      <td style="padding:12px 0;border-bottom:1px solid #E1E3E6;font-size:14.5px;color:#1D2024;font-weight:600;font-variant-numeric:tabular-nums;">${escNl(value)}</td>
     </tr>`).join('');
   const sectionHtml = sections.filter((s) => s && (s.items || []).length).map((s) => {
     const color = s.color || levelColor;
@@ -166,13 +166,13 @@ function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], 
   }).join('');
   const cta = ctaUrl ? `
       <div style="margin-top:18px;">
-        <a href="${esc(ctaUrl)}" style="display:inline-block;padding:9px 22px;background:${levelColor};color:#ffffff;font-size:13px;font-weight:600;border-radius:4px;text-decoration:none;">${esc(ctaText || '打开系统处理')}</a>
+        <a href="${esc(ctaUrl)}" style="display:inline-block;padding:12px 24px;background:#2A2E35;color:#ffffff;font-size:13px;font-weight:600;border-radius:4px;text-decoration:none;">${esc(ctaText || '打开系统处理')}</a>
       </div>` : '';
   return `
   <div style="background:#F2F3F4;padding:24px 12px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;">
-    <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #E1E3E6;">
-      <div style="padding:16px 24px;border-left:4px solid ${levelColor};background:#F8F9FA;">
-        <div style="font-size:17px;font-weight:700;color:#1D2024;">${esc(title)}</div>
+    <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:6px;overflow:hidden;border:1px solid #E1E3E6;">
+      <div style="padding:24px;border-left:4px solid ${levelColor};border-bottom:1px solid #E1E3E6;background:#ffffff;">
+        <div style="font-size:22px;line-height:1.3;font-weight:600;color:#1D2024;">${esc(title)}</div>
       </div>
       <div style="padding:20px 24px;">
         ${paras}
@@ -180,7 +180,7 @@ function renderBasicEmail({ title, level = 'info', paragraphs = [], items = [], 
         ${sectionHtml}
         ${cta}
       </div>
-      <div style="padding:12px 24px;background:#F8F9FA;border-top:1px solid #F2F3F4;font-size:11.5px;color:#64696F;">
+      <div style="padding:12px 24px;background:#F8F9FA;border-top:1px solid #F2F3F4;font-size:13px;color:#64696F;">
         ${esc(footerNote || '此邮件由增长组业务管理系统自动发送，详情请登录系统查看。')}
       </div>
     </div>

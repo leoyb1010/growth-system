@@ -7,6 +7,7 @@ struct ProfileView: View {
     @AppStorage("appearance") private var appearance = "system" // system / light / dark
 
     var body: some View {
+        Group {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
@@ -29,10 +30,11 @@ struct ProfileView: View {
             .sheet(isPresented: $showChangePassword) { ChangePasswordView(forced: false) }
             .sheet(isPresented: $showSettings) { ServerSettingsView() }
         }
+            }.refinedSurface()
     }
 
     private var profileCard: some View {
-        CardView {
+        CardView(refined: true) {
             HStack(spacing: 14) {
                 ZStack {
                     Circle().fill(Theme.heroGradient).frame(width: 62, height: 62)
@@ -53,7 +55,7 @@ struct ProfileView: View {
     }
 
     private var adminSection: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "系统管理")
                 Gated([.userRead]) {
@@ -72,7 +74,7 @@ struct ProfileView: View {
     }
 
     private var moreModules: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "业务模块")
                 NavigationLink { NotificationInboxView() } label: { row("通知中心", "bell.badge.fill", Theme.warning) }
@@ -97,7 +99,7 @@ struct ProfileView: View {
     }
 
     private var appearanceCard: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "外观")
                 Picker("外观", selection: $appearance) {
@@ -108,7 +110,7 @@ struct ProfileView: View {
     }
 
     private var accountSection: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "账号")
                 Button { showChangePassword = true } label: { row("修改密码", "key.fill", Theme.warning) }
@@ -117,7 +119,7 @@ struct ProfileView: View {
     }
 
     private var appSection: some View {
-        CardView {
+        CardView(refined: true) {
             VStack(alignment: .leading, spacing: 4) {
                 SectionTitle(text: "应用")
                 Button { showSettings = true } label: { row("服务器设置", "server.rack", Theme.teal) }

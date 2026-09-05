@@ -29,11 +29,12 @@ struct UsersAdminView: View {
         return q.isEmpty ? vm.users : vm.users.filter { $0.name.contains(q) || $0.username.contains(q) }
     }
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
                 LazyVStack(spacing: 10) {
                     ForEach(filtered) { u in
-                        CardView {
+                        CardView(refined: true) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Text(u.name).font(.subheadline.weight(.bold))
@@ -79,6 +80,7 @@ struct UsersAdminView: View {
         .alert("提示", isPresented: .constant(vm.toast != nil)) {
             Button("好") { vm.toast = nil }
         } message: { Text(vm.toast ?? "") }
+            }.refinedSurface()
     }
 }
 
@@ -88,11 +90,12 @@ struct DeptsAdminView: View {
     @State private var loading = false
     @State private var error: String?
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }) {
                 VStack(spacing: 10) {
                     ForEach(depts) { d in
-                        CardView {
+                        CardView(refined: true) {
                             HStack {
                                 ZStack { RoundedRectangle(cornerRadius: 10).fill(Theme.primary.opacity(0.12)).frame(width: 40, height: 40)
                                     Image(systemName: "building.2.fill").foregroundStyle(Theme.primary) }
@@ -116,6 +119,7 @@ struct DeptsAdminView: View {
         .navigationTitle("部门管理")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+            }.refinedSurface()
     }
     private func load() async {
         loading = depts.isEmpty; error = nil
@@ -130,11 +134,12 @@ struct AuditLogView: View {
     @State private var loading = false
     @State private var error: String?
     var body: some View {
+        Group {
         ScrollView {
             LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }) {
                 VStack(spacing: 8) {
                     ForEach(logs) { l in
-                        CardView(padding: 12) {
+                        CardView(refined: true, padding: 12) {
                             HStack(spacing: 10) {
                                 Circle().fill(actionColor(l.action)).frame(width: 8, height: 8)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -154,6 +159,7 @@ struct AuditLogView: View {
         .navigationTitle("审计日志")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+            }.refinedSurface()
     }
     private func load() async {
         loading = logs.isEmpty; error = nil

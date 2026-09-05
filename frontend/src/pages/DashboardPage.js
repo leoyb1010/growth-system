@@ -184,7 +184,7 @@ function DashboardPage() {
   const todayRetryBar = todayLoadFailed ? (
     <div style={{ marginBottom: 16, padding: '8px 12px', background: 'var(--sunk)', fontSize: 13, color: 'var(--dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
       <span>部分数据没能加载，「—」表示未知，不代表没有。</span>
-      <Button size="small" onClick={openTodayDrawer}>重试</Button>
+      <Button size="small" onClick={openTodayDrawer} className="ui-control">重试</Button>
     </div>
   ) : null;
 
@@ -215,7 +215,7 @@ function DashboardPage() {
 
   // 无权限：说清楚是权限而不是故障，并把人送到他有权限的页面
   if (forbidden) return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-dashboard'].filter(Boolean).join(' ')}>
       <PageHeader help="dashboard" title="经营主控台" subtitle="你的账号没有这个页面的权限" />
       <div className="l1" style={{ padding: 32, textAlign: 'center' }}>
         <div style={{ color: 'var(--dim)', lineHeight: 1.8 }}>
@@ -223,7 +223,7 @@ function DashboardPage() {
           <br />需要查看请联系管理员开通；日常工作请从左侧栏进入你负责的模块。
         </div>
         <div style={{ marginTop: 16, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-          {homeRoute !== '/' && <Button type="primary" onClick={() => navigate(homeRoute)}>去我的工作台</Button>}
+          {homeRoute !== '/' && <Button type="primary" onClick={() => navigate(homeRoute)} className="ui-control">去我的工作台</Button>}
         </div>
       </div>
     </div>
@@ -231,9 +231,9 @@ function DashboardPage() {
 
   // 兜底：data 为 null 且不是权限问题时，才是真的加载失败
   if (!data) return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-dashboard'].filter(Boolean).join(' ')}>
       <PageHeader help="dashboard" title="经营主控台" subtitle="数据加载异常" extra={[
-        <Button key="retry" type="primary" onClick={() => { setData(null); fetchDashboard(); }}>重新加载</Button>
+        <Button key="retry" type="primary" onClick={() => { setData(null); fetchDashboard(); }} className="ui-control">重新加载</Button>
       ]} />
       <div style={{ textAlign: 'center', padding: 80, color: 'var(--faint)' }}>
         <LedgerIcon name="alert" style={{ fontSize: 40, marginBottom: 16, display: 'block' }} />
@@ -524,7 +524,7 @@ function DashboardPage() {
   // 普通成员首页：自己的项目 + 快捷更新 + 个人待办
   if (isMember) {
     return (
-      <div className="app-page">
+      <div className={["app-page", 'ui-page-dashboard'].filter(Boolean).join(' ')}>
         <PageHeader
           help="dashboard"
           title="我的工作台"
@@ -533,9 +533,9 @@ function DashboardPage() {
             <Segmented
               key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
               options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
-            />,
-            <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')}>经营预测</Button>,
-            <Button key="today" type="primary" ghost icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer}>快速更新</Button>,
+             className="ui-field"/>,
+            <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">经营预测</Button>,
+            <Button key="today" type="primary" ghost icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer} className="ui-control">快速更新</Button>,
           ]}
         />
 
@@ -554,7 +554,7 @@ function DashboardPage() {
               { title: '已完成', value: completedCount, icon: <LedgerIcon name="checkCircle" style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
             ].map((card, idx) => (
               <Col xs={12} sm={12} xl={6} key={idx}>
-                <Card className="surface-card hover-lift" styles={{ body: { padding: 20 } }}>
+                <Card className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 20 } }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
                     <div className="metric-label">{card.title}</div>
                     <div style={{ width: 36, height: 36, borderRadius: 0, background: 'var(--sunk)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -576,8 +576,8 @@ function DashboardPage() {
             <PanelCard
               title={<span><LedgerIcon name="rocket" style={{ color: 'var(--graphite)', marginRight: 8 }} />我的项目</span>}
               subtitle="我负责的项目 · 点击可快速更新"
-              extra={<Button type="link" size="small" onClick={() => navigate('/projects')}>项目推进 →</Button>}
-            >
+              extra={<Button type="link" size="small" onClick={() => navigate('/projects')} className="ui-control">项目推进 →</Button>}
+             className="surface-card ui-card">
               {(() => {
                 const myProjects = (data.recent_projects || []).filter(p => p.owner_name === user?.name);
                 if (myProjects.length === 0) {
@@ -591,7 +591,7 @@ function DashboardPage() {
                     {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11.5 }}>临期</Tag>}
                     <span style={{ flex: 1, fontSize: 14.5, color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
                     <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />
-                    <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer}>更新</Button>
+                    <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer} className="ui-control">更新</Button>
                   </div>
                 ));
               })()}
@@ -601,7 +601,7 @@ function DashboardPage() {
             <PanelCard
               title={<span><LedgerIcon name="today" style={{ color: 'var(--downSoftText)', marginRight: 8 }} />我的待办</span>}
               subtitle="到期/风险/待更新"
-            >
+             className="surface-card ui-card">
               {(() => {
                 const myProjects = (data.recent_projects || []).filter(p => p.owner_name === user?.name);
                 const todos = [];
@@ -631,7 +631,7 @@ function DashboardPage() {
         {/* 成员区：快捷操作 */}
         <Row gutter={[16, 16]}>
           <Col span={24}>
-            <PanelCard title="快捷入口" subtitle="常用功能快速到达">
+            <PanelCard title="快捷入口" subtitle="常用功能快速到达" className="surface-card ui-card">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
                 {[
                   { label: '项目推进', icon: <LedgerIcon name="rocket" />, path: '/projects', color: 'var(--graphite)' },
@@ -639,7 +639,7 @@ function DashboardPage() {
                   { label: '季度成果', icon: <LedgerIcon name="star" />, path: '/achievements', color: 'var(--graphite)' },
                   { label: '周报复盘', icon: <LedgerIcon name="dashboard" />, path: '/weekly-reports', color: 'var(--up)' },
                 ].map(item => (
-                  <Card key={item.label} className="surface-card hover-lift" styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }} onClick={() => navigate(item.path)}>
+                  <Card key={item.label} className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }} onClick={() => navigate(item.path)}>
                     <div style={{ fontSize: 30, marginBottom: 6 }}>{item.icon}</div>
                     <div style={{ fontWeight: 600, fontSize: 14.5, color: item.color }}>{item.label}</div>
                   </Card>
@@ -655,24 +655,24 @@ function DashboardPage() {
           open={todayDrawerVisible}
           onClose={() => setTodayDrawerVisible(false)}
           width={720}
-          extra={<Button onClick={() => setTodayDrawerVisible(false)}>关闭</Button>}
+          extra={<Button onClick={() => setTodayDrawerVisible(false)} className="ui-control">关闭</Button>}
         >
           {/* 今日摘要卡片 */}
           <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
             <Col span={8}>
-              <Card className="surface-card" styles={{ body: { padding: 14 } }}>
+              <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">风险项目</div>
                 <div className="metric-value" style={{ fontSize: 22, color: todayColor('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
-              <Card className="surface-card" styles={{ body: { padding: 14 } }}>
+              <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">待更新</div>
                 <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoft)' : 'var(--down)') }}>{todayNum('stale', todayStale.filter(p => p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
-              <Card className="surface-card" styles={{ body: { padding: 14 } }}>
+              <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">今日变更</div>
                 <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
               </Card>
@@ -698,7 +698,7 @@ function DashboardPage() {
                       <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
                     </div>
                     <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>{sl.label}</Tag>
-                    <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>前往更新</Button>
+                    <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往更新</Button>
                   </div>
                 );
               });
@@ -709,9 +709,9 @@ function DashboardPage() {
           <div style={{ background: 'var(--upWash)', borderRadius: 0, padding: 16 }}>
             <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--up)', marginBottom: 8 }}>快捷入口</div>
             <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 2 }}>
-              <div><strong>项目推进</strong>：维护项目进度、状态、风险 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>前往 →</Button></div>
-              <div><strong>月度任务</strong>：更新月度工作进展 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/monthly-tasks'); }}>前往 →</Button></div>
-              <div><strong>季度成果</strong>：录入和更新成果 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/achievements'); }}>前往 →</Button></div>
+              <div><strong>项目推进</strong>：维护项目进度、状态、风险 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往 →</Button></div>
+              <div><strong>月度任务</strong>：更新月度工作进展 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/monthly-tasks'); }} className="ui-control">前往 →</Button></div>
+              <div><strong>季度成果</strong>：录入和更新成果 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/achievements'); }} className="ui-control">前往 →</Button></div>
             </div>
           </div>
         </PanelModal>
@@ -721,7 +721,7 @@ function DashboardPage() {
 
   // ===== 管理员/部门负责人首页（原有仪表盘） =====
   return (
-    <div className="app-page">
+    <div className={["app-page", 'ui-page-dashboard'].filter(Boolean).join(' ')}>
       <PageHeader
         help="dashboard"
         title={canonicalRole === 'super_admin' ? '经营主控台' : '部门主控台'}
@@ -730,15 +730,13 @@ function DashboardPage() {
           <Segmented
             key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
             options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
-          />,
-          <Button key="forecast" type="primary" ghost icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')}>经营预测</Button>,
-          <Button key="today" type="primary" ghost icon={<LedgerIcon name="today" />} onClick={openTodayDrawer}>今日更新</Button>,
-          <Button key="ai" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')}>AI 分析</Button>,
-          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败">生成周报</StatusButton>,
+           className="ui-field"/>,
+          <Button key="forecast" type="primary" ghost icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">经营预测</Button>,
+          <Button key="today" type="primary" ghost icon={<LedgerIcon name="today" />} onClick={openTodayDrawer} className="ui-control">今日更新</Button>,
+          <Button key="ai" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')} className="ui-control">AI 分析</Button>,
+          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败" className="ui-control">生成周报</StatusButton>,
         ]}
       />
-
-      {renderAiDigestCompact('AI 经营提醒')}
 
       {/* ===== 首屏主角带（视觉升级一期）：GMV 主角 8 + 利润/今日三件事 4。
            六格同尺寸 KPI 带退役；节奏差并进主角双条；风险/到期/超期成为「今天要盯的」三行 ===== */}
@@ -753,6 +751,8 @@ function DashboardPage() {
           { key: 'stale', label: '超 3 天未更新', count: staleCount ?? 0, tone: 'downSoft', hint: '进度已断更', okText: '推进记录完整', to: '/today' },
         ]}
       />
+
+      {renderAiDigestCompact('AI 经营提醒')}
 
       {/* ===== 重点业务指标：CPS / 学习会员等，各自独立口径，不并入部门总计 ===== */}
       {secondaryKpiCards.length > 0 && (
@@ -787,7 +787,7 @@ function DashboardPage() {
       {riskCount > 0 && (
         <div className="alert-strip">
           <span className="alert-strip-txt">当前有 {riskCount} 个风险项目需要关注</span>
-          <Button type="link" size="small" onClick={() => navigate('/projects?lens=risk')}>查看详情 →</Button>
+          <Button type="link" size="small" onClick={() => navigate('/projects?lens=risk')} className="ui-control">查看详情 →</Button>
         </div>
       )}
       <div className="dash-split">
@@ -891,26 +891,26 @@ function DashboardPage() {
         open={todayDrawerVisible}
         onClose={() => setTodayDrawerVisible(false)}
         width={720}
-        extra={<Button onClick={() => setTodayDrawerVisible(false)}>关闭</Button>}
+        extra={<Button onClick={() => setTodayDrawerVisible(false)} className="ui-control">关闭</Button>}
       >
         {/* 今日摘要卡片 */}
         <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
           <Col span={8}>
-            <Card className="surface-card" styles={{ body: { padding: 14 } }}>
+            <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">风险项目</div>
               <div className="metric-value" style={{ fontSize: 22, color: todayColor('projects', todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk).length)}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.projects ? '未能加载' : todayProjects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
             </Card>
           </Col>
           <Col span={8}>
-            <Card className="surface-card" styles={{ body: { padding: 14 } }}>
+            <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">待更新</div>
               <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.length > 0 ? 'var(--downSoft)' : 'var(--down)') }}>{todayNum('stale', todayStale.length)}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.stale ? '未能加载' : '超3天未更新'}</div>
             </Card>
           </Col>
           <Col span={8}>
-            <Card className="surface-card" styles={{ body: { padding: 14 } }}>
+            <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">数据变更</div>
               <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.changes ? '未能加载' : '条操作记录'}</div>
@@ -964,7 +964,7 @@ function DashboardPage() {
                   <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>
                     {sl.label}
                   </Tag>
-                  <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>
+                  <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">
                     前往更新
                   </Button>
                 </div>
@@ -978,13 +978,13 @@ function DashboardPage() {
           <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--up)', marginBottom: 8 }}>快捷录入</div>
           <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 2 }}>
             <div><strong>项目推进</strong>：维护项目进度、状态、风险（唯一填写入口） — 
-              <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }}>前往 →</Button>
+              <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往 →</Button>
             </div>
             <div><strong>本周管理</strong>：查看本周重点与风险汇总（自动生成） — 
-              <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/week'); }}>前往 →</Button>
+              <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/week'); }} className="ui-control">前往 →</Button>
             </div>
             <div><strong>周报与复盘</strong>：输出本周总结（自动生成，可补充管理评语） — 
-              <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/weekly-reports'); }}>前往 →</Button>
+              <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/weekly-reports'); }} className="ui-control">前往 →</Button>
             </div>
           </div>
         </div>
