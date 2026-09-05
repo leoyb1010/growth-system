@@ -30,7 +30,13 @@ export default function CockpitGallerySection({
     : [];
   const aiItems = (aiMine.length ? aiMine : aiAll).slice(0, 3);
 
-  const openUpdate = (p) => setEditItem({ ...p, Department: { name: p.dept_name || '' } });
+  // 弹层里的滑块只认 0–100：库里偶有 250 / −20 这类脏值（R2 敌意数据复现），先夹到范围内再交给滑块，
+  // 展示侧（卡片 / 右栏）仍照实显示原值
+  const openUpdate = (p) => setEditItem({
+    ...p,
+    progress_pct: Math.max(0, Math.min(100, Math.round(Number(p.progress_pct)) || 0)),
+    Department: { name: p.dept_name || '' },
+  });
 
   const detail = (
     <GalleryDetail

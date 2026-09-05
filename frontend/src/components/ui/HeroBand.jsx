@@ -92,7 +92,7 @@ function HeroCard({ m, tp }) {
         <div className="ck-hero-spark">
           {hasSeries
             ? <Sparkline2 data={m.series} tone={barTone} height={40} hollowLast={!!m.partial} showValue format={fmtNum} draw strokeWidth={1.8} />
-            : <div className="mb-spark-empty" />}
+            : <div className="ck-spark-empty" />}
         </div>
         {/* 预测收敛带（签名）：有分位预测才画，没有就完全不占位 —— 不留空轨假装有预测 */}
         {m.forecast && m.forecast.p50 != null && (
@@ -116,7 +116,9 @@ function HeroCard({ m, tp }) {
             </div>
           </div>
         )}
-        {!m.forecast && hasSeries && (
+        {/* 预测还在路上：先按收敛带 + 脚注的高度占位，弱网下不让下方整页跳一次（R1 弱网 CLS） */}
+        {!m.forecast && m.forecastPending && <div className="ck-hero-settle ck-hero-settle-pending" aria-hidden="true" />}
+        {!m.forecast && !m.forecastPending && hasSeries && (
           <div className="ck-hero-foot"><span /><span>近 {m.series.length} 周走势</span></div>
         )}
       </div>

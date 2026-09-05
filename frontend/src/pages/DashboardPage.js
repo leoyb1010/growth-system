@@ -20,6 +20,7 @@ import DailyHeatmap from '../components/ui/DailyHeatmap';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import useMediaQuery from '../hooks/useMediaQuery';
+import useHealth from '../hooks/useHealth';
 // 驾驶舱环廊式（2026-09-05）：所有 .ck-* 规则集中一处，随本页 chunk 加载
 import '../styles/cockpit.css';
 
@@ -49,7 +50,8 @@ function DashboardPage() {
     let alive = true;
     api.post('/dashboard/forecast', {})
       .then((res) => {
-        if (!alive || res?.code !== 0) return;
+        if (!alive) return;
+        if (res?.code !== 0) { setHeroForecast({ gmv: null, profit: null }); return; }
         const pick = (name) => {
           const ind = (res.data?.indicators || []).find((i) => i.name === name);
           if (!ind) return null;
@@ -64,7 +66,8 @@ function DashboardPage() {
         };
         setHeroForecast({ gmv: pick('GMV'), profit: pick('净利润') });
       })
-      .catch(() => { /* 预测拿不到不影响主控台其余部分 */ });
+      // 预测拿不到不影响主控台其余部分；但要把"等待中"落成"没有"，否则主角卡会一直给收敛带留空位
+      .catch(() => { if (alive) setHeroForecast({ gmv: null, profit: null }); });
     return () => { alive = false; };
   }, []);
 
@@ -76,6 +79,7 @@ function DashboardPage() {
   const homeRoute = homeRouteFor(user?.role, user?.cps_role, user?.aso_role);
   const role = user?.role || 'dept_staff';
   const canonicalRole = getCanonicalRole(role);
+  const canReadCps = can(role, 'cps.read', user?.cps_role, user?.aso_role);
   const isMember = canonicalRole === 'department_member';
 
   // 今日更新 Drawer
@@ -92,27 +96,11 @@ function DashboardPage() {
   const wide = useMediaQuery('(min-width: 1620px)');
   const mobile = useMediaQuery('(max-width: 640px)');
   // 无 CPS 权限时热力整块不渲染，时间轴要铺满整行
-  const [heatAvailable, setHeatAvailable] = useState(true);
+  const [heatAvailable, setHeatAvailable] = useState(() => can(user?.role || 'dept_staff', 'cps.read', user?.cps_role, user?.aso_role));
   const onHeatAvailability = useCallback((v) => setHeatAvailable(v), []);
-  // 数据口径状态条：/health 往返毫秒（与顶栏心跳同一探针，不新增业务请求）
-  const [sync, setSync] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    const ping = async () => {
-      const t0 = performance.now();
-      try {
-        const r = await fetch('/health', { credentials: 'same-origin' });
-        const j = await r.json().catch(() => null);
-        if (!alive) return;
-        setSync({ ok: r.ok && j?.data?.db_writable !== false, ms: Math.round(performance.now() - t0) });
-      } catch (e) {
-        if (alive) setSync({ ok: false, ms: null });
-      }
-    };
-    ping();
-    const t = setInterval(ping, 60000);
-    return () => { alive = false; clearInterval(t); };
-  }, []);
+  // 数据口径状态条：/health 往返毫秒 —— 与顶栏心跳共用同一个单例探针（hooks/useHealth），不再各开定时器
+  const health = useHealth();
+  const sync = health.pending ? null : { ok: health.ok, ms: health.ms };
 
   // 只有驾驶舱数据依赖 viewMode(季度/全年)；切换视图时重新拉取。
   const dashSeq = useRef(0);
@@ -229,7 +217,7 @@ function DashboardPage() {
   };
 
   // 首屏用骨架屏占住版式；有数据后的刷新保留旧数据，不退回骨架
-  if (loading && !data) return <PageSkeleton variant="dashboard" />;
+  if (loading && !data) return <PageSkeleton variant="cockpit" />;
 
   // 无权限：说清楚是权限而不是故障，并把人送到他有权限的页面
   if (forbidden) return (
@@ -308,7 +296,7 @@ function DashboardPage() {
       // 目标口径跟视图走：后端在 mode=year 时返回的就是全年目标，
       // 写死「本季目标」会在全年视角下把全年盘子标成一个季度的盘子。
       hint: `${viewMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
-      forecast: heroForecast?.gmv || null,
+      forecast: heroForecast?.gmv || null, forecastPending: heroForecast === null,
     },
     {
       key: 'profit', label: '部门利润',
@@ -317,7 +305,7 @@ function DashboardPage() {
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
-      forecast: heroForecast?.profit || null,
+      forecast: heroForecast?.profit || null, forecastPending: heroForecast === null,
       hint: `${viewMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
@@ -787,7 +775,8 @@ function DashboardPage() {
                   narrow={isNarrow}
                 />
               </div>
-              <DailyHeatmap variant="cockpit" onAvailability={onHeatAvailability} />
+              {/* 没有 CPS 读权限的视角连请求都不发（403 不是故障，但会在控制台留一条红字） */}
+              {canReadCps && <DailyHeatmap variant="cockpit" onAvailability={onHeatAvailability} />}
             </div>
           </MobileFold>
         </div>

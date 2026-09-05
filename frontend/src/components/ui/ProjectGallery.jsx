@@ -67,6 +67,9 @@ export default function ProjectGallery({
   const onSelectRef = useRef(onSelect); onSelectRef.current = onSelect;
   const reduceRef = useRef(reduce); reduceRef.current = reduce;
   const [, force] = useState(0);   // 指示点 / aria 只在换槽时重绘
+  const selIdRef = useRef(null);   // 当前选中的项目 id：数据刷新（更新进展后重拉）时按 id 找回，不跳回第 0 张
+  const targetRef = useRef(0);     // 最近一次缓动的目标槽位：连按 → 时按它递进，不按在途的 round(pos)（否则快速连按会被吞）
+  const itemsRef = useRef(items); itemsRef.current = items;
 
   const layout = useCallback((pos) => {
     const k = kRef.current;
@@ -97,6 +100,7 @@ export default function ProjectGallery({
     const s = ((Math.round(pos) % N) + N) % N;
     if (s !== selRef.current) {
       selRef.current = s;
+      selIdRef.current = itemsRef.current[s]?.id ?? null;
       force((v) => v + 1);
       if (onSelectRef.current) onSelectRef.current(s);
     }
@@ -104,7 +108,8 @@ export default function ProjectGallery({
 
   const animateTo = useCallback((target) => {
     cancelAnimationFrame(rafRef.current);
-    const settle = (t) => { posRef.current = ((t % N) + N) % N; layout(posRef.current); };
+    targetRef.current = target;
+    const settle = (t) => { posRef.current = ((t % N) + N) % N; targetRef.current = posRef.current; layout(posRef.current); };
     if (reduceRef.current) { settle(target); return; }
     const from = posRef.current; const dur = 460; const t0 = performance.now();
     const step = (now) => {
@@ -119,19 +124,21 @@ export default function ProjectGallery({
 
   const goTo = useCallback((i) => {
     manualAtRef.current = Date.now();
-    const cur = Math.round(posRef.current);
+    const cur = Math.round(targetRef.current);
     const curIdx = ((cur % N) + N) % N;
     let diff = (((i - curIdx) % N) + N) % N;
     if (diff > N / 2) diff -= N;   // 取最短环向路径
     animateTo(cur + diff);
   }, [animateTo, N]);
-  const stepBy = useCallback((d) => { manualAtRef.current = Date.now(); animateTo(Math.round(posRef.current) + d); }, [animateTo]);
+  const stepBy = useCallback((d) => { manualAtRef.current = Date.now(); animateTo(Math.round(targetRef.current) + d); }, [animateTo]);
 
-  // 数据换了（季度/全年切换、刷新）→ 回到第 0 槽
+  // 数据换了（季度/全年切换、更新进展后重拉）：同一个项目还在就停在它上面，不在了才回到第 0 槽
   useLayoutEffect(() => {
-    posRef.current = 0; selRef.current = -1;
-    if (N >= 3 && !flat) layout(0);
-    else if (onSelectRef.current) { selRef.current = 0; onSelectRef.current(0); }
+    const keep = selIdRef.current == null ? -1 : items.findIndex((p) => p && p.id === selIdRef.current);
+    const start = keep >= 0 ? keep : 0;
+    posRef.current = start; targetRef.current = start; selRef.current = -1;
+    if (N >= 3 && !flat) layout(start);
+    else if (onSelectRef.current) { selRef.current = start; selIdRef.current = items[start]?.id ?? null; onSelectRef.current(start); }
   }, [items, N, layout, flat]);
 
   // 容器宽度 → x 位移压缩系数
@@ -161,6 +168,7 @@ export default function ProjectGallery({
       cancelAnimationFrame(rafRef.current);
       const d = horizontal ? e.deltaX : e.deltaY;
       posRef.current += d * 0.0045;
+      targetRef.current = posRef.current;
       layout(posRef.current);
       clearTimeout(snapTimer.current);
       snapTimer.current = setTimeout(() => animateTo(Math.round(posRef.current)), 130);

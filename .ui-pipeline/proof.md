@@ -145,3 +145,9 @@
 - ui-upgrade-motion：914 / 1440 / 1920 × light / dark，169 态 PASS —— 无控制台、无溢出、reduced-motion 直达终值、焦点无逃逸；隔离栈零写入、零外发。
 
 结论：PASS（移动端 /today、/forecast、/data-entry 的既有小触点问题另开单）。
+
+## 2026-09-06 驾驶舱三轮全方位审计 v1.96.1 · Level 2
+
+三轮（对抗 + 压力 + 动效 + 系统）共 14 处，全部修复并复验；报告 docs/audit-2026-09-06-cockpit-r1-r3.md。
+门禁：backend 622/622、vitest 42/42、ui-acceptance 全过、contrast light/dark 7,938 处 0 不达标、keyboard 0、perf `/` TTI 867ms/长任务 0/CLS 0、motion 169 态 PASS、浏览器压力与 API 负载回归零错误；mobile 仅既有三路由小触点。
+结论：PASS。

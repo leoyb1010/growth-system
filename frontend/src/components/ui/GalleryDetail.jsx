@@ -57,7 +57,8 @@ export default function GalleryDetail({
               <i style={{ width: `${clamp(p.progress_pct)}%`, background: `var(--${barTone})` }} />
               {tpc != null && <b style={{ left: `${tpc}%` }} title={`时间进度 ${tpc.toFixed(0)}%`} />}
             </span>
-            <b className="ck-dt-pct">{clamp(p.progress_pct).toFixed(0)}%</b>
+            {/* 数字照实显示（数据里真有 250% / −20% 这种脏值时不能把它洗成 100% / 0%），条宽才夹到 0–100 */}
+            <b className="ck-dt-pct">{Number.isFinite(Number(p.progress_pct)) ? Math.round(Number(p.progress_pct)) : 0}%</b>
           </div>
           <div className="ck-dt-sub">
             完成率 vs 时间进度{tpc != null ? ` ${tpc.toFixed(0)}%` : ''}
