@@ -59,7 +59,7 @@ const Kpi = sequelize.define('Kpi', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   dept_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: Department, key: 'id' } },
   quarter: { type: DataTypes.ENUM('Q1', 'Q2', 'Q3', 'Q4'), allowNull: false },
-  year: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 2026 },
+  year: { type: DataTypes.INTEGER, allowNull: false, defaultValue: () => new Date().getFullYear() }, // 2026-09-11 审计：原写死 2026，跨年后漏传 year 的行会落进旧年份、在所有按 (year, quarter) 过滤的视图里消失
   indicator_name: { type: DataTypes.STRING(100), allowNull: false }, // GMV / 净利润
   target: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
   actual: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
@@ -91,7 +91,7 @@ const Project = sequelize.define('Project', {
   next_week_focus: { type: DataTypes.TEXT, allowNull: true }, // 下周重点工作
   due_date: { type: DataTypes.DATEONLY, allowNull: true }, // 预计完成时间
   quarter: { type: DataTypes.ENUM('Q1', 'Q2', 'Q3', 'Q4'), allowNull: false },
-  year: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 2026 },
+  year: { type: DataTypes.INTEGER, allowNull: false, defaultValue: () => new Date().getFullYear() }, // 2026-09-11 审计：原写死 2026，跨年后漏传 year 的行会落进旧年份、在所有按 (year, quarter) 过滤的视图里消失
   creator_id: { type: DataTypes.INTEGER, allowNull: true, references: { model: User, key: 'id' } }, // 创建人
   updater_id: { type: DataTypes.INTEGER, allowNull: true }, // 最后更新人
   // V4 闭环字段
@@ -287,7 +287,7 @@ const QuarterArchive = sequelize.define('QuarterArchive', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   module: { type: DataTypes.ENUM('kpis', 'projects', 'performances', 'monthly_tasks', 'achievements'), allowNull: false },
   quarter: { type: DataTypes.ENUM('Q1', 'Q2', 'Q3', 'Q4'), allowNull: false },
-  year: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 2026 },
+  year: { type: DataTypes.INTEGER, allowNull: false, defaultValue: () => new Date().getFullYear() }, // 2026-09-11 审计：原写死 2026，跨年后漏传 year 的行会落进旧年份、在所有按 (year, quarter) 过滤的视图里消失
   archived_by: { type: DataTypes.INTEGER, allowNull: false },
   archived_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   note: { type: DataTypes.TEXT, allowNull: true }

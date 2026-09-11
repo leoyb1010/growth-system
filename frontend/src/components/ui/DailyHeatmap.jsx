@@ -39,9 +39,10 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
       ? `month=${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
       : period === '5w' ? 'days=35' : 'days=63';
     api.get(`/cps/daily-heat?${q}`)
-      .then((r) => { if (alive && r.code === 0) setData(r.data); else if (alive) setErr(true); })
+      .then((r) => { if (alive && r.code === 0) setData(r.data); else if (alive) { setData(null); setErr(true); } })
       // 403 = 本视角没有 CPS 数据权限，不是故障：整块不渲染，别显示成「暂不可用」（复审 R3）
-      .catch((e) => { if (alive) setErr((e && (e.__status === 403 || Number(e.code) === 403)) ? 'forbidden' : true); });
+      // 失败时同时清掉旧周期的网格，否则「暂不可用」会和上一周期的格子并排显示
+      .catch((e) => { if (alive) { setData(null); setErr((e && (e.__status === 403 || Number(e.code) === 403)) ? 'forbidden' : true); } });
     return () => { alive = false; };
   }, [period]);
 

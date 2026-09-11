@@ -50,6 +50,14 @@ async function markEvaluated(day, alerts = 0, source = 'cron') {
   return row;
 }
 
+/** 业务时区（Asia/Shanghai）是否已过当日 18:30 的评估点。 */
+function isAfterDailyEvalTime(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now);
+  const h = Number(parts.find((p) => p.type === 'hour')?.value);
+  const m = Number(parts.find((p) => p.type === 'minute')?.value);
+  return h > 18 || (h === 18 && m >= 30);
+}
+
 /** 启动补偿是否需要补跑：当日尚未评估即补（快照存在与否不作数）。 */
 async function shouldRunStartupCompensation(day) {
   return !(await hasEvaluatedForDate(day));
@@ -115,6 +123,14 @@ function initForecastCron() {
   setTimeout(async () => {
     try {
       if (!(await shouldRunStartupCompensation(todayString()))) return;
+      // 18:30 之前的补偿只拍快照、不评估告警（2026-09-11 审计）：白天发版会落在录入高峰里，
+      // 用「录了一半」的快照建告警正是 M-7 把定时点挪到 18:30 要避开的；而且事件一建就有
+      // 7 天冷却，当晚 18:30 反而无法再建纠正事件。18:30 之后才做完整评估。
+      if (!isAfterDailyEvalTime()) {
+        const batch = await takeDailySnapshots(todayString());
+        console.log(`[预测 Cron] 启动补偿（未到 18:30）：只刷新快照 ${batch?.saved ?? 0} 份，告警留待 18:30 统一评估`);
+        return;
+      }
       console.log('[预测 Cron] 启动补偿：当日尚未评估，补跑...');
       const r = await runDailyForecastJob('startup');
       console.log(`[预测 Cron] 启动补偿完成：${r.day}，新告警 ${r.alerts} 条`);
@@ -128,6 +144,7 @@ function initForecastCron() {
 }
 
 module.exports = {
+  isAfterDailyEvalTime,
   initForecastCron, runDailyForecastJob,
   hasEvaluatedForDate, markEvaluated, shouldRunStartupCompensation,
 };

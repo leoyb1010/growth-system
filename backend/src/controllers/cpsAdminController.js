@@ -85,6 +85,15 @@ async function getProducts(req, res) {
     const scoped = scopeFilters(req);
     if (scoped.product_ids) where.id = { [Op.in]: scoped.product_ids.split(',').map(Number) };
     const rows = await CpsProduct.findAll({ where, order: [['id', 'ASC']] });
+    // 只读观察者（cps_channel_viewer）在 metrics 上被抹掉的单价，不能从字典接口原样给出（2026-09-11 审计）
+    const countOnly = !!(req.dataScope?.countOnly || req.access?.cpsCountOnly);
+    if (countOnly) {
+      return success(res, rows.map((p) => {
+        const o = p.toJSON();
+        delete o.unit_price;
+        return o;
+      }));
+    }
     return success(res, rows);
   } catch (err) {
     console.error('CPS admin getProducts error:', err);

@@ -76,15 +76,17 @@ async function buildRemindersForUser(user) {
 
   const deptInclude = [{ model: Department, attributes: ['id', 'name'] }];
 
+  // quarter 必须配 year：跨年后上一年同季未完成项目会混进来，「停滞 N 天」直接 300+（2026-09-11 审计）
+  const year = new Date().getFullYear();
   const riskProjects = await Project.findAll({
-    where: { ...scope, quarter, status: '风险' },
+    where: { ...scope, quarter, year, status: '风险' },
     include: deptInclude,
     attributes: ['id', 'name', 'dept_id', 'progress_pct', 'updated_at'],
     order: [['updated_at', 'ASC']],
     limit: 30,
   });
   const staleProjects = await Project.findAll({
-    where: { ...scope, quarter, status: { [Op.ne]: '完成' }, updated_at: { [Op.lt]: staleDate } },
+    where: { ...scope, quarter, year, status: { [Op.ne]: '完成' }, updated_at: { [Op.lt]: staleDate } },
     include: deptInclude,
     attributes: ['id', 'name', 'dept_id', 'updated_at'],
     order: [['updated_at', 'ASC']],
@@ -477,7 +479,7 @@ async function forecastLine(u, ctx) {
 async function projectsBlock(u, ctx) {
   const scope = projectScope(u);
   const projs = await Project.findAll({
-    where: { ...scope, quarter: ctx.quarter, status: { [Op.ne]: '完成' } },
+    where: { ...scope, quarter: ctx.quarter, year: ctx.year, status: { [Op.ne]: '完成' } },
     attributes: ['name', 'progress_pct', 'status', 'updated_at'],
     raw: true,
   }).catch(() => []);
@@ -778,7 +780,11 @@ async function pushDailyWorkRemindersOnce() {
     raw: true,
   });
   const dayStart = moment().startOf('day').toDate();
-  const ctx = await buildRunContext();
+  // ctx（含 90 天哨兵全表扫描）按需构建：补发轮次里若人人都已发过，一次也不该扫
+  let ctx = null;
+  const getCtx = async () => { if (!ctx) ctx = await buildRunContext(); return ctx; };
+  const { hasFailedDailySummary } = require('./popoDeliveryService');
+  const retriedEmails = new Set();
 
   // 每人每天一封：同一个人若有多个账号（如 admin 与 yuanbo 都是袁博），只让第一个账号外发
   // 邮件/POPO/推送，其余账号仅落站内。以「生效邮箱」判定是不是同一个人。
@@ -793,10 +799,27 @@ async function pushDailyWorkRemindersOnce() {
 
   for (const u of users) {
     try {
-      if (await hasWorkReminderSince(u.id, dayStart)) { stats.skipped++; continue; }
+      if (await hasWorkReminderSince(u.id, dayStart)) {
+        // 站内已落，但当天 POPO 外发明确失败（65611 冷启动 / token 刷新失败等）时只补外发一次，
+        // 不再落站内。此前「已发」只看站内行，POPO 一失败当天就永久静默，收件人看到的和
+        // 「今天没事」一模一样（2026-09-11 审计）。
+        const email = userEmail.get(u.id);
+        if (email && !retriedEmails.has(email) && await hasFailedDailySummary(email)) {
+          retriedEmails.add(email);
+          const rep = await buildDailyReport(u, await getCtx());
+          const r = await notificationService.notify([u.id], {
+            type: 'work_reminder', externalOnly: true, channels: ['popo'], level: 'info',
+            title: `每日工作日报${rep.focus ? ` · ${rep.focus} 项需关注` : ' · 今日正常'}`,
+            body: rep.inappBody, link: '/week', popo: { content: rep.popoText },
+          });
+          stats.popo += r.popo || 0;
+          stats.retried = (stats.retried || 0) + 1;
+        }
+        stats.skipped++; continue;
+      }
 
       // 日报逻辑:人人必发(无内容也发"正常版")
-      const rep = await buildDailyReport(u, ctx);
+      const rep = await buildDailyReport(u, await getCtx());
       // 二次校验：buildDailyReport 是秒级重查询，期间若已被别的路径发过，这里再挡一次
       if (await hasWorkReminderSince(u.id, dayStart)) { stats.skipped++; continue; }
       const pk = personKey(u.id);
@@ -825,7 +848,7 @@ async function pushDailyWorkRemindersOnce() {
       console.error(`[工作日报] 用户 ${u.id} 推送失败(已忽略):`, e.message);
     }
   }
-  console.log(`[工作日报] 完成: 站内 ${stats.pushed}、POPO ${stats.popo}、邮件 ${stats.emailed}、当日已推跳过 ${stats.skipped}、偏好过滤 ${stats.filtered}`);
+  console.log(`[工作日报] 完成: 站内 ${stats.pushed}、POPO ${stats.popo}、邮件 ${stats.emailed}、当日已推跳过 ${stats.skipped}（其中补发外发 ${stats.retried || 0}）、偏好过滤 ${stats.filtered}`);
   return stats;
 }
 
@@ -843,6 +866,13 @@ function initWorkReminderCron() {
     }
   }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
+  // 补发轮次（2026-09-11 审计）：只对当天 POPO 明确失败的人重试外发；已发过的人只是一次
+  // 廉价的站内行查询 + 账本查询，不重建 ctx。
+  cron.schedule('10 12,15 * * 1-5', async () => {
+    try { await pushDailyWorkReminders(); }
+    catch (err) { console.error('[工作日报] 补发轮次失败:', err.message); }
+  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });  // 幂等：已发过的人只做两次廉价查询
+
   setTimeout(async () => {
     try {
       const now = moment();
@@ -855,7 +885,7 @@ function initWorkReminderCron() {
     } catch (err) { console.error('[工作日报] 启动补偿失败:', err.message); }
   }, 4 * 60 * 1000);
 
-  console.log('[工作日报] 定时任务已注册（工作日 09:40 + 启动补偿,人人必发）');
+  console.log('[工作日报] 定时任务已注册（工作日 09:40 + 12:10/15:10 补发 + 启动补偿,人人必发）');
 }
 
 module.exports = {

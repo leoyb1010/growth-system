@@ -422,7 +422,7 @@ function DashboardPage() {
   });
 
   // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）
-  const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1100;
+  const isNarrow = useMediaQuery('(max-width: 1099px)');
 
   // 今日变化渲染（Drawer 内复用）
   const renderChangeItem = (c, idx, total) => {
@@ -514,7 +514,7 @@ function DashboardPage() {
             return [
               { title: '我负责的项目', value: myProjects.length, icon: <LedgerIcon name="rocket" style={{ fontSize: 22, color: 'var(--graphite)' }} />, color: 'var(--up)' },
               { title: '风险项目', value: riskCount, icon: <LedgerIcon name="warn" style={{ fontSize: 22, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
-              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 22, color: 'var(--downSoftText)' }} />, color: dueCount > 0 ? 'var(--downSoft)' : 'var(--dim)' },
+              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 22, color: 'var(--downSoftText)' }} />, color: dueCount > 0 ? 'var(--downSoftText)' : 'var(--dim)' },
               { title: '已完成', value: completedCount, icon: <LedgerIcon name="checkCircle" style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
             ].map((card, idx) => (
               <Col xs={12} sm={12} xl={6} key={idx}>
@@ -632,7 +632,7 @@ function DashboardPage() {
             <Col span={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">待更新</div>
-                <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoft)' : 'var(--down)') }}>{todayNum('stale', todayStale.filter(p => p.owner_name === user?.name).length)}</div>
+                <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.filter(p => p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
@@ -661,7 +661,7 @@ function DashboardPage() {
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
                     </div>
-                    <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>{sl.label}</Tag>
+                    <Tag color={sl.level === 'critical' ? 'var(--down)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>{sl.label}</Tag>
                     <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往更新</Button>
                   </div>
                 );
@@ -816,7 +816,7 @@ function DashboardPage() {
           <Col span={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">待更新</div>
-              <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.length > 0 ? 'var(--downSoft)' : 'var(--down)') }}>{todayNum('stale', todayStale.length)}</div>
+              <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.length)}</div>
               <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.stale ? '未能加载' : '超3天未更新'}</div>
             </Card>
           </Col>
@@ -872,7 +872,7 @@ function DashboardPage() {
                     <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
                     <div className="subtle-text" style={{ fontSize: 11.5 }}>{p.Department?.name} · {p.owner_name}</div>
                   </div>
-                  <Tag color={sl.level === 'critical' ? 'var(--down)' : sl.level === 'var(--downSoft)' ? 'var(--downSoft)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>
+                  <Tag color={sl.level === 'critical' ? 'var(--down)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>
                     {sl.label}
                   </Tag>
                   <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">

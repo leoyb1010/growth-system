@@ -298,7 +298,10 @@ async function importProjects(rows, headers, deptMap, results, transaction, arch
       status: ['未启动', '进行中', '合作中', '阻塞中', '风险', '完成'].includes(row[7]) ? row[7] : '未启动',
       risk_desc: row[8] || '',
       due_date: row[9] || null,
-      quarter
+      quarter,
+      // 归档检查按 currentYear 判，落库也必须写同一个年份；此前不传 year 走模型默认值，
+      // 检查一个年份、写另一个年份（2026-09-11 审计）
+      year: currentYear
     }, { transaction });
     count++;
   }

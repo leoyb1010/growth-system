@@ -70,17 +70,19 @@ async function login(req, res) {
       return error(res, '用户名或密码错误', 1, 401);
     }
 
+    // 先比密码再看状态（2026-09-11 审计 L-5）：状态提示只给持有正确密码的人，
+    // 否则已知用户名即可零成本确认「账号存在且被停用」。
+    const isValid = await bcrypt.compare(password, user.password_hash);
+    if (!isValid) {
+      return error(res, '用户名或密码错误', 1, 401);
+    }
+
     // V4: 检查账号状态（disabled 和 pending 都不允许登录）
     if (user.status === 'disabled') {
       return error(res, '账号已被禁用，请联系管理员', 1, 403);
     }
     if (user.status === 'pending') {
       return error(res, '账号待审核，请联系管理员激活', 1, 403);
-    }
-
-    const isValid = await bcrypt.compare(password, user.password_hash);
-    if (!isValid) {
-      return error(res, '用户名或密码错误', 1, 401);
     }
 
     // V4: 更新最后登录时间

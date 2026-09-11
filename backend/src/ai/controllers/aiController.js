@@ -9,6 +9,7 @@ const orchestrator = require('../services/aiOrchestrator');
 const { logAudit } = require('../../services/auditLogService');
 const { VALID_AI_ACTIONS } = require('../../middleware/validateAiRequest');
 const { ActionItem, RiskRegister, User, Project } = require('../../models');
+const { canReadProject } = require('../../controllers/projectController');
 const { Op } = require('sequelize');
 
 async function validateAssignmentScope(req, payload = {}) {
@@ -471,9 +472,9 @@ async function executeAction(req, res) {
       case 'view_project': {
         const { projectId } = params || {};
         if (!projectId) return error(res, '缺少 projectId');
-        const { Project } = require('../../models');
+        // 按 id 读项目必须过数据范围（2026-09-11 审计 M-1）：否则持 ai.use 的部门成员循环 id 就能枚举全公司项目
         const project = await Project.findByPk(projectId);
-        if (!project) return error(res, '项目不存在');
+        if (!project || !canReadProject(project, req)) return error(res, '项目不存在或无权访问');
         result = { actionKey, type: 'navigate', path: `/projects?projectId=${projectId}`, project: { id: project.id, name: project.name, status: project.status } };
         break;
       }
@@ -493,9 +494,8 @@ async function executeAction(req, res) {
       case 'flag_risk': {
         const { projectId, reason } = params || {};
         if (!projectId) return error(res, '缺少 projectId');
-        const { Project } = require('../../models');
         const project = await Project.findByPk(projectId);
-        if (!project) return error(res, '项目不存在');
+        if (!project || !canReadProject(project, req)) return error(res, '项目不存在或无权访问');
         result = {
           actionKey,
           type: 'confirm_required',

@@ -129,7 +129,7 @@ function App() {
             <Route path="risks" element={<Navigate to="/projects" replace />} />
             <Route path="cps/*" element={<RequireMenu menuKey="/cps"><ErrorBoundary><Suspense fallback={<PageLoading />}><CpsPage /></Suspense></ErrorBoundary></RequireMenu>} />
             <Route path="aso/*" element={<RequireMenu menuKey="/aso"><ErrorBoundary><Suspense fallback={<PageLoading />}><AsoPage /></Suspense></ErrorBoundary></RequireMenu>} />
-            <Route path="agent-admin" element={<ErrorBoundary><Suspense fallback={<PageLoading />}><AgentAdminPage /></Suspense></ErrorBoundary>} />
+            <Route path="agent-admin" element={<RequireMenu menuKey="/agent-admin"><ErrorBoundary><Suspense fallback={<PageLoading />}><AgentAdminPage /></Suspense></ErrorBoundary></RequireMenu>} />
           </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </TransitionRoutes>

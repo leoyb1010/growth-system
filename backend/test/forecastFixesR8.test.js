@@ -316,7 +316,7 @@ test('L4 断档推送文案：drop_pct 为负数时不得出现「（-」双重�
 
 /* =============================== L8 =============================== */
 
-test('L8 全仓 6 处 cron.schedule 一律带 recoverMissedExecutions: true', () => {
+test('L8 全仓 7 处 cron.schedule 一律带 recoverMissedExecutions: true', () => {
   const SRC = path.join(__dirname, '../src');
   const walk = (dir, acc = []) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -336,7 +336,8 @@ test('L8 全仓 6 处 cron.schedule 一律带 recoverMissedExecutions: true', ()
     total += calls.length;
     if (covered.length !== calls.length) offenders.push(`${path.relative(SRC, file)}: ${calls.length} 处 schedule / ${covered.length} 处 recover`);
   }
-  assert.equal(total, 6, `全仓应有 6 处 cron.schedule，实际 ${total}`);
+  // 2026-09-11 第九轮：workReminderService 新增 12:10/15:10 日报补发轮次 → 6 → 7
+  assert.equal(total, 7, `全仓应有 7 处 cron.schedule，实际 ${total}`);
   assert.deepEqual(offenders, [], `以下文件有 cron.schedule 未加 recoverMissedExecutions: true —— ${offenders.join('；')}`);
   // 每处都还带 Asia/Shanghai（无夏令时是 recoverMissedExecutions 安全的前提）
   for (const f of ['services/cpsCronService.js', 'services/forecastCronService.js', 'services/workReminderService.js', 'services/cronService.js']) {

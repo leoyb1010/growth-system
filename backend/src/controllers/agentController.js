@@ -174,6 +174,11 @@ async function inbound(req, res) {
       await request.update({ user_id: userModel.id, status: 'rejected', error_message: '系统账号不可用' });
       return error(res, '系统账号不可用', 1, 403);
     }
+    // JWT 链路在 auth.js 里拦「首登必须改密」，agent_token 链路此前绕过了它（2026-09-11 审计 L-6）
+    if (userModel.must_change_password) {
+      await request.update({ user_id: userModel.id, status: 'rejected', error_message: '系统账号需先修改初始密码' });
+      return error(res, '系统账号需先登录网页修改初始密码后才能使用 Agent', 1, 403);
+    }
 
     const role = userModel.role || 'dept_staff';
     const roleLevel = (role === 'admin' || role === 'super_admin') ? 0 : (role === 'dept_manager' || role === 'dept' || role === 'cps_admin') ? 1 : 2;
@@ -275,6 +280,8 @@ async function confirmDraft(req, res) {
     if (!isAdmin(req) && draft.user_id !== req.user.id) return error(res, '无权确认此草稿', 1, 403);
     if (String(req.body.confirm_code || '') !== String(draft.confirm_code)) return error(res, '确认码错误', 1, 400);
     const user = await User.findByPk(draft.user_id);
+    if (!user || user.status !== 'active') return error(res, '系统账号不可用', 1, 403);
+    if (user.must_change_password) return error(res, '系统账号需先登录网页修改初始密码后才能执行', 1, 403);
     const role = user.role || 'dept_staff';
     const execUser = { id: user.id, name: user.name, username: user.username, role, roleLevel: (role === 'admin' || role === 'super_admin') ? 0 : (role === 'dept_manager' || role === 'dept' || role === 'cps_admin') ? 1 : 2, dept_id: user.dept_id };
     const result = await executeDraft(draft, execUser);

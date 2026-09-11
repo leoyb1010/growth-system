@@ -720,6 +720,7 @@ async function syncProjectData(project, opts = {}) {
 }
 
 module.exports = {
+  canReadProject,
   getProjects,
   createProject,
   updateProject,

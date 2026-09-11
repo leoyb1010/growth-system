@@ -1,4 +1,5 @@
 const { Kpi, Department } = require('../models');
+const { formatDateInTimeZone } = require('../utils/businessDate');
 const { getKpiActualsAsOf } = require('./kpiHistoryService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal, isProfitIndicator } = require('../utils/gmvComposition');
 const { isArchivedIndicator } = require('../utils/indicatorLifecycle');
@@ -107,7 +108,8 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
   }
 
   return {
-    points: points.map((d) => d.toISOString().slice(0, 10)),
+    // 末点是「此刻」，按 UTC 切日期会在 0–8 点显示成昨天（2026-09-11 审计）
+    points: points.map((d) => formatDateInTimeZone(d)),
     gmv,
     profit,
     by_indicator: byIndicator,

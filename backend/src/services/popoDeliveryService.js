@@ -45,7 +45,15 @@ async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
   const { NotificationDelivery } = require('../models');
   let row;
   try { row = await NotificationDelivery.create(record); }
-  catch (err) { if (err.name === 'SequelizeUniqueConstraintError') return { skipped: true, reason: 'deduplicated' }; throw err; }
+  catch (err) {
+    if (err.name !== 'SequelizeUniqueConstraintError') throw err;
+    // 同键已有行：sent / pending / unknown 一律去重（unknown 是超时，可能已送达，不重发）；
+    // 只有 failed（POPO 明确回了错误码，肯定没送到）允许当天再试一次（2026-09-11 审计）。
+    const existing = await NotificationDelivery.findOne({ where: { key } });
+    if (!existing || existing.status !== 'failed') return { skipped: true, reason: 'deduplicated' };
+    row = existing;
+    await row.update({ status: 'pending', error_code: null });
+  }
   try {
     const result = await transport();
     await row.update({ status: 'sent', message_id: result.messageId || null });
@@ -55,4 +63,14 @@ async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
     throw err;
   }
 }
-module.exports = { canDeliver, deliver, businessClock };
+/** 该收件人今天的日报外发是否「明确失败」（有 failed 账本行）。用于工作日报补发判定。 */
+async function hasFailedDailySummary(receiver, now = new Date()) {
+  receiver = String(receiver || '').trim().toLowerCase();
+  if (!receiver) return false;
+  const clock = businessClock(now);
+  const key = hash(`daily_summary:${hash(receiver)}:${clock.day}`);
+  const { NotificationDelivery } = require('../models');
+  const row = await NotificationDelivery.findOne({ where: { key }, attributes: ['status'], raw: true });
+  return !!row && row.status === 'failed';
+}
+module.exports = { canDeliver, deliver, businessClock, hasFailedDailySummary };

@@ -167,6 +167,9 @@ function todayStr() {
 }
 
 const FIELD_RULES = {
+  intel: {
+    source_url: { url: true },
+  },
   complaints: {
     // 客诉日期不许是未来：手滑把 2026 敲成 2027 的行会安静潜伏到明年才进
     // 滚动窗口，届时既算不进当期客诉率、又无从追溯。UI 也禁选，双保险。
@@ -203,6 +206,11 @@ function validateFields(resourceKey, payload) {
   for (const [field, r] of Object.entries(rules)) {
     const v = payload[field];
     if (v === undefined || v === null || v === '') continue;
+    // 链接列只收 http(s)（2026-09-11 审计）：javascript: 会被前端渲染成可点的 <a href>，等于存储型 XSS
+    if (r.url) {
+      if (!/^https?:\/\/\S+$/i.test(String(v).trim())) return `${field} 必须是 http(s) 链接`;
+      continue;
+    }
     // 月粒度列（cohort_month）：'YYYY-MM'，不许是未来月
     if (r.month) {
       const m = String(v).slice(0, 7);

@@ -23,6 +23,7 @@ const { dbWriteGuard, dbReadOnlyGuard, checkDbWritable, periodicCheck } = requir
 
 const app = express();
 const PORT = process.env.PORT || 58931;
+let httpServer = null; // shutdown() 需要它来 close()
 
 // HTTP 响应压缩（gzip/br）：前端入口包 ~1.24MB → ~390KB，首屏下载提速约 3 倍。
 // 用 try/require 优雅降级：若服务器尚未 `npm install compression`，不阻断启动，仅跳过压缩。
@@ -242,7 +243,8 @@ app.get('/health', healthLimiter, async (req, res) => {
       frontend_ready: frontendOk,
       // 启动时钉住，供部署门禁当递增基线用；不参与健康判定
       version: BOOT_VERSION,
-      ai_llm: llmProvider.getStatus(),
+      // 只回可用性（2026-09-11 审计 L-2）：provider/model/baseUrl/lastError 是匿名可达的供应商指纹
+      ai_llm: (({ configured, available }) => ({ configured: !!configured, available: !!available }))(llmProvider.getStatus() || {}),
       time: new Date().toISOString()
     },
     message: healthy ? '服务正常' : reasons.join('；')
@@ -575,8 +577,11 @@ async function startServer() {
       initWorkReminderCron();
     }
 
-    app.listen(PORT, () => {
-      console.log(`增长组业务管理系统后端服务已启动，端口: ${PORT}`);
+    // 只绑回环（2026-09-11 审计）：公网经 cloudflared 从 localhost 进来，绑全接口等于把明文 HTTP
+    // 直接暴露给局域网（绕过 TLS / WAF / CF 日志）。需要对外时用 BIND_HOST 显式放开。
+    const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
+    httpServer = app.listen(PORT, BIND_HOST, () => {
+      console.log(`增长组业务管理系统后端服务已启动，监听 ${BIND_HOST}:${PORT}`);
       console.log(`环境: ${process.env.NODE_ENV || 'development'}`);
     });
 
@@ -600,19 +605,28 @@ let shutdownStarted = false;
 async function shutdown(signal) {
   if (shutdownStarted) return;
   shutdownStarted = true;
-  console.log(`[shutdown] 收到 ${signal}，正在回收自动化浏览器`);
+  console.log(`[shutdown] 收到 ${signal}，停止接入新请求并回收资源`);
   const forceExitTimer = setTimeout(() => {
-    console.error('[shutdown] 浏览器回收超时，强制退出');
+    console.error('[shutdown] 回收超时，强制退出');
     process.exit(1);
   }, 10000);
   forceExitTimer.unref?.();
 
   try {
+    // 先停 accept、等在途请求收尾（2026-09-11 审计：此前直接 process.exit，部署重启会截断进行中的写请求）。
+    // 最多等 5 秒，超时也继续往下走——pm2 的 kill timeout 之内必须退出。
+    if (httpServer) {
+      await Promise.race([
+        new Promise((resolve) => httpServer.close(() => resolve())),
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+      ]);
+    }
     await closeBrowser();
+    await sequelize.close().catch(() => {});
     clearTimeout(forceExitTimer);
     process.exit(0);
   } catch (err) {
-    console.error('[shutdown] 自动化浏览器回收失败:', err.message);
+    console.error('[shutdown] 资源回收失败:', err.message);
     clearTimeout(forceExitTimer);
     process.exit(1);
   }

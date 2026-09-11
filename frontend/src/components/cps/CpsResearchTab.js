@@ -583,7 +583,7 @@ function LedgerPanel({ resource, meta, onReload }) {
           {r.content && <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{r.content}</div>}
           {r.source_url && (
             <div style={{ marginTop: 6, fontSize: 13 }}>
-              来源：<a href={r.source_url} target="_blank" rel="noreferrer noopener">{r.source_url}</a>
+              来源：{/^https?:\/\//i.test(String(r.source_url)) ? <a href={r.source_url} target="_blank" rel="noreferrer noopener">{r.source_url}</a> : <span>{r.source_url}</span>}
             </div>
           )}
         </div>

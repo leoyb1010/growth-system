@@ -42,6 +42,7 @@ function WeekPage() {
   const [todayChanges, setTodayChanges] = useState([]);
   const [changesError, setChangesError] = useState(null);
   const [changeDate, setChangeDate] = useState(null);   // null = 今天；周节奏条点选后为 YYYY-MM-DD
+  const [changesTick, setChangesTick] = useState(0);    // 保存进展 / 点刷新后让变更时间轴跟着重拉
   useEffect(() => {
     let alive = true;
     api.get('/dashboard/today-changes', { params: changeDate ? { date: changeDate } : {} })
@@ -53,7 +54,7 @@ function WeekPage() {
         setChangesError(err?.message || '加载当天变更失败');
       });
     return () => { alive = false; };
-  }, [changeDate]);
+  }, [changeDate, changesTick]);
   const [loadError, setLoadError] = useState(null);
   const [projects, setProjects] = useState([]);
   const [staleProjects, setStaleProjects] = useState([]);
@@ -78,6 +79,7 @@ function WeekPage() {
 
   const fetchAllData = async () => {
     setLoading(true);
+    setChangesTick((t) => t + 1);
     try {
       const [summaryRes, projectsRes, staleRes] = await Promise.all([
         api.get('/dashboard/week-summary'),

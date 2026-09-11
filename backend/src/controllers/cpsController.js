@@ -109,6 +109,12 @@ function stripAlertInternalForChannel(req, data) {
     if (!row || typeof row !== 'object') return row;
     const out = { ...row };
     for (const k of ALERT_INTERNAL_KEYS) delete out[k];
+    // message 正文由 cpsAlertService 拼成「metric=值, 阈值>=x」，阈值又从正文漏出去了
+    // （r7 S-2 只改了推送出口）。渠道侧只留指标与实测值（2026-09-11 审计 M-3）。
+    if (out.message !== undefined) {
+      const v = Number(out.metric_value);
+      out.message = out.metric ? `${out.metric}=${Number.isFinite(v) ? v.toFixed(4) : '-'}` : '触发预警';
+    }
     return out;
   };
   return Array.isArray(data) ? data.map(strip) : strip(data);
@@ -770,5 +776,5 @@ module.exports = {
   getDashboard, getDailyHeat, getForecast, getCohortForecast, getMetrics, upsertMetric, updateMetric, deleteMetric,
   getMetricSnapshots, importMetrics, exportMetrics, getAlerts, ackAlert, checkAlertsNow, updateFlowDims,
   // 仅供单测锁死脱敏与范围不变量
-  __private: { maskAmounts, AMOUNT_KEY_RE },
+  __private: { maskAmounts, AMOUNT_KEY_RE, stripAlertInternalForChannel },
 };

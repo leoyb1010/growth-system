@@ -113,19 +113,22 @@ async function notify(userIds, event) {
     // 所有外发通道共用订阅/时间策略；普通业务事件只落站内，下一份工作摘要集中送达。
     const externalTargets = targets.filter(r => canDeliver(r.email, deliveryPolicy(r)));
 
-    // 1) 站内（必达）
-    const dataJson = event.data ? JSON.stringify(event.data) : null;
-    const rows = targets.map((r) => ({
-      user_id: r.user_id,
-      type: event.type || 'system',
-      level,
-      title: String(event.title || '').slice(0, 255),
-      body: event.body || null,
-      link: event.link || null,
-      data_json: dataJson,
-    }));
-    const created = await Notification.bulkCreate(rows);
-    result.inapp = created.length;
+    // 1) 站内（必达）。externalOnly 是「站内已落、只补外发」的重试路径专用（2026-09-11 审计：
+    //    工作日报 POPO 失败后当天永久静默），此时不能再落一条站内，否则每次重试都多一条。
+    if (!event.externalOnly) {
+      const dataJson = event.data ? JSON.stringify(event.data) : null;
+      const rows = targets.map((r) => ({
+        user_id: r.user_id,
+        type: event.type || 'system',
+        level,
+        title: String(event.title || '').slice(0, 255),
+        body: event.body || null,
+        link: event.link || null,
+        data_json: dataJson,
+      }));
+      const created = await Notification.bulkCreate(rows);
+      result.inapp = created.length;
+    }
 
     // 2) APNs（best-effort）
     const pushIds = allowOut('push') ? externalTargets.filter((r) => r.push_enabled).map((r) => r.user_id) : [];

@@ -268,7 +268,7 @@ test('L7 预警检测正常时不发「每日检测失败」，返回预警条�
 
 /* =============================== L8 =============================== */
 
-test('L8 四个 init 注册的 6 处 cron 都带 recoverMissedExecutions: true + Asia/Shanghai（动态核对）', async () => {
+test('L8 四个 init 注册的 7 处 cron 都带 recoverMissedExecutions: true + Asia/Shanghai（动态核对）', async () => {
   const cron = require('node-cron');
   const origSchedule = cron.schedule;
   const captured = [];
@@ -289,14 +289,15 @@ test('L8 四个 init 注册的 6 处 cron 都带 recoverMissedExecutions: true +
     cron.schedule = origSchedule;
     global.setTimeout = origSetTimeout;
   }
-  assert.equal(captured.length, 6, `应注册 6 处 cron，实际 ${captured.length}: ${captured.map((c) => c.expr).join(' | ')}`);
+  // 2026-09-11 第九轮：工作日报新增 12:10/15:10 补发轮次 → 7 处
+  assert.equal(captured.length, 7, `应注册 7 处 cron，实际 ${captured.length}: ${captured.map((c) => c.expr).join(' | ')}`);
   for (const c of captured) {
     assert.equal(c.opts.recoverMissedExecutions, true, `${c.expr} 缺 recoverMissedExecutions: true`);
     assert.equal(c.opts.timezone, 'Asia/Shanghai', `${c.expr} 缺 Asia/Shanghai`);
   }
   assert.deepEqual(
     captured.map((c) => c.expr).sort(),
-    ['0 18 * * 5', '0 9 * * *', '0 9 * * 1', '30 18 * * *', '30 3 * * *', '40 9 * * 1-5'].sort(),
+    ['0 18 * * 5', '0 9 * * *', '0 9 * * 1', '10 12,15 * * 1-5', '30 18 * * *', '30 3 * * *', '40 9 * * 1-5'].sort(),
   );
   // initForecastCron 异步补种默认规则：等它跑完，免得在 sequelize.close 之后才落库
   await new Promise((resolve) => origSetTimeout(resolve, 100));

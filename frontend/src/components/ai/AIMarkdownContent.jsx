@@ -45,7 +45,11 @@ const components = {
     <h3 style={{ fontSize: 14.5, fontWeight: 600, margin: '6px 0 4px', color: 'var(--ink)' }}>{children}</h3>
   ),
   // 行内代码
-  code: ({ inline, children, className }) => {
+  // react-markdown ≥ 9 不再传 inline；行内代码没有 language- 类名且 node 只占一行，
+  // 块级代码经 <pre> 包裹（下方 pre 组件接管）。以此区分，否则所有行内 `x` 都会变成独立代码块。
+  code: ({ children, className, node }) => {
+    const multiline = node?.position && node.position.start.line !== node.position.end.line;
+    const inline = !className && !multiline && !String(children).includes('\n');
     if (inline) {
       return (
         <code style={{

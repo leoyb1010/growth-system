@@ -87,6 +87,14 @@ async function completeBind({ code, provider, externalUserId, externalUsername }
   });
 
   if (!identity.isNewRecord) {
+    // 已绑到别的系统账号且仍启用的外部身份不许被「改绑」（2026-09-11 审计 L-1）：
+    // 外部 user_id 随消息明文流转，知道同事的 id 就能把对方的 agent_token 顶掉（对方静默失联）、
+    // 并让之后该身份的输入落到自己名下。要换人，原账号先 disable 这条身份。
+    if (identity.status === 'active' && Number(identity.user_id) !== Number(user.id)) {
+      const err = new Error('该外部身份已绑定其他系统账号，请先在原账号停用后再绑定');
+      err.status = 409;
+      throw err;
+    }
     await identity.update({
       external_username: externalUsername || identity.external_username,
       user_id: user.id,
