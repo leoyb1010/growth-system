@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.98.0",
+  "latestVersion": "1.98.1",
   "releases": [
+    {
+      "version": "1.98.1",
+      "date": "2026-09-11",
+      "title": "热修：经营主控台打不开",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "经营主控台",
+          "desc": "v1.98.0 把窄屏判定的 hook 放在了「数据未加载先返回」之后，React 报 hook 数量不一致，主控台被错误边界接住显示「出了问题」。已移到组件顶部。"
+        }
+      ]
+    },
     {
       "version": "1.98.0",
       "date": "2026-09-11",

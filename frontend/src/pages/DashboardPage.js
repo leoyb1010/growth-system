@@ -98,6 +98,8 @@ function DashboardPage() {
   // ≥1620 右栏侧置；以下内联到环廊下方。≤640 环廊退化为竖排列表（触屏上滚轮 / 3D 都是死路）
   const wide = useMediaQuery('(min-width: 1620px)');
   const mobile = useMediaQuery('(max-width: 640px)');
+  // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）。hook 必须在任何条件 return 之前调用。
+  const isNarrow = useMediaQuery('(max-width: 1099px)');
   // 无 CPS 权限时热力整块不渲染，时间轴要铺满整行
   const [heatAvailable, setHeatAvailable] = useState(() => can(user?.role || 'dept_staff', 'cps.read', user?.cps_role, user?.aso_role));
   const onHeatAvailability = useCallback((v) => setHeatAvailable(v), []);
@@ -420,9 +422,6 @@ function DashboardPage() {
         : `目标 ${fmt(b.target)} ${unit}`,
     };
   });
-
-  // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）
-  const isNarrow = useMediaQuery('(max-width: 1099px)');
 
   // 今日变化渲染（Drawer 内复用）
   const renderChangeItem = (c, idx, total) => {
