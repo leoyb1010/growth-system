@@ -59,11 +59,9 @@ GH_TOKEN_VAL="$(read_ops_env RUNNER_WATCHDOG_GH_TOKEN)"
 [ -z "${GH_TOKEN_VAL}" ] && GH_TOKEN_VAL="$(${GH_BIN} auth token 2>/dev/null || true)"
 
 # 监控清单：repo|runnerName|launchdLabel|listenerDir
+# 2026-09-11 清理：leonote / chinabridge / dipai 三个闲置 runner 已从生产机卸载并在 GitHub 注销，只剩 growth-system。
 RUNNERS=(
   "leoyb1010/growth-system|LeodeMac-mini|actions.runner.leoyb1010-growth-system.LeodeMac-mini|/Users/leo/actions-runner"
-  "leoyb1010/chinabridge|LeodeMac-mini-Chinabridge|actions.runner.leoyb1010-chinabridge.LeodeMac-mini-Chinabridge|/Users/leo/chinabridge-actions-runner"
-  "leoyb1010/dipai|LeodeMac-mini-Dipai|actions.runner.leoyb1010-dipai.LeodeMac-mini-Dipai|/Users/leo/dipai-actions-runner"
-  "leoyb1010/leonote|LeodeMac-mini-Leonote|actions.runner.leoyb1010-leonote.LeodeMac-mini-Leonote|/Users/leo/leonote-actions-runner"
 )
 
 # ---------------------------------------------------------------------------

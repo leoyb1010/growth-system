@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.98.1",
+  "latestVersion": "1.98.2",
   "releases": [
+    {
+      "version": "1.98.2",
+      "date": "2026-09-11",
+      "title": "运维：生产机清理后收敛 runner 看门狗",
+      "changes": [
+        {
+          "type": "improve",
+          "module": "系统",
+          "desc": "生产机上闲置的 leonote / chinabridge / dipai 三个 CI runner 已卸载注销，看门狗只监控 growth-system 自己的 runner，不再误报。"
+        }
+      ]
+    },
     {
       "version": "1.98.1",
       "date": "2026-09-11",
