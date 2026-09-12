@@ -62,7 +62,7 @@ struct AchieveHero: View {
                                    labelP50: "预测 \(Achieve.amount(h.p50, unit))",
                                    labelTarget: "目标")
                     Text("推算、非对账数字")
-                        .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
                 } else {
                     ProbBar(pct: pct, tint: tint)
                 }
@@ -112,7 +112,7 @@ struct ForecastGlanceCard: View {
                             }
                             ProbBar(pct: fy.prob_pct, tint: tint, height: 4)
                             if let (text, color) = Achieve.gapText(fy.gap, ind.unit) {
-                                Text(text).font(.system(size: 10).weight(.semibold)).foregroundStyle(color)
+                                Text(text).font(.system(size: 12.5).weight(.semibold)).foregroundStyle(color)
                             }
                         }
                         .staggerIn(idx)
@@ -209,7 +209,7 @@ struct SettleBandView: View {
                         .frame(width: 1.5, height: 18)
                         .offset(x: fTg * w, y: 6)
                     if let labelTarget {
-                        Text(labelTarget).font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                        Text(labelTarget).font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
                             .fixedSize().offset(x: max(0, min(w - 60, fTg * w - 20)), y: 0)
                     }
                 }
@@ -219,7 +219,7 @@ struct SettleBandView: View {
                         .frame(width: 2, height: 18)
                         .offset(x: fMid * w, y: 6)
                     if let labelP50 {
-                        Text(labelP50).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                        Text(labelP50).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                             .fixedSize().offset(x: max(0, min(w - 80, fMid * w - 30)), y: 26)
                     }
                 }
@@ -299,7 +299,7 @@ struct QuarterBandChart: View {
                 AxisMarks { value in
                     AxisGridLine().foregroundStyle(Theme.border)
                     AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(Achieve.amount(v, nil)).font(.system(size: 9)) }
+                        if let v = value.as(Double.self) { Text(Achieve.amount(v, nil)).font(.system(size: 12.5)) }
                     }
                 }
             }
@@ -314,7 +314,7 @@ struct QuarterBandChart: View {
             if hasTarget { legendItem(color: Theme.textTertiary, text: "目标", dashed: true) }
             HStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 1).fill(Theme.primary.opacity(0.16)).frame(width: 14, height: 8)
-                Text("预测区间").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                Text("预测区间").font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
             }
         }
     }
@@ -323,7 +323,7 @@ struct QuarterBandChart: View {
         HStack(spacing: 3) {
             Capsule().fill(color).frame(width: dashed ? 5 : 14, height: 2)
             if dashed { Capsule().fill(color).frame(width: 5, height: 2) }
-            Text(text).font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+            Text(text).font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
         }
     }
 }

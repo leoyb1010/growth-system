@@ -12,6 +12,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
+const { allowedReadOnlyRequest } = require('./lib/audit-browser-policy');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const API_PATHS = ['/health', '/api/changelog', '/api/aso/products', '/api/cps/channels',
   '/api/dashboard', '/api/cps/metrics?page=1&pageSize=20', '/api/aso/daily-metrics?page=1&pageSize=20'];
@@ -59,6 +60,7 @@ function safeUrl(value) {
   assert.equal(url.hostname, 'localhost', 'Only literal localhost is permitted');
   assert.ok(['3000', '58941'].includes(url.port), 'Production and other ports are forbidden');
   assert.ok(!url.username && !url.password, 'Credentials in URL are forbidden');
+  assert.ok(allowedReadOnlyRequest(url.href, 'GET'), 'Frozen audit areas are forbidden');
   return url;
 }
 function percentile(values, p) {
@@ -116,22 +118,25 @@ async function auth() {
     return { user: u, token: require('../src/utils/jwt').generateToken(u) };
   } finally { await sequelize.close(); }
 }
-async function runApi(token) {
+async function runApi(token, { readResource = resources, determineStop = stopReason, readRequest = get, wait = sleep } = {}) {
   const rows = [], stages = [], start = Date.now(); let stopped = null;
   for (const concurrency of [1, 2, 4]) {
-    const resource = await resources(); stopped = stopReason(rows, start, resource); if (stopped) break;
+    const resource = await readResource(); stopped = determineStop(rows, start, resource); if (stopped) break;
     let next = 0; const current = [];
     await Promise.all(Array.from({ length: concurrency }, async () => {
       for (;;) {
         if (stopped || next >= concurrency * 8) return;
+        if (Date.now() - start >= 60000) { stopped = '60 second run cap'; return; }
         const index = next++, route = API_PATHS[index % API_PATHS.length]; const begin = performance.now();
         try {
-          const r = await get('http://localhost:58941' + route, { Authorization: `Bearer ${token}` });
+          const r = await readRequest('http://localhost:58941' + route, { Authorization: `Bearer ${token}` });
           let logical = false; try { const parsed = JSON.parse(r.body); logical = parsed.code === undefined || parsed.code === 0; } catch {}
           current.push({ route, status: r.status, ok: r.ok && logical, ms: r.ms, bytes: r.bytes });
         } catch (e) { current.push({ route, ok: false, ms: performance.now() - begin, error: e.message }); }
-        stopped = stopReason([...rows, ...current], start, await resources());
-        await sleep(250); // each worker <= 4 req/s, resource sampling adds another 300ms
+        const sampledStop = determineStop([...rows, ...current], start, await readResource());
+        // A later worker's healthy sample must never erase another worker's stop decision.
+        stopped = latchStop(stopped, sampledStop);
+        await wait(250); // each worker <= 4 req/s, resource sampling adds another 300ms
       }
     }));
     rows.push(...current); stages.push({ concurrency, ...summarize(current), headroomBefore: resource,
@@ -290,10 +295,39 @@ async function runBrowser(credentials) {
   return { kind: 'single-browser cold/warm preview', diagnostic, scenario, appVersion, buildFingerprint, resumedFrom, freshBrowserPerPair, reducedMotion:process.env.UI_STRESS_REDUCED==='1'||diagnostic==='reduce', rows, groups, transfer, violations,
     limits: 'Cold browser cache only (OS/backend caches not flushed). 3 samples per condition remain directional; settledMs includes network-idle wait and is not TTI/INP. Node compressed body bytes exclude HTTP/TLS headers; browser transferSize includes browser-counted transfer overhead, while encodedBodySize also reports cached representation size. Three representative routes, not all-page coverage.' };
 }
+function latchStop(previous, current) { return previous || current; }
+function validateBrowserReport(report) {
+  assert.ok(Array.isArray(report.rows) && report.rows.length, 'Empty browser sample evidence');
+  assert.ok(Array.isArray(report.groups) && report.groups.length, 'Empty browser sample groups');
+  const routes = [...new Set(report.rows.map(row => row.route))];
+  assert.ok(routes.every(route => ROUTES.includes(route)), 'Unknown sample route');
+  const keys = new Set();
+  for (const row of report.rows) {
+    assert.ok(['cold', 'warm'].includes(row.cache) && [1, 2, 3].includes(row.sample), 'Invalid sample condition');
+    const key = `${row.route}:${row.cache}:${row.sample}`;
+    assert.ok(!keys.has(key), 'Duplicate browser sample'); keys.add(key);
+    for (const metric of ['settledMs', 'lcp', 'longMs', 'cls']) assert.ok(Number.isFinite(row[metric]) && row[metric] >= 0, `Invalid sample metric ${metric}`);
+  }
+  assert.equal(report.rows.length, routes.length * 6, 'Incomplete cold/warm sample matrix');
+  assert.equal(report.groups.length, routes.length * 2, 'Incomplete sample groups');
+  for (const route of routes) for (const cache of ['cold', 'warm']) {
+    const groups = report.groups.filter(group => group.route === route && group.cache === cache);
+    assert.equal(groups.length, 1, 'Missing or duplicate sample group');
+    assert.equal(groups[0].samples, 3, 'Each condition requires three samples');
+    for (const metric of ['settledP50ms', 'settledP95ms', 'lcpP50ms', 'longTaskP50ms', 'maxCls']) assert.ok(Number.isFinite(groups[0][metric]) && groups[0][metric] >= 0, `Invalid group metric ${metric}`);
+  }
+}
+function hasFailures(result) {
+  return !!(result.stopped || result.errors || result.violations?.length || result.relativeRegression
+    || result.rows?.some(row => row.issues?.length || row.blockedRequests?.length));
+}
 function comparisonReport(baseline, upgraded) {
   assert.equal(baseline.freshBrowserPerPair,upgraded.freshBrowserPerPair,'Different browser/cache process conditions');
   assert.equal(baseline.diagnostic,upgraded.diagnostic,'Different diagnostic interventions');
   assert.equal(baseline.scenario,upgraded.scenario,'Different user entry states');
+  assert.equal(baseline.reducedMotion,upgraded.reducedMotion,'Different reduced-motion conditions');
+  validateBrowserReport(baseline); validateBrowserReport(upgraded);
+  assert.deepEqual([...new Set(baseline.rows.map(row=>row.route))].sort(), [...new Set(upgraded.rows.map(row=>row.route))].sort(), 'Different sampled routes');
   for(const row of upgraded.rows){
     const previous=baseline.rows.find(r=>r.route===row.route&&r.cache===row.cache&&r.sample===row.sample);assert.ok(previous,'Missing equivalent baseline sample');
     const kinds=r=>(r.identity?.modalVisibility || []).map(m=>m.kind || 'unknown').sort();
@@ -312,7 +346,7 @@ function comparisonReport(baseline, upgraded) {
   result.relativeRegression=result.groupedComparisons.some(group=>Object.values(group.metrics).some(m=>(m.relativeGateApplies&&(m.overTenPercent||m.newFromZero))||m.repeatedNewLongTask));
   return result;
 }
-module.exports = { safeUrl, percentile, summarize, stopReason, runApi, comparisonReport };
+module.exports = { safeUrl, percentile, summarize, stopReason, runApi, comparisonReport, hasFailures, validateBrowserReport, latchStop, readOnlyGet: get };
 if (require.main === module) (async () => {
   const mode = process.argv[2], label = process.env.UI_STRESS_LABEL || (mode==='compare'?(process.env.UI_STRESS_REDUCED==='1'?'baseline-upgraded-reduced':'baseline-upgraded'):mode==='diagnose'?'motion':process.argv[3] || mode);
   assert.ok(['api','browser','compare','diagnose','measure','compare-saved'].includes(mode)); assert.match(label, /^[a-z0-9-]+$/i);
@@ -344,6 +378,5 @@ if (require.main === module) (async () => {
   const dir = process.env.UI_STRESS_OUT || '/private/tmp/growth-ui1950-proof'; fs.mkdirSync(dir, { recursive: true });
   const output = path.join(dir, `stress-${mode}-${label}.json`); fs.writeFileSync(output, JSON.stringify({ at: new Date().toISOString(), ...result }, null, 2));
   console.log(JSON.stringify({ output, errors: result.errors, stages: result.stages, stopped: result.stopped, rows: result.rows?.length }));
-  if (result.stopped || result.errors || result.violations?.length || result.rows?.some(r => r.issues?.length)
-    || result.groupedComparisons?.some(group=>Object.values(group.metrics).some(m=>(m.relativeGateApplies&&(m.overTenPercent||m.newFromZero))||m.repeatedNewLongTask))) process.exitCode = 1;
+  if (hasFailures(result)) process.exitCode = 1;
 })().catch(e => { console.error(e.message); process.exitCode = 1; });

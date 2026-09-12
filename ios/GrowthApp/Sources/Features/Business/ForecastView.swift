@@ -263,8 +263,8 @@ private struct HorizonCard: View {
 
     private var confColor: Color {
         switch h.confidence {
-        case "high": return Theme.success
-        case "medium": return Theme.warning
+        case "high": return Theme.textPrimary
+        case "medium": return Theme.textSecondary
         default: return Theme.textTertiary
         }
     }
@@ -283,9 +283,13 @@ private struct HorizonCard: View {
                 HStack {
                     Text(h.label ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
                     Spacer()
-                    Text(confLabel).font(.caption2.weight(.semibold))
+                    Text(confLabel).font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(confColor.opacity(0.14)).foregroundStyle(confColor).clipShape(Capsule())
+                        .foregroundStyle(Theme.textPrimary)
+                        .background(confColor.opacity(0.10))
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(confColor).frame(width: 2)
+                        }
                 }
                 Text("¥\(Fmt.money(h.baseline?.p50 ?? 0))")
                     .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.textPrimary)

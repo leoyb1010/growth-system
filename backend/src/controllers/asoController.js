@@ -117,6 +117,9 @@ async function getDailyMetrics(req, res) {
 
 async function upsertDailyMetric(req, res) {
   const payload = req.body || {};
+  // Web「新增」显式请求只创建；省略此标记仍保留原有 upsert API 语义。
+  const createOnly = payload.create_only === true;
+  const duplicateMessage = '该日期、产品和关键词已有日报，本次没有覆盖数据；请取消新增并核对已有记录后编辑';
   if (!payload.stat_date) return error(res, '缺少 stat_date', 400, 400);
   if (!payload.product_id) return error(res, '缺少 product_id', 400, 400);
   if (!payload.keyword_id) return error(res, '缺少 keyword_id', 400, 400);
@@ -125,6 +128,8 @@ async function upsertDailyMetric(req, res) {
 
   const product = await AsoProduct.findByPk(payload.product_id);
   if (!product) return error(res, '产品不存在', 404, 404);
+  const keyword = await AsoKeyword.findOne({ where: { id: payload.keyword_id, product_id: product.id } });
+  if (!keyword) return error(res, '关键词不存在或不属于所选产品，请重新选择关键词', 400, 400);
 
   const sanitized = asoCalc.sanitizeDailyMetricInput(payload);
   const derived = asoCalc.buildDerivedDailyFields(sanitized);
@@ -135,6 +140,10 @@ async function upsertDailyMetric(req, res) {
   try {
     row = await AsoDailyKeywordMetric.findOne({ where, transaction: t });
     if (row) {
+      if (createOnly) {
+        await t.rollback();
+        return error(res, duplicateMessage, 409, 409);
+      }
       await AsoSnapshot.create({
         record_type: 'aso_daily_keyword_metric',
         record_id: row.id,
@@ -167,7 +176,9 @@ async function upsertDailyMetric(req, res) {
     await t.commit();
     return success(res, asoCalc.attachDerivedFields(row.toJSON()));
   } catch (err) {
-    await t.rollback();
+    if (!t.finished) await t.rollback();
+    // 查后写之间的并发插入由数据库复合唯一索引兜底，不能退回覆盖。
+    if (createOnly && err.name === 'SequelizeUniqueConstraintError') return error(res, duplicateMessage, 409, 409);
     console.error('ASO upsertDailyMetric error:', err);
     return error(res, '保存ASO日报数据失败');
   }
@@ -191,9 +202,24 @@ async function updateDailyMetric(req, res) {
     }
 
     const payload = req.body || {};
+    // 必须比较用户打开表单时的版本，读取时的数据库版本挡不住旧表单覆盖。
+    const baseVersion = Number(payload.version);
+    if (!Number.isInteger(baseVersion) || baseVersion < 1) {
+      await t.rollback();
+      return error(res, '缺少有效 version，请重新打开编辑表单', 400, 400);
+    }
+    if (baseVersion !== row.version) {
+      await t.rollback();
+      return error(res, '这条 ASO 日报已被他人修改；本次输入尚未保存，请刷新后重新打开表单核对', 409, 409);
+    }
+    for (const key of ['stat_date', 'product_id', 'keyword_id']) {
+      if (payload[key] !== undefined && String(payload[key]) !== String(row[key])) {
+        await t.rollback();
+        return error(res, '编辑不支持变更日期、产品或关键词，请核对原始记录', 400, 400);
+      }
+    }
     const sanitized = asoCalc.sanitizeDailyMetricInput(payload);
     const derived = asoCalc.buildDerivedDailyFields(sanitized);
-    const baseVersion = row.version;
 
     await AsoSnapshot.create({
       record_type: 'aso_daily_keyword_metric',

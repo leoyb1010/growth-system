@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { allowedReadOnlyRequest } = require('./lib/audit-browser-policy');
 
 const WIDTHS = [320, 390, 834, 914, 1440, 1920, 2560];
 const ROUTES = ['/', '/week', '/today', '/forecast', '/projects', '/kpis', '/monthly-tasks', '/achievements', '/weekly-reports', '/cps', '/aso', '/data-entry', '/departments', '/users', '/audit-logs', '/agent-admin'];
@@ -16,12 +17,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function validateOrigin(raw) {
   const url = new URL(raw);
-  return url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && ['3000', '58941'].includes(url.port);
+  return url.protocol === 'http:' && !url.username && !url.password && ['localhost', '127.0.0.1'].includes(url.hostname) && ['3000', '58941'].includes(url.port);
 }
 function allowedRequest(raw, method) {
   // This existing POST accepts scenario factors and only calculates/reads; it never persists.
-  return validateOrigin(raw) && (['GET', 'HEAD', 'OPTIONS'].includes(method)
-    || (method === 'POST' && new URL(raw).pathname === '/api/dashboard/forecast'));
+  return allowedReadOnlyRequest(raw, method);
 }
 function seconds(value) {
   return String(value).split(',').map(x => { const s = x.trim(); return parseFloat(s) * (s.endsWith('ms') ? 0.001 : 1); }).filter(Number.isFinite);
@@ -491,7 +491,7 @@ async function authPages() {
     page.on('request', req => {
       if (/^(data|blob):/.test(req.url())) return req.continue();
       if (!validateOrigin(req.url())) return req.abort('blockedbyclient');
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method())) {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method()) || !allowedRequest(req.url(), req.method())) {
         report.blockedWrites.push({ context, method: req.method(), path: new URL(req.url()).pathname }); return req.abort('blockedbyclient');
       }
       return req.continue();

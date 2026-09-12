@@ -4,6 +4,7 @@
  * 半透明背景会逐层合成，见 scripts/lib/contrast.js —— 不合成会报出一堆假阳性。
  */
 const { open } = require('./lib/probe');
+const { assertProbeClean } = require('./lib/audit-browser-policy');
 const { contrast, required, COLLECT_FN } = require('./lib/contrast');
 
 const PAGES = ['/', '/projects', '/kpis', '/monthly-tasks', '/achievements', '/weekly-reports',
@@ -23,7 +24,7 @@ const EXTRA_TABS = {
 };
 
 (async () => {
-  const { b, p, sleep } = await open('/');
+  const { b, p, sleep, traffic } = await open('/');
   try {
   const report = {};
   for (const theme of ['light', 'dark']) {
@@ -68,6 +69,7 @@ const EXTRA_TABS = {
     }
   }
   if (Object.values(report).some(r => r.bad.length)) process.exitCode = 1;
+  assertProbeClean(traffic);
   } finally {
     await b.close();
   }

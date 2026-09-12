@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 
 /**
  * 智能详情（驾驶舱环廊式升级 · 2026-09-05）—— 与环廊选中卡实时联动
@@ -28,6 +28,8 @@ export default function GalleryDetail({
   project, index = 0, total = 0, timeProgress, aiItems = [], aiScoped = false, aiEnabled = true,
   deviation = [], onUpdate, onOpen, onHoverChange, inline = false, canUpdate = true,
 }) {
+  const hoverRef = useRef(false);
+  const focusRef = useRef(false);
   const p = project;
   const tp = p?.time_progress ?? timeProgress;
   const tpc = tp == null ? null : clamp(tp);
@@ -117,8 +119,15 @@ export default function GalleryDetail({
   );
 
   const hoverProps = onHoverChange ? {
-    onMouseEnter: () => onHoverChange(true),
-    onMouseLeave: () => onHoverChange(false),
+    onMouseEnter: () => { hoverRef.current = true; onHoverChange(true); },
+    onMouseLeave: () => { hoverRef.current = false; onHoverChange(focusRef.current); },
+    onFocusCapture: () => { focusRef.current = true; onHoverChange(true); },
+    onBlurCapture: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) {
+        focusRef.current = false;
+        onHoverChange(hoverRef.current);
+      }
+    },
   } : {};
 
   if (inline) {

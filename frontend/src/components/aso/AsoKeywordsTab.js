@@ -9,6 +9,7 @@ import useSubmitGuard from '../../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { loadAsoKeywordOptions } from './loadAsoKeywordOptions';
 
 function AsoKeywordsTab() {
   const { user } = useAuth();
@@ -24,6 +25,7 @@ function AsoKeywordsTab() {
   // 多选只在当前页内有效：每次取数都清空，避免翻页后拿着一批看不见的 id 去删
   const [selectedKeys, setSelectedKeys] = useState([]);
   const [form] = Form.useForm();
+  const selectedProductId = Form.useWatch('product_id', form);
   const [filters, setFilters] = useState({});
   const [loadError, setLoadError] = useState('');
 
@@ -35,7 +37,22 @@ function AsoKeywordsTab() {
     const off = asoBus.on((event) => { if (event === 'products:changed') loadProducts(); });
     return off;
   }, []);
-  useEffect(() => { asoApi.getKeywords({ pageSize: 500 }).then(r => { if (r.code === 0) setKeywords(r.data.rows || []); }).catch((error) => notifyFetchError(error, '加载关键词失败')); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    loadAsoKeywordOptions(params => asoApi.getKeywords(params), () => cancelled)
+      .then(rows => { if (!cancelled) setKeywords(rows); })
+      .catch(error => { if (!cancelled) notifyFetchError(error, '加载关键词失败'); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const keywordOptions = keywords.filter(k => Number(k.product_id) === Number(selectedProductId)).map(k => ({ label: k.keyword, value: k.id }));
+  // Keep the joined record label visible immediately, including while dictionary pages load.
+  if (editingRecord?.keyword?.keyword && editingRecord.keyword_id != null) {
+    const current = { label: editingRecord.keyword.keyword, value: editingRecord.keyword_id };
+    const index = keywordOptions.findIndex(option => Number(option.value) === Number(current.value));
+    if (index >= 0) keywordOptions[index] = current;
+    else keywordOptions.unshift(current);
+  }
 
   const updateFilters = (patch) => { setFilters(f => ({ ...f, ...patch })); setPagination(p => ({ ...p, page: 1 })); };
 
@@ -111,7 +128,7 @@ function AsoKeywordsTab() {
   const handleSave = async () => {
     try {
       const vals = await form.validateFields();
-      const payload = { ...vals, stat_date: vals.stat_date.format('YYYY-MM-DD') };
+      const payload = { ...vals, stat_date: vals.stat_date.format('YYYY-MM-DD'), ...(editingRecord ? { version: editingRecord.version } : { create_only: true }) };
       const res = editingRecord ? await asoApi.updateDailyMetric(editingRecord.id, payload) : await asoApi.upsertDailyMetric(payload);
       if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
       else message.error(res.message);
@@ -177,10 +194,10 @@ function AsoKeywordsTab() {
       <SurfaceModal className="aso-keyword-modal" title={editingRecord ? '编辑日报数据' : '新增日报数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={700}>
         <Form form={form} layout="vertical" className="ui-form">
           <Row gutter={16}>
-            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
+            <Col span={12}><Form.Item name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker disabled={!!editingRecord} style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col span={12}><Form.Item name="product_id" label="产品" rules={[{ required: true }]}><Select disabled={!!editingRecord} onChange={() => form.setFieldValue('keyword_id', undefined)} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
           </Row>
-          <Form.Item name="keyword_id" label="关键词" rules={[{ required: true }]}><Select showSearch placeholder="选择关键词" filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())} options={keywords.map(k => ({ label: k.keyword, value: k.id }))}  className="ui-field"/></Form.Item>
+          <Form.Item name="keyword_id" label="关键词" rules={[{ required: true }]}><Select disabled={!!editingRecord || !selectedProductId} showSearch placeholder={selectedProductId ? '选择关键词' : '请先选择产品'} filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())} options={keywordOptions}  className="ui-field"/></Form.Item>
           <details className="aso-optional-fields">
             <summary>可选指标与备注（展开填写）</summary>
             <Form.Item name="keyword_status" label="关键词状态"><Input placeholder="如：权重较弱、到榜维护"  className="ui-field"/></Form.Item>

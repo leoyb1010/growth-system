@@ -60,6 +60,7 @@ export default function ProjectGallery({
   const rafRef = useRef(0);
   const snapTimer = useRef(0);
   const hoverRef = useRef(false);
+  const focusRef = useRef(false);
   const manualAtRef = useRef(0);
   const visibleRef = useRef(true);
   const kRef = useRef(1);
@@ -121,6 +122,17 @@ export default function ProjectGallery({
     };
     rafRef.current = requestAnimationFrame(step);
   }, [layout, N]);
+
+  const freezeSelection = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    clearTimeout(snapTimer.current);
+    if (N < 3 || flat) return;
+    // Preserve the project currently shown in the detail, including mid-animation focus.
+    posRef.current = Math.max(0, selRef.current);
+    targetRef.current = posRef.current;
+    layout(posRef.current);
+  }, [N, flat, layout]);
+  useLayoutEffect(() => { if (paused) freezeSelection(); }, [paused, freezeSelection]);
 
   const goTo = useCallback((i) => {
     manualAtRef.current = Date.now();
@@ -191,7 +203,7 @@ export default function ProjectGallery({
     // 平铺 / 列表模式没有环廊：定时器也不能跑（否则手机列表的选中项会每 4.5s 自己跳）
     if (!autoRotate || reduce || N < 3 || flat) return undefined;
     const t = setInterval(() => {
-      if (hoverRef.current || pausedRef.current || !visibleRef.current) return;
+      if (hoverRef.current || focusRef.current || pausedRef.current || !visibleRef.current) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       if (manualAtRef.current && Date.now() - manualAtRef.current < 12000) return;
       animateTo(Math.round(posRef.current) + 1);
@@ -202,9 +214,16 @@ export default function ProjectGallery({
   useEffect(() => () => { cancelAnimationFrame(rafRef.current); clearTimeout(snapTimer.current); }, []);
 
   const current = ((selRef.current % N) + N) % N || 0;
+  // Keyboard users must be able to read/activate a stable project, just like pointer users.
+  const focusPause = {
+    onFocusCapture: () => { focusRef.current = true; freezeSelection(); },
+    onBlurCapture: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) focusRef.current = false;
+    },
+  };
 
   const head = (
-    <div className="ck-gal-head">
+    <div className="ck-gal-head" {...focusPause}>
       <span className="ck-gal-title">{title}</span>
       <span className="ck-gal-hint">
         {N === 0 ? '' : flat ? '点选查看详情' : N < 3 ? '点选查看详情' : '点卡片看详情 · 再点当前卡打开重点工作 · ← → 或横滑切换'}
@@ -291,6 +310,7 @@ export default function ProjectGallery({
         aria-label={`${title}，${current + 1} / ${N}`} aria-activedescendant={`ck-card-${items[current]?.id ?? current}`}
         onMouseEnter={() => { hoverRef.current = true; }} onMouseLeave={() => { hoverRef.current = false; }}
         onKeyDown={onKeyDown}
+        {...focusPause}
       >
         <div className="ck-gal-ground" />
         <div className="ck-gal-spot" ref={spotRef} />
@@ -305,7 +325,7 @@ export default function ProjectGallery({
           </div>
         ))}
       </div>
-      <div className="ck-dots" role="tablist" aria-label="切换项目">
+      <div className="ck-dots" role="tablist" aria-label="切换项目" {...focusPause}>
         {items.map((p, i) => (
           <button type="button" key={p.id} role="tab" aria-selected={i === current} aria-label={`第 ${i + 1} 项：${p.name}`}
             className={i === current ? 'ck-dot ck-dot-on' : 'ck-dot'} onClick={() => goTo(i)}><i /></button>

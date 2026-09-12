@@ -5,6 +5,8 @@ const path = require('node:path');
 const { WIDTHS, validateOrigin, allowedRequest, reducedMotionFailures, refinedMotionFailures, focusFailure, dialogFocusState } = require('../scripts/ui-upgrade-motion');
 
 test('UI adversarial harness refuses production, foreign hosts, userinfo tricks and writes by design', () => {
+  for (const route of ['/api/private-domain', '/api/high-intent', '/api/%61rchive', '/api/projects?include_archived=true']) assert.equal(allowedRequest('http://localhost:3000' + route, 'GET'), false);
+  assert.equal(validateOrigin('http://user:secret@localhost:3000'), false);
   for (const url of ['http://localhost:58931', 'https://growth.leoyuan.top', 'http://localhost.example.com:3000', 'http://localhost:3000@evil.test:3000', 'https://localhost:3000']) assert.equal(validateOrigin(url), false, url);
   for (const url of ['http://localhost:3000/kpis', 'http://127.0.0.1:58941/api/kpis']) assert.equal(validateOrigin(url), true, url);
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(allowedRequest('http://localhost:3000/api/kpis', method), false);

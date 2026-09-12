@@ -8,11 +8,12 @@
  * 用法：node scripts/keyboard-audit.js
  */
 const { open } = require('./lib/probe');
+const { assertProbeClean } = require('./lib/audit-browser-policy');
 
 const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps', '/data-entry'];
 
 (async () => {
-  const { b, p, sleep } = await open('/');
+  const { b, p, sleep, traffic } = await open('/');
   try {
   const issues = [];
 
@@ -64,6 +65,8 @@ const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps'
   console.log('\n=== 问题 ===');
   if (!issues.length) console.log('  无');
   issues.slice(0, 20).forEach(x => console.log(' ', x));
+  if (issues.length) process.exitCode = 1;
+  assertProbeClean(traffic);
   } finally {
     await b.close();
   }

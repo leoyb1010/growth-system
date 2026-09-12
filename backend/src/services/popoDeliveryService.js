@@ -48,11 +48,16 @@ async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
   catch (err) {
     if (err.name !== 'SequelizeUniqueConstraintError') throw err;
     // 同键已有行：sent / pending / unknown 一律去重（unknown 是超时，可能已送达，不重发）；
-    // 只有 failed（POPO 明确回了错误码，肯定没送到）允许当天再试一次（2026-09-11 审计）。
+    // 只有 failed（POPO 明确回了错误码，肯定没送到）允许重试；这里不改变调度侧重试策略。
     const existing = await NotificationDelivery.findOne({ where: { key } });
     if (!existing || existing.status !== 'failed') return { skipped: true, reason: 'deduplicated' };
+    // 两个调用可以同时 SELECT 到 failed；必须由数据库原子领取，不能凭旧快照外发。
+    const [claimed] = await NotificationDelivery.update(
+      { status: 'pending', error_code: null },
+      { where: { key, status: 'failed' } },
+    );
+    if (claimed !== 1) return { skipped: true, reason: 'deduplicated' };
     row = existing;
-    await row.update({ status: 'pending', error_code: null });
   }
   try {
     const result = await transport();

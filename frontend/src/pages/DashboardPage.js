@@ -25,20 +25,27 @@ import useHealth from '../hooks/useHealth';
 import '../styles/cockpit.css';
 
 function DashboardPage() {
-  const [data, setData] = useState(null);
+  const [dashboardSnapshot, setDashboardSnapshot] = useState(null);
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('quarter');
+  const [dashboardError, setDashboardError] = useState(false);
+  // The selected request and the last successful presentation can differ while loading.
+  // Store the successful payload and its scope together; never relabel old numbers.
+  const data = dashboardSnapshot?.data || null;
+  const displayedMode = dashboardSnapshot?.mode || viewMode;
 
   const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
 
   // ===== 指标带走势（设计方案 §4.1-2）=====
   // 历史值由后端回放 audit_logs 得出，与经营预测同源；走势末点必然等于卡片当前值。
-  const [trend, setTrend] = useState(null);
+  const [trendSnapshot, setTrendSnapshot] = useState(null);
+  const trend = trendSnapshot?.mode === displayedMode ? trendSnapshot.data : null;
   useEffect(() => {
     let alive = true;
+    setTrendSnapshot(null);
     api.get(`/dashboard/trend?weeks=8&mode=${viewMode}`)
-      .then((res) => { if (alive && res?.code === 0) setTrend(res.data); })
+      .then((res) => { if (alive && res?.code === 0) setTrendSnapshot({ mode: viewMode, data: res.data }); })
       .catch(() => { /* 取不到就不画走势线，不用假数据顶替 */ });
     return () => { alive = false; };
   }, [viewMode]);
@@ -124,18 +131,23 @@ function DashboardPage() {
     // 页头口径与卡片数字来自两次不同请求，读的人无从察觉。只接受最后一次切换的响应。
     const seq = ++dashSeq.current;
     setLoading(true);
+    setDashboardError(false);
     try {
       const res = await api.get(`/dashboard?mode=${viewMode}`);
       if (seq !== dashSeq.current) return;
       if (res.code === 0) {
-        setData(res.data);
-      }
+        setDashboardSnapshot({ mode: viewMode, data: res.data });
+        setForbidden(false);
+      } else throw res;
     } catch (err) {
       if (seq !== dashSeq.current) return;
       // axios 拦截器 reject 的是响应体本身：403 读 err.code，不是 err.response.status。
       // 403 = 没有这个页面的权限（渠道账号就是这样），不是故障，别弹「获取失败」吓人。
       if (err?.code === 403 || err?.status === 403) setForbidden(true);
-      else notifyFetchError(err, '获取仪表盘数据失败');
+      else {
+        setDashboardError(true);
+        notifyFetchError(err, '获取仪表盘数据失败');
+      }
     } finally {
       if (seq === dashSeq.current) setLoading(false);
     }
@@ -244,7 +256,7 @@ function DashboardPage() {
   if (!data) return (
     <div className={["app-page", 'ui-page-dashboard'].filter(Boolean).join(' ')}>
       <PageHeader help="dashboard" title="经营主控台" subtitle="数据加载异常" extra={[
-        <Button key="retry" type="primary" onClick={() => { setData(null); fetchDashboard(); }} className="ui-control">重新加载</Button>
+        <Button key="retry" type="primary" onClick={fetchDashboard} className="ui-control">重新加载</Button>
       ]} />
       <div style={{ textAlign: 'center', padding: 80, color: 'var(--faint)' }}>
         <LedgerIcon name="alert" style={{ fontSize: 40, marginBottom: 16, display: 'block' }} />
@@ -253,7 +265,16 @@ function DashboardPage() {
     </div>
   );
 
-  const modeLabel = viewMode === 'year' ? '全年累计' : `${data.current_quarter} 季度`;
+  const modeLabel = displayedMode === 'year' ? '全年累计' : `${data.current_quarter} 季度`;
+  const requestedLabel = viewMode === 'year' ? '全年累计' : `${data.current_quarter} 季度`;
+  const dashboardNotice = (loading || dashboardError || displayedMode !== viewMode) && (
+    <div className="ck-note" role={dashboardError ? 'alert' : 'status'}>
+      <span>{dashboardError
+        ? `${requestedLabel}加载失败，仍显示上次成功加载的${modeLabel}数据。`
+        : `正在加载${requestedLabel}，仍显示上次成功加载的${modeLabel}数据。`}</span>
+      {dashboardError && <Button size="small" onClick={fetchDashboard} className="ui-control">重试加载</Button>}
+    </div>
+  );
   // 「风险」一词的唯一判据：status=风险 的项目计数（2026-08-29 产品决策）。
   // AI 规则判定的进度/偏差类信号不再冠以「风险」，按今天/本周两个时间箱分栏盯办。
   const riskCount = data.kpi_cards?.risk_project_count || 0;
@@ -266,7 +287,7 @@ function DashboardPage() {
     : (data.recent_projects || [])
       // diff 向零截断：明天到期也会算成 0 天 → 用同一天判定（复审 R3）
       .filter(p => p.is_due_soon && p.due_date && dayjs(p.due_date).isSame(dayjs(), 'day') && p.status !== '完成').length;
-  const showQuarterFallback = data.quarter_fallback && viewMode !== 'year';
+  const showQuarterFallback = data.quarter_fallback && displayedMode !== 'year';
 
   // 长期未更新项目分级
   const getStaleLevel = (days) => {
@@ -300,8 +321,8 @@ function DashboardPage() {
       tone: paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
       // 目标口径跟视图走：后端在 mode=year 时返回的就是全年目标，
       // 写死「本季目标」会在全年视角下把全年盘子标成一个季度的盘子。
-      hint: `${viewMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
-      forecast: heroForecast?.gmv?.[viewMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
+      hint: `${displayedMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
+      forecast: heroForecast?.gmv?.[displayedMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
     },
     {
       key: 'profit', label: '部门利润',
@@ -310,8 +331,8 @@ function DashboardPage() {
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
-      forecast: heroForecast?.profit?.[viewMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
-      hint: `${viewMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
+      forecast: heroForecast?.profit?.[displayedMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
+      hint: `${displayedMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
       // 用户反馈：「个点」看不懂。改成两根条直接对比（完成率 vs 时间进度），
@@ -502,6 +523,7 @@ function DashboardPage() {
           ]}
         />
 
+        {dashboardNotice}
         {/* 成员区：我的项目概览 */}
         <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
           {(() => {
@@ -720,6 +742,7 @@ function DashboardPage() {
         ]}
       />
 
+      {dashboardNotice}
       {/* 季度回退提示：数据诚实优先，仍放在主角带上方 */}
       {showQuarterFallback && (
         <div className="ck-note" role="status">

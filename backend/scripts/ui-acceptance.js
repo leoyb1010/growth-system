@@ -28,8 +28,9 @@ if (process.env.DB_STORAGE !== '/private/tmp/growth-verify/verify.sqlite' || pro
 const puppeteer = require('puppeteer');
 const { automationLaunchOptions } = require('../src/utils/puppeteerRuntime');
 const { shellDimensions } = require('./lib/ui-shell-contract');
+const { allowedReadOnlyRequest, probeBaseOrigin, requestSummary } = require('./lib/audit-browser-policy');
 
-const BASE = process.argv[2] || process.env.ACCEPTANCE_BASE || 'http://localhost:3000';
+const BASE = probeBaseOrigin(process.argv[2] || process.env.ACCEPTANCE_BASE || 'http://localhost:3000');
 const WIDTHS = [1440, 1280, 914];
 const ROUTES = [
   '/', '/week', '/today', '/forecast',
@@ -50,7 +51,7 @@ async function main() {
   }
   const { User, sequelize } = require('../src/models');
   const { generateToken } = require('../src/utils/jwt');
-  const admin = await User.findOne({ where: { role: 'admin' } });
+  const admin = await User.findOne({ where: { username: 'yuanbo', status: 'active' } });
   if (!admin) throw new Error('未找到管理员账号');
   const token = generateToken({
     id: admin.id, username: admin.username, role: admin.role,
@@ -66,8 +67,17 @@ async function main() {
   const failures = [];
   const page = await browser.newPage();
   const consoleErrors = [];
+  const allConsoleIssues = [], blockedRequests = [];
   page.on('pageerror', (e) => consoleErrors.push(String(e.message).slice(0, 160)));
   page.on('console', (m) => { if (['error', 'warning', 'warn'].includes(m.type())) consoleErrors.push(m.text().slice(0, 160)); });
+  page.on('pageerror', e => allConsoleIssues.push(String(e.message).slice(0, 160)));
+  page.on('console', m => { if (['error','warning','warn'].includes(m.type())) allConsoleIssues.push(m.text().slice(0, 160)); });
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    if (request.url().startsWith('data:') || allowedReadOnlyRequest(request.url(), request.method())) return request.continue();
+    blockedRequests.push(requestSummary(request.url(), request.method()));
+    return request.abort();
+  });
 
   // 真实登录以拿到 HttpOnly refresh cookie —— 否则前端 bootstrap 会走 /auth/refresh 拿 400，
   // 页面停在登录页，验收的就不是真实业务页面了。
@@ -89,11 +99,7 @@ async function main() {
   const loggedIn = true;
   console.log(`  登录态：每页注入自签 token（${admin.username} / ${admin.role}），只读浏览`);
 
-  // 未登录时 /auth/refresh 必然 400，这是预期行为，不计为页面缺陷。
-  // 429 是本脚本连打数十次整页加载撞到 AI 接口 20 次/分限流的产物，不是界面缺陷；
-  // 单独计数后在结尾汇报，避免淹没真正的问题。
-  const IGNORABLE = [/auth\/refresh/, /status of 401/, /status of 400/];
-  let throttled = 0;
+  // Every page is authenticated against isolation; do not silently ignore failed requests.
 
   for (const width of WIDTHS) {
     await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
@@ -139,6 +145,7 @@ async function main() {
         })(),
       }));
       const overflow = m.scrollWidth - m.clientWidth;
+      if (!m.shell || !m.up) throw new Error(`页面未实际加载：${width}px ${route}；console=${JSON.stringify(consoleErrors.slice(0, 3))}；blocked=${JSON.stringify(blockedRequests.slice(0, 6))}`);
       if (overflow > 1) {
         failures.push(`${width}px ${route} 横向溢出 ${overflow}px` +
           (m.widest ? ` ← <${m.widest.tag} class="${m.widest.cls}"> 右边界 ${m.widest.right}` : ''));
@@ -157,10 +164,7 @@ async function main() {
       } else {
         failures.push(`${width}px ${route} 未渲染新骨架（.app-shell 缺失，可能停在登录页）`);
       }
-      const before = consoleErrors.length;
-      const kept = consoleErrors.filter((e) => !/status of 429/.test(e));
-      throttled += before - kept.length;
-      const realErrors = kept.filter((e) => !(!loggedIn && IGNORABLE.some((re) => re.test(e))));
+      const realErrors = consoleErrors;
       if (realErrors.length) {
         failures.push(`${width}px ${route} 控制台报错: ${realErrors[0]}`);
       }
@@ -470,9 +474,8 @@ async function main() {
   console.log(`  ${failures.length ? '' : '✓'} 深色模式 theme=${dark.theme} --bg=${dark.bg} 溢出=${dark.overflow}px`);
 
   console.log('');
-  if (throttled) {
-    console.log(`  提示：${throttled} 次 429 已忽略——脚本连打整页加载撞到 AI 接口 20 次/分限流，非界面缺陷。`);
-  }
+  if (allConsoleIssues.length) failures.push(`全流程控制台异常 ${allConsoleIssues.length} 条（包括交互阶段）`);
+  if (blockedRequests.length) failures.push(`已阻断不允许的请求 ${blockedRequests.length} 次`);
   if (failures.length) {
     console.log(`❌ 验收未通过（${failures.length} 项）：`);
     failures.forEach((f) => console.log('   - ' + f));

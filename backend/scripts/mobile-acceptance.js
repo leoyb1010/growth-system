@@ -9,9 +9,11 @@
  *   · .dl 列表不得内部横滚（卡片式行之后应为 0；antd 表格页豁免）
  * 用法：DOTENV_PATH=<隔离 env> node scripts/mobile-acceptance.js http://localhost:3000
  */
-const path = require('path');
-require('dotenv').config({ path: process.env.DOTENV_PATH || path.resolve(__dirname, '../.env'), override: true });
-const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '');
+const { probeBaseOrigin, assertProbeClean } = require('./lib/audit-browser-policy');
+const VERIFY_ENV = '/private/tmp/growth-verify/verify.env';
+if (process.env.DOTENV_PATH && process.env.DOTENV_PATH !== VERIFY_ENV) throw new Error('Mobile audit requires the isolated verify.env');
+require('dotenv').config({ path: VERIFY_ENV, override: true });
+const BASE = probeBaseOrigin(process.argv[2] || 'http://localhost:3000');
 const { open } = require('./lib/probe.js');
 
 const ROUTES = ['/', '/week', '/today', '/forecast', '/projects', '/kpis', '/monthly-tasks',
@@ -21,7 +23,7 @@ const TABLE_PAGES = new Set(['/users', '/audit-logs', '/agent-admin', '/archives
 const WIDTHS = [375, 390, 430];
 
 (async () => {
-  const { b, p, sleep } = await open('/', { width: 390, height: 844, dpr: 2 });
+  const { b, p, sleep, traffic } = await open('/', { width: 390, height: 844, dpr: 2 });
   try {
   let fails = 0;
   const chk = (ok, msg) => { console.log(`  ${ok ? '✓' : '✗'} ${msg}`); if (!ok) fails += 1; };
@@ -64,6 +66,7 @@ const WIDTHS = [375, 390, 430];
 
   console.log(fails ? `\n❌ 移动端验收 ${fails} 档未通过` : '\n✅ 移动端验收全部通过');
   process.exitCode = fails ? 1 : 0;
+  assertProbeClean(traffic);
   } finally {
     await b.close();
   }
