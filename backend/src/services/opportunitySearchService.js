@@ -159,15 +159,19 @@ async function collectIntel(project, out) {
  */
 async function searchForProject({ project, user, deptFilter = null }) {
   const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
-  const collected = [];
+  // 四个来源并行（web 与 internal 各含一次 LLM 调用，串行实测 20s 上下；并行后取最慢的一路）。
+  // 结果按固定顺序拼接，保证同一输入的入库顺序稳定。
   const step = async (name, fn) => {
-    try { collected.push(...await fn()); }
-    catch (e) { out.sources[name] = out.sources[name] ?? 0; out.errors.push(`${name}：${e.message || e.code || '失败'}`); }
+    try { return await fn(); }
+    catch (e) { out.sources[name] = out.sources[name] ?? 0; out.errors.push(`${name}：${e.message || e.code || '失败'}`); return []; }
   };
-  await step('web', () => collectWeb(project, user, out));
-  await step('compass', () => collectCompass(project, out));
-  await step('internal', () => collectInternal(project, deptFilter, out));
-  await step('intel', () => collectIntel(project, out));
+  const parts = await Promise.all([
+    step('web', () => collectWeb(project, user, out)),
+    step('compass', () => collectCompass(project, out)),
+    step('internal', () => collectInternal(project, deptFilter, out)),
+    step('intel', () => collectIntel(project, out)),
+  ]);
+  const collected = parts.flat();
 
   const existing = new Set((await ProjectOpportunity.findAll({ where: { project_id: project.id }, attributes: ['dedupe_hash'], raw: true })).map((r) => r.dedupe_hash));
   const now = new Date();

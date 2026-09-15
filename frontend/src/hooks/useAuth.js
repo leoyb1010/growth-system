@@ -137,6 +137,8 @@ const LONG_TIMEOUT_PATTERNS = [
   /\/ai\//,
   /\/dashboard\/forecast/,
   /\/cps\/forecast/,
+  // 商机雷达：联网检索 + 两次 LLM 提炼，实测 20s 左右（2026-09-15 用户实测超时）
+  /\/opportunities\/search/,
   // 连字符形式也要算数：/cps/channel-import 曾因为旧正则要求 import 独占一个路径段而漏网，
   // 走默认 10s 必超时——后端还在导，前端已报「请求失败」，渠道同事会重传出重复数据
   // （2026-09-02 r7 审计 M-24）。前后各允许 / 或 - 作边界，import-preview 之类同样覆盖。

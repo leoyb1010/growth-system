@@ -337,7 +337,14 @@ function ProjectPage() {
         message.error(r.message || '搜索失败');
       }
     } catch (e) {
-      message.error(e?.message || '搜索失败');
+      // 超时/断连时后端多半已经跑完并落库了（实测 20s 左右）：重拉列表把结果亮出来，别让人以为白点了
+      const timedOut = e?.code === 'ECONNABORTED' || /timeout|超时|Network/i.test(String(e?.message || ''));
+      if (timedOut && detailRecord?.id === pid) {
+        message.warning('搜索响应超时，正在重新读取结果…');
+        await loadOpportunities(pid);
+      } else {
+        message.error(e?.message || '搜索失败');
+      }
     }
     setOppSearching(false);
   };

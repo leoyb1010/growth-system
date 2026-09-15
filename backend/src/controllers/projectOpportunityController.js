@@ -55,7 +55,8 @@ async function search(req, res) {
     const lim = svc.checkDailyLimit(req.user.id);
     if (!lim.ok) return error(res, `今天的商机搜索次数已用完（每人每日 ${svc.DAILY_LIMIT} 次），明天再试`, 429, 429);
     const r = await svc.searchForProject({ project, user: req.user, deptFilter: req.deptFilter || null });
-    await logAudit('project_opportunities', null, 'search', op(req), null, { project_id: project.id, run_id: r.run_id, created: r.created, skipped: r.skipped, dropped: r.dropped, sources: r.sources });
+    // 审计枚举只有 create/update/delete 且 record_id 非空：一次搜索按「为该项目创建了一次搜索记录」入账
+    await logAudit('project_opportunity_searches', project.id, 'create', op(req), null, { project_id: project.id, run_id: r.run_id, created: r.created, skipped: r.skipped, dropped: r.dropped, sources: r.sources, errors: r.errors });
     const rows = await ProjectOpportunity.findAll({ where: { project_id: project.id }, order: [['status', 'ASC'], ['found_at', 'DESC'], ['id', 'DESC']] });
     return success(res, { ...r, remaining: lim.remaining, rows });
   } catch (e) {
