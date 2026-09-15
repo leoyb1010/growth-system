@@ -18,6 +18,7 @@ const monthlyTaskController = require('../controllers/monthlyTaskController');
 const achievementController = require('../controllers/achievementController');
 const dashboardController = require('../controllers/dashboardController');
 const weeklyReportController = require('../controllers/weeklyReportController');
+const projectOpportunityController = require('../controllers/projectOpportunityController');
 const reportAssetController = require('../controllers/reportAssetController');
 const importController = require('../controllers/importController');
 const exportController = require('../controllers/exportController');
@@ -319,6 +320,14 @@ router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'),
   }
 });
 
+// 商机雷达一期（2026-09-15）：搜索落台账 / 项目内列表 / 跨项目台账 / 状态机。
+// 读写都挂 ai.use + 项目数据范围；控制器内每条再过 canReadProject，采纳还要 action_item.create。
+// /opportunities/status 必须排在 /opportunities/:id 前面，否则 "status" 会被当成 id。
+router.get('/opportunities/status', ...auth, requirePermission('ai.use'), projectOpportunityController.status);
+router.get('/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.listAll);
+router.patch('/opportunities/:id', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.update);
+router.post('/projects/:id/opportunities/search', aiLimiter || [], ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.search);
+router.get('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.listForProject);
 router.get('/weekly-reports/:id/preview', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.previewReport);
 router.get('/weekly-reports/:id/png', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.exportReportPng);
 router.put('/weekly-reports/:id/files', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportFiles);

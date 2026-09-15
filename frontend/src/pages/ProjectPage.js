@@ -22,6 +22,8 @@ import ProjectFilterBar, { LENSES, matchLens } from '../components/ui/ProjectFil
 import AllProjectsModal from '../components/ui/AllProjectsModal';
 import TodayUpdateDrawer from '../components/ui/TodayUpdateDrawer';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import OpportunityPanel from '../components/ui/OpportunityPanel';
+import OpportunityLedgerModal from '../components/ui/OpportunityLedgerModal';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -90,6 +92,8 @@ function ProjectPage() {
   const canUpdateProject = canUser(user, 'project.update');
   const canDeleteProject = canUser(user, 'project.delete');
   const canQuickUpdate = canUser(user, 'project.quick_update');
+  const canUseAi = canUser(user, 'ai.use');
+  const canAdoptOpp = canUser(user, 'action_item.create');
   const PROJECT_DRAFT_KEY = projectDraftKeyOf(user?.id);
   // 旧版全局键里可能残留别的账号的草稿：本次起不再读它，顺手清掉，别把内容留在共用浏览器里
   useEffect(() => {
@@ -115,6 +119,14 @@ function ProjectPage() {
   // 商机罗盘：外部信息源市场验证。与「延展机会」不同 —— 那个只读我们自己录的项目文本，
   // 这个读公开媒体/政策公共数据/研究招聘市场代理三类外部源。
   const [compassStatus, setCompassStatus] = useState(null);
+  // 商机雷达（一期）：项目商机台账 + 跨项目台账弹层
+  const [oppRows, setOppRows] = useState([]);
+  const [radarLoading, setRadarLoading] = useState(false);
+  const [oppSearching, setOppSearching] = useState(false);
+  const [oppLastRun, setOppLastRun] = useState(null);
+  const [oppStatusInfo, setOppStatusInfo] = useState(null);
+  const [oppBusyId, setOppBusyId] = useState(null);
+  const [ledgerVisible, setLedgerVisible] = useState(false);
   const [scanTask, setScanTask] = useState(null);
   const [scanLoading, setScanLoading] = useState(false);
   const [scanError, setScanError] = useState(null);
@@ -300,6 +312,50 @@ function ProjectPage() {
     } catch (err) { /* ignore */ }
     loadRisksAndActions(record.id);
     loadMarketScan(record.id);
+    loadOpportunities(record.id);
+  };
+
+  // ---- 商机雷达 ----
+  const loadOpportunities = async (projectId) => {
+    setOppRows([]); setOppLastRun(null); setRadarLoading(true);
+    try {
+      const r = await api.get(`/projects/${projectId}/opportunities`);
+      if (r.code === 0) setOppRows(Array.isArray(r.data) ? r.data : []);
+    } catch (e) { /* 无 ai.use 或读不到：页签显示空态即可 */ }
+    setRadarLoading(false);
+  };
+  const searchOpportunities = async () => {
+    if (!detailRecord?.id || oppSearching) return;
+    setOppSearching(true);
+    const pid = detailRecord.id;
+    try {
+      const r = await api.post(`/projects/${pid}/opportunities/search`, {});
+      if (r.code === 0) {
+        if (detailRecord?.id === pid) { setOppLastRun(r.data); setOppRows(Array.isArray(r.data?.rows) ? r.data.rows : []); }
+        message.success(`搜到 ${r.data?.created ?? 0} 条新商机${r.data?.skipped ? `，${r.data.skipped} 条重复已合并` : ''}`);
+      } else {
+        message.error(r.message || '搜索失败');
+      }
+    } catch (e) {
+      message.error(e?.message || '搜索失败');
+    }
+    setOppSearching(false);
+  };
+  const updateOpportunity = async (row, payload) => {
+    setOppBusyId(row.id);
+    try {
+      const r = await api.patch(`/opportunities/${row.id}`, payload);
+      if (r.code === 0) {
+        setOppRows((prev) => prev.map((x) => (x.id === row.id ? { ...x, ...r.data } : x)));
+        if (payload.status === 'adopted') { message.success('已生成行动项，见「风险与行动」'); if (detailRecord?.id) loadRisksAndActions(detailRecord.id); }
+        else message.success('已忽略，原因已记录');
+      } else {
+        message.error(r.message || '更新失败');
+      }
+    } catch (e) {
+      message.error(e?.message || '更新失败');
+    }
+    setOppBusyId(null);
   };
 
   // 商机罗盘轮询句柄。原来 timer 只是 startMarketScan 里的局部变量：
@@ -365,6 +421,12 @@ function ProjectPage() {
     ]);
     setRaLoading(false);
   };
+
+  useEffect(() => {
+    if (!canUseAi) return;
+    api.get('/opportunities/status').then((r) => { if (r.code === 0) setOppStatusInfo(r.data); }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseAi]);
 
   useEffect(() => {
     api.get('/config/integrations')
@@ -481,6 +543,9 @@ function ProjectPage() {
             <Option value="priority">管理优先级</Option>
             <Option value="time">更新时间</Option>
           </Select>,
+          canUseAi && (
+            <Button key="opps" icon={<LedgerIcon name="intel" />} onClick={() => setLedgerVisible(true)} className="ui-control">商机</Button>
+          ),
           <Button key="ai_risk" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')} className="ui-control">AI 风险</Button>,
           canCreateProject && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => {
@@ -570,6 +635,12 @@ function ProjectPage() {
         onToday={canQuickUpdate ? openTodayUpdate : undefined}
       />
 
+      <OpportunityLedgerModal
+        open={ledgerVisible}
+        onClose={() => setLedgerVisible(false)}
+        onOpenProject={(p) => { setLedgerVisible(false); const rec = data.find((x) => x.id === p.id) || p; if (rec?.id) showDetail(rec); }}
+      />
+
       {/* 详情抽屉 */}
       <PanelModal
         title={detailRecord?.name || '项目详情'}
@@ -582,6 +653,11 @@ function ProjectPage() {
             <Tooltip title="基于本项目已录入的信息，分析可延展的业务机会">
               <Button icon={<LedgerIcon name="bulb" />} loading={oppLoading} onClick={() => handleOpportunities(detailRecord)} className="ui-control">延展机会</Button>
             </Tooltip>
+            {canUseAi && (
+              <Tooltip title="合并联网检索、商机罗盘与延展机会，搜这项工作的商机线索并落进台账">
+                <Button icon={<LedgerIcon name="search" />} loading={oppSearching} onClick={searchOpportunities} className="ui-control">搜商机</Button>
+              </Tooltip>
+            )}
             {compassUrl && canVerifyDirection(detailRecord) && (
               <Tooltip title="用商机罗盘验证这个方向的市场大盘（外部工具，仅适用于方向未定的拓新项目）">
                 <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)} className="ui-control">方向验证</Button>
@@ -785,10 +861,19 @@ function ProjectPage() {
               },
               {
                 key: 'market',
-                label: '市场验证',
+                label: `商机${oppRows.filter((r) => r.status === 'new' || r.status === 'seen').length ? ` (${oppRows.filter((r) => r.status === 'new' || r.status === 'seen').length})` : ''}`,
                 children: (
                   <div>
-                    <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 1.75, marginBottom: 14 }}>
+                    <OpportunityPanel
+                      rows={oppRows} loading={radarLoading} searching={oppSearching} statusInfo={oppStatusInfo} lastRun={oppLastRun}
+                      canSearch={canUseAi} canAdopt={canAdoptOpp} busyId={oppBusyId}
+                      onSearch={searchOpportunities}
+                      onAdopt={(row) => updateOpportunity(row, { status: 'adopted' })}
+                      onIgnore={(row, reason) => updateOpportunity(row, { status: 'ignored', ignore_reason: reason })}
+                    />
+                    <details className="pd-collapse">
+                    <summary>方向验证（商机罗盘）</summary>
+                    <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 1.75, margin: '10px 0 14px' }}>
                       把这项工作的目标当作一句业务假设，交给<b>商机罗盘</b>去公开媒体、政策与公共数据、
                       研究招聘与市场代理三类外部信息源做多源扫描，给出带出处的六维读数。
                       <br />
@@ -938,6 +1023,7 @@ function ProjectPage() {
                         <Button icon={<LedgerIcon name="compass" />} onClick={() => handleCompass(detailRecord)} className="ui-control">打开罗盘</Button>
                       )}
                     </div>
+                    </details>
                   </div>
                 ),
               },

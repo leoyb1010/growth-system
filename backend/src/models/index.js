@@ -1233,7 +1233,44 @@ User.hasOne(NotificationPreference, { foreignKey: 'user_id', as: 'NotificationPr
 ForecastAlertEvent.belongsTo(ForecastAlertRule, { foreignKey: 'rule_id', as: 'rule' });
 
 const { ScheduledRun, NotificationDelivery } = require('./operational');
+
+// 项目商机台账（2026-09-15 商机雷达一期）：与 cps_intel_feed 同构的「情报台账」模式，多出项目关联、
+// 置信、状态机与采纳回填。每行必须带依据（evidence_quote + source_url），没有依据的候选在写入前就被丢弃。
+const ProjectOpportunity = sequelize.define('ProjectOpportunity', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  project_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: Project, key: 'id' } },
+  dept_id: { type: DataTypes.INTEGER, allowNull: true },                 // 冗余自项目，供跨项目列表按部门范围过滤
+  related_project_id: { type: DataTypes.INTEGER, allowNull: true },      // 线索指向的另一项重点工作（可空）
+  opportunity_type: { type: DataTypes.ENUM('partner', 'channel', 'budget', 'policy', 'rival', 'internal', 'direction'), allowNull: false },
+  source_type: { type: DataTypes.ENUM('web', 'compass', 'internal', 'intel'), allowNull: false },
+  title: { type: DataTypes.STRING(255), allowNull: false },
+  summary: { type: DataTypes.TEXT, allowNull: true },                    // 一句话说明 / 延展依据
+  evidence_quote: { type: DataTypes.TEXT, allowNull: true },             // 依据原文（联网来源必须是候选摘要的子串）
+  source_url: { type: DataTypes.STRING(1000), allowNull: true },         // 只收 http(s)
+  source_title: { type: DataTypes.STRING(255), allowNull: true },
+  action: { type: DataTypes.TEXT, allowNull: true },                     // 建议第一步
+  confidence: { type: DataTypes.ENUM('low', 'medium', 'high'), allowNull: false, defaultValue: 'medium' },
+  status: { type: DataTypes.ENUM('new', 'seen', 'adopted', 'ignored'), allowNull: false, defaultValue: 'new' },
+  ignore_reason: { type: DataTypes.STRING(100), allowNull: true },
+  adopted_action_item_id: { type: DataTypes.INTEGER, allowNull: true },
+  dedupe_hash: { type: DataTypes.STRING(64), allowNull: false },
+  run_id: { type: DataTypes.STRING(40), allowNull: true },
+  found_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  created_by: { type: DataTypes.INTEGER, allowNull: true },
+  updated_by: { type: DataTypes.INTEGER, allowNull: true },
+}, {
+  tableName: 'project_opportunities', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [
+    { unique: true, fields: ['project_id', 'dedupe_hash'] },
+    { fields: ['status'] }, { fields: ['dept_id'] }, { fields: ['found_at'] },
+  ],
+});
+ProjectOpportunity.belongsTo(Project, { foreignKey: 'project_id' });
+Project.hasMany(ProjectOpportunity, { foreignKey: 'project_id', as: 'Opportunities' });
+ProjectOpportunity.belongsTo(Project, { foreignKey: 'related_project_id', as: 'RelatedProject' });
+
 module.exports = {
+  ProjectOpportunity,
   ScheduledRun, NotificationDelivery,
   sequelize,
   Department,

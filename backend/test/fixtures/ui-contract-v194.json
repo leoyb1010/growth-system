@@ -107,16 +107,20 @@
         "api.delete(`/projects/${id}`)",
         "api.get('/compass/status')",
         "api.get('/config/integrations')",
+        "api.get('/opportunities/status')",
         "api.get('/projects',{params:{quarter:editingRecord.quarter}})",
         "api.get('/projects',{params})",
         "api.get(`/action-items?source_type=project&source_id=${projectId}&pageSize=50`)",
         "api.get(`/projects/${id}/update-logs`)",
         "api.get(`/projects/${projectId}/market-scan`)",
+        "api.get(`/projects/${projectId}/opportunities`)",
         "api.get(`/projects/${record.id}/update-logs`)",
         "api.get(`/projects/${scanProjectId}/market-scan`)",
         "api.get(`/risk-register?project_id=${projectId}&pageSize=50`)",
+        "api.patch(`/opportunities/${row.id}`,payload)",
         "api.post('/projects',payload)",
         "api.post(`/projects/${detailRecord.id}/market-scan`,{})",
+        "api.post(`/projects/${pid}/opportunities/search`,{})",
         "api.post(`/projects/${record.id}/opportunities`,{})",
         "api.put(`/projects/${editingRecord.id}`,payload)",
         "api.put(`/projects/${id}/quick-update`,{progress_pct:editingProgressValue,updated_at:item?.updated_at})"
@@ -614,6 +618,11 @@
       ],
       "routes": []
     },
+    "frontend/src/components/aso/loadAsoKeywordOptions.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/cps/CpsAdminTab.js": {
       "api": [
         "cpsApi.createChannel(vals)",
@@ -919,6 +928,18 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/OpportunityLedgerModal.jsx": {
+      "api": [
+        "api.get('/opportunities',{params})"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/OpportunityPanel.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/PageHeader.jsx": {
       "api": [],
       "fields": [],
@@ -1104,6 +1125,7 @@
     "backend/src/controllers/notificationController.js": "1e8decd9751ec4b108213fbbe473f738290b4c0fcdf5e17bc64af6ed64aa8775",
     "backend/src/controllers/performanceController.js": "faa5daff565fd623642554d0c682790dbd12f47feb24164d9e8733faf885fb0f",
     "backend/src/controllers/projectController.js": "2cd4946018690995e8e622e24d94b70b61aa166edbbc50adecdb0acd9ffd75b5",
+    "backend/src/controllers/projectOpportunityController.js": "17f5db68cb7865a263d54253ace47397217474397c3d13b8fed2b6afaf830a6a",
     "backend/src/controllers/pushController.js": "14a38691586ad49bc32f9a651d92a959ef8cc20f5cf6705f10ada0bf03523ba3",
     "backend/src/controllers/reminderController.js": "d2eeed47cb1e0631f520f285c364d932212159da733b4450bdfa7b21f394f340",
     "backend/src/controllers/reportAssetController.js": "07d2299c12c5950353b4205d3fc3f3046d107f8eee12d4d192a05b58fec48ccd",
@@ -1116,8 +1138,8 @@
     "backend/src/middleware/validateAiRequest.js": "75fe1fe5191fba4ceb888de5cd7df446cad53d5384b39fa3e2e1c8f2f54a497c",
     "backend/src/routes/agentRoutes.js": "4651c8cdd4d41620ab2b1cc0cf2f1f86965f29371566925e035a54c3c60ccd5a",
     "backend/src/routes/fileRoutes.js": "3cf9cef2d4d70cbe3d3fb275064f045efe5bafe6c785c186cc855321800d2c70",
-    "backend/src/routes/index.js": "f7ecb3c1d116c03f61c35fabb2dcb8eb41c5dc06a556fadc8b32019716a37ad5",
-    "backend/src/models/index.js": "8f0d7c15f5a4ff76726c586d873a84b48c00d7b7b5b08f00dbfcb7542af2992c",
+    "backend/src/routes/index.js": "2b6ae5a76fe64659d9a97009a1567efb89430c6b18e16d48644f9c456f498857",
+    "backend/src/models/index.js": "ccf1444e444b043f6850379f0987d81190d0df98e74b8341e8895d3cdc11f2d2",
     "backend/src/models/operational.js": "20bb8e8af48764772f629bae3df77f4dcafd9d768297f2580fcab8e26612d4c5",
     "backend/src/services/adminAlertService.js": "6a0c99dd6a8695765fd075beaafbc3c415729b52a3c8589e19dd0ac39f9c0a9f",
     "backend/src/services/agentExecutorService.js": "2028dabaa0f74c44b49e08a5baaeefdc16eafe4c58dc6a79517747a6f77a2f1d",
@@ -1157,6 +1179,7 @@
     "backend/src/services/forecastSnapshotService.js": "33c631aac69535a0f688d30dae672f310e04f56d6dcf9221cd61d6a78a989e26",
     "backend/src/services/kpiHistoryService.js": "07ca6eb45a3b001c496a899b9fa94df841009d612c9f3c77049005c417ee25cf",
     "backend/src/services/notificationService.js": "1986ca912e824a960d63cb6868df24ecf0dfd3b9aae88382e1991c2d8571a4ae",
+    "backend/src/services/opportunitySearchService.js": "4dc2cb9efee3785a13fa7bc4a48d4a132b85a367134452f2aa5282c064ab3ee7",
     "backend/src/services/popoDeliveryService.js": "755d764742a37034a8edfe24d4afcafbb1a4701a893d7858a3431950c336eb07",
     "backend/src/services/popoService.js": "aaa0bb738475b815c0912b72f3d29691c08f4f99d19e565f50fa99de3aff4a6e",
     "backend/src/services/pushService.js": "d94ba9cdc67526be4644fb05508fef5673e5c29af24026aee127366659d34790",
@@ -1165,6 +1188,7 @@
     "backend/src/services/reportDataAdapter.js": "22800ba580e983a9b25bd9f53f1968d5f78fdae4d0241032de86dcb55e56f8c3",
     "backend/src/services/reportScreenshotService.js": "1a2e197d4c075e276136da599cfa215f6c4de22e66143a424cd565d09f47f1dc",
     "backend/src/services/safeCron.js": "4788b93411e543a7cf3c6a14021d706b370fb4720070c373e07a4b066cf8ee9e",
+    "backend/src/services/search/webSearchAdapter.js": "9c33a3f44438e8714fdd51ab22113fee63148f9aeaa3d2f5dcab38c404cbbd96",
     "backend/src/services/weeklyReportService.js": "348cdad5587b31f429331686afec29b3cc52a7535f93963bae1a7b01a4337c42",
     "backend/src/services/workReminderService.js": "bdb3ea97d297bba376a8c820e894b814d948f1c15c9940532aa8f4bda59ef12e",
     "backend/config/database.js": "b8584eed6071b770737f45b65d8fed2d8dc179f9237ebc6ec491e3122c74c1ef"

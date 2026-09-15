@@ -2536,3 +2536,55 @@ body { line-height: var(--lh-body); }
 /* 更新弹层：切到下一条时内容淡入 */
 .tu-swap { animation: cp-in var(--t-fast) var(--ease) both; }
 .tu-btn-ghost { background: transparent; }
+
+/* ===== 商机雷达（一期）：项目详情商机页签 + 跨项目台账 ===== */
+.opp-panel { display: flex; flex-direction: column; gap: 10px; }
+.opp-note { font-size: 13px; color: var(--dim); line-height: 1.7; padding: 8px 10px; background: var(--sunk); border-radius: var(--r-ctl); }
+.opp-note b { color: var(--ink); font-weight: 600; }
+.opp-err { color: var(--down); }
+.opp-hint { font-size: 11.5px; color: var(--faint); line-height: 1.6; }
+.opp-sum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--dim); }
+.opp-sum b { color: var(--ink); }
+.opp-sp { flex: 1; }
+.opp-card { border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); }
+.opp-card.opp-adopted { border-color: var(--upSoft); }
+.opp-card.opp-ignored { opacity: .6; }
+.opp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.opp-title { font-weight: 600; color: var(--ink); font-size: 14.5px; flex: 1; min-width: 180px; line-height: 1.5; }
+.opp-type { display: inline-flex; align-items: center; font-size: 11.5px; padding: 1px 7px; border-radius: var(--r-ctl); background: var(--sunk); color: var(--dim); white-space: nowrap; }
+.opp-type-direction, .opp-type-internal { background: transparent; border: 1px solid var(--line); }
+.opp-conf { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); display: inline-flex; align-items: center; gap: 2px; }
+.opp-conf i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--mute); font-style: normal; }
+.opp-conf i.on { background: var(--ink); }
+.opp-conf i:last-of-type { margin-right: 4px; }
+.opp-status { display: inline-flex; font-size: 11.5px; padding: 1px 7px; border-radius: var(--r-ctl); background: var(--sunk); color: var(--dim); white-space: nowrap; }
+.opp-status-new { background: var(--ink); color: var(--panel); }
+.opp-status-adopted { background: var(--upWash); color: var(--upSoftText); }
+.opp-status-ignored { color: var(--faint); }
+.opp-evidence { background: var(--sunk); border-left: 3px solid var(--line); padding: 8px 10px; font-size: 13px; color: var(--dim); display: flex; flex-direction: column; gap: 3px; line-height: 1.6; }
+.opp-evidence q { quotes: '「' '」'; color: var(--body, var(--ink)); }
+.opp-evidence a { color: var(--ink); font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.opp-evidence .opp-summary { color: var(--faint); }
+.opp-evidence .opp-rel { color: var(--dim); }
+.opp-action { font-size: 13px; color: var(--ink); line-height: 1.6; }
+.opp-action b { color: var(--faint); font-weight: 500; margin-right: 6px; }
+.opp-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--faint); }
+.opp-ops { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; margin-left: auto; }
+/* 跨项目台账 */
+.opp-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.opp-ledger { display: flex; flex-direction: column; }
+.opp-lhead, .opp-lrow { display: grid; grid-template-columns: 96px 1.8fr 130px 110px 44px 70px; gap: 10px; align-items: center; padding: 9px 6px; text-align: left; }
+.opp-lhead { font-size: 11.5px; color: var(--faint); border-bottom: 1px solid var(--line); }
+.opp-lrow { border: none; border-bottom: 1px solid var(--line); background: transparent; cursor: pointer; font: inherit; color: inherit; width: 100%; }
+.opp-lrow:hover { background: var(--hover, var(--sunk)); }
+.opp-lrow:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.opp-lrow:last-child { border-bottom: none; }
+.opp-lt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.opp-lt b { color: var(--ink); font-weight: 600; line-height: 1.45; }
+.opp-lt small, .opp-lp small { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
+.opp-lp { font-size: 13px; color: var(--dim); }
+.pd-collapse { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+.pd-collapse > summary { cursor: pointer; font-size: 13px; color: var(--dim); list-style: none; display: flex; align-items: center; gap: 6px; }
+.pd-collapse > summary::before { content: '▸'; font-size: 11.5px; color: var(--faint); }
+.pd-collapse[open] > summary::before { content: '▾'; }
+@media (max-width: 720px) { .opp-lhead, .opp-lrow { grid-template-columns: 84px 1.6fr 100px 90px 36px 60px; } }

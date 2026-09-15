@@ -1,0 +1,189 @@
+/**
+ * 商机雷达（一期）：把一项重点工作变成一次多源搜索，产出落进 project_opportunities 台账。
+ * ------------------------------------------------------------------
+ * 四个来源，任一失败只记进 errors、不影响其余：
+ *   · web      联网检索（webSearchAdapter，未配置即跳过）→ LLM 提炼 → 依据校验
+ *   · compass  商机罗盘最近一次方向验证（只读缓存，不发起新扫描）
+ *   · internal 延展机会（aiOpportunityService，读自家项目文本）
+ *   · intel    CPS 情报台账里与项目相关的近期情报
+ *
+ * 诚实规则（与全系统一致）：
+ *   · 联网来源每条必须带 url + 依据原文，且依据必须是候选摘要/标题的子串，否则丢弃——
+ *     这是防 LLM 编造合作方与数据的硬门，不靠提示词自觉；
+ *   · 外部网页内容只作为材料进入提示词，输出必须是结构化 JSON，这里不会据此触发任何写操作；
+ *   · 去重按 (project_id, dedupe_hash)，同一来源链接（无链接时按标题）只进一次。
+ */
+const crypto = require('crypto');
+const { Op } = require('sequelize');
+const { Project, Department, ProjectOpportunity, CpsIntelFeed } = require('../models');
+const llmProvider = require('../ai/services/aiLLMProvider');
+const aiOpportunityService = require('../ai/services/aiOpportunityService');
+const { createCacheKey, getCached } = require('./aiCacheService');
+const webSearch = require('./search/webSearchAdapter');
+
+const TYPES = ['partner', 'channel', 'budget', 'policy', 'rival'];
+const CONF = ['low', 'medium', 'high'];
+const DAILY_LIMIT = Math.max(1, Number(process.env.SEARCH_DAILY_LIMIT_PER_USER || 20));
+
+const SYSTEM_PROMPT = `你是网易有道增长团队的商务分析助手。我会给你一项重点工作的信息，以及一组联网检索到的网页摘要（每条有编号、标题、链接、摘要）。
+任务：从这些摘要里找出对这项工作**具体可执行**的商机线索。
+严格要求：
+1. 每条线索必须指定来源编号 ref（只能用我给的编号），并给出 quote：从该条摘要或标题里**原样摘录**的一句话（不许改写、不许拼接）。摘录不到就不要写这条。
+2. 线索类型 type 只能是：partner（合作方线索）/ channel（渠道机会）/ budget（预算与招标）/ policy（政策与平台规则）/ rival（竞品动作）。
+3. action 要具体到"第一步做什么"，不要写"加强合作""持续关注"这类空话。
+4. confidence：high（依据直接且可立即行动）/ medium（方向成立但需核实）/ low（仅为线索）。
+5. 与这项工作无关的、纯营销软文、无法落到动作的，一律不要。宁缺毋滥，最多 6 条。
+只输出 JSON：{"opportunities":[{"ref":1,"type":"channel","title":"一句话商机","quote":"原样摘录","action":"第一步","confidence":"medium"}],"note":"没有可用线索时说明原因"}`;
+
+const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+const isHttp = (u) => /^https?:\/\/\S+$/i.test(String(u || '').trim());
+function dedupeHash(row) {
+  const key = isHttp(row.source_url) ? norm(row.source_url).replace(/[#?].*$/, '') : `${row.source_type}:${norm(row.title)}`;
+  return crypto.createHash('sha256').update(key).digest('hex');
+}
+
+/** 项目 → 检索词：名称 + 类型 + 目标里的关键片段（去掉纯数字与标点，最多 120 字） */
+function buildQuery(project) {
+  const goal = String(project.goal || '').replace(/[\d%.,，。；;:：()（）【】\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return [project.name, project.type && project.type !== '其他' ? project.type : '', goal].filter(Boolean).join(' ').slice(0, 120);
+}
+
+/** 简单的每人每日次数上限（进程内计数；重启清零，一期够用） */
+const dayCounts = new Map();
+function checkDailyLimit(userId) {
+  const day = new Date().toISOString().slice(0, 10);
+  const cur = dayCounts.get(userId);
+  const n = cur && cur.day === day ? cur.count : 0;
+  if (n >= DAILY_LIMIT) return { ok: false, remaining: 0 };
+  dayCounts.set(userId, { day, count: n + 1 });
+  return { ok: true, remaining: DAILY_LIMIT - n - 1 };
+}
+
+/** 联网来源：检索 → 提炼 → 依据校验（quote 必须是候选摘要/标题的子串，ref 必须存在） */
+async function collectWeb(project, user, out) {
+  if (!webSearch.isConfigured()) { out.sources.web = 'not_configured'; return []; }
+  const query = buildQuery(project);
+  const results = await webSearch.search(query);
+  out.sources.web = results.length;
+  out.query = query;
+  if (!results.length) return [];
+  const listing = results.map((r, i) => `[${i + 1}] 标题：${r.title}\n链接：${r.url}\n摘要：${r.snippet}`).join('\n\n');
+  const userPrompt = `【重点工作】\n名称：${project.name}\n类型：${project.type || ''}\n目标：${project.goal || ''}\n最新进展：${(project.weekly_progress || '').slice(0, 300)}\n\n【联网检索结果】\n${listing}\n\n请按要求提炼商机线索。`;
+  const parsed = await llmProvider.chatJSON({ systemPrompt: SYSTEM_PROMPT, userPrompt, user, taskType: 'opportunity_radar', maxTokens: 2000, responseFormat: false, fallback: { opportunities: [] } });
+  const rows = [];
+  for (const o of (parsed && Array.isArray(parsed.opportunities) ? parsed.opportunities : []).slice(0, 8)) {
+    const ref = results[Number(o.ref) - 1];
+    if (!ref || !o.title || !o.quote) { out.dropped += 1; continue; }
+    const q = norm(o.quote);
+    if (q.length < 4 || !(norm(ref.snippet).includes(q) || norm(ref.title).includes(q))) { out.dropped += 1; continue; }
+    rows.push({
+      opportunity_type: TYPES.includes(o.type) ? o.type : 'partner',
+      source_type: 'web',
+      title: String(o.title).slice(0, 255),
+      summary: null,
+      evidence_quote: String(o.quote).slice(0, 1000),
+      source_url: ref.url,
+      source_title: ref.title,
+      action: o.action ? String(o.action).slice(0, 500) : null,
+      confidence: CONF.includes(o.confidence) ? o.confidence : 'medium',
+    });
+  }
+  return rows;
+}
+
+/** 罗盘：只读最近一次已完成扫描的缓存，折成一条「方向验证」 */
+async function collectCompass(project, out) {
+  const last = await getCached(createCacheKey('compass_task', { projectId: project.id }));
+  if (!last?.taskId) { out.sources.compass = 0; return []; }
+  const task = await getCached(createCacheKey('compass_result', { taskId: last.taskId }));
+  const a = task?.analysis;
+  if (!a) { out.sources.compass = 0; return []; }
+  out.sources.compass = 1;
+  const score = a.score != null ? `${Math.round(a.score)} 分` : '';
+  const dims = (a.scoreDimensions || []).filter((d) => d.value != null).map((d) => `${d.name} ${Math.round(d.value)}`).join(' · ');
+  const base = (process.env.COMPASS_URL || '').replace(/\/+$/, '');
+  return [{
+    opportunity_type: 'direction', source_type: 'compass',
+    title: `方向验证：${a.briefing?.headline || project.name}${score ? ` · ${score}` : ''}`.slice(0, 255),
+    summary: a.briefing?.summary || null,
+    evidence_quote: dims || null,
+    source_url: base && isHttp(base) ? base : null,
+    source_title: '商机罗盘',
+    action: a.briefing?.nextStep || null,
+    confidence: /high|高/.test(String(a.confidence || '')) ? 'high' : /low|低/.test(String(a.confidence || '')) ? 'low' : 'medium',
+  }];
+}
+
+/** 延展机会：读自家项目文本（四类推理），每条已自带依据 */
+async function collectInternal(project, deptFilter, out) {
+  const r = await aiOpportunityService.suggestOpportunities(project.id, { deptFilter });
+  if (!r.ok) { out.sources.internal = 0; out.errors.push(`延展机会：${r.message}`); return []; }
+  const list = r.opportunities || [];
+  out.sources.internal = list.length;
+  let related = [];
+  const names = [...new Set(list.flatMap((o) => o.related_projects || []).filter(Boolean))];
+  if (names.length) related = await Project.findAll({ where: { name: { [Op.in]: names } }, attributes: ['id', 'name'], raw: true });
+  return list.map((o) => ({
+    opportunity_type: 'internal', source_type: 'internal',
+    title: String(o.title).slice(0, 255),
+    summary: o.rationale ? String(o.rationale).slice(0, 1000) : null,
+    evidence_quote: null, source_url: null, source_title: '延展机会（系统内项目文本）',
+    action: o.action ? String(o.action).slice(0, 500) : null,
+    confidence: CONF.includes(o.confidence) ? o.confidence : 'medium',
+    related_project_id: related.find((p) => (o.related_projects || []).includes(p.name))?.id || null,
+  }));
+}
+
+/** CPS 情报台账：近 120 天里标题/正文提到项目名的情报 */
+async function collectIntel(project, out) {
+  const key = String(project.name || '').trim();
+  if (key.length < 2) { out.sources.intel = 0; return []; }
+  const since = new Date(Date.now() - 120 * 86400000);
+  const rows = await CpsIntelFeed.findAll({
+    where: { happened_at: { [Op.gte]: since }, [Op.or]: [{ title: { [Op.like]: `%${key}%` } }, { content: { [Op.like]: `%${key}%` } }] },
+    order: [['happened_at', 'DESC']], limit: 5, raw: true,
+  });
+  out.sources.intel = rows.length;
+  return rows.map((r) => ({
+    opportunity_type: r.intel_type === 'policy' ? 'policy' : 'partner', source_type: 'intel',
+    title: String(r.title).slice(0, 255),
+    summary: r.content ? String(r.content).slice(0, 1000) : null,
+    evidence_quote: null, source_url: isHttp(r.source_url) ? r.source_url : null, source_title: 'CPS 情报台账',
+    action: null, confidence: r.impact_level === 'high' ? 'high' : 'medium',
+  }));
+}
+
+/**
+ * 对一项重点工作跑一次多源搜索并落库。
+ * @returns {{ created, skipped, dropped, sources, errors, query, run_id }}
+ */
+async function searchForProject({ project, user, deptFilter = null }) {
+  const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
+  const collected = [];
+  const step = async (name, fn) => {
+    try { collected.push(...await fn()); }
+    catch (e) { out.sources[name] = out.sources[name] ?? 0; out.errors.push(`${name}：${e.message || e.code || '失败'}`); }
+  };
+  await step('web', () => collectWeb(project, user, out));
+  await step('compass', () => collectCompass(project, out));
+  await step('internal', () => collectInternal(project, deptFilter, out));
+  await step('intel', () => collectIntel(project, out));
+
+  const existing = new Set((await ProjectOpportunity.findAll({ where: { project_id: project.id }, attributes: ['dedupe_hash'], raw: true })).map((r) => r.dedupe_hash));
+  const now = new Date();
+  for (const row of collected) {
+    if (row.source_url && !isHttp(row.source_url)) row.source_url = null;
+    const hash = dedupeHash(row);
+    if (existing.has(hash)) { out.skipped += 1; continue; }
+    existing.add(hash);
+    try {
+      await ProjectOpportunity.create({ ...row, project_id: project.id, dept_id: project.dept_id, dedupe_hash: hash, run_id: out.run_id, found_at: now, created_by: user?.id || null, updated_by: user?.id || null });
+      out.created += 1;
+    } catch (e) {
+      if (e.name === 'SequelizeUniqueConstraintError') out.skipped += 1; else out.errors.push(`写入：${e.message}`);
+    }
+  }
+  return out;
+}
+
+module.exports = { searchForProject, checkDailyLimit, buildQuery, dedupeHash, DAILY_LIMIT, _internal: { collectWeb, collectCompass, collectInternal, collectIntel, SYSTEM_PROMPT, norm } };
