@@ -406,6 +406,17 @@ video {
 .fc-chip {
   transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
+.fc-horizon-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fc-horizon-value {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fc-outcome-note { font-size: 11.5px; color: var(--faint); }
+.fc-annual-outcome { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: 13px; }
 .fc-chip:hover {
   border-color: var(--accent);
   box-shadow: none;

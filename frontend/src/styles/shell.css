@@ -322,47 +322,6 @@
 /* 无走势数据时的等高留白：不画基线，避免被读成「走势持平」 */
 .mb-spark-empty { height: 30px; }
 
-/* ══════════════════════════════════════════════════════════════
-   经营预测速览 · 设计方案 §4.1-3
-   半环（达成概率）+ 子弹图（实际/预测/目标同轨）
-   ══════════════════════════════════════════════════════════════ */
-.forecast-glance {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: var(--panel);
-  border: 1px solid var(--line);
-  margin-bottom: 16px;
-}
-.fg-cell { min-width: 0; padding: 12px 16px 16px; border-left: 1px solid var(--line); }
-.fg-cell:first-child { border-left: 0; }
-
-.fg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.fg-name { font-size: 14.5px; font-weight: 600; color: var(--ink); }
-.fg-conf { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
-
-.fg-name em { font-style: normal; font-size: 11.5px; color: var(--faint); margin-left: 8px; font-weight: 400; }
-.fg-lead { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.fg-lead b { font-family: var(--font-mono); font-size: 30px; font-weight: 500; line-height: 1; }
-.fg-lead b i { font-style: normal; font-size: 14.5px; margin-left: 2px; }
-.fg-lead-l { font-size: 13px; color: var(--faint); }
-.fg-verdict { font-size: 14.5px; font-weight: 600; margin-left: auto; white-space: nowrap; }
-.fg-nums {
-  display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 8px;
-  font-size: 13px; color: var(--dim); white-space: nowrap;
-}
-.fg-nums i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; vertical-align: -1px; }
-.fg-nums b { font-family: var(--font-mono); font-size: 17px; font-weight: 500; color: var(--ink); margin-left: 4px; }
-.fg-k-actual   { background: var(--up); }
-.fg-k-forecast { background: var(--upWash); border: 1px solid var(--upSoft); }
-.fg-k-target   { background: var(--graphite); width: 2px !important; height: 11px !important; }
-.fg-gap { margin-top: 8px; font-size: 13px; color: var(--dim); white-space: nowrap; }
-
-@media (max-width: 900px) {
-  .forecast-glance { grid-template-columns: minmax(0, 1fr); }
-  .fg-cell { border-left: 0; }
-  .fg-cell + .fg-cell { border-top: 1px solid var(--line); }
-}
-
 /* 告警条：左 3px 语义色 + 淡底，无圆角无阴影无渐变 */
 .alert-strip {
   display: flex; align-items: center; gap: 12px;
@@ -2185,8 +2144,6 @@ body { line-height: var(--lh-body); }
   .fc-hero-q,
   .fc-partial-note,
   .fc-partial-note em,
-  .fg-conf,
-  .fg-name em,
   .fh-sec > b,
   .fw-head,
   .fw-title em,

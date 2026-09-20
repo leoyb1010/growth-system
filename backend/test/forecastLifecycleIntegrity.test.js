@@ -1,0 +1,19 @@
+const test=require('node:test'); const assert=require('node:assert/strict');
+const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
+const root=path.resolve(__dirname,'../..');
+function load(name,mocks){const p=`backend/src/services/${name}.js`;const source=process.env.FORECAST_REVIEW_BASELINE==='1'?require('node:child_process').execFileSync('git',['show',`HEAD:${p}`],{cwd:root,encoding:'utf8'}):fs.readFileSync(path.join(root,p),'utf8');const module={exports:{}};vm.runInNewContext(source,{module,console,process,Date,setTimeout,clearTimeout,require(id){if(!(id in mocks))throw Error(`Unexpected dependency ${id}`);return mocks[id];}});return module.exports;}
+function snapshotApi(){let calls=0;const service=load('forecastSnapshotService',{'sequelize':{Op:{}},'../models':{ForecastSnapshot:{},Department:{findAll:async()=>[]}},'./dashboardForecastService':{getForecast:async()=>{calls++;return{indicators:[]};}},'./cpsForecastService':{getForecast:async()=>{calls++;return{insufficient_data:true};}},'../utils/businessDate':{todayString:()=> '2026-09-20'}});return{service,calls:()=>calls};}
+test('snapshot rejects past/future/invalid dates before reading any model input',async()=>{for(const date of ['2026-09-19','2026-09-21','bad-date']){const a=snapshotApi();await assert.rejects(a.service.takeDailySnapshots(date),/今日预测快照/);assert.equal(a.calls(),0);}});
+test('snapshot today is still allowed',async()=>{const a=snapshotApi();const r=await a.service.takeDailySnapshots('2026-09-20');assert.equal(r.date,'2026-09-20');assert.equal(a.calls(),2);});
+async function digest(day,prevDay){const snap=d=>({snapshot_date:d,year:Number(d.slice(0,4)),model_version:'v8',indicator:'GMV',p50_year:d===day?90:100,horizons_json:'{}'});const api=load('forecastDigestService',{'sequelize':{Op:{}},'../models':{ForecastSnapshot:{findAll:async()=>[snap(day)],findOne:async()=>null},ForecastAlertEvent:{findAll:async()=>[]}},'./pushTargetService':{},'./notificationService':{},'./emailService':{},'./forecastSnapshotService':{findSnapshotAtOrBefore:async()=>snap(prevDay),comparableVersions:()=>['v8'],CPS_INDICATOR:'CPS实收'},'../utils/businessDate':{todayString:()=>day},'./dashboardForecastService':{INDICATOR_DIRECTIONS:{}},'./forecastAlertService':{_internal:{detectDataRevision:()=>null}}});return (await api.buildDigest(day)).indicators[0];}
+test('digest does not compare different calendar quarters or years',async()=>{for(const [a,b] of [['2026-10-05','2026-09-28'],['2027-01-05','2026-12-29'],['2027-03-05','2026-03-05']]){const r=await digest(a,b);assert.equal(r.wow_pct,null);assert.equal(r.wow_incomparable,true);}});
+test('digest same-period comparison stays available',async()=>{assert.equal((await digest('2026-09-20','2026-09-13')).wow_pct,-10);});
+test('full-year calibration eligibility does not depend on missing quarter forecasts',async()=>{
+ const between=Symbol('between');const dates=['2025-01-10','2025-01-11','2025-01-12'];
+ const api=load('forecastAccuracyService',{'sequelize':{Op:{between}},'../utils/gmvComposition':require('../src/utils/gmvComposition'),'./forecastSnapshotService':{comparableVersions:()=>['v8']},'../models':{
+  Kpi:{findAll:async({where})=>where.year===2025?['Q1','Q2','Q3','Q4'].filter(q=>!where.quarter||where.quarter===q).map(quarter=>({quarter,indicator_name:'synthetic',dept_id:900,actual:100})):[]},
+  ForecastSnapshot:{findOne:async()=>({model_version:'v8'}),findAll:async({where})=>{const[a,b]=where.snapshot_date[between];return dates.filter(d=>d>=a&&d<=b).map(snapshot_date=>({snapshot_date,model_version:'v8',p50_quarter:null,p50_year:440}));}},
+ }});
+ const calibration=await api.getCalibration({scope_type:'dept',scope_id:900,indicator:'synthetic',year:2026});
+ assert.ok(calibration,'three eligible annual predictions are sufficient without quarter p50');assert.equal(calibration.mape_pct,10);assert.equal(calibration.samples,3);
+});

@@ -1241,6 +1241,7 @@ const ProjectOpportunity = sequelize.define('ProjectOpportunity', {
   project_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: Project, key: 'id' } },
   dept_id: { type: DataTypes.INTEGER, allowNull: true },                 // 冗余自项目，供跨项目列表按部门范围过滤
   related_project_id: { type: DataTypes.INTEGER, allowNull: true },      // 线索指向的另一项重点工作（可空）
+  context_project_ids: { type: DataTypes.JSON, allowNull: true },        // 内部推理完整来源；旧 NULL 不推定为已授权
   opportunity_type: { type: DataTypes.ENUM('partner', 'channel', 'budget', 'policy', 'rival', 'internal', 'direction'), allowNull: false },
   source_type: { type: DataTypes.ENUM('web', 'compass', 'internal', 'intel'), allowNull: false },
   title: { type: DataTypes.STRING(255), allowNull: false },

@@ -68,7 +68,11 @@ export default function ProjectList({ items = [], selectedId, onSelect, onToday,
         return (
           <div className={cls.join(' ')} key={p.id} onClick={() => onSelect && onSelect(p)}
             role="button" tabIndex={0}
-            onKeyDown={(e) => { if (e.key === 'Enter' && onSelect) onSelect(p); }}>
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || !['Enter', ' '].includes(e.key)) return;
+              e.preventDefault();
+              if (onSelect) onSelect(p);
+            }}>
             <span className="dl-idx">{i + 1}</span>
             <span className="dl-name" title={p.name}>{p.name}</span>
             <span className="dl-owner" title={p.owner_name || ''}>{p.owner_name || '—'}</span>

@@ -311,11 +311,13 @@ router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'),
     const proj = await Project.findByPk(Number(req.params.id));
     if (!proj || !canReadProject(proj, req)) return error(res, '项目不存在或无权访问', 403, 403);
     const svc = require('../ai/services/aiOpportunityService');
-    const r = await svc.suggestOpportunities(Number(req.params.id), { deptFilter: req.deptFilter || null });
-    if (!r.ok) return error(res, r.message || '分析失败');
+    const { scopeFromRequest } = require('../utils/projectAnalysisScope');
+    const r = await svc.suggestOpportunities(Number(req.params.id), scopeFromRequest(req));
+    if (!r.ok) return error(res, r.message || '分析失败', r.status || 1, r.status || 500);
     return success(res, r);
   } catch (e) {
     console.error('项目机会分析失败:', e);
+    if (e.scopeError) return error(res, '项目不存在或无权分析', 403, 403);
     return error(res, '分析失败，请稍后重试', 1, 500);
   }
 });

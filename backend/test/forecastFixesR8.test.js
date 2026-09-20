@@ -202,9 +202,9 @@ test('M2 无目标时不夹（没有可比的基准），极早期仍只取实�
   assert.ok(Math.abs(closeQOf(r) - 500) < 0.01, 'λ=0 且目标为 0 → 收官 = 实际');
 });
 
-test('M2 是公式变更：MODEL_VERSION 已 bump 到 v8 且仍在 gen2', () => {
-  assert.equal(MODEL_VERSION, 'v8');
-  assert.deepEqual(comparableVersions('v8').sort(), ['v5', 'v6', 'v7', 'v8']);
+test('M2 公式护栏保留，MODEL_VERSION v9 仍在 gen2', () => {
+  assert.equal(MODEL_VERSION, 'v9');
+  assert.deepEqual(comparableVersions('v8').sort(), ['v5', 'v6', 'v7', 'v8', 'v9']);
 });
 
 /* =============================== L2 =============================== */

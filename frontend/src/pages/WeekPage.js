@@ -146,6 +146,7 @@ function WeekPage() {
   const notUpdatedShow = staleProjects
     .filter(s => !needAction.some(p => p.id === s.id))
     .sort((a, b) => (b.days_since_update || 0) - (a.days_since_update || 0));
+  const staleInActionCount = staleProjects.length - notUpdatedShow.length;
 
   // 未来 7 天到期：只列有事的日子（原横向 7 格日历常年 6 格空）
   const todayKey = dayjs().format('YYYY-MM-DD');
@@ -158,7 +159,7 @@ function WeekPage() {
   // 本周计量：有待办用落后色，清零才是达成色
   const meters = [
     { k: 'act', label: '需立即处理', n: needAction.length, tone: needAction.length ? 'down' : 'up', unit: '个' },
-    { k: 'stale', label: '超 3 天未更新', n: notUpdatedShow.length, tone: notUpdatedShow.length ? 'downSoftText' : 'up', unit: '个' },
+    { k: 'stale', label: '超 3 天未更新', n: staleProjects.length, tone: staleProjects.length ? 'downSoftText' : 'up', unit: '个' },
     // 与顶部节奏条同源（审计留痕写入次数），此前取「本周有更新的项目数」却写「次」，两处数字打架（复审 R3）
     { k: 'upd', label: '本周更新次数', n: (weekSummary?.daily_updates || []).reduce((a, d) => a + (Number(d.count) || 0), 0) || updatedThisWeek.length, tone: 'ink', unit: '次' },
     { k: 'next', label: '下周重点', n: nextWeekProjects.length, tone: 'ink', unit: '个' },
@@ -266,12 +267,13 @@ function WeekPage() {
         {/* 右栏：两份真正的清单 */}
         <aside style={{ minWidth: 0 }}>
           <div className="section-title" style={{ marginTop: 0 }}>
-            未闭环
+            其余待更新
             <span className="section-title-sub">超 3 天未更新 · {notUpdatedShow.length} 项</span>
           </div>
           <div className="wk-open">
+            {staleInActionCount > 0 && <div className="wk-open-empty">其中 {staleInActionCount} 项已列入「本周必须解决」</div>}
             {notUpdatedShow.length === 0 ? (
-              <div className="wk-open-empty">所有项目近期都有更新</div>
+              <div className="wk-open-empty">{staleProjects.length === 0 ? '所有项目近期都有更新' : '待更新项目已列入「本周必须解决」'}</div>
             ) : notUpdatedShow.slice(0, 10).map((p) => (
               <button type="button" className="wk-open-row" key={p.id}
                 onClick={() => (canQuickUpdate ? openEdit(p, notUpdatedShow) : navigate(`/projects?focus=${p.id}`))}>

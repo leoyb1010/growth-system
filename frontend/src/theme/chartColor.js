@@ -75,7 +75,9 @@ function applyChartSkin(opt) {
       ...ax,
       axisLine: { lineStyle: { color: 'var(--line)' }, ...(ax.axisLine || {}) },
       axisTick: { show: false, ...(ax.axisTick || {}) },
-      axisLabel: { color: 'var(--faint)', fontSize: 11.5, ...(ax.axisLabel || {}) },
+      axisLabel: { color: 'var(--faint)', fontSize: 13, ...(ax.axisLabel || {}) },
+      // ECharts otherwise inherits the pale axis-line color for this meaningful text.
+      nameTextStyle: { color: 'var(--faint)', fontSize: 13, ...(ax.nameTextStyle || {}) },
       splitLine: ax.splitLine === undefined ? { lineStyle: { color: 'var(--line)', type: 'dashed' } } : ax.splitLine,
     };
   };

@@ -82,13 +82,15 @@ function AsoKpiCard({ label, value, suffix, delta, inverse, color, icon, sparkli
 }
 
 function KeywordChangeBlock({ changes }) {
+  if (changes?.has_data === false) return <div role="status" style={{ marginTop: 12, color: 'var(--faint)' }}>{changes.reason || '关键词排名观测不足，暂不判断到榜或掉榜'}</div>;
   const newT1 = changes?.new_t1 || [];
   const newT3 = changes?.new_t3 || [];
   const lostT3 = changes?.lost_t3 || [];
-  if (!newT1.length && !newT3.length && !lostT3.length) return null;
+  if (!newT1.length && !newT3.length && !lostT3.length) return changes?.partial ? <div role="status" style={{ marginTop: 12, color: 'var(--faint)' }}>{changes.reason}</div> : null;
 
   return (
     <Card size="small" title="关键词变化" style={{ marginTop: 12 }} className="ui-card">
+      {changes?.partial && <div style={{ color: 'var(--faint)', marginBottom: 8 }}>{changes.reason}</div>}
       <Row gutter={[16, 12]}>
         <Col xs={24} md={8}>
           <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--up)', marginBottom: 8 }}>新到 T1（{newT1.length}）</div>
@@ -186,8 +188,8 @@ function AsoDashboardTab() {
   const current = data?.current || {};
   const delta = data?.delta || {};
   const rangeTrend = useMemo(() => trendData?.trend || [], [trendData]);
-  const keywordChanges = trendData?.keyword_changes || {};
-  const noDataToday = !current.has_data;
+  const keywordChanges = trendData?.end_date === selectedDate.format('YYYY-MM-DD') ? trendData.keyword_changes : {};
+  const noDataToday = !(current.has_keyword_data ?? current.has_data);
   // 月度维度：老后端 / 无数据时整块不渲染，不能因为少个字段就白屏
   const monthly = data?.monthly || null;
 
@@ -213,9 +215,9 @@ function AsoDashboardTab() {
   const [jumpedFrom, setJumpedFrom] = useState(null);
   useEffect(() => {
     // 必须等看板与趋势两份数据都到齐再判断，否则首帧 rangeTrend 还是空的就把 autoJumped 置真了
-    if (autoJumped || loading || data == null || trendData == null) return;
+    if (autoJumped || loading || data?.selected_date !== selectedDate.format('YYYY-MM-DD') || trendData?.end_date !== selectedDate.format('YYYY-MM-DD')) return;
     if (!noDataToday) { setAutoJumped(true); return; }
-    const withData = [...rangeTrend].reverse().find((x) => (x.t3_keywords || 0) > 0 || (x.total_volume || 0) > 0);
+    const withData = [...rangeTrend].reverse().find((x) => x.has_keyword_data || (x.optimized_keywords || 0) > 0);
     if (withData && withData.date && dayjs(withData.date).isBefore(selectedDate, 'day')) {
       setJumpedFrom(selectedDate.format('MM-DD'));
       setSelectedDate(dayjs(withData.date));
@@ -265,7 +267,7 @@ function AsoDashboardTab() {
   return (
     <Spin spinning={loading}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--border-soft)' }}>
-        <DatePicker value={selectedDate} onChange={v => setSelectedDate(v || dayjs())} allowClear={false} size="small"  className="ui-field"/>
+        <DatePicker value={selectedDate} onChange={v => { setAutoJumped(true); setJumpedFrom(null); setSelectedDate(v || dayjs()); }} allowClear={false} size="small"  className="ui-field"/>
         <span style={{ fontSize: 13, color: 'var(--text-3)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
         {jumpedFrom && <span style={{ fontSize: 13, color: 'var(--downSoftText)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
         <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }} className="ui-field">

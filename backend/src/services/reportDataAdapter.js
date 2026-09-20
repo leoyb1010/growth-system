@@ -37,8 +37,13 @@ function gapText(rate, timeProgress, { full = false } = {}) {
 const DASH = '—';
 
 function num(v) {
+  if (v == null || (typeof v === 'string' && v.trim() === '') || !['number', 'string'].includes(typeof v)) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
+}
+
+function completionRate(target, actual, rate) {
+  return num(target) > 0 && num(actual) !== null ? num(rate) : null;
 }
 
 /** 千分位整数，如 1357 → "1,357" */
@@ -170,7 +175,10 @@ function srcKey(list, item, index) {
 function buildReportData(content, opts = {}) {
   const c = content || {};
   const grouped = c.kpi_summary_grouped || {};
-  const TP = num(grouped.time_progress) ?? 0;
+  const progress = num(grouped.time_progress);
+  const TP = progress !== null && progress >= 0 && progress <= 100 ? progress : null;
+  const progressNote = (rate, full = false) => rate === null ? '资料不足，暂不作达成判断'
+    : TP === null ? '时间进度未知，暂不作进度判断' : gapText(rate, TP, { full });
   const deptSummary = c.kpi_dept_summary || {};
   const totalGmv = deptSummary.total_gmv || {};
   const cps = c.cps_summary || (c.business_summary && c.business_summary.cps) || {};
@@ -188,7 +196,8 @@ function buildReportData(content, opts = {}) {
     issue: issueNo,
     quarterWeek: `${q.quarter} 第 ${weekIndexInQuarter(c.week_end) || '-'} 周`,
     generatedAt: c.generated_at || '',
-    timeProgress: Math.round(TP),
+    // Preserve unknown metadata for the renderer; an absent progress must not become a fake 0% line.
+    timeProgress: TP === null ? null : Math.round(TP),
     footnoteLeft: `数据来源：growth-system 周报${opts.reportId != null ? ` #${opts.reportId}` : ''}　·　生成时间 ${c.generated_at || ''}`,
     // 口径说明必须与 gmvComposition.js 的现行口径一致：部门 GMV 总计 = 拓展组 GMV + 私域组 GMV，
     // 学习会员/CPS GMV 等为独立业务指标，不计入总计。
@@ -196,7 +205,7 @@ function buildReportData(content, opts = {}) {
   };
 
   // ===== headline =====
-  const gmvRate = num(totalGmv.rate);
+  const gmvRate = completionRate(totalGmv.target, totalGmv.actual, totalGmv.rate);
   const cpsCur = cps.current || {};
   const cpsCmp = cps.compare || {};
   const cpsDelta = cps.delta || {};
@@ -211,7 +220,7 @@ function buildReportData(content, opts = {}) {
     quarterGoal: `/ 目标 ${wan(totalGmv.target)}`,
     completion: pct(gmvRate),
     completionValue: Math.round(num(gmvRate) ?? 0),
-    gapText: gapText(gmvRate, TP, { full: true }),
+    gapText: progressNote(gmvRate, true),
     gapTone: toneOf(gmvRate, TP),
     kpis: [
       {
@@ -257,19 +266,22 @@ function buildReportData(content, opts = {}) {
   };
 
   // ===== primary（固定 2 项：部门 GMV / 部门预估利润）=====
-  const mkPrimary = (name, target, actual, rate, deltas, unit = '万') => ({
+  const mkPrimary = (name, target, actual, inputRate, deltas, unit = '万') => {
+    const rate = completionRate(target, actual, inputRate);
+    return ({
     name,
     goal: wan(target, unit),
     pct: pct(rate),
     value: Math.round(num(rate) ?? 0),
-    gap: gapText(rate, TP, { full: true }),
+    gap: progressNote(rate, true),
     tone: toneOf(rate, TP),
     // 三个增量全部来自 KPI 修改历史还原（见 kpiHistoryService），还原不出才留「—」
     wk: (deltas && deltas.wow_actual_delta) == null ? DASH : signedWan(deltas.wow_actual_delta, unit),
     last: (deltas && deltas.last_week_delta) == null ? DASH : signedWan(deltas.last_week_delta, unit),
     month: (deltas && deltas.month_to_date_delta) == null ? DASH : signedWan(deltas.month_to_date_delta, unit),
     quarter: wan(actual, unit),
-  });
+    });
+  };
 
   // 各行的三个增量(本周/上周/本月累计)索引，供主要指标与其他指标共用
   const deptWow = new Map();      // dept_id -> {三个增量}
@@ -343,9 +355,9 @@ function buildReportData(content, opts = {}) {
   const highlights = [];
   highlights.push({
     kind: '总量表现',
-    tag: gapText(gmvRate, TP),
+    tag: progressNote(gmvRate),
     tone: toneOf(gmvRate, TP),
-    title: `GMV 季度完成率 ${pct(gmvRate)}`,
+    title: gmvRate === null ? 'GMV 季度资料不足' : `GMV 季度完成率 ${pct(gmvRate)}`,
     desc: `季度累计 ${wan(totalGmv.actual)}，本周新增 ${signedWan(totalGmv.wow_actual_delta)}。`,
   });
   const structureDesc = rowsOf('row2')
@@ -353,8 +365,8 @@ function buildReportData(content, opts = {}) {
   if (structureDesc) {
     highlights.push({
       kind: '结构表现',
-      tag: opsGmvRow && num(opsGmvRow.completion_rate) >= TP ? '贡献高位' : '结构分化',
-      tone: opsGmvRow && num(opsGmvRow.completion_rate) >= TP ? 'ahead' : 'near',
+      tag: TP === null ? '时间进度未知' : opsGmvRow && num(opsGmvRow.completion_rate) !== null && num(opsGmvRow.completion_rate) >= TP ? '贡献高位' : '结构分化',
+      tone: TP === null ? 'muted' : opsGmvRow && num(opsGmvRow.completion_rate) !== null && num(opsGmvRow.completion_rate) >= TP ? 'ahead' : 'near',
       title: '各组贡献结构',
       desc: `${structureDesc}。`,
     });

@@ -492,4 +492,13 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'notification_preferences', 'daily_summary_opt_in', bool);
     },
   },
+  {
+    id: '015_opportunity_context_provenance',
+    description: '商机新增内部分析来源项目清单，仅补可空列，不改历史内容',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'project_opportunities'))) return false;
+      await h.addColumnIfMissing(sequelize, 'project_opportunities', 'context_project_ids',
+        h.getDialect(sequelize) === 'sqlite' ? 'TEXT' : 'JSON');
+    },
+  },
 ];

@@ -126,11 +126,13 @@ function checkNumericBounds(payload) {
   for (const f of ['target', 'actual']) {
     const v = payload[f];
     if (v === undefined || v === null || v === '') continue;
+    if (typeof v !== 'number' && typeof v !== 'string') return `${f === 'target' ? '目标值' : '完成值'}必须是数字`;
     const n = Number(v);
     if (!Number.isFinite(n)) return `${f === 'target' ? '目标值' : '完成值'}必须是数字`;
     if (n < 0) return `${f === 'target' ? '目标值' : '完成值'}不能为负数（填的是 ${n}）`;
   }
   if (payload.year !== undefined && payload.year !== null && payload.year !== '') {
+    if (typeof payload.year !== 'number' && typeof payload.year !== 'string') return '年份必须是数字';
     const y = Number(payload.year);
     if (!Number.isInteger(y) || y < YEAR_MIN || y > YEAR_MAX) {
       return `年份必须在 ${YEAR_MIN}–${YEAR_MAX} 之间（填的是 ${payload.year}）`;
@@ -198,6 +200,12 @@ function normalizeAnnualRows(payload = {}) {
   for (const row of rows) {
     if (!allowed.has(row?.quarter)) throw new Error(`季度无效：${row?.quarter || '空'}`);
     if (row.target === undefined || row.target === null || row.target === '') continue;
+    for (const field of ['target', 'actual']) {
+      const value = row[field];
+      if (value !== undefined && value !== null && value !== '' && typeof value !== 'number' && typeof value !== 'string') {
+        throw new Error(`${row.quarter} ${field === 'target' ? '目标值' : '完成值'}必须是非负数字`);
+      }
+    }
     const target = Number(row.target);
     const actual = row.actual === undefined || row.actual === null || row.actual === '' ? 0 : Number(row.actual);
     if (!Number.isFinite(target) || target < 0) throw new Error(`${row.quarter} 目标值必须是非负数字`);

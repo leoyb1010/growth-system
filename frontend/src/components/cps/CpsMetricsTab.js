@@ -7,6 +7,7 @@ import { cpsApi, cpsBus } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
 import { can, isCpsChannelUser } from '../../permissions/ability';
 import { fmtMoney, fmtRate } from '../../utils/cpsFormat';
+import { refundRateToken } from '../../utils/refundRatePresentation';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
@@ -109,8 +110,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '退款', dataIndex: 'new_refund_count', width: 60 },
     // 退款率着色：≥25% 落后绿、≥15% 浅绿、其余中性（与预警阈值一致）
     { title: '退款率', dataIndex: 'new_refund_rate', width: 70, render: v => {
-      const pct = v == null ? null : Number(v) * 100;
-      const color = pct == null ? 'var(--faint)' : pct >= 25 ? 'var(--down)' : pct >= 15 ? 'var(--downSoft)' : 'var(--ink)';
+      const color = `var(--${refundRateToken(v)})`;
       return <span style={{ color, fontFamily: 'var(--font-mono)' }}>{fmtRate(v)}</span>;
     } },
     { title: '续费', dataIndex: 'renewal_count', width: 60, render: v => <Tag color="var(--up)">{v}</Tag> },

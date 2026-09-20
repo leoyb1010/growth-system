@@ -20,6 +20,7 @@ const llmProvider = require('../ai/services/aiLLMProvider');
 const aiOpportunityService = require('../ai/services/aiOpportunityService');
 const { createCacheKey, getCached } = require('./aiCacheService');
 const webSearch = require('./search/webSearchAdapter');
+const { projectWhere } = require('../utils/projectAnalysisScope');
 
 const TYPES = ['partner', 'channel', 'budget', 'policy', 'rival'];
 const CONF = ['low', 'medium', 'high'];
@@ -38,6 +39,13 @@ const SYSTEM_PROMPT = `你是网易有道增长团队的商务分析助手。我
 const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
 const isHttp = (u) => /^https?:\/\/\S+$/i.test(String(u || '').trim());
 function dedupeHash(row) {
+  if (row.source_type === 'internal') {
+    // Broader/unknown historical context must not occupy a newly authorized result's slot.
+    // Keep existing rows untouched; retries with the same source set remain idempotent.
+    const context = Array.isArray(row.context_project_ids)
+      ? [...new Set(row.context_project_ids)].sort((a, b) => a - b) : null;
+    return crypto.createHash('sha256').update(JSON.stringify({ version: 2, source: 'internal', title: norm(row.title), context })).digest('hex');
+  }
   const key = isHttp(row.source_url) ? norm(row.source_url).replace(/[#?].*$/, '') : `${row.source_type}:${norm(row.title)}`;
   return crypto.createHash('sha256').update(key).digest('hex');
 }
@@ -115,14 +123,14 @@ async function collectCompass(project, out) {
 }
 
 /** 延展机会：读自家项目文本（四类推理），每条已自带依据 */
-async function collectInternal(project, deptFilter, out) {
-  const r = await aiOpportunityService.suggestOpportunities(project.id, { deptFilter });
+async function collectInternal(project, scope, out) {
+  const r = await aiOpportunityService.suggestOpportunities(project.id, scope);
   if (!r.ok) { out.sources.internal = 0; out.errors.push(`延展机会：${r.message}`); return []; }
   const list = r.opportunities || [];
   out.sources.internal = list.length;
   let related = [];
   const names = [...new Set(list.flatMap((o) => o.related_projects || []).filter(Boolean))];
-  if (names.length) related = await Project.findAll({ where: { name: { [Op.in]: names } }, attributes: ['id', 'name'], raw: true });
+  if (names.length) related = await Project.findAll({ where: { [Op.and]: [projectWhere(scope), { name: { [Op.in]: names }, id: { [Op.in]: r.context_project_ids || [project.id] } }] }, attributes: ['id', 'name'], raw: true });
   return list.map((o) => ({
     opportunity_type: 'internal', source_type: 'internal',
     title: String(o.title).slice(0, 255),
@@ -131,6 +139,7 @@ async function collectInternal(project, deptFilter, out) {
     action: o.action ? String(o.action).slice(0, 500) : null,
     confidence: CONF.includes(o.confidence) ? o.confidence : 'medium',
     related_project_id: related.find((p) => (o.related_projects || []).includes(p.name))?.id || null,
+    context_project_ids: r.context_project_ids || [project.id],
   }));
 }
 
@@ -157,7 +166,11 @@ async function collectIntel(project, out) {
  * 对一项重点工作跑一次多源搜索并落库。
  * @returns {{ created, skipped, dropped, sources, errors, query, run_id }}
  */
-async function searchForProject({ project, user, deptFilter = null }) {
+async function searchForProject({ project, user, scope }) {
+  const authorized = projectWhere(scope);
+  const current = await Project.findOne({ where: { [Op.and]: [authorized, { id: project.id }] } });
+  if (!current) { const err = new Error('项目不存在或无权分析'); err.scopeError = true; throw err; }
+  project = current;
   const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
   // 四个来源并行（web 与 internal 各含一次 LLM 调用，串行实测 20s 上下；并行后取最慢的一路）。
   // 结果按固定顺序拼接，保证同一输入的入库顺序稳定。
@@ -168,7 +181,7 @@ async function searchForProject({ project, user, deptFilter = null }) {
   const parts = await Promise.all([
     step('web', () => collectWeb(project, user, out)),
     step('compass', () => collectCompass(project, out)),
-    step('internal', () => collectInternal(project, deptFilter, out)),
+    step('internal', () => collectInternal(project, scope, out)),
     step('intel', () => collectIntel(project, out)),
   ]);
   const collected = parts.flat();

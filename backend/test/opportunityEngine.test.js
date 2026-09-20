@@ -64,8 +64,9 @@ test('无依据的机会条目会被过滤掉', () => {
 });
 
 test('机会引擎沿用部门数据范围，不跨部门泄漏', () => {
-  assert.ok(/scope\.deptFilter/.test(oppSrc), '须校验部门范围');
-  assert.ok(/无权分析其他部门的项目/.test(oppSrc));
+  assert.ok(/projectWhere\(scope\)/.test(oppSrc), '须复用统一权限范围');
+  assert.ok(/无权分析/.test(oppSrc));
+  assert.ok(/\[Op\.and\]: \[authorized,/.test(oppSrc), '同伴项目同样必须与权限范围取交集');
 });
 
 test('机会引擎结果有缓存，控制 LLM 用量', () => {

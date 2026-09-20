@@ -24,7 +24,7 @@
  */
 const { Op } = require('sequelize');
 const { ForecastSnapshot, Kpi } = require('../models');
-const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS } = require('../utils/gmvComposition');
+const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS } = require('../utils/gmvComposition');
 // 惰性引入：forecastSnapshotService → dashboardForecastService → (惰性) 本文件，
 // 顶层引入会在某些加载顺序下拿到半成品模块。
 const comparableVersions = (v) => require('./forecastSnapshotService').comparableVersions(v);
@@ -84,7 +84,8 @@ async function actualFor({ scope_type, scope_id, indicator, quarter, year }) {
   const where = { year };
   if (quarter) where.quarter = quarter;
   if (scope_type === 'dept') where.dept_id = scope_id;
-  const rows = await Kpi.findAll({ where, attributes: ['indicator_name', 'dept_id', 'actual'], raw: true });
+  const rows = await Kpi.findAll({ where, attributes: ['indicator_name', 'dept_id', 'quarter', 'actual'], raw: true });
+  if (!quarter) return completeAnnualActual(rows, { scope_type, scope_id, indicator });
 
   if (scope_type === 'company' && indicator === 'GMV') {
     // 公司级 GMV 口径：拓展组 GMV + 私域组 GMV（精确 indicator==='GMV'，禁模糊匹配）
@@ -98,6 +99,36 @@ async function actualFor({ scope_type, scope_id, indicator, quarter, year }) {
   const matched = rows.filter((r) => r.indicator_name === indicator);
   if (!matched.length) return null;
   return matched.reduce((s, r) => s + num(r.actual), 0);
+}
+
+// Calendar completion is not data completion. Each contributing subject must have
+// four finite observations; explicit zero is valid, absence is not zero.
+function completeAnnualActual(rows, { scope_type, scope_id, indicator }) {
+  const companyGmv = scope_type === 'company' && indicator === 'GMV';
+  const matched = rows.filter(r => (scope_type !== 'dept' || Number(r.dept_id) === Number(scope_id))
+    && (companyGmv
+      ? (r.indicator_name === 'GMV' && isDeptInGmvTotal(r.dept_id)) || DEPT_TOTAL_EXTRA_INDICATORS.includes(r.indicator_name)
+      : r.indicator_name === indicator));
+  if (!matched.length) return null;
+  const groups = new Map();
+  for (const r of matched) {
+    if (!QUARTERS.includes(r.quarter) || r.actual == null || typeof r.actual === 'boolean'
+      || String(r.actual).trim() === '' || !Number.isFinite(Number(r.actual))) return null;
+    const key = JSON.stringify([Number(r.dept_id), r.indicator_name]);
+    if (!groups.has(key)) groups.set(key, new Set());
+    groups.get(key).add(r.quarter);
+  }
+  if (companyGmv) {
+    // Require even a contributor missing for the entire year, using the canonical config.
+    for (const id of DEPT_TOTAL_INCLUDED_DEPT_IDS) {
+      if (!groups.has(JSON.stringify([Number(id), 'GMV']))) return null;
+    }
+    for (const name of DEPT_TOTAL_EXTRA_INDICATORS) {
+      if (!matched.some(r => r.indicator_name === name)) return null;
+    }
+  }
+  if ([...groups.values()].some(quarters => quarters.size !== 4)) return null;
+  return matched.reduce((sum, r) => sum + Number(r.actual), 0);
 }
 
 /**
@@ -249,7 +280,7 @@ async function getCalibration({ scope_type = 'company', scope_id = 0, indicator,
     // 顶层 overall_mape_pct 是本季视界、三桶混算——正是文件头警告的「用季末的准去收窄季初的带」。
     // 没有全年视界样本就返回 null（回落基础带宽），宁可不校准也不用错的尺子。
     const fy = acc.by_horizon && acc.by_horizon.full_year;
-    const value = fy && fy.mape_pct != null && !acc.insufficient_samples && (fy.samples || 0) >= MIN_CALIB_SAMPLES
+    const value = fy && Number.isFinite(fy.mape_pct) && (fy.samples || 0) >= MIN_CALIB_SAMPLES
       ? { mape_pct: fy.mape_pct, samples: fy.samples, model_version: acc.model_version, horizon: 'full_year' }
       : null;
     calibCache.set(key, { at: Date.now(), value });
@@ -264,7 +295,7 @@ module.exports = {
   getAccuracy,
   getCalibration,
   _internal: {
-    actualFor, quarterRange, isQuarterCompleted, currentModelVersion, calibCache, MIN_CALIB_SAMPLES,
+    actualFor, completeAnnualActual, quarterRange, isQuarterCompleted, currentModelVersion, calibCache, MIN_CALIB_SAMPLES,
     prevQuarterOf, recentQuarters, bucketOf, forecastValueOf, summarize, BUCKETS, LOOKBACK_QUARTERS,
   },
 };

@@ -138,3 +138,46 @@ test('L2 渠道账号删不到别的渠道的行（404），且不留任何快�
   assert.equal(await CpsDailyMetricSnapshot.count({ where: { metric_id: id } }), before);
   assert.equal(await AuditLog.count({ where: { table_name: 'cps_daily_metrics', record_id: id } }), 0);
 });
+
+test('flow-dims PATCH only changes requested dimensions; omitted and injected business values stay intact', async () => {
+  const row = await CpsDailyMetric.create({
+    stat_date: '2026-01-09', channel_id: channel.id, product_id: product.id,
+    new_sign_count: 600, effective_count: 561, actual_count: 580,
+    actual_amount: 28942, effective_amount: 27993.9, spend_amount: 12, boost_cost: 8, version: 3,
+  });
+  const before = row.toJSON();
+  const res = mockRes();
+  await cpsController.updateFlowDims(adminReq({ spend_amount: 23, actual_amount: 0, effective_count: 0 }, { id: row.id }), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  const after = (await CpsDailyMetric.findByPk(row.id)).toJSON();
+  for (const field of ['new_sign_count', 'effective_count', 'actual_count', 'actual_amount', 'effective_amount', 'boost_cost']) {
+    assert.equal(after[field], before[field], field + ' must not be replaced by missing or injected input');
+  }
+  assert.equal(Number(after.spend_amount), 23);
+  assert.equal(after.version, 4);
+  const snapshot = await CpsDailyMetricSnapshot.findOne({ where: { metric_id: row.id }, raw: true });
+  assert.equal(JSON.parse(snapshot.payload_json).effective_count, 561);
+  const denied = mockRes();
+  await cpsController.updateFlowDims(channelReq({ spend_amount: 0 }, { id: row.id }), denied);
+  assert.equal(denied.statusCode, 403);
+  assert.equal(Number((await CpsDailyMetric.findByPk(row.id)).spend_amount), 23);
+});
+
+test('flow-dims rollback leaves neither a changed business row nor an orphan snapshot', async () => {
+  const row = await CpsDailyMetric.create({ stat_date: '2026-01-10', channel_id: channel.id, product_id: product.id, effective_count: 561, spend_amount: 12, version: 1 });
+  const original = CpsDailyMetric.prototype.update;
+  CpsDailyMetric.prototype.update = async function(...args) {
+    if (this.id === row.id) throw new Error('Synthetic flow-dims commit failure');
+    return original.apply(this, args);
+  };
+  try {
+    const res = mockRes();
+    await cpsController.updateFlowDims(adminReq({ spend_amount: 23 }, { id: row.id }), res);
+    assert.equal(res.statusCode, 500);
+    const after = await CpsDailyMetric.findByPk(row.id);
+    assert.equal(Number(after.spend_amount), 12);
+    assert.equal(after.effective_count, 561);
+    assert.equal(after.version, 1);
+    assert.equal(await CpsDailyMetricSnapshot.count({ where: { metric_id: row.id } }), 0);
+  } finally { CpsDailyMetric.prototype.update = original; }
+});

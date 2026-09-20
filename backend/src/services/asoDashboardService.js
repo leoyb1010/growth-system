@@ -25,16 +25,16 @@ function rankDelta(current, compare) {
   return d;
 }
 
-async function getKeywordSet(date, productWhere, flag) {
+async function getKeywordObservations(date, productWhere) {
   if (!date) return new Map();
   const rows = await AsoDailyKeywordMetric.findAll({
-    where: { stat_date: date, ...productWhere, [flag]: true, deleted_at: null },
+    where: { stat_date: date, ...productWhere, deleted_at: null },
     include: [{ model: AsoKeyword, as: 'keyword', attributes: ['id', 'keyword'] }],
-    attributes: ['keyword_id'],
+    attributes: ['keyword_id', 'current_rank'],
     raw: true,
     nest: true,
   });
-  return new Map(rows.map(row => [Number(row.keyword_id), row.keyword?.keyword || `关键词${row.keyword_id}`]));
+  return new Map(rows.map(row => [Number(row.keyword_id), { name: row.keyword?.keyword || `关键词${row.keyword_id}`, rank: row.current_rank == null ? null : Number(row.current_rank) }]));
 }
 
 function diffKeywordNames(current, compare, limit = 12) {
@@ -46,14 +46,22 @@ function diffKeywordNames(current, compare, limit = 12) {
 }
 
 async function getKeywordChanges(startDate, endDate, productWhere) {
-  if (!startDate || !endDate) return { new_t1: [], new_t3: [], lost_t1: [], lost_t3: [] };
-  const [startT1, endT1, startT3, endT3] = await Promise.all([
-    getKeywordSet(startDate, productWhere, 'is_t1'),
-    getKeywordSet(endDate, productWhere, 'is_t1'),
-    getKeywordSet(startDate, productWhere, 'is_t3'),
-    getKeywordSet(endDate, productWhere, 'is_t3'),
+  const empty = { new_t1: [], new_t3: [], lost_t1: [], lost_t3: [], has_data: false, partial: false, reason: '关键词排名观测不足，暂不判断到榜或掉榜' };
+  if (!startDate || !endDate) return empty;
+  const [start, end] = await Promise.all([
+    getKeywordObservations(startDate, productWhere),
+    getKeywordObservations(endDate, productWhere),
   ]);
+  // A missing row/rank is unknown, not rank zero. Only two observed endpoints are comparable.
+  const observed = row => row && row.rank !== null && Number.isFinite(row.rank) && row.rank >= 0;
+  const common = [...start.keys()].filter(id => observed(start.get(id)) && observed(end.get(id)));
+  if (!common.length) return { ...empty, reason: !end.size ? '所选结束日未录入关键词日报，暂不判断到榜或掉榜' : !start.size ? '对比起始日未录入关键词日报，暂不判断到榜或掉榜' : empty.reason };
+  const tier = (rows, max) => new Map(common.filter(id => rows.get(id).rank > 0 && rows.get(id).rank <= max).map(id => [id, rows.get(id).name]));
+  const startT1 = tier(start, 1), endT1 = tier(end, 1), startT3 = tier(start, 3), endT3 = tier(end, 3);
+  const partial = common.length < new Set([...start.keys(), ...end.keys()]).size;
   return {
+    has_data: true, partial,
+    reason: partial ? '仅比较两端均有排名观测的关键词；缺失记录不计掉榜' : '',
     new_t1: diffKeywordNames(endT1, startT1),
     new_t3: diffKeywordNames(endT3, startT3),
     lost_t1: diffKeywordNames(startT1, endT1),
@@ -100,6 +108,7 @@ async function getDateMetrics(date, productWhere) {
     overall_rank: baseline?.overall_rank ?? null,
     category_rank: baseline?.category_rank ?? null,
     has_data: Number(a.optimized_keywords) > 0 || !!baseline,
+    has_keyword_data: Number(a.optimized_keywords) > 0,
   };
 }
 
@@ -244,14 +253,15 @@ async function getDashboard(query = {}) {
       getDateMetrics(compareDate, productWhere),
     ]);
 
+    const comparable = current.has_keyword_data && compare.has_keyword_data;
     const delta = {
-      optimized_keywords: current.optimized_keywords - compare.optimized_keywords,
-      t1_keywords: current.t1_keywords - compare.t1_keywords,
-      t3_keywords: current.t3_keywords - compare.t3_keywords,
+      optimized_keywords: comparable ? current.optimized_keywords - compare.optimized_keywords : null,
+      t1_keywords: comparable ? current.t1_keywords - compare.t1_keywords : null,
+      t3_keywords: comparable ? current.t3_keywords - compare.t3_keywords : null,
       overall_rank: rankDelta(current.overall_rank, compare.overall_rank),
       category_rank: rankDelta(current.category_rank, compare.category_rank),
-      total_volume: current.total_volume - compare.total_volume,
-      total_cost: current.total_cost - compare.total_cost,
+      total_volume: comparable ? current.total_volume - compare.total_volume : null,
+      total_cost: comparable ? current.total_cost - compare.total_cost : null,
       // 率的差值：任一天分母为 0（无数据）时无从比较，回 null 而不是把 null 当 0 算出一个假涨幅
       t1_rate: current.t1_rate == null || compare.t1_rate == null ? null : Number((current.t1_rate - compare.t1_rate).toFixed(4)),
       t3_rate: current.t3_rate == null || compare.t3_rate == null ? null : Number((current.t3_rate - compare.t3_rate).toFixed(4)),
@@ -360,6 +370,7 @@ async function getDashboard(query = {}) {
     const t3Count = Number(row.t3_count) || 0;
     return {
       date: row.stat_date,
+      has_keyword_data: dayKeywords > 0,
       optimized_keywords: dayKeywords,
       t3_keywords: t3Count,
       t3_rate: ratio(t3Count, dayKeywords),
@@ -377,6 +388,8 @@ async function getDashboard(query = {}) {
 
   return {
     mode: 'range',
+    start_date: start_date || null,
+    end_date: end_date || null,
     summary,
     baseline: baselines,
     trend,

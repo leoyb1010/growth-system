@@ -33,7 +33,9 @@ const { todayString } = require('../utils/businessDate');
 //               5% 观测地板挡不住「季初集中录入后长期不更新」：Q3 实际 1806、as_of=7/3 → qObs 压到 5%，
 //               pace=36120（16 倍目标），λ=0.167 仍把 closeQ 顶到 9279（目标 4.2 倍）。
 //               现在 pace 夹到 ≤3×本季目标，且观测进度 <15% 时 λ=0 只按目标节奏。同一份数据 p50/gap/prob 变 → bump。
-const MODEL_VERSION = 'v8';
+// v9(2026-09-20)：修正CPS周期匹配、历史年度终态、完整年度回测/校准资格。
+// canonical聚合主体未改变；不回填或重写旧快照，同周期核心收官金样本不变。
+const MODEL_VERSION = 'v9';
 
 /**
  * 「口径可比世代」：回测/对比只要求**聚合口径**一致，不要求公式版本相同。
@@ -48,7 +50,7 @@ const MODEL_VERSION = 'v8';
  */
 const VERSION_GENERATIONS = [
   ['v1', 'v2', 'v3', 'v4'],
-  ['v5', 'v6', 'v7', 'v8'],
+  ['v5', 'v6', 'v7', 'v8', 'v9'],
 ];
 function comparableVersions(version) {
   const gen = VERSION_GENERATIONS.find((g) => g.includes(version));
@@ -104,7 +106,15 @@ function indicatorToRow(ind, { date, scopeType, scopeId, year }) {
  * 各 scope 相互独立，单个失败不影响其余。
  */
 async function takeDailySnapshots(date) {
-  const day = date || todayString();
+  const today = todayString();
+  const day = date || today;
+  // This service reads current KPI values, not historical input revisions.
+  // Never label today's model output as a historical (or future) observation.
+  if (day !== today) {
+    const error = new Error('仅支持生成今日预测快照；历史回放需要当时的输入版本，不能用当前数据回填');
+    error.status = 400;
+    throw error;
+  }
   const year = Number(day.slice(0, 4));
   const result = { date: day, saved: 0, errors: [] };
 

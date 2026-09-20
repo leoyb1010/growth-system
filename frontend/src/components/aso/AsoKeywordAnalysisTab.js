@@ -201,6 +201,8 @@ function AsoKeywordAnalysisTab() {
         scale: true,
         minInterval: 1,
         name: '排名',
+        nameLocation: 'middle',
+        nameGap: 36,
         nameTextStyle: { color: 'var(--faint)', fontSize: 11.5 },
       },
       series: [{

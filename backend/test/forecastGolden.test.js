@@ -26,7 +26,8 @@ const { MODEL_VERSION } = require('../src/services/forecastSnapshotService');
 //   五个用例里动的是「数据陈旧超冻结上限」（pace 8322 被夹到 6648）与「季度极早期」（λ 0.17→0），
 //   其余三例数值不变。v7 哈希 354d0fc6…eaf10。
 const GOLDEN = {
-  model_version: 'v8',
+  // v9修期间/完整性/校准资格，本组同周期核心公式输出hash保持不变。
+  model_version: 'v9',
   hash: 'fb680f7aa90a25b42b9da1c3d9ceec464144e8cf8f48324fa1ffdd815ca24c73',
 };
 

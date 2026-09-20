@@ -21,6 +21,7 @@ const llmProvider = require('./aiLLMProvider');
 const { createCacheKey, getCached, setCached } = require('../../services/aiCacheService');
 const { Project, Department, ProjectUpdateLog } = require('../../models');
 const { Op } = require('sequelize');
+const { projectWhere } = require('../../utils/projectAnalysisScope');
 
 const CACHE_TTL = 24 * 3600;   // 项目文本一天内基本不变，缓存一天，控制 LLM 用量
 const MAX_PEER_PROJECTS = 12;  // 参与关联推理的同范围项目数上限
@@ -56,23 +57,21 @@ function textOf(p) {
 /**
  * 生成某项目的延展机会。
  * @param {number} projectId
- * @param {object} scope { deptFilter } —— 沿用调用方的数据范围，跨部门关联仅对无 deptFilter 者开放
+ * @param {object} scope 已解析的数据范围 { type, value, deptId, userId, userName }
  */
 async function suggestOpportunities(projectId, scope = {}) {
-  const project = await Project.findByPk(projectId, {
+  const authorized = projectWhere(scope);
+  const project = await Project.findOne({
+    where: { [Op.and]: [{ id: projectId }, authorized] },
     include: [{ model: Department, attributes: ['name'] }],
   });
-  if (!project) return { ok: false, message: '项目不存在' };
-  if (scope.deptFilter && project.dept_id !== scope.deptFilter) {
-    return { ok: false, message: '无权分析其他部门的项目' };
-  }
+  if (!project) return { ok: false, message: '项目不存在或无权分析', status: 403 };
 
   const self = { ...project.toJSON(), dept_name: project.Department?.name };
 
   // 同范围的其他在办项目（用于跨项目关联）；已完成的不参与——它们提供的是"模式"，
   // 单独作为模式复制的素材，不混进"当前可协同"的判断
-  const peerWhere = { id: { [Op.ne]: projectId }, deleted_at: null };
-  if (scope.deptFilter) peerWhere.dept_id = scope.deptFilter;
+  const peerWhere = { [Op.and]: [authorized, { id: { [Op.ne]: projectId }, deleted_at: null }] };
   const peers = await Project.findAll({
     where: peerWhere,
     include: [{ model: Department, attributes: ['name'] }],
@@ -90,9 +89,11 @@ async function suggestOpportunities(projectId, scope = {}) {
   });
 
   const cacheKey = createCacheKey('project_opportunity', {
+    version: 2,
     id: projectId,
-    // 项目文本变了才重新分析，避免重复烧 token
-    fingerprint: [self.goal, self.weekly_progress, self.next_week_focus, self.risk_desc, peerRows.length].join('|'),
+    scope,
+    // Hash every actual input, not just the number of peers. Ownership is checked above on every hit.
+    fingerprint: { self: textOf(self), peers: peerRows.map(p => [p.id, textOf(p)]), logs: logs.map(l => [l.id, l.update_date, l.progress_content]) },
   });
   const cached = await getCached(cacheKey);
   if (cached) return { ok: true, cached: true, ...cached };
@@ -125,6 +126,7 @@ async function suggestOpportunities(projectId, scope = {}) {
   const result = {
     project_id: projectId,
     project_name: self.name,
+    context_project_ids: [self.id, ...peerRows.map(p => p.id)],
     opportunities,
     insufficient: !!parsed.insufficient || opportunities.length === 0,
     note: parsed.note || (opportunities.length === 0 ? '当前项目信息不足以给出有依据的延展建议，可补充目标与进展后重试。' : ''),

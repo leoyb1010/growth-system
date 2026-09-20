@@ -22,15 +22,6 @@ async function generateForUser(currentUser) {
   }
 
   const today = moment().format('YYYY-MM-DD');
-  const cacheKey = createCacheKey('personal_digest', {
-    userId: currentUser.id,
-    date: today,
-    role: currentUser.role,
-    deptId: currentUser.deptId,
-  });
-  const cached = await getCached(cacheKey);
-  if (cached) return cached;
-
   const context = await aiContextService.assembleContext({
     currentPage: 'dashboard',
     currentObject: {},
@@ -38,9 +29,21 @@ async function generateForUser(currentUser) {
   });
 
   const ruleItems = await buildRuleItems(context, currentUser);
+  // Always reauthorize/rebuild rule inputs before a cache hit: ownership may have changed
+  // without changing the user's role or scope configuration.
+  const cacheKey = createCacheKey('personal_digest', {
+    version: 2, userId: currentUser.id, date: today, role: currentUser.role,
+    deptId: currentUser.deptId, scopeType: currentUser.dataScopeType,
+    scopeValue: currentUser.dataScopeValue, rules: ruleItems,
+  });
+  const cached = await getCached(cacheKey);
+  if (cached) return cached;
   const polished = await polishItems(ruleItems, currentUser);
-  const items = Array.isArray(polished?.items) && polished.items.length > 0 ? normalizeItems(polished.items, ruleItems) : ruleItems;
-  const summary = polished?.summary || buildSummary(items);
+  const normalized = Array.isArray(polished?.items) ? normalizeItems(polished.items, ruleItems) : [];
+  const accepted = normalized.length > 0;
+  const items = accepted ? normalized : ruleItems;
+  // Counts must describe accepted items, never an unsupported model-generated summary.
+  const summary = buildSummary(items);
   const result = {
     enabled: true,
     digest_date: today,
@@ -49,7 +52,7 @@ async function generateForUser(currentUser) {
     action_count: items.filter(i => i.type === 'action_item' || i.type === 'closure').length,
     kpi_count: items.filter(i => i.type === 'kpi').length,
     items,
-    generated_by: polished ? 'ai' : 'rule',
+    generated_by: accepted ? 'ai' : 'rule',
   };
 
   await persistDigest(currentUser.id, result);
@@ -167,17 +170,24 @@ ${JSON.stringify(ruleItems)}`,
 
 function normalizeItems(aiItems, fallbackItems) {
   const fallbackBySource = new Map(fallbackItems.map(i => [`${i.source_type}:${i.source_id}:${i.type}`, i]));
-  return aiItems.slice(0, 8).map(item => {
-    const fallback = fallbackBySource.get(`${item.source_type}:${item.source_id}:${item.type}`) || {};
+  const seen = new Set();
+  return aiItems.filter(item => {
+    if (!item || typeof item !== 'object') return false;
+    const key = `${item.source_type}:${item.source_id}:${item.type}`;
+    if (!fallbackBySource.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 8).map(item => {
+    const fallback = fallbackBySource.get(`${item.source_type}:${item.source_id}:${item.type}`);
     return {
-      type: item.type || fallback.type || 'project_progress',
+      type: fallback.type,
       title: String(item.title || fallback.title || '').slice(0, 200),
       description: String(item.description || fallback.description || '').slice(0, 1000),
-      priority: ['low', 'medium', 'high', 'urgent'].includes(item.priority) ? item.priority : (fallback.priority || 'medium'),
-      source_type: item.source_type || fallback.source_type || null,
-      source_id: item.source_id || fallback.source_id || null,
+      priority: fallback.priority,
+      source_type: fallback.source_type,
+      source_id: fallback.source_id,
       suggested_action: item.suggested_action || fallback.suggested_action || '',
-      due_date: item.due_date || fallback.due_date || null,
+      due_date: fallback.due_date || null,
     };
   }).filter(i => i.title);
 }

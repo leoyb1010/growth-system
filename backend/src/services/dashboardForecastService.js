@@ -14,7 +14,7 @@
  */
 const { Kpi, Department } = require('../models');
 const { getQuarterTimeProgress, getYearTimeProgress } = require('../utils/timeProgress');
-const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS } = require('../utils/gmvComposition');
+const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS } = require('../utils/gmvComposition');
 const cpsForecastService = require('./cpsForecastService');
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
@@ -425,6 +425,23 @@ function emptyPerQ() { return {}; }
  * 换算成万元替换季度环比投影，并按 CPS 区间重算达成概率与本季图值。
  * 保留 basis 的环比信息用于对照；path_to_target 改为"还需日均增量"口径。
  */
+// Match actual calendar ranges, not labels: a stale CPS Q2 must not replace KPI Q3.
+function matchingCpsPeriods(cf, { year, cqIdx }) {
+  const day = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+  const range = (m, n) => ({ start: day(year, m, 1), end: day(year, n, 0) });
+  const expected = {
+    current_quarter: range(cqIdx * 3, cqIdx * 3 + 3),
+    next_quarter: range(cqIdx * 3 + 3, cqIdx * 3 + 6),
+    half_year: range(cqIdx < 2 ? 0 : 6, cqIdx < 2 ? 6 : 12),
+    full_year: range(0, 12),
+  };
+  const horizons = (cf.horizons || []).filter(h => {
+    const wanted = expected[h.key];
+    return wanted && h.baseline && h.range?.start === wanted.start && h.range?.end === wanted.end;
+  });
+  return horizons.length ? { ...cf, horizons } : null;
+}
+
 function applyCpsDailyOverride(proj, cf) {
   const toWan = (v) => round2(num(v) / 10000);
   const byKey = new Map((cf.horizons || []).map((h) => [h.key, h]));
@@ -453,8 +470,9 @@ function applyCpsDailyOverride(proj, cf) {
   const ytd = proj.achievement?.full_year?.actual_ytd;
   const fyNew = recompute(hY, proj.achievement?.full_year?.target);
   proj.achievement = {
-    current_quarter: recompute(hQ, proj.achievement?.current_quarter?.target ?? proj.basis?.current_target),
-    full_year: fyNew && ytd != null ? { ...fyNew, actual_ytd: ytd, target_quarters: proj.achievement?.full_year?.target_quarters } : fyNew,
+    current_quarter: hQ ? recompute(hQ, proj.achievement?.current_quarter?.target ?? proj.basis?.current_target) : proj.achievement?.current_quarter,
+    full_year: !hY ? proj.achievement?.full_year
+      : fyNew && ytd != null ? { ...fyNew, actual_ytd: ytd, target_quarters: proj.achievement?.full_year?.target_quarters } : fyNew,
     // 目标未覆盖全年的说明与模型无关，原样带过来
     full_year_target_note: proj.achievement?.full_year_target_note || null,
   };
@@ -475,6 +493,7 @@ function applyCpsDailyOverride(proj, cf) {
 
   proj.basis.applied_model = 'cps_daily';
   proj.basis.cps_as_of = cf.as_of;
+  proj.basis.cps_applied_horizons = [...byKey.keys()];
 
   if (proj.path_to_target && hY) {
     const p50Y = toWan(hY.baseline.p50);
@@ -551,6 +570,62 @@ function dominantUnitOf(rows) {
   return out;
 }
 
+function annualCompleteness(rows, name, companyView) {
+  const isTotal = companyView && name === 'GMV';
+  const selected = rows.filter(r => isTotal
+    ? (r.indicator_name === 'GMV' && isDeptInGmvTotal(r.dept_id)) || DEPT_TOTAL_EXTRA_INDICATORS.includes(r.indicator_name)
+    : r.indicator_name === name);
+  const validNumber = v => (typeof v === 'number' || typeof v === 'string')
+    && String(v).trim() !== '' && Number.isFinite(Number(v));
+  const subjects = new Map();
+  const units = new Set();
+  let valid = selected.length > 0, actual = 0, target = 0;
+  for (const r of selected) {
+    const key = JSON.stringify([Number(r.dept_id), r.indicator_name]);
+    if (!subjects.has(key)) subjects.set(key, new Set());
+    if (subjects.get(key).has(r.quarter)) valid = false;
+    subjects.get(key).add(r.quarter);
+    units.add(String(r.unit || '').trim());
+    if (!QUARTERS.includes(r.quarter) || !validNumber(r.actual) || !validNumber(r.target)) valid = false;
+    else { actual += Number(r.actual); target += Number(r.target); }
+  }
+  if (isTotal) {
+    for (const id of DEPT_TOTAL_INCLUDED_DEPT_IDS) if (!subjects.has(JSON.stringify([Number(id), 'GMV']))) valid = false;
+    for (const extra of DEPT_TOTAL_EXTRA_INDICATORS) if (!selected.some(r => r.indicator_name === extra)) valid = false;
+  }
+  const complete = valid && units.size === 1 && !units.has('') && [...subjects.values()].every(qs => qs.size === 4);
+  return { complete, actual: complete ? actual : null, target: complete ? target : null };
+}
+
+function applyAnnualOutcome(proj, coverage) {
+  const complete = !!coverage?.complete;
+  const direction = directionOf(proj.name);
+  const achieved = complete && (direction === 'lower_better' ? coverage.actual <= coverage.target : coverage.actual >= coverage.target);
+  proj.annual_outcome = {
+    status: complete ? (achieved ? 'achieved' : 'not_achieved') : 'unknown', complete, direction,
+    actual: complete ? round2(coverage.actual) : null, target: complete ? round2(coverage.target) : null,
+    gap: complete ? round2(direction === 'lower_better' ? coverage.actual - coverage.target : coverage.target - coverage.actual) : null,
+    reason: complete ? '已结束年度，按完整录入实际判定，不是预测概率' : '四季贡献主体、目标、实际或单位资料不完整，无法判定年度结果',
+  };
+  // Old clients already handle a missing achievement object; null probability inside it becomes 0%.
+  proj.achievement.full_year = null;
+  proj.achievement.current_quarter = null;
+  proj.achievement.full_year_target_note = null;
+  proj.path_to_target = null;
+  const h = proj.horizons.find(x => x.key === 'full_year');
+  if (h) {
+    h.outcome_status = proj.annual_outcome.status;
+    h.is_actual = complete;
+    h.label = complete ? '全年实际' : '全年资料不完整';
+    h.confidence = complete ? 'high' : 'low';
+    h.p25 = h.p75 = complete ? round2(coverage.actual) : null;
+    // Keep the recorded partial sum for legacy charts, but never label it a complete result.
+    h.p50 = complete ? round2(coverage.actual) : h.p50;
+    h.is_partial = !complete;
+  }
+  return proj;
+}
+
 function aggregateRows(rows, companyView, asOfMap = null) {
   const byIndicator = new Map();
   const byDeptInd = new Map();
@@ -601,6 +676,8 @@ function aggregateRows(rows, companyView, asOfMap = null) {
       mergeAsOf(gd.perQ[r.quarter], asOf);
     }
   }
+  for (const [name, value] of byIndicator) value.annual_coverage = annualCompleteness(rows, name, companyView);
+  for (const value of byDeptInd.values()) value.annual_coverage = annualCompleteness(rows.filter(r => Number(r.dept_id) === Number(value.dept_id)), value.name, false);
   return { byIndicator, byDeptInd, unitConflicts };
 }
 
@@ -650,7 +727,7 @@ async function getForecast(params = {}) {
   if (needCps) {
     try {
       const cf = await cpsForecastService.getForecast({});
-      if (!cf.insufficient_data) cpsDaily = cf;
+      if (!cf.insufficient_data) cpsDaily = matchingCpsPeriods(cf, ctx);
     } catch (e) { /* CPS 模型失败不影响主预测 */ }
   }
 
@@ -665,7 +742,7 @@ async function getForecast(params = {}) {
   }
 
   const indicators = [];
-  for (const [name, { unit, perQ }] of byIndicator) {
+  for (const [name, { unit, perQ, annual_coverage }] of byIndicator) {
     const proj = projectIndicator(name, unit, perQ, {
       ...ctx,
       prevPerQ: prevAgg.byIndicator.get(name)?.perQ || null,
@@ -674,6 +751,7 @@ async function getForecast(params = {}) {
     });
     // CPS GMV：季度环比换成日流速模型（精度远高于环比外推）
     if (name === 'CPS GMV' && cpsDaily) applyCpsDailyOverride(proj, cpsDaily);
+    if (year < now.getFullYear()) applyAnnualOutcome(proj, annual_coverage);
     indicators.push(proj);
   }
   const priorityName = (n) => (n === 'GMV' ? 0 : n === '净利润' ? 1 : 2);
@@ -681,13 +759,14 @@ async function getForecast(params = {}) {
 
   // 按部门分组：每个部门的各金额指标产值预测（同样启用季节系数与 CPS 日模型覆盖）
   const deptMap = new Map();
-  for (const { dept_id, name, unit, perQ } of byDeptInd.values()) {
+  for (const { dept_id, name, unit, perQ, annual_coverage } of byDeptInd.values()) {
     const proj = projectIndicator(name, unit, perQ, {
       ...ctx,
       prevPerQ: prevAgg.byDeptInd.get(`${dept_id}||${name}`)?.perQ || null,
       unitConflict: unitConflicts.get(name) || null,
     });
     if (name === 'CPS GMV' && cpsDaily) applyCpsDailyOverride(proj, cpsDaily);
+    if (year < now.getFullYear()) applyAnnualOutcome(proj, annual_coverage);
     if (!deptMap.has(dept_id)) deptMap.set(dept_id, { dept_id, dept_name: deptName.get(dept_id) || `部门${dept_id}`, indicators: [], _total: 0 });
     const dg = deptMap.get(dept_id);
     dg.indicators.push({
@@ -696,6 +775,7 @@ async function getForecast(params = {}) {
       full_year: proj.horizons[3].p50,
       confidence: proj.horizons[3].confidence,
       attainment_pct: proj.basis.attainment_pct,
+      ...(proj.annual_outcome ? { annual_outcome: proj.annual_outcome } : {}),
     });
     dg._total += num(proj.horizons[3].p50);
   }
@@ -732,8 +812,8 @@ module.exports = {
   INDICATOR_DIRECTIONS,
   directionOf,
   _internal: {
-    normalizeFactors, historicalQoQ, currentQuarterOf, projectIndicator, normCdf, achieveProb,
-    seasonalRatios, aggregateRows, applyCpsDailyOverride, enrichGmvPath,
+    normalizeFactors, historicalQoQ, currentQuarterOf, projectIndicator, normCdf, achieveProb, matchingCpsPeriods,
+    seasonalRatios, aggregateRows, applyCpsDailyOverride, enrichGmvPath, annualCompleteness, applyAnnualOutcome,
     quarterProgressAt, quarterDays, capConf, dominantUnitOf,
     PACE_PRIOR, MIN_OBS_PROGRESS, ZERO_ACTUAL_PROGRESS, NARROW_MIN_SAMPLES,
   },

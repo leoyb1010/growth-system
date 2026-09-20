@@ -47,7 +47,8 @@ const cpsRetentionModel = require('./cpsRetentionModel');
  * 切断公司级的 7 日对比，反之亦然 —— 所以 CPS 这边用独立子版本，随 model 一起进快照的
  * horizons_json。改动本文件的任何公式都必须 bump 它。
  */
-const CPS_COHORT_MODEL_VERSION = 'cohort-v1.0';
+// v1.1（2026-09-20）：季度/年度汇总显式使用asOf，不从首个预测月猜期间；月度公式不变。
+const CPS_COHORT_MODEL_VERSION = 'cohort-v1.1';
 
 const CALIB_MONTHS = 3;          // 参数滚算窗口（月）：3 个月 ≈ 90 天
 const ARPU_MONTHS = 1;           // ARPU 单独用最近 1 个月：续费 ARPU 有明显上行漂移，长窗口会系统性低估
@@ -974,7 +975,7 @@ async function getCohortForecast(params = {}) {
     gmv_basis: 'board_actual_amount',   // total_gmv 与看板 actual_amount 同式（毛额−售后退款，预测段首月按 N×ARPU 毛额）；total_gmv_net = 看板 − 新签退款 − 续费退款
     monthly,
     scenario: scenario ? { ...scenario, monthly: scenarioMonthly } : null,
-    quarters: rollupQuarters(monthly),
+    quarters: rollupQuarters(monthly, asOf),
     cohort_gap: gap,
     params: {
       keep: calParams.keep,
@@ -1009,11 +1010,11 @@ async function getCohortForecast(params = {}) {
 }
 
 /** 月度序列 → 本季/下季/全年合计（与日模型的 horizons 对照用） */
-function rollupQuarters(monthly) {
+function rollupQuarters(monthly, asOf) {
   if (!monthly.length) return [];
   const byMonth = new Map(monthly.map((m) => [m.month, m]));
   const anchor = monthly.find((m) => !m.is_actual) || monthly[monthly.length - 1];
-  const [y, mm] = anchor.month.split('-').map(Number);
+  const [y, mm] = (asOf ? monthOf(asOf) : anchor.month).split('-').map(Number);
   const q = Math.floor((mm - 1) / 3);
   const defs = [
     { key: 'current_quarter', label: '本季度', year: y, months: [q * 3 + 1, q * 3 + 2, q * 3 + 3] },

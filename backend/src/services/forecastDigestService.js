@@ -41,6 +41,15 @@ function fmtAmount(v, unit) {
   return unit ? `${s}${unit}` : s;
 }
 const LEVEL_ORDER = { critical: 2, warning: 1, info: 0 };
+function snapshotPeriod(snap) {
+  if (!snap) return null;
+  const day = String(snap.snapshot_date || '');
+  const match = /^(\d{4})-(\d{2})-/.exec(day);
+  if (!match) return null;
+  let basis;
+  try { basis = JSON.parse(snap.horizons_json || '{}').basis; } catch { /* date fallback */ }
+  return `${snap.year || match[1]}:${basis?.current_quarter || `Q${Math.ceil(Number(match[2]) / 3)}`}`;
+}
 function addDaysStr(dateStr, days) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -95,6 +104,7 @@ async function buildDigest(date) {
     // bump 后第一个周一（9/7）整版「不可比」，管理层那周拿不到任何环比。
     const versionMismatch = !!(prev && prev.model_version && s.model_version
       && !comparableVersions(s.model_version).includes(prev.model_version));
+    const periodMismatch = !!(prev && snapshotPeriod(s) && snapshotPeriod(prev) && snapshotPeriod(s) !== snapshotPeriod(prev));
     // 数据修订护栏（2026-09-03 审计 S-4）：两份快照之间「已完成季度实际」或「本季目标」
     // 变了，说明变的是历史数据本身，不是预测。8/26 那次把 Q1/Q2 实际从 12/9.6 改成
     // 125/840，全年 P50 跳 +20.4%，其中 19.7 个点纯属修订——周报却会印成
@@ -112,8 +122,9 @@ async function buildDigest(date) {
       gap_year: num(s.gap_year),
       p50_quarter: num(s.p50_quarter),
       prob_quarter: num(s.prob_quarter),
-      wow_pct: !versionMismatch && !revision && p50 != null && old > 0 ? Number((((p50 - old) / old) * 100).toFixed(2)) : null,
-      wow_incomparable: versionMismatch,
+      wow_pct: !versionMismatch && !periodMismatch && !revision && p50 != null && old > 0 ? Number((((p50 - old) / old) * 100).toFixed(2)) : null,
+      wow_incomparable: versionMismatch || periodMismatch,
+      wow_period_changed: periodMismatch,
       wow_revised: !!revision,
       confidence: s.confidence,
     });
@@ -145,7 +156,7 @@ function coreLine(i) {
   // 环比只在有意义的幅度上提示；反向指标的「下降」是好事，不加恶化色彩
   let wow = '';
   if (i.wow_incomparable) {
-    wow = '，较上周口径变更、不可比';
+    wow = i.wow_period_changed ? '，比较周期已切换、环比不可比' : '，较上周口径变更、不可比';
   } else if (i.wow_revised) {
     wow = '，期间修订过历史数据、环比不可比';
   } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
@@ -253,7 +264,7 @@ function renderImText(d) {
     }
     out.push(detail);
     if (i.wow_incomparable) {
-      out.push('    较上周：口径变更，不可比');
+      out.push(i.wow_period_changed ? '    较上周：比较周期已切换，不可比' : '    较上周：口径变更，不可比');
     } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
       out.push(`    较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`);
     }

@@ -30,18 +30,19 @@ const COLORS = lazyPalette({
   // 按语义取色（不是按原来的色相）：达成=红、风险=绿、临期=浅绿、中性=石墨
   primary: 'up',
   success: 'up',
-  warning: 'downSoft',
+  warning: 'upSoftText',
   error: 'down',
   cyan: 'graphite',
   purple: 'graphite',
   muted: 'faint',
+  ink: 'ink',
 });
 // color 用取值器：COLORS 是惰性调色板，若在模块加载时取值会把浅色主题的色定死。
 const CONF = {
   // 置信是序数量表不是风险信号:中置信绝不能用风险绿(warning=downSoft)。
-  // 高=达成红(可靠好消息)、中=石墨、低=静默灰,梯度靠明度不靠语义色。
+  // 三档使用中性明度，置信高不等于业务达成；不能给高风险的高置信结论染达成红。
   // 2026-08-29 用户拍板：「置信」保留（把握 XX 显得低档），区间不进正文只进悬停
-  high:   { label: '高置信',      get color() { return COLORS.success; } },
+  high:   { label: '高置信',      get color() { return COLORS.ink; } },
   medium: { label: '中置信',      get color() { return COLORS.cyan; } },
   low:    { label: '低置信·参考', get color() { return COLORS.muted; } },
 };
@@ -65,7 +66,7 @@ const fmtYuan = (v) => {
 
 const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : COLORS.error);
 
-function ConfBadge({ level }) {
+export function ConfBadge({ level }) {
   const c = CONF[level] || CONF.low;
   // 底色用语义色的 10% 淡染、文字用墨色 —— 与全站浅底标签同一约定。
   // 原来文字也用语义色，与同色系淡底只差 4.0:1（低置信档），11.5px 下读着费劲。
@@ -78,15 +79,18 @@ function ConfBadge({ level }) {
   );
 }
 
-function HorizonChip({ h, unit }) {
+export function HorizonChip({ h, unit }) {
+  const tip = h.is_partial ? '全年资料不完整，不能把已录入部分当作全年实际。请补齐各季度目标和实际。'
+    : h.is_actual ? '全年已录入实际，非预测值；是否完成对账以业务核验为准。'
+      : `P25–P75 模型区间 ${fmt(h.p25, unit)} ~ ${fmt(h.p75, unit)}（推算、非对账数字）`;
   return (
     // 区间默认不占版面（2026-08-29 用户拍板：正文只留主数字+置信，区间收进悬停）
-    <Tooltip title={`预测区间 ${fmt(h.p25)} ~ ${fmt(h.p75)}（推算、非对账数字）`}>
-      <div className="fc-chip" style={{ flex: 1, minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0, cursor: 'help' }}>
+    <Tooltip title={tip}>
+      <div className="fc-chip" style={{ minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0, cursor: 'help' }}>
         <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
         {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
-        <div key={h.p50} className="value-commit" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmt(h.p50, unit)}</div>
-        <div style={{ marginTop: 3 }}><ConfBadge level={h.confidence} /></div>
+        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : fmt(h.p50, unit)}</div>
+        <div style={{ marginTop: 3 }}>{h.is_partial || h.is_actual ? <span className="fc-outcome-note">录入口径</span> : <ConfBadge level={h.confidence} />}</div>
       </div>
     </Tooltip>
   );
@@ -96,7 +100,7 @@ function HorizonChip({ h, unit }) {
  * 达成概率 Hero：全年达成概率大数字 + 预测/目标 + 缺口提示。
  * 数据单调落定 480ms，不过冲；reduced-motion 下直接显示终值。
  */
-function AchievementHero({ ind, base }) {
+export function AchievementHero({ ind, base }) {
   const fy = ind.achievement?.full_year;
   const cq = ind.achievement?.current_quarter;
   const prob = Math.round(fy?.prob_pct ?? 0);
@@ -118,6 +122,8 @@ function AchievementHero({ ind, base }) {
     );
   }
   const color = probColor(prob);
+  const recordedReached = fy.actual_ytd != null && Number.isFinite(Number(fy.actual_ytd)) && Number(fy.target) > 0
+    && (ind.basis?.direction === 'lower_better' ? Number(fy.actual_ytd) <= Number(fy.target) : Number(fy.actual_ytd) >= Number(fy.target));
   const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计超目标 ${fmt(-fy.gap, ind.unit)}`;
 
   // 较中性的变化：概率差几个百分点、预测收官差多少
@@ -147,6 +153,7 @@ function AchievementHero({ ind, base }) {
         </span>
       </div>
       {/* 收敛带：区间宽度=可信度，目标位与区间的相对关系=能不能收官（见 SettleBand 注释） */}
+      {recordedReached && <div className="fc-hero-sub">当前录入累计已达目标；全年概率是模型估计，不是对已录入完成率的重新判断。</div>}
       <SettleBand
         lo={yearH.p25} p50={yearP50} hi={yearH.p75} target={fy.target}
         labelP50={`预测 ${fmt(yearP50, ind.unit)}`} labelTarget={`目标 ${fmt(fy.target, ind.unit)}`}
@@ -296,17 +303,19 @@ function DataBasisTag({ b }) {
   return null;
 }
 
-function IndicatorCard({ ind, index = 0, wow, base }) {
+export function IndicatorCard({ ind, index = 0, wow, base }) {
   const b = ind.basis || {};
   const fy = ind.achievement?.full_year;
   const yearP50 = ind.horizons?.[3]?.p50 || 0;
   const att = b.attainment_pct;
-  const behind = att != null && att < (b.time_progress_pct || 0);
+  const pace = att == null ? 'mute' : paceTokenName(att, b.time_progress_pct);
+  const paceText = pace === 'upSoft' ? 'upSoftText' : pace === 'mute' ? 'faint' : pace;
+  const outcome = ind.annual_outcome;
   return (
     <Card size="small" className={["fc-card", 'ui-card'].filter(Boolean).join(' ')} style={{ marginBottom: 12, '--stagger-index': index }} title={
       <span>{ind.name} <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
-        {att != null && <Tag style={{ marginLeft: 8 }} color={behind ? 'var(--down)' : 'var(--up)'}>本季达成 {att}%{behind ? ' · 慢于进度' : ''}</Tag>}
-        <WowTag wow={wow} />
+        {!outcome && att != null && <Tag style={{ marginLeft: 8, color: `var(--${paceText})` }}>本季达成 {att}%{pace === 'down' ? ' · 慢于进度' : pace === 'upSoft' ? ' · 接近进度' : ''}</Tag>}
+        {!outcome && <WowTag wow={wow} />}
         <ModelBadges ind={ind} />
         <DataBasisTag b={b} />
         {b?.unit_conflict && (
@@ -315,10 +324,16 @@ function IndicatorCard({ ind, index = 0, wow, base }) {
           </Tooltip>
         )}
       </span>
-    } extra={<span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</span>}>
+    } extra={<span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{outcome ? '历史年度 · 录入口径' : <>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</>}</span>}>
+      {outcome && <div className="fc-annual-outcome" role="status">
+        <strong style={{ color: outcome.status === 'achieved' ? 'var(--up)' : outcome.status === 'not_achieved' ? 'var(--down)' : 'var(--faint)' }}>
+          {outcome.status === 'achieved' ? '全年已达成' : outcome.status === 'not_achieved' ? '全年未达成' : '全年资料不完整'}
+        </strong>
+        <span>{outcome.complete ? `已录入实际 ${fmt(outcome.actual, ind.unit)} / 目标 ${fmt(outcome.target, ind.unit)}，不再作预测概率判断。` : '请在「指标与目标」核对各季度目标、实际及单位；补齐前不作全年达成判断。'}</span>
+      </div>}
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={10}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="fc-horizon-grid">
             {ind.horizons.map(h => <HorizonChip key={h.key} h={h} unit={ind.unit} />)}
           </div>
         </Col>
@@ -670,7 +685,7 @@ function ForecastPage() {
                           <div className="dg-row" key={ind.name}>
                             <span className="dg-name">{ind.name}<em>{ind.unit}</em></span>
                             <span className="dg-num">{ind.current_quarter_close != null ? fmt(ind.current_quarter_close) : '—'}</span>
-                            <span className="dg-num">{fmt(ind.full_year)}<ConfBadge level={ind.confidence} /></span>
+                            <span className="dg-num">{ind.annual_outcome?.status === 'unknown' ? '待补齐' : fmt(ind.full_year)}{!ind.annual_outcome && <ConfBadge level={ind.confidence} />}</span>
                             <span className="dg-att">
                               {att == null ? <i className="dg-att-none">未设目标</i> : (
                                 <>

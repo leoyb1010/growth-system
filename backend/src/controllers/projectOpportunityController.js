@@ -6,15 +6,15 @@
  *  GET   /opportunities/status                联网检索配置状态 + 每日上限
  *  PATCH /opportunities/:id                   状态机：new → seen；new/seen → adopted（生成行动项）/ ignored（必填原因）
  *
- * 权限：路由层 ai.use + applyDataScope('project')；每条读写都再过 canReadProject（失败关闭）。
+ * 权限：路由层 ai.use + applyDataScope('project')；每条读写复用共享 project scope，重新核验建议来源。
  * 采纳会写行动项，因此额外要求 action_item.create。
  */
 const { Op } = require('sequelize');
-const { Project, ProjectOpportunity, ActionItem, User } = require('../models');
+const { sequelize, Project, ProjectOpportunity, ActionItem, User } = require('../models');
 const { success, error } = require('../utils/response');
 const { clientErrorMessage } = require('../utils/clientError');
 const { logAudit } = require('../services/auditLogService');
-const { canReadProject } = require('./projectController');
+const { scopeFromRequest, projectWhere } = require('../utils/projectAnalysisScope');
 const svc = require('../services/opportunitySearchService');
 const webSearch = require('../services/search/webSearchAdapter');
 
@@ -27,21 +27,50 @@ const escapeLike = (s) => String(s).replace(/[\\%_]/g, (c) => `\\${c}`);
 async function loadProjectInScope(req, res, projectId) {
   const id = Number(projectId);
   if (!Number.isInteger(id) || id <= 0) { error(res, '项目不存在或无权访问', 403, 403); return null; }
-  const p = await Project.findByPk(id);
-  if (!p || !canReadProject(p, req)) { error(res, '项目不存在或无权访问', 403, 403); return null; }
+  const p = await Project.findOne({ where: { [Op.and]: [{ id }, projectWhere(scopeFromRequest(req))] } });
+  if (!p) { error(res, '项目不存在或无权访问', 403, 403); return null; }
   return p;
 }
 
 /** 跨项目列表的范围：与项目列表同一口径（all / department / self=负责或创建） */
 async function scopeWhere(req) {
-  const type = req.dataScope?.type || req.access?.dataScopeType;
-  if (type === 'all') return {};
-  if (type === 'department') return { dept_id: req.dataScope?.deptId ?? req.access?.deptId ?? -1 };
-  const uid = req.dataScope?.userId || req.user?.id;
-  const or = [{ owner_user_id: uid }, { creator_id: uid }];
-  if (req.user?.name) or.push({ owner_name: req.user.name });
-  const ids = await Project.findAll({ where: { [Op.or]: or }, attributes: ['id'], raw: true });
+  const where = projectWhere(scopeFromRequest(req));
+  const ids = await Project.findAll({ where, attributes: ['id'], raw: true });
   return { project_id: { [Op.in]: ids.map((r) => r.id).concat([-1]) } };
+}
+
+// 自由文本可能引用多个同行项目，不能只过滤单个 RelatedProject 关联。
+// 每次读取按现行权限重验所有来源；来源不明的旧内部建议仅全范围可读，原数据不删除。
+async function visibleRows(rows, req) {
+  const scope = scopeFromRequest(req);
+  const projects = await Project.findAll({ where: projectWhere(scope), attributes: ['id'], raw: true });
+  const allowed = new Set(projects.map(p => Number(p.id)));
+  return rows.flatMap(row => {
+    const data = row.toJSON ? row.toJSON() : { ...row };
+    if (!allowed.has(Number(data.project_id))) return [];
+    if (data.source_type === 'internal' && scope.type !== 'all') {
+      const ids = data.context_project_ids;
+      if (!Array.isArray(ids) || !ids.length || !ids.includes(Number(data.project_id))
+          || !ids.every(id => Number.isInteger(id) && id > 0 && allowed.has(id))) return [];
+    }
+    if (data.related_project_id && !allowed.has(Number(data.related_project_id))) {
+      data.related_project_id = null;
+      data.RelatedProject = null;
+    }
+    delete data.context_project_ids;
+    return [data];
+  });
+}
+
+// SQLite :memory: 共用连接，串行进入事务避免嵌套 BEGIN；真正的互斥仍由 DB 条件更新保证，
+// 因而多进程/文件库不依赖这个进程内队列来防重复采纳。
+let sqliteTransitionQueue = Promise.resolve();
+function transitionTransaction(fn) {
+  const run = () => sequelize.transaction({ type: 'IMMEDIATE' }, fn);
+  if (sequelize.getDialect() !== 'sqlite') return sequelize.transaction(fn);
+  const pending = sqliteTransitionQueue.then(run, run);
+  sqliteTransitionQueue = pending.catch(() => {});
+  return pending;
 }
 
 async function status(req, res) {
@@ -54,12 +83,13 @@ async function search(req, res) {
     if (!project) return;
     const lim = svc.checkDailyLimit(req.user.id);
     if (!lim.ok) return error(res, `今天的商机搜索次数已用完（每人每日 ${svc.DAILY_LIMIT} 次），明天再试`, 429, 429);
-    const r = await svc.searchForProject({ project, user: req.user, deptFilter: req.deptFilter || null });
+    const r = await svc.searchForProject({ project, user: req.user, scope: scopeFromRequest(req) });
     // 审计枚举只有 create/update/delete 且 record_id 非空：一次搜索按「为该项目创建了一次搜索记录」入账
     await logAudit('project_opportunity_searches', project.id, 'create', op(req), null, { project_id: project.id, run_id: r.run_id, created: r.created, skipped: r.skipped, dropped: r.dropped, sources: r.sources, errors: r.errors });
     const rows = await ProjectOpportunity.findAll({ where: { project_id: project.id }, order: [['status', 'ASC'], ['found_at', 'DESC'], ['id', 'DESC']] });
-    return success(res, { ...r, remaining: lim.remaining, rows });
+    return success(res, { ...r, remaining: lim.remaining, rows: await visibleRows(rows, req) });
   } catch (e) {
+    if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('商机搜索失败:', e);
     return error(res, clientErrorMessage(e, '商机搜索失败，请稍后重试'), 1, 500);
   }
@@ -70,8 +100,9 @@ async function listForProject(req, res) {
     const project = await loadProjectInScope(req, res, req.params.id);
     if (!project) return;
     const rows = await ProjectOpportunity.findAll({ where: { project_id: project.id }, order: [['status', 'ASC'], ['found_at', 'DESC'], ['id', 'DESC']], include: [{ model: Project, as: 'RelatedProject', attributes: ['id', 'name', 'owner_name'] }] });
-    return success(res, rows);
+    return success(res, await visibleRows(rows, req));
   } catch (e) {
+    if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('读取项目商机失败:', e);
     return error(res, '读取商机失败', 1, 500);
   }
@@ -86,18 +117,19 @@ async function listAll(req, res) {
       if (list.length) where.status = { [Op.in]: list };
     }
     if (type && TYPES.includes(String(type))) where.opportunity_type = String(type);
-    if (project_id && Number.isInteger(Number(project_id))) where.project_id = Number(project_id);
+    if (project_id && Number.isInteger(Number(project_id))) where[Op.and] = [{ project_id: Number(project_id) }];
     if (q && String(q).trim()) {
       const like = `%${escapeLike(String(q).trim().slice(0, 50))}%`;
-      where[Op.and] = [{ [Op.or]: [{ title: { [Op.like]: like } }, { summary: { [Op.like]: like } }, { evidence_quote: { [Op.like]: like } }] }];
+      where[Op.and] = [...(where[Op.and] || []), { [Op.or]: [{ title: { [Op.like]: like } }, { summary: { [Op.like]: like } }, { evidence_quote: { [Op.like]: like } }] }];
     }
     const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 200));
     const rows = await ProjectOpportunity.findAll({
       where, limit, order: [['found_at', 'DESC'], ['id', 'DESC']],
       include: [{ model: Project, attributes: ['id', 'name', 'owner_name', 'dept_id', 'type', 'status'] }, { model: Project, as: 'RelatedProject', attributes: ['id', 'name'] }],
     });
-    return success(res, rows);
+    return success(res, await visibleRows(rows, req));
   } catch (e) {
+    if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('读取商机台账失败:', e);
     return error(res, '读取商机失败', 1, 500);
   }
@@ -110,11 +142,13 @@ async function update(req, res) {
     if (!row) return error(res, '商机不存在或无权访问', 404, 404);
     const project = await loadProjectInScope(req, res, row.project_id);
     if (!project) return;
+    if (!(await visibleRows([row], req)).length) return error(res, '商机不存在或无权访问', 403, 403);
     const next = String(req.body?.status || '');
     if (!STATUSES.includes(next) || next === 'new') return error(res, '不支持的状态', 400, 400);
     if (row.status === 'adopted' || row.status === 'ignored') return error(res, '该商机已处理，不能再改', 409, 409);
     const before = row.toJSON();
     const patch = { status: next, updated_by: req.user.id };
+    let actionValues = null;
 
     if (next === 'ignored') {
       const reason = String(req.body?.ignore_reason || '').trim().slice(0, 100);
@@ -136,21 +170,38 @@ async function update(req, res) {
       if (scopeType === 'department' && owner.dept_id !== req.user.dept_id) return error(res, '只能把行动项派给本部门成员', 403, 403);
       const dueRaw = req.body?.due_date ? new Date(req.body.due_date) : new Date(Date.now() + 7 * 86400000);
       const due = Number.isNaN(dueRaw.getTime()) ? new Date(Date.now() + 7 * 86400000) : dueRaw;
-      const item = await ActionItem.create({
+      actionValues = {
         title,
         description: [`来自商机 #${row.id}：${row.title}`, row.evidence_quote ? `依据：${row.evidence_quote}` : '', row.source_url || ''].filter(Boolean).join('\n'),
         owner_id: owner.id, priority: row.confidence === 'high' ? 'high' : 'medium', status: 'pending',
         due_date: due.toISOString().slice(0, 10),
         source_type: 'opportunity', source_id: row.id, created_by_ai: true, confirmed_by_user: true,
         created_by: req.user.id, updated_by: req.user.id,
-      });
-      await logAudit('action_items', item.id, 'create', op(req), null, { title, source_type: 'opportunity', source_id: row.id });
-      patch.adopted_action_item_id = item.id;
+      };
     }
-    await row.update(patch);
+    let item = null;
+    await transitionTransaction(async transaction => {
+      const [claimed] = await ProjectOpportunity.update(
+        { status: next, updated_by: req.user.id },
+        { where: { id: row.id, status: before.status }, transaction },
+      );
+      if (claimed !== 1) {
+        const conflict = new Error('商机状态已变化，请刷新后重试');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+      if (actionValues) {
+        item = await ActionItem.create(actionValues, { transaction });
+        patch.adopted_action_item_id = item.id;
+      }
+      await row.update(patch, { transaction });
+    });
+    if (item) await logAudit('action_items', item.id, 'create', op(req), null, { title: item.title, source_type: 'opportunity', source_id: row.id });
     await logAudit('project_opportunities', row.id, 'update', op(req), before, row.toJSON());
-    return success(res, row);
+    return success(res, (await visibleRows([row], req))[0]);
   } catch (e) {
+    if (e.statusCode === 409) return error(res, e.message, 409, 409);
+    if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('更新商机失败:', e);
     return error(res, clientErrorMessage(e, '更新商机失败'), 1, 500);
   }

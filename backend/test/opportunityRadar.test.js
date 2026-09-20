@@ -35,14 +35,14 @@ test.before(async () => {
   p1 = await Project.create({ dept_id: dept1.id, name: '鸿蒙有礼', type: '渠道合作', goal: '与华为高频沟通确保收入贡献最大化', quarter: 'Q3', owner_user_id: staff1.id, creator_id: staff1.id, owner_name: '甲' });
   p2 = await Project.create({ dept_id: dept2.id, name: '新增支付通道', type: '渠道合作', goal: '落地新增至少 1 个支付通道', quarter: 'Q3', owner_user_id: mgr2.id, creator_id: mgr2.id, owner_name: '乙' });
   // 内部来源打桩：延展机会不真调 LLM
-  aiOpp.suggestOpportunities = async () => ({ ok: true, opportunities: [{ type: 'partner_crossover', title: '华为渠道 × Echo 内容', rationale: '依据：项目文本', action: '把内容包写进礼包', confidence: 'medium', related_projects: [] }] });
+  aiOpp.suggestOpportunities = async id => ({ ok: true, context_project_ids: [id], opportunities: [{ type: 'partner_crossover', title: '华为渠道 × Echo 内容', rationale: '依据：项目文本', action: '把内容包写进礼包', confidence: 'medium', related_projects: [] }] });
 });
 test.after(async () => { await sequelize.close(); });
 
 const reqOf = (user, extra = {}) => ({ user: { id: user.id, name: user.name, username: user.username, role: user.role, dept_id: user.dept_id, roleLevel: user.role === 'admin' ? 0 : user.role === 'dept_manager' ? 1 : 2 }, access: { role: user.role, permissions: extra.perms || ['ai.use', 'action_item.create'], dataScopeType: extra.scope || 'all', deptId: user.dept_id, userId: user.id }, dataScope: { type: extra.scope || 'all', deptId: user.dept_id, userId: user.id }, deptFilter: extra.scope === 'department' ? user.dept_id : null, params: extra.params || {}, body: extra.body || {}, query: extra.query || {} });
 
 test('未配置联网检索：只用内部来源，web 标记 not_configured，延展机会落库', async () => {
-  const r = await svc.searchForProject({ project: p1, user: { id: admin.id } });
+  const r = await svc.searchForProject({ project: p1, user: { id: admin.id }, scope: { type: 'all' } });
   assert.equal(r.sources.web, 'not_configured');
   assert.equal(r.sources.internal, 1);
   assert.equal(r.created, 1);
@@ -51,7 +51,7 @@ test('未配置联网检索：只用内部来源，web 标记 not_configured，�
   assert.equal(rows[0].source_type, 'internal');
   assert.equal(rows[0].dept_id, dept1.id);
   // 再跑一次：同标题去重
-  const r2 = await svc.searchForProject({ project: p1, user: { id: admin.id } });
+  const r2 = await svc.searchForProject({ project: p1, user: { id: admin.id }, scope: { type: 'all' } });
   assert.equal(r2.created, 0); assert.equal(r2.skipped, 1);
 });
 
@@ -69,7 +69,7 @@ test('联网来源：依据必须是候选摘要的子串；编造的 ref / quot
     { ref: 2, type: 'wrong_type', title: '类型非法回落', quote: '限时优惠大促', action: 'x', confidence: 'weird' },
   ] });
   try {
-    const r = await svc.searchForProject({ project: p2, user: { id: admin.id } });
+    const r = await svc.searchForProject({ project: p2, user: { id: admin.id }, scope: { type: 'all' } });
     assert.equal(r.sources.web, 2);
     assert.equal(r.dropped, 2, '编造依据 + 不存在的 ref 各丢一条');
     const rows = await ProjectOpportunity.findAll({ where: { project_id: p2.id, source_type: 'web' }, order: [['id', 'ASC']], raw: true });
@@ -81,7 +81,7 @@ test('联网来源：依据必须是候选摘要的子串；编造的 ref / quot
     // 同链接（带不同 query/hash）去重
     webSearch.search = async () => ([{ title: '同一页', url: 'https://developer.huawei.com/a?x=1#frag', snippet: '教育类应用可申报联合运营资源位', published: null }]);
     llm.chatJSON = async () => ({ opportunities: [{ ref: 1, type: 'channel', title: '重复', quote: '申报联合运营资源位', action: 'y', confidence: 'medium' }] });
-    const r2 = await svc.searchForProject({ project: p2, user: { id: admin.id } });
+    const r2 = await svc.searchForProject({ project: p2, user: { id: admin.id }, scope: { type: 'all' } });
     assert.equal(r2.created, 0, '同链接不重复入库'); assert.ok(r2.skipped >= 1);
   } finally { webSearch.isConfigured = origCfg; webSearch.search = origSearch; llm.chatJSON = origChat; }
 });

@@ -1,0 +1,127 @@
+import React from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { LIGHT } from '../theme/tokens';
+
+const api = vi.hoisted(() => ({ get: vi.fn(() => { throw new Error('Unexpected network'); }), post: vi.fn(() => { throw new Error('Unexpected network'); }) }));
+vi.mock('../hooks/useAuth', () => ({ api, useAuth: () => ({ user: { id: 1, role: 'admin' } }) }));
+vi.mock('antd', () => {
+  const Wrap = ({ children }) => <div>{children}</div>;
+  return { Button: Wrap, Row: Wrap, Col: Wrap, Segmented: Wrap, Slider: Wrap, Spin: Wrap, Empty: Wrap, Collapse: Wrap,
+    Card: ({ children, title, extra, className, style }) => <section className={className} style={style}><header>{title}</header><aside>{extra}</aside>{children}</section>,
+    Tag: ({ children, style, color }) => <span data-tag-color={color} style={style}>{children}</span>,
+    Tooltip: ({ title, children }) => <div data-tooltip={typeof title === 'string' ? title : ''}>{children}</div>,
+  };
+});
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
+vi.mock('echarts/core', () => ({ use: vi.fn() }));
+vi.mock('echarts/charts', () => ({ LineChart: {}, BarChart: {} }));
+vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {}, LegendComponent: {}, MarkLineComponent: {} }));
+vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
+vi.mock('../components/ForecastAlertPanel', () => ({ default: () => null }));
+vi.mock('../components/ForecastInsightPanel', () => ({ PathToTargetPanel: () => null, AiDiagnosisCard: () => null, ModelBadges: () => null }));
+vi.mock('../components/ui/QuarterBars', () => ({ default: () => null }));
+vi.mock('../components/ui/CountUp', () => ({ default: ({ value }) => <span>{value}</span> }));
+vi.mock('../components/ui/SettleBand', () => ({ default: () => null }));
+vi.mock('../components/ui/LedgerIcon', () => ({ default: () => null }));
+import { AchievementHero, ConfBadge, HorizonChip, IndicatorCard } from './ForecastPage';
+
+beforeEach(() => {
+  api.get.mockClear(); api.post.mockClear();
+  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Real network prohibited'); }));
+  document.documentElement.style.setProperty('--ink', LIGHT.ink);
+  document.documentElement.style.setProperty('--up', LIGHT.up);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.documentElement.removeAttribute('style'); });
+const horizon = overrides => ({ key: 'full_year', label: '全年', p25: 12345, p50: 12345, p75: 12345, confidence: 'high', ...overrides });
+const indicator = overrides => ({ name: '合成 GMV', unit: '万元', basis: { attainment_pct: 0, time_progress_pct: 90, current_actual: 0, current_target: 100 }, horizons: [], quarter_projection: [], ...overrides });
+const assertPartial = container => {
+  expect(container.textContent).toContain('待补齐资料');
+  expect(container.textContent).not.toContain('12,345');
+  expect(container.textContent).not.toContain('0%');
+  expect(container.textContent).not.toContain('高置信');
+};
+test('recorded attainment is distinguished from model probability without forcing the probability to 100', () => {
+  const ind = indicator({ achievement: { full_year: { target: 100, actual_ytd: 120, gap: -30, prob_pct: 91 } }, horizons: [{}, {}, {}, { p50: 130 }] });
+  const { container, rerender } = render(<AchievementHero ind={ind} />);
+  expect(container.textContent).toContain('当前录入累计已达目标');
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('91%');
+  rerender(<AchievementHero ind={{ ...ind, achievement: { full_year: { ...ind.achievement.full_year, actual_ytd: 0 } } }} />);
+  expect(container.textContent).not.toContain('当前录入累计已达目标');
+});
+const assertTerminal = container => {
+  expect(container.textContent).toContain('全年已达成');
+  expect(container.textContent).toContain('已录入实际 120万元 / 目标 100万元');
+  expect(container.textContent).not.toMatch(/\d+%|预测年收官|本季达成/);
+};
+const assertAmount = container => {
+  const value = container.querySelector('.fc-horizon-value');
+  expect(value).not.toBeNull();
+  expect(value.textContent).toBe('12,345万元');
+  expect(value.childElementCount).toBe(0);
+};
+const assertNear = element => {
+  expect(element.textContent).toContain('接近进度');
+  expect(element.style.color).toBe('var(--upSoftText)');
+};
+const assertNeutral = element => {
+  const expected = document.createElement('span'); expected.style.borderLeftColor = LIGHT.ink;
+  const achievement = document.createElement('span'); achievement.style.borderLeftColor = LIGHT.up;
+  expect(element.style.color).toBe('var(--text-1)');
+  expect(element.style.borderLeftColor).toBe(expected.style.borderLeftColor);
+  expect(element.style.borderLeftColor).not.toBe(achievement.style.borderLeftColor);
+};
+
+test('incomplete annual data shows a truthful unknown state, not partial amounts, zero probability or confidence', () => {
+  const { container } = render(<IndicatorCard ind={indicator({ annual_outcome: { status: 'unknown', complete: false }, horizons: [horizon({ is_partial: true })] })} />);
+  assertPartial(container);
+  expect(screen.getByRole('status').textContent).toContain('全年资料不完整');
+  expect(screen.getByRole('status').textContent).toContain('补齐前不作全年达成判断');
+  expect(container.querySelector('[data-tooltip]').getAttribute('data-tooltip')).toContain('不能把已录入部分当作全年实际');
+  expect(api.get).not.toHaveBeenCalled(); expect(api.post).not.toHaveBeenCalled();
+});
+test('completed annual outcome is recorded achievement, not a probability forecast', () => {
+  const { container } = render(<IndicatorCard ind={indicator({ annual_outcome: { status: 'achieved', complete: true, actual: 120, target: 100 }, horizons: [horizon({ is_actual: true, p50: 120 })] })} />);
+  assertTerminal(container);
+  expect(container.textContent).not.toContain('高置信');
+  expect(container.querySelector('[data-tooltip]').getAttribute('data-tooltip')).toContain('非预测值');
+});
+test('quarter pace uses the canonical near-threshold light-red text token instead of binary risk green', () => {
+  const { rerender } = render(<IndicatorCard ind={indicator({ basis: { attainment_pct: 85, time_progress_pct: 90 } })} />);
+  assertNear(screen.getByText(/本季达成 85%/));
+  rerender(<IndicatorCard ind={indicator({ basis: { attainment_pct: 84, time_progress_pct: 90 } })} />);
+  expect(screen.getByText(/本季达成 84%/).style.color).toBe('var(--down)');
+  rerender(<IndicatorCard ind={indicator({ basis: { attainment_pct: 90, time_progress_pct: 90 } })} />);
+  expect(screen.getByText(/本季达成 90%/).style.color).toBe('var(--up)');
+});
+test('high confidence stays neutral rather than suggesting positive business achievement', () => {
+  render(<ConfBadge level="high" />);
+  assertNeutral(screen.getByText('高置信'));
+});
+test('amount and unit share the nonbreaking value class; real forecast tooltip names its quantiles', () => {
+  const { container } = render(<HorizonChip h={horizon({})} unit="万元" />);
+  assertAmount(container);
+  expect(container.querySelector('[data-tooltip]').getAttribute('data-tooltip')).toContain('P25–P75');
+  expect(container.querySelector('[data-tooltip]').getAttribute('data-tooltip')).toContain('非对账数字');
+});
+test('zero is a valid recorded actual and must not be hidden as missing data', () => {
+  render(<HorizonChip h={horizon({ is_actual: true, p50: 0 })} unit="万元" />);
+  expect(screen.getByText('0万元')).toBeTruthy();
+  expect(screen.queryByText('待补齐资料')).toBeNull();
+});
+
+// Explicit rendered bad-state mutations based on baseline 4b20243 behavior:
+// partial values rendered normally, no annual outcome, binary pace, semantic-red confidence,
+// and unclassified amount nodes. The same assertions above must reject each old behavior.
+test('guards self-prove against rendered old-behavior fixtures, not source keywords', () => {
+  let view = render(<div><div className="value-commit">12,345万元</div><span>高置信</span><span>0%</span></div>);
+  expect(() => assertPartial(view.container)).toThrow();
+  expect(() => assertTerminal(view.container)).toThrow();
+  expect(() => assertAmount(view.container)).toThrow();
+  view.unmount();
+  view = render(<span style={{ color: 'var(--down)' }}>本季达成 85% · 慢于进度</span>);
+  expect(() => assertNear(view.container.firstChild)).toThrow();
+  view.unmount();
+  view = render(<span style={{ color: 'var(--text-1)', borderLeft: `2px solid ${LIGHT.up}` }}>高置信</span>);
+  expect(() => assertNeutral(view.container.firstChild)).toThrow();
+});
