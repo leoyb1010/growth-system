@@ -43,6 +43,10 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+func permittedTabSelection(_ current: AppTab, visible: [AppTab]) -> AppTab {
+    visible.contains(current) ? current : (visible.first ?? .profile)
+}
+
 /// iPad 上把主导航升级成「可切换侧栏」。
 ///
 /// `.tabViewStyle(.sidebarAdaptable)` 是 iOS 18 API，用 `#available` 运行时门控：
@@ -103,6 +107,8 @@ struct MainTabView: View {
             }
         }
         .environment(\.ability, session.ability)
+        .onAppear { tab = permittedTabSelection(tab, visible: visibleTabs) }
+        .onChange(of: visibleTabs) { tabs in tab = permittedTabSelection(tab, visible: tabs) }
         .task { await reminderMgr.checkDaily() }
         .sheet(isPresented: $reminderMgr.show) {
             if let r = reminderMgr.reminders {

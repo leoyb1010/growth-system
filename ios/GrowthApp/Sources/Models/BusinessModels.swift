@@ -6,6 +6,9 @@ struct AsoDashboard: Decodable {
     let summary: AsoSummary?
     let trend: [AsoTrendPoint]?
     let keyword_changes: AsoKeywordChanges?
+    var hasKeywordObservations: Bool {
+        (summary?.optimized_keywords ?? 0) > 0 || (trend ?? []).contains { $0.has_keyword_data == true || ($0.has_keyword_data == nil && $0.t3_keywords > 0) }
+    }
 }
 struct AsoSummary: Decodable {
     @FlexibleInt var optimized_keywords: Int
@@ -28,14 +31,16 @@ struct AsoSummary: Decodable {
     }
 }
 struct AsoTrendPoint: Decodable, Identifiable {
+    let has_keyword_data: Bool?
     let date: String?
     @FlexibleInt var t3_keywords: Int
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case date, t3_keywords }
+    enum CodingKeys: String, CodingKey { case date, t3_keywords, has_keyword_data }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         date = try? c.decode(String.self, forKey: .date)
+        has_keyword_data = try? c.decode(Bool.self, forKey: .has_keyword_data)
         _t3_keywords = (try? c.decode(FlexibleInt.self, forKey: .t3_keywords)) ?? .init(wrappedValue: 0)
         id = date ?? UUID().uuidString
     }
@@ -43,6 +48,10 @@ struct AsoTrendPoint: Decodable, Identifiable {
 struct AsoKeywordChanges: Decodable {
     let new_t1: [String]?
     let new_t3: [String]?
+    let has_data: Bool?
+    let partial: Bool?
+    let reason: String?
+    var canShowChanges: Bool { has_data != false }
 }
 
 // MARK: - CPS

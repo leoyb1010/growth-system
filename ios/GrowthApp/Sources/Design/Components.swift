@@ -19,7 +19,7 @@ struct CardView<Content: View>: View {
 
 // 数字滚动统一走 Design/Motion.swift 的 SettleNumberText（过冲落定曲线）。
 
-// MARK: - 渐变指标大卡（Hero）
+// MARK: - 中性指标数据面（Hero）
 
 struct HeroMetric: View {
     let label: String
@@ -32,37 +32,41 @@ struct HeroMetric: View {
     var icon: String = "chart.line.uptrend.xyaxis"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hClass
+    @ScaledMetric(relativeTo: .largeTitle) private var numberSize = Theme.FS.hero
+    @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
     @State private var filled = false
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.gradient(for: rate, timeProgress: timeProgress))
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.bgCard)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                    Image(systemName: icon).font(.subheadline.weight(.semibold)).accessibilityHidden(true)
                     Text(label).font(.subheadline.weight(.semibold))
                     Spacer()
-                }.foregroundStyle(.white.opacity(0.95))
-                SettleNumberText(value: rate, format: { Fmt.pct($0) }, font: .system(size: 34, weight: .heavy, design: .rounded), color: .white)
+                }.foregroundStyle(Theme.textSecondary)
+                SettleNumberText(value: rate, format: { Fmt.pct($0) }, font: .system(size: numberSize, weight: .heavy, design: .rounded), color: Theme.rateTextColor(rate, timeProgress: timeProgress))
                 Text("\(Fmt.money(actual)) / \(Fmt.money(target))")
-                    .font(.caption).foregroundStyle(.white.opacity(0.85))
+                    .font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.25)).frame(height: 6)
+                        Rectangle().fill(Theme.sunk).frame(height: 6)
                         // 用 scaleX 铺开而不是插值 frame(width:)，避免每帧触发布局。
-                        Capsule().fill(.white).frame(width: geo.size.width, height: 6)
-                            .scaleEffect(x: filled ? min(rate, 100) / 100 : 0, y: 1, anchor: .leading)
+                        Rectangle().fill(Theme.rateColor(rate, timeProgress: timeProgress)).frame(width: geo.size.width, height: 6)
+                            .scaleEffect(x: filled ? max(0, min(rate, 100)) / 100 : 0, y: 1, anchor: .leading)
                     }
                 }.frame(height: 6).padding(.top, 2)
             }.padding(16)
         }
-        // regular 宽度下卡片能到 360pt 宽，130pt 高就是 2.8:1；
-        // 抬到 158 回到接近 iPhone 的 1.33:1 观感。不用 aspectRatio：
-        // 卡内是固定高度的图标+34pt数字+说明+进度条约 132pt，按比例收缩会裁掉内容。
-        .frame(height: hClass == .regular ? 158 : 130)
-        .sheen()
+        // 保留标准字号时的节奏；大字/长金额允许卡片自然长高，不裁内容。
+        .frame(minHeight: hClass == .regular ? 158 : 130)
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 6)   // 阴影不带语义色：一档环境阴影
         .onAppear {
             if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.08)) { filled = true } }
+        }
+        .onChange(of: reduceMotion) { reduced in
+            if reduced { Motion.withoutAnimation { filled = true } }
         }
     }
 }
@@ -75,15 +79,18 @@ struct StatTile: View {
     var sub: String? = nil
     var color: Color = Theme.textPrimary
     var icon: String? = nil
+    @ScaledMetric(relativeTo: .title2) private var valueSize = Theme.FS.title
+    @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
     var body: some View {
         CardView(padding: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
-                    if let icon { Image(systemName: icon).font(.caption2).foregroundStyle(color) }
-                    Text(label).font(.caption).foregroundStyle(Theme.textSecondary)
+                    if let icon { Image(systemName: icon).font(.system(size: noteSize)).foregroundStyle(color).accessibilityHidden(true) }
+                    Text(label).font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
                 }
-                Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(color).monospacedDigit()
-                if let sub { Text(sub).font(.caption2).foregroundStyle(Theme.textTertiary) }
+                Text(value).font(.system(size: valueSize, weight: .bold, design: .rounded)).foregroundStyle(color).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                if let sub { Text(sub).font(.system(size: noteSize)).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
             }
         }
     }
@@ -95,14 +102,15 @@ struct RingProgress: View {
     let rate: Double
     var timeProgress: Double? = nil
     var size: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     var body: some View {
         ZStack {
             Circle().stroke(Theme.border, lineWidth: 6)
             Circle().trim(from: 0, to: min(rate,100)/100)
                 .stroke(Theme.rateColor(rate, timeProgress: timeProgress), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text("\(Int(rate))").font(.system(size: size*0.28, weight: .bold, design: .rounded)).foregroundStyle(Theme.rateColor(rate, timeProgress: timeProgress))
-        }.frame(width: size, height: size)
+            Text("\(Int(rate))").font(.system(size: max(Theme.FS.note, size*0.28) * scale, weight: .bold, design: .rounded)).foregroundStyle(Theme.rateTextColor(rate, timeProgress: timeProgress))
+        }.frame(width: size * scale, height: size * scale)
     }
 }
 
@@ -144,12 +152,21 @@ struct Sparkline: View {
 struct StatusTag: View {
     let text: String
     var color: Color
+    @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
+    private var stripeColor: Color {
+        if color == Theme.mute { return Theme.textTertiary }
+        if color == Theme.upSoft { return Theme.upSoftText }
+        if color == Theme.downSoft { return Theme.downSoftText }
+        return color
+    }
     init(_ text: String, color: Color? = nil) { self.text = text; self.color = color ?? Theme.statusColor(text) }
     var body: some View {
-        Text(text).font(.caption2.weight(.semibold))
+        Text(text).font(.system(size: noteSize, weight: .semibold))
             .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(color.opacity(0.12)).foregroundStyle(color)
-            .clipShape(Capsule())
+            .background(color.opacity(0.12)).foregroundStyle(Theme.textPrimary)
+            .overlay(alignment: .leading) { Rectangle().fill(stripeColor).frame(width: 2) }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -163,7 +180,8 @@ struct SectionTitle: View {
             Text(text).font(.headline.weight(.bold)).foregroundStyle(Theme.textPrimary)
             Spacer()
             if let action {
-                Button(action: action) { HStack(spacing: 2) { Text(actionLabel); Image(systemName: "chevron.right").font(.caption2) }.font(.caption).foregroundStyle(Theme.primary) }
+                Button(action: action) { HStack(spacing: 2) { Text(actionLabel); Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true) }.font(.subheadline).foregroundStyle(Theme.accent).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("\(text)，\(actionLabel)")
             }
         }
     }
@@ -230,17 +248,28 @@ struct Segmented: View {
     let items: [String]
     @Binding var selection: Int
     @Namespace private var ns
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        HStack(spacing: 4) {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
             ForEach(items.indices, id: \.self) { i in
                 let active = selection == i
-                Text(items[i]).font(.subheadline.weight(active ? .bold : .medium))
-                    .foregroundStyle(active ? .white : Theme.textSecondary)
-                    .padding(.vertical, 8).frame(maxWidth: .infinity)
-                    .background(ZStack { if active { RoundedRectangle(cornerRadius: 10).fill(Theme.heroGradient).matchedGeometryEffect(id: "seg", in: ns) } })
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation(Motion.quick) { selection = i } }
+                Button {
+                    if reduceMotion { selection = i }
+                    else { withAnimation(Motion.quick) { selection = i } }
+                } label: {
+                    Text(items[i]).font(.subheadline.weight(active ? .bold : .medium))
+                        .foregroundStyle(active ? Theme.accentFg : Theme.textSecondary)
+                        .padding(.horizontal, 8).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(ZStack { if active { RoundedRectangle(cornerRadius: Theme.radiusControl).fill(Theme.accent).matchedGeometryEffect(id: "seg", in: ns) } })
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(items[i])
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
-        }.padding(4).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: 14))
+        }.padding(4).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 }

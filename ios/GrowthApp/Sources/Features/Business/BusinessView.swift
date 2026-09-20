@@ -88,7 +88,7 @@ struct BusinessView: View {
     // MARK: ASO
     private var asoContent: some View {
         VStack(spacing: 14) {
-            if let s = vm.aso?.summary {
+            if vm.aso?.hasKeywordObservations == true, let s = vm.aso?.summary {
                 LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     StatTile(label: "优化词", value: "\(s.optimized_keywords)", color: Theme.primary, icon: "magnifyingglass")
                     StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "\(Int(s.t3_rate))%", color: Theme.success, icon: "trophy")
@@ -96,7 +96,7 @@ struct BusinessView: View {
                     StatTile(label: "总消耗", value: "¥\(Fmt.money(s.total_cost))", color: Theme.purple, icon: "yensign.circle")
                 }
             }
-            if let trend = vm.aso?.trend, trend.count > 1 {
+            if vm.aso?.hasKeywordObservations == true, let trend = vm.aso?.trend, trend.count > 1 {
                 CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(text: "T3 到榜趋势")
@@ -104,13 +104,17 @@ struct BusinessView: View {
                             LineMark(x: .value("日期", p.date ?? ""), y: .value("T3", p.t3_keywords))
                                 .foregroundStyle(Theme.success).interpolationMethod(.catmullRom)
                             AreaMark(x: .value("日期", p.date ?? ""), y: .value("T3", p.t3_keywords))
-                                .foregroundStyle(LinearGradient(colors: [Theme.success.opacity(0.2), .clear], startPoint: .top, endPoint: .bottom))
+                                .foregroundStyle(Theme.success.opacity(0.1))
                                 .interpolationMethod(.catmullRom)
                         }.chartFrame(160).chartXAxis(.hidden)
                     }
                 }
             }
-            if let nt = vm.aso?.keyword_changes?.new_t1, !nt.isEmpty {
+            if let observation = vm.aso?.keyword_changes, observation.has_data == false || observation.partial == true {
+                Text(observation.reason?.isEmpty == false ? observation.reason! : "仅比较两端均有排名观测的关键词")
+                    .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if vm.aso?.keyword_changes?.canShowChanges == true, let nt = vm.aso?.keyword_changes?.new_t1, !nt.isEmpty {
                 CardView(refined: true) {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionTitle(text: "新到 T1 关键词")
@@ -118,7 +122,7 @@ struct BusinessView: View {
                     }
                 }
             }
-            if vm.aso?.summary == nil { EmptyHint(icon: "magnifyingglass", text: "暂无 ASO 数据") }
+            if vm.aso != nil && vm.aso?.hasKeywordObservations != true { EmptyHint(icon: "magnifyingglass", text: "暂无关键词日报观测，请先在 Web 导入日报；未录入不代表到榜数量为零") }
         }
     }
 

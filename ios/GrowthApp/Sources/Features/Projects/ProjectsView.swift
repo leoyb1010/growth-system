@@ -34,6 +34,7 @@ final class ProjectsVM: ObservableObject {
 
 struct ProjectsView: View {
     @StateObject private var vm = ProjectsVM()
+    @ScaledMetric(relativeTo: .caption) private var chipSize = Theme.FS.sub
 
     var body: some View {
         Group {
@@ -76,36 +77,46 @@ struct ProjectsView: View {
     private func chip(_ label: String, _ n: Int, active: Bool, color: Color = Theme.primary, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
             HStack(spacing: 5) {
-                Text(label).font(.caption.weight(.medium))
-                Text("\(n)").font(.caption2.weight(.bold))
+                Text(label).font(.system(size: chipSize, weight: .medium))
+                Text("\(n)").font(.system(size: chipSize, weight: .bold))
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(active ? color : color.opacity(0.10))
-            .foregroundStyle(active ? .white : color)
-            .clipShape(Capsule())
+            .frame(minWidth: 44, minHeight: 44)
+            .background(active ? Theme.accent : color.opacity(0.10))
+            .foregroundStyle(active ? Theme.accentFg : Theme.textPrimary)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label)，\(n) 个项目")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
 struct ProjectRow: View {
     let project: Project
+    @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var detailsLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+    }
     var body: some View {
         Group {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(project.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(project.name).font(.subheadline.weight(.semibold)).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 Spacer()
                 StatusTag(project.status)
             }
-            HStack(spacing: 10) {
+            detailsLayout {
                 if !project.deptName.isEmpty {
-                    Label(project.deptName, systemImage: "building.2").font(.caption2).foregroundStyle(Theme.textSecondary)
+                    Label(project.deptName, systemImage: "building.2").font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
                 }
                 if let owner = project.owner_name, !owner.isEmpty {
-                    Label(owner, systemImage: "person").font(.caption2).foregroundStyle(Theme.textSecondary)
+                    Label(owner, systemImage: "person").font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
                 }
-                Spacer()
-                Text("\(project.progress_pct)%").font(.caption.weight(.bold)).foregroundStyle(Theme.rateColor(Double(project.progress_pct))).monospacedDigit()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                Text("\(project.progress_pct)%").font(.system(size: noteSize, weight: .bold)).foregroundStyle(Theme.rateTextColor(Double(project.progress_pct))).monospacedDigit()
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {

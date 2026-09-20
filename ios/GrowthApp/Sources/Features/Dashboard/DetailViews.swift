@@ -30,7 +30,7 @@ struct RiskListView: View {
                                     HStack {
                                         Text(r.title).font(.subheadline.weight(.semibold))
                                         Spacer()
-                                        if let l = r.risk_level { StatusTag(riskLevelLabel(l), color: Theme.priorityColor(l)) }
+                                        if let l = r.risk_level { StatusTag(riskLevelLabel(l), color: (l == "high" || l == "critical") ? Theme.down : Theme.downSoftText) }
                                     }
                                     if let d = r.description, !d.isEmpty { Text(d).font(.caption).foregroundStyle(Theme.textSecondary) }
                                     if let s = r.status { StatusTag(riskStatusLabel(s)) }
@@ -123,6 +123,7 @@ func staleDays(_ dateStr: String?) -> Int {
 
 struct FilteredProjectsView: View {
     let kind: ProjectFilterKind
+    @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
     var quarter: String? = nil
     @StateObject private var vm = FilteredProjectsVM()
     var body: some View {
@@ -140,11 +141,11 @@ struct FilteredProjectsView: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ProjectRow(project: p)
                                     if kind == .dueSoon, let due = p.due_date, let d = daysUntil(due) {
-                                        Text(d < 0 ? "已逾期\(-d)天" : "剩 \(d) 天").font(.caption2).foregroundStyle(d < 0 ? Theme.danger : Theme.warning)
+                                        Text(d < 0 ? "已逾期\(-d)天" : "剩 \(d) 天").font(.system(size: noteSize)).foregroundStyle(d < 0 ? Theme.down : Theme.downSoftText)
                                     }
                                     if kind == .stale {
                                         let sd = staleDays(p.updated_at)
-                                        Text(sd < 999 ? "\(sd) 天未更新" : "从未更新").font(.caption2).foregroundStyle(Theme.textTertiary)
+                                        Text(sd < 999 ? "\(sd) 天未更新" : "从未更新").font(.system(size: noteSize)).foregroundStyle(Theme.textTertiary)
                                     }
                                 }
                             }

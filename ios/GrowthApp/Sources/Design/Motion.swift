@@ -27,6 +27,18 @@ enum Motion {
     static let settle = Animation.easeOut(duration: 0.48)
     /// loading → 内容的交接帧。
     static let resolve = Animation.easeOut(duration: 0.32)
+    /// 数值容器的轻反馈只改 transform，不改变或过冲业务数字。
+    static let valueFeedback = quick
+    static let sheen = Animation.easeOut(duration: 0.32).delay(0.12)
+    static let skeletonLoop = Animation.easeInOut(duration: 1.25).repeatForever(autoreverses: false)
+    static let pulse = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: false)
+
+    /// 运行中开启 Reduce Motion 也必须直接提交终态，取消已有插值。
+    static func withoutAnimation(_ changes: () -> Void) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, changes)
+    }
 
     /// stagger 步进与上限：超过第 8 个不再累加延迟，否则长列表末尾要等半秒以上。
     static let staggerStep: Double = 0.03
@@ -88,6 +100,9 @@ struct SettleNumberText: View {
             guard started else { return }
             if reduceMotion { shown = v } else { withAnimation(Motion.settle) { shown = v } }
         }
+        .onChange(of: reduceMotion) { reduced in
+            if reduced { Motion.withoutAnimation { shown = value } }
+        }
     }
 }
 
@@ -140,6 +155,7 @@ struct StatusButton: View {
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .padding(.vertical, 11)
             .padding(.horizontal, fullWidth ? 0 : 18)
+            .frame(minWidth: 44, minHeight: 44)
             .background(background)
             .foregroundStyle(phase == .idle || phase == .loading ? Theme.accentFg : Theme.semanticStrongFg)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
@@ -148,6 +164,9 @@ struct StatusButton: View {
         .disabled(phase != .idle)
         .animation(reduceMotion ? nil : Motion.standard, value: phase)
         .onDisappear { running?.cancel() }
+        .onChange(of: reduceMotion) { reduced in
+            if reduced { Motion.withoutAnimation { checkProgress = phase == .success ? 1 : 0 } }
+        }
         .accessibilityLabel(label)
         .accessibilityAddTraits(phase == .loading ? .updatesFrequently : [])
     }
@@ -180,7 +199,7 @@ struct StatusButton: View {
             phase = ok ? .success : .failure
             if ok {
                 if reduceMotion { checkProgress = 1 }
-                else { withAnimation(.easeOut(duration: 0.32)) { checkProgress = 1 } }
+                else { withAnimation(Motion.large) { checkProgress = 1 } }
             }
             // 停留让人看清结果，再回 idle。被取消（视图消失）就不写状态。
             try? await Task.sleep(nanoseconds: 1_600_000_000)
@@ -216,9 +235,24 @@ struct StepProgress: View {
     let current: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var labelSize = Theme.FS.note
+    @ScaledMetric(relativeTo: .caption) private var nodeSize: CGFloat = 24
 
     var body: some View {
         VStack(spacing: 6) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(steps.indices, id: \.self) { i in
+                        HStack(spacing: 10) {
+                            node(i)
+                            Text(steps[i]).font(.system(size: labelSize, weight: i == current ? .bold : .regular))
+                                .foregroundStyle(Theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
             HStack(spacing: 0) {
                 ForEach(steps.indices, id: \.self) { i in
                     if i > 0 { connector(done: i <= current) }
@@ -229,10 +263,11 @@ struct StepProgress: View {
             HStack(spacing: 0) {
                 ForEach(steps.indices, id: \.self) { i in
                     Text(steps[i])
-                        .font(.system(size: 11, weight: i == current ? .bold : .regular))
-                        .foregroundStyle(i == current ? Theme.primary : i < current ? Theme.success : Theme.textTertiary)
+                        .font(.system(size: labelSize, weight: i == current ? .bold : .regular))
+                        .foregroundStyle(i == current ? Theme.textPrimary : Theme.textSecondary)
                     if i < steps.count - 1 { Spacer(minLength: 4) }
                 }
+            }
             }
         }
         .animation(reduceMotion ? nil : Motion.standard, value: current)
@@ -246,13 +281,13 @@ struct StepProgress: View {
         return ZStack {
             Circle().fill(done ? Theme.success : active ? Theme.primary : Theme.border)
             if done {
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: "checkmark").font(.system(size: labelSize, weight: .bold)).foregroundStyle(Theme.semanticStrongFg)
             } else {
-                Text("\(i + 1)").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(active ? .white : Theme.textTertiary)
+                Text("\(i + 1)").font(.system(size: labelSize, weight: .bold))
+                    .foregroundStyle(active ? Theme.accentFg : Theme.textSecondary)
             }
         }
-        .frame(width: 24, height: 24)
+        .frame(width: nodeSize, height: nodeSize)
         // 当前节点略放大：告诉眼睛"停在这一步"，不是纯装饰。
         .scaleEffect(active ? 1.12 : 1)
     }
@@ -307,7 +342,8 @@ private struct Shimmer: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(
+            .overlay {
+                if !reduceMotion {
                 GeometryReader { geo in
                     LinearGradient(
                         colors: [.clear, Color.white.opacity(0.55), .clear],
@@ -316,12 +352,18 @@ private struct Shimmer: ViewModifier {
                         .offset(x: phase * geo.size.width * 1.6)
                         .blendMode(.plusLighter)
                 }
-            )
+                }
+            }
             .mask(content)
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 1.25).repeatForever(autoreverses: false)) { phase = 1 }
+                withAnimation(Motion.skeletonLoop) { phase = 1 }
             }
+            .onChange(of: reduceMotion) { reduced in
+                Motion.withoutAnimation { phase = -1 }
+                if !reduced { withAnimation(Motion.skeletonLoop) { phase = 1 } }
+            }
+            .onDisappear { Motion.withoutAnimation { phase = -1 } }
     }
 }
 
@@ -339,6 +381,9 @@ private struct ContentResolve: ViewModifier {
                 if reduceMotion { shown = true }
                 else { withAnimation(Motion.resolve) { shown = true } }
             }
+            .onChange(of: reduceMotion) { reduced in
+                if reduced { Motion.withoutAnimation { shown = true } }
+            }
     }
 }
 
@@ -354,6 +399,9 @@ private struct StaggerIn: ViewModifier {
             .onAppear {
                 if reduceMotion { shown = true }
                 else { withAnimation(Motion.large.delay(Motion.staggerDelay(index))) { shown = true } }
+            }
+            .onChange(of: reduceMotion) { reduced in
+                if reduced { Motion.withoutAnimation { shown = true } }
             }
     }
 }
@@ -372,6 +420,9 @@ private struct LedgerEnter: ViewModifier {
                 if reduceMotion { shown = true }
                 else { withAnimation(Motion.standard.delay(Motion.staggerDelay(index))) { shown = true } }
             }
+            .onChange(of: reduceMotion) { reduced in
+                if reduced { Motion.withoutAnimation { shown = true } }
+            }
     }
 }
 
@@ -388,8 +439,11 @@ private struct ValueCommit<T: Equatable>: ViewModifier {
             .onChange(of: trigger) { _ in
                 // 首帧的 onChange 不算"数值更新"，只有页面活着之后的变化才 bump。
                 guard armed, !reduceMotion else { return }
-                withAnimation(.spring(response: 0.22, dampingFraction: 0.55)) { bumped = true }
+                withAnimation(Motion.valueFeedback) { bumped = true }
                 withAnimation(Motion.quick.delay(0.14)) { bumped = false }
+            }
+            .onChange(of: reduceMotion) { reduced in
+                if reduced { Motion.withoutAnimation { bumped = false } }
             }
     }
 }
@@ -401,7 +455,8 @@ private struct Sheen: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(
+            .overlay {
+                if !reduceMotion {
                 GeometryReader { geo in
                     LinearGradient(
                         colors: [.clear, Color.white.opacity(0.28), .clear],
@@ -412,11 +467,15 @@ private struct Sheen: ViewModifier {
                         .allowsHitTesting(false)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            )
+                }
+            }
             .onAppear {
                 guard !reduceMotion else { return }
                 // 进场扫一次就停。循环扫光在数据卡上是噪音。
-                withAnimation(.easeInOut(duration: 1.1).delay(0.25)) { phase = 1.6 }
+                withAnimation(Motion.sheen) { phase = 1.6 }
+            }
+            .onChange(of: reduceMotion) { reduced in
+                if reduced { Motion.withoutAnimation { phase = 1.6 } }
             }
     }
 }
@@ -464,8 +523,13 @@ struct PulseDot: View {
         .frame(width: size * 2.4, height: size * 2.4)
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { expanded = true }
+            withAnimation(Motion.pulse) { expanded = true }
         }
+        .onChange(of: reduceMotion) { reduced in
+            Motion.withoutAnimation { expanded = false }
+            if !reduced { withAnimation(Motion.pulse) { expanded = true } }
+        }
+        .onDisappear { Motion.withoutAnimation { expanded = false } }
         .accessibilityHidden(true)
     }
 }

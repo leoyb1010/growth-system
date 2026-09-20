@@ -19,7 +19,16 @@ struct APIError: Error, LocalizedError {
     private static let networkCode = -1
 
     static func network(_ underlying: Error) -> APIError {
-        APIError(code: networkCode, message: underlying.localizedDescription, httpStatus: -1, errorType: nil)
+        let message: String
+        if let error = underlying as? URLError {
+            switch error.code {
+            case .timedOut: message = "请求超时，请稍后重试"
+            case .notConnectedToInternet, .networkConnectionLost: message = "网络连接不可用，请检查网络后重试"
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: message = "暂时无法连接服务，请稍后重试"
+            default: message = underlying.localizedDescription
+            }
+        } else { message = underlying.localizedDescription }
+        return APIError(code: networkCode, message: message, httpStatus: -1, errorType: nil)
     }
     static let decoding = APIError(code: -2, message: "数据解析失败", httpStatus: -1, errorType: nil)
 
@@ -31,6 +40,11 @@ struct APIError: Error, LocalizedError {
 }
 
 extension Error {
+    /// 权限被撤回或会话失效时，不得继续展示上次成功取得的数据。
+    var invalidatesVisibleData: Bool {
+        guard let api = self as? APIError else { return false }
+        return [401, 403].contains(api.httpStatus) || [401, 403].contains(api.code)
+    }
     /// 要展示给用户的错误文案；**取消返回 nil**（调用方据此不展示任何错误）。
     ///
     /// SwiftUI 的 `.task` 会在视图消失时取消请求，这不是故障。此前所有 VM 都写
@@ -39,7 +53,12 @@ extension Error {
     var userFacingMessage: String? {
         if self is CancellationError { return nil }
         if let u = self as? URLError, u.code == .cancelled { return nil }
-        if let api = self as? APIError { return api.message }
+        if let api = self as? APIError {
+            if api.httpStatus == 401 || api.code == 401 { return "登录状态已失效，请重新登录" }
+            if api.httpStatus == 403 || api.code == 403 { return "当前账号无权执行此操作，请联系管理员" }
+            if api.httpStatus >= 500 { return "服务暂时不可用，请稍后重试" }
+            return api.message
+        }
         return localizedDescription
     }
 }

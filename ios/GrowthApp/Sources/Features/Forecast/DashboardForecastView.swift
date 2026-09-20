@@ -163,7 +163,7 @@ struct DashboardForecastView: View {
     private func deptGroupsCard(_ groups: [DashDeptGroup]) -> some View {
         CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(text: "各部门产值预测")
+                SectionTitle(text: groups.contains { ($0.indicators ?? []).contains { $0.annual_outcome != nil } } ? "各部门年度结果" : "各部门产值预测")
                 Text("各部门 KPI 即该组产值（项目滚动进部门 KPI）").font(.caption2).foregroundStyle(Theme.textTertiary)
                 ForEach(groups) { g in
                     VStack(alignment: .leading, spacing: 4) {
@@ -172,8 +172,13 @@ struct DashboardForecastView: View {
                             HStack {
                                 Text(ind.name ?? "").font(.caption).foregroundStyle(Theme.textSecondary)
                                 Spacer()
-                                Text(money(ind.full_year, ind.unit)).font(.footnote.weight(.bold)).foregroundStyle(Theme.textPrimary)
-                                confTag(ind.confidence)
+                                if let outcome = ind.annual_outcome {
+                                    Text(outcome.isKnown ? money(outcome.actual ?? 0, ind.unit) : "资料待补齐").font(.footnote.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                                    Text(outcome.title).font(.caption).foregroundStyle(Theme.textSecondary)
+                                } else {
+                                    Text(money(ind.full_year, ind.unit)).font(.footnote.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                                    confTag(ind.confidence)
+                                }
                             }
                         }
                     }.padding(.vertical, 4)
@@ -184,14 +189,13 @@ struct DashboardForecastView: View {
 
     private func confTag(_ c: String?) -> some View {
         let label: String = c == "high" ? "高" : c == "medium" ? "中" : "低"
-        let color: Color = c == "high" ? Theme.success : c == "medium" ? Theme.warning : Theme.textTertiary
+        let color: Color = c == "high" ? Theme.textPrimary : c == "medium" ? Theme.textSecondary : Theme.textTertiary
         return Text(label).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1)
             .background(color.opacity(0.14)).foregroundStyle(color).clipShape(Capsule())
     }
 
     private func money(_ v: Double, _ unit: String?) -> String {
-        let u = unit ?? ""
-        return abs(v) >= 10000 ? String(format: "%.1f万%@", v / 10000, u) : "\(Int(v))\(u)"
+        DashPresentation.amount(v, unit)
     }
 
     private func cpsLinkageCard(_ cps: DashCpsLinkage) -> some View {
@@ -340,24 +344,33 @@ private struct DiagnosisCard: View {
 private struct IndicatorCardView: View {
     let ind: DashIndicator
     private func conf(_ c: String?) -> (String, Color) {
-        switch c { case "high": return ("高", Theme.success); case "medium": return ("中", Theme.warning); default: return ("低", Theme.textTertiary) }
+        switch c { case "high": return ("高", Theme.textPrimary); case "medium": return ("中", Theme.textSecondary); default: return ("低", Theme.textTertiary) }
     }
     private func money(_ v: Double, _ unit: String?) -> String {
-        let u = unit ?? ""
-        return abs(v) >= 10000 ? String(format: "%.1f万%@", v / 10000, u) : "\(Int(v))\(u)"
+        DashPresentation.amount(v, unit)
     }
     var body: some View {
         Group {
         CardView(refined: true, padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
+                if let outcome = ind.annual_outcome {
+                    Text(ind.name ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                    Text(outcome.title).font(.headline).foregroundStyle(outcome.isKnown ? (outcome.status == "achieved" ? Theme.success : Theme.warning) : Theme.textSecondary)
+                    if outcome.isKnown, let actual = outcome.actual, let target = outcome.target {
+                        Text("已录入实际 \(money(actual, ind.unit)) / 目标 \(money(target, ind.unit))")
+                            .font(.subheadline).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(outcome.reason ?? "请在指标与目标中补齐四季资料后再查看年度结果")
+                        .font(.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                } else {
                 HStack(spacing: 6) {
                     Text(ind.name ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
                     Text(ind.unit ?? "").font(.caption2).foregroundStyle(Theme.textTertiary)
                     if let att = ind.basis?.attainment_pct {
                         Text("达成\(Int(att))%").font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background((att >= (ind.basis?.time_progress_pct ?? 0) ? Theme.success : Theme.warning).opacity(0.14))
-                            .foregroundStyle(att >= (ind.basis?.time_progress_pct ?? 0) ? Theme.success : Theme.warning).clipShape(Capsule())
+                            .background(Theme.rateColor(att, timeProgress: ind.basis?.time_progress_pct).opacity(0.1))
+                            .foregroundStyle(Theme.rateTextColor(att, timeProgress: ind.basis?.time_progress_pct)).clipShape(Capsule())
                     }
                     if ind.basis?.applied_model == "cps_daily" {
                         Text("日流速").font(.caption2.weight(.semibold))
@@ -380,8 +393,12 @@ private struct IndicatorCardView: View {
                         let cf = conf(h.confidence)
                         VStack(spacing: 2) {
                             Text(h.label ?? "").font(.caption2).foregroundStyle(Theme.textSecondary)
-                            Text(money(h.p50, ind.unit)).font(.footnote.weight(.bold)).foregroundStyle(Theme.textPrimary).minimumScaleFactor(0.5).lineLimit(1)
-                            Text(cf.0).font(.system(size: 10).weight(.semibold)).foregroundStyle(cf.1)
+                            Text(h.is_partial == true || h.outcome_status == "unknown" ? "资料待补齐" : money(h.p50, ind.unit)).font(.footnote.weight(.bold)).foregroundStyle(Theme.textPrimary).minimumScaleFactor(0.75).lineLimit(2)
+                            if h.is_partial != true && h.outcome_status != "unknown" {
+                                Text("\(cf.0)置信").font(.system(size: 12.5).weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                                    .padding(.horizontal, 6).background(Theme.textPrimary.opacity(0.1))
+                                    .overlay(alignment: .leading) { Rectangle().fill(cf.1).frame(width: 2) }
+                            }
                         }.frame(maxWidth: .infinity).padding(.vertical, 6).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                 }
@@ -389,6 +406,7 @@ private struct IndicatorCardView: View {
                     // 置信区间图取代原来的等宽柱：柱子只能表达点估计，
                     // 而后端 v1.31 已经给出 p25/p75，把不确定性画出来才是这张图的价值。
                     QuarterBandChart(points: proj, unit: ind.unit)
+                }
                 }
             }
         }

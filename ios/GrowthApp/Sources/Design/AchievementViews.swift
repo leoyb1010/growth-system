@@ -57,8 +57,8 @@ struct AchieveHero: View {
                 }
                 // 收敛带优先：它能同时说清可信度与"目标在区间哪一侧"，
                 // 概率条只能说"预测是目标的百分之多少"。没有分位数据时才退回概率条。
-                if let h = yearHorizon {
-                    SettleBandView(lo: h.p25, p50: h.p50, hi: h.p75, target: fullYear.target,
+                if let h = yearHorizon, let lo = h.p25, let hi = h.p75, h.is_partial != true {
+                    SettleBandView(lo: lo, p50: h.p50, hi: hi, target: fullYear.target,
                                    labelP50: "预测 \(Achieve.amount(h.p50, unit))",
                                    labelTarget: "目标")
                     Text("推算、非对账数字")

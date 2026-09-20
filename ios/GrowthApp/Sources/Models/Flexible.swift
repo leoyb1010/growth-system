@@ -29,6 +29,13 @@ struct FlexibleInt: Decodable {
 }
 
 extension KeyedDecodingContainer {
+    /// New observation contracts: invalid or absent data remains unknown, never synthetic zero.
+    func decodeFiniteDoubleOptional(_ key: Key) -> Double? {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return nil }
+        if let value = try? decode(Double.self, forKey: key), value.isFinite { return value }
+        if let text = try? decode(String.self, forKey: key), let value = Double(text), value.isFinite { return value }
+        return nil
+    }
     func decodeFlexDouble(_ key: Key) -> Double {
         ((try? decode(FlexibleDouble.self, forKey: key)) ?? FlexibleDouble(wrappedValue: 0)).wrappedValue
     }

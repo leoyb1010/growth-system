@@ -1,5 +1,37 @@
 import Foundation
 
+struct DashAnnualOutcome: Decodable {
+    let status: String?
+    let complete: Bool?
+    let direction: String?
+    let actual: Double?
+    let target: Double?
+    let gap: Double?
+    let reason: String?
+    var isKnown: Bool { complete == true && actual != nil && target != nil && ["achieved", "not_achieved"].contains(status ?? "") }
+    var title: String { !isKnown ? "全年资料待补齐" : status == "achieved" ? "全年已达成" : "全年未达成" }
+    enum CodingKeys: String, CodingKey { case status, complete, direction, actual, target, gap, reason }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try? c.decode(String.self, forKey: .status)
+        complete = try? c.decode(Bool.self, forKey: .complete)
+        direction = try? c.decode(String.self, forKey: .direction)
+        actual = c.decodeFiniteDoubleOptional(.actual)
+        target = c.decodeFiniteDoubleOptional(.target)
+        gap = c.decodeFiniteDoubleOptional(.gap)
+        reason = try? c.decode(String.self, forKey: .reason)
+    }
+}
+
+enum DashPresentation {
+    static func amount(_ value: Double, _ unit: String?) -> String {
+        guard value.isFinite else { return "—" }
+        let u = unit ?? ""
+        if !u.hasPrefix("万"), abs(value) >= 10000 { return String(format: "%.1f万%@", value / 10000, u) }
+        return value.formatted(.number.precision(.fractionLength(0...2))) + u
+    }
+}
+
 // 驾驶舱经营预测（自然季度 run-rate + 因子，接 POST /dashboard/forecast）
 
 struct DashForecast: Decodable {
@@ -98,6 +130,7 @@ struct DashDeptGroup: Decodable, Identifiable {
 }
 
 struct DashDeptIndicator: Decodable, Identifiable {
+    let annual_outcome: DashAnnualOutcome?
     let name: String?
     let unit: String?
     /// 本季收官 P50（horizons[0]）。指标页「预计收官」标签用的就是这个，
@@ -108,12 +141,13 @@ struct DashDeptIndicator: Decodable, Identifiable {
     let attainment_pct: Double?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case name, unit, current_quarter_close, full_year, confidence, attainment_pct }
+    enum CodingKeys: String, CodingKey { case name, unit, current_quarter_close, full_year, confidence, attainment_pct, annual_outcome }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try? c.decode(String.self, forKey: .name)
         unit = try? c.decode(String.self, forKey: .unit)
         current_quarter_close = c.decodeFlexDouble(.current_quarter_close)
+        annual_outcome = try? c.decode(DashAnnualOutcome.self, forKey: .annual_outcome)
         full_year = c.decodeFlexDouble(.full_year)
         confidence = try? c.decode(String.self, forKey: .confidence)
         attainment_pct = c.decodeFlexDoubleOptional(.attainment_pct)
@@ -122,6 +156,7 @@ struct DashDeptIndicator: Decodable, Identifiable {
 }
 
 struct DashIndicator: Decodable, Identifiable {
+    let annual_outcome: DashAnnualOutcome?
     let name: String?
     let unit: String?
     let basis: DashBasis?
@@ -132,12 +167,13 @@ struct DashIndicator: Decodable, Identifiable {
     let path_to_target: DashPathToTarget?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection, achievement, path_to_target }
+    enum CodingKeys: String, CodingKey { case name, unit, basis, horizons, quarter_projection, achievement, path_to_target, annual_outcome }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         name = try? c.decode(String.self, forKey: .name)
         unit = try? c.decode(String.self, forKey: .unit)
         basis = try? c.decode(DashBasis.self, forKey: .basis)
+        annual_outcome = try? c.decode(DashAnnualOutcome.self, forKey: .annual_outcome)
         horizons = try? c.decode([DashHorizon].self, forKey: .horizons)
         quarter_projection = try? c.decode([DashQuarterPoint].self, forKey: .quarter_projection)
         achievement = try? c.decode(DashAchievement.self, forKey: .achievement)
@@ -267,18 +303,26 @@ struct DashBasis: Decodable {
 struct DashHorizon: Decodable, Identifiable {
     let key: String?
     let label: String?
-    var p25: Double, p50: Double, p75: Double
+    let p25: Double?
+    var p50: Double
+    let p75: Double?
+    let is_partial: Bool?
+    let is_actual: Bool?
+    let outcome_status: String?
     let confidence: String?
     /// 解码时定死一次。原为计算属性，每次读取都重算，会打乱 ForEach 的 diff。
     let id: String
-    enum CodingKeys: String, CodingKey { case key, label, p25, p50, p75, confidence }
+    enum CodingKeys: String, CodingKey { case key, label, p25, p50, p75, confidence, is_partial, is_actual, outcome_status }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         key = try? c.decode(String.self, forKey: .key)
         label = try? c.decode(String.self, forKey: .label)
-        p25 = c.decodeFlexDouble(.p25)
+        p25 = c.decodeFiniteDoubleOptional(.p25)
         p50 = c.decodeFlexDouble(.p50)
-        p75 = c.decodeFlexDouble(.p75)
+        p75 = c.decodeFiniteDoubleOptional(.p75)
+        is_partial = try? c.decode(Bool.self, forKey: .is_partial)
+        is_actual = try? c.decode(Bool.self, forKey: .is_actual)
+        outcome_status = try? c.decode(String.self, forKey: .outcome_status)
         confidence = try? c.decode(String.self, forKey: .confidence)
         id = key ?? UUID().uuidString
     }

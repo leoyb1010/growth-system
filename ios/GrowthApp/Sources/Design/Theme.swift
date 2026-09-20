@@ -18,9 +18,11 @@ enum Theme {
     // MARK: 语义色（5 档色阶，图形取 300–900，标签底取 100，文字取 700）
     static let up        = adaptive(light: 0xB32619, dark: 0xE26052)   // 达成 / 增长（深色 2026-08-23 定稿：全部表面 AA 达标含余量）
     static let upSoft    = adaptive(light: 0xD2695A, dark: 0xE27B6C)   // 接近
+    static let upSoftText = adaptive(light: 0xA25146, dark: 0xE27B6C) // 接近文字，不使用图形填充色
     static let upWash    = adaptive(light: 0xF6E1DD, dark: 0x3A1712)   // 浅底标签
     static let down      = adaptive(light: 0x1B6F49, dark: 0x3E9C72)   // 落后 / 风险
     static let downSoft  = adaptive(light: 0x4E9E76, dark: 0x5DB48D)   // 临期 / 待办
+    static let downSoftText = adaptive(light: 0x397356, dark: 0x5DB48D) // 次级风险文字
     static let downWash  = adaptive(light: 0xDDEEE5, dark: 0x132A20)
     static let graphite  = adaptive(light: 0x3A4048, dark: 0x9AA1A9)   // 中性 / 目标线
     static let mute      = adaptive(light: 0xC3C7CB, dark: 0x343A42)   // 未启动
@@ -117,6 +119,15 @@ enum Theme {
         switch paceTone(rate, timeProgress) {
         case .ahead: return up
         case .near:  return upSoft
+        case .behind: return down
+        }
+    }
+
+    /// 文字与轨道共用判档，近档文字另取可读色，不改变既有数据阈值。
+    static func rateTextColor(_ rate: Double, timeProgress: Double? = nil) -> Color {
+        switch paceTone(rate, timeProgress) {
+        case .ahead: return up
+        case .near: return upSoftText
         case .behind: return down
         }
     }
