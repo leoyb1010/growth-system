@@ -119,7 +119,7 @@ function DashboardPage() {
   // 环廊槽位 / 更新弹层 / 右栏悬停都住在 CockpitGallerySection 里（每几秒变一次，不能让整页跟着重渲染）
   // ≥1620 右栏侧置；以下内联到环廊下方。手机档（≤767，与外壳 < 768 同一断点）环廊退化为竖排列表（触屏上滚轮 / 3D 都是死路）
   const wide = useMediaQuery('(min-width: 1620px)');
-  const mobile = useMediaQuery('(max-width: 767px)');
+  const mobile = useMediaQuery('screen and (max-width: 767px)');
   // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）。hook 必须在任何条件 return 之前调用。
   const isNarrow = useMediaQuery('(max-width: 1099px)');
   // 无 CPS 权限时热力整块不渲染，时间轴要铺满整行

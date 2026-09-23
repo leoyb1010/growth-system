@@ -3,7 +3,7 @@ import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
-import { undoableDelete } from '../utils/undoableDelete';
+import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import { recoverFromConflict } from '../utils/conflict';
 import PanelModal from '../components/ui/PanelModal';
 
@@ -85,7 +85,7 @@ function AchievementPage() {
       if (filters.owner_name) params.owner_name = filters.owner_name;
       const res = await api.get('/achievements', { params });
       if (seq !== dataSeq.current) return;
-      if (res.code === 0) setData(res.data);
+      if (res.code === 0) setData(withoutPending(res.data, 'achievement'));
     } catch (err) {
       if (seq !== dataSeq.current) return;
       // 失败必须清旧行 + 常驻错误态（审计 M-5）
@@ -96,6 +96,9 @@ function AchievementPage() {
     finally { if (seq === dataSeq.current) setLoading(false); }
     setLoadError(null);
   };
+  // 可撤销删除到点提交 / 撤销后的刷新要用「那时」最新的筛选，不能用点删除那一刻闭包里的旧 fetchData（2026-09-23 复审）
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
 
   // 创建接口后端无去重，双击就是两条重复成果——必须上提交锁（审计 FE-N2）
   const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
@@ -130,9 +133,9 @@ function AchievementPage() {
       key: `achievement:${id}`,
       label: row?.project_name ? `已删除「${short(row.project_name)}」` : '已删除季度成果',
       onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
-      onRestore: () => fetchData(),
+      onRestore: () => fetchDataRef.current(),
       commit: () => api.delete(`/achievements/${id}`),
-      onCommitted: () => fetchData(),
+      onCommitted: () => fetchDataRef.current(),
     });
   };
 

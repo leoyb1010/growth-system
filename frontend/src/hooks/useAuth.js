@@ -29,12 +29,17 @@ function hadSession() {
   } catch { return true; }                        // 读不到就按"可能有"处理，宁可多发一次
 }
 
+export const SESSION_END_EVENT = 'leobms:session-end';
+
 function clearStoredAuth() {
   setAccessToken(null);
   localStorage.removeItem('token');
   localStorage.removeItem('refreshToken');
   localStorage.removeItem('user');
   try { localStorage.removeItem(SESSION_FLAG); } catch { /* 隐私模式 */ }
+  // 会话结束广播（2026-09-23）：模块级的「上一位账号的东西」要跟着清 ——
+  // 待提交的可撤销删除（不能换了账号再用新令牌发出去）、数字滚动的记忆（新账号不该先闪出上一位的主数字）
+  try { window.dispatchEvent(new Event(SESSION_END_EVENT)); } catch { /* 非浏览器环境 */ }
 }
 
 // 刷新失败的退避表（毫秒）：每档再叠加同量级随机抖动，实际总窗口约 0.25~5s。

@@ -17,6 +17,8 @@ import useReducedMotion from '../../hooks/useReducedMotion';
  *     数没变就直接显示、变了就从旧值滚到新值 —— 「刚才改的那个数」会被看见，而不是每次都从 0 重演。
  */
 const memory = new Map();
+// 换账号不留上一位的数：会话结束时清空（否则新账号首屏会先从上一位的主数字滚过来，部门数据隔离破一瞬）
+if (typeof window !== 'undefined') window.addEventListener('leobms:session-end', () => memory.clear());
 
 const isNumeric = (v) => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
 

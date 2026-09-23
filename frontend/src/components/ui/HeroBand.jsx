@@ -109,6 +109,7 @@ function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
                 labelP50={`${yr ? '预计收官' : '预计季末'} ${fmtNum(m.forecast.p50)}`}
                 labelTarget={m.forecast.target != null ? `${scopeLabel}目标 ${fmtNum(m.forecast.target)}` : `${scopeLabel}目标`}
                 height={40}
+                memoryKey={`ck-settle:${memoryScope}:${m.key || m.label}`}
               />
               <div className="ck-hero-foot">
                 {m.forecast.prob != null && (

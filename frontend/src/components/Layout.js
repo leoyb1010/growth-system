@@ -89,7 +89,20 @@ function AppLayout() {
   // 盯盘栏（≥1680 右侧常驻）：⌥W 开关，默认开
   const wideScreen = useMediaQuery('(min-width: 1680px)');
   const [watchOpen, setWatchOpen] = useState(() => readPref('leobms_watchrail', true));
-  const toggleWatch = () => setWatchOpen((v) => { writePref('leobms_watchrail', !v); return !v; });
+  // 开关时焦点跟着走（2026-09-23 复审）：点「收起」后那颗按钮被卸载，焦点会掉回 <body>，键盘用户得从头 Tab。
+  // 只在焦点原本就在盯盘栏里（或键盘快捷键触发）时接管，不去抢别处的焦点。
+  const watchFocusRef = useRef(false);
+  const toggleWatch = () => {
+    const ae = document.activeElement;
+    watchFocusRef.current = !!(ae && ae.closest && ae.closest('.watchrail, .wr-reopen'));
+    setWatchOpen((v) => { writePref('leobms_watchrail', !v); return !v; });
+  };
+  useEffect(() => {
+    if (!watchFocusRef.current) return;
+    watchFocusRef.current = false;
+    const el = document.querySelector(watchOpen ? '.watchrail .wr-close' : '.wr-reopen');
+    if (el) el.focus({ preventScroll: true });
+  }, [watchOpen]);
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();

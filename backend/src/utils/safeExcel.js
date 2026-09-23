@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const zlib = require('zlib');
 const ExcelJS = require('exceljs');
 
 const dangerousKeys = new Set(['__proto__', 'prototype', 'constructor']);
@@ -32,8 +33,11 @@ function rowToArray(row, columnCount) {
 // ==================== 解析前的体积闸门（2026-09-23 v1.101.0） ====================
 // 上传只限压缩后 10MB，而 exceljs 的 readFile 会把整本解压进内存。一个高压缩比的 xlsx
 // （几 MB 的 zip 里塞几百 MB 的重复单元格）足以把进程顶过 pm2 的 500M 内存墙 → 重启 → 全站中断；
-// 渠道外部账号也有上传权限。所以在交给 exceljs 之前，先只读 zip 的中央目录，
-// 把各条目「声明的解压后大小」加起来，超限直接拒绝 —— 不解压任何内容。
+// 渠道外部账号也有上传权限。所以在交给 exceljs 之前先过两道：
+//   ① 中央目录里「声明的解压后大小」加起来超限 → 直接拒（不解压任何内容）；
+//   ② 声明值是上传者写的、可以造假（复审实测：65KB 的包声明 1000 字节，JSZip 照样先解出 64MB 才报错），
+//      所以再逐个条目带上限真解一遍（zlib maxOutputLength，超额即中止、不再分配），按实际字节计总量；
+//      实际大小与声明不一致也拒 —— 合法文件不会不一致。
 const MAX_UNCOMPRESSED_BYTES = Number(process.env.EXCEL_MAX_UNCOMPRESSED_BYTES) || 80 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 2000;
 const MAX_SHEET_ROWS = Number(process.env.EXCEL_MAX_ROWS) || 50000;
@@ -65,24 +69,59 @@ function inspectZipDirectory(buffer) {
   if (entries > MAX_ZIP_ENTRIES) throw new ExcelLimitError('文件内部条目过多，请确认上传的是导入模板');
   if (dirOffset + dirSize > buffer.length) throw new ExcelLimitError('文件已损坏（zip 目录越界），请重新导出后上传');
 
+  const tooBig = () => new ExcelLimitError(`文件解压后超过 ${Math.round(MAX_UNCOMPRESSED_BYTES / 1024 / 1024)}MB，请删掉无关的工作表或拆分后再上传`);
+  const broken = (why) => new ExcelLimitError(`文件已损坏（${why}），请用 Excel 重新另存为 .xlsx 后再上传`);
+  const LOC_SIG = 0x04034b50;
+
+  // ① 声明值：便宜，先挡掉明显超限的
+  const list = [];
   let total = 0;
   let cursor = dirOffset;
   for (let n = 0; n < entries; n++) {
-    if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== CEN_SIG) {
-      throw new ExcelLimitError('文件已损坏（zip 目录不完整），请重新导出后上传');
-    }
+    if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== CEN_SIG) throw broken('zip 目录不完整');
+    const flags = buffer.readUInt16LE(cursor + 8);
+    const method = buffer.readUInt16LE(cursor + 10);
+    const compressedSize = buffer.readUInt32LE(cursor + 20);
     const uncompressed = buffer.readUInt32LE(cursor + 24);
-    if (uncompressed === 0xffffffff) throw new ExcelLimitError('文件结构超出可导入范围（ZIP64），请拆分后再上传');
-    total += uncompressed;
-    if (total > MAX_UNCOMPRESSED_BYTES) {
-      throw new ExcelLimitError(`文件解压后超过 ${Math.round(MAX_UNCOMPRESSED_BYTES / 1024 / 1024)}MB，请删掉无关的工作表或拆分后再上传`);
+    const localOffset = buffer.readUInt32LE(cursor + 42);
+    if (uncompressed === 0xffffffff || compressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      throw new ExcelLimitError('文件结构超出可导入范围（ZIP64），请拆分后再上传');
     }
+    total += uncompressed;
+    if (total > MAX_UNCOMPRESSED_BYTES) throw tooBig();
+    list.push({ flags, method, compressedSize, uncompressed, localOffset });
     const nameLen = buffer.readUInt16LE(cursor + 28);
     const extraLen = buffer.readUInt16LE(cursor + 30);
     const commentLen = buffer.readUInt16LE(cursor + 32);
     cursor += 46 + nameLen + extraLen + commentLen;
   }
-  return { entries, uncompressedBytes: total };
+
+  // ② 实际值：逐条目带上限真解，按实际字节计总量
+  let actual = 0;
+  for (const e of list) {
+    if (e.flags & 0x1) throw new ExcelLimitError('文件带密码保护，无法导入；请取消加密后再上传');
+    if (e.localOffset + 30 > buffer.length || buffer.readUInt32LE(e.localOffset) !== LOC_SIG) throw broken('条目头缺失');
+    const dataStart = e.localOffset + 30 + buffer.readUInt16LE(e.localOffset + 26) + buffer.readUInt16LE(e.localOffset + 28);
+    if (dataStart + e.compressedSize > buffer.length) throw broken('条目越界');
+    const data = buffer.subarray(dataStart, dataStart + e.compressedSize);
+    let size;
+    if (e.method === 0) {
+      size = e.compressedSize;
+    } else if (e.method === 8) {
+      try {
+        size = zlib.inflateRawSync(data, { maxOutputLength: Math.max(1, MAX_UNCOMPRESSED_BYTES - actual) }).length;
+      } catch (err) {
+        if (err && (err.code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError)) throw tooBig();
+        throw broken('压缩数据无法解开');
+      }
+    } else {
+      throw new ExcelLimitError('文件使用了不支持的压缩方式，请用 Excel 重新另存为 .xlsx 后再上传');
+    }
+    if (size !== e.uncompressed) throw broken('内容与目录声明不一致');
+    actual += size;
+    if (actual > MAX_UNCOMPRESSED_BYTES) throw tooBig();
+  }
+  return { entries, uncompressedBytes: actual };
 }
 
 function assertSheetRows(worksheet) {

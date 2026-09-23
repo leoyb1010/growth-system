@@ -12,7 +12,7 @@ import { getAccessToken } from '../hooks/useAuth';
  */
 const MAX_PER_PAGE = 5;
 const DEDUPE_MS = 60 * 1000;
-const IGNORE = /ResizeObserver loop|AbortError|CanceledError|^canceled$|Network Error|timeout of \d+ms exceeded|dynamically imported module|Loading chunk|ChunkLoadError|Importing a module script failed|^Script error\.?$/i;
+const IGNORE = /ResizeObserver loop|AbortError|CanceledError|^canceled$|Network Error|timeout of \d+ms exceeded|请求超时|连不上服务器|请求已取消|^请求失败$|dynamically imported module|Loading chunk|ChunkLoadError|Importing a module script failed|^Script error\.?$/i;
 
 let sent = 0;
 const recent = new Map();
@@ -25,6 +25,9 @@ function textOf(err) {
 
 export function reportClientError(kind, err, extra = {}) {
   try {
+    // 接口层的失败不报：传输层（超时 / 断网 / 取消）由 useAuth 拦截器打了 __kind，
+    // 服务端返回的业务错误带 __status —— 前者是环境噪音，后者服务端日志里已经有了
+    if (err && typeof err === 'object' && (err.__kind || err.__status)) return false;
     const message = textOf(err).slice(0, 500);
     const stack = String((err && err.stack) || extra.stack || '').slice(0, 2000);
     if (!message && !stack) return false;

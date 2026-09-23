@@ -11,7 +11,7 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
 import { recoverFromConflict } from '../utils/conflict';
-import { undoableDelete } from '../utils/undoableDelete';
+import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
@@ -79,7 +79,7 @@ function MonthlyTaskPage() {
       const res = await api.get('/monthly-tasks', { params: filters });
       if (seq !== dataSeq.current) return;
       if (res.code === 0) {
-        setData(res.data);
+        setData(withoutPending(res.data, 'monthly'));
         if (Array.isArray(res.data) && res.data.length === 0 && filters.month) {
           // 只查本季 + 上季，找最近一个有记录的月份
           const yr = Number(String(filters.month).slice(0, 4));
@@ -104,6 +104,9 @@ function MonthlyTaskPage() {
     }
     setLoadError(null);
   };
+  // 可撤销删除到点提交 / 撤销后的刷新要用「那时」最新的筛选，不能用点删除那一刻闭包里的旧 fetchData（2026-09-23 复审）
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
 
   // 新增走的是「创建」且服务端没有去重：双击弹窗确定就多一条一模一样的月度工作。
   // 提交期间上锁 + 弹窗 confirmLoading，把重复挡在源头。
@@ -148,9 +151,9 @@ function MonthlyTaskPage() {
       key: `monthly:${id}`,
       label: row?.task ? `已删除「${short(row.task)}」` : '已删除月度重点',
       onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
-      onRestore: () => fetchData(),
+      onRestore: () => fetchDataRef.current(),
       commit: () => api.delete(`/monthly-tasks/${id}`),
-      onCommitted: () => fetchData(),
+      onCommitted: () => fetchDataRef.current(),
     });
   };
 

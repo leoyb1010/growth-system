@@ -14,7 +14,7 @@ import PanelCard from '../components/ui/PanelCard';
 import EmptyState from '../components/EmptyState';
 import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone, notifyFetchError } from '../utils/constants';
 import { recoverFromConflict } from '../utils/conflict';
-import { undoableDelete } from '../utils/undoableDelete';
+import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
 
@@ -241,7 +241,7 @@ function ProjectPage() {
       }
       const res = await api.get('/projects', { params });
       if (seq !== dataSeq.current) return;
-      if (res.code === 0) { setData(Array.isArray(res.data) ? res.data : []); setListError(null); }
+      if (res.code === 0) { setData(withoutPending(Array.isArray(res.data) ? res.data : [], 'project')); setListError(null); }
     } catch (err) {
       if (seq !== dataSeq.current) return;
       setData([]);
@@ -250,6 +250,9 @@ function ProjectPage() {
       if (seq === dataSeq.current) setLoading(false);
     }
   };
+  // 可撤销删除到点提交 / 撤销后的刷新要用「那时」最新的筛选，不能用点删除那一刻闭包里的旧 fetchData（2026-09-23 复审）
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
 
   const doSubmit = async (values) => {
     try {
@@ -339,9 +342,9 @@ function ProjectPage() {
       key: `project:${id}`,
       label: row?.name ? `已删除「${row.name}」` : '已删除项目',
       onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
-      onRestore: () => fetchData(),
+      onRestore: () => fetchDataRef.current(),
       commit: () => api.delete(`/projects/${id}`),
-      onCommitted: () => fetchData(),
+      onCommitted: () => fetchDataRef.current(),
     });
   };
 

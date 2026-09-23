@@ -134,9 +134,10 @@ export default function AIAssistantDrawer({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatHistory, streamContent, isStreaming]);
 
-  // 打开时自动加载
+  // 打开时自动加载 —— 已有请求在途（「准备周会」「AI 简报」是先发分析、再开抽屉）就不再补发：
+  // 面板类请求只认最后一次（useAIAssistant 的 panelSeq），这里补发会把那条分析当成过期丢掉（2026-09-23）
   useEffect(() => {
-    if (open && !data && activeMode !== 'free_ask') {
+    if (open && !data && !loading && activeMode !== 'free_ask') {
       onLoadPanel?.(activeMode, currentPage, currentObject);
     }
   }, [open]);

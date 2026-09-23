@@ -17,10 +17,10 @@ const ExcelJS = require('exceljs');
 
 const safeExcel = require('../src/utils/safeExcel');
 
-// 手工拼一个最小 zip：一个条目，中央目录里「声明」的解压后大小可任意指定。
-// 闸门只读目录、不解压，所以声明值就是它要判的全部依据。
-function craftZip({ name = 'xl/worksheets/sheet1.xml', declaredUncompressed, entries = 1 }) {
-  const data = zlib.deflateRawSync(Buffer.from('<x/>'));
+// 手工拼一个最小 zip：条目内容 payload 真实压缩写入，中央目录里「声明」的解压后大小可任意指定
+// （默认与实际一致；造假时声明值与实际不符）。
+function craftZip({ name = 'xl/worksheets/sheet1.xml', payload = Buffer.from('<x/>'), declaredUncompressed = payload.length, entries = 1 }) {
+  const data = zlib.deflateRawSync(payload);
   const nameBuf = Buffer.from(name);
   const locals = [];
   const centrals = [];
@@ -85,7 +85,7 @@ test('累计超限、条目过多、ZIP64、非 zip 都给出可操作的中文�
   assert.throws(() => safeExcel.inspectZipDirectory(craftZip({ declaredUncompressed: 10, entries: 2001 })), /条目过多/);
   assert.throws(() => safeExcel.inspectZipDirectory(craftZip({ declaredUncompressed: 0xffffffff })), /ZIP64/);
   assert.throws(() => safeExcel.inspectZipDirectory(Buffer.from('not a zip at all, just text '.repeat(10))), /不是有效的 xlsx/);
-  const ok = safeExcel.inspectZipDirectory(craftZip({ declaredUncompressed: 1024, entries: 3 }));
+  const ok = safeExcel.inspectZipDirectory(craftZip({ payload: Buffer.alloc(1024, 'a'), entries: 3 }));
   assert.equal(ok.entries, 3);
   assert.equal(ok.uncompressedBytes, 3072);
 });

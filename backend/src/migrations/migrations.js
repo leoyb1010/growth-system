@@ -527,10 +527,12 @@ module.exports = [
     id: '017_audit_logs_record_index',
     description: 'audit_logs 补 (table_name, record_id, created_at) 复合索引',
     async up(sequelize, h) {
-      if (!(await h.tableExists(sequelize, 'audit_logs'))) return;
-      if (await h.indexExists(sequelize, 'idx_audit_logs_table_record')) return;
+      // 全新库：迁移先于 sync 跑、表还不存在 → 返回 false 不记已执行，下次启动（sync 建完表）再建索引；
+      // 否则会被记成已执行，索引永远建不上（模型里没声明这条索引，sync 不会替它建）
+      if (!(await h.tableExists(sequelize, 'audit_logs'))) return false;
+      if (await h.indexExists(sequelize, 'idx_audit_logs_table_record')) return undefined;
       for (const c of ['table_name', 'record_id', 'created_at']) {
-        if (!(await h.columnExists(sequelize, 'audit_logs', c))) return;
+        if (!(await h.columnExists(sequelize, 'audit_logs', c))) return false;
       }
       await sequelize.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs (table_name, record_id, created_at)');
     },

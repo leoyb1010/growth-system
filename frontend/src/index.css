@@ -129,7 +129,7 @@
    shell.css 经本文件首行 @import 排在最前，原先写在它手机断点里的 :root 重定义会被上面的基础 :root 原样盖回 ——
    从上线起就没生效过；手机端的小字一直靠「匹配内联样式文本」的属性选择器兜底。现在内联字号全部走令牌、兜底删掉，
    重定义必须写在基础值之后。只抬最小一档 11.5 → 12.5（与原兜底等效）；13 / 14.5 两档维持线上手机端一直以来的实际大小。 */
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   :root { --fs-6: 12.5px; }
 }
 
@@ -870,7 +870,7 @@ html.vt-theme::view-transition-new(root) { animation: theme-reveal var(--t-settl
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* index.css 里写死 11.5px 的选择器同样托底到 12.5（生成自扫描） */
   .step-node { font-size: 12.5px !important; }
 }

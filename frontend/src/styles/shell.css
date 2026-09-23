@@ -232,7 +232,7 @@
   .siderail { flex-basis: 164px; width: 164px; }
   .app-main { padding: 16px 16px 84px; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .topbar { gap: 8px; padding: 0 12px; }
   .app-main { padding: 12px 12px 32px; }
 }
@@ -371,6 +371,11 @@
   transform-origin: left center; animation: undo-count var(--t-undo) linear both;
 }
 @keyframes undo-count { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* 减弱动态效果：全局规则把动画压到 0.01ms，倒计时条会一闪而空、像是已经过期，其实 8 秒内仍可撤销。
+   这条是缓慢的线性进度（不是位移 / 缩放类动效），照常走完整个窗口 */
+@media (prefers-reduced-motion: reduce) {
+  .undo-bar { animation-duration: var(--t-undo) !important; }
+}
 
 /* 卡片底部图标操作（2026-09-23）：真按钮，键盘可达、读屏有名字 */
 .card-act {
@@ -381,6 +386,12 @@
 .card-act:hover { background-color: var(--hover); color: var(--ink); }
 .card-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .card-act-danger { color: var(--down); }
+/* 手机上是拇指点：卡片底部三枚操作各占满 antd 给的那一格，触点不小于 44×44（2026-09-23 手机验收） */
+@media screen and (max-width: 767px) {
+  .card-act { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  /* antd 排版里的 <code> 按父级 85% 缩（14.5 → 12.3px），手机上压到地板以下（ASO 导入说明里的列名清单） */
+  .app-main .ant-typography code { font-size: var(--fs-6); }
+}
 
 /* 行内文字按钮（2026-09-23）：替换没有 href 的 <a onClick>——那种写法键盘聚焦不到、读屏不当按钮。
    外观仍是一段带下划线的文字，语义与焦点环是真按钮。 */
@@ -684,8 +695,11 @@
   white-space: nowrap; z-index: 5; line-height: 1;
 }
 .qb-val-fc { color: var(--up); font-weight: 500; }
-/* 与预测数值挨得太近时，实际（至今）写进实心柱顶内侧：面板色字压在达成红上 */
-.qb-val-in { color: var(--panel); z-index: 6; }
+/* 与预测数值挨得太近时，实际（至今）写进实心柱顶内侧。
+   标签自带一块与柱同色的底（2026-09-23 验收修正）：窄屏柱宽 28–32px，「2,368」约 39px，溢出柱外的笔画
+   原先是面板色字压在面板底上 —— 直接看不见；深色主题下面板色是深色，压在红柱上也只有 4.4:1。
+   字色取 --accent-fg：浅色主题白（红柱上 6.3:1）、深色主题深色（红柱上 5.2:1）。 */
+.qb-val-in { color: var(--accent-fg); background: var(--up); padding: 1px 3px; z-index: 6; }
 .qb-target-foot { font-size: 11.5px; color: var(--dim); font-family: var(--font-mono); }
 .qb-val em { font-style: normal; font-size: 11.5px; margin-left: 4px; }
 /* 柱内标签：直接写「实际 / 预测」，省掉来回查图例 */
@@ -1571,7 +1585,7 @@
 @keyframes modalRecede { to { opacity: 0; transform: translateY(4px) scale(.97); } }
 @keyframes modalSheetIn { from { opacity: 1; transform: translateY(28px); } to { opacity: 1; transform: none; } }
 @keyframes modalSheetOut { to { opacity: 0; transform: translateY(20px); } }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .ant-modal-root .ant-modal.ant-zoom-enter,
   .ant-modal-root .ant-modal.ant-zoom-appear { animation-name: modalSheetIn; }
   .ant-modal-root .ant-modal.ant-zoom-leave { animation-name: modalSheetOut; }
@@ -1982,7 +1996,7 @@ body { line-height: var(--lh-body); }
 /* ══════════════ 移动端响应式保底（方案 A · 2026-08-19）══════════════
    不做完整移动端设计（那交给独立客户端），只保证手机浏览器打开时
    「不撑破、看得清、点得中、不横滑」。全部规则在 640 以下才生效，桌面不受影响。 */
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .entry-rail { display: none; }
   .entry-mobile-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .entry-mobile-nav .ant-select { width: 100%; }
@@ -2029,7 +2043,7 @@ body { line-height: var(--lh-body); }
   .app-page { padding: 0; }
   .page-title { font-size: 20px; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* A2 列表改「卡片式行」：桌面的 8 列网格在 390px 里必然横滑。
      手机上一行拆成四层——① 名称 + 状态 ② 最新进展 ③ 进度条整宽 + 百分比
      ④ 负责人 · 到期 · 操作按钮。表头隐藏（列名改用行内前缀表达）。 */
@@ -2060,7 +2074,7 @@ body { line-height: var(--lh-body); }
   .dl-today .dl-due  { display: none; }
   .dl { overflow: visible; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* 页头说明整段可换行；筛选/操作条一行滚动而不是堆四行 */
   .page-subtitle { white-space: normal; }
   .section-title-sub { white-space: normal; }
@@ -2073,7 +2087,7 @@ body { line-height: var(--lh-body); }
     font-size: var(--fs-6); color: var(--faint); padding: 6px 0 2px;
   }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* 项目页筛选区：部门 + 搜索并成一行、说明文字换行不截断；页头操作按钮横向可滚 */
   .page-header-actions { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
   .page-header-actions::-webkit-scrollbar { display: none; }
@@ -2083,7 +2097,7 @@ body { line-height: var(--lh-body); }
   .pfb-lenses::-webkit-scrollbar { display: none; }
   .pfb-lens { flex: 0 0 auto; min-height: 44px; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* A5 图表：季度柱 4 列 → 2×2；ECharts 容器降高；图例换行 */
   .qb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
   .qb-col { border-left: 0; border-top: 1px solid var(--line); padding: 8px 4px 0; }
@@ -2117,7 +2131,7 @@ body { line-height: var(--lh-body); }
   /* AI 面板在手机上给足高度 */
   .ai-modal .pm-body { height: 74vh; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* 弹层内页签横向可滚（antd 的 more 折叠在窄屏会把页签藏进"..."，不如直接滑） */
   .panel-modal .ant-tabs-nav-list { overflow-x: auto; scrollbar-width: none; }
   .panel-modal .ant-tabs-nav-list::-webkit-scrollbar { display: none; }
@@ -2134,7 +2148,7 @@ body { line-height: var(--lh-body); }
 /* 桌面：MobileFold 完全透明——标题条不显示，内容直接渲染 */
 .mfold-h { display: none; }
 .mfold-body { display: block; }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* A7 手机上收成一行标题，点开展开 */
   .mfold { margin-bottom: 12px; }
   .mfold-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px;
@@ -2147,7 +2161,7 @@ body { line-height: var(--lh-body); }
   .mfold-body { display: none; margin-top: 12px; }
   .mfold-on .mfold-body { display: block; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* A3 字号托底：仓库里几百处 CSS 直接写死 11.5/11/10px（早于 --fs-6 令牌），
      逐条点名一定会漏。这里把「所有定义过 <12.5px 的选择器」批量托底到 12.5，
      由脚本从本文件扫描生成，改动字号时重新生成即可。 */

@@ -18,6 +18,19 @@ import { announceToScreenReader } from './antdStatic';
 export const UNDO_MS = 8000;
 const pending = new Map();
 
+/** 撤销窗口里的行：任何一次重新取数都不该把它带回列表（它只是还没提交删除） */
+export function withoutPending(rows, prefix) {
+  if (!Array.isArray(rows) || !pending.size) return rows;
+  return rows.filter((r) => !(r && pending.has(`${prefix}:${r.id}`)));
+}
+
+// 登出 / 会话失效：作废全部待提交的删除（不发请求）。失败方向是保守的 —— 数据还在；
+// 绝不能在窗口期内换了账号，再用新账号的令牌把上一位的删除发出去。
+function cancelAllPending() {
+  for (const entry of [...pending.values()]) entry.cancel();
+}
+if (typeof window !== 'undefined') window.addEventListener('leobms:session-end', cancelAllPending);
+
 function onBeforeUnload(e) {
   if (!pending.size) return undefined;
   e.preventDefault();
@@ -67,6 +80,12 @@ export function undoableDelete({ key, label, commit, onHide, onRestore, onCommit
     message.info('已撤销删除');
   };
   const entry = {
+    cancel: () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(entry.timer);
+      finish();
+    },
     timer: setTimeout(async () => {
       if (settled) return;
       settled = true;
@@ -92,4 +111,4 @@ export function undoableDelete({ key, label, commit, onHide, onRestore, onCommit
   announceToScreenReader(`${label}。8 秒内可撤销。`);
 }
 
-export const __private = { pending };
+export const __private = { pending, cancelAllPending };

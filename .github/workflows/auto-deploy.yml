@@ -294,6 +294,10 @@ jobs:
           NODE_ENV=test node --test
 
       - name: Install frontend dependencies & build
+        id: frontend
+        # 步级超时（2026-09-23）：冒烟起的临时实例若卡死，job 级超时会把整次运行记成 cancelled，
+        # 而回滚步只认 failure() —— 磁盘就停在未验证的新 commit 上。步级超时记为 failure，回滚照常走。
+        timeout-minutes: 15
         run: |
           cd "$APP_DIR/frontend"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
@@ -329,6 +333,8 @@ jobs:
           if [ -d build ]; then mv build build.prev; fi
           mv "$BUILD_TMP" build
           rm -rf build.prev
+          # 回滚步据此判断要不要重建前端：没走到这里（lint / 测试 / 冒烟失败）线上产物仍是旧版，不必动
+          echo "swapped=true" >> "$GITHUB_OUTPUT"
 
       # ------------------------------------------------------------------
       # 5) 运行数据库迁移（只增不改不删、幂等、可重放）。
@@ -391,8 +397,18 @@ jobs:
             # 依赖与前端产物也要退回：半装的 node_modules / 新版 build 产物留在盘上，
             # 与在跑的旧进程同样是不一致状态。失败只告警不中断（已经在失败路径上了）。
             npm install --prefix backend || echo "⚠️ 回滚后端依赖安装告警"
-            ( cd frontend && npm install && npm run build ) || echo "⚠️ 回滚前端构建告警"
-            ACTION="磁盘已从 ${CUR} 退回 ${PREV}，并已重装依赖、重建前端"
+            # 前端产物：失败发生在切换之前（lint / 单测 / 页面冒烟）时，线上 build/ 仍是旧版，不重建 ——
+            # 原先这里原地 npm run build，vite 会先清空正在对外服务的 build/，平白制造一段 404/500（2026-09-23 复审）。
+            # 确实切换过才重建，且先构建到临时目录再原子替换。
+            if [ '${{ steps.frontend.outputs.swapped }}' = 'true' ]; then
+              ( cd frontend && npm install && rm -rf build.rollback && npm run prebuild \
+              && npx vite build --outDir build.rollback --emptyOutDir && [ -f build.rollback/index.html ] \
+              && rm -rf build.prev && { if [ -d build ]; then mv build build.prev; fi; } && mv build.rollback build && rm -rf build.prev ) || echo "⚠️ 回滚前端构建告警"
+              ACTION="磁盘已从 ${CUR} 退回 ${PREV}，并已重装依赖、重建前端"
+            else
+              ( cd frontend && npm install ) || echo "⚠️ 回滚前端依赖安装告警"
+              ACTION="磁盘已从 ${CUR} 退回 ${PREV}，并已重装依赖（前端产物未切换过，线上仍是旧版，未重建）"
+            fi
           fi
 
           {
@@ -460,7 +476,10 @@ jobs:
           git -c credential.helper='store --file /Users/leo/.git-credentials-growth-system' \
               reset --hard "$PREV"
           npm install --prefix backend || echo "⚠️ 回滚后端依赖安装告警"
-          ( cd frontend && npm install && npm run build ) || echo "⚠️ 回滚前端构建告警"
+          # 先构建到临时目录再原子替换（原地 npm run build 会先清空 build/，2026-09-23 复审）
+          ( cd frontend && npm install && rm -rf build.rollback && npm run prebuild \
+            && npx vite build --outDir build.rollback --emptyOutDir && [ -f build.rollback/index.html ] \
+            && rm -rf build.prev && { if [ -d build ]; then mv build build.prev; fi; } && mv build.rollback build && rm -rf build.prev ) || echo "⚠️ 回滚前端构建告警"
           set -a; . backend/.env; set +a
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           export NODE_ENV="${NODE_ENV:-production}"
@@ -528,7 +547,10 @@ jobs:
           # 回滚后重装依赖 + 重建前端 + 重启（回滚目标是已验证过的旧版本，理应能起来）。
           # 后端依赖也要重装：若回滚跨越了 package.json 变更，缺依赖会导致后端起不来。
           npm install --prefix backend || echo "⚠️ 回滚后端依赖安装告警"
-          ( cd frontend && npm install && npm run build ) || echo "⚠️ 回滚构建告警"
+          # 先构建到临时目录再原子替换（原地 npm run build 会先清空 build/，2026-09-23 复审）
+          ( cd frontend && npm install && rm -rf build.rollback && npm run prebuild \
+            && npx vite build --outDir build.rollback --emptyOutDir && [ -f build.rollback/index.html ] \
+            && rm -rf build.prev && { if [ -d build ]; then mv build build.prev; fi; } && mv build.rollback build && rm -rf build.prev ) || echo "⚠️ 回滚构建告警"
           set -a; . backend/.env; set +a
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"

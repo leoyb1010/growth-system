@@ -153,6 +153,7 @@ export function AchievementHero({ ind, base }) {
         lo={yearH.p25} p50={yearP50} hi={yearH.p75} target={fy.target}
         labelP50={`预测 ${fmt(yearP50, ind.unit)}`} labelTarget={`目标 ${fmt(fy.target, ind.unit)}`}
         height={48} style={{ margin: '10px 0 2px' }}
+        memoryKey={`fc-settle:${ind.name}`}
       />
       <div className="fc-hero-gap" style={{ color: fy.gap > 0 ? 'var(--down)' : 'var(--up)' }}>{gapText}</div>
     </div>

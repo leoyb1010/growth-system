@@ -54,3 +54,11 @@ test('非 Error 的 reason（字符串 / 对象）也能取到文字', () => {
   reportClientError('unhandledrejection', { message: 'obj message' });
   expect(calls.map((c) => c.body.message)).toEqual(['plain string', 'obj message']);
 });
+
+test('接口层失败不报：拦截器改写成中文的超时 / 断网，以及带 __kind / __status 的错误对象', () => {
+  expect(reportClientError('unhandledrejection', { message: '请求超时', __kind: 'timeout' })).toBe(false);
+  expect(reportClientError('unhandledrejection', { message: '连不上服务器', __kind: 'offline' })).toBe(false);
+  expect(reportClientError('unhandledrejection', { message: '数据已被他人修改', __status: 409 })).toBe(false);
+  expect(reportClientError('unhandledrejection', new Error('请求超时'))).toBe(false);
+  expect(calls).toHaveLength(0);
+});

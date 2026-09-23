@@ -180,6 +180,13 @@ export function useAIAssistant() {
     setOpen(false);
   }, []);
 
+  // 切标签页：切到「自由问答」时作废在途的面板请求 —— 否则它回来时 setActiveMode 会把标签页切回去；
+  // 作废后它的 finally 不再复位加载态，这里顺手复位，免得问答输入框一直处于「加载中」
+  const selectMode = useCallback((mode) => {
+    if (mode === 'free_ask') { panelSeq.current += 1; setLoading(false); }
+    setActiveMode(mode);
+  }, []);
+
   const visibleBadge = shouldShow(userId, AI_BADGE_KEY, badgeData.totalBadge) ? badgeData.totalBadge : 0;
   return {
     open,
@@ -196,7 +203,7 @@ export function useAIAssistant() {
     refreshBadge,
     openDrawer,
     closeDrawer,
-    setActiveMode,
+    setActiveMode: selectMode,
   };
 }
 

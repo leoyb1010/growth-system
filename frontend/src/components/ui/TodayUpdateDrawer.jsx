@@ -60,13 +60,19 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   const draftsRef = useRef(new Map());
   const [draftCount, setDraftCount] = useState(0);
   const noteRef = useRef(null);
+  // 本次打开期间已保存过的条目：服务器返回的最新版本号 / 进度 / 状态（2026-09-23）。
+  // 队列是调用方的快照（本周管理页不会随保存更新），按 K 回到刚存过的条目时，拿快照里的旧 updated_at
+  // 再存必然 409，原值也显示成旧的。回到这些条目时以这里为准。
+  const savedRef = useRef(new Map());
+  const base = item ? { ...item, ...(savedRef.current.get(item.id) || {}) } : null;
 
   useEffect(() => {
-    if (!open) { draftsRef.current.clear(); setDraftCount(0); return; }
+    if (!open) { draftsRef.current.clear(); setDraftCount(0); savedRef.current.clear(); return; }
     if (!item) return;
     const d = draftsRef.current.get(item.id);
-    setProgress(d ? d.progress : (item.progress_pct ?? 0));
-    setStatus(d ? d.status : (item.status || '进行中'));
+    const b = { ...item, ...(savedRef.current.get(item.id) || {}) };
+    setProgress(d ? d.progress : (b.progress_pct ?? 0));
+    setStatus(d ? d.status : (b.status || '进行中'));
     setNote(d ? d.note : '');
     setRisk(d ? d.risk : '');
     setSyncMonthly(d ? d.syncMonthly : false);
@@ -79,8 +85,8 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     return () => clearTimeout(t);
   }, [open, item]);
 
-  const origProgress = item?.progress_pct ?? 0;
-  const origStatus = item?.status || '';
+  const origProgress = base?.progress_pct ?? 0;
+  const origStatus = base?.status || '';
   const delta = progress - origProgress;
 
   const receipt = useMemo(() => {
@@ -120,7 +126,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     setSaving(true);
     setConflict(false);
     try {
-      const payload = { updated_at: item.updated_at };
+      const payload = { updated_at: base.updated_at };
       if (progress !== origProgress) payload.progress_pct = progress;
       if (status !== origStatus) payload.status = status;
       if (note.trim()) payload.weekly_progress = note.trim();
@@ -128,7 +134,10 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       payload.sync_to_monthly = syncMonthly;
       payload.sync_to_achievement = syncAchievement;
 
-      await api.put(`/projects/${item.id}/quick-update`, payload);
+      const res = await api.put(`/projects/${item.id}/quick-update`, payload);
+      // 以服务器读回的那一行为准（版本号必须是服务器的，前端时间戳对不上乐观锁）
+      const fresh = res && res.data && res.data.updated_at ? res.data : null;
+      if (fresh) savedRef.current.set(item.id, { progress_pct: fresh.progress_pct, status: fresh.status, updated_at: fresh.updated_at });
 
       // 风险台账是独立一张表，主更新成功后再登记；失败不回滚主更新，
       // 但要如实告诉用户"进展已存、风险未登记"，不能笼统报成功。
@@ -156,10 +165,20 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       onSaved && onSaved(item, {
         ...(progress !== origProgress ? { progress_pct: progress } : {}),
         ...(status !== origStatus ? { status } : {}),
-        updated_at: new Date().toISOString(),
+        ...(fresh ? { updated_at: fresh.updated_at } : {}),
       });
-      if (andNext) goNext();
-      else onClose();
+      // 别的条目里还存着草稿：不能随弹层一起关掉（关弹层会清空草稿，而这条路不经过「放弃未保存」确认）。
+      // 切到第一条有草稿的，让人看见它。
+      const pendingDrafts = draftsRef.current.size;
+      if (andNext && nextItem) goNext();
+      else if (pendingDrafts > 0) {
+        const firstId = draftsRef.current.keys().next().value;
+        const target = Array.isArray(queue) ? queue.find((q) => q && q.id === firstId) : null;
+        if (target && onNext) {
+          message.info(`还有 ${pendingDrafts} 条草稿没保存，已切到「${target.name}」`);
+          onNext(target);
+        } else onClose();
+      } else onClose();
     } catch (err) {
       // 注意：axios 响应拦截器 reject 的是 error.response.data 本身，
       // 不是 axios 的 error 对象——所以这里读 err.code，读 err.response.status 永远拿不到。
@@ -209,7 +228,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   return (
     <PanelModal
       title={<span className="tu-title">{inQueue && <QueueRing index={queueIdx} total={queue.length} />}<span>今日更新 · {item.name}</span></span>}
-      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}${draftCount ? ` · 另有 ${draftCount} 条草稿未保存` : ''}`}
+      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${origStatus || '进行中'}${draftCount ? ` · 另有 ${draftCount} 条草稿未保存` : ''}`}
       open={open}
       onClose={onClose}
       dirty={anyUnsaved}

@@ -13,13 +13,16 @@ const { assertProbeClean } = require('./lib/audit-browser-policy');
 const PAGES = ['/', '/projects', '/kpis', '/today', '/week', '/forecast', '/cps', '/data-entry'];
 
 (async () => {
-  const { b, p, sleep, traffic } = await open('/');
+  const { b, p, sleep, traffic, closeAll } = await open('/');
   try {
   const issues = [];
 
   for (const route of PAGES) {
     await p.goto('http://localhost:3000' + route, { waitUntil: 'domcontentloaded' });
     await sleep(3000);
+    // 启动弹窗每次整页加载只弹一个（2026-09-23 起不再连环叠弹）：每跳一页都要先清场，
+    // 否则焦点困在弹窗的焦点陷阱里，走查到的是弹窗而不是页面（mobile-acceptance 早就逐页清场）
+    await closeAll();
     await p.evaluate(() => document.body.focus());
 
     const seen = new Set();

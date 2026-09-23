@@ -25,7 +25,13 @@ test -f "$PROD_DB" || { echo "❌ 找不到生产库 $PROD_DB"; exit 1; }
 WORK="$(mktemp -d /private/tmp/growth-smoke.XXXXXX)"
 PID=""
 cleanup() {
-  if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; fi
+  if [ -n "$PID" ]; then
+    kill "$PID" 2>/dev/null || true
+    # 事件循环若被新代码卡死，SIGTERM 处理函数根本跑不到：等 12 秒还在就强杀，绝不留进程也不让这一步挂住
+    for _ in $(seq 1 12); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
+    kill -9 "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -50,7 +56,7 @@ ENV
 PID=$!
 UP=""
 for _ in $(seq 1 60); do
-  CODE="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)"
+  CODE="$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/health" || true)"
   if [ "$CODE" = "200" ]; then UP=1; break; fi
   kill -0 "$PID" 2>/dev/null || break
   sleep 1

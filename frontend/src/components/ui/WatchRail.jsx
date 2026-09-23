@@ -78,7 +78,8 @@ export default function WatchRail({ counts = {}, onNavigate, onClose, refreshKey
         )}
       </section>
 
-      <section className="wr-sec wr-foot" role="status">
+      {/* 不设 role="status"：毫秒数每 30 秒变一次，读屏会跟着念；同步状态在顶栏心跳里已有无障碍说明 */}
+      <section className="wr-sec wr-foot">
         <i className={health.ok ? 'wr-dot wr-dot-ok' : 'wr-dot'} />
         <span>{health.pending ? '同步探测中…' : health.text}{health.ms != null ? ` · ${health.ms}ms` : ''}</span>
       </section>

@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import { recoverFromConflict } from '../utils/conflict';
-import { undoableDelete } from '../utils/undoableDelete';
+import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -142,7 +142,7 @@ function KpiPage() {
     try {
       const res = await api.get('/kpis', { params: filters });
       if (seq !== dataSeq.current) return;      // 迟到的旧响应不许覆盖新筛选的结果
-      if (res.code === 0) { setData(res.data); setDataError(null); }
+      if (res.code === 0) { setData(withoutPending(res.data, 'kpi')); setDataError(null); }
     } catch (err) {
       if (seq !== dataSeq.current) return;
       // 接口挂了却渲染「暂无指标数据」＝ 把故障说成没数据，指标系统里这是错数
@@ -155,6 +155,9 @@ function KpiPage() {
       if (seq === dataSeq.current) setLoading(false);
     }
   };
+  // 可撤销删除到点提交 / 撤销后的刷新要用「那时」最新的筛选，不能用点删除那一刻闭包里的旧 fetchData（2026-09-23 复审）
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
 
   const fetchAnnualKpis = async () => {
     const seq = ++annualSeq.current;
@@ -235,9 +238,9 @@ function KpiPage() {
       key: `kpi:${id}`,
       label: name ? `已删除「${name}」` : '已删除指标',
       onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
-      onRestore: () => fetchData(),
+      onRestore: () => fetchDataRef.current(),
       commit: () => api.delete(`/kpis/${id}`),
-      onCommitted: () => { fetchData(); setRefreshVersion((v) => v + 1); },
+      onCommitted: () => { fetchDataRef.current(); setRefreshVersion((v) => v + 1); },
     });
   };
 

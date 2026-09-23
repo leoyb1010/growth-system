@@ -403,11 +403,11 @@
   .ck-top { grid-template-columns: minmax(0, 1fr); }
   .ck-detail-inline { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .ui-page-dashboard.ck, .ui-refined .ui-page-dashboard.ck { margin: -12px -12px -32px; padding: 16px 12px 32px; min-height: auto; }
   .ck-watch { flex-direction: column; }
 }
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   /* 手机字号地板 max(12.5px, 1em) 会把大数字按父级 1em 重算：主数字与标题显式还原 */
   .app-main .ck-hero-val { font-size: 30px; }
   .app-main .ck-watch-n, .app-main .ck-cell-val b { font-size: 22px; }

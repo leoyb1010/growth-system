@@ -18,20 +18,26 @@ import useReducedMotion from '../../hooks/useReducedMotion';
  *
  * 动效：首次出现 480ms 从铺满收敛到区间；之后数据变化时区间与刻度从旧位置平滑移到新位置；reduced-motion 下直接落位。
  */
+// 本次打开网页里已经演过「铺满 → 收敛」的带（memoryKey）：再进页面直接落位，与主控台进场编排
+// 「每次打开网页只播第一次」同一口径（2026-09-23 复审：此前每次进主控台 / 预测页都重演一遍）。换账号清空。
+const played = new Set();
+if (typeof window !== 'undefined') window.addEventListener('leobms:session-end', () => played.clear());
+
 export default function SettleBand({
   lo, p50, hi, target, min, max,
-  labelP50, labelTarget, height = 44, style,
+  labelP50, labelTarget, height = 44, style, memoryKey,
 }) {
   const reduce = useReducedMotion();
   // 「铺满 → 收敛」是这条带的签名动作，只在首次出现时演一次；之后数据变了，
   // 区间从旧位置直接移到新位置（单调收敛）。旧实现每次数据变化都先退回 2%/2% 铺满、
   // 60ms 后再收回 —— 外扩再内收，与「单调收敛、不回弹」相悖（2026-09-23 动效 v3）。
-  const [settled, setSettled] = useState(reduce);
+  const [settled, setSettled] = useState(() => reduce || (memoryKey != null && played.has(memoryKey)));
   useEffect(() => {
+    if (memoryKey != null) played.add(memoryKey);
     if (reduce) { setSettled(true); return undefined; }
     const t = setTimeout(() => setSettled(true), 60);
     return () => clearTimeout(t);
-  }, [reduce]);
+  }, [reduce, memoryKey]);
 
   const nums = [lo, p50, hi, target].map(Number).filter((n) => Number.isFinite(n));
   if (nums.length < 2) return null;

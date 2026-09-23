@@ -41,3 +41,15 @@ test('先发的慢响应在新请求还没回来时到达：不关掉新请求�
   expect(result.current.data.headline).toBe('B');
   expect(result.current.loading).toBe(false);
 });
+
+test('面板请求在途时切到自由问答：旧响应回来不把标签页切回去，加载态立即复位', async () => {
+  const { result } = renderHook(() => useAIAssistant());
+  let pa;
+  act(() => { pa = result.current.loadPanel('today_judgement', '/', null); });
+  expect(result.current.loading).toBe(true);
+  act(() => { result.current.setActiveMode('free_ask'); });
+  expect(result.current.activeMode).toBe('free_ask');
+  expect(result.current.loading).toBe(false);
+  await act(async () => { h.pending.today_judgement({ code: 0, data: { headline: 'A' } }); await pa; });
+  expect(result.current.activeMode).toBe('free_ask');
+});
