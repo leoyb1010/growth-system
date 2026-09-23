@@ -352,6 +352,24 @@
   border-left: 3px solid var(--down);
 }
 .alert-strip-txt { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--ink); }
+/* 空态（设计契约「一句话说清为什么空、下一步做什么；不用大图标」）：全站 antd Empty 统一收掉插画，
+   只留一行说明。此前 46 处 Empty 里没指定小图的会渲染一整张大插画（如预测页「AI 经营诊断」）。 */
+.ant-empty .ant-empty-image { display: none; }
+.ant-empty.ant-empty-normal, .ant-empty.ant-empty-small { margin-block: 0; }
+.ant-empty { padding: 20px 12px; }
+.ant-empty .ant-empty-description { color: var(--faint); font-size: var(--fs-5); line-height: var(--lh-body); max-width: 560px; margin-inline: auto; }
+.ant-empty .ant-empty-footer { margin-top: 12px; }
+
+/* 可撤销删除的提示（2026-09-23）：文字 + 「撤销」+ 底部 8 秒倒计时条（线性走完即提交） */
+.undo-toast { position: relative; display: inline-flex; align-items: baseline; gap: 12px; padding-bottom: 4px; }
+.undo-toast-label { color: var(--ink); }
+.undo-btn { font-weight: 600; }
+.undo-bar {
+  position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--accent);
+  transform-origin: left center; animation: undo-count var(--t-undo) linear both;
+}
+@keyframes undo-count { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
 /* 行内文字按钮（2026-09-23）：替换没有 href 的 <a onClick>——那种写法键盘聚焦不到、读屏不当按钮。
    外观仍是一段带下划线的文字，语义与焦点环是真按钮。 */
 .link-btn {
@@ -2527,8 +2545,19 @@ body { line-height: var(--lh-body); }
 .dl-group + .dl-row { border-top: 0; }
 .dl-row-1 { grid-template-rows: auto; min-height: 44px; }
 /* 保存回执：那一行淡出一层达成红，480ms 单调收敛；红点从 0 放大到位 */
+/* 保存回执（动效 ⑦）：数据回来后，那一行先染一层达成红（约 120ms）再用余下的时间退去 */
 .dl-row-settle { animation: dl-settle var(--t-settle) var(--ease) both; }
-@keyframes dl-settle { from { background-color: var(--upWash); } to { background-color: transparent; } }
+@keyframes dl-settle { 0% { background-color: transparent; } 25% { background-color: var(--upWash); } 100% { background-color: transparent; } }
+
+/* 行操作悬停即现（2026-09-23）：只在有悬停能力的指针设备上收起；键盘聚焦到行内、选中行、刚保存的行照常显示。
+   触屏设备没有悬停，一直显示。今日更新页整页就是为了更新，它的「更新」按钮不收。 */
+@media (hover: hover) and (pointer: fine) {
+  .dl:not(.dl-today) .dl-row .dl-act button { opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+  .dl:not(.dl-today) .dl-row:hover .dl-act button,
+  .dl:not(.dl-today) .dl-row:focus-within .dl-act button,
+  .dl:not(.dl-today) .dl-row-on .dl-act button,
+  .dl:not(.dl-today) .dl-row .dl-act button:focus-visible { opacity: 1; }
+}
 .dl-done-dot { transform-origin: center; animation: dot-in var(--t-fast) var(--ease) both; }
 @keyframes dot-in { from { transform: scale(0); } to { transform: scale(1); } }
 /* 列表淡切：换视角时整表 120ms 淡入，位置不跳 */

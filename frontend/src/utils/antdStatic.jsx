@@ -26,6 +26,9 @@ function textOf(content) {
   if (content && typeof content === 'object' && !React.isValidElement(content)) return textOf(content.content);
   return '';
 }
+/** 直接播报一段文字（可撤销删除这类自定义提示内容是 React 元素，自动提取拿不到字） */
+export function announceToScreenReader(text, assertive = false) { announce(text, assertive); }
+
 function announce(content, assertive) {
   if (typeof document === 'undefined') return;
   const text = textOf(content);

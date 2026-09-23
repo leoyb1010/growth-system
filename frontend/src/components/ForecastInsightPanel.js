@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { notifyFetchError } from '../utils/constants';
 import { Button, Tag, Tooltip, message, Spin, Empty } from 'antd';
 
 import { api } from '../hooks/useAuth';
@@ -98,7 +99,7 @@ export function AiDiagnosisCard({ factors }) {
       });
       if (res.code === 0) message.success(res.message || '已生成待确认行动项');
       else message.error(res.message || '生成失败');
-    } catch (err) { message.error(err.message || '生成失败'); }
+    } catch (err) { notifyFetchError(err, '生成失败'); }
     setMaterializing(false);
   };
 

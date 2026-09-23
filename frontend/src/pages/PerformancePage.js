@@ -51,17 +51,17 @@ function PerformancePage() {
     try {
       if (editingRecord) {
         await api.put(`/performances/${editingRecord.id}`, values);
-        message.success('更新成功');
+        message.success('已更新');
       } else {
         await api.post('/performances', values);
-        message.success('创建成功');
+        message.success('已创建');
       }
       setModalVisible(false);
       setEditingRecord(null);
       form.resetFields();
       fetchData();
     } catch (err) {
-      message.error(err?.message || '操作失败');
+      notifyFetchError(err, '操作失败');
     }
   });
 
@@ -74,10 +74,10 @@ function PerformancePage() {
   const handleDelete = async (id) => {
     try {
       await api.delete(`/performances/${id}`);
-      message.success('删除成功');
+      message.success('已删除');
       fetchData();
     } catch (err) {
-      message.error(err?.message || '删除失败');
+      notifyFetchError(err, '删除失败');
     }
   };
 

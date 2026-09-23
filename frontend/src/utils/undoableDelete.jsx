@@ -1,0 +1,95 @@
+import React from 'react';
+import { message } from 'antd';
+import { notifyFetchError } from './constants';
+import { announceToScreenReader } from './antdStatic';
+
+/**
+ * 可撤销的删除（2026-09-23 v1.101.0，用户拍板：删除 8 秒内可撤销，纯前端延迟提交）
+ * ------------------------------------------------------------------
+ * 原有的删除确认一个不减；确认之后：
+ *   1. 列表里立刻拿掉这一项（onHide）—— 手感上「已经删了」；
+ *   2. 顶部提示「已删除「X」 · 撤销」，底部一条 8 秒倒计时条；
+ *   3. 8 秒内点撤销 → 不发任何请求，恢复这一项（onRestore）；
+ *   4. 8 秒到 → 才真正调删除接口（commit）；接口失败 → 自动恢复并说明原因，不留「看着删了其实没删」。
+ * 计时器挂在模块级：切到别的页面照样到点提交；窗口期内关标签页，浏览器先弹「离开此页？」
+ * （此刻还没提交，真离开就等于没删 —— 失败方向是保守的：数据还在）。
+ * 服务端不需要任何改动：撤销窗口里根本没有写请求。
+ */
+export const UNDO_MS = 8000;
+const pending = new Map();
+
+function onBeforeUnload(e) {
+  if (!pending.size) return undefined;
+  e.preventDefault();
+  e.returnValue = '';
+  return '';
+}
+function syncUnloadGuard() {
+  if (typeof window === 'undefined') return;
+  window.removeEventListener('beforeunload', onBeforeUnload);
+  if (pending.size) window.addEventListener('beforeunload', onBeforeUnload);
+}
+
+function UndoToast({ label, onUndo }) {
+  return (
+    <span className="undo-toast">
+      <span className="undo-toast-label">{label}</span>
+      <button type="button" className="link-btn undo-btn" onClick={onUndo}>撤销</button>
+      <i className="undo-bar" aria-hidden="true" />
+    </span>
+  );
+}
+
+/**
+ * @param {object} opts
+ * @param {string} opts.key       唯一键（如 `project:12`），同一项重复删除只保留一个窗口
+ * @param {string} opts.label     提示文字，如「已删除「新增支付通道」」
+ * @param {Function} opts.commit  真正的删除请求（返回 Promise）
+ * @param {Function} [opts.onHide]      立即从界面拿掉
+ * @param {Function} [opts.onRestore]   撤销或失败时恢复
+ * @param {Function} [opts.onCommitted] 提交成功后的刷新
+ */
+export function undoableDelete({ key, label, commit, onHide, onRestore, onCommitted }) {
+  if (pending.has(key)) return;
+  const toastKey = `undo:${key}`;
+  let settled = false;
+  const finish = () => {
+    pending.delete(key);
+    syncUnloadGuard();
+    message.destroy(toastKey);
+  };
+  const undo = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(entry.timer);
+    finish();
+    if (onRestore) onRestore();
+    message.info('已撤销删除');
+  };
+  const entry = {
+    timer: setTimeout(async () => {
+      if (settled) return;
+      settled = true;
+      finish();
+      try {
+        await commit();
+        if (onCommitted) onCommitted();
+      } catch (err) {
+        if (onRestore) onRestore();
+        notifyFetchError(err, '删除没有完成，已恢复原样');
+      }
+    }, UNDO_MS),
+  };
+  pending.set(key, entry);
+  syncUnloadGuard();
+  if (onHide) onHide();
+  message.open({
+    key: toastKey,
+    type: 'success',
+    content: <UndoToast label={label} onUndo={undo} />,
+    duration: UNDO_MS / 1000,
+  });
+  announceToScreenReader(`${label}。8 秒内可撤销。`);
+}
+
+export const __private = { pending };

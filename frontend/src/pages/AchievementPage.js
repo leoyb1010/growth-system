@@ -3,6 +3,7 @@ import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
+import { undoableDelete } from '../utils/undoableDelete';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -102,8 +103,8 @@ function AchievementPage() {
       if (editingRecord) {
         // 乐观锁：回传读到的 updated_at，版本不符 409（与 KPI/月度同款）
         await api.put(`/achievements/${editingRecord.id}`, { ...payload, updated_at: editingRecord.updated_at });
-        message.success('更新成功');
-      } else { await api.post('/achievements', payload); message.success('创建成功'); }
+        message.success('已更新');
+      } else { await api.post('/achievements', payload); message.success('已创建'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) {
       if (err?.__status === 409 && editingRecord) {
@@ -116,7 +117,7 @@ function AchievementPage() {
         message.error('这条成果已被他人修改，已取回最新版本——请核对内容后重新保存');
         return;
       }
-      message.error(err?.message || '操作失败');
+      notifyFetchError(err, '操作失败');
     }
   });
 
@@ -126,9 +127,18 @@ function AchievementPage() {
     setModalVisible(true);
   };
 
-  const handleDelete = async (id) => {
-    try { await api.delete(`/achievements/${id}`); message.success('删除成功'); fetchData(); }
-    catch (err) { message.error(err?.message || '删除失败'); }
+  // 删除：确认后 8 秒内可撤销（2026-09-23）
+  const handleDelete = (id) => {
+    const row = data.find((x) => x.id === id);
+    const short = (t) => { const v = String(t || '').replace(/\s+/g, ' ').trim(); return v.length > 16 ? `${v.slice(0, 16)}…` : v; };
+    undoableDelete({
+      key: `achievement:${id}`,
+      label: row?.project_name ? `已删除「${short(row.project_name)}」` : '已删除季度成果',
+      onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
+      onRestore: () => fetchData(),
+      commit: () => api.delete(`/achievements/${id}`),
+      onCommitted: () => fetchData(),
+    });
   };
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };

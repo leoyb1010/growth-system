@@ -47,10 +47,10 @@ function DepartmentPage() {
     try {
       if (editingRecord) {
         await api.put(`/departments/${editingRecord.id}`, values);
-        message.success('更新成功');
+        message.success('已更新');
       } else {
         await api.post('/departments', values);
-        message.success('创建成功');
+        message.success('已创建');
       }
       setModalVisible(false);
       setEditingRecord(null);
@@ -70,7 +70,7 @@ function DepartmentPage() {
   const handleDelete = async (id) => {
     try {
       await api.delete(`/departments/${id}`);
-      message.success('删除成功');
+      message.success('已删除');
       fetchData();
     } catch (err) {
       notifyFetchError(err, '删除失败');

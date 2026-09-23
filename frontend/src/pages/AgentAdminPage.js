@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { notifyFetchError } from '../utils/constants';
 import { Alert, Button, Card, Col, Descriptions, Empty, message, Modal, Row, Select, Space, Steps, Table, Tabs, Tag, Typography } from 'antd';
 import PageHeader from '../components/ui/PageHeader';
 
@@ -88,7 +89,7 @@ function AgentAdminPage() {
       const res = await api.get('/agent/requests', { params: { pageSize: 50, status: filters.status } });
       if (res.code === 0) setRequests(res.data.data || []);
     } catch (err) {
-      message.error(err.message || '获取 Agent 请求失败');
+      notifyFetchError(err, '获取 Agent 请求失败');
     } finally {
       setLoading(false);
     }
@@ -99,7 +100,7 @@ function AgentAdminPage() {
       const res = await api.get('/agent/drafts', { params: { pageSize: 50 } });
       if (res.code === 0) setDrafts(res.data.data || []);
     } catch (err) {
-      message.error(err.message || '获取 Agent 草稿失败');
+      notifyFetchError(err, '获取 Agent 草稿失败');
     }
   };
 
@@ -108,7 +109,7 @@ function AgentAdminPage() {
       const res = await api.get('/agent/identities');
       if (res.code === 0) setIdentities(res.data || []);
     } catch (err) {
-      message.error(err.message || '获取 Agent 绑定失败');
+      notifyFetchError(err, '获取 Agent 绑定失败');
     }
   };
 
@@ -135,7 +136,7 @@ function AgentAdminPage() {
         message.success('绑定码已生成');
       }
     } catch (err) {
-      message.error(err.message || '生成绑定码失败');
+      notifyFetchError(err, '生成绑定码失败');
     } finally {
       setBindLoading(false);
     }

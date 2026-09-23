@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
+import { undoableDelete } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
@@ -115,8 +116,8 @@ function MonthlyTaskPage() {
       if (editingRecord) {
         // 乐观锁：把读到的 updated_at 原样回传，后端版本不符回 409（与 KPI 同款）
         await api.put(`/monthly-tasks/${editingRecord.id}`, { ...payload, updated_at: editingRecord.updated_at });
-        message.success('更新成功');
-      } else { await api.post('/monthly-tasks', payload); message.success('创建成功'); }
+        message.success('已更新');
+      } else { await api.post('/monthly-tasks', payload); message.success('已创建'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) {
       // 409 = 别人先改了：自动取回最新版本号，用户确认表单内容后可直接重存，
@@ -130,7 +131,7 @@ function MonthlyTaskPage() {
         message.error('这条工作已被他人修改，已取回最新版本——请核对内容后重新保存');
         return;
       }
-      message.error(err?.message || '操作失败');
+      notifyFetchError(err, '操作失败');
     }
   });
   const handleSubmit = (values) => guardedSubmit(values);
@@ -144,9 +145,18 @@ function MonthlyTaskPage() {
     setModalVisible(true);
   };
 
-  const handleDelete = async (id) => {
-    try { await api.delete(`/monthly-tasks/${id}`); message.success('删除成功'); fetchData(); }
-    catch (err) { message.error(err?.message || '删除失败'); }
+  // 删除：确认后 8 秒内可撤销（2026-09-23）
+  const handleDelete = (id) => {
+    const row = data.find((x) => x.id === id);
+    const short = (t) => { const v = String(t || '').replace(/\s+/g, ' ').trim(); return v.length > 16 ? `${v.slice(0, 16)}…` : v; };
+    undoableDelete({
+      key: `monthly:${id}`,
+      label: row?.task ? `已删除「${short(row.task)}」` : '已删除月度重点',
+      onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
+      onRestore: () => fetchData(),
+      commit: () => api.delete(`/monthly-tasks/${id}`),
+      onCommitted: () => fetchData(),
+    });
   };
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };

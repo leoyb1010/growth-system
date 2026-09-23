@@ -148,7 +148,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
 
         <Spin spinning={loading}>
           {currentAssets.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该位置暂无配图" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个位置还没有配图。把图片拖到上方区域（或点击它）上传，导出周报时会排在这一节下面。" />
           ) : (
             <Space direction="vertical" style={{ width: '100%' }} size="middle">
               {currentAssets.map((a) => (

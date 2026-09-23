@@ -107,7 +107,12 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       }
 
       message.success(andNext && nextItem ? `已保存 · 下一条：${nextItem.name}` : '已保存并留痕');
-      onSaved && onSaved(item);
+      // 把这次改了什么一并交给调用方：列表先就地改好（进度条、状态点立刻到位），再静默重拉对账
+      onSaved && onSaved(item, {
+        ...(progress !== origProgress ? { progress_pct: progress } : {}),
+        ...(status !== origStatus ? { status } : {}),
+        updated_at: new Date().toISOString(),
+      });
       if (andNext) goNext();
       else onClose();
     } catch (err) {

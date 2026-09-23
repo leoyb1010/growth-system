@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button, Collapse, Empty } from 'antd';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
@@ -106,6 +106,18 @@ function WeekPage() {
     }
   };
   const refresh = () => fetchAllData({ silent: true });
+  // 保存回执：数据回来后给刚保存的那一行一层由浅到深再退去的达成红
+  const [settledId, setSettledId] = useState(null);
+  const settleTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(settleTimerRef.current), []);
+  const handleQuickSaved = async (item, patch) => {
+    if (item && patch) setProjects((prev) => prev.map((p) => (p.id === item.id ? { ...p, ...patch } : p)));
+    await refresh();
+    if (!item) return;
+    setSettledId(item.id);
+    clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(() => setSettledId(null), 900);
+  };
 
   const openEdit = (item, queue) => { setEditItem(item); setEditQueue(queue || null); };
   const closeEdit = () => { setEditItem(null); setEditQueue(null); };
@@ -249,7 +261,7 @@ function WeekPage() {
                 下周重点
                 <span className="section-title-sub">在重点工作页标记为「下周重点」的工作 · {nextWeekProjects.length} 项</span>
               </div>
-              <ProjectList items={nextWeekProjects}
+              <ProjectList items={nextWeekProjects} settledId={settledId}
                 onSelect={(p) => navigate(`/projects?focus=${p.id}`)}
                 onToday={canQuickUpdate ? (p) => openEdit(p, nextWeekProjects) : undefined} />
             </>
@@ -263,8 +275,8 @@ function WeekPage() {
                 key: 'steady',
                 label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 13, marginLeft: 6 }}>{steady.length}</span></span>,
                 children: steady.length === 0
-                  ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无" />
-                  : <ProjectList items={steady}
+                  ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有其他进行中的工作：本周在推的都已列在上面的清单里。" />
+                  : <ProjectList items={steady} settledId={settledId}
                       onSelect={(p) => navigate(`/projects?focus=${p.id}`)}
                       onToday={canQuickUpdate ? (p) => openEdit(p, steady) : undefined} />,
               }]}
@@ -324,7 +336,7 @@ function WeekPage() {
         queue={editQueue}
         onNext={(p) => setEditItem(p)}
         onClose={closeEdit}
-        onSaved={refresh}
+        onSaved={handleQuickSaved}
       />
     </div>
   );

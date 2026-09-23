@@ -474,7 +474,7 @@ function CpsForecastTab({ channelId }) {
 
   // 取数失败必须明说并给重试入口——「暂无预测数据」只留给真正的空结果
   if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchForecast} className="ui-control">重新加载</Button></Empty>;
-  if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预测数据" />;
+  if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有足够的 CPS 日报来做预测。先在「明细数据」导入最近几周的日报，这里会自动算出流速与区间。" />;
   const insufficient = data?.insufficient_data;
 
   return (

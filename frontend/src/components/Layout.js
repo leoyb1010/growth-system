@@ -1,4 +1,5 @@
 import SurfaceModal from './ui/SurfaceModal';
+import { notifyFetchError } from '../utils/constants';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { isRefinedRoute } from './ui/refinedScope';
@@ -155,7 +156,7 @@ function AppLayout() {
         else message.success('邮箱已保存；填写邮箱不会自动订阅，可在通知偏好中选择工作日摘要');
         setOnboardVisible(false);
       } else message.error(res.message || '保存失败');
-    } catch (err) { message.error(err.message || '保存失败'); }
+    } catch (err) { notifyFetchError(err, '保存失败'); }
     setOnboardSaving(false);
   };
 
@@ -299,7 +300,7 @@ function AppLayout() {
         message.error(res.message || '修改失败');
       }
     } catch (err) {
-      message.error(err.message || '修改失败');
+      notifyFetchError(err, '修改失败');
     } finally {
       setChangePwdLoading(false);
     }

@@ -71,7 +71,7 @@ function ArchivePage() {
         message.error(res.message || '归档失败');
       }
     } catch (err) {
-      message.error(err.message || '归档失败');
+      notifyFetchError(err, '归档失败');
     }
   });
 

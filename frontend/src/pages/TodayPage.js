@@ -68,7 +68,9 @@ function TodayPage() {
 
   // 保存回执：静默刷新，**数据到了**再让那一行淡出一层达成红 ——
   // 旧实现先起 700ms 计时再取数，慢于 700ms 的网络下回执在数据回来前就已结束。
-  const handleSaved = async (item) => {
+  const handleSaved = async (item, patch) => {
+    // 先就地改好这一行（进度条、状态点立刻到位），再静默重拉对账
+    if (item && patch) setProjects((prev) => prev.map((p) => (p.id === item.id ? { ...p, ...patch } : p)));
     await fetchAllData({ silent: true });
     if (!item) return;
     setSettledId(item.id);

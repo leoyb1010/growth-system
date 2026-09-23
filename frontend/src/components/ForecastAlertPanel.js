@@ -55,7 +55,7 @@ function RulesModal({ open, onClose, onChecked }) {
       const res = await api.post('/forecast/alert-rules', { ...values, id: editRule?.id });
       if (res.code === 0) { message.success('已保存'); setEditRule(null); load(); }
       else message.error(res.message || '保存失败');
-    } catch (err) { message.error(err.message || '保存失败'); }
+    } catch (err) { notifyFetchError(err, '保存失败'); }
   };
 
   const { submit: guardedSave, isSubmitting: savingRule } = useSubmitGuard(handleSave);
@@ -65,7 +65,7 @@ function RulesModal({ open, onClose, onChecked }) {
       const res = await api.delete(`/forecast/alert-rules/${id}`);
       if (res.code === 0) { message.success('已删除'); load(); }
       else message.error(res.message || '删除失败');
-    } catch (err) { message.error(err.message || '删除失败'); }
+    } catch (err) { notifyFetchError(err, '删除失败'); }
   };
 
   const handleCheckNow = async () => {
@@ -76,7 +76,7 @@ function RulesModal({ open, onClose, onChecked }) {
         message.success(`检测完成：快照 ${res.data.snapshots_saved} 行，新告警 ${res.data.new_alerts} 条`);
         onChecked && onChecked();
       } else message.error(res.message || '检测失败');
-    } catch (err) { message.error(err.message || '检测失败'); }
+    } catch (err) { notifyFetchError(err, '检测失败'); }
     setChecking(false);
   };
 
@@ -184,7 +184,7 @@ function ForecastAlertBanner({ isAdmin }) {
       const res = await api.post(`/forecast/alerts/${id}/ack`);
       if (res.code === 0) { setAlerts((prev) => prev.filter((a) => a.id !== id)); }
       else message.error(res.message || '确认失败');
-    } catch (err) { message.error(err.message || '确认失败'); }
+    } catch (err) { notifyFetchError(err, '确认失败'); }
   };
   // 全部已知悉：逐条确认（后端只有单条 ack），失败的留在横幅上并如实计数
   const handleAckAll = async () => {

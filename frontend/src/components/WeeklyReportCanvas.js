@@ -223,7 +223,7 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
   // 切换编辑态时即时生效，无需重新加载
   useEffect(() => { applyEditMode(); }, [applyEditMode, html]);
 
-  if (!reportId) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无周报" />;
+  if (!reportId) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报还没有保存成文件（部门口径的预览不落库），暂时没有可展示的版面。" />;
   if (err) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`预览失败：${err}`} />;
 
   return (

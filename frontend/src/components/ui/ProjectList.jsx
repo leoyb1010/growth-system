@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { STATUS_COLORS, projectBarTone } from '../../utils/constants';
+import useFlip from '../../hooks/useFlip';
 
 /**
  * 重点工作列表
@@ -24,7 +25,10 @@ const dueText = (d) => {
 const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 
 
-export default function ProjectList({ items = [], selectedId, onSelect, onToday, loading = false, error = null, onRetry }) {
+export default function ProjectList({ items = [], selectedId, settledId = null, onSelect, onToday, loading = false, error = null, onRetry }) {
+  // 位置连续（2026-09-23 动效 ⑥）：换视角 / 排序 / 筛选时，还在的行滑到新位置、新行落定
+  const listRef = useRef(null);
+  useFlip(listRef, items.map((p) => p.id).join(','));
   // 「还没到」不是「不存在」。此前这三种状态共用同一句为"筛选无结果"写的文案，
   // 于是取数在途的一秒多里，页面在劝用户去改筛选、去新增——而数据其实马上就到。
   if (loading && !items.length) {
@@ -42,7 +46,7 @@ export default function ProjectList({ items = [], selectedId, onSelect, onToday,
     return <div className="dl-empty">当前视角下没有项目。换个部门或季度筛选，或点右上角「新增项目」。</div>;
   }
   return (
-    <div className="dl">
+    <div className="dl" ref={listRef}>
       <div className="dl-head">
         <span>#</span>
         <span>名称 / 最新进展</span>
@@ -65,8 +69,10 @@ export default function ProjectList({ items = [], selectedId, onSelect, onToday,
         const cls = ['dl-row'];
         if (p.status === '风险') cls.push('dl-row-risk');
         if (String(selectedId) === String(p.id)) cls.push('dl-row-on');
+        // 保存回执：这一行刚保存过（数据已回来）—— 一层达成红由浅到深再退去
+        if (settledId != null && String(settledId) === String(p.id)) cls.push('dl-row-settle');
         return (
-          <div className={cls.join(' ')} key={p.id} onClick={() => onSelect && onSelect(p)}
+          <div className={cls.join(' ')} key={p.id} data-flip-key={p.id} onClick={() => onSelect && onSelect(p)}
             role="button" tabIndex={0}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget || !['Enter', ' '].includes(e.key)) return;

@@ -3,6 +3,7 @@ import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
+import { undoableDelete } from '../utils/undoableDelete';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -198,9 +199,9 @@ function KpiPage() {
         // 周会前多人同时改指标是常态，不带版本号的话后写方会静默盖掉先写方，两边都以为存成功了。
         payload.updated_at = editingRecord.updated_at;
         await api.put(`/kpis/${editingRecord.id}`, payload);
-        message.success('更新成功');
+        message.success('已更新');
       }
-      else { await api.post('/kpis', payload); message.success('创建成功'); }
+      else { await api.post('/kpis', payload); message.success('已创建'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
       setRefreshVersion((v) => v + 1);
     } catch (err) {
@@ -215,7 +216,7 @@ function KpiPage() {
         message.error('这条指标已被他人修改，已取回最新版本——请核对数值后重新保存');
         return;
       }
-      message.error(err?.message || '操作失败');
+      notifyFetchError(err, '操作失败');
     }
   };
 
@@ -230,9 +231,18 @@ function KpiPage() {
     setModalVisible(true);
   };
 
-  const handleDelete = async (id) => {
-    try { await api.delete(`/kpis/${id}`); message.success('删除成功'); fetchData(); setRefreshVersion((v) => v + 1); }
-    catch (err) { message.error(err?.message || '删除失败'); }
+  // 删除：确认后 8 秒内可撤销（2026-09-23）；汇总卡片在真正删掉后才跟着刷新
+  const handleDelete = (id) => {
+    const row = data.find((x) => x.id === id);
+    const name = row ? [row.indicator_name, row.quarter].filter(Boolean).join(' · ') : '';
+    undoableDelete({
+      key: `kpi:${id}`,
+      label: name ? `已删除「${name}」` : '已删除指标',
+      onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
+      onRestore: () => fetchData(),
+      commit: () => api.delete(`/kpis/${id}`),
+      onCommitted: () => { fetchData(); setRefreshVersion((v) => v + 1); },
+    });
   };
 
   const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
@@ -436,7 +446,7 @@ function KpiPage() {
         <EmptyState variant="error" title="指标数据没能加载出来" reason={dataError}
           extra={<Button onClick={fetchData} className="ui-control">重试</Button>} />
       ) : kpiRows.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无指标数据，请先录入" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个季度还没有录入指标。点右上角「新增指标」补上本季目标与实际，主控台和预测才有数可算。" />
       ) : (
         <KpiTable
           rows={kpiRows}

@@ -13,6 +13,7 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import EmptyState from '../components/EmptyState';
 import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone, notifyFetchError } from '../utils/constants';
+import { undoableDelete } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
 
@@ -191,6 +192,19 @@ function ProjectPage() {
     return acc;
   }, {}), [data]);
 
+  // 今日更新保存后：先就地改好这一行（进度/状态立刻到位），再静默重拉对账；数据回来后给这一行一个保存回执
+  const [settledId, setSettledId] = useState(null);
+  const settleTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(settleTimerRef.current), []);
+  const handleQuickSaved = async (item, patch) => {
+    if (item && patch) setData((prev) => prev.map((p) => (p.id === item.id ? { ...p, ...patch } : p)));
+    await fetchData();
+    if (!item) return;
+    setSettledId(item.id);
+    clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(() => setSettledId(null), 900);
+  };
+
   // 季度/部门/排序/搜索连着改时，慢的旧响应后到会把上一组条件的项目列在新条件下
   const dataSeq = useRef(0);
   const fetchData = async () => {
@@ -229,7 +243,7 @@ function ProjectPage() {
       if (editingRecord) {
         payload.updated_at = editingRecord.updated_at;
         await api.put(`/projects/${editingRecord.id}`, payload);
-        message.success('更新成功');
+        message.success('已更新');
       } else {
         await api.post('/projects', payload);
         message.success('项目创建成功');
@@ -259,7 +273,7 @@ function ProjectPage() {
         message.error('这个项目已被他人修改，已取回最新版本——请核对内容后重新保存');
         return;
       }
-      message.error(err?.message || '操作失败');
+      notifyFetchError(err, '操作失败');
     }
   };
 
@@ -299,9 +313,17 @@ function ProjectPage() {
     setModalVisible(true);
   };
 
-  const handleDelete = async (id) => {
-    try { await api.delete(`/projects/${id}`); message.success('删除成功'); fetchData(); }
-    catch (err) { message.error(err?.message || '删除失败'); }
+  // 删除：确认后 8 秒内可撤销（2026-09-23 用户拍板）—— 先从列表拿掉，窗口结束才真正调接口
+  const handleDelete = (id) => {
+    const row = data.find((x) => x.id === id);
+    undoableDelete({
+      key: `project:${id}`,
+      label: row?.name ? `已删除「${row.name}」` : '已删除项目',
+      onHide: () => setData((prev) => prev.filter((x) => x.id !== id)),
+      onRestore: () => fetchData(),
+      commit: () => api.delete(`/projects/${id}`),
+      onCommitted: () => fetchData(),
+    });
   };
 
   // 弹层预览要拉最近更新；与详情抽屉复用同一个接口，避免两处取数口径不一致
@@ -370,7 +392,7 @@ function ProjectPage() {
         message.warning('搜索响应超时，正在重新读取结果…');
         await loadOpportunities(pid);
       } else {
-        message.error(e?.message || '搜索失败');
+        notifyFetchError(e, '搜索失败');
       }
     }
     setOppSearchingPid((cur) => (cur === pid ? null : cur));
@@ -387,7 +409,7 @@ function ProjectPage() {
         message.error(r.message || '更新失败');
       }
     } catch (e) {
-      message.error(e?.message || '更新失败');
+      notifyFetchError(e, '更新失败');
     }
     setOppBusyId(null);
   };
@@ -562,7 +584,7 @@ function ProjectPage() {
         message.error('这个项目已被他人修改，列表已刷新——请重新输入进度');
         return;
       }
-      message.error(err?.message || '更新失败');
+      notifyFetchError(err, '更新失败');
     }
   };
 
@@ -653,8 +675,9 @@ function ProjectPage() {
         />
       </ProjectFilterBar>
 
-      {/* 列表与看板互斥渲染；换视角 / 换视图时整块 120ms 淡入，位置不跳 */}
-      <div className="dl-fade" key={`${lens}-${viewMode}`}>
+      {/* 列表与看板互斥渲染：换视图时整块 120ms 淡入；换视角不再重挂 —— 列表保持挂载，
+          还在的行滑到新位置、新行落定（ProjectList 的 FLIP，2026-09-23 动效 ⑥） */}
+      <div className="dl-fade" key={viewMode}>
         {viewMode === 'kanban' ? (
           <ProjectKanban items={lensed} onSelect={showDetail} />
         ) : (
@@ -664,6 +687,7 @@ function ProjectPage() {
             onRetry={fetchData}
             items={lensed}
             selectedId={detailRecord?.id}
+            settledId={settledId}
             onSelect={showDetail}
             onToday={canQuickUpdate ? openTodayUpdate : undefined}
           />
@@ -1310,7 +1334,7 @@ function ProjectPage() {
         queue={lensed}
         onNext={(p) => setTodayUpdateItem(p)}
         onClose={() => { setTodayUpdateVisible(false); setTodayUpdateItem(null); }}
-        onSaved={fetchData}
+        onSaved={handleQuickSaved}
       />
 
       {/* 日期更新记录弹卡 */}

@@ -67,7 +67,7 @@ function PreferenceModal({ open, onClose }) {
         onClose();
       } else message.error(res.message || '保存失败');
     } catch (err) {
-      message.error(err.message || '保存失败');
+      notifyFetchError(err, '保存失败');
     } finally {
       setSaving(false);
     }
@@ -216,7 +216,7 @@ function NotificationCenter({ attention = [] }) {
           style={{ marginBottom: 12 }}  className="ui-field"/>
         <Spin spinning={listLoading}>
           {items.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : '暂无通知'} style={{ marginTop: 48 }} />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : '还没有通知：风险、预测告警和每日摘要到了会出现在这里'} style={{ marginTop: 48 }} />
           ) : (
             <List
               dataSource={items}
