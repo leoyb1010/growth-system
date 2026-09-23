@@ -134,7 +134,7 @@ async function importKeywords(req, res) {
     }
   } catch (err) {
     console.error('ASO admin importKeywords error:', err);
-    return error(res, '导入失败');
+    return error(res, err && err.userFacing ? err.message : '导入失败');
   }
 }
 

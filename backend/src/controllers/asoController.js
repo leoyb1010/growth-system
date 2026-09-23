@@ -386,7 +386,7 @@ async function previewDailyMetricsImport(req, res) {
     }
   } catch (err) {
     console.error('ASO import preview error:', err);
-    return error(res, '导入预检失败');
+    return error(res, err && err.userFacing ? err.message : '导入预检失败');
   }
 }
 
@@ -410,7 +410,7 @@ async function importDailyMetrics(req, res) {
     console.error('ASO import error:', err);
     // importErrors 是 asoImportService 显式抛出的业务校验错误（预检后数据变化等），文案面向用户可回传；
     // 其余（ExcelJS 解析/fs/数据库）不回传内部细节。
-    if (err.importErrors) return error(res, err.message || '导入失败');
+    if (err.importErrors || err.userFacing) return error(res, err.message || '导入失败');
     return error(res, '导入失败');
   }
 }
@@ -596,7 +596,7 @@ async function importBaselineMetrics(req, res) {
     }
   } catch (err) {
     console.error('ASO importBaselineMetrics error:', err);
-    return error(res, '导入失败');
+    return error(res, err && err.userFacing ? err.message : '导入失败');
   }
 }
 

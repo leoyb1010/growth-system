@@ -501,4 +501,19 @@ module.exports = [
         h.getDialect(sequelize) === 'sqlite' ? 'TEXT' : 'JSON');
     },
   },
+  // ----------------------------------------------------------------
+  // 016_refresh_tokens_revoke_reason（2026-09-23 v1.101.0）
+  // 重放判定只该对「因轮转被换掉的票」生效。登出 / 改密 / 禁用会撤销该用户全部令牌，
+  // 另一台设备稍后拿自己那枚被连带撤销的票来刷新，是完全正常的滞留请求；旧判据不看原因，
+  // 把它判成重放并再撤一遍全部令牌 —— 连刚重新登录的设备一起踢下线。
+  // 纯新增可空列；存量行为 NULL，判定时按「原因未知 → 不烧族」保守处理（同 010 的口径）。
+  // ----------------------------------------------------------------
+  {
+    id: '016_refresh_tokens_revoke_reason',
+    description: 'refresh_tokens 新增 revoke_reason：只有轮转掉的票再出现才判重放',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'refresh_tokens'))) return;
+      await h.addColumnIfMissing(sequelize, 'refresh_tokens', 'revoke_reason', 'VARCHAR(16)');
+    },
+  },
 ];

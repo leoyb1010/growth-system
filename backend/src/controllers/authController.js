@@ -190,7 +190,7 @@ async function changePassword(req, res) {
       must_change_password: false,
       token_version: (user.token_version || 0) + 1
     });
-    await revokeAllUserTokens(user.id);
+    await revokeAllUserTokens(user.id, 'password');
     await logAudit('users', user.id, 'update', { id: currentUser.id, name: currentUser.name || currentUser.username }, oldValues, { change_password: true });
 
     success(res, null, '密码修改成功');
@@ -294,7 +294,7 @@ async function refreshToken(req, res) {
  */
 async function logout(req, res) {
   try {
-    await revokeAllUserTokens(req.user.id);
+    await revokeAllUserTokens(req.user.id, 'logout');
     clearRefreshTokenCookie(res);
     success(res, null, '登出成功');
   } catch (err) {

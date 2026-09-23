@@ -46,6 +46,18 @@ const fileRoutes = require('./fileRoutes');
 const asoController = require('../controllers/asoController');
 const asoAdminController = require('../controllers/asoAdminController');
 const uploadLimits = { fileSize: 10 * 1024 * 1024, files: 1 };
+const rateLimit = require('express-rate-limit');
+// 表格上传限流（2026-09-23 v1.101.0）：此前只有 /import/excel 挂了 importLimiter，
+// CPS / ASO 的 6 个导入口（含渠道外部账号可用的 channel-import）一个都没挂。
+// 挂在鉴权之后、按账号计数：同一办公室出口 IP 共用时不会互相挤占，单个账号也刷不动。
+const xlsxUploadLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: process.env.AUDIT_MODE === '1' ? 100000 : 20,
+  keyGenerator: (req) => `xlsx-upload:${req.user && req.user.id != null ? req.user.id : req.ip}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { code: 429, data: null, message: '上传过于频繁，请稍等一分钟再试' },
+});
 const cpsUpload = multer({ dest: path.join(__dirname, '../../uploads/temp/cps/'), limits: uploadLimits });
 const asoUpload = multer({ dest: path.join(__dirname, '../../uploads/temp/aso/'), limits: uploadLimits });
 
@@ -342,7 +354,7 @@ router.put('/weekly-reports/:id/assets/:assetId', ...auth, requirePermission('we
 router.delete('/weekly-reports/:id/assets/:assetId', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), reportAssetController.deleteAsset);
 
 // ==================== 导入导出 ====================
-router.post('/import/excel', importLimiter || [], ...auth, requirePermission('import.excel'), applyDataScope('import'), upload.single('file'), ensureExcelFile, importController.importExcel);
+router.post('/import/excel', importLimiter || [], ...auth, xlsxUploadLimiter, requirePermission('import.excel'), applyDataScope('import'), upload.single('file'), ensureExcelFile, importController.importExcel);
 router.get('/export/:module', ...auth, requirePermission('export.data'), applyDataScope('export'), exportController.exportModule);
 
 // ==================== 季度归档 ====================
@@ -401,7 +413,7 @@ router.patch('/cps/metrics/:id/flow-dims', ...auth, requirePermission('cps.write
 router.put('/cps/metrics/:id', ...auth, requirePermission('cps.write'), applyDataScope('cps_metric'), cpsController.updateMetric);
 router.delete('/cps/metrics/:id', ...auth, requirePermission('cps.write'), applyDataScope('cps_metric'), cpsController.deleteMetric);
 router.get('/cps/metrics/:id/snapshots', ...auth, requirePermission('cps.read'), applyDataScope('cps_metric'), cpsController.getMetricSnapshots);
-router.post('/cps/import', ...auth, requirePermission('cps.write'), applyDataScope('cps_metric'), cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
+router.post('/cps/import', ...auth, xlsxUploadLimiter, requirePermission('cps.write'), applyDataScope('cps_metric'), cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
 router.get('/cps/export', ...auth, requirePermission('cps.read'), applyDataScope('cps_metric'), cpsController.exportMetrics);
 // 预警
 // 连包投流异动哨兵（只读，不落库；数据范围沿用 cps 收窄）
@@ -460,7 +472,7 @@ router.post('/cps/channel-entry', ...auth, requirePermission('cps.channel_upload
 // 渠道 Excel 导入 (cps_channel_user 专属，自动锁定自己渠道)
 // 注意：渠道锁/来源标记由 cpsController.importMetrics 在 multer 解析后按 dataScope 强制，
 // 不在此处预写 req.body（会被 multer 重建 multipart body 抹掉，且给客户端留了越权可乘之机）。
-router.post('/cps/channel-import', ...auth, requirePermission('cps.channel_upload'), applyDataScope('cps_metric'), cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
+router.post('/cps/channel-import', ...auth, xlsxUploadLimiter, requirePermission('cps.channel_upload'), applyDataScope('cps_metric'), cpsUpload.single('file'), ensureExcelFile, cpsController.importMetrics);
 
 // ==================== AI 助手 ====================
 // 流式接口额外限流必须在 aiRoutes 之前挂载，否则被 aiRoutes 先拦截
@@ -479,7 +491,7 @@ router.use('/files', fileRoutes);
 	router.get('/aso/keywords', ...auth, requirePermission('aso.read'), asoAdminController.getKeywords);
 	router.post('/aso/keywords', ...auth, requirePermission('aso.admin'), asoAdminController.createKeyword);
 	router.put('/aso/keywords/:id', ...auth, requirePermission('aso.admin'), asoAdminController.updateKeyword);
-	router.post('/aso/admin/keywords/import', ...auth, requirePermission('aso.admin'), asoUpload.single('file'), ensureExcelFile, asoAdminController.importKeywords);
+	router.post('/aso/admin/keywords/import', ...auth, xlsxUploadLimiter, requirePermission('aso.admin'), asoUpload.single('file'), ensureExcelFile, asoAdminController.importKeywords);
 	router.get('/aso/dashboard', ...auth, requirePermission('aso.read'), asoController.getDashboard);
 	router.get('/aso/daily-metrics', ...auth, requirePermission('aso.read'), asoController.getDailyMetrics);
 	router.post('/aso/daily-metrics', ...auth, requirePermission('aso.write'), asoController.upsertDailyMetric);
@@ -492,8 +504,8 @@ router.use('/files', fileRoutes);
 	router.get('/aso/analysis/keywords', ...auth, requirePermission('aso.read'), asoController.getKeywordAnalysis);
 	router.get('/aso/analysis/keyword-history', ...auth, requirePermission('aso.read'), asoController.getKeywordRankHistory);
 	router.get('/aso/analysis/coverage', ...auth, requirePermission('aso.read'), asoController.getCoverageAnalysis);
-	router.post('/aso/import/daily-metrics', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.importDailyMetrics);
-	router.post('/aso/import/daily-metrics/preview', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.previewDailyMetricsImport);
+	router.post('/aso/import/daily-metrics', ...auth, xlsxUploadLimiter, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.importDailyMetrics);
+	router.post('/aso/import/daily-metrics/preview', ...auth, xlsxUploadLimiter, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.previewDailyMetricsImport);
 	router.get('/aso/export/daily-metrics', ...auth, requirePermission('aso.read'), asoController.exportDailyMetrics);
 	router.get('/aso/campaigns', ...auth, requirePermission('aso.read'), asoController.getCampaigns);
 	router.post('/aso/campaigns', ...auth, requirePermission('aso.write'), asoController.createCampaign);
@@ -504,7 +516,7 @@ router.use('/files', fileRoutes);
 	router.put('/aso/metadata-versions/:id', ...auth, requirePermission('aso.write'), asoController.updateMetadataVersion);
 	router.get('/aso/baseline-metrics', ...auth, requirePermission('aso.read'), asoController.getBaselineMetrics);
 	router.post('/aso/baseline-metrics', ...auth, requirePermission('aso.write'), asoController.upsertBaselineMetric);
-	router.post('/aso/baseline-metrics/import', ...auth, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.importBaselineMetrics);
+	router.post('/aso/baseline-metrics/import', ...auth, xlsxUploadLimiter, requirePermission('aso.write'), asoUpload.single('file'), ensureExcelFile, asoController.importBaselineMetrics);
 		// ASO AI 洞察
 		router.post('/aso/ai/daily-insight', ...auth, requirePermission('ai.use'), asoAiController.dailyInsight);
 		// ASO daily import template download (XLSX)

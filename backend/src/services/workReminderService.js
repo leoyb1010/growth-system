@@ -680,8 +680,12 @@ async function buildDailyReport(u, ctx) {
   // 当日预测告警（唯一外发出口；实时告警只落站内）
   const fa = await forecastAlertsBlock(u, ctx); if (fa) blocks.push(fa);
   if (pushTargetService.isTargetUser(u)) {
-    const previous = await Notification.findOne({ where: { user_id: u.id, type: 'work_reminder' }, order: [['created_at', 'DESC']], attributes: ['created_at'], raw: true });
-    const since = previous?.created_at || moment().subtract(7, 'days').toDate();
+    // 不用 raw：raw 查询给的是 '2026-09-22 01:40:00.123 +00:00' 字符串，塞进 Op.gt 后 sequelize 会退回
+    // moment 解析并在每次进程启动后打一条弃用告警（2026-09-23 日志 8 次）。模型实例上是真正的 Date。
+    const previous = await Notification.findOne({ where: { user_id: u.id, type: 'work_reminder' }, order: [['created_at', 'DESC']], attributes: ['created_at'] });
+    const since = previous?.created_at instanceof Date && !Number.isNaN(previous.created_at.getTime())
+      ? previous.created_at
+      : moment().subtract(7, 'days').toDate();
     const extra = await Notification.findAll({
       where: { user_id: u.id, type: { [Op.in]: ['cps_alert', 'digest'] }, created_at: { [Op.gt]: since }, data_json: { [Op.like]: '%"summary_extra":true%' } },
       order: [['created_at', 'DESC']], limit: 10, attributes: ['title', 'body'], raw: true,

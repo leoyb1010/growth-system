@@ -593,7 +593,12 @@ const RefreshToken = sequelize.define('RefreshToken', {
   // 慢的那个拿着刚被换掉的票」。两者唯一的差别就是「这枚票是多久前被撤的」，
   // 而这个表 updatedAt:false，没有任何时间戳可用 —— 早先只能靠进程内存记，
   // 一重启就失忆，把并发误判成攻击。落库后跨重启依然成立。
-  revoked_at: { type: DataTypes.DATE, allowNull: true }
+  revoked_at: { type: DataTypes.DATE, allowNull: true },
+  // 撤销原因（迁移 016）：rotated / expired / logout / password / disabled / replay。
+  // 只有「因轮转被换掉的票」再次出现才是重放信号；登出、改密、禁用撤掉的票被滞留设备
+  // 拿来刷新是正常失败——旧判据不看原因，把「A 登出重登后 B 拿旧票刷新」判成重放，
+  // 连 A 刚登上的会话一起踢掉（2026-09-23 日志 8 次 / 4 人）。存量行为 NULL，按非重放处理。
+  revoke_reason: { type: DataTypes.STRING(16), allowNull: true }
 }, {
   tableName: 'refresh_tokens',
   timestamps: true,

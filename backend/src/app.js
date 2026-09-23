@@ -149,9 +149,15 @@ app.use(cors({
   credentials: true
 }));
 
-// 解析请求体
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// 解析请求体（2026-09-23 v1.101.0：默认收紧到 2MB）
+// 解析发生在鉴权之前：此前全局 10MB 意味着任何人（包括未登录请求）每次都能让服务
+// 反序列化 10MB JSON。唯一真正需要大包体的是周报附图上传（单图 ≤5MB，base64 后约 6.7MB），
+// 只对它放宽；其余接口 2MB 绰绰有余（周报正文、批量指标都在几十 KB 量级）。
+const LARGE_BODY_ROUTE = /^\/api\/weekly-reports\/[^/]+\/assets(?:\/[^/]+)?\/?$/;
+const jsonLarge = express.json({ limit: '10mb' });
+const jsonDefault = express.json({ limit: '2mb' });
+app.use((req, res, next) => (LARGE_BODY_ROUTE.test(req.path) ? jsonLarge : jsonDefault)(req, res, next));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // DB 写入守卫：写操作前检查 SQLITE_READONLY 状态
 app.use(dbWriteGuard);

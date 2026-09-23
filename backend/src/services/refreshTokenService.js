@@ -75,6 +75,11 @@ function isRecentlyRevoked(stored) {
   return Date.now() - revokedAt <= ROTATION_GRACE_MS;
 }
 
+// 这枚票是不是「被轮转换掉的」：只有它再次出现才可能是被盗旧票的重放。
+function isRotationRevoked(stored) {
+  return !!stored && stored.revoke_reason === 'rotated';
+}
+
 function getRoleLevel(role) {
   return (role === 'admin' || role === 'super_admin')
     ? 0
@@ -122,7 +127,7 @@ async function handleRefreshTokenReplay(stored) {
     const aliveCount = await RefreshToken.count({ where: { user_id: stored.user_id, revoked: false } });
     if (aliveCount === 0) return;
 
-    await revokeAllUserTokens(stored.user_id);
+    await revokeAllUserTokens(stored.user_id, 'replay');
     const { logAudit } = require('./auditLogService');
     await logAudit(
       'refresh_tokens', stored.id, 'update',
@@ -153,14 +158,17 @@ async function verifyAndRotateRefreshToken(token) {
     // 两路宽限：进程内记忆（本进程刚轮转的）+ 落库的 revoked_at（跨重启依然成立）。
     // 缺了后者，发版重启就会把并发轮转误判成重放，见 isRecentlyRevoked 的说明。
     const withinGrace = isConcurrentRotation(tokenHash) || isRecentlyRevoked(stored);
-    if (stillValid && !withinGrace) {
+    // 只有「因轮转被换掉」的票再次出现才是重放信号（2026-09-23 v1.101.0）。
+    // 登出 / 改密 / 禁用连带撤销的票被另一台设备滞留出示，是正常的刷新失败：
+    // 旧判据不看原因，会把刚重新登录的那台设备一起踢下线。原因未知（存量 NULL）同样不烧族。
+    if (stillValid && !withinGrace && isRotationRevoked(stored)) {
       await handleRefreshTokenReplay(stored);
     }
     return null;
   }
 
   if (new Date(stored.expires_at) < new Date()) {
-    await stored.update({ revoked: true, revoked_at: new Date() });
+    await stored.update({ revoked: true, revoked_at: new Date(), revoke_reason: 'expired' });
     return null;
   }
 
@@ -181,7 +189,7 @@ async function verifyAndRotateRefreshToken(token) {
     const recheck = await RefreshToken.findOne({ where: { id: stored.id, revoked: false } });
     if (!recheck) return null;
     if (new Date(recheck.expires_at) < new Date()) {
-      await recheck.update({ revoked: true, revoked_at: new Date() });
+      await recheck.update({ revoked: true, revoked_at: new Date(), revoke_reason: 'expired' });
       return null;
     }
 
@@ -193,7 +201,7 @@ async function verifyAndRotateRefreshToken(token) {
     // 避免中途抛错烧掉用户唯一有效的 refresh token。
     const newToken = crypto.randomBytes(64).toString('hex');
     await sequelize.transaction(async (t) => {
-      await recheck.update({ revoked: true, revoked_at: new Date() }, { transaction: t });
+      await recheck.update({ revoked: true, revoked_at: new Date(), revoke_reason: 'rotated' }, { transaction: t });
       await RefreshToken.create({
         user_id: user.id,
         token: hashToken(newToken),
@@ -211,9 +219,10 @@ async function verifyAndRotateRefreshToken(token) {
   }
 }
 
-async function revokeAllUserTokens(userId) {
+// reason 取值：logout / password / disabled / replay（轮转与过期在上面各自落 rotated / expired）
+async function revokeAllUserTokens(userId, reason = 'logout') {
   await RefreshToken.update(
-    { revoked: true, revoked_at: new Date() },
+    { revoked: true, revoked_at: new Date(), revoke_reason: String(reason || 'logout').slice(0, 16) },
     { where: { user_id: userId, revoked: false } }
   );
 }
@@ -224,5 +233,5 @@ module.exports = {
   verifyAndRotateRefreshToken,
   revokeAllUserTokens,
   hashToken,
-  __private: { recentlyRotated, markRotated, isConcurrentRotation, isRecentlyRevoked, ROTATION_GRACE_MS },
+  __private: { recentlyRotated, markRotated, isConcurrentRotation, isRecentlyRevoked, isRotationRevoked, ROTATION_GRACE_MS },
 };

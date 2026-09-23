@@ -202,7 +202,7 @@ async function deleteUser(req, res) {
     const oldValues = user.toJSON();
     // 软删除：改为禁用而非物理删除，保留数据完整性
     await user.update({ status: 'disabled', token_version: (user.token_version || 0) + 1 });
-    await revokeAllUserTokens(user.id);
+    await revokeAllUserTokens(user.id, 'disabled');
     await logAudit('users', id, 'delete', { id: req.user.id, name: req.user.name || req.user.username }, oldValues, { soft_delete: true });
     success(res, null, '用户已禁用（软删除）');
   } catch (err) {
@@ -232,7 +232,7 @@ async function resetPassword(req, res) {
     const newHash = await bcrypt.hash(new_password, 10);
     const oldValues = user.toJSON();
     await user.update({ password_hash: newHash, must_change_password: true, token_version: (user.token_version || 0) + 1 });
-    await revokeAllUserTokens(user.id);
+    await revokeAllUserTokens(user.id, 'password');
 
     await logAudit('users', user.id, 'update', { id: req.user.id, name: req.user.name }, oldValues, { reset_password: true });
 
@@ -281,7 +281,7 @@ async function disableUser(req, res) {
 
     const oldValues = user.toJSON();
     await user.update({ status: 'disabled', token_version: (user.token_version || 0) + 1 });
-    await revokeAllUserTokens(user.id);
+    await revokeAllUserTokens(user.id, 'disabled');
 
     await logAudit('users', user.id, 'update', { id: req.user.id, name: req.user.name }, oldValues, { status: 'disabled' });
 

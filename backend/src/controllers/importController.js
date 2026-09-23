@@ -173,7 +173,9 @@ async function importExcel(req, res) {
     success(res, results, msg);
   } catch (err) {
     console.error('导入 Excel 失败:', err);
-    error(res, '导入失败', 1, 500);
+    // 体积/行数闸门的拒绝理由是写给用户看的（怎么拆、怎么改），其余一律不外泄内部错误
+    if (err && err.userFacing) error(res, err.message, 1, 400);
+    else error(res, '导入失败', 1, 500);
   } finally {
     if (req.file?.path) {
       fs.unlink(req.file.path, () => {});

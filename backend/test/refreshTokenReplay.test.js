@@ -164,3 +164,100 @@ test('S-A 宽限窗口之外的已撤销 token 仍按重放处理（别把安全
   const alive = await RefreshToken.count({ where: { user_id: user.id, revoked: false } });
   assert.equal(alive, 0, '窗口外重放必须撤销整个令牌族');
 });
+
+/**
+ * v1.101.0（2026-09-23）：只有「轮转掉的票」再次出现才判重放。
+ *
+ * 生产日志 9/10–9/21 共 8 条 `[SECURITY] refresh token 重放`、涉及 4 人。复现序列：
+ *   设备 A 登出（撤销该用户全部令牌，含设备 B 的）→ A 重新登录拿到新票 →
+ *   B 稍后拿自己那枚「被登出连带撤销」的票来刷新 → 旧判据不看撤销原因，判重放 →
+ *   再撤一遍全部令牌，把 A 刚登上的会话也踢下线。
+ * B 那枚票从没被轮转过，它再出现不是「被盗旧票」的信号，只是一台滞留设备。
+ */
+test('v1.101 登出连带撤销的票被另一台设备滞留出示：只让它失败，不得踢掉刚重新登录的设备', async () => {
+  await sequelize.sync();
+  const user = await User.create({
+    username: 'logout_relogin_probe', name: '登出重登测试', role: 'dept_staff',
+    password_hash: 'x'.repeat(20), status: 'active',
+  });
+
+  await refreshTokenService.generateRefreshToken(user);                 // 设备 A
+  const deviceB = await refreshTokenService.generateRefreshToken(user); // 设备 B
+
+  await refreshTokenService.revokeAllUserTokens(user.id, 'logout');     // A 登出
+  const relogin = await refreshTokenService.generateRefreshToken(user); // A 重新登录
+  assert.ok(relogin);
+
+  // B 的票撤销于宽限窗口之外、且尚未自然过期 —— 旧判据正是在这里误判
+  const hashedB = refreshTokenService.hashToken(deviceB);
+  const past = new Date(Date.now() - refreshTokenService.__private.ROTATION_GRACE_MS - 60 * 1000);
+  await RefreshToken.update({ revoked_at: past }, { where: { token: hashedB } });
+  refreshTokenService.__private.recentlyRotated.clear();
+
+  const rowB = await RefreshToken.findOne({ where: { token: hashedB } });
+  assert.equal(rowB.revoke_reason, 'logout', '登出撤销必须落原因，否则无从区分');
+
+  const result = await refreshTokenService.verifyAndRotateRefreshToken(deviceB);
+  assert.equal(result, null, 'B 的旧票照样刷新失败（它确实已作废）');
+
+  const alive = await RefreshToken.count({ where: { user_id: user.id, revoked: false } });
+  assert.equal(alive, 1, 'A 刚重新登录的会话不得被连带撤销');
+  const newest = await RefreshToken.findOne({ where: { token: refreshTokenService.hashToken(relogin) } });
+  assert.equal(newest.revoked, false);
+});
+
+test('v1.101 改密 / 禁用 / 存量无原因的已撤销票再出现，都不烧令牌族；轮转掉的票仍按重放处理', async () => {
+  await sequelize.sync();
+  const { isRotationRevoked } = refreshTokenService.__private;
+  assert.equal(isRotationRevoked({ revoke_reason: 'rotated' }), true);
+  for (const reason of ['logout', 'password', 'disabled', 'expired', 'replay', null, undefined]) {
+    assert.equal(isRotationRevoked({ revoke_reason: reason }), false, `原因 ${reason} 不是重放信号`);
+  }
+
+  const user = await User.create({
+    username: 'legacy_null_reason_probe', name: '存量行测试', role: 'dept_staff',
+    password_hash: 'x'.repeat(20), status: 'active',
+  });
+  // 迁移 016 之前撤销的存量行：revoke_reason 为 NULL
+  const legacy = 'legacy_revoked_raw_token';
+  await RefreshToken.create({
+    user_id: user.id,
+    token: refreshTokenService.hashToken(legacy),
+    expires_at: new Date(Date.now() + 3 * 24 * 3600 * 1000),
+    revoked: true,
+    revoked_at: new Date(Date.now() - 3600 * 1000),
+  });
+  await refreshTokenService.generateRefreshToken(user);
+  assert.equal(await refreshTokenService.verifyAndRotateRefreshToken(legacy), null);
+  assert.equal(await RefreshToken.count({ where: { user_id: user.id, revoked: false } }), 1,
+    '原因未知的存量行按保守口径处理：不把人全端踢下线');
+
+  // 轮转路径落 rotated，并且窗口外重放照样烧族（安全性不退化）
+  const t = await refreshTokenService.generateRefreshToken(user);
+  const r = await refreshTokenService.verifyAndRotateRefreshToken(t);
+  assert.ok(r && r.refreshToken);
+  const rotatedRow = await RefreshToken.findOne({ where: { token: refreshTokenService.hashToken(t) } });
+  assert.equal(rotatedRow.revoke_reason, 'rotated');
+  await RefreshToken.update(
+    { revoked_at: new Date(Date.now() - refreshTokenService.__private.ROTATION_GRACE_MS - 60 * 1000) },
+    { where: { id: rotatedRow.id } },
+  );
+  refreshTokenService.__private.recentlyRotated.clear();
+  assert.equal(await refreshTokenService.verifyAndRotateRefreshToken(t), null);
+  assert.equal(await RefreshToken.count({ where: { user_id: user.id, revoked: false } }), 0);
+  const replayMarked = await RefreshToken.count({ where: { user_id: user.id, revoke_reason: 'replay' } });
+  assert.ok(replayMarked >= 1, '重放处置撤销的令牌应标 replay');
+});
+
+test('v1.101 所有整族撤销入口都显式写明原因（新增入口不许默默落成 logout）', () => {
+  const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
+  const sources = ['src/controllers/authController.js', 'src/controllers/userController.js', 'src/services/refreshTokenService.js'];
+  for (const file of sources) {
+    const calls = read(file).match(/revokeAllUserTokens\(([^)]*)\)/g) || [];
+    for (const call of calls) {
+      if (/async function|function revokeAllUserTokens/.test(call)) continue;
+      if (/revokeAllUserTokens\(userId, reason = 'logout'\)/.test(call)) continue;
+      assert.match(call, /,\s*'(logout|password|disabled|replay)'\s*\)$/, `${file}: ${call} 缺撤销原因`);
+    }
+  }
+});

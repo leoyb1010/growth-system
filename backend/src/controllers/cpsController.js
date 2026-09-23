@@ -707,7 +707,7 @@ async function importMetrics(req, res) {
       const fs = require('fs');
       fs.unlink(req.file.path, () => {});
     }
-  } catch (err) { console.error('CPS import error:', err); return error(res, err.scopeError ? err.message : '导入失败'); }
+  } catch (err) { console.error('CPS import error:', err); return error(res, (err.scopeError || err.userFacing) ? err.message : '导入失败'); }
 }
 
 async function exportMetrics(req, res) {

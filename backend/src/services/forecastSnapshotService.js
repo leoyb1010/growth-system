@@ -71,7 +71,17 @@ async function saveRow(row) {
   };
   const existing = await ForecastSnapshot.findOne({ where });
   if (existing) { await existing.update(row); return existing; }
-  return ForecastSnapshot.create(row);
+  try {
+    return await ForecastSnapshot.create(row);
+  } catch (e) {
+    // 先查后插的窗口里另一路已写入同一唯一键（18:30 定时与录入后 90 秒重拍撞车）：
+    // 退化成原地更新，别让一整轮快照因为撞键中断（2026-09-23 v1.101.0）。
+    if (e && e.name === 'SequelizeUniqueConstraintError') {
+      const again = await ForecastSnapshot.findOne({ where });
+      if (again) { await again.update(row); return again; }
+    }
+    throw e;
+  }
 }
 
 // 把 dashboardForecastService 的单个 indicator 投影转成快照行
@@ -104,8 +114,21 @@ function indicatorToRow(ind, { date, scopeType, scopeId, year }) {
 /**
  * 执行一次快照（date 默认今天）。返回 {date, saved, errors}。
  * 各 scope 相互独立，单个失败不影响其余。
+ *
+ * 单次执行（2026-09-23 v1.101.0）：18:30 定时任务、录入后 90 秒防抖重拍、管理员手动重拍
+ * 可能同时进来。同一天已有一轮在跑时，后来者直接等这一轮的结果，不再并行算一遍 ——
+ * 并行两轮既浪费（每轮要把公司级 + 逐部门预测全算一遍），又会在唯一键上互相撞车。
  */
-async function takeDailySnapshots(date) {
+const snapshotInFlight = new Map();
+function takeDailySnapshots(date) {
+  const key = date || todayString();
+  if (snapshotInFlight.has(key)) return snapshotInFlight.get(key);
+  const run = takeDailySnapshotsOnce(date).finally(() => snapshotInFlight.delete(key));
+  snapshotInFlight.set(key, run);
+  return run;
+}
+
+async function takeDailySnapshotsOnce(date) {
   const today = todayString();
   const day = date || today;
   // This service reads current KPI values, not historical input revisions.
@@ -234,5 +257,5 @@ module.exports = {
   comparableVersions,
   MODEL_VERSION,
   CPS_INDICATOR,
-  _internal: { indicatorToRow, saveRow, VERSION_GENERATIONS, snapshotOnWriteEnabled },
+  _internal: { indicatorToRow, saveRow, VERSION_GENERATIONS, snapshotOnWriteEnabled, snapshotInFlight },
 };
