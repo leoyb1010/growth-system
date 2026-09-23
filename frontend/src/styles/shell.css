@@ -1599,6 +1599,15 @@
 .pm-title { font-size: 14.5px; font-weight: 600; color: var(--ink); line-height: 1.35; }
 .pm-sub { margin-top: 4px; font-size: 13px; color: var(--dim); font-weight: 400; }
 .pm-body { padding: 16px 16px 16px; max-height: 78vh; overflow-y: auto; }
+/* 桌面：整个弹层不超过视口，头与页脚常驻，只有内容区滚动（2026-09-23）。
+   此前内容区 78vh 封顶、再加头尾，900 高的屏幕上页脚按钮被挤出屏幕外。 */
+@media (min-width: 641px) {
+  .panel-modal .ant-modal-content { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+  .panel-modal .ant-modal-header, .panel-modal .ant-modal-footer { flex: none; }
+  .panel-modal .ant-modal-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .panel-modal .pm-body { flex: 1 1 auto; min-height: 0; max-height: none; overscroll-behavior: contain; }
+  .ai-modal .pm-body { flex: none; }
+}
 .pm-foot {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel);
@@ -1615,6 +1624,17 @@
 .pm-foot .pm-foot-note b { font-family: var(--font-mono); font-weight: 400; color: var(--dim); }
 /* 冲突提示占满整行，排在按钮之上 */
 .pm-foot .tu-conflict { flex: 1 0 100%; margin: 0 0 4px; order: -1; }
+/* 过账态（2026-09-23）：标题旁进度环 + 快捷键提示 */
+.tu-title { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.tu-title > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tu-ring { display: inline-flex; align-items: center; gap: 4px; flex: none; font-family: var(--font-mono); font-size: 13px; color: var(--ink); font-weight: 600; }
+.tu-ring i { font-style: normal; font-weight: 400; color: var(--faint); font-size: 11.5px; }
+.tu-ring svg { display: block; }
+.tu-ring-bg { fill: none; stroke: var(--sunk); stroke-width: 2.4; }
+.tu-ring-fg { fill: none; stroke: var(--up); stroke-width: 2.4; stroke-linecap: round; transition: stroke-dashoffset var(--t-slow) var(--ease); }
+.tu-keys { display: block; margin-top: 4px; color: var(--faint); }
+.tu-keys kbd { font-family: var(--font-mono); font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 4px; background: var(--surface1); }
+@media (hover: none) { .tu-keys { display: none; } }
 /* 从按钮处生长：缩放 + 淡入，200ms 收工，不做位移弹跳 */
 @keyframes pm-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
 /* AI 助手弹层：内部自带头/输入区，去掉 PanelModal 的内边距，给固定高度好承载对话流 */

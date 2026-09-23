@@ -20,7 +20,28 @@ const STATUSES = ['未启动', '进行中', '合作中', '风险', '完成'];
  * 队列模式（2026-09-04）：调用方传 queue（当前列表顺序）与 onNext，
  * 弹层底部多一个「保存并下一条」—— 补 12 条进展不必关 12 次弹层、找 12 次行。
  * 没改动时同一个按钮变成「跳过，下一条」。队列走完自然关闭。
+ *
+ * 过账态补全（2026-09-23 v1.101.0）：
+ *   · 键盘：⌘/Ctrl+↵ 保存并下一条（输入框里也生效）；焦点不在输入框时 J 下一条、K 上一条、S 跳过；
+ *   · 标题旁一个进度环 + 「i / N」：补到第几条一眼可见；
+ *   · 草稿不丢：切到别的条目时，这一条没保存的内容先记在内存里，切回来原样还在；
+ *     关弹层时如果还有任何一条草稿，先确认；
+ *   · 切到新条目自动把光标放进「本周进展」，写完 ⌘↵ 直接下一条 —— 手不用离开键盘。
  */
+function QueueRing({ index, total }) {
+  if (!(total > 1) || index < 0) return null;
+  const r = 7; const c = 2 * Math.PI * r;
+  const frac = Math.min(1, (index + 1) / total);
+  return (
+    <span className="tu-ring" role="img" aria-label={`第 ${index + 1} 条，共 ${total} 条`}>
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+        <circle cx="9" cy="9" r={r} className="tu-ring-bg" />
+        <circle cx="9" cy="9" r={r} className="tu-ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform="rotate(-90 9 9)" />
+      </svg>
+      <b>{index + 1}</b><i>/ {total}</i>
+    </span>
+  );
+}
 export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue = null, onNext }) {
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
@@ -35,17 +56,27 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   // (2026-08-22 对抗审计 M4)。state 只驱动按钮 loading 态。
   const savingRef = useRef(false);
   const [conflict, setConflict] = useState(false);
+  // 各条目的未保存草稿（切走时存、切回时取）；draftCount 只用来驱动重渲染与关弹层确认
+  const draftsRef = useRef(new Map());
+  const [draftCount, setDraftCount] = useState(0);
+  const noteRef = useRef(null);
 
   useEffect(() => {
-    if (!open || !item) return;
-    setProgress(item.progress_pct ?? 0);
-    setStatus(item.status || '进行中');
-    setNote('');
-    setRisk('');
-    setSyncMonthly(false);
-    setSyncAchievement(false);
-    setFileRisk(false);
+    if (!open) { draftsRef.current.clear(); setDraftCount(0); return; }
+    if (!item) return;
+    const d = draftsRef.current.get(item.id);
+    setProgress(d ? d.progress : (item.progress_pct ?? 0));
+    setStatus(d ? d.status : (item.status || '进行中'));
+    setNote(d ? d.note : '');
+    setRisk(d ? d.risk : '');
+    setSyncMonthly(d ? d.syncMonthly : false);
+    setSyncAchievement(d ? d.syncAchievement : false);
+    setFileRisk(d ? d.fileRisk : false);
     setConflict(false);
+    if (d) { draftsRef.current.delete(item.id); setDraftCount(draftsRef.current.size); }
+    // 光标直接放进「本周进展」：写完 ⌘↵ 就到下一条
+    const t = setTimeout(() => { try { noteRef.current?.focus({ preventScroll: true }); } catch (e) { /* 已卸载 */ } }, 90);
+    return () => clearTimeout(t);
   }, [open, item]);
 
   const origProgress = item?.progress_pct ?? 0;
@@ -61,14 +92,26 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   }, [syncMonthly, syncAchievement, fileRisk, risk]);
 
   const dirty = !!(progress !== origProgress || status !== origStatus || note.trim() || risk.trim());
+  // 关弹层的守卫要把「别的条目里存着的草稿」也算上
+  const anyUnsaved = (dirty || draftCount > 0) && !saving;
   // 取消 / 遮罩 / Esc 都走同一个守卫：写了一半的进展不会被一次误点清空（2026-09-23）
-  const requestClose = useGuardedClose(dirty && !saving, onClose);
+  const requestClose = useGuardedClose(anyUnsaved, onClose);
 
   const queueIdx = Array.isArray(queue) && item ? queue.findIndex((q) => q && q.id === item.id) : -1;
   const nextItem = queueIdx >= 0 ? (queue[queueIdx + 1] || null) : null;
+  const prevItem = queueIdx > 0 ? (queue[queueIdx - 1] || null) : null;
   const goNext = () => {
     if (nextItem && onNext) onNext(nextItem);
     else onClose();
+  };
+  // 切到队列里别的条目：这一条若有改动，先存成草稿（不丢、不提交）
+  const switchTo = (target) => {
+    if (!target || !onNext || !item) return;
+    if (dirty) {
+      draftsRef.current.set(item.id, { progress, status, note, risk, syncMonthly, syncAchievement, fileRisk });
+      setDraftCount(draftsRef.current.size);
+    }
+    onNext(target);
   };
 
   const save = async (andNext = false) => {
@@ -106,6 +149,8 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
         }
       }
 
+      draftsRef.current.delete(item.id);
+      setDraftCount(draftsRef.current.size);
       message.success(andNext && nextItem ? `已保存 · 下一条：${nextItem.name}` : '已保存并留痕');
       // 把这次改了什么一并交给调用方：列表先就地改好（进度条、状态点立刻到位），再静默重拉对账
       onSaved && onSaved(item, {
@@ -131,16 +176,43 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     }
   };
 
+  // 键盘（过账态）：处理函数每次渲染更新到 ref，监听只挂一次，永远读到最新的状态
+  const keyRef = useRef(null);
+  keyRef.current = (e) => {
+    if (!open || !item || savingRef.current) return;
+    // 「放弃未保存的修改？」等确认框开着时，快捷键一律不动
+    if (document.querySelector('.ant-modal-confirm')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (dirty) save(!!nextItem);
+      else if (nextItem) goNext();
+      return;
+    }
+    const el = e.target;
+    const editing = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable);
+    if (editing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if ((k === 'j' || k === 's') && nextItem) { e.preventDefault(); switchTo(nextItem); }
+    else if (k === 'k' && prevItem) { e.preventDefault(); switchTo(prevItem); }
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => keyRef.current && keyRef.current(e);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
   if (!item) return null;
   const st = STATUS_COLORS[status] || {};
+  const inQueue = queueIdx >= 0 && Array.isArray(queue) && queue.length > 1;
 
   return (
     <PanelModal
-      title={`今日更新 · ${item.name}`}
-      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}${queueIdx >= 0 ? ` · 队列 ${queueIdx + 1}/${queue.length}` : ''}`}
+      title={<span className="tu-title">{inQueue && <QueueRing index={queueIdx} total={queue.length} />}<span>今日更新 · {item.name}</span></span>}
+      subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}${draftCount ? ` · 另有 ${draftCount} 条草稿未保存` : ''}`}
       open={open}
       onClose={onClose}
-      dirty={dirty && !saving}
+      dirty={anyUnsaved}
       width={560}
       footer={
         <div className="pm-foot">
@@ -154,6 +226,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
               把弹层又拉高了 90px，而信息量并没有增加。 */}
           <div className="pm-foot-note">
             保存后写入 <b>{receipt.join(' / ')}</b>，并出现在主控台「今日变更」与本周管理的变更时间轴
+            {inQueue && <span className="tu-keys"><kbd>⌘↵</kbd> 保存并下一条 · <kbd>J</kbd>/<kbd>K</kbd> 下一条/上一条 · <kbd>S</kbd> 跳过</span>}
           </div>
           <button type="button" className="tu-btn" onClick={requestClose}>取消</button>
           <button type="button" className={nextItem ? 'tu-btn' : 'tu-btn tu-btn-primary'}
@@ -211,7 +284,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       {/* ③ 本周进展 */}
       <div className="tu-step">
         <div className="tu-step-h"><b>3</b>本周进展</div>
-        <Input.TextArea rows={4} value={note} onChange={(e) => setNote(e.target.value)}
+        <Input.TextArea ref={noteRef} rows={4} value={note} onChange={(e) => setNote(e.target.value)}
           placeholder="今天推进了什么、卡在哪、下一步做什么"  className="ui-field"/>
         <div className="tu-hint">保存时自动追加 [{`${String(new Date().getMonth() + 1).padStart(2, '0')}/${String(new Date().getDate()).padStart(2, '0')}`}] 日期标记，同日多次更新会替换当天那段，不会越积越长</div>
       </div>
