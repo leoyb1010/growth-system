@@ -117,9 +117,9 @@ function DashboardPage() {
 
   // ===== 驾驶舱环廊式（2026-09-05）=====
   // 环廊槽位 / 更新弹层 / 右栏悬停都住在 CockpitGallerySection 里（每几秒变一次，不能让整页跟着重渲染）
-  // ≥1620 右栏侧置；以下内联到环廊下方。≤640 环廊退化为竖排列表（触屏上滚轮 / 3D 都是死路）
+  // ≥1620 右栏侧置；以下内联到环廊下方。手机档（≤767，与外壳 < 768 同一断点）环廊退化为竖排列表（触屏上滚轮 / 3D 都是死路）
   const wide = useMediaQuery('(min-width: 1620px)');
-  const mobile = useMediaQuery('(max-width: 640px)');
+  const mobile = useMediaQuery('(max-width: 767px)');
   // 甘特刻度在窄屏做减法而不是缩字号（方案 §5-7）。hook 必须在任何条件 return 之前调用。
   const isNarrow = useMediaQuery('(max-width: 1099px)');
   // 无 CPS 权限时热力整块不渲染，时间轴要铺满整行
@@ -224,7 +224,7 @@ function DashboardPage() {
   const todayPending = <div className="today-pending" role="status">读取中…</div>;
   const todayLoadFailed = Object.keys(todayErrors).length > 0;
   const todayRetryBar = todayLoadFailed ? (
-    <div style={{ marginBottom: 16, padding: '8px 12px', background: 'var(--sunk)', fontSize: 13, color: 'var(--dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+    <div style={{ marginBottom: 16, padding: '8px 12px', background: 'var(--sunk)', fontSize: 'var(--fs-5)', color: 'var(--dim)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
       <span>部分数据没能加载，「—」表示未知，不代表没有。</span>
       <Button size="small" onClick={openTodayDrawer} className="ui-control">重试</Button>
     </div>
@@ -392,13 +392,13 @@ function DashboardPage() {
       title: '部门 GMV', value: `${data.kpi_cards?.total_gmv_rate || 0}%`, suffix: '完成率',
       hint: `目标 ${(data.kpi_cards?.total_gmv_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_gmv_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: data.kpi_cards?.total_gmv_status || 'error',
-      icon: <LedgerIcon name="team" style={{ fontSize: 22, color: 'var(--graphite)' }} />,
+      icon: <LedgerIcon name="team" style={{ fontSize: 'var(--fs-2)', color: 'var(--graphite)' }} />,
     },
     {
       title: '部门利润', value: `${data.kpi_cards?.total_profit_rate || 0}%`, suffix: '完成率',
       hint: `目标 ${(data.kpi_cards?.total_profit_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_profit_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: data.kpi_cards?.total_profit_status || 'error',
-      icon: <LedgerIcon name="money" style={{ fontSize: 22, color: 'var(--graphite)' }} />,
+      icon: <LedgerIcon name="money" style={{ fontSize: 'var(--fs-2)', color: 'var(--graphite)' }} />,
     },
   ];
   // 次指标：重点业务指标（CPS / 学习会员 / 私域），替代原「各组指标」
@@ -414,7 +414,7 @@ function DashboardPage() {
         ? `目标 ${fmt(b.target)} ${unit}（参考） · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`
         : `目标 ${fmt(b.target)} ${unit} · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`,
       status: b.status || 'error',
-      icon: <LedgerIcon name="fund" style={{ fontSize: 17, color: bizIconColor[b.key] || 'var(--graphite)' }} />,
+      icon: <LedgerIcon name="fund" style={{ fontSize: 'var(--fs-3)', color: bizIconColor[b.key] || 'var(--graphite)' }} />,
       isSecondary: true,
     };
   });
@@ -471,12 +471,12 @@ function DashboardPage() {
       <div key={c.id || idx} className="ledger-item-enter" style={{ '--stagger-index': Math.min(idx, 12), display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0', borderBottom: idx < total - 1 ? '1px solid var(--sunk)' : 'none' }}>
         <div style={{ width: 6, height: 6, borderRadius: '50%', background: actionConfig.color, marginTop: 7, flexShrink: 0 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14.5, color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Tag color={actionConfig.tag} style={{ margin: 0, fontSize: 11.5, lineHeight: '18px', padding: '0 4px' }}>{actionConfig.label}</Tag>
+          <div style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Tag color={actionConfig.tag} style={{ margin: 0, fontSize: 'var(--fs-6)', lineHeight: '18px', padding: '0 4px' }}>{actionConfig.label}</Tag>
             <span>{tableLabel}</span>
             {c.operator_name && <span className="subtle-text" style={{ marginLeft: 4 }}>by {c.operator_name}</span>}
           </div>
-          <div className="subtle-text" style={{ fontSize: 11.5, marginTop: 2 }}>{dayjs(c.created_at).format('HH:mm')}</div>
+          <div className="subtle-text" style={{ fontSize: 'var(--fs-6)', marginTop: 2 }}>{dayjs(c.created_at).format('HH:mm')}</div>
         </div>
       </div>
     );
@@ -552,10 +552,10 @@ function DashboardPage() {
             const completedCount = myProjects.filter(p => p.status === '完成').length;
             const myKpiRate = data.kpi_cards?.total_gmv_rate || 0;
             return [
-              { title: '我负责的项目', value: myProjects.length, icon: <LedgerIcon name="rocket" style={{ fontSize: 22, color: 'var(--graphite)' }} />, color: 'var(--up)' },
-              { title: '风险项目', value: riskCount, icon: <LedgerIcon name="warn" style={{ fontSize: 22, color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
-              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 22, color: 'var(--downSoftText)' }} />, color: dueCount > 0 ? 'var(--downSoftText)' : 'var(--dim)' },
-              { title: '已完成', value: completedCount, icon: <LedgerIcon name="checkCircle" style={{ fontSize: 22, color: 'var(--up)' }} />, color: 'var(--up)' },
+              { title: '我负责的项目', value: myProjects.length, icon: <LedgerIcon name="rocket" style={{ fontSize: 'var(--fs-2)', color: 'var(--graphite)' }} />, color: 'var(--up)' },
+              { title: '风险项目', value: riskCount, icon: <LedgerIcon name="warn" style={{ fontSize: 'var(--fs-2)', color: 'var(--down)' }} />, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' },
+              { title: '即将到期', value: dueCount, icon: <LedgerIcon name="today" style={{ fontSize: 'var(--fs-2)', color: 'var(--downSoftText)' }} />, color: dueCount > 0 ? 'var(--downSoftText)' : 'var(--dim)' },
+              { title: '已完成', value: completedCount, icon: <LedgerIcon name="checkCircle" style={{ fontSize: 'var(--fs-2)', color: 'var(--up)' }} />, color: 'var(--up)' },
             ].map((card, idx) => (
               <Col xs={12} sm={12} xl={6} key={idx}>
                 <Card className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 20 } }}>
@@ -591,9 +591,9 @@ function DashboardPage() {
                   /* 风险行底必须是 --downWash：红=达成、绿=风险是本项目刻意的语义，
                      用 --upWash 等于把「有风险」画成「已达成」（r7 M-20） */
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--downWash)' : 'var(--sunk)', borderRadius: 0 }}>
-                    {p.status === '风险' && <Tag color="var(--down)" style={{ margin: 0, fontSize: 11.5 }}>风险</Tag>}
-                    {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 11.5 }}>临期</Tag>}
-                    <span style={{ flex: 1, fontSize: 14.5, color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
+                    {p.status === '风险' && <Tag color="var(--down)" style={{ margin: 0, fontSize: 'var(--fs-6)' }}>风险</Tag>}
+                    {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 'var(--fs-6)' }}>临期</Tag>}
+                    <span style={{ flex: 1, fontSize: 'var(--fs-4)', color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
                     <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />
                     <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer} className="ui-control">更新</Button>
                   </div>
@@ -623,7 +623,7 @@ function DashboardPage() {
                   /* 同屏此前自相矛盾：risk 用达成红底 --upWash、due 用风险绿底 --downWash。
                      两者都是负面待办，统一 --downWash；靠左侧竖条区分严重度
                      （风险=实心 --down，临期=较浅的图形色 --downSoft，边框是图形不是文字，可用）。 */
-                  <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'stale' ? 'var(--sunk)' : 'var(--downWash)', borderLeft: `3px solid ${t.type === 'risk' ? 'var(--down)' : t.type === 'due' ? 'var(--downSoft)' : 'var(--line)'}`, borderRadius: 0, fontSize: 14.5 }}>
+                  <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'stale' ? 'var(--sunk)' : 'var(--downWash)', borderLeft: `3px solid ${t.type === 'risk' ? 'var(--down)' : t.type === 'due' ? 'var(--downSoft)' : 'var(--line)'}`, borderRadius: 0, fontSize: 'var(--fs-4)' }}>
                     {t.text}
                   </div>
                 ));
@@ -644,8 +644,8 @@ function DashboardPage() {
                   { label: '周报复盘', icon: <LedgerIcon name="dashboard" />, path: '/weekly-reports', color: 'var(--up)' },
                 ].map(item => (
                   <Card key={item.label} className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }} onClick={() => navigate(item.path)}>
-                    <div style={{ fontSize: 30, marginBottom: 6 }}>{item.icon}</div>
-                    <div style={{ fontWeight: 600, fontSize: 14.5, color: item.color }}>{item.label}</div>
+                    <div style={{ fontSize: 'var(--fs-1)', marginBottom: 6 }}>{item.icon}</div>
+                    <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: item.color }}>{item.label}</div>
                   </Card>
                 ))}
               </div>
@@ -666,19 +666,19 @@ function DashboardPage() {
             <Col span={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">风险项目</div>
-                <div className="metric-value" style={{ fontSize: 22, color: todayColor('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length)}</div>
+                <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: todayColor('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk && p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">待更新</div>
-                <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.filter(p => p.owner_name === user?.name).length)}</div>
+                <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: todayColor('stale', todayStale.filter(p => p.owner_name === user?.name).length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.filter(p => p.owner_name === user?.name).length)}</div>
               </Card>
             </Col>
             <Col span={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">今日变更</div>
-                <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
+                <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
               </Card>
             </Col>
           </Row>
@@ -686,7 +686,7 @@ function DashboardPage() {
 
           {/* 待更新项目 */}
           <div style={{ marginBottom: 20 }}>
-            <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
               待更新项目
             </div>
             {(() => {
@@ -698,11 +698,11 @@ function DashboardPage() {
                 const sl = getStaleLevel(p.days_since_update);
                 return (
                   <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: sl.bg, borderRadius: 0 }}>
-                    <span style={{ fontSize: 14.5 }}></span>
+                    <span style={{ fontSize: 'var(--fs-4)' }}></span>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
+                      <div style={{ fontSize: 'var(--fs-4)', fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
                     </div>
-                    <Tag color={sl.level === 'critical' ? 'var(--down)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>{sl.label}</Tag>
+                    <Tag color={sl.level === 'critical' ? 'var(--down)' : 'var(--downSoft)'} style={{ fontSize: 'var(--fs-6)' }}>{sl.label}</Tag>
                     <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往更新</Button>
                   </div>
                 );
@@ -712,8 +712,8 @@ function DashboardPage() {
 
           {/* 快捷入口 */}
           <div style={{ background: 'var(--upWash)', borderRadius: 0, padding: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--up)', marginBottom: 8 }}>快捷入口</div>
-            <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 2 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--up)', marginBottom: 8 }}>快捷入口</div>
+            <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', lineHeight: 2 }}>
               <div><strong>项目推进</strong>：维护项目进度、状态、风险 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往 →</Button></div>
               <div><strong>月度任务</strong>：更新月度工作进展 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/monthly-tasks'); }} className="ui-control">前往 →</Button></div>
               <div><strong>季度成果</strong>：录入和更新成果 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/achievements'); }} className="ui-control">前往 →</Button></div>
@@ -766,7 +766,7 @@ function DashboardPage() {
       {/* 季度回退提示：数据诚实优先，仍放在主角带上方 */}
       {showQuarterFallback && (
         <div className="ck-note" role="status">
-          <LedgerIcon name="alert" style={{ fontSize: 17 }} />
+          <LedgerIcon name="alert" style={{ fontSize: 'var(--fs-3)' }} />
           <span>当前季度（{data.current_quarter}）暂无数据，已自动切换至 <strong>{data.effective_quarter}</strong> 季度数据</span>
         </div>
       )}
@@ -853,22 +853,22 @@ function DashboardPage() {
           <Col span={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">风险项目</div>
-              <div className="metric-value" style={{ fontSize: 22, color: todayColor('projects', todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk).length)}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayLoading ? '读取中' : todayErrors.projects ? '未能加载' : todayProjects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
+              <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: todayColor('projects', todayProjects.filter(p => p.is_risk).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk).length)}</div>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>{todayLoading ? '读取中' : todayErrors.projects ? '未能加载' : todayProjects.filter(p => p.is_risk).length > 0 ? '需关注' : '无风险'}</div>
             </Card>
           </Col>
           <Col span={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">待更新</div>
-              <div className="metric-value" style={{ fontSize: 22, color: todayColor('stale', todayStale.length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.length)}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.stale ? '未能加载' : '超3天未更新'}</div>
+              <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: todayColor('stale', todayStale.length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.length)}</div>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>{todayErrors.stale ? '未能加载' : '超3天未更新'}</div>
             </Card>
           </Col>
           <Col span={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
               <div className="metric-label">数据变更</div>
-              <div className="metric-value" style={{ fontSize: 22, color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>{todayErrors.changes ? '未能加载' : '条操作记录'}</div>
+              <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>{todayErrors.changes ? '未能加载' : '条操作记录'}</div>
             </Card>
           </Col>
         </Row>
@@ -876,18 +876,18 @@ function DashboardPage() {
 
         {/* 今日变更流 */}
         <div style={{ marginBottom: 20 }}>
-          <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
             今日变更
             {/* 角标也要跟着错误态收口：这一栏加载失败时 state 里可能还留着上一次的旧数组，
                 标题挂着「12」、正文却写「没能加载」，三处自相矛盾比不显示更糟。 */}
             {!todayLoading && !todayErrors.changes && todayChanges.length > 0 && <Badge count={todayChanges.length} style={{ backgroundColor: 'var(--up)' }} />}
           </div>
           {todayLoading ? todayPending : todayErrors.changes ? (
-            <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0, fontSize: 13 }}>变更流没能加载，不代表今天没有变更</div>
+            <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0, fontSize: 'var(--fs-5)' }}>变更流没能加载，不代表今天没有变更</div>
           ) : todayChanges.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>
-              <LedgerIcon name="today" style={{ fontSize: 22, marginBottom: 6, display: 'block', opacity: 0.4 }} />
-              <div style={{ fontSize: 13 }}>今日暂无数据变更</div>
+              <LedgerIcon name="today" style={{ fontSize: 'var(--fs-2)', marginBottom: 6, display: 'block', opacity: 0.4 }} />
+              <div style={{ fontSize: 'var(--fs-5)' }}>今日暂无数据变更</div>
             </div>
           ) : (
             <div style={{ maxHeight: 240, overflowY: 'auto', background: 'var(--sunk)', borderRadius: 0, padding: '8px 12px' }}>
@@ -898,12 +898,12 @@ function DashboardPage() {
 
         {/* 待更新项目 */}
         <div style={{ marginBottom: 20 }}>
-          <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
             待更新项目
             {!todayLoading && !todayErrors.stale && todayStale.length > 0 && <Badge count={todayStale.length} style={{ backgroundColor: 'var(--downSoft)' }} />}
           </div>
           {todayLoading ? todayPending : todayErrors.stale ? (
-            <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0, fontSize: 13 }}>这份清单没能加载，暂时看不到是否有未更新项目</div>
+            <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0, fontSize: 'var(--fs-5)' }}>这份清单没能加载，暂时看不到是否有未更新项目</div>
           ) : todayStale.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>所有项目均近期更新 </div>
           ) : (
@@ -911,12 +911,12 @@ function DashboardPage() {
               const sl = getStaleLevel(p.days_since_update);
               return (
                 <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: sl.bg, borderRadius: 0 }}>
-                  <span style={{ fontSize: 14.5 }}></span>
+                  <span style={{ fontSize: 'var(--fs-4)' }}></span>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
-                    <div className="subtle-text" style={{ fontSize: 11.5 }}>{p.Department?.name} · {p.owner_name}</div>
+                    <div style={{ fontSize: 'var(--fs-4)', fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
+                    <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>{p.Department?.name} · {p.owner_name}</div>
                   </div>
-                  <Tag color={sl.level === 'critical' ? 'var(--down)' : 'var(--downSoft)'} style={{ fontSize: 11.5 }}>
+                  <Tag color={sl.level === 'critical' ? 'var(--down)' : 'var(--downSoft)'} style={{ fontSize: 'var(--fs-6)' }}>
                     {sl.label}
                   </Tag>
                   <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">
@@ -930,8 +930,8 @@ function DashboardPage() {
 
         {/* 快捷录入入口 */}
         <div style={{ background: 'var(--upWash)', borderRadius: 0, padding: 16 }}>
-          <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--up)', marginBottom: 8 }}>快捷录入</div>
-          <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 2 }}>
+          <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--up)', marginBottom: 8 }}>快捷录入</div>
+          <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', lineHeight: 2 }}>
             <div><strong>项目推进</strong>：维护项目进度、状态、风险（唯一填写入口） — 
               <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往 →</Button>
             </div>

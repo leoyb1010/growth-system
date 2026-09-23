@@ -13,6 +13,7 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import EmptyState from '../components/EmptyState';
 import { STATUS_COLORS, defaultStatusColor, getStatusStyle, getProgressColor, projectBarTone, notifyFetchError } from '../utils/constants';
+import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';
 import { useDepartments } from '../components/DepartmentSelect';
@@ -285,16 +286,12 @@ function ProjectPage() {
       // 409 = 这条项目已被别人改过。此前只弹一句 toast，弹窗里的 editingRecord.updated_at
       // 还停在打开表单那一刻的旧值，于是用户在弹窗内点几次「确定」就 409 几次，
       // 只能关掉重开、内容全丢（r7 M-22，KpiPage/月度/成果已修，这里补齐）。
-      // 取回最新版本号后表单内容保留，用户核对完可直接重存。
-      if (err?.__status === 409 && editingRecord) {
-        try {
-          const res = await api.get('/projects', { params: { quarter: editingRecord.quarter } });
-          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
-          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
-        } catch (_) { /* 取不到就让用户手动刷新 */ }
-        message.error('这个项目已被他人修改，已取回最新版本——请核对内容后重新保存');
-        return;
-      }
+      // 取回最新版本号后表单内容保留，用户核对完可直接重存（见 utils/conflict）。
+      if (await recoverFromConflict(err, {
+        editingRecord, setEditingRecord,
+        refetch: () => api.get('/projects', { params: { quarter: editingRecord.quarter } }),
+        notice: '这个项目已被他人修改，已取回最新版本——请核对内容后重新保存',
+      })) return;
       notifyFetchError(err, '操作失败');
     }
   };
@@ -777,26 +774,26 @@ function ProjectPage() {
                 children: (
                   <div>
                     {oppResult && (
-                      <div style={{ marginBottom: 20, padding: 14, background: 'var(--bg-muted, var(--sunk))', borderRadius: 0, border: '1px solid var(--border-1, var(--line))' }}>
+                      <div style={{ marginBottom: 20, padding: 14, background: 'var(--sunk, var(--sunk))', borderRadius: 0, border: '1px solid var(--line, var(--line))' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                          <span style={{ fontWeight: 600, fontSize: 14.5 }}>延展机会</span>
-                          <span style={{ fontSize: 13, color: 'var(--text-3, var(--dim))' }}>
+                          <span style={{ fontWeight: 600, fontSize: 'var(--fs-4)' }}>延展机会</span>
+                          <span style={{ fontSize: 'var(--fs-5)', color: 'var(--faint, var(--dim))' }}>
                             AI 基于本项目信息生成 · 仅供参考，需人工判断
                           </span>
                         </div>
                         {oppResult.insufficient && !oppResult.opportunities?.length ? (
-                          <div style={{ fontSize: 14.5, color: 'var(--text-3, var(--dim))' }}>{oppResult.note}</div>
+                          <div style={{ fontSize: 'var(--fs-4)', color: 'var(--faint, var(--dim))' }}>{oppResult.note}</div>
                         ) : (
                           (oppResult.opportunities || []).map((o, i) => (
-                            <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border-1, var(--line))' : 'none' }}>
+                            <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--line, var(--line))' : 'none' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                                 <Tag color={o.confidence === 'high' ? 'var(--up)' : o.confidence === 'medium' ? 'var(--graphite)' : 'var(--mute)'} style={{ margin: 0 }}>
                                   {o.confidence === 'high' ? '依据充分' : o.confidence === 'medium' ? '方向成立' : '仅为线索'}
                                 </Tag>
-                                <span style={{ fontWeight: 600, fontSize: 14.5 }}>{o.title}</span>
+                                <span style={{ fontWeight: 600, fontSize: 'var(--fs-4)' }}>{o.title}</span>
                               </div>
-                              <div style={{ fontSize: 14.5, color: 'var(--text-2, var(--dim))', lineHeight: 1.7 }}>{o.rationale}</div>
-                              {o.action && <div style={{ fontSize: 14.5, marginTop: 4 }}><b>建议动作：</b>{o.action}</div>}
+                              <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim, var(--dim))', lineHeight: 1.7 }}>{o.rationale}</div>
+                              {o.action && <div style={{ fontSize: 'var(--fs-4)', marginTop: 4 }}><b>建议动作：</b>{o.action}</div>}
                             </div>
                           ))
                         )}
@@ -808,7 +805,7 @@ function ProjectPage() {
                         <i style={{ background: getStatusStyle(detailRecord.status).dot }} />
                         {detailRecord.status}
                       </span>
-                      <span style={{ fontSize: 13, color: 'var(--dim)' }}>
+                      <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
                         {detailRecord.owner_name || '未指派'}
                         {detailRecord.Department?.name ? ` · ${detailRecord.Department.name}` : ''}
                       </span>
@@ -913,7 +910,7 @@ function ProjectPage() {
                                 {rk.risk_level === 'high' ? '高' : rk.risk_level === 'medium' ? '中' : '低'}
                               </span>
                               <b>{rk.title}</b>
-                              <span style={{ fontSize: 11.5, color: rk.status === 'closed' ? 'var(--faint)' : 'var(--down)' }}>
+                              <span style={{ fontSize: 'var(--fs-6)', color: rk.status === 'closed' ? 'var(--faint)' : 'var(--down)' }}>
                                 {rk.status === 'closed' ? '已关闭' : rk.status === 'mitigating' ? '处置中' : '未处理'}
                               </span>
                             </div>
@@ -940,7 +937,7 @@ function ProjectPage() {
                                 {ai.priority === 'high' ? '高' : ai.priority === 'medium' ? '中' : '低'}
                               </span>
                               <b>{ai.title}</b>
-                              <span style={{ fontSize: 11.5, color: ai.status === 'done' ? 'var(--up)' : 'var(--dim)' }}>
+                              <span style={{ fontSize: 'var(--fs-6)', color: ai.status === 'done' ? 'var(--up)' : 'var(--dim)' }}>
                                 {ai.status === 'done' ? '已完成' : ai.status === 'doing' ? '进行中' : '待开始'}
                               </span>
                             </div>
@@ -971,7 +968,7 @@ function ProjectPage() {
                     />
                     <details className="pd-collapse">
                     <summary>方向验证（商机罗盘）</summary>
-                    <div style={{ fontSize: 13, color: 'var(--dim)', lineHeight: 1.75, margin: '10px 0 14px' }}>
+                    <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', lineHeight: 1.75, margin: '10px 0 14px' }}>
                       把这项工作的目标当作一句业务假设，交给<b>商机罗盘</b>去公开媒体、政策与公共数据、
                       研究招聘与市场代理三类外部信息源做多源扫描，给出带出处的六维读数。
                       <br />
@@ -1326,12 +1323,12 @@ function ProjectPage() {
 
           {/* 同步选项 */}
           <div style={{ background: 'var(--sunk)', borderRadius: 0, padding: 12, marginTop: 8 }}>
-            <div style={{ fontWeight: 600, fontSize: 14.5, marginBottom: 8, color: 'var(--ink)' }}>同步选项</div>
+            <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', marginBottom: 8, color: 'var(--ink)' }}>同步选项</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <Form.Item name="sync_to_monthly" valuePropName="checked" initialValue={false} noStyle>
                 <Checkbox />
               </Form.Item>
-              <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本月月度任务</span>
+              <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>同步进展到本月月度任务</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的月度任务「实际完成情况」中">
                 <LedgerIcon name="help" style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
@@ -1340,7 +1337,7 @@ function ProjectPage() {
               <Form.Item name="sync_to_achievement" valuePropName="checked" initialValue={false} noStyle>
                 <Checkbox />
               </Form.Item>
-              <span style={{ fontSize: 14.5, color: 'var(--ink)' }}>同步进展到本季季度成果</span>
+              <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>同步进展到本季季度成果</span>
               <Tooltip title="开启后，项目进展将同步追加到关联的季度成果「成果描述」中">
                 <LedgerIcon name="help" style={{ color: 'var(--faint)', cursor: 'help' }} />
               </Tooltip>
@@ -1370,16 +1367,16 @@ function ProjectPage() {
         {selectedDateLogs.length === 0 && <div style={{ textAlign: 'center', color: 'var(--faint)', padding: 24 }}>当日无更新记录</div>}
         {selectedDateLogs.map((log, idx) => (
           <div key={log.id} style={{ marginBottom: 16, padding: 16, background: 'var(--sunk)', borderRadius: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: 14.5, color: 'var(--ink)', marginBottom: 8 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)', marginBottom: 8 }}>
               第 {idx + 1} 条更新 <span className="subtle-text" style={{ fontWeight: 400 }}>{dayjs(log.created_at).format('HH:mm')}</span>
             </div>
             {log.progress_content && (
               <div style={{ marginBottom: 8 }}>
-                <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 4 }}>进展</div>
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 14.5 }}>{log.progress_content}</div>
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 4 }}>进展</div>
+                <div style={{ whiteSpace: 'pre-wrap', fontSize: 'var(--fs-4)' }}>{log.progress_content}</div>
               </div>
             )}
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 'var(--fs-5)' }}>
               {log.status && <Tag color={getStatusStyle(log.status).tag}>{log.status}</Tag>}
               {log.progress_pct !== null && <Tag>进度 {log.progress_pct}%</Tag>}
               {log.risk_desc && <Tag color="var(--down)">风险</Tag>}
@@ -1387,11 +1384,11 @@ function ProjectPage() {
             {/* 风险一律 --down 系：红=达成，把风险描述染成达成红是语义反转（r7 M-20）。
                 同一行的「风险」Tag 用的就是 --down，此前两者自相矛盾。 */}
             {log.risk_desc && (
-              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--down)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
+              <div style={{ marginTop: 8, fontSize: 'var(--fs-5)', color: 'var(--down)', whiteSpace: 'pre-wrap' }}>{log.risk_desc}</div>
             )}
             {/* 「下一步」是中性的待办，既不是达成也不是风险，用中性文字色 */}
             {log.next_action && (
-              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--dim)' }}>➡下一步：{log.next_action}</div>
+              <div style={{ marginTop: 8, fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>➡下一步：{log.next_action}</div>
             )}
           </div>
         ))}

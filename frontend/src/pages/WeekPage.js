@@ -258,7 +258,7 @@ function WeekPage() {
               ghost
               items={[{
                 key: 'steady',
-                label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 13, marginLeft: 6 }}>{steady.length}</span></span>,
+                label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 'var(--fs-5)', marginLeft: 6 }}>{steady.length}</span></span>,
                 children: steady.length === 0
                   ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有其他进行中的工作：本周在推的都已列在上面的清单里。" />
                   : <ProjectList items={steady} settledId={settledId}

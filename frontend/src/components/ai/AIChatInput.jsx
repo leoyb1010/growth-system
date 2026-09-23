@@ -23,7 +23,7 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
           {suggestedFollowUps.map((q, i) => (
             <Tag
               key={i}
-              style={{ cursor: 'pointer', fontSize: 13, marginBottom: 4 }}
+              style={{ cursor: 'pointer', fontSize: 'var(--fs-5)', marginBottom: 4 }}
               color="var(--graphite)"
               onClick={() => onSend(q)}
             >

@@ -1,5 +1,5 @@
 import React from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import ErrorBoundary from './ErrorBoundary';
@@ -13,6 +13,10 @@ function Boom() {
 let nav;
 function NavGrab() { nav = useNavigate(); return null; }
 
+// React 开发版会把边界接住的错误再派发成 window error 事件，jsdom 照单打印整段堆栈 —— 测试里吞掉，只看断言
+const swallow = (e) => e.preventDefault();
+beforeAll(() => window.addEventListener('error', swallow));
+afterAll(() => window.removeEventListener('error', swallow));
 afterEach(() => { cleanup(); shouldThrow = true; vi.restoreAllMocks(); });
 
 function mountAt(url) {

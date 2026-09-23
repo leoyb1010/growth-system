@@ -16,7 +16,7 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
     gap: 4,
     padding: isSmall ? '1px 6px' : '2px 8px',
     borderRadius: 0,
-    fontSize: isSmall ? 11.5 : 13,
+    fontSize: isSmall ? 'var(--fs-6)' : 'var(--fs-5)',
     fontWeight: 600,
     lineHeight: isSmall ? '18px' : '20px',
     whiteSpace: 'nowrap',
@@ -24,8 +24,9 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
 
   if (!n) {
     return (
-      <span style={{ ...baseStyle, background: 'var(--bg-subtle)', color: 'var(--text-3)' }}>
-        <LedgerIcon name="minus" style={{ fontSize: isSmall ? 9 : 10 }} /> 持平
+      <span style={{ ...baseStyle, background: 'var(--hover)', color: 'var(--faint)' }}>
+        {/* 图标比字小 3px 左右，跟着胶囊字号走（手机档字号随令牌放大，图标同步） */}
+        <LedgerIcon name="minus" style={{ fontSize: isSmall ? 'calc(1em - 2.5px)' : 'calc(1em - 3px)' }} /> 持平
       </span>
     );
   }

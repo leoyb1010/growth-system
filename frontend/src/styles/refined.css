@@ -60,19 +60,8 @@
 .ui-refined .ui-table .ant-table-container { border-radius: var(--r-data); }
 .ui-refined .ui-table .ant-pagination { margin-block: var(--sp-4); }
 .ui-refined .ui-table .ant-table-cell-fix-left, .ui-refined .ui-table .ant-table-cell-fix-right { background: var(--panel); }
-.ui-refined .hero { gap: var(--sp-6); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.ui-refined .hero-main.l2 { box-shadow: none; border: 0; border-radius: var(--r-data); padding: var(--sp-5) 0; }
-.ui-refined .hero-main + .hero-main { border-left: 1px solid var(--line); padding-left: var(--sp-6); }
-.ui-refined .hero-label { font-size: var(--fs-5); }
-.ui-refined .hero-value { font-size: 36px; letter-spacing: -.035em; font-weight: 600; }
-.ui-refined .hero-value-row { margin-top: var(--sp-3); }
-.ui-refined .hero-gap { font-size: var(--fs-5); }
-.ui-refined .hero-cmp { margin-top: var(--sp-4); gap: var(--sp-2); }
-.ui-refined .hero-spark { margin-top: var(--sp-4); }
 .ui-refined .settle-lab[data-edge="start"] { transform: none; }
 .ui-refined .settle-lab[data-edge="end"] { transform: translateX(-100%); }
-.ui-refined .hero-watch-strip { border-inline: 0; border-top: 0; background: var(--panel); padding-inline: 0; }
-.ui-refined .hero-watch-item { padding: var(--sp-3); }
 .ui-refined .pfb { border: 0; border-bottom: 1px solid var(--line); padding: 0; margin-bottom: var(--sp-4); background: var(--panel); top: 48px; }
 .ui-refined .pfb-lens { height: 40px; font-size: var(--fs-5); }
 .ui-refined .pfb-ind { top: var(--pfb-ind-top); bottom: auto; }
@@ -142,8 +131,6 @@
 @media (max-width: 1279px) {
   .ui-refined .siderail { width: 186px; flex-basis: 186px; }
   .ui-refined .app-main { padding: var(--sp-5) var(--sp-5) var(--sp-7); }
-  .ui-refined .hero { gap: var(--sp-5); }
-  .ui-refined .hero-main + .hero-main { padding-left: var(--sp-5); }
 }
 @media (max-width: 1100px) {
   .ui-refined .week-split { grid-template-columns: minmax(0, 1fr); }
@@ -161,10 +148,6 @@
   .ui-refined .ui-field.ant-input-number, .ui-refined .ui-field.ant-select, .ui-refined .ui-field.ant-picker { min-height: 44px; font-size: 14.5px; }
   .ui-refined .ui-field.ant-input-number .ant-input-number-input { height: 42px; }
   .ui-refined .ui-field.ant-select .ant-select-selector { min-height: 44px; align-items: center; }
-  .ui-refined .hero { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .ui-refined .hero-main + .hero-main { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; }
-  .ui-refined .hero-main.l2 { padding-block: var(--sp-4); }
-  .ui-refined .hero-watch-strip { padding: 0; }
   .ui-refined .dl-row { min-height: 80px; }
   .ui-refined .pfb { flex-direction: column; align-items: stretch; padding-bottom: var(--sp-3); }
   .ui-refined .pfb-right { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; }

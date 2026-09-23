@@ -248,7 +248,7 @@ function CpsDashboardTab({ channelId }) {
 
   return (
     <Spin spinning={loading}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--border-soft)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--line)' }}>
         <Segmented options={QUICK_RANGES.map(item => ({ label: item.label, value: item.value }))} value={activeRange} onChange={handleQuickRange}  className="ui-field"/>
         <DatePicker.RangePicker
           value={range}
@@ -273,11 +273,11 @@ function CpsDashboardTab({ channelId }) {
           标签变成「08-29 ~ 08-29」而数字一字不动，正下方的卡片却是 0，
           两处相差几十倍且垂直只隔 12px，会被直接读成「这一天成交 6,518 万」。
           区间行只说区间的事；全量累计另起一行并写明它是全量。 */}
-      <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 14.5 }}>
+      <div style={{ marginBottom: 12, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>
         <Tag>{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
         本期 {fmtCount(data?.period?.actual_count)} · {fmtMoney(data?.period?.actual_amount)}
       </div>
-      <div style={{ marginBottom: 12, color: 'var(--faint)', fontSize: 11.5 }}>
+      <div style={{ marginBottom: 12, color: 'var(--faint)', fontSize: 'var(--fs-6)' }}>
         建库以来累计 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}（不随上方日期筛选变化）
       </div>
 
@@ -380,9 +380,9 @@ function CpsDashboardTab({ channelId }) {
       </Row>
 
       <SurfaceModal title="CPS AI 经营分析" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)} className="ui-control">关闭</Button>} width={760}>
-        <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
-        {aiInsight?.performance && <p style={{ color: 'var(--text-2)' }}>{aiInsight.performance}</p>}
-        {aiInsight?.summary && <p style={{ color: 'var(--text-2)' }}>{aiInsight.summary}</p>}
+        <div style={{ fontWeight: 700, fontSize: 'var(--fs-3)', marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
+        {aiInsight?.performance && <p style={{ color: 'var(--dim)' }}>{aiInsight.performance}</p>}
+        {aiInsight?.summary && <p style={{ color: 'var(--dim)' }}>{aiInsight.summary}</p>}
         {(aiInsight?.diagnosis || []).length > 0 && <Card size="small" title="诊断依据" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.diagnosis.map((d, idx) => <div key={idx} style={{ marginBottom: 8 }}>- <b>{d.topic}</b>：{d.finding}（{d.evidence}）{d.impact ? ` → ${d.impact}` : ''}</div>)}</Card>}
         {(aiInsight?.channel_ranking || []).length > 0 && <Card size="small" title="渠道判断" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.channel_ranking.map((c, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {c.channel}：{c.conclusion}，{c.reason}。{c.action}</div>)}</Card>}
         {(aiInsight?.product_ranking || []).length > 0 && <Card size="small" title="产品判断" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.product_ranking.map((p, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {p.product}：{p.conclusion}，{p.reason}。{p.action}</div>)}</Card>}

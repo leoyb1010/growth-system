@@ -51,7 +51,7 @@ const EditableCell = React.memo(function EditableCell({ editing, value, path, ro
       value={value || ''}
       onChange={e => onChange(path, e.target.value)}
       autoSize={{ minRows: rows, maxRows: 6 }}
-      style={{ fontSize: 13 }}
+      style={{ fontSize: 'var(--fs-5)' }}
     />
   );
 });
@@ -594,7 +594,7 @@ function WeeklyReportPage() {
       return renderMobileProjectCards(items, columns, editPathPrefix, visibleWithIdx, showHideCol);
     }
     return (
-      <table style={{ fontSize: 14.5, tableLayout: 'fixed', width: '100%', borderCollapse: 'collapse', border: '1px solid var(--line)', borderRadius: 0, overflow: 'hidden' }}>
+      <table style={{ fontSize: 'var(--fs-4)', tableLayout: 'fixed', width: '100%', borderCollapse: 'collapse', border: '1px solid var(--line)', borderRadius: 0, overflow: 'hidden' }}>
         <colgroup>
           <col style={{ width: 80 }} />
           <col style={{ width: 180 }} />
@@ -604,12 +604,12 @@ function WeeklyReportPage() {
           {showHideCol && <col style={{ width: 36 }} />}
         </colgroup>
         <thead><tr style={{ background: 'var(--sunk)' }}>
-          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>部门</th>
-          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>项目名称</th>
-          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{columns.textTitle}</th>
-          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>进度</th>
-          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>状态</th>
-          {showHideCol && <th style={{ padding: '8px 6px', textAlign: 'center', borderBottom: '2px solid var(--line)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}></th>}
+          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>部门</th>
+          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>项目名称</th>
+          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>{columns.textTitle}</th>
+          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>进度</th>
+          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>状态</th>
+          {showHideCol && <th style={{ padding: '8px 6px', textAlign: 'center', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}></th>}
         </tr></thead>
         <tbody>
           {rows.map((p, rowIdx) => {
@@ -1059,7 +1059,7 @@ td.text-cell { white-space: pre-wrap; }
       if (v == null || v === 0) return null;
       const up = v > 0;
       // 红涨绿跌：增长(好)=红，下降=绿
-      return <span style={{ color: up ? 'var(--up)' : 'var(--down)', fontSize: compact ? 11.5 : 13 }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
+      return <span style={{ color: up ? 'var(--up)' : 'var(--down)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>{up ? '▲' : '▼'} {up ? '+' : ''}{v}{unit}</span>;
     };
     // 单部门视图：口径与「部门不展示推算利润」一致，隐藏预估利润卡
     const isDeptView = Array.isArray(dept.departments) && dept.departments.length === 1;
@@ -1080,7 +1080,7 @@ td.text-cell { white-space: pre-wrap; }
       return hit ? hit.gmv_inc : null;
     };
     const monthChip = (inc) => (!inc ? null : (
-      <span style={{ fontSize: compact ? 11.5 : 11.5, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{mLabel} {inc >= 0 ? '+' : ''}{inc}万</span>
+      <span style={{ fontSize: compact ? 'var(--fs-6)' : 'var(--fs-6)', color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{mLabel} {inc >= 0 ? '+' : ''}{inc}万</span>
     ));
     const cardStyle = { position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%' };
     return (
@@ -1090,15 +1090,15 @@ td.text-cell { white-space: pre-wrap; }
             <div className="surface-card" style={cardStyle}>
               <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate, t.progress_status) }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>部门 GMV 合计 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计</span></div>
+                <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>部门 GMV 合计 <span style={{ fontWeight: 400, color: 'var(--faint)' }}>· {qLabel} 季度累计</span></div>
                 <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(t.rate, t.progress_status)}14`, color: rateColor(t.rate, t.progress_status), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="dashboard" /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate, t.progress_status) }}>{tRateDisplay}</span>
-                <span style={{ fontSize: 14.5, color: 'var(--text-3)' }}>%</span>
-                {quarterEnded && <span style={{ fontSize: 11.5, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{qLabel} 收官</span>}
+                <span style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)' }}>%</span>
+                {quarterEnded && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '1px 6px' }}>{qLabel} 收官</span>}
               </div>
-              <div style={{ fontSize: 13, color: 'var(--text-3)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                 <span>实际 {tActualDisplay}万 / 目标 {t.target}万</span>
                 {t.wow_actual_delta != null && <span>较上周 {wow(t.wow_actual_delta)}</span>}
                 {mrk && monthChip(mrk.total_gmv_inc)}
@@ -1110,14 +1110,14 @@ td.text-cell { white-space: pre-wrap; }
               <div className="surface-card" style={cardStyle}>
                 <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(profitRate) }} />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>预估利润 <span style={{ fontWeight: 400, color: 'var(--text-3)' }}>· {qLabel} 季度累计 · 推算</span></div>
+                  <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>预估利润 <span style={{ fontWeight: 400, color: 'var(--faint)' }}>· {qLabel} 季度累计 · 推算</span></div>
                   <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(profitRate)}14`, color: rateColor(profitRate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="money" /></div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                   <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(profitRate) }}>{profitRate}</span>
-                  <span style={{ fontSize: 14.5, color: 'var(--text-3)' }}>%</span>
+                  <span style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)' }}>%</span>
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-3)' }}>实际 {profitActual}万 / 目标 {Math.round(profitTarget)}万</div>
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>实际 {profitActual}万 / 目标 {Math.round(profitTarget)}万</div>
               </div>
             </Col>
           )}
@@ -1126,15 +1126,15 @@ td.text-cell { white-space: pre-wrap; }
               <div className="surface-card" style={cardStyle}>
                 <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: 'var(--up)' }} />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>{qLabel} 时间进度</div>
+                  <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>{qLabel} 时间进度</div>
                   <div style={{ width: 34, height: 34, borderRadius: 0, background: 'var(--upWash)', color: 'var(--up)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="schedule" /></div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                   <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: 'var(--up)' }}>{tp}</span>
-                  <span style={{ fontSize: 14.5, color: 'var(--text-3)' }}>%</span>
-                  {quarterEnded && <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>已收官</span>}
+                  <span style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)' }}>%</span>
+                  {quarterEnded && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>已收官</span>}
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-3)' }}>报告周 {data.week_start} ~ {data.week_end}</div>
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>报告周 {data.week_start} ~ {data.week_end}</div>
               </div>
             </Col>
           )}
@@ -1142,9 +1142,9 @@ td.text-cell { white-space: pre-wrap; }
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {dept.departments.map((d) => (
             <div key={d.dept_id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
-              <span style={{ fontSize: compact ? 11.5 : 13, fontWeight: 700, color: 'var(--text-1)', minWidth: 52 }}>{d.dept_name}</span>
+              <span style={{ fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)', fontWeight: 700, color: 'var(--ink)', minWidth: 52 }}>{d.dept_name}</span>
               {d.gmv && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>
                   <span style={{ color: 'var(--dim)' }}>GMV·{qLabel}累计</span>
                   <span style={{ fontWeight: 700, color: rateColor(d.gmv.rate, d.gmv.progress_status) }}>{d.gmv.rate}%</span>
                   <span style={{ color: 'var(--faint)' }}>· {d.gmv.actual}万</span>
@@ -1153,7 +1153,7 @@ td.text-cell { white-space: pre-wrap; }
                 </span>
               )}
               {(d.others || []).map((o) => (
-                <span key={o.indicator} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
+                <span key={o.indicator} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>
                   <span style={{ color: 'var(--dim)' }}>{o.indicator}</span>
                   <span style={{ fontWeight: 700, color: rateColor(o.rate, o.progress_status) }}>{o.rate}%</span>
                   {o.wow_actual_delta != null && o.wow_actual_delta !== 0 && wow(o.wow_actual_delta, o.unit || '')}
@@ -1161,7 +1161,7 @@ td.text-cell { white-space: pre-wrap; }
               ))}
               {/* 跨月周：本部门分组的上月新增，小标识内嵌本行 */}
               {mrk && (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name + ' · ')).map(g => (
-                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 11.5 : 11.5, color: 'var(--downSoftText)' }}>
+                <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-6)', color: 'var(--downSoftText)' }}>
                   {String(g.label).split('·').pop().trim()} {mLabel} {g.inc >= 0 ? '+' : ''}{g.inc}万
                 </span>
               ))}
@@ -1219,16 +1219,16 @@ td.text-cell { white-space: pre-wrap; }
                 <div className="surface-card" style={{ position: 'relative', overflow: 'hidden', padding: compact ? 14 : 20, height: '100%', '--stagger-index': idx }}>
                   <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: card.color }} />
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                    <div style={{ fontSize: 14.5, color: 'var(--text-2)', fontWeight: 600 }}>{card.label}</div>
+                    <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>{card.label}</div>
                     <div style={{ width: 34, height: 34, borderRadius: 0, background: `${card.color}14`, color: card.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {card.icon}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                     <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: card.color }}>{card.value}</span>
-                    <span style={{ fontSize: 14.5, color: 'var(--text-3)' }}>{card.suffix}</span>
+                    <span style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)' }}>{card.suffix}</span>
                   </div>
-                  <div style={{ fontSize: 13, color: 'var(--text-3)' }}>{card.target} · {card.actual}</div>
+                  <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>{card.target} · {card.actual}</div>
                 </div>
               </Col>
             ))}
@@ -1242,7 +1242,7 @@ td.text-cell { white-space: pre-wrap; }
               const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || '万元'} · 完成 ${k.actual}${k.unit || '万元'}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>
                     <span style={{ color: 'var(--dim)' }}>{k.label.replace(' GMV', '')}</span>
                     <span style={{ fontWeight: 700, color }}>{k.completion_rate}%</span>
                   </span>
@@ -1253,7 +1253,7 @@ td.text-cell { white-space: pre-wrap; }
               const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
                 <Tooltip key={k.label} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}${tp != null ? ` · 时间 ${tp}%` : ''}`}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>
                     <span style={{ color: 'var(--dim)' }}>{k.label}</span>
                     <span style={{ fontWeight: 700, color }}>{k.completion_rate}%</span>
                   </span>
@@ -1261,7 +1261,7 @@ td.text-cell { white-space: pre-wrap; }
               );
             })}
             {tp != null && row2.length === 0 && row3.length === 0 && (
-              <span style={{ fontSize: 13, color: 'var(--text-3)' }}>时间进度 {tp}%</span>
+              <span style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>时间进度 {tp}%</span>
             )}
           </div>
         )}
@@ -1273,7 +1273,7 @@ td.text-cell { white-space: pre-wrap; }
               const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
                 <Tooltip key={`${k.dept_name}-${k.indicator}`} title={`目标 ${k.target}${k.unit || ''} · 完成 ${k.actual}${k.unit || ''}`}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 11.5 : 13 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>
                     <span style={{ color: 'var(--dim)' }}>{k.dept_name}·{k.indicator}</span>
                     <span style={{ fontWeight: 700, color }}>{k.completion_rate}%</span>
                   </span>
@@ -1302,7 +1302,7 @@ td.text-cell { white-space: pre-wrap; }
     const asoSame = mA && qA && qA.current?.optimized_keywords === mA.current?.optimized_keywords && qA.current?.t3_keywords === mA.current?.t3_keywords && qA.current?.total_cost === mA.current?.total_cost;
     const cpsSame = mC && qC && qC.current?.actual_amount === mC.current?.actual_amount && qC.current?.actual_count === mC.current?.actual_count;
     const recapLine = (label, text) => (
-      <div key={label} style={{ marginTop: 6, fontSize: compact ? 11.5 : 13, color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '3px 8px', display: 'inline-block' }}>
+      <div key={label} style={{ marginTop: 6, fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)', color: 'var(--downSoftText)', background: 'var(--downWash)', border: '1px solid var(--downWash)', borderRadius: 0, padding: '3px 8px', display: 'inline-block' }}>
         <b>{label}</b>　{text}
       </div>
     );
@@ -1344,14 +1344,14 @@ td.text-cell { white-space: pre-wrap; }
                       <Sparkline data={(aso.trend_7d || []).map(item => item.t3_keywords)} color="var(--up)" height={compact ? 30 : 44} tooltipName="T3 到榜" />
                     </div>
                     {!!aso.keyword_changes?.new_t1?.length && (
-                      <div style={{ marginTop: 8, fontSize: 13, color: 'var(--text-2)' }}>
+                      <div style={{ marginTop: 8, fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
                         新到 T1：{aso.keyword_changes.new_t1.slice(0, 4).map(word => <Tag key={word} color="var(--up)" style={{ margin: '0 4px 4px 0' }}>{word}</Tag>)}
                       </div>
                     )}
                     {asoRecapLines}
                   </>
                 ) : (
-                  <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-3)', background: 'var(--bg-muted)', borderRadius: 0 }}>暂无可用于周报的 ASO 数据</div>
+                  <div style={{ padding: 20, textAlign: 'center', color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>暂无可用于周报的 ASO 数据</div>
                 )}
               </div>
             </Col>
@@ -1378,14 +1378,14 @@ td.text-cell { white-space: pre-wrap; }
                         <Sparkline data={(cps.trend_7d || []).map(item => item.amount)} color="var(--up)" height={compact ? 30 : 44} tooltipName="实收" />
                       </div>
                       {cps.day_over_day?.current_date && (
-                        <div style={{ marginTop: 8, color: 'var(--text-3)', fontSize: 13 }}>
+                        <div style={{ marginTop: 8, color: 'var(--faint)', fontSize: 'var(--fs-5)' }}>
                           {cps.day_over_day.current_date} 对比 {cps.day_over_day.compare_date}：签约 {fmtSignedCount(cps.day_over_day.actual_count_delta)} 单，退款 {fmtSignedCount(cps.day_over_day.refund_count_delta)} 笔。
                         </div>
                       )}
                       {cpsRecapLines}
                     </>
                 ) : (
-                  <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-3)', background: 'var(--bg-muted)', borderRadius: 0 }}>暂无可用于周报的 CPS 投流数据</div>
+                  <div style={{ padding: 20, textAlign: 'center', color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>暂无可用于周报的 CPS 投流数据</div>
                 )}
               </div>
             </Col>
@@ -1406,7 +1406,7 @@ td.text-cell { white-space: pre-wrap; }
     const new_achievements = data.new_achievements || [];
     const week_attention = data.week_attention || [];
     const keyWorkItems = Array.isArray(next_week_key_work) ? next_week_key_work : (Array.isArray(next_week_focus?.upcoming_projects) ? next_week_focus.upcoming_projects : []);
-    const fontSize = compact ? 12 : 13;
+    const fontSize = compact ? 12 : 'var(--fs-5)';   // 正文走字阶令牌（手机档随令牌放大）；紧凑预览固定 12
     const riskProjects = Array.isArray(risk_and_warnings.risk_projects) ? risk_and_warnings.risk_projects : [];
     const severeWarnings = Array.isArray(risk_and_warnings.severe_warnings) ? risk_and_warnings.severe_warnings : [];
     const riskCount = riskProjects.length + severeWarnings.length;
@@ -1416,7 +1416,7 @@ td.text-cell { white-space: pre-wrap; }
 
     return (
       <div ref={!compact && !editing ? reportRef : undefined} className="weekly-report">
-        <h1 style={{ fontSize: compact ? 17 : 22, borderBottom: `2px solid var(--up)`, paddingBottom: 8, color: 'var(--ink)' }}>增长组业务周报</h1>
+        <h1 style={{ fontSize: compact ? 'var(--fs-3)' : 'var(--fs-2)', borderBottom: `2px solid var(--up)`, paddingBottom: 8, color: 'var(--ink)' }}>增长组业务周报</h1>
         <div style={{ fontSize, color: 'var(--dim)', marginBottom: 20 }}>
           {data.week_start} 至 {data.week_end}
           {editing && <Tag style={{ marginLeft: 8 }}>编辑中</Tag>}
@@ -1427,16 +1427,16 @@ td.text-cell { white-space: pre-wrap; }
           background: 'var(--panel)',
           border: '1px solid var(--line)',
           borderLeft: '4px solid var(--up)',
-          borderRadius: 'var(--radius-card)',
+          borderRadius: 'var(--r-card)',
           padding: compact ? '14px 16px' : '20px 24px',
           marginBottom: 20,
-          fontSize: compact ? 13 : 17,
+          fontSize: compact ? 'var(--fs-5)' : 'var(--fs-3)',
           color: 'var(--ink)',
           lineHeight: 1.8,
           boxShadow: 'none',
         }}>
           <div style={{ fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: compact ? 13 : 14.5, color: 'var(--text-2)', letterSpacing: 0.5 }}>本周核心结论 · KEY TAKEAWAYS</span>
+            <span style={{ fontSize: compact ? 'var(--fs-5)' : 'var(--fs-4)', color: 'var(--dim)', letterSpacing: 0.5 }}>本周核心结论 · KEY TAKEAWAYS</span>
             {editing ? <Tag style={{ margin: 0 }}>编辑中</Tag> : <Tag style={{ margin: 0 }}>自动生成</Tag>}
           </div>
           {editing && !compact ? (
@@ -1445,7 +1445,7 @@ td.text-cell { white-space: pre-wrap; }
               onChange={e => updateEditField(['week_conclusion'], e.target.value)}
               placeholder="补充管理评语、复盘结论..."
               autoSize={{ minRows: 3, maxRows: 10 }}
-              style={{ color: 'var(--upSoftText)', fontSize: 14.5 }}
+              style={{ color: 'var(--upSoftText)', fontSize: 'var(--fs-4)' }}
             />
           ) : renderTextLines(conclusion)}
         </div>
@@ -1459,31 +1459,31 @@ td.text-cell { white-space: pre-wrap; }
           <Col xs={24} sm={12} md={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <LedgerIcon name="achievement" style={{ fontSize: 17, color: 'var(--graphite)' }} />
+                <LedgerIcon name="achievement" style={{ fontSize: 'var(--fs-3)', color: 'var(--graphite)' }} />
                 <span className="metric-label">关键成果</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 30 }}>{achievementCount}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>本周新增</div>
+              <div className="metric-value" style={{ fontSize: compact ? 'var(--fs-2)' : 'var(--fs-1)' }}>{achievementCount}</div>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>本周新增</div>
             </Card>
           </Col>
           <Col xs={24} sm={12} md={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <LedgerIcon name="warn" style={{ fontSize: 17, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
+                <LedgerIcon name="warn" style={{ fontSize: 'var(--fs-3)', color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }} />
                 <span className="metric-label">风险事项</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 30, color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }}>{riskCount}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>{riskCount > 0 ? '需要关注' : '一切正常'}</div>
+              <div className="metric-value" style={{ fontSize: compact ? 'var(--fs-2)' : 'var(--fs-1)', color: riskCount > 0 ? 'var(--down)' : 'var(--dim)' }}>{riskCount}</div>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>{riskCount > 0 ? '需要关注' : '一切正常'}</div>
             </Card>
           </Col>
           <Col xs={24} sm={12} md={8}>
             <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16 } }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <LedgerIcon name="schedule" style={{ fontSize: 17, color: 'var(--downSoftText)' }} />
+                <LedgerIcon name="schedule" style={{ fontSize: 'var(--fs-3)', color: 'var(--downSoftText)' }} />
                 <span className="metric-label">下周重点</span>
               </div>
-              <div className="metric-value" style={{ fontSize: compact ? 22 : 30 }}>{nextWeekCount}</div>
-              <div className="subtle-text" style={{ fontSize: 11.5 }}>已填写重点工作</div>
+              <div className="metric-value" style={{ fontSize: compact ? 'var(--fs-2)' : 'var(--fs-1)' }}>{nextWeekCount}</div>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)' }}>已填写重点工作</div>
             </Card>
           </Col>
         </Row>
@@ -1515,20 +1515,20 @@ td.text-cell { white-space: pre-wrap; }
                     // 本周关注卡：风险一律 --down 系（r7 M-20）
                     background: isRisk ? 'var(--downWash)' : 'rgba(0,0,0,0.02)',
                     borderLeft: `3px solid ${isRisk ? 'var(--down)' : 'var(--line)'}`,
-                    fontSize: compact ? 11.5 : 13,
+                    fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)',
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{p.name}</span>
-                        <Tag color={isRisk ? 'var(--down)' : 'var(--mute)'} style={{ margin: 0, fontSize: 11.5, lineHeight: '16px', padding: '0 4px' }}>{p.dept_name}</Tag>
+                        <Tag color={isRisk ? 'var(--down)' : 'var(--mute)'} style={{ margin: 0, fontSize: 'var(--fs-6)', lineHeight: '16px', padding: '0 4px' }}>{p.dept_name}</Tag>
                       </div>
-                      <span style={{ fontSize: 11.5, fontWeight: 700, color: progressColor }}>{p.progress_pct}%</span>
+                      <span style={{ fontSize: 'var(--fs-6)', fontWeight: 700, color: progressColor }}>{p.progress_pct}%</span>
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                       {reasons.map((r, ri) => (
-                        <span key={ri} style={{ fontSize: 11.5, color: isRisk ? 'var(--down)' : 'var(--dim)' }}>{r}</span>
+                        <span key={ri} style={{ fontSize: 'var(--fs-6)', color: isRisk ? 'var(--down)' : 'var(--dim)' }}>{r}</span>
                       ))}
-                      {p.risk_desc && <span style={{ fontSize: 11.5, color: 'var(--down)' }}>— {p.risk_desc}</span>}
+                      {p.risk_desc && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--down)' }}>— {p.risk_desc}</span>}
                     </div>
                   </div>
                 );
@@ -1539,7 +1539,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 重点工作进展（同组合并） */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>一、重点工作进展（更新 {project_progress.filter(p => !p._hidden).length} 项{editing && project_progress.some(p => p._hidden) ? `，已隐藏 ${project_progress.filter(p => p._hidden).length} 项` : ''}）</div>
+          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>一、重点工作进展（更新 {project_progress.filter(p => !p._hidden).length} 项{editing && project_progress.some(p => p._hidden) ? `，已隐藏 ${project_progress.filter(p => p._hidden).length} 项` : ''}）</div>
           {project_progress.length > 0 ? (
             renderMergedTable(project_progress, { textTitle: '本周进展', textField: 'weekly_progress' }, ['project_progress'])
           ) : (
@@ -1548,7 +1548,7 @@ td.text-cell { white-space: pre-wrap; }
           {/* 已隐藏项目恢复区（仅编辑模式） */}
           {editing && project_progress.some(p => p._hidden) && (
             <div style={{ marginTop: 12, padding: '10px 14px', background: 'var(--sunk)', borderRadius: 0, border: '1px dashed var(--line)' }}>
-              <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 8, fontWeight: 600 }}>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 8, fontWeight: 600 }}>
                 已隐藏项目（点击眼睛恢复显示）
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1566,10 +1566,10 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 风险与预警 */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>二、风险与预警</div>
+          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>二、风险与预警</div>
           {riskProjects.length > 0 && (
             <>
-              <h4 style={{ color: 'var(--down)', fontSize: compact ? 13 : 14.5 }}>风险项目（{riskProjects.length} 项）</h4>
+              <h4 style={{ color: 'var(--down)', fontSize: compact ? 'var(--fs-5)' : 'var(--fs-4)' }}>风险项目（{riskProjects.length} 项）</h4>
               {isMobile ? (
                 <div className="weekly-mobile-card-list">
                   {riskProjects.map((p, idx) => (
@@ -1628,7 +1628,7 @@ td.text-cell { white-space: pre-wrap; }
           )}
           {severeWarnings.length > 0 && (
             <>
-              <h4 style={{ color: 'var(--downSoftText)', marginTop: 16, fontSize: compact ? 13 : 14.5 }}>严重预警指标（{severeWarnings.length} 项）</h4>
+              <h4 style={{ color: 'var(--downSoftText)', marginTop: 16, fontSize: compact ? 'var(--fs-5)' : 'var(--fs-4)' }}>严重预警指标（{severeWarnings.length} 项）</h4>
               {isMobile ? (
                 <div className="weekly-mobile-card-list">
                   {severeWarnings.map((w, idx) => (
@@ -1671,7 +1671,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 下周重点工作（同组合并） */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>三、下周重点工作{editing && keyWorkItems.some(p => p._hidden) ? `（已隐藏 ${keyWorkItems.filter(p => p._hidden).length} 项）` : ''}</div>
+          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>三、下周重点工作{editing && keyWorkItems.some(p => p._hidden) ? `（已隐藏 ${keyWorkItems.filter(p => p._hidden).length} 项）` : ''}</div>
           {keyWorkItems.length > 0 ? (
             renderMergedTable(keyWorkItems, { textTitle: '下周重点工作', textField: 'next_week_focus' }, ['next_week_key_work'])
           ) : (
@@ -1680,7 +1680,7 @@ td.text-cell { white-space: pre-wrap; }
           {/* 已隐藏的下周重点工作恢复区（仅编辑模式） */}
           {editing && keyWorkItems.some(p => p._hidden) && (
             <div style={{ marginTop: 12, padding: '10px 14px', background: 'var(--sunk)', borderRadius: 0, border: '1px dashed var(--line)' }}>
-              <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 8, fontWeight: 600 }}>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 8, fontWeight: 600 }}>
                 已隐藏项目（点击恢复显示）
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1698,7 +1698,7 @@ td.text-cell { white-space: pre-wrap; }
 
         {/* 新增成果 */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 14.5 : 17 }}>四、新增成果（{achievementCount} 项）</div>
+          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>四、新增成果（{achievementCount} 项）</div>
           {new_achievements.length > 0 ? (
             isMobile ? (
               <div className="weekly-mobile-card-list">
@@ -1764,8 +1764,8 @@ td.text-cell { white-space: pre-wrap; }
         </div>
 
         <div className="footer" style={{ marginTop: 20, borderTop: '1px solid var(--line)', paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ color: 'var(--faint)', fontSize: 13 }}>本周报基础数据由系统自动汇总生成于 {data.generated_at}</span>
-          <span style={{ color: 'var(--up)', fontSize: 13 }}>
+          <span style={{ color: 'var(--faint)', fontSize: 'var(--fs-5)' }}>本周报基础数据由系统自动汇总生成于 {data.generated_at}</span>
+          <span style={{ color: 'var(--up)', fontSize: 'var(--fs-5)' }}>
             {editing ? '编辑后请点击保存' : '点击编辑按钮补充结论和复盘'}
           </span>
         </div>
@@ -1905,7 +1905,7 @@ td.text-cell { white-space: pre-wrap; }
           {generating ? (
             <div style={{ textAlign: 'center', padding: isMobile ? 36 : 80 }}>
               <Spin size="large" />
-              <div style={{ marginTop: 16, color: 'var(--dim)', fontSize: 14.5 }}>正在生成周报...</div>
+              <div style={{ marginTop: 16, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>正在生成周报...</div>
               <StepProgress steps={['汇总数据', '整理内容', '排版输出']} current={genStep} style={{ maxWidth: 360, margin: '20px auto 0' }} />
             </div>
           ) : currentReport ? (
@@ -1913,7 +1913,7 @@ td.text-cell { white-space: pre-wrap; }
             currentReport.id ? (
               <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: 0 }}>
                 {inlineEditing && (
-                  <div style={{ marginBottom: 14, padding: '10px 16px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, fontSize: 14.5, color: 'var(--upSoftText)' }}>
+                  <div style={{ marginBottom: 14, padding: '10px 16px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, fontSize: 'var(--fs-4)', color: 'var(--upSoftText)' }}>
                     编辑中：点带虚线框的文字可直接修改；鼠标移到某一条上出现「隐藏」可去掉该条，移到整栏上出现「隐藏本栏」可去掉整个栏目。改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
                   </div>
                 )}
@@ -2024,17 +2024,17 @@ td.text-cell { white-space: pre-wrap; }
         confirmLoading={savingSections}
         width={520}
       >
-        <div style={{ fontSize: 14.5, color: 'var(--text-3)', marginBottom: 14 }}>
+        <div style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)', marginBottom: 14 }}>
           选择导出 PNG 时要显示的区块。关掉的区块整块不出现，排版会自动收紧，不会留空白。
         </div>
         {PNG_SECTIONS.map(s => (
           <div
             key={s.key}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 0', borderBottom: '1px solid var(--border-1)' }}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 0', borderBottom: '1px solid var(--line)' }}
           >
             <div style={{ paddingRight: 16 }}>
-              <div style={{ fontWeight: 600, fontSize: 14.5 }}>{s.label}</div>
-              <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 2 }}>{s.hint}</div>
+              <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)' }}>{s.label}</div>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', marginTop: 2 }}>{s.hint}</div>
             </div>
             <Switch
               checked={sectionsDraft ? sectionsDraft[s.key] !== false : true}

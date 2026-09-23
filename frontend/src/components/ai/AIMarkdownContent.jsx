@@ -6,7 +6,7 @@ import ReactMarkdown from 'react-markdown';
  * 统一处理 LLM 返回的 Markdown 内容，替换原有 white-space:pre-wrap 纯文本
  */
 const markdownStyles = {
-  fontSize: 14.5,
+  fontSize: 'var(--fs-4)',
   lineHeight: 1.7,
   color: 'var(--dim)',
   wordBreak: 'break-word',
@@ -36,13 +36,13 @@ const components = {
   ),
   // 标题（AI 输出中不常用但需兜底）
   h1: ({ children }) => (
-    <h1 style={{ fontSize: 17, fontWeight: 700, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h1>
+    <h1 style={{ fontSize: 'var(--fs-3)', fontWeight: 700, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h1>
   ),
   h2: ({ children }) => (
-    <h2 style={{ fontSize: 14.5, fontWeight: 600, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h2>
+    <h2 style={{ fontSize: 'var(--fs-4)', fontWeight: 600, margin: '8px 0 4px', color: 'var(--ink)' }}>{children}</h2>
   ),
   h3: ({ children }) => (
-    <h3 style={{ fontSize: 14.5, fontWeight: 600, margin: '6px 0 4px', color: 'var(--ink)' }}>{children}</h3>
+    <h3 style={{ fontSize: 'var(--fs-4)', fontWeight: 600, margin: '6px 0 4px', color: 'var(--ink)' }}>{children}</h3>
   ),
   // 行内代码
   // react-markdown ≥ 9 不再传 inline；行内代码没有 language- 类名且 node 只占一行，
@@ -56,7 +56,7 @@ const components = {
           background: 'var(--sunk)',
           padding: '1px 4px',
           borderRadius: 0,
-          fontSize: 13,
+          fontSize: 'var(--fs-5)',
           color: 'var(--up)',
         }}>{children}</code>
       );
@@ -67,7 +67,7 @@ const components = {
         background: 'var(--sunk)',
         padding: '8px 10px',
         borderRadius: 0,
-        fontSize: 13,
+        fontSize: 'var(--fs-5)',
         overflowX: 'auto',
         margin: '6px 0',
       }}>
@@ -109,7 +109,7 @@ export default function AIMarkdownContent({ content, style = {}, compact = false
       <div style={{
         ...markdownStyles,
         whiteSpace: 'pre-wrap',
-        ...(compact ? { fontSize: 14.5, lineHeight: 1.6 } : {}),
+        ...(compact ? { fontSize: 'var(--fs-4)', lineHeight: 1.6 } : {}),
         ...style,
       }}>
         {content}
@@ -120,7 +120,7 @@ export default function AIMarkdownContent({ content, style = {}, compact = false
   return (
     <div style={{
       ...markdownStyles,
-      ...(compact ? { fontSize: 14.5, lineHeight: 1.6 } : {}),
+      ...(compact ? { fontSize: 'var(--fs-4)', lineHeight: 1.6 } : {}),
       ...style,
     }}>
       <ReactMarkdown components={components}>{content}</ReactMarkdown>

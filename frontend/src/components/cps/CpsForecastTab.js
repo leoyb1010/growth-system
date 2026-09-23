@@ -57,7 +57,7 @@ function ConfidenceBadge({ level }) {
   // 底色用语义色 10% 淡染、文字用墨色、左侧 2px 色条载语义 —— 与全站浅底标签同一约定
   return (
     <span style={{
-      fontSize: 11.5, fontWeight: 600, color: 'var(--text-1)',
+      fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--ink)',
       background: `${c.color}1A`, borderLeft: `2px solid ${c.color}`,
       padding: '2px 8px', borderRadius: 0,
     }}>{c.label}</span>
@@ -66,33 +66,33 @@ function ConfidenceBadge({ level }) {
 
 function ForecastCard({ h, scenarioActive }) {
   const deltaNeg = (h.delta?.amount || 0) < 0;
-  const deltaColor = (h.delta?.amount || 0) === 0 ? 'var(--text-3)' : deltaNeg ? COLORS.success : COLORS.error;
+  const deltaColor = (h.delta?.amount || 0) === 0 ? 'var(--faint)' : deltaNeg ? COLORS.success : COLORS.error;
   return (
     <div className="surface-card-secondary" style={{ padding: 18, height: '100%', position: 'relative', overflow: 'hidden' }}>
       <div style={{ position: 'absolute', top: 0, right: 0, width: 56, height: 4, background: COLORS.primary }} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <span style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--text-1)' }}>{h.label}</span>
+        <span style={{ fontSize: 'var(--fs-4)', fontWeight: 700, color: 'var(--ink)' }}>{h.label}</span>
         <ConfidenceBadge level={h.confidence} />
       </div>
       {/* 区间不进正文（2026-08-29 用户拍板），悬停主数字可看 */}
       <Tooltip title={`预测区间 ¥${fmtMoney(h.baseline.p25)} ~ ¥${fmtMoney(h.baseline.p75)}（推算、非对账数字）`}>
-        <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 30, lineHeight: 1.1, fontWeight: 700, color: 'var(--text-1)', cursor: 'help' }}>¥{fmtMoney(h.baseline.p50)}</div>
+        <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 'var(--fs-1)', lineHeight: 1.1, fontWeight: 700, color: 'var(--ink)', cursor: 'help' }}>¥{fmtMoney(h.baseline.p50)}</div>
       </Tooltip>
-      <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 6 }}>
+      <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 6 }}>
         已落袋 ¥{fmtMoney(h.actual_to_date)} · 待预测 {h.projected_days} 天
       </div>
       {scenarioActive && (
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--border-soft)' }}>
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--line)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <span style={{ fontSize: 13, color: 'var(--text-2)' }}>情景预测</span>
-            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)' }}>¥{fmtMoney(h.scenario.p50)}</span>
+            <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>情景预测</span>
+            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)' }}>¥{fmtMoney(h.scenario.p50)}</span>
           </div>
-          <div style={{ marginTop: 4, textAlign: 'right', fontSize: 14.5, fontWeight: 700, color: deltaColor }}>
+          <div style={{ marginTop: 4, textAlign: 'right', fontSize: 'var(--fs-4)', fontWeight: 700, color: deltaColor }}>
             {deltaNeg ? '▼' : (h.delta.amount > 0 ? '▲' : '')} ¥{fmtMoney(Math.abs(h.delta.amount))}（{fmtPct(h.delta.pct)}）
           </div>
         </div>
       )}
-      <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)', display: 'flex', justifyContent: 'space-between' }}>
+      <div style={{ marginTop: 10, fontSize: 'var(--fs-6)', color: 'var(--faint)', display: 'flex', justifyContent: 'space-between' }}>
         <span>续费地板 ¥{fmtMoney(h.breakdown.renewal_floor)}</span>
         <span>新签 ¥{fmtMoney(scenarioActive ? h.breakdown.newsign_scenario : h.breakdown.newsign_baseline)}</span>
       </div>
@@ -113,13 +113,13 @@ function ParamChip({ label, value, suffix = '', hint, overridden }) {
     <Tooltip title={hint}>
       <span style={{
         display: 'inline-flex', alignItems: 'baseline', gap: 6, padding: '3px 10px',
-        border: `1px solid ${overridden ? 'var(--up)' : 'var(--border-soft)'}`,
-        background: overridden ? 'var(--upWash)' : 'var(--bg-muted)',
-        borderRadius: 4, fontSize: 13, color: 'var(--text-2)', cursor: 'help',
+        border: `1px solid ${overridden ? 'var(--up)' : 'var(--line)'}`,
+        background: overridden ? 'var(--upWash)' : 'var(--sunk)',
+        borderRadius: 4, fontSize: 'var(--fs-5)', color: 'var(--dim)', cursor: 'help',
       }}>
         <span>{label}</span>
-        <b style={{ color: 'var(--text-1)', fontSize: 13 }}>{value == null ? '—' : value}{suffix}</b>
-        {overridden && <span style={{ fontSize: 11.5, color: 'var(--up)' }}>人工口径</span>}
+        <b style={{ color: 'var(--ink)', fontSize: 'var(--fs-5)' }}>{value == null ? '—' : value}{suffix}</b>
+        {overridden && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--up)' }}>人工口径</span>}
       </span>
     </Tooltip>
   );
@@ -179,7 +179,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
 
   const columns = [
     { title: '月份', dataIndex: 'month', width: 92, render: (v, r) => (<span style={{ fontWeight: r.is_actual ? 400 : 600 }}>{v}{r.is_partial ? ' ·未完' : ''}</span>) },
-    { title: '口径', dataIndex: 'is_actual', width: 68, render: (v) => (<span style={{ fontSize: 11.5, color: v ? 'var(--text-3)' : 'var(--text-2)' }}>{v ? '实际' : '预测'}</span>) },
+    { title: '口径', dataIndex: 'is_actual', width: 68, render: (v) => (<span style={{ fontSize: 'var(--fs-6)', color: v ? 'var(--faint)' : 'var(--dim)' }}>{v ? '实际' : '预测'}</span>) },
     { title: '新签(单)', dataIndex: 'new_sign_count', align: 'right', render: (v) => Number(v || 0).toLocaleString() },
     { title: '续费(单)', dataIndex: 'renewal_count', align: 'right', render: (v) => Number(v || 0).toLocaleString() },
     { title: '首月 GMV', dataIndex: 'first_month_gmv', align: 'right', render: (v) => `¥${fmtMoney(v)}` },
@@ -204,7 +204,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
       </Empty>
     );
   }
-  if (!data && loading) return <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-3)' }}>队列模型计算中…</div>;
+  if (!data && loading) return <div style={{ padding: 24, textAlign: 'center', color: 'var(--faint)' }}>队列模型计算中…</div>;
   if (data?.insufficient_data) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.reason || '月度历史不足，队列模型暂不可用'} />;
   }
@@ -222,7 +222,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
           style={{ marginBottom: 12, borderRadius: 4, borderLeft: '3px solid var(--down)' }}
           message={<span style={{ fontWeight: 700 }}>队列断档：{gap.anchor_month} 排退后新签比前 3 个月均值低 {gap.drop_pct}%</span>}
           description={(
-            <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
+            <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
               <div style={{ marginBottom: 4 }}>影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费）。按队列模型：</div>
               {(gap.impacts || []).map((i) => (
                 <div key={i.month}>· {i.month}（第 {i.horizon} 个月）续费预计 ¥{fmtMoney(i.renewal_gmv)}，比不断档少 ¥{fmtMoney(i.lost_gmv)}（少 {Math.abs(Number(i.drop_pct) || 0)}%）</div>
@@ -244,13 +244,13 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
       </div>
 
       {/* 人工口径覆盖 */}
-      <Card size="small" style={{ marginBottom: 14, background: 'var(--bg-muted)' }}
+      <Card size="small" style={{ marginBottom: 14, background: 'var(--sunk)' }}
         title={(
           <Space>
             <LedgerIcon name="edit" style={{ color: 'var(--graphite)' }} />
             <span>人工口径</span>
             <Tooltip title="不确定就留空 —— 留空时用数据滚算值。填了的项会在上面的参数行标成「人工口径」，并进入区间重算。">
-              <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} />
+              <LedgerIcon name="info" style={{ color: 'var(--faint)' }} />
             </Tooltip>
           </Space>
         )}
@@ -259,9 +259,9 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
         <Row gutter={[16, 10]}>
           {OVERRIDE_FIELDS.map((f) => (
             <Col xs={12} md={6} key={f.key}>
-              <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 4 }}>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 4 }}>
                 {f.label}
-                <Tooltip title={f.hint}><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 4 }} /></Tooltip>
+                <Tooltip title={f.hint}><LedgerIcon name="info" style={{ color: 'var(--faint)', marginLeft: 4 }} /></Tooltip>
               </div>
               <InputNumber
                 size="small" style={{ width: '100%' }}
@@ -279,7 +279,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
         <Card size="small" style={{ marginBottom: 12 }}
           title="月 GMV：实际 → 队列推演"
           extra={(
-            <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+            <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>
               石墨=实际 · <span style={{ color: 'var(--up)' }}>红=高于近 3 月均值</span> · <span style={{ color: 'var(--down)' }}>绿=低于（下滑）</span>
             </span>
           )} className="ui-card">
@@ -292,7 +292,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
         dataSource={monthly.slice(-12)} columns={columns} scroll={{ x: 760 }}
        className="ui-table"/>
 
-      <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.7 }}>
+      <div style={{ marginTop: 10, fontSize: 'var(--fs-6)', color: 'var(--faint)', lineHeight: 1.7 }}>
         * 口径：首月 GMV = 新签 × keep × 首单 ARPU；第 k 期续费 = 新签 × keep × r<sup>k</sup> × 续费 ARPU；
         月 GMV = 首月 + Σ 各队列当期续费 − 售后退款（与看板实收同口径）。
         <br />
@@ -480,7 +480,7 @@ function CpsForecastTab({ channelId }) {
   return (
     <Spin spinning={loading}>
       {/* 维度筛选 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 14, borderBottom: '1px solid var(--border-soft)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 14, borderBottom: '1px solid var(--line)' }}>
         {!channelId && (
           <Select mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={setSelChannels} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
             {channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}
@@ -497,19 +497,19 @@ function CpsForecastTab({ channelId }) {
       ) : (
         <>
           {/* 新签情景模拟器 */}
-          <Card size="small" style={{ marginBottom: 16, background: 'var(--bg-muted)' }}
+          <Card size="small" style={{ marginBottom: 16, background: 'var(--sunk)' }}
             title={<Space><LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} /><span>新签情景模拟</span>
               <Tooltip title="续费(连包)是稳定地板，业务波动主要来自新签。拨动下面的新签强度，看它对各周期结果的冲击。">
-                <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} />
+                <LedgerIcon name="info" style={{ color: 'var(--faint)' }} />
               </Tooltip></Space>} className="ui-card">
             <Row gutter={[20, 12]} align="middle">
               <Col xs={24} md={10}>
-                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.success : factor > 100 ? COLORS.error : 'var(--text-1)' }}>{factor}%</b></div>
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 6 }}>新签强度（相对近期日均）：<b style={{ color: factor < 100 ? COLORS.success : factor > 100 ? COLORS.error : 'var(--ink)' }}>{factor}%</b></div>
                 <Segmented size="small" options={FACTOR_PRESETS} value={factor} onChange={setFactor} style={{ marginBottom: 8 }}  className="ui-field"/>
                 <Slider min={0} max={300} step={10} value={factor} onChange={setFactor} marks={{ 0: '0', 100: '维持', 200: '2x', 300: '3x' }} />
               </Col>
               <Col xs={24} md={7}>
-                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 6 }}>
                   <Switch size="small" checked={recover} onChange={setRecover} /> <span style={{ marginLeft: 6 }}>设定恢复</span>
                 </div>
                 <Space>
@@ -517,13 +517,13 @@ function CpsForecastTab({ channelId }) {
                       单位放在输入框外面，也更容易被读屏念对。 */}
                   <InputNumber size="small" min={1} max={180} disabled={!recover} value={recoverDays}
                     onChange={v => setRecoverDays(v || 1)} style={{ width: 88 }}  className="ui-field"/>
-                  <span style={{ marginLeft: 6, color: 'var(--text-2)' }}>天后恢复</span>
+                  <span style={{ marginLeft: 6, color: 'var(--dim)' }}>天后恢复</span>
                 </Space>
               </Col>
               <Col xs={24} md={7}>
-                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>续费月衰减：<b>{decay}%/月</b>
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 6 }}>续费月衰减：<b>{decay}%/月</b>
                   <Tooltip title="情景假设：从生效日起，(目标)产品线的续费按此比例逐月线性流失，可蚀到 0。用于模拟停止获客后续包用户的自然跑掉。独立于新签强度——只拉这个也会生效。注意：这是'月侵蚀速率'不是'总额打折'——X% 表示每过一个月续费再多掉 X 个百分点(累计)，且只蚀续费、不动新签与已落袋；因此越靠未来的周期(下季度/本年度)影响越大，几乎全是已发生的近周期几乎不受影响。要让全年大致少 10%，约设 7~8%/月即可。">
-                    <LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 4 }} />
+                    <LedgerIcon name="info" style={{ color: 'var(--faint)', marginLeft: 4 }} />
                   </Tooltip>
                 </div>
                 <Slider min={0} max={40} step={1} value={decay} onChange={setDecay} marks={{ 0: '0', 20: '20%', 40: '40%' }} />
@@ -531,9 +531,9 @@ function CpsForecastTab({ channelId }) {
             </Row>
             <Row style={{ marginTop: 4 }}>
               <Col span={24}>
-                <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 6 }}>情景作用范围
+                <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 6 }}>情景作用范围
                   <Tooltip title="默认作用于全部产品线。选定某条/某几条产品线后，上面的新签强度与续费衰减只作用于这些线，其余产品线维持基准——用于'停某条产品线'的测算。">
-                    <LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 4 }} />
+                    <LedgerIcon name="info" style={{ color: 'var(--faint)', marginLeft: 4 }} />
                   </Tooltip>
                 </div>
                 <Select mode="multiple" allowClear placeholder="全部产品线（不指定）" value={targetProducts} onChange={setTargetProducts}
@@ -547,7 +547,7 @@ function CpsForecastTab({ channelId }) {
           </Card>
 
           {/* 模型口径 */}
-          <div style={{ marginBottom: 14, fontSize: 13, color: 'var(--text-2)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ marginBottom: 14, fontSize: 'var(--fs-5)', color: 'var(--dim)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <Tag>锚点 {data?.as_of}</Tag>
             <span>连续数据 {data?.data_days} 天</span>
             <span>· 续费日均 ¥{fmtMoney(model.renewal_daily)}</span>
@@ -565,12 +565,12 @@ function CpsForecastTab({ channelId }) {
                   onClick={() => setBreakdownOpen(o => !o)}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setBreakdownOpen(o => !o); } }}
                   style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {breakdownOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
+                  {breakdownOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }} />}
                   <span>产品线拆分</span>
                   <Tag style={{ margin: 0 }}>{data.product_breakdown.length} 条</Tag>
                   {targetProducts.length > 0 && <Tag style={{ margin: 0 }}>已指定 {targetProducts.length} 条</Tag>}
                   <Tooltip title="按近窗净日均拆分各产品线。点「停此线」= 该线新签归零 + 续费按30%/月跑掉(可在上方继续调衰减)，看停掉这条线对各周期的影响。">
-                    <LedgerIcon name="info" style={{ color: 'var(--text-3)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
+                    <LedgerIcon name="info" style={{ color: 'var(--faint)' }} onClick={(e) => e.stopPropagation()} /></Tooltip>
                 </div>
               )} className="ui-card">
               {breakdownOpen && (
@@ -579,10 +579,10 @@ function CpsForecastTab({ channelId }) {
                     {(showAllProducts ? data.product_breakdown : data.product_breakdown.slice(0, 6)).map(p => {
                       const isTarget = targetProducts.includes(p.product_id);
                       return (
-                        <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 0, border: '1px solid var(--border-soft)', background: isTarget ? 'var(--upWash)' : 'var(--bg-muted)' }}>
+                        <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 0, border: '1px solid var(--line)', background: isTarget ? 'var(--upWash)' : 'var(--sunk)' }}>
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                            <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>日均 ¥{fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
+                            <div style={{ fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                            <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>日均 ¥{fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
                           </div>
                           <Button size="small" danger={!isTarget} type={isTarget ? 'primary' : 'default'}
                             onClick={() => {
@@ -626,20 +626,20 @@ function CpsForecastTab({ channelId }) {
                 onClick={() => setCohortOpen((o) => !o)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCohortOpen((o) => !o); } }}
                 style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                {cohortOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
+                {cohortOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }} />}
                 <LedgerIcon name="monthly" style={{ color: COLORS.primary }} />
                 <span>月度队列</span>
                 <Tooltip title="正式口径是上面的分周期预测（日流速模型），经营预测页的 CPS 行也取它。月度队列按签约月推演生命周期价值，是另一只眼，用来交叉看新签断档对后续月份的拖累；两边数字不必相等。">
                   <Tag style={{ margin: 0 }} onClick={(e) => e.stopPropagation()}>参考视角</Tag>
                 </Tooltip>
-                <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>按签约月推演：这个月签的人，往后每个月还会付多少</span>
+                <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', fontWeight: 400 }}>按签约月推演：这个月签的人，往后每个月还会付多少</span>
                 {cohort?.cohort_gap && (
                   <Tag style={{ margin: 0, color: 'var(--ink)', background: 'var(--downWash)', borderColor: 'transparent', borderLeft: '2px solid var(--down)' }}>
                     断档 {cohort.cohort_gap.anchor_month} · 新签 −{cohort.cohort_gap.drop_pct}%
                   </Tag>
                 )}
                 {cohort?.params && !cohortOpen && (
-                  <span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>月留存 {cohort.params.retention} · 生命周期 {cohort.params.lifetime_months ?? '—'} 月</span>
+                  <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>月留存 {cohort.params.retention} · 生命周期 {cohort.params.lifetime_months ?? '—'} 月</span>
                 )}
               </div>
             )} className="ui-card">
@@ -651,15 +651,15 @@ function CpsForecastTab({ channelId }) {
               />
             )}
           </Card>
-          <div style={{ fontSize: 11.5, color: 'var(--text-3)' }}>
+          <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>
             * 预测为统计模型(续费地板+新签弹性+阻尼趋势)推演，越长周期不确定性越大；本年度等长周期请按"情景参考"看待。
           </div>
         </>
       )}
 
       <SurfaceModal title="AI 预测解读" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)} className="ui-control">关闭</Button>} width={760}>
-        <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 6 }}>{aiInsight?.headline || '暂无结论'}</div>
-        {aiInsight?.confidence_note && <p style={{ color: 'var(--text-2)' }}>{aiInsight.confidence_note}</p>}
+        <div style={{ fontWeight: 700, fontSize: 'var(--fs-3)', marginBottom: 6 }}>{aiInsight?.headline || '暂无结论'}</div>
+        {aiInsight?.confidence_note && <p style={{ color: 'var(--dim)' }}>{aiInsight.confidence_note}</p>}
         {(aiInsight?.drivers || []).length > 0 && <Card size="small" title="关键因子" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.drivers.map((d, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{d.factor}</b>：{d.reading}（{d.evidence}）</div>)}</Card>}
         {(aiInsight?.horizon_reads || []).length > 0 && <Card size="small" title="分周期解读" style={{ marginBottom: 12 }} className="ui-card">{aiInsight.horizon_reads.map((h, i) => <div key={i} style={{ marginBottom: 6 }}>- <b>{h.horizon}</b>（{h.confidence}）：{h.read}</div>)}</Card>}
         {aiInsight?.scenario_read && <Card size="small" title="情景解读" style={{ marginBottom: 12 }} className="ui-card"><div>{aiInsight.scenario_read}</div></Card>}

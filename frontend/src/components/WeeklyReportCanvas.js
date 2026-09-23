@@ -232,7 +232,7 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2, background: 'rgba(255,255,255,.6)' }}>
           <div style={{ textAlign: 'center' }}>
             <Spin />
-            <div style={{ marginTop: 10, fontSize: 13, color: 'var(--dim)' }}>正在渲染周报…</div>
+            <div style={{ marginTop: 10, fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>正在渲染周报…</div>
           </div>
         </div>
       )}

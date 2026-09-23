@@ -62,7 +62,7 @@ const assertNear = element => {
 const assertNeutral = element => {
   const expected = document.createElement('span'); expected.style.borderLeftColor = LIGHT.ink;
   const achievement = document.createElement('span'); achievement.style.borderLeftColor = LIGHT.up;
-  expect(element.style.color).toBe('var(--text-1)');
+  expect(element.style.color).toBe('var(--ink)');
   expect(element.style.borderLeftColor).toBe(expected.style.borderLeftColor);
   expect(element.style.borderLeftColor).not.toBe(achievement.style.borderLeftColor);
 };
@@ -117,6 +117,6 @@ test('guards self-prove against rendered old-behavior fixtures, not source keywo
   view = render(<span style={{ color: 'var(--down)' }}>本季达成 85% · 慢于进度</span>);
   expect(() => assertNear(view.container.firstChild)).toThrow();
   view.unmount();
-  view = render(<span style={{ color: 'var(--text-1)', borderLeft: `2px solid ${LIGHT.up}` }}>高置信</span>);
+  view = render(<span style={{ color: 'var(--ink)', borderLeft: `2px solid ${LIGHT.up}` }}>高置信</span>);
   expect(() => assertNeutral(view.container.firstChild)).toThrow();
 });

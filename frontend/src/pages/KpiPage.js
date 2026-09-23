@@ -3,6 +3,7 @@ import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
+import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete } from '../utils/undoableDelete';
 import PanelModal from '../components/ui/PanelModal';
 
@@ -205,17 +206,12 @@ function KpiPage() {
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
       setRefreshVersion((v) => v + 1);
     } catch (err) {
-      // 409 后必须取回最新 updated_at：停在旧值的话弹窗里重试永远 409，
-      // 用户只能关掉重开（审计 L-2 的死循环）。表单内容保留，由用户核对后重存。
-      if (err?.__status === 409 && editingRecord) {
-        try {
-          const res = await api.get('/kpis', { params: { quarter: editingRecord.quarter, year: editingRecord.year } });
-          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
-          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
-        } catch (_) { /* 取不到就让用户手动刷新 */ }
-        message.error('这条指标已被他人修改，已取回最新版本——请核对数值后重新保存');
-        return;
-      }
+      // 409 后必须取回最新 updated_at（审计 L-2 的死循环），见 utils/conflict
+      if (await recoverFromConflict(err, {
+        editingRecord, setEditingRecord,
+        refetch: () => api.get('/kpis', { params: { quarter: editingRecord.quarter, year: editingRecord.year } }),
+        notice: '这条指标已被他人修改，已取回最新版本——请核对数值后重新保存',
+      })) return;
       notifyFetchError(err, '操作失败');
     }
   };
@@ -385,13 +381,13 @@ function KpiPage() {
                   <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} style={{ borderRadius: 0, height: '100%' }} styles={{ body: { padding: 20 } }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                       <div>
-                        <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
-                        <div style={{ fontSize: 13, color: 'var(--dim)' }}>{item.dept}</div>
+                        <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
+                        <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>{item.dept}</div>
                       </div>
                       <Tag color={statusVar}>{statusLabel} {totalRate}%</Tag>
                     </div>
                     <Progress percent={Math.min(totalRate, 100)} strokeColor={statusVar} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--dim)', marginBottom: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 8 }}>
                       <span>全年目标 {Number(item.totalTarget).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                       <span>全年完成 {Number(item.totalActual).toLocaleString(undefined, { maximumFractionDigits: 0 })} {item.unit}</span>
                     </div>
@@ -400,8 +396,8 @@ function KpiPage() {
                         const qd = item.quarters[q];
                         return (
                           <div key={q} style={{ textAlign: 'center', background: 'var(--sunk)', borderRadius: 0, padding: '6px 4px' }}>
-                            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
-                            <div style={{ fontSize: 13, fontWeight: 700, color: qd ? getCompletionTextColor(qd.progress_status, qd.completion_rate, periodProgress(filters.year, q)) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
+                            <div style={{ fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--ink)' }}>{q}</div>
+                            <div style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: qd ? getCompletionTextColor(qd.progress_status, qd.completion_rate, periodProgress(filters.year, q)) : 'var(--faint)' /* --line 是边框色，当文字 1.07:1 等于隐形 */ }}>
                               {qd ? `${qd.completion_rate}%` : '-'}
                             </div>
                           </div>
@@ -489,7 +485,7 @@ function KpiPage() {
               />
               {/* 这句文案读的是 progress_label，颜色就必须读同一来源的 progress_status，
                   否则会出现「✓ 超前于时间进度」配一身落后绿的自打脸（r7 M-4） */}
-              <div style={{ marginTop: 12, fontSize: 17, fontWeight: 600, color: getCompletionTextColor(detailRecord.progress_status, detailRecord.completion_rate, detailRecord.time_progress) }}>
+              <div style={{ marginTop: 12, fontSize: 'var(--fs-3)', fontWeight: 600, color: getCompletionTextColor(detailRecord.progress_status, detailRecord.completion_rate, detailRecord.time_progress) }}>
                 {detailRecord.progress_label === '超前' ? '✓ 超前于时间进度' : detailRecord.progress_label === '正常' ? '与时间进度持平' : '落后于时间进度'}
               </div>
             </div>
@@ -582,10 +578,10 @@ function KpiPage() {
           <Form.Item name="unit" label="单位" initialValue="万元">
             <Input placeholder="如：万元、个、%"  className="ui-field"/>
           </Form.Item>
-          <div style={{ marginBottom: 12, padding: '8px 10px', background: 'var(--surface1)', borderLeft: '3px solid var(--accent)', fontSize: 13, color: 'var(--dim)' }}>
+          <div style={{ marginBottom: 12, padding: '8px 10px', background: 'var(--surface1)', borderLeft: '3px solid var(--accent)', fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
             只创建已填写“目标”的季度；完成值留空按 0 记录。四个季度由服务端单事务提交，失败不会留下半套数据。
           </div>
-          <div style={{ marginBottom: 12, fontSize: 14.5, color: 'var(--dim)', fontWeight: 600 }}>各季度目标与完成值</div>
+          <div style={{ marginBottom: 12, fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>各季度目标与完成值</div>
           {['Q1', 'Q2', 'Q3', 'Q4'].map(q => (
             <Row gutter={16} key={q} style={{ marginBottom: 4 }}>
               <Col span={4} style={{ lineHeight: '32px', fontWeight: 600, textAlign: 'center' }}>{q}</Col>

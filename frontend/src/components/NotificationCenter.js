@@ -229,11 +229,11 @@ function NotificationCenter({ attention = [] }) {
                       <span style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? 'var(--line)' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 14.5, fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
-                          <Tag color={t.color} style={{ margin: 0, fontSize: 11.5, lineHeight: '18px' }}>{t.label}</Tag>
+                          <span style={{ fontSize: 'var(--fs-4)', fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
+                          <Tag color={t.color} style={{ margin: 0, fontSize: 'var(--fs-6)', lineHeight: '18px' }}>{t.label}</Tag>
                         </div>
-                        {item.body && <div style={{ fontSize: 13, color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
-                        <div style={{ fontSize: 11.5, color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
+                        {item.body && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
+                        <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
                       </div>
                     </div>
                   </List.Item>

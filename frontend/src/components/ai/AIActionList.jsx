@@ -33,7 +33,7 @@ export default function AIActionList({ actions = [], onAction }) {
           size="small"
           icon={ICON_MAP[action.key]}
           onClick={() => onAction?.(action)}
-          style={{ fontSize: 13, borderRadius: 0 }}
+          style={{ fontSize: 'var(--fs-5)', borderRadius: 0 }}
          className="ui-control">
           {action.label}
         </Button>

@@ -67,7 +67,7 @@ export function ConfBadge({ level }) {
   // 原来文字也用语义色，与同色系淡底只差 4.0:1（低置信档），11.5px 下读着费劲。
   return (
     <span style={{
-      fontSize: 11.5, fontWeight: 600, color: 'var(--text-1)',
+      fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--ink)',
       background: `${c.color}1A`, borderLeft: `2px solid ${c.color}`,
       padding: '2px 8px', borderRadius: 0,
     }}>{c.label}</span>
@@ -81,10 +81,10 @@ export function HorizonChip({ h, unit }) {
   return (
     // 区间默认不占版面（2026-08-29 用户拍板：正文只留主数字+置信，区间收进悬停）
     <Tooltip title={tip}>
-      <div className="fc-chip" style={{ minWidth: 0, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0, cursor: 'help' }}>
-        <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
+      <div className="fc-chip" style={{ minWidth: 0, padding: '8px 10px', background: 'var(--sunk)', borderRadius: 0, cursor: 'help' }}>
+        <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }}>{h.label}</div>
         {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
-        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : fmt(h.p50, unit)}</div>
+        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : fmt(h.p50, unit)}</div>
         <div style={{ marginTop: 3 }}>{h.is_partial || h.is_actual ? <span className="fc-outcome-note">录入口径</span> : <ConfBadge level={h.confidence} />}</div>
       </div>
     </Tooltip>
@@ -190,7 +190,7 @@ function AccuracyCard({ indicators, isAdmin }) {
 
   if (failed) {
     return (
-      <div className="fc-muted" style={{ fontSize: 11.5, color: 'var(--faint)', padding: '4px 0 8px' }}>
+      <div className="fc-muted" style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', padding: '4px 0 8px' }}>
         预测准确率暂时取不到（回测接口未响应），刷新后重试。
       </div>
     );
@@ -203,37 +203,37 @@ function AccuracyCard({ indicators, isAdmin }) {
       style={{ marginBottom: 12 }}
      className="surface-card ui-card">
       {/* 说明行写在卡体里：PanelCard 不认 subtitle 属性（会被原样透给 antd Card 后丢掉） */}
-      <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginBottom: 8 }}>
+      <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)', marginBottom: 8 }}>
         {anySample
           ? '已完结周期内的每份快照与最终实际对账 · MAPE 越小越准 · 按距季末天数分层：季初的误差才是季初的可信度'
           : '样本积累中：快照自 2026-08 起留存，首个可回测周期为 2026 Q3 完结之后'}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {rows.map((r) => (
-          <div key={r.name} className="fc-chip" style={{ flex: 1, minWidth: 240, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
-            <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>
+          <div key={r.name} className="fc-chip" style={{ flex: 1, minWidth: 240, padding: '8px 10px', background: 'var(--sunk)', borderRadius: 0 }}>
+            <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }}>
               {r.name}
               {r.comparable_versions?.length > 1 && (
                 <Tooltip title={`只与同口径世代的快照对账：${r.comparable_versions.join(' / ')}。跨口径的样本被剔除 ${r.excluded_samples || 0} 个。`}>
-                  <span style={{ marginLeft: 6, color: 'var(--text-3)', cursor: 'help' }}>口径 {r.comparable_versions.join('/')}</span>
+                  <span style={{ marginLeft: 6, color: 'var(--faint)', cursor: 'help' }}>口径 {r.comparable_versions.join('/')}</span>
                 </Tooltip>
               )}
             </div>
             {r.samples > 0 ? (
               <>
-                <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>
-                  MAPE {r.overall_mape_pct}%<span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--text-3)', marginLeft: 6 }}>{r.samples} 个样本</span>
+                <div style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>
+                  MAPE {r.overall_mape_pct}%<span style={{ fontSize: 'var(--fs-6)', fontWeight: 400, color: 'var(--faint)', marginLeft: 6 }}>{r.samples} 个样本</span>
                 </div>
-                <div style={{ marginTop: 4, display: 'flex', gap: 10, fontSize: 11.5, color: 'var(--text-2)', flexWrap: 'wrap' }}>
+                <div style={{ marginTop: 4, display: 'flex', gap: 10, fontSize: 'var(--fs-6)', color: 'var(--dim)', flexWrap: 'wrap' }}>
                   {(r.buckets || []).map((b) => (
-                    <span key={b.key}>距季末{b.label} <b style={{ color: 'var(--text-1)' }}>{b.mape_pct == null ? '—' : `${b.mape_pct}%`}</b>
-                      <i style={{ color: 'var(--text-3)', fontStyle: 'normal' }}>（{b.samples}）</i>
+                    <span key={b.key}>距季末{b.label} <b style={{ color: 'var(--ink)' }}>{b.mape_pct == null ? '—' : `${b.mape_pct}%`}</b>
+                      <i style={{ color: 'var(--faint)', fontStyle: 'normal' }}>（{b.samples}）</i>
                     </span>
                   ))}
                 </div>
               </>
             ) : (
-              <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 4 }}>暂无可对账样本（需要一个已完结且有快照的周期）</div>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', marginTop: 4 }}>暂无可对账样本（需要一个已完结且有快照的周期）</div>
             )}
           </div>
         ))}
@@ -308,7 +308,7 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
   const outcome = ind.annual_outcome;
   return (
     <Card size="small" className={["fc-card", 'ui-card'].filter(Boolean).join(' ')} style={{ marginBottom: 12, '--stagger-index': index }} title={
-      <span>{ind.name} <span style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>{ind.unit}</span>
+      <span>{ind.name} <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', fontWeight: 400 }}>{ind.unit}</span>
         {!outcome && att != null && <Tag style={{ marginLeft: 8, color: `var(--${paceText})` }}>本季达成 {att}%{pace === 'down' ? ' · 慢于进度' : pace === 'upSoft' ? ' · 接近进度' : ''}</Tag>}
         {!outcome && <WowTag wow={wow} />}
         <ModelBadges ind={ind} />
@@ -319,7 +319,7 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
           </Tooltip>
         )}
       </span>
-    } extra={<span style={{ fontSize: 11.5, color: 'var(--text-3)' }}>{outcome ? '历史年度 · 录入口径' : <>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</>}</span>}>
+    } extra={<span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{outcome ? '历史年度 · 录入口径' : <>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</>}</span>}>
       {outcome && <div className="fc-annual-outcome" role="status">
         <strong style={{ color: outcome.status === 'achieved' ? 'var(--up)' : outcome.status === 'not_achieved' ? 'var(--down)' : 'var(--faint)' }}>
           {outcome.status === 'achieved' ? '全年已达成' : outcome.status === 'not_achieved' ? '全年未达成' : '全年资料不完整'}
@@ -551,7 +551,7 @@ function ForecastPage() {
 
       {factorsOpen && <Card size="small" style={{ marginBottom: 16 }} id="fc-factors"
         title={<span><LedgerIcon name="bolt" style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
-          <Tooltip title="预测基准 = 本季度收官 + 历史季度环比。本季收官 = 已录入实际 + 剩余时间按「实际流速与目标节奏的混合」补齐；流速取自最后一次录入那天的进度，季初偏目标、季末偏流速。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
+          <Tooltip title="预测基准 = 本季度收官 + 历史季度环比。本季收官 = 已录入实际 + 剩余时间按「实际流速与目标节奏的混合」补齐；流速取自最后一次录入那天的进度，季初偏目标、季末偏流速。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--faint)', marginLeft: 6 }} /></Tooltip>
         </span>} className="ui-card">
         <Row gutter={[20, 12]} align="middle">
           <Col xs={24} md={6}>
@@ -618,7 +618,7 @@ function ForecastPage() {
           <PageSkeleton variant="list" />
         ) : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="预测需要本季已录入的指标实际值作为基数。请先在「指标与目标」录入本季数据。" /> : (
           <>
-            <div style={{ marginBottom: 12, fontSize: 13, color: 'var(--text-2)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ marginBottom: 12, fontSize: 'var(--fs-5)', color: 'var(--dim)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag>锚点 {data.as_of}</Tag>
               <span>本季 {data.current_quarter} · 时间进度 {data.quarter_time_progress_pct}%</span>
               <span>· 年度时间进度 {data.year_time_progress_pct}%</span>
@@ -662,7 +662,7 @@ function ForecastPage() {
                 ),
                 children: (
                   <>
-                    <div style={{ fontSize: 13, color: 'var(--dim)', margin: '0 0 8px' }}>
+                    <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', margin: '0 0 8px' }}>
                       读法：每行一条尺，条长 = 预计收官 ÷ 全年目标，竖线是目标位（100%）；条没到竖线就是有缺口，越短缺口越大。各指标量级不同，条按各自目标归一，所以只能比「远近」，不能比「大小」。
                     </div>
                     <BulletTable rows={bulletRows} />
@@ -719,7 +719,7 @@ function ForecastPage() {
             )}
 
             {others.length > 0 && (
-              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 13, color: 'var(--text-3)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} base={baseOf(ind.name)} />) }]} />
+              <Collapse ghost items={[{ key: 'others', label: <span>其他指标预测 <span style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>{others.length}</span></span>, children: others.map(ind => <IndicatorCard key={ind.name} ind={ind} wow={wowMap[ind.name]} base={baseOf(ind.name)} />) }]} />
             )}
 
             {data.cps_linkage && (
@@ -727,9 +727,9 @@ function ForecastPage() {
                 subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }} className="surface-card ui-card">
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
-                    <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--bg-muted)', borderRadius: 0 }}>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{h.label}</div>
-                      <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-1)', marginTop: 2 }}>{fmtYuan(h.p50)}</div>
+                    <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--sunk)', borderRadius: 0 }}>
+                      <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }}>{h.label}</div>
+                      <div style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>{fmtYuan(h.p50)}</div>
                       <ConfBadge level={h.confidence} />
                     </div>
                   ))}
@@ -737,7 +737,7 @@ function ForecastPage() {
               </PanelCard>
             )}
 
-            <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-3)' }}>
+            <div style={{ marginTop: 10, fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>
               * 所有预测均为推算、非对账数字；悬停各周期卡可看预测区间。本季已过 {data.quarter_time_progress_pct}%，越靠后的季度越依赖外推与因素假设。
               <br />
               * 收官预测按「实际值最后一次录入」的口径算：没录入的日子按未知处理，因此在下一次录入之前，这些数字不会逐日下滑。

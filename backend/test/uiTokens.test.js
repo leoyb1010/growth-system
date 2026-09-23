@@ -140,10 +140,30 @@ test('主题三档：默认浅色，「自动」是可选项而非强加（2026-
   assert.ok(boot.includes('prefers-color-scheme'), 'theme-boot 须能解析 auto 档');
 });
 
-test('旧变量已桥接到新令牌，存量代码无需逐个改写', () => {
-  const css = read('index.css');
-  ['--text-1: var(--ink)', '--card-bg: var(--panel)', '--color-primary: var(--accent)', '--color-error: var(--down)']
-    .forEach((m) => assert.ok(css.includes(m), `缺少桥接：${m}`));
+// 2026-09-23 v1.101.0：旧变量名的存量引用已全部改写成语义令牌，桥接定义随之删除。
+// 反过来守：源码里不许再出现旧名（出现就是没有定义的变量 —— 取值落空，颜色/圆角静默失效）。
+const LEGACY_VARS = ['app-bg', 'card-bg', 'text-1', 'text-2', 'text-3', 'border-soft', 'border-1', 'color-primary', 'color-primary-bg',
+  'color-success', 'color-success-light', 'color-warning', 'color-error', 'color-error-light', 'bg-muted', 'bg-subtle',
+  'shadow-sm', 'shadow-xl', 'radius-sm', 'radius-md', 'radius-lg', 'radius-xl', 'radius-card'];
+test('旧变量名已全部迁到语义令牌，不许回流', () => {
+  const root = path.join(__dirname, '../../frontend/src');
+  const files = [];
+  (function walk(d) {
+    for (const f of fs.readdirSync(d)) {
+      const p = path.join(d, f);
+      if (fs.statSync(p).isDirectory()) walk(p);
+      else if (/\.(js|jsx|css)$/.test(f) && !/\.test\./.test(f)) files.push(p);
+    }
+  })(root);
+  const hits = [];
+  for (const f of files) {
+    const src = fs.readFileSync(f, 'utf8');
+    for (const name of LEGACY_VARS) {
+      const re = new RegExp(`var\\(--${name}(?=[,)])|^\\s*--${name}\\s*:`, 'm');
+      if (re.test(src)) hits.push(`${path.relative(root, f)}: --${name}`);
+    }
+  }
+  assert.deepStrictEqual(hits, [], `旧变量名回流：\n${hits.join('\n')}`);
 });
 
 // ─────────────────────────────────────────────────────────────

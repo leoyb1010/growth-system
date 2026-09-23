@@ -68,7 +68,8 @@ test('移动录入台首屏使用单行模块选择器，不再堆叠整列导�
   const css = read('frontend/src/styles/shell.css');
   assert.match(page, /entry-mobile-nav/);
   assert.match(page, /aria-label="当前录入模块"/);
-  assert.match(css, /@media \(max-width: 640px\)[\s\S]*\.entry-rail \{ display: none; \}/);
+  // 手机档断点 2026-09-23 统一到 767（与外壳 antd md=768 对齐，修 641–767 的断点缝）
+  assert.match(css, /@media \(max-width: 767px\)[\s\S]*\.entry-rail \{ display: none; \}/);
   assert.match(css, /\.entry-mobile-nav \{ display: grid;/);
 });
 

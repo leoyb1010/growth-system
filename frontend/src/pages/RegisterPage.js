@@ -43,10 +43,10 @@ function RegisterPage() {
           }} />
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'center' }}>
             <BrandMark size={48} style={{ margin: '0 auto 16px' }} />
-            <h1 style={{ color: 'var(--ink)', fontSize: 30, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
+            <h1 style={{ color: 'var(--ink)', fontSize: 'var(--fs-1)', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
               增长业务管理系统
             </h1>
-            <p style={{ color: 'var(--dim)', fontSize: 14.5, marginTop: 14, lineHeight: 1.7 }}>
+            <p style={{ color: 'var(--dim)', fontSize: 'var(--fs-4)', marginTop: 14, lineHeight: 1.7 }}>
               统一管理目标、项目、业绩与周报沉淀
             </p>
           </div>

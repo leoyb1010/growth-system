@@ -90,7 +90,7 @@ function SentinelPanel() {
       <Space style={{ marginBottom: 16 }}>
         <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false}  className="ui-field"/>
         <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(date)} loading={loading} className="ui-control">重新检测</Button>
-        <span style={{ ...DIM, fontSize: 13 }}>
+        <span style={{ ...DIM, fontSize: 'var(--fs-5)' }}>
           与每日 09:00 推送的是同一份结果；基线 {data?.baseline_days || 28} 天
         </span>
       </Space>
@@ -126,14 +126,14 @@ function SentinelPanel() {
                     </span>
                   )}
                 </div>
-                <div style={{ ...DIM, fontSize: 13, marginTop: 4 }}>
+                <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 4 }}>
                   {c.basis_note}
                   {c.window_complaints ? ` · 窗口内 ${int(c.window_complaints)} 件` : ''}
                   {c.top_contributors?.length
                     ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
                 </div>
                 {c.redline_action && (
-                  <div style={{ ...FAINT, fontSize: 13, marginTop: 2 }}>触线处置：{c.redline_action}</div>
+                  <div style={{ ...FAINT, fontSize: 'var(--fs-5)', marginTop: 2 }}>触线处置：{c.redline_action}</div>
                 )}
               </div>
             );
@@ -167,7 +167,7 @@ function SentinelPanel() {
               <Tag color={it.impact_level === 'high' ? 'var(--down)' : undefined}>{it.type_label}</Tag>
               <b style={{ flex: 1, minWidth: 0 }}>{it.title}</b>
               <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700,
-                color: it.days_left <= 3 ? 'var(--down)' : 'var(--text-1)' }}>
+                color: it.days_left <= 3 ? 'var(--down)' : 'var(--ink)' }}>
                 {it.days_left <= 0 ? '今日生效' : `${it.days_left} 天`}
               </span>
               <span style={DIM}>{it.effective_date}</span>
@@ -210,12 +210,12 @@ function SentinelPanel() {
                 <span style={DIM}>当前 {int(a.value)} · 基线 {int(a.baseline)}</span>
               </Space>
               {!!(a.by_channel || []).length && (
-                <div style={{ ...DIM, fontSize: 13, marginTop: 6 }}>
+                <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 6 }}>
                   主因：{a.by_channel.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}（占 ${t.share_pct}%）`).join('；')}
                 </div>
               )}
               {!!(a.by_product || []).length && (
-                <div style={{ ...DIM, fontSize: 13 }}>
+                <div style={{ ...DIM, fontSize: 'var(--fs-5)' }}>
                   产品：{a.by_product.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}`).join('；')}
                 </div>
               )}
@@ -344,14 +344,14 @@ function DerivedPanel({ kind, meta }) {
             onChange={(r) => { if (r && r[0] && r[1]) { setRange(r); load(r); } }}  className="ui-field"/>
         )}
         <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(range)} loading={loading} className="ui-control">刷新</Button>
-        {data?.note && <span style={{ ...DIM, fontSize: 13 }}>{data.note}</span>}
+        {data?.note && <span style={{ ...DIM, fontSize: 'var(--fs-5)' }}>{data.note}</span>}
       </Space>
       {err && (
         <Alert type="error" showIcon style={{ marginBottom: 12 }} message="没加载出来" description={err}
           action={<Button size="small" onClick={() => load(range)} className="ui-control">重试</Button>} />
       )}
       {kind === 'flow-daily' && data && (
-        <div style={{ ...DIM, fontSize: 13, marginBottom: 8 }}>
+        <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginBottom: 8 }}>
           共 {int(data.total)} 行现有日报数据；其中 {int(data.enriched)} 行（{data.coverage_pct}%）已补录投流维度。
           订单数与 GMV 直接来自日报，不需要重录；只需按需补「支付通道 / 投放消耗 / 冲量」三项。
         </div>
@@ -504,7 +504,7 @@ function LedgerPanel({ resource, meta, onReload }) {
         // 高影响=风险。与全站浅底标签同一约定：语义靠底色与边框，文字走墨色 ——
         // 风险绿直接当文字压在同色系淡底上，深色主题只有 3.98:1（AA 要 4.5）。
         render: (v) => (v === 'high'
-          ? <Tag style={{ color: 'var(--text-1)', background: 'var(--downWash)', borderColor: 'var(--downSoft)' }}>高</Tag>
+          ? <Tag style={{ color: 'var(--ink)', background: 'var(--downWash)', borderColor: 'var(--downSoft)' }}>高</Tag>
           : <Tag>{{ medium: '中', low: '低' }[v] || v}</Tag>),
       },
       { title: '生效日', dataIndex: 'effective_date', render: (v) => v || '—' },
@@ -580,9 +580,9 @@ function LedgerPanel({ resource, meta, onReload }) {
       rowExpandable: (r) => !!(r.content || r.source_url),
       expandedRowRender: (r) => (
         <div style={{ padding: '4px 8px' }}>
-          {r.content && <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{r.content}</div>}
+          {r.content && <div style={{ whiteSpace: 'pre-wrap', fontSize: 'var(--fs-5)' }}>{r.content}</div>}
           {r.source_url && (
-            <div style={{ marginTop: 6, fontSize: 13 }}>
+            <div style={{ marginTop: 6, fontSize: 'var(--fs-5)' }}>
               来源：{/^https?:\/\//i.test(String(r.source_url)) ? <a href={r.source_url} target="_blank" rel="noreferrer noopener">{r.source_url}</a> : <span>{r.source_url}</span>}
             </div>
           )}
@@ -591,7 +591,7 @@ function LedgerPanel({ resource, meta, onReload }) {
     },
     complaints: {
       rowExpandable: (r) => !!r.remark,
-      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 13 }}>{r.remark}</div>,
+      expandedRowRender: (r) => <div style={{ padding: '4px 8px', fontSize: 'var(--fs-5)' }}>{r.remark}</div>,
     },
   };
 
@@ -625,8 +625,8 @@ function LedgerPanel({ resource, meta, onReload }) {
           </Button>
         )}
         <Button icon={<LedgerIcon name="refresh" />} onClick={load} loading={loading} className="ui-control">刷新</Button>
-        {meta && !canSee && <span style={{ ...DIM, fontSize: 13 }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
-        {!meta && <span style={{ ...DIM, fontSize: 13 }}>基础信息加载中…</span>}
+        {meta && !canSee && <span style={{ ...DIM, fontSize: 'var(--fs-5)' }}>成本类数据（消耗、冲量、留成比例）对当前账号不可见</span>}
+        {!meta && <span style={{ ...DIM, fontSize: 'var(--fs-5)' }}>基础信息加载中…</span>}
       </Space>
       <Table
         dataSource={rows} columns={cols} rowKey="id" loading={loading}
@@ -704,7 +704,7 @@ function ShareBrief({ canSee }) {
         </div>
         <div>
           <div className="res-fact-k">冲量成本侵蚀</div>
-          <div className="res-fact-v" style={{ color: noBoost ? 'var(--text-3)' : 'var(--down)' }}>
+          <div className="res-fact-v" style={{ color: noBoost ? 'var(--faint)' : 'var(--down)' }}>
             {noBoost ? '未录入' : `${d.erosion_pct}%`}
           </div>
           <div className="res-fact-n">
@@ -713,7 +713,7 @@ function ShareBrief({ canSee }) {
         </div>
       </div>
       <div className="res-brief-note">
-        <LedgerIcon name="share" style={{ marginRight: 6, color: 'var(--text-3)' }} />
+        <LedgerIcon name="share" style={{ marginRight: 6, color: 'var(--faint)' }} />
         留成按默认比例 {(d.default_share * 100).toFixed(0)}% 推算（结算台账尚未启用，这不是对账确认的数字）。
         {noBoost && ' 冲量成本一栏为空时，环上不会出现侵蚀缺口——这代表「没录」，不代表「没花」。'}
       </div>

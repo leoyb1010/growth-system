@@ -155,7 +155,7 @@ function AsoDailyImportTab() {
         </Paragraph>
         <Space wrap>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
+            <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 4 }}>必须先选择产品（避免导入错乱）</div>
             <Select placeholder="请选择要导入的产品" allowClear value={selProductId} onChange={setSelProductId} style={{ width: 220 }} className="ui-field">
               {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
             </Select>
@@ -199,10 +199,10 @@ function AsoDailyImportTab() {
 
         {blockingErrors.length > 0 && (
           <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--downSoftText)', marginBottom: 4 }}>
+            <div style={{ fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--downSoftText)', marginBottom: 4 }}>
               预检报出的问题（服务端原文，行号对应 Excel 行）：
             </div>
-            <pre role="alert" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto', background: 'var(--downWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
+            <pre role="alert" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto', background: 'var(--downWash)', padding: 8, borderRadius: 0, fontSize: 'var(--fs-5)' }}>
               {blockingErrors.slice(0, MAX_LISTED).join('\n')}
               {blockingErrors.length > MAX_LISTED ? `\n……等 ${blockingErrors.length} 条` : ''}
             </pre>
@@ -210,7 +210,7 @@ function AsoDailyImportTab() {
         )}
 
         {ignoredRows.length > 0 && (
-          <Paragraph style={{ fontSize: 13, color: 'var(--dim)' }}>
+          <Paragraph style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
             以下 {ignoredRows.length} 行会被安全忽略（表头、小计等结构行，不写入）：
             {ignoredRows.slice(0, MAX_LISTED).map(item => `第 ${item.row} 行（${item.reason}）`).join('、')}
             {ignoredRows.length > MAX_LISTED ? ` ……等 ${ignoredRows.length} 条` : ''}
@@ -218,7 +218,7 @@ function AsoDailyImportTab() {
         )}
 
         {!canCommit && (
-          <Paragraph role="alert" style={{ fontSize: 13, color: 'var(--downSoftText)' }}>
+          <Paragraph role="alert" style={{ fontSize: 'var(--fs-5)', color: 'var(--downSoftText)' }}>
             {blockingErrors.length > 0
               ? '这些是阻断性错误：服务端会拒绝整批文件，所以这里不提供「仍然继续」——继续也一定失败。请按上面的行号修改表格后，重新选择文件导入。'
               : '本次预检没有可新增或更新的数据行，服务端不会接受这批文件。请检查表格内容后重新选择文件。'}
@@ -227,7 +227,7 @@ function AsoDailyImportTab() {
 
         {canCommit && (preview?.sample || []).length > 0 && (
           <>
-            <div style={{ fontSize: 13, color: 'var(--dim)', margin: '8px 0 4px' }}>继续导入将写入以下数据（示例）：</div>
+            <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', margin: '8px 0 4px' }}>继续导入将写入以下数据（示例）：</div>
             {compactPreview ? (
               <div className="aso-import-preview-list">
                 {(preview?.sample || []).map((item) => (
@@ -275,7 +275,7 @@ function AsoDailyImportTab() {
           {importResult.errors?.length > 0 && (
             <div style={{ marginBottom: 12, color: 'var(--up)' }}>
               失败 {importResult.errors.length} 行：
-              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 13 }}>
+              <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 120, overflow: 'auto', background: 'var(--upWash)', padding: 8, borderRadius: 0, fontSize: 'var(--fs-5)' }}>
                 {importResult.errors.join('\n')}
               </pre>
             </div>

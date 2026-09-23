@@ -11,9 +11,8 @@
    语义令牌（--bg/--panel/--ink/--up/--down/…）由 theme/ThemeProvider 在
    <html> 的 inline style 上注入，切换深浅色只换那一串。
 
-   下面这一段把仓库里既有的旧变量名（--text-1、--color-primary、--bg-muted …）
-   全部**映射**到新令牌上：93 个文件、17k 行代码里的 var(--旧名) 无需逐个改写，
-   一处收口即可全站换肤，且不会漏掉任何一处。新代码请直接用语义令牌。
+   旧变量名（--text-1、--color-primary、--bg-muted …）曾在这里桥接到新令牌；
+   2026-09-23 已把全部引用改写成语义令牌并删掉桥接。新代码一律直接用语义令牌。
 
    语义：红(--up)=达成/增长，绿(--down)=落后/风险，强度靠同色深浅；
    全站不再有蓝/黄/紫作为语义色。
@@ -108,37 +107,9 @@
   --t-undo: 8000ms;  /* 可撤销删除的窗口（倒计时条，线性），与 utils/undoableDelete.jsx 的 UNDO_MS 一致 */
   --ease: cubic-bezier(.22, .61, .36, 1);
 
-  /* --- 旧变量 → 新令牌映射（勿在新代码里使用旧名） --- */
-  --app-bg: var(--bg);
-  --card-bg: var(--panel);
-  --text-1: var(--ink);
-  --text-2: var(--dim);
-  --text-3: var(--faint);
-  --border-soft: var(--line);
-  --border-1: var(--line);
-
-  /* 主色 = 交互墨色（方案 A）。以前主色即达成红，导致一屏红面积过大、信号失灵 */
-  --color-primary: var(--accent);
-  --color-primary-bg: var(--sel);
-  /* 达成=红、风险/落后=绿；不再有黄色警告与蓝色信息 */
-  --color-success: var(--up);
-  --color-success-light: var(--upWash);
-  --color-warning: var(--downSoft);
-  --color-error: var(--down);
-  --color-error-light: var(--downWash);
-  --bg-muted: var(--sunk);
-  --bg-subtle: var(--hover);
-
-  /* 阴影：设计稿零阴影，唯一分隔是发丝线；抬升/浮层走 --shadow-raise/--shadow-float */
-  --shadow-sm: none;
-  --shadow-xl: 0 20px 60px rgba(21,23,26,.18);
-
-  /* 圆角兼容名（仍有引用的保留；2026-08-23 死码清理删掉了 control/tag/full 等无人引用的） */
-  --radius-sm: var(--r-ctl);
-  --radius-md: var(--r-ctl);
-  --radius-lg: var(--r-card);
-  --radius-xl: var(--r-card);
-  --radius-card: var(--radius-xl);
+  /* 旧变量名（--text-1 / --color-primary / --bg-muted / --radius-* …）已于 2026-09-23 v1.101.0 全部迁到正式令牌，
+     桥接定义随之删除；backend/test/uiTokens.test.js 守着不许旧名回流。
+     阴影：设计稿零阴影，唯一分隔是发丝线；抬升/浮层走 --shadow-raise/--shadow-float。 */
 
   /* === 字体栈（设计稿 2.3）=== */
   --font-text: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
@@ -154,6 +125,14 @@
   --ease-default: var(--ease);
 }
 
+/* 手机档字阶地板（A3，2026-09-23 v1.101.0 修正）
+   shell.css 经本文件首行 @import 排在最前，原先写在它手机断点里的 :root 重定义会被上面的基础 :root 原样盖回 ——
+   从上线起就没生效过；手机端的小字一直靠「匹配内联样式文本」的属性选择器兜底。现在内联字号全部走令牌、兜底删掉，
+   重定义必须写在基础值之后。只抬最小一档 11.5 → 12.5（与原兜底等效）；13 / 14.5 两档维持线上手机端一直以来的实际大小。 */
+@media (max-width: 767px) {
+  :root { --fs-6: 12.5px; }
+}
+
 html,
 body,
 #root {
@@ -162,8 +141,8 @@ body,
 
 body {
   margin: 0;
-  background: var(--app-bg);
-  color: var(--text-1);
+  background: var(--bg);
+  color: var(--ink);
   font-family: var(--font-text);
   font-size: var(--fs-4);
   -webkit-font-smoothing: antialiased;
@@ -209,20 +188,20 @@ video {
   margin: 0;
   font-size: 22px;
   font-weight: 700;
-  color: var(--text-1);
+  color: var(--ink);
   letter-spacing: -0.02em;
 }
 
 .page-subtitle {
   margin-top: 6px;
   font-size: 14.5px;
-  color: var(--text-2);
+  color: var(--dim);
 }
 
 /* ===== 公共卡片容器 ===== */
 
 .surface-card {
-  background: var(--card-bg);
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 0;
   box-shadow: none;
@@ -233,7 +212,7 @@ video {
 
 /* 次要卡片（列表项/小组件） */
 .surface-card-secondary {
-  background: var(--card-bg);
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 0;
   box-shadow: none;
@@ -247,12 +226,12 @@ video {
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--text-1);
+  color: var(--ink);
 }
 
 .metric-label {
   font-size: 14.5px;
-  color: var(--text-2);
+  color: var(--dim);
 }
 
 /* 交互焦点环的浅色（墨色压淡），深色主题下是浅灰压淡；不进令牌表（Web 专用、iOS 用系统焦点） */
@@ -268,7 +247,7 @@ video {
 }
 
 .subtle-text {
-  color: var(--text-2);
+  color: var(--dim);
 }
 
 .hover-lift {
@@ -291,7 +270,7 @@ video {
 
 .streaming-cursor {
   animation: blinkCursor 0.8s step-end infinite;
-  color: var(--color-primary);
+  color: var(--accent);
   font-weight: 400;
 }
 
@@ -309,7 +288,7 @@ video {
 
 .ant-tag-clickable:hover,
 .ant-tag[style*="cursor: pointer"]:hover {
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 /* 进度条过渡增强 */
@@ -319,7 +298,7 @@ video {
 
 /* 表格行 hover 高亮 */
 .ant-table-tbody > tr:hover > td {
-  background: var(--color-primary-bg) !important;
+  background: var(--sel) !important;
 }
 
 /* 表单焦点增强：交互色（墨）的焦点环 —— 此前是达成红的光晕（--upWash），
@@ -327,7 +306,7 @@ video {
 .ant-input:focus,
 .ant-select-focused .ant-select-selector,
 .ant-picker-focused {
-  border-color: var(--color-primary) !important;
+  border-color: var(--accent) !important;
   box-shadow: 0 0 0 2px var(--accent-ring) !important;
 }
 
@@ -452,8 +431,8 @@ video {
   width: 22px; height: 22px; border-radius: var(--r-ctl);
   display: flex; align-items: center; justify-content: center;
   font-size: 11.5px; font-weight: 700;
-  background: var(--bg-subtle); color: var(--text-3);
-  border: 2px solid var(--border-soft);
+  background: var(--hover); color: var(--faint);
+  border: 2px solid var(--line);
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
   flex-shrink: 0;
 }
@@ -465,9 +444,9 @@ video {
   background: var(--upWash); border-color: var(--up); color: var(--ink);
   transform: scale(1);
 }
-.step-connector { flex: 1; height: 2px; background: var(--border-soft); position: relative; overflow: hidden; min-width: 24px; }
+.step-connector { flex: 1; height: 2px; background: var(--line); position: relative; overflow: hidden; min-width: 24px; }
 .step-connector::after {
-  content: ''; position: absolute; inset: 0; background: var(--color-success);
+  content: ''; position: absolute; inset: 0; background: var(--up);
   transform: scaleX(0); transform-origin: left;
   transition: transform var(--t-slow) var(--ease);
 }
@@ -506,7 +485,7 @@ video {
 }
 
 .ant-table-wrapper .ant-table {
-  border-radius: var(--radius-lg);
+  border-radius: var(--r-card);
   overflow: hidden;
 }
 
@@ -521,20 +500,20 @@ video {
 
 /* Toast/Notification 升级 */
 .ant-notification-notice {
-  border-radius: var(--radius-md) !important;
-  border-left: 3px solid var(--color-primary) !important;
+  border-radius: var(--r-ctl) !important;
+  border-left: 3px solid var(--accent) !important;
 }
 
 .ant-notification-notice-success {
-  border-left-color: var(--color-success) !important;
+  border-left-color: var(--up) !important;
 }
 
 .ant-notification-notice-warning {
-  border-left-color: var(--color-warning) !important;
+  border-left-color: var(--downSoft) !important;
 }
 
 .ant-notification-notice-error {
-  border-left-color: var(--color-error) !important;
+  border-left-color: var(--down) !important;
 }
 
 /* 对话框动效统一收在 shell.css「对话框动效（全站统一）」一段（2026-09-23 v1.101.0）。
@@ -570,13 +549,13 @@ video {
 .kpi-value {
   font-size: 30px;
   font-weight: 700;
-  color: var(--color-primary);
+  color: var(--accent);
   margin: 8px 0;
 }
 
 .kpi-label {
   font-size: 14.5px;
-  color: var(--text-2);
+  color: var(--dim);
 }
 
 /* 周报样式 */
@@ -596,7 +575,7 @@ video {
 
 .weekly-report .report-date {
   text-align: center;
-  color: var(--text-2);
+  color: var(--dim);
   margin-bottom: 32px;
 }
 
@@ -607,7 +586,7 @@ video {
 .weekly-report .section-title {
   font-size: 17px;
   font-weight: 600;
-  border-left: 4px solid var(--color-primary);
+  border-left: 4px solid var(--accent);
   padding-left: 12px;
   margin-bottom: 16px;
 }
@@ -655,8 +634,8 @@ video {
 
 /* 周报编辑态区分 */
 .weekly-report .editing-cell {
-  border-left: 3px solid var(--color-primary);
-  background: var(--color-primary-bg);
+  border-left: 3px solid var(--accent);
+  background: var(--sel);
   padding-left: 12px;
 }
 
@@ -672,7 +651,7 @@ video {
   border-left: 3px solid var(--line);
   border-radius: 0;
   padding: 12px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 .weekly-mobile-card.is-risk {
@@ -720,7 +699,7 @@ video {
   align-items: center;
   gap: 8px;
   margin: 8px 0 10px;
-  color: var(--text-2);
+  color: var(--dim);
   font-size: 13px;
 }
 
@@ -731,7 +710,7 @@ video {
 
 .weekly-mobile-label {
   margin-bottom: 6px;
-  color: var(--text-2);
+  color: var(--dim);
   font-size: 13px;
   font-weight: 600;
 }
@@ -762,7 +741,7 @@ video {
 }
 
 /* ===== 移动端适配 ===== */
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .app-page {
     padding: 12px !important;
   }
@@ -897,7 +876,7 @@ html.vt-theme::view-transition-new(root) { animation: theme-reveal var(--t-settl
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* index.css 里写死 11.5px 的选择器同样托底到 12.5（生成自扫描） */
   .step-node { font-size: 12.5px !important; }
 }

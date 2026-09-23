@@ -154,7 +154,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
     return (
       <div key={path.join('.')} style={{ marginBottom: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
-          <span style={{ fontSize: 14.5, color: 'var(--text-2)' }}>
+          <span style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)' }}>
             {label}
             {overridden && <Tag style={{ marginLeft: 8, transform: 'scale(.9)' }}>已自定义</Tag>}
           </span>
@@ -179,12 +179,12 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
       const list = Array.isArray(rendered?.[g.repeat]) ? rendered[g.repeat] : [];
       body = list.length
         ? list.map((item, i) => (
-            <div key={i} style={{ padding: '12px 0', borderTop: i ? '1px solid var(--border-1)' : 'none' }}>
-              <div style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 8 }}>第 {i + 1} 条</div>
+            <div key={i} style={{ padding: '12px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', marginBottom: 8 }}>第 {i + 1} 条</div>
               {g.fields.map(f => renderField([g.repeat, i], f))}
             </div>
           ))
-        : <div style={{ color: 'var(--text-3)', fontSize: 14.5 }}>该区块当前无内容（可能已在「区块」中关闭）</div>;
+        : <div style={{ color: 'var(--faint)', fontSize: 'var(--fs-4)' }}>该区块当前无内容（可能已在「区块」中关闭）</div>;
     } else {
       body = g.fields.map(f => renderField([], f));
     }
@@ -205,7 +205,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
         </Space>
       }
     >
-      <div style={{ fontSize: 14.5, color: 'var(--text-3)', marginBottom: 16, lineHeight: 1.7 }}>
+      <div style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)', marginBottom: 16, lineHeight: 1.7 }}>
         这里改的是周报上的<b>文案</b>，保存后预览和导出 PNG 同步生效。
         指标数值由核心指标自动计算、不在此处修改；要改数值请到「核心指标」页改源数据。
       </div>

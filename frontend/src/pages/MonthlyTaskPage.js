@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
+import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
@@ -120,17 +121,11 @@ function MonthlyTaskPage() {
       } else { await api.post('/monthly-tasks', payload); message.success('已创建'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) {
-      // 409 = 别人先改了：自动取回最新版本号，用户确认表单内容后可直接重存，
-      // 不然 updated_at 停在旧值，重试永远 409（KpiPage 曾有的死循环）
-      if (err?.__status === 409 && editingRecord) {
-        try {
-          const res = await api.get('/monthly-tasks');
-          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
-          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
-        } catch (_) { /* 取不到就让用户手动刷新 */ }
-        message.error('这条工作已被他人修改，已取回最新版本——请核对内容后重新保存');
-        return;
-      }
+      // 409 = 别人先改了：取回最新版本号，表单内容保留（见 utils/conflict）
+      if (await recoverFromConflict(err, {
+        editingRecord, setEditingRecord, refetch: () => api.get('/monthly-tasks'),
+        notice: '这条工作已被他人修改，已取回最新版本——请核对内容后重新保存',
+      })) return;
       notifyFetchError(err, '操作失败');
     }
   });
@@ -196,10 +191,10 @@ function MonthlyTaskPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <div style={{ flex: 1, marginRight: 8 }}>
-                <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.task}
                 </div>
-                <div className="subtle-text" style={{ fontSize: 13 }}>{item.category}</div>
+                <div className="subtle-text" style={{ fontSize: 'var(--fs-5)' }}>{item.category}</div>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 <Tag color={getStatusColor(item.status)}>{item.status}</Tag>
@@ -215,7 +210,7 @@ function MonthlyTaskPage() {
             <Progress percent={item.completion_rate} strokeColor={getCompletionColor(item.completion_rate)} size="small" style={{ marginBottom: 8 }} />
 
             {item.output && (
-              <div className="subtle-text" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-5)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {item.output}
               </div>
             )}
@@ -268,31 +263,31 @@ function MonthlyTaskPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>部门</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>月份</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>负责人</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>类别</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>工作事项</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>完成度</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>状态</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>标记</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>操作</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>部门</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>月份</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>负责人</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>类别</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>工作事项</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>完成度</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>状态</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>标记</th>
+                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>操作</th>
                 </tr>
               </thead>
               <tbody>
                 {data.map(item => (
                   <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.Department?.name}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.month}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.owner_name}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.category}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.task}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.completion_rate}%</td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}><Tag color={getStatusColor(item.status)}>{item.status}</Tag></td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.Department?.name}</td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.month}</td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.owner_name}</td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.category}</td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.task}</td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.completion_rate}%</td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}><Tag color={getStatusColor(item.status)}>{item.status}</Tag></td>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>
                       {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
                     </td>
-                    <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
+                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>
                       <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)} className="ui-control">详情</Button>
                       {canUpdateTask && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)} className="ui-control">编辑</Button>}
                       {canDeleteTask && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>}
@@ -318,11 +313,11 @@ function MonthlyTaskPage() {
         {detailRecord && (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-              <Tag color={getStatusColor(detailRecord.status)} style={{ fontSize: 14.5, padding: '2px 12px' }}>{detailRecord.status}</Tag>
-              {detailRecord.needs_followup && <Tag color="var(--down)" style={{ fontSize: 14.5, padding: '2px 12px' }}>需跟进</Tag>}
+              <Tag color={getStatusColor(detailRecord.status)} style={{ fontSize: 'var(--fs-4)', padding: '2px 12px' }}>{detailRecord.status}</Tag>
+              {detailRecord.needs_followup && <Tag color="var(--down)" style={{ fontSize: 'var(--fs-4)', padding: '2px 12px' }}>需跟进</Tag>}
               <Tag>{detailRecord.Department?.name}</Tag>
               <span className="subtle-text">{detailRecord.owner_name}</span>
-              <span className="subtle-text" style={{ fontSize: 13 }}>{detailRecord.month}</span>
+              <span className="subtle-text" style={{ fontSize: 'var(--fs-5)' }}>{detailRecord.month}</span>
             </div>
 
             <Progress percent={detailRecord.completion_rate} strokeColor={getCompletionColor(detailRecord.completion_rate)} style={{ marginBottom: 24 }} />

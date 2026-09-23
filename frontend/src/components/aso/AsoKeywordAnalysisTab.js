@@ -295,7 +295,7 @@ function AsoKeywordAnalysisTab() {
          className="ui-field"/>
         <Button icon={<LedgerIcon name="refresh" />} onClick={fetchData} loading={loading} className="ui-control">刷新</Button>
         {!failure && rows.length > 0 && (
-          <span style={{ fontSize: 13, color: 'var(--dim)' }}>
+          <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
             共 {rows.length} 词 ·{' '}
             <span style={{ color: 'var(--up)' }}>上升 {summary.up}</span> ·{' '}
             <span style={{ color: 'var(--down)' }}>下降 {summary.down}</span> ·{' '}
@@ -323,7 +323,7 @@ function AsoKeywordAnalysisTab() {
         width={760}
         destroyOnHidden
       >
-        <div style={{ fontSize: 13, color: 'var(--faint)', marginBottom: 8 }}>
+        <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', marginBottom: 8 }}>
           {start && end ? `${start.format('YYYY-MM-DD')} 至 ${end.format('YYYY-MM-DD')} · 纵轴已反转，线往上走＝排名变好` : ''}
         </div>
         {historyLoading ? (

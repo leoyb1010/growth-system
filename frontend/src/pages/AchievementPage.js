@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import { undoableDelete } from '../utils/undoableDelete';
+import { recoverFromConflict } from '../utils/conflict';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -107,16 +108,10 @@ function AchievementPage() {
       } else { await api.post('/achievements', payload); message.success('已创建'); }
       setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
     } catch (err) {
-      if (err?.__status === 409 && editingRecord) {
-        // 自动取回最新版本号，避免 updated_at 停在旧值导致重试永远 409
-        try {
-          const res = await api.get('/achievements');
-          const fresh = (res?.data || []).find((r) => r.id === editingRecord.id);
-          if (fresh) setEditingRecord((prev) => ({ ...prev, updated_at: fresh.updated_at }));
-        } catch (_) { /* 取不到就让用户手动刷新 */ }
-        message.error('这条成果已被他人修改，已取回最新版本——请核对内容后重新保存');
-        return;
-      }
+      if (await recoverFromConflict(err, {
+        editingRecord, setEditingRecord, refetch: () => api.get('/achievements'),
+        notice: '这条成果已被他人修改，已取回最新版本——请核对内容后重新保存',
+      })) return;
       notifyFetchError(err, '操作失败');
     }
   });
@@ -216,10 +211,10 @@ function AchievementPage() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <div style={{ flex: 1, marginRight: 8 }}>
-                <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.project_name}
                 </div>
-                <div className="subtle-text" style={{ fontSize: 13 }}>{item.achievement_type}</div>
+                <div className="subtle-text" style={{ fontSize: 'var(--fs-5)' }}>{item.achievement_type}</div>
               </div>
               <Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag>
               {item.achievement_status === '草稿' && <Tag>草稿</Tag>}
@@ -232,13 +227,13 @@ function AchievementPage() {
             </div>
 
             {item.quantified_result && (
-              <div className="subtle-text" style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-5)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {item.quantified_result}
               </div>
             )}
 
             {item.completed_at && (
-              <div className="subtle-text" style={{ fontSize: 11.5, marginTop: 6 }}>
+              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)', marginTop: 6 }}>
                 完成：{item.completed_at}
               </div>
             )}
@@ -299,23 +294,23 @@ function AchievementPage() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>部门</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>项目</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>负责人</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>优先级</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>量化结果</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 14.5, color: 'var(--ink)' }}>操作</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>部门</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>项目</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>负责人</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>优先级</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>量化结果</th>
+                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>操作</th>
               </tr>
             </thead>
             <tbody>
               {data.map(item => (
                 <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
-                  <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.Department?.name}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.project_name}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 14.5 }}>{item.owner_name}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 14.5 }}><Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag></td>
-                  <td style={{ padding: '10px 8px', fontSize: 14.5, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.quantified_result}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 14.5 }}>
+                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.Department?.name}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.project_name}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.owner_name}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}><Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag></td>
+                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.quantified_result}</td>
+                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>
                     <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)} className="ui-control">详情</Button>
                     {canUpdateAch && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)} className="ui-control">编辑</Button>}
                     {canDeleteAch && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>}
@@ -340,7 +335,7 @@ function AchievementPage() {
         {detailRecord && (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-              <Tag color={getPriorityTag(detailRecord.priority)} style={{ fontSize: 14.5, padding: '2px 12px' }}>{detailRecord.priority}优先级</Tag>
+              <Tag color={getPriorityTag(detailRecord.priority)} style={{ fontSize: 'var(--fs-4)', padding: '2px 12px' }}>{detailRecord.priority}优先级</Tag>
               <Tag>{detailRecord.Department?.name}</Tag>
               <span className="subtle-text">{detailRecord.owner_name}</span>
               {detailRecord.include_next_quarter && <Tag color="var(--up)">纳入下季</Tag>}
@@ -424,7 +419,7 @@ function AchievementPage() {
         ].filter(Boolean)}
         width={700}
       >
-        <div style={{ marginBottom: 16, color: 'var(--dim)', fontSize: 14.5 }}>
+        <div style={{ marginBottom: 16, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>
           归档会将当前季度的成果数据快照保存，方便后续回顾和对比。
         </div>
         <Table

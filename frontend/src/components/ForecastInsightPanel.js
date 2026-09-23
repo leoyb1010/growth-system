@@ -29,17 +29,17 @@ export function PathToTargetPanel({ indicators }) {
         return (
           <div key={ind.name} className="surface-card-secondary" style={{ padding: '12px 16px', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 14.5, fontWeight: 700 }}>{ind.name}</span>
+              <span style={{ fontSize: 'var(--fs-4)', fontWeight: 700 }}>{ind.name}</span>
               <Tag color="var(--down)">全年缺口 {fmtWan(p.gap)}</Tag>
-              <span style={{ fontSize: 13, color: 'var(--text-2)' }}>目标 {fmtWan(p.year_target)} / 预计 {fmtWan(p.projected_total)}</span>
+              <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>目标 {fmtWan(p.year_target)} / 预计 {fmtWan(p.projected_total)}</span>
             </div>
-            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 14.5 }}>
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 'var(--fs-4)' }}>
               {p.required_qoq_pct != null && (
                 <div>
                   📈 剩余季度环比需达 <b style={{ color: 'var(--up)' }}>{p.required_qoq_pct}%</b>
-                  <span style={{ color: 'var(--text-3)' }}>(当前外推 {p.applied_qoq_pct}%)</span>
+                  <span style={{ color: 'var(--faint)' }}>(当前外推 {p.applied_qoq_pct}%)</span>
                   {p.needed_quarters?.length > 0 && (
-                    <span style={{ color: 'var(--text-2)', marginLeft: 8 }}>
+                    <span style={{ color: 'var(--dim)', marginLeft: 8 }}>
                       即 {p.needed_quarters.map((q) => `${q.quarter} ${fmtWan(q.value)}`).join('、')}
                     </span>
                   )}
@@ -58,7 +58,7 @@ export function PathToTargetPanel({ indicators }) {
                 <div>💡 若全压 CPS:需日均增量 ¥{Math.round(p.cps_daily_uplift_ref).toLocaleString()}/日(剩余 {p.days_left} 天,参考值)</div>
               )}
               {Array.isArray(p.line_contributions) && p.line_contributions.length > 0 && (
-                <div style={{ color: 'var(--text-2)' }}>
+                <div style={{ color: 'var(--dim)' }}>
                   🧩 按业务线占比分摊:{p.line_contributions.map((l) => `${l.name} 补 ${fmtWan(l.needed_extra)}(${l.share_pct}%)`).join('、')}
                 </div>
               )}
@@ -114,31 +114,31 @@ export function AiDiagnosisCard({ factors }) {
         : !data ? <div className="fc-ai-empty">还没诊断过：点右上角「开始诊断」，AI 会结合预测、告警与达标路径给出结论、归因和可落地的行动。</div>
           : (
             <Spin spinning={loading}>
-              <div style={{ fontSize: 14.5, lineHeight: 1.8, color: 'var(--text-1)', fontWeight: 600 }}>{data.conclusion}</div>
+              <div style={{ fontSize: 'var(--fs-4)', lineHeight: 1.8, color: 'var(--ink)', fontWeight: 600 }}>{data.conclusion}</div>
               {data.causes?.length > 0 && (
                 <div style={{ marginTop: 10 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-2)', marginBottom: 4 }}>归因</div>
-                  {data.causes.map((c, i) => <div key={i} style={{ fontSize: 13, color: 'var(--text-2)', padding: '2px 0' }}>· {c}</div>)}
+                  <div style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: 'var(--dim)', marginBottom: 4 }}>归因</div>
+                  {data.causes.map((c, i) => <div key={i} style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', padding: '2px 0' }}>· {c}</div>)}
                 </div>
               )}
               {data.actions?.length > 0 && (
                 <div style={{ marginTop: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-2)' }}>行动建议</span>
+                    <span style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: 'var(--dim)' }}>行动建议</span>
                     <Button size="small" icon={<LedgerIcon name="checkCircle" />} loading={materializing} onClick={materialize} className="ui-control">一键生成行动项</Button>
                   </div>
                   {data.actions.map((a, i) => (
-                    <div key={i} style={{ padding: '6px 10px', background: 'var(--bg-muted)', borderRadius: 0, marginBottom: 6 }}>
-                      <div style={{ fontSize: 14.5, fontWeight: 600 }}>
+                    <div key={i} style={{ padding: '6px 10px', background: 'var(--sunk)', borderRadius: 0, marginBottom: 6 }}>
+                      <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600 }}>
                         <Tag color={a.priority === 'high' ? 'var(--down)' : a.priority === 'medium' ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginRight: 6 }}>{a.priority}</Tag>
                         {a.title}
                       </div>
-                      {a.description && <div style={{ fontSize: 13, color: 'var(--text-2)', marginTop: 2 }}>{a.description}</div>}
+                      {a.description && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 2 }}>{a.description}</div>}
                     </div>
                   ))}
                 </div>
               )}
-              <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 6 }}>
+              <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 6 }}>
                 来源:{data.generated_by === 'ai' ? 'AI 生成(已结合实时预测数据)' : '规则诊断(AI 暂不可用)'}{data.cached ? ' · 5 分钟缓存' : ''}
               </div>
             </Spin>

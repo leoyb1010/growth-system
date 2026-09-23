@@ -84,7 +84,7 @@ function CpsAdminTab() {
   return (
     <div className="ui-page-cpsadmintab">
       {loadError && (
-        <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--downWash)', borderLeft: '3px solid var(--down)', color: 'var(--down)', fontSize: 13 }}>
+        <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--downWash)', borderLeft: '3px solid var(--down)', color: 'var(--down)', fontSize: 'var(--fs-5)' }}>
           {loadError}
           <Button type="link" size="small" style={{ padding: '0 6px', height: 'auto' }} onClick={loadAll} className="ui-control">重试</Button>
         </div>

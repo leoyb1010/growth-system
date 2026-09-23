@@ -721,7 +721,7 @@
   position: absolute; left: 0; right: 0; bottom: 3px; text-align: center;
   font-size: 11.5px; letter-spacing: .5px; color: var(--panel); pointer-events: none;
 }
-.qb-bar-fc > .qb-tag { color: var(--text-1); }   /* 浅红带上用墨字：红字配浅红只有 4.2:1（深色 3.7）。
+.qb-bar-fc > .qb-tag { color: var(--ink); }   /* 浅红带上用墨字：红字配浅红只有 4.2:1（深色 3.7）。
                                                     带子颜色本身已经在说「这是预测」，文字不必再着色。 */
 .qb-band { position: absolute; left: 50%; transform: translateX(-50%); width: 14px; z-index: 2; }
 .qb-band i, .qb-band u { position: absolute; left: 0; right: 0; height: 1.5px; background: var(--upSoft); }
@@ -1283,12 +1283,6 @@
   .ir-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
 }
 
-/* ══════════════════════════════════════════════════════════════
-   录入入口卡 · 设计方案 §4.10
-   ══════════════════════════════════════════════════════════════ */
-@media (max-width: 900px) {
-}
-
 /* ── AI 经营提醒：轻量条，只有高优先级条目自身带红 ── */
 .ai-strip { background: var(--panel); border: 1px solid var(--line); padding: 8px 12px 8px; margin-bottom: 16px; }
 .ai-strip-head { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
@@ -1605,7 +1599,7 @@
 @keyframes modalRecede { to { opacity: 0; transform: translateY(4px) scale(.97); } }
 @keyframes modalSheetIn { from { opacity: 1; transform: translateY(28px); } to { opacity: 1; transform: none; } }
 @keyframes modalSheetOut { to { opacity: 0; transform: translateY(20px); } }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .ant-modal-root .ant-modal.ant-zoom-enter,
   .ant-modal-root .ant-modal.ant-zoom-appear { animation-name: modalSheetIn; }
   .ant-modal-root .ant-modal.ant-zoom-leave { animation-name: modalSheetOut; }
@@ -1622,7 +1616,7 @@
 .pm-body { padding: 16px 16px 16px; max-height: 78vh; overflow-y: auto; }
 /* 桌面：整个弹层不超过视口，头与页脚常驻，只有内容区滚动（2026-09-23）。
    此前内容区 78vh 封顶、再加头尾，900 高的屏幕上页脚按钮被挤出屏幕外。 */
-@media (min-width: 641px) {
+@media (min-width: 768px) {
   .panel-modal .ant-modal-content { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
   .panel-modal .ant-modal-header, .panel-modal .ant-modal-footer { flex: none; }
   .panel-modal .ant-modal-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -1654,7 +1648,7 @@
 .tu-ring-bg { fill: none; stroke: var(--sunk); stroke-width: 2.4; }
 .tu-ring-fg { fill: none; stroke: var(--up); stroke-width: 2.4; stroke-linecap: round; transition: stroke-dashoffset var(--t-slow) var(--ease); }
 .tu-keys { display: block; margin-top: 4px; color: var(--faint); }
-.tu-keys kbd { font-family: var(--font-mono); font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 4px; background: var(--surface1); }
+.tu-keys kbd { font-family: var(--font-mono); font-size: var(--fs-6); color: var(--dim); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 4px; background: var(--surface1); }
 @media (hover: none) { .tu-keys { display: none; } }
 /* 从按钮处生长：缩放 + 淡入，200ms 收工，不做位移弹跳 */
 @keyframes pm-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
@@ -1810,39 +1804,6 @@
 .l3 { background: var(--glass-bg); -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); border: 1px solid var(--line); box-shadow: var(--shadow-float); }
 @supports not (backdrop-filter: blur(1px)) { .l3 { background: var(--panel); } }
 
-/* 首屏主角带：GMV | 利润 双主角 6/6，下面一条「今天要盯的」横带 */
-.hero-wrap { margin-bottom: 24px; }
-.hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.hero-main { padding: 20px 24px 14px; min-width: 0; display: flex; flex-direction: column; }
-.hero-empty { align-items: center; justify-content: center; color: var(--faint); font-size: var(--fs-5); }
-.hero-head { display: flex; align-items: center; gap: 8px; }
-.hero-label { font-size: var(--fs-5); color: var(--dim); }
-.hero-value-row { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.hero-value { color: var(--ink); font-family: var(--font-mono); font-size: 36px; font-weight: 600; letter-spacing: -.02em; line-height: var(--lh-tight); }
-.hero-unit { font-size: var(--fs-5); color: var(--dim); }
-.hero-gap { margin-left: auto; font-size: var(--fs-4); font-weight: 600; }
-.hero-cmp { margin-top: 14px; display: grid; gap: 6px; }
-.hero-cmp .mb-cmp-row { grid-template-columns: 56px minmax(0, 1fr) 40px; }
-.hero-cmp .mb-cmp-track { height: 6px; }
-.hero-spark { margin-top: 14px; }
-.hero-foot { display: flex; justify-content: space-between; margin-top: 6px; font-size: var(--fs-6); color: var(--faint); }
-.hero-foot-r { font-family: var(--font-mono); }
-/* 今天要盯的：一条横带，标签 + 三格 */
-.hero-watch-strip { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-items: center; gap: 0; margin-top: 16px; padding: 0 16px; min-height: 48px; }
-.hero-watch-strip > .hero-label { padding-right: 16px; border-right: 1px solid var(--line); margin-right: 8px; white-space: nowrap; }
-.hero-watch-item { display: grid; grid-template-columns: 8px 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 10px 12px; font-size: var(--fs-4); color: var(--ink); cursor: pointer; border-radius: var(--r-ctl); transition: background-color var(--t-fast) var(--ease); min-width: 0; }
-.hero-watch-item:hover { background: var(--hover); }
-.hero-watch-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.hero-watch-item i { width: 8px; height: 8px; display: block; border-radius: 50%; }
-.hero-watch-item b { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-3); text-align: right; }
-.hero-watch-item em { font-style: normal; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hero-watch-ok { color: var(--dim); }
-.hero-watch-ok b { color: var(--faint); }
-@media (max-width: 1100px) {
-  .hero { grid-template-columns: 1fr; }
-  .hero-watch-strip { grid-template-columns: 1fr; padding: 8px 16px; }
-  .hero-watch-strip > .hero-label { border-right: 0; padding: 4px 0; }
-}
 /* 全站表面归层：以前所有区块都是白卡（1 层）。现在次要区块走 L1 色阶，只有每页的主角走 L2。 */
 .ai-strip, .rm, .hm, .gantt, .tl, .cal, .rank, .rb, .rb-empty, .alert-block, .ir,
 .wk-meter, .wk-open, .pm, .au, .rsr-block, .fw, .dg, .kt, .bt, .dl, .dl-empty,
@@ -1860,9 +1821,7 @@
 .app-main .ant-table-thead > tr > th { background: var(--surface1); }
 .app-main .ant-table-tbody > tr > td { background: transparent; }
 /* 控件圆角（用户拍板 2px）：按钮 / 输入 / 胶囊 / 标签；数据面保持直角 */
-.ant-btn, .ant-input, .ant-input-affix-wrapper, .ant-select-selector, .ant-picker, .ant-input-number,
-.ant-tag, .ant-segmented, .ant-segmented-item, .topbar-cta, .topbar-btn, .dl-act button, .tu-btn, .kw, .pd-flag, .dc-tag,
-.mb-delta, .fc-flabel b, .hero-watch-item { border-radius: var(--r-ctl) !important; }
+.ant-btn, .ant-input, .ant-input-affix-wrapper, .ant-select-selector, .ant-picker, .ant-input-number, .ant-tag, .ant-segmented, .ant-segmented-item, .topbar-cta, .topbar-btn, .dl-act button, .tu-btn, .kw, .pd-flag, .dc-tag, .mb-delta, .fc-flabel b { border-radius: var(--r-ctl) !important; }
 /* 顶栏：AI 副驾驶胶囊 + 关注中心 */
 .topbar-ai { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; margin-left: 4px;
   background: var(--accent); color: var(--accent-fg); border: 1px solid var(--accent); border-radius: var(--r-ctl); cursor: pointer;
@@ -1957,7 +1916,7 @@
   outline: 2px solid var(--accent) !important; outline-offset: 2px;
 }
 /* 数字一律 tabular，全站不抖 */
-.mb-value, .hero-value, .stat-n, .dl-pct, .dl-due, .kt-num, .qb-val, .fc-formula b, .mk-score, .mk-dval, .attn-row b, .hero-watch li b, .bt-num, .dg-num { font-variant-numeric: tabular-nums; }
+.mb-value, .stat-n, .dl-pct, .dl-due, .kt-num, .qb-val, .fc-formula b, .mk-score, .mk-dval, .attn-row b, .bt-num, .dg-num { font-variant-numeric: tabular-nums; }
 
 /* 方案 A：语义 Tag 不再实心。antd Tag color="var(--up)" 会写 inline 背景，
    用一层 --tint-overlay 叠在上面压成浅底（tint：与渐变装饰无关），字用墨色，语义靠色相与左侧色条。 */
@@ -1965,9 +1924,7 @@
   color: var(--ink) !important; border: 1px solid transparent; }
 
 /* ───────────── 圆角三档落地：卡片 6 / 浮层 8（控件 4 由 --r-ctl 与 antd token 给）───────────── */
-.l1, .l2, .dl, .dl-empty, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .rm, .hm, .tl, .cal, .gantt,
-.wk-meter, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .hero-main, .hero-watch,
-.dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
+.l1, .l2, .dl, .dl-empty, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .rm, .hm, .tl, .cal, .gantt, .wk-meter, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
   border-radius: var(--r-card);
 }
 /* 容器圆角后，内部首/末行不能戳出去 */
@@ -1976,8 +1933,8 @@
 .l3, .cp, .panel-modal .ant-modal-content, .ant-modal .ant-modal-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown, .ant-picker-dropdown, .ant-tooltip-inner { border-radius: var(--r-float) !important; }
 .panel-modal .ant-modal-content { overflow: hidden; }
 /* 进度条轨道与图形内部保持直角（圆角一进数据图形就"糖果化"）；表格单元格直角 */
-.mb-rate-track, .mb-cmp-track, .dl-track, .pd-bar, .kt-rate-track, .qc-track, .dg-track, .mk-dtrack, .hero-cmp .mb-cmp-track { border-radius: 0; }
-.navitem, .navitem-on, .ai-chip, .attn-row, .cp-item, .hero-watch-item, .tu-st, .kw, .pd-flag, .dc-tag, .mb-delta { border-radius: var(--r-ctl); }
+.mb-rate-track, .mb-cmp-track, .dl-track, .pd-bar, .kt-rate-track, .qc-track, .dg-track, .mk-dtrack { border-radius: 0; }
+.navitem, .navitem-on, .ai-chip, .attn-row, .cp-item, .tu-st, .kw, .pd-flag, .dc-tag, .mb-delta { border-radius: var(--r-ctl); }
 /* 副驾驶头部：白底墨字，一条发丝线；红只留给标记角上的信号点 */
 .ai-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .ai-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1991,12 +1948,12 @@
    标题字重 700 → 600，字距略收；数字 700 → 600；表格与列表的分隔线用更轻的 line；
    卡片 hover 只轻微换边框色；正文行高 1.6。这些都不改布局，只改"手感"。 */
 .page-title { font-weight: 600; letter-spacing: -.01em; }
-.section-title, .hero-label, .rm-title, .hm-title, .kt-name, .dl-name { font-weight: 500; }
+.section-title, .rm-title, .hm-title, .kt-name, .dl-name { font-weight: 500; }
 .mb-value, .stat-n, .fc-hero-n, .qb-val, .mk-score { font-weight: 600; }
 .dl-row, .kt-row, .attn-row, .cp-item, .rm-row { border-top-color: var(--line); }
 .app-main .ant-table-tbody > tr > td, .app-main .ant-table-thead > tr > th { border-bottom-color: var(--line) !important; }
 .l2 { border-color: transparent; }   /* 抬升卡靠阴影分层，去掉描边——描边 + 阴影双重轮廓就是"硬" */
-.hero-main, .dc, .fc-hero { border-color: transparent; }
+.dc, .fc-hero { border-color: transparent; }
 body { line-height: var(--lh-body); }
 
 /* ═══════════════ 录入台（DataEntryPage）：左导轨 + 右文档式表单 ═══════════════ */
@@ -2053,7 +2010,7 @@ body { line-height: var(--lh-body); }
 /* ══════════════ 移动端响应式保底（方案 A · 2026-08-19）══════════════
    不做完整移动端设计（那交给独立客户端），只保证手机浏览器打开时
    「不撑破、看得清、点得中、不横滑」。全部规则在 640 以下才生效，桌面不受影响。 */
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .entry-rail { display: none; }
   .entry-mobile-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .entry-mobile-nav .ant-select { width: 100%; }
@@ -2070,8 +2027,7 @@ body { line-height: var(--lh-body); }
     background: var(--panel); border-top: 1px solid var(--line);
   }
   .aso-keyword-modal .ant-col, .aso-optional-fields .ant-col { flex: 0 0 100% !important; max-width: 100% !important; }
-  /* A3 字号上浮一档：11.5 在桌面是单位专用，手机上就是看不清 */
-  :root { --fs-6: 12.5px; --fs-5: 14px; --fs-4: 15px; }
+  /* A3 手机字阶地板见 index.css 基础 :root 之后（写在这里会被基础值盖掉，此前从未生效） */
 
   /* A1 顶栏：只留 菜单/搜索/关注/AI/头像 五个图标，一律 40×40 触点 */
   .topbar { height: 52px; flex-basis: 52px; padding: 0 8px; gap: 2px; }
@@ -2085,12 +2041,6 @@ body { line-height: var(--lh-body); }
   .topbar-user { min-height: 40px; padding: 0 4px; }
 
   /* A4 横带单列 / 两列 */
-  .hero { gap: 12px; }
-  .hero-main { padding: 16px 16px 12px; }
-  .hero-value { font-size: 30px; }
-  .hero-watch-strip { grid-template-columns: 1fr; padding: 4px 8px 8px; }
-  .hero-watch-strip > .hero-label { border-right: 0; padding: 8px 8px 4px; margin: 0; }
-  .hero-watch-item { padding: 12px 8px; min-height: 44px; }
   .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-cell { border-left: 0; border-top: 1px solid var(--line); padding: 12px; }
   .stat-cell:nth-child(-n+2) { border-top: 0; }
@@ -2107,7 +2057,7 @@ body { line-height: var(--lh-body); }
   .app-page { padding: 0; }
   .page-title { font-size: 20px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* A2 列表改「卡片式行」：桌面的 8 列网格在 390px 里必然横滑。
      手机上一行拆成四层——① 名称 + 状态 ② 最新进展 ③ 进度条整宽 + 百分比
      ④ 负责人 · 到期 · 操作按钮。表头隐藏（列名改用行内前缀表达）。 */
@@ -2138,7 +2088,7 @@ body { line-height: var(--lh-body); }
   .dl-today .dl-due  { display: none; }
   .dl { overflow: visible; }
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* 页头说明整段可换行；筛选/操作条一行滚动而不是堆四行 */
   .page-subtitle { white-space: normal; }
   .pfb-sub-note, .section-title-sub { white-space: normal; }
@@ -2151,7 +2101,7 @@ body { line-height: var(--lh-body); }
     font-size: var(--fs-6); color: var(--faint); padding: 6px 0 2px;
   }
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* 项目页筛选区：部门 + 搜索并成一行、说明文字换行不截断；页头操作按钮横向可滚 */
   .pfb-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
   .pfb-sub .ant-select, .pfb-sub .ant-input-search { width: 100% !important; }
@@ -2165,7 +2115,7 @@ body { line-height: var(--lh-body); }
   .pfb-lenses::-webkit-scrollbar { display: none; }
   .pfb-lens { flex: 0 0 auto; min-height: 44px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* A5 图表：季度柱 4 列 → 2×2；ECharts 容器降高；图例换行 */
   .qb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: none; }
   .qb-col { border-left: 0; border-top: 1px solid var(--line); padding: 8px 4px 0; }
@@ -2199,7 +2149,7 @@ body { line-height: var(--lh-body); }
   /* AI 面板在手机上给足高度 */
   .ai-modal .pm-body { height: 74vh; }
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* 弹层内页签横向可滚（antd 的 more 折叠在窄屏会把页签藏进"..."，不如直接滑） */
   .panel-modal .ant-tabs-nav-list { overflow-x: auto; scrollbar-width: none; }
   .panel-modal .ant-tabs-nav-list::-webkit-scrollbar { display: none; }
@@ -2216,7 +2166,7 @@ body { line-height: var(--lh-body); }
 /* 桌面：MobileFold 完全透明——标题条不显示，内容直接渲染 */
 .mfold-h { display: none; }
 .mfold-body { display: block; }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* A7 手机上收成一行标题，点开展开 */
   .mfold { margin-bottom: 12px; }
   .mfold-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px;
@@ -2229,7 +2179,7 @@ body { line-height: var(--lh-body); }
   .mfold-body { display: none; margin-top: 12px; }
   .mfold-on .mfold-body { display: block; }
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   /* A3 字号托底：仓库里几百处 CSS 直接写死 11.5/11/10px（早于 --fs-6 令牌），
      逐条点名一定会漏。这里把「所有定义过 <12.5px 的选择器」批量托底到 12.5，
      由脚本从本文件扫描生成，改动字号时重新生成即可。 */
@@ -2376,14 +2326,11 @@ body { line-height: var(--lh-body); }
   }
   /* 排除主数字与标题：max(12.5px, 1em) 会把它们的字号按父级 1em 重算，30px 的大数字被压成正文。
      这些元素本来就有明确字号，直接还原。 */
-  .app-main .hero-value { font-size: 30px !important; }
-  .app-main .hero-value-sm { font-size: 22px !important; }
   .app-main .mb-value, .app-main .stat-n, .app-main .fc-hero-n, .app-main .mk-score { font-size: 22px !important; }
   .app-main .page-title { font-size: 20px !important; }
   .app-main .entry-doc-title, .app-main .section-title { font-size: 17px !important; }
-  .app-main .qb-val, .app-main .dl-name, .app-main .hero-gap { font-size: inherit; }
+  .app-main .qb-val, .app-main .dl-name { font-size: inherit; }
   .app-main .dl-name { font-size: 15px !important; }
-  .app-main .hero-gap { font-size: 15px !important; }
   /* 更高特异性的几处：.dl-today .dl-days（两级类）、antd 表格单元格、分页 */
   .dl-today .dl-days, .app-main .ant-table-cell, .app-main .ant-table-tbody > tr > td,
   .app-main .ant-pagination, .app-main .ant-pagination * { font-size: 12.5px !important; }
@@ -2404,9 +2351,8 @@ body { line-height: var(--lh-body); }
   .ant-modal-close { width: 44px !important; height: 44px !important; }
   .ant-modal-close .ant-modal-close-x { width: 44px; height: 44px; line-height: 44px; }
 
-  /* JSX inline fontSize 编译成 style="font-size: Npx"，属性选择器再兜一层 */
-  [style*="font-size: 11.5px"], [style*="font-size: 11px"], [style*="font-size: 10.5px"],
-  [style*="font-size: 10px"], [style*="font-size: 7.5px"] { font-size: 12.5px !important; }
+  /* 内联字号已全部改走字阶令牌（2026-09-23 v1.101.0）：手机档随上面重定义的 --fs-* 自动放大，
+     不再用 [style*="font-size: …"] 去匹配内联样式文本兜底（那条写法对令牌、calc、改了空格的写法全部失效）。 */
 
   /* A3 触点：本周页的时间轴行、周节奏格、跳转链接都要够手指点 */
   .wk-open-row { min-height: 44px; }
@@ -2425,7 +2371,6 @@ body { line-height: var(--lh-body); }
   .app-main .ant-input-number-input { height: 42px; }
 }
 /* 单主角（部门视角常见：只有 GMV 没有利润）：整宽而不是留半屏空 */
-.hero-solo { grid-template-columns: minmax(0, 1fr); }
 /* 页头问号：hover 出预览、点击出完整说明 */
 .ph-help-btn { display: inline-flex; align-items: center; justify-content: center;
   width: 20px; height: 20px; padding: 0; cursor: help; line-height: 1; font-size: 13px;
@@ -2460,12 +2405,6 @@ body { line-height: var(--lh-body); }
 .settle-lab-btm { top: 30px; }
 .settle-lab-top { top: -3px; }
 @media (prefers-reduced-motion: reduce) { .settle-band, .settle-mover { transition: none; } }
-.hero-settle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.hero-settle-foot {
-  display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px;
-  font-size: var(--fs-6); color: var(--dim);
-}
-.hero-settle-foot b { font-family: var(--font-mono); font-weight: 600; }
 
 /* antd 按钮的图标容器默认 flex: 0 1 auto —— 可收缩。表格操作列空间一紧，
    图标会被压到 1px（自绘 svg 的 width="1em" 属性挡不住 flex 收缩），
@@ -2477,21 +2416,21 @@ body { line-height: var(--lh-body); }
 .ring-mid { position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; pointer-events: none; }
 .ring-wrap .ring-foot { position: static; margin-top: 6px; text-align: center;
-  font-size: 11.5px; color: var(--text-3); line-height: 1.4; }
+  font-size: 11.5px; color: var(--faint); line-height: 1.4; }
 .ring-v { font-family: var(--font-mono); font-size: 22px; font-weight: 700;
-  color: var(--text-1); letter-spacing: -.02em; line-height: 1.1; }
-.ring-l { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+  color: var(--ink); letter-spacing: -.02em; line-height: 1.1; }
+.ring-l { font-size: 11.5px; color: var(--faint); margin-top: 2px; }
 /* 研究台速览条 */
 .res-brief { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap;
   padding: 16px 18px; border: 1px solid var(--line); background: var(--panel);
   border-radius: var(--r-card); margin-bottom: 16px; }
 .res-brief-facts { flex: 1; min-width: 260px; display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; }
-.res-fact-k { font-size: 11.5px; color: var(--text-3); }
+.res-fact-k { font-size: 11.5px; color: var(--faint); }
 .res-fact-v { font-family: var(--font-mono); font-size: 17px; font-weight: 700;
-  color: var(--text-1); margin-top: 1px; }
-.res-fact-n { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
-.res-brief-note { flex-basis: 100%; font-size: 11.5px; color: var(--text-3);
+  color: var(--ink); margin-top: 1px; }
+.res-fact-n { font-size: 11.5px; color: var(--faint); margin-top: 1px; }
+.res-brief-note { flex-basis: 100%; font-size: 11.5px; color: var(--faint);
   border-top: 1px solid var(--line); padding-top: 10px; }
 
 /* 骨架屏 */
@@ -2502,7 +2441,7 @@ body { line-height: var(--lh-body); }
   border-radius: var(--r-card); padding: 18px 20px; }
 .sk-row { display: flex; gap: 16px; align-items: center; padding: 14px 0;
   border-bottom: 1px solid var(--line); }
-.sk-bar { background: var(--bg-muted); position: relative; overflow: hidden;
+.sk-bar { background: var(--sunk); position: relative; overflow: hidden;
   border-radius: var(--r-ctl); }
 .sk-bar-flat { border-radius: var(--r-data); }
 /* 零渐变契约的唯一例外：扫光的机制本身就是渐变，且它是加载态的功能件而非装饰。

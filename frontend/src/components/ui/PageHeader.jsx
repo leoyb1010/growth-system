@@ -71,13 +71,13 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
           footer={null}
           width={560}
         >
-          <ol style={{ paddingLeft: 20, margin: '4px 0 0', lineHeight: 1.9, fontSize: 14.5 }}>
+          <ol style={{ paddingLeft: 20, margin: '4px 0 0', lineHeight: 1.9, fontSize: 'var(--fs-4)' }}>
             {doc.steps.map((s, i) => <li key={i}>{s}</li>)}
           </ol>
           {doc.notes?.length > 0 && (
             <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 13, color: 'var(--dim)', marginBottom: 6 }}>口径与边界</div>
-              <ul style={{ paddingLeft: 20, margin: 0, lineHeight: 1.85, fontSize: 14.5, color: 'var(--dim)' }}>
+              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 6 }}>口径与边界</div>
+              <ul style={{ paddingLeft: 20, margin: 0, lineHeight: 1.85, fontSize: 'var(--fs-4)', color: 'var(--dim)' }}>
                 {doc.notes.map((n, i) => <li key={i}>{n}</li>)}
               </ul>
             </div>

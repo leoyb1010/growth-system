@@ -76,13 +76,13 @@ function LoginPage() {
             <BrandMark size={44} style={{ marginBottom: 28 }} />
 
             <h1 style={{
-              color: 'var(--ink)', fontSize: 30, fontWeight: 700,
+              color: 'var(--ink)', fontSize: 'var(--fs-1)', fontWeight: 700,
               margin: 0, letterSpacing: '-0.02em', lineHeight: 1.3,
             }}>
               增长业务<br />管理系统
             </h1>
             <p style={{
-              color: 'var(--dim)', fontSize: 14.5,
+              color: 'var(--dim)', fontSize: 'var(--fs-4)',
               marginTop: 14, lineHeight: 1.7,
             }}>
               目标、进度、风险、预测 —— 一屏看清经营现状
@@ -96,13 +96,13 @@ function LoginPage() {
                     width: 34, height: 34,
                     background: 'var(--panel)', border: '1px solid var(--line)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    color: 'var(--up)', fontSize: 14.5, flexShrink: 0,
+                    color: 'var(--up)', fontSize: 'var(--fs-4)', flexShrink: 0,
                   }}>
                     {item.icon}
                   </div>
                   <div>
-                    <div style={{ color: 'var(--ink)', fontSize: 14.5, fontWeight: 600 }}>{item.label}</div>
-                    <div style={{ color: 'var(--faint)', fontSize: 13, marginTop: 2 }}>{item.desc}</div>
+                    <div style={{ color: 'var(--ink)', fontSize: 'var(--fs-4)', fontWeight: 600 }}>{item.label}</div>
+                    <div style={{ color: 'var(--faint)', fontSize: 'var(--fs-5)', marginTop: 2 }}>{item.desc}</div>
                   </div>
                 </div>
               ))}
@@ -125,10 +125,10 @@ function LoginPage() {
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 32 }}>
             <BrandMark size={48} style={{ margin: '0 auto 16px' }} />
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--ink)' }}>
+            <h1 style={{ margin: 0, fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--ink)' }}>
               增长业务管理系统
             </h1>
-            <p style={{ color: 'var(--dim)', fontSize: 14.5, marginTop: 8 }}>
+            <p style={{ color: 'var(--dim)', fontSize: 'var(--fs-4)', marginTop: 8 }}>
               为经营管理而生的数据工作台
             </p>
           </div>
@@ -136,10 +136,10 @@ function LoginPage() {
 
         {!isMobile && (
           <div style={{ marginBottom: 40 }}>
-            <h2 style={{ margin: 0, fontSize: 30, fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em' }}>
+            <h2 style={{ margin: 0, fontSize: 'var(--fs-1)', fontWeight: 700, color: 'var(--ink)', letterSpacing: '-0.02em' }}>
               欢迎回来
             </h2>
-            <p style={{ color: 'var(--dim)', marginTop: 8, fontSize: 14.5 }}>
+            <p style={{ color: 'var(--dim)', marginTop: 8, fontSize: 'var(--fs-4)' }}>
               登录以访问增长业务管理系统
             </p>
           </div>
@@ -154,14 +154,14 @@ function LoginPage() {
           </Form.Item>
           <Form.Item style={{ marginTop: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large"
-              style={{ height: 48, fontSize: 17, fontWeight: 600, borderRadius: 0, boxShadow: 'none',
+              style={{ height: 48, fontSize: 'var(--fs-3)', fontWeight: 600, borderRadius: 0, boxShadow: 'none',
  }} className="ui-control">
               登录
             </Button>
           </Form.Item>
         </Form>
         {/* 安全脚注（方案 §4.10）：只写系统真实执行的策略，见 authController / passwordPolicy */}
-        <div style={{ marginTop: 18, paddingTop: 12, borderTop: '1px solid var(--line)', fontSize: 11.5, color: 'var(--faint)', lineHeight: 1.8 }}>
+        <div style={{ marginTop: 18, paddingTop: 12, borderTop: '1px solid var(--line)', fontSize: 'var(--fs-6)', color: 'var(--faint)', lineHeight: 1.8 }}>
           <div>短期访问令牌 + HttpOnly 刷新 Cookie；密码不落浏览器本地存储。</div>
           <div>密码至少 8 位、字母与数字混合；首次登录须改密，改密后所有已登录会话失效。</div>
         </div>
