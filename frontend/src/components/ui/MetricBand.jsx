@@ -1,5 +1,6 @@
 import React from 'react';
 import Sparkline2 from './Sparkline2';
+import { fmtNum } from '../../utils/format';
 
 /**
  * 指标带（设计方案 §4.1-2）
@@ -12,8 +13,6 @@ import Sparkline2 from './Sparkline2';
  *   { key, label, value, unit, delta, deltaUnit, series, rate, timeProgress, tone, hint, partial }
  *   value 为 null 时该格显示「—」，不编造数值。
  */
-const fmtNum = (v) => (v == null ? '—'
-  : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 1 }));
 
 function Delta({ value, unit }) {
   if (value == null || !Number.isFinite(Number(value))) return null;

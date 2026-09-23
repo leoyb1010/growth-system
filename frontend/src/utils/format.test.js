@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, fmtRatioPct, fmtPct, isMissing, DASH } from './format';
+import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, fmtRatioPct, fmtPct, fmtNum, fmtInt, isMissing, DASH } from './format';
 
 /**
  * 数字格式的唯一出处（2026-09-23 v1.101.0）
@@ -51,5 +51,22 @@ describe('utils/format', () => {
     expect(src).not.toMatch(/'¥' \+/);
     expect(src).not.toMatch(/\$\{(?:a|c|aso|cps)\.current\?\.[a-z0-9_]+ \|\| 0\}/);
     expect(src).not.toMatch(/fmtCompact\(cps\.current\?\.actual_count\)/);
+  });
+});
+
+describe('fmtNum / fmtInt（原 7 份本地副本合并）', () => {
+  it('与原实现逐字一致：≥100 取整、否则最多 1 位小数；千分位', () => {
+    expect(fmtNum(2368.4)).toBe('2,368');
+    expect(fmtNum(99.94)).toBe('99.9');
+    expect(fmtNum(-150.6)).toBe('-151');
+    expect(fmtNum(0)).toBe('0');
+    expect(fmtInt(12345.6)).toBe('12,346');
+    expect(fmtInt(0)).toBe('0');
+  });
+  it('缺失一律「—」：原副本只认 null，空串会写成 0、坏值会写成 NaN', () => {
+    for (const v of [null, undefined, '', 'abc', NaN, Infinity]) {
+      expect(fmtNum(v)).toBe(DASH);
+      expect(fmtInt(v)).toBe(DASH);
+    }
   });
 });

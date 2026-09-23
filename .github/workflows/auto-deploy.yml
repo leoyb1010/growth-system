@@ -318,6 +318,13 @@ jobs:
           if [ ! -f "$BUILD_TMP/index.html" ]; then
             echo "❌ 构建产物缺少 index.html，保留线上旧产物并中止"; rm -rf "$BUILD_TMP"; exit 1
           fi
+          # 页面冒烟（2026-09-23 v1.101.0）：新产物切上线之前，用新代码 + 新产物 + 生产库在线备份，
+          # 在隔离端口起临时实例（随机密钥、AUDIT_MODE=1 禁一切定时与外发、不经 pm2），
+          # 真实登录打开 14 个主要页面；任何一页脚本异常 / 落进错误边界 / 被踢回登录 / 空白 → 中止，线上旧产物不动。
+          # v1.98.0 主控台整页崩溃就是单测、构建、接口全过，用户一打开才白屏。临时实例启动时还会在库副本上预演本次迁移。
+          if ! bash "$APP_DIR/backend/scripts/verify/ci-page-smoke.sh" "$BUILD_TMP"; then
+            echo "❌ 页面冒烟未通过，保留线上旧产物并中止"; rm -rf "$BUILD_TMP"; exit 1
+          fi
           rm -rf build.prev
           if [ -d build ]; then mv build build.prev; fi
           mv "$BUILD_TMP" build

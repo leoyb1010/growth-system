@@ -5,6 +5,7 @@ import CountUp from './CountUp';
 import SettleBand from './SettleBand';
 import RingGauge from './RingGauge';
 import { paceTokenName } from '../../theme/tokens';
+import { fmtNum } from '../../utils/format';
 
 /**
  * 主控台首屏「指标完成度带」（驾驶舱环廊式升级 · 2026-09-05）
@@ -19,8 +20,6 @@ import { paceTokenName } from '../../theme/tokens';
  *
  * 2026-08-19 用户指出 GMV 与利润同权；部门用户没有利润指标时只渲染有内容的卡（hasContent）。
  */
-const fmtNum = (v) => (v == null ? '—'
-  : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 1 }));
 
 /** 环比胶囊：优先用周序列算百分比（设计稿 ↑6.4%），前值为 0 时退回绝对增量 */
 function DeltaPill({ series, delta, unit }) {

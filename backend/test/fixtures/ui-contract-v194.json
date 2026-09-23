@@ -1058,11 +1058,6 @@
       "fields": [],
       "routes": []
     },
-    "frontend/src/components/ui/WeekCalendar.jsx": {
-      "api": [],
-      "fields": [],
-      "routes": []
-    },
     "frontend/src/components/ui/WeekRhythm.jsx": {
       "api": [],
       "fields": [],

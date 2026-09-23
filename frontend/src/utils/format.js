@@ -21,6 +21,19 @@ export function isMissing(value) {
 
 const groupInt = (n) => Math.round(n).toLocaleString('zh-CN');
 
+/** 看板主数字（值已是展示单位，如万元）：≥100 取整，否则最多 1 位小数；千分位。原 MetricBand / CockpitBand / HeroBand 各一份 */
+export function fmtNum(value) {
+  if (isMissing(value)) return DASH;
+  const n = Number(value);
+  return n.toLocaleString('zh-CN', { maximumFractionDigits: Math.abs(n) >= 100 ? 0 : 1 });
+}
+
+/** 取整 + 千分位。原 QuarterBars / BulletTable / KpiTable / QuarterCards 各一份 */
+export function fmtInt(value) {
+  if (isMissing(value)) return DASH;
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
 /** 金额（元）→「12.3 万元」/「1,234 元」/「—」 */
 export function fmtYuan(value, { digits = 1 } = {}) {
   if (isMissing(value)) return DASH;

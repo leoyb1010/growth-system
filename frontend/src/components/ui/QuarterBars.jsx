@@ -1,4 +1,5 @@
 import React from 'react';
+import { fmtInt } from '../../utils/format';
 
 /**
  * 四季度分组柱
@@ -20,8 +21,6 @@ const TOP_ROOM = 26;      // 顶部留给柱顶数值的空间；柱子只在下
 const PLOT_H = H - TOP_ROOM;
 const LABEL_H = 15;       // 一行数值标签占的高度：两个标签的底边距离小于它就会压在一起
 
-const fmtNum = (v) => (v == null ? '—'
-  : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
 export default function QuarterBars({ items = [], unit = '万元', currentActual = null, baseItems = null }) {
   if (!items.length) return null;
@@ -74,7 +73,7 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                 {/* 目标：本季独立虚线刻度，不与相邻季连线；标签直接挂在线上 */}
                 {p.target > 0 && (
                   <div className="qb-target" style={{ bottom: pct(p.target) }}>
-                    {!targetInFoot && <span>目标 {fmtNum(p.target)}</span>}
+                    {!targetInFoot && <span>目标 {fmtInt(p.target)}</span>}
                   </div>
                 )}
                 {/* 预测：描边柱 + 柱顶数值 */}
@@ -87,10 +86,10 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                     挂在柱顶会被竖线穿过去（上一版就是这个毛病）。 */}
                 {forecast != null && (
                   <b className="qb-val qb-val-fc" style={{ bottom: `${fcB - 4}px` }}>
-                    {fmtNum(forecast)}
+                    {fmtInt(forecast)}
                     {delta != null && Math.abs(delta) >= 0.5 && (
                       <em style={{ color: delta > 0 ? 'var(--up)' : 'var(--down)' }}>
-                        {delta > 0 ? '+' : ''}{fmtNum(delta)}
+                        {delta > 0 ? '+' : ''}{fmtInt(delta)}
                       </em>
                     )}
                   </b>
@@ -109,14 +108,14 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                 )}
                 {actual != null && (
                   acInside
-                    ? <b className="qb-val qb-val-in" style={{ bottom: `${Math.max(0, y(actual) - 17)}px` }}>{fmtNum(actual)}</b>
-                    : <b className="qb-val" style={{ bottom: `${acB - 4}px` }}>{fmtNum(actual)}</b>
+                    ? <b className="qb-val qb-val-in" style={{ bottom: `${Math.max(0, y(actual) - 17)}px` }}>{fmtInt(actual)}</b>
+                    : <b className="qb-val" style={{ bottom: `${acB - 4}px` }}>{fmtInt(actual)}</b>
                 )}
                 </div>
               </div>
               <div className="qb-foot">
                 <span className={isCur ? 'qb-q qb-q-cur' : 'qb-q'}>{p.quarter}</span>
-                {targetInFoot && <span className="qb-target-foot">目标 {fmtNum(p.target)}</span>}
+                {targetInFoot && <span className="qb-target-foot">目标 {fmtInt(p.target)}</span>}
                 {judgeText && (
                   <span className={hitTarget ? 'qb-judge qb-judge-hit' : 'qb-judge'}>{judgeText}</span>
                 )}

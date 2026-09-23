@@ -1,5 +1,6 @@
 import React from 'react';
 import Bullet from './Bullet';
+import { fmtInt } from '../../utils/format';
 
 /**
  * 分组子弹图（设计方案 §4.3 底部）
@@ -11,8 +12,6 @@ import Bullet from './Bullet';
  * 各指标量级不同，因此每行按各自的量归一（不是全表共用一个 max），
  * 否则小量级指标会被压成一条看不见的线。
  */
-const fmtNum = (v) => (v == null ? '—'
-  : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
 const probTone = (p) => (p == null ? 'graphite' : p >= 70 ? 'up' : p >= 40 ? 'downSoft' : 'down');
 
@@ -38,12 +37,12 @@ export default function BulletTable({ rows = [] }) {
           <span className="bt-chart">
             <Bullet actual={r.actual} forecast={r.forecast} target={r.target} height={18} label={r.name} />
           </span>
-          <span className="bt-num bt-mono">{fmtNum(r.forecast)}</span>
+          <span className="bt-num bt-mono">{fmtInt(r.forecast)}</span>
           <span className="bt-num bt-mono"
             style={{ color: r.gap == null || Math.abs(r.gap) < 0.5 ? 'var(--faint)' : r.gap > 0 ? 'var(--down)' : 'var(--up)' }}>
             {r.gap == null ? '—'
               : Math.abs(r.gap) < 0.5 ? '持平'
-                : r.gap > 0 ? `-${fmtNum(r.gap)}` : `+${fmtNum(-r.gap)}`}
+                : r.gap > 0 ? `-${fmtInt(r.gap)}` : `+${fmtInt(-r.gap)}`}
           </span>
           <span className="bt-num bt-mono" style={{ color: `var(--${probTone(r.prob)})` }}>
             {r.prob == null ? '—' : `${Math.round(r.prob)}%`}

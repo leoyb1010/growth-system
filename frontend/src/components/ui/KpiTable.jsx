@@ -1,5 +1,6 @@
 import React from 'react';
 import { paceTokenName } from '../../theme/tokens';
+import { fmtInt } from '../../utils/format';
 
 /**
  * 指标明细表（设计方案 §4.5）
@@ -8,7 +9,6 @@ import { paceTokenName } from '../../theme/tokens';
  * 单位提到列名里并 nowrap，数字本身不重复带单位（方案 §3）。
  * 汇总行加粗 + --sel 底，与明细行区分。
  */
-const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
 /**
  * 方向感知取色（2026-09-02 r7 M-4）
@@ -82,8 +82,8 @@ export default function KpiTable({ rows = [], summary, timeProgress, unit = '万
         style={{ cursor: isSum ? 'default' : 'pointer' }}>
         <span className="kt-name" title={r.name}>{r.name}{r.unit && !isSum ? <em className="kt-unit">{r.unit}</em> : null}</span>
         <span className="kt-dept">{r.dept || '—'}</span>
-        <span className="kt-num">{fmt(r.target)}</span>
-        <span className="kt-num">{fmt(r.actual)}</span>
+        <span className="kt-num">{fmtInt(r.target)}</span>
+        <span className="kt-num">{fmtInt(r.actual)}</span>
         <span className="kt-rate">
           <span className="kt-rate-track">
             <i style={{ width: `${Math.max(0, Math.min(100, rate || 0))}%`, background: `var(--${tone})` }} />
@@ -95,7 +95,7 @@ export default function KpiTable({ rows = [], summary, timeProgress, unit = '万
           <span>{rate == null ? '—' : `${rate.toFixed(0)}%`}</span>
         </span>
         <span className="kt-num" style={{ color: r.wow == null ? 'var(--faint)' : r.wow > 0 ? 'var(--up)' : r.wow < 0 ? 'var(--down)' : 'var(--dim)' }}>
-          {r.wow == null ? '—' : `${r.wow > 0 ? '+' : ''}${fmt(r.wow)}`}
+          {r.wow == null ? '—' : `${r.wow > 0 ? '+' : ''}${fmtInt(r.wow)}`}
         </span>
         <span className="kt-pace" style={{ color: `var(--${pace.tone})` }}>{pace.text}</span>
       </div>

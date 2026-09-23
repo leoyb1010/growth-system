@@ -615,34 +615,6 @@
 }
 .tl-go:hover { border-color: var(--accent); color: var(--accent); }  /* 交互态走墨色，红只留给数据 */
 
-/* ── 下周日程带 ──────────────────────────── */
-.cal { background: var(--panel); border: 1px solid var(--line); padding: 12px 12px 12px; }
-.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.cal-day { min-width: 0; padding: 0 8px; border-left: 1px solid var(--line); }
-.cal-day:first-child { border-left: 0; }
-.cal-day-empty { background: var(--sunk); }
-.cal-head {
-  display: flex; align-items: baseline; gap: 4px; padding: 2px 0 8px;
-  font-size: 11.5px; color: var(--dim);
-}
-.cal-head b { font-weight: 600; color: var(--ink); }
-.cal-head span { color: var(--faint); font-family: var(--font-mono); }
-.cal-none { font-size: 11.5px; color: var(--faint); padding: 4px 0 8px; }
-.cal-item {
-  display: block; width: 100%; margin-bottom: 4px; padding: 4px 8px;
-  border: 0; border-left: 3px solid var(--mute); background: var(--hover);
-  font-size: 11.5px; color: var(--ink); text-align: left; cursor: pointer;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit;
-}
-.cal-item:hover { background: var(--sel); }
-.cal-note { margin-top: 8px; font-size: 11.5px; color: var(--faint); }
-
-@media (max-width: 900px) {
-  .cal-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .cal-day { border-top: 1px solid var(--line); padding-top: 8px; }
-  .cal-day:nth-child(4n + 1) { border-left: 0; }
-}
-
 /* ── 右栏：本周计量 + 未闭环 ─────────────── */
 .week-split {
   display: grid; grid-template-columns: minmax(0, 1fr) 268px;
@@ -1805,7 +1777,7 @@
 @supports not (backdrop-filter: blur(1px)) { .l3 { background: var(--panel); } }
 
 /* 全站表面归层：以前所有区块都是白卡（1 层）。现在次要区块走 L1 色阶，只有每页的主角走 L2。 */
-.ai-strip, .rm, .hm, .gantt, .tl, .cal, .rank, .rb, .rb-empty, .alert-block, .ir,
+.ai-strip, .rm, .hm, .gantt, .tl, .rank, .rb, .rb-empty, .alert-block, .ir,
 .wk-meter, .wk-open, .pm, .au, .rsr-block, .fw, .dg, .kt, .bt, .dl, .dl-empty,
 .metric-band-dense .mb-cell, .fc-formula, .qb, .pd-ra-empty {
   background: var(--surface1);
@@ -1924,7 +1896,7 @@
   color: var(--ink); border: 1px solid transparent; }
 
 /* ───────────── 圆角三档落地：卡片 6 / 浮层 8（控件 4 由 --r-ctl 与 antd token 给）───────────── */
-.l1, .l2, .dl, .dl-empty, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .rm, .hm, .tl, .cal, .gantt, .wk-meter, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
+.l1, .l2, .dl, .dl-empty, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .rm, .hm, .tl, .gantt, .wk-meter, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
   border-radius: var(--r-card);
 }
 /* 容器圆角后，内部首/末行不能戳出去 */
@@ -2202,10 +2174,6 @@ body { line-height: var(--lh-body); }
   .bt-head,
   .bt-name em,
   .bt-note,
-  .cal-head,
-  .cal-item,
-  .cal-none,
-  .cal-note,
   .dc-dept,
   .dc-peer-s,
   .dc-tag,

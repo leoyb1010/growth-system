@@ -181,12 +181,18 @@ app.use('/api', routes({
 // 但健康检查需要「现在到底有没有」——产物重建后健康位必须能自己翻回来。
 let _feCheckAt = 0;
 let _feCheckVal = false;
+// 前端产物目录：默认 frontend/build。部署前页面冒烟用 FRONTEND_BUILD_PATH 指向「已构建、尚未切换上线」的新产物
+// （scripts/verify/ci-page-smoke.sh）；生产进程不设这个变量，行为不变。
+const FRONTEND_BUILD_DIR = process.env.FRONTEND_BUILD_PATH
+  ? path.resolve(process.env.FRONTEND_BUILD_PATH)
+  : path.join(__dirname, '../../frontend/build');
+
 function frontendReadyNow() {
   const now = Date.now();
   if (now - _feCheckAt < 10 * 1000) return _feCheckVal;
   _feCheckAt = now;
   try {
-    _feCheckVal = require('fs').existsSync(path.join(__dirname, '../../frontend/build/index.html'));
+    _feCheckVal = require('fs').existsSync(path.join(FRONTEND_BUILD_DIR, 'index.html'));
   } catch (e) {
     _feCheckVal = false;
   }
@@ -258,8 +264,8 @@ app.get('/health', healthLimiter, async (req, res) => {
 });
 
 // 前端静态文件托管（Vite 构建产物）
-// 注意：此逻辑与根目录 proxy-server.js 重复。TODO：统一静态文件服务位置，消除双写。
-const frontendBuildPath = path.join(__dirname, '../../frontend/build');
+// 静态文件服务的唯一出处（根目录 proxy-server.js 早已停用，2026-09-23 删除）。
+const frontendBuildPath = FRONTEND_BUILD_DIR;
 // index.html 路径 + 是否存在只在启动时判定一次并缓存：构建产物变更由部署流程重启进程来刷新，
 // 无需每个请求都同步 fs.existsSync（SPA 回退是热路径）。
 const indexHtmlPath = path.join(frontendBuildPath, 'index.html');

@@ -1,5 +1,6 @@
 import React from 'react';
 import Sparkline2 from './Sparkline2';
+import { fmtNum } from '../../utils/format';
 
 /**
  * 重点业务指标带（驾驶舱环廊式升级 · 2026-09-05）
@@ -11,8 +12,6 @@ import Sparkline2 from './Sparkline2';
  * value 为 null 时显示「—」，不编造数值；没有序列不画基线（画平线会被读成"持平"）。
  * MetricBand 仍被 CPS / ASO 看板使用，这里是驾驶舱专用的另一套解剖，不动它。
  */
-const fmtNum = (v) => (v == null ? '—'
-  : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 1 }));
 
 function Delta({ series }) {
   const s = Array.isArray(series) ? series.map(Number).filter(Number.isFinite) : [];

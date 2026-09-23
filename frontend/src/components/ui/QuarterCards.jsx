@@ -1,5 +1,6 @@
 import React from 'react';
 import { paceTokenName } from '../../theme/tokens';
+import { fmtInt } from '../../utils/format';
 
 /**
  * 四季度卡（设计方案 §4.5 顶部）
@@ -7,7 +8,6 @@ import { paceTokenName } from '../../theme/tokens';
  * 每季一格：完成率大数字 + 与时间进度的差值 + 进度条（当前季带时间进度竖线）
  * + 实际 / 目标。差值直接写「领先 X% / 落后 X%」，不用「个点」这类术语。
  */
-const fmt = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
 // 好坏判定一律走 theme/tokens 的 paceTokenName —— 这里原本自己复刻了一份，
 // 而且把「基本同步」判成 downSoft(风险绿)，于是同一张卡上「领先 2.4%」是达成红、
@@ -54,7 +54,7 @@ export default function QuarterCards({ items = [], unit = '万元' }) {
               )}
             </div>
             <div className="qc-nums">
-              实际 <b>{fmt(q.actual)}</b> / 目标 <b>{fmt(q.target)}</b> {unit}
+              实际 <b>{fmtInt(q.actual)}</b> / 目标 <b>{fmtInt(q.target)}</b> {unit}
             </div>
           </div>
         );

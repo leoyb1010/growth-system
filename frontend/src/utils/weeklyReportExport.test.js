@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { addRowSpan, docEsc, generateDocHtml, generateMarkdown, getConclusion } from './weeklyReportExport';
+
+// 周报导出移出组件后的独立单测（合成数据；与搬迁前逐字节一致已在隔离环境用真实周报比对过）
+const content = {
+  week_start: '2026-09-14',
+  week_end: '2026-09-20',
+  week_conclusion: '本周 GMV 领先进度',
+  management_comment: '注意 <b>客诉</b>',
+  kpi_summary: [{ indicator: 'GMV' }],
+  kpi_summary_grouped: { time_progress: 92, row1: [{ label: '部门 GMV', rate: 107, target: 2216, actual: 2368, unit: '万元' }] },
+  project_progress: [
+    { dept_name: '拓展组', name: 'A|项目', progress_pct: 90, status: '进行中', weekly_progress: '推进\n签约' },
+    { dept_name: '拓展组', name: 'B', progress_pct: 40, status: '风险', weekly_progress: '<script>x</script>' },
+    { dept_name: '运营组', name: 'C', progress_pct: 100, status: '已完成', weekly_progress: '' },
+  ],
+  risk_and_warnings: { risk_projects: [], severe_warnings: [] },
+  new_achievements: [],
+};
+
+describe('weeklyReportExport', () => {
+  it('合并部门行：同部门连续行只在第一行给 rowspan', () => {
+    const rows = addRowSpan(content.project_progress);
+    expect(rows.map((r) => r.deptRowSpan)).toEqual([2, 0, 1]);
+  });
+
+  it('结论合并旧的管理评语', () => {
+    expect(getConclusion(content)).toBe('本周 GMV 领先进度\n\n✍注意 <b>客诉</b>');
+    expect(getConclusion({})).toBe('');
+  });
+
+  it('Markdown：标题、周期、时间进度；表格单元格里的竖线被转义', () => {
+    const md = generateMarkdown(content);
+    expect(md.startsWith('# 增长组业务周报\n\n**周期**：2026-09-14 至 2026-09-20')).toBe(true);
+    expect(md).toContain('> 季度时间进度：92%');
+    expect(md).toContain('| 部门 GMV | 107% | 2216 | 2368 | 万元 |');
+    expect(md).toContain('A\\|项目');
+  });
+
+  it('Word：用户可编辑文本一律转义，不会把 <script> 原样写进文档', () => {
+    const html = generateDocHtml(content);
+    expect(html).toContain('<h1>增长组业务周报</h1>');
+    expect(html).not.toContain('<script>x</script>');
+    expect(html).toContain('&lt;script&gt;x&lt;/script&gt;');
+    expect(docEsc(`a<b>&"'`)).toBe('a&lt;b&gt;&amp;&quot;&#39;');
+  });
+});
