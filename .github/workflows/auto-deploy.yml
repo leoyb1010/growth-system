@@ -283,6 +283,10 @@ jobs:
           cd "$APP_DIR/frontend"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           npm install
+          # 静态检查（2026-09-23 v1.101.0）：只开会让页面直接崩的那几条 ——
+          # hook 写在条件 return 之后（v1.98.1 主控台整页崩溃）、渲染期读一个下面才声明的 const、
+          # 用了没导入的函数。这几类构建与单测都拦不住，要到用户打开那一页才炸。
+          npm run lint
           # 前端单测（vitest）：此前一直存在却从没进过 CI —— 存在但无人跑的测试
           # 等于没有。放在 build 之前：测试挂了就不该出产物。
           npm test

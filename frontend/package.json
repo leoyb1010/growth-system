@@ -22,7 +22,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run --environment jsdom",
     "prebuild": "node scripts/update-pwa-revision.js && node -e \"const postcss=require('postcss');const fs=require('fs');let bad=0;for(const f of ['src/styles/shell.css','src/index.css','src/styles/refined.css','src/styles/cockpit.css']){try{postcss.parse(fs.readFileSync(f,'utf8'));}catch(e){console.error('CSS 语法错误:',f,e.message);bad=1;}}process.exit(bad);\"",
-    "tokens:export": "node ../scripts/export-tokens.js"
+    "tokens:export": "node ../scripts/export-tokens.js",
+    "lint": "eslint src"
   },
   "eslintConfig": {
     "extends": [
@@ -45,6 +46,9 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@vitejs/plugin-react": "^4.6.0",
+    "eslint": "^9.39.4",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^15.15.0",
     "jsdom": "^29.1.1",
     "vite": "^6.0.0",
     "vitest": "^4.1.7"
