@@ -1,6 +1,6 @@
 import SurfaceModal from './ui/SurfaceModal';
 import { notifyFetchError } from '../utils/constants';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { isRefinedRoute } from './ui/refinedScope';
 import { markSeen, shouldShow } from '../utils/seenBadges';
@@ -16,7 +16,6 @@ import Clock from './ui/Clock';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
-import AIAssistantDrawer from './ai/AIAssistantDrawer';
 import NotificationCenter from './NotificationCenter';
 import CommandPalette from './ui/CommandPalette';
 import useAIAssistant from '../hooks/useAIAssistant';
@@ -26,6 +25,21 @@ import LedgerIcon from './ui/LedgerIcon';
 import WatchRail from './ui/WatchRail';
 import useMediaQuery from '../hooks/useMediaQuery';
 const appVersion = packageInfo.version;
+
+// AI 助手弹层按需加载（2026-09-23 v1.101.0）：它带着整套 Markdown 渲染（react-markdown / micromark），
+// 此前打在入口包里 —— 每个人每次打开任何一页都先下完它，而多数人一次都不点 AI。
+// 现在第一次点开才挂载；外壳空闲时预取一次，点开时不必等网络。
+// 取包失败（断网 / 刚发版旧哈希失效）不能把整个外壳带崩：退化成一句提示并关掉弹层。
+const loadAIDrawer = () => import('./ai/AIAssistantDrawer');
+function AIDrawerUnavailable({ open, onClose }) {
+  useEffect(() => {
+    if (!open) return;
+    message.error('AI 助手没能加载（网络中断或刚更新过版本），刷新页面后再试');
+    if (onClose) onClose();
+  }, [open, onClose]);
+  return null;
+}
+const AIAssistantDrawer = lazy(() => loadAIDrawer().catch(() => ({ default: AIDrawerUnavailable })));
 
 // 本机记住的外壳偏好（隐私模式下读写都可能抛，一律兜住）
 const readPref = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v === '1'; } catch (e) { return fallback; } };
@@ -207,6 +221,18 @@ function AppLayout() {
   // ===== AI 助手 =====
   const aiAssistant = useAIAssistant();
   const aiContext = useAIContext();
+  // 第一次打开后一直挂着：关闭动画要播完，再开也不重新取包
+  const [aiMounted, setAiMounted] = useState(false);
+  useEffect(() => { if (aiAssistant.open && !aiMounted) setAiMounted(true); }, [aiAssistant.open, aiMounted]);
+  // 预取放在首屏稳定之后（3 秒 + 空闲），不和本页的分包、数据请求抢带宽
+  useEffect(() => {
+    if (!hasAiAccess) return undefined;
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 0));
+    const cancelIdle = window.cancelIdleCallback || clearTimeout;
+    let idleId = null;
+    const timer = setTimeout(() => { idleId = idle(() => { loadAIDrawer().catch(() => {}); }, { timeout: 5000 }); }, 3000);
+    return () => { clearTimeout(timer); if (idleId != null) cancelIdle(idleId); };
+  }, [hasAiAccess]);
   const lastBadgeAtRef = useRef(0);   // 角标上次取数时刻，用于跨路由节流
 
   // 定期刷新角标：后台标签页暂停轮询、回到前台立即刷新一次并恢复。
@@ -641,24 +667,28 @@ function AppLayout() {
         </Form>
       </SurfaceModal>
 
-      {/* ===== AI 助手：入口已移到顶栏胶囊，此处只保留弹层 ===== */}
-      <AIAssistantDrawer
-        open={aiAssistant.open}
-        onClose={aiAssistant.closeDrawer}
-        activeMode={aiAssistant.activeMode}
-        loading={aiAssistant.loading}
-        data={aiAssistant.data}
-        chatHistory={aiAssistant.chatHistory}
-        onModeChange={(mode) => {
-          aiAssistant.setActiveMode(mode);
-          if (mode !== 'free_ask') {
-            aiAssistant.loadPanel(mode, aiContext.currentPage, aiContext.currentObject);
-          }
-        }}
-        onAction={handleAIAction}
-        onChat={aiAssistant.sendChat}
-        onLoadPanel={aiAssistant.loadPanel}
-      />
+      {/* ===== AI 助手：入口已移到顶栏胶囊，此处只保留弹层（按需加载，见文件头） ===== */}
+      {(aiMounted || aiAssistant.open) && (
+        <Suspense fallback={null}>
+          <AIAssistantDrawer
+            open={aiAssistant.open}
+            onClose={aiAssistant.closeDrawer}
+            activeMode={aiAssistant.activeMode}
+            loading={aiAssistant.loading}
+            data={aiAssistant.data}
+            chatHistory={aiAssistant.chatHistory}
+            onModeChange={(mode) => {
+              aiAssistant.setActiveMode(mode);
+              if (mode !== 'free_ask') {
+                aiAssistant.loadPanel(mode, aiContext.currentPage, aiContext.currentObject);
+              }
+            }}
+            onAction={handleAIAction}
+            onChat={aiAssistant.sendChat}
+            onLoadPanel={aiAssistant.loadPanel}
+          />
+        </Suspense>
+      )}
 
       {/* 更新日志弹窗 */}
       <SurfaceModal

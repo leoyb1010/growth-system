@@ -1,4 +1,28 @@
-import { api } from '../hooks/useAuth';
+import { api, getAccessToken } from '../hooks/useAuth';
+
+// 字典（渠道 / 产品）共享缓存（2026-09-23 v1.101.0）
+// CPS 的看板 / 预测 / 明细 / 字典管理 / 渠道录入各自在挂载时取一遍同样的字典，切一圈标签页就是 8 次相同请求。
+// 这里合并在途请求，30 秒内复用；本页新增 / 修改了字典立即作废。
+// 缓存键带上当前登录令牌：同一标签页里换了账号（渠道账号只看得到自己的渠道），绝不复用上一位的字典。
+// 失败和业务错误不缓存，下次照常重取。
+const DICT_TTL = 30 * 1000;
+const dictCache = new Map();
+function cachedDictGet(url) {
+  const key = `${url}|${getAccessToken() || ''}`;
+  const hit = dictCache.get(key);
+  if (hit && Date.now() - hit.at < DICT_TTL) return hit.promise;
+  const entry = { at: Date.now(), promise: null };
+  const drop = () => { if (dictCache.get(key) === entry) dictCache.delete(key); };
+  entry.promise = api.get(url).then((res) => { if (!res || res.code !== 0) drop(); return res; }, (err) => { drop(); throw err; });
+  dictCache.set(key, entry);
+  return entry.promise;
+}
+export function invalidateCpsDict() { dictCache.clear(); }
+const invalidating = (fn) => async (...args) => {
+  const res = await fn(...args);
+  if (res && res.code === 0) invalidateCpsDict();
+  return res;
+};
 
 const listeners = new Set();
 
@@ -49,12 +73,12 @@ export const cpsApi = {
   },
   checkAlertsNow: (date) => api.post('/cps/alerts/check', {}, { params: date ? { date } : undefined }),
   // 字典
-  getChannels: () => api.get('/cps/channels'),
-  createChannel: (data) => api.post('/cps/channels', data),
-  updateChannel: (id, data) => api.put(`/cps/channels/${id}`, data),
-  getProducts: () => api.get('/cps/products'),
-  createProduct: (data) => api.post('/cps/products', data),
-  updateProduct: (id, data) => api.put(`/cps/products/${id}`, data),
+  getChannels: () => cachedDictGet('/cps/channels'),
+  createChannel: invalidating((data) => api.post('/cps/channels', data)),
+  updateChannel: invalidating((id, data) => api.put(`/cps/channels/${id}`, data)),
+  getProducts: () => cachedDictGet('/cps/products'),
+  createProduct: invalidating((data) => api.post('/cps/products', data)),
+  updateProduct: invalidating((id, data) => api.put(`/cps/products/${id}`, data)),
   // 渠道录入（cps_channel_user 专属，channel_id 由后端强制从 data scope 取）
   channelEntry: async (data) => {
     const res = await api.post('/cps/channel-entry', data);

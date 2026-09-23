@@ -5,11 +5,6 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import { notifyFetchError } from '../utils/constants';
 import FactorHelp from '../components/ui/FactorHelp';
 
-import ReactEChartsCore from 'echarts-for-react/lib/core';
-import * as echarts from 'echarts/core';
-import { LineChart, BarChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
-import { CanvasRenderer } from 'echarts/renderers';
 import { api, useAuth } from '../hooks/useAuth';
 import CountUp from '../components/ui/CountUp';
 import PageHeader from '../components/ui/PageHeader';
@@ -17,13 +12,13 @@ import PanelCard from '../components/ui/PanelCard';
 import SettleBand from '../components/ui/SettleBand';
 import ForecastAlertBanner from '../components/ForecastAlertPanel';
 import { PathToTargetPanel, AiDiagnosisCard, ModelBadges } from '../components/ForecastInsightPanel';
-import { lazyPalette, resolveChartColors } from '../theme/chartColor';
+// 本页不画 ECharts 图（柱图是 div 实现）：此前整套 echarts 注册在这里，打开预测页就多下载约 549KB（2026-09-23 删）
+import { lazyPalette } from '../theme/chartColor';
 import QuarterBars from '../components/ui/QuarterBars';
 import BulletTable from '../components/ui/BulletTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { paceTokenName } from '../theme/tokens';
 
-echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
 // 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
 const COLORS = lazyPalette({
@@ -460,15 +455,18 @@ function ForecastPage() {
   const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
 
   // 中性基线：因素一动，每个数字旁都要能回答"较中性变了多少"，否则滑杆拨来拨去看不出差别
+  // 首屏本身就是中性：那次请求的结果直接当基线（服务端 normalizeFactors 把 {} 与中性因子解析成同一组参数），
+  // 不再为同一份数字多打一次预测（2026-09-23 v1.101.0）。只有「首屏还没回来就调了因素」时才单独补取基线。
   const [baseline, setBaseline] = useState(null);
   const isNeutral = scenario === 'neutral' && growth === 0 && season === 100 && event === 0;
+  const baselineReq = useRef(false);
   useEffect(() => {
-    let alive = true;
+    if (isNeutral || baseline || baselineReq.current) return;
+    baselineReq.current = true;
     api.post('/dashboard/forecast', { factors: {} })
-      .then((res) => { if (alive && res.code === 0) setBaseline(res.data); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+      .then((res) => { if (res.code === 0) setBaseline(res.data); else baselineReq.current = false; })
+      .catch(() => { baselineReq.current = false; });
+  }, [isNeutral, baseline]);
 
   const fetchForecast = useCallback(async () => {
     // 预测走 120s 长任务超时（见 useAuth 的 LONG_TIMEOUT_PATTERNS），慢响应是常态：
@@ -477,10 +475,12 @@ function ForecastPage() {
     const seq = ++reqSeq.current;
     // 首屏用 Spin；因子调整时保留旧数据平滑过渡，避免整页闪烁
     if (firstLoad.current) setLoading(true);
+    const factors = buildFactors();
+    const neutralReq = factors.scenario === 'neutral' && factors.global_growth == null && factors.season_factor === 1 && !factors.event_pct;
     try {
-      const res = await api.post('/dashboard/forecast', { factors: buildFactors() });
+      const res = await api.post('/dashboard/forecast', { factors });
       if (seq !== reqSeq.current) return;
-      if (res.code === 0) { setData(res.data); setLoadError(null); }
+      if (res.code === 0) { setData(res.data); setLoadError(null); if (neutralReq) setBaseline(res.data); }
     } catch (err) {
       if (seq !== reqSeq.current) return;
       // 不记错误的话，data 保持 null 会落进下面那个「请先录入本季数据」空态 ——

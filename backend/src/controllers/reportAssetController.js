@@ -116,8 +116,10 @@ async function listAssets(req, res) {
   try {
     const { report, code } = await loadAccessibleReport(req, req.params.id);
     if (!report) return error(res, code === 404 ? '周报不存在' : '无权访问该周报', code, code);
+    // 列表只回元信息：不取 data_base64（单图最大 5MB × 每报 80 张，此前每次打开周报都整列读进内存）
     const assets = await ReportAsset.findAll({
       where: { report_id: report.id },
+      attributes: { exclude: ['data_base64'] },
       order: [['project_id', 'ASC'], ['sort_order', 'ASC'], ['id', 'ASC']],
     });
     const deptFilter = req.deptFilter || null;

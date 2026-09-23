@@ -516,4 +516,23 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'refresh_tokens', 'revoke_reason', 'VARCHAR(16)');
     },
   },
+
+  // ----------------------------------------------------------------
+  // 017_audit_logs_record_index（2026-09-23 v1.101.0）
+  // 「这条记录的变更历史」（审计页时间轴、KPI 历史回放）按 table_name + record_id 取、按 created_at 排，
+  // 此前只有 created_at 单列索引 → 逐行扫全表再过滤。audit_logs 只增不减，补一条复合索引。
+  // 纯新增索引，IF NOT EXISTS + indexExists 双守卫，幂等可重放。
+  // ----------------------------------------------------------------
+  {
+    id: '017_audit_logs_record_index',
+    description: 'audit_logs 补 (table_name, record_id, created_at) 复合索引',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'audit_logs'))) return;
+      if (await h.indexExists(sequelize, 'idx_audit_logs_table_record')) return;
+      for (const c of ['table_name', 'record_id', 'created_at']) {
+        if (!(await h.columnExists(sequelize, 'audit_logs', c))) return;
+      }
+      await sequelize.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs (table_name, record_id, created_at)');
+    },
+  },
 ];

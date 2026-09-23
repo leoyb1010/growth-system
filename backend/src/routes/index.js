@@ -37,6 +37,7 @@ const pushController = require('../controllers/pushController');
 const reminderController = require('../controllers/reminderController');
 const notificationController = require('../controllers/notificationController');
 const forecastAlertController = require('../controllers/forecastAlertController');
+const clientErrorController = require('../controllers/clientErrorController');
 const aiRoutes = require('../ai/routes/aiRoutes');
 const agentRoutes = require('./agentRoutes');
 const cpsAiController = require('../ai/controllers/cpsAiController');
@@ -57,6 +58,15 @@ const xlsxUploadLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { code: 429, data: null, message: '上传过于频繁，请稍等一分钟再试' },
+});
+// 前端错误上报：每人每分钟 10 条足够排障，再多就是某个循环在刷（前端本身也限了每页 5 条）
+const clientErrorLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: process.env.AUDIT_MODE === '1' ? 100000 : 10,
+  keyGenerator: (req) => `client-error:${req.user && req.user.id != null ? req.user.id : req.ip}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { code: 429, data: null, message: '上报过于频繁' },
 });
 const cpsUpload = multer({ dest: path.join(__dirname, '../../uploads/temp/cps/'), limits: uploadLimits });
 const asoUpload = multer({ dest: path.join(__dirname, '../../uploads/temp/aso/'), limits: uploadLimits });
@@ -456,6 +466,9 @@ router.post('/notifications/work-reminders/push-now', ...auth, requireAdmin, not
 
 // ==================== 预测告警与快照 ====================
 // 事件/快照：登录即可读，控制器内按 admin/部门收窄数据范围（防越权）
+// 前端运行时错误上报（只写服务日志，见 clientErrorController）：登录即可报，不另设权限
+router.post('/client-errors', ...auth, clientErrorLimiter, clientErrorController.report);
+
 router.get('/forecast/alerts', ...auth, requirePermission('dashboard.read'), forecastAlertController.getAlerts);
 router.post('/forecast/alerts/:id/ack', ...auth, requirePermission('dashboard.read'), forecastAlertController.ackAlert);
 router.get('/forecast/snapshots', ...auth, requirePermission('dashboard.read'), forecastAlertController.getSnapshots);

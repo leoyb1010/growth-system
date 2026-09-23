@@ -13,11 +13,6 @@ vi.mock('antd', () => {
     Tooltip: ({ title, children }) => <div data-tooltip={typeof title === 'string' ? title : ''}>{children}</div>,
   };
 });
-vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
-vi.mock('echarts/core', () => ({ use: vi.fn() }));
-vi.mock('echarts/charts', () => ({ LineChart: {}, BarChart: {} }));
-vi.mock('echarts/components', () => ({ GridComponent: {}, TooltipComponent: {}, LegendComponent: {}, MarkLineComponent: {} }));
-vi.mock('echarts/renderers', () => ({ CanvasRenderer: {} }));
 vi.mock('../components/ForecastAlertPanel', () => ({ default: () => null }));
 vi.mock('../components/ForecastInsightPanel', () => ({ PathToTargetPanel: () => null, AiDiagnosisCard: () => null, ModelBadges: () => null }));
 vi.mock('../components/ui/QuarterBars', () => ({ default: () => null }));

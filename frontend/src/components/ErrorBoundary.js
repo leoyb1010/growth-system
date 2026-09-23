@@ -1,5 +1,7 @@
 import React from 'react';
 import { Result, Button } from 'antd';
+import { useInRouterContext, useLocation } from 'react-router-dom';
+import { reportClientError } from '../utils/errorReporter';
 import LedgerIcon from './ui/LedgerIcon';
 
 /**
@@ -28,9 +30,19 @@ class ErrorBoundary extends React.Component {
     return { hasError: true, error };
   }
 
+  // 换了地址（路由或查询参数）就自动恢复（2026-09-23 v1.101.0）：此前一页崩了，点侧栏回到同一路由、
+  // 或在 CPS 里换个标签页，错误态原样留着，只能刷新。
+  // 只在「上一次提交时就已经是错误态」才重置 —— 若正是这次换地址触发的崩溃，立刻重置只会原地再崩一次。
+  componentDidUpdate(prevProps, prevState) {
+    if (this.state.hasError && prevState.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null, errorInfo: null });
+    }
+  }
+
   componentDidCatch(error, errorInfo) {
     this.setState({ errorInfo });
     console.error('[ErrorBoundary] 捕获到未处理错误:', error, errorInfo);
+    reportClientError('boundary', error, { stack: errorInfo && errorInfo.componentStack });
   }
 
   handleReload = () => {
@@ -77,4 +89,15 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-export default ErrorBoundary;
+// 路由内的边界自动拿当前地址当重置键；路由外（App 顶层那一层）照旧
+function RoutedErrorBoundary(props) {
+  const location = useLocation();
+  return <ErrorBoundary resetKey={`${location.pathname}${location.search}`} {...props} />;
+}
+
+export default function ErrorBoundaryAuto(props) {
+  const inRouter = useInRouterContext();
+  return inRouter ? <RoutedErrorBoundary {...props} /> : <ErrorBoundary {...props} />;
+}
+
+export { ErrorBoundary, isChunkLoadError };
