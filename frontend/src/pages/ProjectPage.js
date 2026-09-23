@@ -24,6 +24,8 @@ import TodayUpdateDrawer from '../components/ui/TodayUpdateDrawer';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import OpportunityPanel from '../components/ui/OpportunityPanel';
 import OpportunityLedgerModal from '../components/ui/OpportunityLedgerModal';
+import useUnsavedGuard from '../hooks/useUnsavedGuard';
+import { confirmDiscard } from '../utils/unsavedGuard';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -40,6 +42,9 @@ function ProjectPage() {
   const [loading, setLoading] = useState(true);   // 首屏默认加载中：false 会让空列表先被渲染成「没有项目」
   const [listError, setListError] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
+  // 编辑已有项目时的未保存改动（新增有 localStorage 草稿兜底，编辑没有）：关闭 / 切页前先确认
+  const [editDirty, setEditDirty] = useState(false);
+  useEffect(() => { if (modalVisible) setEditDirty(false); }, [modalVisible]);
   // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
   // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
   const [entryParams, setEntryParams] = useSearchParams();
@@ -64,6 +69,7 @@ function ProjectPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
+  useUnsavedGuard(modalVisible && !!editingRecord && editDirty, '这个项目的修改还没保存，离开后会丢失。');
   const [detailRecord, setDetailRecord] = useState(null);
   // 延展机会：手动触发，不自动跑、不进周报（业务方要求保持克制）
   const [oppLoading, setOppLoading] = useState(false);
@@ -116,13 +122,20 @@ function ProjectPage() {
   const [projRisks, setProjRisks] = useState([]);
   const [projActions, setProjActions] = useState([]);
   const [raLoading, setRaLoading] = useState(false);
+  // 风险 / 行动项各自的读取失败（2026-09-23 v1.101.0）：此前 .catch(()=>{}) 吞错，
+  // 界面照写「这项工作还没有登记风险」——没有风险台账权限的人会以为项目没有风险。
+  const [raError, setRaError] = useState({ risks: null, actions: null });
+  // 当前打开的项目：所有异步回调落地前都要对它（搜商机要 20–40 秒，期间换项目的结果不能串过来）
+  const activeProjectRef = useRef(null);
+  const isActiveProject = (pid) => pid != null && activeProjectRef.current === pid;
   // 商机罗盘：外部信息源市场验证。与「延展机会」不同 —— 那个只读我们自己录的项目文本，
   // 这个读公开媒体/政策公共数据/研究招聘市场代理三类外部源。
   const [compassStatus, setCompassStatus] = useState(null);
   // 商机雷达（一期）：项目商机台账 + 跨项目台账弹层
   const [oppRows, setOppRows] = useState([]);
   const [radarLoading, setRadarLoading] = useState(false);
-  const [oppSearching, setOppSearching] = useState(false);
+  // 正在搜商机的项目 id：搜索是按项目的，换到别的项目时按钮不该还转圈
+  const [oppSearchingPid, setOppSearchingPid] = useState(null);
   const [oppLastRun, setOppLastRun] = useState(null);
   const [oppStatusInfo, setOppStatusInfo] = useState(null);
   const [oppBusyId, setOppBusyId] = useState(null);
@@ -302,17 +315,27 @@ function ProjectPage() {
   };
 
   const showDetail = async (record) => {
+    // 换项目：先认领「当前项目」，再清掉上一个项目的轮询与残留数据
+    if (activeProjectRef.current !== record.id) stopScanPolling();
+    activeProjectRef.current = record.id;
     setDetailRecord(record);
     setOppResult(null);
+    setUpdateLogs([]);
     setDrawerVisible(true);
-    // 拉取更新日志
-    try {
-      const res = await api.get(`/projects/${record.id}/update-logs`);
-      if (res.code === 0) setUpdateLogs(res.data);
-    } catch (err) { /* ignore */ }
     loadRisksAndActions(record.id);
     loadMarketScan(record.id);
     loadOpportunities(record.id);
+    // 拉取更新日志
+    try {
+      const res = await api.get(`/projects/${record.id}/update-logs`);
+      if (res.code === 0 && isActiveProject(record.id)) setUpdateLogs(res.data);
+    } catch (err) { /* ignore */ }
+  };
+  const closeDetail = () => {
+    stopScanPolling();
+    activeProjectRef.current = null;
+    setDrawerVisible(false);
+    setDetailRecord(null);
   };
 
   // ---- 商机雷达 ----
@@ -320,33 +343,37 @@ function ProjectPage() {
     setOppRows([]); setOppLastRun(null); setRadarLoading(true);
     try {
       const r = await api.get(`/projects/${projectId}/opportunities`);
-      if (r.code === 0) setOppRows(Array.isArray(r.data) ? r.data : []);
+      if (r.code === 0 && isActiveProject(projectId)) setOppRows(Array.isArray(r.data) ? r.data : []);
     } catch (e) { /* 无 ai.use 或读不到：页签显示空态即可 */ }
-    setRadarLoading(false);
+    if (isActiveProject(projectId)) setRadarLoading(false);
   };
+  const oppSearching = oppSearchingPid != null && oppSearchingPid === detailRecord?.id;
   const searchOpportunities = async () => {
     if (!detailRecord?.id || oppSearching) return;
-    setOppSearching(true);
     const pid = detailRecord.id;
+    const pname = detailRecord.name;
+    setOppSearchingPid(pid);
     try {
       const r = await api.post(`/projects/${pid}/opportunities/search`, {});
       if (r.code === 0) {
-        if (detailRecord?.id === pid) { setOppLastRun(r.data); setOppRows(Array.isArray(r.data?.rows) ? r.data.rows : []); }
-        message.success(`搜到 ${r.data?.created ?? 0} 条新商机${r.data?.skipped ? `，${r.data.skipped} 条重复已合并` : ''}`);
+        // 旧写法比较的是闭包里的 detailRecord（恒等于发起时那个），换了项目照样把 A 的结果写进 B 的抽屉
+        const stillHere = isActiveProject(pid);
+        if (stillHere) { setOppLastRun(r.data); setOppRows(Array.isArray(r.data?.rows) ? r.data.rows : []); }
+        message.success(`${stillHere ? '' : `「${pname}」`}搜到 ${r.data?.created ?? 0} 条新商机${r.data?.skipped ? `，${r.data.skipped} 条重复已合并` : ''}`);
       } else {
         message.error(r.message || '搜索失败');
       }
     } catch (e) {
       // 超时/断连时后端多半已经跑完并落库了（实测 20s 左右）：重拉列表把结果亮出来，别让人以为白点了
       const timedOut = e?.code === 'ECONNABORTED' || /timeout|超时|Network/i.test(String(e?.message || ''));
-      if (timedOut && detailRecord?.id === pid) {
+      if (timedOut && isActiveProject(pid)) {
         message.warning('搜索响应超时，正在重新读取结果…');
         await loadOpportunities(pid);
       } else {
         message.error(e?.message || '搜索失败');
       }
     }
-    setOppSearching(false);
+    setOppSearchingPid((cur) => (cur === pid ? null : cur));
   };
   const updateOpportunity = async (row, payload) => {
     setOppBusyId(row.id);
@@ -354,7 +381,7 @@ function ProjectPage() {
       const r = await api.patch(`/opportunities/${row.id}`, payload);
       if (r.code === 0) {
         setOppRows((prev) => prev.map((x) => (x.id === row.id ? { ...x, ...r.data } : x)));
-        if (payload.status === 'adopted') { message.success('已生成行动项，见「风险与行动」'); if (detailRecord?.id) loadRisksAndActions(detailRecord.id); }
+        if (payload.status === 'adopted') { message.success('已生成行动项，见「风险与行动」'); if (activeProjectRef.current != null) loadRisksAndActions(activeProjectRef.current); }
         else message.success('已忽略，原因已记录');
       } else {
         message.error(r.message || '更新失败');
@@ -379,7 +406,7 @@ function ProjectPage() {
     setScanTask(null); setScanError(null);
     try {
       const r = await api.get(`/projects/${projectId}/market-scan`);
-      if (r.code === 0) setScanTask(r.data?.never_scanned ? null : (r.data?.task || null));
+      if (r.code === 0 && isActiveProject(projectId)) setScanTask(r.data?.never_scanned ? null : (r.data?.task || null));
     } catch (e) { /* 外部依赖，读不到不影响其它页签 */ }
   };
 
@@ -400,6 +427,8 @@ function ProjectPage() {
           try {
             const g = await api.get(`/projects/${scanProjectId}/market-scan`);
             const t = g.data?.task;
+            // 抽屉已换到别的项目：这条轮询的结果不属于当前画面，停掉
+            if (!isActiveProject(scanProjectId)) { stopScanPolling(); return; }
             if (t) setScanTask(t);
             const finished = t && ['succeeded', 'completed', 'failed', 'cancelled'].includes(t.status);
             if (finished || n >= 20) stopScanPolling();
@@ -419,13 +448,22 @@ function ProjectPage() {
   const loadRisksAndActions = async (projectId) => {
     setRaLoading(true);
     setProjRisks([]); setProjActions([]);
+    setRaError({ risks: null, actions: null });
     const pick = (d) => (Array.isArray(d) ? d : (d?.list || d?.rows || []));
+    // 失败要说出来：权限不足（403）与服务出错分开讲，都不能渲染成「没有登记风险」
+    const why = (e) => (Number(e?.code ?? e?.status) === 403 || /权限|forbidden/i.test(String(e?.message || ''))
+      ? '当前账号没有查看权限' : '没能加载');
+    const errs = { risks: null, actions: null };
     await Promise.all([
       api.get(`/risk-register?project_id=${projectId}&pageSize=50`)
-        .then((r) => { if (r.code === 0) setProjRisks(pick(r.data)); }).catch(() => {}),
+        .then((r) => { if (r.code === 0) { if (isActiveProject(projectId)) setProjRisks(pick(r.data)); } else errs.risks = r.message || '没能加载'; })
+        .catch((e) => { errs.risks = why(e); }),
       api.get(`/action-items?source_type=project&source_id=${projectId}&pageSize=50`)
-        .then((r) => { if (r.code === 0) setProjActions(pick(r.data)); }).catch(() => {}),
+        .then((r) => { if (r.code === 0) { if (isActiveProject(projectId)) setProjActions(pick(r.data)); } else errs.actions = r.message || '没能加载'; })
+        .catch((e) => { errs.actions = why(e); }),
     ]);
+    if (!isActiveProject(projectId)) return;
+    setRaError(errs);
     setRaLoading(false);
   };
 
@@ -652,7 +690,7 @@ function ProjectPage() {
       <PanelModal
         title={detailRecord?.name || '项目详情'}
         open={drawerVisible}
-        onClose={() => { stopScanPolling(); setDrawerVisible(false); setDetailRecord(null); }}
+        onClose={closeDetail}
         width={560}
         extra={detailRecord ? (
           <Space>
@@ -803,7 +841,14 @@ function ProjectPage() {
                 children: (
                   <div>
                     {raLoading && <div className="pd-ra-empty">读取中…</div>}
-                    {!raLoading && projRisks.length === 0 && projActions.length === 0 && (
+                    {!raLoading && (raError.risks || raError.actions) && (
+                      <div className="pd-ra-empty pd-ra-error" role="status">
+                        {raError.risks && <>风险登记{raError.risks}，不代表没有风险。<br /></>}
+                        {raError.actions && <>行动项{raError.actions}，不代表没有待办。<br /></>}
+                        <button type="button" className="link-btn" onClick={() => loadRisksAndActions(detailRecord.id)}>重新读取</button>
+                      </div>
+                    )}
+                    {!raLoading && !raError.risks && !raError.actions && projRisks.length === 0 && projActions.length === 0 && (
                       <div className="pd-ra-empty">
                         这项工作还没有登记风险，也没有待办行动项。<br />
                         用「今日更新」填写风险与问题时勾选「同时登记到风险台账」，这里就会出现。
@@ -1000,7 +1045,9 @@ function ProjectPage() {
                                 </em>
                               </h4>
                               {a.evidence.slice(0, 8).map((e) => (
-                                <a className="mk-ev" key={e.id} href={e.url} target="_blank" rel="noopener noreferrer">
+                                // 证据链接来自外部罗盘，原样透传：只放行 http(s)，其余协议（javascript: 等）不给链接
+                                <a className="mk-ev" key={e.id} href={/^https?:\/\//i.test(String(e.url || '')) ? e.url : undefined}
+                                  target="_blank" rel="noopener noreferrer">
                                   <span className="mk-ev-t">{e.title}</span>
                                   <span className="mk-ev-m">
                                     {e.publisher || ''}{e.sourceType ? ` · ${e.sourceType}` : ''}
@@ -1119,6 +1166,12 @@ function ProjectPage() {
                 setEditingRecord(null);
               },
             });
+          } else if (editingRecord && editDirty) {
+            confirmDiscard({ content: '这个项目的修改还没保存，关闭后会丢失。' }).then((leave) => {
+              if (!leave) return;
+              setModalVisible(false);
+              setEditingRecord(null);
+            });
           } else {
             setModalVisible(false);
             setEditingRecord(null);
@@ -1129,6 +1182,7 @@ function ProjectPage() {
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical"
           onValuesChange={(_, allValues) => {
+            if (editingRecord) setEditDirty(true);
             // 新增模式下自动保存草稿
             if (!editingRecord) {
               try {

@@ -1,7 +1,20 @@
 import SurfaceModal from './SurfaceModal';
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Modal } from 'antd';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { getLastPointer } from '../../utils/lastPointer';
+import { confirmDiscard } from '../../utils/unsavedGuard';
+import useUnsavedGuard from '../../hooks/useUnsavedGuard';
+
+/**
+ * 带「未保存改动」守卫的关闭（2026-09-23 v1.101.0）。
+ * dirty 为真时先问一句「放弃未保存的修改？」，确认后才真正关闭；干净时直接关。
+ * 弹层自己的遮罩 / Esc / 右上角 × 走它，调用方自己的「取消」按钮也应当走它。
+ */
+export function useGuardedClose(dirty, onClose) {
+  return useCallback(async () => {
+    if (dirty && !(await confirmDiscard())) return;
+    if (onClose) onClose();
+  }, [dirty, onClose]);
+}
 
 /**
  * 统一弹出层
@@ -24,8 +37,11 @@ import { getLastPointer } from '../../utils/lastPointer';
  */
 export default function PanelModal({
   open, onClose, title, subtitle, footer, extra, note, width = 560, children,
-  destroyOnClose = true, className = '', ...rest
+  destroyOnClose = true, className = '', dirty = false, ...rest
 }) {
+  // 有未保存内容时：点遮罩不关、Esc/× 先确认；切页与关标签页也会被拦（useUnsavedGuard）
+  const guardedClose = useGuardedClose(dirty, onClose);
+  useUnsavedGuard(!!(open && dirty));
   // Drawer 的 extra（右上角操作按钮）在 Modal 上没有对应位；统一落到页脚右侧，
   // 这也更符合对话框的读法：先看内容，再决定动作。
   const resolvedFooter = footer !== undefined ? footer
@@ -55,12 +71,12 @@ export default function PanelModal({
   return (
     <SurfaceModal
       open={open}
-      onCancel={onClose}
+      onCancel={guardedClose}
       footer={resolvedFooter}
       width={width}
       centered
       destroyOnHidden={destroyOnClose}
-      maskClosable
+      maskClosable={!dirty}
       className={`panel-modal ${className}`.trim()}
       styles={{ content: origin ? { transformOrigin: origin } : undefined }}
       title={title ? (

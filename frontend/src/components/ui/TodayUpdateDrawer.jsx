@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Input, Slider, message } from 'antd';
-import PanelModal from './PanelModal';
+import PanelModal, { useGuardedClose } from './PanelModal';
 import { api } from '../../hooks/useAuth';
 import { STATUS_COLORS } from '../../utils/constants';
 
@@ -60,7 +60,9 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     return targets;
   }, [syncMonthly, syncAchievement, fileRisk, risk]);
 
-  const dirty = progress !== origProgress || status !== origStatus || note.trim() || risk.trim();
+  const dirty = !!(progress !== origProgress || status !== origStatus || note.trim() || risk.trim());
+  // 取消 / 遮罩 / Esc 都走同一个守卫：写了一半的进展不会被一次误点清空（2026-09-23）
+  const requestClose = useGuardedClose(dirty && !saving, onClose);
 
   const queueIdx = Array.isArray(queue) && item ? queue.findIndex((q) => q && q.id === item.id) : -1;
   const nextItem = queueIdx >= 0 ? (queue[queueIdx + 1] || null) : null;
@@ -100,7 +102,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
             source_id: item.id,
           });
         } catch (e) {
-          message.warning('进展已保存，但风险台账登记失败，请到风险台账页手动补录');
+          message.warning('进展已保存，但风险登记失败：请在该项目详情的「风险与行动」里补登');
         }
       }
 
@@ -133,6 +135,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       subtitle={`${item.owner_name || '未指派'}${item.Department?.name ? ` · ${item.Department.name}` : ''} · 当前 ${origProgress}% / ${item.status || '进行中'}${queueIdx >= 0 ? ` · 队列 ${queueIdx + 1}/${queue.length}` : ''}`}
       open={open}
       onClose={onClose}
+      dirty={dirty && !saving}
       width={560}
       footer={
         <div className="pm-foot">
@@ -147,7 +150,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
           <div className="pm-foot-note">
             保存后写入 <b>{receipt.join(' / ')}</b>，并出现在主控台「今日变更」与本周管理的变更时间轴
           </div>
-          <button type="button" className="tu-btn" onClick={onClose}>取消</button>
+          <button type="button" className="tu-btn" onClick={requestClose}>取消</button>
           <button type="button" className={nextItem ? 'tu-btn' : 'tu-btn tu-btn-primary'}
             disabled={!dirty || saving} onClick={() => save(false)}>
             {saving ? '保存中…' : '保存并留痕'}

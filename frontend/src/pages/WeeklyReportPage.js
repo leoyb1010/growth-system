@@ -19,6 +19,9 @@ import { getProgressColor } from '../utils/constants';
 import ReportSideRail from '../components/ui/ReportSideRail';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { paceColorOf } from '../components/ui/KpiTable';
+import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, fmtRatioPct } from '../utils/format';
+import useUnsavedGuard from '../hooks/useUnsavedGuard';
+import { confirmDiscard } from '../utils/unsavedGuard';
 
 const { TextArea } = Input;
 /**
@@ -53,31 +56,9 @@ const EditableCell = React.memo(function EditableCell({ editing, value, path, ro
   );
 });
 
-const fmtMoney = (value) => {
-  const n = Number(value || 0);
-  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)} 万元`;
-  return n.toFixed(0);
-};
-
-const fmtCompact = (value) => {
-  const n = Number(value || 0);
-  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)} 万元`;
-  return Number.isInteger(n) ? String(n) : n.toFixed(1);
-};
-
-const fmtPercent = (value, digits = 2) => `${(Number(value || 0) * 100).toFixed(digits)}%`;
-
-const fmtSignedMoney = (value) => {
-  const n = Number(value || 0);
-  const sign = n > 0 ? '+' : n < 0 ? '-' : '';
-  return `${sign}¥${fmtMoney(Math.abs(n))}`;
-};
-
-const fmtSignedCount = (value) => {
-  const n = Number(value || 0);
-  const sign = n > 0 ? '+' : '';
-  return `${sign}${n}`;
-};
+// 数字格式统一走 utils/format（2026-09-23 v1.101.0）：缺失显示「—」而不是 0；金额只写「万元/元」、不再拼 ¥
+// （旧 fmtMoney 自带「万元」、调用处又加 ¥，外发周报里是「¥12.3 万元」）；计数不再误用金额格式。
+const fmtPercent = fmtRatioPct;
 
 const fmtDayOverDayPct = (value) => {
   if (value == null) return '前日为0';
@@ -88,7 +69,7 @@ const fmtDayOverDayPct = (value) => {
 const fmtCpsDayOverDay = (cps) => {
   const d = cps?.day_over_day || {};
   if (!d.current_date) return '暂无日环比';
-  return `${fmtSignedMoney(d.actual_amount_delta)}（${fmtDayOverDayPct(d.actual_amount_delta_pct)}）`;
+  return `${fmtSignedYuan(d.actual_amount_delta)}（${fmtDayOverDayPct(d.actual_amount_delta_pct)}）`;
 };
 
 /**
@@ -328,7 +309,19 @@ function WeeklyReportPage() {
     if (!canEditReport) return;   // 与保存/取消按钮同一个条件，杜绝"进得去出不来"
     setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(true);
   };
-  const cancelInlineEdit = () => { setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1); };
+  // 就地编辑的改动数：保存按钮上的「（N 处）」与离开/取消前的确认都读它
+  const inlineChangeCount = Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length;
+  // 有改动时切页、关标签页先确认（2026-09-23 v1.101.0）
+  useUnsavedGuard(inlineEditing && inlineChangeCount > 0, `周报有 ${inlineChangeCount} 处修改还没保存，离开会全部丢掉。`);
+  // 「取消」紧挨着「保存（N 处）」：有改动时先问一句，别让一次误点清空一整轮编辑
+  const cancelInlineEdit = async () => {
+    if (inlineChangeCount > 0 && !(await confirmDiscard({
+      title: '放弃这次的周报修改？',
+      content: `有 ${inlineChangeCount} 处修改还没保存，取消会全部丢掉。`,
+      okText: '放弃修改',
+    }))) return;
+    setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1);
+  };
 
   const saveInlineEdit = async () => {
     if (!currentReport?.id) return;
@@ -713,7 +706,7 @@ function WeeklyReportPage() {
         const aso = business.aso;
         md += `### ASO 优化\n\n`;
         md += `| 优化词 | T1 到榜 | T3 到榜 | T3率 | 消耗 |\n|---|---:|---:|---:|---:|\n`;
-        md += `| ${aso.current?.optimized_keywords || 0} | ${aso.current?.t1_keywords || 0} | ${aso.current?.t3_keywords || 0} | ${fmtPercent(aso.current?.t3_rate)} | ¥${fmtMoney(aso.current?.total_cost)} |\n\n`;
+        md += `| ${fmtCount(aso.current?.optimized_keywords)} | ${fmtCount(aso.current?.t1_keywords)} | ${fmtCount(aso.current?.t3_keywords)} | ${fmtPercent(aso.current?.t3_rate)} | ${fmtYuan(aso.current?.total_cost)} |\n\n`;
       } else {
         md += `### ASO 优化\n\n本周暂无 ASO 日报数据\n\n`;
       }
@@ -723,7 +716,7 @@ function WeeklyReportPage() {
         const cps = business.cps;
         md += `### CPS 投流\n\n`;
         md += `| 实收 | 签约 | 较前一日实收 | 退款 | 预警 |\n|---:|---:|---:|---:|---:|\n`;
-        md += `| ¥${fmtMoney(cps.current?.actual_amount)} | ${cps.current?.actual_count || 0} | ${fmtCpsDayOverDay(cps)} | ${cps.current?.refund_count || 0} | ${cps.current?.alert_count || 0} |\n\n`;
+        md += `| ${fmtYuan(cps.current?.actual_amount)} | ${fmtCount(cps.current?.actual_count)} | ${fmtCpsDayOverDay(cps)} | ${fmtCount(cps.current?.refund_count)} | ${fmtCount(cps.current?.alert_count)} |\n\n`;
       } else {
         md += `### CPS 投流\n\n本周暂无 CPS 投流数据\n\n`;
       }
@@ -733,7 +726,7 @@ function WeeklyReportPage() {
     const mrKpiShow = mrMd?.kpi?.has_data;
     if (mrMd && (mrKpiShow || (mrMd.aso?.enabled && mrMd.aso?.has_data) || (mrMd.cps?.enabled && mrMd.cps?.has_data))) {
       const cmp = mrMd.compare_period?.start ? `${parseInt(mrMd.compare_period.start.slice(5, 7), 10)}月` : '上月';
-      const dd = (v, money) => (v == null || v === 0) ? '' : `（较${cmp} ${v >= 0 ? '+' : '-'}${money ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}）`;
+      const dd = (v, money) => (v == null || v === 0) ? '' : `（较${cmp} ${v >= 0 ? '+' : '-'}${money ? fmtYuan(Math.abs(v)) : fmtCount(Math.abs(v))}）`;
       md += `\n## 上月全月数据 · ${mrMd.label}（${mrMd.period?.start} ~ ${mrMd.period?.end} · 环比${cmp}）\n\n`;
       if (mrMd.conclusion?.text) md += `> ${mrMd.conclusion.text}\n\n`;
       if (mrKpiShow) {
@@ -753,19 +746,19 @@ function WeeklyReportPage() {
       if (mrMd.aso?.enabled && mrMd.aso?.has_data) {
         const a = mrMd.aso;
         md += `### ASO 优化 · 全月\n\n| 优化词 | T1 到榜 | T3 到榜 | 消耗 |\n|---:|---:|---:|---:|\n`;
-        md += `| ${a.current?.optimized_keywords || 0}${dd(a.delta?.optimized_keywords)} | ${a.current?.t1_keywords || 0}${dd(a.delta?.t1_keywords)} | ${a.current?.t3_keywords || 0}${dd(a.delta?.t3_keywords)} | ¥${fmtMoney(a.current?.total_cost)}${dd(a.delta?.total_cost, true)} |\n\n`;
+        md += `| ${fmtCount(a.current?.optimized_keywords)}${dd(a.delta?.optimized_keywords)} | ${fmtCount(a.current?.t1_keywords)}${dd(a.delta?.t1_keywords)} | ${fmtCount(a.current?.t3_keywords)}${dd(a.delta?.t3_keywords)} | ${fmtYuan(a.current?.total_cost)}${dd(a.delta?.total_cost, true)} |\n\n`;
       }
       if (mrMd.cps?.enabled && mrMd.cps?.has_data) {
         const c = mrMd.cps;
         md += `### CPS 投流 · 全月\n\n| 实收 | 签约 | 新签 | 续费 |\n|---:|---:|---:|---:|\n`;
-        md += `| ¥${fmtMoney(c.current?.actual_amount)}${dd(c.delta?.actual_amount, true)} | ${c.current?.actual_count || 0}${dd(c.delta?.actual_count)} | ${c.current?.new_sign || 0}${dd(c.delta?.new_sign)} | ${c.current?.renewal || 0}${dd(c.delta?.renewal)} |\n\n`;
+        md += `| ${fmtYuan(c.current?.actual_amount)}${dd(c.delta?.actual_amount, true)} | ${fmtCount(c.current?.actual_count)}${dd(c.delta?.actual_count)} | ${fmtCount(c.current?.new_sign)}${dd(c.delta?.new_sign)} | ${fmtCount(c.current?.renewal)}${dd(c.delta?.renewal)} |\n\n`;
       }
     }
 
     const qrMd = content.quarterly_recap;
     if (qrMd && (qrMd.kpi?.has_data || (qrMd.aso?.enabled && qrMd.aso?.has_data) || (qrMd.cps?.enabled && qrMd.cps?.has_data))) {
       const qcmp = qrMd.compare_quarter?.label || '上季';
-      const qdd = (v, money) => (v == null || v === 0) ? '' : `（较${qcmp} ${v >= 0 ? '+' : '-'}${money ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}）`;
+      const qdd = (v, money) => (v == null || v === 0) ? '' : `（较${qcmp} ${v >= 0 ? '+' : '-'}${money ? fmtYuan(Math.abs(v)) : fmtCount(Math.abs(v))}）`;
       md += `\n## 本季度回顾 · ${qrMd.label}（${qrMd.period?.start} ~ ${qrMd.period?.end} · 环比${qcmp}）\n\n`;
       if (qrMd.conclusion?.text) md += `> ${qrMd.conclusion.text}\n\n`;
       if (qrMd.kpi?.has_data) {
@@ -784,12 +777,12 @@ function WeeklyReportPage() {
       if (qrMd.aso?.enabled && qrMd.aso?.has_data) {
         const a = qrMd.aso;
         md += `### ASO 优化 · 全季\n\n| 优化词 | T3 到榜 | 总量 | 消耗 |\n|---:|---:|---:|---:|\n`;
-        md += `| ${a.current?.optimized_keywords || 0}${qdd(a.delta?.optimized_keywords)} | ${a.current?.t3_keywords || 0}${qdd(a.delta?.t3_keywords)} | ${a.current?.total_volume || 0}${qdd(a.delta?.total_volume)} | ¥${fmtMoney(a.current?.total_cost)}${qdd(a.delta?.total_cost, true)} |\n\n`;
+        md += `| ${fmtCount(a.current?.optimized_keywords)}${qdd(a.delta?.optimized_keywords)} | ${fmtCount(a.current?.t3_keywords)}${qdd(a.delta?.t3_keywords)} | ${fmtCount(a.current?.total_volume)}${qdd(a.delta?.total_volume)} | ${fmtYuan(a.current?.total_cost)}${qdd(a.delta?.total_cost, true)} |\n\n`;
       }
       if (qrMd.cps?.enabled && qrMd.cps?.has_data) {
         const c = qrMd.cps;
         md += `### CPS 投流 · 全季\n\n| 实收 | 签约 | 新签 | 续费 |\n|---:|---:|---:|---:|\n`;
-        md += `| ¥${fmtMoney(c.current?.actual_amount)}${qdd(c.delta?.actual_amount, true)} | ${c.current?.actual_count || 0}${qdd(c.delta?.actual_count)} | ${c.current?.new_sign || 0}${qdd(c.delta?.new_sign)} | ${c.current?.renewal || 0}${qdd(c.delta?.renewal)} |\n\n`;
+        md += `| ${fmtYuan(c.current?.actual_amount)}${qdd(c.delta?.actual_amount, true)} | ${fmtCount(c.current?.actual_count)}${qdd(c.delta?.actual_count)} | ${fmtCount(c.current?.new_sign)}${qdd(c.delta?.new_sign)} | ${fmtCount(c.current?.renewal)}${qdd(c.delta?.renewal)} |\n\n`;
       }
     }
 
@@ -903,7 +896,7 @@ td.text-cell { white-space: pre-wrap; }
       const aso = business.aso;
       html += `<div class="business-card"><h3>ASO 优化</h3>`;
       html += aso.has_data
-        ? `<div class="metric-line"><strong>优化词</strong> ${aso.current?.optimized_keywords || 0} · <strong>T1</strong> ${aso.current?.t1_keywords || 0} · <strong>T3</strong> ${aso.current?.t3_keywords || 0}</div><div class="metric-line"><strong>T3率</strong> ${fmtPercent(aso.current?.t3_rate)} · <strong>消耗</strong> ¥${fmtMoney(aso.current?.total_cost)}</div>`
+        ? `<div class="metric-line"><strong>优化词</strong> ${fmtCount(aso.current?.optimized_keywords)} · <strong>T1</strong> ${fmtCount(aso.current?.t1_keywords)} · <strong>T3</strong> ${fmtCount(aso.current?.t3_keywords)}</div><div class="metric-line"><strong>T3率</strong> ${fmtPercent(aso.current?.t3_rate)} · <strong>消耗</strong> ${fmtYuan(aso.current?.total_cost)}</div>`
         : `<div class="metric-line">本周暂无 ASO 日报数据</div>`;
       html += `</div>`;
     }
@@ -911,7 +904,7 @@ td.text-cell { white-space: pre-wrap; }
       const cps = business.cps;
       html += `<div class="business-card" style="border-left-color:var(--down)"><h3>CPS 投流</h3>`;
       html += cps.has_data
-        ? `<div class="metric-line"><strong>实收</strong> ¥${fmtMoney(cps.current?.actual_amount)} · <strong>签约</strong> ${cps.current?.actual_count || 0}单 · <strong>较前一日</strong> ${fmtCpsDayOverDay(cps)}</div><div class="metric-line"><strong>退款</strong> ${cps.current?.refund_count || 0}笔 · <strong>预警</strong> ${cps.current?.alert_count || 0}项</div>`
+        ? `<div class="metric-line"><strong>实收</strong> ${fmtYuan(cps.current?.actual_amount)} · <strong>签约</strong> ${fmtCount(cps.current?.actual_count)}单 · <strong>较前一日</strong> ${fmtCpsDayOverDay(cps)}</div><div class="metric-line"><strong>退款</strong> ${fmtCount(cps.current?.refund_count)}笔 · <strong>预警</strong> ${fmtCount(cps.current?.alert_count)}项</div>`
         : `<div class="metric-line">本周暂无 CPS 投流数据</div>`;
       html += `</div>`;
     }
@@ -922,7 +915,7 @@ td.text-cell { white-space: pre-wrap; }
     const mrKpiShow = mrMd?.kpi?.has_data;
     if (mrMd && (mrKpiShow || (mrMd.aso?.enabled && mrMd.aso?.has_data) || (mrMd.cps?.enabled && mrMd.cps?.has_data))) {
       const cmp = mrMd.compare_period?.start ? `${parseInt(mrMd.compare_period.start.slice(5, 7), 10)}月` : '上月';
-      const dd = (v, money) => (v == null || v === 0) ? '' : `（较${cmp} ${v >= 0 ? '+' : '-'}${money ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}）`;
+      const dd = (v, money) => (v == null || v === 0) ? '' : `（较${cmp} ${v >= 0 ? '+' : '-'}${money ? fmtYuan(Math.abs(v)) : fmtCount(Math.abs(v))}）`;
       html += `<h2>上月全月数据 · ${docEsc(mrMd.label)}（${docEsc(mrMd.period?.start)} ~ ${docEsc(mrMd.period?.end)} · 环比${cmp}）</h2>`;
       if (mrMd.conclusion?.text) html += `<div class="conclusion-box">${textToHtml(mrMd.conclusion.text)}</div>`;
       if (mrKpiShow) {
@@ -941,12 +934,12 @@ td.text-cell { white-space: pre-wrap; }
       if (mrMd.aso?.enabled && mrMd.aso?.has_data) {
         const a = mrMd.aso;
         html += `<h3>ASO 优化 · 全月</h3><table><tr><th>优化词</th><th>T1 到榜</th><th>T3 到榜</th><th>消耗</th></tr>`;
-        html += `<tr><td>${a.current?.optimized_keywords || 0}${dd(a.delta?.optimized_keywords)}</td><td>${a.current?.t1_keywords || 0}${dd(a.delta?.t1_keywords)}</td><td>${a.current?.t3_keywords || 0}${dd(a.delta?.t3_keywords)}</td><td>¥${fmtMoney(a.current?.total_cost)}${dd(a.delta?.total_cost, true)}</td></tr></table>`;
+        html += `<tr><td>${fmtCount(a.current?.optimized_keywords)}${dd(a.delta?.optimized_keywords)}</td><td>${fmtCount(a.current?.t1_keywords)}${dd(a.delta?.t1_keywords)}</td><td>${fmtCount(a.current?.t3_keywords)}${dd(a.delta?.t3_keywords)}</td><td>${fmtYuan(a.current?.total_cost)}${dd(a.delta?.total_cost, true)}</td></tr></table>`;
       }
       if (mrMd.cps?.enabled && mrMd.cps?.has_data) {
         const c = mrMd.cps;
         html += `<h3>CPS 投流 · 全月</h3><table><tr><th>实收</th><th>签约</th><th>新签</th><th>续费</th></tr>`;
-        html += `<tr><td>¥${fmtMoney(c.current?.actual_amount)}${dd(c.delta?.actual_amount, true)}</td><td>${c.current?.actual_count || 0}${dd(c.delta?.actual_count)}</td><td>${c.current?.new_sign || 0}${dd(c.delta?.new_sign)}</td><td>${c.current?.renewal || 0}${dd(c.delta?.renewal)}</td></tr></table>`;
+        html += `<tr><td>${fmtYuan(c.current?.actual_amount)}${dd(c.delta?.actual_amount, true)}</td><td>${fmtCount(c.current?.actual_count)}${dd(c.delta?.actual_count)}</td><td>${fmtCount(c.current?.new_sign)}${dd(c.delta?.new_sign)}</td><td>${fmtCount(c.current?.renewal)}${dd(c.delta?.renewal)}</td></tr></table>`;
       }
     }
 
@@ -954,7 +947,7 @@ td.text-cell { white-space: pre-wrap; }
     const qrMd = content.quarterly_recap;
     if (qrMd && (qrMd.kpi?.has_data || (qrMd.aso?.enabled && qrMd.aso?.has_data) || (qrMd.cps?.enabled && qrMd.cps?.has_data))) {
       const qcmp = qrMd.compare_quarter?.label || '上季';
-      const qdd = (v, money) => (v == null || v === 0) ? '' : `（较${docEsc(qcmp)} ${v >= 0 ? '+' : '-'}${money ? '¥' + fmtMoney(Math.abs(v)) : Math.abs(v)}）`;
+      const qdd = (v, money) => (v == null || v === 0) ? '' : `（较${docEsc(qcmp)} ${v >= 0 ? '+' : '-'}${money ? fmtYuan(Math.abs(v)) : fmtCount(Math.abs(v))}）`;
       html += `<h2>本季度回顾 · ${docEsc(qrMd.label)}（${docEsc(qrMd.period?.start)} ~ ${docEsc(qrMd.period?.end)} · 环比${docEsc(qcmp)}）</h2>`;
       if (qrMd.conclusion?.text) html += `<div class="conclusion-box">${textToHtml(qrMd.conclusion.text)}</div>`;
       if (qrMd.kpi?.has_data) {
@@ -973,12 +966,12 @@ td.text-cell { white-space: pre-wrap; }
       if (qrMd.aso?.enabled && qrMd.aso?.has_data) {
         const a = qrMd.aso;
         html += `<h3>ASO 优化 · 全季</h3><table><tr><th>优化词</th><th>T3 到榜</th><th>总量</th><th>消耗</th></tr>`;
-        html += `<tr><td>${a.current?.optimized_keywords || 0}${qdd(a.delta?.optimized_keywords)}</td><td>${a.current?.t3_keywords || 0}${qdd(a.delta?.t3_keywords)}</td><td>${a.current?.total_volume || 0}${qdd(a.delta?.total_volume)}</td><td>¥${fmtMoney(a.current?.total_cost)}${qdd(a.delta?.total_cost, true)}</td></tr></table>`;
+        html += `<tr><td>${fmtCount(a.current?.optimized_keywords)}${qdd(a.delta?.optimized_keywords)}</td><td>${fmtCount(a.current?.t3_keywords)}${qdd(a.delta?.t3_keywords)}</td><td>${fmtCount(a.current?.total_volume)}${qdd(a.delta?.total_volume)}</td><td>${fmtYuan(a.current?.total_cost)}${qdd(a.delta?.total_cost, true)}</td></tr></table>`;
       }
       if (qrMd.cps?.enabled && qrMd.cps?.has_data) {
         const c = qrMd.cps;
         html += `<h3>CPS 投流 · 全季</h3><table><tr><th>实收</th><th>签约</th><th>新签</th><th>续费</th></tr>`;
-        html += `<tr><td>¥${fmtMoney(c.current?.actual_amount)}${qdd(c.delta?.actual_amount, true)}</td><td>${c.current?.actual_count || 0}${qdd(c.delta?.actual_count)}</td><td>${c.current?.new_sign || 0}${qdd(c.delta?.new_sign)}</td><td>${c.current?.renewal || 0}${qdd(c.delta?.renewal)}</td></tr></table>`;
+        html += `<tr><td>${fmtYuan(c.current?.actual_amount)}${qdd(c.delta?.actual_amount, true)}</td><td>${fmtCount(c.current?.actual_count)}${qdd(c.delta?.actual_count)}</td><td>${fmtCount(c.current?.new_sign)}${qdd(c.delta?.new_sign)}</td><td>${fmtCount(c.current?.renewal)}${qdd(c.delta?.renewal)}</td></tr></table>`;
       }
     }
 
@@ -1313,8 +1306,8 @@ td.text-cell { white-space: pre-wrap; }
         <b>{label}</b>　{text}
       </div>
     );
-    const asoText = (a) => `优化词 ${a.current?.optimized_keywords || 0} · T3 ${a.current?.t3_keywords || 0} · 消耗 ¥${fmtMoney(a.current?.total_cost)}${a.delta?.t3_keywords ? `（T3 环比 ${a.delta.t3_keywords >= 0 ? '+' : ''}${a.delta.t3_keywords}）` : ''}`;
-    const cpsText = (c) => `实收 ¥${fmtMoney(c.current?.actual_amount)} · 签约 ${c.current?.actual_count || 0} 单 · 新签 ${c.current?.new_sign || 0} · 续费 ${c.current?.renewal || 0}${c.delta?.actual_amount ? `（实收环比 ${c.delta.actual_amount >= 0 ? '+' : '-'}¥${fmtMoney(Math.abs(c.delta.actual_amount))}）` : ''}`;
+    const asoText = (a) => `优化词 ${fmtCount(a.current?.optimized_keywords)} · T3 ${fmtCount(a.current?.t3_keywords)} · 消耗 ${fmtYuan(a.current?.total_cost)}${a.delta?.t3_keywords ? `（T3 环比 ${a.delta.t3_keywords >= 0 ? '+' : ''}${a.delta.t3_keywords}）` : ''}`;
+    const cpsText = (c) => `实收 ${fmtYuan(c.current?.actual_amount)} · 签约 ${fmtCount(c.current?.actual_count)} 单 · 新签 ${fmtCount(c.current?.new_sign)} · 续费 ${fmtCount(c.current?.renewal)}${c.delta?.actual_amount ? `（实收环比 ${c.delta.actual_amount >= 0 ? '+' : '-'}${fmtYuan(Math.abs(c.delta.actual_amount))}）` : ''}`;
     const asoRecapLines = asoSame
       ? [recapLine(`${mLabel}全月/${qLbl}全季`, asoText(mA))]
       : [mA && recapLine(`${mLabel}全月`, asoText(mA)), qA && recapLine(`${qLbl}全季`, asoText(qA))].filter(Boolean);
@@ -1342,10 +1335,10 @@ td.text-cell { white-space: pre-wrap; }
                 {aso.has_data ? (
                   <>
                     <Row gutter={[8, 8]}>
-                      <Col xs={12} sm={6}><MiniMetric label="优化词" value={aso.current?.optimized_keywords || 0} delta={aso.delta?.optimized_keywords} /></Col>
-                      <Col xs={12} sm={6}><MiniMetric label="T1 到榜" value={aso.current?.t1_keywords || 0} delta={aso.delta?.t1_keywords} color="var(--up)" /></Col>
-                      <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={aso.current?.t3_keywords || 0} delta={aso.delta?.t3_keywords} color="var(--up)" /></Col>
-                      <Col xs={12} sm={6}><MiniMetric label="消耗" value={`¥${fmtMoney(aso.current?.total_cost)}`} delta={aso.delta?.total_cost} /></Col>
+                      <Col xs={12} sm={6}><MiniMetric label="优化词" value={fmtCount(aso.current?.optimized_keywords)} delta={aso.delta?.optimized_keywords} /></Col>
+                      <Col xs={12} sm={6}><MiniMetric label="T1 到榜" value={fmtCount(aso.current?.t1_keywords)} delta={aso.delta?.t1_keywords} color="var(--up)" /></Col>
+                      <Col xs={12} sm={6}><MiniMetric label="T3 到榜" value={fmtCount(aso.current?.t3_keywords)} delta={aso.delta?.t3_keywords} color="var(--up)" /></Col>
+                      <Col xs={12} sm={6}><MiniMetric label="消耗" value={fmtYuan(aso.current?.total_cost)} delta={aso.delta?.total_cost} /></Col>
                     </Row>
                     <div style={{ marginTop: 10 }}>
                       <Sparkline data={(aso.trend_7d || []).map(item => item.t3_keywords)} color="var(--up)" height={compact ? 30 : 44} tooltipName="T3 到榜" />
@@ -1376,10 +1369,10 @@ td.text-cell { white-space: pre-wrap; }
                 {cps.has_data ? (
                   <>
                       <Row gutter={[8, 8]}>
-                        <Col xs={12} sm={6}><MiniMetric label="实收" value={`¥${fmtMoney(cps.current?.actual_amount)}`} delta={cps.delta?.actual_amount} color="var(--up)" /></Col>
-                        <Col xs={12} sm={6}><MiniMetric label="签约" value={fmtCompact(cps.current?.actual_count)} suffix="单" delta={cps.delta?.actual_count} /></Col>
-                        <Col xs={12} sm={6}><MiniMetric label="较前一日" value={cps.day_over_day?.current_date ? fmtSignedMoney(cps.day_over_day?.actual_amount_delta) : '暂无'} delta={cps.day_over_day?.actual_amount_delta_pct ?? undefined} deltaSuffix="%" /></Col>
-                        <Col xs={12} sm={6}><MiniMetric label="预警" value={cps.current?.alert_count || 0} alert={(cps.current?.alert_count || 0) > 0} /></Col>
+                        <Col xs={12} sm={6}><MiniMetric label="实收" value={fmtYuan(cps.current?.actual_amount)} delta={cps.delta?.actual_amount} color="var(--up)" /></Col>
+                        <Col xs={12} sm={6}><MiniMetric label="签约" value={fmtCount(cps.current?.actual_count)} suffix="单" delta={cps.delta?.actual_count} /></Col>
+                        <Col xs={12} sm={6}><MiniMetric label="较前一日" value={cps.day_over_day?.current_date ? fmtSignedYuan(cps.day_over_day?.actual_amount_delta) : '暂无'} delta={cps.day_over_day?.actual_amount_delta_pct ?? undefined} deltaSuffix="%" /></Col>
+                        <Col xs={12} sm={6}><MiniMetric label="预警" value={fmtCount(cps.current?.alert_count)} alert={(cps.current?.alert_count || 0) > 0} /></Col>
                       </Row>
                       <div style={{ marginTop: 10 }}>
                         <Sparkline data={(cps.trend_7d || []).map(item => item.amount)} color="var(--up)" height={compact ? 30 : 44} tooltipName="实收" />
@@ -1884,7 +1877,7 @@ td.text-cell { white-space: pre-wrap; }
           ),
           canEditReport && inlineEditing && (
             <Button key="save" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit} loading={saving} className="ui-control">
-              保存{(Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length) ? `（${Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length} 处）` : ''}
+              保存{inlineChangeCount ? `（${inlineChangeCount} 处）` : ''}
             </Button>
           ),
           // 退出编辑态的出口不挂任何前置条件：只要人在编辑态就必须能出来。

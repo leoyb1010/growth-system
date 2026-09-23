@@ -162,7 +162,7 @@ function MonthlyTaskPage() {
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
             <span>
               {filters.month || '本月'} 还没有月度重点。点右上「新增工作」立项
-              {latestMonth ? <>，或查看最近有记录的 <a onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</a></> : '，或切换月份查看历史'}
+              {latestMonth ? <>，或查看最近有记录的 <button type="button" className="link-btn" onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</button></> : '，或切换月份查看历史'}
             </span>
           } />
         </Col>
@@ -219,7 +219,7 @@ function MonthlyTaskPage() {
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           月度工作没能加载出来：{loadError}。下方列表此刻不可信。
-          <a onClick={fetchData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+          <button type="button" className="link-btn" onClick={fetchData} style={{ marginLeft: 8 }}>重试</button>
         </div>
       )}
       <PageHeader help="monthlyTask"

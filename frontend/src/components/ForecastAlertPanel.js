@@ -5,6 +5,7 @@ import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Swi
 import { api } from '../hooks/useAuth';
 import LedgerIcon from './ui/LedgerIcon';
 import { notifyFetchError } from '../utils/constants';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 
 const LEVEL_TAG = { warning: { color: 'var(--downSoft)', label: '预警' }, critical: { color: 'var(--down)', label: '告急' }, info: { color: 'var(--graphite)', label: '提示' } };
 const METRIC_OPTIONS = [
@@ -57,6 +58,8 @@ function RulesModal({ open, onClose, onChecked }) {
     } catch (err) { message.error(err.message || '保存失败'); }
   };
 
+  const { submit: guardedSave, isSubmitting: savingRule } = useSubmitGuard(handleSave);
+
   const handleDelete = async (id) => {
     try {
       const res = await api.delete(`/forecast/alert-rules/${id}`);
@@ -108,8 +111,8 @@ function RulesModal({ open, onClose, onChecked }) {
       <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false}  className="ui-table"/>
 
       <SurfaceModal title={editRule?.id ? '编辑规则' : '新建规则'} open={editRule != null} onCancel={() => setEditRule(null)}
-        onOk={() => form.submit()} okText="保存" destroyOnHidden>
-        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }} className="ui-form">
+        onOk={() => form.submit()} confirmLoading={savingRule} okText="保存" destroyOnHidden>
+        <Form form={form} layout="vertical" onFinish={guardedSave} style={{ marginTop: 8 }} className="ui-form">
           <Space.Compact block>
             <Form.Item name="code" label="代码" rules={[{ required: true, message: '必填' }]} style={{ flex: 1, marginRight: 8 }}>
               <Input placeholder="FC_XXX" disabled={!!editRule?.id}  className="ui-field"/>

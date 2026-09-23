@@ -38,6 +38,10 @@ function WeekPage() {
   // 「每日更新」= /projects/:id/quick-update，门槛就是 project.quick_update（r7 M-23）。
   const canQuickUpdate = canUser(user, 'project.quick_update');
   const [loading, setLoading] = useState(true);
+  // 首屏之后的刷新静默进行（2026-09-23 v1.101.0 P0）：旧实现保存一次就整页退回骨架，
+  // 更新弹层被卸载再重挂，「保存并下一条」每一步都闪一次。
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [weekSummary, setWeekSummary] = useState(null);
   const [todayChanges, setTodayChanges] = useState([]);
   const [changesError, setChangesError] = useState(null);
@@ -77,8 +81,9 @@ function WeekPage() {
 
   useEffect(() => { fetchAllData(); }, []);
 
-  const fetchAllData = async () => {
-    setLoading(true);
+  const fetchAllData = async ({ silent = false } = {}) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     setChangesTick((t) => t + 1);
     try {
       const [summaryRes, projectsRes, staleRes] = await Promise.all([
@@ -96,8 +101,11 @@ function WeekPage() {
       setLoadError(notifyFetchError(err, '加载本周数据失败'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
+      setLoaded(true);
     }
   };
+  const refresh = () => fetchAllData({ silent: true });
 
   const openEdit = (item, queue) => { setEditItem(item); setEditQueue(queue || null); };
   const closeEdit = () => { setEditItem(null); setEditQueue(null); };
@@ -167,14 +175,14 @@ function WeekPage() {
 
   const changesTitle = changeDate ? `${changeDate.slice(5)} 变更` : '今日变更';
 
-  if (loading) return <PageSkeleton variant="list" />;
+  if (loading && !loaded) return <PageSkeleton variant="list" />;
 
   return (
     <div className={["app-page", 'ui-page-week'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           本周数据没能加载出来：{loadError}。下方的「无风险 / 都已更新」等结论此刻不可信。
-          <a onClick={fetchAllData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+          <button type="button" className="link-btn" onClick={refresh} style={{ marginLeft: 8 }}>重试</button>
         </div>
       )}
       <PageHeader help="week"
@@ -183,7 +191,7 @@ function WeekPage() {
         extra={[
           <Button key="ai_closure" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')} className="ui-control">闭环检查</Button>,
           <Button key="ai_meeting" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.runAction('prepare_meeting')} className="ui-control">准备周会</Button>,
-          <Button key="refresh" icon={<LedgerIcon name="refresh" />} onClick={fetchAllData} className="ui-control">刷新</Button>,
+          <Button key="refresh" icon={<LedgerIcon name="refresh" />} onClick={refresh} loading={refreshing} className="ui-control">刷新</Button>,
         ]}
       />
 
@@ -214,7 +222,7 @@ function WeekPage() {
         {meters.map((m) => (
           <div className="stat-cell" key={m.k}>
             <span className="stat-label">{m.label}</span>
-            <CountUp className="stat-n" style={{ color: `var(--${m.tone})` }} value={m.n} format={(v) => String(Math.round(v))} />
+            <CountUp className="stat-n" style={{ color: loadError ? 'var(--faint)' : `var(--${m.tone})` }} value={loadError ? '—' : m.n} format={(v) => (typeof v === 'number' ? String(Math.round(v)) : String(v))} />
             <span className="stat-unit">{m.unit}</span>
           </div>
         ))}
@@ -316,7 +324,7 @@ function WeekPage() {
         queue={editQueue}
         onNext={(p) => setEditItem(p)}
         onClose={closeEdit}
-        onSaved={fetchAllData}
+        onSaved={refresh}
       />
     </div>
   );

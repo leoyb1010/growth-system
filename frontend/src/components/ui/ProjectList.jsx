@@ -34,7 +34,7 @@ export default function ProjectList({ items = [], selectedId, onSelect, onToday,
     return (
       <div className="dl-empty">
         项目列表没能加载出来：{error}
-        {onRetry ? <><br /><a onClick={onRetry} style={{ cursor: 'pointer' }}>重试</a></> : null}
+        {onRetry ? <><br /><button type="button" className="link-btn" onClick={onRetry}>重试</button></> : null}
       </div>
     );
   }

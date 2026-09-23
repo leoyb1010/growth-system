@@ -17,6 +17,7 @@ import QuarterCards from '../components/ui/QuarterCards';
 import KpiTable, { paceTokenOf, paceColorOf } from '../components/ui/KpiTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
+import useSubmitGuard from '../hooks/useSubmitGuard';
 
 const { Option } = Select;
 
@@ -217,6 +218,11 @@ function KpiPage() {
       message.error(err?.message || '操作失败');
     }
   };
+
+  // 提交锁（2026-09-23 v1.101.0）：onOk 是 form.submit()，弹层外壳拿不到 Promise，
+  // 在这里把真正的提交包一层 ref 锁，并把 loading 回灌给「确定」按钮 —— 慢网双击不再写两次。
+  const { submit: guardedSubmit, isSubmitting } = useSubmitGuard(handleSubmit);
+  const { submit: guardedAnnualSubmit, isSubmitting: annualSubmitting } = useSubmitGuard(handleAnnualSubmit);
 
   const handleEdit = (record) => {
     setEditingRecord(record);
@@ -497,9 +503,10 @@ function KpiPage() {
         title={editingRecord ? '编辑指标' : '新增指标'}
         open={modalVisible}
         onOk={() => form.submit()}
+        confirmLoading={isSubmitting}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
+        <Form form={form} onFinish={guardedSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -545,10 +552,11 @@ function KpiPage() {
         title="新增年度指标"
         open={annualModalVisible}
         onOk={() => annualForm.submit()}
+        confirmLoading={annualSubmitting}
         onCancel={() => { setAnnualModalVisible(false); annualForm.resetFields(); }}
         width={640}
       >
-        <Form form={annualForm} onFinish={handleAnnualSubmit} layout="vertical" className="ui-form">
+        <Form form={annualForm} onFinish={guardedAnnualSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>

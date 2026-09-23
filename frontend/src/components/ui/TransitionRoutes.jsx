@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Routes, useLocation } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Routes, useLocation, useNavigate } from 'react-router-dom';
 import { flushSync } from 'react-dom';
+import { pendingUnsaved, confirmDiscard } from '../../utils/unsavedGuard';
 
 /**
  * 路由切换 crossfade（动效预算 ①）
@@ -29,28 +30,52 @@ import { flushSync } from 'react-dom';
  */
 export default function TransitionRoutes({ children }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [displayLocation, setDisplayLocation] = useState(location);
+  // 正在等「放弃未保存的修改？」确认时，同一次导航不重复询问
+  const askingRef = useRef(null);
 
   useEffect(() => {
     if (location === displayLocation) return;
-    const reduce = typeof window !== 'undefined' && window.matchMedia
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // 只在路径变化时做过渡；同页只改 query/hash（筛选、页签）不淡切，否则每点一次筛选就闪一下
     const samePath = location.pathname === displayLocation.pathname;
-    if (samePath || reduce || typeof document.startViewTransition !== 'function') {
-      setDisplayLocation(location);
-      return;
-    }
-    try {
-      document.startViewTransition(() => {
-        flushSync(() => setDisplayLocation(location));
-      });
-    } catch (e) {
-      // 兜底：startViewTransition 在个别实现里可能抛（文档被卸载 / 实验开关关掉）。
-      // 一旦抛出而这里不接住，displayLocation 就永远停在旧页——URL 已经换了、
-      // 屏幕还是上一页，用户只能刷新。宁可不要动效也不能卡在半路。
-      setDisplayLocation(location);
-    }
+
+    const commit = () => {
+      const reduce = typeof window !== 'undefined' && window.matchMedia
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (samePath || reduce || typeof document.startViewTransition !== 'function') {
+        setDisplayLocation(location);
+        return;
+      }
+      try {
+        document.startViewTransition(() => {
+          flushSync(() => setDisplayLocation(location));
+        });
+      } catch (e) {
+        // 兜底：startViewTransition 在个别实现里可能抛（文档被卸载 / 实验开关关掉）。
+        // 一旦抛出而这里不接住，displayLocation 就永远停在旧页——URL 已经换了、
+        // 屏幕还是上一页，用户只能刷新。宁可不要动效也不能卡在半路。
+        setDisplayLocation(location);
+      }
+    };
+
+    // 未保存改动守卫（2026-09-23 v1.101.0）：换页会卸载当前页，填了一半的弹层/就地编辑随之丢失。
+    // Routes 渲染的是 displayLocation，所以在这里先问一句：旧页此刻仍然挂着，内容还在。
+    // 取消 = 把地址栏换回旧页（replace，不多留历史），页面原封不动。
+    const pending = samePath ? null : pendingUnsaved();
+    if (!pending) { commit(); return; }
+    if (askingRef.current === location.key) return;
+    askingRef.current = location.key;
+    let alive = true;
+    confirmDiscard({ content: pending }).then((leave) => {
+      askingRef.current = null;
+      if (!alive) return;
+      if (leave) commit();
+      else navigate(displayLocation, { replace: true, state: displayLocation.state });
+    });
+    return () => { alive = false; };
+    // navigate 在同一 Router 内身份稳定
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, displayLocation]);
 
   return <Routes location={displayLocation}>{children}</Routes>;

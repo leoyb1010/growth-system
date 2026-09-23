@@ -242,7 +242,7 @@ function AchievementPage() {
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           季度成果没能加载出来：{loadError}。下方列表此刻不可信。
-          <a onClick={fetchData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+          <button type="button" className="link-btn" onClick={fetchData} style={{ marginLeft: 8 }}>重试</button>
         </div>
       )}
       <PageHeader help="achievement"

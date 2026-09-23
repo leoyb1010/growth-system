@@ -27,6 +27,10 @@ function TodayPage() {
   const canQuickUpdate = canUser(user, 'project.quick_update');
   const [loadError, setLoadError] = useState(null);
   const [loading, setLoading] = useState(true);
+  // 首屏之后的刷新一律静默（2026-09-23 v1.101.0 P0）：旧实现每次保存都 setLoading(true)，
+  // 整页换回骨架 → 补更新弹层随之卸载再重挂、焦点丢失、进度条全部重播、回执根本看不到。
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [todayChanges, setTodayChanges] = useState([]);
   const [staleProjects, setStaleProjects] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -39,8 +43,9 @@ function TodayPage() {
   useEffect(() => { fetchAllData(); }, []);
   useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
 
-  const fetchAllData = async () => {
-    setLoading(true);
+  const fetchAllData = async ({ silent = false } = {}) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     try {
       const [changesRes, staleRes, projectsRes] = await Promise.all([
         api.get('/dashboard/today-changes'),
@@ -56,16 +61,19 @@ function TodayPage() {
       setLoadError(notifyFetchError(err, '加载今日数据失败'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
+      setLoaded(true);
     }
   };
 
-  // 保存回执：刷新数据 + 让那一行淡出一层达成红
-  const handleSaved = (item) => {
-    fetchAllData();
+  // 保存回执：静默刷新，**数据到了**再让那一行淡出一层达成红 ——
+  // 旧实现先起 700ms 计时再取数，慢于 700ms 的网络下回执在数据回来前就已结束。
+  const handleSaved = async (item) => {
+    await fetchAllData({ silent: true });
     if (!item) return;
     setSettledId(item.id);
     if (settleTimer.current) clearTimeout(settleTimer.current);
-    settleTimer.current = setTimeout(() => setSettledId(null), 700);
+    settleTimer.current = setTimeout(() => setSettledId(null), 900);
   };
 
   // 未完成项目 = 表的主体；今天更没更 = 今日变更里 table_name=projects 的 record_id 集合
@@ -106,7 +114,7 @@ function TodayPage() {
   // 更新队列 = 表的展示顺序里还没更新的行
   const queue = groups.flatMap((g) => g.items).filter((p) => !updatedTodayIds.has(p.id));
 
-  if (loading) return <PageSkeleton variant="list" />;
+  if (loading && !loaded) return <PageSkeleton variant="list" />;
 
   const renderRow = (p) => {
     const updatedToday = updatedTodayIds.has(p.id);
@@ -156,7 +164,7 @@ function TodayPage() {
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
           今日数据没能加载出来：{loadError}。下方的「都已更新」等结论此刻不可信。
-          <a onClick={fetchAllData} style={{ marginLeft: 8, cursor: 'pointer' }}>重试</a>
+          <button type="button" className="link-btn" onClick={() => fetchAllData({ silent: true })} style={{ marginLeft: 8 }}>重试</button>
         </div>
       )}
       <PageHeader help="today"
@@ -168,7 +176,7 @@ function TodayPage() {
               开始补更新 · {queue.length} 条
             </Button>
           ),
-          <Button key="refresh" onClick={fetchAllData} className="ui-control">刷新</Button>,
+          <Button key="refresh" onClick={() => fetchAllData({ silent: true })} loading={refreshing} className="ui-control">刷新</Button>,
         ]}
       />
 
@@ -182,7 +190,8 @@ function TodayPage() {
         ].map((c) => (
           <div className="stat-cell" key={c.k}>
             <span className="stat-label">{c.label}</span>
-            <CountUp className="stat-n" style={{ color: `var(--${c.tone})` }} value={c.n} format={(v) => String(Math.round(v))} />
+            {/* 取数失败时四个数不能写成 0（「无风险 / 无到期」是肯定断言），一律「—」 */}
+            <CountUp className="stat-n" style={{ color: loadError ? 'var(--faint)' : `var(--${c.tone})` }} value={loadError ? '—' : c.n} format={(v) => (typeof v === 'number' ? String(Math.round(v)) : String(v))} />
             {/* 量词紧跟数字，整句说明才右对齐 —— 同一行里两种角色不能共用一个类 */}
             <span className={/^[个人次条项]/.test(String(c.hint || '')) ? 'stat-unit' : 'stat-hint'}>{c.hint}</span>
           </div>
@@ -199,7 +208,11 @@ function TodayPage() {
           <span>项目 / 今日改了什么</span><span>负责人</span><span>状态</span><span>进度</span>
           <span style={{ textAlign: 'right' }}>%</span><span style={{ textAlign: 'right' }}>距上次更新</span><span />
         </div>
-        {openProjects.length === 0 ? <div className="dl-empty">没有进行中的项目</div> : groups.map((g) => {
+        {openProjects.length === 0 ? (
+          <div className="dl-empty">
+            {loadError ? '项目列表没能加载，不代表没有进行中的项目。点上方「重试」再读一次。' : '没有进行中的项目。新增或恢复项目后，这里会按负责人列出今天该补的更新。'}
+          </div>
+        ) : groups.map((g) => {
           const pending = g.items.filter((p) => !updatedTodayIds.has(p.id)).length;
           return (
             <React.Fragment key={g.owner}>

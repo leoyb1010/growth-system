@@ -331,6 +331,17 @@
   border-left: 3px solid var(--down);
 }
 .alert-strip-txt { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--ink); }
+/* 行内文字按钮（2026-09-23）：替换没有 href 的 <a onClick>——那种写法键盘聚焦不到、读屏不当按钮。
+   外观仍是一段带下划线的文字，语义与焦点环是真按钮。 */
+.link-btn {
+  appearance: none; background: none; border: 0; padding: 0 2px; margin: 0;
+  font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px;
+  cursor: pointer; border-radius: var(--r-ctl);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.link-btn:hover { color: var(--accent-hover); background-color: var(--hover); }
+.link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.link-btn:disabled { color: var(--faint); cursor: default; text-decoration: none; }
 
 /* ══════════════════════════════════════════════════════════════
    到期甘特 · 设计方案 §4.1-4
@@ -1617,6 +1628,9 @@
 .pd-sec-risk > p { color: var(--down); }
 /* 风险与行动 tab */
 .pd-ra-empty { padding: 24px 0; text-align: center; font-size: 13px; color: var(--faint); line-height: 1.8; }
+/* 读取失败 ≠ 没有：墨字 + 左侧绿条（风险语义），与「还没有登记」的静默灰分开 */
+.today-pending { text-align: center; padding: 24px; color: var(--faint); background: var(--sunk); font-size: 13px; }
+.pd-ra-error { color: var(--ink); text-align: left; padding: 12px 16px; border-left: 3px solid var(--down); background: var(--surface1); margin-bottom: 12px; }
 .pd-ra-item { padding: 12px 0; border-top: 1px solid var(--line); }
 .pd-ra-item:first-of-type { border-top: 0; }
 .pd-ra-h { display: flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--ink); }

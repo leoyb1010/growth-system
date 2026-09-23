@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Input, Button, Space, message, Collapse, Tag } from 'antd';
-import PanelModal from './ui/PanelModal';
+import PanelModal, { useGuardedClose } from './ui/PanelModal';
 import { api } from '../hooks/useAuth';
 import { notifyFetchError } from '../utils/constants';
 
@@ -96,6 +96,9 @@ function setAt(obj, path, value) {
 function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSaved }) {
   const [draft, setDraft] = useState({});
   const [saving, setSaving] = useState(false);
+  // 与打开时的改写对比：有差异才算未保存（2026-09-23 v1.101.0 未保存守卫）
+  const dirty = open && JSON.stringify(draft || {}) !== JSON.stringify(content?.png_overrides || {});
+  const requestClose = useGuardedClose(dirty && !saving, onClose);
 
   useEffect(() => {
     if (open) setDraft(content?.png_overrides || {});
@@ -193,16 +196,17 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
       title="自定义周报内容"
       open={open}
       onClose={onClose}
+      dirty={dirty && !saving}
       width={560}
       extra={
         <Space>
-          <Button onClick={onClose} className="ui-control">取消</Button>
+          <Button onClick={requestClose} className="ui-control">取消</Button>
           <Button type="primary" loading={saving} onClick={handleSave} className="ui-control">保存</Button>
         </Space>
       }
     >
       <div style={{ fontSize: 14.5, color: 'var(--text-3)', marginBottom: 16, lineHeight: 1.7 }}>
-        这里改的是周报上的**文案**，保存后预览和导出 PNG 同步生效。
+        这里改的是周报上的<b>文案</b>，保存后预览和导出 PNG 同步生效。
         指标数值由核心指标自动计算、不在此处修改；要改数值请到「核心指标」页改源数据。
       </div>
       <Collapse items={items} defaultActiveKey={['summary', 'works']} />

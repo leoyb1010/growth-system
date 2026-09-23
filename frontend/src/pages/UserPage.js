@@ -147,6 +147,8 @@ function UserPage() {
     }
   };
 
+  const { submit: guardedResetPassword, isSubmitting: resettingPwd } = useSubmitGuard(handleResetPassword);
+
   const handleToggleStatus = async (user) => {
     try {
       const action = user.status === 'disabled' ? 'enable' : 'disable';
@@ -446,10 +448,11 @@ function UserPage() {
         title={`重置密码 - ${resetPwdUser?.name || ''}`}
         open={resetPwdModalVisible}
         onOk={() => resetPwdForm.submit()}
+        confirmLoading={resettingPwd}
         onCancel={() => { setResetPwdModalVisible(false); setResetPwdUser(null); }}
       >
         <div className="alert-strip alert-strip-warn"><span className="alert-strip-txt">管理员重置密码操作将被审计日志记录。重置后请通知用户尽快修改密码。</span></div>
-        <Form form={resetPwdForm} onFinish={handleResetPassword} layout="vertical" className="ui-form">
+        <Form form={resetPwdForm} onFinish={guardedResetPassword} layout="vertical" className="ui-form">
           <Form.Item name="new_password" label="新密码" rules={[
             { required: true, min: 8, message: '密码不少于8位' },
             { pattern: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: '密码必须同时包含字母和数字' }
