@@ -389,6 +389,8 @@
 /* 手机上是拇指点：卡片底部三枚操作各占满 antd 给的那一格，触点不小于 44×44（2026-09-23 手机验收） */
 @media screen and (max-width: 767px) {
   .card-act { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  /* 今日页行尾「更新」宽 43px，差 1px 没到拇指触点下限 */
+  .dl-act button { min-width: 44px; }
   /* antd 排版里的 <code> 按父级 85% 缩（14.5 → 12.3px），手机上压到地板以下（ASO 导入说明里的列名清单） */
   .app-main .ant-typography code { font-size: var(--fs-6); }
 }

@@ -8,8 +8,8 @@ options:
 settings:
   base:
     # 与系统整体版本(backend/frontend package.json + changelog.latestVersion)保持一致
-    MARKETING_VERSION: "1.100.1"
-    CURRENT_PROJECT_VERSION: "17"
+    MARKETING_VERSION: "1.101.0"
+    CURRENT_PROJECT_VERSION: "18"
     SWIFT_VERSION: "5.9"
     # 语言模式仍是 5，所以下面这些只是告警不是错误；先把并发问题暴露出来逐步收敛。
     # 不用 complete：多出来的诊断大多只能靠 @unchecked Sendable 消音，不是真修。
