@@ -30,6 +30,21 @@ jobs:
     timeout-minutes: 20
     steps:
       # ------------------------------------------------------------------
+      # 0) Node 大版本闸门（2026-09-23 v1.101.0）：测试、构建、pm2 里的生产进程都跑在 Node 22。
+      #    runner 的 node 来自 PATH 上的 ~/.local/bin/node（→ hermes Node 22），PATH 顺序一变就会
+      #    悄悄换成 brew 的 Node 26（已知有后端测试在 26 上失败）；pm2 守护进程若被别的 Node 重启，
+      #    生产就跑在一个没测过的版本上。在最前面判，什么都还没动就停。
+      # ------------------------------------------------------------------
+      - name: Assert Node 22
+        run: |
+          V="$(node -v)"
+          echo "runner node: $V ($(command -v node))"
+          case "$V" in v22.*) ;; *) echo "❌ 需要 Node 22，当前 $V —— 检查 runner 的 PATH（~/.local/bin/node 应指向 Node 22）"; exit 1;; esac
+          PM2_NODE="$("$PM2" jlist 2>/dev/null | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{try{const p=JSON.parse(s).find((x)=>x.name===process.argv[1]);process.stdout.write(p?String(p.pm2_env.node_version):"")}catch(e){}})' "$PM2_APP")"
+          echo "pm2 $PM2_APP node: ${PM2_NODE:-（读不到，跳过）}"
+          case "$PM2_NODE" in 22.*|"") ;; *) echo "❌ pm2 里的 $PM2_APP 跑在 Node $PM2_NODE，与测试/构建用的 Node 22 不一致"; exit 1;; esac
+
+      # ------------------------------------------------------------------
       # 1) 记录回滚点：当前已上线的 commit SHA。后续任何环节失败都能回到这里。
       # ------------------------------------------------------------------
       - name: Record rollback point

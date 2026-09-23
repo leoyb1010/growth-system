@@ -346,7 +346,7 @@ video {
 
 /* --- 053 Switch Spring：开关旋钮过冲 --- */
 .ant-switch .ant-switch-handle {
-  transition: transform var(--t-base) var(--ease) !important;
+  transition: transform var(--t-base) var(--ease);
 }
 
 /* --- 006 Accordion Spring：Collapse 展开顺滑 --- */
@@ -531,14 +531,8 @@ video {
 }
 
 /* 风险行标红 */
-.risk-row {
-  background-color: var(--upWash) !important;
-}
 
 /* 严重预警行 */
-.severe-warning-row {
-  background-color: var(--downWash) !important;
-}
 
 /* KPI 卡片 */
 .kpi-card {

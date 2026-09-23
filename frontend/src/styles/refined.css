@@ -137,7 +137,7 @@
   .ui-refined .week-split > * { min-width: 0; }
 }
 @media (max-width: 767px) {
-  .ui-refined .sparkline-value, .ui-refined .dc-queue-r > span, .ui-refined .ring-wrap .ring-foot { font-size: 12.5px !important; }
+  .ui-refined .sparkline-value, .ui-refined .dc-queue-r > span, .ui-refined .ring-wrap .ring-foot { font-size: 12.5px; }
   .ui-refined .topbar { padding-inline: var(--sp-3); gap: var(--sp-2); min-height: 48px; }
   .ui-refined .topbar-right { gap: var(--sp-1); }
   .ui-refined .topbar-btn, .ui-refined .topbar-attn, .ui-refined .topbar-user { min-height: 44px; min-width: 44px; }

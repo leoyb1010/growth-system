@@ -1429,11 +1429,11 @@
 .dg-att-none { font-style: normal; font-size: 11.5px; color: var(--faint); }
 
 /* ── antd Alert 全站：白底发丝线 + 左 3px 语义色条，不整块铺底 ── */
-.ant-alert { border-left-width: 3px !important; }
-.ant-alert-error   { border-left-color: var(--down) !important; }
+.ant-alert { border-left-width: 3px; }
+.ant-alert-error   { border-left-color: var(--down); }
 .ant-alert-warning { border-left-color: var(--downSoft) !important; }
 .ant-alert-success { border-left-color: var(--up) !important; }
-.ant-alert-info    { border-left-color: var(--graphite) !important; }
+.ant-alert-info    { border-left-color: var(--graphite); }
 .ant-alert .ant-alert-icon { color: inherit; }
 .ant-alert-error .ant-alert-icon   { color: var(--down); }
 .ant-alert-warning .ant-alert-icon { color: var(--downSoftText); }   /* 有含义的图标同样要 3:1，图形档只有 2.66 */
@@ -1921,7 +1921,7 @@
 /* 方案 A：语义 Tag 不再实心。antd Tag color="var(--up)" 会写 inline 背景，
    用一层 --tint-overlay 叠在上面压成浅底（tint：与渐变装饰无关），字用墨色，语义靠色相与左侧色条。 */
 .ant-tag.ant-tag-has-color { background-image: linear-gradient(var(--tint-overlay), var(--tint-overlay)); /* tint */
-  color: var(--ink) !important; border: 1px solid transparent; }
+  color: var(--ink); border: 1px solid transparent; }
 
 /* ───────────── 圆角三档落地：卡片 6 / 浮层 8（控件 4 由 --r-ctl 与 antd token 给）───────────── */
 .l1, .l2, .dl, .dl-empty, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .rm, .hm, .tl, .cal, .gantt, .wk-meter, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
@@ -1951,7 +1951,7 @@
 .section-title, .rm-title, .hm-title, .kt-name, .dl-name { font-weight: 500; }
 .mb-value, .stat-n, .fc-hero-n, .qb-val, .mk-score { font-weight: 600; }
 .dl-row, .kt-row, .attn-row, .cp-item, .rm-row { border-top-color: var(--line); }
-.app-main .ant-table-tbody > tr > td, .app-main .ant-table-thead > tr > th { border-bottom-color: var(--line) !important; }
+.app-main .ant-table-tbody > tr > td, .app-main .ant-table-thead > tr > th { border-bottom-color: var(--line); }
 .l2 { border-color: transparent; }   /* 抬升卡靠阴影分层，去掉描边——描边 + 阴影双重轮廓就是"硬" */
 .dc, .fc-hero { border-color: transparent; }
 body { line-height: var(--lh-body); }
@@ -2020,7 +2020,7 @@ body { line-height: var(--lh-body); }
   .entry-form > form > .ant-form-item:last-child, .entry-form .ant-form > .ant-form-item:last-child {
     margin: 8px -14px 0; padding: 12px 14px;
   }
-  .ant-tabs-nav-more, .icon-action { min-width: 44px !important; min-height: 44px !important; }
+  .ant-tabs-nav-more, .icon-action { min-width: 44px; min-height: 44px; }
   .aso-tabs-more > span { display: inline; }
   .aso-keyword-modal .ant-modal-footer, .aso-import-preview-modal .ant-modal-footer {
     position: sticky; bottom: 0; z-index: 2; margin: 0; padding: 10px 0 0;
@@ -2091,7 +2091,7 @@ body { line-height: var(--lh-body); }
 @media (max-width: 767px) {
   /* 页头说明整段可换行；筛选/操作条一行滚动而不是堆四行 */
   .page-subtitle { white-space: normal; }
-  .pfb-sub-note, .section-title-sub { white-space: normal; }
+  .section-title-sub { white-space: normal; }
   .app-main .ant-select, .app-main .ant-picker { min-width: 0; }
   /* 筛选条：横向可滚的一行，节省首屏三四行高度 */
   /* antd 表格页：加「可横滑」提示 */
@@ -2103,10 +2103,6 @@ body { line-height: var(--lh-body); }
 }
 @media (max-width: 767px) {
   /* 项目页筛选区：部门 + 搜索并成一行、说明文字换行不截断；页头操作按钮横向可滚 */
-  .pfb-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
-  .pfb-sub .ant-select, .pfb-sub .ant-input-search { width: 100% !important; }
-  .pfb-sub .ant-select .ant-select-selector, .pfb-sub .ant-input-affix-wrapper, .pfb-sub .ant-input { min-height: 40px; }
-  .pfb-sub-note { grid-column: 1 / -1; font-size: var(--fs-6); line-height: 1.5; }
   .page-header-actions { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
   .page-header-actions::-webkit-scrollbar { display: none; }
   .page-header-actions > * { flex: 0 0 auto; }
@@ -2130,7 +2126,7 @@ body { line-height: var(--lh-body); }
   .panel-modal.ant-modal, .ant-modal.panel-modal { max-width: 100vw; margin: 0; top: auto !important; padding-bottom: 0; }
   .panel-modal .ant-modal-content {
     border-radius: var(--r-float) var(--r-float) 0 0;
-    transform-origin: bottom center !important;
+    transform-origin: bottom center;
   }
   .ant-modal-wrap.ant-modal-centered { align-items: flex-end; }
   .panel-modal .ant-modal-header::before {
@@ -2157,9 +2153,9 @@ body { line-height: var(--lh-body); }
   .panel-modal .ant-tabs-tab { min-height: 44px; }
   /* 页脚按钮：两列网格，主操作占满一行，不再被挤出可视区 */
   .pm-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .pm-foot .ant-btn, .pm-foot .tu-btn { width: 100%; margin: 0 !important; }
+  .pm-foot .ant-btn, .pm-foot .tu-btn { width: 100%; margin: 0; }
   .pm-foot .ant-btn-primary, .pm-foot .tu-btn-primary { grid-column: 1 / -1; order: 9; }
-  .pm-foot > .ant-space { grid-column: 1 / -1; display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pm-foot > .ant-space { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pm-foot > .ant-space .ant-space-item { width: 100%; }
   .pm-foot > .ant-space .ant-space-item .ant-btn { width: 100%; }
 }
@@ -2270,7 +2266,6 @@ body { line-height: var(--lh-body); }
   .pd-scale,
   .pd-sec > h4,
   .pfb-count,
-  .pfb-sub-note,
   .pk-head span,
   .pk-meta,
   .pk-none,
@@ -2328,24 +2323,24 @@ body { line-height: var(--lh-body); }
      这些元素本来就有明确字号，直接还原。 */
   .app-main .mb-value, .app-main .stat-n, .app-main .fc-hero-n, .app-main .mk-score { font-size: 22px !important; }
   .app-main .page-title { font-size: 20px !important; }
-  .app-main .entry-doc-title, .app-main .section-title { font-size: 17px !important; }
+  .app-main .entry-doc-title, .app-main .section-title { font-size: 17px; }
   .app-main .qb-val, .app-main .dl-name { font-size: inherit; }
-  .app-main .dl-name { font-size: 15px !important; }
+  .app-main .dl-name { font-size: 15px; }
   /* 更高特异性的几处：.dl-today .dl-days（两级类）、antd 表格单元格、分页 */
   .dl-today .dl-days, .app-main .ant-table-cell, .app-main .ant-table-tbody > tr > td,
   .app-main .ant-pagination, .app-main .ant-pagination * { font-size: 12.5px !important; }
   /* 分页与图标链接的触点 */
   .app-main .ant-pagination-item, .app-main .ant-pagination-item-link,
-  .app-main .ant-pagination-prev, .app-main .ant-pagination-next { min-width: 44px !important; min-height: 44px !important; line-height: 42px !important; }
+  .app-main .ant-pagination-prev, .app-main .ant-pagination-next { min-width: 44px !important; min-height: 44px; line-height: 42px !important; }
   .app-main .ant-table-cell a, .app-main .ant-table-cell .ant-btn-link { min-width: 44px; min-height: 44px; }
   /* antd 的隐形搜索 input（宽 5px）与 Modal 关闭按钮（20px）：给它们撑到可点 */
   .app-main .ant-select-selection-search-input { min-width: 44px; }
   /* 页头问号：桌面是 20px 小图标，手机上要够点 */
-  .page-title button { min-width: 44px !important; min-height: 44px !important; }
+  .page-title button { min-width: 44px; min-height: 44px; }
   /* 分页里的 <a> 才是真正的可点元素（.ant-pagination-item 是它的父） */
   .app-main .ant-pagination-item a, .app-main .ant-pagination-jump-next,
   .app-main .ant-pagination-jump-prev { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
-  .app-main .ant-pagination-item { min-width: 44px !important; min-height: 44px !important; }
+  .app-main .ant-pagination-item { min-width: 44px !important; min-height: 44px; }
   /* 空态里的行内链接（如「查看最近有记录的 2026-07」） */
   .ant-empty-description a, .app-main .ant-empty a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
   .ant-modal-close { width: 44px !important; height: 44px !important; }

@@ -409,12 +409,12 @@
 }
 @media (max-width: 767px) {
   /* 手机字号地板 max(12.5px, 1em) 会把大数字按父级 1em 重算：主数字与标题显式还原 */
-  .app-main .ck-hero-val { font-size: 30px !important; }
-  .app-main .ck-watch-n, .app-main .ck-cell-val b { font-size: 22px !important; }
+  .app-main .ck-hero-val { font-size: 30px; }
+  .app-main .ck-watch-n, .app-main .ck-cell-val b { font-size: 22px; }
   .app-main .ck-card-pct { font-size: 26px !important; }
-  .app-main .ck-dt-name b, .app-main .ck-gal-row i { font-size: 17px !important; }
-  .app-main .ck-dt-pct { font-size: 14.5px !important; }
-  .app-main .ck-gal-title { font-size: 17px !important; }
+  .app-main .ck-dt-name b, .app-main .ck-gal-row i { font-size: 17px; }
+  .app-main .ck-dt-pct { font-size: 14.5px; }
+  .app-main .ck-gal-title { font-size: 17px; }
   /* 手机字号地板 12.5：cockpit.css 在壳层样式之后加载，同特异性的 11.5 会盖过壳层的 max(12.5px, 1em)，
      这里把全部 11.5 档说明文字显式抬到 12.5（桌面不受影响） */
   .ck-hero-unit, .ck-hero-gap, .ck-bars-l, .ck-hero-foot, .ck-hero-r > span, .ck-watch-l, .ck-watch-h,
