@@ -27,6 +27,8 @@
 }
 .ui-refined .ui-page-dashboard.ck {
   margin: calc(-1 * var(--sp-6)) calc(-1 * var(--sp-6)) calc(-1 * var(--sp-7));
+  /* 与其它页面同一条页边（标题落在同一个 x/y 上，切页不跳） */
+  padding: var(--sp-6) var(--sp-6) 40px;
   min-height: calc(100vh - 48px);
 }
 

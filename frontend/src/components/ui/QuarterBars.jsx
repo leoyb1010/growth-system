@@ -17,6 +17,8 @@ import React from 'react';
  */
 const H = 176;            // 整格高度(px)
 const TOP_ROOM = 26;      // 顶部留给柱顶数值的空间；柱子只在下方 H-TOP_ROOM 里生长
+const PLOT_H = H - TOP_ROOM;
+const LABEL_H = 15;       // 一行数值标签占的高度：两个标签的底边距离小于它就会压在一起
 
 const fmtNum = (v) => (v == null ? '—'
   : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
@@ -46,6 +48,22 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
           const judgeText = p.target > 0 && judgeVal != null
             ? `${isDone ? '' : '预测'}${hitTarget ? '达标' : '未达标'}` : null;
 
+          // 标签避让（2026-09-23）：本季的「至今」「预测」「目标」三个标签此前各按自己的数值定位，
+          // 数值接近时叠成「2,646 2,368目标 2,216」一团。这里按像素算一遍：
+          //   · 至今与预测挨太近 → 至今的数写进实心柱顶内侧（白字）；柱太矮放不下就把预测往上让一行；
+          //   · 目标标签与任何一个数值挨太近 → 挪到柱下与季度名同一行（虚线仍在图里）。
+          const y = (v) => Math.max(0, Math.min(PLOT_H, ((Number(v) || 0) / max) * PLOT_H));
+          let fcB = forecast != null ? y(Math.max(forecast, p.p75 ?? 0)) + 4 : null;
+          const acB = actual != null ? y(actual) + 4 : null;
+          let acInside = false;
+          if (fcB != null && acB != null && Math.abs(fcB - acB) < LABEL_H) {
+            if (y(actual) >= 36) acInside = true;
+            else fcB = acB + LABEL_H;
+          }
+          const tgB = p.target > 0 ? y(p.target) + 2 : null;
+          const near = (b) => b != null && tgB != null && Math.abs(b - tgB) < LABEL_H;
+          const targetInFoot = tgB != null && (near(fcB) || (!acInside && near(acB)) || (acInside && near(y(actual) - 16)));
+
           return (
             <div className={isCur ? 'qb-col qb-col-cur' : 'qb-col'} key={p.quarter}>
               <div className="qb-plot" style={{ height: H }}>
@@ -56,7 +74,7 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                 {/* 目标：本季独立虚线刻度，不与相邻季连线；标签直接挂在线上 */}
                 {p.target > 0 && (
                   <div className="qb-target" style={{ bottom: pct(p.target) }}>
-                    <span>目标 {fmtNum(p.target)}</span>
+                    {!targetInFoot && <span>目标 {fmtNum(p.target)}</span>}
                   </div>
                 )}
                 {/* 预测：描边柱 + 柱顶数值 */}
@@ -68,7 +86,7 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                 {/* 预测数值单独定位在 max(P50, P75) 之上：误差棒的上沿比柱顶高，
                     挂在柱顶会被竖线穿过去（上一版就是这个毛病）。 */}
                 {forecast != null && (
-                  <b className="qb-val qb-val-fc" style={{ bottom: pct(Math.max(forecast, p.p75 ?? 0)) }}>
+                  <b className="qb-val qb-val-fc" style={{ bottom: `${fcB - 4}px` }}>
                     {fmtNum(forecast)}
                     {delta != null && Math.abs(delta) >= 0.5 && (
                       <em style={{ color: delta > 0 ? 'var(--up)' : 'var(--down)' }}>
@@ -90,12 +108,15 @@ export default function QuarterBars({ items = [], unit = '万元', currentActual
                   </div>
                 )}
                 {actual != null && (
-                  <b className="qb-val" style={{ bottom: pct(actual) }}>{fmtNum(actual)}</b>
+                  acInside
+                    ? <b className="qb-val qb-val-in" style={{ bottom: `${Math.max(0, y(actual) - 17)}px` }}>{fmtNum(actual)}</b>
+                    : <b className="qb-val" style={{ bottom: `${acB - 4}px` }}>{fmtNum(actual)}</b>
                 )}
                 </div>
               </div>
               <div className="qb-foot">
                 <span className={isCur ? 'qb-q qb-q-cur' : 'qb-q'}>{p.quarter}</span>
+                {targetInFoot && <span className="qb-target-foot">目标 {fmtNum(p.target)}</span>}
                 {judgeText && (
                   <span className={hitTarget ? 'qb-judge qb-judge-hit' : 'qb-judge'}>{judgeText}</span>
                 )}

@@ -241,7 +241,7 @@ function ForecastAlertBanner({ isAdmin }) {
         description={collapsed ? null : (
           <div>
             {shown.map((a) => (
-              <div key={a.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', borderTop: '1px dashed rgba(0,0,0,0.06)' }}>
+              <div key={a.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', borderTop: '1px dashed var(--line)' }}>
                 <Tag color={LEVEL_TAG[a.level]?.color} style={{ margin: 0, flexShrink: 0 }}>{LEVEL_TAG[a.level]?.label || a.level}</Tag>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14.5, fontWeight: 600 }}>{a.title}</div>

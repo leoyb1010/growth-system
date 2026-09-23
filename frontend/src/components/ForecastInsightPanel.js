@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { notifyFetchError } from '../utils/constants';
-import { Button, Tag, Tooltip, message, Spin, Empty } from 'antd';
+import { Button, Tag, Tooltip, message, Spin } from 'antd';
 
 import { api } from '../hooks/useAuth';
 import PanelCard from './ui/PanelCard';
@@ -111,7 +111,7 @@ export function AiDiagnosisCard({ factors }) {
       style={{ marginBottom: 12 }}
      className="surface-card ui-card">
       {loading && !data ? <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
-        : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击「开始诊断」,AI 将结合预测、告警与达标路径给出行动建议" />
+        : !data ? <div className="fc-ai-empty">还没诊断过：点右上角「开始诊断」，AI 会结合预测、告警与达标路径给出结论、归因和可落地的行动。</div>
           : (
             <Spin spinning={loading}>
               <div style={{ fontSize: 14.5, lineHeight: 1.8, color: 'var(--text-1)', fontWeight: 600 }}>{data.conclusion}</div>

@@ -352,6 +352,8 @@
   border-left: 3px solid var(--down);
 }
 .alert-strip-txt { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--ink); }
+.alert-block-stale { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-top: 1px dashed var(--line); font-size: var(--fs-6); color: var(--faint); }
+.alert-block-stale a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; flex: none; }
 /* 空态（设计契约「一句话说清为什么空、下一步做什么；不用大图标」）：全站 antd Empty 统一收掉插画，
    只留一行说明。此前 46 处 Empty 里没指定小图的会渲染一整张大插画（如预测页「AI 经营诊断」）。 */
 .ant-empty .ant-empty-image { display: none; }
@@ -637,6 +639,8 @@
   gap: 16px; margin-bottom: 16px;
 }
 @media (max-width: 1100px) { .week-split { grid-template-columns: minmax(0, 1fr); } }
+.week-split-solo { grid-template-columns: minmax(0, 1fr); }
+.wk-changes-more { margin: 8px 0 0 2px; font-size: var(--fs-5); color: var(--dim); }
 
 .wk-meter { background: var(--panel); border: 1px solid var(--line); }
 .wk-meter-row {
@@ -698,6 +702,9 @@
   white-space: nowrap; z-index: 5; line-height: 1;
 }
 .qb-val-fc { color: var(--up); font-weight: 500; }
+/* 与预测数值挨得太近时，实际（至今）写进实心柱顶内侧：面板色字压在达成红上 */
+.qb-val-in { color: var(--panel); z-index: 6; }
+.qb-target-foot { font-size: 11.5px; color: var(--dim); font-family: var(--font-mono); }
 .qb-val em { font-style: normal; font-size: 11.5px; margin-left: 4px; }
 /* 柱内标签：直接写「实际 / 预测」，省掉来回查图例 */
 .qb-tag {
@@ -722,7 +729,7 @@
 }
 .qb-col-cur .qb-target span { background: var(--sel); }
 .qb-foot {
-  display: flex; align-items: baseline; gap: 8px;
+  display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap;
   padding: 8px 2px 8px; margin-top: 4px; border-top: 1px solid var(--line);
 }
 .qb-q { font-size: 13px; font-weight: 600; color: var(--dim); }
@@ -1398,14 +1405,16 @@
 .dg-cell { min-width: 0; border-left: 1px solid var(--line); padding: 12px 12px 12px; }
 .dg-cell:first-child { border-left: 0; }
 .dg-title { font-size: 14.5px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
-.dg-head, .dg-row { display: grid; grid-template-columns: minmax(64px, 1.2fr) 68px 84px minmax(96px, 1.4fr); gap: 8px; align-items: center; }
+/* 列宽（2026-09-23）：「全年」格要装「4,058 中置信」两样，84px 装不下、数字贴着徽章；指标名允许折两行而不是截断成「学习会员G…」 */
+.dg-head, .dg-row { display: grid; grid-template-columns: minmax(72px, 1.1fr) 56px minmax(104px, auto) minmax(84px, 1fr); gap: 8px; align-items: center; }
 .dg-head { font-size: 11.5px; color: var(--faint); padding: 4px 0 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .dg-row { padding: 8px 0; border-top: 1px solid var(--line); }
 .dg-row:nth-child(2) { border-top: 0; }
-.dg-name { font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dg-name { font-size: 13px; color: var(--ink); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
 .dg-name em { font-style: normal; font-size: 11.5px; color: var(--faint); margin-left: 4px; }
 .dg-num { font-family: var(--font-mono); font-size: 13px; color: var(--ink); text-align: right; white-space: nowrap; }
-.dg-num .ant-tag { margin-left: 4px; margin-right: 0; font-size: 11.5px; line-height: 15px; padding: 0 4px; }
+.dg-num .ant-tag { margin-left: 6px; margin-right: 0; font-size: 11.5px; line-height: 15px; padding: 0 4px; }
+.fc-ai-empty { padding: 4px 0; font-size: var(--fs-5); color: var(--faint); line-height: var(--lh-body); }
 .dg-att { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dg-track { position: relative; flex: 1 1 auto; min-width: 0; height: 5px; background: var(--sunk); display: block; }
 .dg-track i { display: block; height: 100%; }
@@ -1640,6 +1649,18 @@
 /* AI 助手弹层：内部自带头/输入区，去掉 PanelModal 的内边距，给固定高度好承载对话流 */
 .ai-modal .pm-body { padding: 0; max-height: none; height: min(70vh, 600px); display: flex; flex-direction: column; }
 .ai-modal .ant-modal-header { display: none; }
+
+/* ───────────── 预测参数条（2026-09-23）：影响因素默认收成一行，结果在首屏 ───────────── */
+.fc-param {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface1); font-size: var(--fs-5); color: var(--dim);
+}
+.fc-param-open { margin-bottom: 8px; }
+.fc-param-k { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
+.fc-param-v b, .fc-param-sum b { font-family: var(--font-mono); font-weight: 600; color: var(--ink); }
+.fc-param-sum { padding-left: 12px; border-left: 1px solid var(--line); }
+.fc-param-flag { font-size: var(--fs-6); color: var(--ink); background: var(--sel); border-radius: var(--r-ctl); padding: 1px 6px; }
+.fc-param-btn { margin-left: auto; }
 
 /* ───────────── 影响因素口径说明 ───────────── */
 .fc-flabel { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--dim); margin-bottom: 8px; }

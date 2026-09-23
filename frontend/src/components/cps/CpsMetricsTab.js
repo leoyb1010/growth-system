@@ -13,6 +13,7 @@ import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { useSearchParams, useLocation } from 'react-router-dom';
 
 const EDIT_FIELDS = [
   {key:'new_sign_count',label:'新签数',numeric:true,affectsAmount:true},
@@ -187,6 +188,18 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     // 先选渠道再上传文件
     setImportModalVisible(true);
   };
+
+  // 页头「导入日报」直达（2026-09-23）：/cps?tab=metrics&entry=import 打开导入第 1 步，用掉即从地址栏摘除
+  const [entryParams, setEntryParams] = useSearchParams();
+  const entryLocation = useLocation();
+  useEffect(() => {
+    if (entryLocation.pathname !== '/cps' || entryParams.get('entry') !== 'import') return;
+    if (canWrite && !isChannelUser) setImportModalVisible(true);
+    const next = new URLSearchParams(entryParams);
+    next.delete('entry');
+    setEntryParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entryLocation.pathname, entryParams]);
 
   const doImport = async () => {
     if (!importChannelId) { message.warning('请选择导入渠道'); return; }

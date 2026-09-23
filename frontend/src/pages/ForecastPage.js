@@ -377,6 +377,8 @@ function ForecastPage() {
   const [growth, setGrowth] = useState(0);
   const [season, setSeason] = useState(100);
   const [event, setEvent] = useState(0);
+  // 影响因素默认收成一行参数条（2026-09-23）：此前四根滑杆整块占首屏，达成概率要往下翻才看得到
+  const [factorsOpen, setFactorsOpen] = useState(false);
   const firstLoad = useRef(true);
   const [loadError, setLoadError] = useState(null);
   const reqSeq = useRef(0);   // 因子请求序号：只接受最后一次的响应
@@ -534,7 +536,20 @@ function ForecastPage() {
       {/* 主动预测告警横幅（每日 18:30 自动检测;admin 可管理规则/立即检测） */}
       <ForecastAlertBanner isAdmin={isAdmin} />
 
-      <Card size="small" style={{ marginBottom: 16 }}
+      {/* 参数条：一行说清当前按什么参数在算；要调再展开四根滑杆 */}
+      <div className={factorsOpen ? 'fc-param fc-param-open' : 'fc-param'}>
+        <span className="fc-param-k"><LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} />影响因素</span>
+        <span className="fc-param-v">情景 <b>{(SCENARIOS.find((x) => x.value === scenario) || {}).label || '中性'}</b></span>
+        <span className="fc-param-v">季度环比 <b>{growth === 0 ? `历史 ${fmtPct(basisGrowth)}` : `手工 ${fmtPct(growth)}`}</b></span>
+        <span className="fc-param-v">季节 <b>{(season / 100).toFixed(2)}×</b></span>
+        <span className="fc-param-v">事件 <b>{event > 0 ? '+' : ''}{event}%</b></span>
+        <span className="fc-param-sum">合计增速 <b>{fmtPct(appliedGrowth)}</b></span>
+        {(scenario !== 'neutral' || growth !== 0 || season !== 100 || event !== 0) && <span className="fc-param-flag">已调整</span>}
+        <button type="button" className="link-btn fc-param-btn" aria-expanded={factorsOpen} aria-controls="fc-factors"
+          onClick={() => setFactorsOpen((v) => !v)}>{factorsOpen ? '收起' : '调整因素'}</button>
+      </div>
+
+      {factorsOpen && <Card size="small" style={{ marginBottom: 16 }} id="fc-factors"
         title={<span><LedgerIcon name="bolt" style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
           <Tooltip title="预测基准 = 本季度收官 + 历史季度环比。本季收官 = 已录入实际 + 剩余时间按「实际流速与目标节奏的混合」补齐；流速取自最后一次录入那天的进度，季初偏目标、季末偏流速。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--text-3)', marginLeft: 6 }} /></Tooltip>
         </span>} className="ui-card">
@@ -590,7 +605,7 @@ function ForecastPage() {
           <i>=</i><b className="fc-formula-sum">{fmtPct(appliedGrowth)}</b>
           <em>再乘季节系数 {(season / 100).toFixed(2)}×{seasonAutoText}</em>
         </div>
-      </Card>
+      </Card>}
 
       <Spin spinning={loading}>
         {!data && loadError ? (

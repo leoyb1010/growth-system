@@ -21,6 +21,10 @@
 .ui-refined .navitem-on { background: var(--sel); color: var(--ink); box-shadow: inset 2px 0 0 var(--accent); }
 .ui-refined .siderail-legend { padding: var(--sp-3) var(--sp-4); background: var(--surface1); }
 .ui-refined .app-main { background: var(--panel); padding: var(--sp-6) var(--sp-6) var(--sp-7); }
+/* 页面外壳统一（2026-09-23）：此前三套边距 —— 带 .app-page 的页面再多 24px（标题在 264/104），
+   CPS/ASO/用户/审计等不带的在 240/80，主控台画布 234/70 —— 切页时标题左右上下跳。
+   现在统一由 .app-main 给 32px，页面自身不再加内边距；主控台画布按同一个 32px 对齐。 */
+.ui-refined .app-page { padding: 0; }
 .ui-refined .page-header-block { margin-bottom: var(--sp-5); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line); }
 .ui-refined .page-title { font-size: var(--fs-2); line-height: var(--lh-title); font-weight: 600; letter-spacing: -.02em; }
 .ui-refined .page-subtitle { margin-top: var(--sp-2); font-size: var(--fs-5); color: var(--dim); max-width: 780px; line-height: var(--lh-body); }

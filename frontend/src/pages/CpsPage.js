@@ -1,5 +1,5 @@
 import React from 'react';
-import { Tabs } from 'antd';
+import { Tabs, Button } from 'antd';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { useAuth } from '../hooks/useAuth';
@@ -33,7 +33,7 @@ function CpsPage() {
     return (
       <div className="ui-page-cps">
         <PageHeader help="cps" title="连包投流" subtitle="签约数据查询（只读）" />
-        <PanelCard className="surface-card ui-card">
+        <PanelCard className="surface-card ui-card" bodyStyle={{ padding: 0 }}>
           <CpsMetricsTab channelId={channelId} readOnly countOnly />
         </PanelCard>
       </div>
@@ -49,7 +49,7 @@ function CpsPage() {
     return (
       <div className="ui-page-cps">
         <PageHeader help="cps" title="连包投流" subtitle="渠道日报数据录入" />
-        <PanelCard className="surface-card ui-card"><Tabs defaultActiveKey="entry" items={channelTabs}  className="ui-tabs"/></PanelCard>
+        <PanelCard className="surface-card ui-card" bodyStyle={{ padding: 0 }}><Tabs defaultActiveKey="entry" items={channelTabs}  className="ui-tabs"/></PanelCard>
       </div>
     );
   }
@@ -69,8 +69,14 @@ function CpsPage() {
 
   return (
     <div className="ui-page-cps">
-      <PageHeader help="cps" title="连包投流" subtitle="CPS 渠道签约数据看板、明细、预警与字典管理" />
-      <PanelCard className="surface-card ui-card">
+      <PageHeader help="cps" title="连包投流" subtitle="CPS 渠道签约数据看板、明细、预警与字典管理"
+        extra={can(role, 'cps.write', cpsRole) ? [
+          // 页头主操作（设计契约：主操作在页头右侧）：日报导入是这一页最常做的写操作
+          <Button key="import" type="primary" icon={<LedgerIcon name="upload" />} className="ui-control"
+            onClick={() => setSearchParams({ tab: 'metrics', entry: 'import' }, { replace: true })}>导入日报</Button>,
+        ] : undefined} />
+      {/* 外层卡片不再给内边距：PanelCard 行内写死 padding 20，refined 的归零规则压不过它，页签整体又缩进 20px */}
+      <PanelCard className="surface-card ui-card" bodyStyle={{ padding: 0 }}>
         <Tabs
           activeKey={tabItems.some((t) => t.key === urlTab) ? urlTab : 'dashboard'}
           onChange={(k) => setSearchParams(k === 'dashboard' ? {} : { tab: k }, { replace: true })}

@@ -47,6 +47,7 @@ function WeekPage() {
   const [changesError, setChangesError] = useState(null);
   const [changeDate, setChangeDate] = useState(null);   // null = 今天；周节奏条点选后为 YYYY-MM-DD
   const [changesTick, setChangesTick] = useState(0);    // 保存进展 / 点刷新后让变更时间轴跟着重拉
+  const [changesExpanded, setChangesExpanded] = useState(false);   // 变更时间轴默认只列最近 5 条
   useEffect(() => {
     let alive = true;
     api.get('/dashboard/today-changes', { params: changeDate ? { date: changeDate } : {} })
@@ -186,6 +187,7 @@ function WeekPage() {
   ];
 
   const changesTitle = changeDate ? `${changeDate.slice(5)} 变更` : '今日变更';
+  const asideEmpty = notUpdatedShow.length === 0 && dueSoon.length === 0;
 
   if (loading && !loaded) return <PageSkeleton variant="list" />;
 
@@ -207,29 +209,7 @@ function WeekPage() {
         ]}
       />
 
-      {/* 周节奏条：本周哪天在推、哪天停摆；点某天，下方时间轴切到那一天 */}
-      <WeekRhythm days={weekSummary?.daily_updates || []} selected={changeDate} onSelect={setChangeDate} />
-      {/* 变更时间轴紧跟节奏条（2026-09-06 用户反馈：点了日期「下方内容没有变化」——原来时间轴在页面最底部，
-          切换发生在视口外）。没有变更就一句话，不画空盒子 */}
-      {changesError
-        ? <div className="sec-inline"><span style={{ color: 'var(--down)' }}>{changesTitle}没能加载：{changesError}</span></div>
-        : todayChanges.length
-          ? (
-            <div className="wk-changes" key={changeDate || 'today'}>
-              <div className="section-title" style={{ marginTop: 8 }}>
-                {changesTitle}
-                <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</span>
-              </div>
-              <ChangeTimeline
-                emptyText={changeDate ? '这一天没有数据变更' : '今天还没有数据变更'}
-                items={todayChanges.slice(0, 20)}
-                onOpen={(c) => navigate(`/projects?focus=${c.record_id}`)}
-              />
-            </div>
-          )
-          : <div className="sec-inline">{changeDate ? `${changeDate.slice(5)} 没有数据变更` : '今天还没有数据变更'} · 来自审计留痕{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</div>}
-
-      {/* 四个计量压成一条横带，与今日更新页同一语法 */}
+      {/* 四个计量压成一条横带，与今日更新页同一语法（2026-09-23 提到页头之下：先看「差多少」） */}
       <div className="stat-strip l1">
         {meters.map((m) => (
           <div className="stat-cell" key={m.k}>
@@ -240,7 +220,7 @@ function WeekPage() {
         ))}
       </div>
 
-      <div className="week-split">
+      <div className={asideEmpty ? 'week-split week-split-solo' : 'week-split'}>
         <div style={{ minWidth: 0 }}>
           {/* ① 主决策区：本周必须解决的那一件 + 同级队列 */}
           <div className="section-title" style={{ marginTop: 0 }}>
@@ -253,6 +233,11 @@ function WeekPage() {
             onOpen={canQuickUpdate ? (p) => openEdit(p, needAction) : undefined}
             onDetail={(p) => navigate(`/projects?focus=${p.id}`)}
           />
+          {asideEmpty && (
+            <div className="sec-inline" style={{ marginTop: 12 }}>
+              其余待更新：{staleInActionCount > 0 ? `${staleInActionCount} 项已列入「本周必须解决」` : '所有项目近期都有更新'} · 未来 7 天没有到期的重点工作
+            </div>
+          )}
 
           {/* ② 下周重点：在重点工作页标记的工作 */}
           {nextWeekProjects.length > 0 && (
@@ -284,8 +269,8 @@ function WeekPage() {
           </div>
         </div>
 
-        {/* 右栏：两份真正的清单 */}
-        <aside style={{ minWidth: 0 }}>
+        {/* 右栏：两份真正的清单。两份都空时不占一栏（契约：空面板不独占一栏），改在决策区下写一行 */}
+        {!asideEmpty && <aside style={{ minWidth: 0 }}>
           <div className="section-title" style={{ marginTop: 0 }}>
             其余待更新
             <span className="section-title-sub">超 3 天未更新 · {notUpdatedShow.length} 项</span>
@@ -327,8 +312,37 @@ function WeekPage() {
               })}
             </div>
           )}
-        </aside>
+        </aside>}
       </div>
+
+      {/* 周节奏条：本周哪天在推、哪天停摆；点某天，下方时间轴切到那一天 */}
+      <WeekRhythm days={weekSummary?.daily_updates || []} selected={changeDate} onSelect={setChangeDate} />
+      {/* 变更时间轴紧跟节奏条（2026-09-06 用户反馈：点了日期「下方内容没有变化」——原来时间轴在页面最底部，
+          切换发生在视口外）。没有变更就一句话，不画空盒子。
+          2026-09-23：整组挪到决策区之后，默认只列最近 5 条 —— 17 条留痕排在最前时，「本周必须解决」被挤到 1400px 以下。 */}
+      {changesError
+        ? <div className="sec-inline"><span style={{ color: 'var(--down)' }}>{changesTitle}没能加载：{changesError}</span></div>
+        : todayChanges.length
+          ? (
+            <div className="wk-changes" key={changeDate || 'today'}>
+              <div className="section-title" style={{ marginTop: 8 }}>
+                {changesTitle}
+                <span className="section-title-sub">来自审计留痕 · 共 {todayChanges.length} 条{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</span>
+              </div>
+              <ChangeTimeline
+                emptyText={changeDate ? '这一天没有数据变更' : '今天还没有数据变更'}
+                items={todayChanges.slice(0, changesExpanded ? 20 : 5)}
+                onOpen={(c) => navigate(`/projects?focus=${c.record_id}`)}
+              />
+              {todayChanges.length > 5 && (
+                <button type="button" className="link-btn wk-changes-more" aria-expanded={changesExpanded}
+                  onClick={() => setChangesExpanded((v) => !v)}>
+                  {changesExpanded ? '收起，只看最近 5 条' : `展开全部 ${Math.min(todayChanges.length, 20)} 条`}
+                </button>
+              )}
+            </div>
+          )
+          : <div className="sec-inline">{changeDate ? `${changeDate.slice(5)} 没有数据变更` : '今天还没有数据变更'} · 来自审计留痕{changeDate ? ' · 点节奏条上的今天回到今日' : ''}</div>}
 
       <TodayUpdateDrawer
         open={!!editItem}

@@ -1,4 +1,5 @@
 import SurfaceModal from '../ui/SurfaceModal';
+import { Link } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, Modal, message } from 'antd';
 
@@ -52,9 +53,11 @@ const fmtCount = (value) => `${Number(value || 0).toLocaleString('zh-CN')} 笔`;
 function TopChannelsCard({ channels }) {
   if (!channels?.length) return null;
   const maxAmount = Math.max(...channels.map((ch) => Number(ch.amount) || 0), 1);
+  const shown = Math.min(channels.length, 5);
   return (
     <div className="rank">
-      <div className="rank-title">渠道前 5 · 本期实收<em>单位：万元</em></div>
+      {/* 标题按实际条数写：只有 3 个渠道时写「前 5」会让人以为漏了两行（2026-09-23） */}
+      <div className="rank-title">{channels.length > 5 ? `渠道前 ${shown}` : `全部 ${shown} 个渠道`} · 本期实收<em>单位：万元</em></div>
       {channels.slice(0, 5).map((ch, idx) => {
         const pct = Math.min((Number(ch.amount || 0) / maxAmount) * 100, 100);
         const d = ch.amount_delta_pct;
@@ -325,12 +328,31 @@ function CpsDashboardTab({ channelId }) {
             <div className="alert-block-title">开放预警 {openAlerts.length}</div>
             {openAlerts.length === 0
               ? <div className="alert-block-none">当前没有未处理的预警</div>
-              : openAlerts.slice(0, 6).map((al) => (
-                <div className="alert-block-row" key={al.id}>
-                  <span>{al.title || al.message || al.rule_name || `预警 #${al.id}`}</span>
-                  <em>{al.channel_name || ''}{al.created_at ? ` · ${String(al.created_at).slice(5, 10)}` : ''}</em>
-                </div>
-              ))}
+              : (() => {
+                // 陈旧预警（2026-09-23）：挂了 30 天以上还没处理的，与新近的分开 —— 此前 5 月的三条旧预警
+                // 一直占着这块，新触发的信号被它们淹没。陈旧的收成一行，引导去「预警」页签处理或关闭。
+                const cutoff = dayjs().subtract(30, 'day');
+                const isStale = (al) => al.created_at && dayjs(al.created_at).isBefore(cutoff);
+                const fresh = openAlerts.filter((al) => !isStale(al));
+                const stale = openAlerts.filter(isStale);
+                return (
+                  <>
+                    {fresh.slice(0, 6).map((al) => (
+                      <div className="alert-block-row" key={al.id}>
+                        <span>{al.title || al.message || al.rule_name || `预警 #${al.id}`}</span>
+                        <em>{al.channel_name || ''}{al.created_at ? ` · ${String(al.created_at).slice(5, 10)}` : ''}</em>
+                      </div>
+                    ))}
+                    {fresh.length === 0 && <div className="alert-block-none">近 30 天没有新触发的预警</div>}
+                    {stale.length > 0 && (
+                      <div className="alert-block-stale">
+                        另有 {stale.length} 条超过 30 天仍未处理（最早 {String(stale.map((a) => a.created_at).sort()[0] || '').slice(0, 10)}）
+                        <Link to="/cps?tab=alerts">去预警页处理</Link>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
           </div>
         </Col>
         <Col xs={24} lg={12}>
