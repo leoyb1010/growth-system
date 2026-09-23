@@ -79,7 +79,10 @@ function ProjectPage() {
   const [compassUrl, setCompassUrl] = useState(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
   // 方案 §4.4：只有列表与看板两态，且必须互斥渲染
-  const [viewMode, setViewMode] = useState('list');   // list | kanban
+  // 视角 / 视图 / 排序都从地址栏恢复、改动写回地址栏（2026-09-23）：刷新、返回、分享链接都停在同一视图
+  const [viewMode, setViewMode] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('view') === 'kanban' ? 'kanban' : 'list'; } catch (e) { return 'list'; }
+  });   // list | kanban
   // 支持 ?lens=risk|due|low|doing|done 直达某个视角（主控台风险条、导航角标都用它）
   const [lens, setLens] = useState(() => {
     try {
@@ -88,7 +91,9 @@ function ProjectPage() {
     } catch (e) { return 'all'; }
   });
   const [allVisible, setAllVisible] = useState(false);
-  const [sortMode, setSortMode] = useState('priority'); // priority | time
+  const [sortMode, setSortMode] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('sort') === 'time' ? 'time' : 'priority'; } catch (e) { return 'priority'; }
+  }); // priority | time
   const [form] = Form.useForm();
   const { user } = useAuth();
   // 写按钮按权限点判（r7 M-23）。旧写法 isDeptManager = roleLevel<=1，而后端把
@@ -171,6 +176,23 @@ function ProjectPage() {
   // 支持 ?focus=<项目id> 直达详情：本周管理、主控台的时间轴与日历带都靠它跳转。
   // 只在数据到位后触发一次，命中后把参数清掉，避免用户关掉抽屉后刷新又弹开。
   const [searchParams, setSearchParams] = useSearchParams();
+  // 写回地址栏：replace，不堆浏览历史；默认值不写，保持地址干净；只在本页时写（切页那一帧不动别人的地址）
+  useEffect(() => {
+    if (window.location.pathname !== '/projects') return;
+    const next = new URLSearchParams(window.location.search);
+    const put = (k, v, dflt) => { if (v === dflt) next.delete(k); else next.set(k, v); };
+    put('lens', lens, 'all'); put('view', viewMode, 'list'); put('sort', sortMode, 'priority');
+    if (next.toString() !== window.location.search.replace(/^\?/, '')) setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lens, viewMode, sortMode]);
+  // 反向：人已在本页时点关注中心 / 主控台的「风险项目」（/projects?lens=risk），页面不重挂，要跟着地址切视角
+  useEffect(() => {
+    if (window.location.pathname !== '/projects') return;
+    const v = searchParams.get('lens');
+    const want = ['all', 'risk', 'due', 'low', 'doing', 'done'].includes(v) ? v : 'all';
+    if (want !== lens) setLens(want);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
   useEffect(() => {
     const focusId = searchParams.get('focus');
     if (!focusId || !data.length) return;

@@ -204,12 +204,13 @@ function AchievementPage() {
             style={{ borderLeft: `4px solid ${getPriorityColor(item.priority)}` }}
             styles={{ body: { padding: 20 } }}
             actions={[
-              <LedgerIcon name="eye" key="view" onClick={() => showDetail(item)} />,
+              // 卡片底部操作做成真按钮（2026-09-23）：此前是裸 SVG 图标，键盘聚焦不到、读屏读不出是什么
+              <button type="button" className="card-act" key="view" aria-label="查看成果详情" title="查看" onClick={() => showDetail(item)}><LedgerIcon name="eye" /></button>,
               ...(canUpdateAch ? [
-                <LedgerIcon name="edit" key="edit" onClick={() => handleEdit(item)} />,
+                <button type="button" className="card-act" key="edit" aria-label="编辑成果" title="编辑" onClick={() => handleEdit(item)}><LedgerIcon name="edit" /></button>,
               ] : []),
               ...(canDeleteAch ? [
-                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><LedgerIcon name="trash" style={{ color: 'var(--down)', cursor: 'pointer' }} /></Popconfirm>
+                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><button type="button" className="card-act card-act-danger" aria-label="删除成果" title="删除"><LedgerIcon name="trash" /></button></Popconfirm>
               ] : [])
             ]}
           >

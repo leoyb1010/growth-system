@@ -372,6 +372,16 @@
 }
 @keyframes undo-count { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
+/* 卡片底部图标操作（2026-09-23）：真按钮，键盘可达、读屏有名字 */
+.card-act {
+  appearance: none; background: transparent; border: 0; border-radius: var(--r-ctl);
+  padding: 4px 10px; color: var(--dim); cursor: pointer; font: inherit; line-height: 1;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.card-act:hover { background-color: var(--hover); color: var(--ink); }
+.card-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card-act-danger { color: var(--down); }
+
 /* 行内文字按钮（2026-09-23）：替换没有 href 的 <a onClick>——那种写法键盘聚焦不到、读屏不当按钮。
    外观仍是一段带下划线的文字，语义与焦点环是真按钮。 */
 .link-btn {
@@ -922,7 +932,9 @@
 .ap-side { border-left: 1px solid var(--line); padding: 12px 12px; min-width: 0; }
 .ap-none { font-size: 13px; color: var(--faint); text-align: center; padding: 48px 0; }
 .ap-side-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ap-side-tag { font-size: 11.5px; color: #fff; padding: 1px 8px; line-height: 16px; flex: 0 0 auto; }
+/* 状态胶囊：状态色只落在小圆点上，字用墨色压在中性浅底 —— 此前白字直接压状态色，「未启动」只有 1.7:1 */
+.ap-side-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 1px 8px; line-height: 16px; flex: 0 0 auto; }
+.ap-side-tag i { width: 7px; height: 7px; display: block; flex: none; }
 .ap-side-name { font-size: 14.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .ap-ring { display: flex; justify-content: center; padding: 12px 0 4px; }
 .ap-facts { border-top: 1px solid var(--line); }
@@ -1876,7 +1888,10 @@
 .attn-row u { text-decoration: none; font-size: var(--fs-6); color: var(--dim); }
 /* 侧栏：数字角标退役，只留 3px 圆点＝「有变化」 */
 .navitem-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; flex: 0 0 6px; background: var(--up); }
-.navitem-dot-stale, .navitem-dot-alerts, .navitem-dot-risk { background: var(--up); } /* 圆点是信号，保留红 */
+/* 侧栏待处理点与关注中心、主控台同一个信号同一个颜色：风险 / 预测告警 = 落后绿，断更 = 浅绿（临期/待办）。
+   此前一律用达成红，同一件事在顶栏是绿、在侧栏是红（2026-09-23）。 */
+.navitem-dot-alerts, .navitem-dot-risk { background: var(--down); }
+.navitem-dot-stale { background: var(--downSoft); }
 
 /* ───────────── ⌘K 命令面板：L3 玻璃浮层 ───────────── */
 .cp-mask { position: fixed; inset: 0; z-index: 1200; background: rgba(21,23,26,.28); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
@@ -2677,3 +2692,69 @@ body { line-height: var(--lh-body); }
 .pd-collapse > summary::before { content: '▸'; font-size: 11.5px; color: var(--faint); }
 .pd-collapse[open] > summary::before { content: '▾'; }
 @media (max-width: 720px) { .opp-lhead, .opp-lrow { grid-template-columns: 84px 1.6fr 100px 90px 36px 60px; } }
+
+/* ───────────── 侧栏收起（2026-09-23，⌘\）：只留图标，名字留给读屏与悬停提示 ───────────── */
+.rail-toggle {
+  display: flex; align-items: center; gap: 8px; margin: 4px 8px; padding: 6px 10px;
+  border: 0; background: transparent; color: var(--faint); font: inherit; font-size: var(--fs-6);
+  cursor: pointer; border-radius: var(--r-ctl); transition: background-color var(--t-fast) var(--ease);
+}
+.rail-toggle:hover { background-color: var(--hover); color: var(--ink); }
+.rail-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.app-shell.rail-collapsed .siderail, .ui-refined.rail-collapsed .siderail { width: 56px; flex-basis: 56px; }
+.rail-collapsed .navgroup-title, .rail-collapsed .siderail-legend { display: none; }
+.rail-collapsed .navitem { justify-content: center; padding-inline: 0; }
+.rail-collapsed .navitem-label, .rail-collapsed .rail-toggle-l {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+}
+.rail-collapsed .navitem-dot { position: absolute; top: 7px; right: 12px; margin: 0; }
+.rail-collapsed .rail-toggle { justify-content: center; margin-inline: 6px; padding-inline: 0; }
+
+/* ───────────── 盯盘栏（≥1680 右侧常驻，⌥W，2026-09-23） ───────────── */
+.watchrail {
+  flex: 0 0 272px; width: 272px; position: sticky; top: 48px; align-self: flex-start;
+  height: calc(100vh - 48px); overflow-y: auto; overscroll-behavior: contain;
+  border-left: 1px solid var(--line); background: var(--surface1);
+  padding: 16px 14px 20px; display: flex; flex-direction: column; gap: 18px;
+}
+@media (max-width: 1679px) { .watchrail, .wr-reopen { display: none; } }
+.wr-head { display: flex; align-items: center; gap: 8px; }
+.wr-title { font-size: var(--fs-4); font-weight: 600; color: var(--ink); }
+.wr-date { font-size: var(--fs-6); color: var(--faint); font-family: var(--font-mono); }
+.wr-close {
+  margin-left: auto; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: var(--faint); border-radius: var(--r-ctl); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.wr-close:hover { background-color: var(--hover); color: var(--ink); }
+.wr-close:focus-visible, .wr-stat:focus-visible, .wr-chg:focus-visible, .wr-reopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wr-sec { display: flex; flex-direction: column; gap: 2px; }
+.wr-sec-t { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-6); color: var(--faint); letter-spacing: .04em; margin: 0 8px 4px; }
+.wr-sec-t em { font-style: normal; font-family: var(--font-mono); }
+.wr-stat, .wr-chg {
+  width: 100%; border: 0; background: transparent; border-radius: var(--r-ctl); cursor: pointer;
+  font: inherit; color: var(--ink); text-align: left; transition: background-color var(--t-fast) var(--ease);
+}
+.wr-stat { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px; }
+.wr-stat:hover, .wr-chg:hover { background-color: var(--hover); }
+.wr-stat i { width: 8px; height: 8px; border-radius: 50%; display: block; }
+.wr-stat-l { font-size: var(--fs-5); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-stat b { font-family: var(--font-mono); font-size: var(--fs-3); font-weight: 600; color: var(--ink); }
+.wr-stat-ok b { color: var(--dim); font-weight: 500; }
+.wr-chg { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 1px 8px; padding: 6px 8px; }
+.wr-chg-t { grid-row: 1 / span 2; font-family: var(--font-mono); font-size: var(--fs-6); color: var(--faint); padding-top: 2px; }
+.wr-chg-n { font-size: var(--fs-5); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-chg-k { font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-none { padding: 6px 8px; font-size: var(--fs-6); color: var(--faint); }
+.wr-more { margin: 4px 8px 0; font-size: var(--fs-6); color: var(--dim); align-self: flex-start; }
+.wr-foot { flex-direction: row; align-items: center; gap: 8px; margin-top: auto; padding: 10px 8px 0; border-top: 1px solid var(--line); font-size: var(--fs-6); color: var(--faint); }
+.wr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--down); flex: none; }
+.wr-dot-ok { background: var(--up); }
+.wr-reopen {
+  position: fixed; right: 0; top: 50%; z-index: 20; transform: translateY(-50%);
+  writing-mode: vertical-rl; letter-spacing: .2em; padding: 12px 5px;
+  border: 1px solid var(--line); border-right: 0; border-radius: var(--r-ctl) 0 0 var(--r-ctl);
+  background: var(--panel); color: var(--dim); font: inherit; font-size: var(--fs-6); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.wr-reopen:hover { background-color: var(--hover); color: var(--ink); }

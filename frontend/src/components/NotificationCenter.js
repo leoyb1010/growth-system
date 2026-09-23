@@ -190,7 +190,7 @@ function NotificationCenter({ attention = [] }) {
         onClose={() => setOpen(false)}
         extra={
           <div style={{ display: 'flex', gap: 4 }}>
-            <Tooltip title="全部已读"><Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={handleReadAll} disabled={!unread}  className="ui-control"/></Tooltip>
+            <Tooltip title="全部已读"><Button size="small" type="text" aria-label="全部标为已读" icon={<LedgerIcon name="check" />} onClick={handleReadAll} disabled={!unread}  className="ui-control"/></Tooltip>
             <Tooltip title="通知偏好"><Button aria-label="通知偏好" size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setPrefOpen(true)}  className="ui-control"/></Tooltip>
           </div>
         }
@@ -201,7 +201,7 @@ function NotificationCenter({ attention = [] }) {
             {attnItems.map((a) => (
               <div className="attn-row" key={a.key} role="button" tabIndex={0}
                 onClick={() => { setOpen(false); a.onGo && a.onGo(); }}
-                onKeyDown={(e) => { if (e.key === 'Enter') { setOpen(false); a.onGo && a.onGo(); } }}>
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(false); a.onGo && a.onGo(); } }}>
                 <i style={{ background: `var(--${a.tone || 'down'})` }} />
                 <b>{a.count}</b>
                 <span>{a.label}</span>

@@ -129,9 +129,9 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, r) => canWrite ? (
       <Space size="small">
         <Button size="small" aria-label="编辑数据" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(r)}  className="ui-control"/>
-        <Button size="small" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)}  className="ui-control"/>
+        <Button size="small" aria-label="查看修改历史" title="修改历史" icon={<LedgerIcon name="history" />} onClick={() => viewSnapshots(r.id)}  className="ui-control"/>
         <Popconfirm title="确定删除？" onConfirm={() => handleDelete(r.id)}>
-          <Button size="small" danger icon={<LedgerIcon name="trash" />}  className="ui-control"/>
+          <Button size="small" danger aria-label="删除这条数据" title="删除" icon={<LedgerIcon name="trash" />}  className="ui-control"/>
         </Popconfirm>
       </Space>
     ) : null }

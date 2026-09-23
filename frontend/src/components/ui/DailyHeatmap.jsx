@@ -112,12 +112,12 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
           <span className="ck-panel-hint" title={view === 'amount' ? 'CPS 每日实收 · 按分位分五档 · 单位万元' : 'CPS 每日实收 · 较前一日：红涨绿跌，越深变化越大'}>{view === 'amount' ? '按分位五档 · 万元' : '较前一日 · 红涨绿跌'}</span>
           <span className="ck-hm-switch">
             <span className="hm-switch">
-              <button type="button" className={view === 'wow' ? 'on' : ''} onClick={() => setView('wow')}>环比</button>
-              <button type="button" className={view === 'amount' ? 'on' : ''} onClick={() => setView('amount')}>金额</button>
+              <button type="button" className={view === 'wow' ? 'on' : ''} aria-pressed={view === 'wow'} onClick={() => setView('wow')}>环比</button>
+              <button type="button" className={view === 'amount' ? 'on' : ''} aria-pressed={view === 'amount'} onClick={() => setView('amount')}>金额</button>
             </span>
             <span className="hm-switch">
-              <button type="button" className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>本月</button>
-              <button type="button" className={period === '5w' ? 'on' : ''} onClick={() => setPeriod('5w')}>近 5 周</button>
+              <button type="button" className={period === 'month' ? 'on' : ''} aria-pressed={period === 'month'} onClick={() => setPeriod('month')}>本月</button>
+              <button type="button" className={period === '5w' ? 'on' : ''} aria-pressed={period === '5w'} onClick={() => setPeriod('5w')}>近 5 周</button>
             </span>
           </span>
         </div>
@@ -154,7 +154,7 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
       <div className="hm-head">
         <span className="hm-title">{title}<em>一格 = 一天 · 单位：万元</em></span>
         <span className="hm-switch">
-          <button type="button" className={period === 'month' ? 'on' : ''} onClick={() => setPeriod('month')}>本月</button>
+          <button type="button" className={period === 'month' ? 'on' : ''} aria-pressed={period === 'month'} onClick={() => setPeriod('month')}>本月</button>
           <button type="button" className={period === '9w' ? 'on' : ''} onClick={() => setPeriod('9w')}>近 9 周</button>
         </span>
       </div>

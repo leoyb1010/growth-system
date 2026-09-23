@@ -255,6 +255,10 @@ video {
   color: var(--text-2);
 }
 
+/* 交互焦点环的浅色（墨色压淡），深色主题下是浅灰压淡；不进令牌表（Web 专用、iOS 用系统焦点） */
+:root { --accent-ring: rgba(42, 46, 53, .18); }
+:root[data-theme="dark"] { --accent-ring: rgba(213, 217, 222, .26); }
+
 /* ===== 辅助样式 ===== */
 
 /* 只给读屏看的文字（live region、图标按钮的补充说明）：视觉上不占位，读屏照读 */
@@ -318,12 +322,13 @@ video {
   background: var(--color-primary-bg) !important;
 }
 
-/* 表单焦点增强 */
+/* 表单焦点增强：交互色（墨）的焦点环 —— 此前是达成红的光晕（--upWash），
+   语义色进了交互态，与「红只表示达成」冲突（2026-09-23） */
 .ant-input:focus,
 .ant-select-focused .ant-select-selector,
 .ant-picker-focused {
   border-color: var(--color-primary) !important;
-  box-shadow: 0 0 0 2px var(--upWash) !important;
+  box-shadow: 0 0 0 2px var(--accent-ring) !important;
 }
 
 /* ===== 经营预测页微动效（transform/box-shadow only，reduced-motion 全局降级已覆盖） ===== */

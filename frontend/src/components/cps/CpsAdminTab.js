@@ -100,7 +100,7 @@ function CpsAdminTab() {
         { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditCh(r); chForm.setFieldsValue(r); setChModal(true); }}  className="ui-control"/>
+            <Button size="small" aria-label={`编辑渠道 ${r.name || ''}`} title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => { setEditCh(r); chForm.setFieldsValue(r); setChModal(true); }}  className="ui-control"/>
           </Space>
         ) }
       ]}  className="ui-table"/>
@@ -114,7 +114,7 @@ function CpsAdminTab() {
         { title: '单价', dataIndex: 'unit_price', width: 80, render: v => Number(v).toFixed(2) },
         { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
-          <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }}  className="ui-control"/>
+          <Button size="small" aria-label={`编辑产品 ${r.name || ''}`} title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }}  className="ui-control"/>
         ) }
       ]}  className="ui-table"/>
 
@@ -129,8 +129,8 @@ function CpsAdminTab() {
         { title: '启用', dataIndex: 'enabled', width: 60, render: v => v ? '' : '⛔' },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">
-            <Button size="small" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }}  className="ui-control"/>
-            <Popconfirm title="确定删除？" onConfirm={() => deleteRule(r.id)}><Button size="small" danger icon={<LedgerIcon name="trash" />}  className="ui-control"/></Popconfirm>
+            <Button size="small" aria-label="编辑预警规则" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }}  className="ui-control"/>
+            <Popconfirm title="确定删除？" onConfirm={() => deleteRule(r.id)}><Button size="small" danger aria-label="删除预警规则" title="删除" icon={<LedgerIcon name="trash" />}  className="ui-control"/></Popconfirm>
           </Space>
         ) }
       ]}  className="ui-table"/>

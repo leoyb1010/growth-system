@@ -640,7 +640,7 @@ function WeeklyReportPage() {
                 {showHideCol && (
                   <td style={{ padding: '4px 6px', textAlign: 'center', borderBottom: '1px solid var(--line)' }}>
                     <Tooltip title="隐藏此项目（导出时不显示）">
-                      <Button type="text" size="small" icon={<LedgerIcon name="eyeOff" />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}  className="ui-control"/>
+                      <Button type="text" size="small" aria-label="在周报里隐藏这一条" title="隐藏" icon={<LedgerIcon name="eyeOff" />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}  className="ui-control"/>
                     </Tooltip>
                   </td>
                 )}

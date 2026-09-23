@@ -75,7 +75,7 @@ export default function AllProjectsModal({
               <div key={p.id}
                 className={sel?.id === p.id ? 'ap-row ap-row-on' : 'ap-row'}
                 onClick={() => setSel(p)} role="button" tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter') setSel(p); }}>
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(p); } }}>
                 <span className="ap-idx">{i + 1}</span>
                 <span className="ap-name" title={p.name}>{p.name}</span>
                 <span className="ap-dept">{p.Department?.name || '—'}</span>
@@ -99,7 +99,7 @@ export default function AllProjectsModal({
           {!sel ? <div className="ap-none">选择左侧任一项目查看预览</div> : (
             <>
               <div className="ap-side-head">
-                <span className="ap-side-tag" style={{ background: st.dot || 'var(--mute)' }}>{sel.status}</span>
+                <span className="ap-side-tag"><i style={{ background: st.dot || 'var(--mute)' }} />{sel.status}</span>
                 <span className="ap-side-name">{sel.name}</span>
               </div>
 

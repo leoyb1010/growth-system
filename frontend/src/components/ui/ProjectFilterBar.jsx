@@ -88,8 +88,8 @@ export default function ProjectFilterBar({
       <div className="pfb-right">
         {children ? <div className="pfb-filters">{children}</div> : null}
         <div className="pfb-view">
-          <button type="button" className={view === 'list' ? 'on' : ''} onClick={() => onView('list')}>列表</button>
-          <button type="button" className={view === 'kanban' ? 'on' : ''} onClick={() => onView('kanban')}>看板</button>
+          <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => onView('list')}>列表</button>
+          <button type="button" className={view === 'kanban' ? 'on' : ''} aria-pressed={view === 'kanban'} onClick={() => onView('kanban')}>看板</button>
         </div>
         <button type="button" className="pfb-all" onClick={onOpenAll}>全部项目 {total}</button>
       </div>

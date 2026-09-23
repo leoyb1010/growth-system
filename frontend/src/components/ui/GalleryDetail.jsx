@@ -103,7 +103,7 @@ export default function GalleryDetail({
           ? <div className="ck-dt-none ck-dt-none-ok">各项指标均不落后于时间进度</div>
           : deviation.map((d) => (
             <div className="ck-dt-dev" key={d.key || d.label} role={d.onClick ? 'button' : undefined} tabIndex={d.onClick ? 0 : undefined}
-              onClick={d.onClick} onKeyDown={(e) => { if (d.onClick && e.key === 'Enter') d.onClick(); }}
+              onClick={d.onClick} onKeyDown={(e) => { if (d.onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); d.onClick(); } }}
               style={d.onClick ? { cursor: 'pointer' } : undefined}>
               <i /><span>{d.label}</span><b>{d.value}</b>
             </div>

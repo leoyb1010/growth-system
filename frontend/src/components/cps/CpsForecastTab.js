@@ -561,7 +561,10 @@ function CpsForecastTab({ channelId }) {
           {(data?.product_breakdown || []).length > 0 && (
             <Card size="small" style={{ marginBottom: 16 }} styles={{ body: breakdownOpen ? undefined : { padding: 0 } }}
               title={(
-                <div onClick={() => setBreakdownOpen(o => !o)} style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div role="button" tabIndex={0} aria-expanded={breakdownOpen}
+                  onClick={() => setBreakdownOpen(o => !o)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setBreakdownOpen(o => !o); } }}
+                  style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
                   {breakdownOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
                   <span>产品线拆分</span>
                   <Tag style={{ margin: 0 }}>{data.product_breakdown.length} 条</Tag>
@@ -619,7 +622,10 @@ function CpsForecastTab({ channelId }) {
               折叠时标题上仍带断档结论，重要信息不因折叠而看不见。 */}
           <Card size="small" style={{ marginBottom: 12 }} styles={{ body: cohortOpen ? undefined : { padding: 0 } }}
             title={(
-              <div onClick={() => setCohortOpen((o) => !o)} style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <div role="button" tabIndex={0} aria-expanded={cohortOpen}
+                onClick={() => setCohortOpen((o) => !o)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCohortOpen((o) => !o); } }}
+                style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {cohortOpen ? <LedgerIcon name="chevronDown" style={{ fontSize: 13, color: 'var(--text-3)' }} /> : <LedgerIcon name="chevronRight" style={{ fontSize: 13, color: 'var(--text-3)' }} />}
                 <LedgerIcon name="monthly" style={{ color: COLORS.primary }} />
                 <span>月度队列</span>

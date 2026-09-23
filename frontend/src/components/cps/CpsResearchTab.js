@@ -601,7 +601,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       title: '操作', width: 100, fixed: 'right',
       render: (_, r) => (
         <Space size={4}>
-          <Button type="text" size="small" icon={<LedgerIcon name="edit" />} onClick={() => {
+          <Button type="text" size="small" aria-label="编辑这一行" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => {
             setEditing(r);
             const v = { ...r };
             ['stat_date', 'happened_at', 'effective_date', 'period_start', 'period_end', 'received_at', 'cooperate_since'].forEach((k) => { if (v[k]) v[k] = dayjs(v[k]); });
@@ -610,7 +610,7 @@ function LedgerPanel({ resource, meta, onReload }) {
             // 必须先挂载 Form 再写值，否则首次点编辑会告警 useForm 未连接到任何 Form
             setTimeout(() => form.setFieldsValue(v), 0);
           }}  className="ui-control"/>
-          <Button type="text" size="small" danger icon={<LedgerIcon name="trash" />} onClick={() => del(r)}  className="ui-control"/>
+          <Button type="text" size="small" danger aria-label="删除这一行" title="删除" icon={<LedgerIcon name="trash" />} onClick={() => del(r)}  className="ui-control"/>
         </Space>
       ),
     });

@@ -23,7 +23,13 @@ import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 import packageInfo from '../../package.json';
 import LedgerIcon from './ui/LedgerIcon';
+import WatchRail from './ui/WatchRail';
+import useMediaQuery from '../hooks/useMediaQuery';
 const appVersion = packageInfo.version;
+
+// 本机记住的外壳偏好（隐私模式下读写都可能抛，一律兜住）
+const readPref = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v === '1'; } catch (e) { return fallback; } };
+const writePref = (key, on) => { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* 隐私模式 */ } };
 
 const { useBreakpoint } = Grid;
 
@@ -63,6 +69,13 @@ function AppLayout() {
   const [changePwdForm] = Form.useForm();
   const screens = useBreakpoint();
   const isMobile = !screens.md;          // < 768px 视为移动端
+  // 侧栏可收起（2026-09-23，9/3 方案，用户同意本轮做）：收起后只留图标（56px），数据面多出 150px；⌘\ 切换
+  const [railCollapsed, setRailCollapsed] = useState(() => readPref('leobms_rail_collapsed', false));
+  const toggleRail = () => setRailCollapsed((v) => { writePref('leobms_rail_collapsed', !v); return !v; });
+  // 盯盘栏（≥1680 右侧常驻）：⌥W 开关，默认开
+  const wideScreen = useMediaQuery('(min-width: 1680px)');
+  const [watchOpen, setWatchOpen] = useState(() => readPref('leobms_watchrail', true));
+  const toggleWatch = () => setWatchOpen((v) => { writePref('leobms_watchrail', !v); return !v; });
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -160,19 +173,27 @@ function AppLayout() {
     setOnboardSaving(false);
   };
 
+  // 启动弹窗每次打开网页只弹一个（2026-09-23）：此前更新说明 → 邮箱引导 → 每日提醒一个关了下一个又弹，
+  // 人还没看到页面就连点三次。现在按优先级只弹最要紧的那一个，其余的留到下次打开网页
+  // （每日提醒当天没关掉就还会再来；邮箱引导没填就下次登录再提醒；更新说明没看过就一直在）。
+  const startupShownRef = useRef(false);
   useEffect(() => {
     if (!changelogChecked || !onboardChecked || changelogVisible || onboardVisible || reminderVisible) return;
+    if (startupShownRef.current) return;
     if (changelogPending) {
+      startupShownRef.current = true;
       setChangelogPending(false);
       setChangelogVisible(true);
       return;
     }
     if (onboardPending) {
+      startupShownRef.current = true;
       setOnboardPending(false);
       setOnboardVisible(true);
       return;
     }
     if (reminderPending) {
+      startupShownRef.current = true;
       setReminderPending(false);
       setReminderVisible(true);
     }
@@ -238,10 +259,16 @@ function AppLayout() {
     return () => { delete window.__aiAssistant; };
   }, [aiContext.currentPage, aiContext.currentObject]);
 
-  // ⌘K / Ctrl+K 唤起命令面板
+  // ⌘K / Ctrl+K 唤起命令面板；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）
   useEffect(() => {
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setSearchVisible((v) => !v); }
+      else if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggleRail(); }
+      else if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW') {
+        const el = e.target;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+        e.preventDefault(); toggleWatch();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -345,6 +372,8 @@ function AppLayout() {
       const d = dashRes.status === 'fulfilled' && dashRes.value?.code === 0 ? dashRes.value.data : null;
       if (d) {
         next.risk = d.kpi_cards?.risk_project_count || 0;
+        // 今日到期：与主控台同一口径（后端全量统计），供盯盘栏使用
+        next.due = d.due_today_count != null ? Number(d.due_today_count) || 0 : null;
         const stale = (d.week_focus || []).find((f) => f.type === 'stale');
         next.stale = stale?.count || 0;
       }
@@ -401,11 +430,11 @@ function AppLayout() {
   };
 
   return (
-    <div className={`app-shell${isRefinedRoute(location.pathname) ? ' ui-refined' : ''}`}>
+    <div className={`app-shell${isRefinedRoute(location.pathname) ? ' ui-refined' : ''}${railCollapsed && !isMobile ? ' rail-collapsed' : ''}`}>
       {/* ═══════════ 顶栏 42px ═══════════ */}
       <header className="topbar">
         <div className="topbar-brand" onClick={() => navigate('/')} role="button" tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter') navigate('/'); }}>
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/'); } }}>
           <BrandMark size={22} className="topbar-mark" />
           <span className="topbar-name">LeoBMS</span>
           <span className="topbar-ver">v{appVersion}</span>
@@ -426,7 +455,7 @@ function AppLayout() {
               onClick={() => setSearchVisible(true)}><LedgerIcon name="search" /></button>
           </Tooltip>
           <NotificationCenter attention={[
-            { key: 'risk', label: '风险项目', count: badgeOf('risk') || 0, tone: 'down', hint: '需要本周处置', onGo: () => navigate('/projects') },
+            { key: 'risk', label: '风险项目', count: badgeOf('risk') || 0, tone: 'down', hint: '需要本周处置', onGo: () => navigate('/projects?lens=risk') },
             { key: 'alerts', label: '预测告警', count: badgeOf('alerts') || 0, tone: 'down', hint: '全年缺口 / 概率变化', onGo: () => navigate('/forecast') },
             { key: 'stale', label: '超 3 天未更新', count: badgeOf('stale') || 0, tone: 'downSoft', hint: '进度已断更', onGo: () => navigate('/today') },
           ]} />
@@ -491,6 +520,14 @@ function AppLayout() {
                 </div>
               ))}
             </div>
+            {/* 收起 / 展开侧栏（⌘\）：收起后只留图标，名字留给读屏与悬停提示 */}
+            <button type="button" className="rail-toggle" onClick={toggleRail} aria-pressed={railCollapsed}
+              aria-label={railCollapsed ? '展开导航（⌘\\）' : '收起导航（⌘\\）'} title={railCollapsed ? '展开导航（⌘\\）' : '收起导航（⌘\\）'}>
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <path d={railCollapsed ? 'M5 3l4 4-4 4' : 'M9 3L5 7l4 4'} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="rail-toggle-l">{railCollapsed ? '展开' : '收起导航'}</span>
+            </button>
             {/* 底部固定图例：全站语义色的唯一解释处 */}
             <div className="siderail-legend">
               <div className="legend-row"><i style={{ background: 'var(--up)' }} />达成 / 增长</div>
@@ -540,6 +577,15 @@ function AppLayout() {
         <main className="app-main">
           <Outlet />
         </main>
+
+        {/* 盯盘栏：≥1680、有主控台读权限、不在主控台（它自带右栏）时常驻 */}
+        {!isMobile && wideScreen && location.pathname !== '/' && can(role, 'dashboard.read') && (
+          watchOpen ? (
+            <WatchRail counts={navCounts} onNavigate={(to) => navigate(to)} onClose={toggleWatch} refreshKey={location.pathname} />
+          ) : (
+            <button type="button" className="wr-reopen" onClick={toggleWatch} aria-label="展开盯盘栏（⌥W）" title="展开盯盘栏（⌥W）">盯盘</button>
+          )
+        )}
       </div>
 
       {/* ===== ⌘K 命令面板（替代旧的全局搜索 Modal）===== */}

@@ -285,7 +285,7 @@ export default function ProjectGallery({
             <div key={p.id} role="option" aria-selected={i === sel} tabIndex={0}
               className={i === sel ? 'ck-card ck-card-on' : 'ck-card'}
               onClick={() => { if (onSelect) onSelect(i); }}
-              onKeyDown={(e) => { if (e.key === 'Enter' && onSelect) onSelect(i); }}>
+              onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && onSelect) { e.preventDefault(); onSelect(i); } }}>
               {i === sel && <i className="ck-sheen" />}
               <CardBody p={p} />
             </div>
