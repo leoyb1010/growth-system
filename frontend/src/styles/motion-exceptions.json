@@ -1,0 +1,46 @@
+{
+  "_doc": "动效契约的明文例外（2026-09-23 v1.101.0 动效 v3）。styles/motionContract.test.js 以此为准：不在这里登记的离档时长、非令牌缓动、无限循环、布局属性过渡一律判红。新增例外必须写清理由。",
+  "loops": {
+    "tickerRoll": "顶栏滚动数据条：匀速 linear 无限循环（有暂停键，WCAG 2.2.2）",
+    "sk-sweep": "骨架屏扫光：加载中状态",
+    "skeleton-slide": "旧骨架条扫光：加载中状态",
+    "statusPulse": "按钮提交中转圈：进行中状态",
+    "blinkCursor": "AI 流式输出光标：输出进行中",
+    "ck-ring": "注意力环：仅在用户开启环廊轮播时的「播放中」指示点上无限；其余异常态只跑 3 次"
+  },
+  "literalDurations": {
+    "ck-fadeup": "驾驶舱首进编排（已批准例外，只在本次打开网页后首次进入主控台播放）",
+    "ck-growx": "驾驶舱首进编排：进度条生长",
+    "ck-gauge": "驾驶舱首进编排：环形仪表",
+    "ck-draw": "驾驶舱首进编排：走势描线",
+    "ck-fadein": "驾驶舱首进编排：热力格与描线末点淡入",
+    "ck-sheen": "激活卡扫光：换卡时扫一次",
+    "ck-ring": "注意力环：扩散周期 1.6s / 2.4s",
+    "blink": "心跳点异常：闪 3 次",
+    "statusPulse": "按钮提交中转圈周期",
+    "blinkCursor": "AI 流式光标周期",
+    "sk-sweep": "骨架扫光周期",
+    "skeleton-slide": "旧骨架条扫光周期"
+  },
+  "nonTokenEasing": {
+    "ck-ring": "循环动画按仓库例外用 ease-in-out（首尾对称，循环点不顿挫）",
+    "blink": "循环动画 ease-in-out",
+    "statusPulse": "循环动画 ease-in-out",
+    "blinkCursor": "光标 step-end",
+    "tickerRoll": "匀速滚动 linear"
+  },
+  "layoutTransitions": {
+    ".ant-progress-bg": "antd Progress 内部宽度（组件实现，改不了）",
+    ".ant-collapse .ant-collapse-content": "antd 折叠面板高度（组件实现）",
+    ".ant-tabs .ant-tabs-ink-bar": "antd 页签墨条（组件实现）",
+    ".ant-segmented .ant-segmented-thumb": "antd 分段控件滑块（组件实现）",
+    ".ck-track i": "数据条宽度：数值更新时 320ms 过渡（5px 高的小条，布局开销可忽略；scaleX 会压扁圆角）",
+    ".ck-cell-rate i": "数据条宽度（同上，3px）",
+    ".ck-dot i": "环廊指示点：选中时 5px → 18px 胶囊",
+    ".ck-dt-bar .ck-track i": "详情进度条宽度（同上）"
+  },
+  "inlineStyles": {
+    "components/ui/DailyHeatmap.jsx": "热力格首进编排的错峰 animation-delay（只在 .ck-intro 下有动画）",
+    "components/ui/Ticker.jsx": "滚动条时长按内容像素宽/60px·s 计算，保证线速度恒定"
+  }
+}

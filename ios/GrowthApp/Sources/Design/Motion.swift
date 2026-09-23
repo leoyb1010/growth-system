@@ -17,19 +17,24 @@ import SwiftUI
 // ============================================================================
 
 enum Motion {
+    /// 全站唯一缓动：与 Web `--ease: cubic-bezier(.22, .61, .36, 1)` 逐字一致（2026-09-23 v1.101.0）。
+    /// 此前 iOS 用系统 .easeOut，两端同一个动作的手感不一样；跨端测试还把 easeOut 钉死了。
+    static func eased(_ duration: Double) -> Animation {
+        Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: duration)
+    }
     /// 高频控件（按压、开关、分段切换）。
-    static let quick = Animation.easeOut(duration: 0.12)
+    static let quick = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.12)
     /// 常规状态切换（三态按钮、步骤推进）。
-    static let standard = Animation.easeOut(duration: 0.20)
+    static let standard = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.20)
     /// 大块过渡（卡片进场、展开收起）：慢一点、幅度大一点。
-    static let large = Animation.easeOut(duration: 0.32)
+    static let large = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.32)
     /// 数据到位：480ms 单调收敛，与 Web --t-settle 一致。
-    static let settle = Animation.easeOut(duration: 0.48)
+    static let settle = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.48)
     /// loading → 内容的交接帧。
-    static let resolve = Animation.easeOut(duration: 0.32)
+    static let resolve = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.32)
     /// 数值容器的轻反馈只改 transform，不改变或过冲业务数字。
     static let valueFeedback = quick
-    static let sheen = Animation.easeOut(duration: 0.32).delay(0.12)
+    static let sheen = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.32).delay(0.12)
     static let skeletonLoop = Animation.easeInOut(duration: 1.25).repeatForever(autoreverses: false)
     static let pulse = Animation.easeInOut(duration: 1.6).repeatForever(autoreverses: false)
 

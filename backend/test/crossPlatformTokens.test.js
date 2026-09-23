@@ -80,10 +80,15 @@ test('Web/iOS 两主题文字令牌与动效档位一致', () => {
     assert.equal(ios.dark, doc.color.dark[token].toUpperCase(), `${token} 深色漂移`);
   }
   const motion = fs.readFileSync(path.join(__dirname, '../../ios/GrowthApp/Sources/Design/Motion.swift'), 'utf8');
+  // 2026-09-23：iOS 与 Web 用同一条缓动曲线（此前这里把系统 easeOut 钉死，等于保证两端手感不一致）
+  const webEase = doc.motion.ease.match(/cubic-bezier\(([^)]+)\)/)[1].split(',').map((n) => Number(n));
   for (const [name, sec] of [['quick', '0.12'], ['standard', '0.20'], ['large', '0.32'], ['settle', '0.48']]) {
-    assert.match(motion, new RegExp(`static let ${name} = Animation\\.easeOut\\(duration: ${sec}\\)`));
+    const m = motion.match(new RegExp(`static let ${name} = Animation\\.timingCurve\\(([^)]*), duration: ${sec.replace('.', '\\.')}\\)`));
+    assert.ok(m, `iOS Motion.${name} 必须是 timingCurve(…, duration: ${sec})`);
+    assert.deepStrictEqual(m[1].split(',').map((n) => Number(n)), webEase, `iOS Motion.${name} 的曲线与 Web --ease 不一致`);
   }
   assert.doesNotMatch(motion, /Animation\.spring/);
+  assert.doesNotMatch(motion, /static let (quick|standard|large|settle|resolve) = Animation\.easeOut/);
 });
 
 test('圆角四档两端一致（控件 4 / 卡片 6 / 浮层 10 / 数据面 0）', () => {

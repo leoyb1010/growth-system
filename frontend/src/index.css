@@ -143,7 +143,6 @@
   --font-text: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 
-  --z-ai-fab: 1090;
 
   /* === 动画 === */
   /* 老动效令牌 → 全部映射到 shell 的三档时长 + 一条缓动（见上方 --t-fast/--t-base/--t-slow/--ease）。
@@ -199,50 +198,7 @@ video {
   margin-bottom: 20px;
 }
 
-.ai-fab {
-  position: fixed;
-  right: 28px;
-  bottom: 28px;
-  z-index: var(--z-ai-fab, 1090);
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.ai-fab-btn {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  /* 零圆角、单色、无渐变无投影：与全站一致，靠 1px 线与语义色立面 */
-  border-radius: 0;
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: none;
-  transition: transform var(--duration-normal) var(--ease-default), box-shadow var(--duration-normal) var(--ease-default);
-}
-
-.ai-fab-btn:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  box-shadow: none;
-}
-
-.ai-fab-btn::after {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  border-radius: 0;
-  border: 2px solid var(--upWash);
-  animation: aiFabPulse var(--ai-fab-pulse-duration, 0s) ease-in-out infinite;
-}
-
-@keyframes aiFabPulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.08); opacity: 0; }
-}
+/* AI 浮球（.ai-fab*）已于 v1.66 撤下、JSX 无引用：整组样式于 2026-09-23 删除 */
 
 .page-header-actions {
   justify-content: flex-end;
@@ -795,7 +751,6 @@ video {
   .surface-card { box-shadow: none !important; border: 1px solid var(--line) !important; }
   .page-header-block { display: none !important; }
   .ant-btn { display: none !important; }
-  .ai-fab { display: none !important; }
   .weekly-report { padding: 20px !important; }
   .weekly-report th { position: static !important; }
 }
@@ -906,25 +861,6 @@ video {
     font-size: 22px !important;
   }
 
-  .ai-fab {
-    right: 14px;
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .ai-fab-btn {
-    width: 44px;
-    height: 44px;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  .ai-fab-btn::after {
-    border-radius: 0;
-  }
-
-  .ai-fab--compact {
-    opacity: 0.82;
-  }
 }
 
 /* ===== 路由切换（View Transitions · 动效 v3 · 2026-09-23） =====

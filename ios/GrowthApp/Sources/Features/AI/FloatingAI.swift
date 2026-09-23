@@ -134,6 +134,7 @@ final class AIChatVM: ObservableObject {
 }
 
 struct AIChatPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var vm = AIChatVM()
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) private var hClass
@@ -150,7 +151,11 @@ struct AIChatPanel: View {
                         }.padding(16)
                     }
                     .onChange(of: vm.messages.count) { _ in
-                        if let last = vm.messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                        // 走动效令牌（2026-09-23）：裸 withAnimation 用的是系统默认曲线与时长；Reduce Motion 下直接到位
+                        if let last = vm.messages.last {
+                            if reduceMotion { proxy.scrollTo(last.id, anchor: .bottom) }
+                            else { withAnimation(Motion.standard) { proxy.scrollTo(last.id, anchor: .bottom) } }
+                        }
                     }
                 }
                 if vm.messages.isEmpty {

@@ -31,7 +31,7 @@ function Arc({ from, to, color, delay = 0, run }) {
       strokeDashoffset={run ? -from * C : -from * C + len}
       style={{
         transform: 'rotate(-90deg)', transformOrigin: '64px 64px',
-        transition: `stroke-dashoffset .48s var(--ease) ${delay}ms`,
+        transition: `stroke-dashoffset var(--t-settle) var(--ease) ${delay}ms`,
       }}
     />
   );

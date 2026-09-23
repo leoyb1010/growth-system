@@ -44,19 +44,28 @@ export default function ProjectFilterBar({
   const wrapRef = useRef(null);
   const [ind, setInd] = useState(null);
 
-  // 指示条位置按选中按钮实测：计数变了按钮会变宽，所以 counts 也是依赖
+  // 指示条位置按选中按钮实测：计数变了按钮会变宽，所以 counts 也是依赖。
+  // 位置与宽度写成一个 transform（1px 宽的条 translateX + scaleX）：滑移在合成层完成，
+  // 不再每帧改 left/width 触发布局（2026-09-23 动效 v3）。
+  const measure = (el) => {
+    const width = Math.max(0, el.offsetWidth - 16);
+    return {
+      transform: `translateX(${el.offsetLeft + 8}px) scaleX(${width})`,
+      '--pfb-ind-top': `${el.offsetTop + el.offsetHeight - 2}px`,
+    };
+  };
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
     const el = wrap && wrap.querySelector('.pfb-lens-on');
     if (!el) { setInd(null); return; }
-    setInd({ left: el.offsetLeft + 8, width: Math.max(0, el.offsetWidth - 16), '--pfb-ind-top': `${el.offsetTop + el.offsetHeight - 2}px` });
+    setInd(measure(el));
   }, [lens, counts]);
 
   useEffect(() => {
     const onResize = () => {
       const wrap = wrapRef.current;
       const el = wrap && wrap.querySelector('.pfb-lens-on');
-      if (el) setInd({ left: el.offsetLeft + 8, width: Math.max(0, el.offsetWidth - 16), '--pfb-ind-top': `${el.offsetTop + el.offsetHeight - 2}px` });
+      if (el) setInd(measure(el));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
