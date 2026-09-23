@@ -1,7 +1,7 @@
 /**
  * useAIAssistant - 管理 AI 助手状态
  */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { markSeen, shouldShow } from '../utils/seenBadges';
 import { useAuth } from './useAuth';
 import { canUser } from '../permissions/ability';
@@ -30,10 +30,17 @@ export function useAIAssistant() {
   const [chatHistory, setChatHistory] = useState([]);
   const [badgeData, setBadgeData] = useState({ highRiskCount: 0, unclosedCount: 0, staleCount: 0, totalBadge: 0 });
 
+  // 面板类请求只认最后一次（2026-09-23 v1.101.0）：切模式 / 跑分析 / 生成简报共用 data 与 loading。
+  // 快速连点两个模式时，先发的慢响应后到会盖掉新内容，还会把标签页切回旧模式（成功时 setActiveMode），
+  // 它的 finally 也会提前关掉新请求的加载态。三者共用一个序号，过期的响应一律丢弃。
+  const panelSeq = useRef(0);
+
   const loadPanel = useCallback(async (mode, currentPage, currentObject) => {
+    const seq = ++panelSeq.current;
     setLoading(true);
     try {
       const res = await fetchAIPanel({ mode, currentPage, currentObject });
+      if (seq !== panelSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
         setActiveMode(mode);
@@ -41,17 +48,20 @@ export function useAIAssistant() {
         setData({ headline: res.message || '加载失败，请重试', cards: [], actions: [], mode: 'error' });
       }
     } catch (err) {
+      if (seq !== panelSeq.current) return;
       console.error('AI Panel 加载失败:', err);
       setData({ headline: '网络请求失败，请重试', cards: [], actions: [], mode: 'error' });
     } finally {
-      setLoading(false);
+      if (seq === panelSeq.current) setLoading(false);
     }
   }, []);
 
   const runAction = useCallback(async (actionKey, currentPage, currentObject) => {
+    const seq = ++panelSeq.current;
     setLoading(true);
     try {
       const res = await fetchAIAnalyze({ actionKey, currentPage, currentObject });
+      if (seq !== panelSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
       } else {
@@ -59,10 +69,11 @@ export function useAIAssistant() {
         setData({ headline: res.message || '分析失败，请稍后重试', cards: [], actions: [], mode: 'error' });
       }
     } catch (err) {
+      if (seq !== panelSeq.current) return;
       console.error('AI 分析失败:', err);
       setData({ headline: '网络请求失败，请检查网络后重试', cards: [], actions: [], mode: 'error' });
     } finally {
-      setLoading(false);
+      if (seq === panelSeq.current) setLoading(false);
     }
   }, []);
 
@@ -125,9 +136,11 @@ export function useAIAssistant() {
   }, []);
 
   const generateBriefing = useCallback(async (type, currentPage, currentObject) => {
+    const seq = ++panelSeq.current;
     setLoading(true);
     try {
       const res = await fetchAIBriefing({ type, currentPage, currentObject });
+      if (seq !== panelSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
         setActiveMode('briefing_meeting');
@@ -135,7 +148,7 @@ export function useAIAssistant() {
     } catch (err) {
       console.error('AI 简报生成失败:', err);
     } finally {
-      setLoading(false);
+      if (seq === panelSeq.current) setLoading(false);
     }
   }, []);
 
