@@ -97,7 +97,8 @@ export default function ProjectGallery({
       el.setAttribute('aria-selected', active ? 'true' : 'false');
       if (active) activeX = x * k;
     }
-    if (spotRef.current) spotRef.current.style.left = `calc(50% + ${(activeX - 150).toFixed(0)}px)`;
+    // 光斑跟随激活卡：写 transform 而不是 left（left 每帧触发布局，且光斑带 blur）
+    if (spotRef.current) spotRef.current.style.transform = `translateX(${(activeX - 150).toFixed(0)}px)`;
     const s = ((Math.round(pos) % N) + N) % N;
     if (s !== selRef.current) {
       selRef.current = s;

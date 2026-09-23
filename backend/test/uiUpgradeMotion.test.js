@@ -36,10 +36,14 @@ test('modal focus detector self-proves without mistaking rc-dialog sentinels for
 });
 
 test('new motion token checker catches arbitrary duration, easing and repeated animation', () => {
-  const good = { animationName: 'refinedModalIn', animationDuration: '0.32s', animationTimingFunction: 'cubic-bezier(0.22, 0.61, 0.36, 1)', animationIterationCount: '1' };
-  assert.deepEqual(refinedMotionFailures([good]), []);
-  for (const change of [{ animationDuration: '0.33s' }, { animationTimingFunction: 'ease-in-out' }, { animationIterationCount: 'infinite' }]) assert.equal(refinedMotionFailures([{ ...good, ...change }]).length, 1);
-  assert.equal(refinedMotionFailures([{ ...good, element: 'DIV.ant-modal', animationName: 'modalEnter' }]).length, 1, 'old base animation must not restart after the refined enter finishes');
+  for (const name of ['refinedReveal', 'modalEmerge', 'modalRecede']) {
+    const good = { animationName: name, animationDuration: '0.2s', animationTimingFunction: 'cubic-bezier(0.22, 0.61, 0.36, 1)', animationIterationCount: '1' };
+    assert.deepEqual(refinedMotionFailures([good]), [], name);
+    for (const change of [{ animationDuration: '0.33s' }, { animationTimingFunction: 'ease-in-out' }, { animationIterationCount: 'infinite' }]) assert.equal(refinedMotionFailures([{ ...good, ...change }]).length, 1, `${name} ${JSON.stringify(change)}`);
+  }
+  const modal = { animationName: 'modalEmerge', animationDuration: '0.2s', animationTimingFunction: 'cubic-bezier(0.22, 0.61, 0.36, 1)', animationIterationCount: '1', element: 'DIV.ant-modal' };
+  // 旧的叠加进场一律判红：antd 缩放播完后重启的 modalEnter、PanelModal 的 pm-in、已退役的 refinedModalIn
+  for (const legacy of ['modalEnter', 'pm-in', 'refinedModalIn']) assert.equal(refinedMotionFailures([{ ...modal, animationName: legacy }]).length, 1, legacy);
 });
 
 test('rc-dialog full-size start sentinel is recognized structurally, ordinary no-ring controls are not exempt', () => {
@@ -69,25 +73,35 @@ function cssBlock(source, anchor) {
   assert.fail(`unclosed CSS rule ${anchor}`);
 }
 
+// 2026-09-23 v1.101.0：对话框动效收成全站一套（shell.css modalEmerge），约束不变 ——
+// 进场首帧文字必须完全不透明（LCP），时长走令牌档（进场 t-base），并且只剩这一套。
+const ENTER_SELECTOR = '.ant-modal-root .ant-modal.ant-zoom-enter,\n.ant-modal-root .ant-modal.ant-zoom-appear';
 function assertModalEntryVisible(css) {
-  const frames = cssBlock(css, '@keyframes refinedModalIn');
-  const from = cssBlock(frames, 'from');
-  const enter = cssBlock(css, '.ui-refined.ui-modal .ant-zoom-enter, .ui-refined.ui-modal .ant-zoom-appear');
-  const opacity = block => [...block.matchAll(/\bopacity\s*:\s*([^;}]+)/g)].at(-1)?.[1].trim();
-  assert.equal(opacity(from), '1', 'modal entering text must remain visible in the first keyframe');
-  assert.equal(opacity(enter), '1', 'antd enter/appear base state must keep text visible');
-  assert.match(enter, /animation-duration:\s*var\(--t-slow\)/, 'keep the approved 320ms geometry transition');
+  for (const name of ['modalEmerge', 'modalSheetIn']) {
+    const frames = cssBlock(css, `@keyframes ${name}`);
+    const from = cssBlock(frames, 'from');
+    const opacity = block => [...block.matchAll(/\bopacity\s*:\s*([^;}]+)/g)].at(-1)?.[1].trim();
+    assert.equal(opacity(from), '1', `${name}: modal entering text must remain visible in the first keyframe`);
+  }
+  const enter = cssBlock(css, ENTER_SELECTOR);
+  assert.match(enter, /animation-name:\s*modalEmerge/, 'the single site-wide enter animation must be modalEmerge');
+  assert.match(enter, /animation-duration:\s*var\(--t-base\)/, 'enter duration must stay on the t-base token');
 }
 
 test('modal entry keeps text visible for LCP; old opacity-zero keyframe makes the guard red', () => {
-  const css = fs.readFileSync(path.join(__dirname, '../../frontend/src/styles/refined.css'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '../../frontend/src/styles/shell.css'), 'utf8');
   assertModalEntryVisible(css);
-  const frames = cssBlock(css, '@keyframes refinedModalIn');
+  const frames = cssBlock(css, '@keyframes modalEmerge');
   const brokenFrames = frames.replace(/(from\s*\{\s*opacity:\s*)1\b/, (_, prefix) => `${prefix}0`);
   assert.notEqual(brokenFrames, frames, 'negative fixture must actually restore the old hidden first frame');
   assert.throws(() => assertModalEntryVisible(css.replace(frames, brokenFrames)), /remain visible/);
-  const enter = cssBlock(css, '.ui-refined.ui-modal .ant-zoom-enter, .ui-refined.ui-modal .ant-zoom-appear');
-  const brokenEnter = enter.replace(/opacity:\s*1\b/, 'opacity: 0');
-  assert.notEqual(brokenEnter, enter);
-  assert.throws(() => assertModalEntryVisible(css.replace(enter, brokenEnter)), /keep text visible/);
+});
+
+test('only one dialog enter animation exists: the retired stacked entrances are gone from every stylesheet', () => {
+  const dir = path.join(__dirname, '../../frontend/src');
+  const sheets = ['index.css', 'styles/shell.css', 'styles/refined.css', 'styles/cockpit.css'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  const all = sheets.join('\n');
+  assert.doesNotMatch(all, /\.ant-modal\s*\{[^}]*animation\s*:/, 'no animation may be attached to every .ant-modal (restarts after antd zoom ends)');
+  assert.doesNotMatch(all, /\.panel-modal \.ant-modal-content \{ animation/, 'PanelModal content must not run a second entrance');
+  assert.doesNotMatch(all, /@keyframes refinedModalIn/);
 });

@@ -12,6 +12,32 @@ import { LIGHT, DARK, FONT_TEXT } from './tokens';
 
 const FONT_STACK = FONT_TEXT;
 
+/**
+ * 动效令牌（2026-09-23 v1.101.0）：与 index.css 的 --t-fast/--t-base/--t-slow 与 --ease 同一套。
+ * antd 组件内部动效此前全用它自己的默认值 —— 100/200/300ms，且 Badge、Checkbox、表单反馈图标
+ * 走 EaseOutBack（过冲 1.46），与契约「无过冲、无弹跳」冲突。这里把所有 motionEase* 指向同一条缓动，
+ * 一处改动收编全部 antd 动效。值与 CSS 必须逐字一致：test/themeMotion.test.js 锁死。
+ */
+export const MOTION = {
+  fast: '0.12s',
+  mid: '0.2s',
+  slow: '0.32s',
+  ease: 'cubic-bezier(.22, .61, .36, 1)',
+};
+const MOTION_TOKENS = {
+  motionDurationFast: MOTION.fast,
+  motionDurationMid: MOTION.mid,
+  motionDurationSlow: MOTION.slow,
+  motionEaseOut: MOTION.ease,
+  motionEaseInOut: MOTION.ease,
+  motionEaseOutBack: MOTION.ease,
+  motionEaseInBack: MOTION.ease,
+  motionEaseInQuint: MOTION.ease,
+  motionEaseOutQuint: MOTION.ease,
+  motionEaseOutCirc: MOTION.ease,
+  motionEaseInOutCirc: MOTION.ease,
+};
+
 /** 由一套令牌生成 antd 主题（浅色/深色共用同一份映射，只换令牌源） */
 function buildTheme(T, { dark = false } = {}) {
   return {
@@ -60,6 +86,7 @@ function buildTheme(T, { dark = false } = {}) {
       boxShadowSecondary: dark
         ? '0 8px 24px rgba(0,0,0,.5)'
         : '0 8px 24px rgba(21,23,26,.12)',
+      ...MOTION_TOKENS,
     },
     components: {
       Layout: { bodyBg: T.bg, headerBg: T.panel, siderBg: T.panel },

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ConfigProvider } from 'antd';
 import AntdStaticProvider from '../utils/antdStatic';
 import zhCN from 'antd/locale/zh_CN';
@@ -44,6 +45,36 @@ function applyTokens(mode) {
   el.style.backgroundColor = tokens.bg;
 }
 
+/**
+ * 主题切换过渡（2026-09-23 v1.101.0 动效 v3）：新主题从切换按钮处圆形铺开（480ms，View Transitions）。
+ * 此前是瞬切，带背景色过渡的元素（按钮 120ms、环廊卡 320ms）慢半拍，新旧颜色混在一起闪一下；
+ * 快照过渡下整屏新旧两张图各自完整，不会出现半新半旧。不支持 View Transitions 或开了减弱动态效果时照旧瞬切。
+ */
+function runThemeTransition(apply, origin) {
+  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (reduce || typeof document === 'undefined' || typeof document.startViewTransition !== 'function') { apply(); return; }
+  const root = document.documentElement;
+  const w = window.innerWidth; const h = window.innerHeight;
+  // 没有点击坐标（⌘K 命令、键盘触发）：从右上角主题按钮所在处铺开
+  const x = origin && Number.isFinite(origin.x) && origin.x > 0 ? origin.x : w - 90;
+  const y = origin && Number.isFinite(origin.y) && origin.y > 0 ? origin.y : 24;
+  const r = Math.ceil(Math.hypot(Math.max(x, w - x), Math.max(y, h - y)));
+  root.style.setProperty('--vt-x', `${Math.round(x)}px`);
+  root.style.setProperty('--vt-y', `${Math.round(y)}px`);
+  root.style.setProperty('--vt-r', `${r}px`);
+  root.classList.add('vt-theme');
+  try {
+    const vt = document.startViewTransition(() => { flushSync(apply); });
+    const done = () => root.classList.remove('vt-theme');
+    if (vt?.finished?.finally) vt.finished.finally(done); else done();
+  } catch (e) {
+    root.classList.remove('vt-theme');
+    apply();
+  }
+}
+const originOf = (evt) => (evt && Number.isFinite(evt.clientX) && (evt.clientX || evt.clientY)
+  ? { x: evt.clientX, y: evt.clientY } : null);
+
 export function ThemeProvider({ children }) {
   const [pref, setPref] = useState(() => {
     try {
@@ -74,9 +105,19 @@ export function ThemeProvider({ children }) {
     mode,           // 实际生效的 light/dark（auto 已解析），图表等消费方只看它
     pref,           // 用户偏好 light/dark/auto，切换按钮的图标与文案看它
     setPref,
-    cycle: () => setPref((p) => PREFS[(PREFS.indexOf(p) + 1) % PREFS.length]),
+    // cycle / toggle 可接收点击事件：新主题从点击处铺开；不传则从右上角主题按钮处铺开
+    cycle: (evt) => {
+      const next = PREFS[(PREFS.indexOf(pref) + 1) % PREFS.length];
+      // 实际明暗不变（如 light → auto 且系统也是浅色）就没有可铺开的画面，直接切
+      if (resolve(next) === mode) { setPref(next); return; }
+      // 明暗在同一次提交里落定（mode 平时由 pref 的 effect 派生，这里同步给出，快照拍到的就是新主题）
+      runThemeTransition(() => { setPref(next); setModeState(resolve(next)); }, originOf(evt));
+    },
     // 兼容旧签名：浅↔深互切（不经过 auto）
-    toggle: () => setPref((p) => (resolve(p) === 'dark' ? 'light' : 'dark')),
+    toggle: (evt) => {
+      const next = resolve(pref) === 'dark' ? 'light' : 'dark';
+      runThemeTransition(() => { setPref(next); setModeState(next); }, originOf(evt));
+    },
   }), [mode, pref]);
 
   return (

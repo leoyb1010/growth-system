@@ -20,12 +20,15 @@ describe('sparkline upgrade scope and retained data geometry',()=>{
     const props={lo:20,p50:50,hi:80,target:0,min:0,max:100,labelTarget:'全年目标 6,966',labelP50:'预计收官 10,645'};
     const view=render(<SettleBand {...props}/>);
     const label=()=>view.container.querySelector('.settle-lab-top');
+    // 标签与刻度同住一个滑轨（2026-09-23 transform 化）：两者永远同一位置，靠共享父级而不是各写一遍 left
+    const moverOf=(el)=>el.closest('.settle-mover');
     expect(label().dataset.edge).toBe('start');
-    expect(label().style.left).toBe(view.container.querySelector('.settle-target').style.left);
+    expect(moverOf(label())).toBe(moverOf(view.container.querySelector('.settle-target')));
     expect(view.container.querySelector('.settle-lab-btm').dataset.edge).toBe('middle');
     view.rerender(<SettleBand {...props} target={100}/>);
     expect(label().dataset.edge).toBe('end');
-    expect(label().style.left).toBe(view.container.querySelector('.settle-target').style.left);
+    expect(moverOf(label())).toBe(moverOf(view.container.querySelector('.settle-target')));
+    expect(moverOf(label()).style.transform).toMatch(/translateX\(9\d(\.\d+)?%\)/);
   });
   it('SVG uses flat low-opacity area on upgraded routes without changing curve or end point',()=>{
     const legacy=mounted(Sparkline2,'/unselected-demo',{showValue:true});

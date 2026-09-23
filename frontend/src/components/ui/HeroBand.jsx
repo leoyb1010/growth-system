@@ -55,7 +55,7 @@ const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
  * 组件类型，React 会把卡整个卸了再装 —— 环廊每 4.5s 换一张卡都会让大数字从 0 重滚、
  * 进度条重长、仪表环重画（2026-09-05 截图里抓到的真回归）。
  */
-function HeroCard({ m, tp }) {
+function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
   const gap = m.rate == null || tp == null ? null : Number(m.rate) - tp;
   const gapTone = gap == null ? 'graphite' : paceTokenName(m.rate, tp);
   // 文字必须走文字安全档（图形色 upSoft/downSoft 当文字对比度不够）
@@ -72,7 +72,9 @@ function HeroCard({ m, tp }) {
           {m.partial ? <span className="mb-partial">至今</span> : null}
         </div>
         <div className="ck-hero-num">
-          <CountUp className="ck-hero-val" value={m.value} format={fmtNum} fromZero />
+          {/* 首次进入从 0 滚到位（入场编排）；之后按「上次看到的值 → 现在」滚，没变就直接显示 */}
+          <CountUp className="ck-hero-val" value={m.value} format={fmtNum} fromZero={intro}
+            memoryKey={`ck-hero:${memoryScope}:${m.key || m.label}`} />
           <span className="ck-hero-unit">{m.unit || '万元'}</span>
         </div>
         {/* 减负（2026-09-06）：有收敛带时目标写在收敛带的刻度上，这行只说节奏；没有收敛带才把目标带上 */}
@@ -135,7 +137,7 @@ function HeroCard({ m, tp }) {
   );
 }
 
-export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
+export default function HeroBand({ gmv, profit, timeProgress, watch = [], intro = false, memoryScope = '' }) {
   const navigate = useNavigate();
   const cards = [gmv, profit].filter(hasContent);
   if (!cards.length) return null;
@@ -143,7 +145,7 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
 
   return (
     <div className={cards.length > 1 ? 'ck-top' : 'ck-top ck-top-solo'} role="group" aria-label="首屏核心指标">
-      {cards.map((m) => <HeroCard key={m.key || m.label} m={m} tp={tp} />)}
+      {cards.map((m) => <HeroCard key={m.key || m.label} m={m} tp={tp} intro={intro} memoryScope={memoryScope} />)}
       <div className="ck-watch" role="group" aria-label="今天要盯的">
         {watch.map((w) => {
           const on = Number(w.count) > 0;
@@ -154,7 +156,7 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [] }) {
               onClick={() => w.to && navigate(w.to)}
               aria-label={`${w.label} ${w.count}${on ? `，${w.hint || ''}` : `，${w.okText || '无'}`}`}>
               <i className={pulse ? 'ck-watch-dot ck-watch-dot-pulse' : 'ck-watch-dot'}
-                style={{ background: on ? `var(--${w.tone || 'down'})` : 'var(--mute)' }} />
+                style={{ background: on ? `var(--${w.tone || 'down'})` : 'var(--mute)', color: on ? `var(--${w.tone || 'down'})` : undefined }} />
               <span className="ck-watch-txt">
                 <span className="ck-watch-l">{w.label}</span>
                 <span className="ck-watch-h">{on ? (w.hint || '') : (w.okText || '无')}</span>

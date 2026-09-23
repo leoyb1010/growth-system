@@ -34,6 +34,7 @@ export default function TransitionRoutes({ children }) {
   const [displayLocation, setDisplayLocation] = useState(location);
   // 正在等「放弃未保存的修改？」确认时，同一次导航不重复询问
   const askingRef = useRef(null);
+  const activeVtRef = useRef(null);
 
   useEffect(() => {
     if (location === displayLocation) return;
@@ -47,11 +48,20 @@ export default function TransitionRoutes({ children }) {
         setDisplayLocation(location);
         return;
       }
+      // 只在切页过渡进行中挂 html.vt-route：CSS 据此给主区/顶栏/侧栏命名，只让主区淡切、顶栏侧栏不动。
+      // 连点两次导航时后一次会跳过前一次：只由「最新那一次」负责摘掉标记，避免前一次提前摘掉。
+      const root = document.documentElement;
+      root.classList.add('vt-route');
       try {
-        document.startViewTransition(() => {
+        const vt = document.startViewTransition(() => {
           flushSync(() => setDisplayLocation(location));
         });
+        activeVtRef.current = vt;
+        const done = () => { if (activeVtRef.current === vt) { root.classList.remove('vt-route'); activeVtRef.current = null; } };
+        if (vt && vt.finished && typeof vt.finished.finally === 'function') vt.finished.finally(done);
+        else done();
       } catch (e) {
+        root.classList.remove('vt-route');
         // 兜底：startViewTransition 在个别实现里可能抛（文档被卸载 / 实验开关关掉）。
         // 一旦抛出而这里不接住，displayLocation 就永远停在旧页——URL 已经换了、
         // 屏幕还是上一页，用户只能刷新。宁可不要动效也不能卡在半路。

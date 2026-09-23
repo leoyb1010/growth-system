@@ -24,16 +24,29 @@ import useHealth from '../hooks/useHealth';
 // 驾驶舱环廊式（2026-09-05）：所有 .ck-* 规则集中一处，随本页 chunk 加载
 import '../styles/cockpit.css';
 
+// 入场编排是否已播过（模块级 = 本次打开网页内有效；刷新 / 重新打开网页会再播一次）
+let cockpitIntroPlayed = false;
+
 function DashboardPage() {
   const [dashboardSnapshot, setDashboardSnapshot] = useState(null);
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
+  // 驾驶舱入场编排只在「本次打开网页后首次进入主控台」时播放（2026-09-23 用户拍板）：
+  // 旧实现每次回到主控台都重挂、完整重播约 2.1 秒。编排播完摘掉 ck-intro，之后挂载的块不补播。
+  const [intro, setIntro] = useState(() => !cockpitIntroPlayed);
   const [viewMode, setViewMode] = useState('quarter');
   const [dashboardError, setDashboardError] = useState(false);
   // The selected request and the last successful presentation can differ while loading.
   // Store the successful payload and its scope together; never relabel old numbers.
   const data = dashboardSnapshot?.data || null;
   const displayedMode = dashboardSnapshot?.mode || viewMode;
+  const cockpitReady = !!data && !forbidden;
+  useEffect(() => {
+    if (!intro || !cockpitReady) return undefined;
+    cockpitIntroPlayed = true;
+    const t = setTimeout(() => setIntro(false), 2300);   // 最长一段（描线 .4s + 1.6s）播完再摘
+    return () => clearTimeout(t);
+  }, [intro, cockpitReady]);
 
   const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
 
@@ -732,7 +745,7 @@ function DashboardPage() {
   const asOf = data.data_as_of ? dayjs(data.data_as_of).format('YYYY-MM-DD HH:mm') : null;
 
   return (
-    <div className={["app-page", 'ui-page-dashboard', 'ck'].filter(Boolean).join(' ')}>
+    <div className={["app-page", 'ui-page-dashboard', 'ck', intro && 'ck-intro'].filter(Boolean).join(' ')}>
       <PageHeader
         help="dashboard"
         title={canonicalRole === 'super_admin' ? '经营主控台' : '部门主控台'}
@@ -766,6 +779,8 @@ function DashboardPage() {
             gmv={bandItems[0]}
             profit={bandItems[1]}
             timeProgress={timeProgress}
+            intro={intro}
+            memoryScope={displayedMode}
             watch={[
               // 「今天要盯的」三件全部锚定今天（7 日内到期在下方时间轴）
               { key: 'risk', label: '风险项目', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects?lens=risk' },

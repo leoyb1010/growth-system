@@ -19,8 +19,9 @@ export default function CockpitGallerySection({
   const [sel, setSel] = useState(0);
   const [editItem, setEditItem] = useState(null);
   const [railHover, setRailHover] = useState(false);
-  // 轮播开关（2026-09-06 用户要求）：本机记住；reduced-motion 下组件自己不转
-  const [autoRotate, setAutoRotate] = useState(() => { try { return localStorage.getItem('leobms_cockpit_autorotate') !== '0'; } catch (e) { return true; } });
+  // 轮播开关（2026-09-06 用户要求）：本机记住；reduced-motion 下组件自己不转。
+  // 2026-09-23 用户拍板：默认不自动轮播 —— 只有本人明确打开过（记为 '1'）才自动转。
+  const [autoRotate, setAutoRotate] = useState(() => { try { return localStorage.getItem('leobms_cockpit_autorotate') === '1'; } catch (e) { return false; } });
   const toggleAutoRotate = () => setAutoRotate((v) => { const n = !v; try { localStorage.setItem('leobms_cockpit_autorotate', n ? '1' : '0'); } catch (e) { /* 隐私模式 */ } return n; });
 
   const selIdx = items.length ? Math.max(0, Math.min(sel, items.length - 1)) : 0;

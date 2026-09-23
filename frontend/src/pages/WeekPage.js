@@ -222,7 +222,7 @@ function WeekPage() {
         {meters.map((m) => (
           <div className="stat-cell" key={m.k}>
             <span className="stat-label">{m.label}</span>
-            <CountUp className="stat-n" style={{ color: loadError ? 'var(--faint)' : `var(--${m.tone})` }} value={loadError ? '—' : m.n} format={(v) => (typeof v === 'number' ? String(Math.round(v)) : String(v))} />
+            <CountUp className="stat-n" memoryKey={`week:${m.k}`} style={{ color: loadError ? 'var(--faint)' : `var(--${m.tone})` }} value={loadError ? '—' : m.n} format={(v) => (typeof v === 'number' ? String(Math.round(v)) : String(v))} />
             <span className="stat-unit">{m.unit}</span>
           </div>
         ))}

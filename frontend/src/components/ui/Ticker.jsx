@@ -12,7 +12,12 @@ import React, { useEffect, useMemo, useRef, useState, useLayoutEffect } from 're
  * 这取代了 v1.83.0「装得下就静止」的方案：当时静止是为了避免复制副本常驻可见
  * （同屏两遍「部门 GMV」），恒定滚动下重复本身就是跑马灯的语义，不再是缺陷。
  * 无障碍例外：prefers-reduced-motion 下静止且只渲染一份，不平铺。
+ *
+ * 暂停键（2026-09-23 用户拍板）：自动滚动超过 5 秒必须能停（WCAG 2.2.2）。此前只有鼠标悬停能暂停，
+ * 键盘与触屏用户停不下来。右端一个暂停/继续按钮，状态记在本机；暂停时停在原位，不跳回开头。
  */
+const PAUSE_KEY = 'leobms_ticker_paused';
+const readPaused = () => { try { return localStorage.getItem(PAUSE_KEY) === '1'; } catch (e) { return false; } };
 const SPEED = 60; // px/s，设计稿指定的匀速
 const textTone = (tone) => ({ upSoft: 'upSoftText', downSoft: 'downSoftText', mute: 'faint' }[tone] || tone);
 
@@ -37,6 +42,12 @@ export default function Ticker({ items = [] }) {
   const repeatRef = useRef(1);
   repeatRef.current = repeat;
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [paused, setPaused] = useState(readPaused);
+  const togglePaused = () => setPaused((v) => {
+    const next = !v;
+    try { localStorage.setItem(PAUSE_KEY, next ? '1' : '0'); } catch (e) { /* 隐私模式：本次会话内有效 */ }
+    return next;
+  });
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -77,14 +88,28 @@ export default function Ticker({ items = [] }) {
   if (!items.length) return null;
 
   return (
-    <div className="ticker" ref={wrapRef} aria-label="关键经营数据滚动条">
-      <div
-        className="ticker-track"
-        ref={trackRef}
-        style={reducedMotion ? { animation: 'none' } : { animationDuration: `${duration}s` }}
-      >
-        {rendered.map((it, i) => <Item key={i} {...it} />)}
+    <div className={paused ? 'ticker-shell ticker-paused' : 'ticker-shell'}>
+      <div className="ticker" ref={wrapRef} role="region" aria-label="关键经营数据滚动条">
+        <div
+          className="ticker-track"
+          ref={trackRef}
+          aria-live="off"
+          style={reducedMotion ? { animation: 'none' } : { animationDuration: `${duration}s` }}
+        >
+          {rendered.map((it, i) => <Item key={i} {...it} />)}
+        </div>
       </div>
+      {!reducedMotion && (
+        <button type="button" className="ticker-toggle" onClick={togglePaused}
+          aria-pressed={paused} aria-label={paused ? '继续滚动数据条' : '暂停滚动数据条'}
+          title={paused ? '继续滚动' : '暂停滚动'}>
+          {paused ? (
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 1.5v7l6-3.5z" fill="currentColor" /></svg>
+          ) : (
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="2" y="1.5" width="2" height="7" fill="currentColor" /><rect x="6" y="1.5" width="2" height="7" fill="currentColor" /></svg>
+          )}
+        </button>
+      )}
     </div>
   );
 }

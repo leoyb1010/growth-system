@@ -84,10 +84,29 @@
   display: inline-block; width: 7px; height: 7px; flex: 0 0 7px;
   background: var(--down);
 }
-.heartbeat-ok { background: var(--up); animation: blink 2.4s ease-in-out infinite; }
+/* 动效只给需要处理的状态（2026-09-23）：正常时静止；只读 / 探测失败时闪 3 次后停住（颜色已说明问题） */
+.heartbeat-ok { background: var(--up); }
+.heartbeat:not(.heartbeat-ok) { animation: blink 1.2s ease-in-out 3; }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
 /* ───────────── 滚动数据条 ───────────── */
+.ticker-shell {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center;
+  border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+}
+.ticker-shell .ticker { border: 0; }
+/* 暂停键：滚动条右端，墨色交互态（不用语义色） */
+.ticker-toggle {
+  flex: none; width: 24px; height: 24px; margin: 0 6px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: var(--r-ctl); background: transparent;
+  color: var(--faint); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.ticker-toggle:hover { background-color: var(--hover); color: var(--ink); }
+.ticker-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ticker-toggle[aria-pressed="true"] { color: var(--ink); }
+.ticker-paused .ticker-track { animation-play-state: paused; }
 .ticker {
   flex: 1 1 auto;
   min-width: 0;
@@ -226,10 +245,12 @@
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
   .ticker-track { animation: none !important; }
-  .heartbeat-ok { animation: none !important; }
+  .heartbeat { animation: none !important; }
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1530,9 +1551,29 @@
 /* 柱子的生长区：顶部让出 TOP_ROOM 给柱顶数值，百分比高度按这块算 */
 .qb-area { position: absolute; left: 0; right: 0; bottom: 0; }
 
+/* ───────────── 对话框动效（全站统一，2026-09-23 v1.101.0 动效 v3） ─────────────
+   此前四套并存：antd 自带 zoom、index.css 全局 modalEnter、PanelModal 的 pm-in、refined 的 refinedModalIn，
+   叠加出「开完再闪一次」「从点击处放大」白算等问题。现在只有这一套，覆盖所有 antd 对话框（含静态确认框）：
+     · 进场 200ms：从触发点放大 + 上浮 6px 落定（antd 按点击位置写 .ant-modal 的 transform-origin）；遮罩同时淡入；
+     · 退场 120ms：淡出并原路收回；
+     · 进场首帧文字即完全不透明（只动几何）：启动时的更新说明弹窗是 LCP 候选，
+       透明度从 0 起步会把 LCP 推后一整段动画（1.95 实测 340ms）。
+   手机（≤640）改为从底部升起（bottom sheet 手感）。 */
+.ant-modal-root .ant-modal.ant-zoom-enter,
+.ant-modal-root .ant-modal.ant-zoom-appear { animation-name: modalEmerge; animation-duration: var(--t-base); animation-timing-function: var(--ease); }
+.ant-modal-root .ant-modal.ant-zoom-leave { animation-name: modalRecede; animation-duration: var(--t-fast); animation-timing-function: var(--ease); }
+@keyframes modalEmerge { from { opacity: 1; transform: translateY(6px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes modalRecede { to { opacity: 0; transform: translateY(4px) scale(.97); } }
+@keyframes modalSheetIn { from { opacity: 1; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@keyframes modalSheetOut { to { opacity: 0; transform: translateY(20px); } }
+@media (max-width: 640px) {
+  .ant-modal-root .ant-modal.ant-zoom-enter,
+  .ant-modal-root .ant-modal.ant-zoom-appear { animation-name: modalSheetIn; }
+  .ant-modal-root .ant-modal.ant-zoom-leave { animation-name: modalSheetOut; }
+}
+
 /* ───────────── 统一弹出层 PanelModal ─────────────
-   要点：高度随内容，只有真的超高才滚动（78vh 封顶）；
-   从点击处放大出来 —— transform-origin 由组件按指针位置设到 .ant-modal-content 上。 */
+   要点：高度随内容，只有真的超高才滚动（78vh 封顶）；从点击处放大（见上一段）。 */
 .panel-modal .ant-modal-content { padding: 0; }
 .panel-modal .ant-modal-header { margin: 0; padding: 16px 16px 12px; border-bottom: 1px solid var(--line); }
 .panel-modal .ant-modal-body { padding: 0; }
@@ -1557,7 +1598,6 @@
 /* 冲突提示占满整行，排在按钮之上 */
 .pm-foot .tu-conflict { flex: 1 0 100%; margin: 0 0 4px; order: -1; }
 /* 从按钮处生长：缩放 + 淡入，200ms 收工，不做位移弹跳 */
-.panel-modal .ant-modal-content { animation: pm-in var(--t-base) var(--ease) both; }
 @keyframes pm-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
 /* AI 助手弹层：内部自带头/输入区，去掉 PanelModal 的内边距，给固定高度好承载对话流 */
 .ai-modal .pm-body { padding: 0; max-height: none; height: min(70vh, 600px); display: flex; flex-direction: column; }
@@ -1783,7 +1823,13 @@
 .cp-mask { position: fixed; inset: 0; z-index: 1200; background: rgba(21,23,26,.28); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
   display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; animation: cp-in var(--t-base) var(--ease) both; }
 @keyframes cp-in { from { opacity: 0; } to { opacity: 1; } }
-.cp { width: min(680px, 92vw); border-radius: var(--r-ctl); overflow: hidden; transform-origin: top center; animation: pm-in var(--t-base) var(--ease) both; }
+/* ⌘K 从顶部落下（200ms），关闭时向上收起（120ms，.cp-leaving） */
+.cp { width: min(680px, 92vw); border-radius: var(--r-ctl); overflow: hidden; transform-origin: top center; animation: cp-drop var(--t-base) var(--ease) both; }
+.cp-mask.cp-leaving { animation: cp-out var(--t-fast) var(--ease) both; pointer-events: none; }
+.cp-leaving .cp { animation: cp-lift var(--t-fast) var(--ease) both; }
+@keyframes cp-drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes cp-lift { to { opacity: 0; transform: translateY(-6px) scale(.985); } }
+@keyframes cp-out { to { opacity: 0; } }
 .cp-input { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--dim); }
 .cp-input input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--fs-3); color: var(--ink); }
 .cp-input input::placeholder { color: var(--faint); }
@@ -2060,10 +2106,8 @@ body { line-height: var(--lh-body); }
   .panel-modal.ant-modal, .ant-modal.panel-modal { max-width: 100vw; margin: 0; top: auto !important; padding-bottom: 0; }
   .panel-modal .ant-modal-content {
     border-radius: var(--r-float) var(--r-float) 0 0;
-    animation: pm-sheet var(--t-base) var(--ease) both;
     transform-origin: bottom center !important;
   }
-  @keyframes pm-sheet { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
   .ant-modal-wrap.ant-modal-centered { align-items: flex-end; }
   .panel-modal .ant-modal-header::before {
     content: ''; display: block; width: 36px; height: 4px; border-radius: var(--r-ctl);
@@ -2324,21 +2368,24 @@ body { line-height: var(--lh-body); }
 /* ── 预测收敛带(签名 · SettleBand)─────────────────────────────
    区间从铺满收敛到 P25–P75,P50 随之落定 —— 把「预测」做成可见的动作。
    轨上同时标目标位(石墨)与时间进度位(虚线),三者关系即「能不能收官」。 */
-.settle { position: relative; width: 100%; }
+/* 横向 clip：滑轨层是整轨宽、按百分比平移，右移后的部分不能撑出页面横向滚动；纵向照常可见（标签在轨外） */
+.settle { position: relative; width: 100%; overflow-x: clip; }
 .settle-axis { position: absolute; top: 21px; left: 0; right: 0; height: 1px; background: var(--line); }
 .settle-band {
-  position: absolute; top: 15px; height: 12px; background: var(--upWash); border-radius: var(--r-data);
-  transition: left var(--t-settle) var(--ease), right var(--t-settle) var(--ease);
+  position: absolute; top: 15px; left: 0; right: 0; height: 12px; background: var(--upWash); border-radius: var(--r-data);
+  transform-origin: left center;
+  transition: transform var(--t-settle) var(--ease);
 }
-.settle-p50 { position: absolute; top: 11px; width: 2px; height: 20px; background: var(--up); }
-.settle-target { position: absolute; top: 7px; width: 2px; height: 28px; background: var(--graphite); }
+.settle-mover { position: absolute; inset: 0; pointer-events: none; transition: transform var(--t-settle) var(--ease); }
+.settle-p50 { position: absolute; left: -1px; top: 11px; width: 2px; height: 20px; background: var(--up); }
+.settle-target { position: absolute; left: -1px; top: 7px; width: 2px; height: 28px; background: var(--graphite); }
 .settle-lab {
-  position: absolute; font-size: var(--fs-6); color: var(--faint);
+  position: absolute; left: 0; font-size: var(--fs-6); color: var(--faint);
   font-family: var(--font-mono); transform: translateX(-50%); white-space: nowrap;
 }
 .settle-lab-btm { top: 30px; }
 .settle-lab-top { top: -3px; }
-@media (prefers-reduced-motion: reduce) { .settle-band { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .settle-band, .settle-mover { transition: none; } }
 .hero-settle { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .hero-settle-foot {
   display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px;

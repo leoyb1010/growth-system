@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import useReducedMotion from '../../hooks/useReducedMotion';
 
 /**
  * 预测收敛带 —— 产品签名之一
@@ -15,25 +16,22 @@ import React, { useEffect, useRef, useState } from 'react';
  * 换成任何一个邻近产品，这条带都不成立 —— 它依赖本产品特有的
  * 分位预测(p25/p50/p75) + 全年目标 三件套。
  *
- * 动效：480ms 单次收敛，只在数据变化时触发，reduced-motion 下直接落位。
+ * 动效：首次出现 480ms 从铺满收敛到区间；之后数据变化时区间与刻度从旧位置平滑移到新位置；reduced-motion 下直接落位。
  */
 export default function SettleBand({
   lo, p50, hi, target, min, max,
   labelP50, labelTarget, height = 44, style,
 }) {
-  const [settled, setSettled] = useState(false);
-  const timer = useRef(null);
-  const reduce = typeof window !== 'undefined'
-    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-  // 数据变了就重放一次收敛；同一份数据不重复播（否则每次重渲染都在动）
-  const sig = `${lo}|${p50}|${hi}|${target}`;
+  const reduce = useReducedMotion();
+  // 「铺满 → 收敛」是这条带的签名动作，只在首次出现时演一次；之后数据变了，
+  // 区间从旧位置直接移到新位置（单调收敛）。旧实现每次数据变化都先退回 2%/2% 铺满、
+  // 60ms 后再收回 —— 外扩再内收，与「单调收敛、不回弹」相悖（2026-09-23 动效 v3）。
+  const [settled, setSettled] = useState(reduce);
   useEffect(() => {
     if (reduce) { setSettled(true); return undefined; }
-    setSettled(false);
-    timer.current = setTimeout(() => setSettled(true), 60);
-    return () => clearTimeout(timer.current);
-  }, [sig, reduce]);
+    const t = setTimeout(() => setSettled(true), 60);
+    return () => clearTimeout(t);
+  }, [reduce]);
 
   const nums = [lo, p50, hi, target].map(Number).filter((n) => Number.isFinite(n));
   if (nums.length < 2) return null;
@@ -51,21 +49,28 @@ export default function SettleBand({
   const pHi = pos(hi);
   const pMid = pos(p50);
   const pTg = pos(target);
-  const bandLeft = settled ? `${pLo}%` : '2%';
-  const bandRight = settled ? `${100 - pHi}%` : '2%';
+  // 区间走 transform（translateX + scaleX），不再动 left/right：合成层完成，不触发布局
+  const bandL = settled && pLo != null ? pLo : 2;
+  const bandW = settled && pLo != null && pHi != null ? Math.max(0, pHi - pLo) : 96;
+  const edgeOf = (p) => (p < 25 ? 'start' : p > 75 ? 'end' : 'middle');
 
   return (
     <div className="settle" style={{ height, ...style }} role="img"
       aria-label={`预测区间 ${lo} 至 ${hi}，最可能收在 ${p50}，目标 ${target}；推算、非对账数字`}>
       <div className="settle-axis" />
-      <div className="settle-band" style={{ left: bandLeft, right: bandRight }} />
-      {pTg != null && <div className="settle-target" style={{ left: `${pTg}%` }} />}
-      {pMid != null && <div className="settle-p50" style={{ left: `${pMid}%` }} />}
-      {labelP50 && pMid != null && (
-        <span className="settle-lab settle-lab-btm" data-edge={pMid < 25 ? 'start' : pMid > 75 ? 'end' : 'middle'} style={{ left: `${pMid}%` }}>{labelP50}</span>
+      <div className="settle-band" style={{ transform: `translateX(${bandL}%) scaleX(${(bandW / 100).toFixed(4)})` }} />
+      {/* 刻度与它的标签同住一个「滑轨」：整轨宽的透明层按百分比平移，刻度与标签一起走、永不错位 */}
+      {pTg != null && (
+        <div className="settle-mover" style={{ transform: `translateX(${pTg}%)` }}>
+          <i className="settle-target" />
+          {labelTarget && <span className="settle-lab settle-lab-top" data-edge={edgeOf(pTg)}>{labelTarget}</span>}
+        </div>
       )}
-      {labelTarget && pTg != null && (
-        <span className="settle-lab settle-lab-top" data-edge={pTg < 25 ? 'start' : pTg > 75 ? 'end' : 'middle'} style={{ left: `${pTg}%` }}>{labelTarget}</span>
+      {pMid != null && (
+        <div className="settle-mover" style={{ transform: `translateX(${pMid}%)` }}>
+          <i className="settle-p50" />
+          {labelP50 && <span className="settle-lab settle-lab-btm" data-edge={edgeOf(pMid)}>{labelP50}</span>}
+        </div>
       )}
     </div>
   );

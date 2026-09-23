@@ -300,6 +300,12 @@ video {
 
 /* ===== 辅助样式 ===== */
 
+/* 只给读屏看的文字（live region、图标按钮的补充说明）：视觉上不占位，读屏照读 */
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
 .subtle-text {
   color: var(--text-2);
 }
@@ -312,43 +318,9 @@ video {
 
 /* ===== 动效体系 ===== */
 
-/* 页面入场动画 */
-@keyframes pageEnter {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-.app-page {
-  animation: pageEnter var(--duration-slow) var(--ease-default) both;
-}
-
-/* 卡片入场（stagger 延迟，通过 CSS 变量 --stagger-index 控制） */
-@keyframes cardEnter {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-.surface-card {
-  animation: cardEnter var(--duration-normal) var(--ease-default) both;
-  animation-delay: 0ms; /* 不做错峰入场 */
-}
-
-/* 列表项 stagger 进场 */
-@keyframes listItemEnter {
-  from {
-    opacity: 0;
-    transform: translateX(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.list-item-enter {
-  animation: listItemEnter var(--duration-normal) var(--ease-default) both;
-  animation-delay: 0ms; /* 不做错峰入场 */
-}
+/* 页面 / 卡片入场（2026-09-23 v1.101.0 动效 v3 撤除）：
+   切页时 View Transitions 已给主区做了淡入（见文末「路由切换」），这里再给 .app-page 叠 320ms、
+   给每张 .surface-card 叠 200ms 淡入，主区在过渡中段反而比两端都暗（三层叠加）。页面挂载不再单独淡入。 */
 
 /* SSE 流式光标闪烁 */
 @keyframes blinkCursor {
@@ -377,11 +349,6 @@ video {
 .ant-tag-clickable:hover,
 .ant-tag[style*="cursor: pointer"]:hover {
   box-shadow: var(--shadow-sm);
-}
-
-/* 淡入工具类 */
-.fade-in {
-  animation: pageEnter var(--duration-slow) var(--ease-default) both;
 }
 
 /* 进度条过渡增强 */
@@ -422,10 +389,7 @@ video {
   box-shadow: none;
 }
 
-.fc-card {
-  /* 不做错峰入场瀑布：数据页每次刷新都排队飞进来是噪音，只留一次极短淡入 */
-  animation: cardEnter var(--t-fast) var(--ease) both;
-}
+/* .fc-card 的 120ms 淡入随「页面/卡片入场」一并撤除（2026-09-23）：cardEnter 已不存在，留着只会指向空关键帧 */
 
 /* ===== Motion 原子层（leotexiao 融合，v1.32） =====
    约束：仅 transform/opacity/width(进度类)；全部受下方 prefers-reduced-motion 降级。 */
@@ -555,6 +519,10 @@ video {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* 延迟也要清零（2026-09-23）：带 both 填充的延迟元素在延迟期内停在首帧（透明/未生长），
+       减弱动态效果下不该让人等一个空白延迟；此前只靠 refined.css 兜住，非 refined 页面会漏 */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
   }
   .surface-card:hover,
   .surface-card-secondary:hover {
@@ -607,20 +575,9 @@ video {
   border-left-color: var(--color-error) !important;
 }
 
-/* Drawer 弹性缓动 */
-.ant-drawer-content {
-  transition: transform var(--t-base) var(--ease) !important;
-}
-
-/* Modal 入场 */
-.ant-modal {
-  animation: modalEnter var(--t-base) var(--ease) both;
-}
-
-@keyframes modalEnter {
-  from { opacity: 0; transform: scale(0.96); }
-  to   { opacity: 1; transform: scale(1); }
-}
+/* 对话框动效统一收在 shell.css「对话框动效（全站统一）」一段（2026-09-23 v1.101.0）。
+   这里原有一条挂在所有 .ant-modal 上的 modalEnter：antd 自己的缩放播完、类名一撤，
+   动画名从 antd 的变回 modalEnter，于是静态确认框开完又从透明度 0 再播一遍（双重进场）。已删。 */
 
 /* ===== 保留原有样式（向下兼容） ===== */
 
@@ -970,17 +927,32 @@ video {
   }
 }
 
-/* ===== 路由切换 crossfade（View Transitions API）：只淡切，不位移 ===== */
-::view-transition-old(root), ::view-transition-new(root) {
-  animation-duration: var(--t-base);
-  animation-timing-function: var(--ease);
-}
-::view-transition-old(root) { animation-name: vt-out; }
-::view-transition-new(root) { animation-name: vt-in; }
+/* ===== 路由切换（View Transitions · 动效 v3 · 2026-09-23） =====
+   主区（整页根层）等时长交叉淡化 200ms，新页上浮 4px 落定；顶栏与侧栏钉住不动（新画面实时显示，
+   顶栏滚动条照常滚）。此前整页含顶栏一起淡切、滚动条在过渡里重影，页面还叠着两层自己的淡入。
+   刻意不给主区单独命名：单独成层的主区会盖在所有浮层之上，切页那一瞬正在收起的 ⌘K / 下拉 / 弹层
+   会被主区压住闪一下。命名只在切页过渡进行中挂上（html.vt-route，由 TransitionRoutes 负责加与摘）。
+   侧栏只认桌面那一个（.app-body > .siderail）：手机导航抽屉里也有 .siderail，重名会让整次过渡作废。 */
+html.vt-route .topbar { view-transition-name: app-topbar; }
+html.vt-route .app-body > .siderail { view-transition-name: app-siderail; }
+html.vt-route::view-transition-group(app-topbar), html.vt-route::view-transition-group(app-siderail) { animation: none; }
+html.vt-route::view-transition-old(app-topbar), html.vt-route::view-transition-old(app-siderail) { animation: none; opacity: 0; }
+html.vt-route::view-transition-new(app-topbar), html.vt-route::view-transition-new(app-siderail) { animation: none; }
+html.vt-route::view-transition-old(root) { animation: vt-out var(--t-base) var(--ease) both; }
+html.vt-route::view-transition-new(root) { animation: vt-main-in var(--t-base) var(--ease) both; }
 @keyframes vt-out { to { opacity: 0; } }
-@keyframes vt-in { from { opacity: 0; } }
+@keyframes vt-main-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* ===== 主题切换（View Transitions）：新主题从切换按钮处圆形铺开 480ms（html.vt-theme，由 ThemeProvider 负责） ===== */
+html.vt-theme::view-transition-old(root) { animation: none; }
+html.vt-theme::view-transition-new(root) { animation: theme-reveal var(--t-settle) var(--ease) both; }
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--vt-x, 100%) var(--vt-y, 0)); }
+  to { clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 100%) var(--vt-y, 0)); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 
 @media (max-width: 640px) {

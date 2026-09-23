@@ -311,7 +311,9 @@ function CpsDashboardTab({ channelId }) {
 
       {trendOption && (
         <Card size="small" className={["l2", 'ui-card'].filter(Boolean).join(' ')} title="实际收入与签约趋势" style={{ marginBottom: 16 }}>
-          <ReactEChartsCore key={granularity + (trend.length || 0)} echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 280 }} notMerge />
+          {/* 不再用 key 强制重建（2026-09-23）：切粒度时整图卸载重挂会把 1 秒入场动画重播一遍；
+              notMerge 已保证整份替换，数据换了就在原图上 320ms 过渡到新形态 */}
+          <ReactEChartsCore echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 280 }} notMerge />
         </Card>
       )}
 

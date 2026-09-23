@@ -52,11 +52,27 @@ const VAR_RE = /var\(\s*--([a-zA-Z0-9_-]+)\s*(?:,[^)]*)?\)/g;
  * 给 tooltip 一致的 L3 玻璃外观、给网格线一致的发丝线、给坐标轴文字一致的三级色。
  * 只补缺省——图表自己写了的不覆盖。
  */
+// 图表动效缺省（2026-09-23 v1.101.0）：此前 6 张图都走 ECharts 默认 —— 入场 1000ms、更新 300ms，
+// 且完全不认「减弱动态效果」。现在与全站令牌对齐：入场 = 数据到位 480ms，数据更新 = t-slow 320ms，
+// 缓动 cubicOut（与 --ease 同族的 ease-out）；系统开了减弱动态效果则整图关动画。只补缺省，图表自己写了的不覆盖。
+export const CHART_MOTION = { enter: 480, update: 320, easing: 'cubicOut' };
+function prefersReducedMotion() {
+  try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+}
+
 function applyChartSkin(opt) {
   if (!opt || typeof opt !== 'object' || Array.isArray(opt)) return opt;
   const isOption = 'series' in opt || 'xAxis' in opt || 'tooltip' in opt;
   if (!isOption) return opt;
   const o = { ...opt };
+  if (prefersReducedMotion()) {
+    o.animation = false;
+  } else {
+    if (o.animationDuration === undefined) o.animationDuration = CHART_MOTION.enter;
+    if (o.animationEasing === undefined) o.animationEasing = CHART_MOTION.easing;
+    if (o.animationDurationUpdate === undefined) o.animationDurationUpdate = CHART_MOTION.update;
+    if (o.animationEasingUpdate === undefined) o.animationEasingUpdate = CHART_MOTION.easing;
+  }
   const tt = o.tooltip && typeof o.tooltip === 'object' && !Array.isArray(o.tooltip) ? o.tooltip : (o.tooltip === undefined ? null : o.tooltip);
   if (tt) {
     o.tooltip = {
@@ -89,7 +105,25 @@ function applyChartSkin(opt) {
   return o;
 }
 
+// 解析结果按「输入 option 对象 × 主题 × 减弱动态效果」缓存（2026-09-23）：调用方大多 useMemo 了 option，
+// 但 resolveChartColors 写在 JSX 里，每次渲染都深拷贝整份 option 并逐个 getComputedStyle ——
+// CPS 预测页拖滑杆时每帧都在做。输入对象不变且主题没换，就直接复用上一份结果（也让 echarts 的深比较更快命中）。
+const resolvedCache = new WeakMap();
+function cacheKey() {
+  let theme = 'light';
+  try { theme = document.documentElement.getAttribute('data-theme') || 'light'; } catch (e) { /* 非浏览器 */ }
+  return `${theme}|${prefersReducedMotion() ? 'r' : 'm'}`;
+}
+
 export function resolveChartColors(node, _top = true) {
+  if (_top && node && typeof node === 'object' && !Array.isArray(node)) {
+    const key = cacheKey();
+    const hit = resolvedCache.get(node);
+    if (hit && hit.key === key) return hit.out;
+    const out = resolveChartColors(applyChartSkin(node), false);
+    resolvedCache.set(node, { key, out });
+    return out;
+  }
   if (_top) node = applyChartSkin(node);
   if (typeof node === 'string') {
     return VAR_RE.test(node)

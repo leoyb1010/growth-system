@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { App as AntApp, message as staticMessage, Modal as StaticModal,
   notification as staticNotification } from 'antd';
 
@@ -17,11 +17,35 @@ import { App as AntApp, message as staticMessage, Modal as StaticModal,
  * 于是所有既有的 `message.xxx(...)` 调用不动一行，却走上了主题正确的实例。
  * 这是 antd 文档里认可的桥接写法（App 的 message 实例与静态方法签名一致）。
  */
+/**
+ * 读屏播报（2026-09-23 v1.101.0）：antd 的 message 没有任何 aria-live，读屏用户听不到「已保存」「保存失败」。
+ * 这里把每条提示的文字同步写进两块隐藏的 live region：成功 / 普通提示走 polite，错误与警告走 assertive。
+ */
+function textOf(content) {
+  if (typeof content === 'string' || typeof content === 'number') return String(content);
+  if (content && typeof content === 'object' && !React.isValidElement(content)) return textOf(content.content);
+  return '';
+}
+function announce(content, assertive) {
+  if (typeof document === 'undefined') return;
+  const text = textOf(content);
+  const el = document.getElementById(assertive ? 'sr-live-assertive' : 'sr-live-polite');
+  if (!el || !text) return;
+  // 先清空再写：同一句话连续出现两次（连续保存）也要再播一次
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 40);
+}
+
 function StaticBridge() {
   const { message, modal, notification } = AntApp.useApp();
   useEffect(() => {
     for (const k of ['success', 'error', 'warning', 'info', 'loading', 'open', 'destroy']) {
-      if (message[k]) staticMessage[k] = message[k].bind(message);
+      if (!message[k]) continue;
+      const bound = message[k].bind(message);
+      staticMessage[k] = k === 'destroy' ? bound : (content, ...rest) => {
+        announce(content, k === 'error' || k === 'warning');
+        return bound(content, ...rest);
+      };
     }
     for (const k of ['confirm', 'info', 'success', 'error', 'warning']) {
       if (modal[k]) StaticModal[k] = modal[k].bind(modal);
@@ -33,11 +57,16 @@ function StaticBridge() {
   return null;
 }
 
-/** 包在 ConfigProvider 里面（要拿到主题），包在业务组件外面（要先于它们挂载）。 */
+/**
+ * 包在 ConfigProvider 里面（要拿到主题），包在业务组件外面（要先于它们挂载）。
+ * 提示最多同时 3 条（2026-09-23）：几个请求一起失败、连续保存时不再从顶部叠出一长串。
+ */
 export default function AntdStaticProvider({ children }) {
   return (
-    <AntApp component={false}>
+    <AntApp component={false} message={{ maxCount: 3 }} notification={{ maxCount: 3 }}>
       <StaticBridge />
+      <div id="sr-live-polite" className="sr-only" role="status" aria-live="polite" aria-atomic="true" />
+      <div id="sr-live-assertive" className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" />
       {children}
     </AntApp>
   );

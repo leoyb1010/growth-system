@@ -29,8 +29,10 @@ function seconds(value) {
 function reducedMotionFailures(records) {
   return records.filter(r => (r.animationName !== 'none' && seconds(r.animationDuration).some(n => n > 0.001)) || seconds(r.transitionDuration).some(n => n > 0.001));
 }
+// 受四档令牌约束的动画：refined* + 全站统一对话框动效（2026-09-23 v1.101.0 动效 v3）
+const TOKEN_BOUND = (name) => String(name || '').startsWith('refined') || ['modalEmerge', 'modalRecede', 'modalSheetIn', 'modalSheetOut'].includes(name);
 function refinedMotionFailures(records) {
-  return records.filter(r => (r.element?.includes('ant-modal') && ['modalEnter', 'pm-in'].includes(r.animationName)) || (r.animationName.startsWith('refined') && (
+  return records.filter(r => (r.element?.includes('ant-modal') && ['modalEnter', 'pm-in', 'refinedModalIn', 'refinedModalOut'].includes(r.animationName)) || (TOKEN_BOUND(r.animationName) && (
     seconds(r.animationDuration).some(n => ![0.12, 0.2, 0.32, 0.48].includes(n))
     || r.animationTimingFunction.replace(/\s/g, '') !== 'cubic-bezier(0.22,0.61,0.36,1)'
     || r.animationIterationCount !== '1'
@@ -48,7 +50,8 @@ function focusFailure(state) {
 function snapshotDOM() {
   const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[aria-hidden="true"]');
   const records = [];
-  for (const el of document.querySelectorAll('.ui-refined, .ui-refined *')) {
+  // 静态确认框 / toast 挂在 body 下，不在 .ui-refined 子树里：一并扫描（2026-09-23）
+  for (const el of document.querySelectorAll('.ui-refined, .ui-refined *, .ant-modal-root, .ant-modal-root *')) {
     if (!visible(el)) continue;
     for (const pseudo of [null, '::before', '::after']) {
       const s = getComputedStyle(el, pseudo);

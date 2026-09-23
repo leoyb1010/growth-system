@@ -191,7 +191,7 @@ function TodayPage() {
           <div className="stat-cell" key={c.k}>
             <span className="stat-label">{c.label}</span>
             {/* 取数失败时四个数不能写成 0（「无风险 / 无到期」是肯定断言），一律「—」 */}
-            <CountUp className="stat-n" style={{ color: loadError ? 'var(--faint)' : `var(--${c.tone})` }} value={loadError ? '—' : c.n} format={(v) => (typeof v === 'number' ? String(Math.round(v)) : String(v))} />
+            <CountUp className="stat-n" memoryKey={`today:${c.k}`} style={{ color: loadError ? 'var(--faint)' : `var(--${c.tone})` }} value={loadError ? '—' : c.n} format={(v) => (typeof v === 'number' ? String(Math.round(v)) : String(v))} />
             {/* 量词紧跟数字，整句说明才右对齐 —— 同一行里两种角色不能共用一个类 */}
             <span className={/^[个人次条项]/.test(String(c.hint || '')) ? 'stat-unit' : 'stat-hint'}>{c.hint}</span>
           </div>
