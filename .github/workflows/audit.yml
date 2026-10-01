@@ -27,7 +27,8 @@ jobs:
       - run: npm ci --prefix backend && npm ci --prefix frontend
       - name: Backend regression suite (disposable in-memory databases)
         working-directory: backend
-        run: NODE_ENV=test DB_DIALECT=sqlite DB_STORAGE=:memory: node --test --test-concurrency=3
+        run: |
+          NODE_ENV=test DB_DIALECT=sqlite DB_STORAGE=:memory: node --test --test-concurrency=3
       - name: Frontend lint, tests and production build
         working-directory: frontend
         run: npm run lint && npm test -- --maxWorkers=2 && npm run build
