@@ -18,7 +18,9 @@ test('v9 trend compares v8 in same period but rejects another generation and ano
   assert.equal(computeMetric('p50_year_drop_pct',snap('v9','Q3',90),snap('v4','Q3',100)),null);
   assert.equal(computeMetric('p50_year_drop_pct',snap('v9','Q4',90),snap('v8','Q3',100)),null);
 });
-test('v9 accuracy retains v8 samples and excludes v4 samples', async () => {
+test('v9 accuracy retains v8 samples and excludes v4 samples', async (t) => {
+  // Freeze the rolling six-quarter window; this contract must not age out on October 1.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-20T04:00:00Z') });
   const between = Symbol('between');
   const snapshots = ['v8','v4'].flatMap(model_version => ['2025-01-10','2025-01-11','2025-01-12'].map(snapshot_date => ({
     model_version,snapshot_date,p50_quarter:100,p50_year:model_version==='v8'?400:800,

@@ -127,6 +127,24 @@ async function inbound(req, res) {
     const { provider = 'manual', external_user_id, external_username, message_id, text, agent_token, selected_project_id, execute_confirmed = false } = req.body;
     if (!external_user_id || !text) return error(res, '缺少 external_user_id 或 text', 1, 400);
 
+    // Authenticate before both cached responses and writes. Message IDs are not credentials.
+    const identity = await identityService.resolveIdentity({ provider, externalUserId: external_user_id, agentToken: agent_token });
+    if (!identity || !identity.User) {
+      return error(res, 'Agent 未绑定或 token 无效', 1, 401);
+    }
+    const userModel = identity.User;
+    if (userModel.status !== 'active') {
+      return error(res, '系统账号不可用', 1, 403);
+    }
+    // JWT 链路在 auth.js 里拦「首登必须改密」，agent_token 链路此前绕过了它（2026-09-11 审计 L-6）
+    if (userModel.must_change_password) {
+      return error(res, '系统账号需先登录网页修改初始密码后才能使用 Agent', 1, 403);
+    }
+
+    if (!identityService.agentHasPermission(userModel, 'agent.use')) {
+      return error(res, '当前账号无 Agent 使用权限', 1, 403);
+    }
+
     // 幂等保护：同一外部消息（provider + external_user_id + message_id）若已被处理过，
     // 直接返回上次结果，避免外部 agent 重复投递（重试/网络抖动）导致重复建草稿或重复写入。
     // 仅在 message_id 存在时启用；只对"已产生持久结果"的状态去重，rejected/failed/received 允许重试。
@@ -136,6 +154,7 @@ async function inbound(req, res) {
           provider,
           external_user_id: String(external_user_id),
           message_id: String(message_id),
+          user_id: userModel.id,
           status: { [Op.in]: ['parsed', 'needs_clarification', 'ambiguous', 'pending_confirm', 'executed'] },
         },
         include: [{ model: AgentOperationDraft, as: 'Drafts' }],
@@ -144,6 +163,10 @@ async function inbound(req, res) {
       if (prior) {
         const priorDrafts = prior.Drafts || [];
         const priorDraft = priorDrafts.length ? priorDrafts[priorDrafts.length - 1] : null;
+        if (priorDraft && executorPrivate.OPERATION_PERMISSION[priorDraft.operation_type]) {
+          try { assertOperationPermission(priorDraft.operation_type, userModel); }
+          catch (err) { return error(res, '当前账号无权查看该操作', 1, 403); }
+        }
         return success(res, {
           status: prior.status,
           duplicate: true,
@@ -163,22 +186,6 @@ async function inbound(req, res) {
       ip: req.ip,
       user_agent: req.get('user-agent') || null,
     });
-
-    const identity = await identityService.resolveIdentity({ provider, externalUserId: external_user_id, agentToken: agent_token });
-    if (!identity || !identity.User) {
-      await request.update({ status: 'rejected', error_message: 'Agent 未绑定或 token 无效' });
-      return error(res, 'Agent 未绑定或 token 无效', 1, 401);
-    }
-    const userModel = identity.User;
-    if (userModel.status !== 'active') {
-      await request.update({ user_id: userModel.id, status: 'rejected', error_message: '系统账号不可用' });
-      return error(res, '系统账号不可用', 1, 403);
-    }
-    // JWT 链路在 auth.js 里拦「首登必须改密」，agent_token 链路此前绕过了它（2026-09-11 审计 L-6）
-    if (userModel.must_change_password) {
-      await request.update({ user_id: userModel.id, status: 'rejected', error_message: '系统账号需先修改初始密码' });
-      return error(res, '系统账号需先登录网页修改初始密码后才能使用 Agent', 1, 403);
-    }
 
     const role = userModel.role || 'dept_staff';
     const roleLevel = (role === 'admin' || role === 'super_admin') ? 0 : (role === 'dept_manager' || role === 'dept' || role === 'cps_admin') ? 1 : 2;

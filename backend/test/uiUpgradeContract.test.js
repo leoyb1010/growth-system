@@ -5,7 +5,7 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   const current=collect();
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
-test('UI upgrade does not change backend business logic, permissions, scheduler or recipients',()=>{
+test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
   const current=collect();assert.deepEqual(current.backend,baseline.backend);assert.deepEqual(current.emailLogic,baseline.emailLogic);
 });
 test('contract guard self-proof: a changed HTTP method or dropped field is detected',()=>{

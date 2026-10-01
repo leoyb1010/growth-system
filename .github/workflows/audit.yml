@@ -1,0 +1,75 @@
+name: Isolated audit verification
+
+on:
+  push:
+    branches: ['codex/audit-growth-system-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend && npm ci --prefix frontend
+      - name: Backend regression suite (disposable in-memory databases)
+        working-directory: backend
+        run: NODE_ENV=test DB_DIALECT=sqlite DB_STORAGE=:memory: node --test --test-concurrency=3
+      - name: Frontend lint, tests and production build
+        working-directory: frontend
+        run: npm run lint && npm test -- --maxWorkers=2 && npm run build
+      - name: Dependency advisories
+        run: npm audit --prefix backend --audit-level=moderate && npm audit --prefix frontend --audit-level=moderate && npm audit --audit-level=moderate
+      - name: Install dedicated test browser
+        working-directory: backend
+        run: npx puppeteer browsers install chrome --install-deps
+      - name: Synthetic desktop/mobile UI and API smoke
+        run: node backend/scripts/audit-smoke.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: growth-audit-web-${{ github.sha }}
+          path: audit-evidence/ci/
+          retention-days: 14
+          if-no-files-found: warn
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Swift synthetic transport and decoding contracts
+        run: node ios/tools/run-contract-tests.cjs
+      - name: Generate native project
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate
+      - name: Compile and test simulator without signing or live accounts
+        working-directory: ios
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; j=json.load(sys.stdin); print(next(d["udid"] for ds in j["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
+          mkdir -p ../audit-evidence/ci/ios-renders
+          GROWTHAPP_RENDER_DUMP="$PWD/../audit-evidence/ci/ios-renders" xcodebuild test -scheme GrowthApp -destination "id=$DEVICE" -resultBundlePath ../audit-evidence/ci/GrowthApp.xcresult CODE_SIGNING_ALLOWED=NO
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: growth-audit-ios-${{ github.sha }}
+          path: audit-evidence/ci/
+          retention-days: 14
+          if-no-files-found: warn

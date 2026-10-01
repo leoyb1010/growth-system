@@ -58,3 +58,6 @@ frontend/build.prev/
 .claude/worktrees/
 # 本机浏览器预览配置（会话级，不入库）
 .claude/launch.json
+
+# Raw isolated audit logs/screenshots are CI artifacts; reviewed evidence metadata lives in docs/audits.
+audit-evidence/

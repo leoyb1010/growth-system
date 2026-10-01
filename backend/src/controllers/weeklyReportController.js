@@ -132,8 +132,8 @@ async function getReports(req, res) {
         week_start: r.week_start,
         week_end: r.week_end,
         generated_at: moment(r.generated_at).format('YYYY-MM-DD HH:mm'),
-        png_url: sanitizeReportFileUrlForResponse(r.png_url),
-        pdf_url: sanitizeReportFileUrlForResponse(r.pdf_url)
+        png_url: req.deptFilter ? null : sanitizeReportFileUrlForResponse(r.png_url),
+        pdf_url: req.deptFilter ? null : sanitizeReportFileUrlForResponse(r.pdf_url)
       };
       visibleReports.push(item);
     }
@@ -189,8 +189,8 @@ async function getLatestReport(req, res) {
       week_end: report.week_end,
       content: visibleContent,
       generated_at: moment(report.generated_at).format('YYYY-MM-DD HH:mm'),
-      png_url: sanitizeReportFileUrlForResponse(report.png_url),
-      pdf_url: sanitizeReportFileUrlForResponse(report.pdf_url)
+      png_url: req.deptFilter ? null : sanitizeReportFileUrlForResponse(report.png_url),
+      pdf_url: req.deptFilter ? null : sanitizeReportFileUrlForResponse(report.pdf_url)
     });
   } catch (err) {
     console.error('获取最新周报失败:', err);
@@ -229,8 +229,8 @@ async function getReportById(req, res) {
       content,
       html_content: deptFilter ? null : report.html_content,
       generated_at: moment(report.generated_at).format('YYYY-MM-DD HH:mm'),
-      png_url: sanitizeReportFileUrlForResponse(report.png_url),
-      pdf_url: sanitizeReportFileUrlForResponse(report.pdf_url)
+      png_url: req.deptFilter ? null : sanitizeReportFileUrlForResponse(report.png_url),
+      pdf_url: req.deptFilter ? null : sanitizeReportFileUrlForResponse(report.pdf_url)
     });
   } catch (err) {
     console.error('获取周报详情失败:', err);
