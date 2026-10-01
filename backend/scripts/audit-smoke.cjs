@@ -83,6 +83,15 @@ async function main() {
     for (const [i, route] of ['/', '/projects', '/data-entry', '/weekly-reports', '/forecast', '/cps', '/aso'].entries()) {
       await page.goto(origin + route, { waitUntil: 'networkidle0' });
       await page.waitForSelector('.app-main', { timeout: 10000 });
+      // First login opens the real release-note dialog. Exercise Close before auditing the page beneath.
+      const releaseDialog = await page.$('.ant-modal');
+      if (releaseDialog && await releaseDialog.evaluate(el => el.innerText.includes('更新日志') && el.getBoundingClientRect().height > 0)) {
+        await page.screenshot({ path: path.join(evidence, `${viewport.name}-release-dialog.png`), fullPage: true });
+        const close = await releaseDialog.$('.ant-modal-close'); assert.ok(close, 'release notes has a close control');
+        await close.click();
+        await page.waitForFunction(() => !Array.from(document.querySelectorAll('.ant-modal')).some(el => el.innerText.includes('更新日志') && el.getBoundingClientRect().height > 0));
+        findings.push({ viewport: viewport.name, check: 'release notes Close', pass: true });
+      }
       await page.screenshot({ path: path.join(evidence, `${viewport.name}-${String(i + 2).padStart(2, '0')}-${route.replaceAll('/', '') || 'dashboard'}.png`), fullPage: true });
       const state = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, title: document.title, text: document.body.innerText.slice(0, 250) }));
       assert.ok(state.scroll <= state.width + 2, `${viewport.name} ${route}: horizontal overflow ${state.scroll}/${state.width}`);
@@ -96,12 +105,20 @@ async function main() {
       if (route === '/data-entry' && viewport.name === 'mobile') {
         const controls = await page.$$eval('.entry-form input.ant-input, .entry-form .ant-input-number-input, .entry-form .ant-picker input', els => els.filter(e => e.getBoundingClientRect().width > 10).map(e => ({ height: e.getBoundingClientRect().height, font: parseFloat(getComputedStyle(e).fontSize) })));
         findings.push({ check: 'mobile entry controls', controls });
+        await page.click('.entry-form button[type="submit"]');
+        await page.waitForSelector('.ant-form-item-explain-error');
+        findings.push({ check: 'mobile empty form validation', pass: true });
       }
     }
+    await page.goto(`${origin}/projects`, { waitUntil: 'networkidle0' });
+    await page.goBack({ waitUntil: 'networkidle0' }); assert.equal(new URL(page.url()).pathname, '/aso');
+    await page.goForward({ waitUntil: 'networkidle0' }); assert.equal(new URL(page.url()).pathname, '/projects');
+    findings.push({ viewport: viewport.name, check: 'Back/Forward restored routes', pass: true });
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     await context.close();
   }
   fs.writeFileSync(path.join(evidence, 'results.json'), JSON.stringify({ synthetic: true, findings }, null, 2));
+  console.log('GROWTH_UI_RESULTS ' + JSON.stringify(findings));
   console.log('PASS: isolated HTTP boundary and desktop/mobile page smoke');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
