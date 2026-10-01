@@ -148,6 +148,11 @@
   .ui-refined .ui-field.ant-input-number, .ui-refined .ui-field.ant-select, .ui-refined .ui-field.ant-picker { min-height: 44px; font-size: 14.5px; }
   .ui-refined .ui-field.ant-input-number .ant-input-number-input { height: 42px; }
   .ui-refined .ui-field.ant-select .ant-select-selector { min-height: 44px; align-items: center; }
+  /* Match the desktop form selector specificity so phone controls really remain thumb-sized. */
+  .ui-refined .ui-form .ui-field.ant-input, .ui-refined .ui-form .ui-field.ant-input-affix-wrapper,
+  .ui-refined .ui-form .ui-field.ant-input-number, .ui-refined .ui-form .ui-field.ant-picker { min-height: 44px; font-size: 16px; }
+  .ui-refined .ui-form .ui-field.ant-input-number .ant-input-number-input { height: 42px; font-size: 16px; }
+  .ui-refined .ui-form .ui-field.ant-picker input, .ui-refined .ui-form .ui-field.ant-input-affix-wrapper input { font-size: 16px; }
   .ui-refined .dl-row { min-height: 80px; }
   .ui-refined .pfb { flex-direction: column; align-items: stretch; padding-bottom: var(--sp-3); }
   .ui-refined .pfb-right { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; }

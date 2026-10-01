@@ -97,6 +97,26 @@
       "name": "round2-final-backend.log",
       "bytes": 231521,
       "sha256": "6339ad7ef1467ef66a6201f04dda2f405561f67f7d332bd1cb34807336b1bdfa"
+    },
+    {
+      "name": "round2-ux-frontend.log",
+      "bytes": 7837,
+      "sha256": "d265144b9b60472fed962de87995bf2c2403e0bc18c37b9b2d35a4a3efd386be"
+    },
+    {
+      "name": "round2-ux-lint.log",
+      "bytes": 504,
+      "sha256": "faf206486eca9bba5140d7c437263784796d8004443accf8fa7845af36d2c289"
+    },
+    {
+      "name": "round2-ux-build.log",
+      "bytes": 5064,
+      "sha256": "fa335e4d8f1b9276f06164339c1d02da78a00150ee6342d691a978ec1bc11e40"
+    },
+    {
+      "name": "round2-ux-contracts.log",
+      "bytes": 4048,
+      "sha256": "f17417fe897ad9d16fe61792ada63ddf581b041b03fd24dd2fc244e1ab98a165"
     }
   ],
   "limits": [
@@ -149,13 +169,21 @@
       "skip_reason": "macOS-only Swift contracts; hosted macOS job runs them"
     },
     "frontend": {
-      "total": 142,
-      "pass": 142,
+      "total": 144,
+      "pass": 144,
       "fail": 0
     },
     "lint": "pass",
     "build": "pass",
     "http_runtime": "pass",
     "ci": "must verify final remote SHA checks"
+  },
+  "ui_followup": {
+    "cause": "Inspected CI captures exposed startup dialog obstruction and mobile form cascade conflict",
+    "fixes": [
+      "Close and Later share session-only onboarding dismissal",
+      "Mobile form containers minimum44px and input text16px"
+    ],
+    "browser_acceptance": "Requires final hosted CI and actual screenshot inspection"
   }
 }

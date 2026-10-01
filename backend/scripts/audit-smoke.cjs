@@ -83,14 +83,20 @@ async function main() {
     for (const [i, route] of ['/', '/projects', '/data-entry', '/weekly-reports', '/forecast', '/cps', '/aso'].entries()) {
       await page.goto(origin + route, { waitUntil: 'networkidle0' });
       await page.waitForSelector('.app-main', { timeout: 10000 });
-      // First login opens the real release-note dialog. Exercise Close before auditing the page beneath.
-      const releaseDialog = await page.$('.ant-modal');
-      if (releaseDialog && await releaseDialog.evaluate(el => el.innerText.includes('更新日志') && el.getBoundingClientRect().height > 0)) {
-        await page.screenshot({ path: path.join(evidence, `${viewport.name}-release-dialog.png`), fullPage: true });
-        const close = await releaseDialog.$('.ant-modal-close'); assert.ok(close, 'release notes has a close control');
+      // Startup dialogs are real flows: close them, then prove session dismissal survives reload.
+      const dialogs = await page.$$('.ant-modal');
+      for (const dialog of dialogs) {
+        const kind = await dialog.evaluate(el => el.getBoundingClientRect().height > 0 ? (el.innerText.includes('更新日志') ? 'release' : el.innerText.includes('设置通知邮箱') ? 'onboarding' : '') : '');
+        if (!kind) continue;
+        await page.screenshot({ path: path.join(evidence, `${viewport.name}-${kind}-dialog.png`), fullPage: true });
+        const close = await dialog.$('.ant-modal-close'); assert.ok(close, `${kind} has a close control`);
         await close.click();
-        await page.waitForFunction(() => !Array.from(document.querySelectorAll('.ant-modal')).some(el => el.innerText.includes('更新日志') && el.getBoundingClientRect().height > 0));
-        findings.push({ viewport: viewport.name, check: 'release notes Close', pass: true });
+        await page.waitForFunction(() => !Array.from(document.querySelectorAll('.ant-modal')).some(el => el.getBoundingClientRect().height > 0));
+        findings.push({ viewport: viewport.name, check: `${kind} Close`, pass: true });
+        if (kind === 'onboarding') {
+          await page.reload({ waitUntil: 'networkidle0' });
+          assert.equal(await page.$$eval('.ant-modal', els => els.some(el => el.innerText.includes('设置通知邮箱') && el.getBoundingClientRect().height > 0)), false, 'Close must snooze onboarding across reload');
+        }
       }
       await page.screenshot({ path: path.join(evidence, `${viewport.name}-${String(i + 2).padStart(2, '0')}-${route.replaceAll('/', '') || 'dashboard'}.png`), fullPage: true });
       const state = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, title: document.title, text: document.body.innerText.slice(0, 250) }));
@@ -103,7 +109,9 @@ async function main() {
         console.log(`GROWTH_SCREENSHOT ${viewport.name} ${Buffer.from(image).toString('base64')}`);
       }
       if (route === '/data-entry' && viewport.name === 'mobile') {
-        const controls = await page.$$eval('.entry-form input.ant-input, .entry-form .ant-input-number-input, .entry-form .ant-picker input', els => els.filter(e => e.getBoundingClientRect().width > 10).map(e => ({ height: e.getBoundingClientRect().height, font: parseFloat(getComputedStyle(e).fontSize) })));
+        const controls = await page.$$eval('.entry-form input.ant-input, .entry-form .ant-input-number-input, .entry-form .ant-picker input', els => els.filter(e => e.getBoundingClientRect().width > 10).map(e => ({ height: (e.closest('.ant-input-number, .ant-picker, .ant-input-affix-wrapper') || e).getBoundingClientRect().height, font: parseFloat(getComputedStyle(e).fontSize) })));
+        assert.ok(controls.length > 0);
+        assert.ok(controls.every(control => control.height >= 44 && control.font >= 16), JSON.stringify(controls));
         findings.push({ check: 'mobile entry controls', controls });
         await page.click('.entry-form button[type="submit"]');
         await page.waitForSelector('.ant-form-item-explain-error');

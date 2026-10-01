@@ -1,3 +1,4 @@
+import { dismissOnboarding } from '../utils/onboarding';
 import SurfaceModal from './ui/SurfaceModal';
 import { notifyFetchError } from '../utils/constants';
 import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
@@ -773,12 +774,9 @@ function AppLayout() {
       <SurfaceModal
         title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />设置通知邮箱</span>}
         open={onboardVisible}
-        onCancel={() => setOnboardVisible(false)}
+        onCancel={() => dismissOnboarding(setOnboardVisible)}
         footer={[
-          <Button key="later" onClick={() => {
-            try { sessionStorage.setItem('leobms.onboardSnoozed', '1'); } catch (e) { /* 忽略 */ }
-            setOnboardVisible(false);
-          }} className="ui-control">稍后（下次登录再提醒）</Button>,
+          <Button key="later" onClick={() => dismissOnboarding(setOnboardVisible)} className="ui-control">稍后（下次登录再提醒）</Button>,
           <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()} className="ui-control">保存邮箱</Button>,
         ]}
         maskClosable={false}
