@@ -1,5 +1,6 @@
+const { Op, Transaction } = require('sequelize');
 const moment = require('moment');
-const { Project, ProjectUpdateLog, ActionItem, RiskRegister, AgentOperationEffect } = require('../models');
+const { sequelize, AgentOperationDraft, Project, ProjectUpdateLog, ActionItem, RiskRegister, AgentOperationEffect } = require('../models');
 const { logAudit } = require('./auditLogService');
 const { isArchived } = require('./archiveCheckService');
 const { agentHasPermission } = require('./agentIdentityService');
@@ -53,7 +54,7 @@ function canModifyProject(project, user) {
   const roleLevel = user.roleLevel;
   if (roleLevel === 0) return true;
   if (roleLevel === 1) return project.dept_id === user.dept_id;
-  return project.owner_user_id === user.id || project.creator_id === user.id || project.owner_name === user.name;
+  return project.dept_id === user.dept_id && (project.owner_user_id === user.id || project.creator_id === user.id || project.owner_name === user.name);
 }
 
 function appendTodayProgress(existing, incoming) {
@@ -85,22 +86,22 @@ function filterProjectPayload(payload, project) {
   return updateData;
 }
 
-async function executeProjectQuickUpdate(draft, user) {
-  const project = await Project.findByPk(draft.target_id);
+async function executeProjectQuickUpdate(draft, user, transaction) {
+  const project = await Project.findByPk(draft.target_id, { transaction, lock: transaction.LOCK.UPDATE });
   if (!project) throw new Error('项目不存在');
   if (!canModifyProject(project, user)) throw new Error('无权更新此项目');
 
-  const archived = await isArchived('projects', project.quarter, project.year);
+  const archived = await isArchived('projects', project.quarter, project.year, { transaction });
   if (archived) throw new Error('该季度已归档，禁止更新');
 
   const oldValues = project.toJSON();
   const updateData = filterProjectPayload({ ...draft.payload, user_id: user.id }, project);
   const [affected] = await Project.update(updateData, {
     where: { id: project.id, updated_at: oldValues.updated_at },
-    individualHooks: false,
+    individualHooks: false, transaction,
   });
   if (affected === 0) throw new Error('数据已被他人修改，请重新生成草稿');
-  await project.reload();
+  await project.reload({ transaction });
 
   await ProjectUpdateLog.create({
     project_id: project.id,
@@ -111,9 +112,9 @@ async function executeProjectQuickUpdate(draft, user) {
     risk_desc: draft.payload.risk_desc !== undefined ? draft.payload.risk_desc : oldValues.risk_desc || '',
     next_action: draft.payload.next_action || '',
     created_by: user.id,
-  });
+  }, { transaction });
 
-  await logAudit('projects', project.id, 'update', operatorFromUser(user), oldValues, project.toJSON());
+  await logAudit('projects', project.id, 'update', operatorFromUser(user), oldValues, project.toJSON(), { transaction });
   await AgentOperationEffect.create({
     draft_id: draft.id,
     table_name: 'projects',
@@ -121,11 +122,11 @@ async function executeProjectQuickUpdate(draft, user) {
     action: 'update',
     old_values: oldValues,
     new_values: project.toJSON(),
-  });
+  }, { transaction });
   return project;
 }
 
-async function executeActionCreate(draft, user) {
+async function executeActionCreate(draft, user, transaction) {
   const payload = draft.payload || {};
   const item = await ActionItem.create({
     title: String(payload.title || 'Agent 创建的行动项').slice(0, 200),
@@ -140,13 +141,14 @@ async function executeActionCreate(draft, user) {
     confirmed_by_user: true,
     created_by: user.id,
     updated_by: user.id,
-  });
-  await logAudit('action_items', item.id, 'create', operatorFromUser(user), null, item.toJSON());
-  await AgentOperationEffect.create({ draft_id: draft.id, table_name: 'action_items', record_id: item.id, action: 'create', old_values: null, new_values: item.toJSON() });
+  }, { transaction });
+  await item.reload({ transaction });
+  await logAudit('action_items', item.id, 'create', operatorFromUser(user), null, item.toJSON(), { transaction });
+  await AgentOperationEffect.create({ draft_id: draft.id, table_name: 'action_items', record_id: item.id, action: 'create', old_values: null, new_values: item.toJSON() }, { transaction });
   return item;
 }
 
-async function executeRiskCreate(draft, user) {
+async function executeRiskCreate(draft, user, transaction) {
   const payload = draft.payload || {};
   const projectId = draft.target_type === 'project' ? draft.target_id : (payload.project_id || null);
 
@@ -154,7 +156,7 @@ async function executeRiskCreate(draft, user) {
   // 草稿可能来自公开 inbound 端点，target_id / payload.project_id 都是外部可控输入，
   // 不校验就能把风险记录挂到别的部门项目上。
   if (projectId) {
-    const project = await Project.findByPk(projectId);
+    const project = await Project.findByPk(projectId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!project) throw new Error('关联项目不存在');
     if (!canModifyProject(project, user)) throw new Error('无权关联此项目');
   }
@@ -175,28 +177,32 @@ async function executeRiskCreate(draft, user) {
     source_id: draft.id,
     created_by: user.id,
     updated_by: user.id,
-  });
-  await logAudit('risk_register', risk.id, 'create', operatorFromUser(user), null, risk.toJSON());
-  await AgentOperationEffect.create({ draft_id: draft.id, table_name: 'risk_register', record_id: risk.id, action: 'create', old_values: null, new_values: risk.toJSON() });
+  }, { transaction });
+  await risk.reload({ transaction });
+  await logAudit('risk_register', risk.id, 'create', operatorFromUser(user), null, risk.toJSON(), { transaction });
+  await AgentOperationEffect.create({ draft_id: draft.id, table_name: 'risk_register', record_id: risk.id, action: 'create', old_values: null, new_values: risk.toJSON() }, { transaction });
   return risk;
 }
 
 async function executeDraft(draft, user) {
-  // 权限闸门必须在所有副作用之前（见 assertOperationPermission 的说明）
   assertOperationPermission(draft.operation_type, user);
-  if (draft.status !== 'pending') throw new Error('草稿状态不可执行');
-  if (new Date(draft.expires_at).getTime() < Date.now()) {
-    await draft.update({ status: 'expired' });
-    throw new Error('草稿已过期，请重新输入');
-  }
-
-  let result;
-  if (draft.operation_type === 'project.quick_update') result = await executeProjectQuickUpdate(draft, user);
-  else if (draft.operation_type === 'action_item.create') result = await executeActionCreate(draft, user);
-  else if (draft.operation_type === 'risk_register.create') result = await executeRiskCreate(draft, user);
-  else throw new Error('不支持的 Agent 操作');
-
-  await draft.update({ status: 'executed', executed_at: new Date() });
+  if (Number(draft.user_id) !== Number(user.id) && user.roleLevel !== 0) throw new Error('无权执行此草稿');
+  const result = await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+    const [claimed] = await AgentOperationDraft.update({ status: 'executing' }, {
+      where: { id: draft.id, status: 'pending', expires_at: { [Op.gt]: new Date() } }, transaction,
+    });
+    if (claimed !== 1) throw new Error('草稿状态不可执行或已过期，请重新输入');
+    const current = await AgentOperationDraft.findByPk(draft.id, { transaction });
+    assertOperationPermission(current.operation_type, user);
+    let value;
+    if (current.operation_type === 'project.quick_update') value = await executeProjectQuickUpdate(current, user, transaction);
+    else if (current.operation_type === 'action_item.create') value = await executeActionCreate(current, user, transaction);
+    else if (current.operation_type === 'risk_register.create') value = await executeRiskCreate(current, user, transaction);
+    else throw new Error('不支持的 Agent 操作');
+    await current.update({ status: 'executed', executed_at: new Date() }, { transaction });
+    return value;
+  });
+  await draft.reload();
   return result;
 }
 

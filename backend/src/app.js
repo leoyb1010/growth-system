@@ -237,7 +237,7 @@ app.get('/health', healthLimiter, async (req, res) => {
   // 不能只用启动时缓存的那个判定：产物被重建后，健康位要能自己翻回来，
   // 否则「修好了但仍报 503」会继续触发自愈重启。带 10 秒 TTL 的惰性重查，
   // 既不让 SPA 回退那条热路径每请求都 stat，也不会一错错到下次重启。
-  const frontendOk = indexHtmlExists || frontendReadyNow();
+  const frontendOk = frontendReadyNow();
   const healthy = dbReachable && dbWritable && frontendOk;
 
   // reasons 是回给匿名调用方的 message：只说「哪一项不健康」，不带任何底层错误原文（M-14）
@@ -266,10 +266,8 @@ app.get('/health', healthLimiter, async (req, res) => {
 // 前端静态文件托管（Vite 构建产物）
 // 静态文件服务的唯一出处（根目录 proxy-server.js 早已停用，2026-09-23 删除）。
 const frontendBuildPath = FRONTEND_BUILD_DIR;
-// index.html 路径 + 是否存在只在启动时判定一次并缓存：构建产物变更由部署流程重启进程来刷新，
-// 无需每个请求都同步 fs.existsSync（SPA 回退是热路径）。
+// index.html existence uses the shared short-TTL readiness check, including after a rebuild.
 const indexHtmlPath = path.join(frontendBuildPath, 'index.html');
-const indexHtmlExists = require('fs').existsSync(indexHtmlPath);
 
 // /assets/* — Vite 带 content hash 的文件（如 index-_NPr1ogI.js），可长缓存 1 年
 // CF 边缘缓存 + 浏览器强缓存 = 静态资源秒开
@@ -299,7 +297,7 @@ app.use(express.static(frontendBuildPath, {
 
 // index.html 不缓存，确保每次都获取最新的 JS hash
 app.get('/', (req, res) => {
-  if (indexHtmlExists) {
+  if (frontendReadyNow()) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -313,7 +311,7 @@ app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/weekly-reports/')) {
     return next();
   }
-  if (indexHtmlExists) {
+  if (frontendReadyNow()) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -321,6 +319,20 @@ app.get('*', (req, res, next) => {
   } else {
     next();
   }
+});
+
+// Body parser failures are client errors, not server faults; never echo request contents.
+app.use((err, req, res, next) => {
+  const clientErrors = {
+    'entity.parse.failed': [400, '请求 JSON 格式不正确'],
+    'entity.too.large': [413, '请求内容过大'],
+    'request.aborted': [400, '请求已中断'],
+    'encoding.unsupported': [415, '不支持的请求编码'],
+    'charset.unsupported': [415, '不支持的字符编码'],
+  };
+  const failure = clientErrors[err.type];
+  if (failure) return res.status(failure[0]).json({ code: failure[0], data: null, message: failure[1] });
+  next(err);
 });
 
 // 错误处理

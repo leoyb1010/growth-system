@@ -10,8 +10,10 @@ const root = path.resolve(__dirname, '../..');
 const evidence = path.join(root, 'audit-evidence/ci');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'growth-audit-smoke-'));
 fs.mkdirSync(evidence, { recursive: true });
+const publicDir = path.join(work, 'public');
+fs.cpSync(path.join(root, 'frontend/build'), publicDir, { recursive: true });
 const baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'test', AUDIT_MODE: '1',
-  DB_DIALECT: 'sqlite', DB_STORAGE: path.join(work, 'synthetic.sqlite'), DOTENV_PATH: path.join(work, 'empty.env'),
+  FRONTEND_BUILD_PATH: publicDir, DB_DIALECT: 'sqlite', DB_STORAGE: path.join(work, 'synthetic.sqlite'), DOTENV_PATH: path.join(work, 'empty.env'),
   JWT_SECRET: 'synthetic-test-signing-secret-never-use-in-production', BIND_HOST: '127.0.0.1' };
 Object.assign(process.env, baseEnv);
 const m = require('../src/models');
@@ -42,7 +44,22 @@ async function main() {
   }
   const anonymous = await fetch(`${origin}/api/projects`); assert.equal(anonymous.status, 401);
   const badJson = await fetch(`${origin}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' });
+  assert.equal(badJson.status, 400);
   findings.push({ check: 'malformed JSON response', status: badJson.status });
+  const oversized = await fetch(`${origin}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: 'x'.repeat(2 * 1024 * 1024) }) });
+  assert.equal(oversized.status, 413);
+  const index = path.join(publicDir, 'index.html'); const html = fs.readFileSync(index);
+  fs.unlinkSync(index); await new Promise(r => setTimeout(r, 10100));
+  const missing = await fetch(`${origin}/health`); assert.equal(missing.status, 503);
+  assert.equal((await missing.json()).data.frontend_ready, false);
+  fs.writeFileSync(index, html); await new Promise(r => setTimeout(r, 10100));
+  assert.equal((await fetch(`${origin}/health`)).status, 200);
+  findings.push({ check: 'frontend removal and restoration readiness', pass: true });
+  if (process.argv.includes('--http-only')) {
+    fs.writeFileSync(path.join(evidence, 'http-results.json'), JSON.stringify({ synthetic: true, findings }, null, 2));
+    console.log('PASS: real isolated HTTP auth, parser limits, readiness removal/recovery');
+    return;
+  }
   const puppeteer = require('puppeteer');
   browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 'mobile', width: 390, height: 844 }]) {
@@ -71,6 +88,11 @@ async function main() {
       assert.ok(state.scroll <= state.width + 2, `${viewport.name} ${route}: horizontal overflow ${state.scroll}/${state.width}`);
       assert.ok(!/页面出错|页面加载失败/.test(state.text), `${route}: error boundary rendered`);
       findings.push({ viewport: viewport.name, route, ...state });
+      // Synthetic-only compact evidence can be inspected even when artifact ZIP download is unavailable.
+      if (process.env.CI && ((viewport.name === 'desktop' && route === '/') || (viewport.name === 'mobile' && route === '/data-entry'))) {
+        const image = await page.screenshot({ type: 'jpeg', quality: 55 });
+        console.log(`GROWTH_SCREENSHOT ${viewport.name} ${Buffer.from(image).toString('base64')}`);
+      }
       if (route === '/data-entry' && viewport.name === 'mobile') {
         const controls = await page.$$eval('.entry-form input.ant-input, .entry-form .ant-input-number-input, .entry-form .ant-picker input', els => els.filter(e => e.getBoundingClientRect().width > 10).map(e => ({ height: e.getBoundingClientRect().height, font: parseFloat(getComputedStyle(e).fontSize) })));
         findings.push({ check: 'mobile entry controls', controls });

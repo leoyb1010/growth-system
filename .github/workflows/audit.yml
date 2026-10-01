@@ -73,3 +73,32 @@ jobs:
           path: audit-evidence/ci/
           retention-days: 14
           if-no-files-found: warn
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: growth_audit_ci
+          POSTGRES_USER: growth_audit_ci
+          POSTGRES_PASSWORD: synthetic_ci_only_password
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+      AUDIT_TEST_DIALECT: postgres
+      DB_NAME: growth_audit_ci
+      DB_USER: growth_audit_ci
+      DB_PASSWORD: synthetic_ci_only_password
+      DB_HOST: 127.0.0.1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend
+      - name: Real Postgres atomicity and authorization regressions
+        run: node --test backend/test/octoberAgentTransactions.test.js

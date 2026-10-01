@@ -52,7 +52,8 @@ function cleanupExpiredCodes() {
 
 function createBindCode(user) {
   cleanupExpiredCodes();
-  const code = makeCode();
+  let code;
+  do { code = makeCode(); } while (bindCodes.has(code));
   const ttlMinutes = minutes('AGENT_BIND_CODE_TTL_MINUTES', 10);
   bindCodes.set(code, {
     userId: user.id,
@@ -68,13 +69,16 @@ async function completeBind({ code, provider, externalUserId, externalUsername }
     throw new Error('绑定码无效或已过期');
   }
 
+  // Consume synchronously before any await: two requests must never spend one authorization.
+  // Failure is closed; generate a fresh code if the database or account check fails.
+  bindCodes.delete(String(code));
   const user = await User.findByPk(item.userId);
-  if (!user || user.status !== 'active') {
+  if (!user || user.status !== 'active' || user.must_change_password || !agentHasPermission(user, 'agent.use')) {
     throw new Error('绑定的系统账号不可用');
   }
 
   const agentToken = makeAgentToken();
-  const [identity] = await AgentIdentity.findOrCreate({
+  const [identity, created] = await AgentIdentity.findOrCreate({
     where: { provider, external_user_id: String(externalUserId) },
     defaults: {
       provider,
@@ -86,7 +90,7 @@ async function completeBind({ code, provider, externalUserId, externalUsername }
     }
   });
 
-  if (!identity.isNewRecord) {
+  if (!created) {
     // 已绑到别的系统账号且仍启用的外部身份不许被「改绑」（2026-09-11 审计 L-1）：
     // 外部 user_id 随消息明文流转，知道同事的 id 就能把对方的 agent_token 顶掉（对方静默失联）、
     // 并让之后该身份的输入落到自己名下。要换人，原账号先 disable 这条身份。
@@ -95,12 +99,14 @@ async function completeBind({ code, provider, externalUserId, externalUsername }
       err.status = 409;
       throw err;
     }
-    await identity.update({
+    const [updated] = await AgentIdentity.update({
       external_username: externalUsername || identity.external_username,
       user_id: user.id,
       status: 'active',
       agent_token_hash: hashToken(agentToken),
-    });
+    }, { where: { id: identity.id, status: identity.status, user_id: identity.user_id, agent_token_hash: identity.agent_token_hash } });
+    if (updated !== 1) throw new Error('该外部身份刚被其他请求修改，请重新生成绑定码');
+    await identity.reload();
   }
 
   bindCodes.delete(String(code));

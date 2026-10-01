@@ -16,10 +16,10 @@ const MODULE_MAP = {
  * @param {number} year - 年份
  * @returns {Promise<boolean>}
  */
-async function isArchived(moduleName, quarter, year) {
+async function isArchived(moduleName, quarter, year, options = {}) {
   if (!moduleName || !quarter || !year) return false;
   const archive = await QuarterArchive.findOne({
-    where: { module: moduleName, quarter, year: parseInt(year) }
+    ...options, where: { module: moduleName, quarter, year: parseInt(year) }
   });
   return !!archive;
 }

@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
+import { readStored, writeStored, removeStored } from '../utils/browserStorage';
 
 const AuthContext = createContext(null);
 
 const API_BASE = import.meta.env.REACT_APP_API_URL || import.meta.env.VITE_API_URL || '';
 let refreshPromise = null;
-let accessToken = localStorage.getItem('token') || null;
+let accessToken = readStored('token') || null;
 
 function setAccessToken(token) {
   accessToken = token || null;
@@ -19,7 +20,7 @@ function getAccessToken() {
 // 用一个不含任何敏感信息的标记代替：登录成功时置位、登出/失效时清除。
 // 没有它就说明这台浏览器从没登录过 —— 匿名开 /login 时不必发那次注定 400 的刷新请求。
 const SESSION_FLAG = 'hasSession';
-function markSession() { try { localStorage.setItem(SESSION_FLAG, '1'); } catch { /* 隐私模式 */ } }
+function markSession() { try { writeStored(SESSION_FLAG, '1'); } catch { /* 隐私模式 */ } }
 function hadSession() {
   try {
     return localStorage.getItem(SESSION_FLAG) === '1'
@@ -33,10 +34,10 @@ export const SESSION_END_EVENT = 'leobms:session-end';
 
 function clearStoredAuth() {
   setAccessToken(null);
-  localStorage.removeItem('token');
-  localStorage.removeItem('refreshToken');
-  localStorage.removeItem('user');
-  try { localStorage.removeItem(SESSION_FLAG); } catch { /* 隐私模式 */ }
+  removeStored('token');
+  removeStored('refreshToken');
+  removeStored('user');
+  try { removeStored(SESSION_FLAG); } catch { /* 隐私模式 */ }
   // 会话结束广播（2026-09-23）：模块级的「上一位账号的东西」要跟着清 ——
   // 待提交的可撤销删除（不能换了账号再用新令牌发出去）、数字滚动的记忆（新账号不该先闪出上一位的主数字）
   try { window.dispatchEvent(new Event(SESSION_END_EVENT)); } catch { /* 非浏览器环境 */ }
@@ -67,17 +68,17 @@ function isCredentialFailure(err) {
 const LAST_REFRESH_KEY = 'leobms.lastRefreshAt';
 const RACE_WINDOW_MS = 10000;
 function markRefreshSuccess() {
-  try { localStorage.setItem(LAST_REFRESH_KEY, String(Date.now())); } catch (e) { /* 隐私模式 */ }
+  try { writeStored(LAST_REFRESH_KEY, String(Date.now())); } catch (e) { /* 隐私模式 */ }
 }
 function refreshedRecently() {
-  try { return Date.now() - Number(localStorage.getItem(LAST_REFRESH_KEY) || 0) < RACE_WINDOW_MS; }
+  try { return Date.now() - Number(readStored(LAST_REFRESH_KEY) || 0) < RACE_WINDOW_MS; }
   catch (e) { return false; }
 }
 
 async function refreshAccessToken() {
   if (!refreshPromise) {
     const attempt = async () => {
-      const legacyRefreshToken = localStorage.getItem('refreshToken');
+      const legacyRefreshToken = readStored('refreshToken');
       // timeout 必须有：刷新请求悬死时，所有排队等它的 401 重试会一起悬死
       const res = await axios.post(
         `${API_BASE}/api/auth/refresh`,
@@ -120,8 +121,8 @@ async function refreshAccessToken() {
   const res = await refreshPromise;
   if (res.code === 0 && res.data?.token) {
     setAccessToken(res.data.token);
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
+    removeStored('token');
+    removeStored('refreshToken');
     return res.data.token;
   }
   throw new Error(res.message || '刷新登录态失败');
@@ -260,12 +261,12 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const savedUser = localStorage.getItem('user');
+    const savedUser = readStored('user');
     if (savedUser) {
       try {
         setUser(JSON.parse(savedUser));
       } catch (err) {
-        localStorage.removeItem('user');
+        removeStored('user');
       }
     }
 
@@ -280,10 +281,10 @@ export function AuthProvider({ children }) {
         const res = await api.get('/auth/me');
         if (res.code === 0) {
           setUser(res.data);
-          localStorage.setItem('user', JSON.stringify(res.data));
+          writeStored('user', JSON.stringify(res.data));
           markSession();
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
+          removeStored('token');
+          removeStored('refreshToken');
         }
       } catch (err) {
         // 同上：只有服务端明确否掉凭证才清本地会话。多标签一起恢复会话时，
@@ -309,9 +310,9 @@ export function AuthProvider({ children }) {
     const res = await api.post('/auth/login', { username, password });
     if (res.code === 0) {
       setAccessToken(res.data.token);
-      localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
-      localStorage.setItem('user', JSON.stringify(res.data.user));
+      removeStored('token');
+      removeStored('refreshToken');
+      writeStored('user', JSON.stringify(res.data.user));
       markSession();
       setUser(res.data.user);
     }

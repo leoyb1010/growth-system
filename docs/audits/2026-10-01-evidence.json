@@ -1,0 +1,161 @@
+{
+  "repository": "leoyb1010/growth-system",
+  "baseline_commit": "21a78d0ab7b0cfe340c1cd299c9aa2db9096aec1",
+  "baseline_tree": "45949e10501b0ec937134bec1cf4b9fcd28c774b",
+  "baseline_files_hash_verified": 635,
+  "round1_local_checkpoint": "6f542113428eae47c11c830e31604b4b242037cc",
+  "round1_tree": "29102593130037153c5beb5c24e96b8c5e1f2b4b",
+  "runtime": "Node v22.23.3",
+  "data": "Only synthetic users, disposable databases, stubbed transports. No production access.",
+  "evidence": [
+    {
+      "name": "round1-baseline-backend.log",
+      "bytes": 228873,
+      "sha256": "fab81cd0bba1fd968a3ac7c79d6a204bc0445cdfc52b4a0410ca21792c888d74"
+    },
+    {
+      "name": "round1-baseline-frontend.log",
+      "bytes": 10295,
+      "sha256": "506adc6a76638457d1d8cedc308c5cb286a9bfc753cb0f6c1d6f2f6be302a558"
+    },
+    {
+      "name": "round1-red-boundaries.log",
+      "bytes": 6859,
+      "sha256": "d3d9a4e02a2c3f82b03721c03a7c2e41e3a164bb01f9541486492793cab26ba9"
+    },
+    {
+      "name": "round1-final-serial-backend.log",
+      "bytes": 228906,
+      "sha256": "b00bee5842f97db9244cb4eafaa0cd1396bfb8c981534810daa248f05e84db09"
+    },
+    {
+      "name": "round1-upgraded-frontend-test.log",
+      "bytes": 7280,
+      "sha256": "f7cb5a42ee9c62a79831a15e9c657a94210d7184f3a3aace4c347bd7fad23322"
+    },
+    {
+      "name": "round1-upgraded-lint.log",
+      "bytes": 504,
+      "sha256": "cc3fc0f64e4f2b6fe2638e301ce4b89bf47330ad1a9da44f86ae132277caa018"
+    },
+    {
+      "name": "round1-upgraded-build.log",
+      "bytes": 4856,
+      "sha256": "afed3c26d1d9fb0a1da1c89f08e2b38f81aa164bc1a2ee5bcb47f68e0bfc782f"
+    },
+    {
+      "name": "round2-red.log",
+      "bytes": 3259,
+      "sha256": "98027a4bee9af7f2ac06186312eee36442604eff45a13b1de90d08b7842732bd"
+    },
+    {
+      "name": "round2-green.log",
+      "bytes": 1191,
+      "sha256": "aa9477f8bef63e6e378584ed41fb279346a8b73bb684bddbaccb18db6062ac64"
+    },
+    {
+      "name": "round2-red-agent-transactions.log",
+      "bytes": 6222,
+      "sha256": "b032f3d0d8fb09c9cf9bcd2683abb57c72f9e4754ef00c649ffa81166cb45217"
+    },
+    {
+      "name": "round2-green-agent-transactions.log",
+      "bytes": 1952,
+      "sha256": "1ced3f514c86f254b8487769f2e66f80f98570c956a4949ffdf04274215d8698"
+    },
+    {
+      "name": "round2-red-storage.log",
+      "bytes": 1890,
+      "sha256": "91b9e599c01357b769e591684b03935e5633335b4f97a070a1284ed303ec6d0e"
+    },
+    {
+      "name": "round2-green-storage.log",
+      "bytes": 879,
+      "sha256": "3a07578c5fcb212e658687245c88f33dcd7b75d93784ab5bf47411ddcc2b3cb0"
+    },
+    {
+      "name": "round2-http-runtime.log",
+      "bytes": 316,
+      "sha256": "5d8dab00cb834b6436f4d57a2fb25586ee6bb875677abb78a66e571d60ee5519"
+    },
+    {
+      "name": "round2-full-frontend.log",
+      "bytes": 7661,
+      "sha256": "ff28f84f50f1dbd01b93c6322e2515ca03a5c38cf73c41868a95b2afe7593d50"
+    },
+    {
+      "name": "round2-lint.log",
+      "bytes": 504,
+      "sha256": "e46d1eb3c1e2e014555ae556bf903d88a60d19562dbdd80c19b7a4b0f25865e2"
+    },
+    {
+      "name": "round2-build.log",
+      "bytes": 5064,
+      "sha256": "304e8350241a90f7691cc98ea66a8ec718e6a0d8c63a896065b6b5ca26b30208"
+    },
+    {
+      "name": "round2-final-backend.log",
+      "bytes": 231521,
+      "sha256": "6339ad7ef1467ef66a6201f04dda2f405561f67f7d332bd1cb34807336b1bdfa"
+    }
+  ],
+  "limits": [
+    "Dedicated Codex Security scan service unavailable: manual source/runtime audit only",
+    "Local CUA loopback blocked: no local screenshot-based visual acceptance",
+    "Native Swift and Postgres verification assigned to isolated hosted CI; inspect final SHA checks"
+  ],
+  "root_npm_audit": {
+    "info": 0,
+    "low": 0,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0,
+    "total": 0
+  },
+  "backend_npm_audit": {
+    "info": 0,
+    "low": 0,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0,
+    "total": 0
+  },
+  "frontend_npm_audit": {
+    "info": 0,
+    "low": 0,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0,
+    "total": 0
+  },
+  "secret_scan": {
+    "scope": "all new/modified files relative to pinned upstream snapshot",
+    "changed_files": 29,
+    "rules": [
+      "private_key",
+      "github_token",
+      "openai_key",
+      "aws_access_key"
+    ],
+    "findings": [],
+    "limitations": "Pattern scan; not a guarantee of absence of all secrets. Synthetic fixture credentials are intentional and do not authenticate any external service."
+  },
+  "round2_results": {
+    "backend": {
+      "total": 779,
+      "pass": 778,
+      "fail": 0,
+      "skip": 1,
+      "skip_reason": "macOS-only Swift contracts; hosted macOS job runs them"
+    },
+    "frontend": {
+      "total": 142,
+      "pass": 142,
+      "fail": 0
+    },
+    "lint": "pass",
+    "build": "pass",
+    "http_runtime": "pass",
+    "ci": "must verify final remote SHA checks"
+  }
+}

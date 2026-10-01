@@ -70,7 +70,7 @@ function computeChangedFields(oldValues, newValues) {
  * @param {object} oldValues - 变更前值（update/delete）
  * @param {object} newValues - 变更后值（create/update）
  */
-async function logAudit(tableName, recordId, action, operator, oldValues = null, newValues = null) {
+async function logAudit(tableName, recordId, action, operator, oldValues = null, newValues = null, options = {}) {
   try {
     oldValues = stripSensitive(oldValues);
     newValues = stripSensitive(newValues);
@@ -92,8 +92,9 @@ async function logAudit(tableName, recordId, action, operator, oldValues = null,
       old_values: oldValues,
       new_values: newValues,
       created_at: new Date()
-    });
+    }, options);
   } catch (err) {
+    if (options.transaction) throw err; // Atomic Agent writes require their audit record too.
     failCount += 1;
     console.error('审计日志记录失败:', err.message);
     if (failCount >= FAIL_ALERT_THRESHOLD && process.env.AUDIT_MODE !== '1') {
