@@ -80,7 +80,7 @@ async function main() {
     await page.type('input[placeholder="请输入密码"]', 'SyntheticAudit123');
     await page.click('button[type="submit"]');
     await page.waitForFunction(() => !location.pathname.includes('/login'), { timeout: 15000 });
-    for (const [i, route] of ['/', '/projects', '/data-entry', '/weekly-reports', '/forecast', '/cps', '/aso'].entries()) {
+    for (const [i, route] of ['/', '/today', '/week', '/kpis', '/projects', '/monthly-tasks', '/achievements', '/data-entry', '/weekly-reports', '/forecast', '/users', '/departments', '/audit-logs', '/agent-admin', '/cps', '/aso'].entries()) {
       await page.goto(origin + route, { waitUntil: 'networkidle0' });
       await page.waitForSelector('.app-main', { timeout: 10000 });
       // Startup dialogs are real flows: close them, then prove session dismissal survives reload.
@@ -102,7 +102,7 @@ async function main() {
       const state = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, title: document.title, text: document.body.innerText.slice(0, 250) }));
       assert.ok(state.scroll <= state.width + 2, `${viewport.name} ${route}: horizontal overflow ${state.scroll}/${state.width}`);
       assert.ok(!/页面出错|页面加载失败/.test(state.text), `${route}: error boundary rendered`);
-      findings.push({ viewport: viewport.name, route, ...state });
+      findings.push({ viewport: viewport.name, route, ...state, controls: await page.$$eval('.app-main button, .app-main a, .app-main [role=tab]', els => els.filter(el => el.getBoundingClientRect().width > 0).map(el => ({ text: (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim(), role: el.getAttribute('role') || el.tagName.toLowerCase(), disabled: Boolean(el.disabled) }))) });
       // Synthetic-only compact evidence can be inspected even when artifact ZIP download is unavailable.
       if (process.env.CI && ((viewport.name === 'desktop' && route === '/') || (viewport.name === 'mobile' && route === '/data-entry'))) {
         const image = await page.screenshot({ type: 'jpeg', quality: 55 });
@@ -122,6 +122,7 @@ async function main() {
     await page.goBack({ waitUntil: 'networkidle0' }); assert.equal(new URL(page.url()).pathname, '/aso');
     await page.goForward({ waitUntil: 'networkidle0' }); assert.equal(new URL(page.url()).pathname, '/projects');
     findings.push({ viewport: viewport.name, check: 'Back/Forward restored routes', pass: true });
+    await require('./product-journeys.cjs')({ page, origin, viewport, evidence, findings, database: baseEnv.DB_STORAGE });
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     await context.close();
   }

@@ -64,13 +64,17 @@ function KpiPage() {
   const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
-    if (entryHandled.current) return;
     // 必须先确认地址栏就是本页（r7 M-17）：页面过渡期间旧页还挂在屏幕上，
     // 而 useSearchParams 读的已经是**新** URL —— 从 /kpis 点「录入 → 录入项目」时，
     // 尚未卸载的 KpiPage 会先看到 entry=new、弹出自己的表单并把参数摘掉，
     // ProjectPage 挂载时参数已经没了，表单不弹，看起来就是「按钮坏了」。
     if (entryLocation.pathname !== '/kpis') return;
-    if (entryParams.get('entry') !== 'new') return;
+    if (entryParams.get('entry') !== 'new') {
+      // 参数消费后重新待命，同页再次从顶栏录入也要打开表单。
+      entryHandled.current = false;
+      return;
+    }
+    if (entryHandled.current) return;
     entryHandled.current = true;
     setEditingRecord(null);
     setModalVisible(true);

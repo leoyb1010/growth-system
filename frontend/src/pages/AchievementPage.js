@@ -29,12 +29,16 @@ function AchievementPage() {
   const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
-    if (entryHandled.current) return;
     // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，
     // useSearchParams 却已经读到新 URL —— 不校验 pathname 的话，
     // 上一页会抢先消费 entry=new 并把参数摘掉，目标页的表单就永远不弹。
     if (entryLocation.pathname !== '/achievements') return;
-    if (entryParams.get('entry') !== 'new') return;
+    if (entryParams.get('entry') !== 'new') {
+      // 参数消费后重新待命，同页再次从顶栏录入也要打开表单。
+      entryHandled.current = false;
+      return;
+    }
+    if (entryHandled.current) return;
     entryHandled.current = true;
     setEditingRecord(null);
     setModalVisible(true);
