@@ -6,6 +6,7 @@ const sqlite3 = require('sqlite3');
 
 const visible = (element) => element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
 async function clickText(page, text, selector = 'button, [role="menuitem"]') {
+  await page.waitForFunction((query, label) => Array.from(document.querySelectorAll(query)).some(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0 && el.innerText.replace(/\s/g, '') === label.replace(/\s/g, '')), {}, selector, text);
   for (const element of await page.$$(selector)) {
     if (await element.evaluate((el, label) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0 && el.innerText.replace(/\s/g, '') === label.replace(/\s/g, ''), text)) {
       await element.click(); return;
@@ -49,7 +50,7 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
     await page.goto(origin + item.route, { waitUntil: 'networkidle0' });
     for (let round = 0; round < 3; round++) {
       await clickText(page, '录入', 'button.topbar-cta');
-      await page.waitForSelector('.ant-dropdown:not(.ant-dropdown-hidden)');
+      await page.waitForSelector('.ant-dropdown:not(.ant-dropdown-hidden)', { visible: true });
       await clickText(page, item.entry, '[role="menuitem"]');
       await waitModal(page);
       assert.ok((await (await activeModal(page)).evaluate(el => el.innerText)).includes(item.title));
