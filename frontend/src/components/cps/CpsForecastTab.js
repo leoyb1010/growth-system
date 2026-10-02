@@ -64,9 +64,9 @@ function ConfidenceBadge({ level }) {
   );
 }
 
-function ForecastCard({ h, scenarioActive }) {
+export function ForecastCard({ h, scenarioActive }) {
   const deltaNeg = (h.delta?.amount || 0) < 0;
-  const deltaColor = (h.delta?.amount || 0) === 0 ? 'var(--faint)' : deltaNeg ? COLORS.success : COLORS.error;
+  const deltaColor = (h.delta?.amount || 0) === 0 ? 'var(--faint)' : deltaNeg ? COLORS.error : COLORS.success;
   return (
     <div className="surface-card-secondary" style={{ padding: 18, height: '100%', position: 'relative', overflow: 'hidden' }}>
       <div style={{ position: 'absolute', top: 0, right: 0, width: 56, height: 4, background: COLORS.primary }} />

@@ -21,6 +21,7 @@ export const LENSES = [
   { key: 'doing', label: '进行中' },
   { key: 'done', label: '完成' },
 ];
+const EMPTY_COUNTS = {};
 
 /** 视角判定：与 constants 里的业务阈值保持一致，不另立标准 */
 export function matchLens(p, lens) {
@@ -39,7 +40,7 @@ export function matchLens(p, lens) {
 }
 
 export default function ProjectFilterBar({
-  lens, onLens, counts = {}, view, onView, total = 0, onOpenAll, children,
+  lens, onLens, counts = EMPTY_COUNTS, view, onView, total = 0, onOpenAll, children,
 }) {
   const wrapRef = useRef(null);
   const [ind, setInd] = useState(null);
@@ -71,12 +72,26 @@ export default function ProjectFilterBar({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const handleLensKeyDown = (event, index) => {
+    let next;
+    if (event.key === 'ArrowRight') next = (index + 1) % LENSES.length;
+    else if (event.key === 'ArrowLeft') next = (index + LENSES.length - 1) % LENSES.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = LENSES.length - 1;
+    else return;
+    event.preventDefault();
+    onLens(LENSES[next].key);
+    wrapRef.current?.querySelectorAll('[role="tab"]')[next]?.focus();
+  };
+
   return (
     <div className="pfb">
       <div className="pfb-lenses" ref={wrapRef} role="tablist" aria-label="项目视角">
-        {LENSES.map((l) => (
+        {LENSES.map((l, index) => (
           <button type="button" key={l.key} role="tab" aria-selected={lens === l.key}
+            tabIndex={lens === l.key ? 0 : -1}
             className={lens === l.key ? 'pfb-lens pfb-lens-on' : 'pfb-lens'}
+            onKeyDown={event => handleLensKeyDown(event, index)}
             onClick={() => onLens(l.key)}>
             {l.label}
             <span className="pfb-count">{counts[l.key] ?? 0}</span>
