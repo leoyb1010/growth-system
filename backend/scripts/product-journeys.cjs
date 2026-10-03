@@ -38,6 +38,7 @@ async function rowCount(database, table, field, value) {
   finally { await new Promise(resolve => db.close(resolve)); }
 }
 module.exports = async function productJourneys({ page, origin, viewport, evidence, findings, database }) {
+  const motion = viewport.motion || 'reduced';
   const cases = [
     { route: '/projects', entry: '录入项目', title: '新增项目', table: 'projects', field: 'name', fields: { name: '普通项目闭环', owner_name: '合成负责人' }, selectType: true },
     { route: '/kpis', entry: '录入指标', title: '新增指标', table: 'kpis', field: 'indicator_name', fields: { indicator_name: '普通指标闭环', target: 100, actual: 25 } },
@@ -47,6 +48,18 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
   // The top bar intentionally moves to the account menu on mobile. The desktop
   // journey tests the actual repeated deep-link dropdown that was defective.
   if (viewport.name !== 'desktop') return;
+  const instantPosition = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    Object.assign(probe.style, { position: 'absolute', top: '-10000px', left: '0', width: '10px', height: '10px' });
+    document.body.append(probe);
+    probe.getBoundingClientRect();
+    probe.style.top = '0px';
+    const result = { top: probe.getBoundingClientRect().top, duration: getComputedStyle(probe).transitionDuration };
+    probe.remove();
+    return result;
+  });
+  assert.equal(instantPosition.top, 0, 'reduced motion must preserve synchronous popup positioning');
+  findings.push({ check: 'synchronous layout positioning', motion, ...instantPosition, pass: true });
   for (const item of cases) {
     await page.goto(origin + item.route, { waitUntil: 'networkidle0' });
     for (let round = 0; round < 3; round++) {
@@ -60,13 +73,13 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
         const r = el.getBoundingClientRect();
         return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !/-(prepare|active)/.test(el.className);
       }));
-      fs.writeFileSync(path.join(evidence, `desktop-menu-${item.table}-${round + 1}.json`), JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll('.ant-dropdown')).map(el => ({ html: el.outerHTML, rect: el.getBoundingClientRect().toJSON(), display: getComputedStyle(el).display, visibility: getComputedStyle(el).visibility, pointerEvents: getComputedStyle(el).pointerEvents }))), null, 2));
+      fs.writeFileSync(path.join(evidence, `desktop-${motion}-menu-${item.table}-${round + 1}.json`), JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll('.ant-dropdown')).map(el => ({ html: el.outerHTML, rect: el.getBoundingClientRect().toJSON(), display: getComputedStyle(el).display, visibility: getComputedStyle(el).visibility, pointerEvents: getComputedStyle(el).pointerEvents }))), null, 2));
       // Locator waits for stable geometry while Ant animates/positions the popup.
       await page.locator(`::-p-aria(${item.entry}[role="menuitem"])`).click();
       await waitModal(page);
       assert.ok((await (await activeModal(page)).evaluate(el => el.innerText)).includes(item.title));
       await page.waitForFunction(() => !new URLSearchParams(location.search).has('entry'));
-      await page.screenshot({ path: path.join(evidence, `desktop-entry-${item.table}-${round + 1}.png`), fullPage: true });
+      await page.screenshot({ path: path.join(evidence, `desktop-${motion}-entry-${item.table}-${round + 1}.png`), fullPage: true });
       if (round < 2) {
         await closeModal(page);
         findings.push({ check: 'same-page entry → Close → entry', route: item.route, round: round + 1, pass: true });
@@ -76,7 +89,7 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
       const modal = await activeModal(page);
       await (await modal.$('.ant-modal-footer .ant-btn-primary')).click();
       await page.waitForSelector('.ant-modal .ant-form-item-explain-error');
-      const name = `${item.fields[item.field]}-${viewport.name}`;
+      const name = `${item.fields[item.field]}-${viewport.name}-${motion}`;
       for (const [id, value] of Object.entries(item.fields)) await fill(page, id, id === item.field ? name : value);
       if (item.selectType) {
         await (await modal.$('#type')).click();
@@ -95,7 +108,7 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
       page.off('request', onRequest);
       await page.reload({ waitUntil: 'networkidle0' });
       await page.waitForFunction(text => document.querySelector('.app-main')?.innerText.includes(text), {}, name);
-      await page.screenshot({ path: path.join(evidence, `desktop-created-${item.table}.png`), fullPage: true });
+      await page.screenshot({ path: path.join(evidence, `desktop-${motion}-created-${item.table}.png`), fullPage: true });
       findings.push({ check: 'empty validation → UI create → real API → SQLite row → reload UI, duplicate click', route: item.route, persisted: 1, requests: submissions.length, pass: true });
     }
   }

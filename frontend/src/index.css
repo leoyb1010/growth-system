@@ -459,7 +459,10 @@ video {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Zero, not a tiny nonzero duration: the default property is `all`.
+       A nonzero universal duration makes popup alignment's synchronous top/left
+       measurements read the old offscreen staging position. */
+    transition-duration: 0s !important;
     /* 延迟也要清零（2026-09-23）：带 both 填充的延迟元素在延迟期内停在首帧（透明/未生长），
        减弱动态效果下不该让人等一个空白延迟；此前只靠 refined.css 兜住，非 refined 页面会漏 */
     animation-delay: 0s !important;

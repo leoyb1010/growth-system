@@ -128,6 +128,10 @@ async function main() {
       fs.writeFileSync(path.join(evidence, `${viewport.name}-failure-dom.json`), JSON.stringify(await page.evaluate(() => ({ url: location.href, viewport: { width: innerWidth, height: innerHeight, scrollY }, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, hovered: Array.from(document.querySelectorAll(':hover')).map(el => el.tagName + '.' + el.className), popups: Array.from(document.querySelectorAll('.ant-dropdown')).map(el => ({ html: el.outerHTML, rect: el.getBoundingClientRect().toJSON(), computed: {display: getComputedStyle(el).display,visibility:getComputedStyle(el).visibility,opacity:getComputedStyle(el).opacity,transform:getComputedStyle(el).transform,position:getComputedStyle(el).position} })) })), null, 2));
       throw error;
     });
+    if (viewport.name === 'desktop') {
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+      await require('./product-journeys.cjs')({ page, origin, viewport: { ...viewport, motion: 'normal' }, evidence, findings, database: baseEnv.DB_STORAGE });
+    }
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     await context.close();
   }

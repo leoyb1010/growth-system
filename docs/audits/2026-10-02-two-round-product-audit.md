@@ -44,3 +44,11 @@ Build reports the existing large Ant Design vendor-chunk warning; no dependency 
 ## Publication constraints
 
 `auto-deploy.yml` is triggered by `main` or manual dispatch, not this audit branch. Only the pre-existing audit branch may be fast-forwarded, after a fresh expected-head check. There is no merge, main update, deployment, or service/database access. Workflow files are unchanged. Final remote SHA and exact-SHA terminal workflow results are required before declaring publication verified.
+
+## Browser-discovered reduced-motion correction (2026-10-03)
+
+The expanded ordinary journey uncovered an actual entry-dropdown defect under the system reduced-motion preference. After animation completed, the trigger was still hovered/open, but the popup's final inline top and bounding rectangle were 10043px in a 1000px viewport. Captured computed style had opacity 1, transform none, and no transition-phase class. This was not treated as a passing browser run or fixed by weakening the visibility gate.
+
+The universal reduced-motion stylesheet forced a nonzero 0.01ms transition duration on every element. Because the default transition property is `all`, this also animated temporary top/left writes made by Ant's synchronous popup alignment measurement. The previous -10000px staging rectangle then contaminated the calculated offset. The narrow repair uses exactly zero transition duration in that reduced-motion rule, while retaining the existing tiny animation duration for lifecycle events. Normal-motion styles, data, routes, forms and APIs are unchanged.
+
+Added a failing-before/fixed-after CSS contract and an actual browser position-measurement probe alongside the full repeated entry/create/reload journey. The test now waits for real in-viewport popup geometry and records menu/failure DOM. Final exact-commit browser results must verify the correction before calling this resolved.
