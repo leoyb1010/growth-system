@@ -1,0 +1,38 @@
+name: Isolated ordinary product UI
+on:
+  push:
+    branches: ['codex/audit-growth-system-five-round-20261004']
+permissions:
+  contents: read
+concurrency:
+  group: product-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  product-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend && npm ci --prefix frontend
+      - run: npm run build --prefix frontend
+      - name: Install isolated browser and CJK fonts
+        working-directory: backend
+        run: |
+          timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          timeout 90s sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y fonts-noto-cjk
+          timeout 120s npx puppeteer browsers install chrome
+      - name: Existing isolated product journeys
+        run: node backend/scripts/audit-smoke.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: growth-product-ui-${{ github.sha }}
+          path: audit-evidence/ci/
+          retention-days: 14

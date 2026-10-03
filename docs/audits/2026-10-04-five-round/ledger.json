@@ -1,0 +1,111 @@
+{
+  "repository": "growth-system",
+  "accepted_baseline": "87ba7fbacfdcfec97290af29ee3953d8aec3118c",
+  "remote_branch": "codex/audit-growth-system-five-round-20261004",
+  "started_at": "2026-10-03T15:20:37Z",
+  "date_label": "2026-10-04 Asia/Shanghai audit window",
+  "rounds": [
+    {
+      "round": 1,
+      "status": "in_progress",
+      "coverage": {
+        "role-based ordinary journeys": "pending",
+        "business calculations and persisted readback": "pending",
+        "data/API integration with synthetic providers": "pending",
+        "navigation and all current surfaces": "pending",
+        "desktop/phone/tablet light/dark": "pending",
+        "regular/reduced motion and keyboard/focus": "pending",
+        "cancel/repeat/back/retry/interruption/draft": "pending",
+        "full regression and exact-head CI": "pending",
+        "pixel-inspected current screenshots": "pending",
+        "independent review": "pending"
+      },
+      "findings": [],
+      "evidence": [],
+      "review_status": "not_submitted"
+    },
+    {
+      "round": 2,
+      "status": "pending",
+      "coverage": {
+        "role-based ordinary journeys": "pending",
+        "business calculations and persisted readback": "pending",
+        "data/API integration with synthetic providers": "pending",
+        "navigation and all current surfaces": "pending",
+        "desktop/phone/tablet light/dark": "pending",
+        "regular/reduced motion and keyboard/focus": "pending",
+        "cancel/repeat/back/retry/interruption/draft": "pending",
+        "full regression and exact-head CI": "pending",
+        "pixel-inspected current screenshots": "pending",
+        "independent review": "pending"
+      },
+      "findings": [],
+      "evidence": [],
+      "review_status": "not_submitted"
+    },
+    {
+      "round": 3,
+      "status": "pending",
+      "coverage": {
+        "role-based ordinary journeys": "pending",
+        "business calculations and persisted readback": "pending",
+        "data/API integration with synthetic providers": "pending",
+        "navigation and all current surfaces": "pending",
+        "desktop/phone/tablet light/dark": "pending",
+        "regular/reduced motion and keyboard/focus": "pending",
+        "cancel/repeat/back/retry/interruption/draft": "pending",
+        "full regression and exact-head CI": "pending",
+        "pixel-inspected current screenshots": "pending",
+        "independent review": "pending"
+      },
+      "findings": [],
+      "evidence": [],
+      "review_status": "not_submitted"
+    },
+    {
+      "round": 4,
+      "status": "pending",
+      "coverage": {
+        "role-based ordinary journeys": "pending",
+        "business calculations and persisted readback": "pending",
+        "data/API integration with synthetic providers": "pending",
+        "navigation and all current surfaces": "pending",
+        "desktop/phone/tablet light/dark": "pending",
+        "regular/reduced motion and keyboard/focus": "pending",
+        "cancel/repeat/back/retry/interruption/draft": "pending",
+        "full regression and exact-head CI": "pending",
+        "pixel-inspected current screenshots": "pending",
+        "independent review": "pending"
+      },
+      "findings": [],
+      "evidence": [],
+      "review_status": "not_submitted"
+    },
+    {
+      "round": 5,
+      "status": "pending",
+      "coverage": {
+        "role-based ordinary journeys": "pending",
+        "business calculations and persisted readback": "pending",
+        "data/API integration with synthetic providers": "pending",
+        "navigation and all current surfaces": "pending",
+        "desktop/phone/tablet light/dark": "pending",
+        "regular/reduced motion and keyboard/focus": "pending",
+        "cancel/repeat/back/retry/interruption/draft": "pending",
+        "full regression and exact-head CI": "pending",
+        "pixel-inspected current screenshots": "pending",
+        "independent review": "pending"
+      },
+      "findings": [],
+      "evidence": [],
+      "review_status": "not_submitted"
+    }
+  ],
+  "limits": [
+    "Synthetic disposable data only; no production writes, deploy, merge or device install",
+    "Live external providers and production persisted results are not being exercised",
+    "No new security/adversarial analysis; prior platform denial remains in force",
+    "Frozen archive/private-domain/high-intent surfaces excluded",
+    "Existing unchanged dependency advisory gate failed in run 37133170838; web UI skipped"
+  ]
+}
