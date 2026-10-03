@@ -51,7 +51,8 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
     for (let round = 0; round < 3; round++) {
       await clickText(page, '录入', 'button.topbar-cta');
       await page.waitForSelector('.ant-dropdown:not(.ant-dropdown-hidden)', { visible: true });
-      await clickText(page, item.entry, '[role="menuitem"]');
+      // Locator waits for stable geometry while Ant animates/positions the popup.
+      await page.locator(`.ant-dropdown:not(.ant-dropdown-hidden) [data-menu-id$="${item.route}?entry=new"]`).click();
       await waitModal(page);
       assert.ok((await (await activeModal(page)).evaluate(el => el.innerText)).includes(item.title));
       await page.waitForFunction(() => !new URLSearchParams(location.search).has('entry'));
@@ -70,7 +71,7 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
       if (item.selectType) {
         await (await modal.$('#type')).click();
         await page.waitForSelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
-        await clickText(page, '其他', '.ant-select-item-option-content');
+        await page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="其他"]').click();
       }
       const submissions = [];
       const onRequest = request => { if (request.method() === 'POST' && new URL(request.url()).pathname === `/api${item.route}`) submissions.push(request.url()); };

@@ -122,7 +122,11 @@ async function main() {
     await page.goBack({ waitUntil: 'networkidle0' }); assert.equal(new URL(page.url()).pathname, '/aso');
     await page.goForward({ waitUntil: 'networkidle0' }); assert.equal(new URL(page.url()).pathname, '/projects');
     findings.push({ viewport: viewport.name, check: 'Back/Forward restored routes', pass: true });
-    await require('./product-journeys.cjs')({ page, origin, viewport, evidence, findings, database: baseEnv.DB_STORAGE });
+    await require('./product-journeys.cjs')({ page, origin, viewport, evidence, findings, database: baseEnv.DB_STORAGE }).catch(async error => {
+      await page.screenshot({ path: path.join(evidence, `${viewport.name}-journey-failure.png`), fullPage: true });
+      console.error('PRODUCT_JOURNEY_STATE', await page.evaluate(() => document.body.innerText));
+      throw error;
+    });
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');
     await context.close();
   }
