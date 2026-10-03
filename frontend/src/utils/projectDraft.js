@@ -22,3 +22,18 @@ export function saveProjectDraft(key, values) {
     return true;
   } catch { return false; }
 }
+
+export function projectDraftClosePrompt(saved) {
+  return saved ? {
+    title: '确认关闭？',
+    content: '当前填写内容已保存为草稿，下次新增时自动恢复',
+    okText: '关闭',
+    cancelText: '继续填写',
+  } : {
+    title: '浏览器无法保存草稿',
+    content: '继续填写可保留当前内容；放弃并关闭会丢失这份草稿。请先复制需要保留的内容。',
+    okText: '放弃草稿并关闭',
+    cancelText: '继续填写',
+    okButtonProps: { danger: true },
+  };
+}

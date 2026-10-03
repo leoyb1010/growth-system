@@ -1,5 +1,5 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
-import { restoreProjectDraft, saveProjectDraft } from '../utils/projectDraft';
+import { restoreProjectDraft, saveProjectDraft, projectDraftClosePrompt } from '../utils/projectDraft';
 import { removeStored } from '../utils/browserStorage';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
@@ -1188,16 +1188,10 @@ function ProjectPage() {
           const hasContent = values.name || values.goal || values.weekly_progress || values.owner_name;
           if (hasContent && !editingRecord) {
             // 新增模式有内容，保存草稿并确认关闭
+            const saved = saveProjectDraft(PROJECT_DRAFT_KEY, values);
             Modal.confirm({
-              title: '确认关闭？',
-              content: '当前填写内容将保存为草稿，下次新增时自动恢复',
-              okText: '关闭',
-              cancelText: '继续填写',
+              ...projectDraftClosePrompt(saved),
               onOk: () => {
-                if (!saveProjectDraft(PROJECT_DRAFT_KEY, values)) {
-                  message.warning('浏览器无法保存草稿，请复制内容后再关闭');
-                  return Promise.reject(new Error('Draft persistence unavailable'));
-                }
                 setModalVisible(false);
                 setEditingRecord(null);
               },

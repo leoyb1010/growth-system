@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import dayjs from 'dayjs';
-import { restoreProjectDraft, saveProjectDraft } from './projectDraft';
+import { restoreProjectDraft, saveProjectDraft, projectDraftClosePrompt } from './projectDraft';
 import { removeStored } from './browserStorage';
 afterEach(()=>{localStorage.clear();vi.restoreAllMocks();});
 test('restore date fields and preserve meaningful values across repeated entry',()=>{
@@ -21,4 +21,9 @@ test('ordinary storage read/write/removal failure is reported without breaking s
  expect(restoreProjectDraft({setFieldsValue:vi.fn()},'draft')).toBe(false);
  expect(saveProjectDraft('draft',{name:'keep in editor'})).toBe(false);
  expect(()=>removeStored('draft')).not.toThrow();
+});
+
+test('a failed draft save offers explicit discard or continue, never an undismissable retry loop',()=>{
+ const failed=projectDraftClosePrompt(false);expect(failed.title).toContain('无法保存');expect(failed.okText).toBe('放弃草稿并关闭');expect(failed.cancelText).toBe('继续填写');expect(failed.okButtonProps.danger).toBe(true);
+ const saved=projectDraftClosePrompt(true);expect(saved.content).toContain('已保存');expect(saved.okText).toBe('关闭');
 });
