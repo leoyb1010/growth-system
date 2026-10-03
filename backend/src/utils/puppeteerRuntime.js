@@ -9,8 +9,9 @@ const SYSTEM_CHROME_EXECUTABLE = '/Applications/Google Chrome.app/Contents/MacOS
  * macOS registers every running copy under the same bundle id, so a leaked
  * headless process can steal normal http/https open events.
  */
-function getAutomationExecutablePath(puppeteer) {
-  const executablePath = puppeteer.executablePath();
+async function getAutomationExecutablePath(puppeteer) {
+  // Puppeteer 25 resolves this asynchronously; await also supports older releases.
+  const executablePath = await puppeteer.executablePath();
   if (!executablePath || !fs.existsSync(executablePath)) {
     throw new Error(
       `Puppeteer 专用 Chrome for Testing 未安装（期望路径：${executablePath || 'unknown'}）。`
@@ -25,10 +26,10 @@ function getAutomationExecutablePath(puppeteer) {
   return executablePath;
 }
 
-function automationLaunchOptions(puppeteer, options = {}) {
+async function automationLaunchOptions(puppeteer, options = {}) {
   return {
     ...options,
-    executablePath: getAutomationExecutablePath(puppeteer),
+    executablePath: await getAutomationExecutablePath(puppeteer),
   };
 }
 

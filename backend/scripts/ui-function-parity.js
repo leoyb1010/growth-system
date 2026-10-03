@@ -59,7 +59,7 @@ async function cleanup(){
 }
 (async()=>{fs.mkdirSync(OUT,{recursive:true});try{
   admin=await m.User.findOne({where:{username:'yuanbo',status:'active'}});assert.ok(admin);token=generateToken({id:admin.id,username:admin.username,role:admin.role,dept_id:admin.dept_id,token_version:admin.token_version||0});
-  browser=await puppeteer.launch(automationLaunchOptions(puppeteer,{headless:'new'}));page=await browser.newPage();await page.setViewport({width:1440,height:1100});
+  browser=await puppeteer.launch(await automationLaunchOptions(puppeteer,{headless:'new'}));page=await browser.newPage();await page.setViewport({width:1440,height:1100});
   const consoleIssues=[];page.on('pageerror',e=>consoleIssues.push(e.message));page.on('console',m=>{if(['error','warn','warning'].includes(m.type()))consoleIssues.push(m.text());});
   page.on('response',r=>{if(r.status()>=400)console.log(`HTTP ${r.status()} ${new URL(r.url()).pathname}`);});
   await page.evaluateOnNewDocument((tk,u)=>{localStorage.setItem('token',tk);localStorage.setItem('user',JSON.stringify(u));},token,{id:admin.id,username:admin.username,name:admin.name,role:admin.role,dept_id:admin.dept_id});

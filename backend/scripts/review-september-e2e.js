@@ -49,7 +49,7 @@ async function clickText(page, selector, text) {
     const k = await api('/kpis', { dept_id: 1, indicator_name: 'GMV', quarter: 'Q3', year: 2029, target: 321, actual: 123, unit: '万元' });
     assert.equal(k.code, 0, JSON.stringify(k));
     fixtureKpi = k.data.id;
-    browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+    browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
     const page = await browser.newPage(); await page.setViewport({ width: 1440, height: 1100 });
     const issues = []; page.on('pageerror', e => issues.push(e.message)); page.on('console', x => { if (['warning', 'warn', 'error'].includes(x.type())) issues.push(x.text()); });
     await page.evaluateOnNewDocument((tk, u) => { localStorage.setItem('token', tk); localStorage.setItem('user', JSON.stringify(u)); }, token, { id: admin.id, name: admin.name, username: admin.username, role: admin.role, dept_id: admin.dept_id });

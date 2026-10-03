@@ -42,7 +42,7 @@ async function inventory(p) {
     fs.mkdirSync(path.join(out, mode), {recursive:true});
     const a = await User.findOne({where:{username:'yuanbo',status:'active'}});
     const token = generateToken({id:a.id,username:a.username,role:a.role,dept_id:a.dept_id,token_version:a.token_version||0});
-    b = await puppeteer.launch(automationLaunchOptions(puppeteer,{headless:'new'}));
+    b = await puppeteer.launch(await automationLaunchOptions(puppeteer,{headless:'new'}));
     const p = await b.newPage();
     let issues=[];
     p.on('pageerror',e=>issues.push(e.message));p.on('console',m=>{if(['warning','warn','error'].includes(m.type()))issues.push(m.text())});

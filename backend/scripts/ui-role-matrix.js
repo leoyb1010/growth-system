@@ -32,7 +32,7 @@ function assertMasked(data){
   fs.mkdirSync(out,{recursive:true});
   const persist=()=>fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(evidence,null,2));
   try{
-    browser=await puppeteer.launch(automationLaunchOptions(puppeteer,{headless:'new'}));
+    browser=await puppeteer.launch(await automationLaunchOptions(puppeteer,{headless:'new'}));
     for(const c of cases){
       if(process.env.UI_ROLE_ONLY&&c.key!==process.env.UI_ROLE_ONLY)continue;
       const user=await User.findOne({where:{...c.where,status:'active',must_change_password:false,[Op.or]:[{dept_id:null},{dept_id:{[Op.ne]:2}}]}});

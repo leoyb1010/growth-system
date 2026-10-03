@@ -1182,7 +1182,7 @@
     "backend/src/services/pushTargetService.js": "42749455abd0a701b8037dd604d7c4cae06364b80fbe19328183be269f6b9f51",
     "backend/src/services/refreshTokenService.js": "6c69751d13f2b0bea7c5956eddd0747657c6495d3e0858be0b6f1c310727711e",
     "backend/src/services/reportDataAdapter.js": "5b7412b1ab19bd10a5e70d5da54852c90fa2bfa8e9ce564e4327f96916ccbbbb",
-    "backend/src/services/reportScreenshotService.js": "1a2e197d4c075e276136da599cfa215f6c4de22e66143a424cd565d09f47f1dc",
+    "backend/src/services/reportScreenshotService.js": "12efb3abad627ab0fec4ab62909e4542e49575d6f98dff242f754190c8f2e2ca",
     "backend/src/services/safeCron.js": "c07f07a2cb2c019b39be88b79bdfedd2d0b307e3faae6a627c46e9d282f2b0dc",
     "backend/src/services/search/webSearchAdapter.js": "9c33a3f44438e8714fdd51ab22113fee63148f9aeaa3d2f5dcab38c404cbbd96",
     "backend/src/services/weeklyReportService.js": "348cdad5587b31f429331686afec29b3cc52a7535f93963bae1a7b01a4337c42",

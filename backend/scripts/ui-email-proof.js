@@ -17,7 +17,7 @@ const html = sandbox.module.exports.renderBasicEmail({
   ctaUrl: 'https://example.invalid', ctaText: '查看详情', footerNote: '仅供设计验收 · 所有数字均为演示数据',
 });
 (async () => {
-  const b = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+  const b = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
   try {
     const p = await b.newPage(); await p.setRequestInterception(true); p.on('request', r => r.abort());
     const results = [];

@@ -59,7 +59,7 @@ async function main() {
   });
   await sequelize.close();
 
-  browser = await puppeteer.launch(automationLaunchOptions(puppeteer, {
+  browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, {
     headless: 'new',
     args: ['--disable-dev-shm-usage', '--disable-gpu'],
   }));

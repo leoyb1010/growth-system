@@ -179,12 +179,12 @@ async function runBrowser(credentials) {
   process.once('SIGINT', closeOnSignal); process.once('SIGTERM', closeOnSignal);
   const lifetime = setTimeout(closeOnSignal, 90000);
   try {
-    if(!freshBrowserPerPair)browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+    if(!freshBrowserPerPair)browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
     for (const route of routes) for (const sample of [1, 2, 3]) {
       if(['cold','warm'].every(cache=>rows.some(r=>r.route===route&&r.sample===sample&&r.cache===cache)))continue;
       const headroom = await resources();
       assert.ok(headroom.free >= 1024 ** 3 && headroom.idle >= .25, `Insufficient host headroom: free=${headroom.free} bytes, CPU idle=${headroom.idle}`);
-      if(!browser)browser=await puppeteer.launch(automationLaunchOptions(puppeteer,{headless:'new'}));
+      if(!browser)browser=await puppeteer.launch(await automationLaunchOptions(puppeteer,{headless:'new'}));
       const context = await browser.createBrowserContext(); const page = await context.newPage();
       let blockedRequests = [];
       await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
