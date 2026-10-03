@@ -125,6 +125,7 @@ async function main() {
     await require('./product-journeys.cjs')({ page, origin, viewport, evidence, findings, database: baseEnv.DB_STORAGE }).catch(async error => {
       await page.screenshot({ path: path.join(evidence, `${viewport.name}-journey-failure.png`), fullPage: true });
       console.error('PRODUCT_JOURNEY_STATE', await page.evaluate(() => document.body.innerText));
+      fs.writeFileSync(path.join(evidence, `${viewport.name}-failure-dom.json`), JSON.stringify(await page.evaluate(() => ({ url: location.href, viewport: { width: innerWidth, height: innerHeight, scrollY }, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, hovered: Array.from(document.querySelectorAll(':hover')).map(el => el.tagName + '.' + el.className), popups: Array.from(document.querySelectorAll('.ant-dropdown')).map(el => ({ html: el.outerHTML, rect: el.getBoundingClientRect().toJSON(), computed: {display: getComputedStyle(el).display,visibility:getComputedStyle(el).visibility,opacity:getComputedStyle(el).opacity,transform:getComputedStyle(el).transform,position:getComputedStyle(el).position} })) })), null, 2));
       throw error;
     });
     assert.deepEqual(errors, [], 'No uncaught browser exceptions');

@@ -51,6 +51,7 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
     await page.goto(origin + item.route, { waitUntil: 'networkidle0' });
     for (let round = 0; round < 3; round++) {
       // Ant Dropdown uses its default hover trigger, not click.
+      await page.mouse.move(0, 0);
       await page.hover('button.topbar-cta');
       await page.waitForSelector('.ant-dropdown:not(.ant-dropdown-hidden)', { visible: true });
       // Ant reports visibility during its offscreen (-10000px) prepare phase.
