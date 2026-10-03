@@ -7,7 +7,7 @@
   "rounds": [
     {
       "round": 1,
-      "status": "in_progress",
+      "status": "blocked",
       "coverage": {
         "role-based ordinary journeys": "pending",
         "business calculations and persisted readback": "pending",
@@ -22,11 +22,12 @@
       },
       "findings": [],
       "evidence": [],
-      "review_status": "not_submitted"
+      "review_status": "not_submitted",
+      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
     },
     {
       "round": 2,
-      "status": "pending",
+      "status": "blocked",
       "coverage": {
         "role-based ordinary journeys": "pending",
         "business calculations and persisted readback": "pending",
@@ -41,11 +42,12 @@
       },
       "findings": [],
       "evidence": [],
-      "review_status": "not_submitted"
+      "review_status": "not_submitted",
+      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
     },
     {
       "round": 3,
-      "status": "pending",
+      "status": "blocked",
       "coverage": {
         "role-based ordinary journeys": "pending",
         "business calculations and persisted readback": "pending",
@@ -60,11 +62,12 @@
       },
       "findings": [],
       "evidence": [],
-      "review_status": "not_submitted"
+      "review_status": "not_submitted",
+      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
     },
     {
       "round": 4,
-      "status": "pending",
+      "status": "blocked",
       "coverage": {
         "role-based ordinary journeys": "pending",
         "business calculations and persisted readback": "pending",
@@ -79,11 +82,12 @@
       },
       "findings": [],
       "evidence": [],
-      "review_status": "not_submitted"
+      "review_status": "not_submitted",
+      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
     },
     {
       "round": 5,
-      "status": "pending",
+      "status": "blocked",
       "coverage": {
         "role-based ordinary journeys": "pending",
         "business calculations and persisted readback": "pending",
@@ -98,7 +102,8 @@
       },
       "findings": [],
       "evidence": [],
-      "review_status": "not_submitted"
+      "review_status": "not_submitted",
+      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
     }
   ],
   "limits": [
@@ -106,6 +111,7 @@
     "Live external providers and production persisted results are not being exercised",
     "No new security/adversarial analysis; prior platform denial remains in force",
     "Frozen archive/private-domain/high-intent surfaces excluded",
-    "Existing unchanged dependency advisory gate failed in run 37133170838; web UI skipped"
+    "Existing unchanged dependency advisory gate failed in run 37133170838; web UI skipped",
+    "Current front-end draft repair passed 177 tests and lint locally; expanded role browser invocation remains unpublished and cannot support round closure"
   ]
 }

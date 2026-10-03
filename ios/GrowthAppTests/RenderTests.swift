@@ -24,6 +24,10 @@ final class RenderTests: XCTestCase {
             view.frame(width: size.width, height: size.height).background(Theme.bgLayout))
         renderer.scale = 2
         let image = try XCTUnwrap(renderer.uiImage, "\(name) 没渲染出图")
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
         if let dir = dumpDir, let png = image.pngData() {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? png.write(to: dir.appendingPathComponent("\(name).png"))

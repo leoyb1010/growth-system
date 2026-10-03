@@ -1,4 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
+import { restoreProjectDraft, saveProjectDraft } from '../utils/projectDraft';
+import { removeStored } from '../utils/browserStorage';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
@@ -67,7 +69,9 @@ function ProjectPage() {
     setEditingRecord(null);
     setModalVisible(true);
     // 必须先挂载弹窗内的 Form 再重置,否则触发 useForm 未连接告警
-    setTimeout(() => { try { form.resetFields(); } catch (e) { /* 忽略 */ } }, 0);
+    setTimeout(() => {
+      try { form.resetFields(); restoreProjectDraft(form, PROJECT_DRAFT_KEY); } catch (e) { /* 忽略 */ }
+    }, 0);
     // 用掉即从地址栏摘除,避免刷新/返回时又弹一次
     const next = new URLSearchParams(entryParams);
     next.delete('entry');
@@ -281,7 +285,7 @@ function ProjectPage() {
       setModalVisible(false);
       setEditingRecord(null);
       form.resetFields();
-      localStorage.removeItem(PROJECT_DRAFT_KEY); // 提交成功清除草稿
+      removeStored(PROJECT_DRAFT_KEY); // 浏览器存储不可用也不能把已成功的保存报成失败
       // 若保存到的季度 ≠ 当前筛选季度，自动切到该季度——否则项目会被季度过滤掉、看起来"保存后消失了"
       if (values.quarter && values.quarter !== filters.quarter) {
         message.info(`该项目属于 ${values.quarter}，已为你切换到 ${values.quarter} 查看`);
@@ -644,24 +648,7 @@ function ProjectPage() {
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => {
               setEditingRecord(null);
               form.resetFields();
-              // 恢复草稿
-              try {
-                const saved = localStorage.getItem(PROJECT_DRAFT_KEY);
-                if (saved) {
-                  const draft = JSON.parse(saved);
-                  const safeMoment = (v) => {
-                    if (!v) return undefined;
-                    const m = dayjs(v);
-                    return m.isValid() ? m : undefined;
-                  };
-                  form.setFieldsValue({
-                    ...draft,
-                    due_date: safeMoment(draft.due_date),
-                    action_due_date: safeMoment(draft.action_due_date),
-                  });
-                  message.info('已恢复上次未提交的草稿', 2);
-                }
-              } catch (e) { /* 草稿损坏则忽略 */ }
+              if (restoreProjectDraft(form, PROJECT_DRAFT_KEY)) message.info('已恢复上次未提交的草稿', 2);
               setModalVisible(true);
             }} className="ui-control">
               新增项目
@@ -1207,11 +1194,10 @@ function ProjectPage() {
               okText: '关闭',
               cancelText: '继续填写',
               onOk: () => {
-                // 保存草稿（日期转字符串）
-                const draft = { ...values };
-                if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
-                if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
-                localStorage.setItem(PROJECT_DRAFT_KEY, JSON.stringify(draft));
+                if (!saveProjectDraft(PROJECT_DRAFT_KEY, values)) {
+                  message.warning('浏览器无法保存草稿，请复制内容后再关闭');
+                  return Promise.reject(new Error('Draft persistence unavailable'));
+                }
                 setModalVisible(false);
                 setEditingRecord(null);
               },
@@ -1235,12 +1221,7 @@ function ProjectPage() {
             if (editingRecord) setEditDirty(true);
             // 新增模式下自动保存草稿
             if (!editingRecord) {
-              try {
-                const draft = { ...allValues };
-                if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
-                if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
-                localStorage.setItem(PROJECT_DRAFT_KEY, JSON.stringify(draft));
-              } catch (e) { /* ignore */ }
+              saveProjectDraft(PROJECT_DRAFT_KEY, allValues);
             }
           }}
          className="ui-form">

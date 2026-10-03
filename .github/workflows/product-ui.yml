@@ -36,3 +36,28 @@ jobs:
           name: growth-product-ui-${{ github.sha }}
           path: audit-evidence/ci/
           retention-days: 14
+  ios-static-ui:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Generate test project
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate
+      - name: Render actual SwiftUI components with retained XCTest images
+        working-directory: ios
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; j=json.load(sys.stdin); print(next(d["udid"] for ds in j["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
+          mkdir -p ../audit-evidence/product-ios
+          xcodebuild test -scheme GrowthApp -destination "id=$DEVICE" -only-testing:GrowthAppTests/RenderTests -resultBundlePath ../audit-evidence/product-ios/GrowthApp.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Export retained render evidence
+        if: always()
+        run: xcrun xcresulttool export attachments --path audit-evidence/product-ios/GrowthApp.xcresult --output-path audit-evidence/product-ios/images
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: growth-product-ios-${{ github.sha }}
+          path: audit-evidence/product-ios/
+          retention-days: 14

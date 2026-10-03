@@ -16,7 +16,7 @@ const effectFor = (filename) => {
   const end = source.indexOf('  }, [entryParams, entryLocation.pathname]);', start)
     + '  }, [entryParams, entryLocation.pathname]);'.length;
   return new Function('useEffect', 'entryHandled', 'entryParams', 'entryLocation',
-    'setEditingRecord', 'setModalVisible', 'form', 'setEntryParams', source.slice(start, end));
+    'setEditingRecord', 'setModalVisible', 'form', 'setEntryParams', 'restoreProjectDraft', 'PROJECT_DRAFT_KEY', source.slice(start, end));
 };
 function Probe({ filename, route, resetFields }) {
   const [entryParams, setEntryParams] = useSearchParams();
@@ -25,7 +25,7 @@ function Probe({ filename, route, resetFields }) {
   const entryHandled = useRef(false);
   const [open, setModalVisible] = useState(false);
   effectFor(filename)(useEffect, entryHandled, entryParams, entryLocation,
-    () => {}, setModalVisible, { resetFields }, setEntryParams);
+    () => {}, setModalVisible, { resetFields }, setEntryParams, () => false, 'test-project-draft');
   return <>
     <output data-testid="location">{entryLocation.pathname}{entryLocation.search}</output>
     <button onClick={() => navigate(`${route}?view=kanban&entry=new`)}>entry</button>
