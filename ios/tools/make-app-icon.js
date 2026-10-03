@@ -41,7 +41,7 @@ const HTML = `<!doctype html><html><body style="margin:0">
 (async () => {
   let browser = null;
   try {
-  browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+  browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
   const page = await browser.newPage();
   await page.setViewport({ width: 1024, height: 1024 });
   await page.setContent(HTML);

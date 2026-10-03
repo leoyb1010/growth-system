@@ -1,0 +1,54 @@
+{
+  "release": "1.102.0",
+  "baseline": "21a78d0ab7b0cfe340c1cd299c9aa2db9096aec1",
+  "reviewed_remote_head": "87ba7fbacfdcfec97290af29ee3953d8aec3118c",
+  "environment": "Local macOS arm64, Node 22.23.1, dedicated Chrome for Testing 154.0.8037.57",
+  "data_policy": "Runtime tests use only synthetic SQLite or in-memory databases and no production credentials. Production access is limited to operational health, schema/integrity checks and SQLite backup; no business write tests or account changes.",
+  "release_repairs": [
+    "Puppeteer 25 executablePath is asynchronous: await dedicated executable resolution and every automationLaunchOptions consumer.",
+    "Puppeteer 25 removed isConnected(): use the connected property for report browser reuse and shutdown.",
+    "Four focused regressions cover synchronous/asynchronous path resolution, missing browser, daily Chrome/symlink rejection, and report browser reuse/close/relaunch.",
+    "Update the reviewed reportScreenshotService contract hash; no assertions removed.",
+    "Synchronize frontend/backend/changelog/iOS marketing version and frontend/backend lockfile root versions. No native binary deployment."
+  ],
+  "checks": {
+    "backend": { "passed": 783, "failed": 0, "skipped": 0, "exit_code": 0 },
+    "frontend": { "files": 43, "passed": 170, "failed": 0, "exit_code": 0 },
+    "frontend_lint": "passed",
+    "frontend_final_build": "passed; existing large Ant Design chunk warning retained",
+    "native_synthetic_contracts": "passed; actual Swift source with synthetic transport, no live account or device deployment",
+    "browser": {
+      "page_checks": 32,
+      "viewports": ["1440x1000", "390x844"],
+      "version_observed": "1.102.0",
+      "synthetic_create_reload_duplicate_click_journeys": 8,
+      "modes": ["reduced motion", "normal motion"],
+      "checks": ["anonymous API 401", "malformed JSON 400", "oversized JSON 413", "missing/restored frontend 503/200", "no uncaught page exceptions", "no horizontal viewport overflow", "repeated top-bar entries", "one persisted row after double click", "Back/Forward", "onboarding close survives reload", "mobile controls at least 44px and input font at least 16px"],
+      "exit_code": 0
+    },
+    "report_png_runtime": "Three real synthetic PNG renders with reuse, explicit shutdown and relaunch passed using matching Chrome 154; final process exited cleanly.",
+    "visual_review": "Viewed desktop dashboard, created-project list and mobile entry form screenshots; final release screenshots include version 1.102.0.",
+    "schema_changes": "None in models, migrations or database configuration compared with baseline.",
+    "dependency_audit": {
+      "backend_production": "0 vulnerabilities",
+      "frontend_all_dependencies": "0 vulnerabilities",
+      "remaining": "GHSA-vfj7-8cjw-p6xm in braces: backend developer nodemon/chokidar chain and root http-proxy-middleware/micromatch chain. No production backend dependency or repository runtime import of root proxy was found. No forced downgrade applied; all-dependency audit remains non-clean."
+    }
+  },
+  "security_scan": {
+    "scan_id": "afd11e2a-6caf-429f-853d-eac13ebe2612",
+    "immutable_range": "21a78d0..87ba7fb",
+    "status": "completed",
+    "retained_findings": 0,
+    "coverage": "All 35 source-like entries and all 50 changed paths accounted for; supporting paths inspected as needed.",
+    "local_repair_scope": "Puppeteer release repairs were reviewed and runtime-tested after this immutable scan; they are not represented as part of the sealed range.",
+    "reported_usage": { "total_tokens": 16637117, "cached_input_tokens": 16162048, "source": "codex_rollout", "thread_count": 5 }
+  },
+  "limitations": [
+    "This is bounded release verification, not an absence-of-bugs or exhaustive penetration-testing guarantee.",
+    "No real external SMTP/POPO/LLM delivery or production authenticated business journey was exercised.",
+    "Pre-existing unguarded localStorage access outside useAuth means full blocked-storage app usability is not certified.",
+    "No iOS signed build, real-device upgrade or PostgreSQL runtime was required for this local SQLite/web deployment."
+  ],
+  "deployment_strategy": "Manual local promotion of exact tested code/dependencies/build, SQLite backup API with integrity verification, same DB file/schema preserved, old artifacts retained. Publish the release commit with [skip ci] to avoid a duplicate automatic deployment and its production-copy smoke. Never automatically restore a database snapshot on rollback."
+}

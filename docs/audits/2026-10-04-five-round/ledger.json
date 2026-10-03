@@ -23,7 +23,7 @@
       "findings": [],
       "evidence": [],
       "review_status": "not_submitted",
-      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
+      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete"
     },
     {
       "round": 2,
@@ -43,7 +43,7 @@
       "findings": [],
       "evidence": [],
       "review_status": "not_submitted",
-      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
+      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete"
     },
     {
       "round": 3,
@@ -63,7 +63,7 @@
       "findings": [],
       "evidence": [],
       "review_status": "not_submitted",
-      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
+      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete"
     },
     {
       "round": 4,
@@ -83,7 +83,7 @@
       "findings": [],
       "evidence": [],
       "review_status": "not_submitted",
-      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
+      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete"
     },
     {
       "round": 5,
@@ -103,15 +103,17 @@
       "findings": [],
       "evidence": [],
       "review_status": "not_submitted",
-      "blocker": "Publication of expanded ordinary UI invocation in backend/scripts/audit-smoke.cjs denied twice by platform reviewer; no alternative route attempted"
+      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete"
     }
   ],
   "limits": [
     "Synthetic disposable data only; no production writes, deploy, merge or device install",
     "Live external providers and production persisted results are not being exercised",
-    "No new security/adversarial analysis; prior platform denial remains in force",
     "Frozen archive/private-domain/high-intent surfaces excluded",
     "Existing unchanged dependency advisory gate failed in run 37133170838; web UI skipped",
-    "Current front-end draft repair passed 177 tests and lint locally; expanded role browser invocation remains unpublished and cannot support round closure"
-  ]
+    "No new security/adversarial assessment is included in this product audit",
+    "Front-end draft repair passed 177 tests and lint; existing desktop/mobile journeys passed, but additional business-role browser coverage is not completed"
+  ],
+  "current_main_observed": "337f706b065e220d15172ab8593af03f86cd6767",
+  "baseline_refresh": "Retaining the upstream v1.102.0 Puppeteer compatibility release; this refresh is not a new audit round"
 }

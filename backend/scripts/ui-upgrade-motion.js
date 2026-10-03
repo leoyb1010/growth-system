@@ -138,7 +138,7 @@ async function main() {
     const user = await User.findOne({ where: { username: 'yuanbo', status: 'active' } });
     assert.ok(user, 'isolated audit identity required');
     const token = generateToken({ id: user.id, username: user.username, role: user.role, dept_id: user.dept_id, token_version: user.token_version || 0 });
-    browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+    browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
     const page = await browser.newPage();
     page.setDefaultTimeout(12000);
     let context = '';
@@ -486,7 +486,7 @@ async function authPages() {
   const persist = () => fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   let browser; let context = '';
   try {
-    browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+    browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
     const page = await browser.newPage(); // Fresh profile: no account lookup, no injected login state.
     page.on('pageerror', e => report.console.push({ context, message: e.message }));
     page.on('console', m => { if (['warn', 'warning', 'error'].includes(m.type())) report.console.push({ context, message: m.text() }); });

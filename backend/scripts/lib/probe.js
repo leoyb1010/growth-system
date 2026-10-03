@@ -18,7 +18,7 @@ module.exports.open=async function(url,{width=1440,height=1300,dpr=1.5,as=null}=
     t=generateToken({id:a.id,username:a.username,role:a.role,dept_id:a.dept_id,token_version:a.token_version||0});
     uj=JSON.stringify({id:a.id,username:a.username,name:a.name,role:a.role,dept_id:a.dept_id,cps_role:a.cps_role,aso_role:a.aso_role});
   } finally { await sequelize.close(); }
-  const b=await puppeteer.launch(automationLaunchOptions(puppeteer,{headless:'new'}));
+  const b=await puppeteer.launch(await automationLaunchOptions(puppeteer,{headless:'new'}));
   try {
   const p=await b.newPage();await p.setViewport({width,height,deviceScaleFactor:dpr});
   const traffic={blocked:[],console:[],pageErrors:[]};

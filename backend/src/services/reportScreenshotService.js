@@ -63,12 +63,12 @@ function scheduleBrowserIdleClose() {
  * 单飞锁：并发调用共享同一个 launch promise，避免各自 launch 一个 Chrome 导致先启动的实例泄漏。
  */
 async function getBrowser() {
-  if (browserInstance && browserInstance.isConnected()) return browserInstance;
+  if (browserInstance && browserInstance.connected) return browserInstance;
   if (browserLaunchPromise) return browserLaunchPromise;
 
   browserLaunchPromise = (async () => {
     const needsNoSandbox = process.env.PUPPETEER_NO_SANDBOX === 'true' || (typeof process.getuid === 'function' && process.getuid() === 0);
-    const launchOptions = automationLaunchOptions(puppeteer, {
+    const launchOptions = await automationLaunchOptions(puppeteer, {
       headless: 'new',
       args: [
         ...(needsNoSandbox ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
@@ -821,7 +821,7 @@ async function closeBrowser() {
   }
   const browser = browserInstance;
   browserInstance = null;
-  if (browser && browser.isConnected()) await browser.close();
+  if (browser && browser.connected) await browser.close();
 }
 
 module.exports = { generateReportPng, closeBrowser, buildReportHtml, buildTemplateHtml, renderTemplateStatic };

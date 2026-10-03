@@ -37,7 +37,7 @@ function svg(px, { maskable = false } = {}) {
 (async () => {
   let browser = null;
   try {
-  browser = await puppeteer.launch(automationLaunchOptions(puppeteer, { headless: 'new' }));
+  browser = await puppeteer.launch(await automationLaunchOptions(puppeteer, { headless: 'new' }));
   const page = await browser.newPage();
   const JOBS = [
     ...[16, 32, 48, 64, 96, 128, 192, 256, 384, 512].map((n) => [`icon-${n}.png`, n, {}]),
