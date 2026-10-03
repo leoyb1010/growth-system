@@ -7,7 +7,7 @@
   "rounds": [
     {
       "round": 1,
-      "status": "blocked",
+      "status": "blocked_incomplete",
       "coverage": {
         "role-based ordinary journeys": "pending",
         "business calculations and persisted readback": "pending",
@@ -20,10 +20,23 @@
         "pixel-inspected current screenshots": "pending",
         "independent review": "pending"
       },
-      "findings": [],
+      "findings": [
+        {
+          "id": "G-R1-01",
+          "summary": "Top-bar project entry restores the same draft as Add Project; unavailable storage no longer turns completed saves into failures",
+          "status": "logic fixed and unit-tested; expanded draft-filled browser verification not run"
+        }
+      ],
       "evidence": [],
-      "review_status": "not_submitted",
-      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete"
+      "review_status": "partial allowed product result; not full-round closure",
+      "blocker": "Expanded ordinary multi-role browser coverage has not run; this round cannot be certified complete",
+      "tested_commit": "c2bd554055ceb0dc2ae3ab608edeae4fa7ecf335",
+      "tested_tree": "afa0d6dd58de0660cd60251fff15750769499095",
+      "ordinary_ui_run": 37137783215,
+      "aggregate_ci_run": 37137783305,
+      "frontend_tests": 177,
+      "backend_passed": 782,
+      "backend_skipped": 1
     },
     {
       "round": 2,
@@ -115,5 +128,19 @@
     "Front-end draft repair passed 177 tests and lint; existing desktop/mobile journeys passed, but additional business-role browser coverage is not completed"
   ],
   "current_main_observed": "337f706b065e220d15172ab8593af03f86cd6767",
-  "baseline_refresh": "Retaining the upstream v1.102.0 Puppeteer compatibility release; this refresh is not a new audit round"
+  "baseline_refresh": "Retaining the upstream v1.102.0 Puppeteer compatibility release; this refresh is not a new audit round",
+  "latest_product_commit": "8f70e7b3888560aa80c84199b04ab4a9f237073e",
+  "latest_product_tree": "4571662bdb5d2c9263bdd2569fe2cf441c5f973a",
+  "latest_ci": {
+    "aggregate": 37141177690,
+    "aggregate_conclusion": "failure: existing dependency advisory gate",
+    "ordinary_ui": 37141177689,
+    "ordinary_ui_conclusion": "success",
+    "backend_pass": 782,
+    "backend_skip": 1,
+    "frontend_pass": 178,
+    "frontend_files": 45,
+    "postgres": "success",
+    "ios": "success"
+  }
 }
