@@ -53,6 +53,12 @@ module.exports = async function productJourneys({ page, origin, viewport, eviden
       // Ant Dropdown uses its default hover trigger, not click.
       await page.hover('button.topbar-cta');
       await page.waitForSelector('.ant-dropdown:not(.ant-dropdown-hidden)', { visible: true });
+      // Ant reports visibility during its offscreen (-10000px) prepare phase.
+      // Wait for an interactable viewport position before Locator can scroll it.
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('.ant-dropdown:not(.ant-dropdown-hidden)')).some(el => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !/-(prepare|active)/.test(el.className);
+      }));
       fs.writeFileSync(path.join(evidence, `desktop-menu-${item.table}-${round + 1}.json`), JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll('.ant-dropdown')).map(el => ({ html: el.outerHTML, rect: el.getBoundingClientRect().toJSON(), display: getComputedStyle(el).display, visibility: getComputedStyle(el).visibility, pointerEvents: getComputedStyle(el).pointerEvents }))), null, 2));
       // Locator waits for stable geometry while Ant animates/positions the popup.
       await page.locator(`::-p-aria(${item.entry}[role="menuitem"])`).click();
