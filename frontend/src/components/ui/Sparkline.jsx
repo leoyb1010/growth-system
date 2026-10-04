@@ -12,7 +12,7 @@ echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 export default function Sparkline({ data, color = 'var(--up)', height = 36, tooltipName = '趋势' }) {
   const refined = isRefinedRoute(useLocation().pathname);
-  const values = useMemo(() => (Array.isArray(data) ? data.map(v => Number(v) || 0) : []), [data]);
+  const values = useMemo(() => (Array.isArray(data) ? data.map(v => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))) : []), [data]);
   const option = useMemo(() => ({
     animation: false,
     tooltip: {

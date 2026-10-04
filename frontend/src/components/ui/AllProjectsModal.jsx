@@ -1,6 +1,5 @@
 import SurfaceModal from './SurfaceModal';
 import React, { useState, useMemo, useEffect } from 'react';
-import { Modal } from 'antd';
 import { STATUS_COLORS } from '../../utils/constants';
 
 /**

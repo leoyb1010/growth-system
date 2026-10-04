@@ -3,6 +3,8 @@
 // DOTENV_PATH：测试/隔离实例可指定替代 env 文件（如本机并行起验证实例），未设置时行为不变。
 // override:true 保证 .env 始终赢过 pm2 残留环境，勿改。
 require('dotenv').config({ path: process.env.DOTENV_PATH || require('path').resolve(__dirname, '../.env'), override: true });
+// 季度进度、日报「昨天」、moment() 等仍按进程本地时间计算：服务器不在东八区（如 Docker 默认 UTC）时会整体错 8 小时。
+process.env.TZ = process.env.TZ || process.env.APP_TIMEZONE || 'Asia/Shanghai';
 
 const express = require('express');
 const cors = require('cors');
@@ -281,13 +283,17 @@ app.use('/assets', express.static(path.join(frontendBuildPath, 'assets'), {
     }
   }
 }));
+// 发版后旧页面再请求已删除的哈希分包：必须是 404，不能落到 SPA 回退拿到 200 的 index.html。
+app.use('/assets', (req, res) => res.status(404).end());
 
 // /icons, /favicon.ico, /manifest.webmanifest 等其他前端静态资源，短缓存 1 小时
 // 注意：index.html 由下方专用路由处理（no-cache），这里排除它
 app.use(express.static(frontendBuildPath, {
   maxAge: '1h',
   setHeaders: (res, filePath) => {
-    if (filePath.endsWith('index.html')) {
+    if (/(?:^|[\\/])(?:sw|pwa-revision)\.js$/.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache');
+    } else if (filePath.endsWith('index.html')) {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');

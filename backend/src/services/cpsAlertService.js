@@ -86,6 +86,8 @@ async function notifyAlert(evt) {
       type: 'cps_alert',
       channels: ['inapp', 'popo', 'push'],
       level: evt.level === 'critical' ? 'critical' : 'warning',
+      deliveryClass: 'business_critical',
+      muteKey: alertKey(evt),
       title: n.title,
       body: n.body,
       link: '/cps?tab=alerts',
@@ -104,6 +106,10 @@ function shouldTrigger(value, operator, threshold) {
   switch (operator) { case '>': return v > t; case '>=': return v >= t; case '<': return v < t; case '<=': return v <= t; case '==': return v === t; default: return v >= t; }
 }
 
+const alertKey = (evt) => `cps_alert:${evt.rule_code}:${evt.channel_id ?? 'all'}:${evt.product_id ?? 'all'}`;
+const LEVEL_RANK = { info: 0, warning: 1, critical: 2 };
+const AUTO_CLOSE_STATUSES = ['open', 'ack'];
+
 async function raiseAlert(payload) {
   // 查重：同规则+同日期+同渠道+同产品，任意状态都算已存在（不管open/ack/closed）
   const exists = await CpsAlertEvent.findOne({ where: {
@@ -113,10 +119,37 @@ async function raiseAlert(payload) {
     product_id: payload.product_id ?? null,
   } });
   if (exists) return exists;
+  // 同一规则 × 渠道 × 产品仍未关闭 = 同一件事在持续：新日期照常记一条，旧事件收口，
+  // 只有级别升高时才再通知一次；否则连续越线 N 天就会收到 N 条一模一样的提醒。
+  const previous = await CpsAlertEvent.findAll({ where: {
+    rule_code: payload.rule_code,
+    channel_id: payload.channel_id ?? null,
+    product_id: payload.product_id ?? null,
+    status: { [Op.in]: AUTO_CLOSE_STATUSES },
+    ...(payload.stat_date ? { stat_date: { [Op.lt]: payload.stat_date } } : {}),
+  } });
   const evt = await CpsAlertEvent.create({ rule_id: payload.rule_id, rule_code: payload.rule_code, level: payload.level || 'warning', stat_date: payload.stat_date, channel_id: payload.channel_id, product_id: payload.product_id, metric: payload.metric, metric_value: Number(payload.metric_value) || 0, threshold_value: Number(payload.threshold_value) || 0, title: payload.title, message: payload.message, suggestion: payload.suggestion || '', status: 'open' });
-  // 仅新建事件时推送（去重已在上方保证），best-effort、不阻塞、绝不影响告警写库
+  const prevRank = previous.reduce((max, p) => Math.max(max, LEVEL_RANK[p.level] ?? 0), -1);
+  if (previous.length) {
+    await CpsAlertEvent.update({ status: 'closed', closed_at: new Date() }, { where: { id: { [Op.in]: previous.map((p) => p.id) } } });
+  }
+  if (previous.length && (LEVEL_RANK[evt.level] ?? 0) <= prevRank) return evt;
+  // 仅新问题或升级时推送，best-effort、不阻塞、绝不影响告警写库
   notifyAlert(evt).catch((e) => console.error('notifyAlert 未捕获(已忽略):', e?.message));
   return evt;
+}
+
+/** 当天有数且已不再越线的组合，把它们仍未关闭的事件自动关闭。没有数据的组合保持原状。 */
+async function autoCloseRecovered(rule, date, evaluatedKeys, triggeredKeys) {
+  const recovered = [...evaluatedKeys].filter((k) => !triggeredKeys.has(k));
+  if (!recovered.length) return 0;
+  const open = await CpsAlertEvent.findAll({ where: {
+    rule_code: rule.code, status: { [Op.in]: AUTO_CLOSE_STATUSES }, stat_date: { [Op.lt]: date },
+  }, attributes: ['id', 'channel_id', 'product_id'], raw: true });
+  const ids = open.filter((e) => recovered.includes(`${e.channel_id ?? 'null'}:${e.product_id ?? 'null'}`)).map((e) => e.id);
+  if (!ids.length) return 0;
+  await CpsAlertEvent.update({ status: 'closed', closed_at: new Date() }, { where: { id: { [Op.in]: ids } } });
+  return ids.length;
 }
 
 async function checkAlertsForDate(date) {
@@ -134,19 +167,25 @@ async function checkAlertsForDate(date) {
         { model: CpsProduct, as: 'product', attributes: ['id', 'name'] }
       ]});
 
+      const evaluated = new Set(); const triggered = new Set();
       for (const row of rows) {
         const withRates = cpsCalc.attachRates(row.toJSON());
         const value = withRates[rule.metric];
         if (value === undefined) continue;
+        const comboKey = `${row.channel_id ?? 'null'}:${row.product_id ?? 'null'}`;
+        evaluated.add(comboKey);
 
         if (rule.min_base_value && Number(withRates.new_sign_count + withRates.renewal_count) < Number(rule.min_base_value)) continue;
         if (!shouldTrigger(value, rule.operator, rule.threshold_value)) continue;
+        triggered.add(comboKey);
 
         const title = `[${rule.name}] ${row.channel?.name || '?'} / ${row.product?.name || '?'}`;
         const message = `${rule.metric}=${Number(value).toFixed(4)}, 阈值${rule.operator}${rule.threshold_value}`;
         const evt = await raiseAlert({ rule_id: rule.id, rule_code: rule.code, level: rule.level, stat_date: row.stat_date, channel_id: row.channel_id, product_id: row.product_id, metric: rule.metric, metric_value: value, threshold_value: rule.threshold_value, title, message, suggestion: rule.remark || '' });
         events.push(evt);
       }
+      const closed = await autoCloseRecovered(rule, where.stat_date, evaluated, triggered);
+      if (closed) console.log(`[CPS Alert] rule ${rule.code} 已恢复，自动关闭 ${closed} 条`);
     } catch (e) { console.error(`[CPS Alert] rule ${rule.code} error:`, e.message); }
   }
   return events;
@@ -158,6 +197,8 @@ module.exports = {
   shouldTrigger,
   notifyAlert,
   __private: {
+    alertKey,
+    autoCloseRecovered,
     internalRecipientWhere,
     channelRecipientWhere,
     channelSafeNotification,

@@ -40,7 +40,7 @@ test.each([['light', LIGHT], ['dark', DARK]])('scenario revenue movement uses th
 
 test('zero movement remains neutral and inactive scenarios do not display a delta', () => {
   const { rerender } = render(<ForecastCard h={horizon(0)} scenarioActive />);
-  expect(screen.getByText(/¥0 元（0%）/).style.color).toBe('var(--faint)');
+  expect(screen.getByText(/^0 元（0%）$/).style.color).toBe('var(--faint)');
   rerender(<ForecastCard h={horizon(20)} scenarioActive={false} />);
   expect(screen.queryByText(/▲.*20 元/)).toBeNull();
 });

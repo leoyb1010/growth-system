@@ -1,4 +1,4 @@
-const { Project, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
+const { sequelize, Project, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
@@ -297,61 +297,79 @@ async function updateProject(req, res) {
     }
 
     const oldValues = project.toJSON();
-    const [affectedRows] = await Project.update(updateData, {
-      where: { id: project.id, updated_at: providedUpdatedAt },
-      individualHooks: false,
-    });
-    if (affectedRows === 0) {
-      return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
-    }
-    // 刷新实例以获取更新后的值
-    await project.reload();
-    await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON());
-
-    // 同步选项：同步到月度任务和季度成果
-    await syncProjectData(project, {
-      sync_to_monthly: req.body.sync_to_monthly,
-      sync_to_achievement: req.body.sync_to_achievement,
-      syncSource: updateData.weekly_progress || updateData.goal || project.weekly_progress || project.goal,
-      updaterId: req.user?.id || null,
-    });
-
-    // 项目完成时自动生成成果草稿
-    if (updateData.status === '完成' && oldValues.status !== '完成') {
-      // 检查是否已存在该项目本季度的成果
-      const existingAchievement = await Achievement.findOne({
-        where: { project_id: project.id, quarter: project.quarter }
+    // 项目、审计、月度/成果同步、成果草稿是一次保存：任何一步失败都整体回滚，
+    // 否则会留下「项目已改、审计或同步缺一半」的状态，乐观锁也挡不住下一次覆盖。
+    const t = await sequelize.transaction();
+    try {
+      const [affectedRows] = await Project.update(updateData, {
+        where: { id: project.id, updated_at: providedUpdatedAt },
+        individualHooks: false,
+        transaction: t,
       });
-      if (!existingAchievement) {
-        const ach = await Achievement.create({
-          dept_id: project.dept_id,
-          project_id: project.id,
-          quarter: project.quarter,
-          owner_name: project.owner_name || '',
-          achievement_type: project.type || '其他',
-          project_name: project.name,
-          description: `项目已完成，请补充成果详情。${project.weekly_progress ? '\n最终进展：' + project.weekly_progress : ''}`,
-          quantified_result: '',
-          business_value: '',
-          reusable_content: '',
-          include_next_quarter: false,
-          priority: project.priority || '中',
-          achievement_status: '草稿',
-          creator_id: req.user?.id || null,
-          updater_id: req.user?.id || null,
-        });
-        // record_id 必须是成果自己的 id（2026-09-04 M3）：此前写成 project.id，
-        // 「今日变更」按 achievements 表回查 dept_id 时命中的是另一条成果（或查不到），
-        // 这条变更就被归到别的部门或被静默吞掉。
-        await logAudit('achievements', ach.id, 'create', getOperator(req), null,
-          { ...ach.toJSON(), note: '项目完成时自动生成成果草稿' });
+      if (affectedRows === 0) {
+        await t.rollback();
+        return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
       }
+      // 刷新实例以获取更新后的值
+      await project.reload({ transaction: t });
+      await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON(), { transaction: t });
+
+      // 同步选项：同步到月度任务和季度成果
+      await syncProjectData(project, {
+        sync_to_monthly: req.body.sync_to_monthly,
+        sync_to_achievement: req.body.sync_to_achievement,
+        syncSource: updateData.weekly_progress || updateData.goal || project.weekly_progress || project.goal,
+        updaterId: req.user?.id || null,
+        transaction: t,
+      });
+
+      // 项目完成时自动生成成果草稿
+      if (updateData.status === '完成' && oldValues.status !== '完成') {
+        await createCompletionAchievement(project, req, t);
+      }
+      await t.commit();
+    } catch (err) {
+      await t.rollback().catch(() => {});
+      throw err;
     }
 
     success(res, project, '项目更新成功');
   } catch (err) {
     console.error('更新项目失败:', err);
     error(res, '更新项目失败', 1, 500);
+  }
+}
+
+/** 项目首次完成时生成本季度成果草稿（同季度同年已有成果则不重复生成）。 */
+async function createCompletionAchievement(project, req, transaction) {
+  const existingAchievement = await Achievement.findOne({
+    where: { project_id: project.id, quarter: project.quarter, year: project.year },
+    transaction,
+  });
+  if (!existingAchievement) {
+    const ach = await Achievement.create({
+      dept_id: project.dept_id,
+      project_id: project.id,
+      quarter: project.quarter,
+      year: project.year,
+      owner_name: project.owner_name || '',
+      achievement_type: project.type || '其他',
+      project_name: project.name,
+      description: `项目已完成，请补充成果详情。${project.weekly_progress ? '\n最终进展：' + project.weekly_progress : ''}`,
+      quantified_result: '',
+      business_value: '',
+      reusable_content: '',
+      include_next_quarter: false,
+      priority: project.priority || '中',
+      achievement_status: '草稿',
+      creator_id: req.user?.id || null,
+      updater_id: req.user?.id || null,
+    }, { transaction });
+    // record_id 必须是成果自己的 id（2026-09-04 M3）：此前写成 project.id，
+    // 「今日变更」按 achievements 表回查 dept_id 时命中的是另一条成果（或查不到），
+    // 这条变更就被归到别的部门或被静默吞掉。
+    await logAudit('achievements', ach.id, 'create', getOperator(req), null,
+      { ...ach.toJSON(), note: '项目完成时自动生成成果草稿' }, { transaction });
   }
 }
 
@@ -520,37 +538,47 @@ async function quickUpdateProject(req, res) {
     }
 
     const oldValues = project.toJSON();
-    // 乐观锁：防止并发更新覆盖 — 仅当 updated_at 未变时才写入
-    const [affected] = await Project.update(updateData, {
-      where: { id: project.id, updated_at: providedUpdatedAt },
-      individualHooks: false,
-    });
-    if (affected === 0) {
-      return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
+    const t = await sequelize.transaction();
+    try {
+      // 乐观锁：防止并发更新覆盖 — 仅当 updated_at 未变时才写入
+      const [affected] = await Project.update(updateData, {
+        where: { id: project.id, updated_at: providedUpdatedAt },
+        individualHooks: false,
+        transaction: t,
+      });
+      if (affected === 0) {
+        await t.rollback();
+        return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
+      }
+      await project.reload({ transaction: t });
+
+      // 写入项目每日更新日志（内容更新，非操作审计）
+      await ProjectUpdateLog.create({
+        project_id: project.id,
+        update_date: moment().format('YYYY-MM-DD'),
+        progress_content: updateData.weekly_progress || oldValues.weekly_progress || '',
+        status: updateData.status || oldValues.status,
+        progress_pct: updateData.progress_pct !== undefined ? updateData.progress_pct : oldValues.progress_pct,
+        risk_desc: updateData.risk_desc || oldValues.risk_desc || '',
+        next_action: updateData.next_action || '',
+        created_by: req.user?.id || null,
+      }, { transaction: t });
+
+      await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON(), { transaction: t });
+
+      // 同步选项：同步到月度任务和季度成果
+      await syncProjectData(project, {
+        sync_to_monthly: req.body.sync_to_monthly,
+        sync_to_achievement: req.body.sync_to_achievement,
+        syncSource: updateData.weekly_progress || project.weekly_progress || project.goal,
+        updaterId: req.user?.id || null,
+        transaction: t,
+      });
+      await t.commit();
+    } catch (err) {
+      await t.rollback().catch(() => {});
+      throw err;
     }
-    await project.reload();
-
-    // 写入项目每日更新日志（内容更新，非操作审计）
-    await ProjectUpdateLog.create({
-      project_id: project.id,
-      update_date: moment().format('YYYY-MM-DD'),
-      progress_content: updateData.weekly_progress || oldValues.weekly_progress || '',
-      status: updateData.status || oldValues.status,
-      progress_pct: updateData.progress_pct !== undefined ? updateData.progress_pct : oldValues.progress_pct,
-      risk_desc: updateData.risk_desc || oldValues.risk_desc || '',
-      next_action: updateData.next_action || '',
-      created_by: req.user?.id || null,
-    });
-
-    await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON());
-
-    // 同步选项：同步到月度任务和季度成果
-    await syncProjectData(project, {
-      sync_to_monthly: req.body.sync_to_monthly,
-      sync_to_achievement: req.body.sync_to_achievement,
-      syncSource: updateData.weekly_progress || project.weekly_progress || project.goal,
-      updaterId: req.user?.id || null,
-    });
 
     success(res, project, '快速更新成功');
   } catch (err) {
@@ -646,7 +674,7 @@ async function getProjectRelations(req, res) {
  * @param {Object} opts - { sync_to_monthly, sync_to_achievement, syncSource, updaterId }
  */
 async function syncProjectData(project, opts = {}) {
-  const { sync_to_monthly, sync_to_achievement, syncSource, updaterId } = opts;
+  const { sync_to_monthly, sync_to_achievement, syncSource, updaterId, transaction } = opts;
   if (!sync_to_monthly && !sync_to_achievement) return;
   if (!syncSource) return;
 
@@ -654,7 +682,8 @@ async function syncProjectData(project, opts = {}) {
     const currentMonth = moment().format('YYYY-MM');
     let monthlyTask = await MonthlyTask.findOne({
       where: { project_id: project.id, month: currentMonth },
-      order: [['created_at', 'DESC']]
+      order: [['created_at', 'DESC']],
+      transaction,
     });
     if (!monthlyTask) {
       monthlyTask = await MonthlyTask.create({
@@ -672,27 +701,29 @@ async function syncProjectData(project, opts = {}) {
         year: project.year || new Date().getFullYear(),
         creator_id: updaterId,
         updater_id: updaterId,
-      });
-      await logAudit('monthly_tasks', monthlyTask.id, 'create', getOperator({ user: { id: updaterId, name: '' } }), null, { note: '项目同步时自动创建月度任务' });
+      }, { transaction });
+      await logAudit('monthly_tasks', monthlyTask.id, 'create', getOperator({ user: { id: updaterId, name: '' } }), null, { note: '项目同步时自动创建月度任务' }, { transaction });
     }
     const syncContent = syncSource.replace(/\[\d{2}\/\d{2}\]\s*/g, '').trim();
     const existing = monthlyTask.actual_result || '';
     const newResult = existing
       ? `${existing}\n[同步${moment().format('M/D')}] ${syncContent}`
       : `[同步${moment().format('M/D')}] ${syncContent}`;
-    await monthlyTask.update({ actual_result: newResult, completion_rate: project.progress_pct || 0, updater_id: updaterId });
+    await monthlyTask.update({ actual_result: newResult, completion_rate: project.progress_pct || 0, updater_id: updaterId }, { transaction });
   }
 
   if (sync_to_achievement) {
     let achievements = await Achievement.findAll({
-      where: { project_id: project.id, quarter: project.quarter },
-      order: [['created_at', 'DESC']]
+      where: { project_id: project.id, quarter: project.quarter, year: project.year },
+      order: [['created_at', 'DESC']],
+      transaction,
     });
     if (achievements.length === 0) {
       const newAch = await Achievement.create({
         dept_id: project.dept_id,
         project_id: project.id,
         quarter: project.quarter,
+        year: project.year,
         owner_name: project.owner_name || '',
         achievement_type: project.type || '其他',
         project_name: project.name,
@@ -705,8 +736,8 @@ async function syncProjectData(project, opts = {}) {
         achievement_status: '草稿',
         creator_id: updaterId,
         updater_id: updaterId,
-      });
-      await logAudit('achievements', newAch.id, 'create', getOperator({ user: { id: updaterId, name: '' } }), null, { note: '项目同步时自动创建成果草稿' });
+      }, { transaction });
+      await logAudit('achievements', newAch.id, 'create', getOperator({ user: { id: updaterId, name: '' } }), null, { note: '项目同步时自动创建成果草稿' }, { transaction });
       achievements = [newAch];
     }
     const syncContent = syncSource.replace(/\[\d{2}\/\d{2}\]\s*/g, '').trim();
@@ -715,7 +746,7 @@ async function syncProjectData(project, opts = {}) {
     const newDesc = existing
       ? `${existing}\n[同步${moment().format('M/D')}] ${syncContent}`
       : `[同步${moment().format('M/D')}] ${syncContent}`;
-    await achievement.update({ description: newDesc, updater_id: updaterId });
+    await achievement.update({ description: newDesc, updater_id: updaterId }, { transaction });
   }
 }
 

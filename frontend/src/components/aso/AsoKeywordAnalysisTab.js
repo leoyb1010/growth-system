@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Table, Select, DatePicker, Button, Empty, Modal, Spin } from 'antd';
+import { Table, Select, DatePicker, Button, Empty, Spin } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';

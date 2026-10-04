@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import { paceTokenName } from '../../theme/tokens';
+import { sharedRequest } from '../../utils/sharedRequest';
 
 /**
  * 顶部数据条取数
@@ -62,14 +63,14 @@ export default function useTickerData() {
     let alive = true;
     // 渠道/只读账号没有 dashboard.read：不打接口，省掉每次切路由的 403（复审 R3）
     if (!can(role, 'dashboard.read')) { setItems([]); return undefined; }
-    api.get('/dashboard')
+    sharedRequest(`${user?.id}:/dashboard`, () => api.get('/dashboard'))
       .then((res) => {
         if (!alive) return;
         if (res?.code === 0) setItems(buildTickerItems(res.data));
       })
       .catch(() => { /* 顶栏是装饰位，取数失败就整条不显示 */ });
     return () => { alive = false; };
-  }, [role]);
+  }, [role, user?.id]);
 
   return items;
 }

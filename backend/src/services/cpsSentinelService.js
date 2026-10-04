@@ -17,6 +17,7 @@
 const { Op, fn, col } = require('sequelize');
 const { CpsDailyMetric, CpsChannel, CpsProduct, CpsComplaint, CpsIntelFeed } = require('../models');
 const redlineService = require('./cpsRedlineService');
+const alertMemory = require('./alertMemoryService');
 
 // 基线窗口：28 天覆盖 4 个完整周，抵消「周中高、周末低」的星期效应
 const BASELINE_DAYS = 28;
@@ -718,20 +719,58 @@ function foldAnomalies(list) {
   return kept;
 }
 
-function formatReport(result) {
+/**
+ * 按告警记忆拆分：近 7 个工作日以「新增」身份提醒过（或被静音）的条目只计入「持续中」。
+ * 不传 known 时全部视为新增，行为与拆分前一致。
+ */
+function splitReport(result, known) {
+  const folded = foldAnomalies(result.anomalies.filter((a) => a.is_bad));
+  const stale = result.stale_channels || [];
+  const blank = result.blank_fields || [];
+  if (!known) return { folded, stale, blank, ongoing: [] };
+  const a = alertMemory.splitByMemory(folded, alertMemory.sentinelFingerprint, known);
+  const s = alertMemory.splitByMemory(stale, alertMemory.staleFingerprint, known);
+  const b = alertMemory.splitByMemory(blank, alertMemory.blankFingerprint, known);
+  const ongoing = [
+    ...a.ongoing.map((x) => `${x.scope}${x.metric_label}`),
+    ...s.ongoing.map((x) => `${x.channel}断供`),
+    ...b.ongoing.map((x) => `${x.metric_label}空白`),
+  ];
+  return { folded: a.fresh, stale: s.fresh, blank: b.fresh, ongoing };
+}
+
+/** 本次结果的全部指纹与其中的新增指纹（写进站内通知，作为下次判定「已提醒」的依据）。 */
+function reportFingerprints(result, known) {
+  const all = [
+    ...foldAnomalies(result.anomalies.filter((a) => a.is_bad)).map(alertMemory.sentinelFingerprint),
+    ...(result.stale_channels || []).map(alertMemory.staleFingerprint),
+    ...(result.blank_fields || []).map(alertMemory.blankFingerprint),
+  ];
+  return { fingerprints: all, new_fingerprints: known ? all.filter((fp) => !known.has(fp)) : all };
+}
+
+function ongoingLine(ongoing) {
+  if (!ongoing.length) return '';
+  const names = ongoing.slice(0, 4).join('、') + (ongoing.length > 4 ? ` 等` : '');
+  return `持续中 ${ongoing.length} 项（近 ${alertMemory.RESURFACE_DAYS} 个工作日已提醒过）：${names}`;
+}
+
+function formatReport(result, { known = null } = {}) {
   const lines = [];
-  const { anomalies, stale_channels: stale, blank_fields: blank, date } = result;
-  const bad = anomalies.filter((a) => a.is_bad);
+  const { date } = result;
   const redlineText = result.redline ? redlineService.formatRedline(result.redline) : '';
 
   if (result.no_data) {
     return `连包投流哨兵 · ${date}\n⚠ ${date} 全渠道零回传，无任何数据可检测。最后有数据的日期：${result.last_data_date || '无'}。\n（若尚未到当日回传时点属正常；否则请核查上报链路。）`;
   }
+  const { folded, stale, blank, ongoing } = splitReport(result, known);
   // 「从未回传」的渠道是配置遗留（建了没启用），不该每天刷进推送 ——
   // 生产上「中文测试渠道」就是 active 且零数据，老写法让每一天的简报都带一行，
   // 且因为 stale 恒非空，「今日无异动」这条早退分支永远不可能触发。
-  if (!bad.length && !stale.length && !blank.length && !redlineText && !(result.upcoming_intel || []).length) {
-    return `连包投流哨兵 · ${date}\n今日无异动。`;
+  if (!folded.length && !stale.length && !blank.length && !redlineText && !(result.upcoming_intel || []).length) {
+    return ongoing.length
+      ? `连包投流哨兵 · ${date}\n今日无新增异动。${ongoingLine(ongoing)}`
+      : `连包投流哨兵 · ${date}\n今日无异动。`;
   }
   lines.push(`连包投流哨兵 · ${date}`);
   // 红线放最前：它直接对应"要不要花钱对冲"，比指标涨跌更急
@@ -740,7 +779,6 @@ function formatReport(result) {
   // 检测器从 2 个涨到 5 个后，只发前 5 条会把「逐产品塌陷」这类新发现整批挤掉 ——
   // 而它恰恰是另外几级检测器都看不见的那一类。放宽到 8 条，超出部分给个总数交代。
   const SHOW = 8;
-  const folded = foldAnomalies(bad);
   for (const a of folded.slice(0, SHOW)) {
     const arrow = a.direction === 'up' ? '↑' : '↓';
     const V = (v) => fmtMetric(a.metric, v);
@@ -790,11 +828,15 @@ function formatReport(result) {
       lines.push('  客诉台账没有数据 → 红线距离与冲量成本都算不出来。请在 CPS「投流研究 · 客诉台账」录入。');
     }
   }
+  if (ongoing.length) lines.push(`\n· ${ongoingLine(ongoing)}`);
   return lines.join('\n');
 }
 
 module.exports = {
   runSentinel,
   formatReport,
+  splitReport,
+  reportFingerprints,
+  ongoingLine,
   _internal: { robustZ, median, quantile, detectOn, detectPersistent, detectConcentration, foldAnomalies, fmtMetric, attribute, aggregate, dateMinus, METRICS, Z_THRESHOLD, MIN_PCT_CHANGE, PERSIST_MIN_DAYS, PERSIST_RATIO },
 };

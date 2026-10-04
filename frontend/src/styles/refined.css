@@ -26,10 +26,8 @@
    现在统一由 .app-main 给 32px，页面自身不再加内边距；主控台画布按同一个 32px 对齐。 */
 .ui-refined .app-page { padding: 0; }
 .ui-refined .page-header-block { margin-bottom: var(--sp-5); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line); }
-.ui-refined .page-title { font-size: var(--fs-2); line-height: var(--lh-title); font-weight: 600; letter-spacing: -.02em; }
 .ui-refined .page-subtitle { margin-top: var(--sp-2); font-size: var(--fs-5); color: var(--dim); max-width: 780px; line-height: var(--lh-body); }
 .ui-refined .page-header-actions { row-gap: var(--sp-2); }
-.ui-refined .section-header { margin-block: var(--sp-5) var(--sp-3); }
 .ui-refined .ui-card { box-shadow: none; border-color: var(--line); background: var(--panel); }
 .ui-refined .ui-card > .ant-card-head { min-height: 48px; font-size: var(--fs-3); font-weight: 600; border-bottom-color: var(--line); }
 .ui-refined .ui-tabs > .ant-tabs-nav { margin-bottom: var(--sp-5); }
@@ -85,11 +83,10 @@
 .ui-refined .qc { border-radius: var(--r-data); }
 .ui-refined .qc-cell { background: var(--panel); padding: var(--sp-4); }
 .ui-refined .qc-cell-cur { background: var(--surface1); }
-.ui-refined .entry-spread { border: 0; box-shadow: none; }
 .ui-refined .entry-rail { background: var(--surface1); }
 .ui-refined .entry-doc-head { padding-top: var(--sp-4); }
 .ui-refined .entry-form { padding-top: var(--sp-5); }
-.ui-refined .report-rail, .ui-refined .wk-due { box-shadow: none; border-color: var(--line); }
+.ui-refined .wk-due { box-shadow: none; border-color: var(--line); }
 .ui-refined .fc-card { box-shadow: none; }
 /* 预测页主次（2026-09-06）：达成概率主角卡是本页唯一的 L2（抬升 + 去描边），其余分周期卡、对照表、部门表都是 L1 */
 .ui-refined .fc-hero { box-shadow: var(--shadow-raise); border-color: transparent; border-radius: var(--r-card); }
@@ -145,7 +142,7 @@
   .ui-refined .page-header-block { margin-bottom: var(--sp-4); }
   .ui-refined .ui-control.ant-btn { min-height: 44px; }
   .ui-refined .ui-field.ant-input, .ui-refined .ui-field.ant-input-affix-wrapper,
-  .ui-refined .ui-field.ant-input-number, .ui-refined .ui-field.ant-select, .ui-refined .ui-field.ant-picker { min-height: 44px; font-size: 14.5px; }
+  .ui-refined .ui-field.ant-input-number, .ui-refined .ui-field.ant-select, .ui-refined .ui-field.ant-picker { min-height: 44px; font-size: var(--fs-4); }
   .ui-refined .ui-field.ant-input-number .ant-input-number-input { height: 42px; }
   .ui-refined .ui-field.ant-select .ant-select-selector { min-height: 44px; align-items: center; }
   /* Match the desktop form selector specificity so phone controls really remain thumb-sized. */
@@ -164,7 +161,7 @@
   .ui-refined .rhythm2-wd { display: flex; flex-direction: column; gap: var(--sp-1); white-space: normal; }
   .ui-refined .rhythm2-wd em { margin-left: 0; }
   .ui-refined .dl-act button { min-height: 44px; }
-  .ui-refined .ui-table .ant-table-tbody > tr > td { font-size: 13px; }
+  .ui-refined .ui-table .ant-table-tbody > tr > td { font-size: var(--fs-5); }
   .ui-refined.ui-modal .ant-modal { max-width: calc(100vw - 16px); margin-inline: auto; padding-bottom: var(--sp-4); top: 16px; }
   .ui-refined.ui-modal .ant-modal-content { padding: var(--sp-4); }
   .ui-refined.ui-modal .ant-modal-body { max-height: min(68dvh, calc(100dvh - 180px)); overflow-y: auto; overscroll-behavior: contain; }

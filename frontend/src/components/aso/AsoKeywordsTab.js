@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useRef, useState } from 'react';
-import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
+import { Table, Button, Space, Tag, DatePicker, Select, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
@@ -9,6 +9,7 @@ import useSubmitGuard from '../../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { fmtYuan } from '../../utils/format';
 import { loadAsoKeywordOptions } from './loadAsoKeywordOptions';
 
 function AsoKeywordsTab() {
@@ -92,7 +93,7 @@ function AsoKeywordsTab() {
     { title: '所选日期排名', dataIndex: 'current_rank', width: 100, render: (v, r) => <span style={{ fontWeight: 600 }}>{v ?? '-'}</span> },
     { title: '排名变化', dataIndex: 'rank_delta', width: 90, render: v => rankDelta(v) },
     { title: '量级', dataIndex: 'today_volume', width: 80 },
-    { title: '消耗金额', dataIndex: 'cost_amount', width: 90, render: v => `¥${Number(v || 0).toFixed(0)}` },
+    { title: '消耗金额', dataIndex: 'cost_amount', width: 90, render: v => fmtYuan(v) },
     // 「历史」入口已下线（2026-09-02）：快照弹窗只列版本号/修改人/时间，看不出改了什么，
     // 这一页的定位是日报明细记录，留 编辑 / 删除 / 批量删除 就够。
     ...(canWrite ? [{ title: '操作', key: 'actions', width: 120, fixed: 'right', render: (_, r) => (

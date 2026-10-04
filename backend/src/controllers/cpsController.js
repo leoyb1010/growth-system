@@ -445,7 +445,8 @@ async function upsertMetric(req, res) {
   }
 
   const where = { stat_date: payload.stat_date, channel_id: payload.channel_id, product_id: payload.product_id };
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   let row;
   try {
     row = await CpsDailyMetric.findOne({ where, transaction: t, paranoid: false });
@@ -494,7 +495,8 @@ async function upsertMetric(req, res) {
  * 2026-08-22 验证时实测 effective_count 561 → 0,差点让补录变成数据粉碎机。
  */
 async function updateFlowDims(req, res) {
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     if (!canSeeCpsSensitive(req)) {
       await t.rollback();
@@ -541,7 +543,8 @@ async function updateFlowDims(req, res) {
  * version 做乐观锁，命中 0 行即说明期间有人改过 → 回滚 + 409（契约同 kpiController）。
  */
 async function updateMetric(req, res) {
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     const row = await CpsDailyMetric.findOne({
       where: mergeScopeWhere(req, { id: Number(req.params.id) }),
@@ -620,7 +623,8 @@ async function updateMetric(req, res) {
  * 软删提交后再写 audit_logs（logAudit 走独立连接，须在事务提交之后）。
  */
 async function deleteMetric(req, res) {
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   let before = null;
   try {
     const row = await CpsDailyMetric.findOne({

@@ -3,7 +3,7 @@ const { clientErrorMessage } = require('../utils/clientError');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
-const { getQuarterTimeProgress, getYearTimeProgress, getProgressStatus, getWarningStatus, getProgressColorKey } = require('../utils/timeProgress');
+const { getQuarterTimeProgress, getYearTimeProgress, getProgressStatus, getProgressColorKey } = require('../utils/timeProgress');
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
@@ -253,24 +253,6 @@ async function getDashboard(req, res) {
       group: ['status']
     });
 
-    // ========== 5. 业务线业绩预警分布 ==========
-    const performances = await Performance.findAll({ where: deptFilter });
-    const warningStats = { normal: 0, warning: 0, severe: 0 };
-    const perfTimeProgress = mode === 'year' ? yearTimeProgress : quarterTimeProgress;
-    performances.forEach(p => {
-      // 任一季度为空时 parseFloat(null)=NaN 会污染整个和，NaN>0 为假 → 该行被静默丢出预警统计，
-      // 而周报(weeklyReportService)对同一份数据用了 ||0 会算进去，两处口径就此分叉。统一按 0 记。
-      const totalTarget = (parseFloat(p.q1_target) || 0) + (parseFloat(p.q2_target) || 0) + (parseFloat(p.q3_target) || 0) + (parseFloat(p.q4_target) || 0);
-      const totalActual = (parseFloat(p.q1_actual) || 0) + (parseFloat(p.q2_actual) || 0) + (parseFloat(p.q3_actual) || 0) + (parseFloat(p.q4_actual) || 0);
-      if (totalTarget > 0) {
-        const rate = (totalActual / totalTarget) * 100;
-        const status = getWarningStatus(rate, perfTimeProgress);
-        if (status === '正常') warningStats.normal++;
-        else if (status === '预警') warningStats.warning++;
-        else warningStats.severe++;
-      }
-    });
-
     // ========== 6. 最近更新项目 Top 10 ==========
     const recentProjects = await Project.findAll({
       where: { quarter: effectiveQuarter, year: effectiveYear, ...deptFilter },
@@ -393,23 +375,6 @@ async function getDashboard(req, res) {
       },
     });
 
-    // ========== 8. 季度对比柱状图数据 ==========
-    const quarterComparison = [];
-    if (mode === 'year') {
-      const allKpis = await Kpi.findAll({
-        where: { year: currentYear, ...deptFilter },
-        attributes: ['quarter', 'dept_id', 'indicator_name', 'target', 'actual']
-      });
-      ['Q1', 'Q2', 'Q3', 'Q4'].forEach(q => {
-        const quarterData = { quarter: q };
-        departments.forEach(d => {
-          const qKpi = allKpis.find(k => k.quarter === q && k.dept_id === d.id && k.indicator_name === 'GMV');
-          quarterData[`dept_${d.id}_gmv_actual`] = qKpi ? parseFloat(qKpi.actual) : 0;
-        });
-        quarterComparison.push(quarterData);
-      });
-    }
-
     // ========== 9. 今日变化（读AuditLog）==========
     // 先按部门过滤再截断（2026-09-04 L3）：此前先 limit:20 再过滤，别的部门当天改得多时
     // 本部门的变更被顶出前 20 条，部门用户看到的就是「今天没人改」。
@@ -477,12 +442,10 @@ async function getDashboard(req, res) {
         risk_project_count: riskProjects,
         due_this_week_count: dueThisWeek.length
       },
-      quarter_comparison: quarterComparison,
       project_status_distribution: projectStatusStats.map(s => ({
         status: s.status,
         count: parseInt(s.get('count'))
       })),
-      warning_distribution: warningStats,
       recent_projects: recentProjects,
       gantt_window: ganttWindow,          // near = 已逾期+未来14天；upcoming = 无临期项，退为最近到期
       gantt_near_days: GANTT_NEAR_DAYS,

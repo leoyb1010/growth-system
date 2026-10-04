@@ -1,7 +1,7 @@
 import SurfaceModal from './ui/SurfaceModal';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, List, Tag, Segmented, Tooltip, Modal, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
+import { Button, List, Tag, Segmented, Tooltip, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
 import PanelModal from './ui/PanelModal';
 
 import { api } from '../hooks/useAuth';
@@ -18,6 +18,35 @@ const TYPE_LABEL = {
 };
 // 通知级别：info 中性、warning 次级风险、critical 风险；不能把 critical 配成达成红
 const LEVEL_DOT = { info: 'var(--graphite)', warning: 'var(--downSoft)', critical: 'var(--down)' };
+
+const FEEDBACK_LABEL = { useful: '已标记有用', false_alarm: '已标记误报 · 14 天内同类不再提醒', snooze: '3 天内同类不再提醒' };
+
+function muteKeysOf(item) {
+  try { return JSON.parse(item.data_json || '{}').mute_keys || []; } catch { return []; }
+}
+
+function FeedbackBar({ item, onDone }) {
+  const [busy, setBusy] = useState(false);
+  if (item.feedback) return <div className="nc-feedback nc-feedback-done">{FEEDBACK_LABEL[item.feedback] || '已反馈'}</div>;
+  const canMute = muteKeysOf(item).length > 0;
+  const send = async (e, kind) => {
+    e.stopPropagation();
+    setBusy(true);
+    try {
+      const res = await api.post(`/notifications/${item.id}/feedback`, { kind });
+      if (res.code === 0) onDone(item.id, kind);
+      else message.error(res.message || '反馈失败');
+    } catch (err) { notifyFetchError(err, '反馈失败'); }
+    setBusy(false);
+  };
+  return (
+    <div className="nc-feedback" onClick={(e) => e.stopPropagation()}>
+      <button type="button" disabled={busy} onClick={(e) => send(e, 'useful')}>有用</button>
+      {canMute && <button type="button" disabled={busy} onClick={(e) => send(e, 'false_alarm')}>误报</button>}
+      {canMute && <button type="button" disabled={busy} onClick={(e) => send(e, 'snooze')}>稍后提醒</button>}
+    </div>
+  );
+}
 
 function timeAgo(iso) {
   if (!iso) return '';
@@ -163,6 +192,11 @@ function NotificationCenter({ attention = [] }) {
     }
   };
 
+  const handleFeedback = (id, kind) => {
+    setItems((prev) => prev.map((x) => (x.id === id ? { ...x, feedback: kind, read_at: x.read_at || new Date().toISOString() } : x)));
+    refreshUnread();
+  };
+
   const handleReadAll = async () => {
     try {
       await api.post('/notifications/read-all');
@@ -234,6 +268,7 @@ function NotificationCenter({ attention = [] }) {
                         </div>
                         {item.body && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
                         <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
+                        {item.type !== 'system' && <FeedbackBar item={item} onDone={handleFeedback} />}
                       </div>
                     </div>
                   </List.Item>

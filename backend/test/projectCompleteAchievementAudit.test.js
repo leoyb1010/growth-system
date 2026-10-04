@@ -63,3 +63,39 @@ test('M3 项目置为完成 → 自动生成成果草稿，审计 record_id = �
   assert.equal(nv.dept_id, dept.id, 'new_values 带部门，今日变更可直接归属');
   assert.match(nv.note, /自动生成成果草稿/);
 });
+
+const adminReq = (p, body) => ({
+  params: { id: p.id },
+  body: { ...body, updated_at: p.updated_at },
+  user: { id: user.id, name: user.name, username: user.username, role: 'admin', roleLevel: 0, dept_id: null },
+  deptFilter: null,
+  dataScope: { type: 'all', userId: user.id },
+});
+
+test('跨年完成：成果草稿记在项目自己的年份，而不是完成当天的年份', async () => {
+  const p = await Project.create({ name: '去年四季度项目', dept_id: dept.id, type: '合作', owner_name: '李四', quarter: 'Q4', year: 2025, status: '进行中' });
+  const res = mockRes();
+  await updateProject(adminReq(await Project.findByPk(p.id), { status: '完成' }), res);
+  assert.equal(res.body.code, 0, res.body.message);
+  const ach = await Achievement.findOne({ where: { project_id: p.id }, raw: true });
+  assert.equal(ach.year, 2025);
+});
+
+test('保存是一个整体：成果审计写失败时项目改动与成果草稿一起回滚', async () => {
+  const p = await Project.create({ name: '回滚项目', dept_id: dept.id, type: '合作', owner_name: '王五', quarter: 'Q3', year: 2026, status: '进行中' });
+  const origCreate = AuditLog.create;
+  AuditLog.create = async function guarded(values, opts) {
+    if (values.table_name === 'achievements') throw new Error('synthetic audit failure');
+    return origCreate.call(this, values, opts);
+  };
+  const res = mockRes();
+  try {
+    await updateProject(adminReq(await Project.findByPk(p.id), { status: '完成', name: '回滚项目-改名' }), res);
+  } finally { AuditLog.create = origCreate; }
+  assert.equal(res.statusCode, 500);
+  const after = await Project.findByPk(p.id);
+  assert.equal(after.status, '进行中');
+  assert.equal(after.name, '回滚项目');
+  assert.equal(await Achievement.count({ where: { project_id: p.id } }), 0);
+  assert.equal(await AuditLog.count({ where: { table_name: 'projects', record_id: p.id, action: 'update' } }), 0);
+});

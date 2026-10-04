@@ -66,6 +66,54 @@ async function markAllRead(req, res) {
   }
 }
 
+const FEEDBACK_KINDS = ['useful', 'false_alarm', 'snooze'];
+
+/**
+ * POST /notifications/:id/feedback { kind }（仅本人）
+ * useful 只记录；false_alarm / snooze 额外把这条通知携带的告警键静音（14 天 / 3 天），
+ * 期间同一告警不再作为新提醒出现。工作日报等没有告警键的通知只记录反馈。
+ */
+async function submitFeedback(req, res) {
+  try {
+    const kind = String((req.body || {}).kind || '');
+    if (!FEEDBACK_KINDS.includes(kind)) return error(res, 'kind 取值不合法', 400, 400);
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    if (!row) return error(res, '通知不存在', 404, 404);
+    let data = {};
+    try { data = JSON.parse(row.data_json || '{}') || {}; } catch { data = {}; }
+    const keys = Array.isArray(data.mute_keys) ? data.mute_keys : [];
+    const { muteKeys } = require('../services/alertMemoryService');
+    const mutedUntil = kind === 'useful' ? null : await muteKeys(req.user.id, keys, kind);
+    await row.update({ feedback: kind, feedback_at: new Date(), read_at: row.read_at || new Date() });
+    return success(res, { feedback: kind, muted_until: mutedUntil, muted_count: mutedUntil ? new Set(keys).size : 0 });
+  } catch (err) {
+    console.error('submitFeedback error:', err);
+    return error(res, '提交反馈失败');
+  }
+}
+
+/** GET /notifications/feedback-summary?days=30（admin）各类通知的反馈分布，用来判断哪类规则太吵 */
+async function getFeedbackSummary(req, res) {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 180);
+    const since = new Date(Date.now() - days * 86400000);
+    const rows = await Notification.findAll({
+      where: { created_at: { [Op.gte]: since } },
+      attributes: ['type', 'feedback'], raw: true,
+    });
+    const byType = {};
+    for (const r of rows) {
+      const t = byType[r.type] || (byType[r.type] = { total: 0, useful: 0, false_alarm: 0, snooze: 0 });
+      t.total += 1;
+      if (r.feedback && t[r.feedback] !== undefined) t[r.feedback] += 1;
+    }
+    return success(res, { days, by_type: byType });
+  } catch (err) {
+    console.error('getFeedbackSummary error:', err);
+    return error(res, '获取反馈统计失败');
+  }
+}
+
 const PREF_DEFAULTS = { email_enabled: true, popo_enabled: true, push_enabled: true, digest_enabled: true, min_level: 'info' };
 
 // ==================== 通知邮箱白名单（2026-09-02 审计 L-4） ====================
@@ -209,7 +257,7 @@ async function pushWorkRemindersNow(req, res) {
 }
 
 module.exports = {
-  getNotifications, getUnreadCount, markRead, markAllRead,
+  getNotifications, getUnreadCount, markRead, markAllRead, submitFeedback, getFeedbackSummary,
   getPreference, updatePreference, pushWorkRemindersNow,
   __private: { rejectNotificationEmail, emailDomain },
 };

@@ -1,4 +1,4 @@
-import packageInfo from '../../package.json';
+import { version as appVersion } from '../../package.json';
 import { getAccessToken } from '../hooks/useAuth';
 
 /**
@@ -44,7 +44,7 @@ export function reportClientError(kind, err, extra = {}) {
       method: 'POST',
       keepalive: true,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ kind, message, stack, path: `${window.location.pathname}${window.location.search}`.slice(0, 200), version: packageInfo.version }),
+      body: JSON.stringify({ kind, message, stack, path: `${window.location.pathname}${window.location.search}`.slice(0, 200), version: appVersion }),
     }).catch(() => {});
     return true;
   } catch (e) {

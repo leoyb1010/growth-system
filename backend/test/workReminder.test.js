@@ -145,3 +145,16 @@ test('cpsNewSignQualityBlock:有新签才汇报,解约/退款率≥25% 预警;�
   // 全无新签 → 整块不出
   assert.equal(cpsNewSignQualityBlock({ id: 8, role: 'dept_staff', cps_role: 'admin' }, { ...ctx, cpsYesterday: [] }), null);
 });
+
+test('cpsNewSignQualityBlock:渠道账号看得到本渠道比率，但看不到内部阈值标记与阈值数字', () => {
+  const ctx = {
+    yd: '2026-08-09',
+    cpsChannelName: new Map([[1, '山东谷本']]),
+    cpsProductName: new Map([[10, '词典34.9']]),
+    cpsYesterday: [{ channel_id: 1, product_id: 10, new_sign_count: 20, new_terminate_count: 6, new_refund_count: 1 }],
+  };
+  const b = cpsNewSignQualityBlock({ id: 9, role: 'cps_channel_user', cps_channel_id: 1 }, ctx);
+  assert.ok(b.lines[0].includes('解约率 30.0%'));
+  assert.ok(!b.lines[0].includes('⚠️'), '⚠️ 只在越过内部阈值时出现，等于把阈值透露给渠道');
+  assert.equal(b.signals.length, 0, '结论行会写出「超 25% 阈值」');
+});

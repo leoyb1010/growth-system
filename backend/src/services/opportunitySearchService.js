@@ -21,6 +21,7 @@ const aiOpportunityService = require('../ai/services/aiOpportunityService');
 const { createCacheKey, getCached } = require('./aiCacheService');
 const webSearch = require('./search/webSearchAdapter');
 const { projectWhere } = require('../utils/projectAnalysisScope');
+const { todayString } = require('../utils/businessDate');
 
 const TYPES = ['partner', 'channel', 'budget', 'policy', 'rival'];
 const CONF = ['low', 'medium', 'high'];
@@ -59,7 +60,7 @@ function buildQuery(project) {
 /** 简单的每人每日次数上限（进程内计数；重启清零，一期够用） */
 const dayCounts = new Map();
 function checkDailyLimit(userId) {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = todayString();
   const cur = dayCounts.get(userId);
   const n = cur && cur.day === day ? cur.count : 0;
   if (n >= DAILY_LIMIT) return { ok: false, remaining: 0 };

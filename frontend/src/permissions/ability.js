@@ -161,21 +161,6 @@ export function canUser(user, permission) {
 }
 
 /**
- * 创建权限判断 hook 工具
- * 使用方式：
- *   const { can } = useAbility(user.role);
- *   if (can('kpi.create')) { ... }
- */
-export function useAbility(role, cpsRole, asoRole) {
-  const permissions = getPermissions(role);
-  // 走 can() 而不是直接 includes：否则 CPS/ASO 叠加权限在这条路径上会被漏掉
-  return {
-    can: (permission) => can(role, permission, cpsRole, asoRole),
-    permissions,
-  };
-}
-
-/**
  * 系统管理组：入口只对超级管理员开放（2026-09-02 r7 S-5）。
  *
  * 后端确实给 supervisor 发了 user.read / department.read / audit.read / archive.read
@@ -261,5 +246,5 @@ export function isCpsChannelViewer(user) {
   return user?.role === 'cps_channel_viewer';
 }
 
-const ability = { can, canUser, getCanonicalRole, getPermissions, useAbility, canSeeMenu, homeRouteFor, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
+const ability = { can, canUser, getCanonicalRole, getPermissions, canSeeMenu, homeRouteFor, isCpsChannelUser, isCpsChannelViewer, MENU_PERMISSIONS };
 export default ability;

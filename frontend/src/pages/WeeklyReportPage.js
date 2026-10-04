@@ -1,6 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Empty, Modal, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
+import { Button, Card, Table, Tag, message, Tabs, Empty, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
@@ -11,7 +11,8 @@ import WeeklyReportEditor from '../components/WeeklyReportEditor';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import Sparkline from '../components/ui/Sparkline';
+// SVG 走势线：周报页只有两条 7 日迷你线，不必为它们加载整套 ECharts
+import Sparkline2 from '../components/ui/Sparkline2';
 import MiniMetric from '../components/ui/MiniMetric';
 import SectionHeader from '../components/ui/SectionHeader';
 import StepProgress from '../components/ui/motion/StepProgress';
@@ -704,7 +705,7 @@ function WeeklyReportPage() {
         </Row>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {dept.departments.map((d) => (
-            <div key={d.dept_id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
+            <div key={d.dept_id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'var(--surface1)', borderRadius: 0 }}>
               <span style={{ fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)', fontWeight: 700, color: 'var(--ink)', minWidth: 52 }}>{d.dept_name}</span>
               {d.gmv && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 0, background: 'var(--panel)', border: '1px solid var(--line)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)' }}>
@@ -800,7 +801,7 @@ function WeeklyReportPage() {
 
         {/* 部门指标行：row2 + row3 紧凑内联 */}
         {(row2.length > 0 || row3.length > 0) && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'var(--surface1)', borderRadius: 0 }}>
             {row2.map(k => {
               const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
@@ -831,7 +832,7 @@ function WeeklyReportPage() {
 
         {/* 兜底：旧数据无分组时用 kpi_summary */}
         {cards.length === 0 && (data.kpi_summary || []).length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'rgba(0,0,0,0.015)', borderRadius: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', background: 'var(--surface1)', borderRadius: 0 }}>
             {(data.kpi_summary || []).map(k => {
               const color = paceColor(k.completion_rate, tp, true, k.progress_status);
               return (
@@ -904,7 +905,7 @@ function WeeklyReportPage() {
                       <Col xs={12} sm={6}><MiniMetric label="消耗" value={fmtYuan(aso.current?.total_cost)} delta={aso.delta?.total_cost} /></Col>
                     </Row>
                     <div style={{ marginTop: 10 }}>
-                      <Sparkline data={(aso.trend_7d || []).map(item => item.t3_keywords)} color="var(--up)" height={compact ? 30 : 44} tooltipName="T3 到榜" />
+                      <Sparkline2 data={(aso.trend_7d || []).map(item => item.t3_keywords)} tone="up" height={compact ? 30 : 44} showDot={false} />
                     </div>
                     {!!aso.keyword_changes?.new_t1?.length && (
                       <div style={{ marginTop: 8, fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
@@ -938,7 +939,7 @@ function WeeklyReportPage() {
                         <Col xs={12} sm={6}><MiniMetric label="预警" value={fmtCount(cps.current?.alert_count)} alert={(cps.current?.alert_count || 0) > 0} /></Col>
                       </Row>
                       <div style={{ marginTop: 10 }}>
-                        <Sparkline data={(cps.trend_7d || []).map(item => item.amount)} color="var(--up)" height={compact ? 30 : 44} tooltipName="实收" />
+                        <Sparkline2 data={(cps.trend_7d || []).map(item => item.amount)} tone="up" height={compact ? 30 : 44} showDot={false} />
                       </div>
                       {cps.day_over_day?.current_date && (
                         <div style={{ marginTop: 8, color: 'var(--faint)', fontSize: 'var(--fs-5)' }}>
@@ -1076,7 +1077,7 @@ function WeeklyReportPage() {
                     padding: compact ? '6px 10px' : '8px 12px',
                     borderRadius: 0,
                     // 本周关注卡：风险一律 --down 系（r7 M-20）
-                    background: isRisk ? 'var(--downWash)' : 'rgba(0,0,0,0.02)',
+                    background: isRisk ? 'var(--downWash)' : 'var(--surface1)',
                     borderLeft: `3px solid ${isRisk ? 'var(--down)' : 'var(--line)'}`,
                     fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)',
                   }}>

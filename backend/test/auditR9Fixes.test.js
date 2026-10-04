@@ -175,7 +175,8 @@ test('notify(externalOnly) 不再落站内行', () => {
   const wr = fs.readFileSync(path.join(__dirname, '../src/services/workReminderService.js'), 'utf8');
   assert.match(wr, /hasFailedDailySummary\(email\)/);
   assert.match(wr, /externalOnly: true, channels: \['popo'\]/);
-  assert.match(wr, /'10 12,15 \* \* 1-5'/);
+  assert.match(wr, /'10 12,15 \* \* \*'/);
+  assert.match(wr, /skipNonWorkday\('补发轮次'\)/);
 });
 
 test('预测启动补偿：18:30 之前只刷快照', () => {

@@ -64,7 +64,8 @@ export default function Sparkline2({
     return () => { if (ro) ro.disconnect(); else window.removeEventListener('resize', measure); };
   }, []);
 
-  const pts = (data || []).map(Number).filter((v) => Number.isFinite(v));
+  // 缺失点（null / ''）直接跳过：Number(null) 是 0，会画出一个并不存在的低谷
+  const pts = (data || []).filter((v) => v != null && v !== '').map(Number).filter((v) => Number.isFinite(v));
   const stroke = `var(--${tone})`;
   const H = height;
   const R = showDot ? 3.5 : 0;

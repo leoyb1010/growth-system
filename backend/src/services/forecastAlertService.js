@@ -372,6 +372,7 @@ async function notifyEvent(evt, opts = {}) {
       link: '/forecast',
       data: { alert_id: evt.id, indicator: evt.indicator, scope_type: evt.scope_type, scope_id: evt.scope_id },
       collapseId: `fc_${evt.rule_code}_${evt.scope_type}_${evt.scope_id}_${evt.indicator}`,
+      muteKey: `forecast:${evt.rule_code}:${evt.scope_type}:${evt.scope_id}:${evt.indicator}`,
       popo: {
         content: [
           `${icon} ${evt.title}`,

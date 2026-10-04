@@ -56,7 +56,7 @@
      ① 表面四层：L0 画布(--bg) / L1 表面(--surface1，只用色阶) / L2 抬升(--panel + --shadow-raise) /
         L3 浮层(玻璃：--glass-bg + --glass-blur)。深度是稀缺资源：同屏 L3 ≤ 1、L2 ≤ 3。
      ② 语义色 5 档：图形取 300–900，标签底取 100，文字取 700。红=达成/增长，绿=落后/风险，不变。
-     ③ 圆角：数据面保持 0（识别度），交互控件 2px（用户拍板）。
+     ③ 圆角：见下方 --r-ctl / --r-card / --r-float 三档；表格单元格、进度轨道与图形内部保持直角（--r-data）。
      ④ 字号 6 级：30 / 22 / 17 / 14.5 / 13 / 11.5。11.5 只给单位、时间、ID、图例。 */
   --surface1: #F8F9FA;
   --shadow-raise: 0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06);
@@ -184,17 +184,9 @@ video {
   justify-content: flex-end;
 }
 
-.page-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--ink);
-  letter-spacing: -0.02em;
-}
-
 .page-subtitle {
   margin-top: 6px;
-  font-size: 14.5px;
+  font-size: var(--fs-4);
   color: var(--dim);
 }
 
@@ -203,7 +195,7 @@ video {
 .surface-card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--r-card);
   box-shadow: none;
   transition: border-color var(--t-fast) var(--ease);
 }
@@ -214,7 +206,7 @@ video {
 .surface-card-secondary {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--r-card);
   box-shadow: none;
   transition: border-color var(--t-fast) var(--ease);
 }
@@ -230,7 +222,7 @@ video {
 }
 
 .metric-label {
-  font-size: 14.5px;
+  font-size: var(--fs-4);
   color: var(--dim);
 }
 
@@ -275,10 +267,6 @@ video {
 }
 
 /* 数字滚动动画辅助类 */
-.count-up-value {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
 
 /* 标签 hover 反馈 */
 .ant-tag-clickable,
@@ -298,7 +286,7 @@ video {
 
 /* 表格行 hover 高亮 */
 .ant-table-tbody > tr:hover > td {
-  background: var(--sel) !important;
+  background: var(--hover) !important;
 }
 
 /* 表单焦点增强：交互色（墨）的焦点环 —— 此前是达成红的光晕（--upWash），
@@ -323,8 +311,8 @@ video {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.fc-outcome-note { font-size: 11.5px; color: var(--faint); }
-.fc-annual-outcome { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+.fc-outcome-note { font-size: var(--fs-6); color: var(--faint); }
+.fc-annual-outcome { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: var(--fs-5); }
 .fc-chip:hover {
   border-color: var(--accent);
   box-shadow: none;
@@ -430,7 +418,7 @@ video {
 .step-node {
   width: 22px; height: 22px; border-radius: var(--r-ctl);
   display: flex; align-items: center; justify-content: center;
-  font-size: 11.5px; font-weight: 700;
+  font-size: var(--fs-6); font-weight: 700;
   background: var(--hover); color: var(--faint);
   border: 2px solid var(--line);
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
@@ -467,6 +455,7 @@ video {
        减弱动态效果下不该让人等一个空白延迟；此前只靠 refined.css 兜住，非 refined 页面会漏 */
     animation-delay: 0s !important;
     transition-delay: 0s !important;
+    scroll-behavior: auto !important;
   }
   .surface-card:hover,
   .surface-card-secondary:hover {
@@ -526,34 +515,12 @@ video {
 /* ===== 保留原有样式（向下兼容） ===== */
 
 /* 数据条样式 */
-.progress-bar {
-  height: 20px;
-  background: var(--line);
-  border-radius: 0;
-  overflow: hidden;
-}
 
 /* 风险行标红 */
 
 /* 严重预警行 */
 
 /* KPI 卡片 */
-.kpi-card {
-  text-align: center;
-  padding: 24px;
-}
-
-.kpi-value {
-  font-size: 30px;
-  font-weight: 700;
-  color: var(--accent);
-  margin: 8px 0;
-}
-
-.kpi-label {
-  font-size: 14.5px;
-  color: var(--dim);
-}
 
 /* 周报样式 */
 .weekly-report {
@@ -570,18 +537,12 @@ video {
   margin-bottom: 8px;
 }
 
-.weekly-report .report-date {
-  text-align: center;
-  color: var(--dim);
-  margin-bottom: 32px;
-}
-
 .weekly-report .section {
   margin-bottom: 32px;
 }
 
 .weekly-report .section-title {
-  font-size: 17px;
+  font-size: var(--fs-3);
   font-weight: 600;
   border-left: 4px solid var(--accent);
   padding-left: 12px;
@@ -591,7 +552,7 @@ video {
 .weekly-report table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14.5px;
+  font-size: var(--fs-4);
 }
 
 .weekly-report th,
@@ -611,30 +572,16 @@ video {
   z-index: 1;
 }
 
-.weekly-report .risk-tag {
-  background: var(--downWash);
-  color: var(--ink);
-  border-left: 3px solid var(--down);
-  padding: 2px 8px;
-  border-radius: 0;
-  font-size: 13px;
-}
-
 .weekly-report .footer {
   text-align: center;
   color: var(--faint);
-  font-size: 13px;
+  font-size: var(--fs-5);
   margin-top: 40px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
 
 /* 周报编辑态区分 */
-.weekly-report .editing-cell {
-  border-left: 3px solid var(--accent);
-  background: var(--sel);
-  padding-left: 12px;
-}
 
 .weekly-mobile-card-list {
   display: grid;
@@ -677,7 +624,7 @@ video {
 
 .weekly-mobile-title {
   color: var(--ink);
-  font-size: 14.5px;
+  font-size: var(--fs-4);
   font-weight: 700;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -697,31 +644,31 @@ video {
   gap: 8px;
   margin: 8px 0 10px;
   color: var(--dim);
-  font-size: 13px;
+  font-size: var(--fs-5);
 }
 
 .weekly-mobile-field {
-  border-top: 1px solid rgba(226, 232, 240, 0.8);
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 
 .weekly-mobile-label {
   margin-bottom: 6px;
   color: var(--dim);
-  font-size: 13px;
+  font-size: var(--fs-5);
   font-weight: 600;
 }
 
 .weekly-mobile-text {
   color: var(--ink);
-  font-size: 14.5px;
+  font-size: var(--fs-4);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
 .weekly-mobile-rate {
   color: var(--up);
-  font-size: 17px;
+  font-size: var(--fs-3);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -773,7 +720,7 @@ video {
   }
 
   .weekly-report table {
-    font-size: 13px !important;
+    font-size: var(--fs-5) !important;
   }
 
   .weekly-report th,
@@ -786,7 +733,7 @@ video {
   }
 
   .weekly-report .section-title {
-    font-size: 14.5px !important;
+    font-size: var(--fs-4) !important;
     line-height: 1.45;
   }
 
@@ -836,10 +783,6 @@ video {
   }
 
   .metric-value {
-    font-size: 22px !important;
-  }
-
-  .page-title {
     font-size: 22px !important;
   }
 

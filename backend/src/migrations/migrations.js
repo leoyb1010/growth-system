@@ -76,15 +76,19 @@ module.exports = [
     id: '001_add_year_to_monthly_tasks_achievements',
     description: 'monthly_tasks / achievements 增加 year 列并回填（跨年季度过滤正确性）',
     async up(sequelize, h) {
+      // SQLite 与 Postgres 的取年 / 模式匹配写法不同；语义一致，已执行过的库不会重跑。
+      const sqlite = h.getDialect(sequelize) === 'sqlite';
+      const yearOf = (c) => (sqlite ? `CAST(strftime('%Y', ${c}) AS INTEGER)` : `CAST(EXTRACT(YEAR FROM ${c}) AS INTEGER)`);
+      const fourDigits = sqlite ? "substr(month,1,4) GLOB '[0-9][0-9][0-9][0-9]'" : "substr(month,1,4) ~ '^[0-9]{4}$'";
       // monthly_tasks.year
       await h.addColumnIfMissing(sequelize, 'monthly_tasks', 'year', 'INTEGER');
       if (await h.tableExists(sequelize, 'monthly_tasks')) {
         await sequelize.query(
           "UPDATE monthly_tasks SET year = CAST(substr(month,1,4) AS INTEGER) " +
-          "WHERE year IS NULL AND month IS NOT NULL AND length(month) >= 4 AND substr(month,1,4) GLOB '[0-9][0-9][0-9][0-9]'"
+          `WHERE year IS NULL AND month IS NOT NULL AND length(month) >= 4 AND ${fourDigits}`
         );
         await sequelize.query(
-          "UPDATE monthly_tasks SET year = CAST(strftime('%Y', created_at) AS INTEGER) " +
+          `UPDATE monthly_tasks SET year = ${yearOf('created_at')} ` +
           "WHERE year IS NULL AND created_at IS NOT NULL"
         );
       }
@@ -92,11 +96,11 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'achievements', 'year', 'INTEGER');
       if (await h.tableExists(sequelize, 'achievements')) {
         await sequelize.query(
-          "UPDATE achievements SET year = CAST(strftime('%Y', completed_at) AS INTEGER) " +
+          `UPDATE achievements SET year = ${yearOf('completed_at')} ` +
           "WHERE year IS NULL AND completed_at IS NOT NULL"
         );
         await sequelize.query(
-          "UPDATE achievements SET year = CAST(strftime('%Y', created_at) AS INTEGER) " +
+          `UPDATE achievements SET year = ${yearOf('created_at')} ` +
           "WHERE year IS NULL AND created_at IS NOT NULL"
         );
       }
@@ -143,9 +147,12 @@ module.exports = [
     description: "清理 aso_daily_keyword_metrics 中 stat_date 非法的脏行（一次性数据修复）",
     async up(sequelize, h) {
       if (!(await h.tableExists(sequelize, 'aso_daily_keyword_metrics'))) return;
+      const invalid = h.getDialect(sequelize) === 'sqlite'
+        ? "stat_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'"
+        : "CAST(stat_date AS TEXT) !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'";
       await sequelize.query(
         "DELETE FROM aso_daily_keyword_metrics " +
-        "WHERE stat_date IS NULL OR stat_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'"
+        `WHERE stat_date IS NULL OR ${invalid}`
       );
     },
   },
@@ -160,7 +167,7 @@ module.exports = [
     id: '004_soft_delete_orphan_children',
     description: '软删父项目已删除的孤儿月度任务/成果（对齐级联删除口径）',
     async up(sequelize, h) {
-      const now = "datetime('now')";
+      const now = h.getDialect(sequelize) === 'sqlite' ? "datetime('now')" : 'CURRENT_TIMESTAMP';
       if (await h.tableExists(sequelize, 'monthly_tasks') && await h.tableExists(sequelize, 'projects')) {
         await sequelize.query(
           `UPDATE monthly_tasks SET deleted_at = ${now} ` +
@@ -535,6 +542,20 @@ module.exports = [
         if (!(await h.columnExists(sequelize, 'audit_logs', c))) return false;
       }
       await sequelize.query('CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record ON audit_logs (table_name, record_id, created_at)');
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 018_notifications_feedback
+  // 通知反馈入口：有用 / 误报 / 稍后提醒。纯新增可空列；静音表 notification_mutes 交给 sync 新建。
+  // ----------------------------------------------------------------
+  {
+    id: '018_notifications_feedback',
+    description: 'notifications 新增 feedback / feedback_at（通知反馈入口）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'notifications'))) return false;
+      await h.addColumnIfMissing(sequelize, 'notifications', 'feedback', 'VARCHAR(16)');
+      await h.addColumnIfMissing(sequelize, 'notifications', 'feedback_at', h.getDialect(sequelize) === 'sqlite' ? 'DATETIME' : 'TIMESTAMP');
     },
   },
 ];

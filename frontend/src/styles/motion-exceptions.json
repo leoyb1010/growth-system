@@ -3,7 +3,6 @@
   "loops": {
     "tickerRoll": "顶栏滚动数据条：匀速 linear 无限循环（有暂停键，WCAG 2.2.2）",
     "sk-sweep": "骨架屏扫光：加载中状态",
-    "skeleton-slide": "旧骨架条扫光：加载中状态",
     "statusPulse": "按钮提交中转圈：进行中状态",
     "blinkCursor": "AI 流式输出光标：输出进行中",
     "ck-ring": "注意力环：仅在用户开启环廊轮播时的「播放中」指示点上无限；其余异常态只跑 3 次"
@@ -19,8 +18,7 @@
     "blink": "心跳点异常：闪 3 次",
     "statusPulse": "按钮提交中转圈周期",
     "blinkCursor": "AI 流式光标周期",
-    "sk-sweep": "骨架扫光周期",
-    "skeleton-slide": "旧骨架条扫光周期"
+    "sk-sweep": "骨架扫光周期"
   },
   "nonTokenEasing": {
     "ck-ring": "循环动画按仓库例外用 ease-in-out（首尾对称，循环点不顿挫）",

@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, DatePicker, Select, Spin, Empty, Button, Modal, message } from 'antd';
+import { Row, Col, Card, DatePicker, Select, Spin, Empty, Button, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -9,7 +9,6 @@ import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 import { asoApi, asoBus } from '../../services/asoService';
 import DeltaPill from '../ui/DeltaPill';
-import SectionHeader from '../ui/SectionHeader';
 import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
@@ -30,12 +29,6 @@ const COLORS = lazyPalette({
   purple: 'graphite',
   muted: 'faint',
 });
-
-const fmtMoney = (value) => {
-  const n = Number(value || 0);
-  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)}万`;
-  return n.toFixed(0);
-};
 
 // 后端可能还没吐这几个新字段（率是 0~1 小数或 null）。
 // 有值才算，拿不到一律给 null —— MetricBand 会画「—」，别把「没算出来」写成 0%。

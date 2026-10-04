@@ -27,6 +27,9 @@ const notificationService = require('./notificationService');
 const { getQuarterTimeProgress } = require('../utils/timeProgress');
 const { isDeptInGmvTotal } = require('../utils/gmvComposition');
 const cpsSentinelService = require('./cpsSentinelService');
+const alertMemory = require('./alertMemoryService');
+const { isWorkday, previousWorkday, hasCalendar } = require('../utils/cnHolidays');
+const { todayString } = require('../utils/businessDate');
 
 const EXCLUDED_ROLES = ['supervisor']; // 督导不推送（前端弹窗同口径豁免）
 const DIV = '━━━━━━━━━━━━━━';
@@ -182,6 +185,24 @@ function fmtYuan(v) { return '¥' + Math.round(Number(v) || 0).toLocaleString();
 function pct(a, t) { return Number(t) > 0 ? Math.round((Number(a) / Number(t)) * 100) : 0; }
 
 /* ================= 按次运行共享上下文（重查询只算一次） ================= */
+/**
+ * 上一份日报之后、昨天之前没有被任何日报检查过的数据日（周一是上周五、周六；长假后是整个假期）。
+ * 每份日报只查昨天的数据，所以这些日子里的单日突发异动必须补查；持续偏离、断供、空白
+ * 由昨天那次检测覆盖，这里只收单日异动。
+ */
+async function missedSentinelDays(today = todayString()) {
+  const out = [];
+  const lastChecked = moment(previousWorkday(today)).subtract(1, 'day');
+  for (let d = lastChecked.clone().add(1, 'day'); d.isBefore(moment(today).subtract(1, 'day'), 'day'); d.add(1, 'day')) {
+    const date = d.format('YYYY-MM-DD');
+    // eslint-disable-next-line no-await-in-loop
+    const r = await cpsSentinelService.runSentinel(date).catch(() => null);
+    const spikes = r ? cpsSentinelService._internal.foldAnomalies(r.anomalies.filter((a) => a.is_bad && a.kind !== 'persistent')) : [];
+    if (spikes.length) out.push({ date, anomalies: spikes });
+  }
+  return out;
+}
+
 async function buildRunContext() {
   const quarter = currentQuarter();
   const year = new Date().getFullYear();
@@ -191,8 +212,10 @@ async function buildRunContext() {
   ctx.depts = await Department.findAll({ raw: true }).catch(() => []);
   ctx.deptName = new Map(ctx.depts.map((d) => [d.id, d.name]));
   ctx.kpis = await Kpi.findAll({ where: { quarter, year }, raw: true }).catch(() => []);
+  // CPS 预警事件没有自动关闭：不限窗口的话，几个月前没人 ack 的事件会天天挂在日报里。
+  // 更早的 open 事件仍在 CPS 预警页可见，日报只提醒近 14 天的。
   ctx.openAlerts = await CpsAlertEvent.findAll({
-    where: { status: 'open' },
+    where: { status: 'open', created_at: { [Op.gte]: moment().subtract(14, 'days').startOf('day').toDate() } },
     include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
     order: [['created_at', 'DESC']],
   }).catch(() => []);
@@ -202,6 +225,9 @@ async function buildRunContext() {
   // 整个 ctx 只跑一次：按人跑的话，二十个人就是二十遍 90 天全表扫描。
   ctx.sentinel = await cpsSentinelService.runSentinel(moment().subtract(1, 'day').format('YYYY-MM-DD'))
     .catch((e) => { console.error('[工作日报] 哨兵失败(不影响其余板块):', e.message); return null; });
+  const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
+  ctx.sentinelKnown = await alertMemory.knownSentinelFingerprints(targetId).catch(() => null);
+  ctx.sentinelMissed = await missedSentinelDays().catch(() => []);
 
   // CPS 昨日流水 + 近7日日均（含渠道/产品维度,渠道账号收窄与新签质量分析用）
   const yd = moment().subtract(1, 'day').format('YYYY-MM-DD');
@@ -391,6 +417,8 @@ function cpsNewSignQualityBlock(u, ctx) {
   const lines = [];
   const signals = [];
   const TH = 0.25;
+  // 阈值是内部口径：渠道账号只看本渠道比率，不出现阈值标记与阈值数字（同 alertsBlock）。
+  const mark = (v) => (!channelScoped && v >= TH ? '⚠️' : '');
   for (const r of rows.slice(0, 6)) {
     const rated = attachRates(r);
     const ch = ctx.cpsChannelName.get(r.channel_id) || `渠道${r.channel_id}`;
@@ -398,8 +426,8 @@ function cpsNewSignQualityBlock(u, ctx) {
     const tr = Number(rated.new_terminate_rate) || 0;
     const rr = Number(rated.new_refund_rate) || 0;
     const bad = tr >= TH || rr >= TH;
-    lines.push(`${ch} × ${pd}:新签 ${r.new_sign_count} 单 · 解约率 ${(tr * 100).toFixed(1)}%${tr >= TH ? '⚠️' : ''} · 退款率 ${(rr * 100).toFixed(1)}%${rr >= TH ? '⚠️' : ''}`);
-    if (bad) signals.push({ sev: 2, text: `${ch}×${pd} 新签${tr >= TH ? `解约率 ${(tr * 100).toFixed(0)}%` : ''}${tr >= TH && rr >= TH ? '、' : ''}${rr >= TH ? `退款率 ${(rr * 100).toFixed(0)}%` : ''}超 25% 阈值` });
+    lines.push(`${ch} × ${pd}:新签 ${r.new_sign_count} 单 · 解约率 ${(tr * 100).toFixed(1)}%${mark(tr)} · 退款率 ${(rr * 100).toFixed(1)}%${mark(rr)}`);
+    if (bad && !channelScoped) signals.push({ sev: 2, text: `${ch}×${pd} 新签${tr >= TH ? `解约率 ${(tr * 100).toFixed(0)}%` : ''}${tr >= TH && rr >= TH ? '、' : ''}${rr >= TH ? `退款率 ${(rr * 100).toFixed(0)}%` : ''}超 25% 阈值` });
   }
   if (rows.length > 6) lines.push(`…等 ${rows.length} 个渠道×SKU 有新签`);
   return { icon: '🆕', heading: `新签质量(昨日 ${ctx.yd},分渠道)`, lines, signals };
@@ -522,10 +550,11 @@ async function actionsBlock(u) {
   return { icon: '⏰', heading: `行动项(${due.length})——按期收口`, lines, signals, focus: due.length, total: acts.length };
 }
 
-function alertsBlock(u, ctx) {
+function alertsBlock(u, ctx, muted = new Set()) {
   let alerts = [];
   if (isChannel(u) && u.cps_channel_id) alerts = ctx.openAlerts.filter((a) => a.channel_id === u.cps_channel_id);
   else if (isAdminRole(u) || hasCpsOps(u)) alerts = ctx.openAlerts;
+  if (muted.size) alerts = alerts.filter((a) => !muted.has(require('./cpsAlertService').__private.alertKey(a)));
   if (!alerts.length) return null;
   // 阈值是内部报警口径，不能给渠道侧看（2026-09-03 审计 S3）。
   // cpsAlertService 已在推送出口按内部组/渠道组分别脱敏，日报这条出口当时漏了：
@@ -549,15 +578,14 @@ function alertsBlock(u, ctx) {
  * 日报「预测告警」块的取数窗口起点（2026-09-04 M3）。
  * 预测评估 18:30 **每天**跑，日报只在**工作日** 09:40：窗口若固定为「昨天 00:00」，
  * 周五 18:30 与周六 18:30 建的事件在周一 09:40 已经落在窗口之外，永远进不了任何一份日报。
- * 规则：周一取「上周五 00:00」起（覆盖周五/六/日三晚的评估）；其它工作日维持「昨天 00:00」。
- * 周末本不发日报，若被手动触发也按「上周五 00:00」算，不留缝。
+ * 规则：从「上一个工作日 00:00」起（按法定节假日与调休日历）：周一取上周五，
+ * 长假后第一天取节前最后一个工作日，覆盖期间每一晚的评估。非工作日被手动触发时同理，不留缝。
  * @returns {{start: Date, days: number}} days = 窗口覆盖的自然日数（用于标题「近 N 日」）
  */
 function forecastAlertWindowStart(now = new Date()) {
-  const m = moment(now);
-  const dow = m.isoWeekday();                       // 1=周一 … 7=周日
-  const back = dow === 1 ? 3 : dow === 7 ? 2 : 1;   // 周一→上周五；周日→周五；其余→昨天
-  return { start: m.clone().subtract(back, 'day').startOf('day').toDate(), days: back };
+  const m = moment(now).startOf('day');
+  const prev = moment(previousWorkday(m.format('YYYY-MM-DD')), 'YYYY-MM-DD').startOf('day');
+  return { start: prev.toDate(), days: m.diff(prev, 'days') };
 }
 
 /**
@@ -575,7 +603,9 @@ async function forecastAlertsBlock(u, ctx) {
   const { start: dayStart, days: windowDays } = forecastAlertWindowStart(ctx && ctx.now ? ctx.now : new Date());
   const where = { status: 'open', created_at: { [Op.gte]: dayStart } };
   if (!isAdminRole(u)) where[Op.or] = [{ scope_type: 'dept', scope_id: u.dept_id }];
-  const rows = await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], raw: true });
+  const muted = await alertMemory.activeMuteKeys(u.id);
+  const rows = (await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], raw: true }))
+    .filter((a) => !muted.has(`forecast:${a.rule_code}:${a.scope_type}:${a.scope_id}:${a.indicator}`));
   if (!rows.length) return null;
 
   const byInd = new Map();
@@ -612,11 +642,11 @@ function sentinelBlock(u, ctx) {
       focus: 1,
     };
   }
-  const bad = (r.anomalies || []).filter((a) => a.is_bad);
-  const folded = cpsSentinelService._internal.foldAnomalies(bad);
-  const blankNames = (r.blank_fields || []).map((b) => b.metric_label);
-  if (!folded.length && !(r.stale_channels || []).length && !blankNames.length
-    && !(r.upcoming_intel || []).length) return null;
+  const { folded, stale, blank, ongoing } = cpsSentinelService.splitReport({ ...r, anomalies: r.anomalies || [] }, ctx.sentinelKnown || null);
+  const blankNames = blank.map((b) => b.metric_label);
+  const missed = ctx.sentinelMissed || [];
+  if (!folded.length && !stale.length && !blankNames.length
+    && !(r.upcoming_intel || []).length && !missed.length && !ongoing.length) return null;
 
   const fm = cpsSentinelService._internal.fmtMetric;
   const lines = folded.slice(0, 3).map((a) => {
@@ -628,7 +658,12 @@ function sentinelBlock(u, ctx) {
     return `🔴 ${a.scope}｜${a.metric_label} ${arrow}${Math.abs(a.pct_change)}%（${days}最新 ${fm(a.metric, a.value)}，常态 ${fm(a.metric, a.baseline)}）`;
   });
   if (folded.length > 3) lines.push(`…另有 ${folded.length - 3} 条，详见「连包投流 · 投流研究 · 异动哨兵」`);
-  for (const st of (r.stale_channels || []).slice(0, 2)) {
+  if (missed.length) {
+    const span = missed.length === 1 ? missed[0].date.slice(5) : `${missed[0].date.slice(5)}～${missed[missed.length - 1].date.slice(5)}`;
+    const items = missed.flatMap((m) => m.anomalies.map((a) => `${m.date.slice(5)} ${a.scope}${a.metric_label}${a.direction === 'up' ? '↑' : '↓'}${Math.abs(a.pct_change)}%`));
+    lines.push(`📅 休息日补查（${span}）单日异动 ${items.length} 项：${items.slice(0, 3).join('；')}${items.length > 3 ? ' 等' : ''}`);
+  }
+  for (const st of stale.slice(0, 2)) {
     lines.push(`⚠️ 数据断供：${st.channel}（最后回传 ${st.last_date || '从未'}${st.days != null ? `，已 ${st.days} 天` : ''}）`);
   }
   if (blankNames.length) lines.push(`⚠️ 字段空白：${blankNames.join('、')}（依赖它的分析都算不出来）`);
@@ -637,12 +672,14 @@ function sentinelBlock(u, ctx) {
     const when = it.days_left <= 0 ? '今日生效' : `${it.days_left} 天后生效`;
     lines.push(`⏳ [${it.type_label}${it.impact_level === 'high' ? '·高影响' : ''}] ${it.title} —— ${when}`);
   }
+  const ongoingText = cpsSentinelService.ongoingLine(ongoing);
+  if (ongoingText) lines.push(`🔁 ${ongoingText}`);
 
   return {
     icon: '🛰',
     heading: `连包投流哨兵（${r.date}）`,
     lines,
-    signals: folded.length ? [{ sev: 1, text: `投流 ${folded.length} 项异动` }] : [],
+    signals: folded.length ? [{ sev: 1, text: `投流 ${folded.length} 项新异动` }] : [],
     focus: folded.length,
   };
 }
@@ -695,7 +732,7 @@ async function buildDailyReport(u, ctx) {
   const sb = sentinelBlock(u, ctx); if (sb) blocks.push(sb);
 
   // 周一：附带经营预测周报的核心三条（周报本身不再单独 POPO 广播，避免与日报叠加成两条）
-  if (pushTargetService.isTargetUser(u) && new Date().getDay() === 1) {
+  if (pushTargetService.isTargetUser(u) && isFirstWorkdayOfWeek()) {
     try {
       const fd = require('./forecastDigestService');
       const d = await fd.buildDigest();
@@ -707,10 +744,11 @@ async function buildDailyReport(u, ctx) {
   // 项目/行动项/预警
   const pj = await projectsBlock(u, ctx); if (pj) blocks.push(pj);
   const ac = await actionsBlock(u); if (ac.heading) blocks.push(ac);
+  const muted = await alertMemory.activeMuteKeys(u.id);
   if (isAdminRole(u) || (hasCpsOps(u) && !blocks.some((b) => b.icon === '📉'))) {
-    const al = alertsBlock(u, ctx); if (al) blocks.push(al);
+    const al = alertsBlock(u, ctx, muted); if (al) blocks.push(al);
   } else if (isChannel(u)) {
-    const al = alertsBlock(u, ctx); if (al) blocks.push(al);
+    const al = alertsBlock(u, ctx, muted); if (al) blocks.push(al);
   }
 
   // 结论:全模块信号按严重度排序
@@ -856,8 +894,22 @@ async function pushDailyWorkRemindersOnce() {
   return stats;
 }
 
+/** 本周第一个工作日（通常是周一；周一放假则顺延），预测周报的核心三条跟这一天的日报走。 */
+function isFirstWorkdayOfWeek(today = todayString()) {
+  if (!isWorkday(today)) return false;
+  return moment(previousWorkday(today)).isoWeek() !== moment(today).isoWeek();
+}
+
+// 定时按自然日触发，是否发送由节假日日历决定：法定假日与周末不发，调休上班日照发。
+const skipNonWorkday = (label) => {
+  if (isWorkday(todayString())) return false;
+  console.log(`[工作日报] ${todayString()} 非工作日（周末或法定节假日），跳过${label}`);
+  return true;
+};
+
 function initWorkReminderCron() {
-  cron.schedule('40 9 * * 1-5', async () => {
+  cron.schedule('40 9 * * *', async () => {
+    if (skipNonWorkday('每日推送')) return;
     console.log('[工作日报] 开始每日推送...');
     try { await pushDailyWorkReminders(); }
     catch (err) {
@@ -872,7 +924,8 @@ function initWorkReminderCron() {
 
   // 补发轮次（2026-09-11 审计）：只对当天 POPO 明确失败的人重试外发；已发过的人只是一次
   // 廉价的站内行查询 + 账本查询，不重建 ctx。
-  cron.schedule('10 12,15 * * 1-5', async () => {
+  cron.schedule('10 12,15 * * *', async () => {
+    if (skipNonWorkday('补发轮次')) return;
     try { await pushDailyWorkReminders(); }
     catch (err) { console.error('[工作日报] 补发轮次失败:', err.message); }
   }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });  // 幂等：已发过的人只做两次廉价查询
@@ -880,16 +933,17 @@ function initWorkReminderCron() {
   setTimeout(async () => {
     try {
       const now = moment();
-      const isWeekday = now.isoWeekday() <= 5;
       const past = now.isAfter(moment().startOf('day').add(9, 'hours').add(40, 'minutes'));
       const before18 = now.hour() < 18; // 晚间部署不补推,避免打扰
-      if (!isWeekday || !past || !before18) return;
+      if (!isWorkday(todayString()) || !past || !before18) return;
       console.log('[工作日报] 启动补偿检查...');
       await pushDailyWorkReminders();
     } catch (err) { console.error('[工作日报] 启动补偿失败:', err.message); }
   }, 4 * 60 * 1000);
 
-  console.log('[工作日报] 定时任务已注册（工作日 09:40 + 12:10/15:10 补发 + 启动补偿,人人必发）');
+  const year = todayString().slice(0, 4);
+  if (!hasCalendar(year)) console.warn(`[工作日报] 缺少 ${year} 年法定节假日日历，暂按周一至周五发送；请在 utils/cnHolidays.js 或 CN_HOLIDAYS_FILE 补充`);
+  console.log('[工作日报] 定时任务已注册（工作日 09:40 + 12:10/15:10 补发 + 启动补偿，按法定节假日日历跳过休息日）');
 }
 
 module.exports = {
@@ -902,5 +956,6 @@ module.exports = {
     projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct,
     asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock, sentinelBlock,
     buildRunContext, buildDailyReport, forecastAlertsBlock, forecastAlertWindowStart,
+    missedSentinelDays, isFirstWorkdayOfWeek,
   },
 };

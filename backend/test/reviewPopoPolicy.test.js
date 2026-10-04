@@ -17,6 +17,15 @@ test('POPO default deny, explicit summary consent, channel authorization and qui
   assert.equal(canDeliver('other@example.invalid', { kind: 'critical_system' }, now), false);
   assert.equal(canDeliver('owner@example.invalid', { kind: 'critical_system' }, new Date('2026-09-05T20:00:00Z')), true);
 });
+test('critical system alerts reach a POPO group sessionId receiver', () => {
+  const { canDeliver } = require('../src/services/popoDeliveryService');
+  const prev = process.env.POPO_ADMIN_RECEIVER;
+  process.env.POPO_ADMIN_RECEIVER = 'GroupSession123456';
+  try {
+    assert.equal(canDeliver('groupsession123456', { kind: 'critical_system' }, new Date('2026-09-05T20:00:00Z')), true);
+    assert.equal(canDeliver('othergroup', { kind: 'critical_system' }, new Date('2026-09-05T20:00:00Z')), false);
+  } finally { process.env.POPO_ADMIN_RECEIVER = prev; }
+});
 test('one daily POPO per receiver survives concurrent requests and reloads, with receipt', async () => {
   const svc = require('../src/services/popoDeliveryService');
   await m.NotificationDelivery.sync({ force: true });

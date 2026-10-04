@@ -297,7 +297,7 @@ test('L8 四个 init 注册的 7 处 cron 都带 recoverMissedExecutions: true +
   }
   assert.deepEqual(
     captured.map((c) => c.expr).sort(),
-    ['0 18 * * 5', '0 9 * * *', '0 9 * * 1', '10 12,15 * * 1-5', '30 18 * * *', '30 3 * * *', '40 9 * * 1-5'].sort(),
+    ['0 18 * * 5', '0 9 * * *', '0 9 * * 1', '10 12,15 * * *', '30 18 * * *', '30 3 * * *', '40 9 * * *'].sort(),
   );
   // initForecastCron 异步补种默认规则：等它跑完，免得在 sequelize.close 之后才落库
   await new Promise((resolve) => origSetTimeout(resolve, 100));

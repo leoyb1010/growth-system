@@ -17,6 +17,7 @@ const { logAudit } = require('../services/auditLogService');
 const { scopeFromRequest, projectWhere } = require('../utils/projectAnalysisScope');
 const svc = require('../services/opportunitySearchService');
 const webSearch = require('../services/search/webSearchAdapter');
+const { todayString, addDays } = require('../utils/businessDate');
 
 const STATUSES = ['new', 'seen', 'adopted', 'ignored'];
 const TYPES = ['partner', 'channel', 'budget', 'policy', 'rival', 'internal', 'direction'];
@@ -168,13 +169,13 @@ async function update(req, res) {
       const scopeType = req.dataScope?.type || req.access?.dataScopeType;
       if (scopeType === 'self' && owner.id !== req.user.id) return error(res, '当前范围只能把行动项派给自己', 403, 403);
       if (scopeType === 'department' && owner.dept_id !== req.user.dept_id) return error(res, '只能把行动项派给本部门成员', 403, 403);
-      const dueRaw = req.body?.due_date ? new Date(req.body.due_date) : new Date(Date.now() + 7 * 86400000);
-      const due = Number.isNaN(dueRaw.getTime()) ? new Date(Date.now() + 7 * 86400000) : dueRaw;
+      const dueRaw = req.body?.due_date ? new Date(req.body.due_date) : null;
+      const dueDate = dueRaw && !Number.isNaN(dueRaw.getTime()) ? dueRaw.toISOString().slice(0, 10) : addDays(todayString(), 7);
       actionValues = {
         title,
         description: [`来自商机 #${row.id}：${row.title}`, row.evidence_quote ? `依据：${row.evidence_quote}` : '', row.source_url || ''].filter(Boolean).join('\n'),
         owner_id: owner.id, priority: row.confidence === 'high' ? 'high' : 'medium', status: 'pending',
-        due_date: due.toISOString().slice(0, 10),
+        due_date: dueDate,
         source_type: 'opportunity', source_id: row.id, created_by_ai: true, confirmed_by_user: true,
         created_by: req.user.id, updated_by: req.user.id,
       };

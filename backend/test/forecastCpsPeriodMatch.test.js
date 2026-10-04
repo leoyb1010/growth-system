@@ -21,6 +21,7 @@ function dashboard({ cps = true, cpsQuarter = 'Q3' } = {}) {
     '../models': { Kpi: { findAll: async ({where}) => perYear(where.year) }, Department: { findAll: async () => [] } },
     '../utils/timeProgress': time, '../utils/gmvComposition': gmv, '../utils/indicatorDirection': direction,
     '../utils/indicatorLifecycle': { excludeArchived: rows => rows },
+    '../utils/businessDate': require('../src/utils/businessDate'),
     './kpiHistoryService': { getKpiActualAsOfMap: async () => null },
     './forecastAccuracyService': { getCalibration: async () => null },
     './cpsForecastService': { getForecast: async () => ({ insufficient_data: !cps, as_of: '2026-09-19',

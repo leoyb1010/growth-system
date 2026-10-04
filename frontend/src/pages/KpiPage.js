@@ -1,7 +1,7 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
+import { Card, Row, Col, Button, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete, withoutPending } from '../utils/undoableDelete';
@@ -11,7 +11,6 @@ import { api, useAuth } from '../hooks/useAuth';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
-import PanelCard from '../components/ui/PanelCard';
 import SectionHeader from '../components/ui/SectionHeader';
 import PerformancePage from './PerformancePage';
 import DepartmentSelect from '../components/DepartmentSelect';

@@ -1,7 +1,7 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import { Link } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, Modal, message } from 'antd';
+import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -9,15 +9,13 @@ import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi, cpsBus } from '../../services/cpsService';
-import DeltaPill from '../ui/DeltaPill';
-import SectionHeader from '../ui/SectionHeader';
-import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
 import LedgerIcon from '../ui/LedgerIcon';
 import PageSkeleton from '../ui/PageSkeleton';
 import { notifyFetchError } from '../../utils/constants';
+import { DASH, isMissing } from '../../utils/format';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -44,11 +42,12 @@ const QUICK_RANGES = [
 
 // 全页统一：金额一律"X 万元"（≥1 万）或"X 元"，笔数一律"N 笔"。此前混着 ¥、万、无单位三种写法
 const fmtMoney = (value) => {
-  const number = Number(value || 0);
+  if (isMissing(value)) return DASH;
+  const number = Number(value);
   if (Math.abs(number) >= 10000) return `${(number / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`;
   return `${number.toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 元`;
 };
-const fmtCount = (value) => `${Number(value || 0).toLocaleString('zh-CN')} 笔`;
+const fmtCount = (value) => (isMissing(value) ? DASH : `${Number(value).toLocaleString('zh-CN')} 笔`);
 
 function TopChannelsCard({ channels }) {
   if (!channels?.length) return null;
@@ -66,7 +65,7 @@ function TopChannelsCard({ channels }) {
             <span className="rank-idx">{idx + 1}</span>
             <span className="rank-name" title={ch.channel_name}>{ch.channel_name}</span>
             <span className="rank-track"><i style={{ width: `${pct}%`, background: idx === 0 ? 'var(--up)' : idx === 1 ? 'var(--upSoft)' : 'var(--mute)' }} /></span>
-            <span className="rank-val">{((Number(ch.amount) || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })}</span>
+            <span className="rank-val">{((Number(ch.amount) || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })}</span>
             <span className="rank-delta" style={{ color: d == null ? 'var(--faint)' : d >= 0 ? 'var(--up)' : 'var(--down)' }}>
               {d == null ? '—' : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`}
             </span>

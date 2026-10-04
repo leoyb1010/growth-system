@@ -496,8 +496,10 @@ test('useSubmitGuard 的锁必须是 ref，不能只靠 state', () => {
 test('绩效季度求和必须 ||0：主控台与周报口径不得分叉', () => {
   const dash = fs.readFileSync(path.join(__dirname, '../src/controllers/dashboardController.js'), 'utf8');
   const wk = fs.readFileSync(path.join(__dirname, '../src/services/weeklyReportService.js'), 'utf8');
-  for (const [name, src] of [['dashboardController', dash], ['weeklyReportService', wk]]) {
+  // 主控台已不再做绩效季度求和（预警分布无消费方，已删）；若重新引入，必须同样 ||0。
+  for (const [name, src, required] of [['dashboardController', dash, false], ['weeklyReportService', wk, true]]) {
     const m = /const totalTarget = .*q1_target.*\n/.exec(src);
+    if (!m && !required) continue;
     assert.ok(m, `${name} 里没找到绩效季度求和`);
     assert.ok(/\(parseFloat\(p\.q1_target\) \|\| 0\)/.test(m[0]),
       `${name}: 空季度会让 parseFloat 返回 NaN 污染整个和，该行会被静默丢掉`);

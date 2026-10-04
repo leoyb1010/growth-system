@@ -1,19 +1,35 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { isWorkday } = require('../utils/cnHolidays');
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// 关键业务告警每人每个工作日的外发上限；超出部分留在站内，由次日工作日报汇总。
+const BUSINESS_DAILY_CAP = Number(process.env.POPO_BUSINESS_DAILY_CAP) > 0 ? Number(process.env.POPO_BUSINESS_DAILY_CAP) : 3;
 function businessClock(now) {
   const date = new Date(now.getTime() + 8 * 3600000);
-  return { day: date.toISOString().slice(0, 10), weekday: date.getUTCDay(), hour: date.getUTCHours() };
+  const day = date.toISOString().slice(0, 10);
+  return { day, weekday: date.getUTCDay(), hour: date.getUTCHours(), workday: isWorkday(day) };
 }
+const inWorkingHours = (clock) => clock.workday && clock.hour >= 9 && clock.hour < 18;
 function canDeliver(receiver, policy = {}, now = new Date()) {
   if (process.env.AUDIT_MODE === '1') return false;
   const admin = String(process.env.POPO_ADMIN_RECEIVER || '').trim().toLowerCase();
-  if (policy.kind === 'critical_system') return !!admin && admin.includes('@') && receiver.toLowerCase() === admin;
+  // POPO_ADMIN_RECEIVER 可以是管理员邮箱，也可以是群 sessionId（见 popoService），两者都放行。
+  if (policy.kind === 'critical_system') return !!admin && receiver.toLowerCase() === admin;
+  if (policy.kind === 'critical_business') return !!policy.target && !policy.external && inWorkingHours(businessClock(now));
   if (policy.kind !== 'daily_summary' || !(policy.target || policy.optedIn)) return false;
   if (policy.external && !policy.channelAuthorized) return false;
-  const clock = businessClock(now);
-  return clock.weekday >= 1 && clock.weekday <= 5 && clock.hour >= 9 && clock.hour < 18;
+  return inWorkingHours(businessClock(now));
+}
+
+async function businessCapReached(receiverHash, now) {
+  const { NotificationDelivery } = require('../models');
+  const { Op } = require('sequelize');
+  const dayStart = new Date(Date.parse(`${businessClock(now).day}T00:00:00+08:00`));
+  const sent = await NotificationDelivery.count({
+    where: { receiver_hash: receiverHash, category: 'critical_business', status: { [Op.ne]: 'failed' }, created_at: { [Op.gte]: dayStart } },
+  });
+  return sent >= BUSINESS_DAILY_CAP;
 }
 
 // 故障告警用独立文件账本：数据库故障时仍能通知唯一运维收件人。
@@ -37,11 +53,15 @@ async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
   receiver = String(receiver || '').trim().toLowerCase();
   if (!canDeliver(receiver, policy, now)) return { skipped: true, reason: 'notification_policy' };
   const clock = businessClock(now);
-  const period = policy.kind === 'daily_summary' ? clock.day : `${Math.floor(now.getTime() / 1800000)}:${policy.key || 'system'}`;
+  // 关键业务按「同一告警键 × 自然日」去重：同一件事当天只外发一次，不受 30 分钟窗口影响。
+  const period = policy.kind === 'daily_summary' ? clock.day
+    : policy.kind === 'critical_business' ? `${clock.day}:${policy.key || 'business'}`
+      : `${Math.floor(now.getTime() / 1800000)}:${policy.key || 'system'}`;
   const receiverHash = hash(receiver);
   const key = hash(`${policy.kind}:${receiverHash}:${period}`);
   const record = { key, receiver_hash: receiverHash, category: policy.kind, status: 'pending' };
   if (policy.kind === 'critical_system') return deliverCritical(key, record, transport);
+  if (policy.kind === 'critical_business' && await businessCapReached(receiverHash, now)) return { skipped: true, reason: 'daily_cap' };
   const { NotificationDelivery } = require('../models');
   let row;
   try { row = await NotificationDelivery.create(record); }
@@ -78,4 +98,4 @@ async function hasFailedDailySummary(receiver, now = new Date()) {
   const row = await NotificationDelivery.findOne({ where: { key }, attributes: ['status'], raw: true });
   return !!row && row.status === 'failed';
 }
-module.exports = { canDeliver, deliver, businessClock, hasFailedDailySummary };
+module.exports = { canDeliver, deliver, businessClock, hasFailedDailySummary, BUSINESS_DAILY_CAP };

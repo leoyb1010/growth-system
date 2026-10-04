@@ -1,5 +1,6 @@
 const { User, NotificationPreference } = require('../models');
 const notificationService = require('./notificationService');
+const { todayString } = require('../utils/businessDate');
 
 const TARGET_USERNAME = (process.env.GROWTH_PUSH_TARGET_USERNAME || 'yuanbo').trim();
 
@@ -55,7 +56,7 @@ async function resolveFallbackUserIds() {
 }
 
 async function warnMisconfiguredOnce(targetId) {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = todayString();
   if (misconfigWarnedDay === day) return;
   try {
     const { notifyAdmin } = require('./adminAlertService');

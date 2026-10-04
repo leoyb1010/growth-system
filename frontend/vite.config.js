@@ -6,6 +6,8 @@ if (/:58931(?:\/|$)/.test(proxyTarget) && process.env.VITE_ALLOW_PRODUCTION_PROX
   throw new Error('拒绝把 Vite 开发代理指向生产 58931；如为人工紧急调试，需显式设置 VITE_ALLOW_PRODUCTION_PROXY=true');
 }
 
+const HEAVY_ANTD = /[\\/]node_modules[\\/](antd[\\/]es[\\/](table|date-picker|calendar|time-picker|upload|image|steps|transfer|tree|tree-select|cascader|carousel|color-picker|qr-code|tour|mentions)[\\/]|rc-(table|picker|upload|image|steps|tree|tree-select|cascader|mentions)[\\/]|@rc-component[\\/](color-picker|tour|qrcode|mini-decimal)[\\/])/;
+
 export default defineConfig({
   plugins: [
     {
@@ -54,12 +56,18 @@ export default defineConfig({
     sourcemap: false,
     // 拆分大型第三方库为独立 vendor chunk：业务代码变更时浏览器不必重下 antd/react/echarts，
     // 提升缓存命中；也把原来 1.24MB 的单体 entry 拆开。
+    // antd 的壳层组件进稳定的 vendor-antd（发版不换哈希，老用户不重下）；
+    // 首屏用不到的重组件（表格/日期/上传/树/级联…）留给 Rollup 按页面拆分，不再随首屏预加载。
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-antd': ['antd'],
-          'vendor-echarts': ['echarts', 'echarts-for-react'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
+          if (/[\\/]node_modules[\\/](echarts|echarts-for-react|zrender)[\\/]/.test(id)) return 'vendor-echarts';
+          // antd 总入口（es/index）也不能进 vendor：它重导出全部组件，会把重组件拖回首屏依赖图
+          if (HEAVY_ANTD.test(id) || /[\\/]antd[\\/]es[\\/]index\.js$/.test(id)) return undefined;
+          if (/[\\/]node_modules[\\/](antd|@ant-design|@rc-component|rc-[\w-]+)[\\/]/.test(id)) return 'vendor-antd';
+          return undefined;
         },
       },
     },

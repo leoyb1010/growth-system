@@ -135,7 +135,8 @@ async function upsertDailyMetric(req, res) {
   const derived = asoCalc.buildDerivedDailyFields(sanitized);
 
   const where = { stat_date: payload.stat_date, product_id: payload.product_id, keyword_id: payload.keyword_id };
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   let row;
   try {
     row = await AsoDailyKeywordMetric.findOne({ where, transaction: t });
@@ -193,7 +194,8 @@ async function upsertDailyMetric(req, res) {
  * 留下两条同 version 的孤儿快照。现在整段进事务 + version 乐观锁，冲突回 409。
  */
 async function updateDailyMetric(req, res) {
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     const row = await AsoDailyKeywordMetric.findByPk(req.params.id, { transaction: t });
     if (!row) {
@@ -296,7 +298,8 @@ async function batchDeleteDailyMetrics(req, res) {
   const ids = [...new Set(raw.map(toPositiveInt).filter(id => id !== null))];
   if (!ids.length) return error(res, 'ids 必须是正整数数组', 400, 400);
 
-  const t = await sequelize.transaction();
+  let t;
+  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     // 先查再删：一是拿到删除前的整行内容写审计，二是能回真实删除条数（传进来的 id 可能已被别人删过）
     const rows = await AsoDailyKeywordMetric.findAll({ where: { id: { [Op.in]: ids } }, transaction: t });

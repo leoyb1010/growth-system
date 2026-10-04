@@ -1087,7 +1087,8 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const { excludeArchived: excludeArchivedKpis } = require('../utils/indicatorLifecycle');
   // 已归档指标不进周报（历史数据在核心指标页仍可查看编辑）
   const kpiSummary = excludeArchivedKpis(currentKpis).map(kpi => {
-    const rate = kpi.target > 0 ? parseFloat(((kpi.actual / kpi.target) * 100).toFixed(0)) : 0;
+    // 与环比 / 回顾段同一取整（Math.round）：toFixed 对负数（如净利润为负）进位方向不同，同一指标会差 1
+    const rate = kpi.target > 0 ? Math.round((kpi.actual / kpi.target) * 100) : 0;
     const dUnit = displayUnit(kpi.unit);
     return {
       kpi_id: kpi.id,               // 供环比按行还原历史值（不参与展示）

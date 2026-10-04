@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Modal, Space, Table, Alert, message } from 'antd';
+import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Space, Table, Alert, message } from 'antd';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -12,6 +12,7 @@ import SectionHeader from '../ui/SectionHeader';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { DASH, fmtYuan, isMissing } from '../../utils/format';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
@@ -45,10 +46,9 @@ const FACTOR_PRESETS = [
 ];
 
 const fmtMoney = (value) => {
-  const n = Number(value || 0);
-  if (Math.abs(n) >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
-  if (Math.abs(n) >= 1e4) return `${(n / 1e4).toFixed(1)} 万元`;
-  return `${n.toFixed(0)} 元`;
+  if (isMissing(value)) return DASH;
+  const n = Number(value);
+  return Math.abs(n) >= 1e8 ? `${(n / 1e8).toFixed(2)} 亿元` : fmtYuan(n);
 };
 const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`);
 
@@ -75,26 +75,26 @@ export function ForecastCard({ h, scenarioActive }) {
         <ConfidenceBadge level={h.confidence} />
       </div>
       {/* 区间不进正文（2026-08-29 用户拍板），悬停主数字可看 */}
-      <Tooltip title={`预测区间 ¥${fmtMoney(h.baseline.p25)} ~ ¥${fmtMoney(h.baseline.p75)}（推算、非对账数字）`}>
-        <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 'var(--fs-1)', lineHeight: 1.1, fontWeight: 700, color: 'var(--ink)', cursor: 'help' }}>¥{fmtMoney(h.baseline.p50)}</div>
+      <Tooltip title={`预测区间 ${fmtMoney(h.baseline.p25)} ~ ${fmtMoney(h.baseline.p75)}（推算、非对账数字）`}>
+        <div key={h.baseline.p50} className="value-commit" style={{ fontSize: 'var(--fs-1)', lineHeight: 1.1, fontWeight: 700, color: 'var(--ink)', cursor: 'help' }}>{fmtMoney(h.baseline.p50)}</div>
       </Tooltip>
       <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 6 }}>
-        已落袋 ¥{fmtMoney(h.actual_to_date)} · 待预测 {h.projected_days} 天
+        已落袋 {fmtMoney(h.actual_to_date)} · 待预测 {h.projected_days} 天
       </div>
       {scenarioActive && (
         <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--line)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>情景预测</span>
-            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)' }}>¥{fmtMoney(h.scenario.p50)}</span>
+            <span key={h.scenario.p50} className="value-commit" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)' }}>{fmtMoney(h.scenario.p50)}</span>
           </div>
           <div style={{ marginTop: 4, textAlign: 'right', fontSize: 'var(--fs-4)', fontWeight: 700, color: deltaColor }}>
-            {deltaNeg ? '▼' : (h.delta.amount > 0 ? '▲' : '')} ¥{fmtMoney(Math.abs(h.delta.amount))}（{fmtPct(h.delta.pct)}）
+            {deltaNeg ? '▼' : (h.delta.amount > 0 ? '▲' : '')} {fmtMoney(Math.abs(h.delta.amount))}（{fmtPct(h.delta.pct)}）
           </div>
         </div>
       )}
       <div style={{ marginTop: 10, fontSize: 'var(--fs-6)', color: 'var(--faint)', display: 'flex', justifyContent: 'space-between' }}>
-        <span>续费地板 ¥{fmtMoney(h.breakdown.renewal_floor)}</span>
-        <span>新签 ¥{fmtMoney(scenarioActive ? h.breakdown.newsign_scenario : h.breakdown.newsign_baseline)}</span>
+        <span>续费地板 {fmtMoney(h.breakdown.renewal_floor)}</span>
+        <span>新签 {fmtMoney(scenarioActive ? h.breakdown.newsign_scenario : h.breakdown.newsign_baseline)}</span>
       </div>
     </div>
   );
@@ -158,11 +158,11 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
         trigger: 'axis',
         formatter: (ps) => {
           const r = rows[ps[0].dataIndex];
-          const band = r.is_actual ? '' : `<br/>区间 ¥${fmtMoney(r.p25)} ~ ¥${fmtMoney(r.p75)}`;
+          const band = r.is_actual ? '' : `<br/>区间 ${fmtMoney(r.p25)} ~ ${fmtMoney(r.p75)}`;
           return [
             `<b>${r.month}</b>${r.is_actual ? '（实际）' : r.is_partial ? '（当月·未完）' : '（预测）'}`,
-            `合计 ¥${fmtMoney(r.total_gmv)}${band}`,
-            `首月 ¥${fmtMoney(r.first_month_gmv)}｜续费 ¥${fmtMoney(r.renewal_gmv)}`,
+            `合计 ${fmtMoney(r.total_gmv)}${band}`,
+            `首月 ${fmtMoney(r.first_month_gmv)}｜续费 ${fmtMoney(r.renewal_gmv)}`,
             `新签 ${Number(r.new_sign_count || 0).toLocaleString()} 单｜续费 ${Number(r.renewal_count || 0).toLocaleString()} 单`,
           ].join('<br/>');
         },
@@ -182,15 +182,15 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
     { title: '口径', dataIndex: 'is_actual', width: 68, render: (v) => (<span style={{ fontSize: 'var(--fs-6)', color: v ? 'var(--faint)' : 'var(--dim)' }}>{v ? '实际' : '预测'}</span>) },
     { title: '新签(单)', dataIndex: 'new_sign_count', align: 'right', render: (v) => Number(v || 0).toLocaleString() },
     { title: '续费(单)', dataIndex: 'renewal_count', align: 'right', render: (v) => Number(v || 0).toLocaleString() },
-    { title: '首月 GMV', dataIndex: 'first_month_gmv', align: 'right', render: (v) => `¥${fmtMoney(v)}` },
-    { title: '续费 GMV', dataIndex: 'renewal_gmv', align: 'right', render: (v) => `¥${fmtMoney(v)}` },
+    { title: '首月 GMV', dataIndex: 'first_month_gmv', align: 'right', render: (v) => `${fmtMoney(v)}` },
+    { title: '续费 GMV', dataIndex: 'renewal_gmv', align: 'right', render: (v) => `${fmtMoney(v)}` },
     {
       title: '合计',
       dataIndex: 'total_gmv',
       align: 'right',
       render: (v, r) => (
-        <Tooltip title={r.is_actual ? '已发生，不含区间' : `区间 ¥${fmtMoney(r.p25)} ~ ¥${fmtMoney(r.p75)}（参数敏感度）`}>
-          <b style={{ cursor: 'help' }}>¥{fmtMoney(v)}</b>
+        <Tooltip title={r.is_actual ? '已发生，不含区间' : `区间 ${fmtMoney(r.p25)} ~ ${fmtMoney(r.p75)}（参数敏感度）`}>
+          <b style={{ cursor: 'help' }}>{fmtMoney(v)}</b>
         </Tooltip>
       ),
     },
@@ -225,7 +225,7 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
             <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
               <div style={{ marginBottom: 4 }}>影响是滞后的 —— 当月实收多半还看不出来（收的是往月队列的续费）。按队列模型：</div>
               {(gap.impacts || []).map((i) => (
-                <div key={i.month}>· {i.month}（第 {i.horizon} 个月）续费预计 ¥{fmtMoney(i.renewal_gmv)}，比不断档少 ¥{fmtMoney(i.lost_gmv)}（少 {Math.abs(Number(i.drop_pct) || 0)}%）</div>
+                <div key={i.month}>· {i.month}（第 {i.horizon} 个月）续费预计 {fmtMoney(i.renewal_gmv)}，比不断档少 {fmtMoney(i.lost_gmv)}（少 {Math.abs(Number(i.drop_pct) || 0)}%）</div>
               ))}
             </div>
           )}
@@ -463,7 +463,7 @@ function CpsForecastTab({ channelId }) {
       seriesArr.push({ name: '情景预测', type: 'line', smooth: true, symbol: 'none', data: series.map(s => s.scenario), connectNulls: true, lineStyle: { width: 2, color: COLORS.error, type: 'dashed' } });
     }
     return {
-      tooltip: { trigger: 'axis', valueFormatter: v => (v == null ? '—' : `¥${fmtMoney(v)}`) },
+      tooltip: { trigger: 'axis', valueFormatter: v => (v == null ? '—' : `${fmtMoney(v)}`) },
       legend: { bottom: 0, data: seriesArr.map(s => s.name) },
       grid: { left: 56, right: 24, top: 16, bottom: 44 },
       xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11.5, color: COLORS.muted, rotate: dates.length > 18 ? 35 : 0 } },
@@ -539,7 +539,7 @@ function CpsForecastTab({ channelId }) {
                 <Select mode="multiple" allowClear placeholder="全部产品线（不指定）" value={targetProducts} onChange={setTargetProducts}
                   style={{ width: '100%' }} maxTagCount={4} optionFilterProp="children" className="ui-field">
                   {(data?.product_breakdown || []).map(p => (
-                    <Select.Option key={p.product_id} value={p.product_id}>{p.name}（日均¥{fmtMoney(p.total_daily)}·{p.share_pct}%）</Select.Option>
+                    <Select.Option key={p.product_id} value={p.product_id}>{p.name}（日均{fmtMoney(p.total_daily)}·{p.share_pct}%）</Select.Option>
                   ))}
                 </Select>
               </Col>
@@ -550,10 +550,10 @@ function CpsForecastTab({ channelId }) {
           <div style={{ marginBottom: 14, fontSize: 'var(--fs-5)', color: 'var(--dim)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <Tag>锚点 {data?.as_of}</Tag>
             <span>连续数据 {data?.data_days} 天</span>
-            <span>· 续费日均 ¥{fmtMoney(model.renewal_daily)}</span>
-            <span>· 新签日均 ¥{fmtMoney(model.newsign_daily)}</span>
+            <span>· 续费日均 {fmtMoney(model.renewal_daily)}</span>
+            <span>· 新签日均 {fmtMoney(model.newsign_daily)}</span>
             <Tag color={model.renewal_share_pct >= 60 ? 'var(--up)' : 'var(--downSoft)'}>续费占比 {model.renewal_share_pct}%</Tag>
-            <span>· 日波动 ¥{fmtMoney(model.daily_volatility)}</span>
+            <span>· 日波动 {fmtMoney(model.daily_volatility)}</span>
             <span>· 趋势 R² {model.trend_r2}</span>
           </div>
 
@@ -582,7 +582,7 @@ function CpsForecastTab({ channelId }) {
                         <div key={p.product_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 10px', borderRadius: 0, border: '1px solid var(--line)', background: isTarget ? 'var(--upWash)' : 'var(--sunk)' }}>
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                            <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>日均 ¥{fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
+                            <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>日均 {fmtMoney(p.total_daily)} · 占{p.share_pct}% · 新签{fmtMoney(p.newsign_daily)}/续费{fmtMoney(p.renewal_daily)}</div>
                           </div>
                           <Button size="small" danger={!isTarget} type={isTarget ? 'primary' : 'default'}
                             onClick={() => {

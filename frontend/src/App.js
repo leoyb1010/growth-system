@@ -72,14 +72,16 @@ function App() {
   const [dbReadonlyMsg, setDbReadonlyMsg] = useState('');
 
   useEffect(() => {
+    let timer = null;
     const handler = (e) => {
       setDbReadOnly(true);
       setDbReadonlyMsg(e.detail?.message || '数据库暂时无法写入，系统正在自动恢复中');
-      // 30秒后自动清除（可能已恢复）
-      setTimeout(() => setDbReadOnly(false), 30000);
+      // 30 秒内没有新的只读事件才自动收起（可能已恢复）；每次新事件重新计时
+      clearTimeout(timer);
+      timer = setTimeout(() => setDbReadOnly(false), 30000);
     };
     window.addEventListener('db-readonly', handler);
-    return () => window.removeEventListener('db-readonly', handler);
+    return () => { clearTimeout(timer); window.removeEventListener('db-readonly', handler); };
   }, []);
 
   return (

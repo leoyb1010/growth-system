@@ -21,11 +21,12 @@ import NotificationCenter from './NotificationCenter';
 import CommandPalette from './ui/CommandPalette';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
-import packageInfo from '../../package.json';
+// 具名导入只把 version 打进包；默认导入会把整份 package.json（脚本、依赖版本）带进入口分包
+import { version as appVersion } from '../../package.json';
 import LedgerIcon from './ui/LedgerIcon';
+import { sharedRequest } from '../utils/sharedRequest';
 import WatchRail from './ui/WatchRail';
 import useMediaQuery from '../hooks/useMediaQuery';
-const appVersion = packageInfo.version;
 
 // AI 助手弹层按需加载（2026-09-23 v1.101.0）：它带着整套 Markdown 渲染（react-markdown / micromark），
 // 此前打在入口包里 —— 每个人每次打开任何一页都先下完它，而多数人一次都不点 AI。
@@ -404,8 +405,8 @@ function AppLayout() {
   useEffect(() => {
     let alive = true;
     Promise.allSettled([
-      can(role, 'dashboard.read') ? api.get('/dashboard') : Promise.resolve(null),
-      can(role, 'dashboard.read') ? api.get('/forecast/alerts?status=open') : Promise.resolve(null),
+      can(role, 'dashboard.read') ? sharedRequest(`${user?.id}:/dashboard`, () => api.get('/dashboard')) : Promise.resolve(null),
+      can(role, 'dashboard.read') ? sharedRequest(`${user?.id}:/forecast/alerts`, () => api.get('/forecast/alerts?status=open')) : Promise.resolve(null),
     ]).then(([dashRes, alertRes]) => {
       if (!alive) return;
       const next = {};
@@ -423,7 +424,7 @@ function AppLayout() {
     });
     return () => { alive = false; };
     // 路由一变就重拉：在今日更新页补完进展回到主控台，角标得跟着降
-  }, [role, location.pathname]);
+  }, [role, location.pathname, user?.id]);
 
   // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮
   const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };

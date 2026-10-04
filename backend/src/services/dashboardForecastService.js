@@ -16,6 +16,7 @@ const { Kpi, Department } = require('../models');
 const { getQuarterTimeProgress, getYearTimeProgress } = require('../utils/timeProgress');
 const { isDeptInGmvTotal, DEPT_TOTAL_EXTRA_INDICATORS, DEPT_TOTAL_INCLUDED_DEPT_IDS } = require('../utils/gmvComposition');
 const cpsForecastService = require('./cpsForecastService');
+const { formatDateInTimeZone } = require('../utils/businessDate');
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
 const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
@@ -796,7 +797,7 @@ async function getForecast(params = {}) {
   }
 
   return {
-    as_of: now.toISOString().slice(0, 10),
+    as_of: formatDateInTimeZone(now),
     year, current_quarter: cq,
     quarter_time_progress_pct: round2(qProgress * 100),
     year_time_progress_pct: getYearTimeProgress(year, now),

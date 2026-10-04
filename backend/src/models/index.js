@@ -1120,9 +1120,23 @@ const Notification = sequelize.define('Notification', {
   link: { type: DataTypes.STRING(255), allowNull: true }, // 前端路由，如 /forecast
   data_json: { type: DataTypes.TEXT, allowNull: true },
   read_at: { type: DataTypes.DATE, allowNull: true },
+  feedback: { type: DataTypes.STRING(16), allowNull: true }, // useful / false_alarm / snooze
+  feedback_at: { type: DataTypes.DATE, allowNull: true },
 }, {
   tableName: 'notifications', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
   indexes: [{ fields: ['user_id', 'read_at'] }, { fields: ['user_id', 'created_at'] }],
+});
+
+// 通知静音：用户对某条告警点「稍后提醒 / 误报」后，同一告警键在 until 之前不再作为新提醒出现。
+const NotificationMute = sequelize.define('NotificationMute', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
+  mute_key: { type: DataTypes.STRING(160), allowNull: false },
+  until: { type: DataTypes.DATE, allowNull: false },
+  reason: { type: DataTypes.STRING(16), allowNull: false },
+}, {
+  tableName: 'notification_mutes', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ unique: true, fields: ['user_id', 'mute_key'] }],
 });
 
 // 通知偏好：每用户一行。email 为空回退 users.email；录入邮箱即默认接收（email_enabled 默认开）。
@@ -1325,6 +1339,7 @@ module.exports = {
   AgentOperationDraft,
   AgentOperationEffect,
   Notification,
+  NotificationMute,
   NotificationPreference,
   ForecastSnapshot,
   ForecastAlertRule,

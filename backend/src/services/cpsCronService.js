@@ -4,6 +4,7 @@ const cpsSentinelService = require('./cpsSentinelService');
 const cpsCohortForecastService = require('./cpsCohortForecastService');
 const pushTargetService = require('./pushTargetService');
 const adminAlertService = require('./adminAlertService');
+const alertMemory = require('./alertMemoryService');
 const { yesterdayString } = require('../utils/businessDate');
 
 const wan = (v) => `${(Number(v || 0) / 10000).toFixed(1)} 万元`;
@@ -76,6 +77,8 @@ async function runCohortGapAlert(date) {
       type: 'cps_alert',
       channels: ['inapp', 'popo'],
       level: gap.level,
+      deliveryClass: 'business_critical',
+      muteKey: `cps_cohort_gap:${gap.anchor_month}`,
       title: `CPS 队列断档 ${gap.anchor_month}（新签 −${gap.drop_pct}%）`,
       body: text,
       link: '/cps?tab=forecast',
@@ -101,16 +104,23 @@ async function runCohortGapAlert(date) {
 async function runSentinelAndNotify(date) {
   try {
     const result = await cpsSentinelService.runSentinel(date, null);
-    const text = cpsSentinelService.formatReport(result);
-    console.log(`[CPS 哨兵] ${date} 异动 ${result.summary.total}（坏 ${result.summary.bad}）断供 ${result.summary.stale} 空白 ${result.summary.blank}`);
+    // 近 7 天以「新增」身份提醒过的、或被收件人静音的异动只计入「持续中」，不再逐条重复
+    const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
+    const known = await alertMemory.knownSentinelFingerprints(targetId).catch(() => null);
+    const text = cpsSentinelService.formatReport(result, { known });
+    const memory = cpsSentinelService.reportFingerprints(result, known);
+    const fresh = memory.new_fingerprints.length;
+    console.log(`[CPS 哨兵] ${date} 异动 ${result.summary.total}（坏 ${result.summary.bad}，新增 ${fresh}）断供 ${result.summary.stale} 空白 ${result.summary.blank}`);
     await pushTargetService.notifyTarget({
       type: 'cps_alert',
       channels: ['inapp', 'popo'],
-      level: result.summary?.bad > 0 ? 'critical' : 'info',
-      title: `CPS 异动哨兵 ${date}`,
+      level: fresh > 0 || result.no_data ? 'critical' : (memory.fingerprints.length ? 'warning' : 'info'),
+      deliveryClass: 'business_critical',
+      title: fresh > 0 ? `CPS 异动哨兵 ${date} · ${fresh} 项新异动` : `CPS 异动哨兵 ${date}`,
       body: text,
       link: '/cps?tab=research',
       popo: { content: text },
+      data: { sentinel_date: date, ...memory, mute_keys: memory.fingerprints },
       collapseId: `cps_sentinel_${date}`,
     });
     return result;
@@ -199,7 +209,8 @@ function initCpsCron() {
       const date = yesterdayString();
       const events = await cpsAlertService.checkAlertsForDate(date);
       console.log(`[CPS Cron] 启动补偿检测完成(${date})，产生/确认 ${events.length} 条预警`);
-      // 补偿只算不推：避免每次部署重启都给收件人重发一遍当天简报。
+      // 哨兵补偿只算不推：避免每次部署重启都给收件人重发一遍当天简报。
+      // 上面的阈值检测若新建了事件，raiseAlert 仍会照常通知（已存在的事件不重发）。
       const r = await cpsSentinelService.runSentinel(date, null).catch(() => null);
       if (r) console.log(`[CPS 哨兵] 启动补偿(仅计算，不推送) ${date} 异动 ${r.summary.total}`);
     } catch (err) {

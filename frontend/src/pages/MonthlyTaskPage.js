@@ -1,7 +1,7 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Popconfirm, Empty } from 'antd';
+import { Card, Row, Col, Button, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Popconfirm, Empty } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -9,7 +9,7 @@ import useSubmitGuard from '../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
-import { STATUS_COLORS, getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
+import { getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
 import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import DepartmentSelect from '../components/DepartmentSelect';

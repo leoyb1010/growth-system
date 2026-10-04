@@ -462,6 +462,7 @@ async function importAchievements(rows, headers, deptMap, results, transaction, 
     await Achievement.create({
       dept_id: deptId,
       quarter,
+      year,
       owner_name: row[2] || '',
       achievement_type: row[3] || '',
       project_name: row[4] || '',

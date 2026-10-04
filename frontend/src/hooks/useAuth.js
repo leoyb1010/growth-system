@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
 import { readStored, writeStored, removeStored } from '../utils/browserStorage';
+import { invalidateSharedRequests } from '../utils/sharedRequest';
 
 const AuthContext = createContext(null);
 
@@ -194,7 +195,10 @@ function classifyTransportError(error) {
 
 // 响应拦截器：统一处理错误
 api.interceptors.response.use(
-  (response) => response.data,
+  (response) => {
+    if (String(response.config?.method || 'get').toLowerCase() !== 'get') invalidateSharedRequests();
+    return response.data;
+  },
   async (error) => {
     const originalRequest = error.config || {};
     if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login') && !originalRequest.url?.includes('/auth/refresh')) {

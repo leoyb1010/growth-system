@@ -1,6 +1,6 @@
 import SurfaceModal from './ui/SurfaceModal';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Tag, Modal, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
+import { Alert, Button, Tag, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
 
 import { api } from '../hooks/useAuth';
 import LedgerIcon from './ui/LedgerIcon';

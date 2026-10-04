@@ -14,6 +14,8 @@
  *   popo: { content } | null,           // 通道专属排版文本;不传则回退 【title】\nbody
  *   collapseId,                         // APNs 折叠
  *   throttleKey,                        // 传了才节流
+ *   muteKey,                            // 告警稳定身份；用户静音期内不投递，并写进 data.mute_keys 供反馈使用
+ *   deliveryClass,                      // 'system_critical' | 'business_critical'（仅 critical 级生效）
  * }
  */
 const { Op } = require('sequelize');
@@ -42,6 +44,24 @@ function throttled(key) {
     for (const [k, t] of lastSentAt) { if (now - t >= THROTTLE_MS) lastSentAt.delete(k); }
   }
   return false;
+}
+
+/** 返回今天（工作日）还没收到工作日报的收件人 id；非工作日不会有日报，不拦。 */
+async function workReminderPendingToday(recipients) {
+  const { todayString } = require('../utils/businessDate');
+  const { isWorkday } = require('../utils/cnHolidays');
+  const today = todayString();
+  if (!recipients.length || !isWorkday(today)) return new Set();
+  const sent = await Notification.findAll({
+    where: {
+      user_id: { [Op.in]: recipients.map((r) => r.user_id) },
+      type: 'work_reminder',
+      created_at: { [Op.gte]: new Date(Date.parse(`${today}T00:00:00+08:00`)) },
+    },
+    attributes: ['user_id'], raw: true,
+  });
+  const done = new Set(sent.map((s) => s.user_id));
+  return new Set(recipients.map((r) => r.user_id).filter((id) => !done.has(id)));
 }
 
 // 取用户偏好（无行=全默认开）+ 有效邮箱（偏好.email 优先，回退 users.email）
@@ -100,23 +120,38 @@ async function notify(userIds, event) {
     const level = event.level || 'info';
     const isDigest = event.type === 'digest';
     // digest 走 digest_enabled 开关，不受 min_level 过滤（订阅了就整期收）
-    const targets = recipients.filter((r) => event.type === 'work_reminder' || (isDigest ? r.digest_enabled : levelPass(level, r.min_level)));
+    let targets = recipients.filter((r) => event.type === 'work_reminder' || (isDigest ? r.digest_enabled : levelPass(level, r.min_level)));
+    if (event.muteKey) {
+      const { NotificationMute } = require('../models');
+      const muted = await NotificationMute.findAll({
+        where: { user_id: { [Op.in]: targets.map((r) => r.user_id) }, mute_key: event.muteKey, until: { [Op.gt]: new Date() } },
+        attributes: ['user_id'], raw: true,
+      });
+      const mutedIds = new Set(muted.map((m) => m.user_id));
+      targets = targets.filter((r) => !mutedIds.has(r.user_id));
+    }
     if (!targets.length) return result;
     const { canDeliver } = require('./popoDeliveryService');
     const channelAllowlist = new Set((process.env.POPO_CHANNEL_SUMMARY_USERS || '').split(',').map(s => s.trim()).filter(Boolean));
+    const businessCritical = event.deliveryClass === 'business_critical' && level === 'critical';
     const deliveryPolicy = (r) => ({
-      kind: event.type === 'work_reminder' ? 'daily_summary' : event.deliveryClass === 'system_critical' && r.target ? 'critical_system' : 'inapp_only',
-      key: event.throttleKey || event.collapseId || event.title,
+      kind: event.type === 'work_reminder' ? 'daily_summary'
+        : event.deliveryClass === 'system_critical' && r.target ? 'critical_system'
+          : businessCritical && r.target ? 'critical_business' : 'inapp_only',
+      key: event.muteKey || event.throttleKey || event.collapseId || event.title,
       target: r.target, optedIn: r.daily_summary_opt_in,
       external: r.external, channelAuthorized: channelAllowlist.has(r.username),
     });
+    // 关键业务告警在当天工作日报发出之前只落站内：日报会把它一并带上，单发等于同一件事说两遍。
+    const reportPending = businessCritical ? await workReminderPendingToday(targets.filter((r) => r.target)) : new Set();
     // 所有外发通道共用订阅/时间策略；普通业务事件只落站内，下一份工作摘要集中送达。
-    const externalTargets = targets.filter(r => canDeliver(r.email, deliveryPolicy(r)));
+    const externalTargets = targets.filter(r => !reportPending.has(r.user_id) && canDeliver(r.email, deliveryPolicy(r)));
 
     // 1) 站内（必达）。externalOnly 是「站内已落、只补外发」的重试路径专用（2026-09-11 审计：
     //    工作日报 POPO 失败后当天永久静默），此时不能再落一条站内，否则每次重试都多一条。
     if (!event.externalOnly) {
-      const dataJson = event.data ? JSON.stringify(event.data) : null;
+      const data = event.muteKey ? { ...(event.data || {}), mute_keys: [event.muteKey] } : event.data;
+      const dataJson = data ? JSON.stringify(data) : null;
       const rows = targets.map((r) => ({
         user_id: r.user_id,
         type: event.type || 'system',
@@ -193,4 +228,4 @@ async function notifyRoles(roles, event) {
   }
 }
 
-module.exports = { notify, notifyRoles, _internal: { levelPass, throttled, loadRecipients } };
+module.exports = { notify, notifyRoles, _internal: { levelPass, throttled, loadRecipients, workReminderPendingToday } };

@@ -8,6 +8,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getProgressColor, tableLabelOf, notifyFetchError } from '../utils/constants';
+import { DASH, fmtPct, isMissing } from '../utils/format';
 import { fetchPersonalDigest } from '../services/aiService';
 import StatusButton from '../components/ui/motion/StatusButton';
 import HeroBand from '../components/ui/HeroBand';
@@ -48,7 +49,7 @@ function DashboardPage() {
     return () => clearTimeout(t);
   }, [intro, cockpitReady]);
 
-  const fmt = (n) => (Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  const fmt = (n) => (isMissing(n) ? DASH : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
   // ===== 指标带走势（设计方案 §4.1-2）=====
   // 历史值由后端回放 audit_logs 得出，与经营预测同源；走势末点必然等于卡片当前值。
@@ -387,37 +388,11 @@ function DashboardPage() {
     },
   ];
 
+  // 目标偏差只收后端明确判为落后（error）的主指标：状态缺失是「未知」，不能当成落后列进偏差栏。
   const primaryKpiCards = [
-    {
-      title: '部门 GMV', value: `${data.kpi_cards?.total_gmv_rate || 0}%`, suffix: '完成率',
-      hint: `目标 ${(data.kpi_cards?.total_gmv_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_gmv_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
-      status: data.kpi_cards?.total_gmv_status || 'error',
-      icon: <LedgerIcon name="team" style={{ fontSize: 'var(--fs-2)', color: 'var(--graphite)' }} />,
-    },
-    {
-      title: '部门利润', value: `${data.kpi_cards?.total_profit_rate || 0}%`, suffix: '完成率',
-      hint: `目标 ${(data.kpi_cards?.total_profit_target || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 实际 ${(data.kpi_cards?.total_profit_actual || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} 万 · 时间进度 ${timeProgress.toFixed(0)}%`,
-      status: data.kpi_cards?.total_profit_status || 'error',
-      icon: <LedgerIcon name="money" style={{ fontSize: 'var(--fs-2)', color: 'var(--graphite)' }} />,
-    },
+    { title: '部门 GMV', rate: data.kpi_cards?.total_gmv_rate, status: data.kpi_cards?.total_gmv_status },
+    { title: '部门利润', rate: data.kpi_cards?.total_profit_rate, status: data.kpi_cards?.total_profit_status },
   ];
-  // 次指标：重点业务指标（CPS / 学习会员 / 私域），替代原「各组指标」
-  const bizIconColor = { cps: 'var(--graphite)', study_member: 'var(--graphite)', private: 'var(--graphite)' };
-  const secondaryKpiCards = (data.kpi_cards?.business_cards || []).map((b) => {
-    const isRef = b.reference || b.rate == null; // 参考指标(学习会员)：不背目标，展示实际值而非完成率
-    const unit = b.unit || '万元';
-    return {
-      title: b.title,
-      value: isRef ? `${fmt(b.actual)} ${unit}` : `${b.rate}%`,
-      suffix: isRef ? '实际·参考' : '完成率',
-      hint: isRef
-        ? `目标 ${fmt(b.target)} ${unit}（参考） · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`
-        : `目标 ${fmt(b.target)} ${unit} · 实际 ${fmt(b.actual)} ${unit} · 时间进度 ${timeProgress.toFixed(0)}%`,
-      status: b.status || 'error',
-      icon: <LedgerIcon name="fund" style={{ fontSize: 'var(--fs-3)', color: bizIconColor[b.key] || 'var(--graphite)' }} />,
-      isSecondary: true,
-    };
-  });
 
   // 重点业务指标也走指标带。参考指标（学习会员）不背目标，只给实际值不给完成率，
   // 免得画出一条并不承诺的完成率条。
@@ -735,9 +710,9 @@ function DashboardPage() {
 
   // 目标偏差（口径同旧「目标偏差」栏）：主指标落后 + 各部门 GMV 落后
   const deviationRows = [
-    ...primaryKpiCards.filter((c) => c.status === 'error').map((c) => ({ key: c.title, label: c.title, value: c.value })),
+    ...primaryKpiCards.filter((c) => c.status === 'error').map((c) => ({ key: c.title, label: c.title, value: fmtPct(c.rate) })),
     ...(data.kpi_cards?.dept_cards || []).filter((d) => d.gmv_status === 'error' && Number(d.gmv_target) > 0)
-      .map((d) => ({ key: `dept-${d.dept_id}`, label: `${d.dept_name} GMV`, value: `${Number(d.gmv_rate).toFixed(1)}%`, onClick: () => navigate('/kpis') })),
+      .map((d) => ({ key: `dept-${d.dept_id}`, label: `${d.dept_name} GMV`, value: fmtPct(d.gmv_rate), onClick: () => navigate('/kpis') })),
   ];
 
   // 快速更新走 /projects/:id/quick-update，门槛是 project.quick_update（同今日更新页，r7 M-23）

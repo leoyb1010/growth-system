@@ -57,5 +57,5 @@ test('生产里注册的表达式：一天多次的只有日报补发，且它�
       if (!firesOncePerDay(match[1])) multi.push(match[1]);
     }
   }
-  assert.deepEqual(multi, ['10 12,15 * * 1-5']);
+  assert.deepEqual(multi, ['10 12,15 * * *']);
 });

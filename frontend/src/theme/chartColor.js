@@ -132,15 +132,15 @@ export function resolveChartColors(node, _top = true) {
   }
   if (Array.isArray(node)) return node.map((n) => resolveChartColors(n, false));
   if (node && typeof node === 'object') {
-    // ECharts 的图形类实例（如 LinearGradient）不能被浅拷贝破坏，
-    // 只就地解析它的 colorStops。
+    // ECharts 的图形类实例（如 LinearGradient）要保留原型；也不能就地改 colorStops：
+    // 调用方 useMemo 缓存的 option 会被永久写成首次解析的主题色，切换深浅色后渐变不再跟随。
     if (node.type === 'linear' || node.type === 'radial') {
-      if (Array.isArray(node.colorStops)) {
-        node.colorStops.forEach((st) => {
-          if (st && typeof st.color === 'string') st.color = resolveChartColors(st.color, false);
-        });
-      }
-      return node;
+      if (!Array.isArray(node.colorStops)) return node;
+      return Object.assign(Object.create(Object.getPrototypeOf(node)), node, {
+        colorStops: node.colorStops.map((st) => (st && typeof st.color === 'string'
+          ? { ...st, color: resolveChartColors(st.color, false) }
+          : st)),
+      });
     }
     const out = {};
     Object.keys(node).forEach((k) => { out[k] = resolveChartColors(node[k], false); });

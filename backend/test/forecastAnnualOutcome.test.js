@@ -13,6 +13,7 @@ async function result(rows) {
     '../utils/timeProgress':require('../src/utils/timeProgress'), '../utils/gmvComposition':gmv,
     '../utils/indicatorDirection':require('../src/utils/indicatorDirection'),
     '../utils/indicatorLifecycle':{excludeArchived:r=>r},
+    '../utils/businessDate':require('../src/utils/businessDate'),
     './kpiHistoryService':{getKpiActualAsOfMap:async()=>null},
     './forecastAccuracyService':{getCalibration:async()=>null},
     './cpsForecastService':{getForecast:async()=>({insufficient_data:true})},

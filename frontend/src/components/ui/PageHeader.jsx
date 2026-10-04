@@ -1,6 +1,6 @@
 import SurfaceModal from './SurfaceModal';
 import React, { useState } from 'react';
-import { Space, Modal, Popover } from 'antd';
+import { Space, Popover } from 'antd';
 
 import { getPageHelp } from './pageHelp';
 import LedgerIcon from './LedgerIcon';

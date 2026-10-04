@@ -34,8 +34,7 @@
 
 /* ───────────── 页头 ───────────── */
 .ck .page-header-block { margin-bottom: 18px; padding-bottom: 0; border-bottom: 0; }
-.ck .page-title { font-size: 22px; }
-.ck .page-subtitle { margin-top: 3px; font-size: 13px; color: var(--faint); }
+.ck .page-subtitle { margin-top: 3px; font-size: var(--fs-5); color: var(--faint); }
 .ck .ui-control.ant-btn { border-radius: var(--r-cockpit-ctl); }
 .ck .ant-segmented { border-radius: var(--r-cockpit-ctl); padding: 3px; }
 .ck .ant-segmented .ant-segmented-item { border-radius: var(--r-cockpit-ctl); }
@@ -44,7 +43,7 @@
 .ck-note {
   display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 9px 14px;
   border: 1px solid var(--line); border-left: 3px solid var(--downSoft); border-radius: var(--r-cockpit-ctl);
-  background: var(--panel); font-size: 13px; color: var(--downSoftText);
+  background: var(--panel); font-size: var(--fs-5); color: var(--downSoftText);
 }
 
 /* ───────────── 主区 + 右栏 ───────────── */
@@ -73,17 +72,17 @@
 /* 主角卡 hover 上浮 2px：按设计稿；这是 9/3 方案「不做 hover 抬升」的有意覆盖（方案 §3.5） */
 .ck-hero:hover { transform: translateY(-2px); border-color: var(--mute); }
 .ck-hero-l { min-width: 0; display: flex; flex-direction: column; }
-.ck-hero-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); min-width: 0; }
-.ck-pill { font-family: var(--font-mono); font-weight: 600; font-size: 11.5px; padding: 2px 7px; border-radius: var(--r-card); white-space: nowrap; }
+.ck-hero-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-5); color: var(--dim); min-width: 0; }
+.ck-pill { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-6); padding: 2px 7px; border-radius: var(--r-card); white-space: nowrap; }
 .ck-pill-up { color: var(--up-900); background: var(--upWash); }   /* 900 档：深色下 up 落在 upWash 上只有 4.1:1 */
 .ck-pill-down { color: var(--down-900); background: var(--downWash); }
 .ck-pill-flat { color: var(--dim); background: var(--sunk); }
 .ck-hero-num { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; min-width: 0; }
 .ck-hero-val { font-family: var(--font-mono); font-weight: 600; font-size: 40px; color: var(--ink); letter-spacing: -1.5px; line-height: 1.1; white-space: nowrap; }
-.ck-hero-unit { font-size: 11.5px; color: var(--faint); }
-.ck-hero-gap { font-size: 11.5px; margin-top: 2px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-hero-unit { font-size: var(--fs-6); color: var(--faint); }
+.ck-hero-gap { font-size: var(--fs-6); margin-top: 2px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-bars { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; align-items: center; margin-top: 12px; }
-.ck-bars-l { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.ck-bars-l { font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
 .ck-track { position: relative; height: 5px; background: var(--sunk); border-radius: 4px; display: block; min-width: 0; }
 .ck-track i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transform-origin: left; transition: width var(--t-slow) var(--ease), background-color var(--t-base) var(--ease); }
 .ck-track b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .55; }
@@ -92,16 +91,16 @@
 .ck-spark-empty { height: 40px; }
 /* 收敛带 40 + 脚注 22：预测未返回时按同高占位 */
 .ck-hero-settle-pending { height: 62px; }
-.ck-hero-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; }
+.ck-hero-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; }
 .ck-hero-foot b { font-family: var(--font-mono); font-weight: 600; }
 .ck-hero-r { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
-.ck-hero-r > span { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.ck-hero-r > span { font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
 
 /* 环形仪表 */
 .ck-ring-bg { stroke: var(--sunk); }
 .ck-ring-fg { stroke-linecap: round; transition: stroke-dashoffset var(--t-settle) var(--ease), stroke var(--t-base) var(--ease); }
 .ck-ring-num { font-family: var(--font-mono); font-size: 22px; font-weight: 600; fill: var(--ink); }
-.ck-ring-sub { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; fill: var(--faint); }
+.ck-ring-sub { font-family: var(--font-mono); font-size: var(--fs-6); font-weight: 500; fill: var(--faint); }
 
 /* 今天要盯的：三张竖排小卡 */
 .ck-watch { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -119,7 +118,7 @@
 .ck-watch-dot-pulse { position: relative; }
 .ck-watch-dot-pulse::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0; pointer-events: none; animation: ck-ring 1.6s var(--ease) .4s 3; }
 .ck-watch-txt { flex: 1; min-width: 0; }
-.ck-watch-l, .ck-watch-h { display: block; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-watch-l, .ck-watch-h { display: block; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-watch-l { color: var(--dim); }
 .ck-watch-n { font-family: var(--font-mono); font-weight: 600; font-size: 22px; color: var(--ink); line-height: 1.1; }
 .ck-watch-ok .ck-watch-n { color: var(--dim); }
@@ -133,35 +132,35 @@
 .ck-cell { padding: 12px 14px; border-right: 1px solid var(--line); min-width: 0; transition: background-color var(--t-fast) var(--ease); }
 .ck-cell:last-child { border-right: 0; }
 .ck-cell:hover { background: var(--hover); }
-.ck-cell-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 11.5px; color: var(--faint); white-space: nowrap; min-width: 0; }
+.ck-cell-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; min-width: 0; }
 .ck-cell-head > span:first-child { overflow: hidden; text-overflow: ellipsis; }
-.ck-delta { font-family: var(--font-mono); font-weight: 600; font-size: 11.5px; flex: none; }
+.ck-delta { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-6); flex: none; }
 .ck-delta-up { color: var(--up); }
 .ck-delta-down { color: var(--down); }
 .ck-delta-flat { color: var(--faint); }
 .ck-cell-val { margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-cell-val b { font-family: var(--font-mono); font-weight: 600; font-size: 22px; color: var(--ink); line-height: 1.1; }
-.ck-cell-val span { font-size: 11.5px; color: var(--faint); margin-left: 3px; }
+.ck-cell-val span { font-size: var(--fs-6); color: var(--faint); margin-left: 3px; }
 .ck-cell-spark { margin-top: 6px; }
 .ck-cell-rate { margin-top: 6px; height: 3px; background: var(--sunk); border-radius: 4px; position: relative; }
 .ck-cell-rate i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transform-origin: left; transition: width var(--t-slow) var(--ease), background-color var(--t-base) var(--ease); }
 .ck-cell-rate b { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--graphite); }
-.ck-cell-hint { margin-top: 5px; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-cell-hint { margin-top: 5px; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ───────────── 3D 项目环廊 ───────────── */
 .ck-gal-head { display: flex; align-items: center; gap: 12px; margin: 18px 0 4px; }
-.ck-gal-title { font-size: 14.5px; font-weight: 600; color: var(--ink); }
-.ck-gal-hint { font-size: 11.5px; color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-gal-title { font-size: var(--fs-4); font-weight: 600; color: var(--ink); }
+.ck-gal-hint { font-size: var(--fs-6); color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-gal-nav { margin-left: auto; display: flex; gap: 6px; flex: none; }
 .ck-gal-btn {
   width: 28px; height: 28px; border: 1px solid var(--line); background: transparent; color: var(--dim);
-  border-radius: var(--r-cockpit-ctl); cursor: pointer; font-size: 14.5px; line-height: 1; font-family: inherit;
+  border-radius: var(--r-cockpit-ctl); cursor: pointer; font-size: var(--fs-4); line-height: 1; font-family: inherit;
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
   transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 .ck-gal-btn:hover { color: var(--ink); border-color: var(--dim); }
 .ck-gal-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ck-gal-toggle { width: auto; padding: 0 10px; gap: 6px; font-size: 11.5px; }
+.ck-gal-toggle { width: auto; padding: 0 10px; gap: 6px; font-size: var(--fs-6); }
 .ck-gal-toggle[aria-pressed="true"] { color: var(--ink); border-color: var(--dim); }
 .ck-gal-toggle i { width: 6px; height: 6px; border-radius: 50%; background: var(--mute); }
 /* 轮播进行中：这是「正在播放」的状态指示，只在用户主动开启轮播时出现，允许持续（伪元素 transform/opacity） */
@@ -186,13 +185,13 @@
 .ck-card:hover { border-color: var(--dim); }
 .ck-card-on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow-float); }
 .ck-card-on:hover { border-color: var(--accent); }
-.ck-card-code { font-family: var(--font-mono); font-weight: 500; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ck-card-name { font-size: 13px; font-weight: 600; margin-top: 6px; line-height: 1.4; max-height: 2.8em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ck-card-code { font-family: var(--font-mono); font-weight: 500; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-card-name { font-size: var(--fs-5); font-weight: 600; margin-top: 6px; line-height: 1.4; max-height: 2.8em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ck-card-pct { font-family: var(--font-mono); font-weight: 600; font-size: 26px; margin-top: 10px; line-height: 1.1; }
 .ck-card-track { height: 4px; background: var(--sunk); border-radius: 4px; margin-top: 8px; position: relative; }
 .ck-card-track i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--graphite); }
-.ck-card-due { font-size: 11.5px; color: var(--faint); margin-top: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ck-card-owner { font-size: 11.5px; color: var(--faint); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-card-due { font-size: var(--fs-6); color: var(--faint); margin-top: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-card-owner { font-size: var(--fs-6); color: var(--faint); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-card-on .ck-card-code, .ck-card-on .ck-card-due, .ck-card-on .ck-card-owner { color: var(--accent-fg-soft); }
 .ck-card-on .ck-card-track { background: var(--accent-fg-track); }
 .ck-card-on .ck-card-track i { background: var(--up); }
@@ -205,8 +204,8 @@
 .ck-dot i { display: block; width: 5px; height: 5px; border-radius: 4px; background: var(--mute); transition: width var(--t-slow) var(--ease), background-color var(--t-slow) var(--ease); }
 .ck-dot-on i { width: 18px; background: var(--up); }
 .ck-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ck-gal-empty { height: 120px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--faint); border: 1px dashed var(--line); border-radius: var(--r-cockpit-card); }
-.ck-gal-empty button { border: 0; background: transparent; color: var(--ink); text-decoration: underline; cursor: pointer; font-family: inherit; font-size: 13px; padding: 0; }
+.ck-gal-empty { height: 120px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: var(--fs-5); color: var(--faint); border: 1px dashed var(--line); border-radius: var(--r-cockpit-card); }
+.ck-gal-empty button { border: 0; background: transparent; color: var(--ink); text-decoration: underline; cursor: pointer; font-family: inherit; font-size: var(--fs-5); padding: 0; }
 /* 只有一两张时不做 3D，平铺 */
 .ck-gal-flat { display: flex; gap: 12px; padding: 4px 0 12px; }
 .ck-gal-flat .ck-card { position: static; margin: 0; }
@@ -214,51 +213,51 @@
 .ck-gal-list { display: grid; gap: 8px; }
 .ck-gal-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px; align-items: center; gap: 8px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-cockpit-ctl); text-align: left; font-family: inherit; cursor: pointer; color: var(--ink); }
 .ck-gal-row-on { border-color: var(--accent); }
-.ck-gal-row b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck-gal-row em { display: block; font-style: normal; font-size: 11.5px; color: var(--faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck-gal-row i { font-family: var(--font-mono); font-style: normal; font-weight: 600; font-size: 17px; text-align: right; }
+.ck-gal-row b { display: block; font-size: var(--fs-5); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-gal-row em { display: block; font-style: normal; font-size: var(--fs-6); color: var(--faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-gal-row i { font-family: var(--font-mono); font-style: normal; font-weight: 600; font-size: var(--fs-3); text-align: right; }
 
 /* ───────────── 智能详情（右栏 / 内联两种插槽同一份规则） ───────────── */
 .ck-dt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .ck-dt-head { display: flex; align-items: center; gap: 8px; }
 .ck-dt-icon { width: 22px; height: 22px; border-radius: var(--r-card); background: var(--upWash); display: grid; place-items: center; flex: none; }
 .ck-dt-icon i { width: 7px; height: 7px; border-radius: 50%; background: var(--up); }
-.ck-dt-title { font-size: 13px; font-weight: 600; color: var(--ink); }
-.ck-dt-idx { margin-left: auto; font-family: var(--font-mono); font-weight: 500; font-size: 11.5px; color: var(--faint); }
-.ck-dt-code { font-family: var(--font-mono); font-weight: 500; font-size: 11.5px; color: var(--faint); margin-top: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-dt-title { font-size: var(--fs-5); font-weight: 600; color: var(--ink); }
+.ck-dt-idx { margin-left: auto; font-family: var(--font-mono); font-weight: 500; font-size: var(--fs-6); color: var(--faint); }
+.ck-dt-code { font-family: var(--font-mono); font-weight: 500; font-size: var(--fs-6); color: var(--faint); margin-top: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-dt-name { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
-.ck-dt-name b { font-size: 17px; font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck-dt-pri { font-size: 11.5px; padding: 2px 7px; border-radius: var(--r-card); flex: none; white-space: nowrap; }
+.ck-dt-name b { font-size: var(--fs-3); font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-dt-pri { font-size: var(--fs-6); padding: 2px 7px; border-radius: var(--r-card); flex: none; white-space: nowrap; }
 .ck-dt-pri-hi { color: var(--up-900); background: var(--upWash); }
 .ck-dt-pri-md { color: var(--dim); background: var(--sunk); }
-.ck-dt-desc { font-size: 11.5px; color: var(--faint); line-height: 1.7; margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ck-dt-desc { font-size: var(--fs-6); color: var(--faint); line-height: 1.7; margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .ck-dt-bar { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .ck-dt-bar .ck-track { flex: 1 1 auto; height: 6px; }
 .ck-dt-bar .ck-track i { animation: none; transition: width var(--t-settle) var(--ease), background-color var(--t-slow) var(--ease); }
-.ck-dt-pct { font-family: var(--font-mono); font-weight: 600; font-size: 14.5px; color: var(--ink); flex: none; }
-.ck-dt-sub { font-size: 11.5px; color: var(--faint); margin-top: 4px; }
+.ck-dt-pct { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-4); color: var(--ink); flex: none; }
+.ck-dt-sub { font-size: var(--fs-6); color: var(--faint); margin-top: 4px; }
 .ck-dt-rows { margin-top: 12px; border-top: 1px solid var(--line); }
-.ck-dt-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.ck-dt-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-5); }
 .ck-dt-row span { color: var(--faint); flex: none; }
 .ck-dt-row b { font-weight: 500; color: var(--ink); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-dt-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-float); padding: 12px 14px; margin-top: 14px; }
 .ck-dt-card + .ck-dt-card { margin-top: 12px; }
-.ck-dt-card-t { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
-.ck-dt-card-t em { font-style: normal; font-weight: 400; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
-.ck-dt-ai { display: flex; gap: 7px; padding: 5px 0; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
+.ck-dt-card-t { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: var(--fs-5); font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.ck-dt-card-t em { font-style: normal; font-weight: 400; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
+.ck-dt-ai { display: flex; gap: 7px; padding: 5px 0; font-size: var(--fs-6); line-height: 1.6; color: var(--dim); }
 .ck-dt-ai i { width: 4px; height: 4px; border-radius: 50%; background: var(--graphite); margin-top: 7px; flex: none; }
 .ck-dt-ai span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.ck-dt-none { font-size: 11.5px; color: var(--faint); padding: 4px 0; }
+.ck-dt-none { font-size: var(--fs-6); color: var(--faint); padding: 4px 0; }
 .ck-dt-none-ok { color: var(--up); }
-.ck-dt-dev { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); margin-top: 7px; font-size: 11.5px; color: var(--dim); }
+.ck-dt-dev { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); margin-top: 7px; font-size: var(--fs-6); color: var(--dim); }
 /* 偏差点：脉冲 3 次后静止 */
 .ck-dt-dev i { width: 6px; height: 6px; border-radius: 50%; background: var(--down); color: var(--down); flex: none; position: relative; }
 .ck-dt-dev i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0; pointer-events: none; animation: ck-ring 1.6s var(--ease) .6s 3; }
 .ck-dt-dev span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck-dt-dev b { font-family: var(--font-mono); font-weight: 600; font-size: 13px; color: var(--ink); white-space: nowrap; }
+.ck-dt-dev b { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-5); color: var(--ink); white-space: nowrap; }
 .ck-dt-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 14px; }
 .ck-btn {
-  flex: 1; padding: 9px 0; font-size: 13px; border: 1px solid var(--line); background: transparent; color: var(--dim);
+  flex: 1; padding: 9px 0; font-size: var(--fs-5); border: 1px solid var(--line); background: transparent; color: var(--dim);
   border-radius: var(--r-cockpit-ctl); cursor: pointer; font-family: inherit;
   transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
@@ -279,8 +278,8 @@
 .ck-bottom-solo { grid-template-columns: minmax(0, 1fr); }
 .ck-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-cockpit-card); padding: 14px 16px; min-width: 0; }
 .ck-panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; min-width: 0; }
-.ck-panel-title { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-.ck-panel-hint { font-size: 11.5px; color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-panel-title { font-size: var(--fs-5); font-weight: 600; color: var(--ink); white-space: nowrap; }
+.ck-panel-hint { font-size: var(--fs-6); color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-panel-head .hm-switch { margin-left: auto; border-radius: var(--r-ctl); overflow: hidden; flex: none; }
 .ck-panel-head .hm-switch button { white-space: nowrap; }
 .ck-hm-switch { flex: none; }
@@ -289,14 +288,14 @@
 /* 时间轴（2026-09-06 重排：四列，名称不再写进条里） */
 .ck-tl-head, .ck-tl-row { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(0, 3fr) 44px 64px; align-items: center; gap: 12px; }
 .ck-tl-head { height: 24px; margin-bottom: 4px; }
-.ck-tl-col { font-size: 11.5px; color: var(--faint); white-space: nowrap; align-self: end; }
+.ck-tl-col { font-size: var(--fs-6); color: var(--faint); white-space: nowrap; align-self: end; }
 .ck-tl-col-r { text-align: right; }
 .ck-tl-axis { position: relative; height: 100%; border-bottom: 1px solid var(--line); }
-.ck-tl-tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-family: var(--font-mono); font-weight: 500; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.ck-tl-tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-family: var(--font-mono); font-weight: 500; font-size: var(--fs-6); color: var(--faint); white-space: nowrap; }
 .ck-tl-tick-today { color: var(--up); font-weight: 600; }
 .ck-tl-rows { display: flex; flex-direction: column; gap: 2px; }
 .ck-tl-row { height: 28px; min-width: 0; }
-.ck-tl-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink); }
+.ck-tl-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-5); color: var(--ink); }
 .ck-tl-name i { width: 7px; height: 7px; border-radius: 50%; flex: none; display: block; }
 .ck-tl-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-tl-track { position: relative; display: block; height: 14px; background: var(--sunk); border-radius: 4px; overflow: hidden; }
@@ -307,12 +306,12 @@
 .ck-tl-bar-down { border-left-color: var(--down); background: var(--downWash); }
 .ck-tl-bar-downSoft { border-left-color: var(--downSoft); background: var(--downWash); }
 .ck-tl-bar-over { border-left: 0; border-right: 3px solid var(--down); transform-origin: right; }
-.ck-tl-pct { font-family: var(--font-mono); font-size: 11.5px; color: var(--faint); text-align: right; white-space: nowrap; }
-.ck-tl-due { font-family: var(--font-mono); font-weight: 600; font-size: 11.5px; text-align: right; white-space: nowrap; color: var(--dim); }
+.ck-tl-pct { font-family: var(--font-mono); font-size: var(--fs-6); color: var(--faint); text-align: right; white-space: nowrap; }
+.ck-tl-due { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-6); text-align: right; white-space: nowrap; color: var(--dim); }
 .ck-tl-due-down { color: var(--down); }
 .ck-tl-due-downSoft { color: var(--downSoftText); }
-.ck-tl-note { margin-top: 10px; font-size: 11.5px; color: var(--faint); }
-.ck-tl-empty { padding: 24px 0; font-size: 13px; color: var(--faint); text-align: center; }
+.ck-tl-note { margin-top: 10px; font-size: var(--fs-6); color: var(--faint); }
+.ck-tl-empty { padding: 24px 0; font-size: var(--fs-5); color: var(--faint); text-align: center; }
 
 /* 热力：行 = 周，列 = 周一…周日（2026-09-06：默认「环比」——红涨绿跌，深浅为涨跌幅；「金额」按分位分 5 档） */
 .ck-hm-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
@@ -337,19 +336,19 @@
 .ck-hm-amt-4 { background: color-mix(in srgb, var(--up) 76%, var(--panel)); }
 .ck-hm-amt-5 { background: var(--up); }
 .ck-hm-cell-best::after { content: ''; position: absolute; inset: 3px auto auto 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--panel); }
-.ck-hm-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 11.5px; color: var(--faint); flex-wrap: wrap; align-items: center; }
+.ck-hm-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: var(--fs-6); color: var(--faint); flex-wrap: wrap; align-items: center; }
 .ck-hm-foot b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
 .ck-hm-legend { display: inline-flex; align-items: center; gap: 3px; }
 .ck-hm-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 4px; }
 .ck-hm-legend em { font-style: normal; margin: 0 4px; }
-.ck-hm-none { padding: 24px 0; font-size: 13px; color: var(--faint); text-align: center; }
+.ck-hm-none { padding: 24px 0; font-size: var(--fs-5); color: var(--faint); text-align: center; }
 .ck-hm-switch { display: inline-flex; gap: 6px; margin-left: auto; }
 
 /* ───────────── 数据口径状态条 ───────────── */
 .ck-status {
   display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 14px;
   border: 1px solid var(--line); border-radius: var(--r-cockpit-ctl); background: var(--railBg);
-  font-size: 11.5px; color: var(--faint); flex-wrap: wrap;
+  font-size: var(--fs-6); color: var(--faint); flex-wrap: wrap;
 }
 /* 同步正常：静止的红点；同步失败 / 只读：绿点脉冲 3 次后静止（动效只给需要处理的状态） */
 .ck-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--up); flex: none; position: relative; }
@@ -412,9 +411,9 @@
   .app-main .ck-hero-val { font-size: 30px; }
   .app-main .ck-watch-n, .app-main .ck-cell-val b { font-size: 22px; }
   .app-main .ck-card-pct { font-size: 26px !important; }
-  .app-main .ck-dt-name b, .app-main .ck-gal-row i { font-size: 17px; }
-  .app-main .ck-dt-pct { font-size: 14.5px; }
-  .app-main .ck-gal-title { font-size: 17px; }
+  .app-main .ck-dt-name b, .app-main .ck-gal-row i { font-size: var(--fs-3); }
+  .app-main .ck-dt-pct { font-size: var(--fs-4); }
+  .app-main .ck-gal-title { font-size: var(--fs-3); }
   /* 手机字号地板 12.5：cockpit.css 在壳层样式之后加载，同特异性的 11.5 会盖过壳层的 max(12.5px, 1em)，
      这里把全部 11.5 档说明文字显式抬到 12.5（桌面不受影响） */
   .ck-hero-unit, .ck-hero-gap, .ck-bars-l, .ck-hero-foot, .ck-hero-r > span, .ck-watch-l, .ck-watch-h,

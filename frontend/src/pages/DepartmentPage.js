@@ -1,6 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Modal, Form, Input, message, Tag, Popconfirm } from 'antd';
+import { Table, Button, Form, Input, message, Tag, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';

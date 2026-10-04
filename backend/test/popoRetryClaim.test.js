@@ -11,6 +11,7 @@ function loadDelivery(model, env = {}, text = source) {
   const safeRequire = name => {
     if (name === '../models') return { NotificationDelivery: model };
     if (['crypto', 'path'].includes(name)) return require(name);
+    if (name === '../utils/cnHolidays') return require('../src/utils/cnHolidays');
     if (name === 'fs') return new Proxy({}, { get() { throw new Error('No file ledger permitted in this test'); } });
     throw new Error(`Unexpected dependency ${name}`);
   };

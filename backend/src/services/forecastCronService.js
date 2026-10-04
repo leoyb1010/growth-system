@@ -132,7 +132,10 @@ function initForecastCron() {
         return;
       }
       console.log('[预测 Cron] 启动补偿：当日尚未评估，补跑...');
-      const r = await runDailyForecastJob('startup');
+      // 与 18:30 定时共用同一把 safeCron 锁：18:27–18:30 之间发版时两者会同时评估，
+      // 冷却期「先查后建」挡不住并发，会建出重复事件、发出重复通知。
+      const r = await cron.runOnce('30 18 * * *', () => runDailyForecastJob('startup'));
+      if (r && r.skipped) { console.log('[预测 Cron] 启动补偿：定时任务已在跑或已完成，跳过'); return; }
       console.log(`[预测 Cron] 启动补偿完成：${r.day}，新告警 ${r.alerts} 条`);
     } catch (err) {
       console.error('[预测 Cron] 启动补偿失败:', err.message);

@@ -209,8 +209,12 @@ function initCronJobs() {
         });
       }
 
-      // 自动推送到飞书（配了 webhook 才走；办公 IM 已切 POPO，此为兜底）
-      const pushResult = await sendWeeklyReportToFeishu(reportData);
+      // 自动推送到飞书（配了 webhook 才走；办公 IM 已切 POPO，此为兜底）。周五逢法定节假日只生成不外发。
+      const { isWorkday } = require('../utils/cnHolidays');
+      const { todayString } = require('../utils/businessDate');
+      const pushResult = isWorkday(todayString())
+        ? await sendWeeklyReportToFeishu(reportData)
+        : { success: false, reason: '法定节假日不外发' };
       if (pushResult.success) {
         console.log('[' + new Date().toISOString() + '] 飞书推送成功');
       } else {
