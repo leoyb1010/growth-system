@@ -67,7 +67,7 @@ function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
       <div className="ck-hero-l">
         <div className="ck-hero-head">
           <span>{m.label}</span>
-          <DeltaPill series={m.series} delta={m.delta} unit={m.deltaUnit} />
+          {!m.hideDelta && <DeltaPill series={m.series} delta={m.delta} unit={m.deltaUnit} />}
           {m.partial ? <span className="mb-partial">至今</span> : null}
         </div>
         <div className="ck-hero-num">

@@ -30,7 +30,7 @@ function Delta({ series }) {
 
 const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 
-export default function CockpitBand({ items = [] }) {
+export default function CockpitBand({ items = [], hideDelta = false }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
   return (
@@ -43,7 +43,7 @@ export default function CockpitBand({ items = [] }) {
           <div className="ck-cell" key={it.key}>
             <div className="ck-cell-head">
               <span>{it.label}</span>
-              <Delta series={it.series} />
+              {!hideDelta && <Delta series={it.series} />}
             </div>
             <div className="ck-cell-val">
               <b>{fmtNum(it.value)}</b>

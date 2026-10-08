@@ -361,7 +361,8 @@ test('页面里调用的 setXxx / 局部函数必须有对应声明（防清死�
   // vite 构建不报错，首页运行时才抛 ReferenceError。
   const bad = [];
   const PAGES = path.join(SRC, 'pages');
-  for (const f of fs.readdirSync(PAGES).filter((n) => /\.jsx?$/.test(n))) {
+  // Check production pages, not test framework methods such as vi.setSystemTime.
+  for (const f of fs.readdirSync(PAGES).filter((n) => /\.jsx?$/.test(n) && !/\.test\.jsx?$/.test(n))) {
     const src = fs.readFileSync(path.join(PAGES, f), 'utf8');
     // 声明集合：useState 的两个名、const/let/function 声明、导入名、形参
     const declared = new Set();

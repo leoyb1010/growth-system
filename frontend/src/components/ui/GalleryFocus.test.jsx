@@ -16,6 +16,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const advance = () => act(() => { vi.advanceTimersByTime(4600); });
 
+test('historical scope never turns an uncomputed deviation into an all-clear claim', () => {
+  render(<GalleryDetail project={items[0]} index={0} total={1} deviation={null} />);
+  expect(screen.getByText(/当前目标偏差请回到当前季度查看/)).toBeTruthy();
+  expect(screen.queryByText('各项指标均不落后于时间进度')).toBeNull();
+});
+
 test('keyboard focus on the gallery pauses autoplay until focus leaves', () => {
   const selected = vi.fn();
   render(<ProjectGallery items={items} onSelect={selected} />);

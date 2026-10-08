@@ -10,6 +10,7 @@ const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposi
 const { effectiveRate } = require('../utils/indicatorDirection');
 const { readableDiffs } = require('../utils/auditDiff');
 const { inProjectPeriod } = require('../utils/projectPeriod');
+const { resolveReportingPeriod } = require('../utils/reportingPeriod');
 
 // raw:true 的查询拿到的是 SQLite 原样字符串 "2026-08-23 14:07:25.211 +00:00"，
 // 既不是 ISO 也不是 RFC2822：moment(串) 会退到 js Date() 并打一整段 deprecation 堆栈，
@@ -55,45 +56,18 @@ async function getDashboard(req, res) {
     const scopeDeptId = req.deptFilter || null;
     const deptFilter = scopeDeptId ? { dept_id: scopeDeptId } : {};
 
-    // 模式：quarter=当季, year=全年累计
-    const mode = req.query.mode === 'year' ? 'year' : 'quarter';
-
-    // ===== 空态/季度回退逻辑 =====
-    // 检查当前季度是否有数据，无数据则回退到最近有数据的季度
-    let effectiveQuarter = currentQuarter;
-    let effectiveYear = currentYear;
-    let quarterFallback = false;
-    if (mode === 'quarter') {
-      const currentQuarterCount = await Project.count({ where: inProjectPeriod({ ...deptFilter }, currentQuarter, currentYear) });
-      const currentKpiCount = await Kpi.count({ where: { quarter: currentQuarter, year: currentYear, ...deptFilter } });
-      if (currentQuarterCount === 0 && currentKpiCount === 0) {
-        // 回退顺序必须是「距当前季最近的过去季度」，逐季往回退（跨年自动退到上一年）。
-        // 旧写法固定 ['Q4','Q3','Q2','Q1']：在 Q2/Q3 时会先撞上本年 Q4——那是未来季，
-        // 而未来季的 KPI 目标行早就录好了(actual=0)，于是命中一个全 0 的季度，
-        // 卡片全 0、时间进度按未来季算 0%，还盖住了真正有数据的上一季。
-        const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
-        const curIdx = QUARTERS.indexOf(currentQuarter);
-        for (let back = 1; back <= 4; back++) {
-          const abs = curIdx - back;
-          const searchYear = currentYear + Math.floor(abs / 4);
-          const q = QUARTERS[((abs % 4) + 4) % 4];
-          const pCount = await Project.count({ where: { quarter: q, year: searchYear, ...deptFilter } });
-          const kCount = await Kpi.count({ where: { quarter: q, year: searchYear, ...deptFilter } });
-          if (pCount > 0 || kCount > 0) {
-            effectiveQuarter = q;
-            effectiveYear = searchYear; // 关键：回退到上一年时后续查询/时间进度必须跟着用该年，否则卡片全空、进度错算
-            quarterFallback = true;
-            break;
-          }
-        }
-      }
-    }
+    const period = resolveReportingPeriod(req.query, now);
+    const mode = period.mode;
+    const effectiveQuarter = period.quarter;
+    const effectiveYear = period.year;
+    // An empty requested period remains empty; never silently relabel another period.
+    const quarterFallback = false;
 
     // ========== 1. KPI 卡片区数据 ==========
     let kpis;
     if (mode === 'year') {
       kpis = await Kpi.findAll({
-        where: { year: currentYear, ...deptFilter },
+        where: { year: effectiveYear, ...deptFilter },
         include: [{ model: Department, attributes: ['id', 'name'] }],
         attributes: [
           'dept_id',
@@ -147,9 +121,9 @@ async function getDashboard(req, res) {
 
     const calcRate = (actual, target) => target > 0 ? parseFloat(((actual / target) * 100).toFixed(2)) : 0;
 
-    // 计算当前时间进度（回退季度时用 effectiveYear，否则 Q1→上年Q4 会用错年份的进度）
+    // 指标时间进度跟随所选期间；运营待办在下方独立使用当前期间。
     const quarterTimeProgress = getQuarterTimeProgress(effectiveQuarter, effectiveYear);
-    const yearTimeProgress = getYearTimeProgress(currentYear);
+    const yearTimeProgress = getYearTimeProgress(effectiveYear);
     const activeTimeProgress = mode === 'year' ? yearTimeProgress : quarterTimeProgress;
 
     // 按部门生成 KPI 数据
@@ -239,7 +213,7 @@ async function getDashboard(req, res) {
 
     // ========== 2. 风险项目数 ==========
     const riskProjects = await Project.count({
-      where: inProjectPeriod({ status: '风险', ...deptFilter }, effectiveQuarter, effectiveYear)
+      where: inProjectPeriod({ status: '风险', ...deptFilter }, currentQuarter, currentYear)
     });
 
     // ========== 3. 本周待收口事项数 ==========
@@ -249,14 +223,14 @@ async function getDashboard(req, res) {
 
     // ========== 4. 重点工作状态分布 ==========
     const projectStatusStats = await Project.findAll({
-      where: inProjectPeriod({ ...deptFilter }, effectiveQuarter, effectiveYear),
+      where: inProjectPeriod({ ...deptFilter }, currentQuarter, currentYear),
       attributes: ['status', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
       group: ['status']
     });
 
     // ========== 6. 最近更新项目 Top 10 ==========
     const recentProjects = await Project.findAll({
-      where: inProjectPeriod({ ...deptFilter }, effectiveQuarter, effectiveYear),
+      where: inProjectPeriod({ ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'DESC']],
       limit: 10
@@ -296,7 +270,7 @@ async function getDashboard(req, res) {
     // 数据范围沿用本接口的 deptFilter（部门账号只见本部门），不自写过滤。
     const FOCUS_LIMIT = 9;
     const focusRows = await Project.findAll({
-      where: inProjectPeriod({ status: { [Op.in]: ['风险', '阻塞中', '进行中', '合作中'] }, ...deptFilter }, effectiveQuarter, effectiveYear),
+      where: inProjectPeriod({ status: { [Op.in]: ['风险', '阻塞中', '进行中', '合作中'] }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [
         // 必须带表别名：departments 也有 status 列，JOIN 之后裸写 status 是 ambiguous column。
@@ -393,14 +367,14 @@ async function getDashboard(req, res) {
     const weekFocus = [];
     // 本周需收口
     const dueThisWeek = await Project.findAll({
-      where: inProjectPeriod({ due_date: { [Op.lte]: weekEnd }, status: { [Op.ne]: '完成' }, ...deptFilter }, effectiveQuarter, effectiveYear),
+      where: inProjectPeriod({ due_date: { [Op.lte]: weekEnd }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }]
     });
     if (dueThisWeek.length > 0) {
       weekFocus.push({ type: 'due_soon', text: `${dueThisWeek.length}个项目本周到期`, count: dueThisWeek.length });
     }
     // 偏差较大指标（动态按部门检测，基于时间进度）
-    deptKpiCards.forEach(d => {
+    (period.isCurrent ? deptKpiCards : []).forEach(d => {
       if (!(Number(d.gmv_target) > 0)) return;   // 未设目标的部门无所谓落后
       const status = getProgressStatus(d.gmv_rate, activeTimeProgress);
       if (status === 'behind') weekFocus.push({ type: 'deviation', text: `${d.dept_name}GMV完成率落后于时间进度`, count: 1 });
@@ -408,7 +382,7 @@ async function getDashboard(req, res) {
     // 长期未更新（>3天）
     const staleDate = moment().subtract(3, 'days').toDate();
     const staleProjects = await Project.count({
-      where: inProjectPeriod({ updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, ...deptFilter }, effectiveQuarter, effectiveYear)
+      where: inProjectPeriod({ updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear)
     });
     if (staleProjects > 0) {
       weekFocus.push({ type: 'stale', text: `${staleProjects}项重点工作超过3天未更新`, count: staleProjects });
@@ -419,6 +393,14 @@ async function getDashboard(req, res) {
       effective_quarter: effectiveQuarter,
       quarter_fallback: quarterFallback,
       current_year: currentYear,
+      selected_year: effectiveYear,
+      selected_quarter: effectiveQuarter,
+      has_period_data: kpis.length > 0,
+      is_current_period: period.isCurrent,
+      is_historical: period.isHistorical,
+      metric_basis: 'latest_recorded_period_values',
+      operational_scope: 'current',
+      operational_time_progress: getQuarterTimeProgress(currentQuarter, currentYear),
       view_mode: mode,
       time_progress: activeTimeProgress,
       kpi_cards: {
@@ -477,7 +459,7 @@ async function getDashboard(req, res) {
     });
   } catch (err) {
     console.error('获取仪表盘数据失败:', err);
-    error(res, '获取仪表盘数据失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '获取仪表盘数据失败', 1, err.status || 500);
   }
 }
 
@@ -491,22 +473,21 @@ async function getDashboard(req, res) {
 async function getTrend(req, res) {
   try {
     const now = new Date();
-    const month = now.getMonth() + 1;
-    const quarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
-    const mode = req.query.mode === 'year' ? 'year' : 'quarter';
+    const period = resolveReportingPeriod(req.query, now);
+    const mode = period.mode;
     const weeks = Math.max(4, Math.min(16, parseInt(req.query.weeks, 10) || 8));
 
     const data = await dashboardTrendService.getDashboardTrend({
       weeks,
-      year: now.getFullYear(),
-      quarter,
+      year: period.year,
+      quarter: period.quarter,
       mode,
       deptId: req.deptFilter || null,
     });
     success(res, data);
   } catch (err) {
     console.error('获取主控台走势失败:', err);
-    error(res, '获取主控台走势失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '获取主控台走势失败', 1, err.status || 500);
   }
 }
 

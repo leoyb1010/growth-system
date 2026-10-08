@@ -56,6 +56,7 @@ export default function CockpitGallerySection({
 
   const gallery = (
     <ProjectGallery
+      title="当前重点项目档案"
       items={items} sel={selIdx} onSelect={setSel}
       // 再点当前卡 / Enter：打开重点工作里的项目详情（弹出更新弹层曾让人以为点错了——2026-09-06 用户反馈）
       onOpen={onOpenProject}
@@ -69,7 +70,7 @@ export default function CockpitGallerySection({
   return (
     <>
       {mobile
-        ? <div className="ck-block"><MobileFold title="重点项目档案" hint={`${items.length} 项`} defaultOpen>{gallery}</MobileFold></div>
+        ? <div className="ck-block"><MobileFold title="当前重点项目档案" hint={`${items.length} 项`} defaultOpen>{gallery}</MobileFold></div>
         : <div className="ck-block">{gallery}</div>}
       {!wide && detail}
       {wide && detail}

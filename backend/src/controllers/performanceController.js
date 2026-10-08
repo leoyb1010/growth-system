@@ -13,6 +13,7 @@ function getOperator(req) {
  */
 async function getPerformances(req, res) {
   try {
+    if (req.query.year) return error(res, '业务线业绩表暂无年份维度，不能按年份筛选', 400, 400);
     const { dept_id } = req.query;
     const where = {};
 

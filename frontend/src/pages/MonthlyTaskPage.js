@@ -75,23 +75,25 @@ function MonthlyTaskPage() {
   const [latestMonth, setLatestMonth] = useState(null);
   // 切月份时慢的旧响应后到会把上一个月的清单钉在新月份标题下，只认最后一次筛选
   const dataSeq = useRef(0);
+  const loadedMonth = useRef(null);
   const [loadError, setLoadError] = useState(null);
   const fetchData = async () => {
     const seq = ++dataSeq.current;
     setLoading(true);
+    if (loadedMonth.current !== filters.month) { setData([]); setLatestMonth(null); loadedMonth.current = filters.month; }
     try {
       const res = await api.get('/monthly-tasks', { params: filters });
       if (seq !== dataSeq.current) return;
       if (res.code === 0) {
         setData(withoutPending(res.data, 'monthly'));
         if (Array.isArray(res.data) && res.data.length === 0 && filters.month) {
-          // 只查本季 + 上季，找最近一个有记录的月份
+          // 只查当前和上一年；历史入口不能指向未来月份。
           const yr = Number(String(filters.month).slice(0, 4));
-          const all = await api.get('/monthly-tasks', { params: { year: yr } }).catch(() => null);
+          const years = await Promise.all([yr, yr - 1].map(year => api.get('/monthly-tasks', { params: { year } }).catch(() => null)));
           if (seq !== dataSeq.current) return;
-          const rows = Array.isArray(all?.data) ? all.data : [];
+          const rows = years.flatMap(result => Array.isArray(result?.data) ? result.data : []);
           const months = [...new Set(rows.map((r) => r.month).filter(Boolean))].sort().reverse();
-          setLatestMonth(months.find((m) => m !== filters.month) || null);
+          setLatestMonth(months.find((m) => m < filters.month) || null);
         } else {
           setLatestMonth(null);
         }

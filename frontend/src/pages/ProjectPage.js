@@ -1,4 +1,5 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
+import ReportingPeriodPicker from '../components/ui/ReportingPeriodPicker';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, InputNumber, Select, DatePicker, message, Tag, Badge, Tabs, Tooltip, Checkbox, Grid, Calendar, Popconfirm, Switch, Space } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
@@ -232,9 +233,12 @@ function ProjectPage() {
 
   // 季度/部门/排序/搜索连着改时，慢的旧响应后到会把上一组条件的项目列在新条件下
   const dataSeq = useRef(0);
+  const loadedPeriodKey = useRef(null);
   const fetchData = async () => {
     const seq = ++dataSeq.current;
     setLoading(true);
+    const periodKey = `${filters.year}:${filters.quarter}`;
+    if (loadedPeriodKey.current !== periodKey) { setData([]); loadedPeriodKey.current = periodKey; }
     try {
       const params = { ...filters };
       if (searchText) params.search = searchText;
@@ -627,11 +631,9 @@ function ProjectPage() {
     <div className={["app-page", 'ui-page-project'].filter(Boolean).join(' ')}>
       <PageHeader help="projects"
         title="重点工作"
-        subtitle="包含往季未结束项目，沿用原项目与历史进展，无需重复新增"
+        subtitle={`${filters.year} ${filters.quarter} 项目台账 · 往季未结束项目自动承接，状态为当前而非季度末快照`}
         extra={[
-          <Select key="q" value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }} className="ui-field">
-            <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
-          </Select>,
+          <ReportingPeriodPicker key="period" year={filters.year} quarter={filters.quarter} onChange={patch => setFilters(prev => ({ ...prev, ...patch }))} />,
           <Select key="sort" value={sortMode} onChange={(v) => setSortMode(v)} style={{ width: 120 }} className="ui-field">
             <Option value="priority">管理优先级</Option>
             <Option value="time">更新时间</Option>

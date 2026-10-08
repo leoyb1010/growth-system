@@ -98,8 +98,8 @@ export default function GalleryDetail({
             ))}
       </div>
       <div className="ck-dt-card">
-        <div className="ck-dt-card-t"><span>目标偏差</span><em>{deviation.length ? '落后于时间进度' : '本视角'}</em></div>
-        {deviation.length === 0
+        <div className="ck-dt-card-t"><span>目标偏差</span><em>{deviation?.length ? '落后于时间进度' : '本视角'}</em></div>
+        {deviation === null ? <div className="ck-dt-none">历史指标见上方；当前目标偏差请回到当前季度查看。</div> : deviation.length === 0
           ? <div className="ck-dt-none ck-dt-none-ok">各项指标均不落后于时间进度</div>
           : deviation.map((d) => (
             <div className="ck-dt-dev" key={d.key || d.label} role={d.onClick ? 'button' : undefined} tabIndex={d.onClick ? 0 : undefined}
