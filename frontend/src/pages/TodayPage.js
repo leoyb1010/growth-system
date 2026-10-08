@@ -50,7 +50,7 @@ function TodayPage() {
       const [changesRes, staleRes, projectsRes] = await Promise.all([
         api.get('/dashboard/today-changes'),
         api.get('/projects/stale', { params: { days: 3 } }),
-        api.get('/projects', { params: { sort: 'priority' } }),
+        api.get('/projects', { params: { sort: 'priority', quarter: `Q${Math.floor(new Date().getMonth() / 3) + 1}`, year: new Date().getFullYear() } }),
       ]);
       if (changesRes.code === 0) setTodayChanges(changesRes.data);
       if (staleRes.code === 0) setStaleProjects(staleRes.data);

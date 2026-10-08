@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getYearTimeProgress, getWarningStatus } = require('../utils/timeProgress');
 const { buildScopeWhere } = require('../utils/scopeWhere');
+const { inProjectPeriod } = require('../utils/projectPeriod');
 
 // 导出模块 → 真实资源类型。
 // 路由挂的是 applyDataScope('export')，'export' 只是别名（一个入口对五张表），
@@ -27,13 +28,15 @@ const MODULE_RESOURCE = {
 async function exportModule(req, res) {
   try {
     const { module } = req.params;
-    const { quarter, dept_id } = req.query;
+    const { quarter, year, dept_id } = req.query;
 
     const resourceType = MODULE_RESOURCE[module];
     if (!resourceType) return error(res, '未知的导出模块');
 
     const where = {};
-    if (quarter) where.quarter = quarter;
+    if (quarter && module !== 'projects' && module !== 'performances') where.quarter = quarter;
+    if (module !== 'projects' && (quarter || year)) where.year = Number(year || new Date().getFullYear());
+    if (module === 'projects' && !quarter && year) where.year = Number(year);
     if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
       return error(res, '无权导出其他部门数据', 403, 403);
     }
@@ -84,7 +87,7 @@ async function exportModule(req, res) {
         sheetName = '重点工作';
         headers = ['部门', '项目类型', '项目名称', '负责人', '工作目标', '本周进展', '进度%', '状态', '风险与问题', '预计完成时间', '季度'];
         const projects = await Project.findAll({
-          where,
+          where: quarter ? inProjectPeriod(where, quarter, year) : where,
           include: [{ model: Department, attributes: ['name'] }]
         });
         data = projects.map(p => [

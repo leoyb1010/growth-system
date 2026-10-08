@@ -68,6 +68,8 @@ function appendTodayProgress(existing, incoming) {
   return `[${today}] ${content}\n${existing || ''}`;
 }
 
+const { closureFields } = require('../utils/projectPeriod');
+
 function filterProjectPayload(payload, project) {
   const updateData = {};
   PROJECT_FIELDS.forEach(f => {
@@ -83,6 +85,7 @@ function filterProjectPayload(payload, project) {
     updateData.weekly_progress = appendTodayProgress(project.weekly_progress || '', updateData.weekly_progress);
   }
   updateData.updater_id = payload.user_id || null;
+  Object.assign(updateData, closureFields(project, updateData, payload.user_id));
   return updateData;
 }
 
@@ -123,6 +126,13 @@ async function executeProjectQuickUpdate(draft, user, transaction) {
     old_values: oldValues,
     new_values: project.toJSON(),
   }, { transaction });
+  if (project.status === '完成' && oldValues.status !== '完成') {
+    const { achievement, created } = await require('./projectCompletionService').createCompletionAchievement(project, { user }, transaction);
+    if (created) await AgentOperationEffect.create({
+      draft_id: draft.id, table_name: 'achievements', record_id: achievement.id,
+      action: 'create', old_values: null, new_values: achievement.toJSON(),
+    }, { transaction });
+  }
   return project;
 }
 

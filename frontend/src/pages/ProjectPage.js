@@ -161,7 +161,7 @@ function ProjectPage() {
 
   const now = new Date();
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
-  const [filters, setFilters] = useState({ quarter: currentQuarter });
+  const [filters, setFilters] = useState({ quarter: currentQuarter, year: now.getFullYear() });
   const [searchText, setSearchText] = useState('');
   const { departments } = useDepartments();
 
@@ -261,6 +261,7 @@ function ProjectPage() {
       const isNextWeek = values.type === '下周重点';
       const payload = {
         ...values,
+        year: editingRecord?.year || filters.year,
         due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : (isNextWeek ? nextWeek.end : null),
         action_due_date: values.action_due_date ? values.action_due_date.format('YYYY-MM-DD') : null,
         decision_needed: values.decision_needed || false,
@@ -280,8 +281,9 @@ function ProjectPage() {
       setEditingRecord(null);
       form.resetFields();
       localStorage.removeItem(PROJECT_DRAFT_KEY); // 提交成功清除草稿
-      // 若保存到的季度 ≠ 当前筛选季度，自动切到该季度——否则项目会被季度过滤掉、看起来"保存后消失了"
-      if (values.quarter && values.quarter !== filters.quarter) {
+      // 承接项目仍保留立项季度；普通编辑不能把当前工作视图切回旧季度。
+      // 只有新建或用户明确改变归属季度时才跟随切换。
+      if (values.quarter && values.quarter !== filters.quarter && (!editingRecord || values.quarter !== editingRecord.quarter)) {
         message.info(`该项目属于 ${values.quarter}，已为你切换到 ${values.quarter} 查看`);
         setFilters(prev => ({ ...prev, quarter: values.quarter })); // 触发重新拉取
       } else {
@@ -294,7 +296,7 @@ function ProjectPage() {
       // 取回最新版本号后表单内容保留，用户核对完可直接重存（见 utils/conflict）。
       if (await recoverFromConflict(err, {
         editingRecord, setEditingRecord,
-        refetch: () => api.get('/projects', { params: { quarter: editingRecord.quarter } }),
+        refetch: () => api.get('/projects', { params: { quarter: editingRecord.quarter, year: editingRecord.year } }),
         notice: '这个项目已被他人修改，已取回最新版本——请核对内容后重新保存',
       })) return;
       notifyFetchError(err, '操作失败');
@@ -625,7 +627,7 @@ function ProjectPage() {
     <div className={["app-page", 'ui-page-project'].filter(Boolean).join(' ')}>
       <PageHeader help="projects"
         title="重点工作"
-        subtitle="项目数据的唯一维护入口 · 其他页面的项目信息均自动引用此处数据"
+        subtitle="包含往季未结束项目，沿用原项目与历史进展，无需重复新增"
         extra={[
           <Select key="q" value={filters.quarter} onChange={(v) => setFilters({ ...filters, quarter: v })} style={{ width: 100 }} className="ui-field">
             <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>

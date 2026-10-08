@@ -3,8 +3,10 @@ const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
 const { logAudit } = require('../services/auditLogService');
-const { checkArchived } = require('../services/archiveCheckService');
+const { checkArchived, isArchived } = require('../services/archiveCheckService');
 const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
+const { inProjectPeriod, closureFields, periodAt } = require('../utils/projectPeriod');
+const { createCompletionAchievement } = require('../services/projectCompletionService');
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -104,10 +106,10 @@ function appendDailyProgress(existing, newInput, today) {
  */
 async function getProjects(req, res) {
   try {
-    const { quarter, status, dept_id, search, sort } = req.query;
+    const { quarter, year, status, dept_id, search, sort } = req.query;
     const where = {};
 
-    if (quarter) where.quarter = quarter;
+    if (!quarter && year) where.year = Number(year);
     if (status) where.status = status;
     if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
       return error(res, '无权查看其他部门数据', 403, 403);
@@ -132,7 +134,7 @@ async function getProjects(req, res) {
       : [['updated_at', 'DESC']];
 
     const projects = await Project.findAll({
-      where,
+      where: quarter ? inProjectPeriod(where, quarter, year) : where,
       include: [{ model: Department, attributes: ['id', 'name'] }],
       order
     });
@@ -154,6 +156,7 @@ async function getProjects(req, res) {
 
     const result = projects.map(p => {
       const data = p.toJSON();
+      data.carried_over = Boolean(quarter && (data.quarter !== quarter || data.year !== Number(year || new Date().getFullYear())));
       const projTimeProgress = timeProgressFor(data.quarter, data.year);
       // 严重预警：完成率落后于（该项目所属季度的）时间进度 且非完成状态
       const progressStatus = getProgressStatus(data.progress_pct, projTimeProgress);
@@ -187,7 +190,7 @@ async function getProjects(req, res) {
     success(res, result);
   } catch (err) {
     console.error('获取项目列表失败:', err);
-    error(res, '获取项目列表失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '获取项目列表失败', 1, err.status || 500);
   }
 }
 
@@ -232,21 +235,23 @@ async function createProject(req, res) {
     payload.creator_id = req.user?.id || null;
     payload.updater_id = req.user?.id || null;
 
-    const project = await Project.create(payload);
-    await logAudit('projects', project.id, 'create', getOperator(req), null, project.toJSON());
-
-    // 同步选项：同步到月度任务和季度成果
-    await syncProjectData(project, {
-      sync_to_monthly: data.sync_to_monthly,
-      sync_to_achievement: data.sync_to_achievement,
-      syncSource: payload.weekly_progress || payload.goal,
-      updaterId: req.user?.id || null,
+    const project = await sequelize.transaction(async transaction => {
+      const created = await Project.create(payload, { transaction });
+      await logAudit('projects', created.id, 'create', getOperator(req), null, created.toJSON(), { transaction });
+      await syncProjectData(created, {
+        sync_to_monthly: data.sync_to_monthly,
+        sync_to_achievement: data.sync_to_achievement,
+        syncSource: payload.weekly_progress || payload.goal,
+        updaterId: req.user?.id || null,
+        transaction,
+      });
+      return created;
     });
 
     success(res, project, '项目创建成功');
   } catch (err) {
     console.error('创建项目失败:', err);
-    error(res, '创建项目失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '创建项目失败', 1, err.status || 500);
   }
 }
 
@@ -297,6 +302,7 @@ async function updateProject(req, res) {
     }
 
     const oldValues = project.toJSON();
+    Object.assign(updateData, closureFields(project, updateData, req.user?.id));
     // 项目、审计、月度/成果同步、成果草稿是一次保存：任何一步失败都整体回滚，
     // 否则会留下「项目已改、审计或同步缺一半」的状态，乐观锁也挡不住下一次覆盖。
     const t = await sequelize.transaction();
@@ -336,42 +342,10 @@ async function updateProject(req, res) {
     success(res, project, '项目更新成功');
   } catch (err) {
     console.error('更新项目失败:', err);
-    error(res, '更新项目失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '更新项目失败', 1, err.status || 500);
   }
 }
 
-/** 项目首次完成时生成本季度成果草稿（同季度同年已有成果则不重复生成）。 */
-async function createCompletionAchievement(project, req, transaction) {
-  const existingAchievement = await Achievement.findOne({
-    where: { project_id: project.id, quarter: project.quarter, year: project.year },
-    transaction,
-  });
-  if (!existingAchievement) {
-    const ach = await Achievement.create({
-      dept_id: project.dept_id,
-      project_id: project.id,
-      quarter: project.quarter,
-      year: project.year,
-      owner_name: project.owner_name || '',
-      achievement_type: project.type || '其他',
-      project_name: project.name,
-      description: `项目已完成，请补充成果详情。${project.weekly_progress ? '\n最终进展：' + project.weekly_progress : ''}`,
-      quantified_result: '',
-      business_value: '',
-      reusable_content: '',
-      include_next_quarter: false,
-      priority: project.priority || '中',
-      achievement_status: '草稿',
-      creator_id: req.user?.id || null,
-      updater_id: req.user?.id || null,
-    }, { transaction });
-    // record_id 必须是成果自己的 id（2026-09-04 M3）：此前写成 project.id，
-    // 「今日变更」按 achievements 表回查 dept_id 时命中的是另一条成果（或查不到），
-    // 这条变更就被归到别的部门或被静默吞掉。
-    await logAudit('achievements', ach.id, 'create', getOperator(req), null,
-      { ...ach.toJSON(), note: '项目完成时自动生成成果草稿' }, { transaction });
-  }
-}
 
 /**
  * 删除重点工作
@@ -419,12 +393,12 @@ async function deleteProject(req, res) {
  */
 async function getProjectStats(req, res) {
   try {
-    const { quarter } = req.query;
-    const where = quarter ? { quarter } : {};
+    const { quarter, year } = req.query;
+    const where = !quarter && year ? { year: Number(year) } : {};
     if (req.deptFilter) where.dept_id = req.deptFilter;
     applyProjectRoleFilter(where, req);
 
-    const projects = await Project.findAll({ where });
+    const projects = await Project.findAll({ where: quarter ? inProjectPeriod(where, quarter, year) : where });
 
     const stats = {
       total: projects.length,
@@ -455,7 +429,7 @@ async function getProjectStats(req, res) {
     success(res, stats);
   } catch (err) {
     console.error('获取项目统计失败:', err);
-    error(res, '获取项目统计失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '获取项目统计失败', 1, err.status || 500);
   }
 }
 
@@ -475,7 +449,7 @@ async function getStaleProjects(req, res) {
     applyProjectRoleFilter(where, req);
 
     const projects = await Project.findAll({
-      where,
+      where: inProjectPeriod(where, req.query.quarter || periodAt().quarter, req.query.year || periodAt().year),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'ASC']]
     });
@@ -538,6 +512,7 @@ async function quickUpdateProject(req, res) {
     }
 
     const oldValues = project.toJSON();
+    Object.assign(updateData, closureFields(project, updateData, req.user?.id));
     const t = await sequelize.transaction();
     try {
       // 乐观锁：防止并发更新覆盖 — 仅当 updated_at 未变时才写入
@@ -574,6 +549,9 @@ async function quickUpdateProject(req, res) {
         updaterId: req.user?.id || null,
         transaction: t,
       });
+      if (updateData.status === '完成' && oldValues.status !== '完成') {
+        await createCompletionAchievement(project, req, t);
+      }
       await t.commit();
     } catch (err) {
       await t.rollback().catch(() => {});
@@ -583,7 +561,7 @@ async function quickUpdateProject(req, res) {
     success(res, project, '快速更新成功');
   } catch (err) {
     console.error('快速更新项目失败:', err);
-    error(res, '快速更新项目失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '快速更新项目失败', 1, err.status || 500);
   }
 }
 
@@ -680,6 +658,10 @@ async function syncProjectData(project, opts = {}) {
 
   if (sync_to_monthly) {
     const currentMonth = moment().format('YYYY-MM');
+    const currentPeriod = periodAt();
+    if (await isArchived('monthly_tasks', currentPeriod.quarter, currentPeriod.year, { transaction })) {
+      throw Object.assign(new Error('本月工作所属季度已归档，不可同步'), { status: 400 });
+    }
     let monthlyTask = await MonthlyTask.findOne({
       where: { project_id: project.id, month: currentMonth },
       order: [['created_at', 'DESC']],
@@ -697,8 +679,8 @@ async function syncProjectData(project, opts = {}) {
         actual_result: '',
         completion_rate: project.progress_pct || 0,
         status: project.status === '完成' ? '完成' : '进行中',
-        quarter: project.quarter,
-        year: project.year || new Date().getFullYear(),
+        quarter: currentPeriod.quarter,
+        year: currentPeriod.year,
         creator_id: updaterId,
         updater_id: updaterId,
       }, { transaction });
@@ -713,8 +695,12 @@ async function syncProjectData(project, opts = {}) {
   }
 
   if (sync_to_achievement) {
+    const achievementPeriod = periodAt(project.status === '完成' && project.closed_at ? new Date(project.closed_at) : new Date());
+    if (await isArchived('achievements', achievementPeriod.quarter, achievementPeriod.year, { transaction })) {
+      throw Object.assign(new Error('成果所属季度已归档，不可同步'), { status: 400 });
+    }
     let achievements = await Achievement.findAll({
-      where: { project_id: project.id, quarter: project.quarter, year: project.year },
+      where: { project_id: project.id, ...achievementPeriod },
       order: [['created_at', 'DESC']],
       transaction,
     });
@@ -722,8 +708,8 @@ async function syncProjectData(project, opts = {}) {
       const newAch = await Achievement.create({
         dept_id: project.dept_id,
         project_id: project.id,
-        quarter: project.quarter,
-        year: project.year,
+        quarter: achievementPeriod.quarter,
+        year: achievementPeriod.year,
         owner_name: project.owner_name || '',
         achievement_type: project.type || '其他',
         project_name: project.name,

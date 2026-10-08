@@ -72,13 +72,15 @@ const adminReq = (p, body) => ({
   dataScope: { type: 'all', userId: user.id },
 });
 
-test('跨年完成：成果草稿记在项目自己的年份，而不是完成当天的年份', async () => {
+test('跨年完成：成果草稿记在实际完成年度和季度，保留项目原归属', async () => {
   const p = await Project.create({ name: '去年四季度项目', dept_id: dept.id, type: '合作', owner_name: '李四', quarter: 'Q4', year: 2025, status: '进行中' });
   const res = mockRes();
   await updateProject(adminReq(await Project.findByPk(p.id), { status: '完成' }), res);
   assert.equal(res.body.code, 0, res.body.message);
   const ach = await Achievement.findOne({ where: { project_id: p.id }, raw: true });
-  assert.equal(ach.year, 2025);
+  assert.equal(ach.year, new Date().getFullYear());
+  assert.equal(ach.quarter, `Q${Math.floor(new Date().getMonth() / 3) + 1}`);
+  assert.equal((await Project.findByPk(p.id)).year, 2025);
 });
 
 test('保存是一个整体：成果审计写失败时项目改动与成果草稿一起回滚', async () => {

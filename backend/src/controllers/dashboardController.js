@@ -9,6 +9,7 @@ const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
 const { effectiveRate } = require('../utils/indicatorDirection');
 const { readableDiffs } = require('../utils/auditDiff');
+const { inProjectPeriod } = require('../utils/projectPeriod');
 
 // raw:true 的查询拿到的是 SQLite 原样字符串 "2026-08-23 14:07:25.211 +00:00"，
 // 既不是 ISO 也不是 RFC2822：moment(串) 会退到 js Date() 并打一整段 deprecation 堆栈，
@@ -63,7 +64,7 @@ async function getDashboard(req, res) {
     let effectiveYear = currentYear;
     let quarterFallback = false;
     if (mode === 'quarter') {
-      const currentQuarterCount = await Project.count({ where: { quarter: currentQuarter, year: currentYear, ...deptFilter } });
+      const currentQuarterCount = await Project.count({ where: inProjectPeriod({ ...deptFilter }, currentQuarter, currentYear) });
       const currentKpiCount = await Kpi.count({ where: { quarter: currentQuarter, year: currentYear, ...deptFilter } });
       if (currentQuarterCount === 0 && currentKpiCount === 0) {
         // 回退顺序必须是「距当前季最近的过去季度」，逐季往回退（跨年自动退到上一年）。
@@ -238,7 +239,7 @@ async function getDashboard(req, res) {
 
     // ========== 2. 风险项目数 ==========
     const riskProjects = await Project.count({
-      where: { status: '风险', quarter: effectiveQuarter, year: effectiveYear, ...deptFilter }
+      where: inProjectPeriod({ status: '风险', ...deptFilter }, effectiveQuarter, effectiveYear)
     });
 
     // ========== 3. 本周待收口事项数 ==========
@@ -248,14 +249,14 @@ async function getDashboard(req, res) {
 
     // ========== 4. 重点工作状态分布 ==========
     const projectStatusStats = await Project.findAll({
-      where: { quarter: effectiveQuarter, year: effectiveYear, ...deptFilter },
+      where: inProjectPeriod({ ...deptFilter }, effectiveQuarter, effectiveYear),
       attributes: ['status', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
       group: ['status']
     });
 
     // ========== 6. 最近更新项目 Top 10 ==========
     const recentProjects = await Project.findAll({
-      where: { quarter: effectiveQuarter, year: effectiveYear, ...deptFilter },
+      where: inProjectPeriod({ ...deptFilter }, effectiveQuarter, effectiveYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'DESC']],
       limit: 10
@@ -295,10 +296,7 @@ async function getDashboard(req, res) {
     // 数据范围沿用本接口的 deptFilter（部门账号只见本部门），不自写过滤。
     const FOCUS_LIMIT = 9;
     const focusRows = await Project.findAll({
-      where: {
-        status: { [Op.in]: ['风险', '阻塞中', '进行中', '合作中'] },
-        quarter: effectiveQuarter, year: effectiveYear, ...deptFilter,
-      },
+      where: inProjectPeriod({ status: { [Op.in]: ['风险', '阻塞中', '进行中', '合作中'] }, ...deptFilter }, effectiveQuarter, effectiveYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [
         // 必须带表别名：departments 也有 status 列，JOIN 之后裸写 status 是 ambiguous column。
@@ -312,7 +310,8 @@ async function getDashboard(req, res) {
       limit: FOCUS_LIMIT,
     });
     const focusProjects = focusRows.map(p => {
-      const progressStatus = getProgressStatus(Number(p.progress_pct) || 0, quarterTimeProgress);
+      const projectTimeProgress = getQuarterTimeProgress(p.quarter, p.year);
+      const progressStatus = getProgressStatus(Number(p.progress_pct) || 0, projectTimeProgress);
       return {
         id: p.id,
         name: p.name,
@@ -324,7 +323,7 @@ async function getDashboard(req, res) {
         progress_pct: Number(p.progress_pct) || 0,
         // 前端着色的唯一依据（同 projectController / 周报：ahead | on_track | behind）
         progress_status: progressStatus,
-        time_progress: quarterTimeProgress,
+        time_progress: projectTimeProgress,
         goal: p.goal || null,
         weekly_progress: p.weekly_progress || null,
         next_action: p.next_action || null,
@@ -394,13 +393,7 @@ async function getDashboard(req, res) {
     const weekFocus = [];
     // 本周需收口
     const dueThisWeek = await Project.findAll({
-      where: {
-        due_date: { [Op.lte]: weekEnd },
-        status: { [Op.ne]: '完成' },
-        quarter: effectiveQuarter,
-        year: effectiveYear,
-        ...deptFilter
-      },
+      where: inProjectPeriod({ due_date: { [Op.lte]: weekEnd }, status: { [Op.ne]: '完成' }, ...deptFilter }, effectiveQuarter, effectiveYear),
       include: [{ model: Department, attributes: ['name'] }]
     });
     if (dueThisWeek.length > 0) {
@@ -415,7 +408,7 @@ async function getDashboard(req, res) {
     // 长期未更新（>3天）
     const staleDate = moment().subtract(3, 'days').toDate();
     const staleProjects = await Project.count({
-      where: { updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, quarter: effectiveQuarter, year: effectiveYear, ...deptFilter }
+      where: inProjectPeriod({ updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, ...deptFilter }, effectiveQuarter, effectiveYear)
     });
     if (staleProjects > 0) {
       weekFocus.push({ type: 'stale', text: `${staleProjects}项重点工作超过3天未更新`, count: staleProjects });
@@ -615,12 +608,7 @@ async function getWeekFocus(req, res) {
 
     // 本周需收口
     const dueThisWeek = await Project.findAll({
-      where: {
-        due_date: { [Op.lte]: weekEnd },
-        status: { [Op.ne]: '完成' },
-        quarter: currentQuarter, year: currentYear,
-        ...deptFilter
-      },
+      where: inProjectPeriod({ due_date: { [Op.lte]: weekEnd }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['due_date', 'ASC']]
     });
@@ -635,7 +623,7 @@ async function getWeekFocus(req, res) {
 
     // 风险项目
     const riskProjects = await Project.findAll({
-      where: { status: '风险', quarter: currentQuarter, year: currentYear, ...deptFilter },
+      where: inProjectPeriod({ status: '风险', ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }]
     });
     if (riskProjects.length > 0) {
@@ -649,7 +637,7 @@ async function getWeekFocus(req, res) {
 
     // 长期未更新
     const staleProjects = await Project.findAll({
-      where: { updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, quarter: currentQuarter, year: currentYear, ...deptFilter },
+      where: inProjectPeriod({ updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'ASC']]
     });
@@ -712,31 +700,17 @@ async function getWeekSummary(req, res) {
 
     // 本周新增/更新项目数
     const updatedThisWeek = await Project.count({
-      where: {
-        updated_at: { [Op.between]: [weekStart, weekEnd] },
-        quarter: currentQuarter, year: currentYear,
-        ...deptFilter
-      }
+      where: inProjectPeriod({ updated_at: { [Op.between]: [weekStart, weekEnd] }, ...deptFilter }, currentQuarter, currentYear)
     });
 
     // 本周完成项目数
     const completedThisWeek = await Project.count({
-      where: {
-        status: '完成',
-        updated_at: { [Op.between]: [weekStart, weekEnd] },
-        quarter: currentQuarter, year: currentYear,
-        ...deptFilter
-      }
+      where: inProjectPeriod({ status: '完成', updated_at: { [Op.between]: [weekStart, weekEnd] }, ...deptFilter }, currentQuarter, currentYear)
     });
 
     // 本周新增风险数
     const riskThisWeek = await Project.count({
-      where: {
-        status: '风险',
-        updated_at: { [Op.between]: [weekStart, weekEnd] },
-        quarter: currentQuarter, year: currentYear,
-        ...deptFilter
-      }
+      where: inProjectPeriod({ status: '风险', updated_at: { [Op.between]: [weekStart, weekEnd] }, ...deptFilter }, currentQuarter, currentYear)
     });
 
     // 周节奏条：本周每天的业务写入次数。
@@ -875,7 +849,7 @@ async function getTop3Priorities(req, res) {
 
     // 1. 临期项目（截止日今天或已过期，未完成）
     const overdueProjects = await Project.findAll({
-      where: { due_date: { [Op.lte]: today }, status: { [Op.notIn]: ['完成'] }, quarter: currentQuarter, year: currentYear, ...deptFilter },
+      where: inProjectPeriod({ due_date: { [Op.lte]: today }, status: { [Op.notIn]: ['完成'] }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['due_date', 'ASC']],
       limit: 5
@@ -894,7 +868,7 @@ async function getTop3Priorities(req, res) {
 
     // 2. 风险项目
     const risks = await Project.findAll({
-      where: { status: '风险', quarter: currentQuarter, year: currentYear, ...deptFilter },
+      where: inProjectPeriod({ status: '风险', ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'DESC']],
       limit: 5
@@ -913,7 +887,7 @@ async function getTop3Priorities(req, res) {
 
     // 3. 长期未更新（>3天）
     const stale = await Project.findAll({
-      where: { updated_at: { [Op.lt]: staleDate }, status: { [Op.notIn]: ['完成'] }, quarter: currentQuarter, year: currentYear, ...deptFilter },
+      where: inProjectPeriod({ updated_at: { [Op.lt]: staleDate }, status: { [Op.notIn]: ['完成'] }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'ASC']],
       limit: 5
