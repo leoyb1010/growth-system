@@ -34,8 +34,11 @@ async function exportModule(req, res) {
     if (!resourceType) return error(res, '未知的导出模块');
 
     const where = {};
+    // This legacy wide table contains Q1–Q4 columns, not a year dimension.
+    // Reject an unsupported filter instead of exporting other years as if filtered.
+    if (module === 'performances' && year) return error(res, '业务线业绩表暂无年份维度，请不带年份导出四季度完整记录', 400, 400);
     if (quarter && module !== 'projects' && module !== 'performances') where.quarter = quarter;
-    if (module !== 'projects' && (quarter || year)) where.year = Number(year || new Date().getFullYear());
+    if (!['projects', 'performances'].includes(module) && (quarter || year)) where.year = Number(year || new Date().getFullYear());
     if (module === 'projects' && !quarter && year) where.year = Number(year);
     if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
       return error(res, '无权导出其他部门数据', 403, 403);

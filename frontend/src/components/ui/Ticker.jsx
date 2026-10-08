@@ -89,6 +89,7 @@ export default function Ticker({ items = [] }) {
 
   return (
     <div className={paused ? 'ticker-shell ticker-paused' : 'ticker-shell'}>
+      <span className="ticker-period">当前季度</span>
       <div className="ticker" ref={wrapRef} role="region" aria-label="关键经营数据滚动条">
         <div
           className="ticker-track"

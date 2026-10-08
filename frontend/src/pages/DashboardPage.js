@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Row, Col, Card, Tag, Button, message, Progress, Segmented, Badge, Empty, Tooltip } from 'antd';
+import { Row, Col, Card, Tag, Button, message, Progress, Badge, Empty, Tooltip } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import ReportingPeriodPicker from '../components/ui/ReportingPeriodPicker';
+import { readReportingPeriod, reportingPeriodKey, reportingPeriodLabel } from '../utils/reportingPeriod';
 import { api, useAuth } from '../hooks/useAuth';
 import { can, canUser, getCanonicalRole, homeRouteFor } from '../permissions/ability';
 import dayjs from 'dayjs';
@@ -35,12 +37,23 @@ function DashboardPage() {
   // 驾驶舱入场编排只在「本次打开网页后首次进入主控台」时播放（2026-09-23 用户拍板）：
   // 旧实现每次回到主控台都重挂、完整重播约 2.1 秒。编排播完摘掉 ck-intro，之后挂载的块不补播。
   const [intro, setIntro] = useState(() => !cockpitIntroPlayed);
-  const [viewMode, setViewMode] = useState('quarter');
+  const [periodParams, setPeriodParams] = useSearchParams();
+  const selectedPeriod = readReportingPeriod(periodParams);
+  const { mode: viewMode, year: selectedYear, quarter: selectedQuarter } = selectedPeriod;
+  const requestKey = reportingPeriodKey(selectedPeriod);
+  const setPeriod = patch => setPeriodParams(previous => {
+    const next = new URLSearchParams(previous);
+    Object.entries({ ...readReportingPeriod(previous), ...patch }).forEach(([key, value]) => next.set(key, String(value)));
+    return next;
+  });
   const [dashboardError, setDashboardError] = useState(false);
   // The selected request and the last successful presentation can differ while loading.
   // Store the successful payload and its scope together; never relabel old numbers.
   const data = dashboardSnapshot?.data || null;
   const displayedMode = dashboardSnapshot?.mode || viewMode;
+  const displayedPeriod = { mode: displayedMode, year: dashboardSnapshot?.year ?? selectedYear, quarter: dashboardSnapshot?.quarter ?? selectedQuarter };
+  const currentPeriod = readReportingPeriod(new URLSearchParams());
+  const isCurrentView = displayedPeriod.year === currentPeriod.year && (displayedMode === 'year' || displayedPeriod.quarter === currentPeriod.quarter);
   const cockpitReady = !!data && !forbidden;
   useEffect(() => {
     if (!intro || !cockpitReady) return undefined;
@@ -54,15 +67,15 @@ function DashboardPage() {
   // ===== 指标带走势（设计方案 §4.1-2）=====
   // 历史值由后端回放 audit_logs 得出，与经营预测同源；走势末点必然等于卡片当前值。
   const [trendSnapshot, setTrendSnapshot] = useState(null);
-  const trend = trendSnapshot?.mode === displayedMode ? trendSnapshot.data : null;
+  const trend = trendSnapshot?.key === dashboardSnapshot?.key ? trendSnapshot?.data : null;
   useEffect(() => {
     let alive = true;
     setTrendSnapshot(null);
-    api.get(`/dashboard/trend?weeks=8&mode=${viewMode}`)
-      .then((res) => { if (alive && res?.code === 0) setTrendSnapshot({ mode: viewMode, data: res.data }); })
+    api.get(`/dashboard/trend?weeks=8&mode=${viewMode}&year=${selectedYear}&quarter=${selectedQuarter}`)
+      .then((res) => { if (alive && res?.code === 0) setTrendSnapshot({ key: requestKey, data: res.data }); })
       .catch(() => { /* 取不到就不画走势线，不用假数据顶替 */ });
     return () => { alive = false; };
-  }, [viewMode]);
+  }, [requestKey]);
 
   // 首屏双主角的收敛带要分位预测与全年目标 —— 复用预测速览同一个接口。
   // 取不到就不画收敛带(不留空轨假装有预测)。
@@ -134,7 +147,7 @@ function DashboardPage() {
   const dashSeq = useRef(0);
   useEffect(() => {
     fetchDashboard();
-  }, [viewMode]);
+  }, [requestKey]);
 
   // 长期未更新项目、AI 个人摘要与 viewMode 无关，只在挂载时拉取一次，避免切换视图重复请求。
   useEffect(() => {
@@ -149,10 +162,10 @@ function DashboardPage() {
     setLoading(true);
     setDashboardError(false);
     try {
-      const res = await api.get(`/dashboard?mode=${viewMode}`);
+      const res = await api.get(`/dashboard?mode=${viewMode}&year=${selectedYear}&quarter=${selectedQuarter}`);
       if (seq !== dashSeq.current) return;
       if (res.code === 0) {
-        setDashboardSnapshot({ mode: viewMode, data: res.data });
+        setDashboardSnapshot({ key: requestKey, ...selectedPeriod, data: res.data });
         setForbidden(false);
       } else throw res;
     } catch (err) {
@@ -285,9 +298,9 @@ function DashboardPage() {
     </div>
   );
 
-  const modeLabel = displayedMode === 'year' ? '全年累计' : `${data.current_quarter} 季度`;
-  const requestedLabel = viewMode === 'year' ? '全年累计' : `${data.current_quarter} 季度`;
-  const dashboardNotice = (loading || dashboardError || displayedMode !== viewMode) && (
+  const modeLabel = reportingPeriodLabel(displayedPeriod);
+  const requestedLabel = reportingPeriodLabel(selectedPeriod);
+  const dashboardNotice = (loading || dashboardError || dashboardSnapshot?.key !== requestKey) && (
     <div className="ck-note" role={dashboardError ? 'alert' : 'status'}>
       <span>{dashboardError
         ? `${requestedLabel}加载失败，仍显示上次成功加载的${modeLabel}数据。`
@@ -307,7 +320,11 @@ function DashboardPage() {
     : (data.recent_projects || [])
       // diff 向零截断：明天到期也会算成 0 天 → 用同一天判定（复审 R3）
       .filter(p => p.is_due_soon && p.due_date && dayjs(p.due_date).isSame(dayjs(), 'day') && p.status !== '完成').length;
-  const showQuarterFallback = data.quarter_fallback && displayedMode !== 'year';
+  const periodControls = <ReportingPeriodPicker key="period" {...selectedPeriod} onChange={setPeriod}
+    onCurrent={requestKey === reportingPeriodKey(currentPeriod) ? undefined : () => setPeriod(currentPeriod)} />;
+  const scopeNotice = <div className="ck-note ck-period-scope" role="status">
+    <span>{data.has_period_data === false ? `${modeLabel}暂无指标记录，未自动切换其他期间。` : `${modeLabel}指标为该期间最新录入值，走势末点含期后补录。`}{!isCurrentView ? '非当前期间不显示当前预测。' : ''} 今日到期、风险和待办仍按今天计算，不是历史快照。</span>
+  </div>;
 
   // 长期未更新项目分级
   const getStaleLevel = (days) => {
@@ -334,25 +351,27 @@ function DashboardPage() {
   const bandItems = [
     {
       key: 'gmv', label: '部门 GMV',
-      value: data.kpi_cards?.total_gmv_actual, unit: '万元',
+      hideDelta: !isCurrentView,
+      value: data.has_period_data === false ? null : data.kpi_cards?.total_gmv_actual, unit: '万元',
       delta: lastDelta(trend?.gmv), deltaUnit: '万元',
       series: trend?.gmv, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_gmv_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
       // 目标口径跟视图走：后端在 mode=year 时返回的就是全年目标，
       // 写死「本季目标」会在全年视角下把全年盘子标成一个季度的盘子。
-      hint: `${displayedMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
-      forecast: heroForecast?.gmv?.[displayedMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
+      hint: `${displayedMode === 'year' ? '全年目标' : isCurrentView ? '本季目标' : '所选季度目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
+      forecast: isCurrentView ? heroForecast?.gmv?.[displayedMode === 'year' ? 'year' : 'quarter'] || null : null, forecastPending: isCurrentView && heroForecast === null,
     },
     {
       key: 'profit', label: '部门利润',
-      value: data.kpi_cards?.total_profit_actual, unit: '万元',
+      hideDelta: !isCurrentView,
+      value: data.has_period_data === false ? null : data.kpi_cards?.total_profit_actual, unit: '万元',
       delta: lastDelta(trend?.profit), deltaUnit: '万元',
       series: trend?.profit, partial: !!trend?.partial_last,
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
-      forecast: heroForecast?.profit?.[displayedMode === 'year' ? 'year' : 'quarter'] || null, forecastPending: heroForecast === null,
-      hint: `${displayedMode === 'year' ? '全年目标' : '本季目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
+      forecast: isCurrentView ? heroForecast?.profit?.[displayedMode === 'year' ? 'year' : 'quarter'] || null : null, forecastPending: isCurrentView && heroForecast === null,
+      hint: `${displayedMode === 'year' ? '全年目标' : isCurrentView ? '本季目标' : '所选季度目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
       // 用户反馈：「个点」看不懂。改成两根条直接对比（完成率 vs 时间进度），
@@ -506,18 +525,16 @@ function DashboardPage() {
         <PageHeader
           help="dashboard"
           title="我的工作台"
-          subtitle={`${data.current_year}年 · ${modeLabel} · 我负责的项目与待办`}
+          subtitle={`${modeLabel} · 我负责的项目与当前待办`}
           extra={[
-            <Segmented
-              key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
-              options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
-             className="ui-field"/>,
-            <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">经营预测</Button>,
+            periodControls,
+            <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">当前预测</Button>,
             <Button key="today" type="primary" ghost icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer} className="ui-control">快速更新</Button>,
           ]}
         />
 
         {dashboardNotice}
+        {scopeNotice}
         {/* 成员区：我的项目概览 */}
         <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
           {(() => {
@@ -709,7 +726,7 @@ function DashboardPage() {
     : (data.gantt_projects || []).slice(0, 9);
 
   // 目标偏差（口径同旧「目标偏差」栏）：主指标落后 + 各部门 GMV 落后
-  const deviationRows = [
+  const deviationRows = !isCurrentView ? null : [
     ...primaryKpiCards.filter((c) => c.status === 'error').map((c) => ({ key: c.title, label: c.title, value: fmtPct(c.rate) })),
     ...(data.kpi_cards?.dept_cards || []).filter((d) => d.gmv_status === 'error' && Number(d.gmv_target) > 0)
       .map((d) => ({ key: `dept-${d.dept_id}`, label: `${d.dept_name} GMV`, value: fmtPct(d.gmv_rate), onClick: () => navigate('/kpis') })),
@@ -724,27 +741,18 @@ function DashboardPage() {
       <PageHeader
         help="dashboard"
         title={canonicalRole === 'super_admin' ? '经营主控台' : '部门主控台'}
-        subtitle={`${data.current_year}年 · ${modeLabel} · 本周状态、待办事项与风险一览`}
+        subtitle={`${modeLabel} · 期间指标与当前待办分开呈现`}
         extra={[
-          <Segmented
-            key="mode" value={viewMode} onChange={(v) => setViewMode(v)}
-            options={[{ label: `${data.current_quarter} 季度`, value: 'quarter' }, { label: '全年累计', value: 'year' }]}
-           className="ui-field"/>,
-          <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">经营预测</Button>,
+          periodControls,
+          <Button key="forecast" icon={<LedgerIcon name="rise" />} onClick={() => navigate('/forecast')} className="ui-control">当前预测</Button>,
           <Button key="today" icon={<LedgerIcon name="today" />} onClick={openTodayDrawer} className="ui-control">今日更新</Button>,
-          <Button key="ai" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')} className="ui-control">AI 分析</Button>,
-          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败" className="ui-control">生成周报</StatusButton>,
+          <Button key="ai" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('today_judgment')} className="ui-control">AI 今日分析</Button>,
+          can(role, 'weekly_report.generate') && <StatusButton key="report" type="primary" icon={<LedgerIcon name="report" />} onClick={handleGenerateReport} successText="已生成" errorText="生成失败" className="ui-control">生成上周周报</StatusButton>,
         ]}
       />
 
       {dashboardNotice}
-      {/* 季度回退提示：数据诚实优先，仍放在主角带上方 */}
-      {showQuarterFallback && (
-        <div className="ck-note" role="status">
-          <LedgerIcon name="alert" style={{ fontSize: 'var(--fs-3)' }} />
-          <span>当前季度（{data.current_quarter}）暂无数据，已自动切换至 <strong>{data.effective_quarter}</strong> 季度数据</span>
-        </div>
-      )}
+      {scopeNotice}
 
       {/* .ck-body 是网格：列 1 自上而下放主区各块，≥1620 时列 2 是右栏（跨所有行、粘顶） */}
       <div className={wide ? 'ck-body ck-body-rail' : 'ck-body'}>
@@ -755,10 +763,10 @@ function DashboardPage() {
             profit={bandItems[1]}
             timeProgress={timeProgress}
             intro={intro}
-            memoryScope={displayedMode}
+            memoryScope={reportingPeriodKey(displayedPeriod)}
             watch={[
               // 「今天要盯的」三件全部锚定今天（7 日内到期在下方时间轴）
-              { key: 'risk', label: '风险项目', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects?lens=risk' },
+              { key: 'risk', label: '当前风险', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects?lens=risk' },
               { key: 'due', label: '今日到期', count: todayDueCount, tone: 'downSoft', hint: '重点工作', okText: '今日无到期', to: '/today' },
               { key: 'stale', label: '超 3 天未更新', count: staleCount ?? 0, tone: 'downSoft', hint: '进度已断更', okText: '推进记录完整', to: '/today' },
             ]}
@@ -767,13 +775,13 @@ function DashboardPage() {
 
         {/* ═ 重点业务指标带：CPS / 学习会员等各自独立口径，不并入部门总计 ═ */}
         <div className="ck-block">
-          <CockpitBand items={[...secondaryBandItems, ...deptBandItems]} />
+          <CockpitBand items={[...secondaryBandItems, ...deptBandItems]} hideDelta={!isCurrentView} />
         </div>
 
         {/* ═ 3D 项目环廊 + 智能详情（右栏 / 内联）+ 更新弹层 ═ */}
         <CockpitGallerySection
           items={focusItems} wide={wide} mobile={mobile}
-          timeProgress={timeProgress} aiDigest={aiDigest} deviation={deviationRows}
+          timeProgress={data.operational_time_progress ?? timeProgress} aiDigest={aiDigest} deviation={deviationRows}
           canUpdate={canUpdateProject} pausedExternal={todayDrawerVisible}
           onUpdated={() => { fetchDashboard(); fetchStaleProjects(); }}
           onOpenProject={(p) => navigate(`/projects?focus=${p.id}`)}
@@ -782,8 +790,8 @@ function DashboardPage() {
 
         {/* ═ 底部：项目时间轴 + 日实收热力 ═ */}
         <div className="ck-block">
-          <MobileFold title="项目时间轴 · 日实收热力" hint="近 14 天 / 近 5 周">
-            <div className={heatAvailable ? 'ck-bottom' : 'ck-bottom ck-bottom-solo'}>
+          <MobileFold title={isCurrentView ? '当前项目时间轴 · 日实收热力' : '当前项目时间轴'} hint={isCurrentView ? '近 14 天 / 近 5 周' : '当前近 14 天'}>
+            <div className={heatAvailable && isCurrentView ? 'ck-bottom' : 'ck-bottom ck-bottom-solo'}>
               <div className="ck-panel">
                 <div className="ck-panel-head">
                   <span className="ck-panel-title">项目时间轴</span>
@@ -798,7 +806,7 @@ function DashboardPage() {
                 />
               </div>
               {/* 没有 CPS 读权限的视角连请求都不发（403 不是故障，但会在控制台留一条红字） */}
-              {canReadCps && <DailyHeatmap variant="cockpit" onAvailability={onHeatAvailability} />}
+              {canReadCps && isCurrentView && <DailyHeatmap variant="cockpit" onAvailability={onHeatAvailability} />}
             </div>
           </MobileFold>
         </div>

@@ -3,6 +3,7 @@ const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
+const { reportingYear } = require('../utils/reportingPeriod');
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -16,12 +17,13 @@ async function getMonthlyTasks(req, res) {
   try {
     const { month, quarter, year, dept_id, status } = req.query;
     const where = {};
+    if (year !== undefined) where.year = reportingYear(year);
 
     if (month) where.month = month;
     if (quarter) {
       where.quarter = quarter;
       // 只按 quarter 过滤时补 year，避免 2027 起同季度跨年数据混入；month 已含年份则无需再限定。
-      if (!month) where.year = year ? parseInt(year) : new Date().getFullYear();
+      if (!month) where.year = reportingYear(year);
     }
     if (status) where.status = status;
     if (dept_id && req.deptFilter && parseInt(dept_id) !== req.deptFilter) {
@@ -56,7 +58,7 @@ async function getMonthlyTasks(req, res) {
     success(res, result);
   } catch (err) {
     console.error('获取月度工作失败:', err);
-    error(res, '获取月度工作失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '获取月度工作失败', 1, err.status || 500);
   }
 }
 

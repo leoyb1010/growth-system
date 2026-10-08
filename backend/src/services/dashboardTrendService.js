@@ -3,6 +3,7 @@ const { formatDateInTimeZone } = require('../utils/businessDate');
 const { getKpiActualsAsOf } = require('./kpiHistoryService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal, isProfitIndicator } = require('../utils/gmvComposition');
 const { isArchivedIndicator } = require('../utils/indicatorLifecycle');
+const { resolveReportingPeriod } = require('../utils/reportingPeriod');
 
 /**
  * 主控台走势
@@ -37,7 +38,12 @@ function weekEndPoints(count, now = new Date()) {
   return pts;
 }
 
-async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode = 'quarter' } = {}) {
+async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode = 'quarter', now = new Date() } = {}) {
+  const period = resolveReportingPeriod({ year, quarter, mode }, now);
+  year = period.year;
+  quarter = period.quarter;
+  const meta = { year, quarter, mode, partial_last: period.isCurrent, last_point_basis: 'latest_recorded_period_value' };
+  if (period.isFuture) return { ...meta, points: [], gmv: [], profit: [] };
   const where = { year };
   if (mode !== 'year' && quarter) where.quarter = quarter;
   if (deptId) where.dept_id = deptId;
@@ -50,13 +56,13 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
 
   const kpis = await Kpi.findAll({
     where,
-    attributes: ['id', 'dept_id', 'indicator_name', 'target'],
+    attributes: ['id', 'dept_id', 'indicator_name', 'target', 'actual'],
     raw: true,
   });
   const live = kpis.filter((k) => !isArchivedIndicator(k.indicator_name));
-  if (!live.length) return { points: [], gmv: [], profit: [] };
+  if (!live.length) return { ...meta, points: [], gmv: [], profit: [] };
 
-  const points = weekEndPoints(weeks);
+  const points = weekEndPoints(weeks, period.asOf).filter(at => at >= period.start);
   const filter = { year };
   if (mode !== 'year' && quarter) filter.quarter = quarter;
 
@@ -76,7 +82,9 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
       dept_id: k.dept_id,
       indicator_name: k.indicator_name,
       target: Number(k.target) || 0,
-      actual: Number(actuals.get(k.id)) || 0,
+      // The final point includes later corrections, matching the selected-period
+      // cards. Earlier points remain the actual audited observation values.
+      actual: at === points[points.length - 1] ? Number(k.actual) || 0 : Number(actuals.get(k.id)) || 0,
     }));
 
     // 只认汇总行「GMV」，不能用 includes('GMV')——那会把「学习会员GMV」这类拆分行重复计入
@@ -108,6 +116,7 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
   }
 
   return {
+    ...meta,
     // 末点是「此刻」，按 UTC 切日期会在 0–8 点显示成昨天（2026-09-11 审计）
     points: points.map((d) => formatDateInTimeZone(d)),
     gmv,
@@ -115,7 +124,7 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
     by_indicator: byIndicator,
     by_dept_gmv: byDeptGmv,
     // 末点是未走完的周期，前端据此画空心点、标「至今」
-    partial_last: true,
+    partial_last: period.isCurrent,
   };
 }
 

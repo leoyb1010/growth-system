@@ -3,6 +3,7 @@ const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
+const { reportingYear } = require('../utils/reportingPeriod');
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -32,11 +33,12 @@ async function getAchievements(req, res) {
   try {
     const { quarter, year, priority, owner_name, dept_id, include_next_quarter } = req.query;
     const where = {};
+    if (year !== undefined) where.year = reportingYear(year);
 
     if (quarter) {
       where.quarter = quarter;
       // achievements 无 month 列，按 quarter 过滤必须带 year，否则 2027 起同季度跨年数据混入。
-      where.year = year ? parseInt(year) : new Date().getFullYear();
+      where.year = reportingYear(year);
     }
     if (priority) where.priority = priority;
     if (owner_name) {
@@ -74,7 +76,7 @@ async function getAchievements(req, res) {
     success(res, achievements);
   } catch (err) {
     console.error('获取成果列表失败:', err);
-    error(res, '获取成果列表失败', 1, 500);
+    error(res, err.status === 400 ? err.message : '获取成果列表失败', 1, err.status || 500);
   }
 }
 

@@ -1,4 +1,5 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
+import ReportingPeriodPicker from '../components/ui/ReportingPeriodPicker';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useRef } from 'react';
 import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
@@ -72,18 +73,21 @@ function AchievementPage() {
 
   const now = new Date();
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
-  const [filters, setFilters] = useState({ quarter: '', priority: '', owner_name: '' });
+  const [filters, setFilters] = useState({ year: now.getFullYear(), quarter: '', priority: '', owner_name: '' });
 
   useEffect(() => { fetchData(); }, [filters]);
 
   // 季度/优先级/负责人连着改时，慢的旧响应后到会把上一组筛选的成果列在新条件下，只认最后一次
   const dataSeq = useRef(0);
+  const loadedPeriodKey = useRef(null);
   const [loadError, setLoadError] = useState(null);
   const fetchData = async () => {
     const seq = ++dataSeq.current;
     setLoading(true);
+    const periodKey = `${filters.year}:${filters.quarter}`;
+    if (loadedPeriodKey.current !== periodKey) { setData([]); loadedPeriodKey.current = periodKey; }
     try {
-      const params = {};
+      const params = { year: filters.year };
       if (filters.quarter) params.quarter = filters.quarter;
       if (filters.priority) params.priority = filters.priority;
       if (filters.owner_name) params.owner_name = filters.owner_name;
@@ -163,7 +167,7 @@ function AchievementPage() {
       const res = await api.post('/archives', {
         module: 'achievements',
         quarter: filters.quarter || currentQuarter,
-        year: now.getFullYear(),
+        year: filters.year,
       });
       if (res.code === 0) {
         message.success('归档创建成功');
@@ -260,11 +264,9 @@ function AchievementPage() {
       )}
       <PageHeader help="achievement"
         title="季度成果"
-        subtitle="来源于项目推进的季度成果记录"
+        subtitle={`${filters.year}年 · ${filters.quarter || '全部季度'}成果记录`}
         extra={[
-          <Select key="q" placeholder="季度" allowClear value={filters.quarter || undefined} onChange={(v) => setFilters({ ...filters, quarter: v || '' })} style={{ width: 100 }} className="ui-field">
-            <Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option>
-          </Select>,
+          <ReportingPeriodPicker key="period" year={filters.year} quarter={filters.quarter} allowAllQuarters onChange={patch => setFilters(prev => ({ ...prev, ...patch }))} />,
           <Select key="p" placeholder="优先级" allowClear value={filters.priority || undefined} onChange={(v) => setFilters({ ...filters, priority: v || '' })} style={{ width: 100 }} className="ui-field">
             <Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option>
           </Select>,

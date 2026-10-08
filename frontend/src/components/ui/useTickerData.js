@@ -26,6 +26,9 @@ export function buildTickerItems(d) {
     out.push({ label, value, unit, tone });
   };
 
+  // An unrecorded current period is not a recorded zero. Keep operational items,
+  // but do not publish zero-valued KPI headlines for an explicitly empty period.
+  if (d.has_period_data !== false) {
   push('部门 GMV', wan(k.total_gmv_actual), '万元', paceTone(k.total_gmv_rate, tp));
   if (k.total_gmv_rate != null) push('GMV 完成率', `${Number(k.total_gmv_rate).toFixed(1)}`, '%', paceTone(k.total_gmv_rate, tp));
   // 各部门 GMV 分项（2026-08-29 产品决策：数据条加密关键指标）。
@@ -44,6 +47,8 @@ export function buildTickerItems(d) {
     if (!name || c.actual == null) return;
     push(name, wan(c.actual), c.unit || '万元', c.rate == null ? null : paceTone(c.rate, tp));
   });
+
+  }
 
   // 项目面：进行中体量 + 两类需要盯的数
   const inProgress = (d.project_status_distribution || []).find((s) => s.status === '进行中');
