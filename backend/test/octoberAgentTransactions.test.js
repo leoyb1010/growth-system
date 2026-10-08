@@ -59,6 +59,18 @@ test('concurrent undo commits once', async () => {
   assert.equal((await d.reload()).status, 'reverted');
   assert.equal(await m.AuditLog.count({ where: { table_name: 'action_items', action: 'delete' } }), 1);
 });
+test('project completion and undo preserve the closure timestamp with the same effect transaction', async () => {
+  const project = await m.Project.create({ dept_id: 1, name: 'Synthetic carryover', type: 'test', owner_name: 'Synthetic', owner_user_id: 1, creator_id: 1, quarter: 'Q3', year: 2026, status: '进行中' });
+  const d = await draft('project.quick_update', { target_type: 'project', target_id: project.id, payload: { status: '完成' } });
+  await executeDraft(d, user); await project.reload();
+  assert.ok(project.closed_at); assert.equal(project.closed_by, user.id);
+  const achievement = await m.Achievement.findOne({ where: { project_id: project.id } });
+  assert.ok(achievement); assert.equal(achievement.year, new Date().getFullYear());
+  assert.equal(achievement.quarter, `Q${Math.floor(new Date().getMonth() / 3) + 1}`);
+  await revertDraft(d, user); await project.reload();
+  assert.equal(project.status, '进行中'); assert.equal(project.closed_at, null); assert.equal(project.closed_by, null);
+  assert.equal(await m.Achievement.count({ where: { project_id: project.id } }), 0);
+});
 test('two valid codes cannot concurrently take over the same disabled identity', async (t) => {
   const row = await m.AgentIdentity.create({ provider: 'test', external_user_id: 'shared', user_id: 1, status: 'disabled', agent_token_hash: 'synthetic-old' });
   let arrived = 0; let release; const barrier = new Promise(r => { release = r; });
@@ -66,4 +78,39 @@ test('two valid codes cannot concurrently take over the same disabled identity',
   const codes = [identity.createBindCode({ id: 1 }).code, identity.createBindCode({ id: 2 }).code];
   const results = await Promise.allSettled(codes.map(code => identity.completeBind({ code, provider: 'test', externalUserId: 'shared' })));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1, results.map(r => r.reason?.message).join('; '));
+});
+
+test('completion undo cannot erase an achievement edited by a human', async () => {
+  const project = await m.Project.create({ dept_id: 1, name: 'Synthetic protected completion', type: 'test', owner_name: 'Synthetic', owner_user_id: 1, quarter: 'Q3', year: 2026, status: '进行中' });
+  const d = await draft('project.quick_update', { target_type: 'project', target_id: project.id, payload: { status: '完成' } });
+  await executeDraft(d, user);
+  const achievement = await m.Achievement.findOne({ where: { project_id: project.id } });
+  await achievement.update({ description: 'Human edit must survive' });
+  await assert.rejects(revertDraft(d, user), /修改/);
+  assert.equal((await project.reload()).status, '完成');
+  assert.equal((await achievement.reload()).description, 'Human edit must survive');
+  assert.equal((await d.reload()).status, 'executed');
+});
+
+test('completion undo preserves a pre-existing achievement', async () => {
+  const project = await m.Project.create({ dept_id: 1, name: 'Synthetic existing achievement', type: 'test', owner_name: 'Synthetic', owner_user_id: 1, quarter: 'Q3', year: 2026, status: '进行中' });
+  const achievement = await m.Achievement.create({ dept_id: 1, project_id: project.id, project_name: project.name, owner_name: 'Synthetic', achievement_type: '其他', quarter: `Q${Math.floor(new Date().getMonth() / 3) + 1}`, year: new Date().getFullYear() });
+  const d = await draft('project.quick_update', { target_type: 'project', target_id: project.id, payload: { status: '完成' } });
+  await executeDraft(d, user); await revertDraft(d, user);
+  assert.ok(await m.Achievement.findByPk(achievement.id));
+  assert.equal((await project.reload()).status, '进行中');
+});
+
+test('completion effect failure rolls back project closure, achievement, audit and both effects', async t => {
+  const project = await m.Project.create({ dept_id: 1, name: 'Synthetic failure', type: 'test', owner_name: 'Synthetic', owner_user_id: 1, quarter: 'Q3', year: 2026, status: '进行中' });
+  const d = await draft('project.quick_update', { target_type: 'project', target_id: project.id, payload: { status: '完成' } });
+  const createEffect = m.AgentOperationEffect.create.bind(m.AgentOperationEffect);
+  t.mock.method(m.AgentOperationEffect, 'create', async (values, options) => {
+    if (values.table_name === 'achievements') throw new Error('synthetic completion effect failure');
+    return createEffect(values, options);
+  });
+  await assert.rejects(executeDraft(d, user), /synthetic completion effect failure/);
+  await project.reload(); assert.equal(project.status, '进行中'); assert.equal(project.closed_at, null);
+  assert.equal(await m.Achievement.count(), 0); assert.equal(await m.AgentOperationEffect.count(), 0);
+  assert.equal(await m.AuditLog.count(), 0); assert.equal((await d.reload()).status, 'pending');
 });

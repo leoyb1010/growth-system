@@ -30,6 +30,7 @@ const cpsSentinelService = require('./cpsSentinelService');
 const alertMemory = require('./alertMemoryService');
 const { isWorkday, previousWorkday, hasCalendar } = require('../utils/cnHolidays');
 const { todayString } = require('../utils/businessDate');
+const { inProjectPeriod } = require('../utils/projectPeriod');
 
 const EXCLUDED_ROLES = ['supervisor']; // 督导不推送（前端弹窗同口径豁免）
 const DIV = '━━━━━━━━━━━━━━';
@@ -79,17 +80,17 @@ async function buildRemindersForUser(user) {
 
   const deptInclude = [{ model: Department, attributes: ['id', 'name'] }];
 
-  // quarter 必须配 year：跨年后上一年同季未完成项目会混进来，「停滞 N 天」直接 300+（2026-09-11 审计）
+  // 未结束项目跨季度/跨年继续提醒；已结束和未来项目不混入当前工作。
   const year = new Date().getFullYear();
   const riskProjects = await Project.findAll({
-    where: { ...scope, quarter, year, status: '风险' },
+    where: inProjectPeriod({ ...scope, status: '风险' }, quarter, year),
     include: deptInclude,
     attributes: ['id', 'name', 'dept_id', 'progress_pct', 'updated_at'],
     order: [['updated_at', 'ASC']],
     limit: 30,
   });
   const staleProjects = await Project.findAll({
-    where: { ...scope, quarter, year, status: { [Op.ne]: '完成' }, updated_at: { [Op.lt]: staleDate } },
+    where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' }, updated_at: { [Op.lt]: staleDate } }, quarter, year),
     include: deptInclude,
     attributes: ['id', 'name', 'dept_id', 'updated_at'],
     order: [['updated_at', 'ASC']],
@@ -507,7 +508,7 @@ async function forecastLine(u, ctx) {
 async function projectsBlock(u, ctx) {
   const scope = projectScope(u);
   const projs = await Project.findAll({
-    where: { ...scope, quarter: ctx.quarter, year: ctx.year, status: { [Op.ne]: '完成' } },
+    where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' } }, ctx.quarter, ctx.year),
     attributes: ['name', 'progress_pct', 'status', 'updated_at'],
     raw: true,
   }).catch(() => []);

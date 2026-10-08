@@ -4,6 +4,11 @@ import { afterEach, expect, test, vi } from 'vitest';
 import ProjectList from './ProjectList';
 afterEach(cleanup);
 const project={id:1,name:'合成键盘项目',status:'进行中',progress_pct:30,owner_name:'合成负责人',days_until_due:7};
+test('carried projects show the origin without creating a second row',()=>{
+  render(<ProjectList items={[{...project,carried_over:true,year:2026,quarter:'Q3'}]}/>);
+  expect(screen.getByText('承接自 2026 Q3')).toBeTruthy();
+  expect(screen.getAllByRole('button',{name:/合成键盘项目/})).toHaveLength(1);
+});
 test('project rows activate with Enter and Space without scrolling',()=>{
   const select=vi.fn();render(<ProjectList items={[project]} onSelect={select}/>);
   const row=screen.getByRole('button',{name:/合成键盘项目/});

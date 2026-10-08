@@ -10,6 +10,7 @@ const moment = require('moment');
 const { getQuarterTimeProgress, getProgressStatus } = require('../../utils/timeProgress');
 const { detectRiskKeywords, analyzeOwnerLoad } = require('../utils/riskRules');
 const { checkClosureCompleteness, comprehensiveClosureCheck } = require('../utils/closureRules');
+const { inProjectPeriod } = require('../../utils/projectPeriod');
 
 /**
  * 主入口：组装 AI 上下文
@@ -106,7 +107,7 @@ async function fetchPageData(page, object, user) {
 
   // 所有页面都需要项目数据
   data.projects = await Project.findAll({
-    where: { quarter: currentQuarter, year: currentYear, ...projectScopeWhere },
+    where: inProjectPeriod(projectScopeWhere, currentQuarter, currentYear),
     include: [{ model: Department, attributes: ['id', 'name'] }],
     order: [['updated_at', 'DESC']],
     raw: true,

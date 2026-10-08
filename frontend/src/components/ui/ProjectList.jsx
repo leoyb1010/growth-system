@@ -103,6 +103,7 @@ export default function ProjectList({ items = [], selectedId, settledId = null, 
             </span>
             <span className={progress ? 'dl-sub' : 'dl-sub dl-sub-none'} title={progress || undefined}>
               {progress || '尚无进展记录'}
+              {p.carried_over ? <em>承接自 {p.year} {p.quarter}</em> : null}
               {p.Department?.name ? <em>{p.Department.name}</em> : null}
             </span>
           </div>
