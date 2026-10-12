@@ -7,6 +7,7 @@ const { checkArchived, isArchived } = require('../services/archiveCheckService')
 const { getQuarterTimeProgress, getProjectTimeProgress, getProgressStatus } = require('../utils/timeProgress');
 const { inProjectPeriod, closureFields, periodAt } = require('../utils/projectPeriod');
 const { createCompletionAchievement } = require('../services/projectCompletionService');
+const { parseMemberIds, serializeMemberIds, memberLikeClauses, isMember } = require('../utils/projectMembers');
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -40,6 +41,7 @@ function applyProjectRoleFilter(where, req) {
   const orConditions = [
     { owner_user_id: userId },
     { creator_id: userId },
+    ...memberLikeClauses(userId), // 协作人（迁移 023）：专员要能看到、更新自己参与的项目
   ];
   if (name) orConditions.push({ owner_name: name }); // name 存在时才追加过渡兼容条件
   const roleCondition = { [Op.or]: orConditions };
@@ -63,7 +65,48 @@ function canModifyProject(project, req) {
   if (roleLevel === 0) return true;
   if (roleLevel === 1) return project.dept_id === dept_id;
   // V4: 优先用 owner_user_id，过渡期兼容 owner_name
-  return project.owner_user_id === id || project.creator_id === id || project.owner_name === name;
+  return project.owner_user_id === id || project.creator_id === id || project.owner_name === name || isMember(project, id);
+}
+
+/**
+ * 负责人 / 协作人规范化（2026-10-12）：
+ * 表单此前只有负责人姓名文本，owner_user_id 缺省成「谁保存就是谁」，导致负责人姓名与关联账号错位
+ * （#25 写的苏泽鸿、挂的刘姿婷），提醒按账号路由就会发错人。现在：
+ *   · 传了 owner_user_id → 必须是在职账号，owner_name 跟随账号姓名；
+ *   · 协作人只保留在职、非渠道账号，去掉负责人本人，最多 10 人，存紧凑 JSON。
+ * 返回错误文案或 null。
+ */
+async function normalizeOwnerFields(payload) {
+  const { User } = require('../models');
+  if (payload.owner_user_id !== undefined && payload.owner_user_id !== null && payload.owner_user_id !== '') {
+    const owner = await User.findOne({ where: { id: Number(payload.owner_user_id), status: 'active' }, attributes: ['id', 'name'], raw: true });
+    if (!owner) return '负责人账号不存在或已停用';
+    payload.owner_user_id = owner.id;
+    payload.owner_name = owner.name;
+  }
+  if (payload.member_user_ids !== undefined) {
+    const ids = parseMemberIds(payload.member_user_ids).filter((id) => id !== Number(payload.owner_user_id));
+    const rows = ids.length ? await User.findAll({
+      where: { id: { [Op.in]: ids }, status: 'active', role: { [Op.notIn]: ['cps_channel_user', 'cps_channel_viewer'] } },
+      attributes: ['id'], raw: true,
+    }) : [];
+    const ok = new Set(rows.map((r) => r.id));
+    payload.member_user_ids = serializeMemberIds(ids.filter((id) => ok.has(id)));
+  }
+  return null;
+}
+
+/** 输出给前端：协作人解析成数组，附姓名 */
+async function withMemberNames(list) {
+  const { User } = require('../models');
+  const all = [...new Set(list.flatMap((d) => parseMemberIds(d.member_user_ids)))];
+  const names = all.length ? new Map((await User.findAll({ where: { id: { [Op.in]: all } }, attributes: ['id', 'name'], raw: true })).map((u) => [u.id, u.name])) : new Map();
+  for (const d of list) {
+    const ids = parseMemberIds(d.member_user_ids);
+    d.member_user_ids = ids;
+    d.members = ids.map((id) => ({ id, name: names.get(id) || null }));
+  }
+  return list;
 }
 
 /**
@@ -192,7 +235,7 @@ async function getProjects(req, res) {
       });
     }
 
-    success(res, result);
+    success(res, await withMemberNames(result));
   } catch (err) {
     console.error('获取项目列表失败:', err);
     error(res, err.status === 400 ? err.message : '获取项目列表失败', 1, err.status || 500);
@@ -229,9 +272,11 @@ async function createProject(req, res) {
     if (createBlocked) return;
 
     // 字段白名单
-    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason'];
+    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason', 'member_user_ids'];
     const payload = {};
     allowedFields.forEach(f => { if (data[f] !== undefined) payload[f] = data[f]; });
+    const ownerErr = await normalizeOwnerFields(payload);
+    if (ownerErr) return error(res, ownerErr, 1, 400);
 
     if (payload.progress_pct !== undefined) {
       payload.progress_pct = Math.max(0, Math.min(100, Number(payload.progress_pct) || 0));
@@ -285,11 +330,13 @@ async function updateProject(req, res) {
     if (isBlocked) return;
 
     // 字段白名单，禁止任意字段直传
-    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason'];
+    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason', 'member_user_ids'];
     const updateData = {};
     allowedFields.forEach(f => {
       if (req.body[f] !== undefined) updateData[f] = req.body[f];
     });
+    const ownerErr = await normalizeOwnerFields(updateData);
+    if (ownerErr) return error(res, ownerErr, 1, 400);
     updateData.updater_id = req.user?.id || null;
 
     // 校验新 dept_id 是否在权限范围内（防止跨部门转移）

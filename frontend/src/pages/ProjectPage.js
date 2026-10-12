@@ -97,6 +97,14 @@ function ProjectPage() {
   });
   const [ownerFilter, setOwnerFilter] = useState(undefined);
   const { user } = useAuth();
+  // 负责人 / 协作人候选（/users/options：管理员全量、部门账号本部门；渠道账号不参与项目）
+  const [userOpts, setUserOpts] = useState([]);
+  useEffect(() => {
+    if (!modalVisible || userOpts.length) return;
+    api.get('/users/options').then((res) => {
+      if (res.code === 0) setUserOpts((res.data || []).filter((u) => !['cps_channel_user', 'cps_channel_viewer'].includes(u.role)));
+    }).catch(() => {});
+  }, [modalVisible, userOpts.length]);
   // 写按钮按权限点判（r7 M-23）
   const canCreateProject = canUser(user, 'project.create');
   const canUpdateProject = canUser(user, 'project.update');
@@ -174,6 +182,20 @@ function ProjectPage() {
   }, [data, searchParams]);
 
   // 负责人筛选（客户端）：候选来自当前季度的台账
+  // 负责人/协作人下拉：候选账号 + 正在编辑的项目现有负责人/协作人（跨部门或已不在候选里时也能正常显示）
+  const ownerOptions = useMemo(() => {
+    const opts = userOpts.map((u) => ({ value: u.id, label: u.name, name: u.name }));
+    const have = new Set(opts.map((o) => o.value));
+    const extra = [];
+    if (editingRecord?.owner_user_id && !have.has(editingRecord.owner_user_id)) {
+      extra.push({ value: editingRecord.owner_user_id, label: editingRecord.owner_name || `#${editingRecord.owner_user_id}`, name: editingRecord.owner_name });
+    }
+    (editingRecord?.members || []).forEach((m) => {
+      if (m?.id && !have.has(m.id) && !extra.some((x) => x.value === m.id)) extra.push({ value: m.id, label: m.name || `#${m.id}`, name: m.name });
+    });
+    if (user?.id && !have.has(user.id) && !extra.some((x) => x.value === user.id)) extra.push({ value: user.id, label: user.name || '我', name: user.name });
+    return [...opts, ...extra];
+  }, [userOpts, editingRecord, user]);
   const owners = useMemo(() => [...new Set(data.map((p) => p.owner_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')), [data]);
   const scoped = useMemo(() => (ownerFilter ? data.filter((p) => p.owner_name === ownerFilter) : data), [data, ownerFilter]);
   // 视角筛选在客户端做：风险/断更/临期/低进度是派生条件，与后端的 status 过滤正交
@@ -237,6 +259,9 @@ function ProjectPage() {
         action_due_date: values.action_due_date ? values.action_due_date.format('YYYY-MM-DD') : null,
         decision_needed: values.decision_needed || false,
         owner_user_id: values.owner_user_id || user?.id,
+        // 负责人姓名跟随账号（后端同样按账号回写），避免姓名与关联账号错位
+        owner_name: ownerOptions.find((o) => o.value === (values.owner_user_id || user?.id))?.name || values.owner_name || user?.name,
+        member_user_ids: values.member_user_ids || [],
         sync_to_monthly: values.sync_to_monthly || false,
         sync_to_achievement: values.sync_to_achievement || false,
       };
@@ -288,6 +313,8 @@ function ProjectPage() {
       ...typeFieldsOf(record),
       name: record.name,
       owner_name: record.owner_name,
+      owner_user_id: record.owner_user_id || undefined,
+      member_user_ids: Array.isArray(record.member_user_ids) ? record.member_user_ids : [],
       goal: record.goal || '',
       weekly_progress: record.weekly_progress || '',
       next_week_focus: record.next_week_focus || '',
@@ -316,6 +343,7 @@ function ProjectPage() {
         message.info('已恢复上次未提交的草稿', 2);
       }
     } catch (e) { /* 草稿损坏则忽略 */ }
+    if (!form.getFieldValue('owner_user_id') && user?.id) form.setFieldsValue({ owner_user_id: user.id });
     setModalVisible(true);
   };
 
@@ -454,7 +482,7 @@ function ProjectPage() {
         confirmLoading={isSubmitting}
         onCancel={() => {
           const values = form.getFieldsValue();
-          const hasContent = values.name || values.goal || values.weekly_progress || values.owner_name;
+          const hasContent = values.name || values.goal || values.weekly_progress;
           if (hasContent && !editingRecord) {
             Modal.confirm({
               title: '确认关闭？',
@@ -486,7 +514,7 @@ function ProjectPage() {
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical"
           onFinishFailed={({ errorFields }) => {
-            const BASIC = ['dept_id', 'quarter', 'type', 'name', 'owner_name', 'priority', 'due_date', 'is_next_week'];
+            const BASIC = ['dept_id', 'quarter', 'type', 'name', 'owner_user_id', 'member_user_ids', 'priority', 'due_date', 'is_next_week'];
             const want = (errorFields || []).map((f) => (BASIC.includes(f.name?.[0]) ? 'basic' : 'progress'));
             if (want.length) setFormGroups((g) => [...new Set([...g, ...want])]);
           }}
@@ -551,9 +579,10 @@ function ProjectPage() {
                     </Form.Item>
                     <Row gutter={16}>
                       <Col xs={24} sm={8}>
-                        <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}>
-                          <Input className="ui-field" />
+                        <Form.Item name="owner_user_id" label="负责人" rules={[{ required: true, message: '请选择负责人' }]}>
+                          <Select className="ui-field" showSearch optionFilterProp="label" placeholder="选择负责人" options={ownerOptions} />
                         </Form.Item>
+                        <Form.Item name="owner_name" hidden><Input /></Form.Item>
                       </Col>
                       <Col xs={12} sm={8}>
                         <Form.Item name="priority" label="优先级" initialValue="中">
@@ -566,6 +595,10 @@ function ProjectPage() {
                         </Form.Item>
                       </Col>
                     </Row>
+                    <Form.Item name="member_user_ids" label="协作人" extra="提醒会同时发给负责人和协作人">
+                      <Select className="ui-field" mode="multiple" allowClear showSearch optionFilterProp="label" maxCount={10}
+                        placeholder="可选，例如负责执行的专员" options={ownerOptions} />
+                    </Form.Item>
                   </>
                 ),
               },

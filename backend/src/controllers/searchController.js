@@ -32,7 +32,8 @@ function buildScopeWhere(access, resourceType) {
         where[Op.or] = [
           { owner_user_id: userId },
           { creator_id: userId },
-          { owner_name: userName }
+          { owner_name: userName },
+          ...require('../utils/projectMembers').memberLikeClauses(userId),
         ];
       } else if (resourceType === 'monthly_task') {
         where[Op.or] = [

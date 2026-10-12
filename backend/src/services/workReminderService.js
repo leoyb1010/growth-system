@@ -67,7 +67,7 @@ function projectScope(user) {
   // 而督导恰恰是最需要看全局待办的角色。
   if (role === 'admin' || role === 'super_admin' || role === 'supervisor') return {};
   if ((role === 'dept_manager' || role === 'dept') && user.dept_id) return { dept_id: user.dept_id };
-  return { [Op.or]: [{ owner_user_id: user.id }, { creator_id: user.id }, { action_owner_user_id: user.id }] };
+  return { [Op.or]: [{ owner_user_id: user.id }, { creator_id: user.id }, { action_owner_user_id: user.id }, ...require('../utils/projectMembers').memberLikeClauses(user.id)] };
 }
 
 /* ================= 登录弹窗用的每日提醒（保持原样,与 /me/daily-reminders 同源） ================= */
@@ -212,6 +212,8 @@ async function buildRunContext() {
 
   ctx.depts = await Department.findAll({ raw: true }).catch(() => []);
   ctx.deptName = new Map(ctx.depts.map((d) => [d.id, d.name]));
+  // 显式配置的部门负责人（departments.manager_user_id）：userId → deptId，日报按部门经理视角出数
+  ctx.managedDept = new Map(ctx.depts.filter((d) => d.manager_user_id && d.status !== 'deleted').map((d) => [Number(d.manager_user_id), d.id]));
   ctx.kpis = await Kpi.findAll({ where: { quarter, year }, raw: true }).catch(() => []);
   // CPS 预警事件没有自动关闭：不限窗口的话，几个月前没人 ack 的事件会天天挂在日报里。
   // 更早的 open 事件仍在 CPS 预警页可见，日报只提醒近 14 天的。
@@ -692,13 +694,17 @@ function sentinelBlock(u, ctx) {
  * 其余管理员账号（重复的 admin、兼 CPS 负责人的管理员）按其实际负责的业务出日报——
  * 视作普通成员，再叠加 cps_role / aso_role / 项目归属；不再每人一份全公司日报。
  */
-function ownerView(u) {
-  if (isAdminRole(u) && !pushTargetService.isTargetUser(u)) return { ...u, role: 'dept_staff', admin_account: true };
+function ownerView(u, ctx) {
+  if (pushTargetService.isTargetUser(u)) return u;
+  // 显式配置的部门负责人（可为管理员角色，如运营组刘姿婷）→ 按该部门经理视角出日报
+  const managed = ctx && ctx.managedDept && ctx.managedDept.get(Number(u.id));
+  if (managed) return { ...u, role: 'dept_manager', dept_id: managed, admin_account: isAdminRole(u) || undefined };
+  if (isAdminRole(u)) return { ...u, role: 'dept_staff', admin_account: true };
   return u;
 }
 
 async function buildDailyReport(rawUser, ctx) {
-  const u = ownerView(rawUser);
+  const u = ownerView(rawUser, ctx);
   const blocks = [];
   // 专属业务置顶
   if (hasAso(u)) { const b = await asoBlock(u, ctx); if (b) blocks.push(b); }

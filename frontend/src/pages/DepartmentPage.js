@@ -1,6 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Form, Input, message, Tag, Popconfirm } from 'antd';
+import { Table, Button, Form, Input, Select, message, Tag, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -27,6 +27,15 @@ function DepartmentPage() {
     fetchData();
   }, []);
 
+  // 部门负责人候选：在职内部账号（可为管理员角色，如运营组负责人）
+  const [userOpts, setUserOpts] = useState([]);
+  useEffect(() => {
+    if (!canUpdate) return;
+    api.get('/users/options').then((res) => {
+      if (res.code === 0) setUserOpts((res.data || []).filter((u) => !['cps_channel_user', 'cps_channel_viewer'].includes(u.role)).map((u) => ({ value: u.id, label: u.name })));
+    }).catch(() => {});
+  }, [canUpdate]);
+
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -46,7 +55,7 @@ function DepartmentPage() {
   const { submit: handleSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
       if (editingRecord) {
-        await api.put(`/departments/${editingRecord.id}`, values);
+        await api.put(`/departments/${editingRecord.id}`, { ...values, manager_user_id: values.manager_user_id ?? null });
         message.success('已更新');
       } else {
         await api.post('/departments', values);
@@ -63,7 +72,7 @@ function DepartmentPage() {
 
   const handleEdit = (record) => {
     setEditingRecord(record);
-    form.setFieldsValue(record);
+    form.setFieldsValue({ name: record.name, manager_user_id: record.manager_user_id ?? null });
     setModalVisible(true);
   };
 
@@ -87,9 +96,12 @@ function DepartmentPage() {
     {
       title: '部门负责人', key: 'managers', width: 200,
       render: (_, record) => {
-        const managers = (record.Users || []).filter(u => u.role === 'dept' || u.role === 'dept_manager');
-        return managers.length > 0
-          ? managers.map(m => <Tag key={m.id}>{m.name}</Tag>)
+        // 显式配置的负责人在前，其余是部门经理角色的账号；提醒按这两者发送
+        const managers = (record.Users || []).filter(u => (u.role === 'dept' || u.role === 'dept_manager') && u.id !== record.manager_user_id);
+        const configured = record.manager_user_id ? [{ id: record.manager_user_id, name: record.manager_name || `#${record.manager_user_id}` }] : [];
+        const all = [...configured, ...managers];
+        return all.length > 0
+          ? all.map(m => <Tag key={m.id}>{m.name}</Tag>)
           : <span style={{ color: 'var(--faint)' }}>未指定</span>;
       }
     },
@@ -167,6 +179,11 @@ function DepartmentPage() {
           <Form.Item name="name" label="部门名称" rules={[{ required: true, message: '请输入部门名称' }]}>
             <Input placeholder="如：拓展组、运营组"  className="ui-field"/>
           </Form.Item>
+          {editingRecord && (
+            <Form.Item name="manager_user_id" label="部门负责人" extra="该部门的提醒和预警会发给负责人">
+              <Select className="ui-field" allowClear showSearch optionFilterProp="label" placeholder="选择负责人" options={userOpts} />
+            </Form.Item>
+          )}
         </Form>
       </SurfaceModal>
     </div>

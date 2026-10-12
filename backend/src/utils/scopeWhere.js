@@ -49,7 +49,7 @@ const ALIAS_RESOURCES = new Set(['export']);
 // owner_name 是 V4 之前的过渡兼容列，只有调用方给了 userName 才追加（没给就只按 id 收，更窄不更宽）。
 const SELF_OWNER_CLAUSES = {
   project: (userId, userName) => {
-    const or = [{ owner_user_id: userId }, { creator_id: userId }];
+    const or = [{ owner_user_id: userId }, { creator_id: userId }, ...require('./projectMembers').memberLikeClauses(userId)];
     if (userName) or.push({ owner_name: userName });
     return or;
   },

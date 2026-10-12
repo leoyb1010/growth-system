@@ -307,6 +307,7 @@ export default function ProjectDetailModal({
 
   const subtitle = r ? [
     r.owner_name || '未指派',
+    Array.isArray(r.members) && r.members.length ? `协作 ${r.members.map((m) => m.name).filter(Boolean).join('、')}` : null,
     r.Department?.name,
     r.due_date ? `到期 ${dueShort(r.due_date)}` : '未设到期',
     r.updated_at ? `${freshText(r.updated_at)}更新` : null,

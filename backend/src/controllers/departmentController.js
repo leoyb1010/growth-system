@@ -36,8 +36,13 @@ async function getDepartments(req, res) {
     const userCountMap = {};
     deptUserCounts.forEach(r => { userCountMap[r.dept_id] = r.user_count; });
 
+    const managerIds = [...new Set(departments.map((d) => d.manager_user_id).filter(Boolean))];
+    const managerNames = managerIds.length
+      ? new Map((await User.findAll({ where: { id: managerIds }, attributes: ['id', 'name'], raw: true })).map((u) => [u.id, u.name]))
+      : new Map();
     const result = departments.map(d => ({
       ...d.toJSON(),
+      manager_name: d.manager_user_id ? (managerNames.get(d.manager_user_id) || null) : null,
       user_count: userCountMap[d.id] || 0
     }));
 
@@ -82,7 +87,7 @@ async function createDepartment(req, res) {
 async function updateDepartment(req, res) {
   try {
     const { id } = req.params;
-    const { name } = req.body;
+    const { name, manager_user_id: rawManager } = req.body;
 
     if (!name || !name.trim()) {
       return error(res, '部门名称不能为空', 400, 400);
@@ -104,7 +109,20 @@ async function updateDepartment(req, res) {
       return error(res, '部门名称已存在', 409, 409);
     }
 
-    await department.update({ name: name.trim() });
+    const patch = { name: name.trim() };
+    // 部门负责人（迁移 023）：显式配置，可为任意在职非渠道账号（含管理员角色）；传 null/'' 清空
+    if (rawManager !== undefined) {
+      if (rawManager === null || rawManager === '') {
+        patch.manager_user_id = null;
+      } else {
+        const mgr = await User.findOne({ where: { id: Number(rawManager), status: 'active' }, attributes: ['id', 'role'], raw: true });
+        if (!mgr || ['cps_channel_user', 'cps_channel_viewer'].includes(mgr.role)) {
+          return error(res, '部门负责人必须是在职的内部账号', 400, 400);
+        }
+        patch.manager_user_id = mgr.id;
+      }
+    }
+    await department.update(patch);
     return success(res, department, '部门更新成功');
   } catch (err) {
     console.error('更新部门失败:', err);

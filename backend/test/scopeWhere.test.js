@@ -20,10 +20,13 @@ test('department 范围：仅按 dept_id 过滤', () => {
   assert.strictEqual(w[Op.or], undefined);
 });
 
-test('self 范围 / project：dept_id + (owner_user_id OR creator_id)', () => {
+test('self 范围 / project：dept_id + (owner_user_id OR creator_id OR 协作人)', () => {
   const w = buildScopeWhere('project', { type: 'self', deptId: 3, userId: 42 });
   assert.strictEqual(w.dept_id, 3);
-  assert.deepStrictEqual(w[Op.or], [{ owner_user_id: 42 }, { creator_id: 42 }]);
+  assert.deepStrictEqual(w[Op.or], [
+    { owner_user_id: 42 }, { creator_id: 42 },
+    ...['[42]', '[42,', ',42,', ',42]'].map((p) => ({ member_user_ids: { [Op.like]: `%${p}%` } })),
+  ]);
 });
 
 test('self 范围 / action_item：owner_id OR created_by', () => {

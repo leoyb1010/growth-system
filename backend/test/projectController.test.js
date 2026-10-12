@@ -66,6 +66,7 @@ test('project filter: self scope combines search condition with owner/creator gu
   assert.deepEqual(where[Op.and][1][Op.or], [
     { owner_user_id: 19 },
     { creator_id: 19 },
+    ...['[19]', '[19,', ',19,', ',19]'].map((p) => ({ member_user_ids: { [Op.like]: `%${p}%` } })),
     { owner_name: '部门员工' },
   ]);
 });

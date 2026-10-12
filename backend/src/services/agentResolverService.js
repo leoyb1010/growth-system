@@ -48,7 +48,7 @@ function buildProjectWhere(user) {
 
   const where = { dept_id: user.dept_id };
   if (user.roleLevel === 2) {
-    const or = [{ owner_user_id: user.id }, { creator_id: user.id }];
+    const or = [{ owner_user_id: user.id }, { creator_id: user.id }, ...require('../utils/projectMembers').memberLikeClauses(user.id)];
     if (user.name) or.push({ owner_name: user.name });
     where[Op.or] = or;
   }

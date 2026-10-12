@@ -28,7 +28,7 @@ function weekStart(now = new Date()) {
 async function scopedProjects(scope, ctx) {
   return Project.findAll({
     where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' } }, ctx.quarter, ctx.year),
-    attributes: ['id', 'name', 'owner_user_id', 'dept_id'],
+    attributes: ['id', 'name', 'owner_user_id', 'member_user_ids', 'dept_id'],
     raw: true,
   });
 }

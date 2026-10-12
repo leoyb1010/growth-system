@@ -18,6 +18,8 @@ const Department = sequelize.define('Department', {
   name: { type: DataTypes.STRING(50), allowNull: false, unique: true },
   status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'active' }, // active / deleted
   type: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'team' }, // team / manager
+  // 部门负责人（迁移 023）：显式配置，与账号角色解耦（负责人可以是管理员角色）
+  manager_user_id: { type: DataTypes.INTEGER, allowNull: true },
 }, {
   tableName: 'departments',
   timestamps: false
@@ -104,6 +106,7 @@ const Project = sequelize.define('Project', {
   closed_at: { type: DataTypes.DATE, allowNull: true }, // 关闭时间
   closed_by: { type: DataTypes.INTEGER, allowNull: true }, // 关闭人
   block_reason: { type: DataTypes.TEXT, allowNull: true }, // 阻塞原因
+  member_user_ids: { type: DataTypes.TEXT, allowNull: true }, // 协作人（迁移 023），紧凑 JSON 数组串，见 utils/projectMembers
 }, {
   tableName: 'projects',
   timestamps: true,

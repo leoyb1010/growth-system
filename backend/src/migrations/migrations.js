@@ -592,4 +592,22 @@ module.exports = [
       return undefined;
     },
   },
+
+  // ----------------------------------------------------------------
+  // 023_owner_dept_manager_project_members（2026-10-12）
+  // 部门负责人与角色解耦：运营组负责人刘姿婷是管理员角色，按 role=dept_manager 认不出来，
+  // 部门提醒全部上卷给了袁博。departments 新增 manager_user_id 显式配置；
+  // projects 新增 member_user_ids（协作人，紧凑 JSON 数组串），提醒发给负责人 + 协作人。
+  // 纯新增可空列，幂等。
+  // ----------------------------------------------------------------
+  {
+    id: '023_owner_dept_manager_project_members',
+    description: 'departments 新增 manager_user_id；projects 新增 member_user_ids（协作人）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'departments')) || !(await h.tableExists(sequelize, 'projects'))) return false;
+      await h.addColumnIfMissing(sequelize, 'departments', 'manager_user_id', 'INTEGER');
+      await h.addColumnIfMissing(sequelize, 'projects', 'member_user_ids', 'TEXT');
+      return undefined;
+    },
+  },
 ];

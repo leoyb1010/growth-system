@@ -6,13 +6,14 @@
  *
  *   公司级（GMV 总计 / 全年预测 / 哨兵 / 周报）→ GROWTH_PUSH_TARGET_USERNAME 唯一目标账号
  *        （pushTargetService：「绝不按管理员角色扩散」，生产 = yuanbo）
- *   部门级（dept scope 的 KPI / 预测）       → 该部门 role ∈ {dept_manager, dept} 的在职账号
+ *   部门级（dept scope 的 KPI / 预测）       → departments.manager_user_id（显式配置，可为管理员角色，2026-10-12）
+ *        + 该部门 role ∈ {dept_manager, dept} 的在职账号
  *        （forecastAlertService.resolveRecipients 与 workReminderService.isMgr 的同一口径）；
  *        部门没有在职经理 → 上卷到公司级负责人，不扩散给其他管理员
  *   CPS 业务                                → cps_role ∈ {admin, ops} 或 role ∈ {cps_admin, cps_ops}
  *        （cpsAlertService 内部组的业务部分）+ 公司级负责人；
  *        单纯 role=admin 不再算 CPS 负责人（2026-10 前内部组含全部管理员）
- *   项目                                    → projects.owner_user_id（在职）；
+ *   项目                                    → projects.owner_user_id（在职）+ 协作人 member_user_ids（在职、非渠道）；
  *        缺失或已停用 → 部门负责人 → 公司级负责人
  *   行动项                                  → action_items.owner_id
  *   渠道账号（cps_channel_user / viewer）    → 只收本渠道的有信号消息，「今日正常」不发
@@ -20,7 +21,8 @@
  * 不发明邮箱、不发明负责人：解析不到就上卷，上卷到底仍为空就返回空数组（调用方只落站内或跳过）。
  */
 const { Op } = require('sequelize');
-const { User } = require('../models');
+const { User, Department } = require('../models');
+const { parseMemberIds } = require('../utils/projectMembers');
 const pushTargetService = require('./pushTargetService');
 
 const DEPT_MANAGER_ROLES = ['dept_manager', 'dept'];
@@ -44,7 +46,22 @@ async function companyOwnerIds() {
   return id ? [id] : [];
 }
 
-/** 部门负责人：该部门在职经理；没有则上卷公司级 */
+/** 显式配置的部门负责人（departments.manager_user_id，在职才算） */
+async function configuredDeptManagerId(deptId) {
+  const dept = await Department.findByPk(Number(deptId), { attributes: ['id', 'manager_user_id'], raw: true }).catch(() => null);
+  const mid = Number(dept && dept.manager_user_id);
+  if (!Number.isInteger(mid) || mid <= 0) return null;
+  const u = await User.findOne({ where: { id: mid, status: 'active' }, attributes: ['id'], raw: true });
+  return u ? u.id : null;
+}
+
+/** userId → 其负责的部门 id（只认显式配置）；日报按部门经理视角出数用 */
+async function managedDeptMap() {
+  const rows = await Department.findAll({ where: { status: 'active', manager_user_id: { [Op.ne]: null } }, attributes: ['id', 'manager_user_id'], raw: true }).catch(() => []);
+  return new Map(rows.map((r) => [Number(r.manager_user_id), r.id]));
+}
+
+/** 部门负责人：显式配置的负责人 + 该部门在职经理角色；都没有则上卷公司级 */
 async function deptOwnerIds(deptId, { escalate = true } = {}) {
   const id = Number(deptId);
   if (Number.isInteger(id) && id > 0) {
@@ -52,7 +69,9 @@ async function deptOwnerIds(deptId, { escalate = true } = {}) {
       where: { status: 'active', role: { [Op.in]: DEPT_MANAGER_ROLES }, dept_id: id },
       attributes: ['id'], raw: true,
     });
-    if (rows.length) return uniq(rows.map((r) => r.id));
+    const configured = await configuredDeptManagerId(id);
+    const ids = uniq([...(configured ? [configured] : []), ...rows.map((r) => r.id)]);
+    if (ids.length) return ids;
   }
   return escalate ? companyOwnerIds() : [];
 }
@@ -69,13 +88,15 @@ async function cpsOwnerIds() {
   return uniq([...(await companyOwnerIds()), ...rows.filter((r) => !isChannelAccount(r)).map((r) => r.id)]);
 }
 
-/** 项目负责人：owner_user_id 在职即本人；否则部门负责人 → 公司级 */
+/** 项目负责人：owner_user_id + 协作人（在职、非渠道）；都没有则部门负责人 → 公司级 */
 async function projectOwnerIds(project) {
   if (!project) return [];
-  const oid = Number(project.owner_user_id);
-  if (Number.isInteger(oid) && oid > 0) {
-    const u = await User.findOne({ where: { id: oid, status: 'active' }, attributes: ['id', 'role', 'cps_role'], raw: true });
-    if (u && !isChannelAccount(u)) return [u.id];
+  const candidates = uniq([project.owner_user_id, ...parseMemberIds(project.member_user_ids)]);
+  if (candidates.length) {
+    const rows = await User.findAll({ where: { id: { [Op.in]: candidates }, status: 'active' }, attributes: ['id', 'role', 'cps_role'], raw: true });
+    const ok = new Set(rows.filter((u) => !isChannelAccount(u)).map((u) => u.id));
+    const ids = candidates.filter((id) => ok.has(id));
+    if (ids.length) return ids;
   }
   return deptOwnerIds(project.dept_id);
 }
@@ -94,6 +115,8 @@ module.exports = {
   cpsOwnerIds,
   projectOwnerIds,
   forecastAlertOwnerIds,
+  managedDeptMap,
+  configuredDeptManagerId,
   isChannelAccount,
   isCpsOwner,
   DEPT_MANAGER_ROLES,

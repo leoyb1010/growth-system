@@ -314,7 +314,7 @@ async function getUserOptions(req, res) {
     }
     const users = await User.findAll({
       where,
-      attributes: ['id', 'name', 'username', 'dept_id'],
+      attributes: ['id', 'name', 'username', 'dept_id', 'role'],
       order: [['id', 'ASC']]
     });
     success(res, users);
