@@ -1,13 +1,16 @@
 import React from 'react';
-import { STATUS_COLORS } from '../../utils/constants';
+import { projectBarTone } from '../../utils/constants';
+import { freshText, isStale, dueShort, dueTip, isOverdue, timeProgressOf, showTick, pctOf } from '../../utils/projectTime';
 
 /**
- * 重点工作看板（设计方案 §4.4）
+ * 重点工作看板（设计方案 §4.4；2026-10 改版：与列表同一套进度条语言）
  * ------------------------------------------------------------------
  * 五列：风险 / 临期 / 低进度 / 进行中 / 完成，列头 2px 语义色下框。
- * 注意这五列不是「状态」的五个值 —— 临期与低进度是派生条件，
- * 一个项目可能同时满足多条，因此按严重度只落到最靠前的一列，避免同一项重复出现。
- * 卡片只放：名称 + 进度条 + 负责人 + 到期，不放长文本。
+ * 这五列不是「状态」的五个值 —— 临期与低进度是派生条件，一个项目可能同时满足多条，
+ * 因此按严重度只落到最靠前的一列，避免同一项重复出现。
+ *
+ * 卡片：名称 + 进度条（projectBarTone 着色 + 时间进度刻度，与列表一致）+ 负责人 / 到期 / 更新于。
+ * 卡片本身是 <div>，里面两个并列的真按钮：名称（打开详情）与悬停出现的「更新」—— 不嵌套可交互元素。
  */
 const COLS = [
   { key: 'risk', label: '风险', tone: 'down' },
@@ -17,25 +20,28 @@ const COLS = [
   { key: 'done', label: '完成', tone: 'up' },
 ];
 
-/** 严重度优先：风险 > 临期 > 低进度 > 进行中 > 完成，一项只进一列 */
-function colOf(p) {
+/** 严重度优先：风险（含阻塞中）> 临期 > 低进度 > 进行中 > 完成，一项只进一列 */
+export function colOf(p) {
   if (p.status === '完成') return 'done';
-  if (p.status === '风险') return 'risk';
+  if (p.status === '风险' || p.status === '阻塞中') return 'risk';
   const d = p.days_until_due;
   if (d != null && d <= 7) return 'due';
   if ((p.progress_pct ?? 0) < 60) return 'low';
   return 'doing';
 }
 
-const dueText = (d) => (d == null ? '未设到期' : d < 0 ? `逾期 ${-d} 天` : d === 0 ? '今天到期' : `${d} 天后`);
-
-export default function ProjectKanban({ items = [], onSelect }) {
+export default function ProjectKanban({ items = [], onSelect, onToday, id }) {
   const buckets = {};
   COLS.forEach((c) => { buckets[c.key] = []; });
   items.forEach((p) => { buckets[colOf(p)].push(p); });
 
+  const openCard = (e, p) => {
+    if (e.target.closest && e.target.closest('button, a')) return;
+    if (onSelect) onSelect(p);
+  };
+
   return (
-    <div className="pk">
+    <div className="pk" id={id} role="region" aria-label="项目看板">
       {COLS.map((c) => (
         <div className="pk-col" key={c.key}>
           <div className="pk-head" style={{ borderBottomColor: `var(--${c.tone})` }}>
@@ -45,18 +51,27 @@ export default function ProjectKanban({ items = [], onSelect }) {
             {buckets[c.key].length === 0
               ? <div className="pk-none">—</div>
               : buckets[c.key].map((p) => {
-                const st = STATUS_COLORS[p.status] || {};
+                const pct = pctOf(p);
+                const tp = timeProgressOf(p);
+                const stale = isStale(p);
                 return (
-                  <button type="button" className="pk-card" key={p.id} onClick={() => onSelect && onSelect(p)}>
-                    <span className="pk-name" title={p.name}>{p.name}</span>
-                    <span className="pk-track">
-                      <i style={{ width: `${Math.max(0, Math.min(100, p.progress_pct || 0))}%`, background: st.dot || 'var(--mute)' }} />
+                  <div className={stale ? 'pk-card pk-card-stale' : 'pk-card'} key={p.id} onClick={(e) => openCard(e, p)}>
+                    <button type="button" className="pk-name" title={p.name} onClick={() => onSelect && onSelect(p)}>{p.name}</button>
+                    <span className="pk-track" title={tp != null ? `进度 ${pct}% · 时间进度 ${Math.round(tp)}%` : `进度 ${pct}%`}>
+                      <i style={{ width: `${pct}%`, background: `var(--${projectBarTone(p)})` }} />
+                      {showTick(p) ? <u style={{ left: `${tp}%` }} /> : null}
                     </span>
                     <span className="pk-meta">
                       <em>{p.owner_name || '未指派'}</em>
-                      <b>{dueText(p.days_until_due)}</b>
+                      <b className={isOverdue(p) ? 'pk-over' : ''} title={dueTip(p)}>{p.due_date ? dueShort(p.due_date) : '未设到期'}</b>
                     </span>
-                  </button>
+                    <span className="pk-foot">
+                      <span className={stale ? 'pk-fresh pk-fresh-stale' : 'pk-fresh'}>{p.updated_at ? `${freshText(p.updated_at)}更新` : ''}</span>
+                      {onToday && p.status !== '完成' ? (
+                        <button type="button" className="pk-upd" aria-label={`更新「${p.name}」`} onClick={() => onToday(p)}>更新</button>
+                      ) : null}
+                    </span>
+                  </div>
                 );
               })}
           </div>

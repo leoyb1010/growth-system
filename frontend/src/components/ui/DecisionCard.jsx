@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATUS_COLORS, projectBarTone } from '../../utils/constants';
+import { STATUS_COLORS, projectBarTone, statusTextColor } from '../../utils/constants';
 
 /**
  * 本周主决策区（设计方案 §4.2；2026-09-04 去堆叠改版）
@@ -29,13 +29,12 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
   const tone = projectBarTone(item);
   // 天数大字按「到期紧迫度」上色：逾期风险绿、7 天内浅绿、其余正文色。它和进度条回答的是两个问题
   const dueColor = d == null ? 'var(--dim)' : d < 0 ? 'var(--down)' : d <= 7 ? 'var(--downSoft)' : 'var(--ink)';
-  const st = STATUS_COLORS[item.status] || {};
 
   return (
     <div className={peers.length ? 'dc' : 'dc dc-solo'}>
       <div className="dc-main">
         <div className="dc-tags">
-          <span className="dc-tag" style={{ color: st.dot || 'var(--mute)' }}>{item.status}</span>
+          <span className="dc-tag" style={{ color: statusTextColor(item.status) }}>{item.status}</span>
           {item.priority && <span className="dc-tag dc-tag-plain">{item.priority}优先级</span>}
           {(item._reasons || []).map((r, i) => <span className="dc-tag" key={i} style={{ color: r.color }}>{r.text}</span>)}
           <span className="dc-dept">{item.Department?.name || item.dept_name || '—'} · {item.owner_name || '未指派'}</span>
