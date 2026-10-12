@@ -115,9 +115,42 @@ function getProgressColorKey(completionRate, timeProgress) {
   return 'error';
 }
 
+/**
+ * 项目自身的时间进度（百分比）
+ * 默认按项目所属季度算。所属季度已经结束、项目还没完成（跨季承接仍在推进）时，
+ * 季度进度恒为 100%，所有承接项目都会被判「落后 / 严重预警」——改用项目自己的时间线：
+ *   有到期日且未到期：所属季度起点 → 到期日；
+ *   没有到期日：按当前季度；
+ *   已过到期日：100%（确实逾期）。
+ * @param {{quarter?:string, year?:number|string, status?:string, due_date?:string|Date}} project
+ * @param {Date} [now]
+ */
+function getProjectTimeProgress(project, now) {
+  const current = now || new Date();
+  const p = project || {};
+  const year = Number(p.year) || current.getFullYear();
+  const quarter = p.quarter || `Q${Math.floor(current.getMonth() / 3) + 1}`;
+  const tp = getQuarterTimeProgress(quarter, year, current);
+  if (tp < 100 || p.status === '完成') return tp;
+
+  const range = getQuarterRange(quarter, year);
+  if (p.due_date && range) {
+    const due = new Date(p.due_date);
+    if (!Number.isNaN(due.getTime())) {
+      const start = range.startDate.getTime();
+      const end = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime() + 86400000; // 含到期当天
+      const cur = current.getTime();
+      if (cur >= end || end <= start) return 100;
+      return parseFloat((((cur - start) / (end - start)) * 100).toFixed(2));
+    }
+  }
+  return getQuarterTimeProgress(`Q${Math.floor(current.getMonth() / 3) + 1}`, current.getFullYear(), current);
+}
+
 module.exports = {
   getQuarterRange,
   getQuarterTimeProgress,
+  getProjectTimeProgress,
   getYearTimeProgress,
   getProgressStatus,
   getWarningStatus,

@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const moment = require('moment');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived, isArchived } = require('../services/archiveCheckService');
-const { getQuarterTimeProgress, getProgressStatus } = require('../utils/timeProgress');
+const { getQuarterTimeProgress, getProjectTimeProgress, getProgressStatus } = require('../utils/timeProgress');
 const { inProjectPeriod, closureFields, periodAt } = require('../utils/projectPeriod');
 const { createCompletionAchievement } = require('../services/projectCompletionService');
 
@@ -157,7 +157,10 @@ async function getProjects(req, res) {
     const result = projects.map(p => {
       const data = p.toJSON();
       data.carried_over = Boolean(quarter && (data.quarter !== quarter || data.year !== Number(year || new Date().getFullYear())));
-      const projTimeProgress = timeProgressFor(data.quarter, data.year);
+      // 所属季度已结束仍在推进的承接项目按自身时间线算（见 getProjectTimeProgress），否则与原口径一致
+      const projTimeProgress = data.status !== '完成' && timeProgressFor(data.quarter, data.year) >= 100
+        ? getProjectTimeProgress(data, nowForTP)
+        : timeProgressFor(data.quarter, data.year);
       // 严重预警：完成率落后于（该项目所属季度的）时间进度 且非完成状态
       const progressStatus = getProgressStatus(data.progress_pct, projTimeProgress);
       data.severe_warning = progressStatus === 'behind' && data.status !== '完成';

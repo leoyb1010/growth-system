@@ -3,7 +3,7 @@ const { clientErrorMessage } = require('../utils/clientError');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
-const { getQuarterTimeProgress, getYearTimeProgress, getProgressStatus, getProgressColorKey } = require('../utils/timeProgress');
+const { getQuarterTimeProgress, getProjectTimeProgress, getYearTimeProgress, getProgressStatus, getProgressColorKey } = require('../utils/timeProgress');
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
@@ -284,7 +284,7 @@ async function getDashboard(req, res) {
       limit: FOCUS_LIMIT,
     });
     const focusProjects = focusRows.map(p => {
-      const projectTimeProgress = getQuarterTimeProgress(p.quarter, p.year);
+      const projectTimeProgress = getProjectTimeProgress(p);
       const progressStatus = getProgressStatus(Number(p.progress_pct) || 0, projectTimeProgress);
       return {
         id: p.id,
