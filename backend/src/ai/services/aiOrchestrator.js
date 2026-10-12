@@ -136,7 +136,7 @@ async function handleChat(params) {
       console.warn('[AI 安全] Prompt注入检测:', warnings.join('; '));
     }
 
-    const llmOutput = await llmProvider.call(systemPrompt, userPrompt);
+    const llmOutput = await llmProvider.callWithLog(systemPrompt, userPrompt, { taskType: 'free_ask', userId: currentUser?.id });
 
     // 使用解析器结构化 LLM 输出
     const parsed = parseChatOutput(llmOutput);

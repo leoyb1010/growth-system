@@ -109,9 +109,21 @@ function parsePanelOutput(llmOutput, mode) {
   };
 }
 
-function parseStructuredJSON(llmOutput, fallback = null) {
+/**
+ * @param {string} llmOutput
+ * @param {*} fallback
+ * @param {Function|null} normalize 任务级 schema 规范化（见 aiSchemas.js）：返回 null = 不合格 → fallback
+ */
+function parseStructuredJSON(llmOutput, fallback = null, normalize = null) {
   const parsed = extractJSON(llmOutput);
-  return parsed && typeof parsed === 'object' ? parsed : fallback;
+  if (!parsed || typeof parsed !== 'object') return fallback;
+  if (typeof normalize !== 'function') return parsed;
+  try {
+    const out = normalize(parsed);
+    return out == null ? fallback : out;
+  } catch (e) {
+    return fallback;
+  }
 }
 
 /**

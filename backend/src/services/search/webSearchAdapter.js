@@ -40,34 +40,49 @@ async function postJson(url, body, headers = {}) {
 
 const PROVIDERS = {
   // https://docs.tavily.com  POST /search
-  tavily: async (query) => {
-    const r = await postJson('https://api.tavily.com/search', { api_key: KEY, query, max_results: MAX_RESULTS, search_depth: 'basic', include_answer: false });
+  tavily: async (query, opt = {}) => {
+    // 时间窗（二期）：time_range 取 day/week/month/year，按 days 就近向上取档
+    const r = await postJson('https://api.tavily.com/search', { api_key: KEY, query, max_results: opt.maxResults || MAX_RESULTS, search_depth: 'basic', include_answer: false, ...(opt.days ? { time_range: timeRangeOf(opt.days) } : {}) });
     if (r.status !== 200 || !r.json) throw new SearchError('SEARCH_HTTP', `联网检索返回 HTTP ${r.status}`);
     return (r.json.results || []).map((x) => ({ title: clean(x.title, 255), url: x.url, snippet: clean(x.content, 800), published: x.published_date || null }));
   },
   // https://open.bochaai.com  POST /v1/web-search（国内可直连）
-  bocha: async (query) => {
-    const r = await postJson('https://api.bochaai.com/v1/web-search', { query, count: MAX_RESULTS, summary: true, freshness: 'oneYear' }, { Authorization: `Bearer ${KEY}` });
+  bocha: async (query, opt = {}) => {
+    const freshness = { day: 'oneDay', week: 'oneWeek', month: 'oneMonth', year: 'oneYear' }[opt.days ? timeRangeOf(opt.days) : 'year'];
+    const r = await postJson('https://api.bochaai.com/v1/web-search', { query, count: opt.maxResults || MAX_RESULTS, summary: true, freshness }, { Authorization: `Bearer ${KEY}` });
     if (r.status !== 200 || !r.json) throw new SearchError('SEARCH_HTTP', `联网检索返回 HTTP ${r.status}`);
     const pages = r.json?.data?.webPages?.value || [];
     return pages.map((x) => ({ title: clean(x.name, 255), url: x.url, snippet: clean(x.summary || x.snippet, 800), published: x.datePublished || null }));
   },
   // https://serper.dev  POST /search
-  serper: async (query) => {
-    const r = await postJson('https://google.serper.dev/search', { q: query, num: MAX_RESULTS, gl: 'cn', hl: 'zh-cn' }, { 'X-API-KEY': KEY });
+  serper: async (query, opt = {}) => {
+    const tbs = opt.days ? { day: 'qdr:d', week: 'qdr:w', month: 'qdr:m', year: 'qdr:y' }[timeRangeOf(opt.days)] : undefined;
+    const r = await postJson('https://google.serper.dev/search', { q: query, num: opt.maxResults || MAX_RESULTS, gl: 'cn', hl: 'zh-cn', ...(tbs ? { tbs } : {}) }, { 'X-API-KEY': KEY });
     if (r.status !== 200 || !r.json) throw new SearchError('SEARCH_HTTP', `联网检索返回 HTTP ${r.status}`);
     return (r.json.organic || []).map((x) => ({ title: clean(x.title, 255), url: x.link, snippet: clean(x.snippet, 800), published: x.date || null }));
   },
 };
 
-/** 统一检索：返回 [{title,url,snippet,published}]，只保留 http(s) 且有摘要的条目 */
-async function search(query) {
+/** days → 供应商时间档（向上取档：45 天 → year） */
+function timeRangeOf(days) {
+  const d = Number(days);
+  if (!Number.isFinite(d) || d <= 0) return 'year';
+  return d <= 1 ? 'day' : d <= 7 ? 'week' : d <= 31 ? 'month' : 'year';
+}
+
+/**
+ * 统一检索：返回 [{title,url,snippet,published}]，只保留 http(s) 且有摘要的条目
+ * @param {string} query
+ * @param {{days?: number, maxResults?: number}} opt days=只要近 N 天的结果（按供应商档位向上取整）
+ */
+async function search(query, opt = {}) {
   if (!isConfigured()) throw new SearchError('SEARCH_NOT_CONFIGURED', '联网检索未配置', 503);
   const q = clean(query, 200);
   if (q.length < 2) return [];
-  const rows = await PROVIDERS[PROVIDER](q);
+  const max = Math.min(MAX_RESULTS, Math.max(1, Number(opt.maxResults) || MAX_RESULTS));
+  const rows = await PROVIDERS[PROVIDER](q, { days: opt.days, maxResults: max });
   const seen = new Set();
-  return rows.filter((x) => isHttp(x.url) && x.snippet && !seen.has(x.url) && seen.add(x.url)).slice(0, MAX_RESULTS);
+  return rows.filter((x) => isHttp(x.url) && x.snippet && !seen.has(x.url) && seen.add(x.url)).slice(0, max);
 }
 
-module.exports = { isConfigured, configStatus, search, SearchError, _internal: { PROVIDERS, isHttp, clean } };
+module.exports = { isConfigured, configStatus, search, SearchError, _internal: { PROVIDERS, isHttp, clean, timeRangeOf } };

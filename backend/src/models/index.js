@@ -1289,7 +1289,44 @@ ProjectOpportunity.belongsTo(Project, { foreignKey: 'project_id' });
 Project.hasMany(ProjectOpportunity, { foreignKey: 'project_id', as: 'Opportunities' });
 ProjectOpportunity.belongsTo(Project, { foreignKey: 'related_project_id', as: 'RelatedProject' });
 
+// 项目体检 2.0（2026-10 主动能力）：每次体检一行，结构化结果存 JSON 文本列，
+// 前端卡片按 /projects/:id/health-check/latest 契约读取。trigger: manual / cron / agent。
+const ProjectHealthCheck = sequelize.define('ProjectHealthCheck', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  project_id: { type: DataTypes.INTEGER, allowNull: false },
+  user_id: { type: DataTypes.INTEGER, allowNull: true },                  // 触发人（cron 为空）
+  trigger: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'manual' },
+  model: { type: DataTypes.STRING(64), allowNull: true },                 // 'rule' 或实际服务模型
+  generated_by: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'rule' }, // ai / rule
+  confidence: { type: DataTypes.STRING(4), allowNull: false, defaultValue: '低' },
+  result_json: { type: DataTypes.TEXT, allowNull: false },
+  input_fingerprint: { type: DataTypes.STRING(64), allowNull: true },     // 输入指纹：项目变更后 latest 标 stale
+  feedback: { type: DataTypes.STRING(16), allowNull: true },              // useful / not_useful
+  feedback_by: { type: DataTypes.INTEGER, allowNull: true },
+  feedback_at: { type: DataTypes.DATE, allowNull: true },
+}, {
+  tableName: 'project_health_checks', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ fields: ['project_id', 'created_at'] }, { fields: ['created_at'] }],
+});
+
+// 周度经营洞察（2026-10 主动能力 P2）：每周五预测评估后生成一份草稿（status=pending），
+// 管理员确认后才分发给各业务负责人（status=distributed）；dismissed 为驳回。
+const WeeklyInsight = sequelize.define('WeeklyInsight', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  week_start: { type: DataTypes.DATEONLY, allowNull: false, unique: true },
+  week_end: { type: DataTypes.DATEONLY, allowNull: false },
+  status: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'pending' }, // pending / distributed / dismissed
+  generated_by: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'rule' },
+  model: { type: DataTypes.STRING(64), allowNull: true },
+  result_json: { type: DataTypes.TEXT, allowNull: false },
+  confirmed_by: { type: DataTypes.INTEGER, allowNull: true },
+  confirmed_at: { type: DataTypes.DATE, allowNull: true },
+  distributed_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+}, { tableName: 'weekly_insights', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
 module.exports = {
+  ProjectHealthCheck,
+  WeeklyInsight,
   ProjectOpportunity,
   ScheduledRun, NotificationDelivery,
   sequelize,

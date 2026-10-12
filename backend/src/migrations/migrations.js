@@ -558,4 +558,38 @@ module.exports = [
       await h.addColumnIfMissing(sequelize, 'notifications', 'feedback_at', h.getDialect(sequelize) === 'sqlite' ? 'DATETIME' : 'TIMESTAMP');
     },
   },
+
+  // ----------------------------------------------------------------
+  // 020_proactive_project_update_log_backfill（2026-10 主动能力 P0-3）
+  // 项目编辑弹窗（PUT /projects/:id）此前不写 project_update_logs，9/11 之后的进展只在 audit_logs。
+  // 从审计前后快照回填「内容字段有变化」的那些更新：只插入缺失行，不改不删；
+  // 同项目审计时刻 ±5 秒内已有日志即视为已记（快速更新与审计同一事务），重跑幂等。
+  // 全新库（表还没建）返回 false 不记已执行；这种库也没有历史可回填。
+  // ----------------------------------------------------------------
+  {
+    id: '020_proactive_project_update_log_backfill',
+    description: 'project_update_logs 从 audit_logs 回填 2026-09-11 以来编辑保存的进展（只插缺失）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'audit_logs')) || !(await h.tableExists(sequelize, 'project_update_logs'))) return false;
+      const { backfillFromAudit } = require('../services/projectUpdateLogService');
+      const r = await backfillFromAudit(sequelize, { since: '2026-09-11' });
+      console.log(`[迁移 020] 扫描审计 ${r.scanned} 条，回填进展日志 ${r.inserted} 条`);
+      return undefined;
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 020_proactive_digest_index：AI 个人提醒改为「每人每天一行」upsert，按 (user_id, digest_date) 查；
+  // 存量有同日多行（旧逻辑每次缓存未命中新增），所以只建普通索引，不建唯一索引。
+  // ----------------------------------------------------------------
+  {
+    id: '020_proactive_digest_index',
+    description: 'ai_user_digests 补 (user_id, digest_date) 索引；ai_user_digest_items 补 (digest_id) 索引',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'ai_user_digests')) || !(await h.tableExists(sequelize, 'ai_user_digest_items'))) return false;
+      await sequelize.query('CREATE INDEX IF NOT EXISTS idx_ai_user_digests_user_date ON ai_user_digests (user_id, digest_date)');
+      await sequelize.query('CREATE INDEX IF NOT EXISTS idx_ai_user_digest_items_digest ON ai_user_digest_items (digest_id)');
+      return undefined;
+    },
+  },
 ];

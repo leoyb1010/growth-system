@@ -331,22 +331,25 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
   const taskType = options.taskType || 'general';
   const requestHash = options.requestHash || createRequestHash(taskType, systemPrompt, userPrompt);
 
+  let truncatedFailure = false;
   try {
     const content = await call(systemPrompt, userPrompt, options);
     // 空内容=实际失败(截断到空/推理耗尽)，落库 success=0 让统计可见；
-    // 非空但被截断的记 success=1 并带 errorMessage 标注，便于排查。
+    // 非空但被截断的：自由文本记 success=1 并带 errorMessage 标注；
+    // 结构化任务(failOnTruncate)截断 = 失败——半截 JSON 被贪婪提取后会"看起来能用"。
     const emptyContent = !content;
+    truncatedFailure = !!(options.failOnTruncate && content && options.__truncated);
     await logAICall({
       userId: options.userId,
       taskType,
       provider: options.__servedBy || LLM_CONFIG.provider,
-      success: !emptyContent,
+      success: !emptyContent && !truncatedFailure,
       latencyMs: Date.now() - startedAt,
       usage: options.__usage, // 上游返回的 token 用量，落库供账单对账
       errorMessage: options.__truncated || undefined,
       requestHash,
     });
-    return content;
+    if (!truncatedFailure) return content;
   } catch (err) {
     await logAICall({
       userId: options.userId,
@@ -359,6 +362,9 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
     });
     throw err;
   }
+  const truncErr = new Error('LLM 输出被截断（finish_reason=length），结构化结果不可用');
+  truncErr.llmReason = 'truncated';
+  throw truncErr;
 }
 
 async function chatText({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'chat', ...options }) {
@@ -369,7 +375,13 @@ async function chatText({ systemPrompt = '', prompt = '', userPrompt = '', user 
   });
 }
 
-async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'structured_json', fallback = null, ...options }) {
+/**
+ * 结构化 JSON 调用。
+ * - 截断(finish_reason=length)默认按失败处理并抛错（failOnTruncate:false 可关）；
+ * - options.normalize(parsed) => 规范化对象 | null：按任务 schema 白名单字段/校验枚举与日期，
+ *   返回 null 视为不合格，回落 fallback（见 ai/utils/aiSchemas.js）。
+ */
+async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'structured_json', fallback = null, normalize = null, ...options }) {
   const jsonSystemPrompt = [
     systemPrompt,
     '只输出合法 JSON，不要 Markdown，不要解释，不要使用代码块。'
@@ -387,9 +399,10 @@ async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user 
     taskType,
     userId: user?.id || options.userId,
     temperature: options.temperature !== undefined ? options.temperature : 0.2,
+    failOnTruncate: options.failOnTruncate !== false,
   });
 
-  return parseStructuredJSON(output, fallback);
+  return parseStructuredJSON(output, fallback, normalize);
 }
 
 async function chat({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'chat', json = true, fallback = null, ...options }) {
@@ -435,6 +448,31 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
     }
   }
   throw primaryErr;
+}
+
+/**
+ * 流式调用 + 调用日志：流结束(或失败)后落一行 ai_call_logs。
+ * 流式响应拿不到 usage，token 列留空；成功判据 = 拿到非空全文。
+ */
+async function callStreamWithLog(systemPrompt, userPrompt, options = {}, onChunk = null) {
+  const startedAt = Date.now();
+  const taskType = options.taskType || 'chat_stream';
+  const requestHash = options.requestHash || createRequestHash(taskType, systemPrompt, userPrompt);
+  try {
+    const full = await callStream(systemPrompt, userPrompt, options, onChunk);
+    await logAICall({
+      userId: options.userId, taskType, provider: LLM_CONFIG.provider,
+      success: !!full, latencyMs: Date.now() - startedAt,
+      errorMessage: full ? undefined : '流式返回空内容', requestHash,
+    });
+    return full;
+  } catch (err) {
+    await logAICall({
+      userId: options.userId, taskType, provider: LLM_CONFIG.provider,
+      success: false, latencyMs: Date.now() - startedAt, errorMessage: err.message, requestHash,
+    });
+    throw err;
+  }
 }
 
 async function streamOnce(target, messages, options, onChunk) {
@@ -545,6 +583,7 @@ module.exports = {
   chatJSON,
   chat,
   callStream,
+  callStreamWithLog,
   LLM_CONFIG,
   LLM_TARGETS,
 };

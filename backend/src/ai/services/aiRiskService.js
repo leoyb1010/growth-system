@@ -40,7 +40,7 @@ async function analyze(context) {
       dataSummary
     });
 
-    const llmOutput = await llmProvider.call(systemPrompt, userPrompt);
+    const llmOutput = await llmProvider.callWithLog(systemPrompt, userPrompt, { taskType: 'risk_closure', userId: context.currentUser?.id });
 
     const response = formatAIResponse({
       headline: extractHeadline(llmOutput) || mockResult.headline,

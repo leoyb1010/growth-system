@@ -11,6 +11,7 @@ const { VALID_AI_ACTIONS } = require('../../middleware/validateAiRequest');
 const { ActionItem, RiskRegister, User, Project } = require('../../models');
 const { canReadProject } = require('../../controllers/projectController');
 const { Op } = require('sequelize');
+const { normalizeDate } = require('../utils/aiSchemas');
 
 async function validateAssignmentScope(req, payload = {}) {
   const scope = req.dataScope;
@@ -317,6 +318,23 @@ async function getPersonalDigest(req, res) {
 }
 
 /**
+ * POST /api/ai/personal-digest/items/:id/read   单条已读（仅本人条目）
+ * POST /api/ai/personal-digest/read-all          本人今天的全部条目已读
+ */
+async function markPersonalDigestRead(req, res) {
+  try {
+    const svc = require('../services/aiPersonalDigestService');
+    const userId = req.access?.userId || req.user?.id;
+    const r = await svc.markRead(userId, req.params.id != null ? req.params.id : null);
+    if (r.notFound) return error(res, '提醒不存在', 404, 404);
+    return success(res, { marked: r.marked });
+  } catch (err) {
+    console.error('AI personal-digest 标记已读失败:', err);
+    return error(res, '标记已读失败', 1, 500);
+  }
+}
+
+/**
  * 流式自由问答（SSE）
  * POST /api/ai/chat-stream
  * 安全对齐：复用 orchestrator 的 promptSecurity + outputParser
@@ -393,7 +411,7 @@ async function streamChat(req, res) {
 
     // 流式调用 LLM，累积文本用于 source 提取
     let fullText = '';
-    await llmProvider.callStream(systemPrompt, userPrompt, {}, (chunk) => {
+    await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id }, (chunk) => {
       fullText += chunk;
       res.write(`data: ${JSON.stringify({ type: 'content', text: chunk })}\n\n`);
     });
@@ -557,7 +575,8 @@ async function materializeActions(req, res) {
         owner_id: action.owner_id || null,
         priority: ['low', 'medium', 'high', 'urgent'].includes(action.priority) ? action.priority : 'medium',
         status: 'pending',
-        due_date: action.due_date || null,
+        // AI 给的日期不可信：只收合法 YYYY-MM-DD，其余落空（此前原样入库，非法串会让列表排序/逾期判断失真）
+        due_date: normalizeDate(action.due_date),
         source_type: source_type || 'ai',
         source_id: source_id || null,
         created_by_ai: true,
@@ -631,6 +650,7 @@ module.exports = {
   generateWeeklyOperatingBrief,
   getBadgeSummary,
   getPersonalDigest,
+  markPersonalDigestRead,
   streamChat,
   executeAction,
   materializeActions,

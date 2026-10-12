@@ -49,7 +49,7 @@ async function generate(context) {
       dataSummary
     });
 
-    const llmOutput = await llmProvider.call(systemPrompt, userPrompt);
+    const llmOutput = await llmProvider.callWithLog(systemPrompt, userPrompt, { taskType: 'today_judgment', userId: context.currentUser?.id });
 
     // LLM 输出作为 headline + 补充，规则结果作为结构化卡片
     const response = formatAIResponse({

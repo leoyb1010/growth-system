@@ -273,6 +273,8 @@ async function aiSuggestion(rule, snap, m, baseText) {
         base_suggestion: baseText,
       }),
       fallback: null,
+      normalize: require('../ai/utils/aiSchemas').normalizeAlertSuggestion,
+      reasoningEffort: 'none',
       maxTokens: 1200,
       timeout: 15000,
       temperature: 0.3,
@@ -284,14 +286,11 @@ async function aiSuggestion(rule, snap, m, baseText) {
   }
 }
 
-// 收件人：管理员全收；dept scope 追加该部门经理（防越权：其余 scope 不发部门用户）
+// 收件人（2026-10 主动能力 P0-1，业务负责人路由）：谁负责的业务发给谁——
+// company → 公司级负责人（推送目标账号）；dept → 该部门经理（无则上卷公司级）；cps → CPS 负责人。
+// 不再「管理员全收」：30 天实测 admin(1)/Iris 各 13 条 0 已读。口径见 businessOwnerService。
 async function resolveRecipients(evt) {
-  const or = [{ role: { [Op.in]: ['admin', 'super_admin'] } }];
-  if (evt.scope_type === 'dept' && evt.scope_id) {
-    or.push({ role: { [Op.in]: ['dept_manager', 'dept'] }, dept_id: evt.scope_id });
-  }
-  const users = await User.findAll({ where: { status: 'active', [Op.or]: or }, attributes: ['id'], raw: true });
-  return users.map((u) => u.id);
+  return require('./businessOwnerService').forecastAlertOwnerIds(evt);
 }
 
 /**
@@ -313,11 +312,10 @@ async function dispatchGroupedAlerts(events) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(evt);
   }
-  const admins = await User.findAll({
-    where: { status: 'active', role: { [Op.in]: ['admin', 'super_admin'] } },
-    attributes: ['id'], raw: true,
-  });
-  const adminIds = admins.map((u) => u.id);
+  // 业务负责人路由（2026-10）：公司级负责人能看全部范围，收一条合并版；
+  // 其余负责人（部门经理 / CPS 负责人）只收自己那条，内容不含公司口径。
+  const owners = require('./businessOwnerService');
+  const companySet = new Set(await owners.companyOwnerIds());
   const { Department } = require('../models');
   const deptNames = new Map((await Department.findAll({ attributes: ['id', 'name'], raw: true })).map((d) => [Number(d.id), d.name]));
 
@@ -326,20 +324,19 @@ async function dispatchGroupedAlerts(events) {
     const lead = list.find((e) => e.scope_type === 'company') || list[0];
     const others = list.filter((e) => e.id !== lead.id);
     try {
-      await notifyEvent(lead, {
-        userIds: adminIds,
-        // 范围名直接按 scope_type/scope_id 取，不从标题反解（规则名可改、可含分隔符）
-        extraScopes: others.map((e) => (e.scope_type === 'dept' ? (deptNames.get(Number(e.scope_id)) || `部门${e.scope_id}`) : '公司')).filter(Boolean),
-      });
-      // 部门经理只收自己部门那条，内容不变
-      for (const evt of list) {
-        if (evt.scope_type !== 'dept' || !evt.scope_id) continue;
-        const mgrs = await User.findAll({
-          where: { status: 'active', role: { [Op.in]: ['dept_manager', 'dept'] }, dept_id: evt.scope_id },
-          attributes: ['id'], raw: true,
+      const perEvent = [];
+      for (const evt of list) perEvent.push([evt, await owners.forecastAlertOwnerIds(evt)]);
+      const mergedTo = [...new Set(perEvent.flatMap(([, ids]) => ids.filter((id) => companySet.has(id))))];
+      if (mergedTo.length) {
+        await notifyEvent(lead, {
+          userIds: mergedTo,
+          // 范围名直接按 scope_type/scope_id 取，不从标题反解（规则名可改、可含分隔符）
+          extraScopes: others.map((e) => (e.scope_type === 'dept' ? (deptNames.get(Number(e.scope_id)) || `部门${e.scope_id}`) : e.scope_type === 'cps' ? 'CPS' : '公司')).filter(Boolean),
         });
-        const ids = mgrs.map((u) => u.id).filter((id) => !adminIds.includes(id));
-        if (ids.length) await notifyEvent(evt, { userIds: ids });
+      }
+      for (const [evt, ids] of perEvent) {
+        const rest = ids.filter((id) => !companySet.has(id));
+        if (rest.length) await notifyEvent(evt, { userIds: rest });
       }
     } catch (e) {
       console.error('[预测告警] 分组通知失败(已忽略):', e.message);
@@ -544,5 +541,5 @@ module.exports = {
   evaluateForDate,
   DEFAULT_RULES,
   INVERSE_INDICATORS,
-  _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr, detectDataRevision, TREND_COMPARE_METRICS },
+  _internal: { computeMetric, ruleMessage, resolveRecipients, dispatchGroupedAlerts, addDaysStr, detectDataRevision, TREND_COMPARE_METRICS },
 };

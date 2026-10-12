@@ -276,26 +276,51 @@ function generateDeptRuleConclusion(deptSummary, riskList = [], projectProgress 
   return parts.join('');
 }
 
-// 生成本周结论：优先 LLM（经营视角），失败/未配置降级规则版。
-async function generateAIConclusion(deptSummary, projectProgress, riskList, businessSummary) {
+// 结论正文里不允许出现的口径（净利润是推算值、非财务口径）。模型偶尔无视提示词，必须事后拦。
+const FORBIDDEN_CONCLUSION_RE = /利润/;
+
+/** 预测与上周承诺 → 喂给结论提示词的补充段（2026-10 P2-11「承诺→兑现」） */
+function formatCommitmentContext(extra = {}) {
+  const lines = [];
+  const f = extra.forecast;
+  if (f && f.p50 != null) {
+    lines.push(`全年 GMV 预测：P50 ${f.p50} 万 / 目标 ${f.target ?? '—'} 万，达成概率 ${f.prob_pct ?? '—'}%${f.gap > 0 ? `，预计缺口 ${f.gap} 万` : ''}`);
+  }
+  if (extra.lastConclusion) lines.push(`上周结论（原文节选）：${String(extra.lastConclusion).slice(0, 300)}`);
+  const cr = extra.commitmentReview;
+  if (cr && cr.total) {
+    lines.push(`上周承诺的下周重点 ${cr.total} 项，本周有进展 ${cr.fulfilled} 项；未见进展：${cr.items.filter((i) => !i.delivered).slice(0, 4).map((i) => i.name).join('、') || '无'}`);
+  }
+  return lines.join('\n');
+}
+
+// 生成本周结论：优先 LLM（经营视角），失败/未配置/越界降级规则版。
+async function generateAIConclusion(deptSummary, projectProgress, riskList, businessSummary, extra = {}) {
   const ruleFallback = generateDeptRuleConclusion(deptSummary, riskList, projectProgress);
   let llm;
   try { llm = require('../ai/services/aiLLMProvider'); } catch (e) { return { text: ruleFallback, source: 'rule' }; }
   if (!llm.isAvailable()) return { text: ruleFallback, source: 'rule' };
   try {
     const dataText = formatDeptSummaryForPrompt(deptSummary, projectProgress, riskList, businessSummary);
+    const commitText = formatCommitmentContext(extra);
     const systemPrompt = [
       '你是增长业务的经营分析助手。基于给定的部门级周度数据，写一段面向部门经营会的本周结论。',
       '要求：中文；总共 3 段以内，每段 1-3 句；',
       '第一段讲整体达成与增长（用部门 GMV 与环比），第二段点出需要加力的部门指标（低于时间进度的），第三段一句给下周着力点或收尾（可结合项目里程碑与风险）。',
+      commitText ? '若给了全年预测与上周承诺，第三段先用一句话对照「上周承诺→本周兑现」，再给下周着力点；预测数字只引用给定值。' : '',
       '口径是部门级，不要出现分组/拆分指标名（如私域、学习会员）。',
       '严禁提及“净利润”“利润”或任何利润数字——那是推算值、非财务口径。',
       '客观、简练、不夸张，不用 markdown，不用 emoji，不用标题。',
     ].join('');
-    const userPrompt = `本周（部门经营）数据：\n${dataText}\n\n请直接输出本周结论正文。`;
-    const text = await llm.chatText({ systemPrompt, userPrompt, taskType: 'weekly_conclusion' });
-    const clean = String(text || '').trim();
-    if (!clean) return { text: ruleFallback, source: 'rule' };
+    const userPrompt = `本周（部门经营）数据：\n${dataText}${commitText ? `\n\n预测与承诺：\n${commitText}` : ''}\n\n请直接输出本周结论正文。`;
+    const text = await llm.chatText({ systemPrompt, userPrompt, taskType: 'weekly_conclusion', maxTokens: 1200, reasoningEffort: 'none', temperature: 0.3 });
+    const { cleanLLMOutput } = require('../ai/utils/aiOutputParser');
+    const clean = cleanLLMOutput(String(text || '')).trim();
+    if (!clean || clean.length < 20) return { text: ruleFallback, source: 'rule' };
+    if (FORBIDDEN_CONCLUSION_RE.test(clean)) {
+      console.warn('周报 AI 结论提及利润口径，已降级规则版');
+      return { text: ruleFallback, source: 'rule', rejected: 'forbidden_profit' };
+    }
     return { text: clean, source: 'ai' };
   } catch (e) {
     console.error('周报 AI 结论生成失败，降级规则版:', e.message);
@@ -1550,8 +1575,18 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const quarterInfo = resolveRecapQuarter(recapMonthMoment);
   const quarterlyRecap = quarterInfo ? await buildQuarterlyRecap(quarterInfo, { ...options, deptMap }, recapScope) : null;
 
+  // 承诺→兑现 + 全年预测（2026-10 P2-11，仅公司视角生成；部门视角由控制器白名单剔除）
+  const commitment = isAdmin && !deptFilter
+    ? await require('./weeklyCommitmentService').buildForWeek({ weekStartStr, lastWeekStart, projectProgress }).catch((e) => {
+      console.error('周报承诺→兑现构建失败(不影响周报):', e.message); return null;
+    })
+    : null;
   // 本周结论：AI 经营视角草稿（部门口径、无净利润），LLM 不可用时降级规则版。
-  const aiConclusion = await generateAIConclusion(kpiDeptSummary, projectProgress, riskList, businessSummary);
+  const aiConclusion = await generateAIConclusion(kpiDeptSummary, projectProgress, riskList, businessSummary, commitment || {});
+  // 提醒效果脚注（管理员视角；部门视角由白名单剔除）
+  const reminderEffectiveness = isAdmin && !deptFilter
+    ? await require('./reminderEffectivenessService').weeklyFootnote({ weekStartStr, weekEndStr }).catch(() => null)
+    : null;
   // 关键变化：部门口径、按重要性排序、去净利润、含项目趋势。
   const keyChanges = buildKeyChanges(kpiDeptSummary, projectProgress, riskList, businessSummary);
 
@@ -1588,6 +1623,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     cps_summary: businessSummary.cps,
     monthly_recap: monthlyRecap,
     quarterly_recap: quarterlyRecap,
+    // 管理员视角附加段（2026-10）：部门视角不在 DEPT_VISIBLE_TOP_KEYS，按白名单剔除
+    ...(commitment && commitment.commitmentReview ? { commitment_review: commitment.commitmentReview } : {}),
+    ...(reminderEffectiveness ? { reminder_effectiveness: reminderEffectiveness } : {}),
   };
 }
 
@@ -1605,6 +1643,7 @@ module.exports = {
   summarizeGmvRollup, paceOf,
   // 仅供单测锁死方向感知与口径不变量（审计 M-2 / M-4）；月度差分与快照回退（2026-09-04 S3）
   _internal: {
+    generateAIConclusion, formatCommitmentContext, FORBIDDEN_CONCLUSION_RE,
     buildDeptKpiSummary, buildKeyChanges, generateDeptRuleConclusion,
     buildMonthlyKpiRecap, loadReportKpiSnapshot,
     SNAPSHOT_STALE_MAX_DAYS, MONTH_START_SNAPSHOT_MAX_LAG_DAYS, MONTH_END_SNAPSHOT_MAX_LAG_DAYS,

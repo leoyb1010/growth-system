@@ -946,6 +946,10 @@ async function filterReportContentForDept(content, deptId, deptNameHint, opts = 
     else filtered.png_overrides = pruned;
   }
 
+  // 管理员视角专属段（2026-10）：公司口径的承诺→兑现与提醒效果脚注，部门视角显式不给（不记告警日志）
+  delete filtered.commitment_review;
+  delete filtered.reminder_effectiveness;
+
   // 白名单兜底：任何没被显式认领的顶层字段一律丢弃。
   // 新增字段时宁可在部门视角里"少一块"，也不要默认全量透出。
   for (const key of Object.keys(filtered)) {

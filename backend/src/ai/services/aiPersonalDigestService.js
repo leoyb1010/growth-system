@@ -1,27 +1,66 @@
+/**
+ * AI 个人提醒（驾驶舱卡片）
+ * ------------------------------------------------------------------
+ * 2026-10 主动能力 P0-4 重做生成节奏：
+ *  - 每人每天**一行** ai_user_digests（按 user_id + digest_date upsert），不再每次缓存未命中新增一行
+ *    （此前 30 天 5 人 76 行）；条目重建时保留已读状态。
+ *  - LLM 润色每人每天最多一次：09:40 日报批次里预生成（batch），或当天第一次打开时；
+ *    之后规则输入变了（新风险/归属变化）只按规则重建，并沿用当天已润色过的措辞。
+ *  - 缓存到当天结束（键含日期与全部规则输入，输入变即换键）。
+ *  - 润色 maxTokens 2048、不开思考；摘要句不再向模型索取（此前拿到即丢弃），由规则按真实条数生成。
+ *  - 条目带 id / is_read，前端点开即调 POST /ai/personal-digest/items/:id/read。
+ * 规则版兜底保持不变：LLM 不可用/失败/编造来源 → 原样用规则条目。
+ */
 const moment = require('moment');
 const { Op } = require('sequelize');
 const {
   AiUserDigest,
   AiUserDigestItem,
-  Project,
-  Kpi,
   ActionItem,
-  RiskRegister,
 } = require('../../models');
 const aiContextService = require('./aiContextService');
 const llmProvider = require('./aiLLMProvider');
-const { createCacheKey, getCached, setCached, TASK_CACHE_TTL } = require('../../services/aiCacheService');
+const { createCacheKey, getCached, setCached } = require('../../services/aiCacheService');
+const { normalizeDigestPolish } = require('../utils/aiSchemas');
+const { todayString } = require('../../utils/businessDate');
 
 function isEnabled() {
   return process.env.AI_SIDE_CAR_ENABLED !== 'false' && process.env.AI_PERSONAL_DIGEST_ENABLED !== 'false';
 }
 
-async function generateForUser(currentUser) {
+/** 距业务时区当天结束的秒数（至少 60 秒） */
+function secondsUntilEndOfDay(now = new Date()) {
+  const today = todayString();
+  const end = Date.parse(`${today}T23:59:59+08:00`);
+  return Math.max(60, Math.round((end - now.getTime()) / 1000));
+}
+
+const itemKey = (i) => `${i.source_type}:${i.source_id}:${i.type}`;
+
+/**
+ * 由用户行构造与 injectAccessContext 同口径的 currentUser（批量预生成用）。
+ * 没有 ai.use 权限的账号（渠道账号等）返回 null —— 他们本就打不开这张卡。
+ */
+function accessContextForUser(u) {
+  if (!u) return null;
+  const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../../middleware/auth');
+  const role = ROLE_COMPAT[u.role] || u.role;
+  if (!(ROLE_PERMISSIONS[role] || []).includes('ai.use')) return null;
+  const SCOPE = {
+    super_admin: 'all', supervisor: 'all', cps_admin: 'all', cps_ops: 'all',
+    aso_admin: 'all', aso_ops: 'all', aso_viewer: 'all', department_manager: 'department',
+  };
+  const dataScopeType = SCOPE[role] || 'self';
+  const dataScopeValue = dataScopeType === 'department' ? u.dept_id : dataScopeType === 'self' ? u.id : null;
+  return { id: u.id, role, deptId: u.dept_id, dataScopeType, dataScopeValue };
+}
+
+async function generateForUser(currentUser, opts = {}) {
   if (!isEnabled()) {
     return { enabled: false, summary: 'AI 个人提醒未开启', items: [] };
   }
 
-  const today = moment().format('YYYY-MM-DD');
+  const today = todayString();
   const context = await aiContextService.assembleContext({
     currentPage: 'dashboard',
     currentObject: {},
@@ -32,32 +71,76 @@ async function generateForUser(currentUser) {
   // Always reauthorize/rebuild rule inputs before a cache hit: ownership may have changed
   // without changing the user's role or scope configuration.
   const cacheKey = createCacheKey('personal_digest', {
-    version: 2, userId: currentUser.id, date: today, role: currentUser.role,
+    version: 3, userId: currentUser.id, date: today, role: currentUser.role,
     deptId: currentUser.deptId, scopeType: currentUser.dataScopeType,
     scopeValue: currentUser.dataScopeValue, rules: ruleItems,
   });
   const cached = await getCached(cacheKey);
-  if (cached) return cached;
-  const polished = await polishItems(ruleItems, currentUser);
-  const normalized = Array.isArray(polished?.items) ? normalizeItems(polished.items, ruleItems) : [];
-  const accepted = normalized.length > 0;
-  const items = accepted ? normalized : ruleItems;
+  if (cached) return attachReadState(currentUser.id, cached);
+
+  const todayRow = await findTodayDigest(currentUser.id, today);
+  // LLM 预算：当天还没有任何一份（首次生成），或批次预生成时当天只有规则版
+  const llmAllowed = ruleItems.length > 0 && (!todayRow || (opts.batch === true && todayRow.generated_by !== 'ai'));
+  let items = ruleItems;
+  let generatedBy = 'rule';
+  if (llmAllowed) {
+    const polished = await polishItems(ruleItems, currentUser);
+    const normalized = Array.isArray(polished?.items) ? normalizeItems(polished.items, ruleItems) : [];
+    if (normalized.length > 0) { items = normalized; generatedBy = 'ai'; }
+  } else if (todayRow && todayRow.generated_by === 'ai') {
+    // 当天已润色过：同一来源的条目沿用上午的措辞，新增条目用规则原文
+    const reused = await reuseTodayWording(todayRow, ruleItems);
+    items = reused.items;
+    if (reused.hits > 0) generatedBy = 'ai';
+  }
+
   // Counts must describe accepted items, never an unsupported model-generated summary.
-  const summary = buildSummary(items);
   const result = {
     enabled: true,
     digest_date: today,
-    summary,
+    summary: buildSummary(items),
     risk_count: items.filter(i => i.type === 'project_risk').length,
     action_count: items.filter(i => i.type === 'action_item' || i.type === 'closure').length,
     kpi_count: items.filter(i => i.type === 'kpi').length,
     items,
-    generated_by: accepted ? 'ai' : 'rule',
+    generated_by: generatedBy,
   };
 
-  await persistDigest(currentUser.id, result);
-  await setCached(cacheKey, 'personal_digest', result, TASK_CACHE_TTL.personal_digest);
-  return result;
+  const persisted = await persistDigest(currentUser.id, result, todayRow);
+  const final = { ...result, id: persisted.id, items: persisted.items };
+  await setCached(cacheKey, 'personal_digest', final, secondsUntilEndOfDay());
+  return final;
+}
+
+async function findTodayDigest(userId, today) {
+  if (typeof AiUserDigest.findOne !== 'function') return null;
+  return AiUserDigest.findOne({ where: { user_id: userId, digest_date: today }, order: [['id', 'DESC']] });
+}
+
+/** 缓存命中时按库里的最新已读状态回填（已读不应因为缓存而「复活」） */
+async function attachReadState(userId, cached) {
+  if (!cached || !cached.id || typeof AiUserDigestItem.findAll !== 'function') return cached;
+  try {
+    const rows = await AiUserDigestItem.findAll({ where: { digest_id: cached.id, user_id: userId }, attributes: ['id', 'is_read'], raw: true });
+    const read = new Map(rows.map(r => [r.id, !!r.is_read]));
+    return { ...cached, items: (cached.items || []).map(i => (i.id && read.has(i.id) ? { ...i, is_read: read.get(i.id) } : i)) };
+  } catch (e) {
+    return cached;
+  }
+}
+
+async function reuseTodayWording(todayRow, ruleItems) {
+  let hits = 0;
+  if (typeof AiUserDigestItem.findAll !== 'function') return { items: ruleItems, hits };
+  const rows = await AiUserDigestItem.findAll({ where: { digest_id: todayRow.id }, raw: true });
+  const byKey = new Map(rows.map(r => [itemKey(r), r]));
+  const items = ruleItems.map(rule => {
+    const prev = byKey.get(itemKey(rule));
+    if (!prev) return rule;
+    hits += 1;
+    return { ...rule, title: prev.title || rule.title, description: prev.description || rule.description, suggested_action: prev.suggested_action || rule.suggested_action };
+  });
+  return { items, hits };
 }
 
 async function buildRuleItems(context, currentUser) {
@@ -151,15 +234,16 @@ async function polishItems(ruleItems, currentUser) {
   try {
     return await llmProvider.chatJSON({
       systemPrompt: '你是增长业务个人提醒助手。只基于输入提醒做去重、排序和改写，不新增事实。',
-      prompt: `请把以下提醒压缩成最多8条，输出 JSON：{"summary":"一句话摘要","items":[{"type":"原type","title":"标题","description":"50字内描述","priority":"low|medium|high|urgent","source_type":"原source_type","source_id":原source_id,"suggested_action":"建议动作","due_date":"原due_date或null"}]}
+      prompt: `请把以下提醒压缩成最多8条，输出 JSON：{"items":[{"type":"原type","title":"标题","description":"50字内描述","source_type":"原source_type","source_id":原source_id,"suggested_action":"建议动作"}]}
 
 ${JSON.stringify(ruleItems)}`,
       user: currentUser,
       taskType: 'personal_digest',
       fallback: null,
-      // v4-flash 推理模型先耗思考 token:4096 曾被全部吃光致正文为空(2026-08-10 告警),
-      // 且 30s 默认超时当天多次触发。放宽到 8192 + 60s,失败仍走规则版兜底。
-      maxTokens: 8192,
+      normalize: normalizeDigestPolish,
+      // 2026-10：网关模型关思考 ~11s，8 条改写 2048 足够；截断按失败处理（chatJSON 默认），回落规则版
+      maxTokens: 2048,
+      reasoningEffort: 'none',
       timeout: 60000,
     });
   } catch (err) {
@@ -169,16 +253,16 @@ ${JSON.stringify(ruleItems)}`,
 }
 
 function normalizeItems(aiItems, fallbackItems) {
-  const fallbackBySource = new Map(fallbackItems.map(i => [`${i.source_type}:${i.source_id}:${i.type}`, i]));
+  const fallbackBySource = new Map(fallbackItems.map(i => [itemKey(i), i]));
   const seen = new Set();
   return aiItems.filter(item => {
     if (!item || typeof item !== 'object') return false;
-    const key = `${item.source_type}:${item.source_id}:${item.type}`;
+    const key = itemKey(item);
     if (!fallbackBySource.has(key) || seen.has(key)) return false;
     seen.add(key);
     return true;
   }).slice(0, 8).map(item => {
-    const fallback = fallbackBySource.get(`${item.source_type}:${item.source_id}:${item.type}`);
+    const fallback = fallbackBySource.get(itemKey(item));
     return {
       type: fallback.type,
       title: String(item.title || fallback.title || '').slice(0, 200),
@@ -198,17 +282,30 @@ function buildSummary(items) {
   return `今天有${items.length}条提醒，其中${high}条高优先级`;
 }
 
-async function persistDigest(userId, digestResult) {
-  const digest = await AiUserDigest.create({
-    user_id: userId,
-    digest_date: digestResult.digest_date,
+/**
+ * 每人每天一行：有当天行就原地更新并重建条目（按来源键保留已读），没有才新建。
+ * @returns {{id:number|null, items:Array}}
+ */
+async function persistDigest(userId, digestResult, todayRow = null) {
+  const fields = {
     summary: digestResult.summary,
     risk_count: digestResult.risk_count,
     action_count: digestResult.action_count,
     kpi_count: digestResult.kpi_count,
-    status: 'draft',
     generated_by: digestResult.generated_by,
-  });
+  };
+  let digest = todayRow;
+  let readByKey = new Map();
+  if (digest) {
+    if (typeof AiUserDigestItem.findAll === 'function') {
+      const prev = await AiUserDigestItem.findAll({ where: { digest_id: digest.id }, attributes: ['type', 'source_type', 'source_id', 'is_read'], raw: true });
+      readByKey = new Map(prev.map(r => [itemKey(r), !!r.is_read]));
+      await AiUserDigestItem.destroy({ where: { digest_id: digest.id } });
+    }
+    await digest.update(fields);
+  } else {
+    digest = await AiUserDigest.create({ user_id: userId, digest_date: digestResult.digest_date, status: 'draft', ...fields });
+  }
 
   if (digestResult.items.length > 0) {
     await AiUserDigestItem.bulkCreate(digestResult.items.map(item => ({
@@ -222,9 +319,38 @@ async function persistDigest(userId, digestResult) {
       source_id: item.source_id,
       suggested_action: item.suggested_action,
       due_date: item.due_date,
-      is_read: false,
+      is_read: readByKey.get(itemKey(item)) || false,
     })));
   }
+  if (typeof AiUserDigestItem.findAll !== 'function') {
+    return { id: digest.id || null, items: digestResult.items };
+  }
+  const rows = await AiUserDigestItem.findAll({ where: { digest_id: digest.id }, order: [['id', 'ASC']], raw: true });
+  const idByKey = new Map(rows.map(r => [itemKey(r), r]));
+  return {
+    id: digest.id,
+    items: digestResult.items.map(i => {
+      const row = idByKey.get(itemKey(i));
+      return row ? { ...i, id: row.id, is_read: !!row.is_read } : i;
+    }),
+  };
 }
 
-module.exports = { generateForUser, isEnabled };
+/** 标记已读（仅本人条目）。itemId 为空 = 本人今天的全部条目 */
+async function markRead(userId, itemId = null) {
+  if (itemId != null) {
+    const id = Number(itemId);
+    if (!Number.isInteger(id) || id <= 0) return { marked: 0, notFound: true };
+    const [n] = await AiUserDigestItem.update({ is_read: true }, { where: { id, user_id: userId } });
+    return { marked: n, notFound: n === 0 };
+  }
+  const row = await findTodayDigest(userId, todayString());
+  if (!row) return { marked: 0 };
+  const [n] = await AiUserDigestItem.update({ is_read: true }, { where: { digest_id: row.id, user_id: userId, is_read: false } });
+  return { marked: n };
+}
+
+module.exports = {
+  generateForUser, isEnabled, accessContextForUser, markRead,
+  _internal: { secondsUntilEndOfDay, normalizeItems, persistDigest },
+};
