@@ -27,6 +27,10 @@ const app = express();
 const PORT = process.env.PORT || 58931;
 let httpServer = null; // shutdown() 需要它来 close()
 
+// 慢请求日志：最先挂载，量的是整条中间件链的耗时；超过 SLOW_REQUEST_MS（默认 1000ms）写一行 warn。
+// 只记方法 / 路由模板（无查询串）/ 状态码 / 耗时 / 用户 id，见 middleware/slowRequestLog.js。
+app.use(require('./middleware/slowRequestLog').createSlowRequestLogger());
+
 // HTTP 响应压缩（gzip/br）：前端入口包 ~1.24MB → ~390KB，首屏下载提速约 3 倍。
 // 用 try/require 优雅降级：若服务器尚未 `npm install compression`，不阻断启动，仅跳过压缩。
 let compression = null;
