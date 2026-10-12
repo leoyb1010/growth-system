@@ -37,8 +37,9 @@ test('S-2 内部收件人词表与 middleware/auth 的 cps_role 取值一致', (
   const roles = where[Op.or][0].role[Op.in];
   const cpsRoles = where[Op.or][1].cps_role[Op.in];
 
-  // 主角色分支：管理员 + 把 CPS 角色写在 role 列上的账号
-  assert.deepEqual(roles.sort(), ['admin', 'cps_admin', 'cps_ops', 'super_admin']);
+  // 主角色分支：把 CPS 角色写在 role 列上的账号。
+  // 2026-10 业务负责人路由：单纯 role=admin 不再是 CPS 负责人（公司级负责人由 notifyAlert 另行并入）
+  assert.deepEqual(roles.sort(), ['cps_admin', 'cps_ops']);
 
   // 叠加列分支：必须是 'admin'/'ops'，不能是不存在的 'cps_admin'/'cps_ops'
   assert.deepEqual(cpsRoles.sort(), ['admin', 'ops']);

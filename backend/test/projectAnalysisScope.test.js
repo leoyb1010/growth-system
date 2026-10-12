@@ -9,7 +9,7 @@ const radar = require('../src/services/opportunitySearchService');
 const web = require('../src/services/search/webSearchAdapter');
 const { scopeFromRequest, projectWhere } = require('../src/utils/projectAnalysisScope');
 let own, peer, remote, dept, user, prompts = [];
-const original = llm.call;
+const original = llm.chatJSON;
 const fakeOutput = { opportunities: [{ title: 'Synthetic opportunity', rationale: 'Synthetic source supplied in project input', action: 'Synthetic next step', related_projects: ['Synthetic peer'] }] };
 test.before(async () => {
   await sequelize.sync({ force: true });
@@ -20,9 +20,10 @@ test.before(async () => {
   own = await Project.create({ ...base, name: 'Synthetic own', dept_id: dept.id, owner_user_id: user.id, creator_id: user.id, owner_name: user.name });
   peer = await Project.create({ ...base, name: 'Synthetic peer', dept_id: dept.id, owner_name: 'Other Owner', goal: 'FORBIDDEN_PEER_MARKER' });
   remote = await Project.create({ ...base, name: 'Synthetic remote', dept_id: second.id, owner_name: 'Remote Owner', goal: 'FORBIDDEN_REMOTE_MARKER' });
-  llm.call = async (system, prompt) => { prompts.push(prompt); return JSON.stringify(fakeOutput); };
+  // 2026-10：延展机会改走 chatJSON（进调用日志 + schema 规范化），mock 同步换口
+  llm.chatJSON = async ({ userPrompt, normalize }) => { prompts.push(userPrompt); return normalize ? normalize(fakeOutput) : fakeOutput; };
 });
-test.after(async () => { llm.call = original; await sequelize.close(); });
+test.after(async () => { llm.chatJSON = original; await sequelize.close(); });
 const selfScope = () => ({ type: 'self', value: null, deptId: dept.id, userId: user.id, userName: user.name });
 test('scope is resolved from authorization context and missing/unknown scope fails closed', () => {
   assert.throws(() => scopeFromRequest({ user: { role: 'admin' } }), /范围/);

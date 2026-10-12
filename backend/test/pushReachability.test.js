@@ -71,7 +71,8 @@ test('M1 同一指标的 company/dept 双 scope 不得给管理员发两条', ()
   const seg = src.slice(src.indexOf('async function dispatchGroupedAlerts'));
   assert.match(seg, /rule_code\}\|\$\{evt\.indicator\}\|\$\{evt\.metric\}/, '合并键应为 规则+指标+度量');
   // 部门经理仍只收自己那条：合并后的正文含公司级数字，不能顺手发过去
-  assert.match(seg, /scope_type !== 'dept'/, '部门经理必须单独按自己部门发');
+  // （2026-10 业务负责人路由：合并版只给公司级负责人，其余负责人按各自事件单发；行为测试见 proactiveRouting.test.js）
+  assert.match(seg, /!companySet\.has\(id\)/, '非公司级负责人必须单独按自己那条事件发');
   // 循环里不得再逐条 notify
   const loop = src.slice(src.indexOf('events.push(evt)'), src.indexOf('events.push(evt)') + 400);
   assert.doesNotMatch(loop, /notifyEvent\(evt\)\.catch/, '不得在循环里逐条外发');

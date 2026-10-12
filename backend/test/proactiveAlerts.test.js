@@ -8,6 +8,8 @@ process.env.DB_DIALECT = 'sqlite';
 process.env.DB_STORAGE = ':memory:';
 process.env.NODE_ENV = 'test';
 delete process.env.AUDIT_MODE;
+// 2026-10 业务负责人路由：CPS 告警内部组不再含「全部管理员」，公司级负责人 = 推送目标账号
+process.env.GROWTH_PUSH_TARGET_USERNAME = 'proactive_target';
 
 const holidays = require('../src/utils/cnHolidays');
 const { sequelize, User, Notification, NotificationMute, CpsAlertEvent, CpsChannel, CpsProduct } = require('../src/models');
