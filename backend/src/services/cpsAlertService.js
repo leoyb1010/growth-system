@@ -19,7 +19,9 @@ const { todayString } = require('../utils/businessDate');
 //  2) 第三个 OR 分支只按 cps_channel_id 匹配，把只读观察者(cps_channel_viewer)也拉了进来，
 //     而正文里带着 `阈值${operator}${threshold}` —— 阈值是内部报警口径，API 出口早已在
 //     cpsController.stripAlertInternalForChannel 剥掉（审计 AC-N4），APNs 这条出口漏了。
-const INTERNAL_ROLES = ['admin', 'super_admin', 'cps_admin', 'cps_ops'];
+// 2026-10 业务负责人路由：内部组只留 CPS 业务负责人（CPS 管理/运营）+ 公司级负责人（推送目标账号，
+// 见 notifyAlert）。单纯 role=admin 不再算 CPS 负责人——30 天实测 admin(1) 0 已读。
+const INTERNAL_ROLES = ['cps_admin', 'cps_ops'];
 const INTERNAL_CPS_ROLES = ['admin', 'ops'];
 // 渠道侧收件人里要排除的角色：只读观察者是给外部渠道看签约量的账号，
 // 内部运营告警（尤其是带口径的那种）不该进它的手机。
@@ -66,7 +68,8 @@ function internalNotification(evt) {
 async function notifyAlert(evt) {
   try {
     const internal = await User.findAll({ where: internalRecipientWhere(), attributes: ['id'], raw: true });
-    const internalIds = internal.map(u => u.id);
+    const companyOwners = await require('./businessOwnerService').companyOwnerIds().catch(() => []);
+    const internalIds = [...new Set([...companyOwners, ...internal.map(u => u.id)])];
     const internalIdSet = new Set(internalIds);
 
     let channelIds = [];

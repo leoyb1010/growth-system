@@ -687,7 +687,18 @@ function sentinelBlock(u, ctx) {
   };
 }
 
-async function buildDailyReport(u, ctx) {
+/**
+ * 业务负责人视角（2026-10 主动能力 P0-1）：公司级视角只属于公司级负责人（推送目标账号）。
+ * 其余管理员账号（重复的 admin、兼 CPS 负责人的管理员）按其实际负责的业务出日报——
+ * 视作普通成员，再叠加 cps_role / aso_role / 项目归属；不再每人一份全公司日报。
+ */
+function ownerView(u) {
+  if (isAdminRole(u) && !pushTargetService.isTargetUser(u)) return { ...u, role: 'dept_staff', admin_account: true };
+  return u;
+}
+
+async function buildDailyReport(rawUser, ctx) {
+  const u = ownerView(rawUser);
   const blocks = [];
   // 专属业务置顶
   if (hasAso(u)) { const b = await asoBlock(u, ctx); if (b) blocks.push(b); }
@@ -754,6 +765,14 @@ async function buildDailyReport(u, ctx) {
     const al = alertsBlock(u, ctx, muted); if (al) blocks.push(al);
   }
 
+  // 主动能力（2026-10）：本周体检 / 本周新商机 / 商机待跟进（按项目负责人）
+  if (!isChannel(u)) {
+    try {
+      const extra = await require('./proactiveDigestBlocks').buildBlocks(u, ctx, { projectScope: projectScope(u) });
+      blocks.push(...extra);
+    } catch (e) { console.error('[工作日报] 主动能力板块失败(不影响其余):', e.message); }
+  }
+
   // 结论:全模块信号按严重度排序
   const signals = blocks.flatMap((b) => b.signals || []).sort((a, b) => a.sev - b.sev);
   const conclusion = signals.length ? signals.slice(0, 4).map((s) => s.text).join(';') : '经营与项目节奏正常,保持推进';
@@ -790,7 +809,26 @@ async function buildDailyReport(u, ctx) {
   // 站内摘要
   const inappBody = `🎯 ${conclusion}\n${blocks.map((b) => `${b.icon} ${b.heading}`).join('、')}`;
 
-  return { focus, conclusion, popoText, emailHtml, inappBody };
+  return { focus, conclusion, popoText, emailHtml, inappBody, signalCount: signals.length, blockCount: blocks.length };
+}
+
+/**
+ * 「今日正常」降噪（2026-10 主动能力 P0-1）：无信号的日报谁该收？
+ *  - 渠道账号（cps_channel_user / viewer）：一律不发——30 天 19 条「今日正常」0 已读；
+ *  - 名下什么都没有（零板块）：不发；
+ *  - 其余人：有信号照发；无信号只发给公司级负责人（推送目标，他每天在读）与本人订阅了每日摘要的人
+ *    （通知偏好 daily_summary_opt_in；想天天收的人自己打开即可恢复）。
+ * 返回 null = 发；返回字符串 = 跳过原因。
+ */
+function suppressReason(u, rep, pref = {}) {
+  if (!rep) return 'no_report';
+  const channel = ['cps_channel_user', 'cps_channel_viewer'].includes(u.role) || u.cps_role === 'channel_user';
+  if (rep.signalCount > 0) return null;
+  if (channel) return 'channel_no_signal';
+  // 本人订阅了每日摘要 / 公司级负责人：照发（订阅是明确意愿）
+  if (pref.daily_summary_opt_in || pushTargetService.isTargetUser(u)) return null;
+  if (!rep.blockCount) return 'nothing_owned';
+  return 'no_signal';
 }
 
 /* ================= 推送与定时 ================= */
@@ -834,8 +872,12 @@ async function pushDailyWorkRemindersOnce() {
   // 每人每天一封：同一个人若有多个账号（如 admin 与 yuanbo 都是袁博），只让第一个账号外发
   // 邮件/POPO/推送，其余账号仅落站内。以「生效邮箱」判定是不是同一个人。
   const { NotificationPreference } = require('../models');
-  const prefs = await NotificationPreference.findAll({ attributes: ['user_id', 'email'], raw: true });
+  const prefs = await NotificationPreference.findAll({ attributes: ['user_id', 'email', 'daily_summary_opt_in'], raw: true });
   const prefEmail = new Map(prefs.map((p) => [p.user_id, (p.email || '').trim().toLowerCase()]));
+  const prefOptIn = new Map(prefs.map((p) => [p.user_id, p.daily_summary_opt_in === true || p.daily_summary_opt_in === 1]));
+  const today = todayString();
+  if (suppressedToday.day !== today) { suppressedToday.day = today; suppressedToday.ids = new Set(); }
+  const digestQueue = [];
   const fullUsers = await User.findAll({ where: { id: { [Op.in]: users.map((x) => x.id) } }, attributes: ['id', 'email', 'name'], raw: true });
   const userEmail = new Map(fullUsers.map((x) => [x.id, (prefEmail.get(x.id) || x.email || '').trim().toLowerCase()]));
   const userName = new Map(fullUsers.map((x) => [x.id, (x.name || '').trim()]));
@@ -862,11 +904,21 @@ async function pushDailyWorkRemindersOnce() {
         }
         stats.skipped++; continue;
       }
+      // 当天已判定「无信号不发」的人，补发轮次不再重建日报（重查询）
+      if (suppressedToday.ids.has(u.id)) { stats.suppressed = (stats.suppressed || 0) + 1; continue; }
 
-      // 日报逻辑:人人必发(无内容也发"正常版")
+      // 日报逻辑（2026-10 起）：有信号必发；无信号按 suppressReason 降噪（渠道账号/名下无事/未订阅）
       const rep = await buildDailyReport(u, await getCtx());
+      const skip = suppressReason(u, rep, { daily_summary_opt_in: prefOptIn.get(u.id) });
+      if (skip) {
+        suppressedToday.ids.add(u.id);
+        stats.suppressed = (stats.suppressed || 0) + 1;
+        if (!['cps_channel_user', 'cps_channel_viewer'].includes(u.role)) digestQueue.push(u);
+        continue;
+      }
       // 二次校验：buildDailyReport 是秒级重查询，期间若已被别的路径发过，这里再挡一次
       if (await hasWorkReminderSince(u.id, dayStart)) { stats.skipped++; continue; }
+      digestQueue.push(u);
       const pk = personKey(u.id);
       const externalAllowed = !pk || !sentPerson.has(pk);
       if (pk) sentPerson.add(pk);
@@ -893,8 +945,37 @@ async function pushDailyWorkRemindersOnce() {
       console.error(`[工作日报] 用户 ${u.id} 推送失败(已忽略):`, e.message);
     }
   }
-  console.log(`[工作日报] 完成: 站内 ${stats.pushed}、POPO ${stats.popo}、邮件 ${stats.emailed}、当日已推跳过 ${stats.skipped}（其中补发外发 ${stats.retried || 0}）、偏好过滤 ${stats.filtered}`);
+  console.log(`[工作日报] 完成: 站内 ${stats.pushed}、POPO ${stats.popo}、邮件 ${stats.emailed}、当日已推跳过 ${stats.skipped}（其中补发外发 ${stats.retried || 0}）、无信号降噪 ${stats.suppressed || 0}、偏好过滤 ${stats.filtered}`);
+  // AI 个人提醒与日报同批生成（2026-10 P0-4）：每人每天一份、缓存到当天结束；
+  // 放在日报全部发完之后串行跑，LLM 慢也不拖日报。失败只记日志，驾驶舱打开时仍会按规则版兜底。
+  if (digestQueue.length) {
+    stats.digests = await prewarmPersonalDigests(digestQueue).catch((e) => {
+      console.error('[工作日报] AI 个人提醒批量生成失败(已忽略):', e.message);
+      return 0;
+    });
+  }
   return stats;
+}
+
+// 当天被降噪的人（进程内；重启后会重算一次，结果相同）
+const suppressedToday = { day: null, ids: new Set() };
+
+async function prewarmPersonalDigests(users) {
+  const digest = require('../ai/services/aiPersonalDigestService');
+  if (!digest.isEnabled()) return 0;
+  let n = 0;
+  for (const u of users) {
+    const currentUser = digest.accessContextForUser(u);
+    if (!currentUser) continue;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await digest.generateForUser(currentUser, { batch: true });
+      n += 1;
+    } catch (e) {
+      console.error(`[AI 个人提醒] 用户 ${u.id} 批量生成失败(已忽略):`, e.message);
+    }
+  }
+  return n;
 }
 
 /** 本周第一个工作日（通常是周一；周一放假则顺延），预测周报的核心三条跟这一天的日报走。 */
@@ -960,5 +1041,6 @@ module.exports = {
     asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock, sentinelBlock,
     buildRunContext, buildDailyReport, forecastAlertsBlock, forecastAlertWindowStart,
     missedSentinelDays, isFirstWorkdayOfWeek,
+    ownerView, suppressReason, suppressedToday,
   },
 };

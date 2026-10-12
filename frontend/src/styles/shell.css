@@ -1240,6 +1240,18 @@
 /* hot 态底色是 downWash，faint 压在上面只有 4.31:1；日期是要读的信息，跟着 --dim 走 */
 .ai-chip-hot { border-color: var(--down); background: var(--downWash); }
 .ai-chip-hot i { background: var(--down); }
+/* 周报脚注 · 提醒效果（2026-10，管理员视角） */
+.rf-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 12px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: var(--fs-6); color: var(--dim); }
+.rf-title { color: var(--faint); }
+.rf-item { cursor: help; white-space: nowrap; }
+.rf-item b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.rf-note { margin-left: auto; color: var(--faint); }
+/* 已读（2026-10）：退成弱灰，仍可悬停看详情；未读的可点击标已读 */
+.ai-chip[role="button"] { cursor: pointer; }
+.ai-chip[role="button"]:hover { border-color: var(--accent); }
+.ai-chip[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ai-chip-read { color: var(--dim); background: var(--panel); }
+.ai-chip-read i { background: var(--line); }
 .mb-prefix { font-size: var(--fs-4); font-weight: 500; }
 .mb-cmp { display: flex; flex-direction: column; gap: 4px; height: 30px; justify-content: center; }
 .mb-cmp-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 34px; align-items: center; gap: 8px; }

@@ -11,7 +11,7 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getProgressColor, tableLabelOf, notifyFetchError } from '../utils/constants';
 import { DASH, fmtPct, isMissing } from '../utils/format';
-import { fetchPersonalDigest } from '../services/aiService';
+import { fetchPersonalDigest, markPersonalDigestRead } from '../services/aiService';
 import StatusButton from '../components/ui/motion/StatusButton';
 import HeroBand from '../components/ui/HeroBand';
 import CockpitBand from '../components/ui/CockpitBand';
@@ -203,6 +203,13 @@ function DashboardPage() {
     } finally {
       setAiDigestLoading(false);
     }
+  };
+
+  // 已读回写（2026-10）：点一条标一条，「全部已读」标今天全部；先改本地再回写，失败不打扰
+  const markDigestRead = async (item) => {
+    if (item && (!item.id || item.is_read)) return;
+    setAiDigest((prev) => (prev ? { ...prev, items: (prev.items || []).map((i) => (!item || i.id === item.id ? { ...i, is_read: true } : i)) } : prev));
+    try { await markPersonalDigestRead(item ? item.id : undefined); } catch (err) { /* 静默 */ }
   };
 
   // 打开今日更新 Drawer 并加载数据。
@@ -497,6 +504,9 @@ function DashboardPage() {
         <div className="ai-strip-head">
           <span className="ai-strip-title">{title}</span>
           {aiDigest.summary && <span className="ai-strip-sum">{aiDigest.summary}</span>}
+          {items.some((i) => i.id && !i.is_read) && (
+            <button type="button" className="ai-strip-refresh" onClick={() => markDigestRead(null)}>全部已读</button>
+          )}
           <button type="button" className="ai-strip-refresh" disabled={aiDigestLoading} onClick={fetchAiDigest}>
             {aiDigestLoading ? '刷新中…' : '刷新'}
           </button>
@@ -504,10 +514,17 @@ function DashboardPage() {
         {items.length === 0 ? <div className="ai-strip-none">暂无必须处理的提醒</div> : (
           <div className="ai-strip-items">
             {items.map((item, idx) => {
-              const hot = item.priority === 'high' || item.priority === 'urgent';
+              const hot = !item.is_read && (item.priority === 'high' || item.priority === 'urgent');
+              const cls = ['ai-chip', hot ? 'ai-chip-hot' : '', item.is_read ? 'ai-chip-read' : ''].filter(Boolean).join(' ');
               return (
-                <Tooltip key={idx} title={[item.description, item.suggested_action ? `建议：${item.suggested_action}` : ''].filter(Boolean).join('｜')}>
-                  <span className={hot ? 'ai-chip ai-chip-hot' : 'ai-chip'}>
+                <Tooltip key={item.id || idx} title={[item.description, item.suggested_action ? `建议：${item.suggested_action}` : '', item.id && !item.is_read ? '点击标为已读' : ''].filter(Boolean).join('｜')}>
+                  <span
+                    className={cls}
+                    role={item.id && !item.is_read ? 'button' : undefined}
+                    tabIndex={item.id && !item.is_read ? 0 : undefined}
+                    onClick={() => markDigestRead(item)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); markDigestRead(item); } }}
+                  >
                     <i />{typeLabel(item.type)} · {item.title}
                     {item.due_date && <em>{item.due_date.slice(5)}</em>}
                   </span>

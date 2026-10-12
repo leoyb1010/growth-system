@@ -1,0 +1,61 @@
+/* 闭环页（2026-10）：沿用 .dl 列表语法与 stat-strip，只改列定义。 */
+
+/* 待确认洞察：周次 / 结论 / 状态 / 来源 / 操作 */
+.dl-insight .dl-head, .dl-insight .dl-row {
+  grid-template-columns: 96px minmax(220px, 1fr) 72px 56px 72px;
+}
+.dl-insight .dl-row { min-height: 44px; }
+.lp-week { text-align: left; }
+
+/* 提醒效果：类型 / 送达 / 已读 / 反馈 / 采纳 */
+.dl-remind .dl-head, .dl-remind .dl-row {
+  grid-template-columns: minmax(140px, 1fr) 72px 72px 72px 72px;
+  cursor: default;
+}
+.dl-remind .dl-row { min-height: 40px; }
+.dl-remind .dl-row:hover { background: transparent; }
+.lp-rate { cursor: help; }
+
+/* 行动项：行动 / 来源 / 负责人 / 状态 / 截止 */
+.dl-loop .dl-head, .dl-loop .dl-row {
+  grid-template-columns: minmax(220px, 1fr) 84px 84px 64px 64px;
+  cursor: default;
+}
+.dl-loop .dl-row { min-height: 44px; }
+.dl-loop .dl-sub { grid-column: 1 / -1; }
+
+.lp-sec { display: flex; align-items: center; gap: 8px; }
+.lp-sec .section-title-sub { margin-left: 0; }
+.lp-sec-btn { margin-left: auto; }
+
+/* 洞察详情弹层 */
+.lp-detail { display: flex; flex-direction: column; gap: 4px; }
+.lp-headline { font-size: var(--fs-3); font-weight: 600; color: var(--ink); line-height: 1.5; }
+.lp-chain { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); background: var(--panel); }
+.lp-chain li { display: grid; grid-template-columns: 110px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.lp-chain li:first-child { border-top: 0; }
+.lp-chain-lvl { font-size: var(--fs-6); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-chain-txt { font-size: var(--fs-5); color: var(--ink); }
+.lp-chain-ev { grid-column: 2; font-size: var(--fs-6); color: var(--dim); font-family: var(--font-mono); }
+.lp-actions { display: flex; flex-direction: column; border: 1px solid var(--line); background: var(--panel); }
+.lp-action { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.lp-action:first-child { border-top: 0; }
+.lp-action-idx { width: 16px; font-family: var(--font-mono); font-size: var(--fs-6); color: var(--faint); }
+.lp-action-body { min-width: 0; }
+.lp-action-title { font-size: var(--fs-5); color: var(--ink); font-weight: 500; }
+.lp-action-sub { margin-top: 2px; font-size: var(--fs-6); color: var(--dim); }
+.lp-followup { margin-top: 8px; font-size: var(--fs-6); color: var(--dim); }
+.lp-foot-btns { display: flex; gap: 8px; }
+
+@media screen and (max-width: 767px) {
+  .dl-insight .dl-row, .dl-remind .dl-row, .dl-loop .dl-row {
+    grid-template-areas: none; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px;
+  }
+  .dl-insight .dl-name, .dl-remind .dl-name, .dl-loop .dl-name,
+  .dl-insight .dl-status, .dl-loop .dl-status,
+  .dl-remind .dl-pct, .dl-loop .dl-owner, .dl-loop .dl-due, .dl-insight .dl-owner, .dl-insight .dl-due, .dl-insight .dl-act {
+    grid-area: auto; margin-right: 0; justify-self: auto;
+  }
+  .dl-insight .dl-name, .dl-loop .dl-name { grid-column: 1 / -1; }
+  .dl-loop .dl-sub { grid-column: 1 / -1; }
+}

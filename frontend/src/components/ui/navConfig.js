@@ -18,6 +18,8 @@ export const NAV_GROUPS = [
       { key: '/week', icon: <LedgerIcon name="week" />, label: '本周管理', desc: '本周必须解决的事、变更、下周到期' },
       { key: '/today', icon: <LedgerIcon name="today" />, label: '今日更新', badge: 'stale', desc: '每个项目今天更没更，直接补进展' },
       { key: '/forecast', icon: <LedgerIcon name="forecast" />, label: '经营预测', badge: 'alerts', desc: '照当前势头全年能到多少、差多少' },
+      // 2026-10 主动能力：洞察 → 行动 → 完成 → 指标变化（管理员 + 部门经理）
+      { key: '/insights', icon: <LedgerIcon name="target" />, label: '闭环', desc: '洞察转成行动没有、做了有没有用' },
     ],
   },
   {

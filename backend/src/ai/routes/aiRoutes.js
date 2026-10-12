@@ -38,6 +38,9 @@ router.post('/weekly-operating-brief', ...auth, aiPermission, aiController.gener
 
 // GET /api/ai/personal-digest - 我的 AI 提醒（内部展示，不发邮件）
 router.get('/personal-digest', ...auth, aiPermission, aiController.getPersonalDigest);
+// 已读回写（2026-10）：此前 is_read 永远 0，没有任何接口能改
+router.post('/personal-digest/read-all', ...auth, aiPermission, aiController.markPersonalDigestRead);
+router.post('/personal-digest/items/:id/read', ...auth, aiPermission, aiController.markPersonalDigestRead);
 
 // GET /api/ai/badge-summary - 角标数据（轻量接口，无需严格校验）
 router.get('/badge-summary', ...auth, aiPermission, aiController.getBadgeSummary);

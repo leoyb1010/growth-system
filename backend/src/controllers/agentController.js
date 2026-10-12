@@ -2,7 +2,7 @@ const { success, error } = require('../utils/response');
 const { AgentIdentity, AgentRequest, AgentOperationDraft, AgentOperationEffect, User, Project } = require('../models');
 const { Op } = require('sequelize');
 const identityService = require('../services/agentIdentityService');
-const { parseIntent } = require('../services/agentIntentService');
+const { resolveIntent } = require('../services/agentIntentService');
 const { resolveProject, buildProjectWhere } = require('../services/agentResolverService');
 const { executeDraft, assertOperationPermission, __private: executorPrivate } = require('../services/agentExecutorService');
 const { revertDraft } = require('../services/agentRollbackService');
@@ -105,6 +105,102 @@ function buildPreview(operationType, target, payload) {
   return '将执行 Agent 操作';
 }
 
+// ===== 只读意图（2026-10）=====
+const READ_INTENTS = ['project.diagnose', 'opportunity.search', 'risk.weekly'];
+
+function hasPerm(userModel, perm) {
+  const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../middleware/auth');
+  const role = ROLE_COMPAT[userModel.role] || userModel.role;
+  return (ROLE_PERMISSIONS[role] || []).includes(perm);
+}
+
+/** 与 injectAccessContext 同口径的项目范围（失败关闭：拿不到范围就当 self） */
+function projectScopeOf(userModel) {
+  const ctx = require('../ai/services/aiPersonalDigestService').accessContextForUser(userModel)
+    || { dataScopeType: 'self' };
+  return { type: ctx.dataScopeType || 'self', value: null, deptId: userModel.dept_id || -1, userId: userModel.id, userName: userModel.name || null };
+}
+
+async function resolveReadTarget(parsed, { user, userModel, text, selected_project_id }) {
+  const { projectWhere } = require('../utils/projectAnalysisScope');
+  const scope = projectScopeOf(userModel);
+  let project = null;
+  let matchResult = null;
+  if (selected_project_id) {
+    const id = Number(selected_project_id);
+    if (Number.isInteger(id) && id > 0) {
+      const where = buildProjectWhere(user); where.id = id;
+      project = await Project.findOne({ where });
+    }
+    matchResult = project ? { status: 'matched', selected_project_id } : { status: 'no_match', selected_project_id, message: '选定的项目不存在或你无权操作' };
+  } else {
+    matchResult = await resolveProject({ user, targetHint: parsed.targetHint, rawText: text });
+    if (matchResult.status === 'matched') project = matchResult.project;
+  }
+  // 再过一遍与网页端一致的数据范围（双闸门）
+  if (project) {
+    const ok = await Project.findOne({ where: { [Op.and]: [{ id: project.id }, projectWhere(scope)] }, attributes: ['id'] });
+    if (!ok) { project = null; matchResult = { status: 'no_match', message: '该项目不在你的数据范围内' }; }
+  }
+  return { project, matchResult, scope };
+}
+
+async function answerReadIntent(parsed, { user, userModel, text, selected_project_id }) {
+  if (parsed.intent === 'risk.weekly') {
+    if (!hasPerm(userModel, 'project.read')) return { status: 'rejected', httpStatus: 403, message: '当前账号无项目查看权限', error: 'no project.read' };
+    const moment = require('moment');
+    const where = buildProjectWhere(user);
+    const staleBefore = moment().subtract(7, 'days').toDate();
+    const rows = await Project.findAll({
+      where: { [Op.and]: [where, { status: { [Op.ne]: '完成' } }, { [Op.or]: [{ status: { [Op.in]: ['风险', '阻塞中'] } }, { updated_at: { [Op.lt]: staleBefore } }] }] },
+      attributes: ['id', 'name', 'status', 'progress_pct', 'updated_at', 'block_reason', 'risk_desc'],
+      order: [['updated_at', 'ASC']], limit: 10,
+    });
+    const items = rows.map((p) => ({
+      id: p.id, name: p.name, status: p.status, progress_pct: p.progress_pct,
+      reason: String(p.block_reason || p.risk_desc || '').slice(0, 60) || (moment().diff(moment(p.updated_at), 'days') >= 7 ? `${moment().diff(moment(p.updated_at), 'days')} 天未更新` : ''),
+    }));
+    const message = items.length
+      ? `本周需要关注 ${items.length} 个项目：\n${items.map((i, n) => `${n + 1}. ${i.name}（${i.status}）${i.reason ? `：${i.reason}` : ''}`).join('\n')}`
+      : '你负责的范围内本周没有风险或停滞项目';
+    return { status: 'executed', message, data: { items } };
+  }
+
+  if (!hasPerm(userModel, 'ai.use')) return { status: 'rejected', httpStatus: 403, message: '当前账号无 AI 使用权限', error: 'no ai.use' };
+  const { project, matchResult, scope } = await resolveReadTarget(parsed, { user, userModel, text, selected_project_id });
+  if (!project) {
+    return { status: matchResult?.status === 'ambiguous' ? 'ambiguous' : 'needs_clarification', message: matchResult?.message || '没找到对应项目，请说得更具体些', candidates: matchResult?.candidates, match_result: matchResult };
+  }
+
+  if (parsed.intent === 'project.diagnose') {
+    const svc = require('../services/projectHealthCheckService');
+    const r = await svc.runForUser(project, { scope, user: { id: userModel.id }, trigger: 'agent' });
+    if (!r.ok) return { status: 'rejected', httpStatus: r.status, message: r.message, error: r.message };
+    const d = r.data;
+    const lines = [
+      `「${project.name}」体检（置信 ${d.confidence}）`,
+      `根因：${d.root_cause}`,
+      d.followthrough.last_next_action ? `上周的下一步：${d.followthrough.last_next_action}（${d.followthrough.fulfilled === true ? '已兑现' : d.followthrough.fulfilled === false ? '未兑现' : '无法判断'}）` : '',
+      ...d.suggestions.map((s, i) => `建议${i + 1}：${s.title}${s.owner_name ? ` · ${s.owner_name}` : ''}${s.due_date ? ` · ${s.due_date}` : ''}`),
+    ].filter(Boolean);
+    return { status: 'executed', message: lines.join('\n'), data: d, match_result: { status: 'matched', project_id: project.id } };
+  }
+
+  // opportunity.search
+  const opp = require('../services/opportunitySearchService');
+  const lim = opp.checkDailyLimit(userModel.id);
+  if (!lim.ok) return { status: 'rejected', httpStatus: 429, message: `今天的商机搜索次数已用完（每人每日 ${opp.DAILY_LIMIT} 次）`, error: 'daily limit' };
+  const r = await opp.searchForProject({ project, user: { id: userModel.id }, scope });
+  const { ProjectOpportunity } = require('../models');
+  const fresh = await ProjectOpportunity.findAll({ where: { project_id: project.id, run_id: r.run_id }, attributes: ['id', 'title', 'confidence', 'source_type'], order: [['id', 'ASC']], raw: true });
+  // 本次搜索就是按该账号的范围跑的（内部来源的上下文也只含其可见项目），无需再二次过滤
+  const visible = fresh.slice(0, 5);
+  const message = r.created
+    ? `为「${project.name}」找到 ${r.created} 条新商机：\n${visible.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}\n请到商机台账采纳或忽略`
+    : `「${project.name}」这次没有新商机${r.skipped ? `（${r.skipped} 条与已有重复）` : ''}`;
+  return { status: 'executed', message, data: { created: r.created, skipped: r.skipped, items: visible }, match_result: { status: 'matched', project_id: project.id } };
+}
+
 async function createDraft({ request, user, operationType, targetType, targetId, payload, preview }) {
   return AgentOperationDraft.create({
     request_id: request.id,
@@ -192,8 +288,17 @@ async function inbound(req, res) {
     const user = { id: userModel.id, name: userModel.name, username: userModel.username, role, roleLevel, dept_id: userModel.dept_id };
     await request.update({ user_id: user.id });
 
-    const parsed = parseIntent(text);
+    // 正则优先；兜不住时模型分类（2026-10，不开思考）
+    const parsed = await resolveIntent(text, { user });
     await request.update({ parsed_intent: parsed.intent, parsed_payload: parsed.payload, status: 'parsed' });
+
+    // 只读意图（诊断项目 / 找商机 / 本周风险）：不建草稿，直接按账号权限与数据范围作答
+    if (READ_INTENTS.includes(parsed.intent)) {
+      const answer = await answerReadIntent(parsed, { user, userModel, text, selected_project_id });
+      await request.update({ status: answer.status, match_result: answer.match_result || null, error_message: answer.error || null });
+      if (answer.httpStatus) return error(res, answer.message, 1, answer.httpStatus);
+      return success(res, { status: answer.status, intent: parsed.intent, message: answer.message, data: answer.data || null, candidates: answer.candidates });
+    }
 
     if (parsed.intent === 'query') {
       await request.update({ status: 'needs_clarification', match_result: { message: '查询类输入首版先记录，不直接返回业务数据' } });

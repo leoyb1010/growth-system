@@ -19,6 +19,8 @@ const achievementController = require('../controllers/achievementController');
 const dashboardController = require('../controllers/dashboardController');
 const weeklyReportController = require('../controllers/weeklyReportController');
 const projectOpportunityController = require('../controllers/projectOpportunityController');
+const projectHealthCheckController = require('../controllers/projectHealthCheckController');
+const insightController = require('../controllers/insightController');
 const reportAssetController = require('../controllers/reportAssetController');
 const importController = require('../controllers/importController');
 const exportController = require('../controllers/exportController');
@@ -352,6 +354,22 @@ router.get('/opportunities', ...auth, requirePermission('ai.use'), applyDataScop
 router.patch('/opportunities/:id', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.update);
 router.post('/projects/:id/opportunities/search', aiLimiter || [], ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.search);
 router.get('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.listForProject);
+
+// 项目体检 2.0（2026-10 主动能力）：读要 project.read；跑与反馈要 ai.use；转行动项要 action_item.create。
+// 控制器内每条再按共享 projectWhere 收窄（失败关闭）。
+router.get('/projects/:id/health-check/latest', ...auth, requirePermission('project.read'), applyDataScope('project'), projectHealthCheckController.latest);
+router.post('/projects/:id/health-check', aiLimiter || [], ...auth, requirePermission('ai.use'), applyDataScope('project'), projectHealthCheckController.run);
+router.post('/projects/:id/health-check/:checkId/feedback', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectHealthCheckController.feedback);
+router.post('/projects/:id/health-check/:checkId/actions', ...auth, requirePermission('ai.use'), requirePermission('action_item.create'), applyDataScope('project'), projectHealthCheckController.adopt);
+
+// 闭环页（2026-10）：洞察 → 行动项 → 完成 → 指标变化；提醒效果；周度洞察待确认。
+// 读：管理员 + 部门经理（经理只看本部门口径，控制器内按 dataScope 收窄）；确认/驳回/手动生成：仅管理员。
+router.get('/insights/loop', ...auth, requirePermission('ai.use'), applyDataScope('project'), insightController.loop);
+router.get('/insights/reminder-stats', ...auth, requirePermission('ai.use'), applyDataScope('project'), insightController.reminderStats);
+router.get('/insights/weekly', ...auth, requireAdmin, insightController.listWeekly);
+router.post('/insights/weekly/run', aiLimiter || [], ...auth, requireAdmin, insightController.runWeekly);
+router.post('/insights/weekly/:id/confirm', ...auth, requireAdmin, insightController.confirmWeekly);
+router.post('/insights/weekly/:id/dismiss', ...auth, requireAdmin, insightController.dismissWeekly);
 router.get('/weekly-reports/:id/preview', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.previewReport);
 router.get('/weekly-reports/:id/png', ...auth, requirePermission('weekly_report.read'), applyDataScope('weekly_report'), weeklyReportController.exportReportPng);
 router.put('/weekly-reports/:id/files', ...auth, requirePermission('weekly_report.update'), applyDataScope('weekly_report'), weeklyReportController.saveReportFiles);

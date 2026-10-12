@@ -59,7 +59,7 @@ async function generateAgenda(context) {
       dataSummary: dataSummary + '\n\n特别要求：生成周会议程，包含追问点。'
     });
 
-    const llmOutput = await llmProvider.call(systemPrompt, userPrompt);
+    const llmOutput = await llmProvider.callWithLog(systemPrompt, userPrompt, { taskType: 'meeting_agenda', userId: context.currentUser?.id });
 
     return formatBriefingResponse({
       type: 'agenda',

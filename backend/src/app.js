@@ -20,6 +20,7 @@ const { initCronJobs } = require('./services/cronService');
 const { initCpsCron } = require('./services/cpsCronService');
 const { initForecastCron } = require('./services/forecastCronService');
 const { initWorkReminderCron } = require('./services/workReminderService');
+const { initProactiveCron } = require('./services/proactiveCronService');
 const { closeBrowser } = require('./services/reportScreenshotService');
 const { dbWriteGuard, dbReadOnlyGuard, checkDbWritable, periodicCheck } = require('./middleware/dbHealthCheck');
 
@@ -609,6 +610,7 @@ async function startServer() {
       initCpsCron();
       initForecastCron();
       initWorkReminderCron();
+      initProactiveCron();
     }
 
     // 只绑回环（2026-09-11 审计）：公网经 cloudflared 从 localhost 进来，绑全接口等于把明文 HTTP

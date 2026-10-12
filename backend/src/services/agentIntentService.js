@@ -117,19 +117,95 @@ function parseProjectUpdate(text) {
   };
 }
 
+// ===== 2026-10 新增三个只读意图：诊断项目 / 找商机 / 本周风险 =====
+const STRIP_DIAG = /(帮我|请|给|做|一下|一次|看看|项目|的)?(诊断|体检)(一下|下)?/g;
+const STRIP_OPP = /(帮我|请|给|找找|找一下|搜一下|搜搜|看看|挖一挖|有没有|有什么)?(找)?(商机|延展机会|合作机会|机会)(吗|呢)?/g;
+
+function cleanHint(text, re) {
+  const h = compact(String(text).replace(re, ' ').replace(/[?？!！。，,]/g, ' '));
+  return h.length >= 2 ? h.slice(0, 80) : '';
+}
+
+function parseDiagnose(text) {
+  return { intent: 'project.diagnose', targetHint: cleanHint(text, STRIP_DIAG) || extractProjectHint(text), payload: {}, matchedBy: 'regex' };
+}
+
+function parseOpportunity(text) {
+  return { intent: 'opportunity.search', targetHint: cleanHint(text, STRIP_OPP) || extractProjectHint(text), payload: {}, matchedBy: 'regex' };
+}
+
+const WEEKLY_RISK_RE = /(本周|这周|这礼拜|最近)(有什么|有哪些|的)?(风险|卡点)|风险(项目)?(有哪些|清单|汇总)|(哪些|什么)项目(有风险|卡住|停滞)/;
+const DIAGNOSE_RE = /(诊断|体检)/;
+const OPPORTUNITY_RE = /(商机|延展机会|合作机会)|((找|搜|挖).{0,4}机会)/;
+// 明显是在报进展：命中这些词就按项目更新走，不再问模型
+const PROJECT_UPDATE_HINT_RE = /(进度|进展|完成|推进|更新|同步|上线|签约|对接|交付|已经|今天|昨天|\d{1,3}\s*%)/;
+
 function parseIntent(rawText) {
   const text = compact(rawText);
   if (!text) return { intent: 'unknown', payload: {} };
+  if (WEEKLY_RISK_RE.test(text)) return { intent: 'risk.weekly', payload: { query: text }, matchedBy: 'regex' };
+  if (DIAGNOSE_RE.test(text)) return parseDiagnose(text);
+  if (OPPORTUNITY_RE.test(text)) return parseOpportunity(text);
   if (/^(查|查询|看看|列出|有哪些|什么)/.test(text)) {
-    return { intent: 'query', payload: { query: text } };
+    return { intent: 'query', payload: { query: text }, matchedBy: 'regex' };
   }
   if (/(行动项|待办|todo|任务)/i.test(text) && /(创建|新增|加|记录|帮我)/.test(text)) {
-    return parseAction(text);
+    return { ...parseAction(text), matchedBy: 'regex' };
   }
   if (/(风险|延期|阻塞|卡住|问题)/.test(text) && /(记录|新增|加|风险台账|可能|存在)/.test(text)) {
-    return parseRisk(text);
+    return { ...parseRisk(text), matchedBy: 'regex' };
   }
-  return parseProjectUpdate(text);
+  // 兜底：当成项目更新。带明显进展词的算 regex 命中；其余标 default，交给 resolveIntent 问模型
+  return { ...parseProjectUpdate(text), matchedBy: PROJECT_UPDATE_HINT_RE.test(text) ? 'regex' : 'default' };
 }
 
-module.exports = { parseIntent, extractProgress, extractStatus, extractProjectHint };
+const INTENT_PROMPT = `你是工作助手的意图分类器。把用户的一句话分到下列之一：
+project_update（汇报某个项目的进展/状态/进度）、action_create（新建待办/行动项）、risk_create（登记一条风险）、
+query（查询数据，不改东西）、project_diagnose（诊断/体检某个项目）、opportunity_search（为某个项目找商机/合作机会）、
+weekly_risk（问本周有哪些风险/卡点）、unknown（都不是）。
+project_hint：句中提到的项目名称片段（没有就填 null）。只输出 JSON：{"intent":"…","project_hint":null}`;
+
+/**
+ * 正则兜不住时（parseIntent 落到 default）用模型分类（不开思考），再映射回各解析器。
+ * 模型不可用/失败/不合格 → 保持 parseIntent 的原结果（项目更新），行为与之前一致。
+ */
+async function resolveIntent(rawText, { user = null, llm = null } = {}) {
+  const parsed = parseIntent(rawText);
+  if (parsed.matchedBy !== 'default') return parsed;
+  const text = compact(rawText);
+  let provider = llm;
+  try { provider = provider || require('../ai/services/aiLLMProvider'); } catch (e) { return parsed; }
+  if (!provider.isAvailable()) return parsed;
+  let out = null;
+  try {
+    out = await provider.chatJSON({
+      systemPrompt: INTENT_PROMPT,
+      prompt: text.slice(0, 500),
+      taskType: 'agent_intent',
+      userId: user?.id || null,
+      fallback: null,
+      normalize: require('../ai/utils/aiSchemas').normalizeIntent,
+      reasoningEffort: 'none',
+      maxTokens: 200,
+      timeout: 15000,
+      temperature: 0,
+    });
+  } catch (e) {
+    return parsed;
+  }
+  if (!out) return parsed;
+  const hint = out.project_hint || undefined;
+  const withLlm = (r) => ({ ...r, matchedBy: 'llm', ...(hint && r.targetHint !== undefined ? { targetHint: hint } : {}) });
+  switch (out.intent) {
+    case 'project_update': return withLlm(parseProjectUpdate(text));
+    case 'action_create': return withLlm(parseAction(text));
+    case 'risk_create': return withLlm(parseRisk(text));
+    case 'query': return { intent: 'query', payload: { query: text }, matchedBy: 'llm' };
+    case 'project_diagnose': return withLlm(parseDiagnose(text));
+    case 'opportunity_search': return withLlm(parseOpportunity(text));
+    case 'weekly_risk': return { intent: 'risk.weekly', payload: { query: text }, matchedBy: 'llm' };
+    default: return { intent: 'query', payload: { query: text }, matchedBy: 'llm' };
+  }
+}
+
+module.exports = { parseIntent, resolveIntent, extractProgress, extractStatus, extractProjectHint };

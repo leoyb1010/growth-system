@@ -46,6 +46,26 @@ function throttled(key) {
   return false;
 }
 
+/** 该地址今天（业务时区）已发出的非日报邮件是否达到关键业务每日上限 */
+async function emailCapReached(to) {
+  try {
+    const { EmailLog } = require('../models');
+    const { todayString } = require('../utils/businessDate');
+    const { BUSINESS_DAILY_CAP } = require('./popoDeliveryService');
+    const n = await EmailLog.count({
+      where: {
+        to_address: to, status: 'sent',
+        // email_logs.template 存的是「提供方:模板」（如 claw:work_reminder）
+        [Op.and]: [{ template: { [Op.notLike]: '%work_reminder' } }, { template: { [Op.notLike]: '%digest' } }],
+        created_at: { [Op.gte]: new Date(Date.parse(`${todayString()}T00:00:00+08:00`)) },
+      },
+    });
+    return n >= BUSINESS_DAILY_CAP;
+  } catch (e) {
+    return false;
+  }
+}
+
 /** 返回今天（工作日）还没收到工作日报的收件人 id；非工作日不会有日报，不拦。 */
 async function workReminderPendingToday(recipients) {
   const { todayString } = require('../utils/businessDate');
@@ -201,6 +221,10 @@ async function notify(userIds, event) {
       });
       // 逐封发送（BCC 会被部分企业邮箱限流/进垃圾箱；量级小，串行即可）
       for (const to of emails) {
+        // 关键业务告警的每人每日外发上限同样约束邮件（2026-10：此前只有 POPO 账本计数，邮件不受限）
+        const recipient = externalTargets.find((r) => r.email === to);
+        // eslint-disable-next-line no-await-in-loop
+        if (recipient && deliveryPolicy(recipient).kind === 'critical_business' && await emailCapReached(to)) continue;
         // eslint-disable-next-line no-await-in-loop
         const r = await emailService.sendMail({ to, subject, html, template: event.type });
         if (r.ok) result.emailed += 1;
@@ -228,4 +252,4 @@ async function notifyRoles(roles, event) {
   }
 }
 
-module.exports = { notify, notifyRoles, _internal: { levelPass, throttled, loadRecipients, workReminderPendingToday } };
+module.exports = { notify, notifyRoles, _internal: { levelPass, throttled, loadRecipients, workReminderPendingToday, emailCapReached } };

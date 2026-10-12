@@ -176,6 +176,13 @@ export function canUser(user, permission) {
 const ADMIN_ONLY_MENUS = new Set(['/audit-logs']);
 
 /**
+ * 按角色开放的页面（2026-10）：闭环页只给管理员与部门经理——
+ * 它讲的是「洞察有没有转成行动、行动有没有效果」，是管理视角；
+ * 后端 /insights/* 同样只放这两类角色（失败关闭）。
+ */
+const ROLE_MENUS = { '/insights': ['super_admin', 'department_manager'] };
+
+/**
  * 菜单可见性配置
  * 每个菜单项对应的权限点
  */
@@ -197,6 +204,7 @@ export const MENU_PERMISSIONS = {
   '/cps': 'cps.read',
   '/aso': 'aso.read',
   '/forecast': 'dashboard.read',
+  '/insights': 'ai.use',
   '/today': 'dashboard.read',
   '/data-entry': 'project.create',
   '/performances': 'performance.read',
@@ -214,6 +222,7 @@ export const MENU_PERMISSIONS = {
 export function canSeeMenu(role, menuKey, cpsRole, asoRole) {
   // 管理员专属页：读权限够不够都不放行，见 ADMIN_ONLY_MENUS 的说明
   if (ADMIN_ONLY_MENUS.has(menuKey) && getCanonicalRole(role) !== 'super_admin') return false;
+  if (ROLE_MENUS[menuKey] && !ROLE_MENUS[menuKey].includes(getCanonicalRole(role))) return false;
   const permission = MENU_PERMISSIONS[menuKey];
   if (!permission) return true;
   return can(role, permission, cpsRole, asoRole);

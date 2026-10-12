@@ -22,6 +22,7 @@ const { createCacheKey, getCached } = require('./aiCacheService');
 const webSearch = require('./search/webSearchAdapter');
 const { projectWhere } = require('../utils/projectAnalysisScope');
 const { todayString } = require('../utils/businessDate');
+const { normalizeOpportunityRadar } = require('../ai/utils/aiSchemas');
 
 const TYPES = ['partner', 'channel', 'budget', 'policy', 'rival'];
 const CONF = ['low', 'medium', 'high'];
@@ -57,6 +58,24 @@ function buildQuery(project) {
   return [project.name, project.type && project.type !== '其他' ? project.type : '', goal].filter(Boolean).join(' ').slice(0, 120);
 }
 
+/**
+ * 商机雷达二期：按类别分别检索（合作方 / 渠道 / 政策 / 竞品），不再把名称+类型+目标拼成一条长查询——
+ * 长查询在检索引擎里等于「全都要」，返回的多是泛泛的行业稿。每类一条短查询，结果带类别标签再合并去重。
+ */
+function buildQueries(project) {
+  const name = String(project.name || '').replace(/[（(].*?[)）]/g, '').trim().slice(0, 30);
+  const topic = String(project.goal || '').replace(/[\d%.,，。；;:：()（）【】\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+  const subject = [name, project.type && project.type !== '其他' ? project.type : ''].filter(Boolean).join(' ');
+  return [
+    { category: 'partner', label: '合作方', q: `${subject} 合作 签约 合作方`.slice(0, 80) },
+    { category: 'channel', label: '渠道', q: `${name} ${topic} 渠道 投放 推广`.replace(/\s+/g, ' ').trim().slice(0, 80) },
+    { category: 'policy', label: '政策', q: `${topic || subject} 政策 平台规则 通知`.replace(/\s+/g, ' ').trim().slice(0, 80) },
+    { category: 'rival', label: '竞品', q: `${subject} 竞品 同类产品 动态`.slice(0, 80) },
+  ].filter((x) => x.q.replace(/\s/g, '').length >= 4);
+}
+
+const SEARCH_DAYS = Math.max(1, Number(process.env.SEARCH_TIME_RANGE_DAYS || 30));
+
 /** 简单的每人每日次数上限（进程内计数；重启清零，一期够用） */
 const dayCounts = new Map();
 function checkDailyLimit(userId) {
@@ -71,14 +90,32 @@ function checkDailyLimit(userId) {
 /** 联网来源：检索 → 提炼 → 依据校验（quote 必须是候选摘要/标题的子串，ref 必须存在） */
 async function collectWeb(project, user, out) {
   if (!webSearch.isConfigured()) { out.sources.web = 'not_configured'; return []; }
-  const query = buildQuery(project);
-  const results = await webSearch.search(query);
+  // 分类别检索（二期）：每类一条短查询 + 时间窗（默认近 30 天），合并后按链接去重，最多 12 条进提炼
+  const queries = buildQueries(project);
+  const merged = [];
+  const seen = new Set();
+  for (const qy of queries) {
+    let rows = [];
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      rows = await webSearch.search(qy.q, { days: SEARCH_DAYS, maxResults: 5 });
+    } catch (e) {
+      out.errors.push(`web(${qy.label})：${e.message || e.code || '失败'}`);
+      continue;
+    }
+    for (const r of rows) {
+      if (seen.has(r.url)) continue;
+      seen.add(r.url);
+      merged.push({ ...r, category: qy.label });
+    }
+  }
+  const results = merged.slice(0, 12);
   out.sources.web = results.length;
-  out.query = query;
+  out.query = queries.map((x) => `${x.label}：${x.q}`).join(' | ');
   if (!results.length) return [];
-  const listing = results.map((r, i) => `[${i + 1}] 标题：${r.title}\n链接：${r.url}\n摘要：${r.snippet}`).join('\n\n');
+  const listing = results.map((r, i) => `[${i + 1}] 类别：${r.category}\n标题：${r.title}\n链接：${r.url}\n摘要：${r.snippet}`).join('\n\n');
   const userPrompt = `【重点工作】\n名称：${project.name}\n类型：${project.type || ''}\n目标：${project.goal || ''}\n最新进展：${(project.weekly_progress || '').slice(0, 300)}\n\n【联网检索结果】\n${listing}\n\n请按要求提炼商机线索。`;
-  const parsed = await llmProvider.chatJSON({ systemPrompt: SYSTEM_PROMPT, userPrompt, user, taskType: 'opportunity_radar', maxTokens: 2000, responseFormat: false, fallback: { opportunities: [] } });
+  const parsed = await llmProvider.chatJSON({ systemPrompt: SYSTEM_PROMPT, userPrompt, user, taskType: 'opportunity_radar', maxTokens: 2000, responseFormat: false, reasoningEffort: 'none', fallback: { opportunities: [] }, normalize: normalizeOpportunityRadar });
   const rows = [];
   for (const o of (parsed && Array.isArray(parsed.opportunities) ? parsed.opportunities : []).slice(0, 8)) {
     const ref = results[Number(o.ref) - 1];
@@ -204,4 +241,31 @@ async function searchForProject({ project, user, scope }) {
   return out;
 }
 
-module.exports = { searchForProject, checkDailyLimit, buildQuery, dedupeHash, DAILY_LIMIT, _internal: { collectWeb, collectCompass, collectInternal, collectIntel, SYSTEM_PROMPT, norm } };
+/**
+ * 每周一 09:20 自动巡查（商机雷达二期）：当期「进行中 / 合作中」且写了目标的重点工作，逐个跑一次多源搜索。
+ * 不占任何人的每日次数；以全量范围运行（结果落台账后仍按各人的项目范围展示）。
+ * 新发现的商机进入当周工作日报「本周新商机」，7 天未处理的由日报提醒项目负责人。
+ */
+async function patrolInProgressProjects({ now = new Date() } = {}) {
+  const { periodAt, inProjectPeriod } = require('../utils/projectPeriod');
+  const { quarter, year } = periodAt(now);
+  const projects = await Project.findAll({
+    where: inProjectPeriod({ status: { [Op.in]: ['进行中', '合作中'] }, goal: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } }, quarter, year),
+    order: [['id', 'ASC']],
+  });
+  const stats = { projects: projects.length, created: 0, skipped: 0, failed: 0 };
+  for (const project of projects) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await searchForProject({ project, user: null, scope: { type: 'all', value: null, deptId: -1, userId: -1, userName: null } });
+      stats.created += r.created; stats.skipped += r.skipped;
+    } catch (e) {
+      stats.failed += 1;
+      console.error(`[商机雷达] 巡查 项目 ${project.id} 失败:`, e.message);
+    }
+  }
+  console.log(`[商机雷达] 周一巡查完成：${stats.projects} 个项目，新增 ${stats.created}，重复 ${stats.skipped}，失败 ${stats.failed}`);
+  return stats;
+}
+
+module.exports = { searchForProject, patrolInProgressProjects, checkDailyLimit, buildQuery, buildQueries, dedupeHash, DAILY_LIMIT, _internal: { collectWeb, collectCompass, collectInternal, collectIntel, SYSTEM_PROMPT, norm } };

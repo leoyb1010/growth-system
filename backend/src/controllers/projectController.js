@@ -319,6 +319,8 @@ async function updateProject(req, res) {
       // 刷新实例以获取更新后的值
       await project.reload({ transaction: t });
       await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON(), { transaction: t });
+      // 编辑保存同样记进展日志（2026-10：此前只有快速更新写，9/11 后的历史断档）；内容字段没变不记
+      await require('../services/projectUpdateLogService').logProjectEdit(oldValues, project.toJSON(), { userId: req.user?.id || null, transaction: t });
 
       // 同步选项：同步到月度任务和季度成果
       await syncProjectData(project, {

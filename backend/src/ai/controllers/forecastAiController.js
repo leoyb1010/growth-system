@@ -164,7 +164,9 @@ async function forecastDiagnosis(req, res) {
         systemPrompt: '你是业绩增长系统的经营诊断助手。基于经营预测数据(含达成概率、缺口、达标路径反解、开放告警),输出 JSON:{"conclusion":"120字内的总体结论","causes":["归因,每条40字内,最多5条"],"actions":[{"title":"行动标题","description":"怎么做,100字内","priority":"high|medium|low"}]}。行动要具体可执行、面向管理层,数字引用输入数据,不要编造。direction=lower_better 的指标越低越好,gap>0 表示预计超标。',
         prompt: JSON.stringify(context),
         fallback: null,
-        maxTokens: 2500,
+        // 用户拍板（2026-10）：预测诊断开思考 low；provider 在开思考时把超时下限抬到 90s
+        reasoningEffort: 'low',
+        maxTokens: 3000,
         timeout: 25000,
         temperature: 0.3,
       });

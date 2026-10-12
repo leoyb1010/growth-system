@@ -7,6 +7,7 @@ const llmProvider = require('./aiLLMProvider');
 const promptBuilder = require('./aiPromptBuilder');
 const { formatAIResponse } = require('../utils/aiFormatters');
 const { createCacheKey, getCached, setCached, TASK_CACHE_TTL } = require('../../services/aiCacheService');
+const { normalizeProjectDiagnosis } = require('../utils/aiSchemas');
 
 /**
  * 诊断单个项目
@@ -65,8 +66,8 @@ async function diagnose(context) {
   "headline": "20字以内结论",
   "diagnosis_summary": "80字以内诊断",
   "root_causes": ["原因1", "原因2"],
-  "recommended_actions": [{"title":"动作标题", "description":"动作说明", "priority":"low|medium|high|urgent", "owner_id": 数字或null, "due_date":"YYYY-MM-DD或null"}],
-  "risk_candidates": [{"title":"风险标题", "description":"风险说明", "risk_level":"low|medium|high|critical", "mitigation_plan":"应对建议", "owner_id": 数字或null}],
+  "recommended_actions": [{"title":"动作标题", "description":"动作说明", "priority":"low|medium|high|urgent", "due_date":"YYYY-MM-DD或null"}],
+  "risk_candidates": [{"title":"风险标题", "description":"风险说明", "risk_level":"low|medium|high|critical", "mitigation_plan":"应对建议"}],
   "weekly_report_material": "可复制到周报的素材，120字以内",
   "meeting_questions": ["会上要追问的问题"]
 }`;
@@ -77,6 +78,7 @@ async function diagnose(context) {
       user: context.currentUser,
       taskType: 'project_diagnosis',
       fallback: null,
+      normalize: normalizeProjectDiagnosis,
       maxTokens: 4096,
     });
 

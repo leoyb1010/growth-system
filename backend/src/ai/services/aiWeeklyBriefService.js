@@ -7,6 +7,7 @@ const mockProvider = require('./aiMockProvider');
 const promptBuilder = require('./aiPromptBuilder');
 const { formatBriefingResponse } = require('../utils/aiFormatters');
 const { createCacheKey, getCached, setCached, TASK_CACHE_TTL } = require('../../services/aiCacheService');
+const { normalizeOperatingBrief } = require('../utils/aiSchemas');
 
 /**
  * 生成简报
@@ -47,7 +48,7 @@ async function generate(context, type = 'brief') {
       dataSummary
     });
 
-    const llmOutput = await llmProvider.call(systemPrompt, userPrompt);
+    const llmOutput = await llmProvider.callWithLog(systemPrompt, userPrompt, { taskType: 'weekly_brief', userId: context.currentUser?.id });
 
     const response = formatBriefingResponse({
       type,
@@ -128,6 +129,7 @@ async function generateOperatingBrief(context) {
       user: context.currentUser,
       taskType: 'weekly_operating_brief',
       fallback: null,
+      normalize: normalizeOperatingBrief,
       maxTokens: 4000,
     });
 

@@ -26,6 +26,11 @@ test.before(async () => {
   await User.create({ username: 'wr_a', name: '甲', role: 'dept_staff', dept_id: dept.id, password_hash: 'x'.repeat(20), status: 'active', email: 'a@example.com' });
   await User.create({ username: 'wr_b', name: '乙', role: 'dept_staff', dept_id: dept.id, password_hash: 'x'.repeat(20), status: 'active', email: 'b@example.com' });
   await User.create({ username: 'wr_sup', name: '督导', role: 'supervisor', dept_id: dept.id, password_hash: 'x'.repeat(20), status: 'active' });
+  // 2026-10 起无信号日报只发给订阅了每日摘要的人；这里锁的是并发互斥，两人都订阅
+  const { NotificationPreference } = require('../src/models');
+  for (const u of await User.findAll({ where: { username: ['wr_a', 'wr_b'] } })) {
+    await NotificationPreference.create({ user_id: u.id, daily_summary_opt_in: true });
+  }
   notificationService.notify = async (userIds, ev) => {
     calls.push({ userIds, type: ev.type });
     for (const id of userIds) {

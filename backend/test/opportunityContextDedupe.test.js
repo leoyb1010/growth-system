@@ -10,7 +10,7 @@ const llm = require('../src/ai/services/aiLLMProvider');
 const web = require('../src/services/search/webSearchAdapter');
 const response = () => ({ statusCode: 200, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; return this; } });
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
-const originalCall = llm.call, originalConfig = web.isConfigured;
+const originalCall = llm.chatJSON, originalConfig = web.isConfigured;
 let user, project, peer, scope, legacy;
 test.before(async () => {
   await sequelize.sync({ force: true });
@@ -20,10 +20,10 @@ test.before(async () => {
   peer = await Project.create({ name: 'Synthetic restricted peer', type: '渠道合作', quarter: 'Q3', dept_id: dept.id, owner_name: 'Other Owner' });
   scope = { type: 'self', deptId: dept.id, userId: user.id, userName: user.name, value: null };
   legacy = await ProjectOpportunity.create({ project_id: project.id, dept_id: dept.id, title: 'Same synthetic title', source_type: 'internal', opportunity_type: 'internal', dedupe_hash: hash('internal:samesynthetictitle'), context_project_ids: null, found_at: new Date() });
-  llm.call = async () => JSON.stringify({ opportunities: [{ title: 'Same synthetic title', rationale: 'Synthetic source facts supplied by project', action: 'Synthetic next step' }] });
+  llm.chatJSON = async ({ normalize }) => { const o = { opportunities: [{ title: 'Same synthetic title', rationale: 'Synthetic source facts supplied by project', action: 'Synthetic next step' }] }; return normalize ? normalize(o) : o; };
   web.isConfigured = () => false;
 });
-test.after(async () => { llm.call = originalCall; web.isConfigured = originalConfig; await sequelize.close(); });
+test.after(async () => { llm.chatJSON = originalCall; web.isConfigured = originalConfig; await sequelize.close(); });
 test('legacy and broader suggestions cannot block a freshly authorized self result; same context retry deduplicates', async () => {
   const broad = await service.searchForProject({ project, user, scope: { ...scope, type: 'all' } });
   const narrow = await service.searchForProject({ project, user, scope });

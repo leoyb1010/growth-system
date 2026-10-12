@@ -22,6 +22,7 @@ const { createCacheKey, getCached, setCached } = require('../../services/aiCache
 const { Project, Department, ProjectUpdateLog } = require('../../models');
 const { Op } = require('sequelize');
 const { projectWhere } = require('../../utils/projectAnalysisScope');
+const { normalizeOpportunityInternal } = require('../utils/aiSchemas');
 
 const CACHE_TTL = 24 * 3600;   // 项目文本一天内基本不变，缓存一天，控制 LLM 用量
 const MAX_PEER_PROJECTS = 12;  // 参与关联推理的同范围项目数上限
@@ -40,6 +41,19 @@ const SYSTEM_PROMPT = `你是网易有道增长团队的业务分析助手。你
 {"opportunities":[{"type":"partner_crossover|channel_reuse|fill_gap|pattern_copy","title":"一句话机会",
 "rationale":"依据：引用具体项目信息","action":"建议的第一步动作","confidence":"high|medium|low",
 "related_projects":["相关项目名"]}],"insufficient":false,"note":"信息不足时说明缺什么"}`;
+
+/** 部门本季 KPI 与全年 GMV 预测缺口 → 提示词文本（取不到返回空串，不编） */
+async function gapContext(project, scope = {}) {
+  try {
+    const { deptKpiContext } = require('../../services/projectHealthCheckService');
+    const k = await deptKpiContext(project, null, { includeForecast: ['all', 'department'].includes(scope.type) });
+    const lines = (k.kpis || []).map((r) => `${k.quarter} ${r.indicator}：实际 ${r.actual}${r.unit || ''} / 目标 ${r.target}${r.unit || ''}${r.rate_pct != null ? `（完成 ${r.rate_pct}%）` : ''}`);
+    if (k.forecast) lines.push(`全年 ${k.forecast.indicator} 预测：目标 ${k.forecast.target_year}${k.forecast.unit}，预计${k.forecast.gap_year > 0 ? `缺口 ${k.forecast.gap_year}` : `富余 ${-k.forecast.gap_year}`}${k.forecast.unit}，达成概率 ${k.forecast.prob_year_pct}%`);
+    return lines.join('\n');
+  } catch (e) {
+    return '';
+  }
+}
 
 function textOf(p) {
   return [
@@ -69,9 +83,9 @@ async function suggestOpportunities(projectId, scope = {}) {
 
   const self = { ...project.toJSON(), dept_name: project.Department?.name };
 
-  // 同范围的其他在办项目（用于跨项目关联）；已完成的不参与——它们提供的是"模式"，
-  // 单独作为模式复制的素材，不混进"当前可协同"的判断
-  const peerWhere = { [Op.and]: [authorized, { id: { [Op.ne]: projectId }, deleted_at: null }] };
+  // 同范围的其他在办项目（用于跨项目关联）。2026-10：已完成项目真正排除——此前注释说不参与，
+  // 查询却没过滤，模型会把收尾项目当成「当前可协同」的伙伴。
+  const peerWhere = { [Op.and]: [authorized, { id: { [Op.ne]: projectId }, deleted_at: null, status: { [Op.ne]: '完成' } }] };
   const peers = await Project.findAll({
     where: peerWhere,
     include: [{ model: Department, attributes: ['name'] }],
@@ -88,12 +102,15 @@ async function suggestOpportunities(projectId, scope = {}) {
     raw: true,
   });
 
+  // 「补预测缺口」类推理需要真实的缺口数字（2026-10：此前提示词里写了这一类，却从不提供 KPI/预测）
+  const gap = await gapContext(self, scope);
+
   const cacheKey = createCacheKey('project_opportunity', {
-    version: 2,
+    version: 3,
     id: projectId,
     scope,
     // Hash every actual input, not just the number of peers. Ownership is checked above on every hit.
-    fingerprint: { self: textOf(self), peers: peerRows.map(p => [p.id, textOf(p)]), logs: logs.map(l => [l.id, l.update_date, l.progress_content]) },
+    fingerprint: { self: textOf(self), peers: peerRows.map(p => [p.id, textOf(p)]), logs: logs.map(l => [l.id, l.update_date, l.progress_content]), gap },
   });
   const cached = await getCached(cacheKey);
   if (cached) return { ok: true, cached: true, ...cached };
@@ -102,15 +119,25 @@ async function suggestOpportunities(projectId, scope = {}) {
     '【本项目】',
     textOf(self),
     logs.length ? `\n【本项目最近进展日志】\n${logs.map((l) => `${l.update_date}：${l.progress_content}`).join('\n')}` : '',
+    gap ? `\n【所属部门指标与全年预测缺口（用于 fill_gap 类机会，只能引用这些数字）】\n${gap}` : '',
     peerRows.length ? `\n【同范围的其他项目（用于寻找可复用的合作方/渠道/模式）】\n${peerRows.map(textOf).join('\n---\n')}` : '',
     '\n请基于以上真实信息，给出这个项目可延展的业务机会。',
   ].filter(Boolean).join('\n');
 
   let parsed;
   try {
-    const raw = await llmProvider.call(SYSTEM_PROMPT, userPrompt, { maxTokens: 2000 });
-    const m = String(raw || '').match(/\{[\s\S]*\}/);
-    parsed = m ? JSON.parse(m[0]) : null;
+    // 2026-10：走 chatJSON（进 ai_call_logs、截断算失败）+ schema 规范化，替代贪婪正则抠 JSON
+    parsed = await llmProvider.chatJSON({
+      systemPrompt: SYSTEM_PROMPT,
+      userPrompt,
+      taskType: 'project_opportunity',
+      userId: scope.userId > 0 ? scope.userId : null,
+      fallback: null,
+      normalize: normalizeOpportunityInternal,
+      responseFormat: false,
+      reasoningEffort: 'none',
+      maxTokens: 2000,
+    });
   } catch (e) {
     return { ok: false, message: `分析失败：${e.message}` };
   }
