@@ -246,7 +246,7 @@ function ForecastAlertBanner({ isAdmin }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600 }}>{a.title}</div>
                   <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 2 }}>{a.message}</div>
-                  {a.suggestion && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--up)', marginTop: 2 }}>💡 {a.suggestion}</div>}
+                  {a.suggestion && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 2 }}>建议：{a.suggestion}</div>}
                 </div>
                 <Tooltip title="已知悉：从横幅移除，不再提醒">
                   <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)} className="ui-control">已知悉</Button>

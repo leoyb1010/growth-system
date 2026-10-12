@@ -55,7 +55,7 @@ export function PathToTargetPanel({ indicators }) {
                 <div>💰 折合日均增量 <b>¥{Math.round(p.required_daily_uplift).toLocaleString()}</b>/日(剩余 {p.days_left} 天)</div>
               )}
               {p.cps_daily_uplift_ref > 0 && (
-                <div>💡 若全压 CPS:需日均增量 ¥{Math.round(p.cps_daily_uplift_ref).toLocaleString()}/日(剩余 {p.days_left} 天,参考值)</div>
+                <div>参考：若全压 CPS:需日均增量 ¥{Math.round(p.cps_daily_uplift_ref).toLocaleString()}/日(剩余 {p.days_left} 天,参考值)</div>
               )}
               {Array.isArray(p.line_contributions) && p.line_contributions.length > 0 && (
                 <div style={{ color: 'var(--dim)' }}>
