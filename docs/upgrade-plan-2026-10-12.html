@@ -1,0 +1,680 @@
+<title>LeoBMS 十月升级方案</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* 布局：单栏阅读（≤1040px），粘顶目录；设计 demo 用系统自身令牌（墨色交互 / 红=达成 / 绿=风险 / 冷灰中性）画在「窗口」里 */
+:root{
+  --bg:#F2F3F4; --panel:#FFFFFF; --surface1:#F8F9FA; --sunk:#E9EAEC; --line:#E1E3E6; --hover:#ECEDEF; --sel:#E7E9EB;
+  --ink:#1D2024; --dim:#4A4F55; --faint:#64696F;
+  --accent:#2A2E35; --accent-hover:#3A4048; --accent-fg:#FFFFFF;
+  --up:#B32619; --upSoft:#D2695A; --upSoftText:#A25146; --up100:#F6E1DD; --upWash:rgba(179,38,25,.10);
+  --down:#1B6F49; --downSoft:#4E9E76; --downSoftText:#397356; --down100:#DDEEE5; --downWash:rgba(27,111,73,.10);
+  --graphite:#3A4048; --mute:#C3C7CB;
+  --raise:0 1px 2px rgba(21,23,26,.06),0 8px 24px rgba(21,23,26,.06);
+  --float:0 2px 6px rgba(21,23,26,.08),0 16px 40px rgba(21,23,26,.14);
+  --sans:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;
+  --mono:'IBM Plex Mono','SFMono-Regular',Consolas,Menlo,monospace;
+  --fs1:30px; --fs2:22px; --fs3:17px; --fs4:14.5px; --fs5:13px; --fs6:11.5px;
+  --r-ctl:4px; --r-card:6px; --r-pop:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D0E10; --panel:#14161A; --surface1:#181B20; --sunk:#1E2126; --line:#282C33; --hover:#1A1E23; --sel:#1C2027;
+  --ink:#E9EAEC; --dim:#A0A6AD; --faint:#848A91; --accent:#D5D9DE; --accent-hover:#E6E9ED; --accent-fg:#15171A;
+  --up:#E26052; --upSoft:#E27B6C; --upSoftText:#E58A7D; --up100:rgba(226,96,82,.16); --upWash:rgba(226,96,82,.12);
+  --down:#3E9C72; --downSoft:#5DB48D; --downSoftText:#6CC09A; --down100:rgba(62,156,114,.16); --downWash:rgba(62,156,114,.12);
+  --graphite:#9AA1A9; --mute:#343A42;
+  --raise:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3); --float:0 2px 6px rgba(0,0,0,.5),0 16px 40px rgba(0,0,0,.5);
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0D0E10; --panel:#14161A; --surface1:#181B20; --sunk:#1E2126; --line:#282C33; --hover:#1A1E23; --sel:#1C2027;
+  --ink:#E9EAEC; --dim:#A0A6AD; --faint:#848A91; --accent:#D5D9DE; --accent-hover:#E6E9ED; --accent-fg:#15171A;
+  --up:#E26052; --upSoft:#E27B6C; --upSoftText:#E58A7D; --up100:rgba(226,96,82,.16); --upWash:rgba(226,96,82,.12);
+  --down:#3E9C72; --downSoft:#5DB48D; --downSoftText:#6CC09A; --down100:rgba(62,156,114,.16); --downWash:rgba(62,156,114,.12);
+  --graphite:#9AA1A9; --mute:#343A42;
+  --raise:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3); --float:0 2px 6px rgba(0,0,0,.5),0 16px 40px rgba(0,0,0,.5);
+  color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:var(--fs4)/1.65 var(--sans);margin:0}
+.wrap{max-width:1040px;margin:0 auto;padding-inline:20px;padding-block:28px 80px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+h1{font-size:var(--fs1);line-height:1.15;margin:0;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:var(--fs2);line-height:1.25;margin:0 0 6px;font-weight:620;text-wrap:balance}
+h3{font-size:var(--fs3);margin:26px 0 8px;font-weight:600}
+p{margin:0 0 10px;max-width:68ch}
+.eyebrow{font-size:var(--fs6);letter-spacing:.08em;color:var(--faint);text-transform:uppercase;font-family:var(--mono)}
+.lede{color:var(--dim);font-size:var(--fs4);margin-top:8px}
+header.top{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.meta{display:flex;gap:18px;flex-wrap:wrap;font-size:var(--fs5);color:var(--faint)}
+.meta b{color:var(--ink);font-weight:600}
+
+nav.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-inline:-20px;padding-inline:20px;overflow-x:auto}
+nav.toc ol{display:flex;gap:4px;list-style:none;margin:0;padding:8px 0;white-space:nowrap}
+nav.toc a{display:inline-block;padding:6px 10px;border-radius:var(--r-ctl);color:var(--dim);text-decoration:none;font-size:var(--fs5)}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--hover);color:var(--ink);outline:none}
+nav.toc a .k{font-family:var(--mono);color:var(--faint);margin-right:6px}
+
+section.blk{padding-top:40px}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0 6px}
+.vc{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;min-width:0}
+.vc .t{font-size:var(--fs6);color:var(--faint);margin-bottom:4px}
+.vc .v{font-size:var(--fs3);font-weight:600;line-height:1.35}
+.vc .s{font-size:var(--fs5);color:var(--dim);margin-top:6px}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs6);padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--surface1);white-space:nowrap}
+.tag.p0{border-color:var(--down);color:var(--down);background:var(--downWash)}
+.tag.p1{border-color:var(--graphite);color:var(--graphite)}
+.tag.p2{color:var(--faint)}
+.tag.ok{border-color:var(--up);color:var(--up);background:var(--upWash)}
+.dot{width:7px;height:7px;display:inline-block;flex:none}
+
+table.t{width:100%;border-collapse:collapse;font-size:var(--fs5)}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-card);background:var(--panel);margin:10px 0 4px}
+table.t th{font-size:var(--fs6);color:var(--faint);font-weight:500;text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--surface1);white-space:nowrap}
+table.t td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bad{color:var(--down);font-weight:600}
+.good{color:var(--up);font-weight:600}
+
+.items{display:grid;gap:10px;margin:10px 0}
+.item{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px}
+.item > .tag{align-self:start;margin-top:2px}
+.item b{font-weight:600}
+.item .d{grid-column:2;color:var(--dim);font-size:var(--fs5)}
+.item .d code,.mono{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:0 4px;border-radius:3px}
+
+.chain{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;margin:14px 0}
+.chain .n{background:var(--panel);border:1px solid var(--line);padding:10px 14px;min-width:150px;flex:1 1 150px}
+.chain .n:first-child{border-radius:var(--r-card) 0 0 var(--r-card)}
+.chain .n:last-child{border-radius:0 var(--r-card) var(--r-card) 0}
+.chain .n + .n{border-left:0}
+.chain .n .l{font-size:var(--fs6);color:var(--faint);font-family:var(--mono)}
+.chain .n .m{font-weight:600;font-size:var(--fs5);margin:2px 0}
+.chain .n .s{font-size:var(--fs6);color:var(--dim)}
+.chain .n.main{background:var(--sel);border-color:var(--accent)}
+
+/* ---------- 设计 demo：应用窗口 ---------- */
+.demo{margin:18px 0 8px}
+.demo .cap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline;margin-bottom:8px}
+.demo .cap b{font-size:var(--fs4)}
+.demo .cap span{font-size:var(--fs6);color:var(--faint)}
+.win{border:1px solid var(--line);border-radius:var(--r-pop);background:var(--bg);box-shadow:var(--raise);overflow:hidden}
+.win .bar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.win .bar i{width:9px;height:9px;border-radius:50%;background:var(--mute);display:block}
+.win .bar .url{margin-left:10px;font-family:var(--mono);font-size:11px;color:var(--faint)}
+.scroll{overflow-x:auto}
+.app{min-width:860px;padding:20px 22px 22px;font-size:var(--fs5)}
+.app.narrow{min-width:0}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:14px}
+.ph .tt{font-size:var(--fs2);font-weight:600;line-height:1.2}
+.ph .st{font-size:var(--fs6);color:var(--faint);margin-top:4px}
+.ph .acts{display:flex;gap:8px;align-items:center}
+.btn{height:32px;padding:0 12px;border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 var(--fs5) var(--sans);display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.pri:hover{background:var(--accent-hover)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--dim)}
+.btn.line{border-color:var(--accent);color:var(--accent)}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+.btn.icon{width:32px;padding:0;justify-content:center;font-family:var(--mono);letter-spacing:1px}
+.sel{height:32px;padding:0 28px 0 10px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--panel);display:inline-flex;align-items:center;color:var(--ink);font-size:var(--fs5);position:relative;white-space:nowrap}
+.sel::after{content:"";position:absolute;right:10px;top:13px;border:4px solid transparent;border-top-color:var(--faint)}
+
+.fbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0 10px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.lens{display:flex;gap:2px}
+.lens button{border:0;background:transparent;padding:6px 10px;border-radius:var(--r-ctl);font:500 var(--fs5) var(--sans);color:var(--dim);cursor:pointer;display:inline-flex;gap:6px;align-items:baseline}
+.lens button .c{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.lens button[aria-selected="true"]{background:var(--sel);color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
+.lens button:focus-visible{outline:2px solid var(--accent)}
+.fr{display:flex;gap:8px;align-items:center}
+.search{height:32px;width:150px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--panel);display:flex;align-items:center;padding:0 10px;color:var(--faint);font-size:var(--fs5)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden}
+.seg span{padding:0 10px;height:30px;display:inline-flex;align-items:center;font-size:12.5px;color:var(--dim);background:var(--panel)}
+.seg span.on{background:var(--sel);color:var(--ink);font-weight:600}
+
+.dl{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);overflow:hidden}
+.dl .hd,.dl .row{display:grid;grid-template-columns:minmax(220px,2.4fr) 1.15fr .9fr 1.6fr 74px 92px 104px;align-items:center;gap:12px;padding:0 16px}
+.dl .hd{height:40px;font-size:var(--fs6);color:var(--faint);background:var(--surface1);border-bottom:1px solid var(--line)}
+.dl .row{min-height:64px;border-bottom:1px solid var(--line);cursor:pointer}
+.dl .row:last-child{border-bottom:0}
+.dl .row:hover{background:var(--hover)}
+.dl .row:hover .upd{opacity:1}
+.nm{font-weight:600;font-size:var(--fs4);line-height:1.3;min-width:0}
+.nm small{display:block;font-weight:400;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.who{font-size:var(--fs5);line-height:1.3}
+.who small{display:block;color:var(--faint);font-size:12px}
+.stt{display:inline-flex;align-items:center;gap:7px;font-size:var(--fs5)}
+.bar5{position:relative;height:5px;background:var(--sunk)}
+.bar5 b{position:absolute;left:0;top:0;bottom:0;display:block}
+.bar5 .tick{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--graphite);opacity:.55}
+.pct{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.due{font-family:var(--mono);font-size:12.5px;position:relative}
+.due[data-tip]:hover::after,.tip[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:-30px;background:var(--accent);color:var(--accent-fg);font:500 12px var(--sans);padding:4px 8px;border-radius:var(--r-ctl);white-space:nowrap;z-index:3}
+.tip{position:relative}
+.fresh{font-size:12.5px;color:var(--faint);display:flex;justify-content:space-between;align-items:center;gap:6px}
+.fresh.stale{color:var(--downSoftText);font-weight:600}
+.upd{opacity:.0;transition:opacity .12s}
+@media (hover:none){.upd{opacity:1}}
+.fresh.stale .upd{opacity:1}
+.chip{font-size:11px;padding:0 6px;border-radius:3px;background:var(--sunk);color:var(--dim);font-weight:500;margin-left:6px;vertical-align:1px}
+.chip.carry{background:transparent;border:1px solid var(--line)}
+
+.annot{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 18px;margin:10px 0 0;padding:0;list-style:none;font-size:var(--fs5);color:var(--dim)}
+.annot li{display:flex;gap:8px;min-width:0}
+.annot li::before{content:attr(data-n);font-family:var(--mono);font-size:11px;color:var(--accent-fg);background:var(--accent);min-width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;margin-top:2px}
+.pin{display:inline-flex;font-family:var(--mono);font-size:10px;color:var(--accent-fg);background:var(--accent);width:16px;height:16px;border-radius:50%;align-items:center;justify-content:center;vertical-align:2px;margin-left:4px}
+
+/* 弹层 */
+.stage{background:color-mix(in srgb,var(--ink) 18%,var(--bg));padding:28px 16px;display:flex;gap:24px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+.modal{width:560px;max-width:100%;background:var(--panel);border-radius:var(--r-pop);box-shadow:var(--float);overflow:hidden;font-size:var(--fs5)}
+.modal.sm{width:440px}
+.mh{padding:18px 20px 10px}
+.mh .tt{font-size:var(--fs3);font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mh .sub{color:var(--faint);font-size:12.5px;margin-top:4px}
+.mtabs{display:flex;gap:14px;padding:0 20px;border-bottom:1px solid var(--line)}
+.mtabs span{padding:8px 0;color:var(--dim)}
+.mtabs span.on{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+.mb{padding:14px 20px;display:grid;gap:14px}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kv div{min-width:0}
+.kv .k{font-size:var(--fs6);color:var(--faint)}
+.kv .v{font-weight:600;margin-top:2px}
+.sec .k{font-size:var(--fs6);color:var(--faint);margin-bottom:4px}
+.aicard{border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px;background:var(--surface1)}
+.aicard .hd{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:6px}
+.aicard .hd b{font-size:var(--fs5)}
+.aicard .hd span{font-size:var(--fs6);color:var(--faint)}
+.aicard ul{margin:0;padding-left:18px;color:var(--dim)}
+.aicard li{margin:3px 0}
+.aicard li b{color:var(--ink);font-weight:600}
+.mf{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;border-top:1px solid var(--line);background:var(--surface1)}
+.mf .r{display:flex;gap:8px}
+.menu{position:relative}
+.menu .pop{position:absolute;right:0;bottom:38px;width:168px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--float);padding:4px;display:grid}
+.menu .pop span{padding:6px 10px;border-radius:var(--r-ctl);color:var(--ink)}
+.menu .pop span:hover{background:var(--hover)}
+.menu .pop span.danger{color:var(--down);border-top:1px solid var(--line);margin-top:2px;border-radius:0}
+.field{display:grid;gap:6px}
+.field label{font-size:var(--fs6);color:var(--faint)}
+.pg{display:flex;gap:12px;align-items:center}
+.pg input[type=range]{flex:1;accent-color:var(--accent)}
+.numin{width:76px;height:32px;border:1px solid var(--line);border-radius:var(--r-ctl);display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-family:var(--mono);background:var(--panel)}
+.numin input{width:36px;border:0;background:transparent;color:var(--ink);font:500 13px var(--mono);text-align:right;outline:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--panel);color:var(--dim);font:500 12.5px var(--sans);display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.chips button[aria-pressed="true"]{border-color:var(--accent);color:var(--ink);background:var(--sel)}
+.ta{border:1px solid var(--line);border-radius:var(--r-ctl);padding:8px 10px;min-height:62px;color:var(--ink);background:var(--panel);line-height:1.5}
+.ta .dt{font-family:var(--mono);color:var(--faint);font-size:12px}
+.more{color:var(--dim);font-size:12.5px;display:flex;gap:6px;align-items:center}
+.receipt{font-size:12px;color:var(--faint)}
+
+/* 今日更新 */
+.ring{display:flex;gap:10px;align-items:center}
+.ring svg{display:block}
+.ring .rt{font-size:12px;color:var(--faint);line-height:1.3}
+.ring .rt b{display:block;color:var(--ink);font:600 15px var(--mono)}
+.stat3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.stat3 button{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:10px 14px;cursor:pointer;color:var(--ink);font:inherit;display:flex;justify-content:space-between;align-items:baseline}
+.stat3 button .k{font-size:var(--fs6);color:var(--faint)}
+.stat3 button .v{font:600 var(--fs2) var(--mono)}
+.stat3 button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+.stat3 button .v.r{color:var(--down)}
+.grp{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);margin-bottom:10px;overflow:hidden}
+.grp > .gh{display:flex;justify-content:space-between;align-items:center;padding:0 16px;height:40px;background:var(--surface1);cursor:pointer;border:0;width:100%;font:inherit;color:var(--ink);text-align:left}
+.grp > .gh b{font-weight:600}
+.grp > .gh span{font-size:12px;color:var(--faint)}
+.grp > .gh .car{font-family:var(--mono);color:var(--faint);transition:transform .2s}
+.grp.closed > .gh .car{transform:rotate(-90deg)}
+.grp.closed .tr{display:none}
+.tr{display:grid;grid-template-columns:minmax(220px,2.2fr) .8fr 1.5fr 70px 120px 92px;gap:12px;align-items:center;padding:0 16px;min-height:56px;border-top:1px solid var(--line)}
+.tr.done{background:var(--upWash)}
+.tr .ck{font-size:12px;color:var(--upSoftText);font-family:var(--mono);font-weight:600}
+.tag.due{border-color:var(--downSoft);color:var(--downSoftText);background:transparent;margin-left:6px}
+
+/* 预测卡 */
+.fc3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;display:grid;gap:8px;min-width:0}
+.fcard .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.fcard .h b{font-size:var(--fs5)}
+.fcard .meth{font-size:11px;color:var(--faint);border:1px solid var(--line);border-radius:3px;padding:0 5px;white-space:nowrap}
+.fcard .big{font:600 26px/1.1 var(--mono);letter-spacing:-.02em}
+.fcard .big small{font-size:13px;color:var(--faint);font-weight:500;margin-left:4px}
+.fan{position:relative;height:18px}
+.fan .rail{position:absolute;left:0;right:0;top:8px;height:2px;background:var(--sunk)}
+.fan .band{position:absolute;top:4px;height:10px;background:var(--sel);border:1px solid var(--line)}
+.fan .p50{position:absolute;top:1px;width:2px;height:16px;background:var(--ink)}
+.fan .tgt{position:absolute;top:-2px;height:22px;border-left:1px dashed var(--faint)}
+.fcard .row2{display:flex;justify-content:space-between;font-size:12px;color:var(--faint)}
+.fcard .state{font-size:12.5px;display:flex;gap:6px;align-items:center}
+.fcard .bt{font-size:11.5px;color:var(--faint);border-top:1px dashed var(--line);padding-top:6px}
+
+.road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.phase{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;min-width:0}
+.phase .w{font-family:var(--mono);font-size:var(--fs6);color:var(--faint)}
+.phase h4{margin:2px 0 8px;font-size:var(--fs4)}
+.phase ul{margin:0;padding-left:18px;color:var(--dim);font-size:var(--fs5)}
+.phase li{margin:3px 0}
+.ask{display:grid;gap:8px;counter-reset:q}
+.ask div{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r-ctl);padding:10px 14px;font-size:var(--fs5)}
+.ask div b{display:block;font-size:var(--fs4);margin-bottom:2px}
+.ask div span{color:var(--dim)}
+.note{font-size:12px;color:var(--faint);margin-top:6px}
+.pending{border:1px dashed var(--line);border-radius:var(--r-card);padding:14px;color:var(--faint)}
+
+@media (max-width:720px){
+  .wrap{padding-inline:16px}
+  nav.toc{margin-inline:-16px;padding-inline:16px}
+  h1{font-size:24px}
+  .kv{grid-template-columns:repeat(2,1fr)}
+  .fc3,.road{grid-template-columns:1fr}
+  .stage{padding:16px 8px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow">LeoBMS · growth-system</div>
+      <h1>十月升级方案</h1>
+      <p class="lede">AI 模型已切换并上线。主动能力、预测、项目管理界面、其他四块的排查结论和计划如下，界面部分附 demo。</p>
+    </div>
+    <div class="meta">
+      <span>线上 <b class="num">v1.105.2</b></span>
+      <span>日期 <b class="num">2026-10-12</b></span>
+      <span>状态 <b>方案待确认</b></span>
+    </div>
+  </header>
+
+  <nav class="toc" aria-label="目录"><ol>
+    <li><a href="#done"><span class="k">0</span>已上线</a></li>
+    <li><a href="#proactive"><span class="k">1</span>主动能力</a></li>
+    <li><a href="#forecast"><span class="k">2</span>预测</a></li>
+    <li><a href="#ui"><span class="k">3</span>界面 demo</a></li>
+    <li><a href="#other"><span class="k">4</span>其他优化</a></li>
+    <li><a href="#road"><span class="k">5</span>排期与待你拍板</a></li>
+  </ol></nav>
+
+  <!-- 0 -->
+  <section class="blk" id="done">
+    <div class="eyebrow">0 · 今天已完成</div>
+    <h2>模型统一切换 + 四级兜底</h2>
+    <p>全站调用模型的地方只有一个入口，所以只换这一处，所有 AI 功能就都换成了新模型。主模型出问题时，系统会按下面的顺序自动切换，前端无感。</p>
+    <div class="chain" role="list">
+      <div class="n main" role="listitem"><div class="l">主模型</div><div class="m">gemini-3.8-flash-high</div><div class="s">本机网关 · 实测 3–11 秒</div></div>
+      <div class="n" role="listitem"><div class="l">兜底 1</div><div class="m">go/deepseek-v4.1-flash</div><div class="s">同网关 · 约 2 秒</div></div>
+      <div class="n" role="listitem"><div class="l">兜底 2</div><div class="m">go/glm-5.3</div><div class="s">只能开思考，用 low 档 · 2–18 秒</div></div>
+      <div class="n" role="listitem"><div class="l">兜底 3</div><div class="m">DeepSeek 官方</div><div class="s">网关整体挂掉时 · 约 1 秒</div></div>
+    </div>
+    <div class="tw"><table class="t">
+      <thead><tr><th>验证场景（真实接口）</th><th>结果</th><th>谁返回的</th><th style="text-align:right">耗时</th></tr></thead>
+      <tbody>
+        <tr><td>正常调用</td><td class="good">通过</td><td>gemini-3.8</td><td class="n">3.2s</td></tr>
+        <tr><td>主模型报错</td><td class="good">通过</td><td>deepseek-v4.1</td><td class="n">2.2s</td></tr>
+        <tr><td>主模型和兜底 1 都报错</td><td class="good">通过</td><td>glm-5.3</td><td class="n">17.7s</td></tr>
+        <tr><td>网关整体不可用</td><td class="good">通过</td><td>DeepSeek 官方</td><td class="n">1.3s</td></tr>
+        <tr><td>流式问答，主模型报错</td><td class="good">通过</td><td>deepseek-v4.1</td><td class="n">2.3s</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">切换条件：网络错误、超时、5xx、限流、鉴权失败、余额不足，或模型返回空内容。流式问答只在一个字都还没输出时才切换。发生切换会给管理员发提醒（有节流）。调用日志会记录实际是哪个模型返回的。思考默认关闭；开启时超时下限自动放宽到 90 秒。</p>
+  </section>
+
+  <!-- 1 -->
+  <section class="blk" id="proactive">
+    <div class="eyebrow">1 · 主动能力</div>
+    <h2>能力都在，但几乎没人收到、没人用</h2>
+    <div class="verdict">
+      <div class="vc"><div class="t">工作提醒近 30 天</div><div class="v"><span class="num">209</span> 条发出，<span class="num">16</span> 条已读</div><div class="s">16 条全是你本人读的，其他账号已读为 0</div></div>
+      <div class="vc"><div class="t">洞察 → 行动闭环</div><div class="v">行动项 <span class="num">0</span>，风险台账 <span class="num">0</span></div><div class="s">32 条商机全部停在「新」状态，反馈为 0</div></div>
+      <div class="vc"><div class="t">外发触达</div><div class="v">14 个账号只有 <span class="num">3</span> 个填了邮箱</div><div class="s">POPO 实际只送达过 1 个人</div></div>
+    </div>
+
+    <h3>现有能力的问题</h3>
+    <div class="tw"><table class="t">
+      <thead><tr><th>能力</th><th>触发方式</th><th style="text-align:right">近 30 天调用</th><th>核心问题</th></tr></thead>
+      <tbody>
+        <tr><td>项目诊断</td><td>手动</td><td class="n">0</td><td>提示词里只有每个项目一行概况：没给更新日志，没给目标、截止日、阻塞原因；要求输出负责人 ID，却没提供人员名单</td></tr>
+        <tr><td>延展机会</td><td>手动</td><td class="n">未记录</td><td>号称能「补缺口」，却没把 KPI 和预测缺口给模型；已完成的项目也被拿来对比；格式稍错就直接报错</td></tr>
+        <tr><td>商机雷达</td><td>手动</td><td class="n">5</td><td>联网检索已配好（Tavily），但 9/23 之后没人用；检索词太粗，没限时间范围；CPS 情报源是空的</td></tr>
+        <tr><td>个人摘要</td><td>打开驾驶舱时生成</td><td class="n">67</td><td>模型只是把规则条目重新排序，平均 12 秒，几乎没有新信息；30 天生成了 76 份；没有「已读」</td></tr>
+        <tr><td>预警建议</td><td>每天 18:30</td><td class="n">24</td><td>只给了数值，没告诉模型是哪个部门、哪个渠道拖累的，所以建议很空；收件人包括长期不登录的账号</td></tr>
+        <tr><td>周报结论</td><td>周五 18:00</td><td class="n">5</td><td>没带预测和上周结论，写不出「上周说做 X，结果 Y」；禁提利润只靠提示词约束</td></tr>
+        <tr><td>工作日报</td><td>工作日 09:40</td><td class="n">不用模型</td><td>渠道账号每天收到一条「今日正常」，纯噪声</td></tr>
+        <tr><td>Agent 指令</td><td>外部消息</td><td class="n">最后一次 5/30</td><td>只支持 4 种指令，不能说「诊断某项目」或「给某项目找商机」</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">另有 7 个直接调模型的地方不进调用日志（AI 侧栏、问答、延展机会等），所以这些功能的真实用量现在测不出来。项目历史从 9/11 起断档：平时编辑项目不写更新日志。</p>
+
+    <h3>计划</h3>
+    <div class="items">
+      <div class="item"><span class="tag p0">P0</span><b>先让提醒发到人、能统计效果（约 2 天）</b>
+        <div class="d">补齐邮箱，或按部门配 POPO 群。渠道账号「今日正常」时不推送。长期不读的账号退出告警，改为自己订阅。7 个直调点全部写调用日志。编辑项目时补写更新日志，用审计日志把 9/11 以来的空缺补回来。个人摘要改为 09:40 和日报一起生成，缓存到当天结束，并补上「已读」。所有结构化输出加字段校验。每周统计各类提醒的已读率、反馈率、采纳率。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>项目体检 2.0：分析和延展思考（约 4 天）</b>
+        <div class="d">喂给模型：项目全部字段、最近 30 条更新的变化、关联 KPI 和预测缺口、同类项目、可选负责人名单。开 low 档思考。输出：根因、上周「下一步」兑现了没有、延展（下一步做什么 / 会带动什么 / 依赖什么 / 风险在哪）、能补多少缺口。手动触发，另外每周一 08:30 自动给风险项目和停滞项目跑一遍。结果展示在项目详情里（见第 3 部分 demo），日报加一行。效果看两件事：建议有多少变成了行动项；14 天后进度和风险有没有变化。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>延展机会修正 + 商机雷达二期</b>
+        <div class="d">把预测缺口真正给到模型，排除已完成项目，加输出格式校验。雷达每周一 09:20 自动巡查进行中的项目。检索词按合作方、渠道、政策、竞品分类生成，只搜最近的内容。日报加「本周新商机」；7 天没人处理的商机发一次提醒。</div></div>
+      <div class="item"><span class="tag p2">P2</span><b>周度经营洞察 + 闭环看板（约 5 天）</b>
+        <div class="d">每周预警跑完后，开 medium 档思考，把指标拆到部门、渠道、项目，找出变化的原因，结合上周结论和没关掉的行动项，给出 3 条建议。你确认后再分发给负责人。Agent 新增三个指令：诊断项目、找商机、本周风险。闭环看板把「洞察 → 行动项 → 完成 → 指标变化」串起来，每季度下线没人用的推送。</div></div>
+    </div>
+    <p class="note">思考档怎么开：项目体检、周度洞察、预测诊断开 low 或 medium。摘要、预警建议、意图识别、商机提炼保持关闭，这些要的是快和格式稳定。</p>
+  </section>
+
+  <!-- 2 -->
+  <section class="blk" id="forecast">
+    <div class="eyebrow">2 · 预测</div>
+    <h2>季度后半段的本季预测能用，其他五处会误导</h2>
+    <p>Q3 用每日快照和最终实际对账（Q3 只有后 55 天有快照）：</p>
+    <div class="tw"><table class="t">
+      <thead><tr><th>指标</th><th style="text-align:right">平均误差</th><th style="text-align:right">偏差</th><th style="text-align:right">落在中间区间的比例<br><span style="font-weight:400">（应接近 50%）</span></th><th>判断</th></tr></thead>
+      <tbody>
+        <tr><td>公司 GMV（9/4 新模型起）</td><td class="n">1.0%</td><td class="n">+1.0%</td><td class="n">100%</td><td class="good">准，区间偏宽</td></tr>
+        <tr><td>学习会员 GMV</td><td class="n">1.2%</td><td class="n">—</td><td class="n">100%</td><td class="good">准</td></tr>
+        <tr><td>拓展组 GMV</td><td class="n">8.8%</td><td class="n">+8.8%</td><td class="n">45%</td><td>系统性高估</td></tr>
+        <tr><td>运营组 GMV</td><td class="n">19.3%</td><td class="n">−19.3%</td><td class="n">36%</td><td>系统性低估</td></tr>
+        <tr><td>CPS GMV 指标卡</td><td class="n bad">66%</td><td class="n bad">+66%</td><td class="n bad">2%</td><td class="bad">口径错配：概率一直显示 100%，最后没达成</td></tr>
+        <tr><td>CPS 实收（日模型）</td><td class="n">3.0%</td><td class="n">−2.0%</td><td class="n bad">23%</td><td>误差小，但区间太窄</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>会误导决策的五处</h3>
+    <div class="items">
+      <div class="item"><span class="tag p0">1</span><b>全年达成概率把已经发生的实际也当成不确定</b><div class="d">年累计已经是目标的 119%，概率还显示 97.4%。原因是带宽乘在了全年总额上。</div></div>
+      <div class="item"><span class="tag p0">2</span><b>CPS GMV 卡口径错配</b><div class="d">实际值取手工录入的 KPI，预测值取日模型的实收，两者差 0.586 倍。9 月复审已经指出，至今没修。</div></div>
+      <div class="item"><span class="tag p0">3</span><b>季度切换时预测断崖</b><div class="d">9/30 的「下季度」和 10/1 的「本季度」说的是同一个 Q4，结果运营组从 2043 跳到 119（−94%）。原因：只有 2 对环比样本，却在做复利外推。</div></div>
+      <div class="item"><span class="tag p0">4</span><b>季初的预测只是目标的回声</b><div class="d">季初所有指标的概率都是 49%，这是公式本身的结果，不是测出来的。还没录入实际时，预测每天线性下滑：国庆 7 天公司 Q4 每天掉 21.9，还触发了一条假告警。</div></div>
+      <div class="item"><span class="tag p0">5</span><b>CPS 的 Q4 续费大概率低估 15–25%</b><div class="d">模型用的月留存是 0.77，实际池子递推出来约 0.90–0.92。10 月前 11 天的日均节奏推算 Q4 约 2446 万，远在 9/10 给的区间 [1639, 1940] 之外。</div></div>
+    </div>
+
+    <h3>计划</h3>
+    <div class="items">
+      <div class="item"><span class="tag p0">P0</span><b>修口径和概率（1–3 天，每项都要升模型版本号）</b><div class="d">CPS 卡两套口径分开显示，或先换算再算概率。概率只算还没发生的部分；累计已达标的直接显示「已锁定」。季初先验改为「目标」和「上季实际」加权，权重由回测定；没录入实际时保持先验，标记「待录入」，不再下滑。下季度预测和次日的本季预测用同一种方法，样本不足 3 对时不做复利外推。CPS 留存改用池子递推值，或者把两个候选值的分歧放进区间。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>回测和区间（1–2 周）</b><div class="d">用审计日志重建 Q2、Q3 每一天的输入，补上季初的样本；CPS 在 5–10 月日数据上做滚动回放。输出误差、偏差、区间覆盖率、概率准确度。区间改成「历史误差的实际分布」，不再用正态近似。加入节假日效应和季末补录修正（Q3 季末补录了 +6.5%）。新增季度级告警；模型版本切换当天不做趋势对比。</div></div>
+      <div class="item"><span class="tag p2">P2</span><b>领先指标与情景</b><div class="d">CPS 用续费队列按存续期分段算留存；拓展组用项目和商机按阶段加权，作为下季先验；CPS 情景改成模拟扇形图；公司数 = 拓展组 + 运营组，自下而上对账。</div></div>
+    </div>
+    <p class="note">上线门槛：回放回测里，本季误差不劣于现模型；中间区间覆盖率在 40–60%；季度切换前后预测跳变小于 10%（有新录入的除外）。</p>
+  </section>
+
+  <!-- 3 -->
+  <section class="blk" id="ui">
+    <div class="eyebrow">3 · 项目管理界面</div>
+    <h2>一套列表、一个主按钮、更新最多两步</h2>
+    <p>现状：列表有三种写法（网格、卡片、手写表格）；详情页脚最多 7 个按钮；最常用的「今日更新」不是主按钮；列表看不出谁断更了；「阻塞中」状态在表单里选不到；优先级「高」用的是红色，和「红 = 达成」撞了。下面的 demo 用的是系统现有的配色、字体、字号和圆角，数据是示意的。</p>
+
+    <!-- demo A -->
+    <div class="demo">
+      <div class="cap"><b>A · 重点工作列表</b><span>悬停到期日看剩余天数 · 视角可点</span></div>
+      <div class="win"><div class="bar"><i></i><i></i><i></i><span class="url">/projects</span></div>
+      <div class="scroll"><div class="app">
+        <div class="ph">
+          <div><div class="tt">重点工作</div><div class="st">2026 Q4 · 含往季承接 <span class="pin">1</span></div></div>
+          <div class="acts"><span class="sel">2026 · Q4</span><button class="btn icon" aria-label="更多">···</button><button class="btn pri">＋ 新增项目</button></div>
+        </div>
+        <div class="fbar">
+          <div class="lens" role="tablist" id="lens">
+            <button role="tab" aria-selected="true" data-l="all">全部 <span class="c">12</span></button>
+            <button role="tab" aria-selected="false" data-l="risk">风险 <span class="c">2</span></button>
+            <button role="tab" aria-selected="false" data-l="stale">断更 <span class="c">3</span><span class="pin">2</span></button>
+            <button role="tab" aria-selected="false" data-l="due">临期 <span class="c">2</span></button>
+            <button role="tab" aria-selected="false" data-l="done">完成 <span class="c">1</span></button>
+          </div>
+          <div class="fr"><span class="sel">全部部门</span><span class="sel">按到期</span><span class="search">搜索项目</span><span class="seg"><span class="on">列表</span><span>看板</span></span></div>
+        </div>
+        <div class="dl" id="plist">
+          <div class="hd"><span>项目</span><span>负责人 · 部门</span><span>状态</span><span>进度 <span style="opacity:.7">（竖线 = 时间进度）</span></span><span style="text-align:right">完成</span><span>到期</span><span>更新于 <span class="pin">3</span></span></div>
+          <div class="row" data-k="all risk stale">
+            <div class="nm">渠道分销 2.0 签约<small>[10/08] 两家头部渠道合同卡在法务，预计下周回</small></div>
+            <div class="who">张三<small>拓展组</small></div>
+            <div class="stt"><i class="dot" style="background:var(--down)"></i>风险</div>
+            <div class="bar5"><b style="width:35%;background:var(--down)"></b><i class="tick" style="left:58%"></i></div>
+            <div class="pct">35%</div>
+            <div class="due" data-tip="还剩 19 天">10/31</div>
+            <div class="fresh stale">4 天前 <button class="btn sm line upd">更新</button></div>
+          </div>
+          <div class="row" data-k="all due">
+            <div class="nm">学习会员平台化<span class="chip carry">Q3 承接</span><small>[10/11] 支付链路联调完成，灰度 5%</small></div>
+            <div class="who">李四<small>运营组</small></div>
+            <div class="stt"><i class="dot" style="background:var(--graphite)"></i>进行中</div>
+            <div class="bar5"><b style="width:72%;background:var(--upSoft)"></b><i class="tick" style="left:58%"></i></div>
+            <div class="pct">72%</div>
+            <div class="due" data-tip="还剩 6 天">10/18</div>
+            <div class="fresh">昨天 <button class="btn sm line upd">更新</button></div>
+          </div>
+          <div class="row" data-k="all stale">
+            <div class="nm">ASO 关键词扩量<small>[10/05] 新增 120 个长尾词，覆盖率 1500 / 2000</small></div>
+            <div class="who">王五<small>运营组</small></div>
+            <div class="stt"><i class="dot" style="background:var(--downSoft)"></i>阻塞中</div>
+            <div class="bar5"><b style="width:40%;background:var(--down)"></b><i class="tick" style="left:58%"></i></div>
+            <div class="pct">40%</div>
+            <div class="due" data-tip="还剩 50 天">12/01</div>
+            <div class="fresh stale">7 天前 <button class="btn sm line upd">更新</button></div>
+          </div>
+          <div class="row" data-k="all risk stale due">
+            <div class="nm">新签渠道 50 家<small>[10/04] 已签 12 家，月均需 13 家</small></div>
+            <div class="who">赵六<small>拓展组</small></div>
+            <div class="stt"><i class="dot" style="background:var(--down)"></i>风险</div>
+            <div class="bar5"><b style="width:24%;background:var(--down)"></b><i class="tick" style="left:58%"></i></div>
+            <div class="pct">24%</div>
+            <div class="due" data-tip="还剩 3 天">10/15</div>
+            <div class="fresh stale">8 天前 <button class="btn sm line upd">更新</button></div>
+          </div>
+          <div class="row" data-k="all done">
+            <div class="nm">续费提醒链路改造<small>[10/09] 上线，续费率 +2.1pp</small></div>
+            <div class="who">袁博<small>运营组</small></div>
+            <div class="stt"><i class="dot" style="background:var(--up)"></i>完成</div>
+            <div class="bar5"><b style="width:100%;background:var(--up)"></b><i class="tick" style="left:58%"></i></div>
+            <div class="pct">100%</div>
+            <div class="due" data-tip="已完成">10/09</div>
+            <div class="fresh">3 天前 <span></span></div>
+          </div>
+        </div>
+      </div></div></div>
+      <ul class="annot">
+        <li data-n="1">页头只留标题、季度和「新增项目」。商机台账、AI 风险、全部项目都收进「···」。副标从一整句缩短成一行。</li>
+        <li data-n="2">新增「断更」视角：超过 3 天没更新就进这里。排序挪到筛选行，跟着列表走。</li>
+        <li data-n="3">新增「更新于」列，断更标绿色加粗。到期显示日期，剩余天数放到悬停里。断更的行常驻「更新」按钮，其他行悬停时出现，一次点击就能进入更新。</li>
+        <li data-n="4">去掉序号列。看板卡片也用同一套进度条配色和时间刻度。</li>
+      </ul>
+    </div>
+
+    <!-- demo B + C -->
+    <div class="demo">
+      <div class="cap"><b>B · 项目详情 &nbsp;·&nbsp; C · 今日更新弹层</b><span>右侧滑块和数字输入是联动的</span></div>
+      <div class="win"><div class="bar"><i></i><i></i><i></i><span class="url">/projects · 弹层</span></div>
+      <div class="stage">
+        <div class="modal" role="dialog" aria-label="项目详情示意">
+          <div class="mh"><div class="tt">渠道分销 2.0 签约 <span class="stt" style="font-weight:400;font-size:12.5px"><i class="dot" style="background:var(--down)"></i>风险</span></div><div class="sub">张三 · 拓展组 · 到期 10/31 · 4 天前更新</div></div>
+          <div class="mtabs"><span class="on">概览</span><span>风险与行动</span><span>商机</span><span>更新记录</span></div>
+          <div class="mb">
+            <div class="kv">
+              <div><div class="k">进度</div><div class="v num">35%</div></div>
+              <div><div class="k">时间进度</div><div class="v num">58%</div></div>
+              <div><div class="k">落后</div><div class="v num" style="color:var(--down)">−23pp</div></div>
+              <div><div class="k">缺口贡献</div><div class="v num tip" data-tip="对拓展组 Q4 预测缺口的估算">≈ 180 万</div></div>
+            </div>
+            <div class="sec"><div class="k">本周进展</div>两家头部渠道合同卡在法务，预计下周回；第三家已过初审。</div>
+            <div class="aicard">
+              <div class="hd"><b>AI 体检 <span class="pin">5</span></b><span>今天 08:30 · gemini-3.8 · 置信 中</span></div>
+              <ul>
+                <li><b>根因</b>：法务审核排队 9 天，上周「下一步：催法务」没有兑现。</li>
+                <li><b>延展</b>：签下后 2–3 周才有首单，Q4 只能吃到约 6 周流水。</li>
+                <li><b>依赖</b>：结算接口要运营组排期，现在还没进需求池。</li>
+                <li><b>建议</b>：本周找法务负责人定时间点；同步给运营组提结算接口需求。</li>
+              </ul>
+              <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm">转成行动项</button><button class="btn sm ghost">有用</button><button class="btn sm ghost">没用</button></div>
+            </div>
+          </div>
+          <div class="mf">
+            <button class="btn">编辑</button>
+            <div class="r">
+              <div class="menu"><button class="btn icon" aria-label="更多">···</button>
+                <div class="pop" aria-label="更多菜单示意"><span>重新体检</span><span>搜商机</span><span>方向验证</span><span class="danger">删除</span></div></div>
+              <button class="btn pri">今日更新</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal sm" role="dialog" aria-label="今日更新弹层示意">
+          <div class="mh"><div class="tt">今日更新</div><div class="sub">渠道分销 2.0 签约 · 上次 35%（10/08）</div></div>
+          <div class="mb">
+            <div class="field"><label for="pgr">进度</label>
+              <div class="pg"><input id="pgr" type="range" min="0" max="100" step="1" value="42" aria-label="进度滑块"><span class="numin"><input id="pgn" type="text" inputmode="numeric" value="42" aria-label="进度数值">%</span></div></div>
+            <div class="field"><label>状态</label>
+              <div class="chips" id="stchips">
+                <button aria-pressed="false"><i class="dot" style="background:var(--graphite)"></i>进行中</button>
+                <button aria-pressed="false"><i class="dot" style="background:var(--downSoft)"></i>阻塞中</button>
+                <button aria-pressed="true"><i class="dot" style="background:var(--down)"></i>风险</button>
+                <button aria-pressed="false"><i class="dot" style="background:var(--up)"></i>完成</button>
+              </div></div>
+            <div class="field"><label>今天的进展</label><div class="ta"><span class="dt">[10/12]</span> 法务约了周三过合同，第三家进入报价。</div></div>
+            <div class="more">▸ 风险、下一步、同步到周报</div>
+          </div>
+          <div class="mf"><span class="receipt">保存后进入本周周报</span><div class="r"><button class="btn ghost">取消</button><button class="btn pri">保存</button></div></div>
+        </div>
+      </div></div>
+      <ul class="annot">
+        <li data-n="5">「AI 体检」卡片对应主动能力的 P1：给出根因、延展、依赖、建议，可以一键转成行动项，并收集「有用 / 没用」反馈。</li>
+        <li data-n="6">页脚：左边「编辑」，右边主按钮「今日更新」。AI 诊断、搜商机（合并了延展机会）、方向验证、删除都收进「···」。保存后回到详情。</li>
+        <li data-n="7">更新只留三项：进度、状态、进展。进度可以精确到 1%，状态加上了「阻塞中」。不再显示数据库表名。从行内打开时只有「保存」；从「开始补更新」进入时才出现「保存并下一条」。</li>
+      </ul>
+    </div>
+
+    <!-- demo D -->
+    <div class="demo">
+      <div class="cap"><b>D · 今日更新页</b><span>点组头可折叠 · 上方三格可点筛选</span></div>
+      <div class="win"><div class="bar"><i></i><i></i><i></i><span class="url">/today</span></div>
+      <div class="scroll"><div class="app">
+        <div class="ph">
+          <div><div class="tt">今日更新</div><div class="st">10 月 12 日 · 周一</div></div>
+          <div class="acts">
+            <div class="ring"><svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" fill="none" stroke="var(--sunk)" stroke-width="5"/><circle cx="20" cy="20" r="16" fill="none" stroke="var(--up)" stroke-width="5" stroke-dasharray="41.9 100.5" transform="rotate(-90 20 20)"/></svg><div class="rt"><b>5 / 12</b>今日已更新</div></div>
+            <button class="btn pri">开始补更新 · 7 条</button>
+          </div>
+        </div>
+        <div class="stat3">
+          <button aria-pressed="true"><span class="k">待更新</span><span class="v">7</span></button>
+          <button aria-pressed="false"><span class="k">今日到期</span><span class="v">1</span></button>
+          <button aria-pressed="false"><span class="k">风险</span><span class="v r">2</span></button>
+        </div>
+        <div class="grp" id="g1">
+          <button class="gh" aria-expanded="true"><b>张三 <span>· 待 2</span></b><span class="car">▾</span></button>
+          <div class="tr"><div class="nm">渠道分销 2.0 签约</div><div class="stt"><i class="dot" style="background:var(--down)"></i>风险</div><div class="bar5"><b style="width:35%;background:var(--down)"></b><i class="tick" style="left:58%"></i></div><div class="pct">35%</div><div class="fresh stale">4 天前</div><button class="btn sm line">更新</button></div>
+          <div class="tr"><div class="nm">新签渠道 50 家<span class="tag due">今日到期</span></div><div class="stt"><i class="dot" style="background:var(--down)"></i>风险</div><div class="bar5"><b style="width:24%;background:var(--down)"></b><i class="tick" style="left:58%"></i></div><div class="pct">24%</div><div class="fresh stale">8 天前</div><button class="btn sm line">更新</button></div>
+          <div class="tr done"><div class="nm">头部渠道季度复盘</div><div class="stt"><i class="dot" style="background:var(--graphite)"></i>进行中</div><div class="bar5"><b style="width:80%;background:var(--upSoft)"></b><i class="tick" style="left:58%"></i></div><div class="pct">80%</div><div class="ck">✓ 10:24</div><button class="btn sm ghost">再更新</button></div>
+        </div>
+        <div class="grp" id="g2">
+          <button class="gh" aria-expanded="true"><b>李四 <span>· 已全部更新</span></b><span class="car">▾</span></button>
+          <div class="tr done"><div class="nm">学习会员平台化</div><div class="stt"><i class="dot" style="background:var(--graphite)"></i>进行中</div><div class="bar5"><b style="width:72%;background:var(--upSoft)"></b><i class="tick" style="left:58%"></i></div><div class="pct">72%</div><div class="ck">✓ 09:51</div><button class="btn sm ghost">再更新</button></div>
+        </div>
+      </div></div></div>
+      <ul class="annot">
+        <li data-n="8">进度环替代原来的数字带和副标，避免同一组数出现两次。三格数字可以点击筛选。</li>
+        <li data-n="9">已更新的行整行浅红底，加「✓ 时间」，替代名字前的小红点。今日到期改成行内标签，删掉底部那张小表。</li>
+        <li data-n="10">按负责人分组，组头可以折叠。点整行打开项目详情，和重点工作页一致。</li>
+      </ul>
+    </div>
+
+    <!-- demo E -->
+    <div class="demo">
+      <div class="cap"><b>E · 预测卡（配合第 2 部分）</b><span>虚线 = 目标；灰带 = 中间区间；黑线 = 预测中位</span></div>
+      <div class="win"><div class="bar"><i></i><i></i><i></i><span class="url">/dashboard · 预测</span></div>
+      <div class="app narrow">
+        <div class="fc3">
+          <div class="fcard">
+            <div class="h"><b>公司 GMV · 全年</b><span class="meth">累计已锁定</span></div>
+            <div class="big">8,012<small>/ 6,966 万</small></div>
+            <div class="state"><i class="dot" style="background:var(--up)"></i><span class="good">已达成</span><span style="color:var(--faint)">· 不再显示概率</span></div>
+            <div class="bt">替代现在的「概率 97.4%」</div>
+          </div>
+          <div class="fcard">
+            <div class="h"><b>拓展组 GMV · Q4</b><span class="meth">流速 + 先验</span></div>
+            <div class="big">1,640<small>万</small></div>
+            <div class="fan" aria-hidden="true"><i class="rail"></i><i class="band" style="left:30%;width:34%"></i><i class="p50" style="left:46%"></i><i class="tgt" style="left:62%"></i></div>
+            <div class="row2"><span class="tip" data-tip="中间区间 1,460 – 1,820">区间 ±11%</span><span>达成概率 <b class="num" style="color:var(--ink)">27%</b></span></div>
+            <div class="bt">Q3 回测：误差 8.8%，区间覆盖 45%</div>
+          </div>
+          <div class="fcard">
+            <div class="h"><b>运营组 GMV · Q4</b><span class="meth">待录入</span></div>
+            <div class="big" style="color:var(--faint)">—</div>
+            <div class="state"><i class="dot" style="background:var(--mute)"></i><span style="color:var(--dim)">本季还没有录入，暂按先验</span></div>
+            <div class="bt">季初不显示概率，避免「49%」假数</div>
+          </div>
+        </div>
+      </div></div>
+      <ul class="annot">
+        <li data-n="11">每张卡标出用的是哪种方法，以及「已锁定 / 待录入」状态。区间和回测成绩放在卡片底部，细节收进悬停。</li>
+      </ul>
+    </div>
+
+    <h3>月度重点和季度成果</h3>
+    <div class="items">
+      <div class="item"><span class="tag p1">统一</span><b>不再用卡片和手写表格，改用和重点工作相同的列表</b><div class="d">月度的列：事项 / 负责人·部门 / 类别 / 状态 / 完成度 / 关联项目 / 更新于。成果的列：名称 / 类型 / 负责人 / 量化结果 / 完成时间 / 草稿·下季。整行可以点开详情；月度详情顶部能跳回源项目。</div></div>
+      <div class="item"><span class="tag p1">语义</span><b>标签改成「点 + 文字」，红色只留给「达成」</b><div class="d">优先级「高」改为加粗石墨色。「季度归档」移到「···」，空态只保留一个。月度表单去掉季度字段（由月份推出），文本框改成 2 行、内容多了自动增高。三处名字统一叫「月度重点」。</div></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="blk" id="other">
+    <div class="eyebrow">4 · 其他优化</div>
+    <h2>运维、测试、数据与安全</h2>
+    <div class="items">
+      <div class="item"><span class="tag ok">已修</span><b>生产进程必须跑在 Node 22</b><div class="d">本机 PATH 里默认的 node 是 26，直接执行 <code>start-prod.sh</code> 会把生产进程拉到 26，下次自动部署的 Node 22 检查就会拦下。今天切模型重启时踩到了。已经在启动脚本里固定用 Node 22，版本不对就直接报错退出。现在生产进程是 Node 22.23.1。</div></div>
+      <div class="item"><span class="tag p0">P0</span><b>线上版本和 git 对不上</b><div class="d">线上是 v1.105.2，但改动还没提交。v1.104 和 v1.105 都是跳过 CI 手工上线的，冒烟测试、回滚点、Node 检查都没跑。建议：提交 v1.105.2 → 合进 main → 正常走一次自动部署，以后不再用 <code>[skip ci]</code> 发版。</div></div>
+      <div class="item"><span class="tag p0">P0</span><b>后端依赖 1 个严重、1 个高危漏洞</b><div class="d">proxy-addr（可伪造来源 IP，影响限流和登录 IP 记录）和 compression（DoS）。都能直接升级修复，不涉及大版本。前端 0 个。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>本地测试会误连 Postgres</b><div class="d">CI 显式设置了 SQLite，所以 CI 里是绿的。但直接 <code>npm test</code> 时有 4 个测试文件会走默认的 Postgres，加上 Node 26 那 1 个，本地显示 12 个失败。在测试脚本里补上 SQLite 默认值即可。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>看不到哪个接口慢</b><div class="d">现在没有任何请求耗时日志。加一个中间件，超过 1 秒的请求记一行：路径、耗时、用户。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>数据卫生影响推送和分发</b><div class="d">16 个用户里 13 个没有邮箱。27 个在用的 KPI 都没设负责人。通知 80% 未读，其中 312 条超过 30 天，单 admin 一个账号就有 104 条未读。这几项要和主动能力 P0 一起处理。</div></div>
+      <div class="item"><span class="tag p1">P1</span><b>异地备份只有 iCloud 一份</b><div class="d">每日和每周备份都正常，今天的备份已验证通过。建议再加一个第二目的地，比如外置盘或 rclone。</div></div>
+      <div class="item"><span class="tag p2">P2</span><b>清理与瘦身</b><div class="d">备份目录 855M 没有清理策略：部署前备份只留最近 10 份，两个巡检日志加轮转。13 个本地分支、5 个失效 worktree、8 个 stash 要清理。首屏包预加载了 antd（gzip 后 283KB），还有 1 处整包引入 echarts，改成按路由拆分、按需引入。leonote 仓库仍是公开的，建议改成私有。</div></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="blk" id="road">
+    <div class="eyebrow">5 · 排期</div>
+    <h2>分三批，先修会误导的</h2>
+    <div class="road">
+      <div class="phase"><div class="w">第 1 批 · 本周 · 约 4 天</div><h4>口径、触达、记录</h4><ul>
+        <li>预测 P0 五项（CPS 卡、已锁定、季初先验、季度切换一致、CPS 留存）</li>
+        <li>主动 P0：提醒触达和降噪、调用日志、项目更新日志、摘要改造、输出校验</li>
+        <li>提交 v1.105.2 并走正常 CI，修复依赖漏洞</li>
+        <li>测试脚本默认 SQLite、慢请求日志、第二个备份目的地</li></ul></div>
+      <div class="phase"><div class="w">第 2 批 · 约 1.5 周</div><h4>界面改版 + 项目体检</h4><ul>
+        <li>重点工作、今日更新、更新弹层、详情（demo A–D）</li>
+        <li>月度重点和季度成果统一成列表</li>
+        <li>项目体检 2.0、延展机会修正、商机雷达二期</li></ul></div>
+      <div class="phase"><div class="w">第 3 批 · 约 2 周</div><h4>回测与闭环</h4><ul>
+        <li>回放回测、按实际误差出区间、节假日效应、季度告警</li>
+        <li>预测卡新样式（demo E）</li>
+        <li>周度经营洞察、Agent 新指令、闭环看板</li></ul></div>
+    </div>
+    <p class="note">每批都走同样的上线流程：升版本号、写更新日志、在隔离环境验收、真实登录逐页检查，然后才发布。</p>
+
+    <h3>需要你拍板的事</h3>
+    <div class="ask">
+      <div><b>提醒发给谁？</b><span>建议补齐账号邮箱，或给每个部门配一个 POPO 群。长期不读的账号默认退出告警。</span></div>
+      <div><b>CPS GMV 卡用哪套口径？</b><span>手工 KPI 和日模型实收差 0.586 倍。建议两套分开显示，以手工 KPI 为考核口径。</span></div>
+      <div><b>界面方向认不认？</b><span>重点：月度和成果去掉卡片模式；看板保留；详情继续用居中弹层。</span></div>
+      <div><b>哪些任务开思考？</b><span>建议只在项目体检、周度洞察、预测诊断开 low 或 medium。代价是这几个任务每次多等 10–20 秒。</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var lens=document.getElementById('lens'), rows=document.querySelectorAll('#plist .row');
+  lens.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    lens.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-selected',x===b?'true':'false')});
+    var k=b.getAttribute('data-l');
+    rows.forEach(function(r){ r.hidden = (' '+r.getAttribute('data-k')+' ').indexOf(' '+k+' ')<0; });
+  });
+  var r=document.getElementById('pgr'), n=document.getElementById('pgn');
+  r.addEventListener('input',function(){n.value=r.value});
+  n.addEventListener('input',function(){var v=Math.max(0,Math.min(100,parseInt(n.value,10)||0)); r.value=v});
+  var sc=document.getElementById('stchips');
+  sc.addEventListener('click',function(e){var b=e.target.closest('button'); if(!b) return; sc.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')})});
+  document.querySelectorAll('.grp > .gh').forEach(function(h){h.addEventListener('click',function(){var g=h.parentNode; var c=g.classList.toggle('closed'); h.setAttribute('aria-expanded',c?'false':'true')})});
+  document.querySelectorAll('.stat3 button').forEach(function(b,i,all){b.addEventListener('click',function(){all.forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')})})});
+})();
+</script>

@@ -27,6 +27,14 @@ export DB_DIALECT=${DB_DIALECT:-sqlite}
 # 历史默认值 3001 与隧道不符，会导致 .env 未显式设置 PORT 时线上失联
 export PORT=${PORT:-58931}
 
+# Node 22 闸门（2026-10-12）：交互 shell 的 PATH 里 /opt/homebrew/bin/node 是 Node 26，直接跑本脚本会把
+# 生产进程拉到 26，下次 CI 的「Assert Node 22」就会拦下部署。与 runner 一致，优先用 ~/.local/bin/node（→ Node 22）。
+if [ -x "$HOME/.local/bin/node" ]; then export PATH="$HOME/.local/bin:$PATH"; fi
+case "$(node -v)" in
+  v22.*) ;;
+  *) echo "❌ 需要 Node 22，当前 $(node -v)（检查 ~/.local/bin/node）"; exit 1 ;;
+esac
+
 # JWT_SECRET: 生产环境必须显式设置
 if [ -z "$JWT_SECRET" ] || [ "$JWT_SECRET" = "growth-secret-key-2026" ]; then
   echo "❌ 错误：生产环境必须设置强 JWT_SECRET"
@@ -37,9 +45,9 @@ fi
 
 # AI 助手配置：如果未设置 API Key，AI 功能降级为 mock
 if [ -n "$AI_LLM_API_KEY" ]; then
-  export AI_LLM_PROVIDER=${AI_LLM_PROVIDER:-deepseek}
-  export AI_LLM_MODEL=${AI_LLM_MODEL:-deepseek-chat}
-  export AI_LLM_BASE_URL=${AI_LLM_BASE_URL:-https://api.deepseek.com}
+  export AI_LLM_PROVIDER=${AI_LLM_PROVIDER:-openai-compatible}
+  export AI_LLM_MODEL=${AI_LLM_MODEL:-gemini-3.8-flash-high}
+  export AI_LLM_BASE_URL=${AI_LLM_BASE_URL:-http://127.0.0.1:8319/v1}
 else
   export AI_LLM_PROVIDER=mock
   echo "⚠️  AI_LLM_API_KEY 未设置，AI 功能降级为 mock 模式"

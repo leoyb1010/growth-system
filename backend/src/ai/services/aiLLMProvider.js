@@ -1,6 +1,6 @@
 /**
  * LLM Provider 抽象层
- * 支持 DeepSeek / OpenAI 兼容接口
+ * OpenAI 兼容接口(当前:本机 ai-gateway → Gemini 3.8 Flash;历史:DeepSeek)
  */
 
 const axios = require('axios');
@@ -9,20 +9,83 @@ const { logAICall } = require('../../services/aiCallLogService');
 const { parseStructuredJSON } = require('../utils/aiOutputParser');
 const { notifyAdmin } = require('../../services/adminAlertService');
 
+// 2026-10-12:全站统一切到本机 ai-gateway(cli-proxy,launchd: com.leo.ai-gateway.cliproxy)
+// 暴露的 OpenAI 兼容接口,模型 gemini-3.8-flash-high。BASE_URL 带不带 /v1 都可以。
 const LLM_CONFIG = {
-  provider: process.env.AI_LLM_PROVIDER || 'deepseek',
+  provider: process.env.AI_LLM_PROVIDER || 'openai-compatible',
   apiKey: process.env.AI_LLM_API_KEY || '',
-  model: process.env.AI_LLM_MODEL || 'deepseek-v4-flash',
-  baseUrl: (process.env.AI_LLM_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
-  // v4-flash 等推理模型会先消耗 reasoning_content token，800 对结构化 JSON 易截断导致 content 为空，默认放宽到 2048
+  model: process.env.AI_LLM_MODEL || 'gemini-3.8-flash-high',
+  baseUrl: (process.env.AI_LLM_BASE_URL || 'http://127.0.0.1:8319').replace(/\/+$/, '').replace(/\/v1$/, ''),
+  // 推理模型的 reasoning token 可能计入 max_tokens,结构化 JSON 易截断,默认给 2048
   maxTokens: parseInt(process.env.AI_LLM_MAX_TOKENS) || 2048,
   temperature: parseFloat(process.env.AI_LLM_TEMPERATURE) || 0.5,
-  // 2026-08-10:业务场景不需要推理,全局关闭思考(实测 reasoning_effort='none' 使
-  // v4-flash 思考长度归零、正文直出,彻底根治"思考螺旋烧光 max_tokens 正文为空"告警。
-  // 需要恢复推理时设 AI_LLM_REASONING_EFFORT=default(不发送该参数)或 low/high。
+  // 业务场景默认关闭思考(reasoning_effort='none'):2026-08 DeepSeek 曾因"思考螺旋"烧光
+  // max_tokens 正文为空;2026-10-12 实测 gemini-3.8-flash-high 关思考 ~11s、原生 high 档 ~22s,
+  // 而多处调用方超时只有 15~30s。需要深度推理时设 AI_LLM_REASONING_EFFORT=default/low/high,
+  // 或单次调用传 options.reasoningEffort。
   reasoningEffort: process.env.AI_LLM_REASONING_EFFORT || 'none',
 };
 
+// 开启思考时,单次调用耗时约翻倍:超时下限抬到 90s,避免调用方的 15~30s 短超时误杀
+const REASONING_TIMEOUT_FLOOR_MS = 90000;
+function resolveTimeout(requested, effort, fallback) {
+  const t = requested || fallback;
+  return effort && effort !== 'none' ? Math.max(t, REASONING_TIMEOUT_FLOOR_MS) : t;
+}
+
+function normalizeBaseUrl(url) {
+  return String(url || '').replace(/\/+$/, '').replace(/\/v1$/, '');
+}
+
+// 兜底链(2026-10-12):主模型失败(网络/超时/5xx/限流/鉴权/余额/空内容)时按顺序切换。
+// AI_LLM_FALLBACK_MODELS:同一网关上的备选模型,逗号分隔,可用 @effort 指定思考档
+//   (例 go/glm-5.3@low —— GLM-5.3 只支持思考模式,不接受 reasoning_effort=none)。
+// AI_LLM_EXTERNAL_FALLBACK_*:网关整体挂掉时的最后一道,直连 DeepSeek 官方 API。
+function parseFallbackModels(raw) {
+  return String(raw || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const [model, effort] = item.split('@');
+      return { model: model.trim(), effort: (effort || '').trim() || null };
+    });
+}
+
+// ai_call_logs.provider 是 VARCHAR(20)
+const shortLabel = (prefix, model) => `${prefix}${String(model).replace(/^go\//, '')}`.slice(0, 20);
+
+const LLM_TARGETS = [
+  {
+    label: LLM_CONFIG.provider,
+    model: LLM_CONFIG.model,
+    baseUrl: LLM_CONFIG.baseUrl,
+    apiKey: LLM_CONFIG.apiKey,
+    effort: null,
+    primary: true,
+  },
+  ...parseFallbackModels(process.env.AI_LLM_FALLBACK_MODELS).map(({ model, effort }) => ({
+    label: shortLabel('fb:', model),
+    model,
+    baseUrl: LLM_CONFIG.baseUrl,
+    apiKey: LLM_CONFIG.apiKey,
+    effort,
+  })),
+  ...(process.env.AI_LLM_EXTERNAL_FALLBACK_API_KEY ? [{
+    label: 'fb:deepseek-api',
+    model: process.env.AI_LLM_EXTERNAL_FALLBACK_MODEL || 'deepseek-v4-flash',
+    baseUrl: normalizeBaseUrl(process.env.AI_LLM_EXTERNAL_FALLBACK_BASE_URL || 'https://api.deepseek.com'),
+    apiKey: process.env.AI_LLM_EXTERNAL_FALLBACK_API_KEY,
+    effort: process.env.AI_LLM_EXTERNAL_FALLBACK_REASONING_EFFORT || null,
+  }] : []),
+]
+  .filter((t) => t.apiKey && t.model)
+  .map((t) => ({ ...t, disabledUntil: 0 }));
+
+// 鉴权失败的模型暂停 10 分钟再试(网关 key 偶发抖动不至于永久降级)
+const AUTH_FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
+
+// lastStatus 反映主模型;兜底情况见 getStatus().fallbacks / lastServedBy
 const lastStatus = {
   configured: !!LLM_CONFIG.apiKey,
   available: !!LLM_CONFIG.apiKey,
@@ -32,9 +95,13 @@ const lastStatus = {
   lastCheckedAt: null,
   lastError: LLM_CONFIG.apiKey ? null : 'config_missing',
   lastHttpStatus: null,
+  lastServedBy: null,
 };
 
-function markSuccess() {
+function markSuccess(target) {
+  if (target) target.disabledUntil = 0;
+  lastStatus.lastServedBy = target ? target.model : LLM_CONFIG.model;
+  if (target && !target.primary) return;
   lastStatus.available = true;
   lastStatus.lastCheckedAt = new Date().toISOString();
   lastStatus.lastError = null;
@@ -73,29 +140,35 @@ function friendlyReason(reason, status) {
   }
 }
 
-function markFailure(err) {
+function markFailure(err, target = LLM_TARGETS[0]) {
   const failure = classifyError(err);
-  lastStatus.available = failure.available;
-  lastStatus.lastCheckedAt = new Date().toISOString();
-  lastStatus.lastError = failure.reason;
-  lastStatus.lastHttpStatus = failure.status;
+  if (target && !failure.available) target.disabledUntil = Date.now() + AUTH_FAILURE_COOLDOWN_MS;
+  if (!target || target.primary) {
+    lastStatus.available = failure.available;
+    lastStatus.lastCheckedAt = new Date().toISOString();
+    lastStatus.lastError = failure.reason;
+    lastStatus.lastHttpStatus = failure.status;
+  }
 
   // 致命计费/鉴权错误：主动告警（节流+best-effort），避免 AI 在生产静默烧失败无人知晓。
   if (failure.reason === 'insufficient_balance' || failure.reason === 'auth_failed') {
+    const who = target ? `[${target.model}] ` : '';
     const title = failure.reason === 'insufficient_balance'
-      ? `LLM 账户余额不足 (${failure.status})`
-      : `LLM API Key 鉴权失败 (${failure.status})`;
+      ? `${who}LLM 账户余额不足 (${failure.status})`
+      : `${who}LLM API Key 鉴权失败 (${failure.status})`;
     notifyAdmin(
-      `llm_${failure.reason}`,
+      `llm_${failure.reason}_${target ? target.label : 'primary'}`,
       title,
-      'AI 功能正在生产环境静默失败，已降级为规则分析。请尽快充值 / 更换 API Key。'
+      LLM_TARGETS.length > 1
+        ? '该模型已暂停使用，AI 请求自动切到兜底模型。请尽快充值 / 更换 API Key。'
+        : 'AI 功能正在生产环境静默失败，已降级为规则分析。请尽快充值 / 更换 API Key。'
     ).catch(() => {});
   }
   return failure;
 }
 
-function toLLMError(err, prefix) {
-  const failure = markFailure(err);
+function toLLMError(err, prefix, target) {
+  const failure = markFailure(err, target);
   const wrapped = new Error(`${prefix}: ${friendlyReason(failure.reason, failure.status)}`);
   wrapped.cause = err;
   wrapped.llmReason = failure.reason;
@@ -103,19 +176,56 @@ function toLLMError(err, prefix) {
   return wrapped;
 }
 
+function usableTargets() {
+  const now = Date.now();
+  return LLM_TARGETS.filter((t) => t.disabledUntil <= now);
+}
+
+function noteFallbackServed(target, primaryErr) {
+  const why = primaryErr?.message || '主模型无有效输出';
+  console.warn(`[LLM] 主模型不可用(${why})，本次由兜底 ${target.model} 返回`);
+  notifyAdmin(
+    'llm_fallback_active',
+    `AI 主模型 ${LLM_CONFIG.model} 异常，已切兜底`,
+    `本次由 ${target.model} 返回。主模型错误：${why}`
+  ).catch(() => {});
+}
+
 /**
- * 检查 LLM 是否可用
+ * 检查 LLM 是否可用(主模型或任一兜底可用即可)
  */
 function isAvailable() {
-  return !!LLM_CONFIG.apiKey && lastStatus.available !== false;
+  return usableTargets().length > 0;
 }
 
 function getStatus() {
+  const now = Date.now();
   return {
     ...lastStatus,
     configured: !!LLM_CONFIG.apiKey,
     available: isAvailable(),
+    fallbacks: LLM_TARGETS.slice(1).map((t) => ({ label: t.label, model: t.model, available: t.disabledUntil <= now })),
   };
+}
+
+function buildMessages(systemPrompt, userPrompt) {
+  const messages = [];
+  if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
+  messages.push({ role: 'user', content: userPrompt });
+  return messages;
+}
+
+function buildRequestBody(target, messages, options, extra = {}) {
+  const body = {
+    model: (target.primary && options.model) || target.model,
+    messages,
+    max_tokens: options.maxTokens || LLM_CONFIG.maxTokens,
+    temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature,
+    ...extra,
+  };
+  const effort = target.effort || options.reasoningEffort || LLM_CONFIG.reasoningEffort;
+  if (effort && effort !== 'default') body.reasoning_effort = effort;
+  return { body, effort };
 }
 
 /**
@@ -126,66 +236,86 @@ function getStatus() {
  * @returns {Promise<string>} LLM 回复内容
  */
 async function call(systemPrompt, userPrompt, options = {}) {
-  if (!isAvailable()) {
+  const targets = usableTargets();
+  if (!targets.length) {
     throw new Error('LLM API Key 未配置');
   }
 
-  const messages = [];
-  if (systemPrompt) {
-    messages.push({ role: 'system', content: systemPrompt });
+  const messages = buildMessages(systemPrompt, userPrompt);
+  let primaryErr = null;
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i];
+    const isLast = i === targets.length - 1;
+    try {
+      const content = await callOnce(target, messages, options);
+      // 空内容:还有兜底就继续换,最后一个则原样返回(由调用方降级)
+      if (!content && !isLast) {
+        primaryErr = primaryErr || new Error(`${target.model} 返回空内容`);
+        continue;
+      }
+      if (!target.primary) noteFallbackServed(target, primaryErr);
+      if (options && typeof options === 'object') options.__servedBy = target.label;
+      return content;
+    } catch (err) {
+      primaryErr = primaryErr || err;
+      if (isLast) {
+        if (options && typeof options === 'object') options.__servedBy = target.label;
+        throw err;
+      }
+      console.warn(`[LLM] ${target.model} 失败(${err.message})，切换下一个兜底`);
+    }
   }
-  messages.push({ role: 'user', content: userPrompt });
+  throw primaryErr;
+}
 
-  const requestBody = {
-    model: options.model || LLM_CONFIG.model,
-    messages,
-    max_tokens: options.maxTokens || LLM_CONFIG.maxTokens,
-    temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature,
-  };
-
-  const effort = options.reasoningEffort || LLM_CONFIG.reasoningEffort;
-  if (effort && effort !== 'default') requestBody.reasoning_effort = effort;
+async function callOnce(target, messages, options) {
+  const { body: requestBody, effort } = buildRequestBody(target, messages, options);
 
   if (options.responseFormat) {
     requestBody.response_format = options.responseFormat;
   }
+  if (options && typeof options === 'object') {
+    delete options.__truncated;
+    options.__usage = null;
+  }
 
-  const url = `${LLM_CONFIG.baseUrl}/v1/chat/completions`;
+  const url = `${target.baseUrl}/v1/chat/completions`;
 
   try {
     const response = await axios.post(url, requestBody, {
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${LLM_CONFIG.apiKey}`,
+        'Authorization': `Bearer ${target.apiKey}`,
       },
-      timeout: options.timeout || 30000,
+      timeout: resolveTimeout(options.timeout, effort, 30000),
     });
 
     const choice = response.data?.choices?.[0];
     if (!choice) throw new Error('LLM 返回空结果');
 
-    // DeepSeek Reasoner 返回 reasoning_content + content
+    // 推理模型返回 reasoning_content + content,只取 content
     const content = choice.message?.content || '';
     // 把用量(token)写回 options，供 callWithLog 落库对账（不改变返回值，字符串调用方不受影响）
     if (options && typeof options === 'object') options.__usage = response.data?.usage || null;
     // HTTP 200 但内容为空 / 被 max_tokens 截断(推理模型先耗尽 reasoning_content token)：
-    // 这类"成功状态的静默失败"此前无任何告警。记录并飞书告警(节流)，但不改变返回行为，避免回归。
+    // 这类"成功状态的静默失败"此前无任何告警。记录并告警(节流)，但不改变返回行为，避免回归。
     if (!content || choice.finish_reason === 'length') {
       const usage = response.data?.usage || {};
-      const detail = `HTTP 200 但 content ${content ? '被截断' : '为空'}(finish_reason=${choice.finish_reason}, prompt_tokens=${usage.prompt_tokens ?? '?'}, completion_tokens=${usage.completion_tokens ?? '?'})。疑似 max_tokens 不足/推理模型截断。`;
+      const detail = `[${target.model}] HTTP 200 但 content ${content ? '被截断' : '为空'}(finish_reason=${choice.finish_reason}, prompt_tokens=${usage.prompt_tokens ?? '?'}, completion_tokens=${usage.completion_tokens ?? '?'})。疑似 max_tokens 不足/推理模型截断。`;
       console.warn('[LLM] ' + detail);
       // 写回标记，callWithLog 据此把「空内容」落库为失败(此前记 success=1，监控口径失明)
       if (options && typeof options === 'object') options.__truncated = detail;
       notifyAdmin('llm_empty_content', 'LLM 返回空/截断内容', detail).catch(() => {});
     }
-    markSuccess();
+    markSuccess(target);
     return content;
   } catch (err) {
+    if (err.llmReason) throw err;
     if (err.response) {
-      console.error('LLM API 错误:', err.response.status, err.response.data);
-      throw toLLMError(err, 'LLM API 错误');
+      console.error(`LLM API 错误 [${target.model}]:`, err.response.status, err.response.data);
+      throw toLLMError(err, 'LLM API 错误', target);
     }
-    throw toLLMError(err, 'LLM 请求失败');
+    throw toLLMError(err, 'LLM 请求失败', target);
   }
 }
 
@@ -209,10 +339,10 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
     await logAICall({
       userId: options.userId,
       taskType,
-      provider: LLM_CONFIG.provider,
+      provider: options.__servedBy || LLM_CONFIG.provider,
       success: !emptyContent,
       latencyMs: Date.now() - startedAt,
-      usage: options.__usage, // DeepSeek 返回的 token 用量，落库供账单对账
+      usage: options.__usage, // 上游返回的 token 用量，落库供账单对账
       errorMessage: options.__truncated || undefined,
       requestHash,
     });
@@ -221,7 +351,7 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
     await logAICall({
       userId: options.userId,
       taskType,
-      provider: LLM_CONFIG.provider,
+      provider: options.__servedBy || LLM_CONFIG.provider,
       success: false,
       latencyMs: Date.now() - startedAt,
       errorMessage: err.message,
@@ -278,38 +408,50 @@ async function chat({ systemPrompt = '', prompt = '', userPrompt = '', user = nu
  * @returns {Promise<string>} 完整的 LLM 回复
  */
 async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null) {
-  if (!isAvailable()) {
+  const targets = usableTargets();
+  if (!targets.length) {
     throw new Error('LLM API Key 未配置');
   }
 
-  const messages = [];
-  if (systemPrompt) {
-    messages.push({ role: 'system', content: systemPrompt });
+  const messages = buildMessages(systemPrompt, userPrompt);
+  let primaryErr = null;
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i];
+    // 已经向前端吐过字就不能再换模型(会拼出两段话),只有"一个字都还没出"才切兜底
+    let emitted = false;
+    const relay = (delta) => { emitted = true; if (onChunk) onChunk(delta); };
+    try {
+      const full = await streamOnce(target, messages, options, relay);
+      if (!full && !emitted && i < targets.length - 1) {
+        primaryErr = primaryErr || new Error(`${target.model} 流式返回空内容`);
+        continue;
+      }
+      if (!target.primary) noteFallbackServed(target, primaryErr);
+      return full;
+    } catch (err) {
+      primaryErr = primaryErr || err;
+      if (emitted || i === targets.length - 1) throw err;
+      console.warn(`[LLM流式] ${target.model} 失败(${err.message})，切换下一个兜底`);
+    }
   }
-  messages.push({ role: 'user', content: userPrompt });
+  throw primaryErr;
+}
 
-  const requestBody = {
-    model: options.model || LLM_CONFIG.model,
-    messages,
-    max_tokens: options.maxTokens || LLM_CONFIG.maxTokens,
-    temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature,
-    stream: true,
-  };
-  const streamEffort = options.reasoningEffort || LLM_CONFIG.reasoningEffort;
-  if (streamEffort && streamEffort !== 'default') requestBody.reasoning_effort = streamEffort;
+async function streamOnce(target, messages, options, onChunk) {
+  const { body: requestBody, effort: streamEffort } = buildRequestBody(target, messages, options, { stream: true });
 
-  const url = `${LLM_CONFIG.baseUrl}/v1/chat/completions`;
+  const url = `${target.baseUrl}/v1/chat/completions`;
 
   try {
     const response = await axios.post(url, requestBody, {
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${LLM_CONFIG.apiKey}`,
+        'Authorization': `Bearer ${target.apiKey}`,
       },
-      timeout: 60000, // 流式调用 timeout 更长
+      timeout: resolveTimeout(null, streamEffort, 60000), // 流式调用 timeout 更长
       responseType: 'stream',
     });
-    markSuccess();
+    markSuccess(target);
 
     return new Promise((resolve, reject) => {
       let fullContent = '';
@@ -387,10 +529,10 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
     });
   } catch (err) {
     if (err.response) {
-      console.error('LLM Stream API 错误:', err.response.status);
-      throw toLLMError(err, 'LLM Stream API 错误');
+      console.error(`LLM Stream API 错误 [${target.model}]:`, err.response.status);
+      throw toLLMError(err, 'LLM Stream API 错误', target);
     }
-    throw toLLMError(err, 'LLM Stream 请求失败');
+    throw toLLMError(err, 'LLM Stream 请求失败', target);
   }
 }
 
@@ -403,5 +545,6 @@ module.exports = {
   chatJSON,
   chat,
   callStream,
-  LLM_CONFIG
+  LLM_CONFIG,
+  LLM_TARGETS,
 };

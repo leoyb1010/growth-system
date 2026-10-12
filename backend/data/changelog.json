@@ -1,6 +1,23 @@
 {
-  "latestVersion": "1.105.0",
+  "latestVersion": "1.105.2",
   "releases": [
+    {
+      "version": "1.105.2",
+      "date": "2026-10-12",
+      "title": "AI 自动兜底",
+      "changes": [
+        { "type": "improve", "module": "AI 模型", "desc": "主模型出问题时自动依次切换 DeepSeek v4.1、GLM-5.3，网关整体不可用时再走 DeepSeek 官方，AI 功能不中断；切换时管理员会收到提醒。" }
+      ]
+    },
+    {
+      "version": "1.105.1",
+      "date": "2026-10-12",
+      "title": "AI 模型统一切换",
+      "changes": [
+        { "type": "improve", "module": "AI 模型", "desc": "全站 AI 能力（个人摘要、预测解读、预警建议、周报结论、商机雷达、AI 助手等）统一切换到 Gemini 3.8 Flash，经本机网关调用，不再依赖外部余额。" },
+        { "type": "improve", "module": "稳定性", "desc": "需要深度推理时自动放宽等待时间，避免长分析被中途判定超时。" }
+      ]
+    },
     {
       "version": "1.105.0",
       "date": "2026-10-08",

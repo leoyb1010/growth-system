@@ -64,3 +64,99 @@ test('LLM provider allows disabling response_format for JSON prompts', async () 
     delete require.cache[require.resolve(providerPath)];
   }
 });
+
+const FALLBACK_ENV = {
+  AI_LLM_API_KEY: 'secret-test-key',
+  AI_LLM_MODEL: 'primary-model',
+  AI_LLM_FALLBACK_MODELS: 'go/fb-one, go/fb-thinking@low',
+  AI_LLM_EXTERNAL_FALLBACK_API_KEY: 'external-secret',
+  AI_LLM_EXTERNAL_FALLBACK_MODEL: 'external-model',
+  AI_LLM_EXTERNAL_FALLBACK_BASE_URL: 'https://external.example.com/v1',
+};
+
+async function withFallbackEnv(fn) {
+  const saved = {};
+  for (const k of Object.keys(FALLBACK_ENV)) saved[k] = process.env[k];
+  const oldPost = axios.post;
+  const oldWarn = console.warn;
+  const oldError = console.error;
+  console.warn = () => {};
+  console.error = () => {};
+  try {
+    const provider = reloadProviderWithEnv(FALLBACK_ENV);
+    await fn(provider);
+  } finally {
+    axios.post = oldPost;
+    console.warn = oldWarn;
+    console.error = oldError;
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    delete require.cache[require.resolve(providerPath)];
+  }
+}
+
+test('LLM provider falls back through the chain in order and honors per-model effort', async () => {
+  await withFallbackEnv(async (provider) => {
+    const seen = [];
+    axios.post = async (url, body, opts) => {
+      seen.push({ url, model: body.model, effort: body.reasoning_effort, auth: opts.headers.Authorization });
+      if (body.model === 'primary-model') {
+        const err = new Error('boom');
+        err.response = { status: 503, data: {} };
+        throw err;
+      }
+      if (body.model === 'go/fb-one') return { data: { choices: [{ message: { content: '' }, finish_reason: 'stop' }] } };
+      return { data: { choices: [{ message: { content: 'from-thinking' }, finish_reason: 'stop' }] } };
+    };
+    const options = {};
+    const out = await provider.call('sys', 'user', options);
+    assert.equal(out, 'from-thinking');
+    assert.deepEqual(seen.map((s) => s.model), ['primary-model', 'go/fb-one', 'go/fb-thinking']);
+    assert.equal(seen[0].effort, 'none');
+    assert.equal(seen[2].effort, 'low');
+    assert.equal(options.__servedBy, 'fb:fb-thinking');
+    assert.equal(provider.getStatus().lastServedBy, 'go/fb-thinking');
+  });
+});
+
+test('LLM provider reaches the external DeepSeek fallback when the gateway is down', async () => {
+  await withFallbackEnv(async (provider) => {
+    const seen = [];
+    axios.post = async (url, body, opts) => {
+      seen.push({ url, auth: opts.headers.Authorization });
+      if (!url.startsWith('https://external.example.com')) {
+        const err = new Error('connect ECONNREFUSED');
+        err.code = 'ECONNREFUSED';
+        throw err;
+      }
+      return { data: { choices: [{ message: { content: 'external-ok' }, finish_reason: 'stop' }] } };
+    };
+    assert.equal(await provider.call('sys', 'user'), 'external-ok');
+    const last = seen[seen.length - 1];
+    assert.equal(last.url, 'https://external.example.com/v1/chat/completions');
+    assert.equal(last.auth, 'Bearer external-secret');
+    assert.equal(seen.length, 4);
+    assert.equal(JSON.stringify(provider.getStatus()).includes('secret'), false);
+  });
+});
+
+test('LLM provider skips an auth-failed primary on later calls', async () => {
+  await withFallbackEnv(async (provider) => {
+    const seen = [];
+    axios.post = async (_url, body) => {
+      seen.push(body.model);
+      if (body.model === 'primary-model') {
+        const err = new Error('unauthorized');
+        err.response = { status: 401, data: {} };
+        throw err;
+      }
+      return { data: { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] } };
+    };
+    await provider.call('s', 'u');
+    await provider.call('s', 'u');
+    assert.deepEqual(seen, ['primary-model', 'go/fb-one', 'go/fb-one']);
+    assert.equal(provider.isAvailable(), true);
+  });
+});
