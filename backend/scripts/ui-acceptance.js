@@ -244,12 +244,15 @@ async function main() {
     });
   });
 
-  await interaction('全部项目弹层 → 打开、选行、出口可用', async () => {
+  await interaction('全部项目弹层 →（页头「···」）打开、选行、出口可用', async () => {
     await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1800));
     await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
     await new Promise((r) => setTimeout(r, 400));
-    await page.evaluate(() => document.querySelector('.pfb-all')?.click());
+    // 2026-10 改版：「全部项目」从筛选行收进页头「···」
+    await page.evaluate(() => document.querySelector('.page-header-actions .more-btn')?.click());
+    await new Promise((r) => setTimeout(r, 500));
+    await page.evaluate(() => [...document.querySelectorAll('.ant-dropdown-menu-item')].find((x) => /^全部项目/.test(x.innerText))?.click());
     await new Promise((r) => setTimeout(r, 1200));
     const opened = await page.evaluate(() => document.querySelectorAll('.ap-row').length > 0
       && !!document.querySelector('.ap-side-name'));
@@ -266,16 +269,17 @@ async function main() {
     });
     const hasExit = await page.evaluate(() => [...document.querySelectorAll('.ap-btn')]
       .some((b) => b.innerText.includes('完整详情')));
+    await page.keyboard.press('Escape');
     return changed && hasExit;
   });
 
-  await interaction('今日更新弹层：五步齐全 + 原值→新值 + 保存回执', async () => {
+  await interaction('今日更新弹层：进度 / 状态 / 进展三项 + 更多折叠 + 单条只有「保存」+ 回执不露表名', async () => {
     await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle2', timeout: 25000 });
     await new Promise((r) => setTimeout(r, 1800));
     await page.evaluate(() => document.querySelectorAll('.ant-modal-close').forEach((b) => b.click()));
     await new Promise((r) => setTimeout(r, 400));
     const opened = await page.evaluate(() => {
-      const b = document.querySelector('.dl-act button');
+      const b = document.querySelector('.dl-row .dl-upd');
       if (!b) return false;
       b.click();
       return true;
@@ -283,14 +287,17 @@ async function main() {
     if (!opened) return false;
     await new Promise((r) => setTimeout(r, 1200));
     return page.evaluate(() => {
-      const steps = document.querySelectorAll('.tu-step').length;
-      const cmp = !!document.querySelector('.tu-old') && !!document.querySelector('.tu-new');
-      // 回执由竖排 li 改成一行 pm-foot-note（弹层里它是脚注，竖排会把窗口又拉高 90px）
-      const receipt = (document.querySelector('.pm-foot-note')?.innerText || '');
-      const tables = ['projects', 'project_update_logs', 'audit_logs'].filter((t) => receipt.includes(t)).length;
-      const statuses = document.querySelectorAll('.tu-st').length;
-      // 五步俱全、有原值→新值对比、回执写明三张落库表、状态五选一
-      return steps === 5 && cmp && tables === 3 && statuses === 5;
+      const root = document.querySelector('.tu-modal');
+      if (!root) return false;
+      const slider = !!root.querySelector('.tu-pg .ant-slider') && !!root.querySelector('.tu-pg .ant-input-number');
+      const statuses = [...root.querySelectorAll('.tu-st')].map((b) => b.innerText.trim());
+      const note = !!root.querySelector('.tu-ta textarea') && /\[\d{2}\/\d{2}\]/.test(root.querySelector('.tu-dt')?.innerText || '');
+      const folded = !!root.querySelector('.tu-more[aria-expanded="false"]') && !root.querySelector('.tu-more-body');
+      const receipt = root.querySelector('.pm-foot-note')?.innerText || '';
+      const noTables = !/projects|project_update_logs|audit_logs/.test(receipt) && receipt.includes('保存后进入本周周报');
+      const buttons = [...root.querySelectorAll('.pm-foot button')].map((b) => b.innerText.trim());
+      const single = buttons.includes('保存') && !buttons.some((t) => /下一条/.test(t));
+      return slider && statuses.length === 6 && statuses.includes('阻塞中') && note && folded && noTables && single;
     });
   });
 
@@ -479,6 +486,7 @@ async function main() {
   if (failures.length) {
     console.log(`❌ 验收未通过（${failures.length} 项）：`);
     failures.forEach((f) => console.log('   - ' + f));
+    allConsoleIssues.slice(0, 10).forEach((m) => console.log('     · ' + m));
     process.exitCode = 1;
     return;
   }

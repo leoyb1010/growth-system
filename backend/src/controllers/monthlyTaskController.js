@@ -1,4 +1,4 @@
-const { MonthlyTask, Department } = require('../models');
+const { MonthlyTask, Department, Project } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
@@ -7,6 +7,15 @@ const { reportingYear } = require('../utils/reportingPeriod');
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
+}
+
+/**
+ * 由月份（2026-04）推出所属季度（2026-10 界面改版：表单去掉「所属季度」）。
+ * 只在调用方没传 quarter 时兜底 —— 旧客户端（含 iOS）照传 quarter 的行为不变。
+ */
+function quarterOfMonth(month) {
+  const m = parseInt(String(month || '').slice(5, 7), 10);
+  return m >= 1 && m <= 12 ? `Q${Math.floor((m - 1) / 3) + 1}` : undefined;
 }
 
 /**
@@ -44,7 +53,11 @@ async function getMonthlyTasks(req, res) {
 
     const tasks = await MonthlyTask.findAll({
       where,
-      include: [{ model: Department, attributes: ['id', 'name'] }],
+      // 关联项目只带 id + 名称（列表「关联项目」列与详情顶部的回跳）；required:false 不影响无关联的行
+      include: [
+        { model: Department, attributes: ['id', 'name'] },
+        { model: Project, attributes: ['id', 'name'], required: false },
+      ],
       order: [['month', 'DESC'], ['updated_at', 'DESC']]
     });
 
@@ -72,6 +85,12 @@ async function createMonthlyTask(req, res) {
 
     if (!data.dept_id || !data.month || !data.task) {
       return error(res, '部门、月份和工作事项不能为空');
+    }
+    // 季度缺省时由月份推出（新表单不再让人选季度）；显式传了就照旧用调用方的值
+    if (!data.quarter) {
+      const derived = quarterOfMonth(data.month);
+      if (!derived) return error(res, '月份格式应为 YYYY-MM');
+      data.quarter = derived;
     }
 
     if (req.deptFilter && req.deptFilter !== parseInt(data.dept_id)) {
@@ -140,6 +159,11 @@ async function updateMonthlyTask(req, res) {
     const allowedFields = ['dept_id', 'project_id', 'month', 'owner_name', 'category', 'task', 'goal', 'actual_result', 'output', 'completion_rate', 'status', 'highlights', 'next_month_plan', 'quarter'];
     const updateData = {};
     allowedFields.forEach(f => { if (req.body[f] !== undefined) updateData[f] = req.body[f]; });
+    // 改了月份却没带季度：按新月份推出季度，避免「10 月的事挂在 Q3」
+    if (updateData.month !== undefined && !updateData.quarter) {
+      const derived = quarterOfMonth(updateData.month);
+      if (derived) updateData.quarter = derived;
+    }
     updateData.updater_id = req.user?.id || null;
 
     // 校验新 dept_id 是否在权限范围内（防止跨部门转移）
@@ -212,4 +236,4 @@ async function deleteMonthlyTask(req, res) {
   }
 }
 
-module.exports = { getMonthlyTasks, createMonthlyTask, updateMonthlyTask, deleteMonthlyTask };
+module.exports = { getMonthlyTasks, createMonthlyTask, updateMonthlyTask, deleteMonthlyTask, quarterOfMonth };

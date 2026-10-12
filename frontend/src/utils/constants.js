@@ -25,6 +25,15 @@ export const STATUS_COLORS = {
 
 export const defaultStatusColor = { tag: 'var(--mute)', border: 'var(--mute)', dot: 'var(--mute)' };
 export const getStatusStyle = (status) => STATUS_COLORS[status] || defaultStatusColor;
+/**
+ * 状态当文字色用时的令牌（2026-10）：dot 是图形色，--downSoft / --mute 当文字对比度不够（白底 2.7:1 / 1.4:1）。
+ * 「阻塞中」能在表单与更新弹层里选到之后，决策卡上的「阻塞中」字样就是用 dot 色写的 —— 走这里换成文字档。
+ */
+const TEXT_SAFE = { 'var(--downSoft)': 'var(--downSoftText)', 'var(--upSoft)': 'var(--upSoftText)', 'var(--mute)': 'var(--faint)' };
+export const statusTextColor = (status) => {
+  const dot = getStatusStyle(status).dot;
+  return TEXT_SAFE[dot] || dot;
+};
 
 // 进度色：沿用既有「红涨绿跌」阈值（≥80 达成 / 60–80 接近 / <60 落后），只换色值来源
 export const getProgressColor = (pct) => {

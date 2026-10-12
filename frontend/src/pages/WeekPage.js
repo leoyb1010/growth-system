@@ -203,7 +203,7 @@ function WeekPage() {
         title="本周管理"
         subtitle={`${weekRange.label} · 项目推进页数据的自动汇总，无需重复填写`}
         extra={[
-          <Button key="ai_closure" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')} className="ui-control">闭环检查</Button>,
+          <Button key="ai_closure" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.openDrawer('risk_closure')} className="ui-control">风险闭环</Button>,
           <Button key="ai_meeting" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.runAction('prepare_meeting')} className="ui-control">准备周会</Button>,
           <Button key="refresh" icon={<LedgerIcon name="refresh" />} onClick={refresh} loading={refreshing} className="ui-control">刷新</Button>,
         ]}
@@ -248,7 +248,7 @@ function WeekPage() {
               </div>
               <ProjectList items={nextWeekProjects} settledId={settledId}
                 onSelect={(p) => navigate(`/projects?focus=${p.id}`)}
-                onToday={canQuickUpdate ? (p) => openEdit(p, nextWeekProjects) : undefined} />
+                onToday={canQuickUpdate ? (p) => openEdit(p) : undefined} />
             </>
           )}
 
@@ -263,7 +263,7 @@ function WeekPage() {
                   ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有其他进行中的工作：本周在推的都已列在上面的清单里。" />
                   : <ProjectList items={steady} settledId={settledId}
                       onSelect={(p) => navigate(`/projects?focus=${p.id}`)}
-                      onToday={canQuickUpdate ? (p) => openEdit(p, steady) : undefined} />,
+                      onToday={canQuickUpdate ? (p) => openEdit(p) : undefined} />,
               }]}
             />
           </div>

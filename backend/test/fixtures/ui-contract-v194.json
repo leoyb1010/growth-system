@@ -48,9 +48,9 @@
     },
     "frontend/src/pages/TodayPage.js": {
       "api": [
+        "api.delete(`/projects/${p.id}`)",
         "api.get('/dashboard/today-changes')",
-        "api.get('/projects',{params:{sort:'priority',quarter:`Q${Math.floor(new Date().getMonth()/3)+1}`,year:new Date().getFullYear()}})",
-        "api.get('/projects/stale',{params:{days:3}})"
+        "api.get('/projects',{params:{sort:'priority',quarter:`Q${Math.floor(new Date().getMonth()/3)+1}`,year:new Date().getFullYear()}})"
       ],
       "fields": [],
       "routes": []
@@ -106,25 +106,11 @@
     "frontend/src/pages/ProjectPage.js": {
       "api": [
         "api.delete(`/projects/${id}`)",
-        "api.get('/compass/status')",
-        "api.get('/config/integrations')",
-        "api.get('/opportunities/status')",
         "api.get('/projects',{params:{quarter:editingRecord.quarter,year:editingRecord.year}})",
         "api.get('/projects',{params})",
-        "api.get(`/action-items?source_type=project&source_id=${projectId}&pageSize=50`)",
         "api.get(`/projects/${id}/update-logs`)",
-        "api.get(`/projects/${projectId}/market-scan`)",
-        "api.get(`/projects/${projectId}/opportunities`)",
-        "api.get(`/projects/${record.id}/update-logs`)",
-        "api.get(`/projects/${scanProjectId}/market-scan`)",
-        "api.get(`/risk-register?project_id=${projectId}&pageSize=50`)",
-        "api.patch(`/opportunities/${row.id}`,payload)",
         "api.post('/projects',payload)",
-        "api.post(`/projects/${detailRecord.id}/market-scan`,{})",
-        "api.post(`/projects/${pid}/opportunities/search`,{})",
-        "api.post(`/projects/${record.id}/opportunities`,{})",
-        "api.put(`/projects/${editingRecord.id}`,payload)",
-        "api.put(`/projects/${id}/quick-update`,{progress_pct:editingProgressValue,updated_at:item?.updated_at})"
+        "api.put(`/projects/${editingRecord.id}`,payload)"
       ],
       "fields": [
         "\"action_due_date\"",
@@ -132,6 +118,7 @@
         "\"dept_id\"",
         "\"due_date\"",
         "\"goal\"",
+        "\"is_next_week\"",
         "\"name\"",
         "\"next_action\"",
         "\"next_week_focus\"",
@@ -168,7 +155,6 @@
         "\"next_month_plan\"",
         "\"output\"",
         "\"owner_name\"",
-        "\"quarter\"",
         "\"status\"",
         "\"task\""
       ],
@@ -878,6 +864,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/FilterBar.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/GalleryDetail.jsx": {
       "api": [],
       "fields": [],
@@ -923,6 +914,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/MoreMenu.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/OpportunityLedgerModal.jsx": {
       "api": [
         "api.get('/opportunities',{params})"
@@ -960,6 +956,24 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/ProjectDetailModal.jsx": {
+      "api": [
+        "api.get('/compass/status')",
+        "api.get('/config/integrations')",
+        "api.get('/opportunities/status')",
+        "api.get(`/action-items?source_type=project&source_id=${id}&pageSize=50`)",
+        "api.get(`/projects/${id}/market-scan`)",
+        "api.get(`/projects/${id}/opportunities`)",
+        "api.get(`/projects/${id}/update-logs`)",
+        "api.get(`/projects/${scanPid}/market-scan`)",
+        "api.get(`/risk-register?project_id=${id}&pageSize=50`)",
+        "api.patch(`/opportunities/${row.id}`,payload)",
+        "api.post(`/projects/${id}/opportunities/search`,{})",
+        "api.post(`/projects/${pid}/market-scan`,{})"
+      ],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/ProjectFilterBar.jsx": {
       "api": [],
       "fields": [],
@@ -967,6 +981,16 @@
     },
     "frontend/src/components/ui/ProjectGallery.jsx": {
       "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/ProjectHealthCard.jsx": {
+      "api": [
+        "api.get(`/projects/${pid}/health-check/latest`)",
+        "api.post(`/projects/${pid}/health-check/${data.id}/feedback`,{useful:!!useful})",
+        "api.post(`/projects/${pid}/health-check`,{},{timeout:RUN_TIMEOUT_MS})",
+        "api.post(`/projects/${projectId}/health-check/${data.id}/actions`,{suggestion_index:index})"
+      ],
       "fields": [],
       "routes": []
     },
@@ -1130,10 +1154,10 @@
     "backend/src/controllers/importController.js": "6ac2a81934088aade1a2f7d77e7477080fc88bad262af569860444326da8d1f5",
     "backend/src/controllers/insightController.js": "2134302c3ab0840f2e3e480b0d0d145e9628d9788470db012d273a6a297e3cbd",
     "backend/src/controllers/kpiController.js": "7f8d8132a85064db9954bc1855135382e117f38962bff6023c82bfb5e71fec1d",
-    "backend/src/controllers/monthlyTaskController.js": "558deffb07022facda614a07b59fe66d7b9a99154e3b5a58ce1ed453800cc3a1",
+    "backend/src/controllers/monthlyTaskController.js": "04f8594cad66db45671a3e6d826896cbf469413aa5f7f7cee4cb07a1d1696f39",
     "backend/src/controllers/notificationController.js": "8a8572ab4e038e2e05d8b9a1f6b48ecdbe4cdd52c95dd31663c74f9aaa7b5e98",
     "backend/src/controllers/performanceController.js": "3b3412af9dbf74c400cd1a79491b97bdcc61c72a8835a31df9001eaf1471f181",
-    "backend/src/controllers/projectController.js": "5e776bd84717c1312be60d967c2b996c914b5e7ecb8d11840dd8a67305f36a62",
+    "backend/src/controllers/projectController.js": "3004b6a86efcbbd9ede3893b20f76d07b5c199a7606eefe33a9e695c76e61dfc",
     "backend/src/controllers/projectHealthCheckController.js": "800141032471514b307ba2ec151c092205f225e85e8320720fda0ba36941e5a8",
     "backend/src/controllers/projectOpportunityController.js": "e435b0b65cdce2bcb92309cf2eba48fd12c2038e954c197ce0c150b84de5359c",
     "backend/src/controllers/pushController.js": "14a38691586ad49bc32f9a651d92a959ef8cc20f5cf6705f10ada0bf03523ba3",

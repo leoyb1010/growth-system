@@ -1,34 +1,35 @@
-import React, { useLayoutEffect, useRef, useState, useEffect } from 'react';
+import React from 'react';
+import FilterBar from './FilterBar';
+import { isStale } from '../../utils/projectTime';
 
 /**
- * 重点工作筛选行（设计方案 §4.4；2026-09-04 去堆叠改版）
+ * 重点工作筛选行（设计方案 §4.4；2026-10 改版后是通用 FilterBar 的一层薄封装）
  * ------------------------------------------------------------------
- * 六个视角：全部 / 风险 / 临期 / 低进度 / 进行中 / 完成。
- * 「风险 / 临期 / 低进度」不是 status 字段，是派生条件——所以筛选在客户端做，
+ * 七个视角：全部 / 风险 / 断更 / 临期 / 低进度 / 进行中 / 完成。
+ * 「风险 / 断更 / 临期 / 低进度」不是 status 字段，是派生条件——所以筛选在客户端做，
  * 与后端的 status 过滤并存而不冲突。
- *
- * 改版两点：
- *   · 部门 / 搜索不再单开一行（页头 + 视角行 + 筛选行三层叠在列表上方），
- *     由调用方作为 children 放进右侧同一行；
- *   · 当前视角的 2px 指示条是一根会滑的元素，而不是每个按钮各画一根 ::after。
- *     切视角时它从旧位置滑到新位置（--t-base），眼睛不用重新找焦点。
+ *   · 风险 = 状态「风险」或「阻塞中」（阻塞中此前在表单、更新弹层、视角里都选不到）；
+ *   · 断更 = 未完成且距上次更新满 3 天（与今日更新页「待更新」同一口径，见 utils/projectTime）。
  */
 export const LENSES = [
   { key: 'all', label: '全部' },
-  { key: 'risk', label: '风险' },
-  { key: 'due', label: '临期' },
-  { key: 'low', label: '低进度' },
+  { key: 'risk', label: '风险', hint: '状态为风险或阻塞中' },
+  { key: 'stale', label: '断更', hint: '超过 3 天没有更新' },
+  { key: 'due', label: '临期', hint: '7 天内到期或已逾期' },
+  { key: 'low', label: '低进度', hint: '进度低于 60%' },
   { key: 'doing', label: '进行中' },
   { key: 'done', label: '完成' },
 ];
-const EMPTY_COUNTS = {};
+export const PROJECT_VIEWS = [{ key: 'list', label: '列表' }, { key: 'kanban', label: '看板' }];
+export const LENS_KEYS = LENSES.map((l) => l.key);
 
 /** 视角判定：与 constants 里的业务阈值保持一致，不另立标准 */
 export function matchLens(p, lens) {
   if (lens === 'all') return true;
-  if (lens === 'risk') return p.status === '风险';
+  if (lens === 'risk') return p.status === '风险' || p.status === '阻塞中';
   if (lens === 'done') return p.status === '完成';
   if (lens === 'doing') return p.status === '进行中' || p.status === '合作中';
+  if (lens === 'stale') return isStale(p);
   if (lens === 'due') {
     const d = p.days_until_due;
     return p.status !== '完成' && d != null && d <= 7;
@@ -39,75 +40,11 @@ export function matchLens(p, lens) {
   return true;
 }
 
-export default function ProjectFilterBar({
-  lens, onLens, counts = EMPTY_COUNTS, view, onView, total = 0, onOpenAll, children,
-}) {
-  const wrapRef = useRef(null);
-  const [ind, setInd] = useState(null);
-
-  // 指示条位置按选中按钮实测：计数变了按钮会变宽，所以 counts 也是依赖。
-  // 位置与宽度写成一个 transform（1px 宽的条 translateX + scaleX）：滑移在合成层完成，
-  // 不再每帧改 left/width 触发布局（2026-09-23 动效 v3）。
-  const measure = (el) => {
-    const width = Math.max(0, el.offsetWidth - 16);
-    return {
-      transform: `translateX(${el.offsetLeft + 8}px) scaleX(${width})`,
-      '--pfb-ind-top': `${el.offsetTop + el.offsetHeight - 2}px`,
-    };
-  };
-  useLayoutEffect(() => {
-    const wrap = wrapRef.current;
-    const el = wrap && wrap.querySelector('.pfb-lens-on');
-    if (!el) { setInd(null); return; }
-    setInd(measure(el));
-  }, [lens, counts]);
-
-  useEffect(() => {
-    const onResize = () => {
-      const wrap = wrapRef.current;
-      const el = wrap && wrap.querySelector('.pfb-lens-on');
-      if (el) setInd(measure(el));
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  const handleLensKeyDown = (event, index) => {
-    let next;
-    if (event.key === 'ArrowRight') next = (index + 1) % LENSES.length;
-    else if (event.key === 'ArrowLeft') next = (index + LENSES.length - 1) % LENSES.length;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = LENSES.length - 1;
-    else return;
-    event.preventDefault();
-    onLens(LENSES[next].key);
-    wrapRef.current?.querySelectorAll('[role="tab"]')[next]?.focus();
-  };
-
+export default function ProjectFilterBar({ lens, onLens, counts, view, onView, panelId = 'project-ledger', children }) {
   return (
-    <div className="pfb">
-      <div className="pfb-lenses" ref={wrapRef} role="tablist" aria-label="项目视角">
-        {LENSES.map((l, index) => (
-          <button type="button" key={l.key} role="tab" aria-selected={lens === l.key}
-            tabIndex={lens === l.key ? 0 : -1}
-            className={lens === l.key ? 'pfb-lens pfb-lens-on' : 'pfb-lens'}
-            onKeyDown={event => handleLensKeyDown(event, index)}
-            onClick={() => onLens(l.key)}>
-            {l.label}
-            <span className="pfb-count">{counts[l.key] ?? 0}</span>
-          </button>
-        ))}
-        {ind && <i className="pfb-ind" style={ind} aria-hidden="true" />}
-      </div>
-
-      <div className="pfb-right">
-        {children ? <div className="pfb-filters">{children}</div> : null}
-        <div className="pfb-view">
-          <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => onView('list')}>列表</button>
-          <button type="button" className={view === 'kanban' ? 'on' : ''} aria-pressed={view === 'kanban'} onClick={() => onView('kanban')}>看板</button>
-        </div>
-        <button type="button" className="pfb-all" onClick={onOpenAll}>全部项目 {total}</button>
-      </div>
-    </div>
+    <FilterBar lenses={LENSES} lens={lens} onLens={onLens} counts={counts} label="项目视角"
+      panelId={panelId} views={PROJECT_VIEWS} view={view} onView={onView}>
+      {children}
+    </FilterBar>
   );
 }

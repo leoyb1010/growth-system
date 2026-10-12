@@ -1,9 +1,10 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import ReportingPeriodPicker from '../components/ui/ReportingPeriodPicker';
-import { useSearchParams, useLocation } from 'react-router-dom';
-import React, { useEffect, useState, useRef } from 'react';
-import { Card, Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Tag, Descriptions, Table, Popconfirm, Empty } from 'antd';
+import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
+import { Row, Col, Button, Modal, Form, Input, Select, DatePicker, Checkbox, message, Table, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
+import { freshText } from '../utils/projectTime';
 import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import { recoverFromConflict } from '../utils/conflict';
 import PanelModal from '../components/ui/PanelModal';
@@ -11,31 +12,50 @@ import PanelModal from '../components/ui/PanelModal';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
-import PanelCard from '../components/ui/PanelCard';
+import FilterBar, { SearchField } from '../components/ui/FilterBar';
+import MoreMenu from '../components/ui/MoreMenu';
 import DepartmentSelect from '../components/DepartmentSelect';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
 
-const { Option } = Select;
 const { TextArea } = Input;
 
+/**
+ * 季度成果（2026-10 界面改版）
+ * ------------------------------------------------------------------
+ * 卡片墙 + 手写表格 → 统一 .dl 列表：名称 / 类型 / 负责人 / 量化结果（一行）/ 完成时间 / 草稿·下季标记。
+ * 整行点开详情（pd-sec 版式，有源项目时顶部可跳回去）。
+ * 语义：红只留给「达成」—— 优先级「高」改为加粗石墨描边，「下季」改为中性描边（以前都是达成红）。
+ * 「季度归档」收进「···」；空态只留一个。
+ */
+const LENSES = [
+  { key: 'all', label: '全部' },
+  { key: 'confirmed', label: '已确认' },
+  { key: 'draft', label: '草稿', hint: '项目完成时自动生成，待补充' },
+  { key: 'next', label: '纳入下季' },
+];
+const matchLens = (a, lens) => {
+  if (lens === 'confirmed') return a.achievement_status !== '草稿';
+  if (lens === 'draft') return a.achievement_status === '草稿';
+  if (lens === 'next') return !!a.include_next_quarter;
+  return true;
+};
+const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+
 function AchievementPage() {
+  const navigate = useNavigate();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
-  // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
-  // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
+  const [form] = Form.useForm();
+  // 顶栏「录入」下拉走的是 ?entry=new 深链（2026-08-22 对抗审计 M3）
   const [entryParams, setEntryParams] = useSearchParams();
   const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
-    // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，
-    // useSearchParams 却已经读到新 URL —— 不校验 pathname 的话，
-    // 上一页会抢先消费 entry=new 并把参数摘掉，目标页的表单就永远不弹。
     if (entryLocation.pathname !== '/achievements') return;
     if (entryParams.get('entry') !== 'new') {
-      // 参数消费后重新待命，同页再次从顶栏录入也要打开表单。
       entryHandled.current = false;
       return;
     }
@@ -43,9 +63,7 @@ function AchievementPage() {
     entryHandled.current = true;
     setEditingRecord(null);
     setModalVisible(true);
-    // 必须先挂载弹窗内的 Form 再重置,否则触发 useForm 未连接告警
     setTimeout(() => { try { form.resetFields(); } catch (e) { /* 忽略 */ } }, 0);
-    // 用掉即从地址栏摘除,避免刷新/返回时又弹一次
     const next = new URLSearchParams(entryParams);
     next.delete('entry');
     setEntryParams(next, { replace: true });
@@ -53,31 +71,29 @@ function AchievementPage() {
   }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
-  const [drawerVisible, setDrawerVisible] = useState(false);
-  const [viewMode, setViewMode] = useState('card');
+  const [lens, setLens] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState(undefined);
+  const [searchText, setSearchText] = useState('');
   const [archiveModalVisible, setArchiveModalVisible] = useState(false);
   const [archives, setArchives] = useState([]);
   const [archiveLoading, setArchiveLoading] = useState(false);
-  const [form] = Form.useForm();
   const { user } = useAuth();
-  // 写按钮按权限点判（r7 M-23）：部门成员后端本来就有 achievement.create/update，
-  // 而 cps_admin 虽然 roleLevel=1（旧 isDeptManager 判真）却一个成果权限都没有。
+  // 写按钮按权限点判（r7 M-23）
   const canCreateAch = canUser(user, 'achievement.create');
   const canUpdateAch = canUser(user, 'achievement.update');
   const canDeleteAch = canUser(user, 'achievement.delete');
-  // 季度归档走的是 /archives 系列接口（archive.read/create/delete，仅超管），
-  // 与成果的增删改完全是两套权限——此前一起挂在 isDeptManager 上，部门负责人点开必 403。
+  // 季度归档走 /archives 系列接口（archive.read/create/delete，仅超管），与成果的增删改是两套权限
   const canReadArchive = canUser(user, 'archive.read');
   const canCreateArchive = canUser(user, 'archive.create');
   const canDeleteArchive = canUser(user, 'archive.delete');
 
   const now = new Date();
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
-  const [filters, setFilters] = useState({ year: now.getFullYear(), quarter: '', priority: '', owner_name: '' });
+  const [filters, setFilters] = useState({ year: now.getFullYear(), quarter: '', priority: '' });
 
   useEffect(() => { fetchData(); }, [filters]);
 
-  // 季度/优先级/负责人连着改时，慢的旧响应后到会把上一组筛选的成果列在新条件下，只认最后一次
+  // 季度/优先级连着改时，慢的旧响应后到会把上一组筛选的成果列在新条件下，只认最后一次
   const dataSeq = useRef(0);
   const loadedPeriodKey = useRef(null);
   const [loadError, setLoadError] = useState(null);
@@ -90,13 +106,11 @@ function AchievementPage() {
       const params = { year: filters.year };
       if (filters.quarter) params.quarter = filters.quarter;
       if (filters.priority) params.priority = filters.priority;
-      if (filters.owner_name) params.owner_name = filters.owner_name;
       const res = await api.get('/achievements', { params });
       if (seq !== dataSeq.current) return;
       if (res.code === 0) setData(withoutPending(res.data, 'achievement'));
     } catch (err) {
       if (seq !== dataSeq.current) return;
-      // 失败必须清旧行 + 常驻错误态（审计 M-5）
       setData([]);
       setLoadError(notifyFetchError(err, '获取数据失败'));
       return;
@@ -104,7 +118,6 @@ function AchievementPage() {
     finally { if (seq === dataSeq.current) setLoading(false); }
     setLoadError(null);
   };
-  // 可撤销删除到点提交 / 撤销后的刷新要用「那时」最新的筛选，不能用点删除那一刻闭包里的旧 fetchData（2026-09-23 复审）
   const fetchDataRef = useRef(fetchData);
   fetchDataRef.current = fetchData;
 
@@ -113,11 +126,10 @@ function AchievementPage() {
     try {
       const payload = { ...values, completed_at: values.completed_at ? values.completed_at.format('YYYY-MM-DD') : null };
       if (editingRecord) {
-        // 乐观锁：回传读到的 updated_at，版本不符 409（与 KPI/月度同款）
         await api.put(`/achievements/${editingRecord.id}`, { ...payload, updated_at: editingRecord.updated_at });
         message.success('已更新');
       } else { await api.post('/achievements', payload); message.success('已创建'); }
-      setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
+      setModalVisible(false); setEditingRecord(null); setDetailRecord(null); form.resetFields(); fetchData();
     } catch (err) {
       if (await recoverFromConflict(err, {
         editingRecord, setEditingRecord, refetch: () => api.get('/achievements'),
@@ -132,6 +144,7 @@ function AchievementPage() {
     form.setFieldsValue({ ...record, completed_at: record.completed_at ? dayjs(record.completed_at) : null });
     setModalVisible(true);
   };
+  const openCreate = () => { setEditingRecord(null); form.resetFields(); setModalVisible(true); };
 
   // 删除：确认后 8 秒内可撤销（2026-09-23）
   const handleDelete = (id) => {
@@ -146,8 +159,10 @@ function AchievementPage() {
       onCommitted: () => fetchDataRef.current(),
     });
   };
-
-  const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
+  const confirmDelete = (record) => Modal.confirm({
+    title: '删除这条成果？', content: '删除后 8 秒内可以撤销。', okText: '删除', okType: 'danger', cancelText: '取消',
+    onOk: () => { setDetailRecord(null); handleDelete(record.id); },
+  });
 
   // 季度归档
   const fetchArchives = async () => {
@@ -155,29 +170,18 @@ function AchievementPage() {
     try {
       const res = await api.get('/archives');
       if (res.code === 0) setArchives(res.data);
-    } catch (err) { message.error(notifyFetchError(err, '获取归档列表失败')); }
+    } catch (err) { notifyFetchError(err, '获取归档列表失败'); }
     finally { setArchiveLoading(false); }
   };
-
   const handleCreateArchive = async () => {
     try {
-      // 后端 createArchive 要求 module/quarter/year 三个字段齐全，缺一个直接 400。
-      // 这里原来发的是空对象 `{}`，也就是说这个按钮从上线起就没成功过一次。
-      // 本页只归档「季度成果」，季度取当前筛选值（未筛选时取本季）。
-      const res = await api.post('/archives', {
-        module: 'achievements',
-        quarter: filters.quarter || currentQuarter,
-        year: filters.year,
-      });
-      if (res.code === 0) {
-        message.success('归档创建成功');
-        fetchArchives();
-      }
+      // 后端 createArchive 要求 module/quarter/year 三个字段齐全；季度取当前筛选值（未筛选时取本季）
+      const res = await api.post('/archives', { module: 'achievements', quarter: filters.quarter || currentQuarter, year: filters.year });
+      if (res.code === 0) { message.success('归档创建成功'); fetchArchives(); }
     } catch (err) {
       notifyFetchError(err, '归档失败');
     }
   };
-
   const handleDeleteArchive = async (id) => {
     try {
       await api.delete(`/archives/${id}`);
@@ -185,74 +189,62 @@ function AchievementPage() {
       fetchArchives();
     } catch (err) { notifyFetchError(err, '删除失败'); }
   };
+  const openArchiveModal = () => { setArchiveModalVisible(true); fetchArchives(); };
 
-  const openArchiveModal = () => {
-    setArchiveModalVisible(true);
-    fetchArchives();
+  const owners = useMemo(() => [...new Set(data.map((a) => a.owner_name).filter(Boolean))], [data]);
+  const scoped = useMemo(() => {
+    const kw = searchText.trim().toLowerCase();
+    return data.filter((a) => (ownerFilter == null || a.owner_name === ownerFilter)
+      && (!kw || `${a.project_name || ''} ${a.achievement_type || ''} ${a.quantified_result || ''}`.toLowerCase().includes(kw)));
+  }, [data, ownerFilter, searchText]);
+  const counts = useMemo(() => LENSES.reduce((acc, l) => { acc[l.key] = scoped.filter((a) => matchLens(a, l.key)).length; return acc; }, {}), [scoped]);
+  const rows = scoped.filter((a) => matchLens(a, lens));
+  const sourceLink = (a) => (a.project_id ? `/projects?focus=${a.project_id}&year=${a.year || filters.year}&quarter=${a.quarter || ''}` : null);
+
+  const renderList = () => {
+    if (loading && !data.length) return <div className="dl-empty">正在加载季度成果…</div>;
+    if (!data.length) {
+      return (
+        <div className="dl-empty">
+          {loadError ? '季度成果没能加载，不代表本季没有。点上方「重试」再读一次。' : <>
+            {filters.quarter || `${filters.year} 年`}还没有季度成果。项目完成时会自动生成草稿，也可以手动新增。
+            {canCreateAch && <><br /><button type="button" className="link-btn" onClick={openCreate}>新增成果</button></>}
+          </>}
+        </div>
+      );
+    }
+    if (!rows.length) return <div className="dl-empty">当前视角下没有成果。</div>;
+    return (
+      <div className="dl dl-v2 dl-ach" id="achievement-ledger" role="region" aria-label="季度成果列表">
+        <div className="dl-head" aria-hidden="true">
+          <span>名称</span><span>类型</span><span>负责人</span><span>量化结果</span><span>完成时间</span><span>标记</span>
+        </div>
+        {rows.map((a) => (
+          <div className="dl-row" key={a.id}
+            onClick={(e) => { if (e.target.closest && e.target.closest('button, a')) return; setDetailRecord(a); }}>
+            <div className="dl-c-main">
+              <div className="dl-nm">
+                <button type="button" className="dl-open" title={a.project_name} onClick={() => setDetailRecord(a)}>{a.project_name}</button>
+                {a.priority === '高' && <span className="dl-chip dl-chip-strong" title="高优先级">高</span>}
+              </div>
+              {a.description && <div className="dl-nm-sub" title={oneLine(a.description)}>{oneLine(a.description)}</div>}
+            </div>
+            <div className="dl-cat" title={a.achievement_type}>{a.achievement_type || '—'}</div>
+            <div className="dl-who"><span>{a.owner_name || '—'}</span>{a.Department?.name ? <small>{a.Department.name}</small> : null}</div>
+            <div className="dl-qr" title={oneLine(a.quantified_result)}>{oneLine(a.quantified_result) || <span className="dl-faint">—</span>}</div>
+            <div className="dl-date">{a.completed_at ? dayjs(a.completed_at).format('MM/DD') : '—'}</div>
+            <div className="dl-marks">
+              {a.achievement_status === '草稿' && <span className="dl-chip">草稿</span>}
+              {a.include_next_quarter && <span className="dl-chip">下季</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
   };
 
-  // 优先级不是好坏：高 = 要盯（达成红），中 = 中性石墨，低 = 静默。
-  // 以前 '中' 用了 downSoft(风险绿)、Tag 用了 antd 预设名 error/warning，主题把 error 映成绿，
-  // 结果「高优先级」显示成深绿实心——语义正好反了。
-  const getPriorityColor = (p) => p === '高' ? 'var(--up)' : p === '中' ? 'var(--graphite)' : 'var(--mute)';
-  const getPriorityTag = (p) => (p === '高' ? 'var(--up)' : undefined); // 中/低不上色，避免石墨实心块
-
-  // 卡片视图
-  const renderCardView = () => (
-    <Row gutter={[16, 16]}>
-      {data.length === 0 && (
-        <Col span={24}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本季还没有录入季度成果。成果是季度复盘与周报的素材来源，建议每完成一项就补一条。" /></Col>
-      )}
-      {data.map(item => (
-        <Col xs={24} sm={12} lg={8} key={item.id}>
-          <Card
-            className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')}
-            style={{ borderLeft: `4px solid ${getPriorityColor(item.priority)}` }}
-            styles={{ body: { padding: 20 } }}
-            actions={[
-              // 卡片底部操作做成真按钮（2026-09-23）：此前是裸 SVG 图标，键盘聚焦不到、读屏读不出是什么
-              <button type="button" className="card-act" key="view" aria-label="查看成果详情" title="查看" onClick={() => showDetail(item)}><LedgerIcon name="eye" /></button>,
-              ...(canUpdateAch ? [
-                <button type="button" className="card-act" key="edit" aria-label="编辑成果" title="编辑" onClick={() => handleEdit(item)}><LedgerIcon name="edit" /></button>,
-              ] : []),
-              ...(canDeleteAch ? [
-                <Popconfirm key="del" title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><button type="button" className="card-act card-act-danger" aria-label="删除成果" title="删除"><LedgerIcon name="trash" /></button></Popconfirm>
-              ] : [])
-            ]}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-              <div style={{ flex: 1, marginRight: 8 }}>
-                <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {item.project_name}
-                </div>
-                <div className="subtle-text" style={{ fontSize: 'var(--fs-5)' }}>{item.achievement_type}</div>
-              </div>
-              <Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag>
-              {item.achievement_status === '草稿' && <Tag>草稿</Tag>}
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-              <Tag style={{ margin: 0 }}>{item.Department?.name || '-'}</Tag>
-              <Tag style={{ margin: 0 }}>{item.owner_name}</Tag>
-              {item.include_next_quarter && <Tag color="var(--up)" style={{ margin: 0 }}>→ 下季</Tag>}
-            </div>
-
-            {item.quantified_result && (
-              <div className="subtle-text" style={{ fontSize: 'var(--fs-5)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {item.quantified_result}
-              </div>
-            )}
-
-            {item.completed_at && (
-              <div className="subtle-text" style={{ fontSize: 'var(--fs-6)', marginTop: 6 }}>
-                完成：{item.completed_at}
-              </div>
-            )}
-          </Card>
-        </Col>
-      ))}
-    </Row>
-  );
+  const d = detailRecord;
+  const detailMenu = d ? [{ key: 'delete', label: '删除', danger: true, hidden: !canDeleteAch, onClick: () => confirmDelete(d) }] : [];
 
   return (
     <div className={["app-page", 'ui-page-achievement'].filter(Boolean).join(' ')}>
@@ -264,172 +256,134 @@ function AchievementPage() {
       )}
       <PageHeader help="achievement"
         title="季度成果"
-        subtitle={`${filters.year}年 · ${filters.quarter || '全部季度'}成果记录`}
+        subtitle={`${filters.year} ${filters.quarter || '全年'} · ${data.length} 项`}
         extra={[
           <ReportingPeriodPicker key="period" year={filters.year} quarter={filters.quarter} allowAllQuarters onChange={patch => setFilters(prev => ({ ...prev, ...patch }))} />,
-          <Select key="p" placeholder="优先级" allowClear value={filters.priority || undefined} onChange={(v) => setFilters({ ...filters, priority: v || '' })} style={{ width: 100 }} className="ui-field">
-            <Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option>
-          </Select>,
-          <Button key="view" icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />} onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')} className="ui-control">
-            {viewMode === 'card' ? '列表' : '卡片'}
-          </Button>,
+          <MoreMenu key="more" items={[{ key: 'archive', label: '季度归档', hidden: !canReadArchive, onClick: openArchiveModal }]} />,
           canCreateAch && (
-            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
-              新增成果
-            </Button>
-          ),
-          canReadArchive && (
-            <Button key="archive" icon={<LedgerIcon name="shield" />} onClick={openArchiveModal}>
-              季度归档
-            </Button>
+            <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={openCreate} className="ui-control">新增成果</Button>
           ),
         ]}
       />
 
-      {/* 成果录入引导 */}
-      {data.length === 0 && (
-        <div className="alert-strip alert-strip-info">
-          <span className="alert-strip-txt">当前季度暂无成果记录。项目完成时会自动生成成果草稿，您也可以手动新增成果进行沉淀。</span>
-          {canCreateAch && (
-            <Button type="link" size="small" onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
-              立即新增 →
-            </Button>
-          )}
-        </div>
-      )}
+      <FilterBar lenses={LENSES} lens={lens} onLens={setLens} counts={counts} label="成果视角" panelId="achievement-ledger">
+        <Select placeholder="优先级" allowClear value={filters.priority || undefined} onChange={(v) => setFilters({ ...filters, priority: v || '' })}
+          style={{ width: 120 }} className="ui-field" aria-label="优先级" options={['高', '中', '低'].map((v) => ({ value: v, label: `优先级 ${v}` }))} />
+        <Select placeholder="负责人" value={ownerFilter} onChange={setOwnerFilter} allowClear showSearch style={{ width: 120 }} className="ui-field" aria-label="负责人"
+          options={owners.map((o) => ({ value: o, label: o }))} />
+        <SearchField placeholder="搜索成果" onSearch={setSearchText} live width={160} />
+      </FilterBar>
 
-      {viewMode === 'card' ? renderCardView() : (
-        <PanelCard className="surface-card ui-card">
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>部门</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>项目</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>负责人</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>优先级</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>量化结果</th>
-                <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map(item => (
-                <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
-                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.Department?.name}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.project_name}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.owner_name}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}><Tag color={getPriorityTag(item.priority)}>{item.priority}</Tag></td>
-                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.quantified_result}</td>
-                  <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>
-                    <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)} className="ui-control">详情</Button>
-                    {canUpdateAch && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)} className="ui-control">编辑</Button>}
-                    {canDeleteAch && <Popconfirm title="确定删除该成果？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </PanelCard>
-      )}
+      {renderList()}
 
-      {/* 详情抽屉 */}
+      {/* 详情：pd-sec 版式；有源项目时顶部可跳回 */}
       <PanelModal
-        title={detailRecord?.project_name || '成果详情'}
-        open={drawerVisible}
-        onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
+        title={d ? <span className="pd-title"><span className="pd-title-n">{d.project_name}</span>{d.achievement_status === '草稿' && <span className="dl-chip">草稿</span>}</span> : '季度成果'}
+        subtitle={d ? [d.owner_name, d.Department?.name, `${d.year || ''} ${d.quarter || ''}`.trim(), d.achievement_type, d.priority ? `优先级 ${d.priority}` : null].filter(Boolean).join(' · ') : ''}
+        open={!!d}
+        onClose={() => setDetailRecord(null)}
         width={560}
-        extra={canUpdateAch && detailRecord ? (
-          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }} className="ui-control">编辑</Button>
+        className="pd-modal"
+        footer={d ? (
+          <div className="pm-foot pd-foot">
+            <span />
+            <div className="pd-foot-r">
+              <MoreMenu items={detailMenu} placement="topRight" />
+              {canUpdateAch && <Button type="primary" className="ui-control" onClick={() => { const r = d; setDetailRecord(null); handleEdit(r); }}>编辑</Button>}
+            </div>
+          </div>
         ) : null}
       >
-        {detailRecord && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-              <Tag color={getPriorityTag(detailRecord.priority)} style={{ fontSize: 'var(--fs-4)', padding: '2px 12px' }}>{detailRecord.priority}优先级</Tag>
-              <Tag>{detailRecord.Department?.name}</Tag>
-              <span className="subtle-text">{detailRecord.owner_name}</span>
-              {detailRecord.include_next_quarter && <Tag color="var(--up)">纳入下季</Tag>}
+        {d && (
+          <div className="pd-ov">
+            {d.project_id && (
+              <button type="button" className="pd-src" onClick={() => navigate(sourceLink(d))}>
+                <LedgerIcon name="project" /> 来自项目<LedgerIcon name="arrowRight" />
+              </button>
+            )}
+            <div className="pd-facts">
+              <span>完成时间<b>{d.completed_at || '—'}</b></span>
+              {d.include_next_quarter && <span>纳入下季<b>是</b></span>}
+              <span>沉淀负责人<b>{d.archive_owner || '—'}</b></span>
+              <span>更新于<b>{freshText(d.updated_at)}</b></span>
             </div>
-
-            <Descriptions column={1} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', width: 120 } }}>
-              <Descriptions.Item label="成果类型">{detailRecord.achievement_type}</Descriptions.Item>
-              <Descriptions.Item label="季度">{detailRecord.quarter}</Descriptions.Item>
-              <Descriptions.Item label="完成时间">{detailRecord.completed_at || '-'}</Descriptions.Item>
-              <Descriptions.Item label="成果描述"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.description || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="量化结果"><div style={{ whiteSpace: 'pre-wrap', color: 'var(--up)', fontWeight: 500 }}>{detailRecord.quantified_result || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="业务价值"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.business_value || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="可复用内容"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.reusable_content || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="沉淀负责人">{detailRecord.archive_owner || '-'}</Descriptions.Item>
-            </Descriptions>
+            {[
+              ['量化结果', d.quantified_result], ['成果描述', d.description], ['业务价值', d.business_value], ['可复用内容', d.reusable_content],
+            ].map(([h, v]) => (
+              <div className="pd-sec" key={h}>
+                <h4>{h}</h4>
+                <p className={v ? '' : 'pd-none'}>{v || '未填写'}</p>
+              </div>
+            ))}
           </div>
         )}
       </PanelModal>
 
-      {/* 编辑弹窗 */}
       <SurfaceModal
         title={editingRecord ? '编辑成果' : '新增成果'}
         open={modalVisible}
         onOk={() => form.submit()}
         confirmLoading={isSubmitting}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
-        width={700}
+        width={640}
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
                 <DepartmentSelect />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={12} sm={8}>
               <Form.Item name="quarter" label="季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
+                <Select className="ui-field" options={['Q1', 'Q2', 'Q3', 'Q4'].map((q) => ({ value: q, label: q }))} />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={12} sm={8}>
               <Form.Item name="priority" label="优先级" rules={[{ required: true }]} initialValue="中">
-                <Select className="ui-field"><Option value="高">高</Option><Option value="中">中</Option><Option value="低">低</Option></Select>
+                <Select className="ui-field" options={['高', '中', '低'].map((v) => ({ value: v, label: v }))} />
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
-          <Form.Item name="achievement_type" label="成果类型" rules={[{ required: true }]}><Input placeholder="如：流程优化、工具开发、方法论"  className="ui-field"/></Form.Item>
-          <Form.Item name="project_name" label="项目/工作名称" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
-          <Form.Item name="description" label="成果描述"><TextArea rows={3} /></Form.Item>
-          <Form.Item name="quantified_result" label="量化结果"><TextArea rows={2} placeholder="如：签约周期缩短40%" /></Form.Item>
-          <Form.Item name="business_value" label="业务价值"><TextArea rows={2} /></Form.Item>
-          <Form.Item name="reusable_content" label="沉淀/可复用内容"><TextArea rows={2} /></Form.Item>
           <Row gutter={16}>
-            <Col span={12}>
+            <Col xs={24} sm={12}><Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input className="ui-field" /></Form.Item></Col>
+            <Col xs={24} sm={12}><Form.Item name="achievement_type" label="成果类型" rules={[{ required: true }]}><Input placeholder="如：流程优化、工具开发、方法论" className="ui-field" /></Form.Item></Col>
+          </Row>
+          <Form.Item name="project_name" label="名称" rules={[{ required: true }]}><Input className="ui-field" /></Form.Item>
+          <Form.Item name="quantified_result" label="量化结果"><TextArea autoSize={{ minRows: 2, maxRows: 4 }} placeholder="如：签约周期缩短 40%" /></Form.Item>
+          <Form.Item name="description" label="成果描述"><TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+          <Form.Item name="business_value" label="业务价值"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="reusable_content" label="沉淀 / 可复用内容"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Row gutter={16} align="bottom">
+            <Col xs={24} sm={12}>
+              <Form.Item name="completed_at" label="完成时间"><DatePicker style={{ width: '100%' }} className="ui-field" /></Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
               <Form.Item name="include_next_quarter" valuePropName="checked" initialValue={false}>
                 <Checkbox>纳入下季计划</Checkbox>
               </Form.Item>
             </Col>
-            <Col span={12}>
-              <Form.Item name="completed_at" label="完成时间"><DatePicker style={{ width: '100%' }}  className="ui-field"/></Form.Item>
-            </Col>
           </Row>
-          <Form.Item name="archive_owner" label="沉淀负责人"><Input  className="ui-field"/></Form.Item>
+          <Form.Item name="archive_owner" label="沉淀负责人"><Input className="ui-field" /></Form.Item>
         </Form>
       </SurfaceModal>
 
-      {/* 季度归档弹窗 */}
-      <Modal
-        title="季度归档管理"
+      {/* 季度归档弹窗（入口在「···」） */}
+      <SurfaceModal
+        title="季度归档"
         open={archiveModalVisible}
         onCancel={() => setArchiveModalVisible(false)}
         footer={[
-          <Button key="close" onClick={() => setArchiveModalVisible(false)}>关闭</Button>,
-          // 建归档需要 archive.create（仅超管）：没这个权限的人看到按钮也只会吃 403
+          <Button key="close" onClick={() => setArchiveModalVisible(false)} className="ui-control">关闭</Button>,
+          // 建归档需要 archive.create（仅超管）
           canCreateArchive && (
-            <Button key="create" type="primary" icon={<LedgerIcon name="shield" />} onClick={handleCreateArchive}>
-              创建归档
-            </Button>
+            <Button key="create" type="primary" icon={<LedgerIcon name="shield" />} onClick={handleCreateArchive} className="ui-control">创建归档</Button>
           ),
         ].filter(Boolean)}
-        width={700}
+        width={680}
       >
         <div style={{ marginBottom: 16, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>
-          归档会将当前季度的成果数据快照保存，方便后续回顾和对比。
+          归档会把 {filters.quarter || currentQuarter} 的成果存成快照，之后这一季的成果不能再改。
         </div>
         <Table
           dataSource={archives}
@@ -439,8 +393,6 @@ function AchievementPage() {
           pagination={false}
           scroll={{ x: 'max-content' }}
           columns={[
-            // 列名对齐 quarter_archives 表的真实字段：archive_name / created_at 这两列
-            // 后端从来没返回过，整张表在页面上一直是三列「-」。年份统一读 year 列。
             { title: '模块', dataIndex: 'module', key: 'module', render: (v) => (v === 'achievements' ? '季度成果' : v) },
             { title: '归档季度', dataIndex: 'quarter', key: 'quarter' },
             { title: '年份', dataIndex: 'year', key: 'year' },
@@ -449,15 +401,14 @@ function AchievementPage() {
               title: '操作',
               key: 'action',
               render: (_, record) => (
-                <Popconfirm title="确定取消该归档？取消后该季度数据可再次编辑" okType="danger"
-                  onConfirm={() => handleDeleteArchive(record.id)}>
+                <Popconfirm title="确定取消该归档？取消后该季度数据可再次编辑" okType="danger" onConfirm={() => handleDeleteArchive(record.id)}>
                   <Button size="small" type="link" danger>取消归档</Button>
                 </Popconfirm>
-              )
+              ),
             }] : []),
           ]}
         />
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }
