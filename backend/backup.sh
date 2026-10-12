@@ -8,9 +8,41 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-DB_FILE="${SCRIPT_DIR}/growth_system.sqlite"
-BACKUP_DIR="${SCRIPT_DIR}/backups"
+# BACKUP_DB_FILE / BACKUP_LOCAL_DIR 只给测试与演练用（指向临时库副本与临时目录）；生产不设，行为不变。
+DB_FILE="${BACKUP_DB_FILE:-${SCRIPT_DIR}/growth_system.sqlite}"
+BACKUP_DIR="${BACKUP_LOCAL_DIR:-${SCRIPT_DIR}/backups}"
 MODE="${1:-manual}"
+
+# ---------------------------------------------------------------------------
+# 从 backend/.env 读取备份相关配置（2026-10）：cron 调用时不带任何环境变量，此前
+# BACKUP_RSYNC_DEST 等只能写进 crontab 才生效，等于没人配得上。这里只按白名单读取
+# BACKUP_* / PREDEPLOY_KEEP / RELEASE_KEEP_VERSIONS 这几个键，逐行解析、不 source、不 eval；
+# 进程环境里已有的值优先（测试 / 手工演练可覆盖）。BACKUP_ENV_FILE 可指定别的文件（测试用）。
+# ---------------------------------------------------------------------------
+BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-${SCRIPT_DIR}/.env}"
+load_backup_env() {
+  [ -f "${BACKUP_ENV_FILE}" ] || return 0
+  local key line value
+  for key in BACKUP_EXTERNAL_DIR BACKUP_EXTERNAL_KEEP_DAILY BACKUP_EXTERNAL_KEEP_WEEKLY \
+             BACKUP_RSYNC_DEST BACKUP_RCLONE_REMOTE PREDEPLOY_KEEP RELEASE_KEEP_VERSIONS; do
+    [ -n "${!key:-}" ] && continue
+    line=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "${BACKUP_ENV_FILE}" 2>/dev/null | tail -n 1) || true
+    [ -n "${line}" ] || continue
+    value="${line#*=}"
+    value="$(printf '%s' "${value}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')"
+    [ -n "${value}" ] && export "${key}=${value}"
+  done
+  return 0
+}
+load_backup_env
+
+# 运维脚本统一用 Node 22（Homebrew 的 node 可能是更高的大版本）；只用内置模块的脚本两者都能跑。
+NODE_BIN="${NODE_BIN:-}"
+if [ -z "${NODE_BIN}" ]; then
+  for candidate in "${HOME}/.local/bin/node" /opt/homebrew/bin/node "$(command -v node 2>/dev/null || true)"; do
+    if [ -n "${candidate}" ] && [ -x "${candidate}" ]; then NODE_BIN="${candidate}"; break; fi
+  done
+fi
 DATE=$(date +%Y%m%d_%H%M)
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
@@ -19,11 +51,17 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 # 次日 iCloud 同步取「最新一份」会拿到昨天的文件且报 already_synced——连败多日无人知，
 # 直到需要恢复那天。POPO 契约同 scripts/health-check.sh；告警自身失败不改变退出码。
 # ---------------------------------------------------------------------------
+# BACKUP_NOTIFY=0 关闭外发（仅测试 / 演练用）
+ops_alert() {
+  [ "${BACKUP_NOTIFY:-1}" = "0" ] && return 0
+  [ -n "${NODE_BIN}" ] || return 0
+  "${NODE_BIN}" "${SCRIPT_DIR}/scripts/notify-ops.js" "$1" || true
+}
 notify_backup_failure() {
   local exit_code=$?
   [ "${exit_code}" -eq 0 ] && return 0
-  /opt/homebrew/bin/node "${SCRIPT_DIR}/scripts/notify-ops.js" "【增长系统备份】${MODE} 备份失败
-退出码 ${exit_code}，请查看 backend/backups/backup.log" || true
+  ops_alert "【增长系统备份】${MODE} 备份失败
+退出码 ${exit_code}，请查看 backend/backups/backup.log"
 }
 trap notify_backup_failure EXIT
 
@@ -103,18 +141,95 @@ case "${MODE}" in
     echo "[${TIMESTAMP}] 已清理30天前的manual备份"
     ;;
   predeploy)
-    # 部署前快照：按「份数」保留最近 N 份（默认 20），保证连续部署也有回滚点，
+    # 部署前快照：按「份数」保留（由下方 prune-backups.js 统一处理，默认 10 份），保证连续部署也有回滚点，
     # 不按天数清理，避免高频部署当天把回滚点删光。
-    KEEP="${PREDEPLOY_KEEP:-20}"
-    ls -1t "${BACKUP_DIR}"/growth_system_predeploy_*.sqlite 2>/dev/null \
-      | tail -n +$((KEEP + 1)) \
-      | while IFS= read -r old; do rm -f "${old}" "${old}-shm" "${old}-wal"; done
-    echo "[${TIMESTAMP}] 已保留最近 ${KEEP} 份 predeploy 备份"
+    ;;
+  release-*)
+    # 发版快照（backup.sh release-v1.105.0 之类）：按版本号保留最近 10 个版本，由 prune-backups.js 处理
     ;;
   *)
-    echo "[${TIMESTAMP}] 未知模式 '${MODE}'，跳过清理（仅生成备份）" >&2
+    echo "[${TIMESTAMP}] 未知模式 '${MODE}'，跳过按天清理（仅生成备份）" >&2
     ;;
 esac
+
+# predeploy 份数 + 版本快照保留（每次备份都跑一次，幂等）。best-effort：清理失败只记日志并告警，
+# 绝不让「清理」把「备份」判成失败 —— predeploy 备份是部署门禁，失败会中止发版。
+if [ -n "${NODE_BIN}" ]; then
+  if PRUNE_OUT=$("${NODE_BIN}" "${SCRIPT_DIR}/scripts/prune-backups.js" --dir "${BACKUP_DIR}" --apply 2>&1); then
+    printf '%s\n' "${PRUNE_OUT}" | sed "s/^/[${TIMESTAMP}] /"
+  else
+    echo "[${TIMESTAMP}] ⚠️  备份目录清理失败(已忽略): ${PRUNE_OUT}" >&2
+  fi
+else
+  echo "[${TIMESTAMP}] ⚠️  找不到 node，跳过备份目录清理" >&2
+fi
+
+# ====== 外置盘副本（BACKUP_EXTERNAL_DIR，2026-10）======
+# 生产建议：BACKUP_EXTERNAL_DIR=/Volumes/Leo-bubu/Mac-Offload/Backups/growth-system（写进 backend/.env）。
+#   · 只外发 daily / weekly 两种（灾备恢复点）；predeploy / 发版快照是回滚用的，留在本机即可；
+#   · 目标在 /Volumes/<盘>/ 下时，必须确认该盘**确实挂载**（设备号与根分区不同）才写，
+#     否则 mkdir -p 会在系统盘上凭空造出 /Volumes/<盘>/...，把备份写回同一块盘还以为异盘了；
+#   · 先写 .partial 临时名 → integrity_check → 原子改名，半截文件永远不会冒充成功副本；
+#   · 保留 daily 14 份 + weekly 8 份（BACKUP_EXTERNAL_KEEP_DAILY / BACKUP_EXTERNAL_KEEP_WEEKLY）；
+#   · best-effort：失败只写日志 + 运维告警，不影响本地备份成功（退出码不变）。
+external_copy() {
+  local dest="${BACKUP_EXTERNAL_DIR%/}"
+  local sub="${MODE}"
+  case "${sub}" in
+    daily|weekly) ;;
+    *) echo "[${TIMESTAMP}] 外置盘副本：${MODE} 模式不外发（只外发 daily / weekly）"; return 0 ;;
+  esac
+  case "${dest}" in
+    /*) ;;
+    *) echo "外置盘路径必须是绝对路径: ${dest}"; return 1 ;;
+  esac
+  case "${dest}" in
+    /Volumes/*)
+      local vol_name vol
+      vol_name="$(printf '%s' "${dest}" | cut -d/ -f3)"
+      vol="/Volumes/${vol_name}"
+      if [ -z "${vol_name}" ] || [ ! -d "${vol}" ]; then
+        echo "外置盘未挂载: ${vol}"; return 1
+      fi
+      local dev_vol dev_root
+      dev_vol=$(stat -f %d "${vol}" 2>/dev/null || stat -c %d "${vol}" 2>/dev/null || echo x)
+      dev_root=$(stat -f %d / 2>/dev/null || stat -c %d / 2>/dev/null || echo y)
+      if [ "${dev_vol}" = "${dev_root}" ]; then
+        echo "外置盘未挂载（${vol} 位于系统盘上）"; return 1
+      fi
+      ;;
+  esac
+  mkdir -p "${dest}/${sub}" || { echo "无法创建目录 ${dest}/${sub}"; return 1; }
+  local name tmp final check
+  name="$(basename "${BACKUP_FILE}")"
+  final="${dest}/${sub}/${name}"
+  tmp="${dest}/${sub}/.${name}.partial"
+  rm -f "${tmp}" "${tmp}-shm" "${tmp}-wal"
+  # 拷贝的是刚生成且已校验的 .backup 产物（没有进程在写），不是在线库，cp 是安全的
+  cp "${BACKUP_FILE}" "${tmp}" || { rm -f "${tmp}"; echo "拷贝失败"; return 1; }
+  check=$(sqlite3 "${tmp}" "PRAGMA integrity_check;" 2>&1 || true)
+  rm -f "${tmp}-shm" "${tmp}-wal"
+  if [[ "${check}" != "ok" ]]; then
+    rm -f "${tmp}"
+    echo "外置盘副本校验失败: ${check}"; return 1
+  fi
+  mv -f "${tmp}" "${final}" || { rm -f "${tmp}"; echo "改名失败"; return 1; }
+  echo "[${TIMESTAMP}] ✅ 已写外置盘副本 -> ${final}"
+  if [ -n "${NODE_BIN}" ]; then
+    "${NODE_BIN}" "${SCRIPT_DIR}/scripts/prune-backups.js" --external "${dest}" --apply 2>&1 | sed "s/^/[${TIMESTAMP}] /" \
+      || echo "[${TIMESTAMP}] ⚠️  外置盘清理失败(已忽略)" >&2
+  fi
+  return 0
+}
+if [ -n "${BACKUP_EXTERNAL_DIR:-}" ]; then
+  if EXT_ERR=$(external_copy 2>&1); then
+    printf '%s\n' "${EXT_ERR}"
+  else
+    echo "[${TIMESTAMP}] ⚠️  外置盘副本失败(已忽略) -> ${BACKUP_EXTERNAL_DIR} | ${EXT_ERR}" >&2
+    ops_alert "【增长系统备份】外置盘副本失败（本地备份已成功）
+${EXT_ERR}"
+  fi
+fi
 
 # ====== 异地/异盘副本（opt-in，最重要的抗风险手段）======
 # 所有备份默认都在生产同一块磁盘上，磁盘损坏会连备份一起丢。配置以下任一环境变量即可自动外发本次备份：
@@ -146,8 +261,8 @@ if [ -n "${BACKUP_RCLONE_REMOTE:-}" ]; then
     echo "[${TIMESTAMP}] ⚠️  未安装 rclone，跳过异地副本" >&2
   fi
 fi
-if [ -z "${BACKUP_RSYNC_DEST:-}" ] && [ -z "${BACKUP_RCLONE_REMOTE:-}" ]; then
-  echo "[${TIMESTAMP}] 提示：未配置异地副本(BACKUP_RSYNC_DEST / BACKUP_RCLONE_REMOTE)，备份仅存本机磁盘。"
+if [ -z "${BACKUP_RSYNC_DEST:-}" ] && [ -z "${BACKUP_RCLONE_REMOTE:-}" ] && [ -z "${BACKUP_EXTERNAL_DIR:-}" ]; then
+  echo "[${TIMESTAMP}] 提示：未配置异地副本(BACKUP_EXTERNAL_DIR / BACKUP_RSYNC_DEST / BACKUP_RCLONE_REMOTE)，备份仅存本机磁盘。"
 fi
 
 # 输出本次备份文件路径到 stdout 末行，便于部署脚本捕获用于回滚

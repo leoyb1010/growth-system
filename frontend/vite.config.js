@@ -6,7 +6,12 @@ if (/:58931(?:\/|$)/.test(proxyTarget) && process.env.VITE_ALLOW_PRODUCTION_PROX
   throw new Error('拒绝把 Vite 开发代理指向生产 58931；如为人工紧急调试，需显式设置 VITE_ALLOW_PRODUCTION_PROXY=true');
 }
 
-const HEAVY_ANTD = /[\\/]node_modules[\\/](antd[\\/]es[\\/](table|date-picker|calendar|time-picker|upload|image|steps|transfer|tree|tree-select|cascader|carousel|color-picker|qr-code|tour|mentions)[\\/]|rc-(table|picker|upload|image|steps|tree|tree-select|cascader|mentions)[\\/]|@rc-component[\\/](color-picker|tour|qrcode|mini-decimal)[\\/])/;
+// 2026-10 追加第二组（首屏用不到、只在懒加载页面里用的「中型」组件）：实测把它们留给 Rollup 按页面拆后，
+// vendor-antd 不再带 tabs/slider/typography/badge/progress/radio/input-number/descriptions/card/
+// checkbox/collapse/divider/popconfirm 及其 rc-* 底层。判定依据：不强制 vendor 时 Rollup 自然拆包的
+// 入口 chunk 里**没有**这些模块（即入口静态依赖经 tree-shaking 后不需要它们）。
+// 以后若在 Layout / 登录页 / App 壳里用上其中某个组件，它会自动回到首屏依赖，不会出错，只是首屏变大一点。
+const HEAVY_ANTD = /[\\/]node_modules[\\/](antd[\\/]es[\\/](table|date-picker|calendar|time-picker|upload|image|steps|transfer|tree|tree-select|cascader|carousel|color-picker|qr-code|tour|mentions|tabs|slider|typography|badge|progress|radio|input-number|descriptions|card|checkbox|collapse|divider|popconfirm)[\\/]|rc-(table|picker|upload|image|steps|tree|tree-select|cascader|mentions|tabs|slider|input-number|collapse|progress|checkbox)[\\/]|@rc-component[\\/](color-picker|tour|qrcode|mini-decimal)[\\/]|copy-to-clipboard[\\/]|toggle-selection[\\/])/;
 
 export default defineConfig({
   plugins: [

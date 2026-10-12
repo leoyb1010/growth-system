@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
-import * as echarts from 'echarts';
+// 与业务代码一致按需引入（echarts/core + 用到的图表/组件/渲染器），不拉全量包
+import * as echarts from 'echarts/core';
+import { LineChart } from 'echarts/charts';
+import { GridComponent } from 'echarts/components';
+import { SVGRenderer } from 'echarts/renderers';
 import { resolveChartColors } from './chartColor';
 import { LIGHT, DARK } from './tokens';
 import contrastLib from '../../../backend/scripts/lib/contrast';
@@ -9,6 +13,7 @@ import path from 'node:path';
 import { parse } from '@babel/parser';
 // This SSR test checks paint color, not glyph geometry; real-browser screenshots check layout.
 // Supply text metrics so jsdom does not attempt its unavailable native canvas implementation.
+echarts.use([LineChart, GridComponent, SVGRenderer]);
 echarts.setPlatformAPI({ measureText: text => ({ width: String(text).length * 8 }) });
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
 function renderedAxisColor(theme, optionTransform = x => x) {

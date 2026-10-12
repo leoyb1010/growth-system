@@ -999,6 +999,11 @@
       "fields": [],
       "routes": []
     },
+    "frontend/src/components/ui/ReportingPeriodPicker.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/components/ui/RingGauge.jsx": {
       "api": [],
       "fields": [],
@@ -1105,7 +1110,7 @@
     "backend/src/controllers/asoController.js": "d95e93071510d93c54d6773e4ffd397a3d929f620e7415a283251b9c2de355b1",
     "backend/src/controllers/auditLogController.js": "d3b5db8682ec283f36c3d23bf2695e54779132afe867714173e080af3081f53e",
     "backend/src/controllers/authController.js": "fd2f73ab7ae9970550457046b733b94094f95d4019bf78c21d122008ab2e87f7",
-    "backend/src/controllers/clientErrorController.js": "96457e4af2f33fa358b1a531bd4b3ce1149e8a11c96412e36c3535872d3ca97b",
+    "backend/src/controllers/clientErrorController.js": "332ad3095a83cf528c25bbb73fe1c9d9203a7dcfc55501236f6678b47fc273e2",
     "backend/src/controllers/cpsAdminController.js": "0c37d445cd3defd30eb171bedc40ba5dce40a7b33eac757756009d8651ef94da",
     "backend/src/controllers/cpsController.js": "17995b03240129d0e6b25b447d2f41b1607e6d10476cf6ccd2156d326f44480f",
     "backend/src/controllers/cpsRedlineController.js": "72cb541de20cd4f075016d3f41482299250537e09ab596d0df5c403348223cc0",
@@ -1132,6 +1137,7 @@
     "backend/src/controllers/weeklyReportController.js": "c075af062cce0960081e56bce1f74221e51ced47ddc6d857a43b91a3ff9a1676",
     "backend/src/middleware/auth.js": "597f357344a60cf4f8cff480633ddf1f13790a5dd155fdbfdb11103e689e3c1a",
     "backend/src/middleware/dbHealthCheck.js": "29a051140795caf20b290b87e3b7d2d0c203eb89df9d5959d3fee9e513ffbadc",
+    "backend/src/middleware/slowRequestLog.js": "1c2f7aa59e4cd43a611f54dfdfe58f0dd33e2bc62fee26f9ef465e99a287956b",
     "backend/src/middleware/validateAiRequest.js": "75fe1fe5191fba4ceb888de5cd7df446cad53d5384b39fa3e2e1c8f2f54a497c",
     "backend/src/routes/agentRoutes.js": "4651c8cdd4d41620ab2b1cc0cf2f1f86965f29371566925e035a54c3c60ccd5a",
     "backend/src/routes/fileRoutes.js": "ec25579a2eabf3fa48e36dc79967b7e1b40999d7b8774f33c9bd0d21d51e356d",
@@ -1180,6 +1186,7 @@
     "backend/src/services/opportunitySearchService.js": "eca24a1d46113871a5b6c6714c86b0224b28cd750439aeef0c6f4ee6d7652bff",
     "backend/src/services/popoDeliveryService.js": "b38a48e386f7b2ed9661d90a879610b0695452ce03c7378bf98d068d14d59999",
     "backend/src/services/popoService.js": "aaa0bb738475b815c0912b72f3d29691c08f4f99d19e565f50fa99de3aff4a6e",
+    "backend/src/services/projectCompletionService.js": "54f253d974bec3e746a6b1b7e729ae5fd9be8317c0c861deee03a5e45dac9857",
     "backend/src/services/pushService.js": "d94ba9cdc67526be4644fb05508fef5673e5c29af24026aee127366659d34790",
     "backend/src/services/pushTargetService.js": "79b8fc8fd474336c56aa936475964a683586b11b8a8b9106c444c1567ca04bd7",
     "backend/src/services/refreshTokenService.js": "6c69751d13f2b0bea7c5956eddd0747657c6495d3e0858be0b6f1c310727711e",
@@ -1189,8 +1196,7 @@
     "backend/src/services/search/webSearchAdapter.js": "9c33a3f44438e8714fdd51ab22113fee63148f9aeaa3d2f5dcab38c404cbbd96",
     "backend/src/services/weeklyReportService.js": "3ebfbdc91106366e4c262ae210d9494531cb9a28f76161af640a8b601205021b",
     "backend/src/services/workReminderService.js": "331cc50a85d534b2e13b5eb56858836ecc974888c2247a4761050e56fc7eb3dc",
-    "backend/config/database.js": "b8584eed6071b770737f45b65d8fed2d8dc179f9237ebc6ec491e3122c74c1ef",
-    "backend/src/services/projectCompletionService.js": "54f253d974bec3e746a6b1b7e729ae5fd9be8317c0c861deee03a5e45dac9857"
+    "backend/config/database.js": "e3c43b4c316f8e663008a7a8385469e2c020459504a0796567831512c0be3cf4"
   },
   "emailLogic": {
     "clawConfigured": "f43b42320c28bc8a31b6dad3caf73857d963c14c77530ca8bf884c3836715437",
