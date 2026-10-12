@@ -28,6 +28,10 @@ function leanIndicators(indicators) {
     attainment_pct: i.basis?.attainment_pct,
     time_progress_pct: i.basis?.time_progress_pct,
     applied_model: i.basis?.applied_model || 'qoq',
+    method: i.basis?.method,                 // v10：target / pace / prior / actual
+    quarter_state: i.basis?.quarter_state,   // locked / pending_entry / insufficient / normal
+    year_state: i.basis?.year_state,         // locked = 累计实际已过全年目标，概率不再有意义
+    prob_quarter: i.achievement?.current_quarter?.prob_pct,
     season_source: i.basis?.season_source,
     composition_check: i.basis?.composition_check || undefined,
     p50_quarter: i.horizons?.find((h) => h.key === 'current_quarter')?.p50,
@@ -47,7 +51,8 @@ function leanIndicators(indicators) {
 
 // 规则兜底诊断：不依赖 LLM 也要能给出可执行的东西
 function ruleFallback(fc, alerts) {
-  const withTarget = (fc.indicators || []).filter((i) => i.achievement?.full_year);
+  // 已锁定（累计已过目标）的指标不进「最差三项」：它们的 100% 不是风险排序该比的东西
+  const withTarget = (fc.indicators || []).filter((i) => i.achievement?.full_year && i.achievement.full_year.state !== 'locked');
   const sorted = [...withTarget].sort((a, b) => num(a.achievement.full_year.prob_pct) - num(b.achievement.full_year.prob_pct));
   const worst = sorted.slice(0, 3);
 

@@ -9,7 +9,7 @@ const { ForecastSnapshot, ForecastAlertEvent, Notification } = require('../model
 const pushTargetService = require('./pushTargetService');
 const notificationService = require('./notificationService');
 const emailService = require('./emailService');
-const { findSnapshotAtOrBefore, comparableVersions, CPS_INDICATOR } = require('./forecastSnapshotService');
+const { findTrendBase, CPS_INDICATOR } = require('./forecastSnapshotService');
 const { todayString } = require('../utils/businessDate');
 
 const { INDICATOR_DIRECTIONS } = require('./dashboardForecastService');
@@ -94,16 +94,19 @@ async function buildDigest(date) {
 
   const indicators = [];
   for (const s of companySnaps) {
-    const prev = await findSnapshotAtOrBefore({
-      scope_type: 'company', scope_id: 0, indicator: s.indicator, date: compareDate,
+    // 基准：7 日前同版本快照；模型版本换过 → 新版本首份快照（窗口缩短，正文写明起点）
+    const base = await findTrendBase({
+      scope_type: 'company', scope_id: 0, indicator: s.indicator, compareDate, day, model_version: s.model_version,
     });
+    const prev = base.prev;
     const p50 = num(s.p50_year); const old = num(prev?.p50_year);
     // 口径护栏（同 forecastAlertService.computeMetric）：跨 model_version 的 p50 环比比的是口径不是业绩，
     // v2→v3 把学习会员移出公司 GMV 聚合就会算出数百万的假跌。版本不一致时不给数字，只标"不可比"。
     // 「不一致」按可比世代判（2026-09-04）：v5–v8 同口径只改公式，仍可比；严格相等会让
     // bump 后第一个周一（9/7）整版「不可比」，管理层那周拿不到任何环比。
+    // 2026-10：严格同版本（与告警一致）。bump 后第一周不再整版「不可比」，因为基准已改用新版本首份快照。
     const versionMismatch = !!(prev && prev.model_version && s.model_version
-      && !comparableVersions(s.model_version).includes(prev.model_version));
+      && prev.model_version !== s.model_version);
     const periodMismatch = !!(prev && snapshotPeriod(s) && snapshotPeriod(prev) && snapshotPeriod(s) !== snapshotPeriod(prev));
     // 数据修订护栏（2026-09-03 审计 S-4）：两份快照之间「已完成季度实际」或「本季目标」
     // 变了，说明变的是历史数据本身，不是预测。8/26 那次把 Q1/Q2 实际从 12/9.6 改成
@@ -112,7 +115,8 @@ async function buildDigest(date) {
     const revision = !versionMismatch && prev
       ? require('./forecastAlertService')._internal.detectDataRevision(s, prev)
       : null;
-    const insufficient = (() => { try { return !!JSON.parse(s.horizons_json || '{}').basis?.insufficient_data; } catch (e) { return false; } })();
+    const basis = (() => { try { return JSON.parse(s.horizons_json || '{}').basis || {}; } catch (e) { return {}; } })();
+    const insufficient = !!basis.insufficient_data;
     indicators.push({
       indicator: s.indicator,
       unit: s.unit || '',
@@ -127,6 +131,10 @@ async function buildDigest(date) {
       wow_period_changed: periodMismatch,
       wow_revised: !!revision,
       confidence: s.confidence,
+      // v10：全年已锁定（累计实际已过目标）→ 写「已达成」，不写「达成概率 100%」
+      year_locked: basis.year_state === 'locked',
+      quarter_state: basis.quarter_state || null,
+      wow_from: base.rebased && prev ? String(prev.snapshot_date).slice(0, 10) : null,
     });
   }
 
@@ -145,10 +153,15 @@ async function buildDigest(date) {
   return { date: day, indicators, cps, open_alerts: openAlerts };
 }
 
+/** 「较上周」；模型版本换过时基准是新版本首份快照，写明起点 */
+function wowLabel(i) {
+  return i.wow_from ? `较 ${i.wow_from.slice(5)}（模型更新日）` : '较上周';
+}
+
 /** 单条指标的完整表述（用于主版面三条） */
 function coreLine(i) {
   const label = CORE_LABEL[i.indicator] || i.indicator;
-  const prob = i.insufficient_data ? '，本季尚无实际录入' : (i.prob_year == null ? '' : `，达成概率 ${Math.round(i.prob_year)}%`);
+  const prob = i.year_locked ? '，全年已达成' : i.insufficient_data ? '，本季尚无实际录入' : (i.prob_year == null ? '' : `，达成概率 ${Math.round(i.prob_year)}%`);
   let gap = '';
   if (i.gap_year != null && !isRatio(i.unit)) {
     gap = i.gap_year > 0 ? `，预计缺口 ${fmtAmount(i.gap_year, i.unit)}` : `，预计超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
@@ -160,7 +173,7 @@ function coreLine(i) {
   } else if (i.wow_revised) {
     wow = '，期间修订过历史数据、环比不可比';
   } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
-    wow = `，较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
+    wow = `，${wowLabel(i)} ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`;
   }
   return `${label}：全年 P50 推算 ${fmtAmount(i.p50_year, i.unit)}${prob}${gap}${wow}（非对账数字）`;
 }
@@ -182,7 +195,7 @@ const REST_DROP_PCT = 10;        // 本周下修超过此幅度才点名
 function restSummary(rest) {
   if (!rest.length) return null;
   const notable = rest.filter((i) => {
-    if (i.insufficient_data) return false;   // 占位值不点名
+    if (i.insufficient_data || i.year_locked) return false;   // 占位值 / 已达成 不点名
     const lowProb = i.prob_year != null && i.prob_year < REST_PROB_FLOOR;
     const bigDrop = i.wow_pct != null && !isInverse(i.indicator) && i.wow_pct <= -REST_DROP_PCT;
     return lowProb || bigDrop;
@@ -256,9 +269,9 @@ function renderImText(d) {
   out.push('▍核心指标');
   core.forEach((i) => {
     const label = CORE_LABEL[i.indicator] || i.indicator;
-    const prob = i.prob_year == null ? '—' : `${Math.round(i.prob_year)}%`;
+    const prob = i.year_locked ? '已达成' : i.prob_year == null ? '—' : `${Math.round(i.prob_year)}%`;
     out.push(`· ${label}`);
-    let detail = `    全年 P50 推算 ${fmtAmount(i.p50_year, i.unit)}　达成概率 ${prob}`;
+    let detail = `    全年 P50 推算 ${fmtAmount(i.p50_year, i.unit)}　${i.year_locked ? '全年' : '达成概率'} ${prob}`;
     if (i.gap_year != null && !isRatio(i.unit)) {
       detail += i.gap_year > 0 ? `　缺口 ${fmtAmount(i.gap_year, i.unit)}` : `　超目标 ${fmtAmount(-i.gap_year, i.unit)}`;
     }
@@ -266,7 +279,7 @@ function renderImText(d) {
     if (i.wow_incomparable) {
       out.push(i.wow_period_changed ? '    较上周：比较周期已切换，不可比' : '    较上周：口径变更，不可比');
     } else if (i.wow_pct != null && Math.abs(i.wow_pct) >= 1) {
-      out.push(`    较上周 ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`);
+      out.push(`    ${wowLabel(i)} ${i.wow_pct >= 0 ? '+' : ''}${i.wow_pct}%`);
     }
   });
 

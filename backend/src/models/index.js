@@ -1245,6 +1245,19 @@ const ForecastEvalRun = sequelize.define('ForecastEvalRun', {
   source: { type: DataTypes.STRING(32), allowNull: true },                  // cron / startup / manual
 }, { tableName: 'forecast_eval_runs', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
+// 经营预测离线回放回测结果（2026-10 v10）：一天 × 一个模型版本一行，summary_json 存汇总与残差模型。
+// 预测引擎的区间/概率从这里读残差；前端「回测：误差 x%，区间覆盖 y%」也读这里。
+const ForecastBacktestRun = sequelize.define('ForecastBacktestRun', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  run_date: { type: DataTypes.DATEONLY, allowNull: false },
+  model_version: { type: DataTypes.STRING(32), allowNull: false },
+  prior_weight: { type: DataTypes.DECIMAL(6, 4), allowNull: true },
+  summary_json: { type: DataTypes.TEXT, allowNull: true },
+}, {
+  tableName: 'forecast_backtest_runs', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ unique: true, fields: ['run_date', 'model_version'] }],
+});
+
 Notification.belongsTo(User, { foreignKey: 'user_id' });
 User.hasMany(Notification, { foreignKey: 'user_id', as: 'Notifications' });
 NotificationPreference.belongsTo(User, { foreignKey: 'user_id' });
@@ -1345,5 +1358,6 @@ module.exports = {
   ForecastAlertRule,
   ForecastAlertEvent,
   ForecastEvalRun,
+  ForecastBacktestRun,
   EmailLog
 };

@@ -24,6 +24,7 @@ function dashboard({ cps = true, cpsQuarter = 'Q3' } = {}) {
     '../utils/businessDate': require('../src/utils/businessDate'),
     './kpiHistoryService': { getKpiActualAsOfMap: async () => null },
     './forecastAccuracyService': { getCalibration: async () => null },
+    './forecastBacktestService': { getResidualModel: async () => null },
     './cpsForecastService': { getForecast: async () => ({ insufficient_data: !cps, as_of: '2026-09-19',
       model: {}, horizons: Object.entries(ranges).map(([key,[start,end]]) => ({ key, range: {start,end},
         baseline: {p25: 8000000, p50: 9000000, p75: 10000000}, confidence: 'medium' })),
@@ -39,9 +40,15 @@ function dashboard({ cps = true, cpsQuarter = 'Q3' } = {}) {
   });
   return module.exports;
 }
-test('positive control: same-year same-period CPS input may override KPI estimate', async () => {
+// 2026-10 业务拍板「手工为主」：CPS GMV 卡一律按手工 KPI，日流速模型只进「CPS 联动（参考）」。
+test('CPS daily model never overrides the manual CPS GMV KPI card; it only feeds the reference block', async () => {
+  const control = await dashboard({cps:false}).getForecast({year:2026});
   const result = await dashboard().getForecast({year:2026});
-  assert.equal(result.indicators[0].horizons.find(h=>h.key==='full_year').p50, 900);
+  const fy = result.indicators[0].horizons.find(h=>h.key==='full_year').p50;
+  assert.notEqual(fy, 900, 'CPS 日模型（9,000,000 元 = 900 万）不得覆盖手工 KPI 卡');
+  assert.equal(fy, control.indicators[0].horizons.find(h=>h.key==='full_year').p50);
+  assert.equal(result.indicators[0].basis.applied_model, undefined);
+  assert.equal(result.cps_linkage.reference_only, true);
 });
 test('past year cannot be overwritten by current-year CPS forecast', async () => {
   const result = await dashboard().getForecast({year:2025});
@@ -60,8 +67,8 @@ test('same year stale-quarter preserves KPI quarter and probability while matchi
   const result = await dashboard({cpsQuarter:'Q2'}).getForecast({year:2026});
   const ci = control.indicators[0], ri = result.indicators[0];
   assert.equal(ri.horizons.find(h=>h.key==='current_quarter').p50,ci.horizons.find(h=>h.key==='current_quarter').p50);
-  assert.equal(ri.achievement.current_quarter.prob_pct,ci.achievement.current_quarter.prob_pct);
-  assert.equal(ri.horizons.find(h=>h.key==='full_year').p50,900);
+  assert.equal(JSON.stringify(ri.achievement.current_quarter),JSON.stringify(ci.achievement.current_quarter));
+  assert.equal(ri.horizons.find(h=>h.key==='full_year').p50,ci.horizons.find(h=>h.key==='full_year').p50);
   assert.equal(result.cps_linkage.horizons.some(h=>h.key==='current_quarter'),false);
 });
 test('missing or mismatched range is never accepted as a calendar match', { skip: process.env.FORECAST_REVIEW_BASELINE === '1' }, () => {

@@ -305,7 +305,7 @@ test('L8 四个 init 注册的 7 处 cron 都带 recoverMissedExecutions: true +
 
 /* =============================== L9 =============================== */
 
-test('L9 周报环比按可比世代：v7 vs v8 给数字；v4 vs v8 标不可比', async () => {
+test('L9 周报环比只比同一版本：换版当天标不可比，之后以新版首份快照为基准', async () => {
   const mk = (date, version, p50) => ForecastSnapshot.create({
     snapshot_date: date, scope_type: 'company', scope_id: 0, indicator: 'GMV', unit: '万元', year: 2026,
     p50_year: p50, model_version: version, horizons_json: '{}',
@@ -315,12 +315,16 @@ test('L9 周报环比按可比世代：v7 vs v8 给数字；v4 vs v8 标不可�
   const d1 = await forecastDigestService.buildDigest('2026-09-07');
   const gmv = d1.indicators.find((i) => i.indicator === 'GMV');
   assert.ok(gmv, '周报应含 GMV');
-  assert.equal(gmv.wow_incomparable, false, 'v7→v8 只改公式不改口径，9/7 周报不该整版「不可比」');
-  assert.equal(gmv.wow_pct, -10);
+  assert.equal(gmv.wow_incomparable, true, '9/7 当天就是 v8 第一份快照：没有同版本基准 → 不可比');
+  assert.equal(gmv.wow_pct, null);
 
-  await ForecastSnapshot.update({ model_version: 'v4' }, { where: { snapshot_date: '2026-08-31' } });
+  // 换版之后有了同版本的快照：基准改用 v8 首份（9/3），不再失明一周
+  await ForecastSnapshot.destroy({ where: { snapshot_date: '2026-09-07' } });
+  await mk('2026-09-03', 'v8', 9500);
+  await mk('2026-09-07', 'v8', 9025);
   const d2 = await forecastDigestService.buildDigest('2026-09-07');
   const gmv2 = d2.indicators.find((i) => i.indicator === 'GMV');
-  assert.equal(gmv2.wow_incomparable, true, '跨世代（口径换了）仍不可比');
-  assert.equal(gmv2.wow_pct, null);
+  assert.equal(gmv2.wow_incomparable, false);
+  assert.equal(gmv2.wow_pct, -5);
+  assert.equal(gmv2.wow_from, '2026-09-03', '正文要写明基准是模型更新日');
 });
