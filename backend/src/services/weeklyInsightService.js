@@ -25,7 +25,7 @@ const PROFIT_RE = /利润/;
 const SYSTEM_PROMPT = `你是网易有道增长团队的经营分析助手。我会给你本周的经营数据拆解（公司/部门预测快照 7 日对比、CPS 分渠道周环比、项目动态）、上周周报结论、未关闭的行动项、上周洞察的行动，以及候选负责人名单（带 ID）。
 任务：写一份周度经营洞察，讲清「本周数字为什么这样变、变化落在哪个部门/渠道/项目、下周最该做哪三件事」。
 严格要求：
-1. 只引用给定数字，不许编造；同一个数字口径要一致。GMV 总计 = 各部门 GMV；学习会员GMV、CPS GMV 是独立指标，不得加进总计。
+1. 只引用给定数字，不许编造；同一个数字口径要一致。GMV 总计 = 各部门 GMV；学习会员GMV、CPS GMV 是独立指标，不得加进总计。cps_channels 里的金额是渠道「实收」（元），不是消耗。
 2. 不要出现「利润」「净利润」。
 3. attribution_chain 按从总到分排列（company → department → channel → project），每条 finding 写变化与原因，evidence 写依据数字。
 4. actions 恰好 3 条，具体可执行；owner_user_id 只能从候选负责人选，拿不准填 null；due_date 为 YYYY-MM-DD（下周内）或 null。
@@ -87,7 +87,7 @@ async function cpsChannelDeltas(today) {
   }
   return [...agg.entries()].map(([id, a]) => ({
     channel: names.get(id) || `渠道${id}`,
-    actual_7d_yuan: Math.round(a.cur), actual_prev_7d_yuan: Math.round(a.prev),
+    revenue_7d_yuan: Math.round(a.cur), revenue_prev_7d_yuan: Math.round(a.prev),
     change_pct: a.prev > 0 ? r1(((a.cur - a.prev) / a.prev) * 100) : null,
     new_sign_7d: a.sign_cur, new_sign_prev_7d: a.sign_prev,
   }));
@@ -159,7 +159,7 @@ function ruleInsight(payload, candidates) {
     evidence: `达成概率 ${r.prob_year_7d_ago ?? '—'}% → ${r.prob_year ?? '—'}%`,
   }));
   const worstCh = [...payload.cps_channels].filter((c) => c.change_pct != null).sort((a, b) => a.change_pct - b.change_pct)[0];
-  if (worstCh && worstCh.change_pct < 0) chain.push({ level: 'channel', subject: worstCh.channel, finding: `近 7 天实收环比 ${worstCh.change_pct}%`, evidence: `${worstCh.actual_prev_7d_yuan} → ${worstCh.actual_7d_yuan} 元` });
+  if (worstCh && worstCh.change_pct < 0) chain.push({ level: 'channel', subject: worstCh.channel, finding: `近 7 天实收环比 ${worstCh.change_pct}%`, evidence: `${worstCh.revenue_prev_7d_yuan} → ${worstCh.revenue_7d_yuan} 元` });
   for (const p of payload.projects.risk_or_blocked.slice(0, 2)) chain.push({ level: 'project', subject: p.name, finding: `状态${p.status}`, evidence: p.reason || `进度 ${p.progress_pct}%` });
   if (!chain.length) chain.push({ level: 'company', subject: '公司', finding: '本周预测与渠道无显著变化', evidence: '7 日对比变化不大' });
   const company = candidates.find((c) => c.duty === '公司');
@@ -276,7 +276,7 @@ async function confirmAndDistribute(row, { adminUser, actionIndexes = null } = {
       type: 'weekly_insight', channels: ['inapp'], level: 'info',
       title: `本周经营洞察：${String(r.headline || '').slice(0, 60)}`,
       body: `分给你的行动：\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
-      link: '/action-items',
+      link: '/',  // 行动项在主控台与项目详情里看；/action-items 已重定向且部分负责人无闭环页权限
       data: { weekly_insight_id: row.id },
     });
   }

@@ -79,11 +79,14 @@ async function generateForUser(currentUser, opts = {}) {
   if (cached) return attachReadState(currentUser.id, cached);
 
   const todayRow = await findTodayDigest(currentUser.id, today);
-  // LLM 预算：当天还没有任何一份（首次生成），或批次预生成时当天只有规则版
-  const llmAllowed = ruleItems.length > 0 && (!todayRow || (opts.batch === true && todayRow.generated_by !== 'ai'));
+  // LLM 预算：每人每天最多尝试一次（当天行 status='polished' 即已尝试过，无论成败）。
+  // 当天第一份若没有条目（不需要润色）不占预算，之后出现条目时仍可润色一次。
+  const llmAllowed = ruleItems.length > 0 && !(todayRow && todayRow.status === 'polished');
   let items = ruleItems;
   let generatedBy = 'rule';
+  let polishTried = false;
   if (llmAllowed) {
+    polishTried = llmProvider.isAvailable();
     const polished = await polishItems(ruleItems, currentUser);
     const normalized = Array.isArray(polished?.items) ? normalizeItems(polished.items, ruleItems) : [];
     if (normalized.length > 0) { items = normalized; generatedBy = 'ai'; }
@@ -106,7 +109,7 @@ async function generateForUser(currentUser, opts = {}) {
     generated_by: generatedBy,
   };
 
-  const persisted = await persistDigest(currentUser.id, result, todayRow);
+  const persisted = await persistDigest(currentUser.id, { ...result, polish_tried: polishTried }, todayRow);
   const final = { ...result, id: persisted.id, items: persisted.items };
   await setCached(cacheKey, 'personal_digest', final, secondsUntilEndOfDay());
   return final;
@@ -293,6 +296,8 @@ async function persistDigest(userId, digestResult, todayRow = null) {
     action_count: digestResult.action_count,
     kpi_count: digestResult.kpi_count,
     generated_by: digestResult.generated_by,
+    // status 记「当天是否已尝试过 LLM 润色」：polished = 已用掉当天预算
+    status: digestResult.polish_tried || (todayRow && todayRow.status === 'polished') ? 'polished' : 'draft',
   };
   let digest = todayRow;
   let readByKey = new Map();

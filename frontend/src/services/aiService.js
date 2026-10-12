@@ -50,6 +50,16 @@ export async function fetchPersonalDigest() {
 }
 
 /**
+ * AI 提醒已读回写：传条目 id 标单条，不传标本人今天全部
+ */
+export async function markPersonalDigestRead(itemId) {
+  const res = itemId
+    ? await api.post(`/ai/personal-digest/items/${itemId}/read`)
+    : await api.post('/ai/personal-digest/read-all');
+  return res;
+}
+
+/**
  * 获取 AI 备会分析
  */
 export async function fetchWeeklyOperatingBrief({ currentPage = 'weekly_reports', currentObject = {} } = {}) {

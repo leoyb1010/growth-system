@@ -79,7 +79,8 @@ function normalizeHealthCheck(out, ctx = {}) {
       risks: strList(ext.risks),
     },
     gap_contribution: {
-      amount_wan: Number.isFinite(amount) && Math.abs(amount) < 1e7 ? Math.round(amount * 10) / 10 : null,
+      // 0 当「估不出」处理：实测模型在「目标没有金额、无法估算」时仍会填 0，界面上 0 万会被读成「没贡献」
+      amount_wan: Number.isFinite(amount) && amount !== 0 && Math.abs(amount) < 1e7 ? Math.round(amount * 10) / 10 : null,
       note: str(gap.note, 300),
     },
     suggestions,

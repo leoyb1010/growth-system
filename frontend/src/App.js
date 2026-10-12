@@ -59,6 +59,7 @@ const ArchivePage = lazyWithReload(() => import('./pages/ArchivePage'));
 const CpsPage = lazyWithReload(() => import('./pages/CpsPage'));
 const AsoPage = lazyWithReload(() => import('./pages/AsoPage'));
 const AgentAdminPage = lazyWithReload(() => import('./pages/AgentAdminPage'));
+const InsightsPage = lazyWithReload(() => import('./pages/InsightsPage'));
 
 // 页面加载 Spinner
 const PageLoading = () => (
@@ -109,6 +110,7 @@ function App() {
                 就是导航里已有的月度重点、季度成果 —— 与已撤掉的月度复盘同一种重复。直接渲染本周管理。 */}
             <Route path="week" element={<RequireMenu menuKey="/week"><ErrorBoundary><Suspense fallback={<PageLoading />}><WeekPage /></Suspense></ErrorBoundary></RequireMenu>} />
             <Route path="forecast" element={<RequireMenu menuKey="/forecast"><ErrorBoundary><Suspense fallback={<PageLoading />}><ForecastPage /></Suspense></ErrorBoundary></RequireMenu>} />
+            <Route path="insights" element={<RequireMenu menuKey="/insights"><ErrorBoundary><Suspense fallback={<PageLoading />}><InsightsPage /></Suspense></ErrorBoundary></RequireMenu>} />
             <Route path="kpis" element={<RequireMenu menuKey="/kpis"><ErrorBoundary><Suspense fallback={<PageLoading />}><KpiPage /></Suspense></ErrorBoundary></RequireMenu>} />
             <Route path="projects" element={<RequireMenu menuKey="/projects"><ErrorBoundary><Suspense fallback={<PageLoading />}><ProjectPage /></Suspense></ErrorBoundary></RequireMenu>} />
             {/* 业务线业绩已并入「指标与目标」的页签，这里只留老直链的去处（同 settlement / action-items / risks） */}

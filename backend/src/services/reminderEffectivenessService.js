@@ -41,7 +41,7 @@ function row(type, sent, read, feedback, adopted) {
  * @param {{since: Date, until?: Date, userIds?: number[]|null}} opts
  *   userIds 不为空时只统计这些收件人（经理看本部门用；管理员不传 = 全量）
  */
-async function stats({ since, until = new Date(), userIds = null } = {}) {
+async function stats({ since, until = new Date(Date.now() + 1000), userIds = null } = {}) {
   const window = { [Op.gte]: since, [Op.lt]: until };
   const who = Array.isArray(userIds) ? { user_id: { [Op.in]: userIds.concat([-1]) } } : {};
   const out = [];

@@ -18,6 +18,7 @@ import SectionHeader from '../components/ui/SectionHeader';
 import StepProgress from '../components/ui/motion/StepProgress';
 import { getProgressColor } from '../utils/constants';
 import ReportSideRail from '../components/ui/ReportSideRail';
+import ReminderFootnote from '../components/ui/ReminderFootnote';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount } from '../utils/format';
 import useUnsavedGuard from '../hooks/useUnsavedGuard';
@@ -1490,6 +1491,7 @@ function WeeklyReportPage() {
                   onHide={handleInlineHide}
                   onHideSection={handleInlineHideSection}
                 />
+                <ReminderFootnote data={currentReport?.content?.reminder_effectiveness} />
               </div>
             ) : (
               /* 部门口径是不落库的预览（无 id），无法走服务端渲染，保留原有明细视图 */
