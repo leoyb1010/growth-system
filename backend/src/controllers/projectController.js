@@ -171,6 +171,8 @@ async function getProjects(req, res) {
         data.days_until_due = daysUntil;
       }
       data.time_progress = projTimeProgress;
+      // 距上次更新的整天数（2026-10 界面改版「更新于」列与「断更」视角）：与 /projects/stale 同一算法
+      data.days_since_update = data.updated_at ? moment().diff(moment(data.updated_at), 'days') : null;
       return data;
     });
 
