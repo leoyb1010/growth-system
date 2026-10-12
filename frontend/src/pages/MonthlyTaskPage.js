@@ -1,40 +1,65 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
-import { useSearchParams, useLocation } from 'react-router-dom';
-import React, { useEffect, useState, useRef } from 'react';
-import { Card, Row, Col, Button, Form, Input, InputNumber, Select, DatePicker, message, Tag, Progress, Descriptions, Popconfirm, Empty } from 'antd';
+import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
+import { Row, Col, Button, Form, Input, InputNumber, Select, DatePicker, Modal, message } from 'antd';
 import PanelModal from '../components/ui/PanelModal';
 
 import { api, useAuth } from '../hooks/useAuth';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
-import PanelCard from '../components/ui/PanelCard';
-import { getStatusStyle, getProgressColor, notifyFetchError } from '../utils/constants';
+import FilterBar, { SearchField } from '../components/ui/FilterBar';
+import MoreMenu from '../components/ui/MoreMenu';
+import { getStatusStyle, projectBarTone, notifyFetchError } from '../utils/constants';
+import { freshText } from '../utils/projectTime';
+import { quarterOfMonth } from '../utils/projectForm';
 import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete, withoutPending } from '../utils/undoableDelete';
-import DepartmentSelect from '../components/DepartmentSelect';
+import DepartmentSelect, { useDepartments } from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
 
-const { Option } = Select;
 const { TextArea } = Input;
 
+/**
+ * 月度重点（2026-10 界面改版）
+ * ------------------------------------------------------------------
+ * 卡片墙 + 手写表格两套写法 → 统一 .dl 列表（与重点工作同一套行结构）：
+ *   事项 / 负责人·部门 / 类别 / 状态（点 + 文字）/ 完成度条 / 关联项目（可点回源项目）/ 更新于
+ * 整行点开详情（pd-sec 版式，顶部可跳回源项目）。完成度条与项目进度条同一套语言：
+ * 颜色走 projectBarTone（按状态），本月在看时带一根「本月时间进度」刻度，不再用 80/60 的绝对阈值。
+ * 表单去掉「所属季度」（由月份推出，后端也会兜底推导），文本框 2 行起自动增高。
+ */
+const LENSES = [
+  { key: 'all', label: '全部' },
+  { key: 'open', label: '未完成' },
+  { key: 'risk', label: '风险' },
+  { key: 'followup', label: '需跟进', hint: '未完成且没写下月跟进' },
+  { key: 'done', label: '完成' },
+];
+const matchLens = (t, lens) => {
+  if (lens === 'open') return t.status !== '完成';
+  if (lens === 'risk') return t.status === '风险';
+  if (lens === 'followup') return !!t.needs_followup;
+  if (lens === 'done') return t.status === '完成';
+  return true;
+};
+const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+const STATUSES = ['未启动', '进行中', '风险', '完成'];
+
 function MonthlyTaskPage() {
+  const navigate = useNavigate();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
-  // 顶栏「录入」下拉走的是 ?entry=new 深链;此前没有任何页面消费它,
-  // 四个入口点了只跳转不开表单,看起来像坏了(2026-08-22 对抗审计 M3)。
+  const [form] = Form.useForm();
+  // 顶栏「录入」下拉走的是 ?entry=new 深链（2026-08-22 对抗审计 M3）
   const [entryParams, setEntryParams] = useSearchParams();
   const entryLocation = useLocation();
   const entryHandled = useRef(false);
   useEffect(() => {
-    // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，
-    // useSearchParams 却已经读到新 URL —— 不校验 pathname 的话，
-    // 上一页会抢先消费 entry=new 并把参数摘掉，目标页的表单就永远不弹。
     if (entryLocation.pathname !== '/monthly-tasks') return;
     if (entryParams.get('entry') !== 'new') {
-      // 参数消费后重新待命，同页再次从顶栏录入也要打开表单。
       entryHandled.current = false;
       return;
     }
@@ -42,9 +67,7 @@ function MonthlyTaskPage() {
     entryHandled.current = true;
     setEditingRecord(null);
     setModalVisible(true);
-    // 必须先挂载弹窗内的 Form 再重置,否则触发 useForm 未连接告警
     setTimeout(() => { try { form.resetFields(); } catch (e) { /* 忽略 */ } }, 0);
-    // 用掉即从地址栏摘除,避免刷新/返回时又弹一次
     const next = new URLSearchParams(entryParams);
     next.delete('entry');
     setEntryParams(next, { replace: true });
@@ -52,26 +75,24 @@ function MonthlyTaskPage() {
   }, [entryParams, entryLocation.pathname]);
   const [editingRecord, setEditingRecord] = useState(null);
   const [detailRecord, setDetailRecord] = useState(null);
-  const [drawerVisible, setDrawerVisible] = useState(false);
-  const [viewMode, setViewMode] = useState('card');
-  const [form] = Form.useForm();
+  const [lens, setLens] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState(undefined);
+  const [deptFilter, setDeptFilter] = useState(undefined);
+  const [searchText, setSearchText] = useState('');
+  const { departments } = useDepartments();
   const { user } = useAuth();
-  // 写按钮按权限点判（r7 M-23）：
-  //  · 正向漂移 —— cps_admin 的 roleLevel 也是 1，isDeptManager 为真，于是它看到
-  //    「新增工作 / 编辑 / 删除」三个必 403 的按钮；
-  //  · 反向漂移 —— 部门成员后端有 monthly_task.create/update，前端却一律隐藏。
+  // 写按钮按权限点判（r7 M-23）
   const canCreateTask = canUser(user, 'monthly_task.create');
   const canUpdateTask = canUser(user, 'monthly_task.update');
   const canDeleteTask = canUser(user, 'monthly_task.delete');
 
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
   const [filters, setFilters] = useState({ month: currentMonth });
 
   useEffect(() => { fetchData(); }, [filters]);
 
-  // 本月为空时，告诉用户最近哪个月有记录，一键切过去——不能每月初都先见整页空态
+  // 本月为空时，告诉用户最近哪个月有记录，一键切过去
   const [latestMonth, setLatestMonth] = useState(null);
   // 切月份时慢的旧响应后到会把上一个月的清单钉在新月份标题下，只认最后一次筛选
   const dataSeq = useRef(0);
@@ -87,7 +108,6 @@ function MonthlyTaskPage() {
       if (res.code === 0) {
         setData(withoutPending(res.data, 'monthly'));
         if (Array.isArray(res.data) && res.data.length === 0 && filters.month) {
-          // 只查当前和上一年；历史入口不能指向未来月份。
           const yr = Number(String(filters.month).slice(0, 4));
           const years = await Promise.all([yr, yr - 1].map(year => api.get('/monthly-tasks', { params: { year } }).catch(() => null)));
           if (seq !== dataSeq.current) return;
@@ -100,7 +120,7 @@ function MonthlyTaskPage() {
       }
     } catch (err) {
       if (seq !== dataSeq.current) return;
-      // 失败必须清旧行 + 常驻错误态：旧筛选的数据挂在新标题下比空白更危险（审计 M-5）
+      // 失败必须清旧行 + 常驻错误态（审计 M-5）
       setData([]);
       setLatestMonth(null);
       setLoadError(notifyFetchError(err, '获取数据失败'));
@@ -110,30 +130,24 @@ function MonthlyTaskPage() {
     }
     setLoadError(null);
   };
-  // 可撤销删除到点提交 / 撤销后的刷新要用「那时」最新的筛选，不能用点删除那一刻闭包里的旧 fetchData（2026-09-23 复审）
   const fetchDataRef = useRef(fetchData);
   fetchDataRef.current = fetchData;
 
-  // 新增走的是「创建」且服务端没有去重：双击弹窗确定就多一条一模一样的月度工作。
-  // 提交期间上锁 + 弹窗 confirmLoading，把重复挡在源头。
+  // 新增是「创建」且服务端没有去重：提交期间上锁 + 弹窗 confirmLoading
   const { submit: guardedSubmit, isSubmitting } = useSubmitGuard(async (values) => {
     try {
-      // 月份字段：DatePicker 返回 dayjs 对象，转为 YYYY-MM 字符串
-      const payload = {
-        ...values,
-        month: values.month ? (dayjs.isDayjs(values.month) ? values.month.format('YYYY-MM') : values.month) : undefined,
-      };
+      const month = values.month ? (dayjs.isDayjs(values.month) ? values.month.format('YYYY-MM') : values.month) : undefined;
+      // 季度由月份推出：表单不再让人选（两项都必填时常常对不上）
+      const payload = { ...values, month, quarter: quarterOfMonth(month) };
       if (editingRecord) {
-        // 乐观锁：把读到的 updated_at 原样回传，后端版本不符回 409（与 KPI 同款）
         await api.put(`/monthly-tasks/${editingRecord.id}`, { ...payload, updated_at: editingRecord.updated_at });
         message.success('已更新');
       } else { await api.post('/monthly-tasks', payload); message.success('已创建'); }
-      setModalVisible(false); setEditingRecord(null); form.resetFields(); fetchData();
+      setModalVisible(false); setEditingRecord(null); setDetailRecord(null); form.resetFields(); fetchData();
     } catch (err) {
-      // 409 = 别人先改了：取回最新版本号，表单内容保留（见 utils/conflict）
       if (await recoverFromConflict(err, {
         editingRecord, setEditingRecord, refetch: () => api.get('/monthly-tasks'),
-        notice: '这条工作已被他人修改，已取回最新版本——请核对内容后重新保存',
+        notice: '这条月度重点已被他人修改，已取回最新版本——请核对内容后重新保存',
       })) return;
       notifyFetchError(err, '操作失败');
     }
@@ -143,7 +157,17 @@ function MonthlyTaskPage() {
   const handleEdit = (record) => {
     setEditingRecord(record);
     form.setFieldsValue({
-      ...record,
+      dept_id: record.dept_id,
+      owner_name: record.owner_name,
+      category: record.category,
+      task: record.task,
+      goal: record.goal,
+      actual_result: record.actual_result,
+      output: record.output,
+      completion_rate: record.completion_rate,
+      status: record.status,
+      highlights: record.highlights,
+      next_month_plan: record.next_month_plan,
       month: record.month ? dayjs(record.month, 'YYYY-MM') : undefined,
     });
     setModalVisible(true);
@@ -162,84 +186,98 @@ function MonthlyTaskPage() {
       onCommitted: () => fetchDataRef.current(),
     });
   };
+  const confirmDelete = (record) => Modal.confirm({
+    title: '删除这条月度重点？', content: '删除后 8 秒内可以撤销。', okText: '删除', okType: 'danger', cancelText: '取消',
+    onOk: () => { setDetailRecord(null); handleDelete(record.id); },
+  });
 
-  const showDetail = (record) => { setDetailRecord(record); setDrawerVisible(true); };
+  const owners = useMemo(() => [...new Set(data.map((t) => t.owner_name).filter(Boolean))], [data]);
+  const scoped = useMemo(() => {
+    const kw = searchText.trim().toLowerCase();
+    return data.filter((t) => (ownerFilter == null || t.owner_name === ownerFilter)
+      && (deptFilter == null || t.dept_id === deptFilter)
+      && (!kw || `${t.task || ''} ${t.category || ''} ${t.owner_name || ''}`.toLowerCase().includes(kw)));
+  }, [data, ownerFilter, deptFilter, searchText]);
+  const counts = useMemo(() => LENSES.reduce((acc, l) => { acc[l.key] = scoped.filter((t) => matchLens(t, l.key)).length; return acc; }, {}), [scoped]);
+  const rows = scoped.filter((t) => matchLens(t, lens));
 
-  const getStatusColor = (status) => getStatusStyle(status).tag;
-  const getCompletionColor = (rate) => getProgressColor(rate);
+  // 本月时间进度刻度：只在看当月时画（往月已经走完，刻度没有信息量）
+  const monthTp = filters.month === currentMonth ? Math.round((now.getDate() / dayjs(currentMonth, 'YYYY-MM').daysInMonth()) * 100) : null;
+  const projectLink = (t) => (t.project_id ? `/projects?focus=${t.project_id}&year=${String(t.month || '').slice(0, 4)}&quarter=${t.quarter || quarterOfMonth(t.month) || ''}` : null);
+  const goProject = (t) => { const href = projectLink(t); if (href) navigate(href); };
 
-  // 卡片视图
-  const renderCardView = () => (
-    <Row gutter={[16, 16]}>
-      {data.length === 0 && (
-        <Col span={24}>
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
-            <span>
-              {filters.month || '本月'} 还没有月度重点。点右上「新增工作」立项
-              {latestMonth ? <>，或查看最近有记录的 <button type="button" className="link-btn" onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</button></> : '，或切换月份查看历史'}
-            </span>
-          } />
-        </Col>
-      )}
-      {data.map(item => (
-        <Col xs={24} sm={12} lg={8} key={item.id}>
-          <Card
-            className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')}
-            style={{ borderLeft: `4px solid ${getStatusStyle(item.status).border}` }}
-            styles={{ body: { padding: 20 } }}
-            actions={[
-              // 卡片底部操作做成真按钮（2026-09-23）：此前是裸 SVG 图标，键盘聚焦不到、读屏读不出是什么
-              <button type="button" className="card-act" key="view" aria-label="查看月度任务详情" title="查看" onClick={() => showDetail(item)}><LedgerIcon name="eye" /></button>,
-              ...(canUpdateTask ? [
-                <button type="button" className="card-act" key="edit" aria-label="编辑月度任务" title="编辑" onClick={() => handleEdit(item)}><LedgerIcon name="edit" /></button>,
-              ] : []),
-              ...(canDeleteTask ? [
-                <Popconfirm key="del" title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><button type="button" className="card-act card-act-danger" aria-label="删除月度任务" title="删除"><LedgerIcon name="trash" /></button></Popconfirm>
-              ] : [])
-            ]}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-              <div style={{ flex: 1, marginRight: 8 }}>
-                <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, color: 'var(--ink)', marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {item.task}
+  const renderList = () => {
+    if (loading && !data.length) return <div className="dl-empty">正在加载月度重点…</div>;
+    if (!data.length) {
+      return (
+        <div className="dl-empty">
+          {loadError ? '月度重点没能加载，不代表这个月没有。点上方「重试」再读一次。' : <>
+            {filters.month} 还没有月度重点。{canCreateTask ? '点右上「新增月度重点」立项' : ''}
+            {latestMonth ? <>，或查看最近有记录的 <button type="button" className="link-btn" onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</button></> : '，或切换月份查看历史'}
+          </>}
+        </div>
+      );
+    }
+    if (!rows.length) return <div className="dl-empty">当前视角下没有月度重点。</div>;
+    return (
+      <div className="dl dl-v2 dl-mt" id="monthly-ledger" role="region" aria-label="月度重点列表">
+        <div className="dl-head" aria-hidden="true">
+          <span>事项</span><span>负责人 · 部门</span><span>类别</span><span>状态</span>
+          <span>完成度{monthTp != null && <em className="dl-head-note">竖线 = 本月时间</em>}</span>
+          <span className="dl-r">%</span><span>关联项目</span><span>更新于</span>
+        </div>
+        {rows.map((t) => {
+          const pct = Math.max(0, Math.min(100, Number(t.completion_rate) || 0));
+          const sub = oneLine(t.actual_result || t.goal);
+          return (
+            <div className="dl-row" key={t.id}
+              onClick={(e) => { if (e.target.closest && e.target.closest('button, a')) return; setDetailRecord(t); }}>
+              <div className="dl-c-main">
+                <div className="dl-nm">
+                  <button type="button" className="dl-open" title={oneLine(t.task)} onClick={() => setDetailRecord(t)}>{oneLine(t.task)}</button>
+                  {t.needs_followup && <span className="dl-chip dl-chip-due" title="未完成且没写下月跟进">需跟进</span>}
                 </div>
-                <div className="subtle-text" style={{ fontSize: 'var(--fs-5)' }}>{item.category}</div>
+                {sub && <div className="dl-nm-sub" title={sub}>{sub}</div>}
               </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <Tag color={getStatusColor(item.status)}>{item.status}</Tag>
-                {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
+              <div className="dl-who"><span>{t.owner_name || '—'}</span>{t.Department?.name ? <small>{t.Department.name}</small> : null}</div>
+              <div className="dl-cat" title={t.category}>{t.category || '—'}</div>
+              <div className="dl-st"><i style={{ background: getStatusStyle(t.status).dot }} />{t.status}</div>
+              <div className="dl-bar" title={`完成度 ${pct}%`}>
+                <b style={{ width: `${pct}%`, background: `var(--${projectBarTone({ status: t.status })})` }} />
+                {monthTp != null && monthTp > 0 && monthTp < 100 && t.status !== '完成' ? <u style={{ left: `${monthTp}%` }} /> : null}
               </div>
+              <div className="dl-pct">{pct}%</div>
+              <div className="dl-link">
+                {t.project_id ? (
+                  <button type="button" className="link-btn" title={t.Project?.name || '打开源项目'} onClick={() => goProject(t)}>
+                    {t.Project?.name || '源项目'}
+                  </button>
+                ) : <span className="dl-faint">—</span>}
+              </div>
+              <div className="dl-fresh"><span>{freshText(t.updated_at)}</span></div>
             </div>
+          );
+        })}
+      </div>
+    );
+  };
 
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              <Tag style={{ margin: 0 }}>{item.Department?.name || '-'}</Tag>
-              <Tag style={{ margin: 0 }}>{item.owner_name}</Tag>
-            </div>
-
-            <Progress percent={item.completion_rate} strokeColor={getCompletionColor(item.completion_rate)} size="small" style={{ marginBottom: 8 }} />
-
-            {item.output && (
-              <div className="subtle-text" style={{ fontSize: 'var(--fs-5)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {item.output}
-              </div>
-            )}
-          </Card>
-        </Col>
-      ))}
-    </Row>
-  );
+  const d = detailRecord;
+  const detailMenu = d ? [
+    { key: 'delete', label: '删除', danger: true, hidden: !canDeleteTask, onClick: () => confirmDelete(d) },
+  ] : [];
 
   return (
     <div className={["app-page", 'ui-page-monthlytask'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
-          月度工作没能加载出来：{loadError}。下方列表此刻不可信。
+          月度重点没能加载出来：{loadError}。下方列表此刻不可信。
           <button type="button" className="link-btn" onClick={fetchData} style={{ marginLeft: 8 }}>重试</button>
         </div>
       )}
       <PageHeader help="monthlyTask"
         title="月度重点"
-        subtitle={`${filters.month} · 来源于项目推进的月度重点事项`}
+        subtitle={`${filters.month} · ${data.length} 项`}
         extra={[
           <DatePicker
             key="month"
@@ -248,148 +286,117 @@ function MonthlyTaskPage() {
             onChange={(_, dateString) => setFilters({ ...filters, month: dateString || currentMonth })}
             format="YYYY-MM"
             placeholder="选择月份"
-            style={{ width: 140 }}
+            style={{ width: 120 }}
             allowClear={false}
-           className="ui-field"/>,
-          <Button
-            key="view"
-            icon={viewMode === 'card' ? <LedgerIcon name="list" /> : <LedgerIcon name="appstore" />}
-            onClick={() => setViewMode(viewMode === 'card' ? 'table' : 'card')}
-           className="ui-control">
-            {viewMode === 'card' ? '列表' : '卡片'}
-          </Button>,
+            aria-label="月份"
+            className="ui-field" />,
           canCreateTask && (
             <Button key="add" type="primary" icon={<LedgerIcon name="plus" />} onClick={() => { setEditingRecord(null); form.resetFields(); setModalVisible(true); }} className="ui-control">
-              新增工作
+              新增月度重点
             </Button>
           ),
         ]}
       />
 
-      {viewMode === 'card' ? renderCardView() : (
-        <PanelCard className="surface-card ui-card">
-          <div className="ant-table-wrapper">
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>部门</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>月份</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>负责人</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>类别</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>工作事项</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>完成度</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>状态</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>标记</th>
-                  <th style={{ padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--sunk)', fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.map(item => (
-                  <tr key={item.id} style={{ borderBottom: '1px solid var(--sunk)' }}>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.Department?.name}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.month}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.owner_name}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.category}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.task}</td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>{item.completion_rate}%</td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}><Tag color={getStatusColor(item.status)}>{item.status}</Tag></td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>
-                      {item.needs_followup && <Tag color="var(--down)">需跟进</Tag>}
-                    </td>
-                    <td style={{ padding: '10px 8px', fontSize: 'var(--fs-4)' }}>
-                      <Button type="link" icon={<LedgerIcon name="eye" />} onClick={() => showDetail(item)} className="ui-control">详情</Button>
-                      {canUpdateTask && <Button type="link" icon={<LedgerIcon name="edit" />} onClick={() => handleEdit(item)} className="ui-control">编辑</Button>}
-                      {canDeleteTask && <Popconfirm title="确定删除该月度任务？" onConfirm={() => handleDelete(item.id)} okType="danger"><Button type="link" danger icon={<LedgerIcon name="trash" />} className="ui-control">删除</Button></Popconfirm>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </PanelCard>
-      )}
+      <FilterBar lenses={LENSES} lens={lens} onLens={setLens} counts={counts} label="月度重点视角" panelId="monthly-ledger">
+        <Select placeholder="部门" value={deptFilter} onChange={setDeptFilter} allowClear style={{ width: 120 }} className="ui-field" aria-label="部门"
+          options={(departments || []).map((x) => ({ value: x.id, label: x.name }))} />
+        <Select placeholder="负责人" value={ownerFilter} onChange={setOwnerFilter} allowClear showSearch style={{ width: 120 }} className="ui-field" aria-label="负责人"
+          options={owners.map((o) => ({ value: o, label: o }))} />
+        <SearchField placeholder="搜索事项" onSearch={setSearchText} live width={160} />
+      </FilterBar>
 
-      {/* 详情抽屉 */}
+      {renderList()}
+
+      {/* 详情：pd-sec 版式（与项目详情一致），顶部可跳回源项目 */}
       <PanelModal
-        title={detailRecord?.task || '工作详情'}
-        open={drawerVisible}
-        onClose={() => { setDrawerVisible(false); setDetailRecord(null); }}
+        title={d ? <span className="pd-title"><span className="pd-title-n">{oneLine(d.task)}</span><span className="pd-status-sm"><i style={{ background: getStatusStyle(d.status).dot }} />{d.status}</span></span> : '月度重点'}
+        subtitle={d ? [d.owner_name, d.Department?.name, d.month, d.category].filter(Boolean).join(' · ') : ''}
+        open={!!d}
+        onClose={() => setDetailRecord(null)}
         width={560}
-        extra={canUpdateTask && detailRecord ? (
-          <Button type="primary" icon={<LedgerIcon name="edit" />} onClick={() => { setDrawerVisible(false); handleEdit(detailRecord); }} className="ui-control">编辑</Button>
+        className="pd-modal"
+        footer={d ? (
+          <div className="pm-foot pd-foot">
+            <span />
+            <div className="pd-foot-r">
+              <MoreMenu items={detailMenu} placement="topRight" />
+              {canUpdateTask && <Button type="primary" className="ui-control" onClick={() => { const r = d; setDetailRecord(null); handleEdit(r); }}>编辑</Button>}
+            </div>
+          </div>
         ) : null}
       >
-        {detailRecord && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-              <Tag color={getStatusColor(detailRecord.status)} style={{ fontSize: 'var(--fs-4)', padding: '2px 12px' }}>{detailRecord.status}</Tag>
-              {detailRecord.needs_followup && <Tag color="var(--down)" style={{ fontSize: 'var(--fs-4)', padding: '2px 12px' }}>需跟进</Tag>}
-              <Tag>{detailRecord.Department?.name}</Tag>
-              <span className="subtle-text">{detailRecord.owner_name}</span>
-              <span className="subtle-text" style={{ fontSize: 'var(--fs-5)' }}>{detailRecord.month}</span>
+        {d && (
+          <div className="pd-ov">
+            {d.project_id && (
+              <button type="button" className="pd-src" onClick={() => goProject(d)}>
+                <LedgerIcon name="project" /> 来自项目：<b>{d.Project?.name || `#${d.project_id}`}</b><LedgerIcon name="arrowRight" />
+              </button>
+            )}
+            <div className="pd-bar">
+              <i style={{ width: `${Math.max(0, Math.min(100, Number(d.completion_rate) || 0))}%`, background: `var(--${projectBarTone({ status: d.status })})` }} />
             </div>
-
-            <Progress percent={detailRecord.completion_rate} strokeColor={getCompletionColor(detailRecord.completion_rate)} style={{ marginBottom: 24 }} />
-
-            <Descriptions column={1} bordered size="small" styles={{ label: { fontWeight: 600, background: 'var(--sunk)', width: 120 } }}>
-              <Descriptions.Item label="工作类别">{detailRecord.category}</Descriptions.Item>
-              <Descriptions.Item label="工作目标"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.goal || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="实际完成"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.actual_result || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="成果/产出"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.output || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="亮点与问题"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.highlights || '-'}</div></Descriptions.Item>
-              <Descriptions.Item label="下月跟进"><div style={{ whiteSpace: 'pre-wrap' }}>{detailRecord.next_month_plan || '-'}</div></Descriptions.Item>
-            </Descriptions>
+            <div className="pd-scale"><b>{d.completion_rate ?? 0}%</b><span>{d.needs_followup ? '需跟进：还没写下月跟进' : `更新于 ${freshText(d.updated_at)}`}</span></div>
+            {[
+              ['工作目标', d.goal], ['实际完成', d.actual_result], ['成果 / 产出', d.output],
+              ['亮点与问题', d.highlights], ['下月跟进', d.next_month_plan],
+            ].map(([h, v]) => (
+              <div className="pd-sec" key={h}>
+                <h4>{h}</h4>
+                <p className={v ? '' : 'pd-none'}>{v || '未填写'}</p>
+              </div>
+            ))}
           </div>
         )}
       </PanelModal>
 
-      {/* 编辑弹窗 */}
+      {/* 编辑弹窗：去掉「所属季度」（由月份推出），文本框 2 行起自动增高 */}
       <SurfaceModal
-        title={editingRecord ? '编辑工作' : '新增工作'}
+        title={editingRecord ? '编辑月度重点' : '新增月度重点'}
         open={modalVisible}
         onOk={() => form.submit()}
         onCancel={() => { setModalVisible(false); setEditingRecord(null); }}
         confirmLoading={isSubmitting}
-        width={700}
+        width={640}
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
-            <Col span={8}>
+            <Col xs={24} sm={12}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
                 <DepartmentSelect />
               </Form.Item>
             </Col>
-            <Col span={8}>
-              <Form.Item name="month" label="月份" rules={[{ required: true }]} initialValue={dayjs(currentMonth, 'YYYY-MM')}>
-                <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} onChange={(_, dateString) => form.setFieldsValue({ month: dateString ? dayjs(dateString, 'YYYY-MM') : undefined })}  className="ui-field"/>
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="quarter" label="所属季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
+            <Col xs={24} sm={12}>
+              <Form.Item name="month" label="月份" rules={[{ required: true }]} initialValue={dayjs(currentMonth, 'YYYY-MM')}
+                extra={<Form.Item noStyle shouldUpdate={(a, b) => a.month !== b.month}>
+                  {({ getFieldValue }) => { const m = getFieldValue('month'); const q = quarterOfMonth(m && dayjs.isDayjs(m) ? m.format('YYYY-MM') : m); return q ? `归属 ${q}` : null; }}
+                </Form.Item>}>
+                <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} className="ui-field" />
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
-          <Form.Item name="category" label="工作类别" rules={[{ required: true }]}><Input placeholder="如：客户拓展、内容运营"  className="ui-field"/></Form.Item>
-          <Form.Item name="task" label="工作事项" rules={[{ required: true }]}><TextArea rows={4} /></Form.Item>
-          <Form.Item name="goal" label="工作目标"><TextArea rows={4} /></Form.Item>
-          <Form.Item name="actual_result" label="实际完成情况"><TextArea rows={4} /></Form.Item>
-          <Form.Item name="output" label="成果/产出"><TextArea rows={4} /></Form.Item>
           <Row gutter={16}>
-            <Col span={8}>
-              <Form.Item name="completion_rate" label="完成度" rules={[{ required: true }]} initialValue={0}>
-                <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
+            <Col xs={24} sm={12}><Form.Item name="owner_name" label="负责人" rules={[{ required: true }]}><Input className="ui-field" /></Form.Item></Col>
+            <Col xs={24} sm={12}><Form.Item name="category" label="类别" rules={[{ required: true }]}><Input placeholder="如：客户拓展、内容运营" className="ui-field" /></Form.Item></Col>
+          </Row>
+          <Form.Item name="task" label="事项" rules={[{ required: true }]}><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Row gutter={16}>
+            <Col xs={12} sm={8}>
+              <Form.Item name="completion_rate" label="完成度 %" rules={[{ required: true }]} initialValue={0}>
+                <InputNumber min={0} max={100} precision={0} style={{ width: '100%' }} className="ui-field" />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={12} sm={8}>
               <Form.Item name="status" label="状态" rules={[{ required: true }]} initialValue="未启动">
-                <Select className="ui-field"><Option value="未启动">未启动</Option><Option value="进行中">进行中</Option><Option value="风险">风险</Option><Option value="完成">完成</Option></Select>
+                <Select className="ui-field" options={STATUSES.map((s) => ({ value: s, label: s }))} />
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="highlights" label="亮点与问题"><TextArea rows={4} /></Form.Item>
-          <Form.Item name="next_month_plan" label="下月跟进"><TextArea rows={4} /></Form.Item>
+          <Form.Item name="goal" label="工作目标"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="actual_result" label="实际完成"><TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+          <Form.Item name="output" label="成果 / 产出"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="highlights" label="亮点与问题"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="next_month_plan" label="下月跟进"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         </Form>
       </SurfaceModal>
     </div>
