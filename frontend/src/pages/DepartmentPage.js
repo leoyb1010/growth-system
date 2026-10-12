@@ -32,7 +32,11 @@ function DepartmentPage() {
   useEffect(() => {
     if (!canUpdate) return;
     api.get('/users/options').then((res) => {
-      if (res.code === 0) setUserOpts((res.data || []).filter((u) => !['cps_channel_user', 'cps_channel_viewer'].includes(u.role)).map((u) => ({ value: u.id, label: u.name })));
+      if (res.code === 0) {
+        const list = (res.data || []).filter((u) => !['cps_channel_user', 'cps_channel_viewer'].includes(u.role));
+        const dup = new Set(list.map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
+        setUserOpts(list.map((u) => ({ value: u.id, label: dup.has(u.name) ? `${u.name}（${u.username}）` : u.name })));
+      }
     }).catch(() => {});
   }, [canUpdate]);
 

@@ -184,7 +184,9 @@ function ProjectPage() {
   // 负责人筛选（客户端）：候选来自当前季度的台账
   // 负责人/协作人下拉：候选账号 + 正在编辑的项目现有负责人/协作人（跨部门或已不在候选里时也能正常显示）
   const ownerOptions = useMemo(() => {
-    const opts = userOpts.map((u) => ({ value: u.id, label: u.name, name: u.name }));
+    // 同名账号（如袁博的 admin / yuanbo）带上登录名区分
+    const dupNames = new Set(userOpts.map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
+    const opts = userOpts.map((u) => ({ value: u.id, label: dupNames.has(u.name) ? `${u.name}（${u.username}）` : u.name, name: u.name }));
     const have = new Set(opts.map((o) => o.value));
     const extra = [];
     if (editingRecord?.owner_user_id && !have.has(editingRecord.owner_user_id)) {
