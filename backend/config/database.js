@@ -1,13 +1,18 @@
 const { Sequelize } = require('sequelize');
 const path = require('path');
 
-const dialect = process.env.DB_DIALECT || 'postgres';
+// 测试进程（NODE_ENV=test）未显式指定时默认 SQLite 内存库：此前默认 postgres，只设了 DB_STORAGE
+// 的测试文件会去连本机 Postgres（role "growth" 不存在）而失败；sqlite 分支的兜底路径又是
+// **生产库**，所以测试态的兜底也必须是 :memory:，不能落到 growth_system.sqlite。
+// 非测试环境行为不变（仍默认 postgres / 生产库路径）。
+const isTestEnv = process.env.NODE_ENV === 'test';
+const dialect = process.env.DB_DIALECT || (isTestEnv ? 'sqlite' : 'postgres');
 
 let sequelize;
 
 if (dialect === 'sqlite') {
   // 使用绝对路径避免 pm2 工作目录变化导致的路径问题
-  const dbPath = process.env.DB_STORAGE || path.resolve(__dirname, '..', 'growth_system.sqlite');
+  const dbPath = process.env.DB_STORAGE || (isTestEnv ? ':memory:' : path.resolve(__dirname, '..', 'growth_system.sqlite'));
   console.log(`[DB] SQLite 路径: ${dbPath}`);
 
   sequelize = new Sequelize({
