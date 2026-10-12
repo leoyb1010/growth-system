@@ -62,3 +62,16 @@ test('接口层失败不报：拦截器改写成中文的超时 / 断网，以�
   expect(reportClientError('unhandledrejection', new Error('请求超时'))).toBe(false);
   expect(calls).toHaveLength(0);
 });
+
+test('浏览器扩展抛的错不上报；我方堆栈在前的照常上报', () => {
+  const ext = new Error('ext boom');
+  ext.stack = 'TypeError: ext boom\n    at e (chrome-extension://abcdef/content.js:1:99)';
+  expect(reportClientError('error', ext)).toBe(false);
+  expect(reportClientError('error', 'x', { stack: 'moz-extension://1234/inject.js:3:7' })).toBe(false);
+  expect(reportClientError('error', 'y', { stack: 'safari-web-extension://ABC/script.js:1:1' })).toBe(false);
+  expect(calls).toHaveLength(0);
+  const ours = new Error('ours');
+  ours.stack = 'Error: ours\n    at r (http://localhost/assets/index.js:1:2)\n    at h (chrome-extension://abc/hook.js:1:1)';
+  expect(reportClientError('error', ours)).toBe(true);
+  expect(calls).toHaveLength(1);
+});

@@ -14,6 +14,14 @@ const MAX_PER_PAGE = 5;
 const DEDUPE_MS = 60 * 1000;
 const IGNORE = /ResizeObserver loop|AbortError|CanceledError|^canceled$|Network Error|timeout of \d+ms exceeded|请求超时|连不上服务器|请求已取消|^请求失败$|dynamically imported module|Loading chunk|ChunkLoadError|Importing a module script failed|^Script error\.?$/i;
 
+// 浏览器扩展注入脚本抛的错与本系统无关：堆栈（无堆栈时看文本）里第一个 URL 是扩展协议就不报。
+// 与后端 clientErrorController.isExtensionError 同一口径。
+const EXTENSION_SCHEME = /^(?:chrome|moz|safari|safari-web|ms-browser)-extension$/i;
+function isExtensionError(message, stack) {
+  const first = /([a-z][a-z0-9+.-]*):\/\//i.exec(stack || message || '');
+  return !!first && EXTENSION_SCHEME.test(first[1]);
+}
+
 let sent = 0;
 const recent = new Map();
 
@@ -32,6 +40,7 @@ export function reportClientError(kind, err, extra = {}) {
     const stack = String((err && err.stack) || extra.stack || '').slice(0, 2000);
     if (!message && !stack) return false;
     if (IGNORE.test(message)) return false;
+    if (isExtensionError(message, stack)) return false;
     if (sent >= MAX_PER_PAGE) return false;
     const now = Date.now();
     const key = `${kind}:${message}`;
@@ -62,4 +71,4 @@ export function installGlobalErrorHandlers() {
   });
 }
 
-export const __private = { reset() { sent = 0; recent.clear(); }, IGNORE, MAX_PER_PAGE };
+export const __private = { reset() { sent = 0; recent.clear(); }, IGNORE, MAX_PER_PAGE, isExtensionError };
