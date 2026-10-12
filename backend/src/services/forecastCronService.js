@@ -65,6 +65,13 @@ async function shouldRunStartupCompensation(day) {
 
 async function runDailyForecastJob(source = 'cron') {
   const day = todayString();
+  // 先刷新离线回放（区间/概率的残差来源）：季度刚过补录窗那天，新季度的样本当晚就进区间。
+  // best-effort：回放失败只记日志，快照照常用上一份残差模型（或经验常数）。
+  try {
+    const bt = require('./forecastBacktestService');
+    bt.resetCache();
+    await bt.runAndPersist({ today: day });
+  } catch (e) { console.error('[预测 Cron] 离线回放失败（不影响快照）:', e.message); }
   const batch = await takeDailySnapshots(day);
   if (!batch || batch.saved === 0 || batch.errors?.length) {
     throw new Error(`预测快照未完整生成：${(batch?.errors || ['没有快照']).join('；')}`);

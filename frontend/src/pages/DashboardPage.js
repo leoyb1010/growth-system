@@ -93,11 +93,14 @@ function DashboardPage() {
           const ind = (res.data?.indicators || []).find((i) => i.name === name);
           if (!ind) return null;
           const hs = ind.horizons || [];
-          const band = (h, ach, scope) => (!h || h.p50 == null ? null : {
-            scope, lo: h.p25, p50: h.p50, hi: h.p75, target: ach?.target ?? null, prob: ach?.prob_pct ?? null,
+          // v10：带上状态（已锁定 / 待录入 / 数据不足）与方法、区间宽度；状态不是 normal 时卡上不写概率
+          const band = (h, ach, scope, note) => (!h || h.p50 == null ? null : {
+            scope, lo: h.p25, p50: h.p50, hi: h.p75, target: ach?.target ?? note?.target ?? null, prob: ach?.prob_pct ?? null,
+            state: ach?.state || h.state || null, method: h.method || null, intervalPct: h.interval_pct ?? null,
+            note: note?.reason || null,
           });
           return {
-            quarter: band(hs.find((h) => h.key === 'current_quarter') || hs[0], ind.achievement?.current_quarter, 'quarter'),
+            quarter: band(hs.find((h) => h.key === 'current_quarter') || hs[0], ind.achievement?.current_quarter, 'quarter', ind.achievement?.current_quarter_state),
             year: band(hs.find((h) => h.key === 'full_year') || hs[3], ind.achievement?.full_year, 'year'),
           };
         };

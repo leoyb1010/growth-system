@@ -35,7 +35,14 @@ const { todayString } = require('../utils/businessDate');
 //               现在 pace 夹到 ≤3×本季目标，且观测进度 <15% 时 λ=0 只按目标节奏。同一份数据 p50/gap/prob 变 → bump。
 // v9(2026-09-20)：修正CPS周期匹配、历史年度终态、完整年度回测/校准资格。
 // canonical聚合主体未改变；不回填或重写旧快照，同周期核心收官金样本不变。
-const MODEL_VERSION = 'v9';
+// v10(2026-10-12)：先验 + 经验区间（dashboardForecastService 头注释「v10」）。
+//               ①季初先验 = 上季实际×收缩环比（w=0，回放选出），零实际按先验持有、标「待录入」，不再逐日衰减；
+//               ②下季度与「新季首日的本季度」同一公式（切换无断崖），<3 个环比对不复利；
+//               ③全年 σ 只累加未来季度，累计型正向指标 YTD≥目标 →「已锁定」；
+//               ④区间/概率改用离线回放残差（forecast_backtest_runs），季末补录窗内上季按流速补齐；
+//               ⑤CPS GMV 卡不再被日流速模型覆盖（业务拍板：手工 KPI 为准）；⑥公司 GMV = 两部门预测之和。
+//               聚合口径（公司 GMV = 拓展组 + 运营组）不变，仍在 gen2；但趋势告警只认**同一版本**的快照（见告警服务）。
+const MODEL_VERSION = 'v10';
 
 /**
  * 「口径可比世代」：回测/对比只要求**聚合口径**一致，不要求公式版本相同。
@@ -50,7 +57,7 @@ const MODEL_VERSION = 'v9';
  */
 const VERSION_GENERATIONS = [
   ['v1', 'v2', 'v3', 'v4'],
-  ['v5', 'v6', 'v7', 'v8', 'v9'],
+  ['v5', 'v6', 'v7', 'v8', 'v9', 'v10'],
 ];
 function comparableVersions(version) {
   const gen = VERSION_GENERATIONS.find((g) => g.includes(version));
@@ -209,6 +216,27 @@ async function findSnapshotAtOrBefore({ scope_type, scope_id, indicator, date })
   });
 }
 
+/**
+ * 趋势对比的基准快照（2026-10 P1-8）：模型版本一变，新旧两份快照之差就是「模型差」不是业务变化
+ * （9/4 v8 上线当天 7 条假「下修」告警）。规则：
+ *   · 7 日前那份与今天同版本 → 照常用它；
+ *   · 版本不同 → 改用「今天这个版本最早的一份快照」作基准（窗口缩短，从切换日起算）；
+ *   · 今天就是新版本的第一份（切换当天）→ 没有可比基准，返回 versionChanged，调用方不报趋势。
+ * @returns {Promise<{prev: object|null, rebased: boolean, versionChanged: boolean}>}
+ */
+async function findTrendBase({ scope_type, scope_id, indicator, compareDate, day, model_version }) {
+  const prev = await findSnapshotAtOrBefore({ scope_type, scope_id, indicator, date: compareDate });
+  if (!prev || !model_version || !prev.model_version || prev.model_version === model_version) {
+    return { prev, rebased: false, versionChanged: false };
+  }
+  const first = await ForecastSnapshot.findOne({
+    where: { scope_type, scope_id, indicator, model_version, snapshot_date: { [Op.gt]: compareDate, [Op.lt]: day } },
+    order: [['snapshot_date', 'ASC']],
+  });
+  if (first) return { prev: first, rebased: true, versionChanged: false };
+  return { prev, rebased: false, versionChanged: true };
+}
+
 async function hasSnapshotForDate(date) {
   const row = await ForecastSnapshot.findOne({ where: { snapshot_date: date }, attributes: ['id'], raw: true });
   return !!row;
@@ -252,6 +280,7 @@ function scheduleSnapshotRebuild(reason = 'kpi_write') {
 module.exports = {
   takeDailySnapshots,
   findSnapshotAtOrBefore,
+  findTrendBase,
   hasSnapshotForDate,
   scheduleSnapshotRebuild,
   comparableVersions,

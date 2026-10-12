@@ -114,14 +114,19 @@ test('S-2 已完结季度收官恒等于实际（查历史年份时不得再"预
 
 /* ── S-3 ─────────────────────────────────────────────────────────── */
 
-test('S-3 零实际不再预测成"刚好达标"', () => {
-  // 生产实录：其他新形态GMV 8/14 a=0、t=257.1 → 旧式 p50=257.1（=目标）、全年概率 97.63%
+// v10（2026-10）：零实际不再逐日衰减（(1−q)·t 每天掉 t/92，国庆 7 天造出 10/5 净利润假告警），
+// 改为按先验原样持有、标「待录入」，并且**不给本季达成概率**——v9 这里断言的「概率 <40%」本身就是占位值下的结论。
+test('S-3 零实际：按先验持有、标待录入、不给本季概率（不再「刚好达标」也不再逐日下滑）', () => {
   const ctx = ctxAt('2026-08-14T09:30:00');
   const r = projectIndicator('其他新形态GMV', '万元', { Q3: { target: 257.1, actual: 0, as_of: '2026-07-01' } }, ctx);
-  assert.equal(r.basis.insufficient_data, true, '应标数据不足');
-  assert.ok(closeQOf(r) < 257.1 * 0.75, `p50 不该等于目标（实际 ${closeQOf(r)}）`);
+  assert.equal(r.basis.insufficient_data, true, '应标数据不足（季度已过 25%）');
+  assert.equal(r.basis.quarter_state, 'pending_entry');
   assert.ok(r.horizons.every((h) => h.confidence === 'low'), '数据不足 → 全视界 low');
-  assert.equal(r.achievement.current_quarter.prob_pct < 40, true, '不该再给出高达成概率');
+  assert.equal(r.achievement.current_quarter, null, '待录入：不给本季达成概率');
+  assert.equal(r.achievement.current_quarter_state.state, 'pending_entry');
+  // 同一份输入隔一周：数不动
+  const later = projectIndicator('其他新形态GMV', '万元', { Q3: { target: 257.1, actual: 0, as_of: '2026-07-01' } }, ctxAt('2026-08-21T09:30:00'));
+  assert.equal(closeQOf(later), closeQOf(r), '零实际期间 p50 不随日历衰减');
 });
 
 test('S-3 季初零实际不判数据不足（还没到该录的时候）', () => {
@@ -203,10 +208,11 @@ test('S-4 默认规则里有且只有一条 info 级的数据修订规则', () =
 
 /* ── M-3 回测 ────────────────────────────────────────────────────── */
 
-test('M-3 可比版本世代：v5/v6/v7/v8 同世代，不因 bump 清空样本', () => {
+test('M-3 可比版本世代：v5–v10 同世代，不因 bump 清空样本', () => {
   const { comparableVersions } = snapshotService;
-  assert.deepEqual(comparableVersions('v7').sort(), ['v5', 'v6', 'v7', 'v8', 'v9']);
-  assert.deepEqual(comparableVersions('v8').sort(), ['v5', 'v6', 'v7', 'v8', 'v9'], 'v9 期间修复没有改变聚合主体，仍在 gen2');
+  const gen2 = ['v10', 'v5', 'v6', 'v7', 'v8', 'v9'];
+  assert.deepEqual(comparableVersions('v7').slice().sort(), gen2);
+  assert.deepEqual(comparableVersions('v8').slice().sort(), gen2, 'v9/v10 没有改变聚合主体，仍在 gen2');
   assert.ok(comparableVersions('v7').includes('v5'), '9/2 bump 后 8/19–9/2 的 v5 样本必须仍可比');
   assert.ok(!comparableVersions('v7').includes('v3'), '老口径（含学习会员的 GMV）不可比');
   assert.deepEqual(comparableVersions('v99'), ['v99'], '未登记的版本只与自己可比');
@@ -241,24 +247,26 @@ test('M-3 下季视界从 horizons_json 取值，兼容 CPS 的 baseline 结构'
 
 /* ── M-4 双向校准 ────────────────────────────────────────────────── */
 
-function yearBand(calib) {
+// v10：全年 MAPE 双向校准退役（要等满一年才有样本），改为离线回放残差给的逐季宽度，
+// 全年 σ = √Σσ_q² 只累加未来季度。这里验证「残差宽 → 区间宽、残差窄 → 区间窄、没有残差 → 回落常数」。
+function yearBand(resid) {
   const r = projectIndicator('GMV', '万元', {
     Q1: { target: 100, actual: 105 }, Q2: { target: 110, actual: 112 },
     Q3: { target: 120, actual: 80, as_of: '2026-09-01' }, Q4: { target: 130, actual: 0 },
-  }, ctxAt('2026-09-02T09:30:00', { calib }));
+  }, ctxAt('2026-09-02T09:30:00', { resid }));
   const h = r.horizons.find((x) => x.key === 'full_year');
-  return { u: (h.p75 - h.p50) / h.p50, dir: r.basis.calibration };
+  return { u: (h.p75 - h.p50) / h.p50, src: r.basis.interval_source };
 }
+const residOf = (h) => ({ cq: { far: { h50: h, h80: h * 1.9, n: 50 }, mid: { h50: h, h80: h * 1.9, n: 50 }, near: { h50: h, h80: h * 1.9, n: 50 } }, next: { h50: h, h80: h * 1.9, n: 50 }, zs: null });
 
-test('M-4 校准双向：MAPE 大放宽、MAPE 小且样本厚才收窄', () => {
+test('M-4 → v10 区间来自回放残差：残差越大越宽，没有残差回落常数', () => {
   const base = yearBand(null);
-  const wide = yearBand({ mape_pct: 40, samples: 20 });
-  const narrow = yearBand({ mape_pct: 4, samples: 20 });
-  const thin = yearBand({ mape_pct: 4, samples: 4 });
-  assert.ok(wide.u > base.u && wide.dir === 'widen', `高 MAPE 应放宽（${base.u.toFixed(3)} → ${wide.u.toFixed(3)}）`);
-  assert.ok(narrow.u < base.u && narrow.dir === 'narrow', `低 MAPE + 厚样本应收窄（${base.u.toFixed(3)} → ${narrow.u.toFixed(3)}）`);
-  assert.ok(narrow.u >= 0.05 - 1e-9, '收窄下限 5%，再准也不许收到 0');
-  assert.ok(Math.abs(thin.u - base.u) < 1e-9 && thin.dir === null, '样本不足不许收窄');
+  const wide = yearBand(residOf(0.4));
+  const narrow = yearBand(residOf(0.03));
+  assert.equal(base.src, 'fallback');
+  assert.equal(wide.src, 'empirical');
+  assert.ok(wide.u > narrow.u, `残差大应更宽（${narrow.u.toFixed(3)} → ${wide.u.toFixed(3)}）`);
+  assert.ok(narrow.u > 0, '再准也不会收成 0（只要还有未来季度）');
 });
 
 /* ── M-7 录入后重拍 ──────────────────────────────────────────────── */

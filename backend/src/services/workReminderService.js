@@ -502,6 +502,8 @@ async function forecastLine(u, ctx) {
   const fy = gmv?.achievement?.full_year;
   if (!fy) return null;
   const p50 = gmv.horizons?.find((h) => h.key === 'full_year')?.p50;
+  // v10：累计实际已过全年目标 → 已锁定，写「已达成」而不是「达成概率 100%」
+  if (fy.state === 'locked') return `全年GMV已达成：累计 ${fmtWan(fy.actual_ytd)}/目标 ${fmtWan(fy.target)} · 预测收官 ${fmtWan(p50)}`;
   return `全年GMV预测 ${fmtWan(p50)}/目标 ${fmtWan(fy.target)} · 达成概率 ${Math.round(fy.prob_pct)}%${fy.gap > 0 ? `(预计缺口 ${fmtWan(fy.gap)})` : '(预计达标✅)'}`;
 }
 

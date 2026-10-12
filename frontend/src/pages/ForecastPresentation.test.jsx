@@ -19,7 +19,7 @@ vi.mock('../components/ui/QuarterBars', () => ({ default: () => null }));
 vi.mock('../components/ui/CountUp', () => ({ default: ({ value }) => <span>{value}</span> }));
 vi.mock('../components/ui/SettleBand', () => ({ default: () => null }));
 vi.mock('../components/ui/LedgerIcon', () => ({ default: () => null }));
-import { AchievementHero, ConfBadge, HorizonChip, IndicatorCard } from './ForecastPage';
+import { AchievementHero, ConfBadge, HorizonChip, IndicatorCard, QuarterHero, BacktestLine } from './ForecastPage';
 
 beforeEach(() => {
   api.get.mockClear(); api.post.mockClear();
@@ -119,4 +119,78 @@ test('guards self-prove against rendered old-behavior fixtures, not source keywo
   view.unmount();
   view = render(<span style={{ color: 'var(--ink)', borderLeft: `2px solid ${LIGHT.up}` }}>高置信</span>);
   expect(() => assertNeutral(view.container.firstChild)).toThrow();
+});
+
+// ── v10：状态与方法标、本季卡、回测小字 ──
+const qHorizon = (o) => ({ key: 'current_quarter', label: '本季度', p10: 1700, p25: 1800, p50: 2000, p75: 2220, p90: 2400, interval_pct: 11, confidence: 'medium', method: 'pace', state: 'normal', ...o });
+const bt = { quarter: 'Q3', label: '2026-Q3', mape_pct: 3.6, cover50_pct: 52, cover80_pct: 81, bias_pct: -1.3, samples: 92, quarters: [{ label: '2026-Q3', mape_pct: 3.6, cover50_pct: 52, cover80_pct: 81 }] };
+
+test('full-year locked: shows 已达成 and stops showing a probability', () => {
+  const ind = indicator({
+    achievement: { full_year: { target: 6704, actual_ytd: 8012, prob_pct: 100, gap: -3870, state: 'locked' } },
+    horizons: [{}, {}, {}, { key: 'full_year', p25: 10300, p50: 10574, p75: 10840, method: 'prior', state: 'locked' }],
+  });
+  const { container } = render(<AchievementHero ind={ind} />);
+  expect(container.textContent).toContain('已达成');
+  expect(container.textContent).toContain('不再显示概率');
+  expect(container.textContent).toContain('累计 8,012');
+  expect(container.textContent).toContain('已锁定');
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('已达成');
+  expect(container.textContent).not.toMatch(/100%/);
+});
+
+test('quarter card (normal): fan bar foot shows interval and probability; backtest line below', () => {
+  const ind = indicator({
+    basis: { current_quarter: 'Q4', current_actual: 600, current_target: 2100, method: 'pace', quarter_state: 'normal' },
+    horizons: [qHorizon({})],
+    achievement: { current_quarter: { target: 2100, prob_pct: 27, gap: 100, state: 'normal' } },
+    backtest: bt,
+  });
+  const { container } = render(<QuarterHero ind={ind} />);
+  expect(container.textContent).toContain('区间 ±11%');
+  expect(container.textContent).toContain('达成概率 27%');
+  expect(container.textContent).toContain('流速');
+  expect(container.textContent).toContain('Q3 回测：误差 3.6%，区间覆盖 52%');
+  const tips = [...container.querySelectorAll('[data-tooltip]')].map((n) => n.getAttribute('data-tooltip'));
+  expect(tips.some((t) => t.includes('50% 区间') && t.includes('80% 区间'))).toBe(true);
+});
+
+test('quarter card (pending entry): dash instead of a number, says it holds the prior, no probability', () => {
+  const ind = indicator({
+    basis: { current_quarter: 'Q4', current_actual: 0, current_target: 2011, method: 'prior', quarter_state: 'pending_entry' },
+    horizons: [qHorizon({ method: 'prior', state: 'pending_entry', p50: 2875 })],
+    achievement: { current_quarter: null, current_quarter_state: { state: 'pending_entry', target: 2011, reason: '本季还没有录入，暂按先验' } },
+  });
+  const { container } = render(<QuarterHero ind={ind} />);
+  expect(container.querySelector('.fc-qcard-n').textContent).toBe('—');
+  expect(container.textContent).toContain('本季还没有录入，暂按先验');
+  expect(container.textContent).toContain('待录入');
+  expect(container.textContent).not.toContain('达成概率');
+});
+
+test('quarter card (insufficient): gives the number but no probability', () => {
+  const ind = indicator({
+    basis: { current_quarter: 'Q4', current_actual: 250, current_target: 2011, method: 'prior', quarter_state: 'insufficient' },
+    horizons: [qHorizon({ method: 'prior', state: 'insufficient', p50: 2812 })],
+    achievement: { current_quarter: null, current_quarter_state: { state: 'insufficient', target: 2011, reason: '本季观测不足两周，暂不给达成概率' } },
+  });
+  const { container } = render(<QuarterHero ind={ind} />);
+  expect(container.querySelector('.fc-qcard-n').textContent).toContain('2,812');
+  expect(container.textContent).toContain('数据不足 · 暂不给概率');
+  expect(container.textContent).not.toContain('达成概率');
+});
+
+test('horizon chip: pending current quarter shows a dash and the state; tooltip keeps quantile names', () => {
+  const { container } = render(<HorizonChip h={qHorizon({ state: 'pending_entry', method: 'prior' })} unit="万元" />);
+  expect(container.querySelector('.fc-horizon-value').textContent).toBe('—');
+  expect(container.textContent).toContain('待录入');
+  const tip = container.querySelector('[data-tooltip]').getAttribute('data-tooltip');
+  expect(tip).toContain('P25–P75');
+  expect(tip).toContain('P10–P90');
+  expect(tip).toContain('先验混合');
+});
+
+test('backtest line renders nothing without a backtest', () => {
+  const { container } = render(<BacktestLine bt={null} />);
+  expect(container.textContent).toBe('');
 });

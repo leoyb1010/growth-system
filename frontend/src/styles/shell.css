@@ -2177,7 +2177,36 @@ body { line-height: var(--lh-body); }
 }
 .settle-lab-btm { top: 30px; }
 .settle-lab-top { top: -3px; }
-@media (prefers-reduced-motion: reduce) { .settle-band, .settle-mover { transition: none; } }
+/* 扇形条（预测页 v10）：外层 P10–P90 浅带、中段 P25–P75、墨色 P50、虚线目标 */
+.settle-outer {
+  position: absolute; top: 18px; left: 0; right: 0; height: 6px; background: var(--upWash); opacity: .55; border-radius: var(--r-data);
+  transform-origin: left center;
+  transition: transform var(--t-settle) var(--ease);
+}
+.settle-p50-ink { background: var(--ink); }
+.settle-target-dash { width: 0; background: none; border-left: 2px dashed var(--graphite); }
+@media (prefers-reduced-motion: reduce) { .settle-band, .settle-mover, .settle-outer { transition: none; } }
+
+/* ── 预测页 v10：本季卡 / 方法与状态标 / 回测小字 / 季度切换说明 ── */
+.fc-qcard { background: var(--panel); border: 1px solid var(--line); padding: 12px 16px 14px; height: 100%; }
+.fc-qcard-h { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fc-qcard-t { font-size: var(--fs-4); font-weight: 600; color: var(--ink); margin-right: 2px; }
+.fc-qcard-row { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.fc-qcard-n { font-family: var(--font-mono); font-size: 30px; font-weight: 500; line-height: 1; color: var(--ink); }
+.fc-qcard-n i { font-style: normal; font-size: var(--fs-5); color: var(--faint); margin-left: 4px; }
+.fc-qcard-sub { font-size: var(--fs-5); color: var(--dim); }
+.fc-qcard-sub b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+.fc-qcard-foot { display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline; font-size: var(--fs-5); color: var(--dim); margin-top: 2px; }
+.fc-qcard-foot b { font-family: var(--font-mono); font-weight: 600; color: var(--ink); }
+.fc-qcard-help { cursor: help; }
+.fc-qcard-note { font-size: var(--fs-5); color: var(--dim); margin-top: 10px; }
+.fc-method { display: inline-block; font-size: var(--fs-6); color: var(--dim); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 6px; line-height: 18px; cursor: help; }
+.fc-state { display: inline-block; font-size: var(--fs-6); color: var(--ink); background: var(--sel); border-radius: var(--r-ctl); padding: 0 6px; line-height: 18px; cursor: help; }
+.fc-state-locked { color: var(--up); background: var(--upWash); }
+.fc-bt { margin-top: 10px; font-size: var(--fs-6); color: var(--faint); cursor: help; }
+.fc-bt b { font-family: var(--font-mono); font-weight: 500; color: var(--dim); }
+.fc-switch { margin-bottom: 12px; padding: 6px 10px; font-size: var(--fs-5); color: var(--dim); background: var(--sel); border-left: 2px solid var(--graphite); }
+.fc-tip-rows { display: grid; grid-template-columns: auto auto auto auto; gap: 2px 10px; font-family: var(--font-mono); font-size: var(--fs-6); }
 
 /* antd 按钮的图标容器默认 flex: 0 1 auto —— 可收缩。表格操作列空间一紧，
    图标会被压到 1px（自绘 svg 的 width="1em" 属性挡不住 flex 收缩），

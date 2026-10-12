@@ -475,6 +475,8 @@ router.get('/forecast/alerts', ...auth, requirePermission('dashboard.read'), for
 router.post('/forecast/alerts/:id/ack', ...auth, requirePermission('dashboard.read'), forecastAlertController.ackAlert);
 router.get('/forecast/snapshots', ...auth, requirePermission('dashboard.read'), forecastAlertController.getSnapshots);
 router.get('/forecast/accuracy', ...auth, requirePermission('dashboard.read'), forecastAlertController.getAccuracy);
+router.get('/forecast/backtest', ...auth, requirePermission('dashboard.read'), forecastAlertController.getBacktest);
+router.post('/forecast/backtest/run', ...auth, requireAdmin, forecastAlertController.runBacktestNow);
 // 规则管理与手动触发：仅管理员
 router.get('/forecast/alert-rules', ...auth, requireAdmin, forecastAlertController.getRules);
 router.post('/forecast/alert-rules', ...auth, requireAdmin, forecastAlertController.upsertRule);

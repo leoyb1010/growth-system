@@ -10,7 +10,7 @@ const { evaluateForDate } = require('../services/forecastAlertService');
 const { sendWeeklyDigest } = require('../services/forecastDigestService');
 const { todayString, addDays } = require('../utils/businessDate');
 
-const VALID_METRICS = ['prob_year', 'p50_year_drop_pct', 'gap_widen_pct', 'cps_renewal_drop_pct', 'data_stale_days'];
+const VALID_METRICS = ['prob_year', 'prob_quarter', 'p50_year_drop_pct', 'gap_widen_pct', 'cps_renewal_drop_pct', 'data_stale_days'];
 
 function isAdmin(req) { return ['admin', 'super_admin'].includes(req.user?.role); }
 
@@ -145,6 +145,48 @@ async function getAccuracy(req, res) {
   } catch (err) { console.error('forecastAlert getAccuracy error:', err); return error(res, '获取预测准确率失败'); }
 }
 
+/**
+ * GET /forecast/backtest  离线回放回测结果（v10）。
+ * 全量范围：全部序列 + 全体汇总 + 先验权重灵敏度；部门用户：只给本部门序列（scope 前缀 dept|<id>|），
+ * 公司级与他部门一律不下发（失败关闭：无部门的非全量账号拿到空结果）。
+ */
+function filterBacktestForScope(run, req) {
+  const all = hasAllScope(req);
+  const prefix = !all && req.user?.dept_id ? `dept|${req.user.dept_id}|` : null;
+  const keep = (key) => all || (prefix && String(key).startsWith(prefix));
+  const series = Object.fromEntries(Object.entries(run?.summary?.series || {}).filter(([k]) => keep(k)));
+  return {
+    run_date: run?.run_date || null,
+    model_version: run?.model_version || null,
+    computed_at: run?.computed_at || null,
+    window: run?.window || null,
+    eligible_quarters: run?.eligible_quarters || [],
+    prior_target_weight: run?.prior_target_weight ?? null,
+    prior_weight_sweep: all ? (run?.prior_weight_sweep || null) : null,
+    summary: { series, pooled: all ? (run?.summary?.pooled || null) : null, by_bucket: all ? (run?.summary?.by_bucket || []) : [] },
+    switch_jumps: (run?.switch_jumps || []).filter((j) => keep(j.key)),
+  };
+}
+
+async function getBacktest(req, res) {
+  try {
+    if (!hasAllScope(req) && !req.user?.dept_id) return success(res, filterBacktestForScope(null, req));
+    const run = await require('../services/forecastBacktestService').getLatestRun();
+    return success(res, filterBacktestForScope(run, req));
+  } catch (err) { console.error('forecastAlert getBacktest error:', err); return error(res, '获取预测回测失败'); }
+}
+
+/** POST /forecast/backtest/run（admin）立即重跑回放并落库 */
+async function runBacktestNow(req, res) {
+  try {
+    const svc = require('../services/forecastBacktestService');
+    svc.resetCache();
+    await svc.runAndPersist();
+    const run = await svc.getLatestRun();
+    return success(res, filterBacktestForScope(run, req));
+  } catch (err) { console.error('forecastAlert runBacktestNow error:', err); return error(res, '重跑预测回测失败'); }
+}
+
 /* ---------------- 快照 ---------------- */
 /** GET /forecast/snapshots?indicator=&scope_type=&scope_id=&days=30 历史快照（趋势/较上周） */
 async function getSnapshots(req, res) {
@@ -191,4 +233,4 @@ async function getSnapshots(req, res) {
   } catch (err) { console.error('forecastAlert getSnapshots error:', err); return error(res, '获取预测快照失败'); }
 }
 
-module.exports = { getRules, upsertRule, deleteRule, getAlerts, ackAlert, checkNow, sendDigestNow, getSnapshots, getAccuracy };
+module.exports = { getRules, upsertRule, deleteRule, getAlerts, ackAlert, checkNow, sendDigestNow, getSnapshots, getAccuracy, getBacktest, runBacktestNow, _internal: { filterBacktestForScope } };

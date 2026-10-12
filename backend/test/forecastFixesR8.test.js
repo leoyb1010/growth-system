@@ -202,9 +202,9 @@ test('M2 无目标时不夹（没有可比的基准），极早期仍只取实�
   assert.ok(Math.abs(closeQOf(r) - 500) < 0.01, 'λ=0 且目标为 0 → 收官 = 实际');
 });
 
-test('M2 公式护栏保留，MODEL_VERSION v9 仍在 gen2', () => {
-  assert.equal(MODEL_VERSION, 'v9');
-  assert.deepEqual(comparableVersions('v8').sort(), ['v5', 'v6', 'v7', 'v8', 'v9']);
+test('M2 公式护栏保留，MODEL_VERSION v10 仍在 gen2', () => {
+  assert.equal(MODEL_VERSION, 'v10');
+  assert.deepEqual(comparableVersions('v8').slice().sort(), ['v10', 'v5', 'v6', 'v7', 'v8', 'v9']);
 });
 
 /* =============================== L2 =============================== */
@@ -350,14 +350,17 @@ test('L8 全仓 7 处 cron.schedule 一律带 recoverMissedExecutions: true', ()
 
 /* =============================== L9 =============================== */
 
-test('L9 告警版本护栏按可比世代：v7 快照与 v8 快照可比，v4 与 v8 不可比', () => {
+// 2026-10 改为严格同版本：9/4 v8 上线当天 7 条假「下修」告警就出自「同世代可比」。
+// 失明一周的老问题改由 evaluateForDate 用 findTrendBase 把基准换成新版本首份快照（见 forecastFixesR8Db L9）。
+test('L9 告警版本护栏：只比同一版本；换版当天不评估趋势', () => {
   const prev = { p50_year: 100, model_version: 'v7', snapshot_date: '2026-09-04', horizons_json: '{}' };
   const cur = { p50_year: 90, model_version: 'v8', horizons_json: '{}' };
-  const m = computeMetric('p50_year_drop_pct', cur, prev);
-  assert.ok(m && Math.abs(m.value - 10) < 1e-9, 'v7→v8 只改公式不改口径，9/4–9/11 的趋势告警不该失明');
+  assert.equal(computeMetric('p50_year_drop_pct', cur, prev), null, 'v7→v8 公式变了，差值是模型差不是业务');
+  const same = computeMetric('p50_year_drop_pct', cur, { ...prev, model_version: 'v8' });
+  assert.ok(same && Math.abs(same.value - 10) < 1e-9, '同版本照常比较');
   const g = computeMetric('gap_widen_pct', { gap_year: 130, p50_year: 870, model_version: 'v8', horizons_json: '{}' },
-    { gap_year: 100, model_version: 'v6', snapshot_date: '2026-09-04', horizons_json: '{}' });
-  assert.ok(g && Math.abs(g.value - 3) < 1e-9, 'v6→v8 同样可比');
-  assert.equal(computeMetric('p50_year_drop_pct', cur, { ...prev, model_version: 'v4' }), null, '跨世代（口径换了）仍不可比');
-  assert.equal(computeMetric('p50_year_drop_pct', cur, { ...prev, model_version: 'v99' }), null, '未登记的版本只与自己可比');
+    { gap_year: 100, model_version: 'v8', snapshot_date: '2026-09-04', horizons_json: '{}' });
+  assert.ok(g && Math.abs(g.value - 3) < 1e-9);
+  assert.equal(computeMetric('p50_year_drop_pct', cur, { ...prev, model_version: 'v4' }), null, '跨世代仍不可比');
+  assert.equal(computeMetric('p50_year_drop_pct', cur, { ...prev, model_version: 'v99' }), null);
 });

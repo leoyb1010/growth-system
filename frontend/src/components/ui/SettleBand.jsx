@@ -26,6 +26,8 @@ if (typeof window !== 'undefined') window.addEventListener('leobms:session-end',
 export default function SettleBand({
   lo, p50, hi, target, min, max,
   labelP50, labelTarget, height = 44, style, memoryKey,
+  // 扇形条（预测页 v10）：外层 P10–P90 浅带 + 中段 P25–P75 + 墨色 P50 + 虚线目标。不传则保持原收敛带样式。
+  outerLo, outerHi, fan = false,
 }) {
   const reduce = useReducedMotion();
   // 「铺满 → 收敛」是这条带的签名动作，只在首次出现时演一次；之后数据变了，
@@ -39,7 +41,7 @@ export default function SettleBand({
     return () => clearTimeout(t);
   }, [reduce, memoryKey]);
 
-  const nums = [lo, p50, hi, target].map(Number).filter((n) => Number.isFinite(n));
+  const nums = [lo, p50, hi, target, outerLo, outerHi].filter((v) => v != null).map(Number).filter((n) => Number.isFinite(n));
   if (nums.length < 2) return null;
 
   // 轨的取值域：给两端留 8% 余量，避免目标或上界贴边看不见
@@ -55,6 +57,8 @@ export default function SettleBand({
   const pHi = pos(hi);
   const pMid = pos(p50);
   const pTg = pos(target);
+  const pOutLo = pos(outerLo);
+  const pOutHi = pos(outerHi);
   // 区间走 transform（translateX + scaleX），不再动 left/right：合成层完成，不触发布局
   const bandL = settled && pLo != null ? pLo : 2;
   const bandW = settled && pLo != null && pHi != null ? Math.max(0, pHi - pLo) : 96;
@@ -64,17 +68,20 @@ export default function SettleBand({
     <div className="settle" style={{ height, ...style }} role="img"
       aria-label={`预测区间 ${lo} 至 ${hi}，最可能收在 ${p50}，目标 ${target}；推算、非对账数字`}>
       <div className="settle-axis" />
+      {fan && pOutLo != null && pOutHi != null && (
+        <div className="settle-outer" style={{ transform: `translateX(${settled ? pOutLo : 2}%) scaleX(${((settled ? Math.max(0, pOutHi - pOutLo) : 96) / 100).toFixed(4)})` }} />
+      )}
       <div className="settle-band" style={{ transform: `translateX(${bandL}%) scaleX(${(bandW / 100).toFixed(4)})` }} />
       {/* 刻度与它的标签同住一个「滑轨」：整轨宽的透明层按百分比平移，刻度与标签一起走、永不错位 */}
       {pTg != null && (
         <div className="settle-mover" style={{ transform: `translateX(${pTg}%)` }}>
-          <i className="settle-target" />
+          <i className={fan ? 'settle-target settle-target-dash' : 'settle-target'} />
           {labelTarget && <span className="settle-lab settle-lab-top" data-edge={edgeOf(pTg)}>{labelTarget}</span>}
         </div>
       )}
       {pMid != null && (
         <div className="settle-mover" style={{ transform: `translateX(${pMid}%)` }}>
-          <i className="settle-p50" />
+          <i className={fan ? 'settle-p50 settle-p50-ink' : 'settle-p50'} />
           {labelP50 && <span className="settle-lab settle-lab-btm" data-edge={edgeOf(pMid)}>{labelP50}</span>}
         </div>
       )}

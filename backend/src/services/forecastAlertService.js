@@ -12,7 +12,8 @@
 const { Op } = require('sequelize');
 const { ForecastAlertRule, ForecastAlertEvent, ForecastSnapshot, User } = require('../models');
 const { shouldTrigger } = require('./cpsAlertService');
-const { findSnapshotAtOrBefore, comparableVersions, CPS_INDICATOR } = require('./forecastSnapshotService');
+const { findTrendBase, CPS_INDICATOR } = require('./forecastSnapshotService');
+const { isHoliday } = require('../utils/cnHolidays');
 const notificationService = require('./notificationService');
 const { todayString } = require('../utils/businessDate');
 
@@ -28,6 +29,9 @@ const TREND_METRICS = ['p50_year_drop_pct', 'gap_widen_pct'];
 const DEFAULT_RULES = [
   { code: 'FC_PROB_YEAR_CRIT', name: '全年达成概率告急', metric: 'prob_year', operator: '<=', threshold_value: 40, level: 'critical', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 40%，需要立即干预' },
   { code: 'FC_PROB_YEAR_LOW', name: '全年达成概率偏低', metric: 'prob_year', operator: '<=', threshold_value: 60, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年目标达成概率跌破 60%' },
+  // 季度级（2026-10 P1-8）：季度过半仍明显达不到，比全年概率更早、更具体。
+  // 只在本季状态正常时评估（待录入 / 数据不足 / 已锁定都不给本季概率，见预测引擎 v10）。
+  { code: 'FC_PROB_QUARTER_LOW', name: '本季达成概率偏低', metric: 'prob_quarter', operator: '<', threshold_value: 30, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '本季时间过半，达成概率仍低于 30%' },
   { code: 'FC_P50_YEAR_DROP', name: '全年预测显著下修', metric: 'p50_year_drop_pct', operator: '>=', threshold_value: 5, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年预测 P50 较 7 日前下修超 5%' },
   { code: 'FC_GAP_WIDEN', name: '全年缺口扩大', metric: 'gap_widen_pct', operator: '>=', threshold_value: 3, level: 'warning', scope_type: 'all', cooldown_days: 7, remark: '全年预计缺口较 7 日前扩大超过全年目标的 3%' },
   { code: 'FC_CPS_RENEWAL_DROP', name: 'CPS 续费流速下滑', metric: 'cps_renewal_drop_pct', operator: '>=', threshold_value: 15, level: 'warning', scope_type: 'cps', cooldown_days: 7, remark: 'CPS 续费净日均较 7 日前下滑超 15%，连包地板松动' },
@@ -80,6 +84,30 @@ function scopeLabel(snap, deptNameMap) {
 }
 
 const TREND_COMPARE_METRICS = ['p50_year_drop_pct', 'gap_widen_pct', 'cps_renewal_drop_pct'];
+// 季度级告警的时间门槛：本季时间进度过半才评估（季初概率本来就宽，报了也只是噪声）
+const QUARTER_ALERT_MIN_PROGRESS = 50;
+
+/**
+ * 告警降级（2026-10 P1-7）：节假日 / 节后补录期 / 本季待录入时，「没录」比「没做」更可能。
+ * 10/5 净利润假告警就是国庆 7 天零录入 + 旧公式逐日衰减造的。降级而不是静默：仍然留痕，但不按告急发。
+ */
+const LEVEL_DOWN = { critical: 'warning', warning: 'info', info: 'info' };
+function hasHolidayBetween(fromDay, toDay) {
+  if (!fromDay || !toDay) return false;
+  for (let d = addDaysStr(fromDay, 1); d <= toDay; d = addDaysStr(d, 1)) {
+    try { if (isHoliday(d)) return true; } catch (e) { return false; }
+  }
+  return false;
+}
+function downgradeReason(snap, day) {
+  const basis = parseHorizons(snap).basis || {};
+  try { if (isHoliday(day)) return '节假日期间'; } catch (e) { /* 日期格式异常：不降级 */ }
+  if (basis.quarter_state === 'pending_entry') return '本季待录入';
+  // 只看最近两周内的假期：观测点停在很久以前是「数据陈旧」（另有 stale_days / 置信 low），不是节后补录
+  const recent = addDaysStr(day, -14);
+  if (basis.data_as_of && hasHolidayBetween(basis.data_as_of > recent ? basis.data_as_of : recent, day)) return '节后数据待补录';
+  return null;
+}
 
 /**
  * 数据修订检测（2026-09-03 二期 S-4）。
@@ -115,11 +143,18 @@ function detectDataRevision(snap, prev) {
   // 跨季不判（2026-09-03 复审 H3）：季度一切换，「已完结季实际」必然多出上季、「本季目标」必然换成新季，
   // 两个判据字段都会变——那是日历翻页，不是有人改了历史。不拦的话每个季初 7 天全量假「修订」，
   // 周报与前端一起印「不可比」。
-  const prevQ = parseHorizons(prev).basis?.current_quarter;
-  const curQ = parseHorizons(snap).basis?.current_quarter;
+  const prevBasis = parseHorizons(prev).basis || {};
+  const curBasis = parseHorizons(snap).basis || {};
+  const prevQ = prevBasis.current_quarter;
+  const curQ = curBasis.current_quarter;
   if (prevQ && curQ && prevQ !== curQ) return null;
+  // 季末补录不是「修订历史」（2026-10 P1-7）：上季最后一次录入早于季末、季度刚结束，
+  // 节后补进来的那几天是本来就该有的数（Q3 9/30 2460 → 10/8–10/10 补录后 2620）。
+  // 任一端处于补录窗内，「已完结季度实际」的变化不算修订。
+  const inBackfill = !!(prevBasis.backfill || curBasis.backfill);
   // 容差：0.05（万元/单/%）或 0.1% 取大——改 100 元也封 7 天趋势对比，等于把护栏变成噪声源
   const changed = revisionFields(snap, prev)
+    .filter((f) => !(inBackfill && f.label === '已完结季度实际'))
     .filter((f) => Math.abs(f.cur - f.old) > Math.max(0.05, Math.abs(f.old) * 1e-3));
   return changed.length ? changed : null;
 }
@@ -135,8 +170,10 @@ function computeMetric(metric, snap, prev) {
   // 「不一致」按可比世代判（2026-09-04）：v5–v8 同口径只改公式，公式改了预测值当然会动，
   // 但那正是 7 日对比要衡量的东西；严格相等会让每次 bump 后趋势告警失明整整一周
   // （v7→v8 发版后 9/4–9/11 全部 null），只有跨世代（口径换了）才真的不可比。
+  // 2026-10 起改回「严格同版本」：同世代只改公式也会让 p50 一夜之间变一截（9/4 v8 上线当天 7 条假下修）。
+  // 失明一周的老问题由 evaluateForDate 的「基准改用新版本首份快照」（findTrendBase）解决，不靠放宽比较。
   const prevMismatch = !!(prev && prev.model_version && snap.model_version
-    && !comparableVersions(snap.model_version).includes(prev.model_version));
+    && prev.model_version !== snap.model_version);
   // cps_renewal_drop_pct 比的是 renewal_daily——输入统计量，与模型版本无关；
   // 跟着全局版本一起封 7 天，等于每次发版后 CPS 续费下滑告警失明一周（2026-09-03 复审 M6）。
   if (prevMismatch && TREND_COMPARE_METRICS.includes(metric) && metric !== 'cps_renewal_drop_pct') {
@@ -178,6 +215,14 @@ function computeMetric(metric, snap, prev) {
     return revision ? { value: 1, extra: { changes: revision, prevDate: dateStr(prev.snapshot_date) } } : { value: 0 };
   }
   switch (metric) {
+    case 'prob_quarter': {
+      const basis = parsed.basis || {};
+      const v = num(snap.prob_quarter);
+      if (v == null) return null;
+      if (basis.quarter_state && basis.quarter_state !== 'normal') return null;
+      if (!(num(basis.time_progress_pct) >= QUARTER_ALERT_MIN_PROGRESS)) return null;
+      return { value: v, extra: { progress: num(basis.time_progress_pct), quarter: basis.current_quarter, p50: num(snap.p50_quarter), target: num(basis.current_target) } };
+    }
     case 'prob_year': {
       const v = num(snap.prob_year);
       return v == null ? null : { value: v };
@@ -218,6 +263,11 @@ function ruleMessage(rule, snap, m, deptNameMap) {
   const unit = snap.unit || '';
   const v2 = (x) => Number(x).toFixed(1);
   switch (rule.metric) {
+    case 'prob_quarter':
+      return {
+        message: `${label}·${snap.indicator} ${m.extra?.quarter || '本季'}时间已过 ${Math.round(m.extra?.progress || 0)}%，本季达成概率 ${v2(m.value)}%（阈值${rule.operator}${Number(rule.threshold_value)}）。本季预测 P50 ${fmtAmount(m.extra?.p50, unit)} / 目标 ${fmtAmount(m.extra?.target, unit)}。`,
+        suggestion: '建议：①先确认本季实际已录到最新 ②对照预测页的本季区间，判断是节奏问题还是目标偏高 ③剩余时间内能追回的部分立成行动项。',
+      };
     case 'prob_year':
       return {
         message: `${label}·${snap.indicator} 全年目标达成概率 ${v2(m.value)}%（阈值${rule.operator}${Number(rule.threshold_value)}）。全年预测 P50 ${fmtAmount(snap.p50_year, unit)}，预计缺口 ${fmtAmount(snap.gap_year, unit)}。`,
@@ -436,11 +486,17 @@ async function evaluateForDate(date) {
     let prev; let prevLoaded = false;
     const loadPrev = async () => {
       if (!prevLoaded) {
-        prev = await findSnapshotAtOrBefore({ scope_type: snap.scope_type, scope_id: snap.scope_id, indicator: snap.indicator, date: compareDate });
+        // 模型版本换了：基准改用新版本首份快照；切换当天没有同版本基准 → 趋势类不评估
+        const base = await findTrendBase({
+          scope_type: snap.scope_type, scope_id: snap.scope_id, indicator: snap.indicator,
+          compareDate, day, model_version: snap.model_version,
+        });
+        prev = base.prev;
         prevLoaded = true;
       }
       return prev;
     };
+    const downReason = downgradeReason(snap, day);
 
     for (const [metric, metricRules] of byMetric) {
       // 反向指标：prob_year 已方向感知可用;下修/缺口扩大方向相反,跳过
@@ -475,11 +531,12 @@ async function evaluateForDate(date) {
           if (exists) break; // 冷却中：同 metric 的更低级别规则也不用再看
 
           const text = ruleMessage(rule, snap, m, deptNameMap);
+          if (downReason) text.message = `${text.message}（${downReason}，告警已降级）`;
           const polished = await aiSuggestion(rule, snap, m, text.suggestion);
           const evt = await ForecastAlertEvent.create({
             rule_id: rule.id,
             rule_code: rule.code,
-            level: rule.level,
+            level: downReason ? (LEVEL_DOWN[rule.level] || rule.level) : rule.level,
             snapshot_date: day,
             scope_type: snap.scope_type,
             scope_id: snap.scope_id,
@@ -544,5 +601,5 @@ module.exports = {
   evaluateForDate,
   DEFAULT_RULES,
   INVERSE_INDICATORS,
-  _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr, detectDataRevision, TREND_COMPARE_METRICS },
+  _internal: { computeMetric, ruleMessage, resolveRecipients, addDaysStr, detectDataRevision, TREND_COMPARE_METRICS, downgradeReason, hasHolidayBetween, QUARTER_ALERT_MIN_PROGRESS },
 };
