@@ -49,6 +49,20 @@ const hasContent = (m) => !!m && (Number(m.value) > 0 || Number(m.rate) > 0
 
 const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 
+const METHOD_TEXT = { target: '目标节奏', pace: '流速', prior: '先验混合', manual: '手工', actual: '实际' };
+
+/** 收敛带下方左侧那句：按预测状态说话（v10）—— 已锁定不再给概率、待录入/数据不足不给概率 */
+function ForecastStateText({ f, scopeLabel }) {
+  if (f.state === 'locked') return <span>{scopeLabel}已达成 · 不再显示概率</span>;
+  if (f.state === 'pending_entry') return <span>{f.note || '本季还没有录入，暂按先验'}</span>;
+  if (f.state === 'insufficient') return <span title={f.note || '本季观测不足两周'}>数据不足 · 暂不给概率</span>;
+  if (f.prob == null) return <span />;
+  return (
+    <span>{scopeLabel}达成概率 <b style={{ color: `var(--${f.prob >= 70 ? 'up' : f.prob >= 40 ? 'upSoftText' : 'down'})` }}>
+      {Math.round(f.prob)}%</b></span>
+  );
+}
+
 /**
  * 主角卡。必须是模块级组件：定义在 HeroBand 渲染函数内部的话，每次父级重渲染都会换一个
  * 组件类型，React 会把卡整个卸了再装 —— 环廊每 4.5s 换一张卡都会让大数字从 0 重滚、
@@ -112,12 +126,11 @@ function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
                 memoryKey={`ck-settle:${memoryScope}:${m.key || m.label}`}
               />
               <div className="ck-hero-foot">
-                {m.forecast.prob != null && (
-                  <span>{scopeLabel}达成概率 <b style={{ color: `var(--${m.forecast.prob >= 70 ? 'up' : m.forecast.prob >= 40 ? 'upSoftText' : 'down'})` }}>
-                    {Math.round(m.forecast.prob)}%</b></span>
-                )}
+                <ForecastStateText f={m.forecast} scopeLabel={scopeLabel} />
                 {m.forecast.lo != null && m.forecast.hi != null && (
-                  <span title={`预测区间 P25–P75：${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}`} style={{ cursor: 'help' }}>P25–P75 推算 · 非对账</span>
+                  <span title={`预测区间 P25–P75：${fmtNum(m.forecast.lo)} ~ ${fmtNum(m.forecast.hi)}${METHOD_TEXT[m.forecast.method] ? ` · 方法：${METHOD_TEXT[m.forecast.method]}` : ''}（推算、非对账）`} style={{ cursor: 'help' }}>
+                    {m.forecast.intervalPct != null ? `区间 ±${Math.round(m.forecast.intervalPct)}%` : 'P25–P75 推算 · 非对账'}
+                  </span>
                 )}
               </div>
             </div>

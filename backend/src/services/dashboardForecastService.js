@@ -180,7 +180,7 @@ function quarterProgressAt(dateStr, quarter, year) {
 
 // PRIOR_TARGET_WEIGHT：先验里目标的权重 w。2026-10-12 用 Q2/Q3 逐日回放（audit_logs 还原当日输入）
 //   在 w∈{0,0.25,0.5,0.75,1} 上比较本季 MAPE：主力序列（GMV/净利润/CPS GMV/学习会员/B端，含公司与部门）
-//   依次 9.5 / 10.4 / 11.5 / 12.6 / 13.9%，全部「已有录入」样本 26.3 / 26.8 / 27.4 / 28.1 / 29.0%，
+//   依次 9.5 / 10.4 / 11.5 / 12.6 / 13.9%，全部「已有录入」样本 22.8 / 23.3 / 24.0 / 24.7 / 25.5%，
 //   w=0 全面最优 —— 目前目标对季度结果几乎没有预测力（运营组 Q3 目标 120、实际 1051）。
 //   回放每次都会把各 w 的结果落进 forecast_backtest_runs（prior_weight_sweep），数据变了先看那里再改。
 //   改它必须 bump MODEL_VERSION。
@@ -609,7 +609,9 @@ function finalizeProjection(name, unit, perQ, pt, ctx) {
   const halfLocked = cumulative && halfTarget > 0 && halfTargetCovered && halfActual >= halfTarget;
   const quarterOver = pt.quarterOver;
 
-  // ── 方法标签：本季看实际怎么来；未来周期看是否叠加了手工因子
+  // ── 方法标签：本季看实际怎么来；含未来季度的周期看是否叠加了手工因子；不含未来季度的周期沿用本季方法
+  const hasFutureIn = (qs) => qs.some((q) => QUARTERS.indexOf(q) > cqIdx && !ended(q));
+  const methodFor = (qs) => (hasFutureIn(qs) ? (pt.manualFactors ? 'manual' : 'prior') : pt.method);
   const futureMethod = pt.manualFactors ? 'manual' : 'prior';
 
   const cqBand = qBand(closeQ, wCq, realizedFloor(cq));
@@ -757,8 +759,8 @@ function finalizeProjection(name, unit, perQ, pt, ctx) {
     horizons: [
       { key: 'current_quarter', label: '本季度', ...cqBand, confidence: capConf(gradeConf(qProgress >= 1 ? 1 : qProgress, 1), confCeiling), method: pt.method, state: horizonState('current_quarter') },
       { key: 'next_quarter', label: '下季度', ...nextBand, confidence: capConf('medium', confCeiling), method: futureMethod, state: 'normal' },
-      { key: 'half_year', label: '本半年度', ...halfBand, confidence: capConf(gradeConf(yearActualShare, futureQs), confCeiling), method: futureMethod, state: horizonState('half_year') },
-      { key: 'full_year', label: '本年度', ...yearBand, confidence: capConf(gradeConf(yearActualShare, futureQs), confCeiling), method: futureMethod, state: horizonState('full_year') },
+      { key: 'half_year', label: '本半年度', ...halfBand, confidence: capConf(gradeConf(yearActualShare, futureQs), confCeiling), method: methodFor(half), state: horizonState('half_year') },
+      { key: 'full_year', label: '本年度', ...yearBand, confidence: capConf(gradeConf(yearActualShare, futureQs), confCeiling), method: methodFor(QUARTERS), state: horizonState('full_year') },
     ],
     achievement: {
       current_quarter: cqAch,

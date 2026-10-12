@@ -147,7 +147,7 @@ export function AiDiagnosisCard({ factors }) {
   );
 }
 
-/** 指标卡上的模型标注:CPS 日模型/季节因子/构成校验/回测 MAPE */
+/** 指标卡上的模型标注:季节因子/构成校验（CPS 日模型自 v10 起不再覆盖 KPI 卡） */
 export function ModelBadges({ ind }) {
   const b = ind?.basis || {};
   const cc = b.composition_check;
@@ -170,11 +170,7 @@ export function ModelBadges({ ind }) {
           </Tag>
         </Tooltip>
       )}
-      {b.backtest?.mape_pct != null && (
-        <Tooltip title={`历史预测回测:平均绝对百分比误差 ${b.backtest.mape_pct}%(${b.backtest.samples} 个快照样本),已用于校准预测区间宽度`}>
-          <Tag style={{ marginLeft: 6 }}>MAPE {b.backtest.mape_pct}%</Tag>
-        </Tooltip>
-      )}
+      {/* 回测误差不再挂在标题上（v10）：改为卡底一行「Q3 回测：误差 x%，区间覆盖 y%」（ForecastPage.BacktestLine） */}
     </>
   );
 }

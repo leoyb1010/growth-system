@@ -493,13 +493,19 @@ function toPersisted(result) {
 }
 
 /** 回测并落库（同日同版本原地更新）；返回落库内容 */
-async function runAndPersist({ today = todayString() } = {}) {
+// 一行 ~60KB：只留最近这么多天，够看趋势、不让表随年份线性膨胀
+const KEEP_DAYS = 60;
+
+async function runAndPersist({ today = todayString(), sweep = true } = {}) {
+  const { Op } = require('sequelize');
   const { ForecastBacktestRun } = require('../models');
   const { MODEL_VERSION } = require('./forecastSnapshotService');
-  const result = toPersisted(await computeBacktest({ today, sweep: true }));
+  const result = toPersisted(await computeBacktest({ today, sweep }));
   const row = { run_date: today, model_version: MODEL_VERSION, prior_weight: result.prior_target_weight ?? null, summary_json: JSON.stringify(result) };
   const existing = await ForecastBacktestRun.findOne({ where: { run_date: today, model_version: MODEL_VERSION } });
   if (existing) await existing.update(row); else await ForecastBacktestRun.create(row);
+  await ForecastBacktestRun.destroy({ where: { run_date: { [Op.lt]: addDaysStr(today, -KEEP_DAYS) } } })
+    .catch((e) => console.error('[预测回测] 旧记录清理失败（不影响本次）:', e.message));
   cache = { at: Date.now(), value: shapeModel(result) };
   return result;
 }
@@ -543,7 +549,8 @@ async function getResidualModel() {
         cache = { at: Date.now(), value };
         return value;
       }
-      const result = await runAndPersist();
+      // 懒加载路径不跑先验权重灵敏度（省 5 次回放，首个请求不多等）；每日 cron 与管理员重跑会带上
+      const result = await runAndPersist({ sweep: false });
       return cache ? cache.value : shapeModel(result);
     } catch (e) {
       console.error('[预测回测] 残差模型不可用，回落经验常数:', e.message);

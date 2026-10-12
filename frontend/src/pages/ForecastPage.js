@@ -61,6 +61,114 @@ const fmtYuan = (v) => {
 
 const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : COLORS.error);
 
+// v10：每张预测卡标出「这个数是怎么来的」与「现在处于什么状态」，文案短，解释收进悬停
+const METHOD_TEXT = { target: '目标节奏', pace: '流速', prior: '先验混合', manual: '手工', actual: '实际' };
+const METHOD_TIP = {
+  target: '还没有上季实际可参照，剩余时间按本季目标节奏补齐',
+  pace: '按本季实际流速外推，观测越久越信流速',
+  prior: '按先验起算：上季实际 × 收缩后的历史环比，录入满两周后转按流速',
+  manual: '叠加了手工设定的增速 / 情景 / 季节 / 事件',
+  actual: '已结束，取录入实际',
+};
+const STATE_TEXT = { locked: '已锁定', pending_entry: '待录入', insufficient: '数据不足' };
+const STATE_TIP = {
+  locked: '累计实际已超过目标，结果不会再变，不再显示概率',
+  pending_entry: '本季还没有录入，暂按先验；录入后自动更新',
+  insufficient: '本季观测不足两周，暂不给达成概率',
+};
+
+export function MethodTag({ method }) {
+  if (!method || !METHOD_TEXT[method]) return null;
+  return <Tooltip title={METHOD_TIP[method]}><span className="fc-method">{METHOD_TEXT[method]}</span></Tooltip>;
+}
+
+export function StateTag({ state }) {
+  if (!STATE_TEXT[state]) return null;
+  return (
+    <Tooltip title={STATE_TIP[state]}>
+      <span className={state === 'locked' ? 'fc-state fc-state-locked' : 'fc-state'}>{STATE_TEXT[state]}</span>
+    </Tooltip>
+  );
+}
+
+/** 卡底一行回测：「Q3 回测：误差 3.6%，区间覆盖 52%」，逐季与偏差收进悬停 */
+export function BacktestLine({ bt }) {
+  if (!bt || bt.mape_pct == null) return null;
+  const tip = (
+    <div>
+      <div style={{ marginBottom: 4 }}>按当时的录入逐日重算本季预测，与最终实际对账</div>
+      <div className="fc-tip-rows">
+        <span>季度</span><span>误差</span><span>50%区间覆盖</span><span>80%</span>
+        {(bt.quarters || []).map((q) => (
+          <React.Fragment key={q.label}>
+            <span>{String(q.label).slice(5)}</span><span>{q.mape_pct}%</span><span>{q.cover50_pct ?? '—'}%</span><span>{q.cover80_pct ?? '—'}%</span>
+          </React.Fragment>
+        ))}
+      </div>
+      {bt.bias_pct != null && <div style={{ marginTop: 4 }}>偏差 {bt.bias_pct > 0 ? '+' : ''}{bt.bias_pct}%（正 = 预测偏高）· {bt.samples} 个日样本</div>}
+    </div>
+  );
+  return (
+    <Tooltip title={tip}>
+      <div className="fc-bt">
+        {bt.quarter} 回测：误差 <b>{Number(bt.mape_pct).toFixed(1)}%</b>
+        {bt.cover50_pct != null && <>，区间覆盖 <b>{Math.round(bt.cover50_pct)}%</b></>}
+      </div>
+    </Tooltip>
+  );
+}
+
+const intervalText = (h, unit) => (h && h.p25 != null
+  ? `50% 区间 ${fmt(h.p25, unit)} ~ ${fmt(h.p75, unit)}${h.p10 != null ? `；80% 区间 ${fmt(h.p10, unit)} ~ ${fmt(h.p90, unit)}` : ''}（推算、非对账数字）`
+  : '');
+
+/**
+ * 本季卡（v10）：扇形条（中段 = 50% 区间、墨线 = P50、虚线 = 目标）+「区间 ±x%」+「达成概率」。
+ * 待录入：数字给「—」并说明暂按先验；数据不足：给数不给概率；已锁定：本季已达成。
+ */
+export function QuarterHero({ ind }) {
+  const h = (ind.horizons || []).find((x) => x.key === 'current_quarter') || {};
+  const b = ind.basis || {};
+  const state = h.state || b.quarter_state || 'normal';
+  const cq = ind.achievement?.current_quarter;
+  const note = ind.achievement?.current_quarter_state;
+  const target = cq?.target ?? note?.target ?? (Number(b.current_target) > 0 ? b.current_target : null);
+  const pending = state === 'pending_entry';
+  return (
+    <div className="fc-qcard">
+      <div className="fc-qcard-h">
+        <span className="fc-qcard-t">{ind.name} · 本季{b.current_quarter ? ` ${b.current_quarter}` : ''}</span>
+        <MethodTag method={h.method || b.method} />
+        <StateTag state={state} />
+      </div>
+      <div className="fc-qcard-row">
+        <span className="fc-qcard-n">{pending ? '—' : fmt(h.p50)}{!pending && <i>{ind.unit}</i>}</span>
+        {/* 目标在扇形条上用虚线标出；待录入没有条，目标写在这一行 */}
+        <span className="fc-qcard-sub">实际 <b>{fmt(b.current_actual)}</b>{pending && target ? <> / 目标 <b>{fmt(target)}</b></> : null}</span>
+      </div>
+      {pending ? (
+        <div className="fc-qcard-note">本季还没有录入，暂按先验{Number(h.p50) > 0 ? `（${fmt(h.p50, ind.unit)}）` : ''}</div>
+      ) : (
+        <>
+          <SettleBand fan lo={h.p25} hi={h.p75} outerLo={h.p10} outerHi={h.p90} p50={h.p50} target={target}
+            labelTarget={target ? `目标 ${fmt(target)}` : null}
+            height={44} style={{ margin: '10px 0 0' }} memoryKey={`fc-q:${ind.name}`} />
+          <div className="fc-qcard-foot">
+            {h.interval_pct != null && (
+              <Tooltip title={intervalText(h, ind.unit)}><span className="fc-qcard-help">区间 ±{Math.round(h.interval_pct)}%</span></Tooltip>
+            )}
+            {state === 'locked' ? <span>本季已达成</span>
+              : cq?.prob_pct != null ? <span>达成概率 <b style={{ color: probColor(cq.prob_pct) }}>{Math.round(cq.prob_pct)}%</b></span>
+                : state === 'insufficient' ? <Tooltip title={note?.reason || STATE_TIP.insufficient}><span className="fc-qcard-help">数据不足 · 暂不给概率</span></Tooltip>
+                  : null}
+          </div>
+        </>
+      )}
+      <BacktestLine bt={ind.backtest} />
+    </div>
+  );
+}
+
 export function ConfBadge({ level }) {
   const c = CONF[level] || CONF.low;
   // 底色用语义色的 10% 淡染、文字用墨色 —— 与全站浅底标签同一约定。
@@ -77,15 +185,19 @@ export function ConfBadge({ level }) {
 export function HorizonChip({ h, unit }) {
   const tip = h.is_partial ? '全年资料不完整，不能把已录入部分当作全年实际。请补齐各季度目标和实际。'
     : h.is_actual ? '全年已录入实际，非预测值；是否完成对账以业务核验为准。'
-      : `P25–P75 模型区间 ${fmt(h.p25, unit)} ~ ${fmt(h.p75, unit)}（推算、非对账数字）`;
+      : `P25–P75 模型区间 ${fmt(h.p25, unit)} ~ ${fmt(h.p75, unit)}${h.p10 != null ? `；P10–P90 ${fmt(h.p10, unit)} ~ ${fmt(h.p90, unit)}` : ''}${METHOD_TEXT[h.method] ? ` · 方法：${METHOD_TEXT[h.method]}` : ''}（推算、非对账数字）`;
+  const pending = h.key === 'current_quarter' && h.state === 'pending_entry';
   return (
     // 区间默认不占版面（2026-08-29 用户拍板：正文只留主数字+置信，区间收进悬停）
     <Tooltip title={tip}>
       <div className="fc-chip" style={{ minWidth: 0, padding: '8px 10px', background: 'var(--sunk)', borderRadius: 0, cursor: 'help' }}>
         <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }}>{h.label}</div>
         {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
-        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : fmt(h.p50, unit)}</div>
-        <div style={{ marginTop: 3 }}>{h.is_partial || h.is_actual ? <span className="fc-outcome-note">录入口径</span> : <ConfBadge level={h.confidence} />}</div>
+        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : pending ? '—' : fmt(h.p50, unit)}</div>
+        <div style={{ marginTop: 3, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          {h.is_partial || h.is_actual ? <span className="fc-outcome-note">录入口径</span> : <ConfBadge level={h.confidence} />}
+          {!h.is_partial && !h.is_actual && STATE_TEXT[h.state] && <span className={h.state === 'locked' ? 'fc-state fc-state-locked' : 'fc-state'}>{STATE_TEXT[h.state]}</span>}
+        </div>
       </div>
     </Tooltip>
   );
@@ -116,6 +228,28 @@ export function AchievementHero({ ind, base }) {
       </div>
     );
   }
+  if (fy.state === 'locked') {
+    // 累计实际已过全年目标：已经发生的事不再算概率（YTD 119% 还显示 97.4% 就是这里修的）
+    return (
+      <div className="fc-hero">
+        <div className="fc-hero-h">
+          <span className="fc-hero-t">{ind.name} · 全年</span>
+          <StateTag state="locked" />
+        </div>
+        <div className="fc-hero-row">
+          <span className="fc-hero-n" style={{ color: 'var(--up)' }}>已达成</span>
+          <span className="fc-hero-sub">累计 <b>{fmt(fy.actual_ytd, ind.unit)}</b> / 目标 <b>{fmt(fy.target, ind.unit)}</b></span>
+        </div>
+        <SettleBand fan lo={yearH.p25} p50={yearP50} hi={yearH.p75} outerLo={yearH.p10} outerHi={yearH.p90} target={fy.target}
+          labelP50={`预计收官 ${fmt(yearP50, ind.unit)}`}
+          height={48} style={{ margin: '10px 0 2px' }} memoryKey={`fc-settle:${ind.name}`} />
+        <div className="fc-hero-sub" style={{ marginTop: 6 }}>
+          不再显示概率
+          {yearH.interval_pct != null && <>{' · '}<Tooltip title={intervalText(yearH, ind.unit)}><span className="fc-qcard-help">区间 ±{Math.round(yearH.interval_pct)}%</span></Tooltip></>}
+        </div>
+      </div>
+    );
+  }
   const color = probColor(prob);
   const recordedReached = fy.actual_ytd != null && Number.isFinite(Number(fy.actual_ytd)) && Number(fy.target) > 0
     && (ind.basis?.direction === 'lower_better' ? Number(fy.actual_ytd) <= Number(fy.target) : Number(fy.actual_ytd) >= Number(fy.target));
@@ -136,6 +270,7 @@ export function AchievementHero({ ind, base }) {
     <div className="fc-hero">
       <div className="fc-hero-h">
         <span className="fc-hero-t">{ind.name} · 全年目标达成概率</span>
+        <MethodTag method={yearH.method} />
         <span className="forecast-basis-tag">推算 · 非对账数字</span>
         {cq && <span className="fc-hero-q">本季 {Math.round(cq.prob_pct)}%</span>}
       </div>
@@ -257,7 +392,7 @@ function WowTag({ wow }) {
   if (wow?.incomparable) {
     // 有上周快照但模型版本已变：不给百分比，明说不可比，措辞与经营周报一致
     return (
-      <Tooltip title="上周快照来自不同的预测模型版本，两者相减得到的是模型差异而非业务变化（准确度卡片里的「口径」指可互相对账的版本世代，是另一回事）">
+      <Tooltip title="上周快照来自不同的预测模型版本，两者相减得到的是模型差异而非业务变化；新版本攒满一天后改与新版本首份快照比较">
         <Tag color="var(--mute)" style={{ marginLeft: 6 }}>较上周 模型版本变更·不可比</Tag>
       </Tooltip>
     );
@@ -268,8 +403,8 @@ function WowTag({ wow }) {
   const color = flat ? 'var(--mute)' : wow.pct > 0 ? 'var(--up)' : 'var(--down)';
   const arrow = flat ? '≈' : wow.pct > 0 ? '↑' : '↓';
   return (
-    <Tooltip title={`全年预测 P50 较 ${wow.from} 快照:${fmt(wow.oldP50)} → ${fmt(wow.newP50)}`}>
-      <Tag color={color} style={{ marginLeft: 6 }}>较上周 {arrow} {flat ? '持平' : `${Math.abs(wow.pct).toFixed(1)}%`}</Tag>
+    <Tooltip title={`全年预测 P50 较 ${wow.from} 快照:${fmt(wow.oldP50)} → ${fmt(wow.newP50)}${wow.rebased ? '（模型更新后，基准取新版本第一份快照）' : ''}`}>
+      <Tag color={color} style={{ marginLeft: 6 }}>{wow.rebased ? `较 ${String(wow.from).slice(5)}` : '较上周'} {arrow} {flat ? '持平' : `${Math.abs(wow.pct).toFixed(1)}%`}</Tag>
     </Tooltip>
   );
 }
@@ -284,7 +419,7 @@ function WowTag({ wow }) {
 function DataBasisTag({ b }) {
   if (b?.insufficient_data) {
     return (
-      <Tooltip title="本季尚无实际值录入。此前这种情况会按目标节奏预测出「刚好达标」，现在只给一个不作数的占位值，并且不参与告警。">
+      <Tooltip title="本季尚无实际值录入，数字按先验持有、不随日历下滑，并且不参与告警。">
         <Tag color="var(--mute)" style={{ marginLeft: 6 }}>数据不足 · 不作达成判断</Tag>
       </Tooltip>
     );
@@ -313,6 +448,8 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
         {!outcome && att != null && <Tag style={{ marginLeft: 8, color: `var(--${paceText})` }}>本季达成 {att}%{pace === 'down' ? ' · 慢于进度' : pace === 'upSoft' ? ' · 接近进度' : ''}</Tag>}
         {!outcome && <WowTag wow={wow} />}
         <ModelBadges ind={ind} />
+        {!outcome && <span style={{ marginLeft: 6 }}><MethodTag method={b.method} /></span>}
+        {!outcome && STATE_TEXT[b.quarter_state] && <span style={{ marginLeft: 6 }}><StateTag state={b.quarter_state} /></span>}
         <DataBasisTag b={b} />
         {b?.unit_conflict && (
           <Tooltip title={`同名指标在不同部门录的单位不一致（${b.unit_conflict.unit || '—'} vs ${(b.unit_conflict.others || []).join('/') || '—'}），单位不同的行已剔除，本卡数字不含它们`}>
@@ -362,6 +499,7 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
           )}
         </Col>
       </Row>
+      {!outcome && <BacktestLine bt={ind.backtest} />}
     </Card>
   );
 }
@@ -402,14 +540,17 @@ function ForecastPage() {
         // 只跟**同一模型版本**的快照比。跨版本相减出来的不是业务变化而是口径切换：
         // 实测 v3(GMV=拓展+运营) 比 v1(含学习会员) 会印出约 −20% 的假跌，
         // 而同一天服务端的经营周报走的是「口径变更、不可比」。两个出口不能各说各话。
-        const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null
-          // 按「可比世代」判而不是严格相等：v7→v8 只改公式不改口径，服务端的告警与周报
-          // 用的就是这份清单（随快照下发）。严格比较会让前端整整 7 天印「不可比」。
-          && (r.model_version == null || latest.model_version == null
-            || (Array.isArray(latest.comparable_versions)
-              ? latest.comparable_versions.includes(r.model_version)
-              : r.model_version === latest.model_version)));
-        const prev = prevRows[prevRows.length - 1];
+        // 2026-10：只比同一模型版本（与服务端告警/周报一致）。公式一换，p50 一夜之间变一截，
+        // 相减得到的是「模型差」不是业务变化（9/4 v8 上线当天 7 条假下修）。
+        // 7 天前那份是旧版本时，改用「新版本最早的一份」作基准（窗口缩短，标签写明起点），不至于失明一周。
+        const sameVer = (r) => r.model_version == null || latest.model_version == null || r.model_version === latest.model_version;
+        const prevRows = rows.filter((r) => r.snapshot_date <= cutoff && r.p50_year != null && sameVer(r));
+        let prev = prevRows[prevRows.length - 1];
+        let rebased = false;
+        if (!prev) {
+          const firstSame = rows.find((r) => r.snapshot_date > cutoff && r.snapshot_date < latest.snapshot_date && r.p50_year != null && sameVer(r));
+          if (firstSame && rows.some((r) => r.snapshot_date <= cutoff && r.p50_year != null)) { prev = firstSame; rebased = true; }
+        }
         if (!prev) {
           // 有历史快照但全被版本护栏挡下 → 明确标为不可比，而不是悄悄不显示
           const anyOlder = rows.some((r) => r.snapshot_date <= cutoff && r.p50_year != null);
@@ -426,7 +567,7 @@ function ForecastPage() {
         map[name] = {
           pct: ((Number(latest.p50_year) - Number(prev.p50_year)) / Number(prev.p50_year)) * 100,
           from: prev.snapshot_date, to: latest.snapshot_date,
-          oldP50: Number(prev.p50_year), newP50: Number(latest.p50_year), revised,
+          oldP50: Number(prev.p50_year), newP50: Number(latest.p50_year), revised, rebased,
         };
       }
       setWowMap(map);
@@ -441,7 +582,8 @@ function ForecastPage() {
   const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
   const gmvBasis = data?.indicators?.find((i) => i.name === 'GMV')?.basis
     || data?.indicators?.[0]?.basis || null;
-  const basisGrowth = gmvBasis?.hist_qoq_pct ?? null;
+  // v10 起实际生效的是「收缩后」的历史环比（g·n/(n+4)），参数条与公式行显示它，原始值进悬停
+  const basisGrowth = gmvBasis?.hist_qoq_shrunk_pct ?? gmvBasis?.hist_qoq_pct ?? null;
   const appliedGrowth = (growth === 0 ? (basisGrowth ?? 0) : growth)
     + SCENARIO_BIAS[scenario] + event;
   // 季节比的文案必须与「库里到底有没有上年数据」一致（2026-09-03 二期 M-8）：
@@ -624,11 +766,19 @@ function ForecastPage() {
               <span>本季 {data.current_quarter} · 时间进度 {data.quarter_time_progress_pct}%</span>
               <span>· 年度时间进度 {data.year_time_progress_pct}%</span>
             </div>
+            {data.quarter_switch?.note && <div className="fc-switch" role="note">{data.quarter_switch.note}</div>}
 
             {/* 目标达成概率 Hero */}
             {heroes.length > 0 && (
               <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
                 {heroes.map(ind => <Col xs={24} md={24 / Math.min(heroes.length, 2)} key={ind.name}><AchievementHero ind={ind} base={baseOf(ind.name)} /></Col>)}
+              </Row>
+            )}
+
+            {/* 本季卡（v10）：扇形条 + 区间 + 达成概率 / 状态 + 回测 */}
+            {primary.length > 0 && (
+              <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+                {primary.map((ind) => <Col xs={24} md={24 / Math.min(primary.length, 2)} key={`q-${ind.name}`}><QuarterHero ind={ind} /></Col>)}
               </Row>
             )}
 
@@ -724,8 +874,8 @@ function ForecastPage() {
             )}
 
             {data.cps_linkage && (
-              <PanelCard title={<span><LedgerIcon name="rise" style={{ color: COLORS.success, marginRight: 6 }} />CPS 业务联动</span>}
-                subtitle={`有真实日流速(锚点 ${data.cps_linkage.as_of}) · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }} className="surface-card ui-card">
+              <PanelCard title={<span><LedgerIcon name="rise" style={{ color: COLORS.success, marginRight: 6 }} />CPS 业务联动 · 参考</span>}
+                subtitle={`日流速模型，仅供参考；CPS GMV 卡以手工录入为准 · 锚点 ${data.cps_linkage.as_of} · 续费日均 ${fmtYuan(data.cps_linkage.renewal_daily)} / 新签日均 ${fmtYuan(data.cps_linkage.newsign_daily)}`} style={{ marginTop: 12 }} className="surface-card ui-card">
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {data.cps_linkage.horizons.map(h => (
                     <div key={h.key} className="fc-chip" style={{ flex: 1, minWidth: 130, padding: '8px 10px', background: 'var(--sunk)', borderRadius: 0 }}>
