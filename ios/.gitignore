@@ -11,3 +11,5 @@ build/
 # SPM
 .swiftpm/
 Package.resolved
+# set-build-number.sh 生成的本地 build 号（按 git 提交数，每台机器各自生成）
+Config/BuildNumber.local.xcconfig

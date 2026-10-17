@@ -1,0 +1,9 @@
+# 仅在 `GROWTH_PUSH=1 xcodegen generate` 时被 project.yml include。
+# 需要付费开发者账号（免费个人账号无法签 aps-environment，挂上会导致无法装机）。
+# 自动签名下 Xcode 按 entitlements 文件开通 Push 能力并生成描述文件，无需再写 SystemCapabilities
+# （xcodegen 2.46 经 include 合并 attributes 时会把它写成字符串，反而污染工程文件）。
+targets:
+  GrowthApp:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: GrowthApp/GrowthApp.entitlements

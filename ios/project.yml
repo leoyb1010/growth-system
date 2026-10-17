@@ -6,11 +6,26 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
 
+# I-4 推送：默认**不**挂 entitlements（免费个人账号签不了 aps-environment，挂上就装不了机）。
+# 开通付费账号后用 `GROWTH_PUSH=1 xcodegen generate` 生成带 Push 能力的工程。
+include:
+  - path: push.yml
+    enable: ${GROWTH_PUSH}
+
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
 settings:
   base:
-    # 与系统整体版本(backend/frontend package.json + changelog.latestVersion)保持一致
-    MARKETING_VERSION: "1.106.1"
-    CURRENT_PROJECT_VERSION: "18"
+    # D5（2026-10-17）：iOS 版本号与 Web 脱钩。MARKETING_VERSION 是 iOS 自己的版本，
+    # 只在 iOS 能力变化时涨；与后端的关系改由下面的「最低后端版本」声明。
+    MARKETING_VERSION: "2.0.0"
+    # 本 App 依赖的最低后端版本（部署校验读这一行做兼容性检查；App 启动时读 /health 比对）。
+    # 改它 = 声明「这个 iOS 版本需要后端至少到这个版本」。格式固定 "x.y.z"，别改键名。
+    GROWTH_MIN_BACKEND_VERSION: "1.107.0"
+    # build 号（CURRENT_PROJECT_VERSION）在 Config/Base.xcconfig：默认 19，
+    # 构建前跑 tools/set-build-number.sh 按 git 提交数注入。
     SWIFT_VERSION: "5.9"
     # 语言模式仍是 5，所以下面这些只是告警不是错误；先把并发问题暴露出来逐步收敛。
     # 不用 complete：多出来的诊断大多只能靠 @unchecked Sendable 消音，不是真修。
@@ -28,6 +43,12 @@ targets:
     platform: iOS
     sources:
       - path: GrowthAppTests
+      # I-5 契约快照：后端 backend/test/contractFixtures.test.js 用真实 controller 生成的 JSON。
+      # 作为文件夹引用进测试 bundle（Bundle(for:).url(forResource:"contract-fixtures")），
+      # 后端改了响应形状 → 夹具重生成 → 这里的解码/显示断言跟着跑。
+      - path: ../backend/test/contract-fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: GrowthApp
     settings:
@@ -68,10 +89,16 @@ targets:
         # 选图只走 iOS 16 原生 PhotosPicker，而 PhotosPicker 拍不了照。
         # 声明一个用不到的相机权限，只会让权限清单看起来更可怕、并在审核时被问。
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "用于为周报项目选择配图"
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "用于解锁应用并保护登录凭证"
+        # NSFaceIDUsageDescription 已删除：全仓没有 LocalAuthentication / LAContext，
+        # 与当初删相机权限同一个理由——不声明用不到的权限。
     info:
       path: GrowthApp/Info.plist
       properties:
+        # 最低后端版本，运行时由 AppVersion.minBackend 读取（值来自上面的 build setting）
+        GrowthMinBackendVersion: $(GROWTH_MIN_BACKEND_VERSION)
+        # 显式取 build setting：xcodegen 默认写死 1.0 / 1，虽会被覆盖但读起来误导人
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # ATS：默认强制 HTTPS。线上走 Cloudflare（HTTPS），无需任何例外。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false

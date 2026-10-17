@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- APNs 环境。Xcode 归档 / 导出 app-store 时会按描述文件改写为 production。
+	     只在 GROWTH_PUSH=1 xcodegen generate 时被引用（见 project.yml / push.yml）。 -->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>
