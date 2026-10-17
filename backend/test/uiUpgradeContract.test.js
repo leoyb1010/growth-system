@@ -6,6 +6,8 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
+  // 2026-10-17 v1.107.0：全面升级集成后统一重生成（ops/backend/notify/fe-core/fe-visual/ios 六条流，见 docs/upgrade-plan-2026-10-17.md）。
+  // 前端契约差异已逐项核对：仅删除死编辑模式里的一处 PUT（行内编辑仍走同一接口）、删除 RegisterPage / echarts Sparkline、新增 5 个组件。
   // 2026-10-16: 后台预测建议 timeout 15s -> 45s，业务口径与接口保持不变。
   // 2026-10-16: cron 的 iCloud 同步隔离到有硬超时的子进程；API/鉴权不变。
   // backupWorker.test.js 验证阻塞不影响主线程、并发去重与副本校验。
