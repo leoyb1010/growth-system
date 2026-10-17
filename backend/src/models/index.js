@@ -994,6 +994,11 @@ const AsoCampaignKeyword = sequelize.define('AsoCampaignKeyword', {
   remark: { type: DataTypes.TEXT, allowNull: true },
 }, { tableName: 'aso_campaign_keywords', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
+/**
+ * @deprecated 2026-10 审计确认：除自身关联外全仓 0 处引用（没有接口、服务、前端在用）。
+ * 表 aso_campaign_daily_plans 保留（可能有历史行）；模型也保留，避免 sequelize.sync 行为变化。
+ * 新代码不要再用它；确认表内无数据后再单独一个版本删除。
+ */
 const AsoCampaignDailyPlan = sequelize.define('AsoCampaignDailyPlan', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   campaign_keyword_id: { type: DataTypes.INTEGER, allowNull: false },
