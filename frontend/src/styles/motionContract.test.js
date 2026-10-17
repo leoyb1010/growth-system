@@ -20,8 +20,8 @@ import exceptions from './motion-exceptions.json';
  */
 const SRC = path.resolve(__dirname, '..');
 const SHEETS = ['index.css', 'styles/shell.css', 'styles/refined.css', 'styles/cockpit.css'];
-const TOKEN_TIME = /^var\(--(t-fast|t-base|t-slow|t-settle|t-undo|duration-fast|duration-normal|duration-slow)\)$/;
-const TOKEN_EASE = /^(var\(--(ease|ease-default)\)|linear)$/;
+const TOKEN_TIME = /^var\(--(t-fast|t-base|t-slow|t-settle|t-undo)\)$/;
+const TOKEN_EASE = /^(var\(--ease\)|linear)$/;
 const LAYOUT_PROPS = /^(width|height|min-width|max-width|min-height|max-height|left|right|top|bottom|inset|margin.*|padding.*)$/;
 const FORBIDDEN_TRANSITION = /^(box-shadow|filter|backdrop-filter|all)$/;
 const KEYFRAME_OK = /^(opacity|transform|background-color|background-position|stroke-dashoffset|clip-path|visibility)$/;

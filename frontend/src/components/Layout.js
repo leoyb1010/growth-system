@@ -826,10 +826,11 @@ function AppLayout() {
                   <div key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
                     style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)' }}>
                     <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
-                    {g.type === 'stale' && <Tag color="var(--downSoft)" style={{ margin: 0 }}>{it.days} 天未更新</Tag>}
-                    {g.type === 'action_due' && <Tag color={it.overdue ? 'var(--down)' : 'var(--downSoft)'} style={{ margin: 0 }}>{it.overdue ? '已逾期' : '临期'}</Tag>}
-                    {g.type === 'cps_alert' && <Tag color="var(--down)" style={{ margin: 0 }}>{it.level}</Tag>}
-                    {g.type === 'risk' && <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag>}
+                    {/* 标签走浅底 + 文字安全色（.rm-tag）：以前 color="var(--downSoft)" 是图形色底 + 白字，浅色 3.2:1 不达 AA */}
+                    {g.type === 'stale' && <Tag bordered={false} className="rm-tag">{it.days} 天未更新</Tag>}
+                    {g.type === 'action_due' && <Tag bordered={false} className={it.overdue ? 'rm-tag rm-tag-strong' : 'rm-tag'}>{it.overdue ? '已逾期' : '临期'}</Tag>}
+                    {g.type === 'cps_alert' && <Tag bordered={false} className="rm-tag rm-tag-strong">{it.level}</Tag>}
+                    {g.type === 'risk' && <Tag bordered={false} className="rm-tag rm-tag-strong">风险</Tag>}
                     {it.dept && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{it.dept}</span>}
                   </div>
                 ))}

@@ -89,7 +89,7 @@
   --r-cockpit-card: 12px;
   --r-cockpit-ctl: 9px;
   --fs-1: 30px; --fs-2: 22px; --fs-3: 17px; --fs-4: 14.5px; --fs-5: 13px; --fs-6: 11.5px;
-  --lh-tight: 1.1; --lh-title: 1.3; --lh-body: 1.6;
+  --lh-title: 1.3; --lh-body: 1.6;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
 
   /* --- 动效预算（2026-08 §动效统一） ---------------------------------------
@@ -115,14 +115,8 @@
   --font-text: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 
-
-  /* === 动画 === */
-  /* 老动效令牌 → 全部映射到 shell 的三档时长 + 一条缓动（见上方 --t-fast/--t-base/--t-slow/--ease）。
-     bounce/spring 类回弹曲线在经营系统里就是噪音，一律并入同一条 ease-out。 */
-  --duration-fast: var(--t-fast);
-  --duration-normal: var(--t-base);
-  --duration-slow: var(--t-slow);
-  --ease-default: var(--ease);
+  /* 老动效别名（--duration-* / --ease-default / --ease-settle）与 --lh-tight 已于 2026-10 删除：全仓 0 处引用。
+     时长只用 --t-fast/--t-base/--t-slow/--t-settle，缓动只用 --ease。 */
 }
 
 /* 手机档字阶地板（A3，2026-09-23 v1.101.0 修正）
@@ -322,9 +316,6 @@ video {
 
 /* ===== Motion 原子层（leotexiao 融合，v1.32） =====
    约束：仅 transform/opacity/width(进度类)；全部受下方 prefers-reduced-motion 降级。 */
-:root {
-  --ease-settle: var(--ease);
-}
 
 /* --- 013 Push Button（克制适配）：1px 触觉按压，无阴影、无弹跳 --- */
 .ant-btn {
