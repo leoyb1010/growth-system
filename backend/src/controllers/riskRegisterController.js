@@ -15,7 +15,7 @@ async function riskScope(req) {
   if (scope.type === 'department') {
     const [users, projects] = await Promise.all([
       User.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true }),
-      Project.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true }),
+      Project.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true, systemBypass: '解析部门范围：本部门项目 id 集合' }),
     ]);
     scope.deptUserIds = users.map((u) => u.id);
     scope.deptProjectIds = projects.map((p) => p.id);
