@@ -29,6 +29,7 @@ const auditLogController = require('../controllers/auditLogController');
 const searchController = require('../controllers/searchController');
 const actionItemController = require('../controllers/actionItemController');
 const riskRegisterController = require('../controllers/riskRegisterController');
+const systemController = require('../controllers/systemController');
 const cpsController = require('../controllers/cpsController');
 const cpsSentinelController = require('../controllers/cpsSentinelController');
 const cpsResearchController = require('../controllers/cpsResearchController');
@@ -366,6 +367,8 @@ router.post('/projects/:id/health-check/:checkId/actions', ...auth, requirePermi
 // 读：管理员 + 部门经理（经理只看本部门口径，控制器内按 dataScope 收窄）；确认/驳回/手动生成：仅管理员。
 router.get('/insights/loop', ...auth, requirePermission('ai.use'), applyDataScope('project'), insightController.loop);
 router.get('/insights/reminder-stats', ...auth, requirePermission('ai.use'), applyDataScope('project'), insightController.reminderStats);
+// 数据范围守卫计数（2026-10 M2，只读，管理员）
+router.get('/system/scope-guard', ...auth, requireAdmin, systemController.getScopeGuard);
 router.get('/insights/weekly', ...auth, requireAdmin, insightController.listWeekly);
 router.post('/insights/weekly/run', aiLimiter || [], ...auth, requireAdmin, insightController.runWeekly);
 router.post('/insights/weekly/:id/confirm', ...auth, requireAdmin, insightController.confirmWeekly);

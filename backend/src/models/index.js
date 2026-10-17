@@ -1340,6 +1340,12 @@ const WeeklyInsight = sequelize.define('WeeklyInsight', {
   distributed_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
 }, { tableName: 'weekly_insights', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
+// 数据范围全局守卫（2026-10 M2）：有数据范围的模型挂 beforeFind/beforeCount，默认只计数记日志（SCOPE_GUARD_MODE=warn），
+// 不改变查询。见 utils/scopeGuard.js；计数在 GET /api/system/scope-guard（管理员）。
+require('../utils/scopeGuard').install({
+  Project, Kpi, Performance, MonthlyTask, Achievement, WeeklyReport, ActionItem, RiskRegister, CpsDailyMetric, CpsAlertEvent,
+});
+
 module.exports = {
   ProjectHealthCheck,
   WeeklyInsight,
