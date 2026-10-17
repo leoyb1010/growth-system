@@ -374,7 +374,8 @@ async function notify(userIds, event) {
       const pr = await pushService.sendToUsers(pushIds, {
         title: event.title,
         body: event.body || '',
-        data: { type: event.type, level, ...(event.data || {}) },
+        // link 供 iOS 点推送深链跳转（与站内通知同一路由表）
+        data: { type: event.type, level, ...(event.data || {}), ...(event.link ? { link: event.link } : {}) },
         collapseId: event.collapseId,
       });
       result.pushed = pr?.sent || 0;
