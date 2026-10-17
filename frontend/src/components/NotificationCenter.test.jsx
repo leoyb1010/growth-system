@@ -18,6 +18,19 @@ vi.mock('../services/notificationApi', () => ({
   tomorrowNineISO: () => '2026-10-18T01:00:00.000Z',
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => h.navigate }));
+// 原有接口仍走 api（UI 契约钉住了这些调用），新接口走 notificationApi；两者都转到同一组 mock
+vi.mock('../hooks/useAuth', () => ({
+  api: {
+    get: (url, opts) => (url === '/me/notification-preference' ? h.api.getPreference()
+      : url === '/notifications/unread-count' ? h.api.unreadCount() : h.api.list(opts && opts.params)),
+    post: (url, body) => {
+      const m = url.match(/^\/notifications\/(\d+)\/(read|feedback)$/);
+      if (m) return m[2] === 'read' ? h.api.markRead(Number(m[1])) : h.api.feedback(Number(m[1]), body && body.kind);
+      return h.api.readAll();
+    },
+    put: (_url, values) => h.api.updatePreference(values),
+  },
+}));
 vi.mock('./ui/LedgerIcon', () => ({ default: () => null }));
 vi.mock('./ui/PanelModal', () => ({
   default: ({ open, title, extra, children }) => (open ? <div role="dialog"><div>{title}</div>{extra}{children}</div> : null),
@@ -107,7 +120,7 @@ test('① reason 标签、critical 细边条与读屏文字、「共 N 条」', 
   expect(screen.queryByLabelText(/原因：.*系统/)).toBeNull();
   const crit = screen.getByTestId('nc-item-1');
   expect(crit.className).toMatch(/nc-item-critical/);
-  expect(crit.style.boxShadow).toMatch(/var\(--down\)/);
+  expect(crit.style.borderLeft).toMatch(/var\(--down\)/);
   expect(crit.textContent).toMatch(/关键告警/);
   expect(screen.getByTestId('nc-item-2').className).not.toMatch(/critical/);
   expect(screen.getByTestId('nc-item-2').textContent).toMatch(/共 3 条/);

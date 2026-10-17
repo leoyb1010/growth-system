@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, List, Tag, Segmented, Tooltip, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
 import PanelModal from './ui/PanelModal';
 
+import { api } from '../hooks/useAuth';
 import { notificationApi, tomorrowNineISO } from '../services/notificationApi';
 import LedgerIcon from './ui/LedgerIcon';
 import MoreMenu from './ui/MoreMenu';
@@ -55,7 +56,7 @@ function FeedbackBar({ item, onDone }) {
     e.stopPropagation();
     setBusy(true);
     try {
-      const res = await notificationApi.feedback(item.id, kind);
+      const res = await api.post(`/notifications/${item.id}/feedback`, { kind });
       if (res.code === 0) onDone(item.id, kind);
       else message.error(res.message || '反馈失败');
     } catch (err) { notifyFetchError(err, '反馈失败'); }
@@ -95,7 +96,7 @@ function PreferenceModal({ open, onClose }) {
   useEffect(() => {
     if (!open) return;
     setLoading(true);
-    notificationApi.getPreference().then((res) => {
+    api.get('/me/notification-preference').then((res) => {
       if (res.code === 0) {
         form.setFieldsValue({
           email: res.data.email || '',
@@ -115,7 +116,7 @@ function PreferenceModal({ open, onClose }) {
   const handleSave = async (values) => {
     setSaving(true);
     try {
-      const res = await notificationApi.updatePreference(values);
+      const res = await api.put('/me/notification-preference', values);
       if (res.code === 0) {
         message.success('通知偏好已保存');
         onClose();
@@ -186,7 +187,7 @@ function NotificationCenter({ attention = [] }) {
   const [filter, setFilter] = useState('all');
 
   const refreshUnread = useCallback(() => {
-    notificationApi.unreadCount().then((res) => {
+    api.get('/notifications/unread-count').then((res) => {
       if (res.code === 0) setUnread(res.data.count || 0);
     }).catch(() => { /* 静默 */ });
   }, []);
@@ -204,9 +205,10 @@ function NotificationCenter({ attention = [] }) {
   const loadList = useCallback(async (f) => {
     setListLoading(true);
     try {
-      const res = await notificationApi.list(f === 'archived'
-        ? { archived_only: 1, limit: 50 }
-        : { unread_only: f === 'unread' ? 1 : 0, limit: 50 });
+      // 已归档走新接口参数；全部 / 未读保持原调用（默认已排除稍后与归档）
+      const res = f === 'archived'
+        ? await notificationApi.list({ archived_only: 1, limit: 50 })
+        : await api.get('/notifications', { params: { unread_only: f === 'unread' ? 1 : 0, limit: 50 } });
       if (res.code === 0) setItems(res.data.items || []);
     } catch { /* 静默 */ }
     setListLoading(false);
@@ -216,7 +218,7 @@ function NotificationCenter({ attention = [] }) {
 
   const handleClick = async (item) => {
     if (!item.read_at) {
-      notificationApi.markRead(item.id).then(() => refreshUnread()).catch(() => {});
+      api.post(`/notifications/${item.id}/read`).then(() => refreshUnread()).catch(() => {});
       setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, read_at: new Date().toISOString() } : x)));
     }
     if (item.link) {
@@ -256,7 +258,7 @@ function NotificationCenter({ attention = [] }) {
 
   const handleReadAll = async () => {
     try {
-      await notificationApi.readAll();
+      await api.post('/notifications/read-all');
       setItems((prev) => prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
       setUnread(0);
     } catch (err) { notifyFetchError(err, '操作失败'); }
@@ -320,9 +322,9 @@ function NotificationCenter({ attention = [] }) {
                   <List.Item onClick={() => handleClick(item)} data-testid={`nc-item-${item.id}`}
                     className={item.critical ? 'nc-item nc-item-critical' : 'nc-item'}
                     style={{
-                      cursor: 'pointer', padding: '10px 4px 10px 8px', opacity: item.read_at ? 0.62 : 1, alignItems: 'flex-start',
-                      // critical：风险色细边条（图形色，只做边条不做文字色）
-                      boxShadow: item.critical ? 'inset 2px 0 0 var(--down)' : 'none',
+                      cursor: 'pointer', padding: '10px 4px 10px 6px', opacity: item.read_at ? 0.62 : 1, alignItems: 'flex-start',
+                      // critical：风险色细边条（图形色，只做边条不做文字色）；非 critical 留透明边，行内对齐不跳
+                      borderLeft: item.critical ? '2px solid var(--down)' : '2px solid transparent',
                     }}>
                     <div style={{ display: 'flex', gap: 10, width: '100%' }}>
                       <span aria-hidden="true" style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? 'var(--line)' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
