@@ -7,8 +7,19 @@ enum AppConfig {
     static let defaultBaseURL = "https://growth.leoyuan.top"
 
     /// 当前生效的 baseURL（可被用户在设置里覆盖，存 UserDefaults）。
+    #if DEBUG
+    /// 仅 Debug：隔离验收的启动参数只在本次进程内覆盖地址，不写 UserDefaults（2026-10-17 审计：
+    /// 写进去后之后不带参数的 Debug 启动仍连本机隔离后端，还可能把钥匙串里的生产令牌发过去）
+    nonisolated(unsafe) static var debugOverrideBaseURL: String?
+    #endif
+
     static var baseURL: String {
-        get { UserDefaults.standard.string(forKey: "api_base_url") ?? defaultBaseURL }
+        get {
+            #if DEBUG
+            if let o = debugOverrideBaseURL { return o }
+            #endif
+            return UserDefaults.standard.string(forKey: "api_base_url") ?? defaultBaseURL
+        }
         set { UserDefaults.standard.set(newValue, forKey: "api_base_url") }
     }
 

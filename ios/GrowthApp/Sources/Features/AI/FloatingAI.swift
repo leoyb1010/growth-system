@@ -51,6 +51,7 @@ struct FloatingAIOverlay: View {
             .onChange(of: geo.size) { _, newSize in offset = clamped(offset, in: newSize) }
         }
         .ignoresSafeArea(.keyboard)
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in vm.open = false }
         .sheet(isPresented: $vm.open) { AIChatPanel() }
             }.refinedSurface()
     }
@@ -124,10 +125,16 @@ final class AIChatVM {
             do {
                 for try await ev in APIClient.shared.stream("/ai/chat-stream", body: Body(query: q, currentPage: page)) {
                     if ev.type == "content", let t = ev.text { messages[idx].text += t }
-                    else if ev.type == "error" { messages[idx].text += "\n⚠️ " + (ev.message ?? "AI 暂时不可用") }
+                    else if ev.type == "error" { messages[idx].text += "\n" + (ev.message ?? "AI 暂时不可用") }
                 }
             } catch {
-                if messages[idx].text.isEmpty { messages[idx].text = "⚠️ 连接失败：" + error.localizedDescription }
+                if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    // 用户主动停止：保留已有内容，不加提示
+                } else if messages[idx].text.isEmpty {
+                    messages[idx].text = "连接失败：" + error.localizedDescription
+                } else {
+                    messages[idx].text += "\n\n（连接中断，回答可能不完整）"
+                }
             }
             streaming = false
         }

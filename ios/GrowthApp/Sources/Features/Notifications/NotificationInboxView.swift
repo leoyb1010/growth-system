@@ -198,6 +198,7 @@ struct NotificationInboxView: View {
                     .accessibilityLabel("通知偏好")
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in showPrefs = false }
         .sheet(isPresented: $showPrefs) { NotificationPrefsView() }
         .task { await vm.load() }
         .onChange(of: vm.filter) { Task { await vm.load() } }

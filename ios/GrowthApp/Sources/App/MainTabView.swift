@@ -163,8 +163,10 @@ struct MainTabView: View {
     /// 执行一次深链跳转。目标页没权限时不跳（不把人带进一屏 403）。
     private func route(_ target: DeepLink) async {
         // 已有弹层（通知中心等）先收起，再呈现目标，避免两个 sheet 叠加被系统丢弃
-        if showNotificationInbox || presented != nil || showNotifyOnboarding {
-            showNotificationInbox = false; presented = nil; showNotifyOnboarding = false
+        // 子页面（今日更新、快速更新、项目详情、周报分享等）的弹层由它们自己持有：广播一次让它们收起（2026-10-17 审计）
+        NotificationCenter.default.post(name: .growthDismissSheets, object: nil)
+        if showNotificationInbox || presented != nil || showNotifyOnboarding || reminderMgr.show {
+            showNotificationInbox = false; presented = nil; showNotifyOnboarding = false; reminderMgr.show = false
             try? await Task.sleep(nanoseconds: 450_000_000)
         }
         let ab = session.ability
@@ -233,4 +235,10 @@ private struct CloseButton: ViewModifier {
 extension View {
     /// 深链弹层里的页面补一个「关闭」
     func closeButton(_ action: @escaping () -> Void) -> some View { modifier(CloseButton(action: action)) }
+}
+
+
+extension Notification.Name {
+    /// 深链跳转前广播：各页面收起自己持有的弹层，避免目标页被盖在弹层下面或被系统丢弃
+    static let growthDismissSheets = Notification.Name("growth.dismissSheets")
 }

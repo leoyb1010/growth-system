@@ -146,6 +146,7 @@ struct TodayView: View {
         }
         .refreshable { await vm.load() }
         .task { if vm.projects.isEmpty { await vm.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in editing = nil }
         .sheet(item: Binding(get: { editing.map(EditBatch.init) }, set: { editing = $0?.projects })) { batch in
             QuickUpdateSheet(projects: batch.projects) { _ in await vm.load() }
         }

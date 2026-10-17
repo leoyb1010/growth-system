@@ -29,6 +29,7 @@ struct ProfileView: View {
             }
             .background(Theme.bgLayout)
             .navigationTitle("我的")
+            .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in showChangePassword = false; showSettings = false }
             .sheet(isPresented: $showChangePassword) { ChangePasswordView(forced: false) }
             .sheet(isPresented: $showSettings) { ServerSettingsView() }
         }

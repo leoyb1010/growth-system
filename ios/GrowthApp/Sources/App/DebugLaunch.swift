@@ -22,7 +22,7 @@ enum DebugLaunch {
 
     /// App 启动最早期调用：切服务器地址（在任何请求之前）
     static func applyBaseURL() {
-        if let url = baseURL { AppConfig.baseURL = url }
+        if let url = baseURL { AppConfig.debugOverrideBaseURL = url }
     }
 }
 #endif

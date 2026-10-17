@@ -127,6 +127,7 @@ struct WeeklyReportView: View {
                 .gatedAction(.weeklyReportGenerate, ability)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in showShare = false; showImages = false }
         .sheet(isPresented: $showShare) {
             if let img = vm.shareImage { ShareSheet(items: [img]) }
         }

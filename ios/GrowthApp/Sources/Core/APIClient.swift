@@ -12,6 +12,9 @@ final class APIClient: Sendable {
     static let shared = APIClient()
 
     private let session: URLSession
+    /// AI 流式问答 / AI 诊断 / 周报配图上传 / PNG 下载：后端流式超时 60s 起、诊断 25s，
+    /// 普通接口的 20s/30s 上限会把回答截成半截（2026-10-17 审计）。这些请求走单独的长超时连接。
+    private let longSession: URLSession
 
     /// 刷新单飞：并发 401 共享同一次刷新。
     /// 用 actor 而非 NSLock —— 锁不能跨 await 持有（Swift 6 下是硬错误）。
@@ -37,6 +40,19 @@ final class APIClient: Sendable {
         cfg.httpShouldSetCookies = false
         cfg.httpCookieAcceptPolicy = .never
         session = URLSession(configuration: cfg)
+
+        let longCfg = URLSessionConfiguration.default
+        longCfg.timeoutIntervalForRequest = 90
+        longCfg.timeoutIntervalForResource = 300
+        longCfg.waitsForConnectivity = true
+        longCfg.httpShouldSetCookies = false
+        longCfg.httpCookieAcceptPolicy = .never
+        longSession = URLSession(configuration: longCfg)
+    }
+
+    /// /ai/* 与周报配图上传走长超时连接，其余走普通连接
+    private func sessionFor(_ path: String) -> URLSession {
+        (path.hasPrefix("/ai/") || path.hasSuffix("/assets")) ? longSession : session
     }
 
     // MARK: - 请求构建
@@ -77,7 +93,7 @@ final class APIClient: Sendable {
 
         let (data, resp): (Data, URLResponse)
         do {
-            (data, resp) = try await session.data(for: req)
+            (data, resp) = try await sessionFor(path).data(for: req)
         } catch is CancellationError {
             throw CancellationError()
         } catch let e as URLError where e.code == .cancelled {
@@ -193,7 +209,7 @@ final class APIClient: Sendable {
         let req = await authorizedRequest(url, method: "GET", body: nil)
         let (data, resp): (Data, URLResponse)
         do {
-            (data, resp) = try await session.data(for: req)
+            (data, resp) = try await longSession.data(for: req)
         } catch let e as URLError where e.code == .cancelled {
             throw CancellationError()   // 取消不是下载失败
         } catch is CancellationError {
@@ -230,18 +246,18 @@ final class APIClient: Sendable {
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
                     // 401 时只重试一次，并且**重新读取重试后的状态码**。
-                    // 原实现的三个问题：① 重试时又发了第三次请求（session.bytes(for:) 调了两次）；
+                    // 原实现的三个问题：① 重试时又发了第三次请求（longSession.bytes(for:) 调了两次）；
                     // ② status 始终是第一次响应的值，重试仍 401 时会被当成成功，
                     //    于是 for-await 立刻结束 → 用户看到一个空回答，没有任何错误；
                     // ③ 第一次那条 401 的 bytes 流从未消费也未取消。
                     let bodyData = req.httpBody
-                    var (bytes, resp) = try await session.bytes(for: req)
+                    var (bytes, resp) = try await longSession.bytes(for: req)
                     if (resp as? HTTPURLResponse)?.statusCode == 401 {
                         bytes.task.cancel()          // 放掉第一条没用的连接
                         try await refreshIfNeeded()
                         req = await authorizedRequest(url, method: "POST", body: bodyData)
                         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                        (bytes, resp) = try await session.bytes(for: req)
+                        (bytes, resp) = try await longSession.bytes(for: req)
                     }
                     let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
                     guard (200...299).contains(status) else {

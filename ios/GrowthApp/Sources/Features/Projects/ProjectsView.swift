@@ -99,6 +99,7 @@ struct ProjectsView: View {
         }
         .refreshable { await vm.load() }
         .task { if vm.projects.isEmpty { await vm.load() } }
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in showToday = false }
         .sheet(isPresented: $showToday) { NavigationStack { TodayView() } }
         .refinedSurface()
     }

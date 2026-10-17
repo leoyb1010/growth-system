@@ -100,6 +100,7 @@ struct DashboardView: View {
             }
             .refreshable { await vm.load() }
             .task { if vm.data == nil { await vm.load() } }
+            .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in detail = nil; showToday = false }
             .sheet(item: $detail) { kind in
                 DashDetailSheet(kind: kind, quarter: vm.period.isYear ? nil : vm.period.quarter, year: vm.period.year)
             }

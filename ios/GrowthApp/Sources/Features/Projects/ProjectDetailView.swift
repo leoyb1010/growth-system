@@ -54,6 +54,7 @@ struct ProjectDetailView: View {
                     .accessibilityLabel("快速更新项目进度")
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in showUpdate = false }
         .sheet(isPresented: $showUpdate) {
             if let p = vm.relations?.project {
                 QuickUpdateSheet(projects: [p]) { _ in await vm.load() }
