@@ -575,5 +575,6 @@ router.use('/files', fileRoutes);
 		  }
 		});
 
+router.get('/system/scheduled-runs', ...auth, requireAdmin, require('../controllers/scheduledRunController').list);
 return router;
 };
