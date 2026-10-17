@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Empty } from 'antd';
+import { Table, Card, Button, Tag, Form, Select, Input, message, Popconfirm, Empty } from 'antd';
 import dayjs from 'dayjs';
 import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/useAuth';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import { canUser } from '../permissions/ability';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import SurfaceModal from '../components/ui/SurfaceModal';
 
 const MODULE_OPTIONS = [
   { value: 'kpis', label: '核心指标' },
@@ -160,8 +161,9 @@ function ArchivePage() {
       </Card>
 
       {/* destroyOnHidden：关闭即销毁表单实例。不然重开时上次的红色校验文案
-          和 500 字备注还在，与 /users /departments /achievements 的行为也对不上。 */}
-      <Modal
+          和 500 字备注还在，与 /users /departments /achievements 的行为也对不上。
+          2026-10-17 改用 SurfaceModal：拿到统一外壳的未保存保护与提交锁（原来直接用 antd Modal 绕过了） */}
+      <SurfaceModal
         title="新建季度归档"
         open={modalVisible}
         onCancel={() => setModalVisible(false)}
@@ -183,7 +185,7 @@ function ArchivePage() {
             <Input.TextArea rows={2} placeholder="可选：填写归档说明" />
           </Form.Item>
         </Form>
-      </Modal>
+      </SurfaceModal>
     </div>
   );
 }
