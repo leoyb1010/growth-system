@@ -17,6 +17,9 @@ const { evaluateForDate, ensureDefaultRules } = require('./forecastAlertService'
 const { sendWeeklyDigest } = require('./forecastDigestService');
 const { todayString } = require('../utils/businessDate');
 
+// 18:30 每日任务当天是否已外发过失败告警（进程内；重启后至多再发一次，可接受）
+let dailyFailureNotifiedDay = null;
+
 function notifyForecastFailure(detail) {
   // 双路外发（2026-09-03 审计 S2）：notifyTarget 依赖目标账号有邮箱，而生产上没有，
   // 于是这条「死人开关」自己也是哑的。notifyAdmin 走 .env 的 POPO_ADMIN_RECEIVER，
@@ -104,7 +107,13 @@ function initForecastCron() {
       console.log(`[预测 Cron] 完成：${r.day}，新告警 ${r.alerts} 条`);
     } catch (err) {
       console.error('[预测 Cron] 每日任务失败:', err.message);
-      await notifyForecastFailure(err.message);
+      // safeCron 会按 5/10/20 分钟自动重试（2026-10-17）：同一天只在第一次失败时外发，
+      // 避免 35 分钟内连发 4 条；3 次都失败时由 safeCron 的死信告警再通知一次。
+      const day = todayString();
+      if (dailyFailureNotifiedDay !== day) {
+        dailyFailureNotifiedDay = day;
+        await notifyForecastFailure(err.message);
+      }
       throw err;
     }
   }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });  // 错过整点即补跑（无夏令时，安全；快照/告警幂等）
