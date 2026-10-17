@@ -6,7 +6,7 @@ import path from 'node:path';
  * 表单弹层必须有未保存保护（2026-10-17 H4 守卫）
  * 保护做在 SurfaceModal 里（Form.Provider 自动判脏，见 SurfaceModalUnsaved.test.jsx 的运行时证明）。
  * 这里静态兜住两种「绕过」：
- *   1. 直接用 antd <Modal> 包 <Form>（ArchivePage 曾经这样）—— 拿不到外壳的保护；表单弹层一律用 SurfaceModal / PanelModal；
+ *   1. 直接用 antd Modal 包 Form（ArchivePage 曾经这样）—— 拿不到外壳的保护；表单弹层一律用 SurfaceModal / PanelModal；
  *   2. 调用点显式 dirty={false} 关掉保护 —— 只允许「自己另管未保存」的弹层这样写，且前 3 行内必须有注释说明原因。
  */
 const SRC = path.resolve(__dirname, '../..');
@@ -34,7 +34,7 @@ function elements(src, tag) {
 }
 
 describe('表单弹层的未保存保护不被绕过', () => {
-  it('没有直接用 antd <Modal> 包 <Form> 的地方（SurfaceModal 自身除外）', () => {
+  it('没有直接用 antd Modal 包 Form 的地方（SurfaceModal 自身除外）', () => {
     const offenders = [];
     for (const f of files) {
       if (rel(f) === path.join('components', 'ui', 'SurfaceModal.jsx')) continue;
