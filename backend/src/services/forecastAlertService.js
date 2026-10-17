@@ -415,6 +415,9 @@ async function notifyEvent(evt, opts = {}) {
       type: 'forecast_alert',
       channels: ['inapp'],
       level,
+      reason: 'threshold',
+      // 同一范围（公司 / 某部门 / CPS）30 分钟内的多条预测告警合并成一条
+      digestKey: `forecast_alert:${evt.scope_type}:${evt.scope_id}`,
       title: evt.title,
       body: `${evt.message}${scopeSuffix}`,
       link: '/forecast',

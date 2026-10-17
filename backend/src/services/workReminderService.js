@@ -933,6 +933,9 @@ async function pushDailyWorkRemindersOnce() {
         // 同一个人的第二个账号只落站内，不再重复外发
         channels: externalAllowed ? undefined : ['inapp'],
         level: 'info',
+        // 为什么是我：目标账号=负责人；其余由通知中枢按部门负责人关系推断（manager / owner）
+        reason: pushTargetService.isTargetUser(u) ? 'owner' : null,
+        digestKey: 'work_reminder:daily',
         title: `每日工作日报${rep.focus ? ` · ${rep.focus} 项需关注` : ' · 今日正常'}`,
         body: rep.inappBody,
         link: '/week',

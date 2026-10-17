@@ -78,6 +78,7 @@ async function runCohortGapAlert(date) {
       channels: ['inapp', 'popo'],
       level: gap.level,
       deliveryClass: 'business_critical',
+      reason: 'threshold',
       muteKey: `cps_cohort_gap:${gap.anchor_month}`,
       title: `CPS 队列断档 ${gap.anchor_month}（新签 −${gap.drop_pct}%）`,
       body: text,
@@ -116,6 +117,9 @@ async function runSentinelAndNotify(date) {
       channels: ['inapp', 'popo'],
       level: fresh > 0 || result.no_data ? 'critical' : (memory.fingerprints.length ? 'warning' : 'info'),
       deliveryClass: 'business_critical',
+      reason: 'threshold',
+      // 客诉红线越线：不可静音、立即发
+      critical: Number(result.summary && result.summary.redline_over) > 0,
       title: fresh > 0 ? `CPS 异动哨兵 ${date} · ${fresh} 项新异动` : `CPS 异动哨兵 ${date}`,
       body: text,
       link: '/cps?tab=research',
@@ -141,7 +145,7 @@ async function runSentinelAndNotify(date) {
     const adminFallback = () => adminAlertService.notifyAdmin('cps_sentinel_failed', `CPS 异动哨兵执行失败 ${date}`, failText)
       .catch((e) => console.error('[CPS 哨兵] 管理员告警未送达:', e.message));
     pushTargetService.notifyTarget({
-      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
+      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical', reason: 'system', critical: true,
       title: `CPS 异动哨兵执行失败 ${date}`,
       body: failText,
       link: '/cps?tab=research',
@@ -175,7 +179,7 @@ async function runDailyCpsJob(date = yesterdayString()) {
     const adminFallback = () => adminAlertService.notifyAdmin('cps_alert_check_failed', `CPS 预警检测失败 ${date}`, err.message)
       .catch((e) => console.error('[CPS Cron] 管理员告警未送达:', e.message));
     await pushTargetService.notifyTarget({
-      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical',
+      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'critical', reason: 'system', critical: true,
       title: 'CPS 每日检测失败', body: err.message, link: '/cps',
       collapseId: 'cps_cron_failed',
     })

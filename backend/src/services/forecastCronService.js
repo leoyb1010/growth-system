@@ -26,7 +26,7 @@ function notifyForecastFailure(detail) {
   const adminFallback = () => adminAlertService.notifyAdmin('forecast_cron_failed', '预测定时任务失败', detail)
     .catch((error) => console.error('[预测 Cron] 管理员告警未送达:', error.message));
   return pushTargetService.notifyTarget({
-    type: 'forecast_alert', channels: ['inapp', 'popo'], level: 'critical',
+    type: 'forecast_alert', channels: ['inapp', 'popo'], level: 'critical', reason: 'system', critical: true,
     title: '预测定时任务失败', body: detail, link: '/forecast',
     collapseId: 'forecast_cron_failed',
   })

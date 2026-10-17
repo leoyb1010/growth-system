@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import PanelModal from '../components/ui/PanelModal';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LedgerIcon from '../components/ui/LedgerIcon';
+import NotificationEffectiveness from '../components/insights/NotificationEffectiveness';
 import '../styles/insights.css';
 
 /**
@@ -227,6 +228,8 @@ function InsightsPage() {
           </div>
         ))}
       </div>
+
+      {isAdmin && <NotificationEffectiveness />}
 
       <div className="section-title">行动项<span className="section-title-sub">由洞察转出 · {items.length} 条</span></div>
       <div className="dl dl-loop l2">
