@@ -1,10 +1,11 @@
 import SwiftUI
 
 @MainActor
-final class ActionItemsVM: ObservableObject {
-    @Published var items: [ActionItem] = []
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class ActionItemsVM {
+    var items: [ActionItem] = []
+    var loading = false
+    var error: String?
     func load() async {
         loading = items.isEmpty; error = nil
         do { items = try await API.actionItems() } catch let err { error = err.userFacingMessage }
@@ -13,7 +14,7 @@ final class ActionItemsVM: ObservableObject {
 }
 
 struct ActionItemsView: View {
-    @StateObject private var vm = ActionItemsVM()
+    @State private var vm = ActionItemsVM()
     var body: some View {
         Group {
         ScrollView {

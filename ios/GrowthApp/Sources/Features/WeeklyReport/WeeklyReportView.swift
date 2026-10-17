@@ -2,14 +2,15 @@ import SwiftUI
 import UIKit
 
 @MainActor
-final class WeeklyReportVM: ObservableObject {
-    @Published var content: WeeklyReportContent?
-    @Published var loading = false
-    @Published var generating = false
-    @Published var genStep = 0
-    @Published var error: String?
-    @Published var shareImage: UIImage?
-    @Published var exporting = false
+@Observable
+final class WeeklyReportVM {
+    var content: WeeklyReportContent?
+    var loading = false
+    var generating = false
+    var genStep = 0
+    var error: String?
+    var shareImage: UIImage?
+    var exporting = false
 
     func loadLatest() async {
         loading = (content == nil); error = nil
@@ -59,7 +60,7 @@ final class WeeklyReportVM: ObservableObject {
 }
 
 struct WeeklyReportView: View {
-    @StateObject private var vm = WeeklyReportVM()
+    @State private var vm = WeeklyReportVM()
     @Environment(\.ability) private var ability
     @State private var showShare = false
     @State private var showImages = false

@@ -12,13 +12,14 @@ struct BadgeSummary: Decodable {
 }
 
 @MainActor
-final class FloatingAIVM: ObservableObject {
-    @Published var open = false
+@Observable
+final class FloatingAIVM {
+    var open = false
 }
 
 /// 覆盖在整个 App 之上的悬浮球 + 展开聊天面板
 struct FloatingAIOverlay: View {
-    @StateObject private var vm = FloatingAIVM()
+    @State private var vm = FloatingAIVM()
     @Environment(\.horizontalSizeClass) private var hClass
     @State private var offset = CGSize.zero
     @State private var drag = CGSize.zero
@@ -47,7 +48,7 @@ struct FloatingAIOverlay: View {
             }
             // 旋转/进出分屏会改变可用尺寸。原来不重新夹，横屏拖到右下角再转竖屏，
             // 球就落到屏幕外了 —— iPad 解锁四个朝向之后这条路是走得通的。
-            .onChange(of: geo.size) { newSize in offset = clamped(offset, in: newSize) }
+            .onChange(of: geo.size) { _, newSize in offset = clamped(offset, in: newSize) }
         }
         .ignoresSafeArea(.keyboard)
         .sheet(isPresented: $vm.open) { AIChatPanel() }
@@ -100,12 +101,13 @@ struct ChatMessage: Identifiable {
 }
 
 @MainActor
-final class AIChatVM: ObservableObject {
-    @Published var messages: [ChatMessage] = []
-    @Published var input = ""
-    @Published var streaming = false
-    @Published var page = "dashboard"
-    private var task: Task<Void, Never>?
+@Observable
+final class AIChatVM {
+    var messages: [ChatMessage] = []
+    var input = ""
+    var streaming = false
+    var page = "dashboard"
+    @ObservationIgnored private var task: Task<Void, Never>?
     struct Body: Encodable { let query: String; let currentPage: String }
 
     let suggestions = ["本周哪些项目有风险？", "GMV 为什么落后？", "帮我总结本周重点", "哪些事项需要今天收口？"]
@@ -135,7 +137,7 @@ final class AIChatVM: ObservableObject {
 
 struct AIChatPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var vm = AIChatVM()
+    @State private var vm = AIChatVM()
     @Environment(\.dismiss) var dismiss
     @Environment(\.horizontalSizeClass) private var hClass
 
@@ -150,7 +152,7 @@ struct AIChatPanel: View {
                             ForEach(vm.messages) { Bubble(message: $0).id($0.id) }
                         }.padding(16)
                     }
-                    .onChange(of: vm.messages.count) { _ in
+                    .onChange(of: vm.messages.count) {
                         // 走动效令牌（2026-09-23）：裸 withAnimation 用的是系统默认曲线与时长；Reduce Motion 下直接到位
                         if let last = vm.messages.last {
                             if reduceMotion { proxy.scrollTo(last.id, anchor: .bottom) }

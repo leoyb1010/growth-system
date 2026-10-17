@@ -2,7 +2,8 @@ name: GrowthApp
 options:
   bundleIdPrefix: com.growthsystem
   deploymentTarget:
-    iOS: "16.0"
+    # D4（2026-10-17）：升 iOS 17，用 Observation（@Observable）取代 ObservableObject/Combine。
+    iOS: "17.0"
   createIntermediateGroups: true
 
 settings:

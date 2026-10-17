@@ -2,13 +2,14 @@ import SwiftUI
 import Charts
 
 @MainActor
-final class DashboardVM: ObservableObject {
-    @Published var data: DashboardData?
-    @Published var badge: BadgeSummary?
-    @Published var forecast: DashForecast?
-    @Published var loading = false
-    @Published var error: String?
-    @Published var mode = "quarter"
+@Observable
+final class DashboardVM {
+    var data: DashboardData?
+    var badge: BadgeSummary?
+    var forecast: DashForecast?
+    var loading = false
+    var error: String?
+    var mode = "quarter"
 
     func load() async {
         loading = (data == nil); error = nil
@@ -26,8 +27,8 @@ final class DashboardVM: ObservableObject {
 }
 
 struct DashboardView: View {
-    @EnvironmentObject var session: SessionManager
-    @StateObject private var vm = DashboardVM()
+    @Environment(SessionManager.self) private var session
+    @State private var vm = DashboardVM()
     @State private var detail: DashDetail?
     @State private var showForecast = false
 
@@ -78,7 +79,7 @@ struct DashboardView: View {
         HStack {
             Picker("", selection: $vm.mode) {
                 Text("本季度").tag("quarter"); Text("全年累计").tag("year")
-            }.pickerStyle(.segmented).onChange(of: vm.mode) { _ in Task { await vm.load() } }
+            }.pickerStyle(.segmented).onChange(of: vm.mode) { Task { await vm.load() } }
         }
     }
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct LoginView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     @State private var username = ""
     @State private var password = ""
     @State private var loading = false

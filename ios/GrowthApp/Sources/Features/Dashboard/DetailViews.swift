@@ -2,10 +2,11 @@ import SwiftUI
 
 // 风险台账列表（『我的→风险台账』入口用，独立 risk-register 数据）
 @MainActor
-final class RiskListVM: ObservableObject {
-    @Published var risks: [RiskItem] = []
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class RiskListVM {
+    var risks: [RiskItem] = []
+    var loading = false
+    var error: String?
     func load() async {
         loading = risks.isEmpty; error = nil
         do { risks = try await API.risks() }
@@ -15,7 +16,7 @@ final class RiskListVM: ObservableObject {
 }
 
 struct RiskListView: View {
-    @StateObject private var vm = RiskListVM()
+    @State private var vm = RiskListVM()
     var body: some View {
         Group {
         ScrollView {
@@ -70,10 +71,11 @@ enum ProjectFilterKind {
 }
 
 @MainActor
-final class FilteredProjectsVM: ObservableObject {
-    @Published var all: [Project] = []
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class FilteredProjectsVM {
+    var all: [Project] = []
+    var loading = false
+    var error: String?
     /// 与驾驶舱计数同口径：按生效季度过滤（nil 表示不限季度）
     var quarter: String?
     func load() async {
@@ -125,7 +127,7 @@ struct FilteredProjectsView: View {
     let kind: ProjectFilterKind
     @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
     var quarter: String? = nil
-    @StateObject private var vm = FilteredProjectsVM()
+    @State private var vm = FilteredProjectsVM()
     var body: some View {
         Group {
         ScrollView {

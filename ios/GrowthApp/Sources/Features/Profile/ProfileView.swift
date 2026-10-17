@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ProfileView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     @State private var showChangePassword = false
     @State private var showSettings = false
     @AppStorage("appearance") private var appearance = "system" // system / light / dark

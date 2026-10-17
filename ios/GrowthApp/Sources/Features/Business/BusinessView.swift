@@ -2,15 +2,16 @@ import SwiftUI
 import Charts
 
 @MainActor
-final class BusinessVM: ObservableObject {
-    @Published var aso: AsoDashboard?
-    @Published var cps: CpsDashboard?
-    @Published var loadingAso = false
-    @Published var loadingCps = false
-    @Published var errAso: String?
-    @Published var errCps: String?
+@Observable
+final class BusinessVM {
+    var aso: AsoDashboard?
+    var cps: CpsDashboard?
+    var loadingAso = false
+    var loadingCps = false
+    var errAso: String?
+    var errCps: String?
     /// CPS 看板期间：默认本季，可切本年。卡片、趋势、渠道排行都按这个窗口取数。
-    @Published var cpsPeriod: CpsPeriod = .quarter
+    var cpsPeriod: CpsPeriod = .quarter
 
     func loadAso() async {
         loadingAso = (aso == nil); errAso = nil
@@ -26,9 +27,9 @@ final class BusinessVM: ObservableObject {
 }
 
 struct BusinessView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     @Environment(\.ability) private var ability
-    @StateObject private var vm = BusinessVM()
+    @State private var vm = BusinessVM()
     @State private var seg = 0
 
     /// 本页可见的业务段。此前这里定义了 canAso/canCps 却从未使用，
@@ -70,7 +71,7 @@ struct BusinessView: View {
             .navigationTitle("重点业务")
             .refreshable { await loadCurrent() }
             .task { await loadCurrent() }
-            .onChange(of: seg) { _ in Task { await loadCurrent() } }
+            .onChange(of: seg) { Task { await loadCurrent() } }
         }
             }.refinedSurface()
     }
@@ -263,7 +264,7 @@ extension BusinessView {
             ForEach(CpsPeriod.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
-        .onChange(of: vm.cpsPeriod) { _ in Task { await vm.loadCps() } }
+        .onChange(of: vm.cpsPeriod) { Task { await vm.loadCps() } }
     }
 }
 

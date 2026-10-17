@@ -67,8 +67,8 @@ private struct SidebarAdaptableStyle: ViewModifier {
 }
 
 struct MainTabView: View {
-    @EnvironmentObject var session: SessionManager
-    @StateObject private var reminderMgr = ReminderManager()
+    @Environment(SessionManager.self) private var session
+    @State private var reminderMgr = ReminderManager()
     @State private var tab: AppTab = .dashboard
     @State private var showNotificationInbox = false
     @State private var showNotifyOnboarding = false
@@ -108,7 +108,7 @@ struct MainTabView: View {
         }
         .environment(\.ability, session.ability)
         .onAppear { tab = permittedTabSelection(tab, visible: visibleTabs) }
-        .onChange(of: visibleTabs) { tabs in tab = permittedTabSelection(tab, visible: tabs) }
+        .onChange(of: visibleTabs) { _, tabs in tab = permittedTabSelection(tab, visible: tabs) }
         .task { await reminderMgr.checkDaily() }
         .sheet(isPresented: $reminderMgr.show) {
             if let r = reminderMgr.reminders {

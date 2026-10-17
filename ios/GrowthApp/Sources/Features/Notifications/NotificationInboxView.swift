@@ -1,14 +1,15 @@
 import SwiftUI
 
 @MainActor
-final class NotificationInboxVM: ObservableObject {
-    @Published var items: [AppNotification] = []
-    @Published var loading = false
-    @Published var unreadOnly = false
-    @Published var errorText: String?
-    @Published var markingIDs: Set<Int> = []
-    @Published var markingAll = false
-    private var generation = 0
+@Observable
+final class NotificationInboxVM {
+    var items: [AppNotification] = []
+    var loading = false
+    var unreadOnly = false
+    var errorText: String?
+    var markingIDs: Set<Int> = []
+    var markingAll = false
+    @ObservationIgnored private var generation = 0
     private let fetch: (Bool) async throws -> [AppNotification]
     private let markOne: (Int) async throws -> Void
     private let markAll: () async throws -> Void
@@ -74,7 +75,7 @@ final class NotificationInboxVM: ObservableObject {
 /// 通知中心：站内通知列表（全部/未读）+ 全部已读 + 通知偏好入口。
 /// 数据源为通知中枢（预测告警/CPS 预警/周报等多通道分发的"必达"落点）。
 struct NotificationInboxView: View {
-    @StateObject private var vm = NotificationInboxVM()
+    @State private var vm = NotificationInboxVM()
     @State private var showPrefs = false
 
     var body: some View {
@@ -124,7 +125,7 @@ struct NotificationInboxView: View {
         }
         .sheet(isPresented: $showPrefs) { NotificationPrefsView() }
         .task { await vm.load() }
-        .onChange(of: vm.unreadOnly) { _ in Task { await vm.load() } }
+        .onChange(of: vm.unreadOnly) { Task { await vm.load() } }
         .refreshable { await vm.load() }
         .overlay { if vm.loading && vm.items.isEmpty { ProgressView() } }
             }.refinedSurface()

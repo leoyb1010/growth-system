@@ -1,11 +1,12 @@
 import SwiftUI
 
 @MainActor
-final class SettlementVM: ObservableObject {
-    @Published var monthly: [MonthlyTaskItem] = []
-    @Published var achievements: [AchievementFull] = []
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class SettlementVM {
+    var monthly: [MonthlyTaskItem] = []
+    var achievements: [AchievementFull] = []
+    var loading = false
+    var error: String?
     func load() async {
         loading = (monthly.isEmpty && achievements.isEmpty); error = nil
         async let m = try? API.monthlyTasks()
@@ -17,7 +18,7 @@ final class SettlementVM: ObservableObject {
 }
 
 struct MonthlyAchievementView: View {
-    @StateObject private var vm = SettlementVM()
+    @State private var vm = SettlementVM()
     @State private var seg = 0
     var body: some View {
         Group {

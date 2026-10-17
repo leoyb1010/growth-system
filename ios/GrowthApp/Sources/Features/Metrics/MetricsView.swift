@@ -1,23 +1,26 @@
 import SwiftUI
 
 @MainActor
-final class MetricsVM: ObservableObject {
-    @Published var kpis: [KpiItem] = []
-    @Published var perfs: [PerformanceItem] = []
-    @Published var loading = false
-    @Published var error: String?
-    @Published var kpiError: String?
-    @Published var perfError: String?
-    private var generation = 0
-    private let fetchKpis: () async throws -> [KpiItem]
-    private let fetchPerfs: () async throws -> [PerformanceItem]
-    private let fetchForecast: () async throws -> DashForecast
+@Observable
+final class MetricsVM {
+    var kpis: [KpiItem] = []
+    var perfs: [PerformanceItem] = []
+    var loading = false
+    var error: String?
+    var kpiError: String?
+    var perfError: String?
+    @ObservationIgnored private var generation = 0
+    // @Sendable：三个请求用 async let 并发跑在子任务里，闭包要离开主 actor。
+    // 不标 Sendable 时 Xcode 27 报 3 条 NonSendableExitingActor（Swift 6 模式下是 error）。
+    private let fetchKpis: @Sendable () async throws -> [KpiItem]
+    private let fetchPerfs: @Sendable () async throws -> [PerformanceItem]
+    private let fetchForecast: @Sendable () async throws -> DashForecast
     /// dept_id||indicator_name → (本季收官 P50, 置信度)。与 web KpiPage forecastMap 同键同值。
-    @Published var forecastMap: [String: (close: Double, confidence: String?)] = [:]
+    var forecastMap: [String: (close: Double, confidence: String?)] = [:]
 
-    init(fetchKpis: @escaping () async throws -> [KpiItem] = { try await API.kpis() },
-         fetchPerfs: @escaping () async throws -> [PerformanceItem] = { try await API.performances() },
-         fetchForecast: @escaping () async throws -> DashForecast = { try await API.dashboardForecast(.neutral) }) {
+    init(fetchKpis: @escaping @Sendable () async throws -> [KpiItem] = { try await API.kpis() },
+         fetchPerfs: @escaping @Sendable () async throws -> [PerformanceItem] = { try await API.performances() },
+         fetchForecast: @escaping @Sendable () async throws -> DashForecast = { try await API.dashboardForecast(.neutral) }) {
         self.fetchKpis = fetchKpis
         self.fetchPerfs = fetchPerfs
         self.fetchForecast = fetchForecast
@@ -75,7 +78,7 @@ final class MetricsVM: ObservableObject {
 }
 
 struct MetricsView: View {
-    @StateObject private var vm = MetricsVM()
+    @State private var vm = MetricsVM()
     @State private var seg = 0
     private var currentError: String? { seg == 0 ? vm.kpiError : vm.perfError }
     private var hasCurrentData: Bool { seg == 0 ? !vm.kpis.isEmpty : !vm.perfs.isEmpty }

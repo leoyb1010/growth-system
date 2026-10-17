@@ -1,17 +1,18 @@
 import SwiftUI
 
 @MainActor
-final class DashForecastVM: ObservableObject {
-    @Published var forecast: DashForecast?
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class DashForecastVM {
+    var forecast: DashForecast?
+    var loading = false
+    var error: String?
 
-    @Published var scenario = "neutral"
-    @Published var growth: Double = 0      // 季度环比增速 %
-    @Published var season: Double = 100    // 季节系数 %
-    @Published var event: Double = 0       // 事件加成 %
+    var scenario = "neutral"
+    var growth: Double = 0      // 季度环比增速 %
+    var season: Double = 100    // 季节系数 %
+    var event: Double = 0       // 事件加成 %
 
-    private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
 
     func factors() -> DashFactors {
         // growth == 0 → 传 nil，让后端用历史环比增速（与 web buildFactors 同语义）。
@@ -41,7 +42,7 @@ final class DashForecastVM: ObservableObject {
 }
 
 struct DashboardForecastView: View {
-    @StateObject private var vm = DashForecastVM()
+    @State private var vm = DashForecastVM()
 
     var body: some View {
         Group {
@@ -139,7 +140,7 @@ struct DashboardForecastView: View {
                     Text("情景").font(.caption).foregroundStyle(Theme.textSecondary)
                     Picker("情景", selection: $vm.scenario) {
                         Text("保守").tag("conservative"); Text("中性").tag("neutral"); Text("乐观").tag("optimistic")
-                    }.pickerStyle(.segmented).onChange(of: vm.scenario) { _ in vm.reload() }
+                    }.pickerStyle(.segmented).onChange(of: vm.scenario) { vm.reload() }
                 }
                 sliderRow(title: "季度环比增速", value: $vm.growth, range: -50...100, step: 5, suffix: "%")
                 sliderRow(title: "季节系数", value: $vm.season, range: 50...150, step: 5, suffix: "%", display: { String(format: "%.2f×", $0 / 100) })
@@ -272,7 +273,7 @@ private struct PathToTargetCard: View {
 
 /// AI 经营诊断卡（v1.37.0）：按需触发,结论+归因+行动建议
 private struct DiagnosisCard: View {
-    @ObservedObject var vm: DashForecastVM
+    let vm: DashForecastVM
     @State private var diagnosis: ForecastDiagnosis?
     @State private var loading = false
     @State private var errorText: String?

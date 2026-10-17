@@ -3,14 +3,15 @@ import SwiftUI
 
 /// 全局会话状态：登录态、当前用户、登出。驱动根视图在 登录 / 主界面 间切换。
 @MainActor
-final class SessionManager: ObservableObject {
+@Observable
+final class SessionManager {
     enum State { case loading, loggedOut, offline, needsPasswordChange, loggedIn }
 
-    @Published var state: State = .loading
+    var state: State = .loading
     /// 权限集随 user 一起算好存起来——在 body 里反复 new 一个 Set 是白费。
-    @Published var user: CurrentUser? { didSet { ability = Ability(user: user) } }
-    @Published private(set) var ability: Ability = .empty
-    @Published var loginError: String?
+    var user: CurrentUser? { didSet { ability = Ability(user: user) } }
+    private(set) var ability: Ability = .empty
+    var loginError: String?
 
     init() {
         APIClient.shared.onUnauthorized = { [weak self] in

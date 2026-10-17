@@ -3,12 +3,13 @@ import PhotosUI
 import UIKit
 
 @MainActor
-final class ReportImagesVM: ObservableObject {
+@Observable
+final class ReportImagesVM {
     let reportId: Int
-    @Published var assets: [ReportAsset] = []
-    @Published var loading = false
-    @Published var uploading = false
-    @Published var error: String?
+    var assets: [ReportAsset] = []
+    var loading = false
+    var uploading = false
+    var error: String?
     init(reportId: Int) { self.reportId = reportId }
 
     func load() async {
@@ -43,14 +44,14 @@ final class ReportImagesVM: ObservableObject {
 }
 
 struct ReportImagesView: View {
-    @StateObject private var vm: ReportImagesVM
+    @State private var vm: ReportImagesVM
     let projects: [ReportProject]
     @Environment(\.dismiss) var dismiss
     @State private var selectedScope: String = "cover" // "cover" 或 project id 字符串
     @State private var pickerItem: PhotosPickerItem?
 
     init(reportId: Int, projects: [ReportProject]) {
-        _vm = StateObject(wrappedValue: ReportImagesVM(reportId: reportId))
+        _vm = State(initialValue: ReportImagesVM(reportId: reportId))
         self.projects = projects
     }
 
@@ -100,7 +101,7 @@ struct ReportImagesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task { if vm.assets.isEmpty { await vm.load() } }
-            .onChange(of: pickerItem) { newItem in
+            .onChange(of: pickerItem) { _, newItem in
                 guard let newItem else { return }
                 Task {
                     // loadTransferable 本来给的就是 Data，此前多绕一次 UIImage(data:)——

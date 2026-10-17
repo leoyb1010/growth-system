@@ -2,11 +2,12 @@ import SwiftUI
 
 // MARK: 用户管理
 @MainActor
-final class UsersVM: ObservableObject {
-    @Published var users: [ManagedUser] = []
-    @Published var loading = false
-    @Published var error: String?
-    @Published var toast: String?
+@Observable
+final class UsersVM {
+    var users: [ManagedUser] = []
+    var loading = false
+    var error: String?
+    var toast: String?
     func load() async {
         loading = users.isEmpty; error = nil
         do { users = try await API.users() } catch let err { error = err.userFacingMessage }
@@ -21,7 +22,7 @@ final class UsersVM: ObservableObject {
 }
 
 struct UsersAdminView: View {
-    @StateObject private var vm = UsersVM()
+    @State private var vm = UsersVM()
     @Environment(\.ability) private var ability
     @State private var search = ""
     var filtered: [ManagedUser] {

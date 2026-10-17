@@ -1,9 +1,10 @@
 import SwiftUI
 
 @MainActor
-final class ReminderManager: ObservableObject {
-    @Published var reminders: DailyReminders?
-    @Published var show = false
+@Observable
+final class ReminderManager {
+    var reminders: DailyReminders?
+    var show = false
     private let key = "reminder_dismissed_date"
 
     private func todayKey() -> String {

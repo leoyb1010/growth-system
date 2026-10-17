@@ -1,12 +1,13 @@
 import SwiftUI
 
 @MainActor
-final class ProjectsVM: ObservableObject {
-    @Published var projects: [Project] = []
-    @Published var loading = false
-    @Published var error: String?
-    @Published var search = ""
-    @Published var statusFilter: String? = nil
+@Observable
+final class ProjectsVM {
+    var projects: [Project] = []
+    var loading = false
+    var error: String?
+    var search = ""
+    var statusFilter: String? = nil
 
     func load() async {
         loading = projects.isEmpty; error = nil
@@ -33,7 +34,7 @@ final class ProjectsVM: ObservableObject {
 }
 
 struct ProjectsView: View {
-    @StateObject private var vm = ProjectsVM()
+    @State private var vm = ProjectsVM()
     @ScaledMetric(relativeTo: .caption) private var chipSize = Theme.FS.sub
 
     var body: some View {

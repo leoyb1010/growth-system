@@ -3,13 +3,13 @@ import SwiftUI
 @main
 struct GrowthSystemApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var session = SessionManager()
+    @State private var session = SessionManager()
     @AppStorage("appearance") private var appearance = "system"
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environmentObject(session)
+                .environment(session)
                 .task { await session.bootstrap() }
                 .tint(Theme.primary)
                 .preferredColorScheme(colorScheme)
@@ -22,7 +22,7 @@ struct GrowthSystemApp: App {
 }
 
 struct RootView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     var body: some View {
         switch session.state {
         case .loading:
@@ -45,7 +45,7 @@ struct RootView: View {
 /// 连不上服务时的可重试页面。登录态仍在（令牌未失效），恢复网络后重试即可回到原会话，
 /// 不需要重新登录。也提供退出入口，便于换账号或切服务器。
 struct OfflineRetryView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     @State private var retrying = false
     @State private var showSettings = false
 

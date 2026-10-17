@@ -100,12 +100,12 @@ struct SettleNumberText: View {
                 withAnimation(Motion.settle) { shown = value }
             }
         }
-        .onChange(of: value) { v in
+        .onChange(of: value) { _, v in
             // 进场动画还没跑过就别抢：onAppear 会用同一个终值起飞。
             guard started else { return }
             if reduceMotion { shown = v } else { withAnimation(Motion.settle) { shown = v } }
         }
-        .onChange(of: reduceMotion) { reduced in
+        .onChange(of: reduceMotion) { _, reduced in
             if reduced { Motion.withoutAnimation { shown = value } }
         }
     }
@@ -169,7 +169,7 @@ struct StatusButton: View {
         .disabled(phase != .idle)
         .animation(reduceMotion ? nil : Motion.standard, value: phase)
         .onDisappear { running?.cancel() }
-        .onChange(of: reduceMotion) { reduced in
+        .onChange(of: reduceMotion) { _, reduced in
             if reduced { Motion.withoutAnimation { checkProgress = phase == .success ? 1 : 0 } }
         }
         .accessibilityLabel(label)
@@ -364,7 +364,7 @@ private struct Shimmer: ViewModifier {
                 guard !reduceMotion else { return }
                 withAnimation(Motion.skeletonLoop) { phase = 1 }
             }
-            .onChange(of: reduceMotion) { reduced in
+            .onChange(of: reduceMotion) { _, reduced in
                 Motion.withoutAnimation { phase = -1 }
                 if !reduced { withAnimation(Motion.skeletonLoop) { phase = 1 } }
             }
@@ -386,7 +386,7 @@ private struct ContentResolve: ViewModifier {
                 if reduceMotion { shown = true }
                 else { withAnimation(Motion.resolve) { shown = true } }
             }
-            .onChange(of: reduceMotion) { reduced in
+            .onChange(of: reduceMotion) { _, reduced in
                 if reduced { Motion.withoutAnimation { shown = true } }
             }
     }
@@ -405,7 +405,7 @@ private struct StaggerIn: ViewModifier {
                 if reduceMotion { shown = true }
                 else { withAnimation(Motion.large.delay(Motion.staggerDelay(index))) { shown = true } }
             }
-            .onChange(of: reduceMotion) { reduced in
+            .onChange(of: reduceMotion) { _, reduced in
                 if reduced { Motion.withoutAnimation { shown = true } }
             }
     }
@@ -425,7 +425,7 @@ private struct LedgerEnter: ViewModifier {
                 if reduceMotion { shown = true }
                 else { withAnimation(Motion.standard.delay(Motion.staggerDelay(index))) { shown = true } }
             }
-            .onChange(of: reduceMotion) { reduced in
+            .onChange(of: reduceMotion) { _, reduced in
                 if reduced { Motion.withoutAnimation { shown = true } }
             }
     }
@@ -441,13 +441,13 @@ private struct ValueCommit<T: Equatable>: ViewModifier {
         content
             .scaleEffect(bumped ? 1.06 : 1)
             .onAppear { armed = true }
-            .onChange(of: trigger) { _ in
+            .onChange(of: trigger) {
                 // 首帧的 onChange 不算"数值更新"，只有页面活着之后的变化才 bump。
                 guard armed, !reduceMotion else { return }
                 withAnimation(Motion.valueFeedback) { bumped = true }
                 withAnimation(Motion.quick.delay(0.14)) { bumped = false }
             }
-            .onChange(of: reduceMotion) { reduced in
+            .onChange(of: reduceMotion) { _, reduced in
                 if reduced { Motion.withoutAnimation { bumped = false } }
             }
     }
@@ -479,7 +479,7 @@ private struct Sheen: ViewModifier {
                 // 进场扫一次就停。循环扫光在数据卡上是噪音。
                 withAnimation(Motion.sheen) { phase = 1.6 }
             }
-            .onChange(of: reduceMotion) { reduced in
+            .onChange(of: reduceMotion) { _, reduced in
                 if reduced { Motion.withoutAnimation { phase = 1.6 } }
             }
     }
@@ -530,7 +530,7 @@ struct PulseDot: View {
             guard !reduceMotion else { return }
             withAnimation(Motion.pulse) { expanded = true }
         }
-        .onChange(of: reduceMotion) { reduced in
+        .onChange(of: reduceMotion) { _, reduced in
             Motion.withoutAnimation { expanded = false }
             if !reduced { withAnimation(Motion.pulse) { expanded = true } }
         }

@@ -1,10 +1,12 @@
 import UIKit
+import Observation
 import UserNotifications
 
 /// APNs 推送管理：申请授权 → 注册远程通知 → 拿到 device token 上报后端。
 /// 需在 Xcode「Signing & Capabilities」启用 Push Notifications 能力（账号相关，由你操作）。
 @MainActor
-final class PushManager: NSObject, ObservableObject {
+@Observable
+final class PushManager: NSObject {
     static let shared = PushManager()
 
     /// APNs token 落 UserDefaults：登出时必须能注销设备，否则该设备会继续收到

@@ -1,4 +1,4 @@
-// Compile against the exact NotificationInboxVM source prefix (Foundation/Combine),
+// Compile against the exact NotificationInboxVM source prefix (Foundation/Observation),
 // actual NotificationModels + Flexible, and local rejecting API stubs. No network.
 import Foundation
 @main struct NotificationInboxContract {

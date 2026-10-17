@@ -1,11 +1,12 @@
 import SwiftUI
 
 @MainActor
-final class ProjectDetailVM: ObservableObject {
-    @Published var relations: ProjectRelations?
-    @Published var loading = false
-    @Published var error: String?
-    @Published var saving = false
+@Observable
+final class ProjectDetailVM {
+    var relations: ProjectRelations?
+    var loading = false
+    var error: String?
+    var saving = false
     let projectId: Int
     init(projectId: Int) { self.projectId = projectId }
 
@@ -53,10 +54,10 @@ final class ProjectDetailVM: ObservableObject {
 }
 
 struct ProjectDetailView: View {
-    @StateObject private var vm: ProjectDetailVM
+    @State private var vm: ProjectDetailVM
     @Environment(\.ability) private var ability
     @State private var showUpdate = false
-    init(projectId: Int) { _vm = StateObject(wrappedValue: ProjectDetailVM(projectId: projectId)) }
+    init(projectId: Int) { _vm = State(initialValue: ProjectDetailVM(projectId: projectId)) }
 
     var body: some View {
         Group {
@@ -163,7 +164,7 @@ struct ProjectDetailView: View {
 
 struct QuickUpdateSheet: View {
     let project: Project
-    @ObservedObject var vm: ProjectDetailVM
+    let vm: ProjectDetailVM
     @Environment(\.dismiss) var dismiss
     @State private var progress: Double
     @State private var status: String

@@ -74,7 +74,7 @@ struct HeroMetric: View {
         .onAppear {
             if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.08)) { filled = true } }
         }
-        .onChange(of: reduceMotion) { reduced in
+        .onChange(of: reduceMotion) { _, reduced in
             if reduced { Motion.withoutAnimation { filled = true } }
         }
     }
