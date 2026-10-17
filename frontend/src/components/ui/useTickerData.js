@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fmtInt, isMissing } from '../../utils/format';
 import { api, useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import { paceTokenName } from '../../theme/tokens';
@@ -11,7 +12,8 @@ import { sharedRequest } from '../../utils/sharedRequest';
  * 部门负责人看到的就是本部门口径）。失败时返回空数组，让数据条整体不渲染，
  * 不在顶栏留下报错痕迹。
  */
-const wan = (v) => (v == null ? null : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
+// 缺失返回 null（该项整条不播），有值走 utils/format 的取整千分位（单位由条目自带）
+const wan = (v) => (isMissing(v) ? null : fmtInt(v));
 // 好坏按「完成率 vs 时间进度」判，与主控台一致：领先=红、接近(差 5 个点内)=浅红、落后=绿。
 // 以前按绝对完成率(≥100/≥80)判，季度中段谁都到不了 80，于是整条播报全绿——把"领先"也画成了"不好"。
 const paceTone = (r, tp) => (r == null ? null : paceTokenName(r, tp));

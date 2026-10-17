@@ -7,6 +7,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { can } from '../../permissions/ability';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { fmtInt, num0 } from '../../utils/format';
 
 const { Text, Paragraph } = Typography;
 
@@ -85,7 +86,7 @@ function AsoDailyImportTab() {
       setConfirmVisible(false);
       setPreview(null);
       setPendingFile(null);
-      message.success(`导入完成：成功 ${result.success || 0} 条；本批次已原子提交`);
+      message.success(`导入完成：成功 ${fmtInt(result.success)} 条；本批次已原子提交`);
     } catch (error) {
       notifyFetchError(error, '导入提交失败');
     } finally {
@@ -188,10 +189,10 @@ function AsoDailyImportTab() {
         ]}
       >
         <Paragraph>
-          共 {preview?.total || 0} 行：将写入 <strong>{actionableRows}</strong>（新增 <strong>{preview?.create || 0}</strong>、更新 <strong>{preview?.update || 0}</strong>）；
-          忽略 <strong>{ignoredRows.length || preview?.ignored_count || 0}</strong>；需修复 <strong>{blockingErrors.length}</strong>。
+          共 {fmtInt(preview?.total)} 行：将写入 <strong>{actionableRows}</strong>（新增 <strong>{fmtInt(preview?.create)}</strong>、更新 <strong>{fmtInt(preview?.update)}</strong>）；
+          忽略 <strong>{fmtInt(ignoredRows.length || num0(preview?.ignored_count))}</strong>；需修复 <strong>{blockingErrors.length}</strong>。
           {(preview?.new_products?.length || preview?.new_keywords)
-            ? <> 将新建产品 {preview?.new_products?.length || 0} 个、关键词 {preview?.new_keywords || 0} 个。</>
+            ? <> 将新建产品 {fmtInt(preview?.new_products?.length)} 个、关键词 {fmtInt(preview?.new_keywords)} 个。</>
             : null}
           <br />
           <Text type="secondary">此刻数据库仍是零变化，取消不会写入任何数据。</Text>
@@ -238,7 +239,7 @@ function AsoDailyImportTab() {
                 ))}
               </div>
             ) : (
-              <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ y: 300 }}
+              <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ x: 'max-content', y: 300 }}
                 columns={[
                   { title: 'Excel 行', dataIndex: 'row', width: 80 },
                   { title: '日期', dataIndex: 'date', width: 110 },
@@ -266,7 +267,7 @@ function AsoDailyImportTab() {
 
       {importResult && (
         <SurfaceModal
-          title={`导入回执 · 共 ${importResult.total || 0} 行（成功 ${importResult.success || 0} / 跳过 ${importResult.skip || 0}）`}
+          title={`导入回执 · 共 ${fmtInt(importResult.total)} 行（成功 ${fmtInt(importResult.success)} / 跳过 ${fmtInt(importResult.skip)}）`}
           open={!!importResult}
           onCancel={() => setImportResult(null)}
           footer={<Button type="primary" onClick={() => setImportResult(null)} className="ui-control">知道了</Button>}

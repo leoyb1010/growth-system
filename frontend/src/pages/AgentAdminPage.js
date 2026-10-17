@@ -8,7 +8,7 @@ import LedgerIcon from '../components/ui/LedgerIcon';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import { copyText } from '../utils/clipboard';
 
-const { Title, Paragraph, Text } = Typography;
+const { Paragraph, Text } = Typography;
 
 // 状态色按语义：已写入=达成红，失败/拒绝=落后绿，待确认/需补充=浅绿（待办），其余中性
 const STATUS_META = {

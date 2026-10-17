@@ -28,7 +28,8 @@ export default defineConfig({
     },
     react(),
   ],
-  envPrefix: ['VITE_', 'REACT_APP_'],
+  // 只认 VITE_ 前缀（CRA 时代的 REACT_APP_ 已无任何 .env 在用，2026-10-17 删）
+  envPrefix: ['VITE_'],
   esbuild: {
     loader: 'jsx',
     include: /src\/.*\.[jt]sx?$/,

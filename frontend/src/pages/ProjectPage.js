@@ -27,6 +27,7 @@ import LedgerIcon from '../components/ui/LedgerIcon';
 import OpportunityLedgerModal from '../components/ui/OpportunityLedgerModal';
 import useUnsavedGuard from '../hooks/useUnsavedGuard';
 import { confirmDiscard } from '../utils/unsavedGuard';
+import { writeStored, removeStored } from '../utils/browserStorage';
 import { NEXT_WEEK_TYPE, PROJECT_TYPES, PROJECT_STATUSES, typeForSubmit, typeFieldsOf } from '../utils/projectForm';
 
 const { Option } = Select;
@@ -146,6 +147,7 @@ function ProjectPage() {
   };
   const nextWeek = getNextWeekRange();
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters, sortMode, searchText]);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -278,7 +280,7 @@ function ProjectPage() {
       setModalVisible(false);
       setEditingRecord(null);
       form.resetFields();
-      localStorage.removeItem(PROJECT_DRAFT_KEY);
+      removeStored(PROJECT_DRAFT_KEY);
       // 承接项目仍保留立项季度；普通编辑不能把当前工作视图切回旧季度
       if (values.quarter && values.quarter !== filters.quarter && (!editingRecord || values.quarter !== editingRecord.quarter)) {
         message.info(`该项目属于 ${values.quarter}，已为你切换到 ${values.quarter} 查看`);
@@ -495,7 +497,7 @@ function ProjectPage() {
                 const draft = { ...values };
                 if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
                 if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
-                localStorage.setItem(PROJECT_DRAFT_KEY, JSON.stringify(draft));
+                writeStored(PROJECT_DRAFT_KEY, JSON.stringify(draft));
                 setModalVisible(false);
                 setEditingRecord(null);
               },
@@ -512,6 +514,8 @@ function ProjectPage() {
           }
         }}
         maskClosable={false}
+        // 本弹层自管未保存：新增存草稿、编辑走 editDirty + useUnsavedGuard，外壳不再重复询问
+        dirty={false}
         width={680}
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical"

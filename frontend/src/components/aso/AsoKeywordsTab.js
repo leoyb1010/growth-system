@@ -71,10 +71,15 @@ function AsoKeywordsTab() {
       .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters, pagination.page, pagination.pageSize]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
-  useEffect(() => { const off = asoBus.on((event) => { if (event === 'daily-metrics:changed') fetchData(); }); return off; }, []);
+  // 只订阅一次，但必须调到「当前」的 fetchData：原来直接闭包首个渲染的 fetchData，
+  // 别的页签导入日报后这里按最初的筛选 / 页码重拉，把用户当前筛选的结果冲掉
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
+  useEffect(() => { const off = asoBus.on((event) => { if (event === 'daily-metrics:changed') fetchDataRef.current(); }); return off; }, []);
 
   const rankDelta = (v) => {
     if (v === null || v === undefined) return '-';
@@ -90,7 +95,7 @@ function AsoKeywordsTab() {
     { title: '搜索指数', dataIndex: 'search_index', width: 80 },
     { title: '流行度', dataIndex: 'popularity', width: 70 },
     { title: '初始排名', dataIndex: 'initial_rank', width: 80 },
-    { title: '所选日期排名', dataIndex: 'current_rank', width: 100, render: (v, r) => <span style={{ fontWeight: 600 }}>{v ?? '-'}</span> },
+    { title: '所选日期排名', dataIndex: 'current_rank', width: 100, render: (v) => <span style={{ fontWeight: 600 }}>{v ?? '-'}</span> },
     { title: '排名变化', dataIndex: 'rank_delta', width: 90, render: v => rankDelta(v) },
     { title: '量级', dataIndex: 'today_volume', width: 80 },
     { title: '消耗金额', dataIndex: 'cost_amount', width: 90, render: v => fmtYuan(v) },

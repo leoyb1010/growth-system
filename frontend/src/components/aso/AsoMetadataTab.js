@@ -8,6 +8,7 @@ import { can } from '../../permissions/ability';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { fmtInt } from '../../utils/format';
 
 function AsoMetadataTab() {
   const { user } = useAuth();
@@ -36,6 +37,7 @@ function AsoMetadataTab() {
   // 2026-08-29 审计 FE-N1：快速切产品时旧响应可能后到，只认最后一次请求
   const fetchSeq = useRef(0);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [selProduct, selDate]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
@@ -92,7 +94,7 @@ function AsoMetadataTab() {
       try {
         const res = await asoApi.importBaselineMetrics(fd);
         if (res.code === 0) {
-          message.success(`成功导入 ${res.data.success || 0} 条基准数据`);
+          message.success(`成功导入 ${fmtInt(res.data.success)} 条基准数据`);
           fetchData();
         } else {
           message.error(res.message || '导入失败');

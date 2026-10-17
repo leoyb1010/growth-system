@@ -2,10 +2,11 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import axios from 'axios';
 import { readStored, writeStored, removeStored } from '../utils/browserStorage';
 import { invalidateSharedRequests } from '../utils/sharedRequest';
+import { num0 } from '../utils/format';
 
 const AuthContext = createContext(null);
 
-const API_BASE = import.meta.env.REACT_APP_API_URL || import.meta.env.VITE_API_URL || '';
+const API_BASE = import.meta.env.VITE_API_URL || '';
 let refreshPromise = null;
 let accessToken = readStored('token') || null;
 
@@ -72,7 +73,7 @@ function markRefreshSuccess() {
   try { writeStored(LAST_REFRESH_KEY, String(Date.now())); } catch (e) { /* 隐私模式 */ }
 }
 function refreshedRecently() {
-  try { return Date.now() - Number(readStored(LAST_REFRESH_KEY) || 0) < RACE_WINDOW_MS; }
+  try { return Date.now() - num0(readStored(LAST_REFRESH_KEY)) < RACE_WINDOW_MS; }
   catch (e) { return false; }
 }
 

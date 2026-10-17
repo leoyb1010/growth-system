@@ -131,12 +131,14 @@ function KpiPage() {
     return () => { alive = false; };
   }, [filters.quarter, filters.year, refreshVersion]);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters]);
 
   // 年度指标按「页签 + 年份」取数：年份只挂在 filters 上，少了它改年份就是旧数据顶着新标题，
   // 连完成率配色都是拿新年的时间进度去染旧年的完成率。
   useEffect(() => {
     if (mainTab === 'annual') fetchAnnualKpis();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchAnnualKpis 只读 filters.year，每次渲染新建
   }, [mainTab, filters.year]);
 
   const fetchData = async () => {

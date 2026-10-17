@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { fmtPct } from '../../utils/format';
 
 /**
  * 重点项目档案 · 3D 环廊（驾驶舱环廊式升级 · 2026-09-05，设计稿招牌交互）
@@ -38,7 +39,7 @@ function CardBody({ p }) {
     <>
       <div className="ck-card-code">{[p.dept_name, p.type].filter(Boolean).join(' · ') || '未归类'}</div>
       <div className="ck-card-name">{p.name}</div>
-      <div className="ck-card-pct">{Number(p.progress_pct) || 0}%</div>
+      <div className="ck-card-pct">{fmtPct(p.progress_pct, 0)}</div>
       <div className="ck-card-track"><i style={{ width: `${Math.max(0, Math.min(100, Number(p.progress_pct) || 0))}%` }} /></div>
       <div className="ck-card-due">{fmtDue(p)}</div>
       <div className="ck-card-owner">{[p.dept_name, p.owner_name].filter(Boolean).join(' · ') || '未指派'}</div>
@@ -267,7 +268,7 @@ export default function ProjectGallery({
               className={i === sel ? 'ck-gal-row ck-gal-row-on' : 'ck-gal-row'}
               onClick={() => { if (onSelect) onSelect(i); }}>
               <span><b>{p.name}</b><em>{fmtDue(p)} · {p.owner_name || '未指派'}</em></span>
-              <i>{Number(p.progress_pct) || 0}%</i>
+              <i>{fmtPct(p.progress_pct, 0)}</i>
             </button>
           ))}
         </div>

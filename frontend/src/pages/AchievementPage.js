@@ -91,6 +91,7 @@ function AchievementPage() {
   const currentQuarter = now.getMonth() < 3 ? 'Q1' : now.getMonth() < 6 ? 'Q2' : now.getMonth() < 9 ? 'Q3' : 'Q4';
   const [filters, setFilters] = useState({ year: now.getFullYear(), quarter: '', priority: '' });
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters]);
 
   // 季度/优先级连着改时，慢的旧响应后到会把上一组筛选的成果列在新条件下，只认最后一次

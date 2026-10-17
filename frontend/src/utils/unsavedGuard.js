@@ -52,5 +52,3 @@ export function confirmDiscard({ title = '放弃未保存的修改？', content,
   }).finally(() => { confirming = null; });
   return confirming;
 }
-
-export const __private = { guards };

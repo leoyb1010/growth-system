@@ -3,7 +3,7 @@ import { render, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, test, vi } from 'vitest';
 const state = vi.hoisted(() => ({ props: null }));
-vi.mock('antd', () => ({ Modal: props => { state.props = props; return <div />; } }));
+vi.mock('antd', () => ({ Modal: props => { state.props = props; return <div />; }, Form: { Provider: ({ children }) => children } }));
 import SurfaceModal from './SurfaceModal';
 afterEach(cleanup);
 test('reduced motion disables rc-motion itself, not merely its CSS animation', () => {

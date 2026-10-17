@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { fmtPct } from '../utils/format';
 import { Button, Checkbox, Segmented, Tooltip, message } from 'antd';
 import { api, useAuth } from '../hooks/useAuth';
 import { getCanonicalRole } from '../permissions/ability';
@@ -26,7 +27,8 @@ const STATUS_LABEL = { pending: '待办', in_progress: '进行中', done: '已�
 const INSIGHT_STATUS = { pending: '待确认', distributed: '已分发', dismissed: '已驳回' };
 const LEVEL_LABEL = { company: '公司', department: '部门', channel: '渠道', project: '项目' };
 
-const pctText = (v) => (v == null ? '—' : `${v}%`);
+// 后端已保留 1 位小数：去掉末尾 0（12.0 →「12%」），缺失「—」
+const pctText = (v) => fmtPct(v, 1, { trim: true });
 
 function RateCell({ value, count, total }) {
   return (

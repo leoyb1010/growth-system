@@ -9,7 +9,7 @@ import { afterEach, expect, test, vi } from 'vitest';
  * 现在：onOk 返回 Promise 时外壳自动置 loading + 锁住；调用方显式给 confirmLoading 时以调用方为准。
  */
 const state = vi.hoisted(() => ({ props: null }));
-vi.mock('antd', () => ({ Modal: (props) => { state.props = props; return <div />; } }));
+vi.mock('antd', () => ({ Modal: (props) => { state.props = props; return <div />; }, Form: { Provider: ({ children }) => children } }));
 import SurfaceModal from './SurfaceModal';
 
 afterEach(cleanup);

@@ -18,6 +18,7 @@ import QuarterBars from '../components/ui/QuarterBars';
 import BulletTable from '../components/ui/BulletTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { paceTokenName } from '../theme/tokens';
+import { fmtInt, fmtYuan, fmtSignedPct } from '../utils/format';
 
 
 // 图表在 canvas 上绘制，拿不到 CSS 变量：这里存令牌名，组件内用 useChartTokens 解析成具体色值。
@@ -44,20 +45,10 @@ const CONF = {
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];
 const PRIMARY = ['GMV', '净利润'];
 
-// KPI 值格式（值本身已是指标单位，如万元 / 万单）：带 unit 就跟单位，不带就裸数。
-// 不做「除以一万加个万」的压缩：值已经是万元了，再压一次会拼出「1.0 万万元」
-// （10352 万元 → "1.0 万" + "万元"），而且同一个数在主控台与全年收官对照表里
-// 都是 10,352 —— 同一个数字在不同界面长得不一样，比数字长一点更糟。
-const fmt = (v, unit) => {
-  const n = Number(v || 0);
-  const s = Math.round(n).toLocaleString('zh-CN');
-  return unit ? `${s}${unit}` : s;
-};
-// CPS 联动块的值是「元」：≥1 万写「X 万元」，否则「N 元」。单位永远跟着数字，别再加「¥」
-const fmtYuan = (v) => {
-  const n = Number(v || 0);
-  return Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)} 万元` : `${Math.round(n).toLocaleString('zh-CN')} 元`;
-};
+// KPI 值格式（值本身已是指标单位，如万元 / 万单）：fmtInt 取整千分位、带 unit 就紧跟单位。
+// 不做「除以一万加个万」的压缩：值已经是万元了，再压一次会拼出「1.0 万万元」；
+// 同一个数在主控台与全年收官对照表里都是 10,352。缺失显示「—」（原本地 fmt 把缺失写成 0，2026-10-17 统一到 utils/format）。
+// CPS 联动块的值是「元」，走 fmtYuan：≥1 万写「X 万元」，否则「N 元」，不加「¥」。
 
 const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : COLORS.error);
 
@@ -119,7 +110,7 @@ export function BacktestLine({ bt }) {
 }
 
 const intervalText = (h, unit) => (h && h.p25 != null
-  ? `50% 区间 ${fmt(h.p25, unit)} ~ ${fmt(h.p75, unit)}${h.p10 != null ? `；80% 区间 ${fmt(h.p10, unit)} ~ ${fmt(h.p90, unit)}` : ''}（推算、非对账数字）`
+  ? `50% 区间 ${fmtInt(h.p25, { unit })} ~ ${fmtInt(h.p75, { unit })}${h.p10 != null ? `；80% 区间 ${fmtInt(h.p10, { unit })} ~ ${fmtInt(h.p90, { unit })}` : ''}（推算、非对账数字）`
   : '');
 
 /**
@@ -142,16 +133,16 @@ export function QuarterHero({ ind }) {
         <StateTag state={state} />
       </div>
       <div className="fc-qcard-row">
-        <span className="fc-qcard-n">{pending ? '—' : fmt(h.p50)}{!pending && <i>{ind.unit}</i>}</span>
+        <span className="fc-qcard-n">{pending ? '—' : fmtInt(h.p50)}{!pending && <i>{ind.unit}</i>}</span>
         {/* 目标在扇形条上用虚线标出；待录入没有条，目标写在这一行 */}
-        <span className="fc-qcard-sub">实际 <b>{fmt(b.current_actual)}</b>{pending && target ? <> / 目标 <b>{fmt(target)}</b></> : null}</span>
+        <span className="fc-qcard-sub">实际 <b>{fmtInt(b.current_actual)}</b>{pending && target ? <> / 目标 <b>{fmtInt(target)}</b></> : null}</span>
       </div>
       {pending ? (
-        <div className="fc-qcard-note">本季还没有录入，暂按先验{Number(h.p50) > 0 ? `（${fmt(h.p50, ind.unit)}）` : ''}</div>
+        <div className="fc-qcard-note">本季还没有录入，暂按先验{Number(h.p50) > 0 ? `（${fmtInt(h.p50, { unit: ind.unit })}）` : ''}</div>
       ) : (
         <>
           <SettleBand fan lo={h.p25} hi={h.p75} outerLo={h.p10} outerHi={h.p90} p50={h.p50} target={target}
-            labelTarget={target ? `目标 ${fmt(target)}` : null}
+            labelTarget={target ? `目标 ${fmtInt(target)}` : null}
             height={44} style={{ margin: '10px 0 0' }} memoryKey={`fc-q:${ind.name}`} />
           <div className="fc-qcard-foot">
             {h.interval_pct != null && (
@@ -185,7 +176,7 @@ export function ConfBadge({ level }) {
 export function HorizonChip({ h, unit }) {
   const tip = h.is_partial ? '全年资料不完整，不能把已录入部分当作全年实际。请补齐各季度目标和实际。'
     : h.is_actual ? '全年已录入实际，非预测值；是否完成对账以业务核验为准。'
-      : `P25–P75 模型区间 ${fmt(h.p25, unit)} ~ ${fmt(h.p75, unit)}${h.p10 != null ? `；P10–P90 ${fmt(h.p10, unit)} ~ ${fmt(h.p90, unit)}` : ''}${METHOD_TEXT[h.method] ? ` · 方法：${METHOD_TEXT[h.method]}` : ''}（推算、非对账数字）`;
+      : `P25–P75 模型区间 ${fmtInt(h.p25, { unit })} ~ ${fmtInt(h.p75, { unit })}${h.p10 != null ? `；P10–P90 ${fmtInt(h.p10, { unit })} ~ ${fmtInt(h.p90, { unit })}` : ''}${METHOD_TEXT[h.method] ? ` · 方法：${METHOD_TEXT[h.method]}` : ''}（推算、非对账数字）`;
   const pending = h.key === 'current_quarter' && h.state === 'pending_entry';
   return (
     // 区间默认不占版面（2026-08-29 用户拍板：正文只留主数字+置信，区间收进悬停）
@@ -193,13 +184,23 @@ export function HorizonChip({ h, unit }) {
       <div className="fc-chip" style={{ minWidth: 0, padding: '8px 10px', background: 'var(--sunk)', borderRadius: 0, cursor: 'help' }}>
         <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }}>{h.label}</div>
         {/* key 变化触发 value-commit 交接帧：因子调整后能看清哪些数值动了 */}
-        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : pending ? '—' : fmt(h.p50, unit)}</div>
+        <div key={h.p50} className="value-commit fc-horizon-value" style={{ fontSize: 'var(--fs-3)', fontWeight: 700, color: 'var(--ink)', marginTop: 2 }}>{h.is_partial ? '待补齐资料' : pending ? '—' : fmtInt(h.p50, { unit })}</div>
         <div style={{ marginTop: 3, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           {h.is_partial || h.is_actual ? <span className="fc-outcome-note">录入口径</span> : <ConfBadge level={h.confidence} />}
           {!h.is_partial && !h.is_actual && STATE_TEXT[h.state] && <span className={h.state === 'locked' ? 'fc-state fc-state-locked' : 'fc-state'}>{STATE_TEXT[h.state]}</span>}
         </div>
       </div>
     </Tooltip>
+  );
+}
+
+// 「较中性」差值：提到模块级（2026-10-17），定义在组件体内时每次渲染都是新组件类型
+function Delta({ v, unit, digits = 0 }) {
+  if (v == null || Math.abs(v) < 0.5) return null;
+  return (
+    <span className="fc-delta" style={{ color: v > 0 ? 'var(--up)' : 'var(--down)' }}>
+      较中性 {v > 0 ? '+' : ''}{digits ? v.toFixed(digits) : Math.round(v)}{unit}
+    </span>
   );
 }
 
@@ -223,7 +224,7 @@ export function AchievementHero({ ind, base }) {
           <span className="forecast-basis-tag">数据不足</span>
         </div>
         <div className="fc-hero-sub" style={{ marginTop: 6 }}>
-          本季尚无实际录入，达成概率与缺口暂不给出；录入后自动恢复。目标 <b>{fmt(fy.target, ind.unit)}</b>
+          本季尚无实际录入，达成概率与缺口暂不给出；录入后自动恢复。目标 <b>{fmtInt(fy.target, { unit: ind.unit })}</b>
         </div>
       </div>
     );
@@ -238,10 +239,10 @@ export function AchievementHero({ ind, base }) {
         </div>
         <div className="fc-hero-row">
           <span className="fc-hero-n" style={{ color: 'var(--up)' }}>已达成</span>
-          <span className="fc-hero-sub">累计 <b>{fmt(fy.actual_ytd, ind.unit)}</b> / 目标 <b>{fmt(fy.target, ind.unit)}</b></span>
+          <span className="fc-hero-sub">累计 <b>{fmtInt(fy.actual_ytd, { unit: ind.unit })}</b> / 目标 <b>{fmtInt(fy.target, { unit: ind.unit })}</b></span>
         </div>
         <SettleBand fan lo={yearH.p25} p50={yearP50} hi={yearH.p75} outerLo={yearH.p10} outerHi={yearH.p90} target={fy.target}
-          labelP50={`预计收官 ${fmt(yearP50, ind.unit)}`}
+          labelP50={`预计收官 ${fmtInt(yearP50, { unit: ind.unit })}`}
           height={48} style={{ margin: '10px 0 2px' }} memoryKey={`fc-settle:${ind.name}`} />
         <div className="fc-hero-sub" style={{ marginTop: 6 }}>
           不再显示概率
@@ -253,18 +254,13 @@ export function AchievementHero({ ind, base }) {
   const color = probColor(prob);
   const recordedReached = fy.actual_ytd != null && Number.isFinite(Number(fy.actual_ytd)) && Number(fy.target) > 0
     && (ind.basis?.direction === 'lower_better' ? Number(fy.actual_ytd) <= Number(fy.target) : Number(fy.actual_ytd) >= Number(fy.target));
-  const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmt(fy.gap, ind.unit)}` : `按当前趋势全年预计超目标 ${fmt(-fy.gap, ind.unit)}`;
+  const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmtInt(fy.gap, { unit: ind.unit })}` : `按当前趋势全年预计超目标 ${fmtInt(-fy.gap, { unit: ind.unit })}`;
 
   // 较中性的变化：概率差几个百分点、预测收官差多少
   const bfy = base?.achievement?.full_year;
   const bP50 = base?.horizons?.[3]?.p50;
   const dProb = bfy?.prob_pct != null ? Math.round(fy.prob_pct - bfy.prob_pct) : null;
   const dP50 = bP50 != null ? yearP50 - bP50 : null;
-  const Delta = ({ v, unit, digits = 0 }) => (v == null || Math.abs(v) < 0.5 ? null : (
-    <span className="fc-delta" style={{ color: v > 0 ? 'var(--up)' : 'var(--down)' }}>
-      较中性 {v > 0 ? '+' : ''}{digits ? v.toFixed(digits) : Math.round(v)}{unit}
-    </span>
-  ));
 
   return (
     <div className="fc-hero">
@@ -278,7 +274,7 @@ export function AchievementHero({ ind, base }) {
         <span className="fc-hero-n" style={{ color }}><CountUp value={prob} duration={480} format={(value) => Math.round(value)} /><i>%</i></span>
         <Delta v={dProb} unit="%" />
         <span key={`${yearP50}|${fy.target}`} className="fc-hero-sub value-commit">
-          预测 <b>{fmt(yearP50, ind.unit)}</b> / 目标 <b>{fmt(fy.target, ind.unit)}</b>
+          预测 <b>{fmtInt(yearP50, { unit: ind.unit })}</b> / 目标 <b>{fmtInt(fy.target, { unit: ind.unit })}</b>
           <Delta v={dP50} unit={` ${ind.unit}`} digits={0} />
         </span>
       </div>
@@ -286,7 +282,7 @@ export function AchievementHero({ ind, base }) {
       {recordedReached && <div className="fc-hero-sub">当前录入累计已达目标；全年概率是模型估计，不是对已录入完成率的重新判断。</div>}
       <SettleBand
         lo={yearH.p25} p50={yearP50} hi={yearH.p75} target={fy.target}
-        labelP50={`预测 ${fmt(yearP50, ind.unit)}`} labelTarget={`目标 ${fmt(fy.target, ind.unit)}`}
+        labelP50={`预测 ${fmtInt(yearP50, { unit: ind.unit })}`} labelTarget={`目标 ${fmtInt(fy.target, { unit: ind.unit })}`}
         height={48} style={{ margin: '10px 0 2px' }}
         memoryKey={`fc-settle:${ind.name}`}
       />
@@ -350,7 +346,7 @@ function AccuracyCard({ indicators, isAdmin }) {
             <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }}>
               {r.name}
               {r.comparable_versions?.length > 1 && (
-                <Tooltip title={`只与同口径世代的快照对账：${r.comparable_versions.join(' / ')}。跨口径的样本被剔除 ${r.excluded_samples || 0} 个。`}>
+                <Tooltip title={`只与同口径世代的快照对账：${r.comparable_versions.join(' / ')}。跨口径的样本被剔除 ${fmtInt(r.excluded_samples)} 个。`}>
                   <span style={{ marginLeft: 6, color: 'var(--faint)', cursor: 'help' }}>口径 {r.comparable_versions.join('/')}</span>
                 </Tooltip>
               )}
@@ -403,7 +399,7 @@ function WowTag({ wow }) {
   const color = flat ? 'var(--mute)' : wow.pct > 0 ? 'var(--up)' : 'var(--down)';
   const arrow = flat ? '≈' : wow.pct > 0 ? '↑' : '↓';
   return (
-    <Tooltip title={`全年预测 P50 较 ${wow.from} 快照:${fmt(wow.oldP50)} → ${fmt(wow.newP50)}${wow.rebased ? '（模型更新后，基准取新版本第一份快照）' : ''}`}>
+    <Tooltip title={`全年预测 P50 较 ${wow.from} 快照:${fmtInt(wow.oldP50)} → ${fmtInt(wow.newP50)}${wow.rebased ? '（模型更新后，基准取新版本第一份快照）' : ''}`}>
       <Tag color={color} style={{ marginLeft: 6 }}>{wow.rebased ? `较 ${String(wow.from).slice(5)}` : '较上周'} {arrow} {flat ? '持平' : `${Math.abs(wow.pct).toFixed(1)}%`}</Tag>
     </Tooltip>
   );
@@ -457,12 +453,12 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
           </Tooltip>
         )}
       </span>
-    } extra={<span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{outcome ? '历史年度 · 录入口径' : <>实际 {fmt(b.current_actual)} / 目标 {fmt(b.current_target)} · 用增速 {b.applied_growth_pct}%</>}</span>}>
+    } extra={<span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{outcome ? '历史年度 · 录入口径' : <>实际 {fmtInt(b.current_actual)} / 目标 {fmtInt(b.current_target)} · 用增速 {b.applied_growth_pct}%</>}</span>}>
       {outcome && <div className="fc-annual-outcome" role="status">
         <strong style={{ color: outcome.status === 'achieved' ? 'var(--up)' : outcome.status === 'not_achieved' ? 'var(--down)' : 'var(--faint)' }}>
           {outcome.status === 'achieved' ? '全年已达成' : outcome.status === 'not_achieved' ? '全年未达成' : '全年资料不完整'}
         </strong>
-        <span>{outcome.complete ? `已录入实际 ${fmt(outcome.actual, ind.unit)} / 目标 ${fmt(outcome.target, ind.unit)}，不再作预测概率判断。` : '请在「指标与目标」核对各季度目标、实际及单位；补齐前不作全年达成判断。'}</span>
+        <span>{outcome.complete ? `已录入实际 ${fmtInt(outcome.actual, { unit: ind.unit })} / 目标 ${fmtInt(outcome.target, { unit: ind.unit })}，不再作预测概率判断。` : '请在「指标与目标」核对各季度目标、实际及单位；补齐前不作全年达成判断。'}</span>
       </div>}
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={10}>
@@ -480,18 +476,18 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
           {/* 口径行：全年目标怎么来的、累计到哪、预测收官多少、缺口多大（方案 §4.3） */}
           {fy && (
             <div className="qb-basis">
-              年目标 <b>{fmt(fy.target)}</b> = 各季目标之和 · 累计实际{' '}
-              <b>{fmt(fy.actual_ytd)}</b>
+              年目标 <b>{fmtInt(fy.target)}</b> = 各季目标之和 · 累计实际{' '}
+              <b>{fmtInt(fy.actual_ytd)}</b>
               {fy.target > 0 && fy.actual_ytd != null
                 ? `（${((fy.actual_ytd / fy.target) * 100).toFixed(1)}%）` : ''}
               {ind.basis?.insufficient_data
                 ? <>{' · '}本季尚无实际录入，收官与缺口暂不给出</>
                 : (
                   <>
-                    {' · '}预测年收官 <b>{fmt(yearP50)}</b>
+                    {' · '}预测年收官 <b>{fmtInt(yearP50)}</b>
                     {fy.gap > 0
-                      ? <span className="short">（缺口 {fmt(fy.gap)}）</span>
-                      : <span className="surplus">（超目标 {fmt(-fy.gap)}）</span>}
+                      ? <span className="short">（缺口 {fmtInt(fy.gap)}）</span>
+                      : <span className="surplus">（超目标 {fmtInt(-fy.gap)}）</span>}
                   </>
                 )}
               {' · 单位：'}{ind.unit}
@@ -579,7 +575,6 @@ function ForecastPage() {
   // 后端 basis 已经把历史环比与实际生效增速算好了，前端不再自己推一遍，
   // 免得两处算法漂移（上一次预测比主控台乐观 6.6% 就是这么来的）。
   const SCENARIO_BIAS = { optimistic: 10, neutral: 0, conservative: -10 };
-  const fmtPct = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
   const gmvBasis = data?.indicators?.find((i) => i.name === 'GMV')?.basis
     || data?.indicators?.[0]?.basis || null;
   // v10 起实际生效的是「收缩后」的历史环比（g·n/(n+4)），参数条与公式行显示它，原始值进悬停
@@ -683,10 +678,10 @@ function ForecastPage() {
       <div className={factorsOpen ? 'fc-param fc-param-open' : 'fc-param'}>
         <span className="fc-param-k"><LedgerIcon name="bolt" style={{ color: 'var(--graphite)' }} />影响因素</span>
         <span className="fc-param-v">情景 <b>{(SCENARIOS.find((x) => x.value === scenario) || {}).label || '中性'}</b></span>
-        <span className="fc-param-v">季度环比 <b>{growth === 0 ? `历史 ${fmtPct(basisGrowth)}` : `手工 ${fmtPct(growth)}`}</b></span>
+        <span className="fc-param-v">季度环比 <b>{growth === 0 ? `历史 ${fmtSignedPct(basisGrowth)}` : `手工 ${fmtSignedPct(growth)}`}</b></span>
         <span className="fc-param-v">季节 <b>{(season / 100).toFixed(2)}×</b></span>
         <span className="fc-param-v">事件 <b>{event > 0 ? '+' : ''}{event}%</b></span>
-        <span className="fc-param-sum">合计增速 <b>{fmtPct(appliedGrowth)}</b></span>
+        <span className="fc-param-sum">合计增速 <b>{fmtSignedPct(appliedGrowth)}</b></span>
         {(scenario !== 'neutral' || growth !== 0 || season !== 100 || event !== 0) && <span className="fc-param-flag">已调整</span>}
         <button type="button" className="link-btn fc-param-btn" aria-expanded={factorsOpen} aria-controls="fc-factors"
           onClick={() => setFactorsOpen((v) => !v)}>{factorsOpen ? '收起' : '调整因素'}</button>
@@ -742,10 +737,10 @@ function ForecastPage() {
         {/* 把「这个增速到底是怎么来的」当场算给用户看，而不是让他们对着四个滑杆猜 */}
         <div className="fc-formula">
           <span>合计季度环比增速 =</span>
-          <b>{growth === 0 ? `历史环比 ${fmtPct(basisGrowth)}` : `手工增速 ${fmtPct(growth)}`}</b>
-          <i>+</i><b>情景 {fmtPct(SCENARIO_BIAS[scenario])}</b>
-          <i>+</i><b>事件 {fmtPct(event)}</b>
-          <i>=</i><b className="fc-formula-sum">{fmtPct(appliedGrowth)}</b>
+          <b>{growth === 0 ? `历史环比 ${fmtSignedPct(basisGrowth)}` : `手工增速 ${fmtSignedPct(growth)}`}</b>
+          <i>+</i><b>情景 {fmtSignedPct(SCENARIO_BIAS[scenario])}</b>
+          <i>+</i><b>事件 {fmtSignedPct(event)}</b>
+          <i>=</i><b className="fc-formula-sum">{fmtSignedPct(appliedGrowth)}</b>
           <em>再乘季节系数 {(season / 100).toFixed(2)}×{seasonAutoText}</em>
         </div>
       </Card>}
@@ -850,8 +845,8 @@ function ForecastPage() {
                         return (
                           <div className="dg-row" key={ind.name}>
                             <span className="dg-name">{ind.name}<em>{ind.unit}</em></span>
-                            <span className="dg-num">{ind.current_quarter_close != null ? fmt(ind.current_quarter_close) : '—'}</span>
-                            <span className="dg-num">{ind.annual_outcome?.status === 'unknown' ? '待补齐' : fmt(ind.full_year)}{!ind.annual_outcome && <ConfBadge level={ind.confidence} />}</span>
+                            <span className="dg-num">{ind.current_quarter_close != null ? fmtInt(ind.current_quarter_close) : '—'}</span>
+                            <span className="dg-num">{ind.annual_outcome?.status === 'unknown' ? '待补齐' : fmtInt(ind.full_year)}{!ind.annual_outcome && <ConfBadge level={ind.confidence} />}</span>
                             <span className="dg-att">
                               {att == null ? <i className="dg-att-none">未设目标</i> : (
                                 <>

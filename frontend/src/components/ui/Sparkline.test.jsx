@@ -3,11 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Sparkline2 from './Sparkline2';
-import Sparkline from './Sparkline';
 import SettleBand from './SettleBand';
 
-vi.mock('echarts-for-react/lib/core', () => ({ default: ({option}) => <output data-testid="chart-option">{JSON.stringify(option)}</output> }));
-vi.mock('../../theme/chartColor', () => ({ resolveChartColors: option => option }));
 const series = [10, 25, 14, 39];
 function mounted(component, route, props={}) {
   const Component = component;
@@ -41,17 +38,9 @@ describe('sparkline upgrade scope and retained data geometry',()=>{
     expect(refined.container.querySelector('circle')?.outerHTML).toBe(before.point);
     expect(refined.container.querySelector('svg')?.getAttribute('aria-label')).toBe(before.label);
   });
-  it('ECharts uses flat area for upgraded routes and retains original values/curve/tooltip',()=>{
-    const legacy=mounted(Sparkline,'/unselected-demo');const before=JSON.parse(legacy.getByTestId('chart-option').textContent);legacy.unmount();
-    const refined=mounted(Sparkline,'/aso');const after=JSON.parse(refined.getByTestId('chart-option').textContent);
-    expect(before.series[0].areaStyle.color.type).toBe('linear');
-    expect(after.series[0].areaStyle).toEqual({color:'var(--up)',opacity:0.08});
-    expect(after.series[0].data).toEqual(series);expect(after.series[0].lineStyle).toEqual(before.series[0].lineStyle);
-    expect(after.series[0].smooth).toBe(before.series[0].smooth);expect(after.tooltip).toEqual(before.tooltip);
-  });
-  it('feature off retains both original gradients; area=false retains only the line and endpoint',()=>{
+  // echarts 版 Sparkline.jsx 已删除（2026-10-17：唯一调用方 AsoKpiCard 本身是死码），只剩 SVG 版
+  it('feature off retains the original gradient; area=false retains only the line and endpoint',()=>{
     vi.stubEnv('VITE_UI_REFINED','false');const svg=mounted(Sparkline2,'/cps');expect(svg.container.querySelectorAll('linearGradient')).toHaveLength(1);svg.unmount();
-    const chart=mounted(Sparkline,'/aso');expect(JSON.parse(chart.getByTestId('chart-option').textContent).series[0].areaStyle.color.type).toBe('linear');chart.unmount();
     vi.stubEnv('VITE_UI_REFINED','true');const noArea=mounted(Sparkline2,'/cps',{area:false});expect(noArea.container.querySelectorAll('path')).toHaveLength(1);expect(noArea.container.querySelector('circle')).toBeTruthy();
   });
 });

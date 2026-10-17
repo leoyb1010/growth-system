@@ -1,6 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Empty, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
+import { Button, Card, Table, Tag, message, Tabs, Empty, Space, Row, Col, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
@@ -20,12 +20,11 @@ import { getProgressColor } from '../utils/constants';
 import ReportSideRail from '../components/ui/ReportSideRail';
 import ReminderFootnote from '../components/ui/ReminderFootnote';
 import LedgerIcon from '../components/ui/LedgerIcon';
-import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount } from '../utils/format';
+import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, num0 } from '../utils/format';
 import useUnsavedGuard from '../hooks/useUnsavedGuard';
 import { confirmDiscard } from '../utils/unsavedGuard';
 import { paceColor, addRowSpan, getConclusion, getBusinessSummary, generateMarkdown, generateDocHtml } from '../utils/weeklyReportExport';
 
-const { TextArea } = Input;
 
 const renderTextLines = (text) => {
   if (!text) return '-';
@@ -38,17 +37,65 @@ const renderTextLines = (text) => {
   ));
 };
 
-const EditableCell = React.memo(function EditableCell({ editing, value, path, rows = 2, onChange, cellStyle }) {
-  if (!editing) return <span style={cellStyle}>{renderTextLines(value)}</span>;
+// 2026-10-17 删掉旧「编辑模式」（handleStartEdit 只定义不调用，editing 恒为 false）：编辑一律走就地编辑
+// （inlineEditing + WeeklyReportCanvas）。这里只剩只读的明细单元格。
+const TextCell = ({ value, cellStyle }) => <span style={cellStyle}>{renderTextLines(value)}</span>;
+
+// 导出入口提到模块级（2026-10-17）：定义在组件体内时每次渲染都是新类型，
+// 父组件一重渲染 Dropdown 就被卸载重建，展开中的菜单自己关掉。
+function ExportButtons({
+  isMobile, currentReport, canEditReport, exportingPng,
+  onImages, onCustomize, onCustomizePanel, onSections, onPng, onWord, onMd,
+}) {
   return (
-    <TextArea
-      value={value || ''}
-      onChange={e => onChange(path, e.target.value)}
-      autoSize={{ minRows: rows, maxRows: 6 }}
-      style={{ fontSize: 'var(--fs-5)' }}
-    />
+    isMobile ? (
+      <Dropdown
+        trigger={['click']}
+        menu={{
+          // 编辑类入口按 canEditReport 过滤：只读角色在手机上点进去也没有保存按钮可点
+          items: [
+            { key: 'images', icon: <LedgerIcon name="image" />, label: '配图', disabled: !currentReport?.id },
+            ...(canEditReport ? [
+              { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容' },
+              { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）' },
+              { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块' },
+            ] : []),
+            { key: 'png', icon: <LedgerIcon name="fileImage" />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
+            { key: 'word', icon: <LedgerIcon name="fileDoc" />, label: '导出 Word' },
+            { key: 'md', icon: <LedgerIcon name="fileMd" />, label: '导出 MD' },
+          ],
+          onClick: ({ key }) => {
+            if (key === 'images') onImages();
+            if (key === 'customize') onCustomize();
+            if (key === 'customize_panel') onCustomizePanel();
+            if (key === 'sections') onSections();
+            if (key === 'png') onPng();
+            if (key === 'word') onWord();
+            if (key === 'md') onMd();
+          },
+        }}
+      >
+        <Button icon={<LedgerIcon name="more" />} className="ui-control">更多</Button>
+      </Dropdown>
+    ) : (
+      <>
+        {currentReport?.id && (
+          <Button icon={<LedgerIcon name="image" />} onClick={onImages} className="ui-control">配图</Button>
+        )}
+        {canEditReport && (
+          <Tooltip title="选择导出图里显示哪些区块">
+            <Button icon={<LedgerIcon name="layout" />} onClick={onSections} className="ui-control">区块</Button>
+          </Tooltip>
+        )}
+        {currentReport?.id && (
+          <Button icon={<LedgerIcon name="fileImage" />} onClick={onPng} loading={exportingPng} disabled={exportingPng} className="ui-control">PNG</Button>
+        )}
+        <Button icon={<LedgerIcon name="fileDoc" />} onClick={onWord} className="ui-control">Word</Button>
+        <Button icon={<LedgerIcon name="fileMd" />} onClick={onMd} className="ui-control">MD</Button>
+      </>
+    )
   );
-});
+}
 
 function WeeklyReportPage() {
   const { isAdmin, role } = useAuth();
@@ -65,9 +112,6 @@ function WeeklyReportPage() {
   const [historyModalVisible, setHistoryModalVisible] = useState(false);
   const [historyReport, setHistoryReport] = useState(null);
 
-  // 编辑模式
-  const [editing, setEditing] = useState(false);
-  const [editData, setEditData] = useState(null);
   const [saving, setSaving] = useState(false);
   const [imagesDrawerOpen, setImagesDrawerOpen] = useState(false);
 
@@ -181,25 +225,6 @@ function WeeklyReportPage() {
   // ===== 编辑模式 =====
   const getContent = () => currentReport?.content || currentReport;
 
-  const handleStartEdit = () => {
-    const content = getContent();
-    if (!content) return;
-    const draft = JSON.parse(JSON.stringify(content));
-    // 旧格式规范化：下周重点工作数据来自 next_week_focus.upcoming_projects 时，
-    // 编辑/隐藏路径硬编码 next_week_key_work，若该字段缺失会写出畸形数据并静默丢失。
-    // 进入编辑态时先把旧格式拷贝为 next_week_key_work 数组，保证新旧两种 content_json 编辑都不丢数据。
-    if (!Array.isArray(draft.next_week_key_work) && Array.isArray(draft.next_week_focus?.upcoming_projects)) {
-      draft.next_week_key_work = draft.next_week_focus.upcoming_projects;
-    }
-    setEditData(draft);
-    setEditing(true);
-  };
-
-  const handleCancelEdit = () => {
-    setEditData(null);
-    setEditing(false);
-  };
-
   // ===== 导出图区块显隐 =====
   // 与后端 src/services/reportDataAdapter.js 的 SECTION_KEYS/SECTION_LABELS 对应，改动需同步两处。
   const PNG_SECTIONS = [
@@ -222,12 +247,17 @@ function WeeklyReportPage() {
     setSectionsOpen(true);
   };
 
+  // 区块开关改过没保存：交给 SurfaceModal 的未保存保护（这里不是 antd Form，外壳自动判断不到）
+  const sectionsDirty = !!sectionsDraft && PNG_SECTIONS.some((sec) => {
+    const saved = (currentReport?.content || currentReport)?.png_sections || {};
+    return (sectionsDraft[sec.key] !== false) !== (saved[sec.key] !== false);
+  });
+
   const handleSaveSections = async () => {
     if (!currentReport?.id || !sectionsDraft) return;
     setSavingSections(true);
     try {
-      // 基于当前(可能正在编辑的)内容写回，避免覆盖未保存的正文改动
-      const base = (editing && editData) ? editData : (currentReport.content || currentReport);
+      const base = currentReport.content || currentReport;
       const nextContent = { ...base, png_sections: sectionsDraft };
       // base_rev：并发编辑乐观锁，版本不符后端回 409（两端先后编辑不再互抹）
       const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent, base_rev: Number(base?.content_rev) || 0 });
@@ -235,7 +265,6 @@ function WeeklyReportPage() {
         nextContent.content_rev = res.data?.content_rev ?? nextContent.content_rev;
         message.success('导出区块已保存，下次导出 PNG 生效');
         setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
-        if (editing) setEditData(nextContent);
         setPreviewKey(k => k + 1);
         setSectionsOpen(false);
       } else {
@@ -352,52 +381,6 @@ function WeeklyReportPage() {
     }
   };
 
-  const handleSaveEdit = async () => {
-    if (!currentReport?.id || !editData) return;
-    setSaving(true);
-    try {
-      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: editData, base_rev: Number(editData?.content_rev) || 0 });
-      if (res.code === 0) {
-        // 不可变写法：原来直接 `editData.content_rev = …` 就地改 state 对象，
-        // React 认不出变化（引用没变），下一次保存拿到的 base_rev 到底新不新全靠运气；
-        // 而紧接着又把这个同一引用塞进 currentReport，两处 state 从此共享同一对象。
-        const savedData = res.data?.content_rev !== undefined
-          ? { ...editData, content_rev: res.data.content_rev }
-          : editData;
-        message.success('周报内容保存成功');
-        setCurrentReport(prev => ({ ...prev, content: savedData, ...savedData }));
-        setPreviewKey(k => k + 1);
-        setEditing(false);
-        setEditData(null);
-      } else {
-        message.error(res.message || '保存失败');
-      }
-    } catch (err) {
-      notifyFetchError(err, '保存失败');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // 编辑辅助：只沿 path 做结构化浅拷贝更新 editData。
-  // 旧实现每次按键都 JSON.parse(JSON.stringify(prev)) 深拷贝整份周报 JSON，编辑大周报时明显卡顿。
-  // useCallback 稳定引用，配合 EditableCell 的 React.memo 减少重渲染。
-  const updateEditField = useCallback((path, value) => {
-    setEditData(prev => {
-      if (!prev) return prev;
-      const next = Array.isArray(prev) ? [...prev] : { ...prev };
-      let obj = next;
-      for (let i = 0; i < path.length - 1; i++) {
-        const key = path[i];
-        const child = obj[key];
-        obj[key] = Array.isArray(child) ? [...child] : { ...(child || {}) };
-        obj = obj[key];
-      }
-      obj[path[path.length - 1]] = value;
-      return next;
-    });
-  }, []);
-
   // ===== 导出功能 =====
 
   const handleExportPng = async () => {
@@ -410,7 +393,7 @@ function WeeklyReportPage() {
     try {
       message.loading({ content: '正在生成 PNG（后端渲染中）...', key: 'png_export', duration: 0 });
       const token = getAccessToken();
-      const apiBase = import.meta.env.REACT_APP_API_URL || import.meta.env.VITE_API_URL || '';
+      const apiBase = import.meta.env.VITE_API_URL || '';
       // 加时间戳 + no-store：彻底绕过浏览器/中间层任何缓存，保证每次导出都是后端最新渲染
       const res = await fetch(`${apiBase}/api/weekly-reports/${currentReport.id}/png?t=${Date.now()}`, {
         credentials: 'include',
@@ -472,11 +455,11 @@ function WeeklyReportPage() {
       : <Tag style={{ margin: 0 }}>{status || '-'}</Tag>
   );
 
-  const renderMobileProjectCards = (items, columns, editPathPrefix, visibleWithIdx, showHideCol) => (
+  const renderMobileProjectCards = (items, columns, visibleWithIdx) => (
     <div className="weekly-mobile-card-list">
       {visibleWithIdx.map((p, rowIdx) => {
         const origIdx = p._origIdx !== undefined ? p._origIdx : rowIdx;
-        const progress = Number(p.progress_pct || 0);
+        const progress = num0(p.progress_pct);
         const progressColor = getProgressColor(progress);
         return (
           <div key={origIdx} className={`weekly-mobile-card${p.status === '风险' ? ' is-risk' : ''}`}>
@@ -488,17 +471,6 @@ function WeeklyReportPage() {
                   {renderStatus(p.status)}
                 </div>
               </div>
-              {showHideCol && (
-                <Tooltip title="隐藏此项目（导出时不显示）">
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<LedgerIcon name="eyeOff" />}
-                    style={{ color: 'var(--faint)', flexShrink: 0 }}
-                    onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}
-                   className="ui-control"/>
-                </Tooltip>
-              )}
             </div>
 
             <div className="weekly-mobile-progress">
@@ -514,14 +486,7 @@ function WeeklyReportPage() {
             <div className="weekly-mobile-field">
               <div className="weekly-mobile-label">{columns.textTitle}</div>
               <div className="weekly-mobile-text">
-                <EditableCell
-                  editing={editing}
-                  value={items[origIdx][columns.textField]}
-                  path={[...editPathPrefix, origIdx, columns.textField]}
-                  rows={3}
-                  onChange={updateEditField}
-                  cellStyle={cellStyle}
-                />
+                <TextCell value={items[origIdx][columns.textField]} cellStyle={cellStyle} />
               </div>
             </div>
           </div>
@@ -531,15 +496,14 @@ function WeeklyReportPage() {
   );
 
   // ===== 带同组合并的表格渲染 =====
-  const renderMergedTable = (items, columns, editPathPrefix) => {
+  const renderMergedTable = (items, columns) => {
     if (!items || items.length === 0) return null;
-    // 过滤隐藏项后做 rowSpan 合并；保留原始索引用于 EditableCell path
+    // 过滤隐藏项后做 rowSpan 合并；保留原始索引取原文
     const visibleWithIdx = items.map((item, idx) => ({ ...item, _origIdx: idx })).filter(item => !item._hidden);
     if (visibleWithIdx.length === 0) return <p className="subtle-text">所有项目已隐藏</p>;
     const rows = addRowSpan(visibleWithIdx);
-    const showHideCol = editing && ['project_progress', 'next_week_key_work'].includes(editPathPrefix[0]);
     if (isMobile) {
-      return renderMobileProjectCards(items, columns, editPathPrefix, visibleWithIdx, showHideCol);
+      return renderMobileProjectCards(items, columns, visibleWithIdx);
     }
     return (
       <table style={{ fontSize: 'var(--fs-4)', tableLayout: 'fixed', width: '100%', borderCollapse: 'collapse', border: '1px solid var(--line)', borderRadius: 0, overflow: 'hidden' }}>
@@ -549,7 +513,6 @@ function WeeklyReportPage() {
           <col />
           <col style={{ width: 80 }} />
           <col style={{ width: 70 }} />
-          {showHideCol && <col style={{ width: 36 }} />}
         </colgroup>
         <thead><tr style={{ background: 'var(--sunk)' }}>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>部门</th>
@@ -557,7 +520,6 @@ function WeeklyReportPage() {
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>{columns.textTitle}</th>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>进度</th>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>状态</th>
-          {showHideCol && <th style={{ padding: '8px 6px', textAlign: 'center', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}></th>}
         </tr></thead>
         <tbody>
           {rows.map((p, rowIdx) => {
@@ -571,13 +533,7 @@ function WeeklyReportPage() {
                 ) : null}
                 <td style={{ ...colStyles.name, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>{p.name}</td>
                 <td style={{ ...colStyles.text, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
-                  <EditableCell
-                    editing={editing}
-                    value={items[origIdx][columns.textField]}
-                    path={[...editPathPrefix, origIdx, columns.textField]}
-                    onChange={updateEditField}
-                    cellStyle={cellStyle}
-                  />
+                  <TextCell value={items[origIdx][columns.textField]} cellStyle={cellStyle} />
                 </td>
                 <td style={{ ...colStyles.progress, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
                   <Progress percent={p.progress_pct} size="small" strokeColor={getProgressColor(p.progress_pct)} format={() => `${p.progress_pct}%`} />
@@ -585,13 +541,6 @@ function WeeklyReportPage() {
                 <td style={{ ...colStyles.status, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
                   {p.status === '风险' ? <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag> : (p.status || '-')}
                 </td>
-                {showHideCol && (
-                  <td style={{ padding: '4px 6px', textAlign: 'center', borderBottom: '1px solid var(--line)' }}>
-                    <Tooltip title="隐藏此项目（导出时不显示）">
-                      <Button type="text" size="small" aria-label="在周报里隐藏这一条" title="隐藏" icon={<LedgerIcon name="eyeOff" />} style={{ color: 'var(--faint)' }} onClick={() => updateEditField([...editPathPrefix, origIdx, '_hidden'], true)}  className="ui-control"/>
-                    </Tooltip>
-                  </td>
-                )}
               </tr>
             );
           })}
@@ -962,7 +911,7 @@ function WeeklyReportPage() {
 
   const renderReportContent = (content, compact = false) => {
     if (!content) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报还没有内容。可能是生成时该周没有任何项目更新——换一周看看，或点「重新生成」。" />;
-    const data = editing && !compact ? editData : content;
+    const data = content;
     if (!data || typeof data !== 'object') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报的数据格式无法识别（可能是旧版本生成的）。点「重新生成」按当前格式再生成一份。" />;
     const project_progress = data.project_progress || [];
     const risk_and_warnings = data.risk_and_warnings || {};
@@ -980,11 +929,10 @@ function WeeklyReportPage() {
     const conclusion = getConclusion(data);
 
     return (
-      <div ref={!compact && !editing ? reportRef : undefined} className="weekly-report">
+      <div ref={!compact ? reportRef : undefined} className="weekly-report">
         <h1 style={{ fontSize: compact ? 'var(--fs-3)' : 'var(--fs-2)', borderBottom: `2px solid var(--up)`, paddingBottom: 8, color: 'var(--ink)' }}>增长组业务周报</h1>
         <div style={{ fontSize, color: 'var(--dim)', marginBottom: 20 }}>
           {data.week_start} 至 {data.week_end}
-          {editing && <Tag style={{ marginLeft: 8 }}>编辑中</Tag>}
         </div>
 
         {/* 本周结论（可编辑，合并了管理评语） */}
@@ -1002,17 +950,9 @@ function WeeklyReportPage() {
         }}>
           <div style={{ fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ fontSize: compact ? 'var(--fs-5)' : 'var(--fs-4)', color: 'var(--dim)', letterSpacing: 0.5 }}>本周核心结论 · KEY TAKEAWAYS</span>
-            {editing ? <Tag style={{ margin: 0 }}>编辑中</Tag> : <Tag style={{ margin: 0 }}>自动生成</Tag>}
+            <Tag style={{ margin: 0 }}>自动生成</Tag>
           </div>
-          {editing && !compact ? (
-            <TextArea
-              value={data.week_conclusion || ''}
-              onChange={e => updateEditField(['week_conclusion'], e.target.value)}
-              placeholder="补充管理评语、复盘结论..."
-              autoSize={{ minRows: 3, maxRows: 10 }}
-              style={{ color: 'var(--upSoftText)', fontSize: 'var(--fs-4)' }}
-            />
-          ) : renderTextLines(conclusion)}
+          {renderTextLines(conclusion)}
         </div>
 
         {renderExecutiveMetrics(data, compact)}
@@ -1104,28 +1044,11 @@ function WeeklyReportPage() {
 
         {/* 重点工作进展（同组合并） */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>一、重点工作进展（更新 {project_progress.filter(p => !p._hidden).length} 项{editing && project_progress.some(p => p._hidden) ? `，已隐藏 ${project_progress.filter(p => p._hidden).length} 项` : ''}）</div>
+          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>一、重点工作进展（更新 {project_progress.filter(p => !p._hidden).length} 项）</div>
           {project_progress.length > 0 ? (
-            renderMergedTable(project_progress, { textTitle: '本周进展', textField: 'weekly_progress' }, ['project_progress'])
+            renderMergedTable(project_progress, { textTitle: '本周进展', textField: 'weekly_progress' })
           ) : (
             <p className="subtle-text">本周无更新项目</p>
-          )}
-          {/* 已隐藏项目恢复区（仅编辑模式） */}
-          {editing && project_progress.some(p => p._hidden) && (
-            <div style={{ marginTop: 12, padding: '10px 14px', background: 'var(--sunk)', borderRadius: 0, border: '1px dashed var(--line)' }}>
-              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 8, fontWeight: 600 }}>
-                已隐藏项目（点击眼睛恢复显示）
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {project_progress.map((p, idx) => p._hidden ? (
-                  <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: 'var(--panel)', border: '1px solid var(--line)' }}
-                    onClick={() => updateEditField(['project_progress', idx, '_hidden'], false)}>
-                    <LedgerIcon name="eye" style={{ marginRight: 4, color: 'var(--graphite)' }} />
-                    {p.dept_name} · {p.name}
-                  </Tag>
-                ) : null)}
-              </div>
-            </div>
           )}
         </div>
 
@@ -1151,14 +1074,7 @@ function WeeklyReportPage() {
                       <div className="weekly-mobile-field">
                         <div className="weekly-mobile-label">风险描述</div>
                         <div className="weekly-mobile-text">
-                          <EditableCell
-                            editing={editing}
-                            value={p.risk_desc}
-                            path={['risk_and_warnings', 'risk_projects', idx, 'risk_desc']}
-                            rows={3}
-                            onChange={updateEditField}
-                            cellStyle={cellStyle}
-                          />
+                          <TextCell value={p.risk_desc} cellStyle={cellStyle} />
                         </div>
                       </div>
                     </div>
@@ -1176,13 +1092,7 @@ function WeeklyReportPage() {
                     {riskProjects.map((p, idx) => (
                       <tr key={idx} style={{ background: 'var(--downWash)' }}><td>{p.dept_name}</td><td>{p.name}</td>
                         <td style={cellStyle}>
-                          <EditableCell
-                            editing={editing}
-                            value={p.risk_desc}
-                            path={['risk_and_warnings', 'risk_projects', idx, 'risk_desc']}
-                            onChange={updateEditField}
-                            cellStyle={cellStyle}
-                          />
+                          <TextCell value={p.risk_desc} cellStyle={cellStyle} />
                         </td>
                       </tr>
                     ))}
@@ -1236,28 +1146,11 @@ function WeeklyReportPage() {
 
         {/* 下周重点工作（同组合并） */}
         <div className="section">
-          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>三、下周重点工作{editing && keyWorkItems.some(p => p._hidden) ? `（已隐藏 ${keyWorkItems.filter(p => p._hidden).length} 项）` : ''}</div>
+          <div className="section-title" style={{ fontSize: compact ? 'var(--fs-4)' : 'var(--fs-3)' }}>三、下周重点工作</div>
           {keyWorkItems.length > 0 ? (
-            renderMergedTable(keyWorkItems, { textTitle: '下周重点工作', textField: 'next_week_focus' }, ['next_week_key_work'])
+            renderMergedTable(keyWorkItems, { textTitle: '下周重点工作', textField: 'next_week_focus' })
           ) : (
             <p className="subtle-text">暂无项目填写下周重点工作</p>
-          )}
-          {/* 已隐藏的下周重点工作恢复区（仅编辑模式） */}
-          {editing && keyWorkItems.some(p => p._hidden) && (
-            <div style={{ marginTop: 12, padding: '10px 14px', background: 'var(--sunk)', borderRadius: 0, border: '1px dashed var(--line)' }}>
-              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 8, fontWeight: 600 }}>
-                已隐藏项目（点击恢复显示）
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {keyWorkItems.map((p, idx) => p._hidden ? (
-                  <Tag key={idx} style={{ cursor: 'pointer', margin: 0, background: 'var(--panel)', border: '1px solid var(--line)' }}
-                    onClick={() => updateEditField(['next_week_key_work', idx, '_hidden'], false)}>
-                    <LedgerIcon name="eye" style={{ marginRight: 4, color: 'var(--graphite)' }} />
-                    {p.dept_name} · {p.name}
-                  </Tag>
-                ) : null)}
-              </div>
-            </div>
           )}
         </div>
 
@@ -1282,14 +1175,7 @@ function WeeklyReportPage() {
                     <div className="weekly-mobile-field">
                       <div className="weekly-mobile-label">量化结果</div>
                       <div className="weekly-mobile-text">
-                        <EditableCell
-                          editing={editing}
-                          value={a.quantified_result}
-                          path={['new_achievements', idx, 'quantified_result']}
-                          rows={3}
-                          onChange={updateEditField}
-                          cellStyle={cellStyle}
-                        />
+                        <TextCell value={a.quantified_result} cellStyle={cellStyle} />
                       </div>
                     </div>
                   </div>
@@ -1309,13 +1195,7 @@ function WeeklyReportPage() {
                   {new_achievements.map((a, idx) => (
                     <tr key={idx}><td>{a.dept_name}</td><td>{a.project_name}</td><td>{a.achievement_type}</td>
                       <td style={cellStyle}>
-                        <EditableCell
-                          editing={editing}
-                          value={a.quantified_result}
-                          path={['new_achievements', idx, 'quantified_result']}
-                          onChange={updateEditField}
-                          cellStyle={cellStyle}
-                        />
+                        <TextCell value={a.quantified_result} cellStyle={cellStyle} />
                       </td>
                       <td><Tag color={a.priority === '高' ? 'var(--down)' : a.priority === '中' ? 'var(--downSoft)' : 'var(--mute)'}>{a.priority}</Tag></td>
                     </tr>
@@ -1331,7 +1211,7 @@ function WeeklyReportPage() {
         <div className="footer" style={{ marginTop: 20, borderTop: '1px solid var(--line)', paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ color: 'var(--faint)', fontSize: 'var(--fs-5)' }}>本周报基础数据由系统自动汇总生成于 {data.generated_at}</span>
           <span style={{ color: 'var(--up)', fontSize: 'var(--fs-5)' }}>
-            {editing ? '编辑后请点击保存' : '点击编辑按钮补充结论和复盘'}
+            点击编辑按钮补充结论和复盘
           </span>
         </div>
       </div>
@@ -1351,55 +1231,6 @@ function WeeklyReportPage() {
       )
     }
   ];
-
-  const ExportButtons = () => (
-    isMobile ? (
-      <Dropdown
-        trigger={['click']}
-        menu={{
-          // 编辑类入口按 canEditReport 过滤：只读角色在手机上点进去也没有保存按钮可点
-          items: [
-            { key: 'images', icon: <LedgerIcon name="image" />, label: '配图', disabled: !currentReport?.id },
-            ...(canEditReport ? [
-              { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容' },
-              { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）' },
-              { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块' },
-            ] : []),
-            { key: 'png', icon: <LedgerIcon name="fileImage" />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
-            { key: 'word', icon: <LedgerIcon name="fileDoc" />, label: '导出 Word' },
-            { key: 'md', icon: <LedgerIcon name="fileMd" />, label: '导出 MD' },
-          ],
-          onClick: ({ key }) => {
-            if (key === 'images') setImagesDrawerOpen(true);
-            if (key === 'customize') startInlineEdit();
-            if (key === 'customize_panel') setEditorOpen(true);
-            if (key === 'sections') openSections();
-            if (key === 'png') handleExportPng();
-            if (key === 'word') handleExportDoc();
-            if (key === 'md') handleExportMarkdown();
-          },
-        }}
-      >
-        <Button icon={<LedgerIcon name="more" />} className="ui-control">更多</Button>
-      </Dropdown>
-    ) : (
-      <>
-        {currentReport?.id && (
-          <Button icon={<LedgerIcon name="image" />} onClick={() => setImagesDrawerOpen(true)} className="ui-control">配图</Button>
-        )}
-        {canEditReport && (
-          <Tooltip title="选择导出图里显示哪些区块">
-            <Button icon={<LedgerIcon name="layout" />} onClick={openSections} className="ui-control">区块</Button>
-          </Tooltip>
-        )}
-        {currentReport?.id && (
-          <Button icon={<LedgerIcon name="fileImage" />} onClick={handleExportPng} loading={exportingPng} disabled={exportingPng} className="ui-control">PNG</Button>
-        )}
-        <Button icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc()} className="ui-control">Word</Button>
-        <Button icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown()} className="ui-control">MD</Button>
-      </>
-    )
-  );
 
   return (
     <div className={["app-page weekly-report-page", 'ui-page-weeklyreport'].filter(Boolean).join(' ')}>
@@ -1453,7 +1284,22 @@ function WeeklyReportPage() {
             <Button key="cancel" icon={<LedgerIcon name="close" />} onClick={cancelInlineEdit} className="ui-control">取消</Button>
           ),
           // 桌面端导出入口已收进右栏「导出与分发」；移动端仍用下拉
-          currentReport && !editing && isMobile && <ExportButtons key="export" />,
+          currentReport && isMobile && (
+            <ExportButtons
+              key="export"
+              isMobile={isMobile}
+              currentReport={currentReport}
+              canEditReport={canEditReport}
+              exportingPng={exportingPng}
+              onImages={() => setImagesDrawerOpen(true)}
+              onCustomize={startInlineEdit}
+              onCustomizePanel={() => setEditorOpen(true)}
+              onSections={openSections}
+              onPng={handleExportPng}
+              onWord={() => handleExportDoc()}
+              onMd={() => handleExportMarkdown()}
+            />
+          ),
         ]}
       />
 
@@ -1588,6 +1434,7 @@ function WeeklyReportPage() {
         okText="保存"
         cancelText="取消"
         confirmLoading={savingSections}
+        dirty={sectionsOpen && sectionsDirty && !savingSections}
         width={520}
       >
         <div style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)', marginBottom: 14 }}>

@@ -60,14 +60,6 @@ export async function markPersonalDigestRead(itemId) {
 }
 
 /**
- * 获取 AI 备会分析
- */
-export async function fetchWeeklyOperatingBrief({ currentPage = 'weekly_reports', currentObject = {} } = {}) {
-  const res = await api.post('/ai/weekly-operating-brief', { currentPage, currentObject });
-  return res;
-}
-
-/**
  * 获取角标数据
  */
 export async function fetchBadgeSummary({ currentPage = 'dashboard' } = {}) {

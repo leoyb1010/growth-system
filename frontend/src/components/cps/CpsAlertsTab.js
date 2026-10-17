@@ -1,5 +1,6 @@
 import { notifyFetchError } from '../../utils/constants';
 import React, { useEffect, useRef, useState } from 'react';
+import { fmtInt, fmtRatioPct } from '../../utils/format';
 import { Table, Tag, Button, message, Select, Space } from 'antd';
 
 import { cpsApi, cpsBus } from '../../services/cpsService';
@@ -22,9 +23,9 @@ const STATUS_TAG = {
 };
 const RATE_METRICS = ['new_refund_rate', 'renewal_refund_rate', 'after_sale_refund_rate', 'new_terminate_rate'];
 
+// 比率阈值是 0–1 小数；缺失写「—」不写 0（2026-10-17）
 function fmtThreshold(metric, value) {
-  if (RATE_METRICS.includes(metric)) return `${(Number(value || 0) * 100).toFixed(1)}%`;
-  return Number(value || 0).toFixed(0);
+  return RATE_METRICS.includes(metric) ? fmtRatioPct(value, 1) : fmtInt(value);
 }
 
 function CpsAlertsTab() {
@@ -41,6 +42,7 @@ function CpsAlertsTab() {
   // 2026-08-29 审计 FE-N1：快速切状态时旧响应可能后到，只认最后一次请求
   const fetchSeq = useRef(0);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [status]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
@@ -75,7 +77,7 @@ function CpsAlertsTab() {
     try {
       const res = await cpsApi.checkAlertsNow();
       if (res.code === 0) {
-        message.success(`预警检查完成，昨日产生了 ${res.data?.events_count || 0} 条预警`);
+        message.success(`预警检查完成，昨日产生了 ${fmtInt(res.data?.events_count)} 条预警`);
         fetchData();
       } else {
         message.error(res.message || '检查失败');
@@ -117,7 +119,7 @@ function CpsAlertsTab() {
           </Button>
         )}
       </Space>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }}  className="ui-table"/>
+      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} className="ui-table"/>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { paceColorOf } from '../components/ui/KpiTable';
-import { fmtYuan, fmtSignedYuan, fmtCount, fmtRatioPct } from './format';
+import { fmtYuan, fmtSignedYuan, fmtCount, fmtRatioPct, isMissing, DASH } from './format';
 
 /**
  * 周报导出（Markdown / Word）及其与页面共用的小工具（2026-09-23 v1.101.0 从 WeeklyReportPage 原样移出）
@@ -154,14 +154,15 @@ const generateMarkdown = (content) => {
     if (mrMd.conclusion?.text) md += `> ${mrMd.conclusion.text}\n\n`;
     if (mrKpiShow) {
       const mk = mrMd.kpi;
-      const mom = (v) => (v == null) ? '' : `（环比${cmp} ${v >= 0 ? '+' : ''}${v}万）`;
+      // 值已是「万」；缺失写「—」（null >= 0 为真，旧写法会写出「+null万」）
+      const incWan = (v) => (isMissing(v) ? DASH : `${v >= 0 ? '+' : ''}${v}万`);
       md += `### 部门 GMV 本月新增\n\n| 部门 | 本月新增 GMV | 环比${cmp} |\n|------|---:|---:|\n`;
-      md += `| **合计** | **${mk.total_gmv_inc >= 0 ? '+' : ''}${mk.total_gmv_inc}万** | ${mk.total_gmv_inc_mom != null ? (mk.total_gmv_inc_mom >= 0 ? '+' : '') + mk.total_gmv_inc_mom + '万' : '-'} |\n`;
-      (mk.departments || []).forEach(d => { md += `| ${d.dept_name} | ${d.gmv_inc >= 0 ? '+' : ''}${d.gmv_inc}万 | ${d.gmv_inc_mom != null ? (d.gmv_inc_mom >= 0 ? '+' : '') + d.gmv_inc_mom + '万' : '-'} |\n`; });
+      md += `| **合计** | **${incWan(mk.total_gmv_inc)}** | ${mk.total_gmv_inc_mom != null ? (mk.total_gmv_inc_mom >= 0 ? '+' : '') + mk.total_gmv_inc_mom + '万' : '-'} |\n`;
+      (mk.departments || []).forEach(d => { md += `| ${d.dept_name} | ${incWan(d.gmv_inc)} | ${d.gmv_inc_mom != null ? (d.gmv_inc_mom >= 0 ? '+' : '') + d.gmv_inc_mom + '万' : '-'} |\n`; });
       md += `\n`;
       if ((mk.groups || []).length) {
         md += `### 分组明细\n\n| 分组 | 本月新增 | 环比${cmp} |\n|------|---:|---:|\n`;
-        mk.groups.forEach(g => { md += `| ${g.label} | ${g.inc >= 0 ? '+' : ''}${g.inc}万 | ${g.inc_mom != null ? (g.inc_mom >= 0 ? '+' : '') + g.inc_mom + '万' : '-'} |\n`; });
+        mk.groups.forEach(g => { md += `| ${g.label} | ${incWan(g.inc)} | ${g.inc_mom != null ? (g.inc_mom >= 0 ? '+' : '') + g.inc_mom + '万' : '-'} |\n`; });
         md += `\n`;
       }
       if (mk.approximate) md += `> * 部门/分组 GMV 为周报快照差分近似值\n\n`;

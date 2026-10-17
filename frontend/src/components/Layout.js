@@ -5,7 +5,8 @@ import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'rea
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { isRefinedRoute } from './ui/refinedScope';
 import { markSeen, shouldShow } from '../utils/seenBadges';
-import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, Tag, Form, message } from 'antd';
+import { readStored, writeStored, removeStored } from '../utils/browserStorage';
+import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Tag, Form, message } from 'antd';
 import BrandMark from './ui/BrandMark';
 
 import { useTheme } from '../theme/ThemeProvider';
@@ -44,8 +45,12 @@ function AIDrawerUnavailable({ open, onClose }) {
 const AIAssistantDrawer = lazy(() => loadAIDrawer().catch(() => ({ default: AIDrawerUnavailable })));
 
 // 本机记住的外壳偏好（隐私模式下读写都可能抛，一律兜住）
-const readPref = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v === '1'; } catch (e) { return fallback; } };
-const writePref = (key, on) => { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* 隐私模式 */ } };
+// 角标 → 看过即消的页面
+const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };
+
+// 存储读写一律走 browserStorage（隐私模式 / 存储被禁时会抛，外壳不能因此崩到顶层）
+const readPref = (key, fallback) => { const v = readStored(key); return v == null ? fallback : v === '1'; };
+const writePref = (key, on) => writeStored(key, on ? '1' : '0');
 
 const { useBreakpoint } = Grid;
 
@@ -124,7 +129,7 @@ function AppLayout() {
 
   useEffect(() => {
     // 检查用户是否已看过当前版本的更新日志
-    const readVersion = localStorage.getItem('leobms_changelog_read');
+    const readVersion = readStored('leobms_changelog_read');
     if (readVersion === appVersion) {
       setChangelogChecked(true);
       return; // 已看过，不再弹
@@ -145,22 +150,25 @@ function AppLayout() {
   const [reminderData, setReminderData] = useState(null);
   const [reminderVisible, setReminderVisible] = useState(false);
   const [reminderPending, setReminderPending] = useState(false);
-  const todayKey = new Date().toLocaleDateString('sv');  // YYYY-MM-DD（本地日历日）
   // 「今天已弹过」是按人按天的事实：用全局键的话，同一浏览器里当天第二个登录的账号
   // 会被前一个账号的记录挡掉，永远收不到自己的今日提醒（同 utils/seenBadges 的账号隔离约定）。
   const reminderDismissKey = `${user?.id || 'anon'}:leobms_reminder_dismissed`;
 
   useEffect(() => {
+    // 日期在 effect 里现算：挂载时算一次的旧写法，账号信息晚到或换账号时拿的是旧键 / 旧日期
+    const todayKey = new Date().toLocaleDateString('sv');  // YYYY-MM-DD（本地日历日）
     // 顺手清掉改造前的全局键，否则它会永久留在每个人的浏览器里当垃圾
-    try { localStorage.removeItem('leobms_reminder_dismissed'); } catch (e) { /* 隐私模式下不可用 */ }
-    if (localStorage.getItem(reminderDismissKey) === todayKey) return; // 今天已弹过
+    removeStored('leobms_reminder_dismissed');
+    if (readStored(reminderDismissKey) === todayKey) return; // 今天已弹过
     api.get('/me/daily-reminders').then(res => {
       if (res.code === 0 && res.data?.count > 0) {
         setReminderData(res.data);
         setReminderPending(true);
       }
     }).catch(() => { /* 静默，提醒失败不打扰 */ });
-  }, []);
+    // reminderDismissKey 只由 user?.id 决定；api 是稳定单例
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   // ===== 通知录入引导弹窗（v1.38.0）=====
   // 内部角色未录邮箱(=POPO 账号) → 每次登录都弹,直到录入生效（条件驱动,换设备也不重复弹）。
@@ -229,7 +237,7 @@ function AppLayout() {
   }, [changelogChecked, onboardChecked, changelogPending, onboardPending, reminderPending, changelogVisible, onboardVisible, reminderVisible]);
 
   const dismissReminder = () => {
-    localStorage.setItem(reminderDismissKey, todayKey);
+    writeStored(reminderDismissKey, new Date().toLocaleDateString('sv'));
     setReminderVisible(false);
   };
 
@@ -272,6 +280,7 @@ function AppLayout() {
     if (!document.hidden) start();
     document.addEventListener('visibilitychange', onVisibility);
     return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- aiAssistant 是每次渲染新建的对象，放进依赖会每次渲染重挂轮询
   }, [aiContext.currentPage, hasAiAccess]);
 
   // 处理 AI 动作
@@ -298,6 +307,7 @@ function AppLayout() {
       },
     };
     return () => { delete window.__aiAssistant; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上：aiAssistant 每次渲染新建；方法内部读的是它自己的最新状态
   }, [aiContext.currentPage, aiContext.currentObject]);
 
   // ⌘K / Ctrl+K 唤起命令面板；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）
@@ -426,8 +436,7 @@ function AppLayout() {
     // 路由一变就重拉：在今日更新页补完进展回到主控台，角标得跟着降
   }, [role, location.pathname, user?.id]);
 
-  // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮
-  const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };
+  // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮（BADGE_ROUTE 在模块顶部）
   const [seenTick, setSeenTick] = useState(0);
   useEffect(() => {
     const key = Object.keys(BADGE_ROUTE).find((k) => location.pathname === BADGE_ROUTE[k]);
@@ -653,6 +662,8 @@ function AppLayout() {
         okText="确认修改"
         closable={!user?.must_change_password}
         maskClosable={!user?.must_change_password}
+        // 强制改密时关不掉，不必再问「放弃修改」；平时交给外壳的未保存保护
+        dirty={user?.must_change_password ? false : undefined}
         cancelButtonProps={user?.must_change_password ? { style: { display: 'none' } } : undefined}
       >
         <Form form={changePwdForm} onFinish={handleChangePassword} layout="vertical" className="ui-form">
@@ -720,7 +731,7 @@ function AppLayout() {
         open={changelogVisible}
         onCancel={() => {
           setChangelogVisible(false);
-          localStorage.setItem('leobms_changelog_read', appVersion);
+          writeStored('leobms_changelog_read', appVersion);
         }}
         footer={null}
         width={560}
@@ -776,10 +787,13 @@ function AppLayout() {
         title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />设置通知邮箱</span>}
         open={onboardVisible}
         onCancel={() => dismissOnboarding(setOnboardVisible)}
-        footer={[
-          <Button key="later" onClick={() => dismissOnboarding(setOnboardVisible)} className="ui-control">稍后（下次登录再提醒）</Button>,
-          <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()} className="ui-control">保存邮箱</Button>,
-        ]}
+        // 用默认页脚：「稍后」走 onCancel，填了一半时同样先确认（未保存保护）
+        onOk={() => onboardForm.submit()}
+        confirmLoading={onboardSaving}
+        okText="保存邮箱"
+        cancelText="稍后（下次登录再提醒）"
+        okButtonProps={{ className: 'ui-control' }}
+        cancelButtonProps={{ className: 'ui-control' }}
         maskClosable={false}
         width={480}
       >
@@ -823,15 +837,16 @@ function AppLayout() {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {g.items.slice(0, 6).map((it) => (
-                  <div key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
-                    style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)' }}>
+                  // 用 button：原来的 <div onClick> 键盘点不进去（Tab 到不了、回车无效）
+                  <button type="button" key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
+                    style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)', border: 0, width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit' }}>
                     <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
                     {g.type === 'stale' && <Tag color="var(--downSoft)" style={{ margin: 0 }}>{it.days} 天未更新</Tag>}
                     {g.type === 'action_due' && <Tag color={it.overdue ? 'var(--down)' : 'var(--downSoft)'} style={{ margin: 0 }}>{it.overdue ? '已逾期' : '临期'}</Tag>}
                     {g.type === 'cps_alert' && <Tag color="var(--down)" style={{ margin: 0 }}>{it.level}</Tag>}
                     {g.type === 'risk' && <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag>}
                     {it.dept && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{it.dept}</span>}
-                  </div>
+                  </button>
                 ))}
                 {g.count > 6 && <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', paddingLeft: 10 }}>等 {g.count} 项…</div>}
               </div>

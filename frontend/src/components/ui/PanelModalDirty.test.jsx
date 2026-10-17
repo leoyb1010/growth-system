@@ -9,7 +9,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
  * 现在：dirty 时遮罩不关、Esc/× 先确认；切页守卫里能查到这份脏内容。
  */
 const state = vi.hoisted(() => ({ props: null, answer: null }));
-vi.mock('./SurfaceModal', () => ({ default: (props) => { state.props = props; return <div>{props.children}</div>; } }));
+// 2026-10-17 起守卫下沉到 SurfaceModal：这里截 antd Modal 最终拿到的 props，断言不变
+vi.mock('antd', async (orig) => {
+  const real = await orig();
+  return { ...real, Modal: Object.assign((props) => { state.props = props; return <div>{props.children}</div>; }, { confirm: real.Modal.confirm }) };
+});
 vi.mock('../../utils/unsavedGuard', async (orig) => {
   const real = await orig();
   return { ...real, confirmDiscard: vi.fn(() => new Promise((r) => { state.answer = r; })) };

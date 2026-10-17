@@ -8,6 +8,7 @@ import {
 import dayjs from 'dayjs';
 import { api } from '../../hooks/useAuth';
 import { notifyFetchError } from '../../utils/constants';
+import { fmtAmount, fmtYuan } from '../../utils/format';
 import ShareRing from '../ui/ShareRing';
 import LedgerIcon from '../ui/LedgerIcon';
 
@@ -55,8 +56,8 @@ const CARD = {
   borderRadius: 'var(--r-card)', padding: '12px 16px', marginBottom: 8,
 };
 
-const money = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 }));
-const int = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('zh-CN'));
+// 数字走 utils/format（2026-10-17 统一）：明细金额 fmtAmount（千分位、最多 2 位小数），计数 fmtAmount(…, { digits: 3 })
+// 与原 toLocaleString 默认精度一致；速览卡金额 fmtYuan（元 →「X 万元 / N 元」）。缺失一律「—」。
 
 function SentinelPanel() {
   const [data, setData] = useState(null);
@@ -80,7 +81,8 @@ function SentinelPanel() {
       setData(null);
     } finally { if (seq === reqSeq.current) setLoading(false); }
   };
-  useEffect(() => { load(date); /* eslint-disable-next-line */ }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时按默认日期拉一次；之后由日期选择器的 onChange 触发
+  useEffect(() => { load(date); }, []);
 
   const bad = (data?.anomalies || []).filter((a) => a.is_bad);
   const good = (data?.anomalies || []).filter((a) => !a.is_bad);
@@ -128,7 +130,7 @@ function SentinelPanel() {
                 </div>
                 <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 4 }}>
                   {c.basis_note}
-                  {c.window_complaints ? ` · 窗口内 ${int(c.window_complaints)} 件` : ''}
+                  {c.window_complaints ? ` · 窗口内 ${fmtAmount(c.window_complaints, { digits: 3 })} 件` : ''}
                   {c.top_contributors?.length
                     ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
                 </div>
@@ -207,16 +209,16 @@ function SentinelPanel() {
                 <span style={{ color: a.is_bad ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>
                   {a.direction === 'up' ? '↑' : '↓'}{Math.abs(a.pct_change)}%
                 </span>
-                <span style={DIM}>当前 {int(a.value)} · 基线 {int(a.baseline)}</span>
+                <span style={DIM}>当前 {fmtAmount(a.value, { digits: 3 })} · 基线 {fmtAmount(a.baseline, { digits: 3 })}</span>
               </Space>
               {!!(a.by_channel || []).length && (
                 <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 6 }}>
-                  主因：{a.by_channel.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}（占 ${t.share_pct}%）`).join('；')}
+                  主因：{a.by_channel.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${fmtAmount(t.delta, { digits: 3 })}（占 ${t.share_pct}%）`).join('；')}
                 </div>
               )}
               {!!(a.by_product || []).length && (
                 <div style={{ ...DIM, fontSize: 'var(--fs-5)' }}>
-                  产品：{a.by_product.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${int(t.delta)}`).join('；')}
+                  产品：{a.by_product.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${fmtAmount(t.delta, { digits: 3 })}`).join('；')}
                 </div>
               )}
             </div>
@@ -279,22 +281,23 @@ function DerivedPanel({ kind, meta }) {
       setErr(notifyFetchError(e, '加载失败')); setData(null);
     } finally { if (my === seq.current) setLoading(false); }
   };
-  useEffect(() => { load(range); /* eslint-disable-next-line */ }, [kind]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 切表时按当前窗口重拉；窗口变化由选择器的 onChange 触发，load 每次渲染新建
+  useEffect(() => { load(range); }, [kind]);
 
   const COLS = {
     'flow-daily': [
       { title: '日期', dataIndex: 'stat_date', width: 110 },
       { title: '渠道', dataIndex: 'channel_name' },
       { title: '产品', dataIndex: 'product_name' },
-      { title: '新签', dataIndex: 'new_sign', align: 'right', render: int },
-      { title: '续费', dataIndex: 'renewal', align: 'right', render: int },
-      { title: '订单数', dataIndex: 'order_count', align: 'right', render: int },
-      { title: 'GMV', dataIndex: 'gmv_amount', align: 'right', render: money },
-      { title: '实际到账', dataIndex: 'actual_amount', align: 'right', render: money },
+      { title: '新签', dataIndex: 'new_sign', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '续费', dataIndex: 'renewal', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '订单数', dataIndex: 'order_count', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: 'GMV', dataIndex: 'gmv_amount', align: 'right', render: (v) => fmtAmount(v) },
+      { title: '实际到账', dataIndex: 'actual_amount', align: 'right', render: (v) => fmtAmount(v) },
       { title: '支付通道', dataIndex: 'pay_channel_name', render: (v) => v || <span style={FAINT}>待补</span> },
-      { title: '投放消耗', dataIndex: 'spend_amount', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : money(v)) },
-      { title: '冲量单', dataIndex: 'boost_order_count', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : int(v)) },
-      { title: '冲量成本', dataIndex: 'boost_cost', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : money(v)) },
+      { title: '投放消耗', dataIndex: 'spend_amount', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : fmtAmount(v)) },
+      { title: '冲量单', dataIndex: 'boost_order_count', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : fmtAmount(v, { digits: 3 })) },
+      { title: '冲量成本', dataIndex: 'boost_cost', align: 'right', render: (v) => (v == null ? <span style={FAINT}>待补</span> : fmtAmount(v)) },
       ...(canEnrich ? [{
         title: '', width: 70, fixed: 'right',
         render: (_, r) => (
@@ -312,23 +315,23 @@ function DerivedPanel({ kind, meta }) {
     ],
     scorecard: [
       { title: '渠道', dataIndex: 'channel' },
-      { title: '新签', dataIndex: 'new_sign', align: 'right', render: int },
-      { title: '续费', dataIndex: 'renewal', align: 'right', render: int },
+      { title: '新签', dataIndex: 'new_sign', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '续费', dataIndex: 'renewal', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
       { title: '续签比', dataIndex: 'renew_ratio', align: 'right', render: (v) => (v == null ? '—' : v) },
       { title: '退款率', dataIndex: 'refund_rate_pct', align: 'right', render: (v) => (v == null ? '—' : `${v}%`) },
       { title: '解约率', dataIndex: 'terminate_rate_pct', align: 'right', render: (v) => (v == null ? '—' : `${v}%`) },
-      { title: '客诉', dataIndex: 'complaint_count', align: 'right', render: (v) => (v == null ? <span style={FAINT}>未录</span> : int(v)) },
-      { title: 'GMV', dataIndex: 'gmv_amount', align: 'right', render: money },
+      { title: '客诉', dataIndex: 'complaint_count', align: 'right', render: (v) => (v == null ? <span style={FAINT}>未录</span> : fmtAmount(v, { digits: 3 })) },
+      { title: 'GMV', dataIndex: 'gmv_amount', align: 'right', render: (v) => fmtAmount(v) },
       { title: '回款率', dataIndex: 'collect_rate_pct', align: 'right', render: (v) => (v == null ? '—' : `${v}%`) },
       { title: '回传覆盖', dataIndex: 'report_coverage_pct', align: 'right', render: (v) => (v == null ? '—' : `${v}%`) },
     ],
     renewal: [
       { title: '月份', dataIndex: 'month', width: 100 },
-      { title: '新签', dataIndex: 'new_sign', align: 'right', render: int },
-      { title: '续费', dataIndex: 'renewal', align: 'right', render: int },
-      { title: '续费金额', dataIndex: 'renewal_amount', align: 'right', render: money },
-      { title: '续费退款', dataIndex: 'renewal_refund', align: 'right', render: int },
-      { title: '解约', dataIndex: 'terminate', align: 'right', render: int },
+      { title: '新签', dataIndex: 'new_sign', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '续费', dataIndex: 'renewal', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '续费金额', dataIndex: 'renewal_amount', align: 'right', render: (v) => fmtAmount(v) },
+      { title: '续费退款', dataIndex: 'renewal_refund', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '解约', dataIndex: 'terminate', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
       { title: '续费/新签', dataIndex: 'renew_to_new', align: 'right', render: (v) => (v == null ? '—' : v) },
       { title: '新签最多的渠道', dataIndex: 'top_channel', render: (v) => v || '—' },
     ],
@@ -352,7 +355,7 @@ function DerivedPanel({ kind, meta }) {
       )}
       {kind === 'flow-daily' && data && (
         <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginBottom: 8 }}>
-          共 {int(data.total)} 行现有日报数据；其中 {int(data.enriched)} 行（{data.coverage_pct}%）已补录投流维度。
+          共 {fmtAmount(data.total, { digits: 3 })} 行现有日报数据；其中 {fmtAmount(data.enriched, { digits: 3 })} 行（{data.coverage_pct}%）已补录投流维度。
           订单数与 GMV 直接来自日报，不需要重录；只需按需补「支付通道 / 投放消耗 / 冲量」三项。
         </div>
       )}
@@ -409,12 +412,12 @@ function LedgerPanel({ resource, meta, onReload }) {
       setRows([]);
     } finally { setLoading(false); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [resource]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load 每次渲染新建，只按台账类型重拉
+  useEffect(() => { load(); }, [resource]);
 
   const chName = useMemo(() => new Map((meta?.channels || []).map((c) => [c.id, c.name])), [meta]);
   const prName = useMemo(() => new Map((meta?.products || []).map((p) => [p.id, p.name])), [meta]);
   const pcName = useMemo(() => new Map((meta?.pay_channels || []).map((p) => [p.id, p.name])), [meta]);
-  const tsName = useMemo(() => new Map((meta?.traffic_sources || []).map((t) => [t.id, t.name])), [meta]);
   const canWrite = !!meta?.can_write;
   const canSee = !!meta?.can_see_sensitive;
 
@@ -457,15 +460,15 @@ function LedgerPanel({ resource, meta, onReload }) {
     complaints: [
       { title: '日期', dataIndex: 'stat_date', width: 110 },
       { title: '支付通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
-      { title: '客诉数', dataIndex: 'complaint_count', align: 'right', render: int },
-      { title: '已处理', dataIndex: 'handled_count', align: 'right', render: int },
+      { title: '客诉数', dataIndex: 'complaint_count', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
+      { title: '已处理', dataIndex: 'handled_count', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
       {
         title: '官方客诉率',
         dataIndex: 'official_rate_bp',
         align: 'right',
         render: (v) => (v == null ? <span style={DIM}>—</span> : `${v} ‱`),
       },
-      { title: '分母(订单数)', dataIndex: 'base_order_count', align: 'right', render: int },
+      { title: '分母(订单数)', dataIndex: 'base_order_count', align: 'right', render: (v) => fmtAmount(v, { digits: 3 }) },
       { title: '来源', dataIndex: 'source', width: 110, render: (v) => <Tag>{COMPLAINT_SOURCES.find((x) => x.value === v)?.label || v}</Tag> },
       { title: '归因渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || <span style={DIM}>未归因</span> },
       { title: '产品', dataIndex: 'product_id', render: (v) => prName.get(v) || '—' },
@@ -650,7 +653,6 @@ function LedgerPanel({ resource, meta, onReload }) {
   );
 }
 
-const wan = (v) => (v == null ? '—' : `${(Number(v) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 万`);
 
 /**
  * 研究台速览 —— 三七留成环 + 三个事实
@@ -684,22 +686,22 @@ function ShareBrief({ canSee }) {
         erosionPct={d.erosion_pct}
         centerValue={`${d.effective_share_pct}%`}
         centerLabel="有效留成率"
-        footNote={<>近 90 天 · 我方 {wan(d.our_share_net)}</>}
+        footNote={<>近 90 天 · 我方 {fmtYuan(d.our_share_net, { digits: 0 })}</>}
       />
       <div className="res-brief-facts">
         <div>
           <div className="res-fact-k">实收金额</div>
-          <div className="res-fact-v">{wan(d.gross_receipt)}</div>
-          <div className="res-fact-n">GMV {wan(d.gmv)}</div>
+          <div className="res-fact-v">{fmtYuan(d.gross_receipt, { digits: 0 })}</div>
+          <div className="res-fact-n">GMV {fmtYuan(d.gmv, { digits: 0 })}</div>
         </div>
         <div>
           <div className="res-fact-k">我方留成（名义 30%）</div>
-          <div className="res-fact-v" style={{ color: 'var(--up)' }}>{wan(d.our_share_gross)}</div>
+          <div className="res-fact-v" style={{ color: 'var(--up)' }}>{fmtYuan(d.our_share_gross, { digits: 0 })}</div>
           <div className="res-fact-n">不垫投放，首单即盈利</div>
         </div>
         <div>
           <div className="res-fact-k">渠道分成</div>
-          <div className="res-fact-v">{wan(d.channel_share)}</div>
+          <div className="res-fact-v">{fmtYuan(d.channel_share, { digits: 0 })}</div>
           <div className="res-fact-n">自垫投放，靠续费回本</div>
         </div>
         <div>
@@ -708,7 +710,7 @@ function ShareBrief({ canSee }) {
             {noBoost ? '未录入' : `${d.erosion_pct}%`}
           </div>
           <div className="res-fact-n">
-            {noBoost ? `${d.coverage.total_rows} 行日报都没填冲量成本` : `${wan(d.boost_cost)} · ${d.boost_orders} 单`}
+            {noBoost ? `${d.coverage.total_rows} 行日报都没填冲量成本` : `${fmtYuan(d.boost_cost, { digits: 0 })} · ${d.boost_orders} 单`}
           </div>
         </div>
       </div>
@@ -724,9 +726,8 @@ function ShareBrief({ canSee }) {
 export default function CpsResearchTab() {
   const [meta, setMeta] = useState(null);
   const [metaErr, setMetaErr] = useState(null);
-  const [metaLoading, setMetaLoading] = useState(true);
   const loadMeta = async () => {
-    setMetaLoading(true); setMetaErr(null);
+    setMetaErr(null);
     try {
       const res = await api.get('/cps/research/meta');
       if (res.code === 0) setMeta(res.data);
@@ -735,7 +736,7 @@ export default function CpsResearchTab() {
       // meta 拿不到时不能装作"你没权限"：那会给超管显示一句错误的权限声明，
       // 而且整个研究台会永久只读且没有重试入口。
       setMetaErr(notifyFetchError(err, '加载基础信息失败'));
-    } finally { setMetaLoading(false); }
+    }
   };
   useEffect(() => { loadMeta(); }, []);
 

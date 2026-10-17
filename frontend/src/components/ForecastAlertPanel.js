@@ -108,7 +108,7 @@ function RulesModal({ open, onClose, onChecked }) {
           <Button size="small" type="primary" ghost icon={<LedgerIcon name="play" />} loading={checking} onClick={handleCheckNow} className="ui-control">立即检测</Button>
         </Tooltip>
       </div>
-      <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false}  className="ui-table"/>
+      <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false} scroll={{ x: 'max-content' }} className="ui-table"/>
 
       <SurfaceModal title={editRule?.id ? '编辑规则' : '新建规则'} open={editRule != null} onCancel={() => setEditRule(null)}
         onOk={() => form.submit()} confirmLoading={savingRule} okText="保存" destroyOnHidden>

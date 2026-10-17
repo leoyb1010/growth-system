@@ -26,4 +26,13 @@ describe('DeltaPill semantic direction', () => {
     expect(node.style.color).toBe('var(--down)');
     expect(node.textContent).toContain('5%');
   });
+
+  it('缺失不是持平：null / undefined / 空串显示「—」，不显示「持平」；真 0 才是持平', () => {
+    for (const v of [null, undefined, '']) {
+      const node = pill(v);
+      expect(node.textContent).toBe('—');
+      expect(node.textContent).not.toContain('持平');
+    }
+    expect(pill(0).textContent).toContain('持平');
+  });
 });

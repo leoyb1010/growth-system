@@ -3,7 +3,7 @@ import { Form, InputNumber, Select, DatePicker, Button, message, Card, Space, Ty
 
 import { cpsApi } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
-import { fmtMoney } from '../../utils/cpsFormat';
+import { fmtAmount, fmtCount, fmtInt, fmtYuan } from '../../utils/format';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
@@ -52,7 +52,7 @@ function CpsChannelEntryTab() {
         source: 'channel_entry',
       });
       if (res.code === 0) {
-        message.success(`数据已提交！有效签约 ${res.data?.effective_count || 0}，有效收入 ${fmtMoney(res.data?.effective_amount, { decimals: 2 })}`);
+        message.success(`数据已提交！有效签约 ${fmtCount(res.data?.effective_count)}，有效收入 ${fmtYuan(res.data?.effective_amount)}`);
         form.setFieldValue('stat_date', dayjs().subtract(1, 'day'));
         // 不重置字段，方便连续录入（只更新日期）
       } else {
@@ -80,7 +80,7 @@ function CpsChannelEntryTab() {
         if ((d.success || 0) === 0) {
           message.error('导入未写入任何数据，见下方复核', 5);
         } else {
-          message.success(`导入完成：成功 ${d.success || 0} 行`);
+          message.success(`导入完成：成功 ${fmtInt(d.success)} 行`);
         }
       } else {
         message.error(res.message || '导入失败');
@@ -102,7 +102,7 @@ function CpsChannelEntryTab() {
         </Form.Item>
         <Form.Item name="product_id" label="产品" rules={[{ required: true }]}>
           <Select placeholder="选择产品" className="ui-field">
-            {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name} (￥{Number(p.unit_price).toFixed(2)})</Select.Option>)}
+            {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}（{fmtAmount(p.unit_price, { fixed: true })} 元）</Select.Option>)}
           </Select>
         </Form.Item>
         <Form.Item name="unit_price" label="产品金额" extra="留空按字典单价；字典单价为 0 时才用这里填的"><MoneyInput /></Form.Item>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Tooltip } from 'antd';
+import { fmtPct } from '../../utils/format';
 
 /**
  * 周报脚注 · 提醒效果（2026-10，管理员视角）
@@ -7,7 +8,7 @@ import { Tooltip } from 'antd';
  * 所以这里拿得到就渲染，拿不到（部门视角 / 旧周报）就不渲染。
  * 主数字只给「已读率」，送达 / 反馈 / 采纳收进悬停（次要数字收悬停）。
  */
-const pct = (v) => (v == null ? '—' : `${v}%`);
+const pct = (v) => fmtPct(v, 1, { trim: true });
 
 export default function ReminderFootnote({ data }) {
   const rows = data && Array.isArray(data.rows) ? data.rows : [];

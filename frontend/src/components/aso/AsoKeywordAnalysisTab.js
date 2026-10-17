@@ -78,12 +78,14 @@ function AsoKeywordAnalysisTab() {
     if (selProduct === undefined && products.length > 0) setSelProduct(products[0].id);
   }, [products, selProduct]);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [selProduct, range]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; historySeq.current += 1; }, []);
   useEffect(() => {
     const off = asoBus.on((event) => { if (event === 'daily-metrics:changed') fetchData(); });
     return off;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   }, [selProduct, range]);
 
   const start = range?.[0];

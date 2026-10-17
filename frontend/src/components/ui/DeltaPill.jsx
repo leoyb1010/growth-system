@@ -1,14 +1,14 @@
 import React from 'react';
 import LedgerIcon from './LedgerIcon';
+import { DASH, isMissing } from '../../utils/format';
 
 function formatValue(value, suffix) {
-  const n = Math.abs(Number(value || 0));
+  const n = Math.abs(Number(value));
   const formatted = Number.isInteger(n) ? String(n) : n.toFixed(n >= 10 ? 1 : 2);
   return `${formatted}${suffix || ''}`;
 }
 
 export default function DeltaPill({ value, inverse = false, suffix = '', size = 'md' }) {
-  const n = Number(value || 0);
   const isSmall = size === 'sm';
   const baseStyle = {
     display: 'inline-flex',
@@ -22,6 +22,11 @@ export default function DeltaPill({ value, inverse = false, suffix = '', size = 
     whiteSpace: 'nowrap',
   };
 
+  // 缺失不是持平（2026-10-17）：没有对比值就写「—」，真 0 才是「持平」
+  if (isMissing(value)) {
+    return <span style={{ ...baseStyle, background: 'var(--hover)', color: 'var(--faint)' }}>{DASH}</span>;
+  }
+  const n = Number(value);
   if (!n) {
     return (
       <span style={{ ...baseStyle, background: 'var(--hover)', color: 'var(--faint)' }}>

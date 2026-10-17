@@ -2,7 +2,7 @@ const fs = require('fs'); const path = require('path'); const crypto = require('
 const parser = require('../../frontend/node_modules/@babel/parser');
 const generate = require('../../frontend/node_modules/@babel/generator').default;
 const ROOT = path.resolve(__dirname, '../..');
-const PAGES = ['DashboardPage','TodayPage','WeekPage','ForecastPage','KpiPage','ProjectPage','MonthlyTaskPage','AchievementPage','WeeklyReportPage','DataEntryPage','UserPage','DepartmentPage','AuditLogPage','CpsPage','AsoPage','AgentAdminPage','LoginPage','RegisterPage','PerformancePage'];
+const PAGES = ['DashboardPage','TodayPage','WeekPage','ForecastPage','KpiPage','ProjectPage','MonthlyTaskPage','AchievementPage','WeeklyReportPage','DataEntryPage','UserPage','DepartmentPage','AuditLogPage','CpsPage','AsoPage','AgentAdminPage','LoginPage','PerformancePage'];
 const code = node => generate(node, { compact: true, comments: false }).code;
 function walk(node, fn) {
   if (!node || typeof node !== 'object') return;

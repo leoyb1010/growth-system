@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Typography, Divider, Tag, Button, Space, message, Modal } from 'antd';
+import { Divider, Tag, Button, Space, message } from 'antd';
 import PanelModal from '../ui/PanelModal';
 import { useNavigate } from 'react-router-dom';
 
@@ -14,8 +14,6 @@ import useAIContext from '../../hooks/useAIContext';
 import useAIStream from '../../hooks/useAIStream';
 import { api } from '../../hooks/useAuth';
 import LedgerIcon from '../ui/LedgerIcon';
-
-const { Text, Paragraph } = Typography;
 
 /**
  * AI 可操作 Action 卡片
@@ -116,7 +114,6 @@ export default function AIAssistantDrawer({
 }) {
   const { currentPage, currentObject } = useAIContext();
   const navigate = useNavigate();
-  const [chatInput, setChatInput] = useState('');
   const [rawExpanded, setRawExpanded] = useState(false);
   const [actionResults, setActionResults] = useState([]);
   const { streamChat, content: streamContent, isStreaming, error: streamError } = useAIStream();
@@ -140,6 +137,7 @@ export default function AIAssistantDrawer({
     if (open && !data && !loading && activeMode !== 'free_ask') {
       onLoadPanel?.(activeMode, currentPage, currentObject);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开的那一刻补拉一次；切模式由 onModeChange 自己拉
   }, [open]);
 
   // 模式切换时加载
@@ -185,7 +183,7 @@ export default function AIAssistantDrawer({
     } catch (err) {
       message.error('操作执行失败，请稍后重试');
     }
-  }, []);
+  }, [navigate]);
 
   // 自由问答 — SSE 流式
   const handleChat = useCallback(async (query) => {

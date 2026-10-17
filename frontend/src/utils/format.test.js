@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, fmtRatioPct, fmtPct, fmtNum, fmtInt, isMissing, DASH } from './format';
+import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, fmtRatioPct, fmtPct, fmtNum, fmtInt, isMissing, DASH, fmtWan, fmtYi, fmtSignedPct, fmtAmount, num0 } from './format';
 
 /**
  * 数字格式的唯一出处（2026-09-23 v1.101.0）
@@ -68,5 +68,48 @@ describe('fmtNum / fmtInt（原 7 份本地副本合并）', () => {
       expect(fmtNum(v)).toBe(DASH);
       expect(fmtInt(v)).toBe(DASH);
     }
+  });
+});
+
+describe('2026-10-17 统一（D6）：fmtWan / fmtYi / fmtSignedPct / fmtAmount / num0', () => {
+  it('缺失一律「—」，不带单位、不写 0', () => {
+    for (const v of [null, undefined, '', NaN, 'abc', true]) {
+      expect(fmtWan(v)).toBe(DASH);
+      expect(fmtYi(v)).toBe(DASH);
+      expect(fmtSignedPct(v)).toBe(DASH);
+      expect(fmtAmount(v)).toBe(DASH);
+      expect(fmtCount(v, { unit: '笔' })).toBe(DASH);
+      expect(fmtYuan(v, { yi: true })).toBe(DASH);
+      expect(num0(v)).toBe(0);
+    }
+  });
+  it('fmtWan：值已是万，≥1 万万进亿；不出现 ¥', () => {
+    expect(fmtWan(1234.4)).toBe('1,234 万');
+    expect(fmtWan(0)).toBe('0 万');
+    expect(fmtWan(12345)).toBe('1.2 亿');
+    expect(fmtWan(-500, { unit: '元' })).toBe('-500 万元');
+    expect(fmtWan(12.34, { digits: 1 })).toBe('12.3 万');
+  });
+  it('fmtYi / fmtYuan(yi)：元金额进亿', () => {
+    expect(fmtYi(123456789)).toBe('1.23 亿元');
+    expect(fmtYuan(123456789, { yi: true })).toBe('1.23 亿元');
+    expect(fmtYuan(123456789)).toBe('12345.7 万元');
+    expect(fmtYuan(5000, { yi: true })).toBe('5,000 元');
+  });
+  it('fmtSignedPct：已乘 100 的百分数带符号；0 与 -0.0 不带符号', () => {
+    expect(fmtSignedPct(12.34)).toBe('+12.3%');
+    expect(fmtSignedPct(-3)).toBe('-3.0%');
+    expect(fmtSignedPct(0)).toBe('0.0%');
+    expect(fmtSignedPct(-0.04)).toBe('0.0%');
+    expect(fmtSignedPct(5, 0)).toBe('+5%');
+  });
+  it('fmtPct trim / fmtCount unit / fmtAmount', () => {
+    expect(fmtPct(12, 1, { trim: true })).toBe('12%');
+    expect(fmtPct(12.5, 1, { trim: true })).toBe('12.5%');
+    expect(fmtCount(1234, { unit: '笔' })).toBe('1,234 笔');
+    expect(fmtCount(38260, { unit: '笔' })).toBe('3.8 万笔');
+    expect(fmtAmount(1234.5)).toBe('1,234.5');
+    expect(fmtAmount('1234.5', { fixed: true })).toBe('1,234.50');
+    expect(fmtAmount(0, { fixed: true })).toBe('0.00');
   });
 });

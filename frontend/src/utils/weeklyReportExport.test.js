@@ -44,4 +44,22 @@ describe('weeklyReportExport', () => {
     expect(html).toContain('&lt;script&gt;x&lt;/script&gt;');
     expect(docEsc(`a<b>&"'`)).toBe('a&lt;b&gt;&amp;&quot;&#39;');
   });
+
+  it('上月回顾：GMV 新增缺失写「—」，不写「+null万」；有值照旧', () => {
+    const md = generateMarkdown({
+      ...content,
+      monthly_recap: {
+        label: '9 月', period: { start: '2026-09-01', end: '2026-09-30' }, compare_period: { start: '2026-08-01' },
+        kpi: { has_data: true, total_gmv_inc: null, total_gmv_inc_mom: null,
+          departments: [{ dept_name: '拓展组', gmv_inc: 12.5, gmv_inc_mom: -3 }, { dept_name: '运营组', gmv_inc: null, gmv_inc_mom: null }],
+          groups: [{ label: 'A 组', inc: undefined, inc_mom: null }] },
+      },
+    });
+    expect(md).not.toContain('null万');
+    expect(md).not.toContain('undefined万');
+    expect(md).toContain('| **合计** | **—** |');
+    expect(md).toContain('| 拓展组 | +12.5万 | -3万 |');
+    expect(md).toContain('| 运营组 | — |');
+    expect(md).toContain('| A 组 | — |');
+  });
 });

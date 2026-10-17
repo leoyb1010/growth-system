@@ -43,7 +43,7 @@ export const NAV_GROUPS = [
     title: '专项业务',
     items: [
       { key: '/cps', icon: <LedgerIcon name="payChannel" />, label: '连包投流', desc: 'CPS 渠道日报、趋势、预警' },
-      { key: '/aso', icon: <LedgerIcon name="aso" />, label: 'ASO 优化', desc: '关键词排名、量级、投放计划' },
+      { key: '/aso', icon: <LedgerIcon name="aso" />, label: 'ASO 优化', desc: '关键词排名、量级、覆盖分析' },
     ],
   },
   {
