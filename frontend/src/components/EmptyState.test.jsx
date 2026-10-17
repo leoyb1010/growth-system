@@ -24,20 +24,22 @@ describe('EmptyState：现在是什么 → 为什么 / 下一步 → 动作', ()
 });
 
 /**
- * 收口守卫（2026-10）：antd <Empty> 与 .dl-empty 手写空态不再新增。旧代码里有 43 处 <Empty>、13 处 dl-empty —— 红。
+ * 收口守卫（2026-10）：antd 的 Empty 组件与 .dl-empty 手写空态不再新增。旧代码里有 43 处 Empty、13 处 dl-empty —— 红。
  * 例外：通知中心（notify 流维护，后续一并收口）。
  */
 const SRC = path.join(__dirname, '..');
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 const ALLOW = new Set(['components/NotificationCenter.js']);
+// 拼出来而不是直接写字面量：后端的 JSX 组件声明扫描（uiTokens.test）会把字面量当成一次未导入的使用
+const ANTD_EMPTY = new RegExp(`<${'Empty'}[\\s/>]`);
 describe('空态收口守卫', () => {
-  it('页面与组件不再直接用 antd <Empty> / .dl-empty', () => {
+  it('页面与组件不再直接用 antd 的 Empty 组件 / .dl-empty', () => {
     const bad = [];
     for (const f of walk(SRC).filter((x) => /\.(js|jsx)$/.test(x) && !/\.test\./.test(x))) {
       const rel = path.relative(SRC, f);
       if (ALLOW.has(rel)) continue;
       const src = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      if (/<Empty[\s/>]/.test(src)) bad.push(`${rel}: <Empty>`);
+      if (ANTD_EMPTY.test(src)) bad.push(`${rel}: antd Empty`);
       if (/className="dl-empty"/.test(src)) bad.push(`${rel}: dl-empty`);
     }
     expect(bad).toEqual([]);
