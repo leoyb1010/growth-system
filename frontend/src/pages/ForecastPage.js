@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse } from 'antd';
+import { Button, Card, Row, Col, Segmented, Slider, Spin, Tag, Tooltip, Collapse } from 'antd';
 import EmptyState from '../components/EmptyState';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { notifyFetchError } from '../utils/constants';
@@ -7,6 +7,7 @@ import FactorHelp from '../components/ui/FactorHelp';
 
 import { api, useAuth } from '../hooks/useAuth';
 import CountUp from '../components/ui/CountUp';
+import AskButton from '../components/ai/AskButton';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import SettleBand from '../components/ui/SettleBand';
@@ -236,6 +237,7 @@ export function AchievementHero({ ind, base }) {
         <div className="fc-hero-h">
           <span className="fc-hero-t">{ind.name} · 全年</span>
           <StateTag state="locked" />
+          <AskButton className="ask-btn-head" context={`${ind.name} 全年已达成${Number(yearP50) > 0 ? `，预计收官 ${Math.round(Number(yearP50)).toLocaleString()}${ind.unit || ''}` : ''}`} />
         </div>
         <div className="fc-hero-row">
           <span className="fc-hero-n" style={{ color: 'var(--up)' }}>已达成</span>
@@ -269,6 +271,7 @@ export function AchievementHero({ ind, base }) {
         <MethodTag method={yearH.method} />
         <span className="forecast-basis-tag">推算 · 非对账数字</span>
         {cq && <span className="fc-hero-q">本季 {Math.round(cq.prob_pct)}%</span>}
+        <AskButton className="ask-btn-head" context={`${ind.name} 全年目标达成概率 ${prob}%${cq ? `、本季 ${Math.round(cq.prob_pct)}%` : ''}（${gapText}）`} />
       </div>
       <div className="fc-hero-row">
         <span className="fc-hero-n" style={{ color }}><CountUp value={prob} duration={480} format={(value) => Math.round(value)} /><i>%</i></span>
@@ -754,7 +757,7 @@ function ForecastPage() {
              而 Spin 只是半透明遮罩、下面那句空态文字照样清晰可读 ——
              网络一慢页面就断言「你没录数据」，而数据正在路上。 */
           <PageSkeleton variant="list" />
-        ) : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="预测需要本季已录入的指标实际值作为基数。请先在「指标与目标」录入本季数据。" /> : (
+        ) : !data ? <EmptyState variant="data" title="还没有可预测的基数" reason="预测需要本季已录入的指标实际值。请先在「指标与目标」录入本季数据。" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 'var(--fs-5)', color: 'var(--dim)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag>锚点 {data.as_of}</Tag>

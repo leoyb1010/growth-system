@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Table, Card, Button, Tag, Form, Select, Input, message, Popconfirm, Empty } from 'antd';
+import { Table, Card, Button, Tag, Form, Select, Input, message, Popconfirm } from 'antd';
 import dayjs from 'dayjs';
+import EmptyState from '../components/EmptyState';
+import SurfaceModal from '../components/ui/SurfaceModal';
 import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import { canUser } from '../permissions/ability';
 import LedgerIcon from '../components/ui/LedgerIcon';
-import SurfaceModal from '../components/ui/SurfaceModal';
 
 const MODULE_OPTIONS = [
   { value: 'kpis', label: '核心指标' },
@@ -153,16 +154,16 @@ function ArchivePage() {
           pagination={{ pageSize: 10 }}
           size="small"
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="还没有任何归档。季度结束后在这里锁定该季数据：归档后重点工作、指标、月度重点、季度成果都变为只读，防止事后改数。" />
+          locale={{ emptyText: loading ? ' ' : (
+            <EmptyState compact variant="inbox" title="还没有任何归档"
+              reason="季度结束后在这里锁定该季数据：归档后重点工作、指标、月度重点、季度成果都变为只读，防止事后改数。" />
           ) }}
         />
       </Card>
 
       {/* destroyOnHidden：关闭即销毁表单实例。不然重开时上次的红色校验文案
           和 500 字备注还在，与 /users /departments /achievements 的行为也对不上。
-          2026-10-17 改用 SurfaceModal：拿到统一外壳的未保存保护与提交锁（原来直接用 antd Modal 绕过了） */}
+          2026-10：改走 SurfaceModal 统一外壳（提交锁、首字段聚焦、精修弹层样式），不再直用 antd Modal。 */}
       <SurfaceModal
         title="新建季度归档"
         open={modalVisible}

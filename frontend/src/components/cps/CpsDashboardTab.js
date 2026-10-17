@@ -1,7 +1,8 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import { Link } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, DatePicker, Select, Spin, Empty, Segmented, Tag, Tooltip, Button, message } from 'antd';
+import { Row, Col, Card, DatePicker, Select, Spin, Segmented, Tag, Tooltip, Button, message } from 'antd';
+import EmptyState from '../EmptyState';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -231,8 +232,8 @@ function CpsDashboardTab({ channelId }) {
   }, [trend, granularity]);
 
   if (!data && loading) return <PageSkeleton variant="dashboard" />;
-  if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchDashboard} className="ui-control">重新加载</Button></Empty>;
-  if (!data) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选范围没有 CPS 数据。请调整日期/渠道，或先完成日报录入。" />;
+  if (!data && loadError) return <EmptyState variant="error" title="CPS 看板没能加载出来" reason={`${loadError}。这不是“没有数据”，请重试。`} extra={<Button onClick={fetchDashboard} className="ui-control">重新加载</Button>} />;
+  if (!data) return <EmptyState variant="data" title="当前筛选范围没有 CPS 数据" reason="调整日期 / 渠道，或先完成日报录入。" />;
 
   const dod = data?.day_over_day || null;
   const refundCount = (Number(period.new_refund) || 0) + (Number(period.renewal_refund) || 0);

@@ -18,19 +18,15 @@
    全站不再有蓝/黄/紫作为语义色。
    ========================================================================== */
 :root {
-  /* --- 语义令牌兜底（ThemeProvider 未挂载时的静态回退，值同 tokens.js LIGHT） --- */
+  /* --- 颜色令牌静态兜底（ThemeProvider 挂载前的首帧回退）------------------------------------------
+     唯一出处是 theme/tokens.js 的 LIGHT：下面标记之间由 `node scripts/export-tokens.js` 生成，勿手改；
+     各色的来由与对比度实测写在 tokens.js 的注释里。以前这里手抄一份，已经漏了 --up-900 / --down-900。 --- */
+  /* @generated-tokens:start —— 由 node scripts/export-tokens.js 从 theme/tokens.js 的 LIGHT 生成，勿手改；改色去 tokens.js 再跑一次 */
   --bg: #F2F3F4;
   --panel: #FFFFFF;
   --sunk: #E9EAEC;
-  --line: #E1E3E6;   /* 发丝线减一档：以前 #DADCDF 在白卡上像刻出来的，距离感就从这来 */
-  --ink: #1D2024;    /* 墨稍软，不是纯黑 */
-  /* 中性文字三档（2026-08-23 无障碍二审重算）。
-     旧值 dim #6B7076 / faint #9AA0A6：faint 在白卡上只有 2.64:1，在画布上 2.42:1 ——
-     远低于 WCAG AA 对小字要求的 4.5:1。而 faint 承载的是「预计收官 8,438」
-     「目标 2,216 万元」「近 8 周走势」这类**数据标签**，不是装饰，读不清就是缺陷。
-     约束：AA 要求在最亮底（#FFFFFF 卡）与次亮底（#F2F3F4 画布）上都达标，
-     换算过来整条色阶必须落在相对亮度 ≤0.1598 的区间里，三档只能往深处压。
-     实测：ink 16.6:1 / dim 8.3:1 / faint 5.1:1（白卡），画布上分别 15.0 / 7.4 / 4.6。 */
+  --line: #E1E3E6;
+  --ink: #1D2024;
   --dim: #4A4F55;
   --faint: #64696F;
   --up: #B32619;
@@ -38,12 +34,6 @@
   --upWash: rgba(179,38,25,.16);
   --down: #1B6F49;
   --downSoft: #4E9E76;
-  /* 语义色的**文字安全档**（2026-08-23 无障碍二审新增）。
-     --upSoft/--downSoft 是图形色（进度填充、状态条），拿它们当文字时
-     在白底上只有 2.9:1 / 2.7:1。但不能直接把图形色压深 —— 那会让进度条
-     和图表整体变闷。所以图形色不动，另给一对只用于文字的同族深色。
-     用法：中间态文字（「同步」「待更新」「30%」这类）用 -Text 档，
-     图形一律用原档。深色主题下原图形色本身就够（6.2:1 / 7.1:1），两者同值。 */
   --upSoftText: #A25146;
   --downSoftText: #397356;
   --downWash: rgba(27,111,73,.14);
@@ -51,6 +41,31 @@
   --mute: #C3C7CB;
   --hover: #ECEDEF;
   --sel: #E7E9EB;
+  --surface1: #F8F9FA;
+  --shadow-raise: 0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06);
+  --shadow-float: 0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14);
+  --glass-bg: rgba(255,255,255,.62);
+  --glass-hi: rgba(255,255,255,.75);
+  --accent: #2A2E35;
+  --accent-hover: #3A4048;
+  --accent-fg: #FFFFFF;
+  --tint-overlay: rgba(255,255,255,.86);
+  --up-900: #7A1A10;
+  --up-700: #B32619;
+  --up-500: #D2695A;
+  --up-300: #E8A79D;
+  --up-100: #F6E1DD;
+  --down-900: #0F4A30;
+  --down-700: #1B6F49;
+  --down-500: #4E9E76;
+  --down-300: #9CCDB5;
+  --down-100: #DDEEE5;
+  --card: #FFFFFF;
+  --vig: none;
+  --railBg: #F8F9FA;
+  --accent-fg-soft: rgba(255,255,255,.68);
+  --accent-fg-track: rgba(255,255,255,.22);
+  /* @generated-tokens:end */
 
   /* --- 令牌 v2（2026-08-19 视觉升级一期）------------------------------------
      ① 表面四层：L0 画布(--bg) / L1 表面(--surface1，只用色阶) / L2 抬升(--panel + --shadow-raise) /
@@ -58,38 +73,18 @@
      ② 语义色 5 档：图形取 300–900，标签底取 100，文字取 700。红=达成/增长，绿=落后/风险，不变。
      ③ 圆角：见下方 --r-ctl / --r-card / --r-float 三档；表格单元格、进度轨道与图形内部保持直角（--r-data）。
      ④ 字号 6 级：30 / 22 / 17 / 14.5 / 13 / 11.5。11.5 只给单位、时间、ID、图例。 */
-  --surface1: #F8F9FA;
-  --shadow-raise: 0 1px 2px rgba(21,23,26,.06), 0 8px 24px rgba(21,23,26,.06);
-  --shadow-float: 0 2px 6px rgba(21,23,26,.08), 0 16px 40px rgba(21,23,26,.14);
-  /* 玻璃兜底值(ThemeProvider 注入的 tokens 会覆盖它;两边必须同步,否则首帧闪一下旧值) */
-  --glass-bg: rgba(255,255,255,.62);
-  --glass-hi: rgba(255,255,255,.75);
   --glass-blur: 20px;
   /* 圆角三档：控件 4 / 卡片 6 / 浮层 10(v3 上调,玻璃厚度感需要)；表格单元格与图形内部仍直角 */
   --r-ctl: 4px;          /* 按钮 / 输入 / 胶囊 / 标签 */
   --r-card: 6px;         /* 卡片 / 面板 / 列表容器 */
   --r-float: 10px;       /* 弹层 / ⌘K / tooltip —— 玻璃浮层的厚度感需要更大半径承托(v3) */
   --r-data: 0px;         /* 表格单元格 / 进度轨道 / 图形内部 */
-  /* 交互色与语义色分家（方案 A）：按钮 / 选中态 / 链接用墨，不再用达成红；
-     红只留给数据 —— 增量、进度条、浅底标签。--tint-overlay 用来把实心语义标签压成浅底。 */
-  --accent: #2A2E35;
-  --accent-hover: #3A4048;
-  --accent-fg: #FFFFFF;
-  --tint-overlay: rgba(255,255,255,.86);
- --up-700: #B32619; --up-500: #D2695A; --up-300: #E8A79D; --up-100: #F6E1DD;
- --down-700: #1B6F49; --down-500: #4E9E76; --down-300: #9CCDB5; --down-100: #DDEEE5;
-  /* --- 驾驶舱环廊式升级（2026-09-05）：静态兜底，值同 tokens.js LIGHT；ThemeProvider 注入后覆盖 --- */
-  --card: #FFFFFF;
-  --vig: none;
-  --railBg: #F8F9FA;
-  --accent-fg-soft: rgba(255,255,255,.68);
-  --accent-fg-track: rgba(255,255,255,.22);
   /* 驾驶舱专用圆角两档（设计稿卡 12 / 小卡与按钮 9）。只在 .ui-page-dashboard 作用域内使用，
      全站三档 4/6/10 不变；--radius-* 兼容名守卫不认这两枚（它们不是兼容名，是新档位）。 */
   --r-cockpit-card: 12px;
   --r-cockpit-ctl: 9px;
   --fs-1: 30px; --fs-2: 22px; --fs-3: 17px; --fs-4: 14.5px; --fs-5: 13px; --fs-6: 11.5px;
-  --lh-tight: 1.1; --lh-title: 1.3; --lh-body: 1.6;
+  --lh-title: 1.3; --lh-body: 1.6;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
 
   /* --- 动效预算（2026-08 §动效统一） ---------------------------------------
@@ -115,14 +110,8 @@
   --font-text: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 
-
-  /* === 动画 === */
-  /* 老动效令牌 → 全部映射到 shell 的三档时长 + 一条缓动（见上方 --t-fast/--t-base/--t-slow/--ease）。
-     bounce/spring 类回弹曲线在经营系统里就是噪音，一律并入同一条 ease-out。 */
-  --duration-fast: var(--t-fast);
-  --duration-normal: var(--t-base);
-  --duration-slow: var(--t-slow);
-  --ease-default: var(--ease);
+  /* 老动效别名（--duration-* / --ease-default / --ease-settle）与 --lh-tight 已于 2026-10 删除：全仓 0 处引用。
+     时长只用 --t-fast/--t-base/--t-slow/--t-settle，缓动只用 --ease。 */
 }
 
 /* 手机档字阶地板（A3，2026-09-23 v1.101.0 修正）
@@ -322,9 +311,6 @@ video {
 
 /* ===== Motion 原子层（leotexiao 融合，v1.32） =====
    约束：仅 transform/opacity/width(进度类)；全部受下方 prefers-reduced-motion 降级。 */
-:root {
-  --ease-settle: var(--ease);
-}
 
 /* --- 013 Push Button（克制适配）：1px 触觉按压，无阴影、无弹跳 --- */
 .ant-btn {

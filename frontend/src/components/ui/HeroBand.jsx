@@ -6,6 +6,7 @@ import SettleBand from './SettleBand';
 import RingGauge from './RingGauge';
 import { paceTokenName } from '../../theme/tokens';
 import { fmtNum } from '../../utils/format';
+import AskButton from '../ai/AskButton';
 
 /**
  * 主控台首屏「指标完成度带」（驾驶舱环廊式升级 · 2026-09-05）
@@ -68,7 +69,16 @@ function ForecastStateText({ f, scopeLabel }) {
  * 组件类型，React 会把卡整个卸了再装 —— 环廊每 4.5s 换一张卡都会让大数字从 0 重滚、
  * 进度条重长、仪表环重画（2026-09-05 截图里抓到的真回归）。
  */
-function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
+/** 「问一下」带入的卡片上下文：口径 + 指标 + 数值 + 完成率 / 时间进度（缺失就不写，不编 0） */
+function askContext(scope, m, tp) {
+  const parts = [`${scope ? `${scope} ` : ''}${m.label}`];
+  if (m.value != null && Number.isFinite(Number(m.value))) parts.push(`${fmtNum(m.value)}${m.unit || '万元'}`);
+  if (m.rate != null && Number.isFinite(Number(m.rate))) parts.push(`完成率 ${Number(m.rate).toFixed(1)}%`);
+  if (tp != null && Number.isFinite(tp)) parts.push(`时间进度 ${tp.toFixed(1)}%`);
+  return parts.join('，');
+}
+
+function HeroCard({ m, tp, intro = false, memoryScope = '', askScope = '' }) {
   const gap = m.rate == null || tp == null ? null : Number(m.rate) - tp;
   const gapTone = gap == null ? 'graphite' : paceTokenName(m.rate, tp);
   // 文字必须走文字安全档（图形色 upSoft/downSoft 当文字对比度不够）
@@ -83,6 +93,7 @@ function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
           <span>{m.label}</span>
           {!m.hideDelta && <DeltaPill series={m.series} delta={m.delta} unit={m.deltaUnit} />}
           {m.partial ? <span className="mb-partial">至今</span> : null}
+          <AskButton context={askContext(askScope, m, tp)} className="ask-btn-head" />
         </div>
         <div className="ck-hero-num">
           {/* 首次进入从 0 滚到位（入场编排）；之后按「上次看到的值 → 现在」滚，没变就直接显示 */}
@@ -150,7 +161,7 @@ function HeroCard({ m, tp, intro = false, memoryScope = '' }) {
   );
 }
 
-export default function HeroBand({ gmv, profit, timeProgress, watch = [], intro = false, memoryScope = '' }) {
+export default function HeroBand({ gmv, profit, timeProgress, watch = [], intro = false, memoryScope = '', askScope = '' }) {
   const navigate = useNavigate();
   const cards = [gmv, profit].filter(hasContent);
   if (!cards.length) return null;
@@ -158,7 +169,7 @@ export default function HeroBand({ gmv, profit, timeProgress, watch = [], intro 
 
   return (
     <div className={cards.length > 1 ? 'ck-top' : 'ck-top ck-top-solo'} role="group" aria-label="首屏核心指标">
-      {cards.map((m) => <HeroCard key={m.key || m.label} m={m} tp={tp} intro={intro} memoryScope={memoryScope} />)}
+      {cards.map((m) => <HeroCard key={m.key || m.label} m={m} tp={tp} intro={intro} memoryScope={memoryScope} askScope={askScope} />)}
       <div className="ck-watch" role="group" aria-label="今天要盯的">
         {watch.map((w) => {
           const on = Number(w.count) > 0;

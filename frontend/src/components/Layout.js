@@ -20,6 +20,8 @@ import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
 import NotificationCenter from './NotificationCenter';
 import CommandPalette from './ui/CommandPalette';
+import HotkeyHelp, { openHotkeyHelp } from './ui/HotkeyHelp';
+import { useHotkeys } from '../utils/hotkeys';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 // 具名导入只把 version 打进包；默认导入会把整份 package.json（脚本、依赖版本）带进入口分包
@@ -256,32 +258,7 @@ function AppLayout() {
     const timer = setTimeout(() => { idleId = idle(() => { loadAIDrawer().catch(() => {}); }, { timeout: 5000 }); }, 3000);
     return () => { clearTimeout(timer); if (idleId != null) cancelIdle(idleId); };
   }, [hasAiAccess]);
-  const lastBadgeAtRef = useRef(0);   // 角标上次取数时刻，用于跨路由节流
-
-  // 定期刷新角标：后台标签页暂停轮询、回到前台立即刷新一次并恢复。
-  // 避免后台标签页每 60s 空跑一次（每次触发后端 4 条无索引表查询）。
-  useEffect(() => {
-    if (!hasAiAccess) return undefined;
-    let timer = null;
-    const tick = () => {
-      // 这个 effect 依赖 currentPage，切一次页就会重跑一次。若每次都立即打一发，
-      // 用户一分钟内点过 20 个页面就会撞上后端 AI 接口 20 次/分的限流，角标报 429。
-      // 角标不是实时刚需，这里加一道最小间隔：距上次取数不足 30s 就跳过立即请求，
-      // 轮询节奏（3 分钟）不变。
-      const now = Date.now();
-      if (now - lastBadgeAtRef.current < 30000) return;
-      lastBadgeAtRef.current = now;
-      aiAssistant.refreshBadge(aiContext.currentPage);
-    };
-    // 角标(AI 未读)非实时刚需，3 分钟一次即可；配合后端已补的表索引，后台轮询压力大幅下降。
-    const start = () => { if (!timer) { tick(); timer = setInterval(tick, 180000); } };
-    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const onVisibility = () => { document.hidden ? stop() : start(); };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- aiAssistant 是每次渲染新建的对象，放进依赖会每次渲染重挂轮询
-  }, [aiContext.currentPage, hasAiAccess]);
+  // AI 未读角标轮询已随顶栏胶囊一起撤掉（D7，2026-10）：角标只显示在胶囊上，胶囊没了还每 3 分钟打一次接口是白耗。
 
   // 处理 AI 动作
   const handleAIAction = (actionKey, currentPage, currentObject) => {
@@ -310,20 +287,19 @@ function AppLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上：aiAssistant 每次渲染新建；方法内部读的是它自己的最新状态
   }, [aiContext.currentPage, aiContext.currentObject]);
 
-  // ⌘K / Ctrl+K 唤起命令面板；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setSearchVisible((v) => !v); }
-      else if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggleRail(); }
-      else if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW') {
-        const el = e.target;
-        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-        e.preventDefault(); toggleWatch();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // ⌘K / Ctrl+K 唤起命令面板（全局，输入框里也认）；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）。
+  // 走 utils/hotkeys 作用域栈：弹层 / 抽屉开着时 ⌘\ 与 ⌥W 自动停用，不再穿透到弹层底下；? 键面板列出全部快捷键。
+  useHotkeys([
+    { keys: '⌘K', desc: '命令面板：搜索、跳页、问 AI', global: true, allowInInput: true,
+      match: (e) => (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K'),
+      handler: (e) => { e.preventDefault(); setSearchVisible((v) => !v); } },
+    { keys: '⌘\\', desc: '收起 / 展开侧栏', allowInInput: true,
+      match: (e) => (e.metaKey || e.ctrlKey) && e.key === '\\',
+      handler: (e) => { e.preventDefault(); toggleRail(); } },
+    { keys: '⌥W', desc: '开关盯盘栏',
+      match: (e) => e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW',
+      handler: (e) => { e.preventDefault(); toggleWatch(); } },
+  ]);
 
   // ========== 主导航 / 系统管理菜单（已删除）==========
   // 2026-09-02 r7 S-5：这里原本算出 businessMenuItems / systemMenuItems / menuItems 三个变量，
@@ -509,16 +485,9 @@ function AppLayout() {
             { key: 'alerts', label: '预测告警', count: badgeOf('alerts') || 0, tone: 'down', hint: '全年缺口 / 概率变化', onGo: () => navigate('/forecast') },
             { key: 'stale', label: '超 3 天未更新', count: badgeOf('stale') || 0, tone: 'downSoft', hint: '进度已断更', onGo: () => navigate('/today') },
           ]} />
-          {/* AI 副驾驶：桌面是胶囊，手机收成图标（v1.66 曾用 !isMobile 直接隐藏，
-              加上浮球已撤 —— 手机用户当时根本打不开副驾驶，这是回归）。点击都走 PanelModal。 */}
-          <button type="button" className={isMobile ? 'topbar-btn topbar-ai-sm' : 'topbar-ai'}
-            disabled={!hasAiAccess} title={!hasAiAccess ? '当前账号未开放 AI 功能' : undefined}
-            onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
-            <LedgerIcon name="agent" />
-            {!isMobile && <span>AI 副驾驶</span>}
-            {aiAssistant.badgeData?.totalBadge > 0 && <i className="topbar-ai-dot" aria-label="有新建议" />}
-          </button>
-          {/* 手机顶栏只留 菜单/搜索/关注/AI/头像 五个；主题与录入收进头像菜单 */}
+          {/* AI 副驾驶常驻入口已降级（D7，2026-10）：顶栏胶囊撤掉，完整副驾驶收进 ⌘K「问 AI」；
+              日常提问走指标卡 / 预测卡 / 项目详情上的「问一下」（components/ai/AskButton，居中弹层）。 */}
+          {/* 手机顶栏只留 菜单/搜索/关注/头像 四个（AI 在搜索打开的命令面板里）；主题与录入收进头像菜单 */}
           {!isMobile && (
             <Tooltip title={`主题：${themeMeta.label} · 点击切到${themeMeta.next}`}>
               <button type="button" className="topbar-btn" aria-label={`主题：${themeMeta.label}，点击切到${themeMeta.next}`} onClick={cycle}>
@@ -645,10 +614,13 @@ function AppLayout() {
         onClose={(to) => { setSearchVisible(false); if (to) navigate(to); }}
         commands={[
           ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
-          ...(hasAiAccess ? [{ key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
+          ...(hasAiAccess ? [{ key: 'ai', label: '问 AI', desc: '打开 AI 副驾驶：自由提问、简报、周会准备', keywords: 'ai copilot 助手 副驾驶', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
+          { key: 'hotkeys', label: '快捷键', desc: '查看全部快捷键（?）', keywords: 'shortcut keyboard 键盘', run: () => { openHotkeyHelp(); return null; } },
           { key: 'theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, desc: '主题', keywords: 'theme dark light auto 深色 浅色 自动', run: () => { cycle(); return null; } },
         ]}
       />
+
+      <HotkeyHelp />
 
       {/* ===== 修改密码弹窗 ===== */}
       <SurfaceModal
@@ -841,10 +813,11 @@ function AppLayout() {
                   <button type="button" key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
                     style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)', border: 0, width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit' }}>
                     <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
-                    {g.type === 'stale' && <Tag color="var(--downSoft)" style={{ margin: 0 }}>{it.days} 天未更新</Tag>}
-                    {g.type === 'action_due' && <Tag color={it.overdue ? 'var(--down)' : 'var(--downSoft)'} style={{ margin: 0 }}>{it.overdue ? '已逾期' : '临期'}</Tag>}
-                    {g.type === 'cps_alert' && <Tag color="var(--down)" style={{ margin: 0 }}>{it.level}</Tag>}
-                    {g.type === 'risk' && <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag>}
+                    {/* 标签走浅底 + 文字安全色（.rm-tag）：以前 color="var(--downSoft)" 是图形色底 + 白字，浅色 3.2:1 不达 AA */}
+                    {g.type === 'stale' && <Tag bordered={false} className="rm-tag">{it.days} 天未更新</Tag>}
+                    {g.type === 'action_due' && <Tag bordered={false} className={it.overdue ? 'rm-tag rm-tag-strong' : 'rm-tag'}>{it.overdue ? '已逾期' : '临期'}</Tag>}
+                    {g.type === 'cps_alert' && <Tag bordered={false} className="rm-tag rm-tag-strong">{it.level}</Tag>}
+                    {g.type === 'risk' && <Tag bordered={false} className="rm-tag rm-tag-strong">风险</Tag>}
                     {it.dept && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{it.dept}</span>}
                   </button>
                 ))}

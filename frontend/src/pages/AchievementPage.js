@@ -18,6 +18,8 @@ import DepartmentSelect from '../components/DepartmentSelect';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
+import EmptyState from '../components/EmptyState';
+import PageSkeleton from '../components/ui/PageSkeleton';
 
 const { TextArea } = Input;
 
@@ -203,18 +205,17 @@ function AchievementPage() {
   const sourceLink = (a) => (a.project_id ? `/projects?focus=${a.project_id}&year=${a.year || filters.year}&quarter=${a.quarter || ''}` : null);
 
   const renderList = () => {
-    if (loading && !data.length) return <div className="dl-empty">正在加载季度成果…</div>;
+    if (loading && !data.length) return <PageSkeleton variant="list" />;
     if (!data.length) {
       return (
-        <div className="dl-empty">
-          {loadError ? '季度成果没能加载，不代表本季没有。点上方「重试」再读一次。' : <>
-            {filters.quarter || `${filters.year} 年`}还没有季度成果。项目完成时会自动生成草稿，也可以手动新增。
-            {canCreateAch && <><br /><button type="button" className="link-btn" onClick={openCreate}>新增成果</button></>}
-          </>}
-        </div>
+        loadError
+          ? <EmptyState compact boxed variant="error" title="季度成果没能加载出来" reason="不代表本季没有。点上方「重试」再读一次。" />
+          : <EmptyState compact boxed variant="report" title={`${filters.quarter || `${filters.year} 年`}还没有季度成果`}
+              reason="项目完成时会自动生成草稿，也可以手动新增。"
+              extra={canCreateAch ? <button type="button" className="link-btn" onClick={openCreate}>新增成果</button> : null} />
       );
     }
-    if (!rows.length) return <div className="dl-empty">当前视角下没有成果。</div>;
+    if (!rows.length) return <EmptyState compact boxed variant="search" title="当前视角下没有成果" reason="换个视角或筛选条件看看。" />;
     return (
       <div className="dl dl-v2 dl-ach" id="achievement-ledger" role="region" aria-label="季度成果列表">
         <div className="dl-head" aria-hidden="true">

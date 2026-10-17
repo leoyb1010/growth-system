@@ -27,20 +27,24 @@ describe('sparkline upgrade scope and retained data geometry',()=>{
     expect(moverOf(label())).toBe(moverOf(view.container.querySelector('.settle-target')));
     expect(moverOf(label()).style.transform).toMatch(/translateX\(9\d(\.\d+)?%\)/);
   });
-  it('SVG uses flat low-opacity area on upgraded routes without changing curve or end point',()=>{
-    const legacy=mounted(Sparkline2,'/unselected-demo',{showValue:true});
-    const before={curve:legacy.container.querySelector('path[stroke]')?.getAttribute('d'),point:legacy.container.querySelector('circle')?.outerHTML,label:legacy.container.querySelector('svg')?.getAttribute('aria-label')};
-    expect(legacy.container.querySelectorAll('linearGradient')).toHaveLength(1);legacy.unmount();
-    const refined=mounted(Sparkline2,'/cps',{showValue:true});
-    expect(refined.container.querySelectorAll('linearGradient')).toHaveLength(0);
-    const area=refined.container.querySelector('path[fill-opacity]');expect(area?.getAttribute('fill')).toBe('var(--up)');expect(area?.getAttribute('fill-opacity')).toBe('0.08');
-    expect(refined.container.querySelector('path[stroke]')?.getAttribute('d')).toBe(before.curve);
-    expect(refined.container.querySelector('circle')?.outerHTML).toBe(before.point);
-    expect(refined.container.querySelector('svg')?.getAttribute('aria-label')).toBe(before.label);
+  // 2026-10 精修层收编：不再有路由白名单，曾经漏在名单外的 /insights、未知路由也一律走精修版（平铺低透明面积）
+  it('SVG uses flat low-opacity area on every route (incl. formerly unlisted ones) with identical curve and end point',()=>{
+    const listed=mounted(Sparkline2,'/cps',{showValue:true});
+    const ref={curve:listed.container.querySelector('path[stroke]')?.getAttribute('d'),point:listed.container.querySelector('circle')?.outerHTML,label:listed.container.querySelector('svg')?.getAttribute('aria-label')};
+    listed.unmount();
+    for (const route of ['/insights','/unselected-demo']) {
+      const view=mounted(Sparkline2,route,{showValue:true});
+      expect(view.container.querySelectorAll('linearGradient')).toHaveLength(0);
+      const area=view.container.querySelector('path[fill-opacity]');expect(area?.getAttribute('fill')).toBe('var(--up)');expect(area?.getAttribute('fill-opacity')).toBe('0.08');
+      expect(view.container.querySelector('path[stroke]')?.getAttribute('d')).toBe(ref.curve);
+      expect(view.container.querySelector('circle')?.outerHTML).toBe(ref.point);
+      expect(view.container.querySelector('svg')?.getAttribute('aria-label')).toBe(ref.label);
+      view.unmount();
+    }
   });
   // echarts 版 Sparkline.jsx 已删除（2026-10-17：唯一调用方 AsoKpiCard 本身是死码），只剩 SVG 版
-  it('feature off retains the original gradient; area=false retains only the line and endpoint',()=>{
-    vi.stubEnv('VITE_UI_REFINED','false');const svg=mounted(Sparkline2,'/cps');expect(svg.container.querySelectorAll('linearGradient')).toHaveLength(1);svg.unmount();
-    vi.stubEnv('VITE_UI_REFINED','true');const noArea=mounted(Sparkline2,'/cps',{area:false});expect(noArea.container.querySelectorAll('path')).toHaveLength(1);expect(noArea.container.querySelector('circle')).toBeTruthy();
+  it('the VITE_UI_REFINED switch is gone; area=false retains only the line and endpoint',()=>{
+    vi.stubEnv('VITE_UI_REFINED','false');const svg=mounted(Sparkline2,'/cps');expect(svg.container.querySelectorAll('linearGradient')).toHaveLength(0);svg.unmount();
+    const noArea=mounted(Sparkline2,'/cps',{area:false});expect(noArea.container.querySelectorAll('path')).toHaveLength(1);expect(noArea.container.querySelector('circle')).toBeTruthy();
   });
 });

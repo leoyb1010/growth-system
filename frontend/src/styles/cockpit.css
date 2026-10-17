@@ -25,7 +25,7 @@
   background-repeat: no-repeat;
   min-height: calc(100vh - 42px);
 }
-.ui-refined .ui-page-dashboard.ck {
+:root .ui-page-dashboard.ck {
   margin: calc(-1 * var(--sp-6)) calc(-1 * var(--sp-6)) calc(-1 * var(--sp-7));
   /* 与其它页面同一条页边（标题落在同一个 x/y 上，切页不跳） */
   padding: var(--sp-6) var(--sp-6) 40px;
@@ -35,7 +35,7 @@
 /* ───────────── 页头 ───────────── */
 .ck .page-header-block { margin-bottom: 18px; padding-bottom: 0; border-bottom: 0; }
 .ck .page-subtitle { margin-top: 3px; font-size: var(--fs-5); color: var(--faint); }
-.ck .ui-control.ant-btn { border-radius: var(--r-cockpit-ctl); }
+.ck .ui-control.ant-btn, .ck .ant-btn.ant-btn { border-radius: var(--r-cockpit-ctl); }
 .ck .ant-segmented { border-radius: var(--r-cockpit-ctl); padding: 3px; }
 .ck .ant-segmented .ant-segmented-item { border-radius: var(--r-cockpit-ctl); }
 .ck .ant-segmented .ant-segmented-thumb { border-radius: var(--r-cockpit-ctl); background: var(--accent); }
@@ -403,7 +403,7 @@
   .ck-detail-inline { grid-template-columns: minmax(0, 1fr); }
 }
 @media screen and (max-width: 767px) {
-  .ui-page-dashboard.ck, .ui-refined .ui-page-dashboard.ck { margin: -12px -12px -32px; padding: 16px 12px 32px; min-height: auto; }
+  .ui-page-dashboard.ck, :root .ui-page-dashboard.ck { margin: -12px -12px -32px; padding: 16px 12px 32px; min-height: auto; }
   .ck-watch { flex-direction: column; }
 }
 @media screen and (max-width: 767px) {

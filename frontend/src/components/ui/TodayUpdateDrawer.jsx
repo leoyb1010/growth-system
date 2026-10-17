@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Input, InputNumber, Slider, message } from 'antd';
 import dayjs from 'dayjs';
 import PanelModal, { useGuardedClose } from './PanelModal';
+import { useHotkeys, useHotkeyScope } from '../../utils/hotkeys';
 import { api } from '../../hooks/useAuth';
 import { STATUS_COLORS } from '../../utils/constants';
 
@@ -203,12 +204,18 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     if ((k === 'j' || k === 's') && nextItem) { e.preventDefault(); switchTo(nextItem); }
     else if (k === 'k' && prevItem) { e.preventDefault(); switchTo(prevItem); }
   };
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => keyRef.current && keyRef.current(e);
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
+  // 收口到 utils/hotkeys（2026-10）：打开时压「今日更新」作用域，页面级快捷键（⌘\\ / ⌥W）随之停用；
+  // 按键判定仍在 keyRef 里（草稿、队列、确认框等状态都要读最新值），这里只负责登记与分发，? 面板里可见。
+  useHotkeyScope('today-update', open);
+  const runKey = (e) => keyRef.current && keyRef.current(e);
+  useHotkeys([
+    { scope: 'today-update', group: '今日更新', keys: '⌘↵', desc: '保存（没有改动时跳到下一条）', allowInInput: true,
+      match: (e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter', handler: runKey },
+    { scope: 'today-update', group: '今日更新', keys: 'J / S', desc: '下一条（队列中）',
+      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && ['j', 's'].includes(String(e.key).toLowerCase()), handler: runKey },
+    { scope: 'today-update', group: '今日更新', keys: 'K', desc: '上一条（队列中）',
+      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && String(e.key).toLowerCase() === 'k', handler: runKey },
+  ], open);
 
   if (!item) return null;
   const lastDate = base?.updated_at && dayjs(base.updated_at).isValid() ? dayjs(base.updated_at).format('MM/DD') : null;

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { message } from 'antd';
 import { notifyFetchError } from './constants';
 import { announceToScreenReader } from './antdStatic';
@@ -14,6 +14,10 @@ import { announceToScreenReader } from './antdStatic';
  * 计时器挂在模块级：切到别的页面照样到点提交；窗口期内关标签页，浏览器先弹「离开此页？」
  * （此刻还没提交，真离开就等于没删 —— 失败方向是保守的：数据还在）。
  * 服务端不需要任何改动：撤销窗口里根本没有写请求。
+ *
+ * 2026-10（借 sonner）：鼠标停在撤销条上、或键盘焦点落在「撤销」上时暂停倒计时（倒计时条一起停），
+ * 移开后按剩余时间继续。只借这一条 —— 「页面隐藏也暂停」与「切页照样到点提交」冲突，不借。
+ * 提示的生命周期只认这里的计时器（antd message duration=0，到点由 finish 统一销毁），两边不会各走各的表。
  */
 export const UNDO_MS = 8000;
 const pending = new Map();
@@ -43,9 +47,13 @@ function syncUnloadGuard() {
   if (pending.size) window.addEventListener('beforeunload', onBeforeUnload);
 }
 
-function UndoToast({ label, onUndo }) {
+function UndoToast({ label, onUndo, onPause, onResume }) {
+  const [paused, setPaused] = useState(false);
+  const pause = () => { setPaused(true); if (onPause) onPause(); };
+  const resume = () => { setPaused(false); if (onResume) onResume(); };
   return (
-    <span className="undo-toast">
+    <span className={paused ? 'undo-toast undo-toast-paused' : 'undo-toast'}
+      onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}>
       <span className="undo-toast-label">{label}</span>
       <button type="button" className="link-btn undo-btn" onClick={onUndo}>撤销</button>
       <i className="undo-bar" aria-hidden="true" />
@@ -79,6 +87,22 @@ export function undoableDelete({ key, label, commit, onHide, onRestore, onCommit
     if (onRestore) onRestore();
     message.info('已撤销删除');
   };
+  const fire = async () => {
+    if (settled) return;
+    settled = true;
+    finish();
+    try {
+      await commit();
+      if (onCommitted) onCommitted();
+    } catch (err) {
+      if (onRestore) onRestore();
+      notifyFetchError(err, '删除没有完成，已恢复原样');
+    }
+  };
+  // 暂停 / 继续：记下剩余时间，继续时只等剩下的那段（悬停与聚焦可能交替触发，按计数合并）
+  let remaining = UNDO_MS;
+  let startedAt = Date.now();
+  let holds = 0;
   const entry = {
     cancel: () => {
       if (settled) return;
@@ -86,18 +110,22 @@ export function undoableDelete({ key, label, commit, onHide, onRestore, onCommit
       clearTimeout(entry.timer);
       finish();
     },
-    timer: setTimeout(async () => {
+    pause: () => {
       if (settled) return;
-      settled = true;
-      finish();
-      try {
-        await commit();
-        if (onCommitted) onCommitted();
-      } catch (err) {
-        if (onRestore) onRestore();
-        notifyFetchError(err, '删除没有完成，已恢复原样');
-      }
-    }, UNDO_MS),
+      holds += 1;
+      if (holds > 1) return;
+      clearTimeout(entry.timer);
+      entry.timer = null;
+      remaining = Math.max(0, remaining - (Date.now() - startedAt));
+    },
+    resume: () => {
+      if (settled || holds === 0) return;
+      holds -= 1;
+      if (holds > 0) return;
+      startedAt = Date.now();
+      entry.timer = setTimeout(fire, remaining);
+    },
+    timer: setTimeout(fire, UNDO_MS),
   };
   pending.set(key, entry);
   syncUnloadGuard();
@@ -105,8 +133,8 @@ export function undoableDelete({ key, label, commit, onHide, onRestore, onCommit
   message.open({
     key: toastKey,
     type: 'success',
-    content: <UndoToast label={label} onUndo={undo} />,
-    duration: UNDO_MS / 1000,
+    content: <UndoToast label={label} onUndo={undo} onPause={entry.pause} onResume={entry.resume} />,
+    duration: 0,
   });
   announceToScreenReader(`${label}。8 秒内可撤销。`);
 }

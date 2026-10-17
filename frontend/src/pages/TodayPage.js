@@ -13,6 +13,7 @@ import ProjectDetailModal from '../components/ui/ProjectDetailModal';
 import MoreMenu from '../components/ui/MoreMenu';
 import { useDepartments } from '../components/DepartmentSelect';
 import { canUser } from '../permissions/ability';
+import EmptyState from '../components/EmptyState';
 
 /**
  * 今日更新（2026-10 界面改版，方案 demo D）
@@ -269,11 +270,13 @@ function TodayPage() {
       </div>
 
       {groups.length === 0 ? (
-        <div className="dl-empty">
-          {loadError ? '项目列表没能加载，不代表没有进行中的项目。点上方「重试」再读一次。'
-            : scoped.length === 0 ? '没有进行中的项目。新增或恢复项目后，这里会按负责人列出今天该补的更新。'
-              : stat === 'pending' ? '当前筛选下今天都已更新。' : '当前筛选下没有项目。'}
-        </div>
+        loadError
+          ? <EmptyState compact boxed variant="error" title="项目列表没能加载出来" reason="不代表没有进行中的项目。点上方「重试」再读一次。" />
+          : scoped.length === 0
+            ? <EmptyState compact boxed variant="projects" title="没有进行中的项目" reason="新增或恢复项目后，这里会按负责人列出今天该补的更新。" />
+            : stat === 'pending'
+              ? <EmptyState compact boxed variant="inbox" title="今天都已更新" reason="当前筛选下的项目今天都写过进展了。" />
+              : <EmptyState compact boxed variant="search" title="当前筛选下没有项目" reason="换个筛选条件看看。" />
       ) : groups.map((g) => {
         const pending = g.items.filter((p) => !updatedToday(p)).length;
         const closed = collapsed.has(g.owner);

@@ -11,8 +11,12 @@ test('reduced motion disables rc-motion itself, not merely its CSS animation', (
   render(<MemoryRouter initialEntries={['/kpis']} future={{ v7_startTransition:true,v7_relativeSplatPath:true }}><SurfaceModal open title="test" /></MemoryRouter>);
   expect(state.props.transitionName).toBe(''); expect(state.props.maskTransitionName).toBe('');
 });
-test('unlisted routes retain original Modal motion and styling', () => {
+// 2026-10 精修层收编：没有路由白名单了，曾经漏在名单外的 /insights 与未知路由同样拿到统一外壳
+test('every route (incl. formerly unlisted ones) gets the unified modal shell and reduced-motion handling', () => {
   window.matchMedia = vi.fn(() => ({ matches: true, addEventListener(){}, removeEventListener(){} }));
-  render(<MemoryRouter initialEntries={['/unlisted']} future={{ v7_startTransition:true,v7_relativeSplatPath:true }}><SurfaceModal open transitionName="original" /></MemoryRouter>);
-  expect(state.props.transitionName).toBe('original'); expect(state.props.rootClassName).not.toContain('ui-refined');
+  for (const route of ['/insights', '/unlisted']) {
+    render(<MemoryRouter initialEntries={[route]} future={{ v7_startTransition:true,v7_relativeSplatPath:true }}><SurfaceModal open transitionName="original" /></MemoryRouter>);
+    expect(state.props.transitionName).toBe(''); expect(state.props.rootClassName).toContain('ui-modal');
+    cleanup();
+  }
 });

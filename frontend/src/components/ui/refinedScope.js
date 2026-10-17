@@ -1,8 +1,6 @@
-// Explicit opt-in. Unknown and reserved routes retain the existing visual defaults.
-// 2026-10-17 补上 /insights（同一类漏登记；refinedScope.test.js 现在会拦）
-// 2026-09-23 补上 /archives：漏在名单外时进归档页顶栏 48→42、侧栏 208→186，整个外壳跳一下
-const ROUTES = new Set(['/', '/week', '/today', '/forecast', '/insights', '/projects', '/kpis', '/monthly-tasks', '/achievements', '/weekly-reports', '/data-entry', '/agent-admin', '/departments', '/users', '/audit-logs', '/archives', '/login', '/register']);
-export function isRefinedRoute(pathname) {
-  return import.meta.env.VITE_UI_REFINED !== 'false'
-    && (ROUTES.has(pathname) || pathname === '/cps' || pathname.startsWith('/cps/') || pathname === '/aso' || pathname.startsWith('/aso/'));
+// 2026-10 收编：精修层（styles/refined.css）已并入基础层，不再靠 .ui-refined 类 + 路由白名单逐页开启 ——
+// 白名单漏过 /archives、/insights（外壳跳一下），新页面也总要记得来这里登记。VITE_UI_REFINED 开关一并删除。
+// 导出保留给旧调用方（Layout / SurfaceModal / Sparkline），恒为 true；调用方可在各自改动时顺手去掉。
+export function isRefinedRoute() {
+  return true;
 }

@@ -1,6 +1,7 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useRef, useState } from 'react';
-import { Table, Button, Space, Tag, DatePicker, Select, Form, Input, InputNumber, Popconfirm, message, Row, Col, Empty } from 'antd';
+import { Table, Button, Space, Tag, DatePicker, Select, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
+import EmptyState from '../EmptyState';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
@@ -194,7 +195,7 @@ function AsoKeywordsTab() {
         )}
       </Row>
       <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1500 }} rowSelection={rowSelection}
-        locale={{ emptyText: loadError ? <Empty description={`${loadError}。请检查网络后重试。`} /> : <Empty description="当前筛选范围内没有关键词日报。可调整日期或点击「新增」录入。" /> }}
+        locale={{ emptyText: loading ? ' ' : loadError ? <EmptyState compact variant="error" title="关键词日报没能加载出来" reason={`${loadError}。请检查网络后重试。`} /> : <EmptyState compact variant="data" title="当前筛选范围内没有关键词日报" reason="调整日期，或点「新增」录入。" /> }}
         pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small"  className="ui-table"/>
 
       <SurfaceModal className="aso-keyword-modal" title={editingRecord ? '编辑日报数据' : '新增日报数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={700}>

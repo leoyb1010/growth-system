@@ -1,6 +1,8 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Empty, Tag, Tooltip, Space, Table, Alert, message } from 'antd';
+import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Tag, Tooltip, Space, Table, Alert, message } from 'antd';
+import EmptyState from '../EmptyState';
+import PageSkeleton from '../ui/PageSkeleton';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -195,14 +197,13 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
 
   if (error) {
     return (
-      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${error}。这不是“没有数据”，请重试。`}>
-        <Button onClick={onRetry} className="ui-control">重新加载队列模型</Button>
-      </Empty>
+      <EmptyState compact variant="error" title="队列模型没能加载出来" reason={`${error}。这不是“没有数据”，请重试。`}
+        extra={<Button onClick={onRetry} className="ui-control">重新加载队列模型</Button>} />
     );
   }
-  if (!data && loading) return <div style={{ padding: 24, textAlign: 'center', color: 'var(--faint)' }}>队列模型计算中…</div>;
+  if (!data && loading) return <PageSkeleton variant="panel" />;
   if (data?.insufficient_data) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.reason || '月度历史不足，队列模型暂不可用'} />;
+    return <EmptyState compact variant="data" title="队列模型暂不可用" reason={data.reason || '月度历史不足，攒够几个月的日报后自动可用。'} />;
   }
   if (!data) return null;
 
@@ -469,8 +470,9 @@ function CpsForecastTab({ channelId }) {
   }, [series, scenarioActive]);
 
   // 取数失败必须明说并给重试入口——「暂无预测数据」只留给真正的空结果
-  if (!data && loadError) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`}><Button onClick={fetchForecast} className="ui-control">重新加载</Button></Empty>;
-  if (!data && !loading) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有足够的 CPS 日报来做预测。先在「明细数据」导入最近几周的日报，这里会自动算出流速与区间。" />;
+  if (!data && loadError) return <EmptyState variant="error" title="CPS 预测没能加载出来" reason={`${loadError}。这不是“没有数据”，请重试。`} extra={<Button onClick={fetchForecast} className="ui-control">重新加载</Button>} />;
+  if (!data && loading) return <PageSkeleton variant="dashboard" />;
+  if (!data) return <EmptyState variant="data" title="还没有足够的 CPS 日报来做预测" reason="先在「明细数据」导入最近几周的日报，这里会自动算出流速与区间。" />;
   const insufficient = data?.insufficient_data;
 
   return (
@@ -489,7 +491,7 @@ function CpsForecastTab({ channelId }) {
       </div>
 
       {insufficient ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data?.message || '连续日数据不足，无法给出可信预测'} />
+        <EmptyState variant="data" title="暂不给出预测" reason={data?.message || '连续日数据不足，无法给出可信预测。'} />
       ) : (
         <>
           {/* 新签情景模拟器 */}

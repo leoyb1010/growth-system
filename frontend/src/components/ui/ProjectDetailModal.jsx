@@ -5,6 +5,7 @@ import PanelModal from './PanelModal';
 import SurfaceModal from './SurfaceModal';
 import LedgerIcon from './LedgerIcon';
 import MoreMenu from './MoreMenu';
+import AskButton from '../ai/AskButton';
 import OpportunityPanel from './OpportunityPanel';
 import ProjectHealthCard, { useProjectHealthCheck } from './ProjectHealthCard';
 import { api } from '../../hooks/useAuth';
@@ -340,6 +341,7 @@ export default function ProjectDetailModal({
     <span className="pd-title">
       <span className="pd-title-n">{r.name}</span>
       <span className="pd-status-sm"><i style={{ background: getStatusStyle(r.status).dot }} />{r.status}</span>
+      <AskButton className="ask-btn-head" context={`项目「${r.name}」，${r.status}，进度 ${pct}%${tp != null && !done ? `，时间进度 ${Math.round(tp)}%` : ''}${r.due_date ? `，到期 ${dueShort(r.due_date)}` : ''}`} />
     </span>
   ) : '项目详情';
 

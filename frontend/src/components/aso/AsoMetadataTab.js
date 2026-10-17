@@ -1,6 +1,7 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Table, Button, Space, Tag, Select, DatePicker, Form, InputNumber, message, Row, Col, Empty } from 'antd';
+import { Table, Button, Space, Tag, Select, DatePicker, Form, InputNumber, message, Row, Col } from 'antd';
+import EmptyState from '../EmptyState';
 
 import { asoApi, asoBus } from '../../services/asoService';
 import { useAuth } from '../../hooks/useAuth';
@@ -132,11 +133,11 @@ function AsoMetadataTab() {
         )}
       </Row>
       <Table columns={columns} dataSource={viewData} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 1000 }}
-        locale={{ emptyText: loadError
-          ? <Empty description={`${loadError}。请重试。`} />
+        locale={{ emptyText: loading ? ' ' : loadError
+          ? <EmptyState compact variant="error" title="关键词覆盖没能加载出来" reason={`${loadError}。请重试。`} />
           : selDate
-            ? <Empty description={`${selDate.format('YYYY-MM-DD')} 没有关键词覆盖数据。可清空日期看全部，或点击「更新信息」补录。`} />
-            : <Empty description="当前没有关键词覆盖数据。请选择产品后点击「更新信息」或批量导入。" /> }}  className="ui-table"/>
+            ? <EmptyState compact variant="data" title={`${selDate.format('YYYY-MM-DD')} 没有关键词覆盖数据`} reason="清空日期看全部，或点「更新信息」补录。" />
+            : <EmptyState compact variant="data" title="当前没有关键词覆盖数据" reason="选择产品后点「更新信息」，或批量导入。" /> }}  className="ui-table"/>
 
       <SurfaceModal title={editingRecord ? '编辑基准指标' : '新增基准指标'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={650}>
         <Form form={form} layout="vertical" className="ui-form">

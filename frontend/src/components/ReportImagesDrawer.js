@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { Select, Upload, Button, Image, Input, Switch, Popconfirm, Empty, Spin, message, Space, Tag } from 'antd';
+import { Select, Upload, Button, Image, Input, Switch, Popconfirm, Spin, message, Space, Tag } from 'antd';
+import EmptyState from './EmptyState';
 import PanelModal from './ui/PanelModal';
 
 import { reportAssetApi, fileToUploadPayload } from '../services/reportAssetService';
@@ -148,7 +149,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
 
         <Spin spinning={loading}>
           {currentAssets.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个位置还没有配图。把图片拖到上方区域（或点击它）上传，导出周报时会排在这一节下面。" />
+            <EmptyState compact variant="image" title="这一节还没有配图" reason="把图片拖到上方区域（或点击它）上传，导出周报时会排在这一节下面。" />
           ) : (
             <Space direction="vertical" style={{ width: '100%' }} size="middle">
               {currentAssets.map((a) => (

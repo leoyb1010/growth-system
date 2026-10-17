@@ -1,6 +1,7 @@
 import React from 'react';
 import Sparkline2 from './Sparkline2';
 import { fmtNum } from '../../utils/format';
+import AskButton from '../ai/AskButton';
 
 /**
  * 重点业务指标带（驾驶舱环廊式升级 · 2026-09-05）
@@ -30,7 +31,7 @@ function Delta({ series }) {
 
 const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 
-export default function CockpitBand({ items = [], hideDelta = false }) {
+export default function CockpitBand({ items = [], hideDelta = false, askScope = '' }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
   return (
@@ -43,7 +44,14 @@ export default function CockpitBand({ items = [], hideDelta = false }) {
           <div className="ck-cell" key={it.key}>
             <div className="ck-cell-head">
               <span>{it.label}</span>
+              <span className="ck-cell-tools">
               {!hideDelta && <Delta series={it.series} />}
+              <AskButton className="ask-btn-cell" context={[
+                `${askScope ? `${askScope} ` : ''}${it.label}`,
+                it.value != null && Number.isFinite(Number(it.value)) ? `${fmtNum(it.value)}${it.unit || ''}` : null,
+                hasRate ? `完成率 ${Number(it.rate).toFixed(1)}%` : null,
+              ].filter(Boolean).join('，')} />
+              </span>
             </div>
             <div className="ck-cell-val">
               <b>{fmtNum(it.value)}</b>

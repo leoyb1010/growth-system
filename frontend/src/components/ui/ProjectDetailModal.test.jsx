@@ -11,7 +11,8 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest';
  *  · 体检接口不存在时卡片不出现，「···」退回「AI 诊断」
  */
 const h = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('../../hooks/useAuth', () => ({ api: { get: (...a) => h.get(...a), post: vi.fn(), patch: vi.fn() } }));
+// useAuth：标题里的「问一下」按钮读登录态（未登录 = 不渲染），这里给空登录态
+vi.mock('../../hooks/useAuth', () => ({ api: { get: (...a) => h.get(...a), post: vi.fn(), patch: vi.fn() }, useAuth: () => null }));
 vi.mock('../../services/aiService', () => ({ fetchAIAnalyze: vi.fn() }));
 
 beforeAll(() => {

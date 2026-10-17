@@ -19,7 +19,8 @@ function Bar({ w = '100%', h = 12, mt = 0, flat = false }) {
 }
 
 export default function PageSkeleton({ variant = 'dashboard' }) {
-  if (variant === 'list') {
+  // table：表格页（KpiPage 指标明细）此前传了 'table' 却落到默认的主控台骨架（双主角卡），与真实版式对不上
+  if (variant === 'list' || variant === 'table') {
     return (
       <div className="sk" aria-busy="true" aria-label="加载中">
         <Bar w="30%" h={20} />

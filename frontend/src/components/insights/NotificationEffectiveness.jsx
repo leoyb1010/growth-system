@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Tooltip } from 'antd';
 import { notificationApi } from '../../services/notificationApi';
 import { num0 } from '../../utils/format';
+import EmptyState from '../EmptyState';
 
 /**
  * 提醒成效（2026-10 通知改造 §5.1，管理员）
@@ -46,9 +47,9 @@ export default function NotificationEffectiveness({ days = 30 }) {
           <span role="columnheader" style={{ textAlign: 'right' }}>近 {weeks} 周已读</span>
           <span role="columnheader" style={{ textAlign: 'right' }}>建议</span>
         </div>
-        {failed ? <div className="dl-empty">提醒成效没能加载</div>
-          : !data ? <div className="dl-empty">加载中</div>
-            : rows.length === 0 ? <div className="dl-empty">近 {data.days} 天没有站内提醒</div>
+        {failed ? <EmptyState compact boxed variant="error" title="提醒成效没能加载" reason="稍后刷新页面再看。" />
+          : !data ? <EmptyState compact boxed title="正在加载提醒成效" />
+            : rows.length === 0 ? <EmptyState compact boxed title={`近 ${data.days} 天没有站内提醒`} />
               : rows.map((r) => {
                 const low = r.read_rate != null && r.read_rate < threshold;
                 const fb = r.feedback || {};

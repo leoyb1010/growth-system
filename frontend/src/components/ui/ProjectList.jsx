@@ -3,6 +3,8 @@ import { Tooltip } from 'antd';
 import { STATUS_COLORS, projectBarTone } from '../../utils/constants';
 import { freshText, isStale, dueShort, dueTip, isOverdue, timeProgressOf, showTick, pctOf } from '../../utils/projectTime';
 import useFlip from '../../hooks/useFlip';
+import EmptyState from '../EmptyState';
+import PageSkeleton from './PageSkeleton';
 
 /**
  * 重点工作列表（2026-10 界面改版，方案 demo A）
@@ -26,18 +28,16 @@ export default function ProjectList({
   const listRef = useRef(null);
   useFlip(listRef, items.map((p) => p.id).join(','));
   if (loading && !items.length) {
-    return <div className="dl-empty" id={id}>正在加载项目…</div>;
+    return <div id={id}><PageSkeleton variant="list" /></div>;
   }
   if (error && !items.length) {
     return (
-      <div className="dl-empty" id={id}>
-        项目列表没能加载出来：{error}
-        {onRetry ? <><br /><button type="button" className="link-btn" onClick={onRetry}>重试</button></> : null}
-      </div>
+      <EmptyState compact boxed variant="error" id={id} title="项目列表没能加载出来" reason={error}
+        extra={onRetry ? <button type="button" className="link-btn" onClick={onRetry}>重试</button> : null} />
     );
   }
   if (!items.length) {
-    return <div className="dl-empty" id={id}>{emptyText || '当前视角下没有项目。换个视角、部门或季度看看。'}</div>;
+    return <EmptyState compact boxed variant="projects" id={id} title={emptyText || '当前视角下没有项目'} reason={emptyText ? undefined : '换个视角、部门或季度看看。'} />;
   }
   const openRow = (e, p) => {
     // 点到行内按钮 / 链接：交给它们自己处理

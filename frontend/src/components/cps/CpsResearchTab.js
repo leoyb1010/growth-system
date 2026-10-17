@@ -1,9 +1,8 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs,
-  message, Tag, Empty, Space, Alert, Tooltip,
-} from 'antd';
+import { Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs, message, Tag, Space, Alert, Tooltip } from 'antd';
+import EmptyState from '../EmptyState';
+import PageSkeleton from '../ui/PageSkeleton';
 
 import dayjs from 'dayjs';
 import { api } from '../../hooks/useAuth';
@@ -190,9 +189,9 @@ function SentinelPanel() {
           description={`${loadError}。这不代表"今日无异动" —— 请重试或检查后端。`}
           action={<Button size="small" onClick={() => load(date)} className="ui-control">重试</Button>} />
       )}
-      {loading && !data && <div style={{ ...DIM, padding: '32px 0', textAlign: 'center' }}>正在检测…</div>}
+      {loading && !data && <PageSkeleton variant="panel" />}
       {!loading && !loadError && data && !bad.length && !good.length && !data.no_data && (
-        <Empty description="今日无异动" style={{ padding: '32px 0' }} />
+        <EmptyState compact variant="inbox" title="今日无异动" reason="哨兵每天按渠道 × 产品扫一遍，有异动会列在这里。" />
       )}
 
       {[['需要关注', bad], ['其他变化', good]].map(([title, list]) => (list.length ? (
@@ -364,7 +363,7 @@ function DerivedPanel({ kind, meta }) {
         rowKey={(r) => r.id ?? r.channel_id ?? r.month}
         loading={loading} size="small" scroll={{ x: 'max-content' }}
         pagination={kind === 'flow-daily' ? { pageSize: 20, showSizeChanger: false } : false}
-        locale={{ emptyText: <Empty description={err ? `${err}（不是没有数据）` : '窗口内没有数据'} /> }}  className="ui-table"/>
+        locale={{ emptyText: loading ? ' ' : err ? <EmptyState compact variant="error" title="没能加载出来" reason={`${err}（不是没有数据）`} /> : <EmptyState compact variant="data" title="窗口内没有数据" reason="换个时间窗口，或先在「明细数据」导入日报。" /> }}  className="ui-table"/>
       {kind === 'flow-daily' && (
         <SurfaceModal forceRender title={enrichRow ? `补录投流维度 · ${enrichRow.stat_date} · ${enrichRow.channel_name} · ${enrichRow.product_name}` : ''}
           open={!!enrichRow} onCancel={() => setEnrichRow(null)} onOk={() => enrichForm.submit()}
@@ -636,8 +635,8 @@ function LedgerPanel({ resource, meta, onReload }) {
         size="small" scroll={{ x: 'max-content' }} pagination={{ pageSize: 20, showSizeChanger: false }}
         expandable={EXPANDABLE[resource]}
         locale={{ emptyText: listError
-          ? <Empty description={`${listError}（不是台账为空）`} />
-          : <Empty description={`还没有${RES[resource]}数据`} /> }}
+          ? <EmptyState compact variant="error" title="台账没能加载出来" reason={`${listError}（不是台账为空）`} />
+          : <EmptyState compact variant="inbox" title={`还没有${RES[resource]}数据`} reason={`有录入权限时可点「新增${RES[resource]}」录入。`} /> }}
        className="ui-table"/>
       <SurfaceModal
         title={`${editing ? '编辑' : '新增'}${RES[resource]}`}
