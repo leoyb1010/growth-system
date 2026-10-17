@@ -1,0 +1,15 @@
+// 工程级基础配置（project.yml 的 configFiles 引用）。
+//
+// CURRENT_PROJECT_VERSION（build 号）不写在 project.yml 里：project 级 settings 会盖过这里，
+// 那样 set-build-number.sh 注入的值就失效了。默认 19；构建前执行
+//   ios/tools/set-build-number.sh
+// 会按 git 提交数生成 BuildNumber.local.xcconfig（已 gitignore）覆盖它。
+CURRENT_PROJECT_VERSION = 19
+
+#include? "BuildNumber.local.xcconfig"
+
+// 签名 Team：默认空（免费个人账号在 Xcode 里手选）。付费账号开通后新建
+//   ios/Config/Signing.local.xcconfig   （已 gitignore）
+// 写一行：DEVELOPMENT_TEAM = ABCDE12345
+DEVELOPMENT_TEAM =
+#include? "Signing.local.xcconfig"

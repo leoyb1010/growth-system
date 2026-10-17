@@ -1,23 +1,24 @@
 import SwiftUI
 
 @MainActor
-final class ChannelEntryVM: ObservableObject {
-    @Published var products: [CpsDictItem] = []
-    @Published var productId: Int? = nil
-    @Published var date = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
-    @Published var unitPrice: Double = 0
+@Observable
+final class ChannelEntryVM {
+    var products: [CpsDictItem] = []
+    var productId: Int? = nil
+    var date = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+    var unitPrice: Double = 0
 
-    @Published var newSign = 0
-    @Published var newTerminate = 0
-    @Published var newRefund = 0
-    @Published var renewal = 0
-    @Published var renewalRefund = 0
-    @Published var afterSaleRefund = 0
-    @Published var complaint = 0
+    var newSign = 0
+    var newTerminate = 0
+    var newRefund = 0
+    var renewal = 0
+    var renewalRefund = 0
+    var afterSaleRefund = 0
+    var complaint = 0
 
-    @Published var saving = false
-    @Published var toast: String?
-    @Published var toastOK = true
+    var saving = false
+    var toast: String?
+    var toastOK = true
 
     private let df: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f
@@ -68,7 +69,7 @@ final class ChannelEntryVM: ObservableObject {
 }
 
 struct ChannelEntryView: View {
-    @StateObject private var vm = ChannelEntryVM()
+    @State private var vm = ChannelEntryVM()
 
     var body: some View {
         Group {

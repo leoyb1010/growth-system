@@ -1,0 +1,54 @@
+# iOS 编译门禁（I-3，2026-10-17）
+#
+# 独立 workflow：与 auto-deploy.yml 没有任何依赖（不 needs、不被 needs），排队或失败都不阻塞部署。
+# 跑在 MacBook 的 self-hosted runner 上（标签 self-hosted + macOS + xcode）。
+# 生产机（Mac mini）的 runner 没有 `xcode` 标签，永远不会接这个 job。
+#
+# MacBook runner 尚未注册：在注册前 job 会停在 Queued，GitHub 24 小时后自动取消，不影响任何其它 workflow。
+# 注册步骤见 ios/README.md「CI：MacBook self-hosted runner」。
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'backend/test/contract-fixtures/**'
+      - '.github/workflows/ios-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: build + test + 告警清零
+    runs-on: [self-hosted, macOS, xcode]
+    # 运行时长上限（只计开始执行之后；排队时间由 GitHub 的 24 小时上限兜底）
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # set-build-number.sh 按提交数算 build 号，浅克隆会算成 1
+
+      - name: Swift 契约测试（合成传输，不连网）
+        run: |
+          export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+          node -v
+          TMPDIR="$RUNNER_TEMP" node ios/tools/run-contract-tests.cjs
+
+      - name: build 号 + xcodegen + iPhone build/test + iPad build + 告警为 0
+        env:
+          GROWTH_CI_OUT: ${{ runner.temp }}/gs-ios-ci
+        run: ios/tools/ci-check.sh
+
+      - name: 失败时留日志
+        if: failure()
+        run: |
+          tail -200 "$RUNNER_TEMP/gs-ios-ci/iphone.log" || true
+          tail -80 "$RUNNER_TEMP/gs-ios-ci/ipad.log" || true

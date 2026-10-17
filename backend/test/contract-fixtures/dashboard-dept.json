@@ -1,0 +1,253 @@
+{
+  "code": 0,
+  "data": {
+    "current_quarter": "Q4",
+    "effective_quarter": "Q4",
+    "quarter_fallback": false,
+    "current_year": 2026,
+    "selected_year": 2026,
+    "selected_quarter": "Q4",
+    "has_period_data": true,
+    "is_current_period": true,
+    "is_historical": false,
+    "metric_basis": "latest_recorded_period_values",
+    "operational_scope": "current",
+    "operational_time_progress": 50.45,
+    "view_mode": "quarter",
+    "time_progress": 50.45,
+    "kpi_cards": {
+      "total_gmv_rate": 43.08,
+      "total_gmv_target": 1300,
+      "total_gmv_actual": 560,
+      "total_gmv_status": "error",
+      "total_profit_rate": null,
+      "total_profit_target": null,
+      "total_profit_actual": null,
+      "total_profit_status": "none",
+      "business_cards": [],
+      "dept_cards": [
+        {
+          "dept_id": 1,
+          "dept_name": "拓展组",
+          "gmv_rate": 43.08,
+          "gmv_target": 1300,
+          "gmv_actual": 560,
+          "gmv_status": "error",
+          "profit_rate": 0,
+          "profit_target": 0,
+          "profit_actual": 0,
+          "profit_status": "none"
+        }
+      ],
+      "risk_project_count": 1,
+      "due_this_week_count": 1
+    },
+    "project_status_distribution": [
+      {
+        "status": "进行中",
+        "count": 1
+      },
+      {
+        "status": "风险",
+        "count": 1
+      }
+    ],
+    "recent_projects": [
+      {
+        "id": 1,
+        "dept_id": 1,
+        "type": "增长",
+        "name": "CPS投放精细化运营",
+        "owner_name": "张三",
+        "owner_user_id": 2,
+        "goal": "新签提升 20%",
+        "weekly_progress": "[11/16] 渠道 A 上线",
+        "progress_pct": 45,
+        "status": "进行中",
+        "risk_desc": null,
+        "next_week_focus": null,
+        "due_date": "2026-12-20",
+        "quarter": "Q4",
+        "year": 2026,
+        "creator_id": null,
+        "updater_id": null,
+        "priority": "高",
+        "next_action": null,
+        "action_owner_user_id": null,
+        "action_due_date": null,
+        "decision_needed": false,
+        "decision_owner_user_id": null,
+        "closed_at": null,
+        "closed_by": null,
+        "block_reason": null,
+        "member_user_ids": "[3]",
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z",
+        "deleted_at": null,
+        "Department": {
+          "name": "拓展组"
+        }
+      },
+      {
+        "id": 3,
+        "dept_id": 1,
+        "type": "增长",
+        "name": "ASO 关键词扩量",
+        "owner_name": "张三",
+        "owner_user_id": 2,
+        "goal": null,
+        "weekly_progress": null,
+        "progress_pct": 20,
+        "status": "风险",
+        "risk_desc": "素材审核延迟",
+        "next_week_focus": null,
+        "due_date": "2026-11-18",
+        "quarter": "Q4",
+        "year": 2026,
+        "creator_id": null,
+        "updater_id": null,
+        "priority": "高",
+        "next_action": null,
+        "action_owner_user_id": null,
+        "action_due_date": null,
+        "decision_needed": false,
+        "decision_owner_user_id": null,
+        "closed_at": null,
+        "closed_by": null,
+        "block_reason": null,
+        "member_user_ids": null,
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-11T02:00:00.000Z",
+        "deleted_at": null,
+        "Department": {
+          "name": "拓展组"
+        }
+      }
+    ],
+    "gantt_window": "near",
+    "gantt_near_days": 14,
+    "gantt_projects": [
+      {
+        "id": 3,
+        "name": "ASO 关键词扩量",
+        "status": "风险",
+        "progress_pct": 20,
+        "owner_name": "张三",
+        "due_date": "2026-11-18",
+        "dept_name": "拓展组",
+        "days_until": 2,
+        "days_running": 0,
+        "days_since_update": 5
+      }
+    ],
+    "due_soon_projects": [
+      {
+        "id": 3,
+        "dept_id": 1,
+        "type": "增长",
+        "name": "ASO 关键词扩量",
+        "owner_name": "张三",
+        "owner_user_id": 2,
+        "goal": null,
+        "weekly_progress": null,
+        "progress_pct": 20,
+        "status": "风险",
+        "risk_desc": "素材审核延迟",
+        "next_week_focus": null,
+        "due_date": "2026-11-18",
+        "quarter": "Q4",
+        "year": 2026,
+        "creator_id": null,
+        "updater_id": null,
+        "priority": "高",
+        "next_action": null,
+        "action_owner_user_id": null,
+        "action_due_date": null,
+        "decision_needed": false,
+        "decision_owner_user_id": null,
+        "closed_at": null,
+        "closed_by": null,
+        "block_reason": null,
+        "member_user_ids": null,
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-11T02:00:00.000Z",
+        "deleted_at": null,
+        "Department": {
+          "name": "拓展组"
+        },
+        "days_until": 2
+      }
+    ],
+    "due_today_count": 0,
+    "focus_projects": [
+      {
+        "id": 3,
+        "name": "ASO 关键词扩量",
+        "type": "增长",
+        "dept_name": "拓展组",
+        "owner_name": "张三",
+        "priority": "高",
+        "status": "风险",
+        "progress_pct": 20,
+        "progress_status": "behind",
+        "time_progress": 50.45,
+        "goal": null,
+        "weekly_progress": null,
+        "next_action": null,
+        "due_date": "2026-11-18",
+        "days_until": 2,
+        "days_running": 0,
+        "days_since_update": 5,
+        "updated_at": "2026-11-11T02:00:00.000Z"
+      },
+      {
+        "id": 1,
+        "name": "CPS投放精细化运营",
+        "type": "增长",
+        "dept_name": "拓展组",
+        "owner_name": "张三",
+        "priority": "高",
+        "status": "进行中",
+        "progress_pct": 45,
+        "progress_status": "behind",
+        "time_progress": 50.45,
+        "goal": "新签提升 20%",
+        "weekly_progress": "[11/16] 渠道 A 上线",
+        "next_action": null,
+        "due_date": "2026-12-20",
+        "days_until": 34,
+        "days_running": 0,
+        "days_since_update": 0,
+        "updated_at": "2026-11-16T02:00:00.000Z"
+      }
+    ],
+    "data_as_of": "2026-11-16T01:20:00.000Z",
+    "today_changes": [
+      {
+        "id": 1,
+        "table_name": "projects",
+        "action": "update",
+        "operator_name": "张三",
+        "created_at": "2026-11-16T01:20:00.000Z"
+      }
+    ],
+    "week_focus": [
+      {
+        "type": "due_soon",
+        "text": "1个项目本周到期",
+        "count": 1
+      },
+      {
+        "type": "deviation",
+        "text": "拓展组GMV完成率落后于时间进度",
+        "count": 1
+      },
+      {
+        "type": "stale",
+        "text": "1项重点工作超过3天未更新",
+        "count": 1
+      }
+    ]
+  },
+  "message": "操作成功"
+}

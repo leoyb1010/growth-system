@@ -166,8 +166,12 @@ final class DecodingTests: XCTestCase {
     func testMaskedAmountsDecodeToNilNotZero() throws {
         let masked = try decode(CpsMetrics.self, """
         {"actual_count": 42, "effective_count": 40, "new_sign": 30, "renewal": 12,
-         "refund_rate": 1.5, "complaint_rate": 0.2, "complaints": 1}
+         "refund_rate": 0.032, "complaint_rate": 0.0238, "complaints": 1}
         """)
+        // 后端 cpsDashboardService.aggregate() 给的是比值（refunds / totalDeals），不是百分数。
+        // 旧夹具写 1.5 把错误口径固化了：iOS 直接 "%.1f%%" 会把 3.2% 显示成「0.0%」。
+        XCTAssertEqual(masked.refundRateText, "3.2%", "比值必须 ×100 再显示")
+        XCTAssertEqual(masked.complaintRateText, "2.4%")
         XCTAssertNil(masked.actual_amount, "键缺失要是 nil，兜 0 会被显示成零收入")
         XCTAssertNil(masked.effective_amount)
         XCTAssertEqual(masked.actual_count, 42, "订单数照常可见")
@@ -175,7 +179,7 @@ final class DecodingTests: XCTestCase {
         let full = try decode(CpsMetrics.self, """
         {"actual_count": 42, "actual_amount": "12345.67", "effective_count": 40,
          "effective_amount": 12000, "new_sign": 30, "renewal": 12,
-         "refund_rate": 1.5, "complaint_rate": 0.2, "complaints": 1}
+         "refund_rate": 0.015, "complaint_rate": 0.002, "complaints": 1}
         """)
         XCTAssertEqual(full.actual_amount ?? 0, 12345.67, accuracy: 0.001, "DECIMAL 字符串仍要解出来")
         XCTAssertEqual(full.effective_amount, 12000)
@@ -282,5 +286,90 @@ final class DecodingTests: XCTestCase {
 
         let none = try decode(CurrentUser.self, #"{"id":1,"username":"u","name":"张三","role":"admin"}"#)
         XCTAssertNil(none.Department)
+    }
+
+    // MARK: I-0 口径热修（2026-10-17）
+
+    /// 没有成交时后端的 0 不是「零退款」，是「没有可算的分母」——显示「—」。
+    func testCpsRatesWithoutDealsShowDash() throws {
+        let m = try decode(CpsMetrics.self, #"{"actual_count":0,"new_sign":0,"renewal":0,"refund_rate":0,"complaint_rate":0}"#)
+        XCTAssertEqual(m.refundRateText, "—")
+        XCTAssertEqual(m.complaintRateText, "—")
+    }
+
+    /// CPS 卡片必须是期间口径：本季读 quarterly、本年读 yearly，绝不退回历史全量 total。
+    func testCpsPeriodNeverFallsBackToAllTimeTotal() throws {
+        let d = try decode(CpsDashboard.self, """
+        {"total":{"actual_count":9999},"quarterly":{"actual_count":120},"yearly":{"actual_count":480}}
+        """)
+        XCTAssertEqual(d.metrics(for: .quarter)?.actual_count, 120)
+        XCTAssertEqual(d.metrics(for: .year)?.actual_count, 480)
+        let onlyTotal = try decode(CpsDashboard.self, #"{"total":{"actual_count":9999}}"#)
+        XCTAssertNil(onlyTotal.metrics(for: .quarter), "没有期间数据时宁可显示空，也不能把全量累计当本季")
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let oct = cal.date(from: DateComponents(year: 2026, month: 10, day: 17))!
+        XCTAssertEqual(CpsPeriod.quarter.range(now: oct, calendar: cal).start, "2026-10-01")
+        XCTAssertEqual(CpsPeriod.quarter.range(now: oct, calendar: cal).end, "2026-12-31")
+        XCTAssertEqual(CpsPeriod.year.range(now: oct, calendar: cal).start, "2026-01-01")
+        XCTAssertEqual(CpsPeriod.quarter.label(now: oct, calendar: cal), "本季 2026 Q4 · 10/01–12/31")
+    }
+
+    /// ASO 到榜率是比值；v1.91 主口径是 T1；分母为 0 → null → 「—」。
+    func testAsoRatesAreRatiosAndNullStaysDash() throws {
+        let d = try decode(AsoDashboard.self, """
+        {"summary":{"optimized_keywords":200,"t3_keywords":31,"t3_rate":0.155,"t1_keywords":8,"t1_rate":0.04,
+                    "t1_2_keywords":5,"t1_2_rate":0.025,"total_volume":10,"total_cost":0}}
+        """)
+        let s = try XCTUnwrap(d.summary)
+        XCTAssertEqual(s.t3RateText, "15.5%")
+        XCTAssertEqual(s.t1RateText, "4.0%")
+        XCTAssertEqual(s.t1KeywordsText, "8")
+        let empty = try decode(AsoSummary.self, #"{"optimized_keywords":0,"t3_keywords":0,"t3_rate":null,"t1_keywords":0,"t1_rate":null}"#)
+        XCTAssertNil(empty.t3_rate, "分母为 0 的 null 不能被兜成 0")
+        XCTAssertEqual(empty.t3RateText, "—")
+        XCTAssertEqual(empty.t1RateText, "—")
+        let legacy = try decode(AsoSummary.self, #"{"optimized_keywords":3,"t3_keywords":1,"t3_rate":0.3333}"#)
+        XCTAssertEqual(legacy.t1KeywordsText, "—", "旧后端没有 T1 字段时显示「—」，不显示 0")
+    }
+
+    /// 本视角没有净利润行：后端 total_profit_rate=null + status none，不能显示「利润完成率 0%」。
+    func testProfitRateNullStaysNil() throws {
+        let d = try decode(DashboardData.self, """
+        {"kpi_cards":{"total_gmv_rate":64.2,"total_gmv_target":1000,"total_gmv_actual":642,
+          "total_profit_rate":null,"total_profit_target":null,"total_profit_actual":null,
+          "total_profit_status":"none","risk_project_count":1,"due_this_week_count":0}}
+        """)
+        let c = try XCTUnwrap(d.kpi_cards, "缺利润字段不能让整个 kpi_cards 丢失")
+        XCTAssertNil(c.total_profit_rate)
+        XCTAssertFalse(c.hasProfit)
+        XCTAssertEqual(c.total_gmv_rate, 64.2)
+        XCTAssertEqual(Fmt.pct(c.total_profit_rate), "—")
+    }
+
+    /// 项目列表带季度查询时，往季未完成的项目带 carried_over 标记。
+    func testProjectCarriedOverAndMembers() throws {
+        let p = try decode(Project.self, """
+        {"id":5,"name":"CPS投放精细化运营","status":"进行中","quarter":"Q3","year":2026,"progress_pct":40,
+         "carried_over":true,"days_since_update":4,"members":[{"id":3,"name":"苏泽鸿"},{"id":9,"name":null}],
+         "member_user_ids":[3,9]}
+        """)
+        XCTAssertTrue(p.isCarriedOver)
+        XCTAssertEqual(p.carriedOverLabel, "承接 2026 Q3")
+        XCTAssertEqual(p.days_since_update, 4)
+        XCTAssertEqual(p.memberNames, ["苏泽鸿"])
+        let normal = try decode(Project.self, #"{"id":6,"name":"x","status":"进行中","quarter":"Q4","carried_over":false}"#)
+        XCTAssertNil(normal.carriedOverLabel)
+    }
+
+    /// 逐行解码：一行坏数据只丢这一行，不再让整列表变空。
+    func testListWrapDropsOnlyMalformedRows() throws {
+        let w = try decode(ListWrap<ManagedUser>.self, """
+        [{"id":1,"username":"a","name":"甲","role":"admin"},{"id":"oops"},{"id":3,"username":"c","name":"丙","role":"dept_staff"}]
+        """)
+        XCTAssertEqual(w.items.map(\.id), [1, 3])
+        XCTAssertEqual(w.droppedCount, 1)
+        let wrapped = try decode(ListWrap<ActionItem>.self, #"{"list":[{"id":1,"title":"a"},{"title":"no id"}],"total":2}"#)
+        XCTAssertEqual(wrapped.items.count, 1)
+        XCTAssertEqual(wrapped.droppedCount, 1)
     }
 }

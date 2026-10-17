@@ -1,0 +1,77 @@
+{
+  "code": 0,
+  "data": {
+    "mode": "range",
+    "start_date": null,
+    "end_date": null,
+    "summary": {
+      "optimized_keywords": 4,
+      "t3_keywords": 2,
+      "t3_rate": 0.5,
+      "t1_keywords": 1,
+      "t1_rate": 0.25,
+      "t1_2_keywords": 1,
+      "t1_2_rate": 0.25,
+      "total_volume": 800,
+      "total_cost": 0
+    },
+    "baseline": [],
+    "trend": [
+      {
+        "date": "2026-11-14",
+        "has_keyword_data": true,
+        "optimized_keywords": 4,
+        "t3_keywords": 1,
+        "t3_rate": 0.25,
+        "t1_keywords": 0,
+        "t1_rate": 0,
+        "total_volume": 400,
+        "avg_rank": 12.3
+      },
+      {
+        "date": "2026-11-15",
+        "has_keyword_data": true,
+        "optimized_keywords": 4,
+        "t3_keywords": 2,
+        "t3_rate": 0.5,
+        "t1_keywords": 1,
+        "t1_rate": 0.25,
+        "total_volume": 400,
+        "avg_rank": 10.8
+      }
+    ],
+    "keyword_changes": {
+      "new_t1": [],
+      "new_t3": [],
+      "lost_t1": [],
+      "lost_t3": [],
+      "has_data": false,
+      "partial": false,
+      "reason": "关键词排名观测不足，暂不判断到榜或掉榜"
+    },
+    "monthly": {
+      "month": "2026-11",
+      "month_start": "2026-11-01",
+      "month_end": "2026-11-30",
+      "new_keywords": 4,
+      "new_kw_t3_count": 2,
+      "new_kw_t3_rate": 0.5,
+      "new_kw_t1_count": 1,
+      "new_kw_t1_rate": 0.25,
+      "opt_days": 2,
+      "total_volume": 800,
+      "avg_volume": 400
+    },
+    "rank_buckets": {
+      "date": "2026-11-15",
+      "total": 4,
+      "t1": 1,
+      "t2_3": 1,
+      "t4_10": 1,
+      "t11_30": 1,
+      "t31_100": 0,
+      "unranked": 0
+    }
+  },
+  "message": "操作成功"
+}

@@ -10,25 +10,36 @@ struct AsoDashboard: Decodable {
         (summary?.optimized_keywords ?? 0) > 0 || (trend ?? []).contains { $0.has_keyword_data == true || ($0.has_keyword_data == nil && $0.t3_keywords > 0) }
     }
 }
+/// 到榜率一律是**比值**（0–1，后端 asoDashboardService.ratio() 保留 4 位小数），分母为 0 时是 null。
+/// null 必须保持 nil → 界面显示「—」，不能兜成 0%（「一个词都没优化」≠「优化了但没到榜」）。
+/// v1.91 起主口径是 T1（`t1_keywords`/`t1_rate`）；`t1_2_*` 是历史字段（排名 1~2 档），只作兜底展示。
 struct AsoSummary: Decodable {
     @FlexibleInt var optimized_keywords: Int
     @FlexibleInt var t3_keywords: Int
-    @FlexibleDouble var t3_rate: Double
+    let t3_rate: Double?
+    let t1_keywords: Int?
+    let t1_rate: Double?
     @FlexibleInt var t1_2_keywords: Int
-    @FlexibleDouble var t1_2_rate: Double
+    let t1_2_rate: Double?
     @FlexibleInt var total_volume: Int
     @FlexibleDouble var total_cost: Double
-    enum CodingKeys: String, CodingKey { case optimized_keywords, t3_keywords, t3_rate, t1_2_keywords, t1_2_rate, total_volume, total_cost }
+    enum CodingKeys: String, CodingKey { case optimized_keywords, t3_keywords, t3_rate, t1_keywords, t1_rate, t1_2_keywords, t1_2_rate, total_volume, total_cost }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         _optimized_keywords = (try? c.decode(FlexibleInt.self, forKey: .optimized_keywords)) ?? .init(wrappedValue: 0)
         _t3_keywords = (try? c.decode(FlexibleInt.self, forKey: .t3_keywords)) ?? .init(wrappedValue: 0)
-        _t3_rate = (try? c.decode(FlexibleDouble.self, forKey: .t3_rate)) ?? .init(wrappedValue: 0)
+        t3_rate = c.decodeFiniteDoubleOptional(.t3_rate)
+        t1_keywords = c.decodeFiniteDoubleOptional(.t1_keywords).map { Int($0) }
+        t1_rate = c.decodeFiniteDoubleOptional(.t1_rate)
         _t1_2_keywords = (try? c.decode(FlexibleInt.self, forKey: .t1_2_keywords)) ?? .init(wrappedValue: 0)
-        _t1_2_rate = (try? c.decode(FlexibleDouble.self, forKey: .t1_2_rate)) ?? .init(wrappedValue: 0)
+        t1_2_rate = c.decodeFiniteDoubleOptional(.t1_2_rate)
         _total_volume = (try? c.decode(FlexibleInt.self, forKey: .total_volume)) ?? .init(wrappedValue: 0)
         _total_cost = (try? c.decode(FlexibleDouble.self, forKey: .total_cost)) ?? .init(wrappedValue: 0)
     }
+    /// 卡片展示文案（比值 ×100，缺分母显示「—」）
+    var t3RateText: String { Ratio.pctText(t3_rate) }
+    var t1RateText: String { Ratio.pctText(t1_rate) }
+    var t1KeywordsText: String { t1_keywords.map(String.init) ?? "—" }
 }
 struct AsoTrendPoint: Decodable, Identifiable {
     let has_keyword_data: Bool?
@@ -56,6 +67,12 @@ struct AsoKeywordChanges: Decodable {
 
 // MARK: - CPS
 struct CpsDashboard: Decodable {
+    /// 请求窗口（start_date..end_date）内的聚合；不传窗口时等于全量。
+    let period: CpsMetrics?
+    /// 本年 / 本季（服务端按当天自然年、自然季算，与请求窗口无关）。
+    let yearly: CpsMetrics?
+    let quarterly: CpsMetrics?
+    /// ⚠️ 历史全量累计，不是任何经营期间的数字。界面不得直接把它当「实收」展示。
     let total: CpsMetrics?
     let daily: CpsMetrics?
     let day_over_day: CpsDoD?
@@ -63,9 +80,12 @@ struct CpsDashboard: Decodable {
     let top_channels: [CpsChannelRank]?
     @FlexibleInt var alert_count: Int
     @FlexibleInt var channel_count: Int
-    enum CodingKeys: String, CodingKey { case total, daily, day_over_day, trend, top_channels, alert_count, channel_count }
+    enum CodingKeys: String, CodingKey { case period, yearly, quarterly, total, daily, day_over_day, trend, top_channels, alert_count, channel_count }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
+        period = try? c.decode(CpsMetrics.self, forKey: .period)
+        yearly = try? c.decode(CpsMetrics.self, forKey: .yearly)
+        quarterly = try? c.decode(CpsMetrics.self, forKey: .quarterly)
         total = try? c.decode(CpsMetrics.self, forKey: .total)
         daily = try? c.decode(CpsMetrics.self, forKey: .daily)
         day_over_day = try? c.decode(CpsDoD.self, forKey: .day_over_day)
@@ -75,6 +95,44 @@ struct CpsDashboard: Decodable {
         _channel_count = (try? c.decode(FlexibleInt.self, forKey: .channel_count)) ?? .init(wrappedValue: 0)
     }
 }
+extension CpsDashboard {
+    /// 期间卡片的数据：本季 / 本年。旧后端没有 quarterly/yearly 时退回请求窗口 period（iOS 会按同一期间传窗口）。
+    /// 绝不退回 total —— 那是历史全量。
+    func metrics(for period: CpsPeriod) -> CpsMetrics? {
+        switch period {
+        case .quarter: return quarterly ?? self.period
+        case .year: return yearly ?? self.period
+        }
+    }
+}
+
+/// CPS 看板期间。默认本季。
+enum CpsPeriod: String, CaseIterable, Identifiable {
+    case quarter, year
+    var id: String { rawValue }
+    var title: String { self == .quarter ? "本季" : "本年" }
+
+    /// 自然季 / 自然年的起止日（yyyy-MM-dd，本地时区），用于请求窗口与卡片标注。
+    func range(now: Date = Date(), calendar: Calendar = .current) -> (start: String, end: String) {
+        let y = calendar.component(.year, from: now)
+        let m = calendar.component(.month, from: now)
+        let startMonth = self == .year ? 1 : ((m - 1) / 3) * 3 + 1
+        let endMonth = self == .year ? 12 : startMonth + 2
+        let endDay = calendar.range(of: .day, in: .month,
+                                    for: calendar.date(from: DateComponents(year: y, month: endMonth, day: 1)) ?? now)?.count ?? 30
+        return (String(format: "%04d-%02d-01", y, startMonth), String(format: "%04d-%02d-%02d", y, endMonth, endDay))
+    }
+
+    /// 卡片上的期间标注，如「本季 2026 Q4 · 10/01–12/31」。
+    func label(now: Date = Date(), calendar: Calendar = .current) -> String {
+        let r = range(now: now, calendar: calendar)
+        let y = calendar.component(.year, from: now)
+        let q = (calendar.component(.month, from: now) - 1) / 3 + 1
+        let span = "\(r.start.dropFirst(5).replacingOccurrences(of: "-", with: "/"))–\(r.end.dropFirst(5).replacingOccurrences(of: "-", with: "/"))"
+        return self == .quarter ? "本季 \(y) Q\(q) · \(span)" : "本年 \(y) · \(span)"
+    }
+}
+
 struct CpsMetrics: Decodable {
     @FlexibleInt var actual_count: Int
     /// nil = 服务端脱敏后不返回（渠道只读观察者）。别兜 0。
@@ -83,8 +141,9 @@ struct CpsMetrics: Decodable {
     let effective_amount: Double?
     @FlexibleInt var new_sign: Int
     @FlexibleInt var renewal: Int
-    @FlexibleDouble var refund_rate: Double
-    @FlexibleDouble var complaint_rate: Double
+    /// 比值（0–1）。后端 cpsDashboardService.aggregate()：refunds / totalDeals，分母为 0 时给 0。
+    let refund_rate: Double?
+    let complaint_rate: Double?
     @FlexibleInt var complaints: Int
     enum CodingKeys: String, CodingKey { case actual_count, actual_amount, effective_count, effective_amount, new_sign, renewal, refund_rate, complaint_rate, complaints }
     init(from d: Decoder) throws {
@@ -95,10 +154,15 @@ struct CpsMetrics: Decodable {
         effective_amount = c.decodeFlexDoubleOptional(.effective_amount)
         _new_sign = (try? c.decode(FlexibleInt.self, forKey: .new_sign)) ?? .init(wrappedValue: 0)
         _renewal = (try? c.decode(FlexibleInt.self, forKey: .renewal)) ?? .init(wrappedValue: 0)
-        _refund_rate = (try? c.decode(FlexibleDouble.self, forKey: .refund_rate)) ?? .init(wrappedValue: 0)
-        _complaint_rate = (try? c.decode(FlexibleDouble.self, forKey: .complaint_rate)) ?? .init(wrappedValue: 0)
+        refund_rate = c.decodeFiniteDoubleOptional(.refund_rate)
+        complaint_rate = c.decodeFiniteDoubleOptional(.complaint_rate)
         _complaints = (try? c.decode(FlexibleInt.self, forKey: .complaints)) ?? .init(wrappedValue: 0)
     }
+    /// 比率的分母（新签 + 续费）。为 0 时后端的 0 不是「零退款」，是「没有成交可算」。
+    var totalDeals: Int { new_sign + renewal }
+    /// 展示文案：比值 ×100，一位小数；分母为 0 显示「—」。
+    var refundRateText: String { totalDeals > 0 ? Ratio.pctText(refund_rate) : "—" }
+    var complaintRateText: String { totalDeals > 0 ? Ratio.pctText(complaint_rate) : "—" }
 }
 struct CpsDoD: Decodable {
     let current_date: String?

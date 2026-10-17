@@ -193,5 +193,9 @@ enum Fmt {
         (v > 0 ? "+" : v < 0 ? "-" : "") + "¥" + money(abs(v))
     }
     static func pct(_ v: Double) -> String { "\(Int(v.rounded()))%" }
+    /// 百分数（已是 0–100）的可空版本：nil 显示「—」。
+    static func pct(_ v: Double?) -> String { v.map { pct($0) } ?? "—" }
+    /// 比值（0–1）→ 百分数，见 Ratio.pctText。
+    static func ratioPct(_ r: Double?, digits: Int = 1) -> String { Ratio.pctText(r, digits: digits) }
     static func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : "\(v)" }
 }

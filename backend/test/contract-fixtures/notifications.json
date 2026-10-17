@@ -1,0 +1,80 @@
+{
+  "code": 0,
+  "data": {
+    "items": [
+      {
+        "id": 3,
+        "user_id": 1,
+        "type": "digest",
+        "level": "info",
+        "title": "本周经营周报已生成",
+        "body": null,
+        "link": "/weekly-reports",
+        "data_json": null,
+        "read_at": "2026-11-16T00:00:00.000Z",
+        "feedback": null,
+        "feedback_at": null,
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z",
+        "reason": "digest",
+        "critical": false,
+        "snoozed_until": null,
+        "archived_at": null,
+        "digest_count": 1,
+        "digest_key": null
+      },
+      {
+        "id": 2,
+        "user_id": 1,
+        "type": "forecast_alert",
+        "level": "critical",
+        "title": "全年 GMV 达成概率跌破 40%",
+        "body": "较上周下降 12 个点",
+        "link": "/forecast",
+        "data_json": "{\"mute_keys\":[\"forecast:GMV\"]}",
+        "read_at": null,
+        "feedback": null,
+        "feedback_at": null,
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z",
+        "reason": "threshold",
+        "critical": true,
+        "snoozed_until": null,
+        "archived_at": null,
+        "digest_count": 3,
+        "digest_key": "forecast_alert:GMV"
+      },
+      {
+        "id": 1,
+        "user_id": 1,
+        "type": "work_reminder",
+        "level": "warning",
+        "title": "项目风险：ASO 关键词扩量",
+        "body": "进度 20%，落后时间进度",
+        "link": "/projects?focus=3",
+        "data_json": "{\"mute_keys\":[\"project_risk:3\"]}",
+        "read_at": null,
+        "feedback": null,
+        "feedback_at": null,
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z",
+        "reason": "owner",
+        "critical": false,
+        "snoozed_until": null,
+        "archived_at": null,
+        "digest_count": 1,
+        "digest_key": null
+      }
+    ],
+    "has_more": false
+  },
+  "message": "操作成功",
+  "_pending_fields": [
+    "reason",
+    "critical",
+    "snoozed_until",
+    "archived_at",
+    "digest_count",
+    "digest_key"
+  ]
+}

@@ -3,10 +3,39 @@
 纯原生 iOS 客户端（非 PWA），连接现有线上后端（REST + SSE），复用全部业务能力与权限。
 
 ## 技术栈
-- Swift 5.9 / SwiftUI，最低 **iOS 16**
+- Swift 5.9 语言模式 / SwiftUI，最低 **iOS 17**（2026-10-17 D4 起；状态管理用 Observation `@Observable`，不再用 ObservableObject/Combine）
 - URLSession + async/await（自研 APIClient：Bearer 注入、401 自动刷新、`{code,data,message}` 解析、SSE 流式）
 - Keychain 存令牌；Swift Charts 画图；PhotosPicker 选图；UIActivityViewController 系统分享
 - 无第三方依赖；工程由 **XcodeGen** 从 `project.yml` 生成
+
+## 版本号与后端兼容（2026-10-17 D5 起）
+
+iOS 版本号**与 Web 脱钩**：
+
+| 字段 | 在哪 | 含义 |
+|---|---|---|
+| `MARKETING_VERSION` | project.yml `settings.base` | iOS 自己的版本，从 **2.0.0** 起，只在 iOS 能力变化时涨 |
+| `GROWTH_MIN_BACKEND_VERSION` | project.yml `settings.base` | 本 App 需要的最低后端版本（如 `"1.107.0"`）。部署校验读这一行做兼容性检查；App 启动读 `/health` 的 `data.version`（退回 `/api/changelog`），低于它时顶部提示「后端版本过低」 |
+| `CURRENT_PROJECT_VERSION`（build 号） | `Config/Base.xcconfig`，默认 19 | 构建前 `tools/set-build-number.sh` 按 git 提交数写 `Config/BuildNumber.local.xcconfig`（gitignore）覆盖 |
+
+「我的 → 应用」显示「App 2.0.0 (build) · 需要后端 ≥1.107.0」和当前后端版本。
+
+```bash
+cd ios
+tools/set-build-number.sh      # 按 git 提交数注入 build 号（不在 git 里则保留默认 19）
+xcodegen generate
+```
+
+**什么时候改 `GROWTH_MIN_BACKEND_VERSION`**：iOS 用到了某个后端版本才有的接口或字段时，把它改成那个后端版本。只改 Web/后端、不动 iOS 时不用碰 iOS 的任何版本号。
+
+## 契约快照（I-5）
+
+`backend/test/contractFixtures.test.js` 在内存库里用真实 controller 生成 `backend/test/contract-fixtures/*.json`，
+iOS 的 `GrowthAppTests/ContractFixtureTests` 把这个目录作为测试资源读入，断言解码与显示格式（比值 ×100、null 显示「—」、预测 v10 状态）。
+
+- 后端 CI 只校验「生成结果 = 已提交夹具」，不一致就红并给出第一处差异；
+- 有意改接口：`cd backend && UPDATE_CONTRACT_FIXTURES=1 NODE_ENV=test npm test` 重生成，提交夹具，再跑 iOS 测试；
+- `notifications.json` 里带 `_pending_fields` 时，说明那几个字段是按 notify 流契约手写的样例，后端实现合入后重生成即可。
 
 ## 已实现（一期）
 - 登录 / 首登强制改密 / 退出（令牌存 Keychain，重启免登）
@@ -60,22 +89,32 @@ xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp -sdk iphonesimulator -
 
 三种形态都要看：**全屏横屏**（regular，多列）、**Slide Over / 1/3 分屏**（compact，必须完全退回 iPhone 单列）、**Stage Manager 窄窗口**。
 另外底部 TabBar 的形态在 iPadOS 16/17 与 18+ 不同（前者底部有栏、后者是顶部悬浮 pill），
-`FloatingAI` 的避让高度靠运行时 `#available(iOS 18, *)` 分档——改那里要在两个大版本的 iPad 模拟器上各看一次。
+`FloatingAI` 的避让高度靠运行时 `#available(iOS 18, *)` 分档——改那里要在 iPadOS 17 与 18+ 的 iPad 模拟器上各看一次。
 
 **主导航**：`MainTabView` 用 `.tabViewStyle(.sidebarAdaptable)`（iOS 18 API，`#available` 运行时门控），iPad 上 pill 左端会多一个侧栏展开按钮，**展开与否由用户决定**；iPadOS 16/17 与 iPhone 落回普通 TabView，行为不变。已用探针 App 在 iPad Pro 13"/iPadOS 26 实测对旧式 `.tabItem` 生效。刻意没有手搓 `NavigationSplitView`——那要多一套导航代码，且进出分屏时 size class 切换会重建视图树、丢掉 tab 内的导航状态。
 
+**项目页双栏**（2026-10-17）：regular 宽度下项目页用 `NavigationSplitView`（列表常驻 + 详情并排），只在这个 tab 内部，
+不影响顶层 TabView；分屏进入 compact 时退回单栏 NavigationStack。
+
 已知未做（按投入产出比排序，需要时再排期）：
-- 项目列表↔详情真双栏（列表常驻 + 详情并排）、预测页「参数在左图在右」两栏、指标/业务的分段改并排。
+- 预测页「参数在左图在右」两栏、指标/业务的分段改并排。
 - regular 下把图表隐藏的 X 轴放回来（需要抽稀刻度，避免标签重叠）。
 - 多窗口（`UIApplicationSceneManifest`）：`SessionManager` 是 App 层单实例，两窗口天然共享登录态；但若验证下来需要任何跨窗口状态同步机制就该放弃。
 - **登录后的界面尚未在 iPad 上做端到端目视核对**（需要账号）。已验证到组件级：36 个单测含三档宽度矩阵与像素级列宽断言，双设备实装启动无崩溃。
 
 ## 测试
 ```bash
-xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp \
-  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+ios/tools/ci-check.sh          # 一条命令：build 号 → xcodegen → iPhone build+test → iPad build → 编译告警必须为 0
+node ios/tools/run-contract-tests.cjs   # 合成传输契约（不需要 Xcode，CLT 即可；TMPDIR 指到临时目录）
 ```
-34 个单元测试，分三组：
+手动跑：
+```bash
+xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' test
+```
+58 个单元测试（2026-10-17），主要分组：
+- `ContractFixtureTests` —— 读后端生成的契约夹具，断言解码与显示格式（见上「契约快照」）。
+- `VersionAndRoutingTests` —— 最低后端版本比较、深链路由表、推送失败文案、稍后时间。
 - `AbilityTests` —— 权限表对齐 `backend/src/middleware/auth.js` 的护栏，后端加角色/改权限这里就该红。
 - `DecodingTests` —— 后端真实响应形状的解码断言。这个 App 的主要失效模式是**静默解码失败**（逐字段 `try?` + 兜默认值），表现是卡片空白而不是报错。
 - `RenderTests` —— 用 `ImageRenderer` 离屏渲染新组件，断言「渲染得出来」且「不是纯色」。守的是**静止态**：动效前那一帧就必须已经可读。
@@ -83,6 +122,49 @@ xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp \
   ```bash
   xcrun simctl spawn booted launchctl setenv GROWTHAPP_RENDER_DUMP /tmp/render
   ```
+
+## CI：MacBook self-hosted runner（I-3）
+
+`.github/workflows/ios-ci.yml`：push 到 main 且改了 `ios/**` 或 `backend/test/contract-fixtures/**` 时，
+在带 `xcode` 标签的 self-hosted runner 上跑契约测试 + `ios/tools/ci-check.sh`。它是**独立 workflow**，
+与 auto-deploy 无依赖：runner 没注册或 MacBook 关机时 job 只会排队（GitHub 24 小时后自动取消），不阻塞部署。
+
+在 MacBook 上注册 runner（需要你本人操作，仓库管理员权限）：
+1. GitHub 仓库 → Settings → Actions → Runners → **New self-hosted runner** → 选 macOS / ARM64，页面会给出下载命令和一次性 token；
+2. 在 MacBook 上建独立目录（不要放进 `~/code` 里的克隆）：`mkdir -p ~/actions-runner-growth && cd ~/actions-runner-growth`，按页面执行下载、解压；
+3. 配置时**加 `xcode` 标签**（生产 Mac mini 的 runner 没有这个标签，所以 iOS job 不会跑到生产机上）：
+   `./config.sh --url https://github.com/leoyb1010/growth-system --token <页面给的 token> --name macbook-xcode --labels xcode --work _work`
+4. 装成登录项服务：`./svc.sh install && ./svc.sh start`（`./svc.sh status` 查看）；
+5. 确认 `xcodebuild -version`、`xcodegen --version`、`node -v`（22.x，`~/.local/bin` 已在 workflow 的 PATH 里）都可用；
+6. 在 Actions 页面手动触发一次「iOS CI」（workflow_dispatch）验证。
+Runner 若跟 ClashX 系统代理走境外节点出现假死（Mac mini 9/13 的老问题），在代理规则里给 `actions.githubusercontent.com` 配 DIRECT。
+
+## 发布到 TestFlight（I-1）
+
+一次性准备（需要你本人）：
+1. **开通 Apple Developer Program**（付费，年费）：developer.apple.com → Account → Enroll；
+2. 记下 **Team ID**：developer.apple.com → Account → Membership details（10 位，如 `ABCDE12345`）；
+3. App Store Connect → 我的 App → **新建 App**：平台 iOS，Bundle ID 选 `com.growthsystem.app`（没有就先在 Certificates, Identifiers & Profiles 里注册，勾选 Push Notifications），SKU 随意；
+4. App Store Connect → 用户和访问 → 集成 → **App Store Connect API** → 生成密钥（角色 App Manager），记下 **Key ID**、**Issuer ID**，下载 `AuthKey_<KeyID>.p8`（只能下载一次；按本机存储规则放到受控目录，勿入库、勿发聊天）；
+5. （可选）本机 Xcode 里也要用这个 Team：新建 `ios/Config/Signing.local.xcconfig`，写一行 `DEVELOPMENT_TEAM = <Team ID>`。
+
+每次发布（在 MacBook 上）：
+```bash
+cd <仓库>/ios
+DEVELOPMENT_TEAM=<Team ID> ASC_KEY_ID=<Key ID> ASC_ISSUER_ID=<Issuer ID> ASC_KEY_PATH=<AuthKey_xxx.p8 路径> \
+  tools/release-testflight.sh            # DRY_RUN=1 只归档导出不上传；GROWTH_PUSH=0 不带推送能力
+```
+脚本依次：按提交数注入 build 号 → `GROWTH_PUSH=1 xcodegen generate` → `xcodebuild archive` → `exportArchive`（`tools/ExportOptions.plist`，app-store-connect）→ `xcrun altool --upload-app`。
+缺任一环境变量会直接报错退出。SSH 会话里签名读不到登录钥匙串：先 `security unlock-keychain ~/Library/Keychains/login.keychain-db`，或在 MacBook 图形会话的终端里执行。
+上传后 5–30 分钟在 TestFlight 可见；内部测试员（最多 100 人）装 TestFlight App 即可安装，90 天有效，不再有 7 天过期。
+
+## 推送（I-4）
+
+- 默认生成的工程**不带** `aps-environment`：免费个人账号签不了它，带上就装不了机。此时「我的 → 应用 → 推送」显示「推送未启用：当前安装包未开通推送能力」；
+- 付费账号开通后：`GROWTH_PUSH=1 xcodegen generate`（引用 `push.yml` → `GrowthApp/GrowthApp.entitlements`），TestFlight 包默认就是这样打的；
+- 后端还需在 `.env` 配 `APNS_KEY_ID / APNS_TEAM_ID / APNS_KEY_PATH / APNS_BUNDLE_ID / APNS_ENV`（p8 按存储规则放受控位置）；
+- 点推送：按 payload 里的 `link`（顶层或 `data.link`）走与站内通知同一张路由表（`Core/AppRouter.swift` 的 `DeepLink`）；没有可识别的 link 时打开通知中心。**当前后端推送 payload 还不带 link**，需要后端在 `pushService.sendToUsers` 的 data 里加 `link`（及 `notification_id`）；
+- 注册失败只在本地记录并在设置页显示原因：后端没有上报接口（建议新增 `POST /api/push/devices/error {message}`）。
 
 ## 在真机上运行（需一台装有完整 Xcode 的 Mac）
 
@@ -109,7 +191,8 @@ open GrowthApp.xcodeproj
 
 ### 3. 签名（账号相关）
 选中 `GrowthApp` target → **Signing & Capabilities** → 勾 **Automatically manage signing**，**Team** 选你的 Apple ID（免费个人账号即可真机调试）。
-> 要 APNs 真实推送：再加 **Push Notifications** 能力（需付费开发者账号）。不加也能正常跑，推送链路空跑、不影响预测等功能。
+付费账号开通后改用 `ios/Config/Signing.local.xcconfig` 固定 Team（见「发布到 TestFlight」），不用每次手选。
+> 要 APNs 真实推送：`GROWTH_PUSH=1 xcodegen generate`（需付费开发者账号）。不加也能正常跑，推送链路空跑、不影响预测等功能。
 
 ### 4. 推真机（覆盖现有 App）
 1. Xcode 顶部选择你连接的 iPhone（数据线连接，首次需「信任此电脑」）。
@@ -141,7 +224,10 @@ open GrowthApp.xcodeproj
 ## 工程结构
 ```
 ios/
-├─ project.yml                 # XcodeGen 工程定义（iOS16、权限说明、ATS）
+├─ project.yml                 # XcodeGen 工程定义（iOS 17、版本与最低后端版本、权限说明、ATS）
+├─ push.yml                    # GROWTH_PUSH=1 时 include：挂 entitlements（aps-environment）
+├─ Config/Base.xcconfig        # build 号默认值 + 可选的 BuildNumber/Signing 本地覆盖
+├─ tools/                      # set-build-number / ci-check / release-testflight / ExportOptions / 契约测试
 └─ GrowthApp/Sources/
    ├─ App/                     # 入口、根视图、TabBar
    ├─ Core/                    # APIClient / TokenStore / Keychain / SessionManager / Services

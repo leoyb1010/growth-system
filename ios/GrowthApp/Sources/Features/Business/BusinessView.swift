@@ -2,30 +2,48 @@ import SwiftUI
 import Charts
 
 @MainActor
-final class BusinessVM: ObservableObject {
-    @Published var aso: AsoDashboard?
-    @Published var cps: CpsDashboard?
-    @Published var loadingAso = false
-    @Published var loadingCps = false
-    @Published var errAso: String?
-    @Published var errCps: String?
+@Observable
+final class BusinessVM {
+    var aso: AsoDashboard?
+    var cps: CpsDashboard?
+    var loadingAso = false
+    var loadingCps = false
+    var errAso: String?
+    var errCps: String?
+    /// CPS 看板期间：默认本季，可切本年。卡片、趋势、渠道排行都按这个窗口取数。
+    var cpsPeriod: CpsPeriod = .quarter
 
     func loadAso() async {
         loadingAso = (aso == nil); errAso = nil
-        do { aso = try await API.asoDashboard() } catch let e as APIError { errAso = e.message } catch let e { errAso = e.localizedDescription }
+        do { aso = try await API.asoDashboard() } catch let e {
+            if e.invalidatesVisibleData { aso = nil }
+            errAso = e.userFacingMessage
+        }
         loadingAso = false
     }
+    @ObservationIgnored private var cpsGeneration = 0
     func loadCps() async {
+        cpsGeneration += 1; let request = cpsGeneration
         loadingCps = (cps == nil); errCps = nil
-        do { cps = try await API.cpsDashboard() } catch let e as APIError { errCps = e.message } catch let e { errCps = e.localizedDescription }
-        loadingCps = false
+        let r = cpsPeriod.range()
+        defer { if request == cpsGeneration { loadingCps = false } }
+        do {
+            let value = try await API.cpsDashboard(startDate: r.start, endDate: r.end)
+            guard request == cpsGeneration else { return }   // 快速切期间：只认最后一次
+            cps = value
+        } catch let e {
+            guard request == cpsGeneration else { return }
+            if e.invalidatesVisibleData { cps = nil }
+            errCps = e.userFacingMessage
+        }
     }
 }
 
 struct BusinessView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     @Environment(\.ability) private var ability
-    @StateObject private var vm = BusinessVM()
+    @Environment(AppRouter.self) private var router
+    @State private var vm = BusinessVM()
     @State private var seg = 0
 
     /// 本页可见的业务段。此前这里定义了 canAso/canCps 却从未使用，
@@ -54,9 +72,9 @@ struct BusinessView: View {
                     }
                     switch current {
                     case .aso:
-                        LoadStateView(isLoading: vm.loadingAso, error: vm.errAso, retry: { Task { await vm.loadAso() } }) { asoContent }
+                        LoadStateView(isLoading: vm.loadingAso, error: vm.errAso, retry: { Task { await vm.loadAso() } }, hasContent: vm.aso != nil) { asoContent }
                     case .cps:
-                        LoadStateView(isLoading: vm.loadingCps, error: vm.errCps, retry: { Task { await vm.loadCps() } }) { cpsContent }
+                        LoadStateView(isLoading: vm.loadingCps, error: vm.errCps, retry: { Task { await vm.loadCps() } }, hasContent: vm.cps != nil) { cpsContent }
                     case nil:
                         EmptyHint(icon: "lock", text: "当前账号没有重点业务模块的查看权限")
                     }
@@ -67,7 +85,13 @@ struct BusinessView: View {
             .navigationTitle("重点业务")
             .refreshable { await loadCurrent() }
             .task { await loadCurrent() }
-            .onChange(of: seg) { _ in Task { await loadCurrent() } }
+            .onChange(of: seg) { Task { await loadCurrent() } }
+            .onChange(of: router.businessSegment, initial: true) { _, want in
+                // 通知深链（/cps?tab=…）要求切到某一段
+                guard let want else { return }
+                router.businessSegment = nil
+                if let i = segments.firstIndex(where: { want == "cps" ? $0 == .cps : $0 == .aso }) { seg = i }
+            }
         }
             }.refinedSurface()
     }
@@ -91,8 +115,8 @@ struct BusinessView: View {
             if vm.aso?.hasKeywordObservations == true, let s = vm.aso?.summary {
                 LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     StatTile(label: "优化词", value: "\(s.optimized_keywords)", color: Theme.primary, icon: "magnifyingglass")
-                    StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "\(Int(s.t3_rate))%", color: Theme.success, icon: "trophy")
-                    StatTile(label: "T1-2 到榜", value: "\(s.t1_2_keywords)", sub: "\(Int(s.t1_2_rate))%", color: Theme.warning, icon: "star")
+                    StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "到榜率 \(s.t3RateText)", color: Theme.success, icon: "trophy")
+                    StatTile(label: "T1 到榜", value: s.t1KeywordsText, sub: "到榜率 \(s.t1RateText)", color: Theme.warning, icon: "star")
                     StatTile(label: "总消耗", value: "¥\(Fmt.money(s.total_cost))", color: Theme.purple, icon: "yensign.circle")
                 }
             }
@@ -176,16 +200,21 @@ struct BusinessView: View {
                     }
                 }.buttonStyle(.plain)
             }
-            if let t = vm.cps?.total {
+            cpsPeriodPicker
+            if let t = vm.cps?.metrics(for: vm.cpsPeriod) {
+                Text(vm.cpsPeriod.label())
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("统计期间：\(vm.cpsPeriod.label())")
                 LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     if let amount = t.actual_amount {
-                        StatTile(label: "实收金额", value: "¥\(Fmt.money(amount))", color: Theme.success, icon: "creditcard")
+                        StatTile(label: "实收金额", value: "¥\(Fmt.money(amount))", sub: vm.cpsPeriod.title, color: Theme.success, icon: "creditcard")
                     } else {
                         StatTile(label: "实收金额", value: "—", sub: "无金额权限", color: Theme.textTertiary, icon: "eye.slash")
                     }
-                    StatTile(label: "签约单数", value: "\(t.actual_count)", color: Theme.primary, icon: "doc.text")
-                    StatTile(label: "退款率", value: "\(String(format: "%.1f", t.refund_rate))%", color: Theme.warning, icon: "arrow.uturn.backward")
-                    StatTile(label: "客诉率", value: "\(String(format: "%.1f", t.complaint_rate))%", color: Theme.danger, icon: "exclamationmark.bubble")
+                    StatTile(label: "签约单数", value: "\(t.actual_count)", sub: vm.cpsPeriod.title, color: Theme.primary, icon: "doc.text")
+                    StatTile(label: "退款率", value: t.refundRateText, color: Theme.warning, icon: "arrow.uturn.backward")
+                    StatTile(label: "客诉率", value: t.complaintRateText, sub: t.totalDeals > 0 ? "客诉 \(t.complaints) 单" : nil, color: Theme.danger, icon: "exclamationmark.bubble")
                 }
             }
             if let dod = vm.cps?.day_over_day, dod.current_date != nil {
@@ -243,8 +272,20 @@ struct BusinessView: View {
                     }
                 }
             }
-            if vm.cps?.total == nil { EmptyHint(icon: "creditcard", text: "暂无 CPS 数据") }
+            if vm.cps != nil && vm.cps?.metrics(for: vm.cpsPeriod) == nil { EmptyHint(icon: "creditcard", text: "暂无 CPS 数据") }
         }
+    }
+}
+
+extension BusinessView {
+    /// 本季 / 本年切换。切换即按新窗口重拉（趋势与渠道排行跟着期间走）。
+    fileprivate var cpsPeriodPicker: some View {
+        Picker("统计期间", selection: $vm.cpsPeriod) {
+            ForEach(CpsPeriod.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        // 换期间后旧数字不再代表当前选择：先清掉，避免「本季的数顶着本年的标题」
+        .onChange(of: vm.cpsPeriod) { vm.cps = nil; Task { await vm.loadCps() } }
     }
 }
 

@@ -2,24 +2,25 @@ import SwiftUI
 
 // 风险台账列表（『我的→风险台账』入口用，独立 risk-register 数据）
 @MainActor
-final class RiskListVM: ObservableObject {
-    @Published var risks: [RiskItem] = []
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class RiskListVM {
+    var risks: [RiskItem] = []
+    var loading = false
+    var error: String?
     func load() async {
         loading = risks.isEmpty; error = nil
         do { risks = try await API.risks() }
-        catch let err { error = err.userFacingMessage }
+        catch let err { if err.invalidatesVisibleData { risks = [] }; error = err.userFacingMessage }
         loading = false
     }
 }
 
 struct RiskListView: View {
-    @StateObject private var vm = RiskListVM()
+    @State private var vm = RiskListVM()
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }, hasContent: !vm.risks.isEmpty) {
                 if vm.risks.isEmpty {
                     EmptyHint(icon: "checkmark.shield", text: "暂无风险项").padding(.top, 60)
                 } else {
@@ -30,10 +31,10 @@ struct RiskListView: View {
                                     HStack {
                                         Text(r.title).font(.subheadline.weight(.semibold))
                                         Spacer()
-                                        if let l = r.risk_level { StatusTag(riskLevelLabel(l), color: (l == "high" || l == "critical") ? Theme.down : Theme.downSoftText) }
+                                        if let l = r.risk_level { StatusTag(StatusLabels.riskLevel(l), color: (l == "high" || l == "critical") ? Theme.down : Theme.downSoftText) }
                                     }
                                     if let d = r.description, !d.isEmpty { Text(d).font(.caption).foregroundStyle(Theme.textSecondary) }
-                                    if let s = r.status { StatusTag(riskStatusLabel(s)) }
+                                    if let s = r.status { StatusTag(StatusLabels.riskStatus(s)) }
                                 }
                             }
                         }
@@ -47,12 +48,6 @@ struct RiskListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { if vm.risks.isEmpty { await vm.load() } }
             }.refinedSurface()
-    }
-    private func riskLevelLabel(_ l: String) -> String {
-        switch l { case "critical": return "严重"; case "high": return "高"; case "medium": return "中"; case "low": return "低"; default: return l }
-    }
-    private func riskStatusLabel(_ s: String) -> String {
-        switch s { case "open": return "未处理"; case "monitoring": return "监控中"; case "mitigated": return "已缓解"; case "closed": return "已关闭"; default: return s }
     }
 }
 
@@ -70,16 +65,21 @@ enum ProjectFilterKind {
 }
 
 @MainActor
-final class FilteredProjectsVM: ObservableObject {
-    @Published var all: [Project] = []
-    @Published var loading = false
-    @Published var error: String?
-    /// 与驾驶舱计数同口径：按生效季度过滤（nil 表示不限季度）
-    var quarter: String?
+@Observable
+final class FilteredProjectsVM {
+    var all: [Project] = []
+    var loading = false
+    var error: String?
+    /// 与驾驶舱计数同口径：按驾驶舱所选期间过滤（nil 表示当季当年）
+    @ObservationIgnored var quarter: String?
+    @ObservationIgnored var year: Int?
     func load() async {
         loading = all.isEmpty; error = nil
-        do { all = try await API.projects(quarter: quarter) }
-        catch let err { error = err.userFacingMessage }
+        var period = ReportingPeriod.current()
+        if let year { period.year = year }
+        if let quarter { period.quarter = quarter } else if year != nil { period.mode = "year" }
+        do { all = try await API.projects(period: period) }
+        catch let err { if err.invalidatesVisibleData { all = [] }; error = err.userFacingMessage }
         loading = false
     }
     func filtered(_ kind: ProjectFilterKind) -> [Project] {
@@ -125,11 +125,12 @@ struct FilteredProjectsView: View {
     let kind: ProjectFilterKind
     @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
     var quarter: String? = nil
-    @StateObject private var vm = FilteredProjectsVM()
+    var year: Int? = nil
+    @State private var vm = FilteredProjectsVM()
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }, hasContent: !vm.all.isEmpty) {
                 let list = vm.filtered(kind)
                 LazyVStack(spacing: 10) {
                     if list.isEmpty {
@@ -158,7 +159,7 @@ struct FilteredProjectsView: View {
         .background(Theme.bgLayout)
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { vm.quarter = quarter; if vm.all.isEmpty { await vm.load() } }
+        .task { vm.quarter = quarter; vm.year = year; if vm.all.isEmpty { await vm.load() } }
             }.refinedSurface()
     }
 }

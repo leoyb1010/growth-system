@@ -1,0 +1,29 @@
+{
+  "code": 0,
+  "data": [
+    {
+      "id": 1,
+      "table_name": "projects",
+      "record_id": 1,
+      "record_name": "CPS投放精细化运营",
+      "action": "update",
+      "operator_name": "张三",
+      "changed_fields": {
+        "progress_pct": {
+          "old": 30,
+          "new": 45
+        }
+      },
+      "diffs": [
+        {
+          "field": "progress_pct",
+          "label": "进度",
+          "from": "30%",
+          "to": "45%"
+        }
+      ],
+      "created_at": "2026-11-16T01:20:00.000Z"
+    }
+  ],
+  "message": "操作成功"
+}

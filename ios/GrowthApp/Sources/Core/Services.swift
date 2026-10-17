@@ -19,8 +19,13 @@ enum API {
     }
 
     // MARK: Dashboard
-    static func dashboard(mode: String = "quarter") async throws -> DashboardData {
-        try await APIClient.shared.request("/dashboard", query: ["mode": mode], as: DashboardData.self)
+    /// 主控台。期间参数与 Web 一致：mode=quarter|year、year、quarter（v1.105）。
+    static func dashboard(period: ReportingPeriod) async throws -> DashboardData {
+        try await APIClient.shared.request("/dashboard", query: period.query, as: DashboardData.self)
+    }
+    /// 今日变更（含 record_id 与可读 diffs）。今日更新队列用它判断「今天更没更」。
+    static func todayChanges() async throws -> [TodayChange] {
+        try await APIClient.shared.request("/dashboard/today-changes", as: ListWrap<TodayChange>.self).items
     }
     static func badge() async throws -> BadgeSummary {
         try await APIClient.shared.request("/ai/badge-summary", as: BadgeSummary.self)
@@ -46,28 +51,29 @@ enum API {
         let now = Date()
         let q = quarter ?? "Q\((cal.component(.month, from: now) - 1) / 3 + 1)"
         let y = year ?? cal.component(.year, from: now)
-        return try await APIClient.shared.request("/kpis", query: ["quarter": q, "year": String(y)], as: [KpiItem].self)
+        return try await APIClient.shared.request("/kpis", query: ["quarter": q, "year": String(y)], as: ListWrap<KpiItem>.self).items
     }
     static func performances() async throws -> [PerformanceItem] {
-        try await APIClient.shared.request("/performances", as: [PerformanceItem].self)
+        try await APIClient.shared.request("/performances", as: ListWrap<PerformanceItem>.self).items
     }
 
     // MARK: 业务 ASO / CPS
     static func asoDashboard() async throws -> AsoDashboard {
         try await APIClient.shared.request("/aso/dashboard", as: AsoDashboard.self)
     }
-    static func cpsDashboard() async throws -> CpsDashboard {
-        try await APIClient.shared.request("/cps/dashboard", as: CpsDashboard.self)
+    /// CPS 看板。必须带窗口：不带时 `total`/趋势/渠道排行都是历史全量累计，没有任何期间含义。
+    static func cpsDashboard(startDate: String, endDate: String) async throws -> CpsDashboard {
+        try await APIClient.shared.request("/cps/dashboard", query: ["start_date": startDate, "end_date": endDate], as: CpsDashboard.self)
     }
     /// CPS 经营预测（含新签 What-if 情景）。query 透传维度与情景参数。
     static func cpsForecast(query: [String: String]) async throws -> CpsForecast {
         try await APIClient.shared.request("/cps/forecast", query: query.isEmpty ? nil : query, as: CpsForecast.self)
     }
     static func cpsChannels() async throws -> [CpsDictItem] {
-        try await APIClient.shared.request("/cps/channels", as: [CpsDictItem].self)
+        try await APIClient.shared.request("/cps/channels", as: ListWrap<CpsDictItem>.self).items
     }
     static func cpsProducts() async throws -> [CpsDictItem] {
-        try await APIClient.shared.request("/cps/products", as: [CpsDictItem].self)
+        try await APIClient.shared.request("/cps/products", as: ListWrap<CpsDictItem>.self).items
     }
     /// 渠道日报录入（channel_id 由后端按数据范围强制注入，无需前端传）
     static func cpsChannelEntry(_ body: [String: JSONValue]) async throws -> CpsEntryResult {
@@ -75,9 +81,25 @@ enum API {
     }
 
     // MARK: 通知中枢（站内通知 + 偏好，v1.36.0）
-    static func notifications(unreadOnly: Bool = false) async throws -> NotificationList {
-        try await APIClient.shared.request("/notifications",
-            query: ["unread_only": unreadOnly ? "1" : "0", "limit": "50"], as: NotificationList.self)
+    /// 后端默认排除「稍后」未到期与已归档；已归档筛选用 archived_only=1。
+    static func notifications(filter: InboxFilter = .all) async throws -> NotificationList {
+        var q = ["limit": "50"]
+        switch filter {
+        case .all: q["unread_only"] = "0"
+        case .unread: q["unread_only"] = "1"
+        case .archived: q["archived_only"] = "1"
+        }
+        return try await APIClient.shared.request("/notifications", query: q, as: NotificationList.self)
+    }
+    static func snoozeNotification(_ id: Int, _ option: SnoozeOption) async throws {
+        _ = try await APIClient.shared.send("/notifications/\(id)/snooze", method: "POST", body: option.body())
+    }
+    static func setNotificationArchived(_ id: Int, archived: Bool) async throws {
+        _ = try await APIClient.shared.send("/notifications/\(id)/\(archived ? "archive" : "unarchive")", method: "POST", body: EmptyBody())
+    }
+    /// POST /notifications/:id/feedback { kind: useful | false_alarm | snooze }
+    static func notificationFeedback(_ id: Int, _ kind: NotificationFeedback) async throws {
+        _ = try await APIClient.shared.send("/notifications/\(id)/feedback", method: "POST", body: ["kind": JSONValue(kind.rawValue)])
     }
     static func unreadNotificationCount() async throws -> Int {
         try await APIClient.shared.request("/notifications/unread-count", as: UnreadCountData.self).count
@@ -111,14 +133,18 @@ enum API {
         try await APIClient.shared.request("/monthly-tasks", as: ListWrap<MonthlyTaskItem>.self).items
     }
     static func achievements() async throws -> [AchievementFull] {
-        try await APIClient.shared.request("/achievements", as: [AchievementFull].self)
+        try await APIClient.shared.request("/achievements", as: ListWrap<AchievementFull>.self).items
     }
 
     // MARK: Projects
-    static func projects(quarter: String? = nil) async throws -> [Project] {
-        var q: [String: String] = [:]
-        if let quarter { q["quarter"] = quarter }
-        let resp = try await APIClient.shared.request("/projects", query: q.isEmpty ? nil : q, as: ProjectListResponse.self)
+    /// 项目列表。**始终带期间**（默认当季当年，与 Web ProjectPage 一致）：
+    /// 后端 projectController.getProjects 在不带 quarter 时返回全库，往季已完成项目会混进来。
+    /// 带季度时后端额外返回往季未完成的承接项目（carried_over = true）；全年视图只带 year。
+    static func projects(period: ReportingPeriod = .current(), sort: String? = nil) async throws -> [Project] {
+        var q: [String: String] = ["year": String(period.year)]
+        if !period.isYear { q["quarter"] = period.quarter }
+        if let sort { q["sort"] = sort }
+        let resp = try await APIClient.shared.request("/projects", query: q, as: ProjectListResponse.self)
         return resp.list
     }
     static func projectRelations(_ id: Int) async throws -> ProjectRelations {
@@ -136,7 +162,7 @@ enum API {
 
     // MARK: Weekly Reports
     static func weeklyReports() async throws -> [WeeklyReportSummary] {
-        try await APIClient.shared.request("/weekly-reports", as: [WeeklyReportSummary].self)
+        try await APIClient.shared.request("/weekly-reports", as: ListWrap<WeeklyReportSummary>.self).items
     }
     static func latestReport() async throws -> WeeklyReportContent {
         try await APIClient.shared.request("/weekly-reports/latest", as: WeeklyReportContent.self)
@@ -148,7 +174,7 @@ enum API {
         try await APIClient.shared.request("/weekly-reports/generate", method: "POST", body: EmptyBody(), as: WeeklyReportContent.self)
     }
     static func reportAssets(_ id: Int) async throws -> [ReportAsset] {
-        try await APIClient.shared.request("/weekly-reports/\(id)/assets", as: [ReportAsset].self)
+        try await APIClient.shared.request("/weekly-reports/\(id)/assets", as: ListWrap<ReportAsset>.self).items
     }
     static func uploadAsset(reportId: Int, projectId: Int?, section: String, base64: String, mime: String, caption: String?) async throws -> ReportAsset {
         var body: [String: JSONValue] = [
@@ -169,7 +195,7 @@ enum API {
         try await APIClient.shared.request("/users", as: ListWrap<ManagedUser>.self).items
     }
     static func departments() async throws -> [DeptFull] {
-        try await APIClient.shared.request("/departments", as: [DeptFull].self)
+        try await APIClient.shared.request("/departments", as: ListWrap<DeptFull>.self).items
     }
     static func auditLogs() async throws -> [AuditLogItem] {
         try await APIClient.shared.request("/audit-logs", as: ListWrap<AuditLogItem>.self).items
@@ -192,15 +218,23 @@ enum API {
     }
 }
 
-/// 兼容「数组 或 {list/data,total}」两种列表返回
+/// 兼容「数组 或 {list/data/items,total}」几种列表返回；逐行解码，坏行丢弃并计数（见 LossyArray）。
 struct ListWrap<T: Decodable>: Decodable {
     let items: [T]
+    let droppedCount: Int
+    let isBareArray: Bool
     init(from decoder: Decoder) throws {
-        if let arr = try? decoder.singleValueContainer().decode([T].self) { items = arr; return }
+        if let arr = try? decoder.singleValueContainer().decode(LossyArray<T>.self) {
+            items = arr.items; droppedCount = arr.droppedCount; isBareArray = true; return
+        }
         let c = try decoder.container(keyedBy: K.self)
-        items = (try? c.decode([T].self, forKey: .list)) ?? (try? c.decode([T].self, forKey: .data)) ?? []
+        let arr = (try? c.decode(LossyArray<T>.self, forKey: .list))
+            ?? (try? c.decode(LossyArray<T>.self, forKey: .data))
+            ?? (try? c.decode(LossyArray<T>.self, forKey: .items))
+            ?? LossyArray(items: [])
+        items = arr.items; droppedCount = arr.droppedCount; isBareArray = false
     }
-    enum K: String, CodingKey { case list, data }
+    enum K: String, CodingKey { case list, data, items }
 }
 
 struct EmptyBody: Encodable {}

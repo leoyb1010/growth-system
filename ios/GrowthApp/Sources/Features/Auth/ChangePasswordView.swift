@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ChangePasswordView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
     @Environment(\.dismiss) var dismiss
     var forced: Bool = false
 

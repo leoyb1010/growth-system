@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct ProfileView: View {
-    @EnvironmentObject var session: SessionManager
+    @Environment(SessionManager.self) private var session
+    @Environment(BackendVersionMonitor.self) private var backend
+    private let push = PushManager.shared
     @State private var showChangePassword = false
     @State private var showSettings = false
     @AppStorage("appearance") private var appearance = "system" // system / light / dark
@@ -124,7 +126,31 @@ struct ProfileView: View {
                 SectionTitle(text: "应用")
                 Button { showSettings = true } label: { row("服务器设置", "server.rack", Theme.teal) }
                 Divider()
-                HStack { Text("版本").font(.subheadline).foregroundStyle(Theme.textSecondary); Spacer(); Text(appVersion).font(.subheadline) }.padding(.vertical, 6)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("版本").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    // D5：iOS 版本与 Web 脱钩，这里写清自己的版本和对后端的要求
+                    Text(AppVersion.summary).font(.footnote).foregroundStyle(Theme.textPrimary).monospacedDigit()
+                    HStack(spacing: 6) {
+                        Text("当前后端 \(backend.backendVersion ?? "—")").font(.caption).foregroundStyle(Theme.textTertiary).monospacedDigit()
+                        if backend.isTooOld {
+                            Text("后端版本过低").font(.caption.weight(.semibold)).foregroundStyle(Theme.downSoftText)
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("推送").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    if let reason = push.disabledReason {
+                        Text("推送未启用：\(reason)").font(.footnote).foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("已启用").font(.footnote).foregroundStyle(Theme.textPrimary)
+                    }
+                }
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -132,7 +158,7 @@ struct ProfileView: View {
     private func row(_ title: String, _ icon: String, _ color: Color) -> some View {
         HStack(spacing: 12) {
             ZStack { RoundedRectangle(cornerRadius: 9).fill(color.opacity(0.14)).frame(width: 34, height: 34)
-                Image(systemName: icon).font(.system(size: 14)).foregroundStyle(color) }
+                Image(systemName: icon).font(.footnote).foregroundStyle(color).accessibilityHidden(true) }
             Text(title).font(.subheadline).foregroundStyle(Theme.textPrimary)
             Spacer()
             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.textTertiary)
@@ -140,5 +166,5 @@ struct ProfileView: View {
     }
 
     private var initials: String { String((session.user?.name ?? "U").prefix(1)) }
-    private var appVersion: String { "v" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "—") }
+
 }

@@ -27,7 +27,11 @@ final class APIClient: Sendable {
 
     private init() {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 30
+        // 单次请求 20s 无数据即超时；整个资源（含等待联网）最多 30s。
+        // waitsForConnectivity 保留：电梯里短暂断网能自动续上；但必须有资源上限——
+        // 此前没设 timeoutIntervalForResource，默认 7 天，断网时骨架屏会一直转而不是报离线。
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 30
         cfg.waitsForConnectivity = true
         // 原生 App 不依赖 Cookie 鉴权，禁用 Cookie 存储更干净
         cfg.httpShouldSetCookies = false
@@ -161,6 +165,27 @@ final class APIClient: Sendable {
         await MainActor.run { self.onUnauthorized?() }
     }
 
+    // MARK: - 免登录探针（后端版本）
+
+    /// 后端版本：先读 `/health`（无 /api 前缀，降级时 503 但 body 里仍有 version），
+    /// 取不到再读 `/api/changelog` 的 latestVersion。任何失败都返回 nil，不抛错。
+    func backendVersion() async -> String? {
+        let root = AppConfig.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        struct Health: Decodable { struct D: Decodable { let version: String? }; let data: D? }
+        struct Changelog: Decodable { struct D: Decodable { let latestVersion: String? }; let data: D? }
+        if let url = URL(string: root + "/health"),
+           let (data, _) = try? await session.data(from: url),
+           let v = (try? JSONDecoder().decode(Health.self, from: data))?.data?.version, !v.isEmpty {
+            return v
+        }
+        if let url = makeURL("/changelog"),
+           let (data, _) = try? await session.data(from: url),
+           let v = (try? JSONDecoder().decode(Changelog.self, from: data))?.data?.latestVersion, !v.isEmpty, v != "0.0.0" {
+            return v
+        }
+        return nil
+    }
+
     // MARK: - 二进制下载（带鉴权，如周报 PNG / 附件原图）
 
     func downloadData(_ path: String, query: [String: String]? = nil, retryOn401: Bool = true) async throws -> Data {
@@ -171,10 +196,20 @@ final class APIClient: Sendable {
             (data, resp) = try await session.data(for: req)
         } catch let e as URLError where e.code == .cancelled {
             throw CancellationError()   // 取消不是下载失败
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw APIError.network(error)  // 与 request() 同口径：传输失败归为网络错误，不当成登录失效
         }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
         if status == 401, retryOn401 {
-            try await refreshIfNeeded()
+            do {
+                try await refreshIfNeeded()
+            } catch {
+                // 与 request() 一致：刷新失败要清令牌并回登录页，否则会卡在一个永远下不动的界面
+                await handleUnauthorized()
+                throw APIError(code: 401, message: "登录状态已失效", httpStatus: 401, errorType: nil)
+            }
             return try await downloadData(path, query: query, retryOn401: false)
         }
         guard (200...299).contains(status) else {

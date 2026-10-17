@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const cp = require('node:child_process');
 const assert = require('node:assert/strict');
-assert.equal(process.platform, 'darwin', 'Swift Foundation/Combine contracts run on macOS');
+assert.equal(process.platform, 'darwin', 'Swift Foundation/Observation contracts run on macOS');
 const root = path.resolve(__dirname, '../..');
 const sources = path.join(root, 'ios/GrowthApp/Sources');
 const tests = path.join(root, 'ios/Tests');
@@ -30,7 +30,7 @@ try {
     src('Models/Flexible.swift'), src('Models/DashboardForecastModels.swift'), src('Models/BusinessModels.swift'),
     path.join(tests, 'ForecastObservationContract.swift'),
   ]);
-  const metrics = extract('Features/Metrics/MetricsView.swift', '@MainActor\nfinal class MetricsVM', '\nstruct MetricsView', 'import Foundation\nimport Combine');
+  const metrics = extract('Features/Metrics/MetricsView.swift', '@MainActor\n@Observable\nfinal class MetricsVM', '\nstruct MetricsView', 'import Foundation\nimport Observation');
   const metricsStubs = write('MetricsStubs.swift', `import Foundation
 struct KpiItem { let id: Int }
 struct PerformanceItem { let id: Int }
@@ -47,19 +47,22 @@ enum SyntheticScenario { case neutral }
 }
 `);
   run('metrics-loading', [metrics, metricsStubs, src('Core/APIError.swift'), path.join(tests, 'MetricsLoadingContract.swift')]);
-  const inbox = extract('Features/Notifications/NotificationInboxView.swift', '@MainActor\nfinal class NotificationInboxVM', '\n/// 通知中心', 'import Foundation\nimport Combine');
+  const inbox = extract('Features/Notifications/NotificationInboxView.swift', '@MainActor\n@Observable\nfinal class NotificationInboxVM', '\n/// 通知中心', 'import Foundation\nimport Observation');
   const inboxStubs = write('InboxStubs.swift', `import Foundation
 enum SyntheticFailure {
  static var network: APIError { APIError.network(URLError(.timedOut)) }
  static var forbidden: APIError { APIError(code:403,message:"forbidden",httpStatus:403,errorType:nil) }
 }
 enum API {
- static func notifications(unreadOnly: Bool) async throws -> NotificationList { throw SyntheticFailure.network }
+ static func notifications(filter: InboxFilter) async throws -> NotificationList { throw SyntheticFailure.network }
  static func markNotificationRead(_ id:Int) async throws { throw SyntheticFailure.network }
  static func markAllNotificationsRead() async throws { throw SyntheticFailure.network }
+ static func snoozeNotification(_ id:Int, _ option: SnoozeOption) async throws { throw SyntheticFailure.network }
+ static func setNotificationArchived(_ id:Int, archived: Bool) async throws { throw SyntheticFailure.network }
+ static func notificationFeedback(_ id:Int, _ kind: NotificationFeedback) async throws { throw SyntheticFailure.network }
 }
 `);
-  run('notification-inbox', [inbox, inboxStubs, src('Core/APIError.swift'), src('Models/Flexible.swift'), src('Models/NotificationModels.swift'), path.join(tests, 'NotificationInboxContract.swift')]);
+  run('notification-inbox', [inbox, inboxStubs, src('Core/APIError.swift'), src('Core/JSONValue.swift'), src('Core/AppRouter.swift'), src('Models/Flexible.swift'), src('Models/NotificationModels.swift'), path.join(tests, 'NotificationInboxContract.swift')]);
   const tabs = extract('App/MainTabView.swift', 'enum AppTab:', '\n/// iPad', 'import Foundation\nenum Perm { case dashboardRead, projectRead, kpiRead, performanceRead, cpsRead, asoRead }');
   run('navigation-selection', [tabs, path.join(tests, 'NavigationSelectionContract.swift')]);
   console.log('PASS: all native synthetic contracts; actual source, no live operations');

@@ -47,22 +47,8 @@ struct CurrentUser: Decodable, Identifiable {
             ?? (try? c.decode(GrowthApp.Department.self, forKey: .department))
     }
 
-    /// 角色别名统一走 RoleTable.canonical，不再各处各抄一份映射表。
-    var displayRole: String {
-        switch RoleTable.canonical(role) {
-        case "super_admin":       return "管理员"
-        case "department_manager": return "部门负责人"
-        case "department_member":  return "部门成员"
-        case "cps_channel_user":   return "渠道账号"
-        case "supervisor":         return "监督者"
-        case "cps_admin":          return "CPS管理"
-        case "cps_ops":            return "CPS运营"
-        case "aso_admin":          return "ASO管理"
-        case "aso_ops":            return "ASO运营"
-        case "aso_viewer":         return "ASO查看"
-        default: return role
-        }
-    }
+    /// 角色别名统一走 RoleTable.canonical，映射表在 StatusLabels.role（唯一出处）。
+    var displayRole: String { StatusLabels.role(role) }
 
     /// ⚠️ 只用于文案（标题「经营驾驶舱」vs「我的工作台」）。
     /// 任何显隐/启用判断一律走 `Ability.can`——用角色名当权限用正是之前所有 403 的根源。

@@ -2,24 +2,25 @@ import SwiftUI
 import Charts
 
 @MainActor
-final class ForecastVM: ObservableObject {
-    @Published var forecast: CpsForecast?
-    @Published var loading = false
-    @Published var error: String?
+@Observable
+final class ForecastVM {
+    var forecast: CpsForecast?
+    var loading = false
+    var error: String?
 
     // 维度
-    @Published var channels: [CpsDictItem] = []
-    @Published var products: [CpsDictItem] = []
-    @Published var selChannel: Int? = nil    // 单选，nil=全部（移动端从简）
-    @Published var selProduct: Int? = nil
+    var channels: [CpsDictItem] = []
+    var products: [CpsDictItem] = []
+    var selChannel: Int? = nil    // 单选，nil=全部（移动端从简）
+    var selProduct: Int? = nil
 
     // 新签情景
-    @Published var factor: Double = 100      // 新签强度 %
-    @Published var recover = false
-    @Published var recoverDays = 14
-    @Published var decay: Double = 0         // 续费衰减 %/月
+    var factor: Double = 100      // 新签强度 %
+    var recover = false
+    var recoverDays = 14
+    var decay: Double = 0         // 续费衰减 %/月
 
-    private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
 
     var scenarioActive: Bool { factor != 100 || decay > 0 }
 
@@ -43,7 +44,7 @@ final class ForecastVM: ObservableObject {
     func load() async {
         loading = (forecast == nil); error = nil
         do { forecast = try await API.cpsForecast(query: query()) }
-        catch let err { error = err.userFacingMessage }
+        catch let err { if err.invalidatesVisibleData { forecast = nil }; error = err.userFacingMessage }
         loading = false
     }
 
@@ -67,12 +68,12 @@ final class ForecastVM: ObservableObject {
 }
 
 struct ForecastView: View {
-    @StateObject private var vm = ForecastVM()
+    @State private var vm = ForecastVM()
 
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }, hasContent: vm.forecast != nil) {
                 if vm.forecast?.insufficient_data == true {
                     EmptyHint(icon: "chart.line.flattrend.xyaxis", text: vm.forecast?.message ?? "连续日数据不足，无法预测")
                 } else {
@@ -144,11 +145,11 @@ struct ForecastView: View {
                 Divider()
 
                 Toggle(isOn: $vm.recover) { Text("设定恢复").font(.subheadline) }
-                    .onChange(of: vm.recover) { _ in vm.reload() }
+                    .onChange(of: vm.recover) { vm.reload() }
                 if vm.recover {
                     Stepper("\(vm.recoverDays) 天后恢复到正常", value: $vm.recoverDays, in: 1...180, step: 1)
                         .font(.caption)
-                        .onChange(of: vm.recoverDays) { _ in vm.reload(debounceMs: 350) }
+                        .onChange(of: vm.recoverDays) { vm.reload(debounceMs: 350) }
                 }
 
                 HStack {
@@ -292,7 +293,7 @@ private struct HorizonCard: View {
                         }
                 }
                 Text("¥\(Fmt.money(h.baseline?.p50 ?? 0))")
-                    .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.textPrimary)
+                    .font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(Theme.textPrimary)
                     .monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
                 Text("区间 \(Fmt.money(h.baseline?.p25 ?? 0))~\(Fmt.money(h.baseline?.p75 ?? 0))")
                     .font(.caption2).foregroundStyle(Theme.textTertiary)
