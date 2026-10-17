@@ -38,24 +38,32 @@
 :root .ui-tabs > .ant-tabs-nav .ant-tabs-tab { padding-block: var(--sp-3); font-size: var(--fs-5); }
 :root .ui-tabs > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab { margin-left: var(--sp-5); }
 :root .ui-tabs .ant-tabs-tabpane-active { animation: refinedReveal var(--t-base) var(--ease); }
-:root .ui-control.ant-btn { min-height: 32px; border-radius: var(--r-ctl); font-size: var(--fs-5); font-weight: 500; box-shadow: none; }
-:root .ui-control.ant-btn-primary { font-weight: 600; }
-:root .ui-control.ant-btn-text, :root .ui-control.ant-btn-link { padding-inline: var(--sp-2); }
-:root .ui-control.ant-btn:not(:disabled):active { transform: translateY(1px); }
-:root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper,
-:root .ui-field.ant-input-number, :root .ui-field.ant-picker { min-height: 32px; background: var(--panel); border-color: var(--line); border-radius: var(--r-ctl); }
-:root .ui-field.ant-select .ant-select-selector { background: var(--panel); border-radius: var(--r-ctl); }
+/* 按钮 / 字段全局化（D13，2026-10）：以前只有手工加了 ui-control / ui-field 的控件拿到下面这套样式（213 个按钮里 54 个），
+   其余退回 antd 默认，同页两种按钮。现在每条规则旁边并列一个不依赖类名的选择器，特异度逐条与原选择器相同：
+   .ant-btn.ant-btn ≙ .ui-control.ant-btn；字段根用 :not(包装器 > *) 排除 affix / group 里的内层 input（原来也不吃这些规则）。
+   带类的控件两个选择器都命中、声明相同 → 外观不变；ui-control / ui-field 类今后可不写。 */
+:root .ui-control.ant-btn, :root .ant-btn.ant-btn { min-height: 32px; border-radius: var(--r-ctl); font-size: var(--fs-5); font-weight: 500; box-shadow: none; }
+:root .ui-control.ant-btn-primary, :root .ant-btn.ant-btn-primary { font-weight: 600; }
+:root .ui-control.ant-btn-text, :root .ui-control.ant-btn-link, :root .ant-btn.ant-btn-text, :root .ant-btn.ant-btn-link { padding-inline: var(--sp-2); }
+:root .ui-control.ant-btn:not(:disabled):active, :root .ant-btn.ant-btn:not(:disabled):active { transform: translateY(1px); }
+:root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper, :root .ui-field.ant-input-number, :root .ui-field.ant-picker, :root .ant-picker.ant-picker { min-height: 32px; background: var(--panel); border-color: var(--line); border-radius: var(--r-ctl); }
+:root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ant-input-affix-wrapper:not(.ant-input-group > *), :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) { min-height: 32px; background: var(--panel); border-color: var(--line); border-radius: var(--r-ctl); }
+:root .ui-field.ant-select .ant-select-selector, :root .ant-select.ant-select .ant-select-selector { background: var(--panel); border-radius: var(--r-ctl); }
 :root .ui-field.ant-input-number .ant-input-number-input { height: 32px; font-variant-numeric: tabular-nums; }
-:root .ui-field.ant-picker input, :root .ui-field.ant-input { font-size: var(--fs-5); }
+:root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) .ant-input-number-input { height: 32px; font-variant-numeric: tabular-nums; }
+:root .ui-field.ant-picker input, :root .ui-field.ant-input, :root .ant-picker.ant-picker input { font-size: var(--fs-5); }
+:root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *) { font-size: var(--fs-5); }
 :root .ui-field:focus-within { border-color: var(--accent); }
+:root :is(.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker):focus-within { border-color: var(--accent); }
 :root .ui-control:focus-visible, :root .ui-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root .ui-form .ant-form-item { margin-bottom: var(--sp-4); }
 :root .ui-form .ant-form-item-label { padding-bottom: var(--sp-2); }
 :root .ui-form .ant-form-item-label > label { font-size: var(--fs-5); font-weight: 500; color: var(--dim); }
 :root .ui-form .ant-form-item-extra { font-size: var(--fs-5); line-height: var(--lh-body); margin-top: var(--sp-1); }
 :root .ui-form .ui-field.ant-input-number .ant-input-number-input { height: 36px; }
-:root .ui-form .ui-field.ant-input, :root .ui-form .ui-field.ant-picker,
-:root .ui-form .ui-field.ant-input-affix-wrapper { min-height: 36px; }
+:root .ui-form .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) .ant-input-number-input { height: 36px; }
+:root .ui-form .ui-field.ant-input, :root .ui-form .ui-field.ant-picker, :root .ui-form .ui-field.ant-input-affix-wrapper, :root .ui-form .ant-picker.ant-picker { min-height: 36px; }
+:root .ui-form .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ui-form .ant-input-affix-wrapper:not(.ant-input-group > *) { min-height: 36px; }
 :root .ui-table .ant-table { background: var(--panel); border-radius: var(--r-data); font-size: var(--fs-5); }
 :root .ui-table .ant-table-thead > tr > th { background: var(--surface1); color: var(--dim); font-size: var(--fs-5); font-weight: 500; padding: var(--sp-3); border-bottom: 1px solid var(--line); }
 :root .ui-table .ant-table-tbody > tr > td { padding: var(--sp-3); border-bottom: 1px solid var(--line); line-height: var(--lh-body); font-variant-numeric: tabular-nums; }
@@ -108,6 +116,7 @@
 :root .ui-modal .ant-modal-body > .ui-form { margin-top: 0; }
 :root .ui-modal .ant-descriptions-bordered .ant-descriptions-view { border-radius: var(--r-data); }
 :root .ui-control, :root .ui-field, :root .navitem { transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+:root :is(.ant-btn, .ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker) { transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 :root .ui-readonly-identity { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); border-block: 1px solid var(--line); padding: var(--sp-3) 0; margin-bottom: var(--sp-5); font-size: var(--fs-5); }
 :root .ui-readonly-identity dt { color: var(--faint); margin-bottom: var(--sp-1); }
 :root .ui-readonly-identity dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
@@ -143,16 +152,19 @@
   :root .topbar-btn, :root .topbar-attn, :root .topbar-user { min-height: 44px; min-width: 44px; }
   :root .app-main { padding: var(--sp-4) var(--sp-3) var(--sp-7); }
   :root .page-header-block { margin-bottom: var(--sp-4); }
-  :root .ui-control.ant-btn { min-height: 44px; }
-  :root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper,
-  :root .ui-field.ant-input-number, :root .ui-field.ant-select, :root .ui-field.ant-picker { min-height: 44px; font-size: var(--fs-4); }
+  :root .ui-control.ant-btn, :root .ant-btn.ant-btn { min-height: 44px; }
+  :root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper, :root .ui-field.ant-input-number, :root .ui-field.ant-select, :root .ui-field.ant-picker, :root .ant-select.ant-select, :root .ant-picker.ant-picker { min-height: 44px; font-size: var(--fs-4); }
+  :root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ant-input-affix-wrapper:not(.ant-input-group > *), :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) { min-height: 44px; font-size: var(--fs-4); }
   :root .ui-field.ant-input-number .ant-input-number-input { height: 42px; }
-  :root .ui-field.ant-select .ant-select-selector { min-height: 44px; align-items: center; }
+  :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) .ant-input-number-input { height: 42px; }
+  :root .ui-field.ant-select .ant-select-selector, :root .ant-select.ant-select .ant-select-selector { min-height: 44px; align-items: center; }
   /* Match the desktop form selector specificity so phone controls really remain thumb-sized. */
-  :root .ui-form .ui-field.ant-input, :root .ui-form .ui-field.ant-input-affix-wrapper,
-  :root .ui-form .ui-field.ant-input-number, :root .ui-form .ui-field.ant-picker { min-height: 44px; font-size: 16px; }
+  :root .ui-form .ui-field.ant-input, :root .ui-form .ui-field.ant-input-affix-wrapper, :root .ui-form .ui-field.ant-input-number, :root .ui-form .ui-field.ant-picker, :root .ui-form .ant-picker.ant-picker { min-height: 44px; font-size: 16px; }
+  :root .ui-form .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ui-form .ant-input-affix-wrapper:not(.ant-input-group > *), :root .ui-form .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) { min-height: 44px; font-size: 16px; }
   :root .ui-form .ui-field.ant-input-number .ant-input-number-input { height: 42px; font-size: 16px; }
-  :root .ui-form .ui-field.ant-picker input, :root .ui-form .ui-field.ant-input-affix-wrapper input { font-size: 16px; }
+  :root .ui-form .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) .ant-input-number-input { height: 42px; font-size: 16px; }
+  :root .ui-form .ui-field.ant-picker input, :root .ui-form .ui-field.ant-input-affix-wrapper input, :root .ui-form .ant-picker.ant-picker input { font-size: 16px; }
+  :root .ui-form .ant-input-affix-wrapper:not(.ant-input-group > *) input { font-size: 16px; }
   :root .dl-row { min-height: 80px; }
   :root .pfb { flex-direction: column; align-items: stretch; padding-bottom: var(--sp-3); }
   :root .pfb-right { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; }
@@ -191,7 +203,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   :root *, :root *::before, :root *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-  :root .ui-control.ant-btn:not(:disabled):active { transform: none; }
+  :root .ui-control.ant-btn:not(:disabled):active, :root .ant-btn.ant-btn:not(:disabled):active { transform: none; }
   :root .ant-collapse .ant-collapse-arrow, :root .ant-collapse .ant-collapse-content,
   :root .ant-switch .ant-switch-handle, :root .ant-switch .ant-switch-handle::before,
   :root .ant-tabs .ant-tabs-ink-bar, :root .ant-segmented .ant-segmented-thumb { transition: none !important; animation: none !important; }

@@ -35,7 +35,7 @@
 /* ───────────── 页头 ───────────── */
 .ck .page-header-block { margin-bottom: 18px; padding-bottom: 0; border-bottom: 0; }
 .ck .page-subtitle { margin-top: 3px; font-size: var(--fs-5); color: var(--faint); }
-.ck .ui-control.ant-btn { border-radius: var(--r-cockpit-ctl); }
+.ck .ui-control.ant-btn, .ck .ant-btn.ant-btn { border-radius: var(--r-cockpit-ctl); }
 .ck .ant-segmented { border-radius: var(--r-cockpit-ctl); padding: 3px; }
 .ck .ant-segmented .ant-segmented-item { border-radius: var(--r-cockpit-ctl); }
 .ck .ant-segmented .ant-segmented-thumb { border-radius: var(--r-cockpit-ctl); background: var(--accent); }
