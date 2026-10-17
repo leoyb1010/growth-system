@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Collapse, Empty } from 'antd';
+import { Button, Collapse } from 'antd';
+import EmptyState from '../components/EmptyState';
 import { api, useAuth } from '../hooks/useAuth';
 import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
@@ -260,7 +261,7 @@ function WeekPage() {
                 key: 'steady',
                 label: <span>其他进行中 <span className="subtle-text" style={{ fontSize: 'var(--fs-5)', marginLeft: 6 }}>{steady.length}</span></span>,
                 children: steady.length === 0
-                  ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有其他进行中的工作：本周在推的都已列在上面的清单里。" />
+                  ? <EmptyState compact variant="projects" title="没有其他进行中的工作" reason="本周在推的都已列在上面的清单里。" />
                   : <ProjectList items={steady} settledId={settledId}
                       onSelect={(p) => navigate(`/projects?focus=${p.id}`)}
                       onToday={canQuickUpdate ? (p) => openEdit(p) : undefined} />,

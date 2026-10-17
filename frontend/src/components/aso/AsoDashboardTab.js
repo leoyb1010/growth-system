@@ -1,6 +1,7 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Card, DatePicker, Select, Spin, Empty, Button, message } from 'antd';
+import { Row, Col, Card, DatePicker, Select, Spin, Button, message } from 'antd';
+import EmptyState from '../EmptyState';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -270,13 +271,10 @@ function AsoDashboardTab() {
       </div>
 
       {loadError && !loading ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${loadError}。这不是“没有数据”，请重试。`} style={{ padding: 40 }}>
-          <Button onClick={fetchDashboard} className="ui-control">重新加载</Button>
-        </Empty>
+        <EmptyState variant="error" title="ASO 看板没能加载出来" reason={`${loadError}。这不是“没有数据”，请重试。`}
+          extra={<Button onClick={fetchDashboard} className="ui-control">重新加载</Button>} />
       ) : noDataToday && !loading ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据，请先导入日报`} style={{ padding: 40 }}>
-          <span style={{ color: 'var(--faint)', fontSize: 'var(--fs-4)' }}>前往「日报导入」Tab 上传当日 ASO 关键词数据</span>
-        </Empty>
+        <EmptyState variant="data" title={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据`} reason="前往「日报导入」页签上传当日 ASO 关键词数据。" />
       ) : (
         <>
           {/* 指标格（方案 §4.8）：优化关键词 / 到榜 T3 与 T3 率 / 到榜 T1 与 T1 率 / 总量级 / 消耗。

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Table, Select, DatePicker, Button, Empty, Spin } from 'antd';
+import { Table, Select, DatePicker, Button, Spin } from 'antd';
+import EmptyState from '../EmptyState';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -180,9 +181,8 @@ function AsoCoverageAnalysisTab() {
   }, [detail]);
 
   const errorBlock = (
-    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${failure}。这不是"没有数据"，请重试。`} style={{ padding: 32 }}>
-      <Button onClick={fetchData} className="ui-control">重新加载</Button>
-    </Empty>
+    <EmptyState variant="error" title="覆盖分析没能加载出来" reason={`${failure}。这不是"没有数据"，请重试。`}
+      extra={<Button onClick={fetchData} className="ui-control">重新加载</Button>} />
   );
 
   return (
@@ -225,8 +225,8 @@ function AsoCoverageAnalysisTab() {
             scroll={{ x: 560 }}
             locale={{
               emptyText: !selProduct
-                ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请先选择要分析的产品" />
-                : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选区间内没有覆盖对照数据，可换个日期区间或先在「关键词覆盖」录入" />,
+                ? <EmptyState compact variant="search" title="请先选择要分析的产品" />
+                : <EmptyState compact variant="data" title="所选区间内没有覆盖对照数据" reason="换个日期区间，或先在「关键词覆盖」录入。" />,
             }}
            className="ui-table"/>
 
@@ -241,11 +241,7 @@ function AsoCoverageAnalysisTab() {
                 <ReactEChartsCore echarts={echarts} option={resolveChartColors(trendOption)} style={{ height: 300 }} notMerge />
               </div>
             ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={selProduct ? '所选区间内没有逐日覆盖数据' : '请先选择要分析的产品'}
-                style={{ padding: 32 }}
-              />
+              <EmptyState compact variant={selProduct ? 'data' : 'search'} title={selProduct ? '所选区间内没有逐日覆盖数据' : '请先选择要分析的产品'} />
             )}
           </div>
         </Spin>

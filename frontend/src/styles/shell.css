@@ -1410,10 +1410,6 @@
   transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 .dl-act button:hover { border-color: var(--accent); color: var(--ink); }
-.dl-empty {
-  background: var(--panel); border: 1px solid var(--line);
-  padding: 32px 16px; text-align: center; font-size: var(--fs-4); color: var(--faint);
-}
 /* 窄屏：先收起副行与序号，再收负责人 —— 保证进度条与到期日永远还在 */
 @media (max-width: 1280px) {
   .dl-head, .dl-row { --dl-lead: 24px; --dl-owner: 82px; column-gap: 12px; }
@@ -1646,7 +1642,7 @@
 @supports not (backdrop-filter: blur(1px)) { .l3 { background: var(--panel); } }
 
 /* 全站表面归层：以前所有区块都是白卡（1 层）。现在次要区块走 L1 色阶，只有每页的主角走 L2。 */
-.ai-strip, .rm, .hm, .gantt, .tl, .rank, .rb, .rb-empty, .alert-block, .ir, .wk-open, .pm, .au, .rsr-block, .fw, .dg, .kt, .bt, .dl, .dl-empty, .metric-band-dense .mb-cell, .fc-formula, .qb, .pd-ra-empty {
+.ai-strip, .hm, .gantt, .tl, .rank, .rb, .rb-empty, .alert-block, .ir, .wk-open, .pm, .au, .rsr-block, .fw, .dg, .kt, .bt, .dl, .metric-band-dense .mb-cell, .fc-formula, .qb, .pd-ra-empty {
   background: var(--surface1);
 }
 .metric-band-dense { background: var(--surface1); }
@@ -1760,7 +1756,7 @@
   color: var(--ink); border: 1px solid transparent; }
 
 /* ───────────── 圆角三档落地：卡片 6 / 浮层 8（控件 4 由 --r-ctl 与 antd token 给）───────────── */
-.l1, .l2, .dl, .dl-empty, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .rm, .hm, .tl, .gantt, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
+.l1, .l2, .dl, .kt, .bt, .dg, .fw, .pm, .au, .rank, .rb, .rb-empty, .ir, .hm, .tl, .gantt, .wk-open, .rsr-block, .alert-block, .ai-strip, .metric-band, .metric-band-dense, .stat-strip, .dc, .fc-hero, .qb, .app-main .ant-card, .surface-card, .surface-card-secondary, .pk-card, .mk-verdict, .fc-formula, .fc-partial-note {
   border-radius: var(--r-card);
 }
 /* 容器圆角后，内部首/末行不能戳出去 */
@@ -2789,3 +2785,18 @@ body { line-height: var(--lh-body); }
   font-family: var(--font-mono); font-size: var(--fs-6); color: var(--dim); text-align: center; }
 .hk-note { margin: 0; font-size: var(--fs-6); color: var(--faint); }
 
+
+/* ── 统一空态（components/EmptyState，2026-10）：现在是什么 → 为什么 / 下一步 → 动作 ──
+   默认档与改造前的内联样式逐值相同；compact 给表格 / 列表 / 弹层；boxed 替代旧 .dl-empty 的独立外框。 */
+.es { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 16px; text-align: center; }
+.es-icon { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface1); border-left: 3px solid var(--accent); color: var(--accent); }
+.es-title { margin-top: 12px; color: var(--ink); font-size: var(--fs-3); font-weight: 600; }
+.es-reason { margin-top: 6px; color: var(--dim); font-size: var(--fs-4); line-height: 1.6; max-width: 560px; }
+.es-extra { margin-top: 16px; }
+.es-sm { padding: 20px 12px; }
+.es-sm .es-icon { width: 30px; height: 30px; border-left-width: 2px; }
+.es-sm .es-title { margin-top: 8px; font-size: var(--fs-4); }
+.es-sm .es-reason { margin-top: 4px; font-size: var(--fs-5); }
+.es-sm .es-extra { margin-top: 12px; }
+.es-boxed { background: var(--surface1); border: 1px solid var(--line); border-radius: var(--r-card); }   /* 与旧 .dl-empty 同一表面层（L1）与圆角 */

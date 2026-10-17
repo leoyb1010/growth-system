@@ -1,7 +1,7 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { Card, Row, Col, Button, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Empty, Space } from 'antd';
+import { Card, Row, Col, Button, Form, Input, InputNumber, Select, message, Tag, Progress, Descriptions, Tabs, Popconfirm, Space } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 import { recoverFromConflict } from '../utils/conflict';
 import { undoableDelete, withoutPending } from '../utils/undoableDelete';
@@ -369,7 +369,7 @@ function KpiPage() {
         });
 
         const items = Object.values(grouped);
-        if (items.length === 0) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这一年还没有录入指标。点击右上角「新增年度指标」，填写需要创建的季度目标。" />;
+        if (items.length === 0) return <EmptyState variant="data" title="这一年还没有录入指标" reason="点右上角「新增年度指标」，填写需要创建的季度目标。" />;
 
         return (
           <Row gutter={[16, 16]}>
@@ -452,7 +452,7 @@ function KpiPage() {
         <EmptyState variant="error" title="指标数据没能加载出来" reason={dataError}
           extra={<Button onClick={fetchData} className="ui-control">重试</Button>} />
       ) : kpiRows.length === 0 ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个季度还没有录入指标。点右上角「新增指标」补上本季目标与实际，主控台和预测才有数可算。" />
+        <EmptyState variant="data" title="本季还没有录入指标" reason="点右上角「新增指标」补上本季目标与实际，主控台和预测才有数可算。" />
       ) : (
         <KpiTable
           rows={kpiRows}

@@ -1,6 +1,7 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Table, Select, DatePicker, Button, Empty, Spin } from 'antd';
+import { Table, Select, DatePicker, Button, Spin } from 'antd';
+import EmptyState from '../EmptyState';
 
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
@@ -264,13 +265,12 @@ function AsoKeywordAnalysisTab() {
   const failure = loadError || productError;
   const emptyText = failure
     ? (
-      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${failure}。这不是"没有数据"，请重试。`}>
-        <Button onClick={fetchData} className="ui-control">重新加载</Button>
-      </Empty>
+      <EmptyState compact variant="error" title="关键词分析没能加载出来" reason={`${failure}。这不是"没有数据"，请重试。`}
+        extra={<Button onClick={fetchData} className="ui-control">重新加载</Button>} />
     )
     : !selProduct
-      ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请先选择要分析的产品" />
-      : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选区间内没有关键词数据，可换个日期区间或先导入日报" />;
+      ? <EmptyState compact variant="search" title="请先选择要分析的产品" />
+      : <EmptyState compact variant="data" title="所选区间内没有关键词数据" reason="换个日期区间，或先导入日报。" />;
 
   return (
     <div className="ui-page-asokeywordanalysistab">
@@ -329,13 +329,12 @@ function AsoKeywordAnalysisTab() {
         {historyLoading ? (
           <div style={{ padding: 40, textAlign: 'center' }}><Spin /></div>
         ) : historyError ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`${historyError}。这不是"没有数据"，请重试。`}>
-            <Button onClick={() => loadHistory(historyTarget)} className="ui-control">重新加载</Button>
-          </Empty>
+          <EmptyState compact variant="error" title="排名历史没能加载出来" reason={`${historyError}。这不是"没有数据"，请重试。`}
+            extra={<Button onClick={() => loadHistory(historyTarget)} className="ui-control">重新加载</Button>} />
         ) : historyOption ? (
           <ReactEChartsCore echarts={echarts} option={resolveChartColors(historyOption)} style={{ height: 320 }} notMerge />
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该关键词在所选区间内没有排名记录" />
+          <EmptyState compact variant="data" title="该关键词在所选区间内没有排名记录" />
         )}
       </SurfaceModal>
     </div>

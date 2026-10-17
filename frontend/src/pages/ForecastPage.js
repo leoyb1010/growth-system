@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Row, Col, Segmented, Slider, Spin, Empty, Tag, Tooltip, Collapse } from 'antd';
+import { Button, Card, Row, Col, Segmented, Slider, Spin, Tag, Tooltip, Collapse } from 'antd';
 import EmptyState from '../components/EmptyState';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { notifyFetchError } from '../utils/constants';
@@ -762,7 +762,7 @@ function ForecastPage() {
              而 Spin 只是半透明遮罩、下面那句空态文字照样清晰可读 ——
              网络一慢页面就断言「你没录数据」，而数据正在路上。 */
           <PageSkeleton variant="list" />
-        ) : !data ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="预测需要本季已录入的指标实际值作为基数。请先在「指标与目标」录入本季数据。" /> : (
+        ) : !data ? <EmptyState variant="data" title="还没有可预测的基数" reason="预测需要本季已录入的指标实际值。请先在「指标与目标」录入本季数据。" /> : (
           <>
             <div style={{ marginBottom: 12, fontSize: 'var(--fs-5)', color: 'var(--dim)', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Tag>锚点 {data.as_of}</Tag>

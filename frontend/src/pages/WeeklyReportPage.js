@@ -1,6 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Empty, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
+import { Button, Card, Table, Tag, message, Tabs, Space, Row, Col, Input, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
@@ -961,9 +961,9 @@ function WeeklyReportPage() {
   };
 
   const renderReportContent = (content, compact = false) => {
-    if (!content) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报还没有内容。可能是生成时该周没有任何项目更新——换一周看看，或点「重新生成」。" />;
+    if (!content) return <EmptyState compact variant="report" title="这份周报还没有内容" reason="可能是生成时该周没有任何项目更新。换一周看看，或点「重新生成」。" />;
     const data = editing && !compact ? editData : content;
-    if (!data || typeof data !== 'object') return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报的数据格式无法识别（可能是旧版本生成的）。点「重新生成」按当前格式再生成一份。" />;
+    if (!data || typeof data !== 'object') return <EmptyState compact variant="error" title="周报数据格式无法识别" reason="可能是旧版本生成的。点「重新生成」按当前格式再生成一份。" />;
     const project_progress = data.project_progress || [];
     const risk_and_warnings = data.risk_and_warnings || {};
     const next_week_key_work = data.next_week_key_work;

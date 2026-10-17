@@ -18,6 +18,8 @@ import { undoableDelete, withoutPending } from '../utils/undoableDelete';
 import DepartmentSelect, { useDepartments } from '../components/DepartmentSelect';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { canUser } from '../permissions/ability';
+import EmptyState from '../components/EmptyState';
+import PageSkeleton from '../components/ui/PageSkeleton';
 
 const { TextArea } = Input;
 
@@ -207,18 +209,16 @@ function MonthlyTaskPage() {
   const goProject = (t) => { const href = projectLink(t); if (href) navigate(href); };
 
   const renderList = () => {
-    if (loading && !data.length) return <div className="dl-empty">正在加载月度重点…</div>;
+    if (loading && !data.length) return <PageSkeleton variant="list" />;
     if (!data.length) {
       return (
-        <div className="dl-empty">
-          {loadError ? '月度重点没能加载，不代表这个月没有。点上方「重试」再读一次。' : <>
-            {filters.month} 还没有月度重点。{canCreateTask ? '点右上「新增月度重点」立项' : ''}
-            {latestMonth ? <>，或查看最近有记录的 <button type="button" className="link-btn" onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</button></> : '，或切换月份查看历史'}
-          </>}
-        </div>
+        loadError
+          ? <EmptyState compact boxed variant="error" title="月度重点没能加载出来" reason="不代表这个月没有。点上方「重试」再读一次。" />
+          : <EmptyState compact boxed variant="report" title={`${filters.month} 还没有月度重点`}
+              reason={<>{canCreateTask ? '点右上「新增月度重点」立项' : ''}{latestMonth ? <>{canCreateTask ? '，或' : ''}查看最近有记录的 <button type="button" className="link-btn" onClick={() => setFilters({ ...filters, month: latestMonth })}>{latestMonth}</button></> : `${canCreateTask ? '，或' : ''}切换月份查看历史`}</>} />
       );
     }
-    if (!rows.length) return <div className="dl-empty">当前视角下没有月度重点。</div>;
+    if (!rows.length) return <EmptyState compact boxed variant="search" title="当前视角下没有月度重点" reason="换个视角或筛选条件看看。" />;
     return (
       <div className="dl dl-v2 dl-mt" id="monthly-ledger" role="region" aria-label="月度重点列表">
         <div className="dl-head" aria-hidden="true">

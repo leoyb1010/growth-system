@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Row, Col, Card, Tag, Button, message, Progress, Badge, Empty, Tooltip } from 'antd';
+import { Row, Col, Card, Tag, Button, message, Progress, Badge, Tooltip } from 'antd';
+import EmptyState from '../components/EmptyState';
 import PanelModal from '../components/ui/PanelModal';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import ReportingPeriodPicker from '../components/ui/ReportingPeriodPicker';
@@ -597,7 +598,7 @@ function DashboardPage() {
               {(() => {
                 const myProjects = (data.recent_projects || []).filter(p => p.owner_name === user?.name);
                 if (myProjects.length === 0) {
-                  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="你名下还没有项目。项目在「重点工作」页新增，负责人选到你即可。" />;
+                  return <EmptyState compact variant="projects" title="你名下还没有项目" reason="项目在「重点工作」页新增，负责人选到你即可。" />;
                 }
                 return myProjects.map(p => (
                   /* 风险行底必须是 --downWash：红=达成、绿=风险是本项目刻意的语义，
@@ -629,7 +630,7 @@ function DashboardPage() {
                 const staleItems = staleProjects.filter(p => p.owner_name === user?.name);
                 staleItems.forEach(p => todos.push({ text: `${p.name} ${p.days_since_update} 天未更新`, type: 'stale' }));
                 if (todos.length === 0) {
-                  return <Empty description="今天没有待办。有到期、有风险、或超 3 天未更新的项目会自动出现在这里。" image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+                  return <EmptyState compact variant="inbox" title="今天没有待办" reason="有到期、有风险或超 3 天未更新的项目会自动出现在这里。" />;
                 }
                 return todos.map((t, idx) => (
                   /* 同屏此前自相矛盾：risk 用达成红底 --upWash、due 用风险绿底 --downWash。

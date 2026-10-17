@@ -8,6 +8,7 @@ import PanelModal from '../components/ui/PanelModal';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import '../styles/insights.css';
+import EmptyState from '../components/EmptyState';
 
 /**
  * 闭环（2026-10 主动能力）
@@ -196,7 +197,7 @@ function InsightsPage() {
           </div>
           <div className="dl dl-insight l2">
             <div className="dl-head"><span>周次</span><span>结论</span><span>状态</span><span>来源</span><span /></div>
-            {weekly.length === 0 ? <div className="dl-empty">还没有周度洞察</div> : weekly.map((w) => (
+            {weekly.length === 0 ? <EmptyState compact variant="report" title="还没有周度洞察" reason="周度洞察生成后会列在这里。" /> : weekly.map((w) => (
               <div className="dl-row dl-row-1" key={w.id} role="button" tabIndex={0}
                 onClick={() => openDetail(w)}
                 onKeyDown={(e) => { if (e.key === 'Enter') openDetail(w); }}>
@@ -217,7 +218,7 @@ function InsightsPage() {
           <span>类型</span><span style={{ textAlign: 'right' }}>送达</span><span style={{ textAlign: 'right' }}>已读</span>
           <span style={{ textAlign: 'right' }}>反馈</span><span style={{ textAlign: 'right' }}>采纳</span>
         </div>
-        {rows.length === 0 ? <div className="dl-empty">这段时间没有提醒</div> : rows.map((r) => (
+        {rows.length === 0 ? <EmptyState compact variant="inbox" title="这段时间没有提醒" /> : rows.map((r) => (
           <div className="dl-row dl-row-1" key={r.type}>
             <span className="dl-name">{r.label}</span>
             <span className="dl-pct">{r.sent}</span>
@@ -231,7 +232,7 @@ function InsightsPage() {
       <div className="section-title">行动项<span className="section-title-sub">由洞察转出 · {items.length} 条</span></div>
       <div className="dl dl-loop l2">
         <div className="dl-head"><span>行动</span><span>来源</span><span>负责人</span><span>状态</span><span style={{ textAlign: 'right' }}>截止</span></div>
-        {items.length === 0 ? <div className="dl-empty">这段时间还没有由洞察转出的行动项</div> : items.map((a) => {
+        {items.length === 0 ? <EmptyState compact variant="inbox" title="这段时间还没有由洞察转出的行动项" reason="打开一条周度洞察，勾选行动并确认后会出现在这里。" /> : items.map((a) => {
           const m = a.metric_change;
           const moved = m && m.from != null && m.to != null && m.to !== m.from;
           return (
