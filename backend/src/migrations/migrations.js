@@ -612,6 +612,100 @@ module.exports = [
   },
 
   // ----------------------------------------------------------------
+  // 024a_scheduled_runs_observability（2026-10-17 §5.5 调度可观测）
+  // scheduled_runs 加 attempts / last_error / started_at / finished_at / duration_ms，
+  // 供 safeCron 的 5/10/20 分钟重试、死信与 GET /api/system/scheduled-runs 使用。
+  // 纯新增列，先查列是否存在再 ALTER（addColumnIfMissing），幂等。
+  // 全新库表还不存在：返回 false 不记账，sync 会按模型直接建出带这些列的表，下次启动再来对账。
+  // ----------------------------------------------------------------
+  {
+    id: '024a_scheduled_runs_observability',
+    description: 'scheduled_runs 新增 attempts/last_error/started_at/finished_at/duration_ms',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'scheduled_runs'))) return false;
+      const dt = h.getDialect(sequelize) === 'sqlite' ? 'DATETIME' : 'TIMESTAMP WITH TIME ZONE';
+      await h.addColumnIfMissing(sequelize, 'scheduled_runs', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+      await h.addColumnIfMissing(sequelize, 'scheduled_runs', 'last_error', 'TEXT');
+      await h.addColumnIfMissing(sequelize, 'scheduled_runs', 'started_at', dt);
+      await h.addColumnIfMissing(sequelize, 'scheduled_runs', 'finished_at', dt);
+      await h.addColumnIfMissing(sequelize, 'scheduled_runs', 'duration_ms', 'INTEGER');
+      return undefined;
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 024b_ops_data_fixes（2026-10-17 R1b 数据小修，一次性、幂等）
+  // 例外说明（同 003）：本 runner 原则「只增不删」，这四处是审计（data-audit §1）点名的存量脏数据，
+  // 每处先 SELECT 计数、日志打印影响行数；重放时已无匹配行，零副作用。会改数据，单独随 R1b 发布，
+  // 发布前 predeploy 快照即恢复点（backend/backups/growth_system_predeploy_*.sqlite）。
+  //   1) scheduled_runs：status='running' 且开始超过 6 小时（10/16 宕机被杀的 03:30 清理）→ failed，last_error 写明原因。
+  //   2) cps_snapshots：stat_date='Invalid date' 的快照。生产只有 1 行（id=6，5/7 Excel 导入的
+  //      cps_daily_metrics id=4 的 v1 快照；源行早已不存在、payload 里日期同样是 'Invalid date'，
+  //      真实日期无从恢复），无法安全修正 → 删除。只删日期非 YYYY-MM-DD 的行。
+  //   3) kpis：2026Q4 在用且 owner_user_id 为空的行 → 填 username='yuanbo' 的用户（全部 KPI 负责人）；
+  //      kpis 只有 owner_user_id 一列负责人字段（无名字列）。查无此用户则跳过。
+  //   4) cps_channels.upload_token：代码已不再读写（模型未声明、全仓无引用），凭证残留 → 置 NULL。
+  // ----------------------------------------------------------------
+  {
+    id: '024b_ops_data_fixes',
+    description: '数据小修：卡住的 scheduled_runs、Invalid date 快照、2026Q4 无负责人 KPI、渠道 upload_token 残留',
+    async up(sequelize, h) {
+      const count = async (sql, replacements) => {
+        const [rows] = await sequelize.query(sql, { replacements });
+        return Number((rows[0] && (rows[0].n ?? rows[0].N)) || 0);
+      };
+      const log = (msg) => console.log(`[迁移 024b] ${msg}`);
+      const sqlite = h.getDialect(sequelize) === 'sqlite';
+
+      if (await h.tableExists(sequelize, 'scheduled_runs')) {
+        const hasStarted = await h.columnExists(sequelize, 'scheduled_runs', 'started_at');
+        const hasError = await h.columnExists(sequelize, 'scheduled_runs', 'last_error');
+        const startedExpr = hasStarted ? 'COALESCE(started_at, updated_at)' : 'updated_at';
+        // sqlite 里 Sequelize 存的是 'YYYY-MM-DD HH:MM:SS.sss +00:00'（UTC），取前 19 位与 datetime('now') 同为 UTC 可比
+        const stale = sqlite
+          ? `status = 'running' AND datetime(substr(${startedExpr}, 1, 19)) < datetime('now', '-6 hours')`
+          : `status = 'running' AND ${startedExpr} < NOW() - INTERVAL '6 hours'`;
+        const n = await count(`SELECT COUNT(*) AS n FROM scheduled_runs WHERE ${stale}`);
+        if (n > 0) {
+          const reason = '迁移 024b：running 超过 6 小时未结束（进程中途被杀，如 10/16 宕机），标记为 failed';
+          const set = hasError ? "status = 'failed', last_error = :reason" : "status = 'failed'";
+          await sequelize.query(`UPDATE scheduled_runs SET ${set} WHERE ${stale}`, { replacements: { reason } });
+        }
+        log(`scheduled_runs 卡住的 running → failed：${n} 行`);
+      }
+
+      if (await h.tableExists(sequelize, 'cps_snapshots')) {
+        const invalid = sqlite
+          ? "stat_date IS NULL OR stat_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'"
+          : "stat_date IS NULL OR CAST(stat_date AS TEXT) !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'";
+        const n = await count(`SELECT COUNT(*) AS n FROM cps_snapshots WHERE ${invalid}`);
+        if (n > 0) await sequelize.query(`DELETE FROM cps_snapshots WHERE ${invalid}`);
+        log(`cps_snapshots 日期非法的快照删除：${n} 行`);
+      }
+
+      if (await h.tableExists(sequelize, 'kpis') && await h.tableExists(sequelize, 'users')
+        && await h.columnExists(sequelize, 'kpis', 'owner_user_id')) {
+        const [users] = await sequelize.query("SELECT id FROM users WHERE username = 'yuanbo' LIMIT 1");
+        if (!users.length) {
+          log('kpis 2026Q4 负责人补齐：查无 username=yuanbo，跳过');
+        } else {
+          const where = "year = 2026 AND quarter = 'Q4' AND owner_user_id IS NULL AND deleted_at IS NULL";
+          const n = await count(`SELECT COUNT(*) AS n FROM kpis WHERE ${where}`);
+          if (n > 0) await sequelize.query(`UPDATE kpis SET owner_user_id = :uid WHERE ${where}`, { replacements: { uid: users[0].id } });
+          log(`kpis 2026Q4 无负责人 → yuanbo(id=${users[0].id})：${n} 行`);
+        }
+      }
+
+      if (await h.columnExists(sequelize, 'cps_channels', 'upload_token')) {
+        const n = await count('SELECT COUNT(*) AS n FROM cps_channels WHERE upload_token IS NOT NULL');
+        if (n > 0) await sequelize.query('UPDATE cps_channels SET upload_token = NULL WHERE upload_token IS NOT NULL');
+        log(`cps_channels.upload_token 残留置空：${n} 行`);
+      }
+      return undefined;
+    },
+  },
+
+  // ----------------------------------------------------------------
   // 026a_notifications_inbox（2026-10 通知改造 §5.1）
   // notifications 新增：reason（为什么是我）/ critical（不可静音）/ snoozed_until（稍后）/
   // archived_at（归档）/ digest_key + digest_count（窗口内合并摘要）。纯新增列，旧行 reason 为空、

@@ -2,7 +2,10 @@ const cron = require('./safeCron');
 const { Op } = require('sequelize');
 const { generateWeeklyReportData } = require('./weeklyReportService');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
-const { WeeklyReport, RefreshToken, AiResultCache, AiUserDigest, AiUserDigestItem, AuditLog, EmailLog, Notification } = require('../models');
+const {
+  WeeklyReport, RefreshToken, AiResultCache, AiUserDigest, AiUserDigestItem, AuditLog, EmailLog, Notification,
+  AiCallLog, AgentRequest, ScheduledRun, NotificationDelivery,
+} = require('../models');
 const sequelize = require('../../config/database');
 const { notifyAdmin } = require('./adminAlertService');
 const moment = require('moment');
@@ -70,6 +73,34 @@ function cleanupUploadDirs() {
 }
 
 /**
+ * 运维 / 日志类表的保留期（2026-10-17 L9）：此前只增不减。每项单独 try，任一失败只记进 stats，
+ * 不连累后面的 WAL 收敛与异地副本（那两步比清理本身更重要）。
+ *   ai_call_logs 180 天 · agent_requests 90 天（仍被操作草稿引用的保留）· scheduled_runs 90 天（running 不删）
+ *   · notification_deliveries 180 天（POPO 当日去重账本，旧行只剩审计意义）
+ * 对账影响：03:30 之后这几张表行数会下降，发布前后对账若跨过 03:30 会看到它们减少——属预期；
+ * 发布本就避开 02:00–04:00（见 docs/production-safety-checklist.md）。
+ */
+async function cleanupOpsTables(daysAgo) {
+  const out = {};
+  const step = async (label, fn) => {
+    try { out[label] = await fn(); } catch (e) { out[label] = 'failed:' + e.message; }
+  };
+  await step('ai_call_logs', () => AiCallLog.destroy({ where: { created_at: { [Op.lt]: daysAgo(180) } } }));
+  await step('agent_requests', () => AgentRequest.destroy({
+    where: {
+      created_at: { [Op.lt]: daysAgo(90) },
+      // 外键在生产是关的（foreign_keys=0），CASCADE 不会触发：仍被草稿引用的请求不删，免得留下孤儿草稿
+      id: { [Op.notIn]: sequelize.literal('(SELECT request_id FROM agent_operation_drafts WHERE request_id IS NOT NULL)') },
+    },
+  }));
+  await step('scheduled_runs', () => ScheduledRun.destroy({
+    where: { created_at: { [Op.lt]: daysAgo(90) }, status: { [Op.ne]: 'running' } },
+  }));
+  await step('notification_deliveries', () => NotificationDelivery.destroy({ where: { created_at: { [Op.lt]: daysAgo(180) } } }));
+  return out;
+}
+
+/**
  * 每日清理：控制只增不减的表无限增长（refresh_tokens / ai_result_cache / ai digest / audit_logs）。
  * 全部按保留策略硬删除，均为非 paranoid 表。用 Sequelize + Op 保持 SQLite/Postgres 双方言可移植。
  */
@@ -113,6 +144,7 @@ async function runDailyCleanup() {
         ],
       },
     });
+    Object.assign(stats, await cleanupOpsTables(daysAgo));
     // WAL 收敛：大量删除后把 -wal 回写主库并截断，避免 WAL 长期膨胀（仅 SQLite）。
     if (sequelize.getDialect && sequelize.getDialect() === 'sqlite') {
       try {
@@ -135,6 +167,25 @@ async function runDailyCleanup() {
       .catch((e) => console.error('[每日清理] 管理员告警未送达:', e.message));
   }
   return stats;
+}
+
+const DAILY_CLEANUP_PATTERN = '30 3 * * *';
+
+function isAfterDailyCleanupTime(now = new Date()) {
+  return cron.__private.slotOf(now) >= '03:30';
+}
+
+async function runStartupCleanupCompensation(now = new Date()) {
+  if (!isAfterDailyCleanupTime(now)) {
+    console.log('[' + new Date().toISOString() + '] 启动补偿清理：未到 03:30，交给当天定时轮');
+    return { skipped: true, reason: 'before-0330' };
+  }
+  const r = await cron.runOnce(DAILY_CLEANUP_PATTERN, () => {
+    console.log('[' + new Date().toISOString() + '] 启动补偿：今天 03:30 的清理未完成，补跑...');
+    return runDailyCleanup();
+  });
+  if (r && r.skipped) console.log('[' + new Date().toISOString() + `] 启动补偿清理：今天已${r.status === 'done' ? '完成' : '在跑或已停止重试'}，跳过`);
+  return r;
 }
 
 /**
@@ -237,14 +288,16 @@ function initCronJobs() {
     return runDailyCleanup();
   }, { scheduled: true, timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
-  // 启动后延迟 2 分钟先跑一次，清掉历史积压（如 refresh_tokens 4990 行中大量已撤销/过期），
-  // 延迟以避开部署重启时的启动负载。
+  // 启动补偿（2026-10-17 L8）：只补「今天 03:30 那一轮错过了」的情况，且与定时任务共用同一把
+  // safeCron 锁（同一个 run key '30 3 * * *:业务日'）。此前每次重启都无条件再跑一遍，
+  // 还可能与 03:30 的定时轮并发；而 03:30 之前重启时提前跑掉，会把当天的 key 记成 done，
+  // 02:00 那份新备份就赶不上当天的 iCloud 同步——所以 03:30 之前一律不补。延迟 2 分钟避开启动负载。
   setTimeout(() => {
-    console.log('[' + new Date().toISOString() + '] 启动后首次清理...');
-    runDailyCleanup();
+    runStartupCleanupCompensation()
+      .catch((err) => console.error('[' + new Date().toISOString() + '] 启动补偿清理失败:', err.message));
   }, 2 * 60 * 1000);
 
   console.log('定时任务已启动：每周五 18:00 自动生成周报 + 每日 03:30 数据清理');
 }
 
-module.exports = { initCronJobs };
+module.exports = { initCronJobs, runDailyCleanup, _internal: { cleanupOpsTables, runStartupCleanupCompensation, isAfterDailyCleanupTime } };

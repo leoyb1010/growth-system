@@ -57,19 +57,32 @@ ops_alert() {
   [ -n "${NODE_BIN}" ] || return 0
   /usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" 20 "${NODE_BIN}" "${SCRIPT_DIR}/scripts/notify-ops.js" "$1" || true
 }
+# 外部心跳（2026-10-17）：只给周期性的 daily / weekly 打（predeploy / manual 不是定时任务）。
+# 打在外层监督进程上，超时被杀也能报 /fail。未配置 HEARTBEAT_BASE_URL 时 heartbeat.sh 什么都不做；
+# 配置从与本脚本相同的 env 文件读（测试把 BACKUP_ENV_FILE 指向不存在的文件，就不会读到生产心跳地址）。
+backup_heartbeat() {
+  case "${MODE}" in daily|weekly) ;; *) return 0 ;; esac
+  HEARTBEAT_ENV_FILE="${BACKUP_ENV_FILE}" /usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" 10 \
+    /bin/bash "${SCRIPT_DIR}/scripts/heartbeat.sh" "backup-${MODE}" "$1" >/dev/null 2>&1 || true
+}
 # Bound the entire job, including a stuck filesystem syscall in cp/sqlite/node.
 # The supervisor owns a separate process group and kills descendants on timeout.
 if [ "${BACKUP_SUPERVISED:-0}" != "1" ]; then
+  backup_heartbeat start
   if BACKUP_SUPERVISED=1 /usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" "${BACKUP_TIMEOUT_SECONDS:-180}" /bin/bash "$0" "${MODE}"; then
+    backup_heartbeat ok
     exit 0
   else
     backup_rc=$?
+    backup_heartbeat fail
     if [ "${backup_rc}" = "124" ]; then
       ops_alert "【增长系统备份】${MODE} 备份超时，已终止本轮；已有备份保留，请检查存储 I/O。"
     fi
     exit "${backup_rc}"
   fi
 fi
+# integrity_check 与表数核对的唯一出处，发布前后对账（scripts/verify/reconcile.sh）共用
+. "${SCRIPT_DIR}/scripts/lib/sqlite-checks.sh"
 notify_backup_failure() {
   local exit_code=$?
   if [ -n "${PENDING_FILE:-}" ]; then
@@ -100,7 +113,7 @@ if [ ! -f "${DB_FILE}" ]; then
 fi
 
 # 检查数据库完整性
-INTEGRITY=$(sqlite3 "${DB_FILE}" "PRAGMA integrity_check;" 2>&1)
+INTEGRITY=$(sqlite_integrity "${DB_FILE}")
 if [[ "${INTEGRITY}" != "ok" ]]; then
   echo "[${TIMESTAMP}] ERROR: 数据库完整性检查失败: ${INTEGRITY}" >&2
   exit 1
@@ -123,7 +136,7 @@ DB_SIZE=$(stat -f%z "${DB_FILE}" 2>/dev/null || stat -c%s "${DB_FILE}" 2>/dev/nu
 # ====== 备份恢复验证 ======
 TEMP_RESTORE="${BACKUP_DIR}/_verify_restore_$$.sqlite"
 cp "${PENDING_FILE}" "${TEMP_RESTORE}"
-VERIFY_INTEGRITY=$(sqlite3 "${TEMP_RESTORE}" "PRAGMA integrity_check;" 2>&1)
+VERIFY_INTEGRITY=$(sqlite_integrity "${TEMP_RESTORE}")
 
 if [[ "${VERIFY_INTEGRITY}" != "ok" ]]; then
   echo "[${TIMESTAMP}] FATAL: 备份验证失败(integrity_check): ${VERIFY_INTEGRITY}" >&2
@@ -132,8 +145,8 @@ if [[ "${VERIFY_INTEGRITY}" != "ok" ]]; then
 fi
 
 # 验证备份中的表数量与原库一致
-BACKUP_TABLE_COUNT=$(sqlite3 "${TEMP_RESTORE}" "SELECT COUNT(*) FROM sqlite_master WHERE type='table';" 2>&1)
-DB_TABLE_COUNT=$(sqlite3 "${DB_FILE}" "SELECT COUNT(*) FROM sqlite_master WHERE type='table';" 2>&1)
+BACKUP_TABLE_COUNT=$(sqlite_table_count "${TEMP_RESTORE}")
+DB_TABLE_COUNT=$(sqlite_table_count "${DB_FILE}")
 
 if [ "${BACKUP_TABLE_COUNT}" != "${DB_TABLE_COUNT}" ]; then
   echo "[${TIMESTAMP}] FATAL: 备份表数量(${BACKUP_TABLE_COUNT})与原库(${DB_TABLE_COUNT})不一致" >&2
@@ -257,7 +270,7 @@ external_copy() {
   rm -f "${tmp}" "${tmp}-shm" "${tmp}-wal"
   # 拷贝的是刚生成且已校验的 .backup 产物（没有进程在写），不是在线库，cp 是安全的
   cp "${BACKUP_FILE}" "${tmp}" || { rm -f "${tmp}"; echo "拷贝失败"; return 1; }
-  check=$(sqlite3 "${tmp}" "PRAGMA integrity_check;" 2>&1 || true)
+  check=$(sqlite_integrity "${tmp}" || true)
   rm -f "${tmp}-shm" "${tmp}-wal"
   if [[ "${check}" != "ok" ]]; then
     rm -f "${tmp}"

@@ -201,6 +201,18 @@ jobs:
           echo "✅ 工作区已对齐 origin/main: $(git rev-parse HEAD)"
 
       # ------------------------------------------------------------------
+      # 3.2) 发布前对账基线（2026-10-17 R1b，只读）：predeploy 快照已落盘、迁移尚未执行，
+      #      此刻生产库就是「发布前」的样子。用刚拉下来的新版脚本取，避免前后两版脚本口径不一。
+      #      只读打开（mode=ro），不写库；失败只告警不拦部署（continue-on-error）。
+      # ------------------------------------------------------------------
+      - name: Reconcile baseline (read-only)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          cd "$APP_DIR"
+          bash backend/scripts/verify/reconcile.sh baseline "$RUNNER_TEMP/reconcile-baseline.json"
+
+      # ------------------------------------------------------------------
       # 3.5) 版本一致性校验：三处版本必须同时 bump，否则前端「有新版本」弹窗永不触发，
       #      而且漏 bump 时没有任何信号——过去全靠人肉记忆。放在装依赖之前，失败得越早越好。
       # ------------------------------------------------------------------
@@ -229,37 +241,9 @@ jobs:
                           | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"].get("version") or "")' 2>/dev/null || echo '')"
           export PREV_VERSION
           echo "线上当前版本: ${PREV_VERSION:-（取不到，跳过递增校验）}"
-          node -e '
-            const fs = require("fs");
-            const read = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
-            const fe = read("frontend/package.json").version;
-            const be = read("backend/package.json").version;
-            const cl = read("backend/data/changelog.json").latestVersion;
-            const ios = fs.readFileSync("ios/project.yml", "utf8").match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
-            const prev = process.env.PREV_VERSION || "";
-            const cmp = (a, b) => {
-              const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
-              for (let i = 0; i < 3; i++) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) - (pb[i]||0); }
-              return 0;
-            };
-            if (fe === be && be === cl && be === ios) {
-              // 三处一致还不够：判等不判增的话，一次都不 bump 也照样放行，
-              // 而「上线了但版本没动」正是更新弹窗永不触发的那种情况。
-              if (prev && cmp(be, prev) <= 0) {
-                console.error(`❌ 版本未递增，中止部署：本次 ${be}，线上已是 ${prev}`);
-                console.error("   三处版本一致但没有 bump —— 用户端不会收到更新提示，仍停在旧前端。");
-                process.exit(1);
-              }
-              console.log(`✅ 版本一致且已递增: ${prev || "(无基线)"} → ${be}`);
-              process.exit(0);
-            }
-            console.error("❌ 版本不一致，中止部署（三处必须同时 bump）：");
-            console.error(`   frontend/package.json          = ${fe}`);
-            console.error(`   backend/package.json           = ${be}`);
-            console.error(`   backend/data/changelog.json    = ${cl}  (latestVersion)`);
-            console.error("   影响：版本号不一致时前端更新提示不会弹，用户会一直停在旧前端。");
-            process.exit(1);
-          '
+          # 规则（2026-10-17 I-2 iOS 版本脱钩）：frontend / backend package.json 与 changelog latestVersion 三处一致且递增；
+          # ios/project.yml 声明了 GROWTH_MIN_BACKEND_VERSION 时只校验它 ≤ backend 版本，没声明则退回「MARKETING_VERSION 同 Web」旧规则。
+          node backend/scripts/ci/check-versions.js "$APP_DIR"
 
       # ------------------------------------------------------------------
       # 4) 安装依赖 + 构建前端
@@ -272,7 +256,24 @@ jobs:
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           npm install --prefix backend
 
-      # 后端单测（node:test，335 例）：与前端 vitest 同理，此前一直存在却从没进过 CI。
+      # ------------------------------------------------------------------
+      # 4.5) 干净 worktree（2026-10-17 R1 / M11）：后端单测、前端 lint/test/构建都不再在生产工作区里跑。
+      #      APP_DIR 仍按上面的流程 reset + npm install（线上运行目录，回滚语义不变）；
+      #      门禁在 $RUNNER_TEMP/gs-verify-<sha> 里只用已提交文件 + npm ci 跑，吃不到未跟踪文件、
+      #      不往 APP_DIR 的 uploads/exports 写临时文件、旁边没有 backend/.env。
+      #      清理在下面的「Cleanup verify worktree」（always()），失败、取消也清；本地复跑见脚本头注释。
+      # ------------------------------------------------------------------
+      - name: Prepare clean verify worktree
+        id: verify_wt
+        timeout-minutes: 6
+        run: |
+          cd "$APP_DIR"
+          unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
+          SHA="$(git rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          bash "$APP_DIR/backend/scripts/ci/run-verify-in-worktree.sh" setup "$APP_DIR" "$SHA"
+
+      # 后端单测（node:test）：此前一直存在却从没进过 CI。
       # 2026-08-29 一晚连发 5 个版本、其中两个是坏版本（v1.89.0 的内联脚本被 CSP 拦、
       # v1.89.2 的登录后全站崩溃）——门禁里只有 5 个前端用例和一次构建，挡不住任何一个。
       # 放在前端构建之前：后端挂了就不该继续往下走。
@@ -280,26 +281,19 @@ jobs:
         # 步级超时（复审 C-3）：node:test 默认没有单测超时，任何一个测试挂住（DB 锁等待、
         # 未关闭的 handle、永不 settle 的 promise）都会一路撑到 job 的 timeout-minutes: 20 ——
         # 那正是本次要修的 S-6 路径。给门禁自己加上界，别让新门禁成为新的超时入口。
+        # 脚本内另有 330s 进程组超时（run-with-timeout.py），步级超时只是最后一道。
         timeout-minutes: 6
         run: |
-          cd "$APP_DIR/backend"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
-          # 显式钉死测试用的数据库（复审 C-5）：backend/.env 里是 DB_DIALECT=sqlite，
-          # 而 config/database.js 的 sqlite 分支兜底路径就是**生产库**，且以读写模式打开。
-          # 现在这一步恰好不 source .env 所以是安全的 —— 但那是隐式不变量：
-          # 哪天有人为了「统一一下」给这步也加上 `. backend/.env`，27 个没自带 DB_STORAGE 的
-          # 测试文件就会在部署过程中、生产进程在线时打开生产库。把约束写死，不靠运气。
+          # 显式钉死测试用的数据库（复审 C-5）：config/database.js 的 sqlite 分支兜底路径就是**生产库**，
+          # 且以读写模式打开。worktree 里本就没有 backend/.env，脚本里仍写死 DB_STORAGE=:memory:，不靠运气。
+          # 后端 UI 守卫测试会读 frontend/node_modules 里的 @babel/parser：setup 已在 worktree 里
+          # 按锁文件 npm ci --include=dev 装好前端依赖（等价替代原「单测前补齐前端 devDependencies」）。
           export DB_DIALECT=sqlite
           export DB_STORAGE=:memory:
-          # 部分 UI 守卫测试会读 frontend/node_modules 里的 @babel/parser，而前端依赖在下一步才装。
-          # 回滚步骤 source 了 backend/.env（NODE_ENV=production），曾让 npm install 丢掉前端 devDependencies，
-          # 下一次部署就卡在这里（2026-10-12 实际踩过）。缺了就先补齐，不依赖上一次部署留下的状态。
-          if [ ! -f ../frontend/node_modules/@babel/parser/package.json ]; then
-            ( cd ../frontend && NODE_ENV=development npm install --include=dev )
-          fi
-          NODE_ENV=test node --test
+          bash "$APP_DIR/backend/scripts/ci/run-verify-in-worktree.sh" backend-test "$APP_DIR" "${{ steps.verify_wt.outputs.sha }}"
 
-      - name: Install frontend dependencies & build
+      - name: Install frontend deps & build
         id: frontend
         # 步级超时（2026-09-23）：冒烟起的临时实例若卡死，job 级超时会把整次运行记成 cancelled，
         # 而回滚步只认 failure() —— 磁盘就停在未验证的新 commit 上。步级超时记为 failure，回滚照常走。
@@ -307,24 +301,24 @@ jobs:
         run: |
           cd "$APP_DIR/frontend"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
-          npm install
-          # 静态检查（2026-09-23 v1.101.0）：只开会让页面直接崩的那几条 ——
-          # hook 写在条件 return 之后（v1.98.1 主控台整页崩溃）、渲染期读一个下面才声明的 const、
-          # 用了没导入的函数。这几类构建与单测都拦不住，要到用户打开那一页才炸。
-          npm run lint
-          # 前端单测（vitest）：此前一直存在却从没进过 CI —— 存在但无人跑的测试
-          # 等于没有。放在 build 之前：测试挂了就不该出产物。
-          npm test
+          VERIFY="$APP_DIR/backend/scripts/ci/run-verify-in-worktree.sh"
+          SHA="${{ steps.verify_wt.outputs.sha }}"
+          # 静态检查（2026-09-23 v1.101.0）+ 前端单测（vitest），都在干净 worktree 里：
+          # lint 只开会让页面直接崩的那几条 —— hook 写在条件 return 之后（v1.98.1 主控台整页崩溃）、
+          # 渲染期读一个下面才声明的 const、用了没导入的函数。测试挂了就不该出产物。
+          bash "$VERIFY" frontend-check "$APP_DIR" "$SHA"
           # 原子切换产物（2026-09-02 第七轮审计 M-27）：
           # vite 默认 emptyOutDir 会先把 build/ 清空，而此刻旧进程仍在对外服务 ——
           # 从清空到重启成功之间，index.html 缺失让 sendFile 抛 ENOENT（500），
           # 旧 hash 的 /assets/* 直接 404。8/29 一晚 8 次部署就是 8 个这样的窗口。
           # 改成先构建到同盘的临时目录，成功后再 mv 换名，窗口收敛到一次目录 rename。
+          # 2026-10-17：构建在干净 worktree 里做（含 prebuild 的 PWA revision + CSS 语法闸门），
+          # 产物直接输出到 APP_DIR/frontend 下的同盘临时目录，后面的冒烟与原子 mv 一字未改。
           BUILD_TMP="build.next.$$"
           rm -rf "$BUILD_TMP"
-          # prebuild 必须显式跑：绕开 `npm run build` 就绕开了它（PWA revision + CSS 语法闸门）
-          npm run prebuild
-          npx vite build --outDir "$BUILD_TMP" --emptyOutDir
+          if ! bash "$VERIFY" build "$APP_DIR" "$SHA" "$APP_DIR/frontend/$BUILD_TMP"; then
+            echo "❌ 前端构建失败，保留线上旧产物并中止"; rm -rf "$BUILD_TMP"; exit 1
+          fi
           if [ ! -f "$BUILD_TMP/index.html" ]; then
             echo "❌ 构建产物缺少 index.html，保留线上旧产物并中止"; rm -rf "$BUILD_TMP"; exit 1
           fi
@@ -341,6 +335,16 @@ jobs:
           rm -rf build.prev
           # 回滚步据此判断要不要重建前端：没走到这里（lint / 测试 / 冒烟失败）线上产物仍是旧版，不必动
           echo "swapped=true" >> "$GITHUB_OUTPUT"
+
+      # 干净 worktree 用完即删（成功、失败、取消都跑）：git worktree remove --force + 只 prune 本流程的残留
+      # （外置盘离线时别的开发 worktree 也会显示成「目录不存在」，那些不许顺手 prune 掉）。
+      # sha 为空（setup 前就失败）时清掉 $RUNNER_TEMP 下所有 gs-verify-*。清理失败不影响部署结论。
+      - name: Cleanup verify worktree
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          bash "$APP_DIR/backend/scripts/ci/run-verify-in-worktree.sh" cleanup "$APP_DIR" "${{ steps.verify_wt.outputs.sha }}" || true
 
       # ------------------------------------------------------------------
       # 5) 运行数据库迁移（只增不改不删、幂等、可重放）。
@@ -579,6 +583,25 @@ jobs:
           fi
           # 让本次工作流标红，提醒「这次部署被回滚了」；POPO 告警由下一步统一外发
           exit 1
+
+      # ------------------------------------------------------------------
+      # 7.5) 发布后对账（2026-10-17 R1b，只读）：与 3.2 的基线比 integrity / 行数 / KPI 按年季 / CPS 按月 / schema。
+      #      差异写进 job summary，只告警不改部署结论（continue-on-error）；schema 变化在有新迁移时属预期，报告里已标注。
+      #      数字对不上且 5 分钟定位不到：按 docs/production-safety-checklist.md 直接 revert。
+      # ------------------------------------------------------------------
+      - name: Reconcile after deploy (read-only, warn only)
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          cd "$APP_DIR"
+          if [ ! -f "$RUNNER_TEMP/reconcile-baseline.json" ]; then
+            echo "### 发布前后对账：没有基线（发布前取基线那一步失败），跳过" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          REPORT="$(bash backend/scripts/verify/reconcile.sh compare "$RUNNER_TEMP/reconcile-baseline.json" 2>&1)" || true
+          printf '%s\n' "$REPORT"
+          printf '%s\n' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          if printf '%s' "$REPORT" | grep -q '需要核对'; then echo "::warning::发布前后对账有差异，见 job summary"; fi
 
       # ------------------------------------------------------------------
       # 8) 重启/健康检查阶段失败的 POPO 告警。此前部署链最坏的两个结局

@@ -2,7 +2,7 @@
 # 一次性 cron 验证。传入专用状态目录；原子锁保证重复触发不会重复备份。
 # 不轮转历史恢复点，不发送测试告警。完成后由调用方移除临时 crontab 条目。
 set -euo pipefail
-BACKEND_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+BACKEND_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 RUN_DIR="${1:?需要验证状态目录}"
 case "${RUN_DIR}" in "${BACKEND_DIR}"/backups/cron-verify-*) ;; *) exit 2 ;; esac
 mkdir -p "${RUN_DIR}"

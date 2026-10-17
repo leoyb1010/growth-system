@@ -40,6 +40,10 @@ backend/data/*.db
 backend/backups/
 *.sql.backup
 backups/
+# 根目录 backups 是指向外置盘 operations-config 的符号链接：`backups/` 只匹配目录，
+# 符号链接要用不带斜杠的 /backups 才会被忽略（一次 git add . 就会把它带进仓库）。
+/backups
+backend/backups
 
 # User data (uploads/exports)
 backend/uploads/exports/*

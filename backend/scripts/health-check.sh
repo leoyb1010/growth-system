@@ -24,6 +24,11 @@ THROTTLE_SEC=1800        # 告警：30 分钟内最多一次
 HEAL_THROTTLE_SEC=1800   # 自愈：30 分钟内最多一次，避免陷入重启风暴
 HEAL_AFTER_FAILS=3       # 连续 3 轮确认宕机才动手，避开单轮网络抖动
 HEAL_TIMEOUT_SEC=240     # 自愈硬超时：cron 任务绝不允许挂死（下一轮 5 分钟后就来）
+# 以下几项只为测试替身留口子（backend/test/healthCheckHeal.test.js），生产不设、取默认值。
+PM2_APP_NAME="${PM2_APP_NAME:-growth-system}"
+PROBE_INTERVAL_SEC="${HEALTH_PROBE_INTERVAL:-5}"   # 三次探测之间的间隔
+HEAL_SETTLE_SEC="${HEALTH_HEAL_SETTLE:-5}"         # 自愈后等多久再复检
+RUNNER_WORKER_PATTERN="${RUNNER_WORKER_PATTERN:-Runner.Worker}"
 TS="$(date '+%Y-%m-%d %H:%M:%S')"
 
 mkdir -p "${STATE_DIR}" 2>/dev/null || true
@@ -32,6 +37,7 @@ mkdir -p "${STATE_DIR}" 2>/dev/null || true
 # start-prod.sh 的 `command -v pm2` 会落空并退化成前台 node 启动，把生产进程
 # 挂在 cron 子进程上（本轮 cron 一结束就被回收），比不自愈更糟。
 export PATH="/Users/leo/.npm-global/bin:/Users/leo/.local/bin:/opt/homebrew/bin:${PATH}"
+PM2_BIN="${PM2_BIN:-pm2}"
 
 # 从 backend/.env 取单个键：cron 下不整体 source .env，避免把生产变量带进本脚本环境
 read_env() {
@@ -93,6 +99,33 @@ notify() {
   return "${sent}"
 }
 
+# 外部心跳（未配置 HEARTBEAT_BASE_URL 时 no-op，失败吞掉）：探针本身停跑或连续失败都能在生产机之外被看见。
+heartbeat() {
+  bash "${BACKEND_DIR}/scripts/heartbeat.sh" health-check "$1" >/dev/null 2>&1 || true
+}
+
+# pm2 侧进程状态：online / missing（列表里没有）/ stopped、errored 等 / unknown（pm2 本身调用失败）。
+# 只读：pm2 jlist 不改动任何进程。用于判断「进程根本不在」——那种情况下自愈不受节流（H1b）。
+pm2_app_state() {
+  local out
+  out="$(/usr/bin/python3 "${BACKEND_DIR}/scripts/run-with-timeout.py" 20 "${PM2_BIN}" jlist 2>/dev/null)" || { echo unknown; return 0; }
+  PM2_JLIST="${out}" /usr/bin/python3 -c '
+import json, os, sys
+raw = os.environ.get("PM2_JLIST", "")
+start = raw.find("[")
+try:
+    apps = json.loads(raw[start:]) if start >= 0 else None
+except Exception:
+    apps = None
+if not isinstance(apps, list):
+    print("unknown"); sys.exit(0)
+for app in apps:
+    if app.get("name") == sys.argv[1]:
+        print(str((app.get("pm2_env") or {}).get("status") or "unknown")); sys.exit(0)
+print("missing")
+' "${PM2_APP_NAME}" 2>/dev/null || echo unknown
+}
+
 # 独立进程组超时，回收整个本次任务的子进程；不碰 PM2 守护进程。
 run_with_timeout() {
   local secs="$1"; shift
@@ -147,15 +180,17 @@ fi
 ok=0
 for i in 1 2 3; do
   if curl -sf --noproxy '*' --max-time 8 "${HEALTH_URL}" >/dev/null 2>&1; then ok=1; break; fi
-  sleep 5
+  sleep "${PROBE_INTERVAL_SEC}"
 done
 
 if [ "${ok}" = "1" ]; then
   # 恢复：清掉告警/计数状态，便于下次宕机能立即再报
   rm -f "${STATE_FILE}" "${FAIL_FILE}" 2>/dev/null
   echo "[${TS}] OK"
+  heartbeat ok
   exit 0
 fi
+heartbeat fail
 
 fails=$(( $(read_counter "${FAIL_FILE}") + 1 ))
 echo "${fails}" > "${FAIL_FILE}"
@@ -185,20 +220,34 @@ fi
 # ---------------------------------------------------------------------------
 # 自愈：连续 HEAL_AFTER_FAILS 轮失败后拉起 start-prod.sh
 # ---------------------------------------------------------------------------
-if [ "${fails}" -lt "${HEAL_AFTER_FAILS}" ]; then
+# H1b（2026-10-17）：节流判断之前先看 pm2 里还有没有这个进程。
+# 自愈超时后会保留节流戳（防 I/O 故障时每 5 分钟起一棵进程树），可超时若恰好落在
+# start-prod.sh 的 pm2 delete 与 start 之间，进程已被删掉却要等满 30 分钟才再拉 —— 停机被放大 6 倍。
+# 「进程不在 / 不是 online」是确定信号（不是网络抖动），不受节流、也不必等满 3 轮，本轮直接拉起；
+# 读不到 pm2 状态（unknown）时按原规则走，宁可保守。部署互斥（Runner.Worker）照常生效。
+PM2_STATE="$(pm2_app_state)"
+PROCESS_GONE=0
+case "${PM2_STATE}" in
+  online|unknown|launching) ;;
+  *) PROCESS_GONE=1 ;;
+esac
+
+if [ "${PROCESS_GONE}" != "1" ] && [ "${fails}" -lt "${HEAL_AFTER_FAILS}" ]; then
   exit 1
 fi
 
 heal_last="$(read_counter "${HEAL_STATE}")"
-if [ $((now - heal_last)) -lt "${HEAL_THROTTLE_SEC}" ]; then
-  echo "[${TS}] (自愈节流中，${HEAL_THROTTLE_SEC}s 内已尝试过，跳过)"
+if [ "${PROCESS_GONE}" = "1" ]; then
+  echo "[${TS}] ⚠️ pm2 中 ${PM2_APP_NAME} 状态为 ${PM2_STATE}（进程不在），自愈不受节流"
+elif [ $((now - heal_last)) -lt "${HEAL_THROTTLE_SEC}" ]; then
+  echo "[${TS}] (自愈节流中，${HEAL_THROTTLE_SEC}s 内已尝试过，跳过；pm2 状态 ${PM2_STATE})"
   exit 1
 fi
 
 # 与部署互斥：部署 job 本身会让服务短暂不健康（reset --hard + 两次 npm install + vite build，
 # 网络慢时能拖很久），此时自愈会和部署同时操作同一个 pm2 应用与同一份 node_modules。
 # 有 Runner.Worker 在跑就让路，只告警不动手——部署自己有回滚与健康检查兜底。
-if pgrep -f "Runner.Worker" >/dev/null 2>&1; then
+if pgrep -f "${RUNNER_WORKER_PATTERN}" >/dev/null 2>&1; then
   echo "[${TS}] (检测到 GitHub Actions job 正在运行，本轮不自愈，交给部署流程的回滚护栏)"
   exit 1
 fi
@@ -206,7 +255,7 @@ fi
 # 先落节流戳再动手：即使自愈过程卡死或本进程被杀，下一轮 cron 也不会重复拉起
 echo "${now}" > "${HEAL_STATE}"
 
-if ! command -v pm2 >/dev/null 2>&1; then
+if ! command -v "${PM2_BIN}" >/dev/null 2>&1; then
   echo "[${TS}] ⚠️ 未找到 pm2，跳过自愈(避免 start-prod.sh 退化为前台 node 启动)"
   notify "【增长系统告警】自愈未执行：cron 环境找不到 pm2
 服务已连续 ${fails} 轮健康检查失败，但自动拉起被跳过（避免以前台 node 方式误启）。
@@ -224,9 +273,9 @@ if [ "${heal_rc}" = "124" ]; then
   # 本轮已告警，后续按原定 30 分钟窗口重试，不关闭健康检查。
 fi
 
-sleep 5
+sleep "${HEAL_SETTLE_SEC}"
 if curl -sf --noproxy '*' --max-time 8 "${HEALTH_URL}" >/dev/null 2>&1; then
-  rm -f "${FAIL_FILE}" "${STATE_FILE}" 2>/dev/null
+  rm -f "${FAIL_FILE}" "${STATE_FILE}" "${STATE_DIR}/.health_heal_alert_state" 2>/dev/null
   echo "[${TS}] ✅ 自愈成功，服务已恢复"
   notify "【增长系统自愈】服务已自动拉起并恢复
 连续 ${fails} 轮健康检查失败后执行 start-prod.sh，当前 ${HEALTH_URL} 已正常响应。
@@ -236,8 +285,17 @@ if curl -sf --noproxy '*' --max-time 8 "${HEALTH_URL}" >/dev/null 2>&1; then
 fi
 
 echo "[${TS}] 🚨 自愈已执行但服务仍未恢复(start-prod.sh 退出码 ${heal_rc})"
-notify "【增长系统告警】自愈失败，需要人工介入
-已执行 ${ROOT_DIR}/start-prod.sh（退出码 ${heal_rc}），${HEALTH_URL} 仍无响应。
+# 进程不在时自愈每轮都会跑（见 H1b），失败告警单独按 30 分钟节流，避免每 5 分钟刷一条。
+HEAL_ALERT_STATE="${STATE_DIR}/.health_heal_alert_state"
+heal_alert_last="$(read_counter "${HEAL_ALERT_STATE}")"
+if [ $((now - heal_alert_last)) -ge "${THROTTLE_SEC}" ]; then
+  if notify "【增长系统告警】自愈失败，需要人工介入
+已执行 ${ROOT_DIR}/start-prod.sh（退出码 ${heal_rc}，pm2 状态 ${PM2_STATE}），${HEALTH_URL} 仍无响应。
 排查：pm2 list / pm2 logs growth-system / 迁移是否失败。
-时间：${TS}"
+时间：${TS}"; then
+    echo "${now}" > "${HEAL_ALERT_STATE}"
+  fi
+else
+  echo "[${TS}] (自愈失败告警节流中，跳过发送)"
+fi
 exit 1

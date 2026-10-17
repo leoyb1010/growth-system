@@ -2,8 +2,8 @@
 const fs = require('fs'); const path = require('path'); const assert = require('node:assert/strict');
 require('dotenv').config({ path: '/private/tmp/growth-verify/verify.env', override: true });
 assert.equal(process.env.AUDIT_MODE, '1'); assert.equal(process.env.DB_STORAGE, '/private/tmp/growth-verify/verify.sqlite');
-const puppeteer = require('puppeteer'); const { automationLaunchOptions } = require('../src/utils/puppeteerRuntime');
-const { User, sequelize } = require('../src/models'); const { generateToken } = require('../src/utils/jwt');
+const puppeteer = require('puppeteer'); const { automationLaunchOptions } = require('../../src/utils/puppeteerRuntime');
+const { User, sequelize } = require('../../src/models'); const { generateToken } = require('../../src/utils/jwt');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const mode = process.argv[2] || 'baseline';
 const out = process.env.UI_PROOF_DIR || '/private/tmp/growth-ui1950-proof';

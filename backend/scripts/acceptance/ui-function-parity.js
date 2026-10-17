@@ -3,8 +3,8 @@
 const fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 require('dotenv').config({path:'/private/tmp/growth-verify/verify.env',override:true});
 assert.equal(process.env.DB_STORAGE,'/private/tmp/growth-verify/verify.sqlite');assert.equal(process.env.AUDIT_MODE,'1');
-const m=require('../src/models');const {Op}=require('sequelize');const {generateToken}=require('../src/utils/jwt');
-const puppeteer=require('puppeteer');const {automationLaunchOptions}=require('../src/utils/puppeteerRuntime');
+const m=require('../../src/models');const {Op}=require('sequelize');const {generateToken}=require('../../src/utils/jwt');
+const puppeteer=require('puppeteer');const {automationLaunchOptions}=require('../../src/utils/puppeteerRuntime');
 const OUT=process.env.UI_FUNCTION_PROOF_DIR||'/private/tmp/growth-ui1950-proof/function-parity';
 const prefix=`UI1950-${Date.now()}`;const owned=new Map();const results=[];let browser,page,token,admin,report;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
