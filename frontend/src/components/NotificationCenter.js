@@ -4,8 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { Button, List, Tag, Segmented, Tooltip, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
 import PanelModal from './ui/PanelModal';
 
-import { api } from '../hooks/useAuth';
+import { notificationApi, tomorrowNineISO } from '../services/notificationApi';
 import LedgerIcon from './ui/LedgerIcon';
+import MoreMenu from './ui/MoreMenu';
 import { notifyFetchError } from '../utils/constants';
 
 const TYPE_LABEL = {
@@ -18,6 +19,27 @@ const TYPE_LABEL = {
 };
 // 通知级别：info 中性、warning 次级风险、critical 风险；不能把 critical 配成达成红
 const LEVEL_DOT = { info: 'var(--graphite)', warning: 'var(--downSoft)', critical: 'var(--down)' };
+
+// 为什么是我（后端 reason 枚举，与 iOS 同一契约）；旧数据没有 reason 时不显示标签
+export const REASON_LABEL = {
+  owner: '负责人',
+  collaborator: '协作人',
+  manager: '部门负责人',
+  threshold: '阈值',
+  deadline: '到期',
+  digest: '汇总',
+  system: '系统',
+  mention: '提及',
+};
+
+// 邮箱补填提示：本人关掉后不再出现（只存在本机浏览器）
+const EMAIL_TIP_KEY = 'leobms.notifEmailTipDismissed';
+function readTipDismissed() {
+  try { return localStorage.getItem(EMAIL_TIP_KEY) === '1'; } catch (e) { return false; }
+}
+function writeTipDismissed() {
+  try { localStorage.setItem(EMAIL_TIP_KEY, '1'); } catch (e) { /* 隐私模式等：只在本次会话隐藏 */ }
+}
 
 const FEEDBACK_LABEL = { useful: '已标记有用', false_alarm: '已标记误报 · 14 天内同类不再提醒', snooze: '3 天内同类不再提醒' };
 
@@ -33,7 +55,7 @@ function FeedbackBar({ item, onDone }) {
     e.stopPropagation();
     setBusy(true);
     try {
-      const res = await api.post(`/notifications/${item.id}/feedback`, { kind });
+      const res = await notificationApi.feedback(item.id, kind);
       if (res.code === 0) onDone(item.id, kind);
       else message.error(res.message || '反馈失败');
     } catch (err) { notifyFetchError(err, '反馈失败'); }
@@ -67,11 +89,13 @@ function PreferenceModal({ open, onClose }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [effectiveEmail, setEffectiveEmail] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [tipDismissed, setTipDismissed] = useState(readTipDismissed);
 
   useEffect(() => {
     if (!open) return;
     setLoading(true);
-    api.get('/me/notification-preference').then((res) => {
+    notificationApi.getPreference().then((res) => {
       if (res.code === 0) {
         form.setFieldsValue({
           email: res.data.email || '',
@@ -83,6 +107,7 @@ function PreferenceModal({ open, onClose }) {
           min_level: res.data.min_level || 'info',
         });
         setEffectiveEmail(res.data.effective_email || '');
+        setLoaded(true);
       }
     }).catch((err) => notifyFetchError(err, '获取通知偏好失败')).finally(() => setLoading(false));
   }, [open, form]);
@@ -90,7 +115,7 @@ function PreferenceModal({ open, onClose }) {
   const handleSave = async (values) => {
     setSaving(true);
     try {
-      const res = await api.put('/me/notification-preference', values);
+      const res = await notificationApi.updatePreference(values);
       if (res.code === 0) {
         message.success('通知偏好已保存');
         onClose();
@@ -106,6 +131,12 @@ function PreferenceModal({ open, onClose }) {
     <SurfaceModal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />通知偏好</span>}
       open={open} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} okText="保存">
       <Spin spinning={loading}>
+        {loaded && !effectiveEmail && !tipDismissed && (
+          <div className="alert-strip" role="note" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1 }}>账号未设邮箱，POPO 与邮件都收不到。请联系管理员补充公司邮箱。</span>
+            <button type="button" className="link-btn" onClick={() => { writeTipDismissed(); setTipDismissed(true); }}>知道了</button>
+          </div>
+        )}
         <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }} className="ui-form">
           <Form.Item name="daily_summary_opt_in" label="订阅工作日摘要" valuePropName="checked"
             extra="普通成员默认仅站内。订阅后工作日集中发送，POPO 每天最多一条（09:00–18:00）；外部渠道需单独授权。">
@@ -155,7 +186,7 @@ function NotificationCenter({ attention = [] }) {
   const [filter, setFilter] = useState('all');
 
   const refreshUnread = useCallback(() => {
-    api.get('/notifications/unread-count').then((res) => {
+    notificationApi.unreadCount().then((res) => {
       if (res.code === 0) setUnread(res.data.count || 0);
     }).catch(() => { /* 静默 */ });
   }, []);
@@ -173,7 +204,9 @@ function NotificationCenter({ attention = [] }) {
   const loadList = useCallback(async (f) => {
     setListLoading(true);
     try {
-      const res = await api.get('/notifications', { params: { unread_only: f === 'unread' ? 1 : 0, limit: 50 } });
+      const res = await notificationApi.list(f === 'archived'
+        ? { archived_only: 1, limit: 50 }
+        : { unread_only: f === 'unread' ? 1 : 0, limit: 50 });
       if (res.code === 0) setItems(res.data.items || []);
     } catch { /* 静默 */ }
     setListLoading(false);
@@ -183,7 +216,7 @@ function NotificationCenter({ attention = [] }) {
 
   const handleClick = async (item) => {
     if (!item.read_at) {
-      api.post(`/notifications/${item.id}/read`).then(() => refreshUnread()).catch(() => {});
+      notificationApi.markRead(item.id).then(() => refreshUnread()).catch(() => {});
       setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, read_at: new Date().toISOString() } : x)));
     }
     if (item.link) {
@@ -197,9 +230,33 @@ function NotificationCenter({ attention = [] }) {
     refreshUnread();
   };
 
+  const markRead = async (item) => {
+    try {
+      await notificationApi.markRead(item.id);
+      setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, read_at: x.read_at || new Date().toISOString() } : x)));
+      refreshUnread();
+    } catch (err) { notifyFetchError(err, '操作失败'); }
+  };
+
+  // 稍后 / 归档 / 取消归档：成功后从当前列表移走（稍后到期会回到列表顶部，归档在「已归档」里）
+  const moveOut = async (item, run, okText, failText) => {
+    try {
+      const res = await run();
+      if (res && res.code === 0) {
+        setItems((prev) => prev.filter((x) => x.id !== item.id));
+        refreshUnread();
+        message.success(okText);
+      } else message.error((res && res.message) || failText);
+    } catch (err) { notifyFetchError(err, failText); }
+  };
+  const snoozeHour = (item) => moveOut(item, () => notificationApi.snooze(item.id, { minutes: 60 }), '1 小时后再提醒', '稍后提醒设置失败');
+  const snoozeTomorrow = (item) => moveOut(item, () => notificationApi.snooze(item.id, { until: tomorrowNineISO() }), '明天 9:00 再提醒', '稍后提醒设置失败');
+  const archiveItem = (item) => moveOut(item, () => notificationApi.archive(item.id), '已归档', '归档失败');
+  const unarchiveItem = (item) => moveOut(item, () => notificationApi.unarchive(item.id), '已移回收件箱', '取消归档失败');
+
   const handleReadAll = async () => {
     try {
-      await api.post('/notifications/read-all');
+      await notificationApi.readAll();
       setItems((prev) => prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
       setUnread(0);
     } catch (err) { notifyFetchError(err, '操作失败'); }
@@ -246,28 +303,59 @@ function NotificationCenter({ attention = [] }) {
           </div>
         )}
         <Segmented block size="small" value={filter} onChange={setFilter}
-          options={[{ label: '全部', value: 'all' }, { label: '未读', value: 'unread' }]}
+          options={[{ label: '全部', value: 'all' }, { label: '未读', value: 'unread' }, { label: '已归档', value: 'archived' }]}
           style={{ marginBottom: 12 }}  className="ui-field"/>
         <Spin spinning={listLoading}>
           {items.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : '还没有通知：风险、预测告警和每日摘要到了会出现在这里'} style={{ marginTop: 48 }} />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : filter === 'archived' ? '没有已归档的通知' : '还没有通知：风险、预测告警和每日摘要到了会出现在这里'} style={{ marginTop: 48 }} />
           ) : (
             <List
               dataSource={items}
               renderItem={(item) => {
                 const t = TYPE_LABEL[item.type] || TYPE_LABEL.system;
+                const reason = REASON_LABEL[item.reason];
+                const archived = !!item.archived_at;
+                const count = Number(item.digest_count) || 1;
                 return (
-                  <List.Item onClick={() => handleClick(item)}
-                    style={{ cursor: 'pointer', padding: '10px 4px', opacity: item.read_at ? 0.62 : 1, alignItems: 'flex-start' }}>
+                  <List.Item onClick={() => handleClick(item)} data-testid={`nc-item-${item.id}`}
+                    className={item.critical ? 'nc-item nc-item-critical' : 'nc-item'}
+                    style={{
+                      cursor: 'pointer', padding: '10px 4px 10px 8px', opacity: item.read_at ? 0.62 : 1, alignItems: 'flex-start',
+                      // critical：风险色细边条（图形色，只做边条不做文字色）
+                      boxShadow: item.critical ? 'inset 2px 0 0 var(--down)' : 'none',
+                    }}>
                     <div style={{ display: 'flex', gap: 10, width: '100%' }}>
-                      <span style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? 'var(--line)' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
+                      <span aria-hidden="true" style={{ marginTop: 7, width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: item.read_at ? 'var(--line)' : (LEVEL_DOT[item.level] || LEVEL_DOT.info) }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 'var(--fs-4)', fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
+                          <button type="button" onClick={(e) => { e.stopPropagation(); handleClick(item); }}
+                            aria-label={`${item.read_at ? '' : '未读：'}${item.title}`}
+                            style={{ background: 'transparent', border: 0, padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', fontSize: 'var(--fs-4)', fontWeight: item.read_at ? 500 : 700, color: 'var(--ink)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.title}
+                          </button>
+                          {item.critical && <span className="sr-only">关键告警</span>}
+                          {reason && (
+                            <Tooltip title="推送原因">
+                              <Tag aria-label={`原因：${reason}`} style={{ margin: 0, fontSize: 'var(--fs-6)', lineHeight: '18px' }}>{reason}</Tag>
+                            </Tooltip>
+                          )}
                           <Tag color={t.color} style={{ margin: 0, fontSize: 'var(--fs-6)', lineHeight: '18px' }}>{t.label}</Tag>
+                          <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} role="presentation">
+                            <MoreMenu label={`操作：${item.title}`} items={[
+                              { key: 'read', label: '标为已读', hidden: !!item.read_at, onClick: () => markRead(item) },
+                              { key: 'snooze_1h', label: '稍后 1 小时', hidden: archived, onClick: () => snoozeHour(item) },
+                              { key: 'snooze_tomorrow', label: '明天 9:00', hidden: archived, onClick: () => snoozeTomorrow(item) },
+                              archived
+                                ? { key: 'unarchive', label: '移回收件箱', onClick: () => unarchiveItem(item) }
+                                : { key: 'archive', label: '归档', onClick: () => archiveItem(item) },
+                            ]} />
+                          </span>
                         </div>
                         {item.body && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.body}</div>}
-                        <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 3 }}>{timeAgo(item.created_at)}</div>
+                        <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 3 }}>
+                          {timeAgo(item.created_at)}
+                          {count > 1 && <span className="nc-digest-count"> · 共 {count} 条</span>}
+                        </div>
                         {item.type !== 'system' && <FeedbackBar item={item} onDone={handleFeedback} />}
                       </div>
                     </div>
