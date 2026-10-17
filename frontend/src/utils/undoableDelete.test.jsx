@@ -1,4 +1,6 @@
+import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, fireEvent, cleanup } from '@testing-library/react';
 
 /**
  * 可撤销删除（2026-09-23 v1.101.0）
@@ -38,7 +40,8 @@ describe('undoableDelete', () => {
   it('确认后立即从界面拿掉，但 8 秒内不发删除请求；到点才提交', async () => {
     const calls = setup();
     expect(calls.hide).toBe(1);
-    expect(opened.list[0].duration).toBe(UNDO_MS / 1000);
+    // 提示不自己倒计时（duration 0）：生命周期只认 undoableDelete 的计时器，悬停暂停时两边不会各走各的
+    expect(opened.list[0].duration).toBe(0);
     vi.advanceTimersByTime(UNDO_MS - 1);
     expect(calls.commit).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
@@ -80,5 +83,62 @@ describe('undoableDelete', () => {
     const evt2 = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(evt2);
     expect(evt2.defaultPrevented).toBe(false);
+  });
+
+  // 2026-10：悬停 / 聚焦在撤销条上暂停 8 秒倒计时（借 sonner）。旧实现没有暂停，这几条在旧代码上是红的。
+  it('悬停时暂停：停多久都不提交，移开后只等剩余时间', async () => {
+    const calls = setup();
+    const { onPause, onResume } = opened.list[0].content.props;
+    await vi.advanceTimersByTimeAsync(3000);
+    onPause();
+    await vi.advanceTimersByTimeAsync(UNDO_MS * 3);
+    expect(calls.commit).toBe(0);
+    onResume();
+    await vi.advanceTimersByTimeAsync(UNDO_MS - 3000 - 1);
+    expect(calls.commit).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls.commit).toBe(1);
+    expect(opened.destroyed).toContain('undo:project:1');
+  });
+
+  it('悬停与聚焦交替：两者都离开才继续；暂停中撤销照常生效', async () => {
+    const calls = setup();
+    const { onPause, onResume, onUndo } = opened.list[0].content.props;
+    onPause(); onPause();     // 鼠标进来 + 焦点进来
+    onResume();               // 鼠标离开，焦点还在
+    await vi.advanceTimersByTimeAsync(UNDO_MS * 2);
+    expect(calls.commit).toBe(0);
+    onUndo();
+    onResume();               // 撤销之后再触发离开也不会复活计时器
+    await vi.advanceTimersByTimeAsync(UNDO_MS * 2);
+    expect(calls.commit).toBe(0);
+    expect(calls.restore).toBe(1);
+  });
+
+  it('切页 / 不在提示上：照常到点提交（不因页面隐藏而暂停）', async () => {
+    const calls = setup();
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(calls.commit).toBe(1);
+    delete document.hidden;
+  });
+
+  it('提示组件：鼠标 / 焦点进出驱动暂停与继续，倒计时条随之停住', () => {
+    setup();
+    const { onPause, onResume } = opened.list[0].content.props;
+    const pause = vi.fn(onPause); const resume = vi.fn(onResume);
+    const el = React.cloneElement(opened.list[0].content, { onPause: pause, onResume: resume });
+    const { container } = render(el);
+    const toast = container.querySelector('.undo-toast');
+    fireEvent.mouseEnter(toast);
+    expect(toast.classList.contains('undo-toast-paused')).toBe(true);
+    fireEvent.mouseLeave(toast);
+    expect(toast.classList.contains('undo-toast-paused')).toBe(false);
+    fireEvent.focus(container.querySelector('.undo-btn'));
+    fireEvent.blur(container.querySelector('.undo-btn'));
+    expect(pause).toHaveBeenCalledTimes(2);
+    expect(resume).toHaveBeenCalledTimes(2);
+    cleanup();
   });
 });

@@ -19,6 +19,8 @@ import { api } from '../hooks/useAuth';
 import { can, canSeeMenu } from '../permissions/ability';
 import NotificationCenter from './NotificationCenter';
 import CommandPalette from './ui/CommandPalette';
+import HotkeyHelp, { openHotkeyHelp } from './ui/HotkeyHelp';
+import { useHotkeys } from '../utils/hotkeys';
 import useAIAssistant from '../hooks/useAIAssistant';
 import useAIContext from '../hooks/useAIContext';
 // 具名导入只把 version 打进包；默认导入会把整份 package.json（脚本、依赖版本）带进入口分包
@@ -300,20 +302,19 @@ function AppLayout() {
     return () => { delete window.__aiAssistant; };
   }, [aiContext.currentPage, aiContext.currentObject]);
 
-  // ⌘K / Ctrl+K 唤起命令面板；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setSearchVisible((v) => !v); }
-      else if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggleRail(); }
-      else if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW') {
-        const el = e.target;
-        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-        e.preventDefault(); toggleWatch();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // ⌘K / Ctrl+K 唤起命令面板（全局，输入框里也认）；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）。
+  // 走 utils/hotkeys 作用域栈：弹层 / 抽屉开着时 ⌘\ 与 ⌥W 自动停用，不再穿透到弹层底下；? 键面板列出全部快捷键。
+  useHotkeys([
+    { keys: '⌘K', desc: '命令面板：搜索、跳页、问 AI', global: true, allowInInput: true,
+      match: (e) => (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K'),
+      handler: (e) => { e.preventDefault(); setSearchVisible((v) => !v); } },
+    { keys: '⌘\\', desc: '收起 / 展开侧栏', allowInInput: true,
+      match: (e) => (e.metaKey || e.ctrlKey) && e.key === '\\',
+      handler: (e) => { e.preventDefault(); toggleRail(); } },
+    { keys: '⌥W', desc: '开关盯盘栏',
+      match: (e) => e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW',
+      handler: (e) => { e.preventDefault(); toggleWatch(); } },
+  ]);
 
   // ========== 主导航 / 系统管理菜单（已删除）==========
   // 2026-09-02 r7 S-5：这里原本算出 businessMenuItems / systemMenuItems / menuItems 三个变量，
@@ -637,9 +638,12 @@ function AppLayout() {
         commands={[
           ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
           ...(hasAiAccess ? [{ key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
+          { key: 'hotkeys', label: '快捷键', desc: '查看全部快捷键（?）', keywords: 'shortcut keyboard 键盘', run: () => { openHotkeyHelp(); return null; } },
           { key: 'theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, desc: '主题', keywords: 'theme dark light auto 深色 浅色 自动', run: () => { cycle(); return null; } },
         ]}
       />
+
+      <HotkeyHelp />
 
       {/* ===== 修改密码弹窗 ===== */}
       <SurfaceModal

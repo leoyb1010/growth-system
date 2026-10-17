@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../hooks/useAuth';
 import LedgerIcon from './LedgerIcon';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { orderCommands, pushRecent, readRecent } from '../../utils/commandPalette';
 
 /**
  * ⌘K 命令面板（视觉升级二期）
@@ -17,6 +18,8 @@ import useReducedMotion from '../../hooks/useReducedMotion';
  *   · 搜索竞态：只认最新一次请求的结果（旧实现慢的旧请求后到会覆盖新输入的结果）；
  *   · 键盘与读屏：Tab 不再跳出面板；输入框是 combobox，当前项用 aria-activedescendant 报给读屏；
  *     方向键选到可视区外时列表跟着滚；关闭后焦点回到打开前的位置。
+ * 2026-10：拼音首字母 / 全拼别名（utils/commandPalette 手工别名表，jyyc → 经营预测）；
+ *   最近用过的命令置顶（localStorage，读写都包 try，存储被禁时退回原顺序）。
  */
 export default function CommandPalette({ open, onClose, commands = [] }) {
   const reduce = useReducedMotion();
@@ -24,6 +27,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [idx, setIdx] = useState(0);
+  const [recent, setRecent] = useState(() => readRecent());
   // 挂载与退场：open 变假后再留 120ms 播收起动画
   const [mounted, setMounted] = useState(open);
   const [leaving, setLeaving] = useState(false);
@@ -37,6 +41,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
 
   useEffect(() => {
     if (open) {
+      setRecent(readRecent());
       returnFocusRef.current = typeof document !== 'undefined' ? document.activeElement : null;
       setMounted(true); setLeaving(false);
       const t = setTimeout(() => inputRef.current?.focus(), 30);
@@ -81,12 +86,11 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   // 命令按输入过滤；无输入时全部命令；有输入时命令在前、搜索结果在后
   const items = useMemo(() => {
     const v = q.trim().toLowerCase();
-    const cmds = commands
-      .filter((c) => !v || `${c.label} ${c.keywords || ''}`.toLowerCase().includes(v))
-      .map((c) => ({ kind: 'cmd', key: `cmd:${c.key}`, label: c.label, sub: c.desc || '', run: c.run }));
+    const cmds = orderCommands(commands, v, recent)
+      .map((c) => ({ kind: 'cmd', key: `cmd:${c.key}`, cmdKey: c.key, recent: !!c.recent, label: c.label, sub: c.desc || '', run: c.run }));
     const hits = results.map((r, i) => ({ kind: 'hit', key: `hit:${r.type}:${r.id || i}`, label: r.title, sub: [r.typeLabel, r.subtitle, r.meta].filter(Boolean).join(' · '), run: () => r.url }));
     return [...cmds.slice(0, v ? 6 : 12), ...hits];
-  }, [q, commands, results]);
+  }, [q, commands, results, recent]);
 
   useEffect(() => { setIdx(0); }, [items.length, q]);
 
@@ -99,6 +103,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
 
   const runItem = (it) => {
     if (!it) return;
+    if (it.kind === 'cmd') pushRecent(it.cmdKey);
     const r = it.run && it.run();
     if (typeof r === 'string') skipExitRef.current = true;
     onClose(typeof r === 'string' ? r : null);
@@ -136,7 +141,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
         <div className="cp-input">
           <LedgerIcon name="search" />
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
-            placeholder="搜项目 / 指标 / 月度重点 / 季度成果，或输入页面名跳转" aria-label="搜索或命令"
+            placeholder="搜项目 / 指标 / 月度重点 / 季度成果，或输入页面名（支持拼音首字母）跳转" aria-label="搜索或命令"
             role="combobox" aria-expanded="true" aria-controls="cp-listbox" aria-autocomplete="list"
             aria-activedescendant={activeId} readOnly={leaving} />
           <kbd>Esc</kbd>
@@ -149,14 +154,14 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
             <div key={it.key} id={`cp-opt-${i}`} data-cp-index={i} role="option" aria-selected={i === idx}
               className={`cp-item ${i === idx ? 'cp-item-on' : ''} cp-item-${it.kind}`}
               onMouseEnter={() => setIdx(i)} onMouseDown={(e) => { e.preventDefault(); runItem(it); }}>
-              <span className="cp-kind">{it.kind === 'cmd' ? '跳转' : '结果'}</span>
+              <span className="cp-kind">{it.kind === 'cmd' ? (it.recent ? '最近' : '跳转') : '结果'}</span>
               <span className="cp-label">{it.label}</span>
               {it.sub ? <span className="cp-sub">{it.sub}</span> : null}
               {i === idx && <kbd>↵</kbd>}
             </div>
           ))}
         </div>
-        <div className="cp-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>⌘K 随时唤起</span></div>
+        <div className="cp-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>⌘K 随时唤起</span><span>? 快捷键</span></div>
       </div>
     </div>
   );

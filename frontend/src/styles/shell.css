@@ -367,6 +367,8 @@
   transform-origin: left center; animation: undo-count var(--t-undo) linear both;
 }
 @keyframes undo-count { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* 悬停 / 聚焦在撤销条上：倒计时暂停，条也停在原处（与 utils/undoableDelete 的计时器同步） */
+.undo-toast-paused .undo-bar { animation-play-state: paused; }
 /* 减弱动态效果：全局规则把动画压到 0.01ms，倒计时条会一闪而空、像是已经过期，其实 8 秒内仍可撤销。
    这条是缓慢的线性进度（不是位移 / 缩放类动效），照常走完整个窗口 */
 @media (prefers-reduced-motion: reduce) {
@@ -2761,3 +2763,13 @@ body { line-height: var(--lh-body); }
    实测（浅 / 深）：普通档 downSoftText on down-100 4.64 / 6.07；强调档 down-900 on down-100 ≥ 7。 */
 .ant-tag.rm-tag { margin: 0; background: var(--down-100); color: var(--downSoftText); font-size: var(--fs-6); }
 .ant-tag.rm-tag-strong { color: var(--down-900); font-weight: 600; }
+
+/* ── 快捷键帮助面板（? 键）── */
+.hk-help { display: flex; flex-direction: column; gap: var(--sp-4); }
+.hk-group-t { margin: 0 0 var(--sp-2); font-size: var(--fs-6); font-weight: 600; color: var(--faint); letter-spacing: .02em; }
+.hk-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--fs-5); color: var(--ink); }
+.hk-group .hk-row:first-of-type { border-top: 0; }
+.hk-keys { flex: none; min-width: 28px; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface1);
+  font-family: var(--font-mono); font-size: var(--fs-6); color: var(--dim); text-align: center; }
+.hk-note { margin: 0; font-size: var(--fs-6); color: var(--faint); }
+

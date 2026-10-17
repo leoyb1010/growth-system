@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Spin, Empty } from 'antd';
 import { api } from '../hooks/useAuth';
+import { useHotkeys } from '../utils/hotkeys';
 
 /**
  * 周报「所见即所得」画布
@@ -222,6 +223,8 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
 
   // 切换编辑态时即时生效，无需重新加载
   useEffect(() => { applyEditMode(); }, [applyEditMode, html]);
+  // 画布里的回车由 iframe 内的监听处理（事件不冒泡到主文档）；这里只把它登记进快捷键表，? 面板里可见。
+  useHotkeys([{ group: '周报画布', scope: 'weekly-canvas', keys: '↵', desc: '提交当前单行文字（Shift+↵ 换行）' }], editing);
 
   if (!reportId) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这份周报还没有保存成文件（部门口径的预览不落库），暂时没有可展示的版面。" />;
   if (err) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`预览失败：${err}`} />;
