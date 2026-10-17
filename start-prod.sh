@@ -85,7 +85,8 @@ if [ "${SKIP_MIGRATE:-0}" = "1" ]; then
   echo "⚠️  SKIP_MIGRATE=1，已跳过数据库迁移（仅限应急，事后必须补跑 npm run db:migrate）"
 else
   echo "执行数据库迁移..."
-  if ! npm run db:migrate --prefix backend; then
+  # 启动关键路径不依赖 npm 缓存/日志目录（外盘 I/O 卡顿不能阻止自愈）。
+  if ! (cd backend && /usr/bin/python3 scripts/run-with-timeout.py 60 node src/migrations/run.js); then
     echo "❌ 数据库迁移失败，已中止启动（代码与库 schema 不一致时启动会写坏数据）"
     echo "   排查后重试；确需强行拉起：SKIP_MIGRATE=1 ./start-prod.sh"
     exit 1

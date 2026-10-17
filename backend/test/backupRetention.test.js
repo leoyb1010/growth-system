@@ -167,16 +167,38 @@ test('backup.sh：外置盘配置可从 env 文件读取（带引号）；weekly
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('backup.sh：/Volumes 下的盘没挂载时不写（不在系统盘上造目录），本地备份照常成功', { skip: !hasSqlite && 'sqlite3 CLI 不可用' }, () => {
+test('backup.sh：外盘未挂载时整体失败，不冒充成功，不轮转本地恢复点', { skip: !hasSqlite && 'sqlite3 CLI 不可用' }, () => {
   const root = tmpdir();
   const fakeVol = '/Volumes/__growth_backup_test_not_mounted__';
   try {
     const db = makeDb(root);
-    const r = runBackup('daily', { BACKUP_DB_FILE: db, BACKUP_LOCAL_DIR: path.join(root, 'backups'), BACKUP_EXTERNAL_DIR: `${fakeVol}/Backups/growth-system` });
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stderr, /外置盘副本失败\(已忽略\).*外置盘未挂载/s);
+    const local = path.join(root, 'backups');
+    touch(local, 'growth_system_daily_20200101_0200.sqlite');
+    const old = path.join(local, 'growth_system_daily_20200101_0200.sqlite');
+    fs.utimesSync(old, new Date('2020-01-01'), new Date('2020-01-01'));
+    const r = runBackup('daily', { BACKUP_DB_FILE: db, BACKUP_LOCAL_DIR: local, BACKUP_EXTERNAL_DIR: `${fakeVol}/Backups/growth-system` });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /外置盘副本失败.*整体备份未完成.*外置盘未挂载/s);
     assert.ok(!fs.existsSync(fakeVol));
-    assert.match(r.stdout, /^BACKUP_PATH=/m);
+    assert.doesNotMatch(r.stdout, /^BACKUP_PATH=|✅ 备份完成/m);
+    assert.ok(fs.existsSync(old), '外盘失败不删除旧恢复点');
+    assert.equal(fs.readdirSync(local).filter(f => f.endsWith('.sqlite')).length, 2, '新本地快照保留用于恢复');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('backup.sh：目标不可写时失败；错误 UUID 不写入外盘', { skip: !hasSqlite && 'sqlite3 CLI 不可用' }, () => {
+  const root = tmpdir();
+  try {
+    const db = makeDb(root);
+    const blocked = path.join(root, 'not-a-directory');
+    fs.writeFileSync(blocked, 'keep');
+    for (const extra of [{ BACKUP_EXTERNAL_DIR: blocked }, { BACKUP_EXTERNAL_DIR: root, BACKUP_EXTERNAL_VOLUME_UUID: 'wrong-uuid' }]) {
+      const r = runBackup('daily', { BACKUP_DB_FILE: db, BACKUP_LOCAL_DIR: path.join(root, 'backups'), ...extra });
+      assert.equal(r.status, 1, r.stderr);
+      assert.doesNotMatch(r.stdout, /^BACKUP_PATH=|✅ 备份完成/m);
+    }
+    assert.equal(fs.readFileSync(blocked, 'utf8'), 'keep');
+    assert.ok(!fs.existsSync(path.join(root, 'daily')));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -212,5 +234,43 @@ test('backup.sh：清理脚本失败不影响备份成功', { skip: !hasSqlite &
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stderr, /备份目录清理失败\(已忽略\)/);
     assert.match(r.stdout, /^BACKUP_PATH=/m);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('backup.sh：主快照目录从配置读取，兼容目录只有链接，运维状态不搬动', { skip: !hasSqlite }, () => {
+  const root = tmpdir();
+  try {
+    const db = makeDb(root), primary = path.join(root, 'primary'), compat = path.join(root, 'compat');
+    touch(compat, 'health.log');
+    const config = path.join(root, 'backup.env');
+    fs.writeFileSync(config, `BACKUP_LOCAL_DIR=${primary}\nBACKUP_COMPAT_DIR=${compat}\n`);
+    const r = runBackup('daily', { BACKUP_DB_FILE: db, BACKUP_ENV_FILE: config });
+    assert.equal(r.status, 0, r.stderr);
+    const output = r.stdout.match(/^BACKUP_PATH=(.+)$/m)[1];
+    assert.equal(path.dirname(output), primary);
+    const alias = path.join(compat, path.basename(output));
+    assert.ok(fs.lstatSync(alias).isSymbolicLink());
+    assert.equal(fs.realpathSync(alias), fs.realpathSync(output));
+    assert.equal(fs.readFileSync(path.join(compat, 'health.log'), 'utf8'), 'x');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('backup.sh：恢复校验失败不发布新快照，也不覆盖同名旧恢复点', { skip: !hasSqlite }, () => {
+  const root = tmpdir();
+  try {
+    const db = makeDb(root), local = path.join(root, 'backups');
+    const env = { BACKUP_DB_FILE: db, BACKUP_LOCAL_DIR: local };
+    const first = runBackup('daily', env);
+    assert.equal(first.status, 0, first.stderr);
+    const backup = first.stdout.match(/^BACKUP_PATH=(.+)$/m)[1];
+    const before = fs.readFileSync(backup);
+    const real = spawnSync('which', ['sqlite3'], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(spawnSync(real, [db, 'INSERT INTO t VALUES(3);']).status, 0);
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'sqlite3'), `#!/bin/sh\ncase "$1" in *_verify_restore_*) echo failed_integrity; exit 0;; esac\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+    const failed = runBackup('daily', { ...env, PATH: `${bin}:${process.env.PATH}` });
+    assert.equal(failed.status, 1);
+    assert.deepEqual(fs.readFileSync(backup), before);
+    assert.deepEqual(fs.readdirSync(local), [path.basename(backup)]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

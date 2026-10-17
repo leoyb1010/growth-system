@@ -93,28 +93,10 @@ notify() {
   return "${sent}"
 }
 
-# 便携超时：本机没有 coreutils 的 timeout/gtimeout，自己实现轮询兜底。
-# 杀的是包装 shell，npm 子进程可能残留——但 pm2 已 daemon 化，属可接受的 best-effort。
+# 独立进程组超时，回收整个本次任务的子进程；不碰 PM2 守护进程。
 run_with_timeout() {
   local secs="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then timeout "${secs}" "$@"; return $?; fi
-  if command -v gtimeout >/dev/null 2>&1; then gtimeout "${secs}" "$@"; return $?; fi
-  "$@" &
-  local pid=$! waited=0
-  while kill -0 "${pid}" 2>/dev/null; do
-    if [ "${waited}" -ge "${secs}" ]; then
-      # 先收子进程再杀包装 shell：反过来的话子进程会被 reparent 到 init 后失联。
-      # 超时若正好落在 start-prod.sh 的 pm2 delete 与 pm2 start 之间，服务会被删掉没人拉起，
-      # 所以这里尽量把整棵进程树带走，让下一轮 cron 从干净状态重来。
-      pkill -9 -P "${pid}" 2>/dev/null || true
-      kill -9 "${pid}" 2>/dev/null
-      wait "${pid}" 2>/dev/null
-      return 124
-    fi
-    sleep 2
-    waited=$((waited + 2))
-  done
-  wait "${pid}"
+  /usr/bin/python3 "${BACKEND_DIR}/scripts/run-with-timeout.py" "${secs}" "$@"
 }
 
 read_counter() {
@@ -238,9 +220,8 @@ run_with_timeout "${HEAL_TIMEOUT_SEC}" bash "${ROOT_DIR}/start-prod.sh"
 heal_rc=$?
 if [ "${heal_rc}" = "124" ]; then
   echo "[${TS}] ⚠️ 自愈脚本超时(${HEAL_TIMEOUT_SEC}s)被终止"
-  # 超时可能正好卡在 pm2 delete 之后、pm2 start 之前——服务被删掉且无人拉起。
-  # 这种自伤状态不能再等 30 分钟，清掉节流戳让下一轮 cron（5 分钟后）立刻重试。
-  rm -f "${HEAL_STATE}" 2>/dev/null || true
+  # 保留节流戳：超时后每 5 分钟再启动一棵进程树只会放大 I/O 故障。
+  # 本轮已告警，后续按原定 30 分钟窗口重试，不关闭健康检查。
 fi
 
 sleep 5

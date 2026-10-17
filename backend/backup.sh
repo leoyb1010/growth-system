@@ -8,9 +8,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# BACKUP_DB_FILE / BACKUP_LOCAL_DIR 只给测试与演练用（指向临时库副本与临时目录）；生产不设，行为不变。
+# BACKUP_DB_FILE 仅用于演练；BACKUP_LOCAL_DIR 是快照主目录，生产固定外置。
 DB_FILE="${BACKUP_DB_FILE:-${SCRIPT_DIR}/growth_system.sqlite}"
-BACKUP_DIR="${BACKUP_LOCAL_DIR:-${SCRIPT_DIR}/backups}"
 MODE="${1:-manual}"
 
 # ---------------------------------------------------------------------------
@@ -23,7 +22,7 @@ BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-${SCRIPT_DIR}/.env}"
 load_backup_env() {
   [ -f "${BACKUP_ENV_FILE}" ] || return 0
   local key line value
-  for key in BACKUP_EXTERNAL_DIR BACKUP_EXTERNAL_KEEP_DAILY BACKUP_EXTERNAL_KEEP_WEEKLY \
+  for key in BACKUP_LOCAL_DIR BACKUP_COMPAT_DIR BACKUP_EXTERNAL_DIR BACKUP_EXTERNAL_VOLUME_UUID BACKUP_EXTERNAL_KEEP_DAILY BACKUP_EXTERNAL_KEEP_WEEKLY \
              BACKUP_RSYNC_DEST BACKUP_RCLONE_REMOTE PREDEPLOY_KEEP RELEASE_KEEP_VERSIONS; do
     [ -n "${!key:-}" ] && continue
     line=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "${BACKUP_ENV_FILE}" 2>/dev/null | tail -n 1) || true
@@ -35,6 +34,7 @@ load_backup_env() {
   return 0
 }
 load_backup_env
+BACKUP_DIR="${BACKUP_LOCAL_DIR:-${SCRIPT_DIR}/backups}"
 
 # 运维脚本统一用 Node 22（Homebrew 的 node 可能是更高的大版本）；只用内置模块的脚本两者都能跑。
 NODE_BIN="${NODE_BIN:-}"
@@ -55,15 +55,40 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 ops_alert() {
   [ "${BACKUP_NOTIFY:-1}" = "0" ] && return 0
   [ -n "${NODE_BIN}" ] || return 0
-  "${NODE_BIN}" "${SCRIPT_DIR}/scripts/notify-ops.js" "$1" || true
+  /usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" 20 "${NODE_BIN}" "${SCRIPT_DIR}/scripts/notify-ops.js" "$1" || true
 }
+# Bound the entire job, including a stuck filesystem syscall in cp/sqlite/node.
+# The supervisor owns a separate process group and kills descendants on timeout.
+if [ "${BACKUP_SUPERVISED:-0}" != "1" ]; then
+  if BACKUP_SUPERVISED=1 /usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" "${BACKUP_TIMEOUT_SECONDS:-180}" /bin/bash "$0" "${MODE}"; then
+    exit 0
+  else
+    backup_rc=$?
+    if [ "${backup_rc}" = "124" ]; then
+      ops_alert "【增长系统备份】${MODE} 备份超时，已终止本轮；已有备份保留，请检查存储 I/O。"
+    fi
+    exit "${backup_rc}"
+  fi
+fi
 notify_backup_failure() {
   local exit_code=$?
+  if [ -n "${PENDING_FILE:-}" ]; then
+    rm -f "${PENDING_FILE}" "${PENDING_FILE}-shm" "${PENDING_FILE}-wal" || true
+  fi
+  if [ -n "${TEMP_RESTORE:-}" ]; then
+    rm -f "${TEMP_RESTORE}" "${TEMP_RESTORE}-shm" "${TEMP_RESTORE}-wal" || true
+  fi
   [ "${exit_code}" -eq 0 ] && return 0
   ops_alert "【增长系统备份】${MODE} 备份失败
 退出码 ${exit_code}，请查看 backend/backups/backup.log"
 }
 trap notify_backup_failure EXIT
+
+# 主快照目录也必须 fail closed，不能等复制外盘副本时才发现盘不在。
+case "${BACKUP_DIR}" in
+  /Volumes/Leo-bubu/Mac-Offload/*)
+    /Users/leo/.local/bin/leo-storage status >/dev/null || exit 1 ;;
+esac
 
 # 创建备份目录
 mkdir -p "${BACKUP_DIR}"
@@ -76,30 +101,31 @@ fi
 
 # 检查数据库完整性
 INTEGRITY=$(sqlite3 "${DB_FILE}" "PRAGMA integrity_check;" 2>&1)
-if [[ "${INTEGRITY}" != *"ok"* ]]; then
+if [[ "${INTEGRITY}" != "ok" ]]; then
   echo "[${TIMESTAMP}] ERROR: 数据库完整性检查失败: ${INTEGRITY}" >&2
   exit 1
 fi
 
 # 使用 SQLite 内置备份（安全热备，不锁表）
 BACKUP_FILE="${BACKUP_DIR}/growth_system_${MODE}_${DATE}.sqlite"
-sqlite3 "${DB_FILE}" ".backup '${BACKUP_FILE}'"
+PENDING_FILE="${BACKUP_FILE}.partial-$$"
+sqlite3 "${DB_FILE}" ".backup '${PENDING_FILE}'"
 
 # 验证备份文件
-if [ ! -f "${BACKUP_FILE}" ]; then
+if [ ! -f "${PENDING_FILE}" ]; then
   echo "[${TIMESTAMP}] ERROR: 备份文件未生成: ${BACKUP_FILE}" >&2
   exit 1
 fi
 
-BACKUP_SIZE=$(stat -f%z "${BACKUP_FILE}" 2>/dev/null || stat -c%s "${BACKUP_FILE}" 2>/dev/null)
+BACKUP_SIZE=$(stat -f%z "${PENDING_FILE}" 2>/dev/null || stat -c%s "${PENDING_FILE}" 2>/dev/null)
 DB_SIZE=$(stat -f%z "${DB_FILE}" 2>/dev/null || stat -c%s "${DB_FILE}" 2>/dev/null)
 
 # ====== 备份恢复验证 ======
-TEMP_RESTORE="${BACKUP_DIR}/_verify_restore.sqlite"
-cp "${BACKUP_FILE}" "${TEMP_RESTORE}"
+TEMP_RESTORE="${BACKUP_DIR}/_verify_restore_$$.sqlite"
+cp "${PENDING_FILE}" "${TEMP_RESTORE}"
 VERIFY_INTEGRITY=$(sqlite3 "${TEMP_RESTORE}" "PRAGMA integrity_check;" 2>&1)
 
-if [[ "${VERIFY_INTEGRITY}" != *"ok"* ]]; then
+if [[ "${VERIFY_INTEGRITY}" != "ok" ]]; then
   echo "[${TIMESTAMP}] FATAL: 备份验证失败(integrity_check): ${VERIFY_INTEGRITY}" >&2
   rm -f "${TEMP_RESTORE}" "${TEMP_RESTORE}-shm" "${TEMP_RESTORE}-wal"
   exit 1
@@ -117,11 +143,20 @@ fi
 
 # 校验期间 sqlite3 会在临时库旁产生 -shm/-wal（WAL 模式），只删主文件会留下孤儿文件
 rm -f "${TEMP_RESTORE}" "${TEMP_RESTORE}-shm" "${TEMP_RESTORE}-wal"
+TEMP_RESTORE=""
+mv -f "${PENDING_FILE}" "${BACKUP_FILE}"
+PENDING_FILE=""
 echo "[${TIMESTAMP}] ✅ 备份验证通过 (${BACKUP_TABLE_COUNT} 张表, 完整性ok)"
 # ====== 验证完成 ======
 
-echo "[${TIMESTAMP}] ✅ 备份成功: ${BACKUP_FILE} (${BACKUP_SIZE} bytes, 源DB: ${DB_SIZE} bytes)"
+echo "[${TIMESTAMP}] ✅ 本地快照验证完成: ${BACKUP_FILE} (${BACKUP_SIZE} bytes, 源DB: ${DB_SIZE} bytes)"
 
+# 只有要求的外盘副本验证成功后才能轮转旧恢复点。
+prune_local_backups() {
+if [ "${BACKUP_SKIP_PRUNE:-0}" = "1" ]; then
+  echo "[${TIMESTAMP}] 验证模式：保留全部本地恢复点，跳过轮转"
+  return 0
+fi
 # 清理旧备份
 # daily: 保留7天
 # weekly: 保留4周
@@ -155,7 +190,7 @@ esac
 # predeploy 份数 + 版本快照保留（每次备份都跑一次，幂等）。best-effort：清理失败只记日志并告警，
 # 绝不让「清理」把「备份」判成失败 —— predeploy 备份是部署门禁，失败会中止发版。
 if [ -n "${NODE_BIN}" ]; then
-  if PRUNE_OUT=$("${NODE_BIN}" "${SCRIPT_DIR}/scripts/prune-backups.js" --dir "${BACKUP_DIR}" --apply 2>&1); then
+  if PRUNE_OUT=$(/usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" 15 "${NODE_BIN}" "${SCRIPT_DIR}/scripts/prune-backups.js" --dir "${BACKUP_DIR}" --apply 2>&1); then
     printf '%s\n' "${PRUNE_OUT}" | sed "s/^/[${TIMESTAMP}] /"
   else
     echo "[${TIMESTAMP}] ⚠️  备份目录清理失败(已忽略): ${PRUNE_OUT}" >&2
@@ -163,6 +198,7 @@ if [ -n "${NODE_BIN}" ]; then
 else
   echo "[${TIMESTAMP}] ⚠️  找不到 node，跳过备份目录清理" >&2
 fi
+}
 
 # ====== 外置盘副本（BACKUP_EXTERNAL_DIR，2026-10）======
 # 生产建议：BACKUP_EXTERNAL_DIR=/Volumes/Leo-bubu/Mac-Offload/Backups/growth-system（写进 backend/.env）。
@@ -171,7 +207,7 @@ fi
 #     否则 mkdir -p 会在系统盘上凭空造出 /Volumes/<盘>/...，把备份写回同一块盘还以为异盘了；
 #   · 先写 .partial 临时名 → integrity_check → 原子改名，半截文件永远不会冒充成功副本；
 #   · 保留 daily 14 份 + weekly 8 份（BACKUP_EXTERNAL_KEEP_DAILY / BACKUP_EXTERNAL_KEEP_WEEKLY）；
-#   · best-effort：失败只写日志 + 运维告警，不影响本地备份成功（退出码不变）。
+#   · 配置了外盘即为必需：失败保留本地恢复点，但整体非零退出，不冒充完整备份成功。
 external_copy() {
   local dest="${BACKUP_EXTERNAL_DIR%/}"
   local sub="${MODE}"
@@ -199,6 +235,20 @@ external_copy() {
       fi
       ;;
   esac
+  # 本机维护策略指定盘的 UUID；同名挂载点不能替代磁盘身份验证。
+  local expected_uuid="${BACKUP_EXTERNAL_VOLUME_UUID:-}" actual_uuid
+  case "${dest}" in
+    /Volumes/Leo-bubu/Mac-Offload/*)
+      expected_uuid="${expected_uuid:-B9F254BC-E339-477A-B618-1057E85AD7F2}" ;;
+  esac
+  if [ -n "${expected_uuid}" ]; then
+    actual_uuid=$(/usr/sbin/diskutil info -plist "${vol:-${dest}}" 2>/dev/null | /usr/bin/plutil -extract VolumeUUID raw -o - - 2>/dev/null) || {
+      echo "无法验证外盘 UUID，停止写入"; return 1;
+    }
+    if [ "${actual_uuid}" != "${expected_uuid}" ]; then
+      echo "外盘 UUID 不匹配，停止写入"; return 1
+    fi
+  fi
   mkdir -p "${dest}/${sub}" || { echo "无法创建目录 ${dest}/${sub}"; return 1; }
   local name tmp final check
   name="$(basename "${BACKUP_FILE}")"
@@ -215,8 +265,8 @@ external_copy() {
   fi
   mv -f "${tmp}" "${final}" || { rm -f "${tmp}"; echo "改名失败"; return 1; }
   echo "[${TIMESTAMP}] ✅ 已写外置盘副本 -> ${final}"
-  if [ -n "${NODE_BIN}" ]; then
-    "${NODE_BIN}" "${SCRIPT_DIR}/scripts/prune-backups.js" --external "${dest}" --apply 2>&1 | sed "s/^/[${TIMESTAMP}] /" \
+  if [ -n "${NODE_BIN}" ] && [ "${BACKUP_SKIP_PRUNE:-0}" != "1" ]; then
+    /usr/bin/python3 "${SCRIPT_DIR}/scripts/run-with-timeout.py" 15 "${NODE_BIN}" "${SCRIPT_DIR}/scripts/prune-backups.js" --external "${dest}" --apply 2>&1 | sed "s/^/[${TIMESTAMP}] /" \
       || echo "[${TIMESTAMP}] ⚠️  外置盘清理失败(已忽略)" >&2
   fi
   return 0
@@ -225,10 +275,32 @@ if [ -n "${BACKUP_EXTERNAL_DIR:-}" ]; then
   if EXT_ERR=$(external_copy 2>&1); then
     printf '%s\n' "${EXT_ERR}"
   else
-    echo "[${TIMESTAMP}] ⚠️  外置盘副本失败(已忽略) -> ${BACKUP_EXTERNAL_DIR} | ${EXT_ERR}" >&2
-    ops_alert "【增长系统备份】外置盘副本失败（本地备份已成功）
+    echo "[${TIMESTAMP}] ERROR: 外置盘副本失败，整体备份未完成；保留本地恢复点，跳过轮转 -> ${BACKUP_EXTERNAL_DIR} | ${EXT_ERR}" >&2
+    ops_alert "【增长系统备份】${MODE} 备份未完成：必需的外置盘副本失败（本地快照保留，未轮转旧备份）
 ${EXT_ERR}"
+    # 已发出包含根因的告警，避免 EXIT 再发送重复告警。
+    trap - EXIT
+    exit 1
   fi
+fi
+
+prune_local_backups
+
+# 旧路径仅保留符号链接，兼容仍读取 backend/backups 的 iCloud 同步和回滚工具。
+# 日志/发送账本等运维状态继续留原目录，绝不随快照迁移。
+if [ -n "${BACKUP_COMPAT_DIR:-}" ] && [ "${BACKUP_COMPAT_DIR}" != "${BACKUP_DIR}" ]; then
+  mkdir -p "${BACKUP_COMPAT_DIR}"
+  compat_file="${BACKUP_COMPAT_DIR}/$(basename "${BACKUP_FILE}")"
+  if [ ! -e "${compat_file}" ] && [ ! -L "${compat_file}" ]; then
+    ln -s "${BACKUP_FILE}" "${compat_file}"
+  fi
+  for compat_link in "${BACKUP_COMPAT_DIR}"/growth_system_*.sqlite; do
+    if [ -L "${compat_link}" ] && [ ! -e "${compat_link}" ]; then
+      case "$(readlink "${compat_link}")" in
+        "${BACKUP_DIR}"/*) rm "${compat_link}" ;;
+      esac
+    fi
+  done
 fi
 
 # ====== 异地/异盘副本（opt-in，最重要的抗风险手段）======
@@ -266,4 +338,5 @@ if [ -z "${BACKUP_RSYNC_DEST:-}" ] && [ -z "${BACKUP_RCLONE_REMOTE:-}" ] && [ -z
 fi
 
 # 输出本次备份文件路径到 stdout 末行，便于部署脚本捕获用于回滚
+echo "[${TIMESTAMP}] ✅ 备份完成（本地及已配置的必需外盘验证通过）"
 echo "BACKUP_PATH=${BACKUP_FILE}"

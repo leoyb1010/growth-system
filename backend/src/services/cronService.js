@@ -12,32 +12,11 @@ const moment = require('moment');
  * 背景：系统 crontab 里的 rsync 因 macOS TCC 无权写 iCloud(cron 无用户会话授权)连败多日；
  * 本 node 进程由用户会话拉起，有权限。幂等：目标已存在同名同大小文件则跳过。失败告警(飞书)。
  */
-const OFFSITE_DIR = process.env.BACKUP_OFFSITE_DIR
-  || require('path').join(require('os').homedir(), 'Library/Mobile Documents/com~apple~CloudDocs/growth-backups');
 async function syncLatestBackupOffsite() {
-  const fs = require('fs');
-  const path = require('path');
   try {
-    const backupDir = path.join(__dirname, '../../backups');
-    const files = fs.readdirSync(backupDir)
-      .filter(f => /^growth_system_(daily|weekly)_.*\.sqlite$/.test(f))
-      .map(f => ({ f, m: fs.statSync(path.join(backupDir, f)).mtimeMs }))
-      .sort((a, b) => b.m - a.m);
-    if (!files.length) return 'no_backup_found';
-    const latest = files[0].f;
-    const src = path.join(backupDir, latest);
-    const dest = path.join(OFFSITE_DIR, latest);
-    fs.mkdirSync(OFFSITE_DIR, { recursive: true });
-    if (fs.existsSync(dest) && fs.statSync(dest).size === fs.statSync(src).size) return 'already_synced:' + latest;
-    fs.copyFileSync(src, dest);
-    // 简单保留策略：异地目录只留最近 14 份，避免 iCloud 无限膨胀
-    const remote = fs.readdirSync(OFFSITE_DIR)
-      .filter(f => /^growth_system_(daily|weekly)_.*\.sqlite$/.test(f))
-      .map(f => ({ f, m: fs.statSync(path.join(OFFSITE_DIR, f)).mtimeMs }))
-      .sort((a, b) => b.m - a.m);
-    for (const r of remote.slice(14)) { try { fs.unlinkSync(path.join(OFFSITE_DIR, r.f)); } catch (_) {} }
-    console.log('[' + new Date().toISOString() + '] 异地副本已同步: ' + latest);
-    return 'copied:' + latest;
+    const result = await require('./backupWorkerService').runOffsiteBackup();
+    console.log('[' + new Date().toISOString() + '] 异地副本: ' + result);
+    return result;
   } catch (e) {
     console.error('[' + new Date().toISOString() + '] 异地副本同步失败:', e.message);
     notifyAdmin('offsite_backup_failed', '异地备份副本同步失败', String(e.message)).catch(() => {});

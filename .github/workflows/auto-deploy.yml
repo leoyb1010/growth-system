@@ -353,7 +353,7 @@ jobs:
           set -a; . backend/.env; set +a
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
-          npm run db:migrate --prefix backend
+          (cd backend && /usr/bin/python3 scripts/run-with-timeout.py 60 node src/migrations/run.js)
 
       # ------------------------------------------------------------------
       # 5.5) 重启前失败的兜底回滚（覆盖第 1~5 步：拉代码/版本校验/装依赖/构建/迁移）。
