@@ -201,14 +201,17 @@ test.before(async () => {
     user_id: admin.id, type: 'work_reminder', level: 'warning', title: '项目风险：ASO 关键词扩量',
     body: '进度 20%，落后时间进度', link: `/projects?focus=${pRisk.id}`,
     data_json: JSON.stringify({ mute_keys: [`project_risk:${pRisk.id}`] }),
+    reason: 'owner',
   });
   await Notification.create({
     user_id: admin.id, type: 'forecast_alert', level: 'critical', title: '全年 GMV 达成概率跌破 40%',
     body: '较上周下降 12 个点', link: '/forecast', data_json: JSON.stringify({ mute_keys: ['forecast:GMV'] }),
+    reason: 'threshold', critical: true, digest_key: 'forecast_alert:company', digest_count: 3,
   });
   await Notification.create({
     user_id: admin.id, type: 'digest', level: 'info', title: '本周经营周报已生成',
     body: null, link: '/weekly-reports', read_at: new Date('2026-11-16T08:00:00+08:00'),
+    reason: 'digest',
   });
 });
 

@@ -14,14 +14,14 @@
         "read_at": "2026-11-16T00:00:00.000Z",
         "feedback": null,
         "feedback_at": null,
-        "created_at": "2026-11-16T02:00:00.000Z",
-        "updated_at": "2026-11-16T02:00:00.000Z",
         "reason": "digest",
         "critical": false,
         "snoozed_until": null,
         "archived_at": null,
+        "digest_key": null,
         "digest_count": 1,
-        "digest_key": null
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z"
       },
       {
         "id": 2,
@@ -35,14 +35,14 @@
         "read_at": null,
         "feedback": null,
         "feedback_at": null,
-        "created_at": "2026-11-16T02:00:00.000Z",
-        "updated_at": "2026-11-16T02:00:00.000Z",
         "reason": "threshold",
         "critical": true,
         "snoozed_until": null,
         "archived_at": null,
+        "digest_key": "forecast_alert:company",
         "digest_count": 3,
-        "digest_key": "forecast_alert:GMV"
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z"
       },
       {
         "id": 1,
@@ -56,25 +56,17 @@
         "read_at": null,
         "feedback": null,
         "feedback_at": null,
-        "created_at": "2026-11-16T02:00:00.000Z",
-        "updated_at": "2026-11-16T02:00:00.000Z",
         "reason": "owner",
         "critical": false,
         "snoozed_until": null,
         "archived_at": null,
+        "digest_key": null,
         "digest_count": 1,
-        "digest_key": null
+        "created_at": "2026-11-16T02:00:00.000Z",
+        "updated_at": "2026-11-16T02:00:00.000Z"
       }
     ],
     "has_more": false
   },
-  "message": "操作成功",
-  "_pending_fields": [
-    "reason",
-    "critical",
-    "snoozed_until",
-    "archived_at",
-    "digest_count",
-    "digest_key"
-  ]
+  "message": "操作成功"
 }
