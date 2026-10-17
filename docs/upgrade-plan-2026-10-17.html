@@ -1,0 +1,504 @@
+<title>LeoBMS 十月下旬升级方案</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* 布局：单栏阅读（≤1040px）+ 粘顶目录；沿用系统自身令牌：墨色交互 / 红=达成 / 绿=风险 / 冷灰中性。严重度沿用系统语义：高危用风险绿 */
+:root{
+  --bg:#F2F3F4; --panel:#FFFFFF; --surface1:#F8F9FA; --sunk:#E9EAEC; --line:#E1E3E6; --hover:#ECEDEF; --sel:#E7E9EB;
+  --ink:#1D2024; --dim:#4A4F55; --faint:#64696F;
+  --accent:#2A2E35; --accent-hover:#3A4048; --accent-fg:#FFFFFF;
+  --up:#B32619; --upWash:rgba(179,38,25,.09);
+  --down:#1B6F49; --downWash:rgba(27,111,73,.10);
+  --graphite:#3A4048; --mute:#C3C7CB;
+  --sans:'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif;
+  --mono:'IBM Plex Mono','SFMono-Regular',Consolas,Menlo,monospace;
+  --fs1:30px; --fs2:22px; --fs3:17px; --fs4:14.5px; --fs5:13px; --fs6:11.5px;
+  --r-ctl:4px; --r-card:6px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D0E10; --panel:#14161A; --surface1:#181B20; --sunk:#1E2126; --line:#282C33; --hover:#1A1E23; --sel:#1C2027;
+  --ink:#E9EAEC; --dim:#A0A6AD; --faint:#848A91; --accent:#D5D9DE; --accent-hover:#E6E9ED; --accent-fg:#15171A;
+  --up:#E26052; --upWash:rgba(226,96,82,.13); --down:#3E9C72; --downWash:rgba(62,156,114,.14);
+  --graphite:#9AA1A9; --mute:#343A42; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0D0E10; --panel:#14161A; --surface1:#181B20; --sunk:#1E2126; --line:#282C33; --hover:#1A1E23; --sel:#1C2027;
+  --ink:#E9EAEC; --dim:#A0A6AD; --faint:#848A91; --accent:#D5D9DE; --accent-hover:#E6E9ED; --accent-fg:#15171A;
+  --up:#E26052; --upWash:rgba(226,96,82,.13); --down:#3E9C72; --downWash:rgba(62,156,114,.14);
+  --graphite:#9AA1A9; --mute:#343A42; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:var(--fs4)/1.65 var(--sans);margin:0}
+.wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 80px}
+.num,td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+h1{font-size:var(--fs1);line-height:1.15;margin:0;font-weight:650;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:var(--fs2);line-height:1.25;margin:0 0 6px;font-weight:620;text-wrap:balance}
+h3{font-size:var(--fs3);margin:26px 0 8px;font-weight:600;text-wrap:balance}
+p{margin:0 0 10px;max-width:68ch}
+code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:0 4px;border-radius:3px;word-break:break-all}
+.eyebrow{font-size:var(--fs6);letter-spacing:.08em;color:var(--faint);text-transform:uppercase;font-family:var(--mono)}
+.lede{color:var(--dim);margin-top:8px;max-width:72ch}
+header.top{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end;justify-content:space-between;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.meta{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:var(--fs5);color:var(--faint)}
+.meta b{color:var(--ink);font-weight:600}
+
+nav.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto}
+nav.toc ol{display:flex;gap:2px;list-style:none;margin:0;padding:8px 0;white-space:nowrap}
+nav.toc a{display:inline-block;padding:6px 10px;border-radius:var(--r-ctl);color:var(--dim);text-decoration:none;font-size:var(--fs5)}
+nav.toc a:hover,nav.toc a:focus-visible{background:var(--hover);color:var(--ink);outline:none}
+nav.toc a .k{font-family:var(--mono);color:var(--faint);margin-right:6px}
+
+section.blk{padding-top:44px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:16px 0 6px}
+.vc{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;min-width:0}
+.vc.hot{border-left:3px solid var(--down)}
+.vc .t{font-size:var(--fs6);color:var(--faint);margin-bottom:4px;font-family:var(--mono)}
+.vc .v{font-size:var(--fs3);font-weight:600;line-height:1.35}
+.vc .s{font-size:var(--fs5);color:var(--dim);margin-top:6px}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--panel);margin:12px 0}
+.st{padding:12px 14px;border-right:1px solid var(--line);min-width:0}
+.st:last-child{border-right:0}
+.st .k{font-size:var(--fs6);color:var(--faint)}
+.st .v{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:var(--fs2);font-weight:600;line-height:1.2;margin-top:2px}
+.st .v small{font-size:var(--fs5);color:var(--faint);font-weight:500}
+.st .x{font-size:var(--fs6);color:var(--dim);margin-top:2px}
+.meter{height:4px;background:var(--sunk);margin-top:8px;position:relative}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--graphite)}
+.meter.bad i{background:var(--down)}
+
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs6);padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--surface1);white-space:nowrap;font-family:var(--mono)}
+.tag.hi{border-color:var(--down);color:var(--down);background:var(--downWash)}
+.tag.mid{border-color:var(--graphite);color:var(--graphite)}
+.tag.ok{border-color:var(--up);color:var(--up);background:var(--upWash)}
+
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-card);background:var(--panel);margin:10px 0 4px}
+table.t{width:100%;border-collapse:collapse;font-size:var(--fs5)}
+table.t th{font-size:var(--fs6);color:var(--faint);font-weight:500;text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--surface1);white-space:nowrap}
+table.t td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t td.id{font-family:var(--mono);white-space:nowrap;color:var(--faint)}
+table.t td .ev{display:block;color:var(--faint);font-size:var(--fs6);margin-top:3px;font-family:var(--mono);word-break:break-all}
+.wide{min-width:760px}
+
+.items{display:grid;gap:10px;margin:10px 0}
+.item{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px;min-width:0}
+.item > .tag{align-self:start;margin-top:2px}
+.item b{font-weight:600}
+.item .d{grid-column:2;color:var(--dim);font-size:var(--fs5);min-width:0}
+
+/* 发布列车：真实的先后顺序 */
+.train{list-style:none;margin:14px 0;padding:0;border-left:2px solid var(--line)}
+.train li{position:relative;padding:0 0 16px 20px}
+.train li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;background:var(--panel);border:2px solid var(--graphite);border-radius:50%}
+.train li.now::before{background:var(--down);border-color:var(--down)}
+.train li.dl::before{background:var(--panel);border-color:var(--down)}
+.train .h{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.train .h b{font-family:var(--mono);font-size:var(--fs5)}
+.train .h .ver{font-family:var(--mono);font-size:var(--fs6);color:var(--faint)}
+.train .h .when{font-size:var(--fs6);color:var(--faint);margin-left:auto}
+.train .b{font-size:var(--fs5);color:var(--dim);max-width:72ch}
+.train .b em{font-style:normal;color:var(--faint)}
+
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;min-width:0}
+.box h4{margin:0 0 6px;font-size:var(--fs4);font-weight:600}
+.box ul{margin:0;padding-left:18px;font-size:var(--fs5);color:var(--dim)}
+.box li{margin:3px 0}
+.note{font-size:var(--fs5);color:var(--dim);border-left:2px solid var(--graphite);padding:2px 0 2px 12px;margin:12px 0;max-width:72ch}
+
+/* 拍板表单 */
+.dec{display:grid;gap:8px;margin:12px 0}
+.dr{display:grid;grid-template-columns:44px 1fr auto;gap:6px 14px;align-items:start;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px}
+.dr .no{font-family:var(--mono);font-size:var(--fs5);color:var(--faint);padding-top:2px}
+.dr .q{min-width:0}
+.dr .q b{font-weight:600;display:block}
+.dr .q .rec{font-size:var(--fs5);color:var(--dim);margin-top:2px}
+.dr .q .cost{font-size:var(--fs6);color:var(--faint);margin-top:2px}
+.dr .ch{display:inline-flex;border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden;align-self:center}
+.dr .ch label{position:relative;cursor:pointer}
+.dr .ch input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.dr .ch span{display:inline-flex;align-items:center;height:30px;padding:0 11px;font-size:12.5px;color:var(--dim);background:var(--panel);border-right:1px solid var(--line);white-space:nowrap}
+.dr .ch label:last-child span{border-right:0}
+.dr .ch input:checked + span{background:var(--accent);color:var(--accent-fg);font-weight:600}
+.dr .ch input:focus-visible + span{outline:2px solid var(--accent);outline-offset:-2px}
+.dr .ch label:hover span{background:var(--hover)}
+.dr .ch input:checked:hover + span{background:var(--accent-hover)}
+.dbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.btn{height:34px;padding:0 14px;border-radius:var(--r-ctl);border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);font:600 var(--fs5) var(--sans);cursor:pointer}
+.btn:hover{background:var(--accent-hover)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.ghost{background:transparent;color:var(--dim);border-color:var(--line)}
+.btn.ghost:hover{background:var(--hover)}
+.dbar .msg{font-size:var(--fs5);color:var(--dim)}
+#decOut{width:100%;min-height:120px;font:12px/1.5 var(--mono);color:var(--ink);background:var(--surface1);border:1px solid var(--line);border-radius:var(--r-ctl);padding:10px;margin-top:10px}
+footer{margin-top:56px;padding-top:16px;border-top:1px solid var(--line);font-size:var(--fs6);color:var(--faint)}
+a{color:var(--ink)}
+@media (max-width:640px){
+  .dr{grid-template-columns:1fr}
+  .dr .no{padding:0}
+  .dr .ch{justify-self:start}
+  .st{border-right:0;border-bottom:1px solid var(--line)}
+  .train .h .when{margin-left:0;width:100%}
+}
+@media (prefers-reduced-motion:no-preference){ html{scroll-behavior:smooth} }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div>
+    <div class="eyebrow">growth-system · 方案审核稿 · 2026-10-17</div>
+    <h1>十月下旬升级方案：先落袋，再修静默失败，iOS 单独一条轨道</h1>
+    <p class="lede">6 路只读审计（前端、后端、数据与运行态、iOS 实编、两组 GitHub 开源调研）汇总，并经 Fable 5.1 独立审阅：抽查 12 条结论全部属实，8 条必须修改已全部吸收。全程没有改代码、写库或重启服务。</p>
+  </div>
+  <div class="meta">
+    <span>生产 <b class="num">v1.106.1</b></span>
+    <span>main <b class="num">80e1388</b></span>
+    <span>活跃 <b class="num">7</b> 人</span>
+    <span>拍板 <b class="num">15</b> 项</span>
+  </div>
+</header>
+
+<nav class="toc" aria-label="目录"><ol>
+  <li><a href="#now"><span class="k">0</span>最急三件</a></li>
+  <li><a href="#usage"><span class="k">1</span>使用画像</a></li>
+  <li><a href="#issues"><span class="k">2</span>问题清单</a></li>
+  <li><a href="#data"><span class="k">3</span>数据保护</a></li>
+  <li><a href="#dead"><span class="k">4</span>死码</a></li>
+  <li><a href="#product"><span class="k">5</span>产品能力</a></li>
+  <li><a href="#ui"><span class="k">6</span>UI 与交互</a></li>
+  <li><a href="#ios"><span class="k">7</span>iOS</a></li>
+  <li><a href="#train"><span class="k">8</span>发布批次</a></li>
+  <li><a href="#decide"><span class="k">9</span>拍板</a></li>
+  <li><a href="#oss"><span class="k">10</span>开源参考</a></li>
+</ol></nav>
+
+<!-- 0 -->
+<section class="blk" id="now">
+  <div class="eyebrow">0 · 不做就会出事</div>
+  <h2>最急的三件事</h2>
+  <div class="grid3">
+    <div class="vc hot">
+      <div class="t">H1 · 第 0 周</div>
+      <div class="v">生产在跑未提交的代码，下次推 main 会把它冲掉</div>
+      <div class="s">10/15–16 的备份链路、LLM 告警、罗盘热修只在工作区。自动部署会先 stash（不含新文件）再 reset，新测试对着旧代码断言必挂，发版卡死；backup.sh 等被退回旧版，而 crontab 直接执行它们。</div>
+    </div>
+    <div class="vc hot">
+      <div class="t">H2 / H3 · iOS</div>
+      <div class="v">iOS 退款率、客诉率、到榜率永远显示 0.0%</div>
+      <div class="s">后端给 0–1 比值，iOS 当百分数显示，6/13 起就错。项目列表混入全部往季；CPS 实收是历史全量却没标期间；利润率缺数据显示 0%。功能停在 9/23，版本号却跟到 1.106.1。</div>
+    </div>
+    <div class="vc hot">
+      <div class="t">H5 · 12 月前</div>
+      <div class="v">2027 年节假日日历缺失，Q1 预测跨年偏低</div>
+      <div class="s">1 月起日报、周报外发、POPO 工作时段按周一到周五判断，春节调休会判错；Q1 先验取上年 Q4 原始实际，没有季末补录外推。</div>
+    </div>
+  </div>
+  <p class="note">地基是稳的：GMV 口径全部精确等值、hook 顺序零违规、动效治理全站最好、后端生产依赖零漏洞、库完整性 ok、孤儿外键为零、三地备份当日都成功。问题集中在三类：<b>静默失败</b>、<b>两处维护</b>、<b>边界日期</b>。</p>
+</section>
+
+<!-- 1 -->
+<section class="blk" id="usage">
+  <div class="eyebrow">1 · 生产库只读 · 近 30 天</div>
+  <h2>提醒在打扰人，副驾没人用</h2>
+  <p>这组数字决定了产品侧的优先级：少而准的推送比多一个入口更有用。</p>
+  <div class="stats">
+    <div class="st"><div class="k">活跃账号</div><div class="v">7<small> / 16</small></div><div class="x">13 个账号没邮箱</div></div>
+    <div class="st"><div class="k">工作提醒已读</div><div class="v">7<small>%</small></div><div class="x">发 198 读 13</div><div class="meter bad"><i style="width:7%"></i></div></div>
+    <div class="st"><div class="k">预测告警已读</div><div class="v">9<small>%</small></div><div class="x">发 53 读 5</div><div class="meter bad"><i style="width:9%"></i></div></div>
+    <div class="st"><div class="k">CPS 告警已读</div><div class="v">74<small>%</small></div><div class="x">发 31 读 23</div><div class="meter"><i style="width:74%"></i></div></div>
+    <div class="st"><div class="k">副驾抽屉调用</div><div class="v">0</div><div class="x">五种模式历史全部为 0</div></div>
+  </div>
+  <p style="font-size:var(--fs5);color:var(--dim)">实际在用的 AI：个人日报 75 次、告警建议 37、周报结论 6。写入集中在 3 人：商露珊 663（几乎都是 ASO 导入）、刘姿婷 83、袁博 32。</p>
+</section>
+
+<!-- 2 -->
+<section class="blk" id="issues">
+  <div class="eyebrow">2 · 按严重度 · 证据为 文件:行号</div>
+  <h2>问题清单</h2>
+  <p>「批次」对应第 8 节的发布顺序。完整证据与低危项在 Markdown 版。</p>
+  <div class="tw"><table class="t wide">
+    <thead><tr><th>#</th><th>级别</th><th>问题</th><th>修法</th><th>批次</th></tr></thead>
+    <tbody>
+      <tr><td class="id">H1</td><td><span class="tag hi">高</span></td><td>生产跑未提交代码；下次部署单测必挂、运维脚本被退回<span class="ev">auto-deploy.yml:132 stash 无 -u / :199 reset / :300 node --test</span></td><td>拆两个 commit，<b>同一次 push</b>（共用一份 ui-contract 指纹）；先在隔离副本跑全量单测</td><td class="id">R0</td></tr>
+      <tr><td class="id">H1b</td><td><span class="tag hi">高</span></td><td>热修自带回归：health-check 不再清节流戳，pm2 delete→start 之间超时，服务最长 30 分钟无人拉起<span class="ev">backend/scripts/health-check.sh diff</span></td><td>节流前先查 pm2 进程是否存在，不存在不受节流；补测试</td><td class="id">R0</td></tr>
+      <tr><td class="id">H2</td><td><span class="tag hi">高</span></td><td>iOS 比值当百分数显示<span class="ev">BusinessView.swift:187-188, 94-95 · cpsDashboardService.js:93-94</span></td><td>×100 显示，夹具改比值并加显示断言，ASO 换 T1 字段，分母 0 显示「—」</td><td class="id">R0</td></tr>
+      <tr><td class="id">H3</td><td><span class="tag hi">高</span></td><td>iOS 项目列表混入往季；CPS 实收无期间；利润率 null 显示 0%<span class="ev">Services.swift:118-123 · DashboardModels.swift:42</span></td><td>传当季加年份并标承接；CPS 卡加季 / 年期间；利润率可空</td><td class="id">R0</td></tr>
+      <tr><td class="id">H4</td><td><span class="tag hi">高</span></td><td>41 个表单弹层没有未保存保护，点遮罩或 Esc 就丢<span class="ev">dirty= 全仓仅 2 处</span></td><td>SurfaceModal 层接 isFieldsTouched：脏时关遮罩关闭并确认</td><td class="id">R5</td></tr>
+      <tr><td class="id">H5</td><td><span class="tag hi">高</span></td><td>2027 节假日缺失；Q1 跨年先验偏低<span class="ev">cnHolidays.js:11-26 · dashboardForecastService.js:380</span></td><td>缺下一年即告警；12/15 仍未发布则按惯例预填并标「预填」；先验补录外推，MODEL_VERSION v11</td><td class="id">R3</td></tr>
+      <tr><td class="id">M1</td><td><span class="tag mid">中</span></td><td>查库失败被吞成「今日无信号」，于是不发或发「今日正常」<span class="ev">workReminderService.js:200-250</span></td><td>记录降级项，日报写「数据不全：X 读取失败」并通知管理员</td><td class="id">R2</td></tr>
+      <tr><td class="id">M2</td><td><span class="tag mid">中</span></td><td>3 处自写范围逻辑缺范围时放行；无部门账号的部门过滤等于看全部<span class="ev">actionItemController.js:11-41 · auth.js:189</span></td><td>改用 buildScopeWhere，缺范围 403；全局钩子先只记日志 ≥2 周，零命中再拦截</td><td class="id">R4 / R6</td></tr>
+      <tr><td class="id">M3</td><td><span class="tag mid">中</span></td><td>15 处写事务是 DEFERRED，事务连接不吃启动 PRAGMA，并发写可能 BUSY<span class="ev">config/database.js:25-41</span></td><td>统一 IMMEDIATE；busy_timeout 是否生效先在隔离栈并发实测</td><td class="id">R4</td></tr>
+      <tr><td class="id">M4</td><td><span class="tag mid">中</span></td><td>金额 / 计数格式化 4 套以上，同名不同义；预测页缺失显示 0，出现 ¥ 与 emoji<span class="ev">cpsFormat.js:3-19 vs format.js:54 · ForecastPage.js:51-60</span></td><td>统一到 format.js（改文案，D6）</td><td class="id">R8</td></tr>
+      <tr><td class="id">M5</td><td><span class="tag mid">中</span></td><td>闭环页不在 refined 白名单，外壳尺寸跳、弹层拿不到样式<span class="ev">refinedScope.js:3</span></td><td>补上并加「白名单覆盖导航」一致性测试</td><td class="id">R2</td></tr>
+      <tr><td class="id">M6–M8</td><td><span class="tag mid">中</span></td><td>iOS 没接预测 v10 状态（已锁定显示 100%）；一行坏数据整列表变空；断网骨架屏一直转；推送三段都没接上</td><td>见第 7 节 iOS 轨道</td><td class="id">I-4 / I-7</td></tr>
+      <tr><td class="id">M11</td><td><span class="tag mid">中</span></td><td>单测直接在生产工作区跑，吃未跟踪文件、写临时导出文件</td><td>CI 改为干净 worktree 测试与构建，空改动部署验证</td><td class="id">R1</td></tr>
+      <tr><td class="id">M13</td><td><span class="tag mid">中</span></td><td>提醒阅读率 7–9%</td><td>通知改造（第 5 节）</td><td class="id">R11</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 3 -->
+<section class="blk" id="data">
+  <div class="eyebrow">3 · 数据保护与稳妥上线</div>
+  <h2>每次发布都按同一套规矩走</h2>
+  <div class="cols">
+    <div class="box"><h4>发布前</h4><ul>
+      <li>确认 Leo-bubu 挂载且 UUID 正确、iCloud 当日副本存在</li>
+      <li>手动做版本快照（VACUUM INTO，不用 cp）</li>
+      <li>避开 02:00–04:00（备份与 03:30 清理）和 09:30–09:45（日报窗口）</li>
+      <li>只在隔离栈 :58941 / :3000 验收，不碰 58931</li>
+    </ul></div>
+    <div class="box"><h4>发布后</h4><ul>
+      <li>只读对账：integrity、核心表行数、KPI 按季、CPS 按月、schema 摘要</li>
+      <li>真实登录逐页，点开子页签与主要弹窗</li>
+      <li>会改数据的迁移单独一个版本发，并写好「从哪份快照恢复」</li>
+      <li>5 分钟定位不到直接 revert</li>
+    </ul></div>
+  </div>
+  <h3>新增的保护能力</h3>
+  <div class="items">
+    <div class="item"><span class="tag hi">P0</span><b>发布前后对账脚本</b><div class="d">复用 backup.sh 已有的完整性与表数核对，再加业务汇总；差异写进部署摘要。</div></div>
+    <div class="item"><span class="tag hi">P0</span><b>外部心跳</b><div class="d">定时任务、备份、日报、runner 看门狗各 ping 一次，接收端放在生产机之外（D11）。心跳域名要在 ClashX 加 DIRECT，否则会和 runner 假死同一个坑。</div></div>
+    <div class="item"><span class="tag mid">P1</span><b>时间点恢复（Litestream → R2，D2）</b><div class="d">三个前提：先去掉应用内 03:30 与启动时的 WAL TRUNCATE（否则它会退化成 busy 还记 ok）；用 launchd 独立托管，不进 pm2；shadow 目录对照存储规则。真做过一次恢复并对账通过才算可用。</div></div>
+    <div class="item"><span class="tag mid">P1</span><b>每季度恢复演练</b><div class="d">取 iCloud 最新份起隔离环境，冒烟加对账。目前从没做过端到端演练。</div></div>
+    <div class="item"><span class="tag">P0</span><b>重写安全清单</b><div class="d">production-safety-checklist.md 还在用 cp 拷 WAL 库、端口写 3001，已过时且有害。</div></div>
+  </div>
+  <h3>清理清单（都要你授权，删前先快照）</h3>
+  <div class="tw"><table class="t">
+    <thead><tr><th>对象</th><th>结论</th><th>前提</th></tr></thead>
+    <tbody>
+      <tr><td>根目录 package / node_modules / proxy.log</td><td><span class="tag ok">可删</span></td><td>官方源 1 critical + 3 high；删前 grep backend 确认没人 require http-proxy-middleware</td></tr>
+      <tr><td>backend/.env.bak-deepseek-20261012</td><td><span class="tag ok">可删</span></td><td>明文旧密钥，<b>先轮换</b>兜底链第 4 级的 key 再删</td></tr>
+      <tr><td>backend/data 下 3 个 0 字节库、空 migrations 目录</td><td><span class="tag ok">可删</span></td><td>再确认无引用、无进程占用</td></tr>
+      <tr><td>upload_token 残留 4 行、卡住的 run 1 行、Invalid date 1 行、Q4 无负责人 KPI 5 条</td><td><span class="tag mid">修正</span></td><td>迁移内处理留对账；KPI 负责人按规则填 yuanbo</td></tr>
+      <tr><td>9 条 stash、9 个本地分支、旧 worktree</td><td><span class="tag mid">归档后清</span></td><td>导出 patch 前扫密钥与外盘 UUID；8/24 曾有真实修复被静默 stash 掉</td></tr>
+      <tr><td>21 张空表、12 个多余列</td><td><span class="tag">不删</span></td><td>不可逆、收益小，模型标 deprecated</td></tr>
+      <tr><td>Leo-bubu 快照、iCloud 备份、旧快照旁的 -wal/-shm</td><td><span class="tag hi">禁止</span></td><td>按存储规则轮转；-wal/-shm 可能含未合并数据</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 4 -->
+<section class="blk" id="dead">
+  <div class="eyebrow">4 · import / require 图已核实</div>
+  <h2>文件没有孤儿，死码藏在文件里面</h2>
+  <p>从入口出发前后端全部可达；死码在文件内部、导出、CSS、配置和仓库残留。全部放在 R7 清理，零视觉变化，删完跑全量守卫与计算样式快照。</p>
+  <div class="tw"><table class="t">
+    <thead><tr><th>位置</th><th>内容</th><th>判定</th></tr></thead>
+    <tbody>
+      <tr><td>周报页旧编辑模式</td><td>约 150–250 行，入口函数只定义不调用</td><td><span class="tag ok">确定死</span></td></tr>
+      <tr><td>审计页列定义与颜色表</td><td>页面已改时间轴；颜色表还用了蓝</td><td><span class="tag ok">确定死</span></td></tr>
+      <tr><td>约 24 个遗留 CSS 类、6 个无引用令牌别名</td><td>.card-act、.tu-step*、.dl-idx、.dl-today 等</td><td><span class="tag ok">确定死</span></td></tr>
+      <tr><td>约 20 个未用标识、3 处未用导入、7 个后端死导出、2 个死中间件、1 个死模型</td><td>—</td><td><span class="tag ok">确定死</span></td></tr>
+      <tr><td>CRA 遗留配置、react-router v6 过渡开关</td><td>Vite 与 v7 都不读</td><td><span class="tag ok">确定死</span></td></tr>
+      <tr><td>/register 页面、echarts 版 Sparkline</td><td>站内无入口；与 SVG 版重复</td><td><span class="tag mid">迁移后删</span></td></tr>
+      <tr><td>Postgres 形态（Dockerfile、compose、init.sql、pg）</td><td>审计分支的 postgres job 还在用 pg</td><td><span class="tag mid">移到可选</span></td></tr>
+      <tr><td>CPS 队列预测 1065 行</td><td>口径已定「仅参考」</td><td><span class="tag">冻结</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">防复发：前端补 jsx-uses-vars 后开 no-unused-vars 与 exhaustive-deps（warn）；CI 加 knip 报未用导出与依赖，dependency-cruiser 写架构规则（controllers 不直查列表模型、页面不直引色值、禁循环依赖）；声明 3 个靠传递拿到的依赖（dayjs、postcss、@babel/parser）。</p>
+</section>
+
+<!-- 5 -->
+<section class="blk" id="product">
+  <div class="eyebrow">5 · 基于使用数据 + 开源借鉴</div>
+  <h2>产品与系统能力</h2>
+  <p>只做十几人部门工具用得上的；重的系统只借思想，不部署。本轮承诺的是 5.1 通知，其余进 backlog 由你挑。</p>
+  <div class="items">
+    <div class="item"><span class="tag hi">承诺</span><b>通知：发对的人、对的事、少而准</b><div class="d">同人同类在窗口内合并成一条摘要；每条标「为什么是我」（负责人 / 协作人 / 阈值 / 到期）；客诉红线与备份失败不可静音；收件箱加「稍后」；节流落库不再重启重复告警；每类提醒的阅读率进体检页，连续 4 周低于 15% 进「建议合并或停发」名单由你定。借 Novu 摘要引擎、OpenProject 通知原因的思路。</div></div>
+    <div class="item"><span class="tag mid">backlog</span><b>指标注册表：口径单一出处</b><div class="d">gmvComposition 升级为带单位、方向、白名单的注册表；查询必须带范围，指标层与权限层合成一个入口；逐个消费方切换，新旧数值完全相等才删旧代码。借 dbt MetricFlow、Cube 的语义层思想。</div></div>
+    <div class="item"><span class="tag mid">backlog · D14</span><b>预测评估与哨兵</b><div class="d">回测加区间覆盖率、MASE、滚动起点；哨兵加双窗口中位数差专抓缓慢下移，MAD 为 0 时兜底尺度。不改预测数字，不碰 CPS 日模型；算不算「三期」由你定。</div></div>
+    <div class="item"><span class="tag mid">backlog · D7</span><b>AI：留下推给人的</b><div class="d">副驾常驻入口降级，改成卡片原位「问一下」（弹层，不用抽屉）；每个任务一个 zod schema 加一次修复重试；日报里的每个数字必须能在输入里找到，找不到就删；补齐 258 行缺失的 token 记录。</div></div>
+    <div class="item"><span class="tag">backlog</span><b>调度可观测</b><div class="d">定时任务记录重试次数、错误、耗时；3 次失败进死信标红并推真人；启动补偿统一走去重锁。借 BullMQ 的状态模型，不引 Redis。</div></div>
+    <div class="item"><span class="tag">backlog</span><b>页面能力</b><div class="d">KPI 卡下钻（居中弹层或行内展开）；周期写进 URL 并多图联动；「对比上周」高亮变化；项目时间线；保存视图；复盘模板；轻量角标接口替代切路由拉整份主控台。</div></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="blk" id="ui">
+  <div class="eyebrow">6 · 不换皮 · 不做 spring · 不用侧边抽屉 · 不做 hover 抬升</div>
+  <h2>UI、动效、交互、按钮</h2>
+  <div class="cols">
+    <div class="box"><h4>收口（承诺范围）</h4><ul>
+      <li><b>按钮</b>：213 个里 159 个拿不到 refined 圆角、字号、按压反馈；改为全局提供。有视觉变化，先给你看前后截图（D13）</li>
+      <li>refined 收编进基础层，删白名单与开关，新页面不再漏</li>
+      <li>空态、加载态各 4 套，统一成一套</li>
+      <li>令牌单一出处：tokens.js 生成 CSS :root 与 iOS 令牌</li>
+      <li>小修：部门选择器吞 className、提醒标签误用图形色、ASO 描述还写着已下线的「投放计划」</li>
+    </ul></div>
+    <div class="box"><h4>增强（backlog，按你挑）</h4><ul>
+      <li>撤销条悬停时暂停倒计时（借 sonner）</li>
+      <li>快捷键作用域：弹层打开时停用页面级键，自动生成「?」帮助面板</li>
+      <li>看板跨列拖拽，键盘可拖、读屏播报，落位可撤销（@dnd-kit/core 6）</li>
+      <li>命令面板拼音首字母、最近使用、二级页</li>
+      <li>列表增删过渡（auto-animate，遵守 reduced-motion）</li>
+      <li>主数字逐位翻动试点，强制改用令牌缓动</li>
+    </ul></div>
+    <div class="box"><h4>可视化（backlog）</h4><ul>
+      <li>扇形预测图：P50 中线加两层嵌套区间带，Web 与 iOS 同一套分位口径</li>
+      <li>子弹图补定性背景区间</li>
+      <li>echarts setTheme 切主题、轴断裂、注册集中一处</li>
+      <li>对比度脚本加一列 APCA 作参考</li>
+    </ul></div>
+    <div class="box"><h4>拆分（随清理）</h4><ul>
+      <li>shell.css 2860 行随首屏全下，按页拆并合并 165 个重复选择器</li>
+      <li>断点约 20 个收敛到 767 / 1099 / 1279 / 1619</li>
+      <li>Layout 拆 4 个 hook；周报页拆三块；后端周报服务与模型文件按域拆</li>
+    </ul></div>
+  </div>
+  <p class="note">前置风险：项目锁定的 antd 5.29.3 是 v5 最后一版（npm 实查），v6 改了组件 DOM 结构，refined.css / cockpit.css 的覆盖大概率要返工。单独立项，不和任何一批混发（D12）。</p>
+</section>
+
+<!-- 7 -->
+<section class="blk" id="ios">
+  <div class="eyebrow">7 · 并行轨道 · MacBook Xcode 27.1 实编通过（未签名）</div>
+  <h2>iOS：先修错数，再打通发布与推送，最后对齐 Web</h2>
+  <p>能编、契约测试全过、权限 11 个角色与后端一致；问题在口径有错、功能停在 9/23、推送与发布链路从未打通、没有可核实的装机记录。</p>
+  <div class="tw"><table class="t wide">
+    <thead><tr><th>步</th><th>内容</th><th>成本</th><th>依赖</th></tr></thead>
+    <tbody>
+      <tr><td class="id">I-0</td><td><b>口径热修</b>：H2、H3 全部。默认随 R0 同发（只改 ios/，省一次生产重启，D15）；push 前跑契约测试与 xcodebuild test</td><td class="id">0.5–1 天</td><td>手工装机走现有 MacBook 路子</td></tr>
+      <tr><td class="id">I-1</td><td><b>发布链路</b>：付费开发者账号、填 Team、MacBook 归档上传 TestFlight、build 号按提交数自增</td><td class="id">1–2 天</td><td>D3，需你建 API Key</td></tr>
+      <tr><td class="id">I-2</td><td><b>版本号脱钩</b>：iOS 改为声明兼容的后端版本，CI 一致性校验对 iOS 改为兼容性校验</td><td class="id">0.5 天</td><td>D5</td></tr>
+      <tr><td class="id">I-3</td><td><b>CI 编译门禁</b>：MacBook 注册 runner，ios 变动或发版时编译加测试；离线标黄不阻断</td><td class="id">0.5–1 天</td><td>本机 SDK 27 缺宏插件，门禁必须在有 Xcode 的机器</td></tr>
+      <tr><td class="id">I-4</td><td><b>推送打通</b>：entitlements、APNS 配置、注册失败上报、点通知按 link 跳转、通知反馈</td><td class="id">1–2 天</td><td>I-1</td></tr>
+      <tr><td class="id">I-5</td><td><b>契约快照</b>：后端夹具生成 JSON，同时喂 Web 与 iOS 解码测试，根治单位漂移</td><td class="id">1–2 天</td><td>—</td></tr>
+      <tr><td class="id">I-7</td><td><b>对齐 Web v1.101–106</b>：期间选择、预测 v10 状态与区间、今日更新队列（1% 步长）、协作人与断更、通知跳转、ASO T1；逐行解码与离线超时</td><td class="id">5–8 天</td><td>I-5</td></tr>
+      <tr><td class="id">backlog</td><td>升 iOS 17 加 Observation（D4）、SwiftData 只读缓存、锁屏小组件、Swift 6、Dynamic Type 34 处、iPad 双栏真机验收、App Intents</td><td class="id">—</td><td>—</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 8 -->
+<section class="blk" id="train">
+  <div class="eyebrow">8 · 一个版本只做一类事，每个都能单独回滚</div>
+  <h2>发布批次</h2>
+  <p>本轮承诺 R0–R11 加 iOS I-0～I-5、I-7。周数按单人连续投入估，可以按你的节奏拉长。</p>
+  <ol class="train">
+    <li class="now"><div class="h"><b>R0</b><span class="ver">v1.106.2</span><span>热修落袋</span><span class="when">第 0 周</span></div><div class="b">未提交热修两个 commit 同一次 push，加 health-check 回归修正、.gitignore 加 backups、四处版本号；默认附 iOS 口径热修。<em>验证：隔离副本全量单测；当晚备份写到外盘与 iCloud。</em></div></li>
+    <li><div class="h"><b>R1</b><span class="ver">v1.106.3</span><span>CI 干净 worktree</span><span class="when">第 0 周</span></div><div class="b">测试与构建移到干净副本，部署目录仍 reset。<em>验证：一次只改 changelog 的空改动部署。</em></div></li>
+    <li><div class="h"><b>R1b</b><span class="ver">v1.106.4</span><span>保护能力</span><span class="when">第 1 周</span></div><div class="b">对账脚本、安全清单、外部心跳、残留清理、数据小修。</div></li>
+    <li><div class="h"><b>R2</b><span class="ver">v1.107.0</span><span>静默失败与小修</span><span class="when">第 1 周</span></div><div class="b">日报降级标记、闭环页白名单、审计页加载态、存储读写包 try、归档年份、登录自动填充、提醒条目可键盘。</div></li>
+    <li class="dl"><div class="h"><b>R3</b><span class="ver">v1.107.1</span><span>跨年</span><span class="when">12 月前必须上线</span></div><div class="b">日历缺失告警与预填兜底、Q1 先验补录外推、MODEL_VERSION v11；预测数字变化逐项写进 changelog。</div></li>
+    <li><div class="h"><b>R4</b><span class="ver">v1.107.2</span><span>写路径</span><span class="when">第 2 周</span></div><div class="b">IMMEDIATE 写事务（先实测）、三处范围逻辑失败关闭、全局钩子只记日志。</div></li>
+    <li><div class="h"><b>R5</b><span class="ver">v1.107.3</span><span>表单保护</span><span class="when">第 2 周</span></div><div class="b">41 个弹层的未保存保护，逐个手测。</div></li>
+    <li><div class="h"><b>R6</b><span class="ver">v1.107.4</span><span>权限改为拦截</span><span class="when">观察 ≥2 周后</span></div><div class="b">日志零命中的证据附在 changelog。</div></li>
+    <li><div class="h"><b>R7</b><span class="ver">v1.108.0</span><span>死码与守卫</span><span class="when">第 3 周</span></div><div class="b">第 4 节全部，依赖声明、lint、knip、dependency-cruiser。</div></li>
+    <li><div class="h"><b>R8</b><span class="ver">v1.108.1</span><span>格式统一</span><span class="when">第 3 周</span></div><div class="b">D6 通过后做，文案前后对照表先给你过目。</div></li>
+    <li><div class="h"><b>R9</b><span class="ver">v1.108.2</span><span>按钮与字段</span><span class="when">第 4 周</span></div><div class="b">D13 通过后做，前后截图加计算样式快照。</div></li>
+    <li><div class="h"><b>R10</b><span class="ver">v1.108.3</span><span>空态、令牌、冒烟测试</span><span class="when">第 4 周</span></div><div class="b">五大页各补一条挂载加主路径测试。</div></li>
+    <li><div class="h"><b>R11</b><span class="ver">v1.109.0</span><span>通知改造</span><span class="when">第 5–6 周</span></div><div class="b">上线 4 周后复盘阅读率。</div></li>
+  </ol>
+  <p class="note">独立专项（各自单独版本）：antd 6、Node 24（22 于 2027-04 停止维护）、express 5、node-cron 4 或换 croner、moment 迁出、sqlite3 驱动已归档（先锁精确版本，观察 Sequelize 官方替代）。</p>
+</section>
+
+<!-- 9 -->
+<section class="blk" id="decide">
+  <div class="eyebrow">9 · 选完点「复制我的决定」，粘回对话即可</div>
+  <h2>需要你拍板的 15 件事</h2>
+  <p>每项默认未选。选择只存在你这台浏览器里。</p>
+  <div class="dec" id="dec"></div>
+  <div class="dbar">
+    <button class="btn" id="copyBtn" type="button">复制我的决定</button>
+    <button class="btn ghost" id="allRec" type="button">全部按建议</button>
+    <button class="btn ghost" id="clearBtn" type="button">清空</button>
+    <span class="msg" id="decMsg" role="status" aria-live="polite"></span>
+  </div>
+  <textarea id="decOut" readonly aria-label="决定汇总" hidden></textarea>
+</section>
+
+<!-- 10 -->
+<section class="blk" id="oss">
+  <div class="eyebrow">10 · gh api 实查 2026-10-17</div>
+  <h2>开源参考</h2>
+  <div class="tw"><table class="t">
+    <thead><tr><th>项目</th><th>★</th><th>License</th><th>用法</th></tr></thead>
+    <tbody>
+      <tr><td>Litestream</td><td class="n">14.5k</td><td>Apache-2.0</td><td>时间点恢复（D2）</td></tr>
+      <tr><td>healthchecks / Uptime Kuma</td><td class="n">10.4k / 92.6k</td><td>BSD-3 / MIT</td><td>外部心跳（D11）</td></tr>
+      <tr><td>knip / dependency-cruiser</td><td class="n">12.5k / 7.3k</td><td>ISC / MIT</td><td>死码与架构守卫</td></tr>
+      <tr><td>zod</td><td class="n">44.1k</td><td>MIT</td><td>AI 输出校验</td></tr>
+      <tr><td>@dnd-kit/core</td><td class="n">17.7k</td><td>MIT</td><td>看板拖拽</td></tr>
+      <tr><td>react-hotkeys-hook / auto-animate</td><td class="n">3.5k / 13.9k</td><td>MIT</td><td>快捷键作用域 / 列表过渡</td></tr>
+      <tr><td>ECharts 6 / echarts-custom-series</td><td class="n">67.5k / 74</td><td>Apache-2.0</td><td>扇形图、轴断裂、setTheme</td></tr>
+      <tr><td>Style Dictionary</td><td class="n">4.9k</td><td>Apache-2.0</td><td>令牌生成 CSS 与 Swift</td></tr>
+      <tr><td>apple/sample-food-truck</td><td class="n">1.9k</td><td>MIT</td><td>iOS 小组件与分栏参考</td></tr>
+      <tr><td>只借思想</td><td class="n">—</td><td>—</td><td>Plane、Twenty、OpenProject、MetricFlow、Cube、Novu、CASL、Cerbos、BullMQ、ADTK、Langfuse、Grafana、Metabase、sonner、Radix</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">明确不引入：shadcn/ui 加 Tailwind 换掉 antd、tremor（已停更）、ant-design-pro / refine 整体迁移、ProComponents 整包、第二套图表库、react-spring、Lottie、vaul（已不维护）、Metabase / Cube / Novu / BullMQ / Temporal 部署、Casbin / Cerbos / Permify、LiteFS、Prophet / darts / Merlion（已归档）、Sentry 自托管、Lost Pixel（已归档）、LiteLLM / Langfuse 部署、TCA。</p>
+</section>
+
+<footer>
+  完整版（含全部证据行号、低危项、Fable 5.1 审阅记录）：<code>docs/upgrade-plan-2026-10-17.md</code>。使用数据来自生产库只读查询；iOS 编译在 MacBook 临时目录完成并已清理，未签名、未装真机。
+</footer>
+</div>
+
+<script>
+(function(){
+  var D=[
+    ['D1','10/15–16 未提交运维热修：提交上线','v1.106.2：两个 commit 同一次 push，修掉 health-check 30 分钟回归，补测试','不做：下次推 main 发版卡死，备份脚本退回旧版'],
+    ['D2','时间点恢复：Litestream → Cloudflare R2','iCloud 日快照保留；先去掉应用内 WAL TRUNCATE；真演练通过才算可用','不做：只有约 12 天异地窗口'],
+    ['D3','开通 Apple 付费开发者账号 + TestFlight','结束 7 天过期与人肉装机，推送的前提','不做：推送做不了'],
+    ['D4','iOS 最低版本升到 17','先确认 7 个活跃用户设备都 ≥17','不做：用不了 Observation / SwiftData / 交互式小组件'],
+    ['D5','iOS 版本号与 Web 脱钩','改为声明兼容的后端版本','不做：iOS 每发一次都要陪 Web 重启一次'],
+    ['D6','金额 / 计数格式统一（会改部分文案）','单位一律万 / 亿，去 ¥ 与 emoji，缺失显示「—」','不做：缺失继续显示 0'],
+    ['D7','AI 副驾常驻入口降级为卡片原位「问一下」','抽屉代码保留，入口收进命令面板','不做：维护一个零使用的入口'],
+    ['D8','工作提醒改为合并摘要 + 标原因','4 周后看阅读率再定是否停发某类','不做：真正的告警被一起忽略'],
+    ['D9','stash、本地分支、旧 worktree 归档后清理','导出 patch 前扫密钥','不做：再出现修复被静默 stash'],
+    ['D10','删除残留（根 package、.env.bak、0 字节库等）','.env.bak 先轮换 key 再删','不做：1 critical 漏洞与明文旧密钥留着'],
+    ['D11','外部心跳接收端用 healthchecks.io 托管免费档','备选：MacBook 上 Uptime Kuma','不做：定时任务静默失败只能靠人发现'],
+    ['D12','antd 6 本轮不做，单独立项','v5 已是末代版本','—'],
+    ['D13','159 个按钮统一到 refined 样式','先看前后截图再定','不做：同页按钮继续两种样子'],
+    ['D14','预测评估与哨兵增强算「三期」吗','默认不排期，由你定','—'],
+    ['D15','iOS 口径热修随 v1.106.2 同发','只改 ios/，省一次生产重启','不同发：要多一次 Web bump 与重启']
+  ];
+  var OPTS=[['yes','同意'],['change','要改'],['later','暂缓']];
+  var KEY='gs-plan-1017-decisions';
+  var state={};
+  try{ state=JSON.parse(localStorage.getItem(KEY)||'{}')||{}; }catch(e){ state={}; }
+  function save(){ try{ localStorage.setItem(KEY,JSON.stringify(state)); }catch(e){} }
+  var box=document.getElementById('dec');
+  D.forEach(function(d){
+    var row=document.createElement('div'); row.className='dr';
+    var opts=OPTS.map(function(o){
+      var id='dec-'+d[0]+'-'+o[0];
+      return '<label for="'+id+'"><input type="radio" id="'+id+'" name="dec-'+d[0]+'" value="'+o[0]+'"'+(state[d[0]]===o[0]?' checked':'')+'><span>'+o[1]+'</span></label>';
+    }).join('');
+    row.innerHTML='<div class="no">'+d[0]+'</div><div class="q"><b>'+d[1]+'</b><div class="rec">'+d[2]+'</div>'+(d[3]!=='—'?'<div class="cost">'+d[3]+'</div>':'')+'</div><div class="ch" role="radiogroup" aria-label="'+d[0]+' '+d[1]+'">'+opts+'</div>';
+    box.appendChild(row);
+  });
+  box.addEventListener('change',function(e){
+    var t=e.target; if(t.type!=='radio') return;
+    state[t.name.slice(4)]=t.value; save(); setMsg('');
+  });
+  var msg=document.getElementById('decMsg'), out=document.getElementById('decOut');
+  function setMsg(s){ msg.textContent=s; }
+  function summary(){
+    var label={yes:'同意',change:'要改',later:'暂缓'};
+    var lines=D.map(function(d){ return d[0]+' '+d[1]+'：'+(state[d[0]]?label[state[d[0]]]:'未选'); });
+    var n=D.filter(function(d){return state[d[0]];}).length;
+    return '升级方案 2026-10-17 拍板（已选 '+n+'/15）\n'+lines.join('\n');
+  }
+  document.getElementById('copyBtn').addEventListener('click',function(){
+    var text=summary();
+    out.value=text;
+    function fallback(){ out.hidden=false; out.focus(); out.select(); setMsg('已选中下方文字，按 ⌘C 复制'); }
+    try{
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){ out.hidden=false; setMsg('已复制，粘回对话即可'); },fallback);
+      } else fallback();
+    }catch(e){ fallback(); }
+  });
+  document.getElementById('allRec').addEventListener('click',function(){
+    D.forEach(function(d){ state[d[0]]='yes'; var el=document.getElementById('dec-'+d[0]+'-yes'); if(el) el.checked=true; });
+    save(); setMsg('已全部设为同意，可逐项再改');
+  });
+  document.getElementById('clearBtn').addEventListener('click',function(){
+    state={}; save();
+    box.querySelectorAll('input[type=radio]').forEach(function(i){ i.checked=false; });
+    out.hidden=true; setMsg('已清空');
+  });
+})();
+</script>
