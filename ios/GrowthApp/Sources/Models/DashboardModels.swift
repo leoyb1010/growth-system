@@ -148,6 +148,9 @@ struct DeptCard: Decodable, Identifiable {
     @FlexibleDouble var profit_rate: Double
     @FlexibleDouble var profit_target: Double
     @FlexibleDouble var profit_actual: Double
+    /// none = 本部门不承担利润（后端此时给 0/0/0，不是「利润 0%」）
+    let profit_status: String?
+    var hasProfit: Bool { profit_status != "none" && profit_target > 0 }
     var id: Int { dept_id }
 }
 

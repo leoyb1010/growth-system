@@ -117,9 +117,14 @@ struct MainTabView: View {
             }
         }
         .environment(\.ability, session.ability)
-        .onAppear { tab = permittedTabSelection(tab, visible: visibleTabs) }
+        .onAppear {
+            #if DEBUG
+            if let t = DebugLaunch.tab.flatMap(AppTab.init(rawValue:)) { tab = t }
+            #endif
+            tab = permittedTabSelection(tab, visible: visibleTabs)
+        }
         .onChange(of: visibleTabs) { _, tabs in tab = permittedTabSelection(tab, visible: tabs) }
-        .task { await reminderMgr.checkDaily() }
+        .task { if !SessionManager.quietLaunch { await reminderMgr.checkDaily() } }
         .sheet(isPresented: $reminderMgr.show) {
             if let r = reminderMgr.reminders {
                 DailyReminderView(reminders: r, onClose: { reminderMgr.dismiss() })
@@ -151,7 +156,7 @@ struct MainTabView: View {
         }
         // 通知录入引导（v1.38.0）：内部角色未录邮箱 → 每次启动弹偏好页,录入后条件不满足即不再弹。
         // 督导(supervisor)与 CPS 渠道账号豁免;用户下滑关闭 = 「稍后」,下次启动再提醒。
-        .task { await checkNotifyOnboarding() }
+        .task { if !SessionManager.quietLaunch { await checkNotifyOnboarding() } }
         .sheet(isPresented: $showNotifyOnboarding) { NotificationPrefsView() }
     }
 

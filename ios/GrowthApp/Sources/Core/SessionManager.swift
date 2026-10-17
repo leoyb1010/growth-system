@@ -21,6 +21,15 @@ final class SessionManager {
 
     /// 启动时尝试恢复会话（有 refresh token → 拉 /auth/me）
     func bootstrap() async {
+        #if DEBUG
+        // 进入主界面后按启动参数深链（隔离验收截图用）
+        defer { if state == .loggedIn, let link = DebugLaunch.openLink, !link.isEmpty { AppRouter.shared.open(link) } }
+        if let (u, p) = DebugLaunch.login, !(await TokenStore.shared.hasSession) {
+            await login(username: u, password: p)
+            if state != .loggedIn && state != .needsPasswordChange { state = .loggedOut }
+            return
+        }
+        #endif
         guard await TokenStore.shared.hasSession else {
             state = .loggedOut; return
         }
@@ -29,7 +38,7 @@ final class SessionManager {
             let me = try await API.me()
             user = me
             state = (me.must_change_password == true) ? .needsPasswordChange : .loggedIn
-            if state == .loggedIn { PushManager.shared.requestAndRegister() }
+            if state == .loggedIn && !Self.quietLaunch { PushManager.shared.requestAndRegister() }
         } catch is CancellationError {
             // 启动请求被取消（如冷启动途中切后台）：登录态未受影响，保持 .loading，
             // 下次 bootstrap 会重来。绝不能落到下面的 .loggedOut——那会把用户踢下线。
@@ -51,7 +60,7 @@ final class SessionManager {
             await TokenStore.shared.save(access: resp.token, refresh: resp.refresh_token)
             user = resp.user
             state = (resp.user.must_change_password == true) ? .needsPasswordChange : .loggedIn
-            if state == .loggedIn { PushManager.shared.requestAndRegister() }
+            if state == .loggedIn && !Self.quietLaunch { PushManager.shared.requestAndRegister() }
         } catch let e as APIError {
             loginError = e.message
         } catch {
@@ -78,6 +87,15 @@ final class SessionManager {
         await TokenStore.shared.clear()
         user = nil
         state = .loggedOut
+    }
+
+    /// Debug 截图模式不弹通知授权（Release 恒为 false）
+    static var quietLaunch: Bool {
+        #if DEBUG
+        return DebugLaunch.quiet
+        #else
+        return false
+        #endif
     }
 
     func forceLogout() {

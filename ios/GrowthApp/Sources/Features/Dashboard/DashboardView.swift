@@ -128,7 +128,7 @@ struct DashboardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
             }
-            .accessibilityLabel("年份，当前 \(vm.period.year) 年")
+            .accessibilityLabel("年份，当前 \(String(vm.period.year)) 年")
             Picker("期间", selection: Binding(
                 get: { vm.period.isYear ? "year" : vm.period.quarter },
                 set: { pick(segment: $0) })) {
@@ -153,7 +153,7 @@ struct DashboardView: View {
     /// 数据口径条：期间 + 数据更新至
     @ViewBuilder private func dataBasisLine(_ d: DashboardData) -> some View {
         HStack(spacing: 6) {
-            Text(vm.period.isYear ? "\(vm.period.year) 全年累计" : "\(vm.period.year) \(vm.period.quarter)")
+            Text(vm.period.isYear ? vm.period.label + "累计" : vm.period.label)
                 .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
             if d.is_historical == true { Text("已结束").font(.caption).foregroundStyle(Theme.textTertiary) }
             Spacer()
@@ -297,7 +297,11 @@ struct DashboardView: View {
                             Text(d.dept_name).font(.subheadline.weight(.semibold))
                             HStack(spacing: 8) {
                                 Text("GMV \(Int(d.gmv_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.gmv_rate, timeProgress: timeProgress))
-                                Text("利润 \(Int(d.profit_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.profit_rate, timeProgress: timeProgress))
+                                if d.hasProfit {
+                                    Text("利润 \(Int(d.profit_rate))%").font(.caption).foregroundStyle(Theme.rateTextColor(d.profit_rate, timeProgress: timeProgress))
+                                } else {
+                                    Text("利润 —").font(.caption).foregroundStyle(Theme.textTertiary)
+                                }
                             }
                             Text("\(Fmt.money(d.gmv_actual)) / \(Fmt.money(d.gmv_target))").font(.caption2).foregroundStyle(Theme.textTertiary)
                         }

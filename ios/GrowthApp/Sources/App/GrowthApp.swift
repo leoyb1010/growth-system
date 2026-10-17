@@ -3,7 +3,13 @@ import SwiftUI
 @main
 struct GrowthSystemApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var session = SessionManager()
+    @State private var session: SessionManager
+    init() {
+        #if DEBUG
+        DebugLaunch.applyBaseURL()
+        #endif
+        _session = State(initialValue: SessionManager())
+    }
     @State private var backend = BackendVersionMonitor()
     @State private var router = AppRouter.shared
     @AppStorage("appearance") private var appearance = "system"

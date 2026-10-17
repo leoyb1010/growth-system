@@ -43,6 +43,10 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertTrue(c.hasProfit, "公司视角有净利润行")
         XCTAssertNotEqual(Fmt.pct(c.total_profit_rate), "—")
         XCTAssertFalse(d.project_status_distribution?.isEmpty ?? true)
+        // 团队部门不承担净利润：后端给 0/0/0 + status none，界面要显示「利润 —」而不是「利润 0%」
+        let depts = try XCTUnwrap(c.dept_cards)
+        XCTAssertFalse(depts.isEmpty)
+        XCTAssertTrue(depts.allSatisfy { !$0.hasProfit })
     }
 
     func testDashboardDeptViewProfitIsDash() throws {
