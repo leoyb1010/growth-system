@@ -1233,7 +1233,7 @@
     "backend/src/services/forecastAccuracyService.js": "1d81b1863d0a395d87bdb50f10f545a20d0f4efeb57c0f31b536d15ea3069079",
     "backend/src/services/forecastAlertService.js": "9b00b859ae3ef7aabc86d3be16de58f8e6553691faa204c55033a6f5d7beb272",
     "backend/src/services/forecastBacktestService.js": "33bd101c452d4a7669a1a90c58e21753a6a1878d2b992a05e2dfad33f5d978e7",
-    "backend/src/services/forecastCronService.js": "b6c44f0e7360290d25bb91e5fd8e1ebcc41e586750ce073fa9d27d9f4299d1bd",
+    "backend/src/services/forecastCronService.js": "9b6fbd5577ea627440b0940e06ac3750fe20b7276f34aa1cecc950e57efaf390",
     "backend/src/services/forecastDigestService.js": "ec8e004f8b74a5e6c75869e7452c15040123e6b7687dd92759e64abecedcb377",
     "backend/src/services/forecastSnapshotService.js": "eb576f446a439aea3334c5c507f16a7134b8cae6c2ed0821402194ba20493751",
     "backend/src/services/kpiHistoryService.js": "07ca6eb45a3b001c496a899b9fa94df841009d612c9f3c77049005c417ee25cf",
