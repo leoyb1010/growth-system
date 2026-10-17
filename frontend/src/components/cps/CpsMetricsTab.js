@@ -6,7 +6,7 @@ import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, Inpu
 import { cpsApi, cpsBus } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
 import { can, isCpsChannelUser } from '../../permissions/ability';
-import { fmtMoney, fmtRate } from '../../utils/cpsFormat';
+import { fmtAmount, fmtInt, fmtRatioPct } from '../../utils/format';
 import { refundRateToken } from '../../utils/refundRatePresentation';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
@@ -104,26 +104,26 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
     { title: '日期', dataIndex: 'stat_date', width: 100, fixed: 'left' },   // sorter 未接 onChange，箭头会亮数据不动 → 去掉（复审 R3）
     { title: '渠道', dataIndex: ['channel', 'name'], width: 90 },
     { title: '产品', dataIndex: ['product', 'name'], width: 90 },
-    { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtMoney(v, { decimals: 2 }) },
+    { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtAmount(v, { fixed: true }) },
     { title: '新签', dataIndex: 'new_sign_count', width: 60, render: v => <Tag>{v}</Tag> },
-    { title: '新签金额', dataIndex: 'new_sign_amount', width: 90, render: v => fmtMoney(v) },
+    { title: '新签金额', dataIndex: 'new_sign_amount', width: 90, render: v => fmtAmount(v, { fixed: true }) },
     { title: '解约', dataIndex: 'new_terminate_count', width: 60, render: v => <Tag color="var(--down)">{v}</Tag> },
-    { title: '解约率', dataIndex: 'new_terminate_rate', width: 70, render: v => fmtRate(v) },
+    { title: '解约率', dataIndex: 'new_terminate_rate', width: 70, render: v => fmtRatioPct(v) },
     { title: '退款', dataIndex: 'new_refund_count', width: 60 },
     // 退款率着色：≥25% 落后绿、≥15% 浅绿、其余中性（与预警阈值一致）
     { title: '退款率', dataIndex: 'new_refund_rate', width: 70, render: v => {
       const color = `var(--${refundRateToken(v)})`;
-      return <span style={{ color, fontFamily: 'var(--font-mono)' }}>{fmtRate(v)}</span>;
+      return <span style={{ color, fontFamily: 'var(--font-mono)' }}>{fmtRatioPct(v)}</span>;
     } },
     { title: '续费', dataIndex: 'renewal_count', width: 60, render: v => <Tag color="var(--up)">{v}</Tag> },
-    { title: '续费金额', dataIndex: 'renewal_amount', width: 90, render: v => fmtMoney(v) },
+    { title: '续费金额', dataIndex: 'renewal_amount', width: 90, render: v => fmtAmount(v, { fixed: true }) },
     { title: '续费退款', dataIndex: 'renewal_refund_count', width: 70 },
     { title: '售后', dataIndex: 'after_sale_refund_count', width: 60 },
-    { title: '售后率', dataIndex: 'after_sale_refund_rate', width: 70, render: v => fmtRate(v) },
+    { title: '售后率', dataIndex: 'after_sale_refund_rate', width: 70, render: v => fmtRatioPct(v) },
     { title: '有效签约', dataIndex: 'effective_count', width: 70 },
-    { title: '有效收入', dataIndex: 'effective_amount', width: 100, render: v => <strong>{fmtMoney(v)}</strong> },
+    { title: '有效收入', dataIndex: 'effective_amount', width: 100, render: v => <strong>{fmtAmount(v, { fixed: true })}</strong> },
     { title: '实际订单', dataIndex: 'actual_count', width: 70 },
-    { title: '实际金额', dataIndex: 'actual_amount', width: 90, render: v => fmtMoney(v) },
+    { title: '实际金额', dataIndex: 'actual_amount', width: 90, render: v => fmtAmount(v, { fixed: true }) },
     { title: '客诉', dataIndex: 'complaint_count', width: 60, render: v => v > 0 ? <Tag color="var(--down)">{v}</Tag> : v },
     { title: '版本', dataIndex: 'version', width: 50 },
     { title: '来源', dataIndex: 'source', width: 80, render: v => <Tag>{v}</Tag> },
@@ -256,7 +256,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           });
           return;
         }
-        message.success(`导入完成：成功 ${result.success || 0} 条，跳过 ${result.skip || 0} 条`);
+        message.success(`导入完成：成功 ${fmtInt(result.success)} 条，跳过 ${fmtInt(result.skip)} 条`);
 
         if (result.affected_dates?.length) {
           updateFilters({
@@ -382,7 +382,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
       </SurfaceModal>
 
       <SurfaceModal
-        title={`导入复核 · 本次共 ${importResultModal?.total || 0} 行（成功 ${importResultModal?.success || 0} / 跳过 ${importResultModal?.skip || 0}）`}
+        title={`导入复核 · 本次共 ${fmtInt(importResultModal?.total)} 行（成功 ${fmtInt(importResultModal?.success)} / 跳过 ${fmtInt(importResultModal?.skip)}）`}
         open={!!importResultModal}
         onCancel={() => setImportResultModal(null)}
         footer={null}
@@ -401,11 +401,11 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
             { title: '日期', dataIndex: 'stat_date', width: 100 },
             { title: '渠道', dataIndex: ['channel', 'name'], width: 100 },
             { title: '产品', dataIndex: ['product', 'name'], width: 100 },
-            { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtMoney(v, { decimals: 2 }) },
+            { title: '单价', dataIndex: 'unit_price', width: 80, render: v => fmtAmount(v, { fixed: true }) },
             { title: '新签', dataIndex: 'new_sign_count', width: 70 },
             { title: '续费', dataIndex: 'renewal_count', width: 70 },
             { title: '退款', dataIndex: 'new_refund_count', width: 70 },
-            { title: '实际收入', dataIndex: 'actual_amount', width: 110, render: v => <strong>{fmtMoney(v)}</strong> },
+            { title: '实际收入', dataIndex: 'actual_amount', width: 110, render: v => <strong>{fmtAmount(v, { fixed: true })}</strong> },
             { title: '版本', dataIndex: 'version', width: 60 },
           ]}
          className="ui-table"/>

@@ -5,11 +5,9 @@ import { Button, Tag, Tooltip, message, Spin } from 'antd';
 import { api } from '../hooks/useAuth';
 import PanelCard from './ui/PanelCard';
 import LedgerIcon from './ui/LedgerIcon';
+import { fmtWan, fmtYuan } from '../utils/format';
 
-const fmtWan = (v) => {
-  const n = Number(v) || 0;
-  return Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1)}亿` : `${Math.round(n)}万`;
-};
+// 值已是「万」：fmtWan 千分位取整、≥1 万万进「亿」，缺失写「—」（原本地版把缺失写成「0万」，2026-10-17 统一）
 
 /** 达标路径面板:反解"要达标需要什么"。仅显示有全年目标且存在缺口的指标 */
 export function PathToTargetPanel({ indicators }) {
@@ -36,8 +34,8 @@ export function PathToTargetPanel({ indicators }) {
             <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 'var(--fs-4)' }}>
               {p.required_qoq_pct != null && (
                 <div>
-                  📈 剩余季度环比需达 <b style={{ color: 'var(--up)' }}>{p.required_qoq_pct}%</b>
-                  <span style={{ color: 'var(--faint)' }}>(当前外推 {p.applied_qoq_pct}%)</span>
+                  剩余季度环比需达 <b style={{ color: 'var(--up)' }}>{p.required_qoq_pct}%</b>
+                  <span style={{ color: 'var(--faint)' }}>（当前外推 {p.applied_qoq_pct}%）</span>
                   {p.needed_quarters?.length > 0 && (
                     <span style={{ color: 'var(--dim)', marginLeft: 8 }}>
                       即 {p.needed_quarters.map((q) => `${q.quarter} ${fmtWan(q.value)}`).join('、')}
@@ -46,20 +44,20 @@ export function PathToTargetPanel({ indicators }) {
                 </div>
               )}
               {p.required_qoq_pct == null && p.feasible === null && p.model !== 'cps_daily' && (
-                <div style={{ color: 'var(--up)' }}>⚠️ 所需环比超出可行区间(-99%~900%),按现有节奏无法追平,建议上会讨论目标口径</div>
+                <div style={{ color: 'var(--down)' }}>所需环比超出可行区间（-99%~900%），按现有节奏无法追平，建议上会讨论目标口径</div>
               )}
               {p.required_current_quarter != null && (
-                <div>🎯 已是 Q4:本季还需完成 <b>{fmtWan(p.required_current_quarter)}</b></div>
+                <div>已是 Q4：本季还需完成 <b>{fmtWan(p.required_current_quarter)}</b></div>
               )}
               {p.required_daily_uplift > 0 && (
-                <div>💰 折合日均增量 <b>¥{Math.round(p.required_daily_uplift).toLocaleString()}</b>/日(剩余 {p.days_left} 天)</div>
+                <div>折合日均增量 <b>{fmtYuan(p.required_daily_uplift)}</b>/日（剩余 {p.days_left} 天）</div>
               )}
               {p.cps_daily_uplift_ref > 0 && (
-                <div>参考：若全压 CPS:需日均增量 ¥{Math.round(p.cps_daily_uplift_ref).toLocaleString()}/日(剩余 {p.days_left} 天,参考值)</div>
+                <div>参考：若全压 CPS，需日均增量 {fmtYuan(p.cps_daily_uplift_ref)}/日（剩余 {p.days_left} 天，参考值）</div>
               )}
               {Array.isArray(p.line_contributions) && p.line_contributions.length > 0 && (
                 <div style={{ color: 'var(--dim)' }}>
-                  🧩 按业务线占比分摊:{p.line_contributions.map((l) => `${l.name} 补 ${fmtWan(l.needed_extra)}(${l.share_pct}%)`).join('、')}
+                  按业务线占比分摊：{p.line_contributions.map((l) => `${l.name} 补 ${fmtWan(l.needed_extra)}（${l.share_pct}%）`).join('、')}
                 </div>
               )}
             </div>

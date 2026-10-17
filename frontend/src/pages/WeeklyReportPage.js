@@ -20,7 +20,7 @@ import { getProgressColor } from '../utils/constants';
 import ReportSideRail from '../components/ui/ReportSideRail';
 import ReminderFootnote from '../components/ui/ReminderFootnote';
 import LedgerIcon from '../components/ui/LedgerIcon';
-import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount } from '../utils/format';
+import { fmtYuan, fmtSignedYuan, fmtCount, fmtSignedCount, num0 } from '../utils/format';
 import useUnsavedGuard from '../hooks/useUnsavedGuard';
 import { confirmDiscard } from '../utils/unsavedGuard';
 import { paceColor, addRowSpan, getConclusion, getBusinessSummary, generateMarkdown, generateDocHtml } from '../utils/weeklyReportExport';
@@ -459,7 +459,7 @@ function WeeklyReportPage() {
     <div className="weekly-mobile-card-list">
       {visibleWithIdx.map((p, rowIdx) => {
         const origIdx = p._origIdx !== undefined ? p._origIdx : rowIdx;
-        const progress = Number(p.progress_pct || 0);
+        const progress = num0(p.progress_pct);
         const progressColor = getProgressColor(progress);
         return (
           <div key={origIdx} className={`weekly-mobile-card${p.status === '风险' ? ' is-risk' : ''}`}>

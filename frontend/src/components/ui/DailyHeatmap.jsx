@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { fmtYuan } from '../../utils/format';
 import { api } from '../../hooks/useAuth';
 
 /**
@@ -16,7 +17,7 @@ import { api } from '../../hooks/useAuth';
  * 403 = 本视角没有 CPS 数据权限，不是故障：整块不渲染，由父级把时间轴铺满整行。
  */
 const WD = ['一', '二', '三', '四', '五', '六', '日'];
-const wanFmt = (v) => `${(v / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`;
+// 金额（元）走 utils/format 的 fmtYuan：≥1 万「X.X 万元」、否则「N 元」，缺失「—」（2026-10-17 统一）
 
 function level(v, max) {
   if (!v || !max) return 0;
@@ -96,7 +97,7 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
       const out = !c.inRange || c.future;
       if (out) return { cls: 'ck-hm-cell ck-hm-cell-out', title: c.future ? `${c.key} · 未到` : '' };
       const has = c.amount != null && c.amount > 0;
-      const base = `${c.key} · ${c.amount == null ? '无数据' : `${wanFmt(c.amount)} · ${c.count} 笔`}`;
+      const base = `${c.key} · ${c.amount == null ? '无数据' : `${fmtYuan(c.amount)} · ${c.count} 笔`}`;
       if (!has) return { cls: 'ck-hm-cell ck-hm-cell-none', title: base };
       if (view === 'amount') return { cls: `ck-hm-cell ck-hm-amt-${quant(c.amount)}${grid.best && grid.best.date === c.key ? ' ck-hm-cell-best' : ''}`, title: base };
       const prev = prevOf.get(c.key);
@@ -125,7 +126,7 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
         {!err && !grid && <div className="ck-hm-none">加载中…</div>}
         {grid && (
           <>
-            <div className="ck-hm-grid" role="img" aria-label={`近 ${weeks.length} 周日实收热力，合计 ${wanFmt(grid.total)}`}>
+            <div className="ck-hm-grid" role="img" aria-label={`近 ${weeks.length} 周日实收热力，合计 ${fmtYuan(grid.total)}`}>
               {weeks.map((col) => col.map((c) => {
                 const i = idx; idx += 1;
                 const { cls, title } = cellOf(c);
@@ -139,8 +140,8 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
                   : <>跌<i className="ck-hm-down-5" /><i className="ck-hm-down-3" /><i className="ck-hm-down-1" /><i className="ck-hm-cell-flat" style={{ background: 'var(--mute)' }} /><i className="ck-hm-up-1" /><i className="ck-hm-up-3" /><i className="ck-hm-up-5" />涨<em>·</em>周一 → 周日</>}
               </span>
               <span>
-                {grid.n} 天合计 <b>{wanFmt(grid.total)}</b>
-                {grid.best && <> · 最高 {grid.best.date.slice(5)} <b>{wanFmt(grid.best.amount)}</b></>}
+                {grid.n} 天合计 <b>{fmtYuan(grid.total)}</b>
+                {grid.best && <> · 最高 {grid.best.date.slice(5)} <b>{fmtYuan(grid.best.amount)}</b></>}
               </span>
             </div>
           </>
@@ -171,7 +172,7 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
                     <i key={c.key}
                       className={`hm-cell hm-l${c.lv}${!c.inRange || c.future ? ' hm-out' : ''}`}
                       title={c.inRange && !c.future
-                        ? `${c.key} · ${c.amount == null ? '无数据' : `${wanFmt(c.amount)} · ${c.count} 笔`}`
+                        ? `${c.key} · ${c.amount == null ? '无数据' : `${fmtYuan(c.amount)} · ${c.count} 笔`}`
                         : c.future ? `${c.key} · 未到` : ''} />
                   ))}
                 </div>
@@ -181,8 +182,8 @@ export default function DailyHeatmap({ title = 'CPS 日实收热力', variant = 
           <div className="hm-foot">
             <span className="hm-legend">低<i className="hm-cell hm-l1" /><i className="hm-cell hm-l2" /><i className="hm-cell hm-l3" /><i className="hm-cell hm-l4" /><i className="hm-cell hm-l5" />高</span>
             <span className="hm-sum">
-              {grid.n} 天合计 <b>{wanFmt(grid.total)}</b>
-              {grid.best && <> · 最高 {grid.best.date.slice(5)} <b>{wanFmt(grid.best.amount)}</b></>}
+              {grid.n} 天合计 <b>{fmtYuan(grid.total)}</b>
+              {grid.best && <> · 最高 {grid.best.date.slice(5)} <b>{fmtYuan(grid.best.amount)}</b></>}
             </span>
           </div>
         </>

@@ -1,6 +1,6 @@
 import React from 'react';
 import Sparkline2 from './Sparkline2';
-import { fmtNum } from '../../utils/format';
+import { fmtNum, fmtPct } from '../../utils/format';
 
 /**
  * 指标带（设计方案 §4.1-2）
@@ -59,7 +59,7 @@ export default function MetricBand({ items = [], dense = false }) {
                     <div className="mb-cmp-row" key={c.label}>
                       <span className="mb-cmp-l">{c.label}</span>
                       <span className="mb-cmp-track"><i style={{ width: `${Math.max(0, Math.min(100, c.pct || 0))}%`, background: `var(--${c.tone})` }} /></span>
-                      <b className="mb-cmp-v">{Number(c.pct || 0).toFixed(0)}%</b>
+                      <b className="mb-cmp-v">{fmtPct(c.pct, 0)}</b>
                     </div>
                   ))}
                 </div>

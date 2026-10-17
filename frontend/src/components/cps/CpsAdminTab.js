@@ -1,5 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
+import { fmtInt, fmtRatioPct } from '../../utils/format';
 import { Table, Button, Space, Form, Input, InputNumber, Select, Switch, Popconfirm, message, Divider, Tag } from 'antd';
 
 import { cpsApi } from '../../services/cpsService';
@@ -16,9 +17,9 @@ const METRIC_LABELS = {
 };
 const RATE_METRICS = ['new_refund_rate', 'renewal_refund_rate', 'after_sale_refund_rate', 'new_terminate_rate'];
 
+// 与预警列表同一写法：比率阈值 0–1 小数，缺失「—」
 function fmtThreshold(metric, threshold) {
-  if (RATE_METRICS.includes(metric)) return `${(Number(threshold) * 100).toFixed(1)}%`;
-  return Number(threshold).toFixed(0);
+  return RATE_METRICS.includes(metric) ? fmtRatioPct(threshold, 1) : fmtInt(threshold);
 }
 
 function CpsAdminTab() {
@@ -126,7 +127,7 @@ function CpsAdminTab() {
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
         { title: '条件', key: 'cond', width: 100, render: (_, r) => `${r.operator} ${fmtThreshold(r.metric, r.threshold_value)}` },
         { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={v==='critical'?'var(--down)':'var(--downSoft)'}>{v}</Tag> },
-        { title: '启用', dataIndex: 'enabled', width: 60, render: v => v ? '' : '⛔' },
+        { title: '启用', dataIndex: 'enabled', width: 60, render: v => (v ? '' : '停用') },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">
             <Button size="small" aria-label="编辑预警规则" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }}  className="ui-control"/>

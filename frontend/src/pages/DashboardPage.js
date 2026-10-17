@@ -10,7 +10,7 @@ import dayjs from 'dayjs';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import { getProgressColor, tableLabelOf, notifyFetchError } from '../utils/constants';
-import { DASH, fmtPct, isMissing } from '../utils/format';
+import { fmtInt, fmtPct } from '../utils/format';
 import { fetchPersonalDigest, markPersonalDigestRead } from '../services/aiService';
 import StatusButton from '../components/ui/motion/StatusButton';
 import HeroBand from '../components/ui/HeroBand';
@@ -70,7 +70,6 @@ function DashboardPage() {
     return () => clearTimeout(t);
   }, [intro, cockpitReady]);
 
-  const fmt = (n) => (isMissing(n) ? DASH : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }));
 
   // ===== 指标带走势（设计方案 §4.1-2）=====
   // 历史值由后端回放 audit_logs 得出，与经营预测同源；走势末点必然等于卡片当前值。
@@ -379,7 +378,7 @@ function DashboardPage() {
       tone: paceTokenName(data.kpi_cards?.total_gmv_rate, timeProgress),
       // 目标口径跟视图走：后端在 mode=year 时返回的就是全年目标，
       // 写死「本季目标」会在全年视角下把全年盘子标成一个季度的盘子。
-      hint: `${displayedMode === 'year' ? '全年目标' : isCurrentView ? '本季目标' : '所选季度目标'} ${fmt(data.kpi_cards?.total_gmv_target)} 万元`,
+      hint: `${displayedMode === 'year' ? '全年目标' : isCurrentView ? '本季目标' : '所选季度目标'} ${fmtInt(data.kpi_cards?.total_gmv_target)} 万元`,
       forecast: isCurrentView ? heroForecast?.gmv?.[displayedMode === 'year' ? 'year' : 'quarter'] || null : null, forecastPending: isCurrentView && heroForecast === null,
     },
     {
@@ -391,7 +390,7 @@ function DashboardPage() {
       rate: data.kpi_cards?.total_profit_rate, timeProgress,
       tone: paceTokenName(data.kpi_cards?.total_profit_rate, timeProgress),
       forecast: isCurrentView ? heroForecast?.profit?.[displayedMode === 'year' ? 'year' : 'quarter'] || null : null, forecastPending: isCurrentView && heroForecast === null,
-      hint: `${displayedMode === 'year' ? '全年目标' : isCurrentView ? '本季目标' : '所选季度目标'} ${fmt(data.kpi_cards?.total_profit_target)} 万元`,
+      hint: `${displayedMode === 'year' ? '全年目标' : isCurrentView ? '本季目标' : '所选季度目标'} ${fmtInt(data.kpi_cards?.total_profit_target)} 万元`,
     },
     {
       // 用户反馈：「个点」看不懂。改成两根条直接对比（完成率 vs 时间进度），
@@ -442,7 +441,7 @@ function DashboardPage() {
       out.push({
         key: `dept-gmv-${d.dept_id}`, label: `${d.dept_name} GMV`,
         value: d.gmv_actual, unit: '万元', rate: d.gmv_rate, timeProgress,
-        tone: paceTokenName(d.gmv_rate, timeProgress), hint: `目标 ${fmt(d.gmv_target)} 万元`,
+        tone: paceTokenName(d.gmv_rate, timeProgress), hint: `目标 ${fmtInt(d.gmv_target)} 万元`,
         // 走势与主角卡同源（audit_logs 回放），取不到就不画
         series: trend?.by_dept_gmv?.[d.dept_id] || null, partial: !!trend?.partial_last,
       });
@@ -451,7 +450,7 @@ function DashboardPage() {
       out.push({
         key: `dept-profit-${d.dept_id}`, label: `${d.dept_name}利润`,
         value: d.profit_actual, unit: '万元', rate: d.profit_rate, timeProgress,
-        tone: paceTokenName(d.profit_rate, timeProgress), hint: `目标 ${fmt(d.profit_target)} 万元`,
+        tone: paceTokenName(d.profit_rate, timeProgress), hint: `目标 ${fmtInt(d.profit_target)} 万元`,
       });
     }
     return out;
@@ -472,8 +471,8 @@ function DashboardPage() {
       series: (b.indicator && trend?.by_indicator?.[b.indicator]) || null, partial: !!trend?.partial_last,
       tone: hasRate ? paceTokenName(b.rate, timeProgress) : 'graphite',
       hint: b.reference_note
-        ? `目标 ${fmt(b.target)} ${unit} · ${b.reference_note}`
-        : `目标 ${fmt(b.target)} ${unit}`,
+        ? `目标 ${fmtInt(b.target)} ${unit} · ${b.reference_note}`
+        : `目标 ${fmtInt(b.target)} ${unit}`,
     };
   });
 

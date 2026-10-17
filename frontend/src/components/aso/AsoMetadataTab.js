@@ -8,6 +8,7 @@ import { can } from '../../permissions/ability';
 import dayjs from 'dayjs';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
+import { fmtInt } from '../../utils/format';
 
 function AsoMetadataTab() {
   const { user } = useAuth();
@@ -93,7 +94,7 @@ function AsoMetadataTab() {
       try {
         const res = await asoApi.importBaselineMetrics(fd);
         if (res.code === 0) {
-          message.success(`成功导入 ${res.data.success || 0} 条基准数据`);
+          message.success(`成功导入 ${fmtInt(res.data.success)} 条基准数据`);
           fetchData();
         } else {
           message.error(res.message || '导入失败');

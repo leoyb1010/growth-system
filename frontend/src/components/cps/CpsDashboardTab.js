@@ -15,7 +15,7 @@ import MetricBand from '../ui/MetricBand';
 import LedgerIcon from '../ui/LedgerIcon';
 import PageSkeleton from '../ui/PageSkeleton';
 import { notifyFetchError } from '../../utils/constants';
-import { DASH, isMissing } from '../../utils/format';
+import { isMissing, num0, fmtYuan, fmtCount, fmtAmount, fmtInt } from '../../utils/format';
 
 echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, CanvasRenderer]);
 
@@ -40,14 +40,9 @@ const QUICK_RANGES = [
   { label: '近30天', value: '30d', range: () => [dayjs().subtract(29, 'day'), dayjs()], granularity: 'day' },
 ];
 
-// 全页统一：金额一律"X 万元"（≥1 万）或"X 元"，笔数一律"N 笔"。此前混着 ¥、万、无单位三种写法
-const fmtMoney = (value) => {
-  if (isMissing(value)) return DASH;
-  const number = Number(value);
-  if (Math.abs(number) >= 10000) return `${(number / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`;
-  return `${number.toLocaleString('zh-CN', { maximumFractionDigits: 0 })} 元`;
-};
-const fmtCount = (value) => (isMissing(value) ? DASH : `${Number(value).toLocaleString('zh-CN')} 笔`);
+// 全页统一走 utils/format（2026-10-17）：金额「X 万元 / N 元」，≥1 亿「X.XX 亿元」；笔数「N 笔 / X.X 万笔」；缺失「—」
+const money = (value) => fmtYuan(value, { yi: true });
+const orders = (value) => fmtCount(value, { unit: '笔' });
 
 function TopChannelsCard({ channels }) {
   if (!channels?.length) return null;
@@ -58,14 +53,14 @@ function TopChannelsCard({ channels }) {
       {/* 标题按实际条数写：只有 3 个渠道时写「前 5」会让人以为漏了两行（2026-09-23） */}
       <div className="rank-title">{channels.length > 5 ? `渠道前 ${shown}` : `全部 ${shown} 个渠道`} · 本期实收<em>单位：万元</em></div>
       {channels.slice(0, 5).map((ch, idx) => {
-        const pct = Math.min((Number(ch.amount || 0) / maxAmount) * 100, 100);
+        const pct = Math.min((num0(ch.amount) / maxAmount) * 100, 100);
         const d = ch.amount_delta_pct;
         return (
           <div className="rank-row" key={ch.channel_id || idx}>
             <span className="rank-idx">{idx + 1}</span>
             <span className="rank-name" title={ch.channel_name}>{ch.channel_name}</span>
             <span className="rank-track"><i style={{ width: `${pct}%`, background: idx === 0 ? 'var(--up)' : idx === 1 ? 'var(--upSoft)' : 'var(--mute)' }} /></span>
-            <span className="rank-val">{((Number(ch.amount) || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })}</span>
+            <span className="rank-val">{fmtAmount(isMissing(ch.amount) ? null : Number(ch.amount) / 10000, { digits: 1 })}</span>
             <span className="rank-delta" style={{ color: d == null ? 'var(--faint)' : d >= 0 ? 'var(--up)' : 'var(--down)' }}>
               {d == null ? '—' : `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`}
             </span>
@@ -194,9 +189,7 @@ function CpsDashboardTab({ channelId }) {
         formatter: (params) => {
           const lines = [params[0]?.axisValueLabel || ''];
           for (const it of params) {
-            const v = it.seriesName.includes('万元')
-              ? `${(Number(it.value || 0) / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万元`
-              : `${Number(it.value || 0).toLocaleString('zh-CN')} 笔`;
+            const v = it.seriesName.includes('万元') ? money(it.value) : orders(it.value);
             lines.push(`${it.marker}${it.seriesName.replace(/（.*?）/, '')}  ${v}`);
           }
           return lines.join('<br/>');
@@ -274,10 +267,10 @@ function CpsDashboardTab({ channelId }) {
           区间行只说区间的事；全量累计另起一行并写明它是全量。 */}
       <div style={{ marginBottom: 12, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>
         <Tag>{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
-        本期 {fmtCount(data?.period?.actual_count)} · {fmtMoney(data?.period?.actual_amount)}
+        本期 {orders(data?.period?.actual_count)} · {money(data?.period?.actual_amount)}
       </div>
       <div style={{ marginBottom: 12, color: 'var(--faint)', fontSize: 'var(--fs-6)' }}>
-        建库以来累计 {fmtCount(data?.total?.actual_count)} · {fmtMoney(data?.total?.actual_amount)}（不随上方日期筛选变化）
+        建库以来累计 {orders(data?.total?.actual_count)} · {money(data?.total?.actual_amount)}（不随上方日期筛选变化）
       </div>
 
       {/* 四指标格（方案 §4.7）：本期实收 / 有效签约 / 退款率 / 开放预警。
@@ -287,13 +280,13 @@ function CpsDashboardTab({ channelId }) {
           key: 'amount', label: '本期实收', value: (period.actual_amount || 0) / 10000, unit: '万元',
           delta: dod?.actual_amount_delta != null ? dod.actual_amount_delta / 10000 : null, deltaUnit: '万（日环比）',
           series: trend.map((x) => x.amount), tone: 'up',
-          hint: `有效收入 ${fmtMoney(period.effective_amount)}`,
+          hint: `有效收入 ${money(period.effective_amount)}`,
         },
         {
           key: 'count', label: '有效签约', value: period.actual_count || 0, unit: '笔',
           delta: dod?.actual_count_delta ?? null, deltaUnit: '笔（日环比）',
           series: trend.map((x) => x.count), tone: 'upSoft',
-          hint: `新签 ${period.new_sign || 0} · 续费 ${period.renewal || 0}`,
+          hint: `新签 ${fmtInt(period.new_sign)} · 续费 ${fmtInt(period.renewal)}`,
         },
         {
           key: 'refund', label: '退款率', value: period.refund_rate != null ? period.refund_rate * 100 : null, unit: '%',
@@ -307,7 +300,7 @@ function CpsDashboardTab({ channelId }) {
           // 两个口径同屏会打架，把窗口内数量放到说明行里
           key: 'alerts', label: '开放预警', value: openAlerts.length, unit: '条',
           tone: openAlerts.length > 0 ? 'down' : 'mute',
-          hint: `本期新触发 ${data?.alert_count || 0} 条 · 见下方预警块`,
+          hint: `本期新触发 ${fmtInt(data?.alert_count)} 条 · 见下方预警块`,
         },
       ]} />
 
@@ -369,9 +362,9 @@ function CpsDashboardTab({ channelId }) {
             ].map((r) => (
               <div className="fw-row" key={r.k}>
                 <span className="fw-k">{r.k}</span>
-                <span className="fw-v" style={{ color: 'var(--up)' }}>{fmtMoney(r.d.actual_amount)}</span>
-                <span className="fw-v">{fmtCount(r.d.actual_count)}</span>
-                <span className="fw-v" style={{ color: r.refund > 0 ? 'var(--down)' : 'var(--dim)' }}>{fmtCount(r.refund)}</span>
+                <span className="fw-v" style={{ color: 'var(--up)' }}>{money(r.d.actual_amount)}</span>
+                <span className="fw-v">{orders(r.d.actual_count)}</span>
+                <span className="fw-v" style={{ color: r.refund > 0 ? 'var(--down)' : 'var(--dim)' }}>{orders(r.refund)}</span>
               </div>
             ))}
           </div>

@@ -8,6 +8,7 @@ import LoginPage from './pages/LoginPage';
 import PrivateRoute from './components/PrivateRoute';
 import RequireMenu from './components/RequireMenu';
 import ErrorBoundary from './components/ErrorBoundary';
+import { num0 } from './utils/format';
 
 // 懒加载 + 版本失配自愈：发新版后旧 chunk 被删，仍开着旧标签页的用户点进懒加载路由会
 // 报「Failed to fetch dynamically imported module」。此时自动刷新一次(index.html 为 no-store，
@@ -25,7 +26,7 @@ function lazyWithReload(factory) {
       // 隐私模式下 sessionStorage 可能直接抛：读写都要兜住，
       // 否则防抖本身变成新的报错，反而盖掉真正的 chunk 错误。
       let last = 0;
-      try { last = Number(sessionStorage.getItem(KEY) || 0); } catch (e) { last = 0; }
+      try { last = num0(sessionStorage.getItem(KEY)); } catch (e) { last = 0; }
       if (Date.now() - last > 10000) {
         let marked = false;
         try { sessionStorage.setItem(KEY, String(Date.now())); marked = true; } catch (e) { marked = false; }
@@ -88,7 +89,7 @@ function App() {
     <AuthProvider>
       {dbReadOnly && (
         <Alert
-          message="⚠️ 数据库写入异常"
+          message="数据库写入异常"
           description={dbReadonlyMsg}
           type="error"
           showIcon

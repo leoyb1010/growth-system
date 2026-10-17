@@ -1,5 +1,6 @@
 import { notifyFetchError } from '../../utils/constants';
 import React, { useEffect, useRef, useState } from 'react';
+import { fmtInt, fmtRatioPct } from '../../utils/format';
 import { Table, Tag, Button, message, Select, Space } from 'antd';
 
 import { cpsApi, cpsBus } from '../../services/cpsService';
@@ -22,9 +23,9 @@ const STATUS_TAG = {
 };
 const RATE_METRICS = ['new_refund_rate', 'renewal_refund_rate', 'after_sale_refund_rate', 'new_terminate_rate'];
 
+// 比率阈值是 0–1 小数；缺失写「—」不写 0（2026-10-17）
 function fmtThreshold(metric, value) {
-  if (RATE_METRICS.includes(metric)) return `${(Number(value || 0) * 100).toFixed(1)}%`;
-  return Number(value || 0).toFixed(0);
+  return RATE_METRICS.includes(metric) ? fmtRatioPct(value, 1) : fmtInt(value);
 }
 
 function CpsAlertsTab() {
@@ -76,7 +77,7 @@ function CpsAlertsTab() {
     try {
       const res = await cpsApi.checkAlertsNow();
       if (res.code === 0) {
-        message.success(`预警检查完成，昨日产生了 ${res.data?.events_count || 0} 条预警`);
+        message.success(`预警检查完成，昨日产生了 ${fmtInt(res.data?.events_count)} 条预警`);
         fetchData();
       } else {
         message.error(res.message || '检查失败');
