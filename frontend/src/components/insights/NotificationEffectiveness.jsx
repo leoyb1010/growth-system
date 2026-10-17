@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Tooltip } from 'antd';
 import { notificationApi } from '../../services/notificationApi';
+import { num0 } from '../../utils/format';
 
 /**
  * 提醒成效（2026-10 通知改造 §5.1，管理员）
@@ -59,7 +60,7 @@ export default function NotificationEffectiveness({ days = 30 }) {
                     </Tooltip>
                     <span className={low ? 'dl-pct dl-pct-warn' : 'dl-pct'} role="cell">{pct(r.read_rate)}</span>
                     <span className="dl-pct" role="cell">
-                      {r.feedback_total ? `${fb.useful || 0}/${fb.false_alarm || 0}/${fb.snooze || 0}` : '—'}
+                      {r.feedback_total ? `${num0(fb.useful)}/${num0(fb.false_alarm)}/${num0(fb.snooze)}` : '—'}
                     </span>
                     <Tooltip title={(r.weekly || []).map((w) => `${String(w.from).slice(5, 10)}起 ${w.read}/${w.sent}`).join('；')}>
                       <span className="dl-pct" role="cell" style={{ whiteSpace: 'nowrap' }}>{(r.weekly || []).map((w) => (w.read_rate == null ? '—' : w.read_rate)).join(' / ')}</span>
