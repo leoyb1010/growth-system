@@ -8,8 +8,6 @@ import { LineChart, BarChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { asoApi, asoBus } from '../../services/asoService';
-import DeltaPill from '../ui/DeltaPill';
-import Sparkline from '../ui/Sparkline';
 import dayjs from 'dayjs';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import MetricBand from '../ui/MetricBand';
@@ -48,31 +46,6 @@ const seriesOf = (rows, key) => {
   const pts = (rows || []).map((r) => Number(r?.[key])).filter((n) => Number.isFinite(n));
   return pts.length >= 2 ? pts : [];
 };
-
-function AsoKpiCard({ label, value, suffix, delta, inverse, color, icon, sparkline, hint }) {
-  return (
-    <div className="surface-card-secondary" style={{ position: 'relative', overflow: 'hidden', padding: 20, height: '100%' }}>
-      <div style={{ position: 'absolute', top: 0, right: 0, width: 58, height: 4, background: color }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', fontWeight: 600, marginBottom: 8 }}>{label}</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-            <span style={{ fontSize: 'var(--fs-1)', lineHeight: 1, fontWeight: 700, color: 'var(--ink)' }}>{value}</span>
-            {suffix ? <span style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>{suffix}</span> : null}
-          </div>
-        </div>
-        <div style={{ width: 36, height: 36, borderRadius: 0, background: `${color}14`, color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          {icon}
-        </div>
-      </div>
-      <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, minHeight: 22 }}>
-        {delta !== undefined ? <DeltaPill value={delta} inverse={inverse} size="sm" /> : <span style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>暂无对比</span>}
-        {hint ? <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{hint}</span> : null}
-      </div>
-      {sparkline?.length ? <div style={{ marginTop: 12 }}><Sparkline data={sparkline} color={color} height={36} tooltipName={label} /></div> : null}
-    </div>
-  );
-}
 
 function KeywordChangeBlock({ changes }) {
   if (changes?.has_data === false) return <div role="status" style={{ marginTop: 12, color: 'var(--faint)' }}>{changes.reason || '关键词排名观测不足，暂不判断到榜或掉榜'}</div>;

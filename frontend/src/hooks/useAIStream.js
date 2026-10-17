@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { getAccessToken, refreshAccessToken } from './useAuth';
 
-const API_BASE = import.meta.env.REACT_APP_API_URL || import.meta.env.VITE_API_URL || '';
+const API_BASE = import.meta.env.VITE_API_URL || '';
 
 // 多久没收到任何数据就判定这条流死了。SSE 没有超时语义，服务端进程挂掉/网关掐断时
 // reader.read() 会一直挂着，isStreaming 永远为 true，输入框永久失能（r7 审计 M-19）。

@@ -101,7 +101,7 @@ export default function ReportImagesDrawer({ open, onClose, reportId, projects =
     }
   };
 
-  const apiBase = import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL || '';
+  const apiBase = import.meta.env.VITE_API_URL || '';
 
   return (
     <PanelModal

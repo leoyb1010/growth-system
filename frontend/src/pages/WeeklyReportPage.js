@@ -393,7 +393,7 @@ function WeeklyReportPage() {
     try {
       message.loading({ content: '正在生成 PNG（后端渲染中）...', key: 'png_export', duration: 0 });
       const token = getAccessToken();
-      const apiBase = import.meta.env.REACT_APP_API_URL || import.meta.env.VITE_API_URL || '';
+      const apiBase = import.meta.env.VITE_API_URL || '';
       // 加时间戳 + no-store：彻底绕过浏览器/中间层任何缓存，保证每次导出都是后端最新渲染
       const res = await fetch(`${apiBase}/api/weekly-reports/${currentReport.id}/png?t=${Date.now()}`, {
         credentials: 'include',

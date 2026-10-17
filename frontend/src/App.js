@@ -5,7 +5,6 @@ import { Alert, Spin } from 'antd';
 import { AuthProvider } from './hooks/useAuth';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
 import PrivateRoute from './components/PrivateRoute';
 import RequireMenu from './components/RequireMenu';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -99,10 +98,11 @@ function App() {
         />
       )}
       <ErrorBoundary>
-        <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Router>
           <TransitionRoutes>
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+            {/* 公开注册早已关闭（后端默认 403、站内无入口）：旧书签落到登录页 */}
+            <Route path="/register" element={<Navigate to="/login" replace />} />
           <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
             <Route index element={<RequireMenu menuKey="/"><ErrorBoundary><Suspense fallback={<PageLoading />}><DashboardPage /></Suspense></ErrorBoundary></RequireMenu>} />
             <Route path="today" element={<RequireMenu menuKey="/today"><ErrorBoundary><Suspense fallback={<PageLoading />}><TodayPage /></Suspense></ErrorBoundary></RequireMenu>} />
