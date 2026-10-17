@@ -3,13 +3,13 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const puppeteer = require('puppeteer');
-const { automationLaunchOptions } = require('../src/utils/puppeteerRuntime');
-const { contrast, required, COLLECT_FN } = require('./lib/contrast');
+const { automationLaunchOptions } = require('../../src/utils/puppeteerRuntime');
+const { contrast, required, COLLECT_FN } = require('../lib/contrast');
 const sandbox = { module: { exports: {} }, process: { env: {} }, require: name => {
   if (name === '../models') return { EmailLog: { create: () => { throw Error('No writes'); } } };
   throw Error(`No transport: ${name}`);
 } };
-vm.runInNewContext(fs.readFileSync(require.resolve('../src/services/emailService'), 'utf8'), sandbox);
+vm.runInNewContext(fs.readFileSync(require.resolve('../../src/services/emailService'), 'utf8'), sandbox);
 const html = sandbox.module.exports.renderBasicEmail({
   title: '本周经营摘要 · 演示数据', paragraphs: ['这是一封离线样式预览，未发送邮件。'],
   items: [{ label: '本周新增', value: '8,600 元' }, { label: '待处理事项', value: '2 项' }],

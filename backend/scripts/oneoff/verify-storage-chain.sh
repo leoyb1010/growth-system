@@ -1,7 +1,7 @@
 #!/bin/bash
 # One-shot real scheduler verification; leaves existing schedules unchanged.
 set -euo pipefail
-BACKEND_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+BACKEND_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 RUN_DIR="${1:?verification directory required}"
 case "${RUN_DIR}" in "${BACKEND_DIR}"/backups/chain-verify-*) ;; *) exit 2 ;; esac
 mkdir -p "${RUN_DIR}"

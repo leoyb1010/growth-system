@@ -2,9 +2,9 @@
 const fs=require('fs');const path=require('path');const assert=require('node:assert/strict');
 require('dotenv').config({path:'/private/tmp/growth-verify/verify.env',override:true});
 assert.equal(process.env.DB_STORAGE,'/private/tmp/growth-verify/verify.sqlite');assert.equal(process.env.AUDIT_MODE,'1');
-const {Op}=require('sequelize');const {User,sequelize}=require('../src/models');
-const {generateToken}=require('../src/utils/jwt');const auth=require('../src/middleware/auth');const cpsAccess=require('../src/utils/cpsAccess');
-const puppeteer=require('puppeteer');const {automationLaunchOptions}=require('../src/utils/puppeteerRuntime');
+const {Op}=require('sequelize');const {User,sequelize}=require('../../src/models');
+const {generateToken}=require('../../src/utils/jwt');const auth=require('../../src/middleware/auth');const cpsAccess=require('../../src/utils/cpsAccess');
+const puppeteer=require('puppeteer');const {automationLaunchOptions}=require('../../src/utils/puppeteerRuntime');
 const out=process.env.UI_ROLE_PROOF_DIR||'/private/tmp/growth-ui1950-proof/role-matrix';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const cases=[

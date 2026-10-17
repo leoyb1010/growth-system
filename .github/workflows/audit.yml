@@ -33,7 +33,8 @@ jobs:
         working-directory: frontend
         run: npm run lint && npm test -- --maxWorkers=2 && npm run build
       - name: Dependency advisories
-        run: npm audit --prefix backend --audit-level=moderate && npm audit --prefix frontend --audit-level=moderate && npm audit --audit-level=moderate
+        # 根目录 package.json 已删除（2026-10-17，给已删的 proxy-server.js 用的残留），只审前后端两个包
+        run: npm audit --prefix backend --audit-level=moderate && npm audit --prefix frontend --audit-level=moderate
       - name: Install dedicated test browser
         working-directory: backend
         timeout-minutes: 6

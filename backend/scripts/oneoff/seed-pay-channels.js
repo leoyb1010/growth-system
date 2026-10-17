@@ -11,8 +11,8 @@
  *   · 默认跑隔离验收库；要写生产必须显式加 --production
  *   · 写生产前强制要求先有当日备份，没有就直接拒绝
  * 用法：
- *   node scripts/seed-pay-channels.js                 # 隔离库（默认，安全）
- *   node scripts/seed-pay-channels.js --production    # 生产（会先校验备份）
+ *   node scripts/oneoff/seed-pay-channels.js                 # 隔离库（默认，安全）
+ *   node scripts/oneoff/seed-pay-channels.js --production    # 生产（会先校验备份）
  */
 const path = require('path');
 const fs = require('fs');
@@ -21,7 +21,7 @@ const IS_PROD = process.argv.includes('--production');
 const VERIFY_ENV = '/private/tmp/growth-verify/verify.env';
 
 if (IS_PROD) {
-  require('dotenv').config({ path: path.resolve(__dirname, '../.env'), override: true });
+  require('dotenv').config({ path: path.resolve(__dirname, '../../.env'), override: true });
 } else {
   if (!fs.existsSync(VERIFY_ENV)) {
     console.error(`未找到隔离环境配置 ${VERIFY_ENV}。若确实要写生产，请显式加 --production。`);
@@ -43,7 +43,7 @@ const CHANNELS = [
 
 /** 写生产前必须有当天的备份，否则拒绝执行 */
 function assertTodayBackup() {
-  const dir = path.resolve(__dirname, '../backups');
+  const dir = path.resolve(__dirname, '../../backups');
   if (!fs.existsSync(dir)) throw new Error('找不到备份目录，拒绝写生产');
   const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const hit = fs.readdirSync(dir).some((f) => f.includes(today) && f.endsWith('.sqlite'));
@@ -52,7 +52,7 @@ function assertTodayBackup() {
 
 (async () => {
   if (IS_PROD) assertTodayBackup();
-  const { CpsPayChannel, sequelize } = require('../src/models');
+  const { CpsPayChannel, sequelize } = require('../../src/models');
   const target = process.env.DB_STORAGE || '(默认生产库)';
   console.log(`目标库：${target}${IS_PROD ? '  ⚠️ 生产' : '  隔离验收'}`);
 
