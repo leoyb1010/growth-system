@@ -83,12 +83,13 @@ test('levelPass 按 min_level 过滤', () => {
   assert.equal(levelPass('weird', 'info'), true);
 });
 
-test('throttled 同 key 节流,无 key 不节流', () => {
+test('throttled 同 key 节流,无 key 不节流', async () => {
+  // 2026-10 起节流戳落库（异步）；本用例未建表 → 走「数据库不可用退回进程内」路径，语义不变
   const { throttled } = notifInternal;
   const key = `test_${Date.now()}`;
-  assert.equal(throttled(null), false);
-  assert.equal(throttled(undefined), false);
-  assert.equal(throttled(key), false, '首次不节流');
-  assert.equal(throttled(key), true, '窗口内第二次被节流');
-  assert.equal(throttled(`${key}_other`), false, '不同 key 互不影响');
+  assert.equal(await throttled(null), false);
+  assert.equal(await throttled(undefined), false);
+  assert.equal(await throttled(key), false, '首次不节流');
+  assert.equal(await throttled(key), true, '窗口内第二次被节流');
+  assert.equal(await throttled(`${key}_other`), false, '不同 key 互不影响');
 });
