@@ -326,7 +326,8 @@ async function aiSuggestion(rule, snap, m, baseText) {
       normalize: require('../ai/utils/aiSchemas').normalizeAlertSuggestion,
       reasoningEffort: 'none',
       maxTokens: 1200,
-      timeout: 15000,
+      // 后台批处理允许合理的模型延迟；15s 曾将正常可用的 Gemini 慢请求提前取消。
+      timeout: 45000,
       temperature: 0.3,
     });
     const s = out && typeof out.suggestion === 'string' ? out.suggestion.trim() : '';

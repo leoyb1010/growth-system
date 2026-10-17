@@ -68,6 +68,8 @@ async function request(path, { method = 'GET', body, cookie, timeout = TIMEOUT_M
   } catch (e) {
     if (e.name === 'AbortError') throw new CompassError('COMPASS_TIMEOUT', `商机罗盘 ${timeout / 1000} 秒未响应`, 504);
     throw new CompassError('COMPASS_UNREACHABLE', `连不上商机罗盘：${String(e.message).slice(0, 80)}`, 502);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -103,11 +105,21 @@ async function withSession(fn) {
 }
 
 /** 罗盘健康与能力（不需要登录，用来在界面上说明"接没接通"） */
+let healthCache = null;
+let healthPending = null;
+const HEALTH_CACHE_MS = 15000;
 async function health() {
   if (!BASE) throw new CompassError('COMPASS_NOT_CONFIGURED', '未配置 COMPASS_URL', 503);
-  const r = await request('/api/health', { timeout: 8000 });
-  if (r.status !== 200 || !r.json) throw new CompassError('COMPASS_UNHEALTHY', `商机罗盘健康检查返回 ${r.status}`, 502);
-  return r.json;
+  // 状态轮询不应每次等待外部网络；仅短暂缓存公共健康状态，失败不缓存、不返回陈旧成功。
+  if (healthCache && Date.now() - healthCache.at < HEALTH_CACHE_MS) return healthCache.value;
+  if (healthPending) return healthPending;
+  healthPending = (async () => {
+    const r = await request('/api/health', { timeout: 8000 });
+    if (r.status !== 200 || !r.json) throw new CompassError('COMPASS_UNHEALTHY', `商机罗盘健康检查返回 ${r.status}`, 502);
+    healthCache = { value: r.json, at: Date.now() };
+    return r.json;
+  })();
+  try { return await healthPending; } finally { healthPending = null; }
 }
 
 /**

@@ -84,6 +84,11 @@ const LLM_TARGETS = [
 
 // 鉴权失败的模型暂停 10 分钟再试(网关 key 偶发抖动不至于永久降级)
 const AUTH_FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
+const PRIMARY_FAILURE_WINDOW_MS = 10 * 60 * 1000;
+const PRIMARY_FAILURE_THRESHOLD = 3;
+let primaryFailures = 0;
+let lastPrimaryFailureAt = 0;
+let primaryFailureTimes = [];
 
 // lastStatus 反映主模型;兜底情况见 getStatus().fallbacks / lastServedBy
 const lastStatus = {
@@ -102,6 +107,9 @@ function markSuccess(target) {
   if (target) target.disabledUntil = 0;
   lastStatus.lastServedBy = target ? target.model : LLM_CONFIG.model;
   if (target && !target.primary) return;
+  primaryFailures = 0;
+  lastPrimaryFailureAt = 0;
+  primaryFailureTimes = [];
   lastStatus.available = true;
   lastStatus.lastCheckedAt = new Date().toISOString();
   lastStatus.lastError = null;
@@ -128,13 +136,13 @@ function friendlyReason(reason, status) {
     case 'insufficient_balance':
       return `LLM 账户余额不足${suffix}，请充值后恢复 AI 功能`;
     case 'rate_limited':
-      return `LLM 请求被限流${suffix}，已降级为规则分析`;
+      return `LLM 请求被限流${suffix}`;
     case 'upstream_error':
-      return `LLM 上游服务异常${suffix}，已降级为规则分析`;
+      return `LLM 上游服务异常${suffix}`;
     case 'timeout':
-      return 'LLM 请求超时，已降级为规则分析';
+      return 'LLM 请求超时';
     case 'network_error':
-      return 'LLM 网络请求失败，已降级为规则分析';
+      return 'LLM 网络请求失败';
     default:
       return `LLM API 错误${suffix}`;
   }
@@ -144,6 +152,11 @@ function markFailure(err, target = LLM_TARGETS[0]) {
   const failure = classifyError(err);
   if (target && !failure.available) target.disabledUntil = Date.now() + AUTH_FAILURE_COOLDOWN_MS;
   if (!target || target.primary) {
+    const now = Date.now();
+    primaryFailureTimes = primaryFailureTimes.filter(at => now - at <= PRIMARY_FAILURE_WINDOW_MS);
+    primaryFailureTimes.push(now);
+    primaryFailures = primaryFailureTimes.length;
+    lastPrimaryFailureAt = now;
     lastStatus.available = failure.available;
     lastStatus.lastCheckedAt = new Date().toISOString();
     lastStatus.lastError = failure.reason;
@@ -183,11 +196,22 @@ function usableTargets() {
 
 function noteFallbackServed(target, primaryErr) {
   const why = primaryErr?.message || '主模型无有效输出';
-  console.warn(`[LLM] 主模型不可用(${why})，本次由兜底 ${target.model} 返回`);
+  console.warn(`[LLM] 本次主模型请求未完成(${why})，备用 ${target.model} 已完成请求`);
+  // 单次超时并不等于服务宕机。主模型成功后重置；间隔超过窗口也重新计数。
+  // 鉴权/余额问题已在 markFailure 立即告警，不在这里重复发送。
+  if (!primaryErr || ['auth_failed', 'insufficient_balance'].includes(primaryErr.llmReason)
+      || primaryFailures < PRIMARY_FAILURE_THRESHOLD
+      || Date.now() - lastPrimaryFailureAt > PRIMARY_FAILURE_WINDOW_MS) return;
   notifyAdmin(
     'llm_fallback_active',
-    `AI 主模型 ${LLM_CONFIG.model} 异常，已切兜底`,
-    `本次由 ${target.model} 返回。主模型错误：${why}`
+    `AI 主模型 ${LLM_CONFIG.model} 连续请求失败，备用模型可用`,
+    `10 分钟窗口内主模型已连续失败 ${primaryFailures} 次；本次由 ${target.model} 成功返回，业务未因本次调用中断。最近错误：${why}`
+  ).catch(() => {});
+}
+
+function noteAllTargetsFailed(error, options) {
+  notifyAdmin('llm_all_targets_failed', 'AI 本次调用失败：所有可用模型均未返回结果',
+    `任务 ${options.taskType || 'general'} 未取得模型结果，将交由调用方处理降级。最近错误：${error.message}`
   ).catch(() => {});
 }
 
@@ -260,6 +284,7 @@ async function call(systemPrompt, userPrompt, options = {}) {
       primaryErr = primaryErr || err;
       if (isLast) {
         if (options && typeof options === 'object') options.__servedBy = target.label;
+        noteAllTargetsFailed(err, options);
         throw err;
       }
       console.warn(`[LLM] ${target.model} 失败(${err.message})，切换下一个兜底`);
@@ -443,7 +468,10 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
       return full;
     } catch (err) {
       primaryErr = primaryErr || err;
-      if (emitted || i === targets.length - 1) throw err;
+      if (emitted || i === targets.length - 1) {
+        if (!emitted) noteAllTargetsFailed(err, options);
+        throw err;
+      }
       console.warn(`[LLM流式] ${target.model} 失败(${err.message})，切换下一个兜底`);
     }
   }
