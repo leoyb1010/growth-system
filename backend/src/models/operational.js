@@ -12,5 +12,8 @@ const NotificationDelivery = sequelize.define('NotificationDelivery', {
   status: { type: DataTypes.STRING(16), allowNull: false },
   message_id: { type: DataTypes.STRING(255), allowNull: true },
   error_code: { type: DataTypes.STRING(100), allowNull: true },
+  // 迁移 026b：节流落库（category=throttle:*）与摘要窗口记账；window_until=窗口截止时刻
+  digest_key: { type: DataTypes.STRING(80), allowNull: true },
+  window_until: { type: DataTypes.DATE, allowNull: true },
 }, { tableName: 'notification_deliveries', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 module.exports = { ScheduledRun, NotificationDelivery };

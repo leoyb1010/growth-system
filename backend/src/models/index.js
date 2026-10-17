@@ -1125,9 +1125,20 @@ const Notification = sequelize.define('Notification', {
   read_at: { type: DataTypes.DATE, allowNull: true },
   feedback: { type: DataTypes.STRING(16), allowNull: true }, // useful / false_alarm / snooze
   feedback_at: { type: DataTypes.DATE, allowNull: true },
+  // 2026-10 通知改造（迁移 026a）：为什么是我 / 不可静音 / 稍后 / 归档 / 窗口内合并摘要
+  reason: { type: DataTypes.STRING(20), allowNull: true }, // owner / collaborator / manager / threshold / deadline / digest / system / mention
+  critical: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  snoozed_until: { type: DataTypes.DATE, allowNull: true },
+  archived_at: { type: DataTypes.DATE, allowNull: true },
+  digest_key: { type: DataTypes.STRING(80), allowNull: true },
+  digest_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
 }, {
   tableName: 'notifications', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
-  indexes: [{ fields: ['user_id', 'read_at'] }, { fields: ['user_id', 'created_at'] }],
+  indexes: [
+    { fields: ['user_id', 'read_at'] }, { fields: ['user_id', 'created_at'] },
+    { name: 'notifications_user_digest_key', fields: ['user_id', 'digest_key'] },
+    { name: 'notifications_type_created_at', fields: ['type', 'created_at'] },
+  ],
 });
 
 // 通知静音：用户对某条告警点「稍后提醒 / 误报」后，同一告警键在 until 之前不再作为新提醒出现。

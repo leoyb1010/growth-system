@@ -610,4 +610,47 @@ module.exports = [
       return undefined;
     },
   },
+
+  // ----------------------------------------------------------------
+  // 026a_notifications_inbox（2026-10 通知改造 §5.1）
+  // notifications 新增：reason（为什么是我）/ critical（不可静音）/ snoozed_until（稍后）/
+  // archived_at（归档）/ digest_key + digest_count（窗口内合并摘要）。纯新增列，旧行 reason 为空、
+  // critical=0、digest_count=1，行为与改造前一致。索引名与模型定义一致，sync 不会重复建。
+  // ----------------------------------------------------------------
+  {
+    id: '026a_notifications_inbox',
+    description: 'notifications 新增 reason / critical / snoozed_until / archived_at / digest_key / digest_count 与索引',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'notifications'))) return false;
+      const sqlite = h.getDialect(sequelize) === 'sqlite';
+      const ts = sqlite ? 'DATETIME' : 'TIMESTAMP';
+      await h.addColumnIfMissing(sequelize, 'notifications', 'reason', 'VARCHAR(20)');
+      await h.addColumnIfMissing(sequelize, 'notifications', 'critical', sqlite ? 'TINYINT(1) NOT NULL DEFAULT 0' : 'BOOLEAN NOT NULL DEFAULT false');
+      await h.addColumnIfMissing(sequelize, 'notifications', 'snoozed_until', ts);
+      await h.addColumnIfMissing(sequelize, 'notifications', 'archived_at', ts);
+      await h.addColumnIfMissing(sequelize, 'notifications', 'digest_key', 'VARCHAR(80)');
+      await h.addColumnIfMissing(sequelize, 'notifications', 'digest_count', 'INTEGER NOT NULL DEFAULT 1');
+      await sequelize.query('CREATE INDEX IF NOT EXISTS notifications_user_digest_key ON notifications (user_id, digest_key)');
+      await sequelize.query('CREATE INDEX IF NOT EXISTS notifications_type_created_at ON notifications (type, created_at)');
+      return undefined;
+    },
+  },
+
+  // ----------------------------------------------------------------
+  // 026b_notification_deliveries_window（2026-10 通知改造 §5.1）
+  // notification_deliveries 新增 digest_key / window_until：
+  //  · 节流从进程内 Map 落库（category=throttle:*，window_until=窗口截止），重启不再重复告警；
+  //  · 摘要窗口的外发记账（同一收件人 × digest_key 在窗口内只外发一次）。
+  // ----------------------------------------------------------------
+  {
+    id: '026b_notification_deliveries_window',
+    description: 'notification_deliveries 新增 digest_key / window_until（节流落库 + 摘要窗口）',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'notification_deliveries'))) return false;
+      const ts = h.getDialect(sequelize) === 'sqlite' ? 'DATETIME' : 'TIMESTAMP';
+      await h.addColumnIfMissing(sequelize, 'notification_deliveries', 'digest_key', 'VARCHAR(80)');
+      await h.addColumnIfMissing(sequelize, 'notification_deliveries', 'window_until', ts);
+      return undefined;
+    },
+  },
 ];
