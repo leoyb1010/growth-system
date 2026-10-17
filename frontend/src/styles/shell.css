@@ -2110,7 +2110,8 @@ body { line-height: var(--lh-body); }
 .fc-qcard-note { font-size: var(--fs-5); color: var(--dim); margin-top: 10px; }
 .fc-method { display: inline-block; font-size: var(--fs-6); color: var(--dim); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 0 6px; line-height: 18px; cursor: help; }
 .fc-state { display: inline-block; font-size: var(--fs-6); color: var(--ink); background: var(--sel); border-radius: var(--r-ctl); padding: 0 6px; line-height: 18px; cursor: help; }
-.fc-state-locked { color: var(--up); background: var(--upWash); }
+/* 2026-10-17：文字改用达成色深档 --up-900（--up 是图形色，配 upWash 只有 4.22 / 3.75:1，不达 AA） */
+.fc-state-locked { color: var(--up-900); background: var(--upWash); }
 .fc-bt { margin-top: 10px; font-size: var(--fs-6); color: var(--faint); cursor: help; }
 .fc-bt b { font-family: var(--font-mono); font-weight: 500; color: var(--dim); }
 .fc-switch { margin-bottom: 12px; padding: 6px 10px; font-size: var(--fs-5); color: var(--dim); background: var(--sel); border-left: 2px solid var(--graphite); }
@@ -2250,11 +2251,12 @@ body { line-height: var(--lh-body); }
 /* 行操作悬停即现（2026-09-23）：只在有悬停能力的指针设备上收起；键盘聚焦到行内、选中行、刚保存的行照常显示。
    触屏设备没有悬停，一直显示。今日更新页整页就是为了更新，它的「更新」按钮不收。 */
 @media (hover: hover) and (pointer: fine) {
-  .dl:not(.dl-today) .dl-row .dl-act button { opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
-  .dl:not(.dl-today) .dl-row:hover .dl-act button,
-  .dl:not(.dl-today) .dl-row:focus-within .dl-act button,
-  .dl:not(.dl-today) .dl-row-on .dl-act button,
-  .dl:not(.dl-today) .dl-row .dl-act button:focus-visible { opacity: 1; }
+  /* 2026-10-17：今日页列表类名早已是 .dl-today2，旧 :not(.dl-today) 形同虚设 → 今日页「更新」主按钮也被藏成悬停才显示 */
+  .dl:not(.dl-today):not(.dl-today2) .dl-row .dl-act button { opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+  .dl:not(.dl-today):not(.dl-today2) .dl-row:hover .dl-act button,
+  .dl:not(.dl-today):not(.dl-today2) .dl-row:focus-within .dl-act button,
+  .dl:not(.dl-today):not(.dl-today2) .dl-row-on .dl-act button,
+  .dl:not(.dl-today):not(.dl-today2) .dl-row .dl-act button:focus-visible { opacity: 1; }
 }
 /* 列表淡切：换视角时整表 120ms 淡入，位置不跳 */
 .dl-fade { animation: cp-in var(--t-fast) var(--ease) both; }
