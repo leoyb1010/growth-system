@@ -91,6 +91,10 @@ async function notifyAlert(evt) {
       level: evt.level === 'critical' ? 'critical' : 'warning',
       deliveryClass: 'business_critical',
       muteKey: alertKey(evt),
+      reason: 'threshold',
+      // 客诉类告急规则不可静音、不合并；其余同渠道 30 分钟内合并成一条
+      critical: evt.level === 'critical' && /complaint/i.test(String(evt.metric || '')),
+      digestKey: `cps_alert:${evt.channel_id ?? 'all'}`,
       title: n.title,
       body: n.body,
       link: '/cps?tab=alerts',
