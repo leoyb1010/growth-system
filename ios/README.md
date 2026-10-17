@@ -103,9 +103,12 @@ xcodebuild -project GrowthApp.xcodeproj -scheme GrowthApp -sdk iphonesimulator -
 - **登录后的界面尚未在 iPad 上做端到端目视核对**（需要账号）。已验证到组件级：36 个单测含三档宽度矩阵与像素级列宽断言，双设备实装启动无崩溃。
 
 ## 测试
+
+> **iOS 只在 MacBook Pro 上开发、编译、测试**（`ssh leoyuan@leoyuanmacbook-pro`，专用克隆 `~/code/growth-system-ios`）。生产 Mac mini 不跑任何 iOS 编译，不留 DerivedData 或模块缓存。后端单测里的 Swift 契约那条默认跳过，在 MacBook 上设 `GROWTH_NATIVE_CONTRACTS=1` 才会跑。
+
 ```bash
 ios/tools/ci-check.sh          # 一条命令：build 号 → xcodegen → iPhone build+test → iPad build → 编译告警必须为 0
-node ios/tools/run-contract-tests.cjs   # 合成传输契约（不需要 Xcode，CLT 即可；TMPDIR 指到临时目录）
+node ios/tools/run-contract-tests.cjs   # 合成传输契约（在 MacBook 上跑；TMPDIR 指到临时目录）
 ```
 手动跑：
 ```bash

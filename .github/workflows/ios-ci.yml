@@ -36,9 +36,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0   # set-build-number.sh 按提交数算 build 号，浅克隆会算成 1
 
+      # MacBook 没有全局 node：由 setup-node 装到 runner 的工具缓存（只在 MacBook 上，不碰生产机）
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
       - name: Swift 契约测试（合成传输，不连网）
+        env:
+          GROWTH_NATIVE_CONTRACTS: '1'
         run: |
-          export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
+          export PATH="/opt/homebrew/bin:$PATH"
           node -v
           TMPDIR="$RUNNER_TEMP" node ios/tools/run-contract-tests.cjs
 
