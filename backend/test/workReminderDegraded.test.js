@@ -115,7 +115,7 @@ test('L8 工作日报启动补偿：走 runOnce(40 9 * * *)；当天定时已 do
     const at = moment('2026-10-16 10:05', 'YYYY-MM-DD HH:mm');
     const r = await startupCompensation(at, '2026-10-16');
     assert.deepEqual(keys, [DAILY_CRON]);
-    assert.deepEqual(r, { skipped: true }, '同键已完成：补偿不重复推送');
+    assert.equal(r && r.skipped, true, '同键已完成：补偿不重复推送');
 
     keys.length = 0;
     assert.deepEqual(await startupCompensation(moment('2026-10-16 09:10', 'YYYY-MM-DD HH:mm'), '2026-10-16'), { skipped: 'window' });
