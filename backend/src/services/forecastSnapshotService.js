@@ -42,7 +42,11 @@ const { todayString } = require('../utils/businessDate');
 //               ④区间/概率改用离线回放残差（forecast_backtest_runs），季末补录窗内上季按流速补齐；
 //               ⑤CPS GMV 卡不再被日流速模型覆盖（业务拍板：手工 KPI 为准）；⑥公司 GMV = 两部门预测之和。
 //               聚合口径（公司 GMV = 拓展组 + 运营组）不变，仍在 gen2；但趋势告警只认**同一版本**的快照（见告警服务）。
-const MODEL_VERSION = 'v10';
+// v11(2026-10-17 H5)：跨年先验。Q1 的「上季」= 上年 Q4，补录未完（1 月上旬、上年 Q4 最后录入早于 12/31、
+//               季末 10 天内）时走与本年同一套季末补录外推，不再直接拿上年 Q4 原始实际当 Q1 先验锚点；
+//               同时修正公司 GMV 合成时 basis.backfill 展开错对象（v10 恒为 quarter=undefined、projected=0、
+//               补录季 σ 未计入）。只影响「Q1 开头 10 天」与「每季结束后 10 天的公司级 GMV 区间」，其余数字不变；聚合口径不变，仍在 gen2。
+const MODEL_VERSION = 'v11';
 
 /**
  * 「口径可比世代」：回测/对比只要求**聚合口径**一致，不要求公式版本相同。
@@ -57,7 +61,7 @@ const MODEL_VERSION = 'v10';
  */
 const VERSION_GENERATIONS = [
   ['v1', 'v2', 'v3', 'v4'],
-  ['v5', 'v6', 'v7', 'v8', 'v9', 'v10'],
+  ['v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11'],
 ];
 function comparableVersions(version) {
   const gen = VERSION_GENERATIONS.find((g) => g.includes(version));

@@ -31,8 +31,10 @@ const { MODEL_VERSION } = require('../src/services/forecastSnapshotService');
 //   ③零实际：按先验（=目标，无锚点）持有、不再 (1−q)·t 衰减，本季不给概率；
 //   ④极早期：λ=0 → 本季「数据不足」不给概率；⑤反向比率指标改水平模型（3% → 3.72%，不再累加成 6.39%）。
 //   v9 哈希 fb680f7a…ca24c73。
+// v11（2026-10-17）：只改 Q1 跨年先验（上年 Q4 补录外推）与公司 GMV 合成的补录对象；
+//   这五个用例都不带上年数据、也不走公司合成，哈希不变（跨年用例见 forecastCrossYearV11.test.js）。
 const GOLDEN = {
-  model_version: 'v10',
+  model_version: 'v11',
   hash: '31f139b7f8227978471e04d7b2eb6e01f99e2cecc0d5b0e5a9b14b1ab56d9b74',
 };
 

@@ -202,7 +202,6 @@ const PROB_FLOOR = 1;
 const PROB_CEIL = 99;
 
 const METHOD_LABELS = { target: '目标节奏', pace: '流速', prior: '先验混合', manual: '手工', actual: '实际' };
-const STATE_LABELS = { locked: '已锁定', pending_entry: '待录入', insufficient: '数据不足', normal: '' };
 
 /** 累计型正向指标：实际只会往上累加（金额/单量/个数），YTD 过了目标即可锁定。比率类不算。 */
 function isRatioLike(name, unit) {
@@ -384,6 +383,15 @@ function projectPoint(name, perQ, ctx) {
     const endStr = quarterEndStr(pq, year);
     if (asOf && asOf < endStr && num(perQ[pq]?.actual) > 0 && dayDiff(endStr, todayStr) <= BACKFILL_WINDOW_DAYS) backfillQ = pq;
   }
+  // v11（2026-10 H5）：Q1 的「上季」是上年 Q4，同样可能补录未完（1 月上旬还没录 12 月最后几天）。
+  // v10 这里直接取上年 Q4 原始实际，Q1 先验因此系统性偏低；现在走与本年同一套季末补录外推。
+  const prevQ4 = prevPerQ && prevPerQ.Q4 ? prevPerQ.Q4 : null;
+  let prevYearBackfill = false;
+  if (cqIdx === 0 && prevQ4 && qProgress < 1) {
+    const asOf = prevQ4.as_of || null;
+    const endStr = quarterEndStr('Q4', year - 1);
+    if (asOf && asOf < endStr && num(prevQ4.actual) > 0 && dayDiff(endStr, todayStr) <= BACKFILL_WINDOW_DAYS) prevYearBackfill = true;
+  }
 
   // ── 环比：补录未完的季度不参与（它的实际还不完整）；向 0 收缩
   const stats = historicalQoQStats(perQ, completedQs.filter((q) => q !== backfillQ), seas);
@@ -417,7 +425,8 @@ function projectPoint(name, perQ, ctx) {
       const v = valueOf(QUARTERS[i]);
       if (v > 0) return { q: QUARTERS[i], value: v, steps: idx - i };
     }
-    if (idx + 1 <= maxSteps && num(prevPerQ?.Q4?.actual) > 0) return { q: 'Q4', value: num(prevPerQ.Q4.actual), steps: idx + 1 };
+    const prevQ4Value = backfill && backfill.prev_year ? backfill.projected : num(prevPerQ?.Q4?.actual);
+    if (idx + 1 <= maxSteps && prevQ4Value > 0) return { q: 'Q4', value: prevQ4Value, steps: idx + 1 };
     return null;
   };
   const extFrom = (anc, q) => (anc ? anc.value * Math.pow(1 + neutralG, expo(anc.steps)) * seasRel(q, anc.q) : 0);
@@ -435,8 +444,25 @@ function projectPoint(name, perQ, ctx) {
       projected: round2(Math.max(recorded, f.closeQ)), observed_progress_pct: round2(qObsPQ * 100),
       window_days: BACKFILL_WINDOW_DAYS,
     };
+  } else if (prevYearBackfill) {
+    // 上年 Q4 的先验：上年内最近一个有实际的季度外推（与本年补录同一个 blend / closeFormula）
+    let anc = null;
+    for (let i = 2; i >= 0; i--) {
+      const v = num(prevPerQ[QUARTERS[i]]?.actual);
+      if (v > 0) { anc = { q: QUARTERS[i], value: v, steps: 3 - i }; break; }
+    }
+    const priorPQ = blend(num(prevQ4.target), extFrom(anc, 'Q4'));
+    const recorded = num(prevQ4.actual);
+    const qObsPQ = clamp(quarterProgressAt(prevQ4.as_of, 'Q4', year - 1) ?? 1, MIN_OBS_PROGRESS, 1);
+    const f = closeFormula(recorded, num(prevQ4.target), priorPQ.value, qObsPQ);
+    backfill = {
+      quarter: 'Q4', year: year - 1, prev_year: true, as_of: prevQ4.as_of, recorded: round2(recorded),
+      projected: round2(Math.max(recorded, f.closeQ)), observed_progress_pct: round2(qObsPQ * 100),
+      window_days: BACKFILL_WINDOW_DAYS,
+    };
   }
-  const effActual = (q) => (backfill && q === backfill.quarter ? backfill.projected : num(perQ[q]?.actual));
+  // 上年 Q4 的补录只影响 Q1 的先验锚点；本年各季仍按本年录入值
+  const effActual = (q) => (backfill && !backfill.prev_year && q === backfill.quarter ? backfill.projected : num(perQ[q]?.actual));
 
   // ── 本季先验的锚点：最近一个有实际的季度（补录中的上季用外推值；Q1 取上年 Q4）
   const anchor = anchorBefore(cqIdx, effActual);
@@ -502,6 +528,7 @@ function projectPoint(name, perQ, ctx) {
     name, direction, cumulative, w, seas, seasRel, completedQs, histG, pairs, shrunkHistPct, baseGrowthPct, gFrac,
     compound, expo, manualFactors, t, a, asOfDate, qObs, staleDays, quarterOver, pace, paceWeight, paceCapped,
     insufficient, state, method, closeQ, prior0, anchorQ, anchorVal, projByQ, nextQ, backfill, blend,
+    prevQ4Actual: num(prevQ4?.actual),
   };
 }
 
@@ -515,12 +542,21 @@ function composePoints(base, parts) {
   const sum = (f) => parts.reduce((s, p) => s + num(f(p)), 0);
   const projByQ = Object.fromEntries(QUARTERS.map((q) => [q, sum((p) => p.projByQ[q])]));
   const withBackfill = parts.filter((p) => p.backfill);
-  const backfill = withBackfill.length ? {
-    ...withBackfill[0],
-    recorded: round2(parts.reduce((s, p) => s + (p.backfill ? p.backfill.recorded : num(p.projByQ[withBackfill[0].quarter])), 0)),
-    projected: round2(projByQ[withBackfill[0].quarter]),
+  // v11 修正：v10 这里展开的是整个部门点预测（`...withBackfill[0]`、`.quarter` 恒为 undefined），
+  // 公司 GMV 的 basis.backfill 因此是一坨点预测字段、projected=0，补录季的 σ 也没算上。改为展开补录对象本身。
+  const first = withBackfill.length ? withBackfill[0].backfill : null;
+  // 上年 Q4 补录（v11）：合成值来自各部门的补录外推 / 上年 Q4 实际之和，不能取本年 Q4 的预测
+  const backfill = !first ? null : first.prev_year ? {
+    ...first,
+    recorded: round2(parts.reduce((s, p) => s + (p.backfill ? p.backfill.recorded : num(p.prevQ4Actual)), 0)),
+    projected: round2(parts.reduce((s, p) => s + (p.backfill ? p.backfill.projected : num(p.prevQ4Actual)), 0)),
     as_of: withBackfill.map((p) => p.backfill.as_of).sort()[0],
-  } : null;
+  } : {
+    ...first,
+    recorded: round2(parts.reduce((s, p) => s + (p.backfill ? p.backfill.recorded : num(p.projByQ[first.quarter])), 0)),
+    projected: round2(projByQ[first.quarter]),
+    as_of: withBackfill.map((p) => p.backfill.as_of).sort()[0],
+  };
   return {
     ...base,
     closeQ: sum((p) => p.closeQ),
@@ -556,7 +592,7 @@ function finalizeProjection(name, unit, perQ, pt, ctx) {
   const widthQ = {};
   QUARTERS.forEach((q, idx) => {
     if (ended(q)) {
-      sigQ[q] = pt.backfill && q === pt.backfill.quarter ? Math.max(0, pt.backfill.projected - pt.backfill.recorded) * 0.5 : 0;
+      sigQ[q] = pt.backfill && !pt.backfill.prev_year && q === pt.backfill.quarter ? Math.max(0, pt.backfill.projected - pt.backfill.recorded) * 0.5 : 0;
       widthQ[q] = null;
       return;
     }
@@ -736,7 +772,7 @@ function finalizeProjection(name, unit, perQ, pt, ctx) {
       qoq_pairs: pt.pairs,
       hist_qoq_shrunk_pct: round2(pt.shrunkHistPct),
       qoq_compound: pt.compound,
-      backfill: pt.backfill,                                  // 上季补录中：{quarter, recorded, projected, as_of}
+      backfill: pt.backfill,                                  // 上季补录中：{quarter, recorded, projected, as_of}；Q1 时可能是上年 Q4（prev_year: true, year）
       days_to_quarter_end: daysLeft,
       interval_source: wCq.source,                            // empirical（回放残差）/ fallback（经验常数）
       composite: pt.composite || null,                        // 公司 GMV：各部门收官（自下而上合成）
@@ -753,7 +789,7 @@ function finalizeProjection(name, unit, perQ, pt, ctx) {
         p90: b ? b.p90 : null,
         target: round2(num(perQ[q]?.target)),
         is_actual: isActual, is_current: q === cq,
-        ...(pt.backfill && q === pt.backfill.quarter ? { backfill_pending: true, recorded: pt.backfill.recorded } : {}),
+        ...(pt.backfill && !pt.backfill.prev_year && q === pt.backfill.quarter ? { backfill_pending: true, recorded: pt.backfill.recorded } : {}),
       };
     }),
     horizons: [
@@ -1240,7 +1276,6 @@ module.exports = {
   directionOf,
   computeForecast,
   METHOD_LABELS,
-  STATE_LABELS,
   _internal: {
     normalizeFactors, historicalQoQ, historicalQoQStats, currentQuarterOf, projectIndicator, projectPoint, finalizeProjection,
     composePoints, normCdf, achieveProb, quarterProbability, sumProbability, survivalAbs, matchingCpsPeriods,

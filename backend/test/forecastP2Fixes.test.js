@@ -208,11 +208,11 @@ test('S-4 默认规则里有且只有一条 info 级的数据修订规则', () =
 
 /* ── M-3 回测 ────────────────────────────────────────────────────── */
 
-test('M-3 可比版本世代：v5–v10 同世代，不因 bump 清空样本', () => {
+test('M-3 可比版本世代：v5–v11 同世代，不因 bump 清空样本', () => {
   const { comparableVersions } = snapshotService;
-  const gen2 = ['v10', 'v5', 'v6', 'v7', 'v8', 'v9'];
+  const gen2 = ['v10', 'v11', 'v5', 'v6', 'v7', 'v8', 'v9'];
   assert.deepEqual(comparableVersions('v7').slice().sort(), gen2);
-  assert.deepEqual(comparableVersions('v8').slice().sort(), gen2, 'v9/v10 没有改变聚合主体，仍在 gen2');
+  assert.deepEqual(comparableVersions('v8').slice().sort(), gen2, 'v9/v10/v11 没有改变聚合主体，仍在 gen2');
   assert.ok(comparableVersions('v7').includes('v5'), '9/2 bump 后 8/19–9/2 的 v5 样本必须仍可比');
   assert.ok(!comparableVersions('v7').includes('v3'), '老口径（含学习会员的 GMV）不可比');
   assert.deepEqual(comparableVersions('v99'), ['v99'], '未登记的版本只与自己可比');
