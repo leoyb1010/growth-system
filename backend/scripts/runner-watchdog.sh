@@ -107,6 +107,12 @@ notify() {
   return "${sent}"
 }
 
+# 外部心跳（未配置 HEARTBEAT_BASE_URL 时 no-op）：online 报成功，GitHub 侧 offline 报 /fail；
+# 状态未知（API/token 不可用）不报 —— 让接收端按宽限期判「看门狗自己失明」。
+heartbeat() {
+  bash "${SCRIPT_DIR}/heartbeat.sh" runner-watchdog "$1" >/dev/null 2>&1 || true
+}
+
 get_status() {
   # 输出 runner 的 GitHub 侧 status(online/offline)；任何失败输出空串
   local repo="$1" name="$2"
@@ -139,10 +145,12 @@ for entry in "${RUNNERS[@]}"; do
   if [ "${status}" = "online" ]; then
     rm -f "${MARK}" 2>/dev/null
     echo "[${TS}] ${name}: online"
+    heartbeat ok
     continue
   fi
 
   echo "[${TS}] ${name}: GitHub 侧 ${status}"
+  heartbeat fail
 
   # 进行中 job 保护：有 Runner.Worker 在跑说明正在执行 job，绝不打断
   if pgrep -f "${listener}/bin/Runner.Worker" >/dev/null 2>&1; then
