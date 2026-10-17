@@ -2800,3 +2800,10 @@ body { line-height: var(--lh-body); }
 .es-sm .es-reason { margin-top: 4px; font-size: var(--fs-5); }
 .es-sm .es-extra { margin-top: 12px; }
 .es-boxed { background: var(--surface1); border: 1px solid var(--line); border-radius: var(--r-card); }   /* 与旧 .dl-empty 同一表面层（L1）与圆角 */
+/* 手机：指标带两列一格很窄，「问一下」会把指标名挤成省略号 —— 格子里不放，主角卡 / 预测卡 / 项目详情照常；
+   卡头按钮视觉保持 28px（全局手机触点规则会把 button 撑到 44px），触点靠 ::after 外扩补足 */
+@media screen and (max-width: 767px) {
+  .ck-cell .ask-btn-cell { display: none; }
+  .ask-btn.ask-btn, .app-main .ask-btn.ask-btn { height: 28px; min-height: 28px; min-width: 0; }
+  .ask-btn::after { inset: -8px -6px; }
+}
