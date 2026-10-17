@@ -200,6 +200,8 @@ async function generate({ force = false } = {}) {
         taskType: 'weekly_business_insight',
         fallback: null,
         normalize: (o) => normalizeWeeklyInsight(o, { candidateOwners: candidates }),
+        // 数字落地校验（§5.4 b）：输入 payload 里找不到的数字所在句删除，必填字段删光则标「未核实」
+        groundNumbers: true,
         reasoningEffort: 'medium',
         maxTokens: 4000,
         temperature: 0.3,

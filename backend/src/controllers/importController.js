@@ -1,5 +1,7 @@
 const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { sequelize, Kpi, Project, Performance, MonthlyTask, Achievement, Department } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
+const { todayString } = require('../utils/businessDate');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
 const { isArchived } = require('../services/archiveCheckService');
@@ -136,7 +138,7 @@ async function importExcel(req, res) {
       const kpiAudits = [];
 
       try {
-        await sequelize.transaction(async (t) => {
+        await writeTx(async (t) => {
           const sheetLower = sheetName.toLowerCase();
           const headersLower = headers.map(h => String(h).toLowerCase());
 
@@ -251,13 +253,35 @@ async function importKpis(rows, headers, deptMap, results, transaction, auditQue
   results.sheets.push({ name: '核心指标', imported: count, updated, rejected });
 }
 
+/** 重点工作表里的「年份」列（模板没有；有人自己加了就用它）。找不到返回 -1。 */
+function findYearColumn(headers) {
+  if (!Array.isArray(headers)) return -1;
+  return headers.findIndex((h) => /^(年份|年度|year)$/i.test(String(h == null ? '' : h).trim()));
+}
+
+/**
+ * 重点工作落库年份（2026-10 L10）：
+ *  - Excel 有年份列且该行填了 → 用它（后面照常 checkYear）；
+ *  - 否则按季度推算：业务日期在 1–3 月（Q1）却导入 Q4 → 是上一年的 Q4（年初补录上年四季度）；
+ *  - 其余按当年。不做更激进的推断（Q1 导 Q2/Q3 多半是提前规划，仍记当年）。
+ */
+function projectImportYear(quarter, row, yearCol, today = todayString()) {
+  if (yearCol >= 0 && row && row[yearCol] !== undefined && row[yearCol] !== null && String(row[yearCol]).trim() !== '') {
+    return { year: Number.parseInt(String(row[yearCol]).trim(), 10), source: 'column' };
+  }
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7));
+  if (m <= 3 && quarter === 'Q4') return { year: y - 1, source: 'inferred_prev_year' };
+  return { year: y, source: 'current' };
+}
+
 /**
  * 导入 B 表：重点工作
  */
 async function importProjects(rows, headers, deptMap, results, transaction, archiveGuard = null) {
   let count = 0;
   let rejected = 0;
-  const currentYear = new Date().getFullYear();
+  const yearCol = findYearColumn(headers);
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     if (!row[0]) continue;
@@ -271,9 +295,10 @@ async function importProjects(rows, headers, deptMap, results, transaction, arch
 
     const quarter = row[10] || 'Q1';
     const projectName = row[2] || '';
-    // 逐行校验（审计 M-8）：季度合法 + 进度 0~100（模板没有年份列，按当前年归档判定）
+    // 逐行校验（审计 M-8）：季度合法 + 进度 0~100 + 年份（L10：年份列优先，否则由季度推算）
     const progressRaw = row[6];
-    let rowErr = checkQuarter(quarter);
+    const { year: currentYear } = projectImportYear(quarter, row, yearCol);
+    let rowErr = checkQuarter(quarter) || checkYear(currentYear);
     if (!rowErr && progressRaw !== undefined && progressRaw !== null && progressRaw !== '') {
       const pct = Number(progressRaw);
       if (!Number.isFinite(pct) || pct < 0 || pct > 100) rowErr = `进度必须在 0–100 之间（填的是「${progressRaw}」）`;
@@ -302,7 +327,7 @@ async function importProjects(rows, headers, deptMap, results, transaction, arch
       due_date: row[9] || null,
       quarter,
       // 归档检查按 currentYear 判，落库也必须写同一个年份；此前不传 year 走模型默认值，
-      // 检查一个年份、写另一个年份（2026-09-11 审计）
+      // 检查一个年份、写另一个年份（2026-09-11 审计）。currentYear 是本行的落库年份（L10）
       year: currentYear
     }, { transaction });
     count++;
@@ -483,5 +508,5 @@ async function importAchievements(rows, headers, deptMap, results, transaction, 
 module.exports = {
   importExcel,
   // 导出给单测锁死逐行校验与归档守卫（审计 M-8）
-  _internal: { checkNonNegative, checkYear, checkQuarter, makeArchiveGuard, importKpis, rowLabel },
+  _internal: { checkNonNegative, checkYear, checkQuarter, makeArchiveGuard, importKpis, importProjects, rowLabel, projectImportYear, findYearColumn },
 };

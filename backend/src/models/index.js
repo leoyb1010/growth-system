@@ -512,7 +512,12 @@ const AiCallLog = sequelize.define('AiCallLog', {
   completion_tokens: { type: DataTypes.INTEGER, allowNull: true },
   total_tokens: { type: DataTypes.INTEGER, allowNull: true },
   error_message: { type: DataTypes.TEXT, allowNull: true },
-  request_hash: { type: DataTypes.STRING(64), allowNull: true }
+  request_hash: { type: DataTypes.STRING(64), allowNull: true },
+  // 2026-10 §5.4（迁移 025）：结构化结果状态 schema_ok / invalid / repaired / fell_back / unchecked；
+  // trace_id 串起同一次调用的首轮与修复轮；prompt_version = 系统提示词指纹（或调用方显式版本）
+  structured_status: { type: DataTypes.STRING(16), allowNull: true },
+  trace_id: { type: DataTypes.STRING(40), allowNull: true },
+  prompt_version: { type: DataTypes.STRING(20), allowNull: true }
 }, {
   tableName: 'ai_call_logs',
   timestamps: true,
@@ -994,6 +999,11 @@ const AsoCampaignKeyword = sequelize.define('AsoCampaignKeyword', {
   remark: { type: DataTypes.TEXT, allowNull: true },
 }, { tableName: 'aso_campaign_keywords', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
 
+/**
+ * @deprecated 2026-10 审计确认：除自身关联外全仓 0 处引用（没有接口、服务、前端在用）。
+ * 表 aso_campaign_daily_plans 保留（可能有历史行）；模型也保留，避免 sequelize.sync 行为变化。
+ * 新代码不要再用它；确认表内无数据后再单独一个版本删除。
+ */
 const AsoCampaignDailyPlan = sequelize.define('AsoCampaignDailyPlan', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   campaign_keyword_id: { type: DataTypes.INTEGER, allowNull: false },
@@ -1350,6 +1360,12 @@ const WeeklyInsight = sequelize.define('WeeklyInsight', {
   confirmed_at: { type: DataTypes.DATE, allowNull: true },
   distributed_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
 }, { tableName: 'weekly_insights', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' });
+
+// 数据范围全局守卫（2026-10 M2）：有数据范围的模型挂 beforeFind/beforeCount，默认只计数记日志（SCOPE_GUARD_MODE=warn），
+// 不改变查询。见 utils/scopeGuard.js；计数在 GET /api/system/scope-guard（管理员）。
+require('../utils/scopeGuard').install({
+  Project, Kpi, Performance, MonthlyTask, Achievement, WeeklyReport, ActionItem, RiskRegister, CpsDailyMetric, CpsAlertEvent,
+});
 
 module.exports = {
   ProjectHealthCheck,

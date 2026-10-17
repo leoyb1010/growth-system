@@ -3,10 +3,12 @@ const assert = require('node:assert/strict');
 const { MODEL_VERSION, comparableVersions } = require('../src/services/forecastSnapshotService');
 const { CPS_COHORT_MODEL_VERSION } = require('../src/services/cpsCohortForecastService');
 const { _internal: { computeMetric } } = require('../src/services/forecastAlertService');
-test('v10 keeps the canonical generation (aggregation unchanged); cohort model untouched', () => {
-  assert.equal(MODEL_VERSION, 'v10');
+// v11（2026-10-17）：跨年先验补录外推，聚合口径不变 → 仍在 gen2
+test('v11 keeps the canonical generation (aggregation unchanged); cohort model untouched', () => {
+  assert.equal(MODEL_VERSION, 'v11');
   assert.equal(CPS_COHORT_MODEL_VERSION, 'cohort-v1.1');
-  assert.deepEqual(comparableVersions('v10'), ['v5', 'v6', 'v7', 'v8', 'v9', 'v10']);
+  assert.deepEqual(comparableVersions('v11'), ['v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11']);
+  assert.deepEqual(comparableVersions('v10'), ['v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11']);
   assert.ok(comparableVersions('v8').includes('v10'));
   assert.ok(!comparableVersions('v10').includes('v4'));
   assert.deepEqual(comparableVersions('unknown-version'), ['unknown-version']);

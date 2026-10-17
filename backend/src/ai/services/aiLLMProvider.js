@@ -5,8 +5,11 @@
 
 const axios = require('axios');
 const crypto = require('crypto');
-const { logAICall } = require('../../services/aiCallLogService');
-const { parseStructuredJSON } = require('../utils/aiOutputParser');
+const callLog = require('../../services/aiCallLogService');
+const { logAICall } = callLog;
+const { parseStructuredJSON, extractJSON } = require('../utils/aiOutputParser');
+const { schemaFor, formatIssues } = require('../utils/aiZodSchemas');
+const { groundStructured } = require('../utils/numberGrounding');
 const { notifyAdmin } = require('../../services/adminAlertService');
 
 // 2026-10-12:全站统一切到本机 ai-gateway(cli-proxy,launchd: com.leo.ai-gateway.cliproxy)
@@ -351,10 +354,22 @@ function createRequestHash(taskType, systemPrompt, userPrompt) {
     .digest('hex');
 }
 
+function newTraceId() {
+  return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
+}
+
+/** 系统提示词指纹：提示词一改，prompt_version 就变（调用方也可显式传 options.promptVersion） */
+function promptVersionOf(systemPrompt) {
+  return `sp-${crypto.createHash('sha256').update(String(systemPrompt || '')).digest('hex').slice(0, 10)}`;
+}
+
 async function callWithLog(systemPrompt, userPrompt, options = {}) {
   const startedAt = Date.now();
   const taskType = options.taskType || 'general';
   const requestHash = options.requestHash || createRequestHash(taskType, systemPrompt, userPrompt);
+  const traceId = options.traceId || newTraceId();
+  const promptVersion = options.promptVersion || promptVersionOf(systemPrompt);
+  options.__logId = null;
 
   let truncatedFailure = false;
   try {
@@ -364,7 +379,7 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
     // 结构化任务(failOnTruncate)截断 = 失败——半截 JSON 被贪婪提取后会"看起来能用"。
     const emptyContent = !content;
     truncatedFailure = !!(options.failOnTruncate && content && options.__truncated);
-    await logAICall({
+    options.__logId = await logAICall({
       userId: options.userId,
       taskType,
       provider: options.__servedBy || LLM_CONFIG.provider,
@@ -373,6 +388,9 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
       usage: options.__usage, // 上游返回的 token 用量，落库供账单对账
       errorMessage: options.__truncated || undefined,
       requestHash,
+      structuredStatus: truncatedFailure ? 'fell_back' : undefined,
+      traceId,
+      promptVersion,
     });
     if (!truncatedFailure) return content;
   } catch (err) {
@@ -382,8 +400,12 @@ async function callWithLog(systemPrompt, userPrompt, options = {}) {
       provider: options.__servedBy || LLM_CONFIG.provider,
       success: false,
       latencyMs: Date.now() - startedAt,
+      // 失败路径通常没有 usage（上游没返回），有就照记——超时前已计费的部分不能丢
+      usage: options.__usage,
       errorMessage: err.message,
       requestHash,
+      traceId,
+      promptVersion,
     });
     throw err;
   }
@@ -405,8 +427,37 @@ async function chatText({ systemPrompt = '', prompt = '', userPrompt = '', user 
  * - 截断(finish_reason=length)默认按失败处理并抛错（failOnTruncate:false 可关）；
  * - options.normalize(parsed) => 规范化对象 | null：按任务 schema 白名单字段/校验枚举与日期，
  *   返回 null 视为不合格，回落 fallback（见 ai/utils/aiSchemas.js）。
+ * - 2026-10 §5.4：任务有 zod schema（ai/utils/aiZodSchemas.js，或 options.schema 显式给）时先 safeParse；
+ *   第一次不通过 → 把精简 issues 回喂模型再请求**一次**；仍不通过 → 返回 fallback（调用方的规则兜底）。
+ *   ai_call_logs.structured_status：首轮 schema_ok / invalid，修复轮 repaired / fell_back；无 schema 的任务记 unchecked / fell_back。
+ *   options.repair=false 关闭修复轮。
+ * - options.groundNumbers=true：规范化之后做数字落地校验（ai/utils/numberGrounding.js），输入里找不到的数字所在句删除或标「未核实」。
  */
-async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'structured_json', fallback = null, normalize = null, ...options }) {
+function evaluateStructured(output, schema, normalize, fallback) {
+  const raw = extractJSON(output);
+  if (schema) {
+    const parsed = schema.safeParse(raw && typeof raw === 'object' ? raw : undefined);
+    if (!parsed.success) {
+      const issues = raw && typeof raw === 'object' ? formatIssues(parsed.error.issues) : ['(根): 输出不是合法的 JSON 对象'];
+      return { ok: false, issues };
+    }
+  } else if (!raw || typeof raw !== 'object') {
+    return { ok: false, issues: ['(根): 输出不是合法的 JSON 对象'], value: fallback };
+  }
+  const value = parseStructuredJSON(JSON.stringify(raw), fallback, normalize);
+  return { ok: value !== fallback, value, issues: value === fallback ? ['(根): 业务校验未通过'] : [] };
+}
+
+function applyGrounding(value, taskType, contextText) {
+  if (!value || typeof value !== 'object') return value;
+  const g = groundStructured(value, contextText);
+  if (g.removed || g.flagged) {
+    console.warn(`[AI 数字核验] ${taskType} 删除 ${g.removed} 句、标注未核实 ${g.flagged} 处（输入中找不到：${[...new Set(g.unverified)].slice(0, 6).join('、')}）`);
+  }
+  return g.value;
+}
+
+async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'structured_json', fallback = null, normalize = null, schema, repair = true, groundNumbers = false, ...options }) {
   const jsonSystemPrompt = [
     systemPrompt,
     '只输出合法 JSON，不要 Markdown，不要解释，不要使用代码块。'
@@ -419,15 +470,59 @@ async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user 
   // JSON 约束靠系统提示词 + parseStructuredJSON 的容错提取;调用方仍可显式传 responseFormat 开启。
   if (requestOptions.responseFormat === false) delete requestOptions.responseFormat;
 
-  const output = await callWithLog(jsonSystemPrompt, userPrompt || prompt, {
+  const zSchema = schema === undefined ? schemaFor(taskType) : schema;
+  const basePrompt = userPrompt || prompt;
+  const traceId = options.traceId || newTraceId();
+  const promptVersion = options.promptVersion || promptVersionOf(jsonSystemPrompt);
+  const firstOpts = {
     ...requestOptions,
     taskType,
     userId: user?.id || options.userId,
     temperature: options.temperature !== undefined ? options.temperature : 0.2,
     failOnTruncate: options.failOnTruncate !== false,
-  });
+    traceId,
+    promptVersion,
+  };
+  const output = await callWithLog(jsonSystemPrompt, basePrompt, firstOpts);
+  const finish = (value) => (groundNumbers && value !== fallback ? applyGrounding(value, taskType, basePrompt) : value);
 
-  return parseStructuredJSON(output, fallback, normalize);
+  const first = evaluateStructured(output, zSchema, normalize, fallback);
+  if (first.ok) {
+    callLog.setStructuredStatus && await callLog.setStructuredStatus(firstOpts.__logId, zSchema ? 'schema_ok' : 'unchecked');
+    return finish(first.value);
+  }
+  // 没有 schema、或 schema 过了但业务规范化判废：不修复，直接兜底（与原行为一致）
+  if (!zSchema || first.value !== undefined || !repair) {
+    callLog.setStructuredStatus && await callLog.setStructuredStatus(firstOpts.__logId, 'fell_back');
+    return first.value !== undefined ? first.value : fallback;
+  }
+
+  // 修复轮：只一次。关思考、限时 30s——这是格式修正，不该再花一轮完整推理。
+  callLog.setStructuredStatus && await callLog.setStructuredStatus(firstOpts.__logId, 'invalid');
+  console.warn(`[AI 结构化] ${taskType} 首轮未通过 schema，回喂修正一次：${first.issues.join('；')}`);
+  const repairPrompt = `${basePrompt}\n\n【你上一次的输出未通过格式校验】\n${first.issues.map((i) => `- ${i}`).join('\n')}\n请按原要求只输出修正后的完整 JSON，不要解释。`;
+  const repairOpts = {
+    ...firstOpts,
+    reasoningEffort: 'none',
+    timeout: Math.min(Number(options.timeout) || 30000, 30000),
+    __logId: null,
+  };
+  let second;
+  try {
+    const out2 = await callWithLog(jsonSystemPrompt, repairPrompt, repairOpts);
+    second = evaluateStructured(out2, zSchema, normalize, fallback);
+  } catch (err) {
+    console.warn(`[AI 结构化] ${taskType} 修复轮失败，走规则兜底：${err.message}`);
+    callLog.setStructuredStatus && await callLog.setStructuredStatus(firstOpts.__logId, 'fell_back');
+    return fallback;
+  }
+  if (second.ok) {
+    callLog.setStructuredStatus && await callLog.setStructuredStatus(repairOpts.__logId, 'repaired');
+    return finish(second.value);
+  }
+  callLog.setStructuredStatus && await callLog.setStructuredStatus(repairOpts.__logId, 'fell_back');
+  console.warn(`[AI 结构化] ${taskType} 修复后仍未通过，走规则兜底：${second.issues.join('；')}`);
+  return fallback;
 }
 
 async function chat({ systemPrompt = '', prompt = '', userPrompt = '', user = null, taskType = 'chat', json = true, fallback = null, ...options }) {
@@ -465,10 +560,12 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
         continue;
       }
       if (!target.primary) noteFallbackServed(target, primaryErr);
+      if (options && typeof options === 'object') options.__servedBy = target.label;
       return full;
     } catch (err) {
       primaryErr = primaryErr || err;
       if (emitted || i === targets.length - 1) {
+        if (options && typeof options === 'object') options.__servedBy = target.label;
         if (!emitted) noteAllTargetsFailed(err, options);
         throw err;
       }
@@ -480,24 +577,30 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
 
 /**
  * 流式调用 + 调用日志：流结束(或失败)后落一行 ai_call_logs。
- * 流式响应拿不到 usage，token 列留空；成功判据 = 拿到非空全文。
+ * token：上游在 SSE 里带了 usage（最后一个 chunk）就记；OpenAI 兼容接口要请求里带
+ * stream_options.include_usage 才给，默认不带（个别网关不认这个参数会 400），AI_LLM_STREAM_USAGE=1 开启。
+ * provider 记实际服务的那个目标（兜底链切换后不再一律写主模型标签）。成功判据 = 拿到非空全文。
  */
 async function callStreamWithLog(systemPrompt, userPrompt, options = {}, onChunk = null) {
   const startedAt = Date.now();
   const taskType = options.taskType || 'chat_stream';
   const requestHash = options.requestHash || createRequestHash(taskType, systemPrompt, userPrompt);
+  const traceId = options.traceId || newTraceId();
+  const promptVersion = options.promptVersion || promptVersionOf(systemPrompt);
+  options.__usage = null;
   try {
     const full = await callStream(systemPrompt, userPrompt, options, onChunk);
     await logAICall({
-      userId: options.userId, taskType, provider: LLM_CONFIG.provider,
-      success: !!full, latencyMs: Date.now() - startedAt,
-      errorMessage: full ? undefined : '流式返回空内容', requestHash,
+      userId: options.userId, taskType, provider: options.__servedBy || LLM_CONFIG.provider,
+      success: !!full, latencyMs: Date.now() - startedAt, usage: options.__usage,
+      errorMessage: full ? undefined : '流式返回空内容', requestHash, traceId, promptVersion,
     });
     return full;
   } catch (err) {
     await logAICall({
-      userId: options.userId, taskType, provider: LLM_CONFIG.provider,
-      success: false, latencyMs: Date.now() - startedAt, errorMessage: err.message, requestHash,
+      userId: options.userId, taskType, provider: options.__servedBy || LLM_CONFIG.provider,
+      success: false, latencyMs: Date.now() - startedAt, usage: options.__usage, errorMessage: err.message, requestHash,
+      traceId, promptVersion,
     });
     throw err;
   }
@@ -505,6 +608,7 @@ async function callStreamWithLog(systemPrompt, userPrompt, options = {}, onChunk
 
 async function streamOnce(target, messages, options, onChunk) {
   const { body: requestBody, effort: streamEffort } = buildRequestBody(target, messages, options, { stream: true });
+  if (process.env.AI_LLM_STREAM_USAGE === '1') requestBody.stream_options = { include_usage: true };
 
   const url = `${target.baseUrl}/v1/chat/completions`;
 
@@ -556,6 +660,8 @@ async function streamOnce(target, messages, options, onChunk) {
         if (!data || data === '[DONE]') return;
         try {
           const parsed = JSON.parse(data);
+          // 最后一个 chunk 可能只带 usage、choices 为空（include_usage）；带了就记下来供落库
+          if (parsed.usage && options && typeof options === 'object') options.__usage = parsed.usage;
           const delta = parsed.choices?.[0]?.delta?.content || '';
           if (delta) {
             fullContent += delta;
@@ -613,5 +719,6 @@ module.exports = {
   callStream,
   callStreamWithLog,
   LLM_CONFIG,
+  _internal: { evaluateStructured, promptVersionOf },
   LLM_TARGETS,
 };

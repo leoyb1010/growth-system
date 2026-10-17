@@ -192,31 +192,64 @@ async function runDailyCpsJob(date = yesterdayString()) {
   return result;
 }
 
+// 09:00 定时与启动补偿共用同一个 safeCron 去重键（L8）：补偿走 cron.runOnce(同一个键)，
+// 部署恰在 09:00 前后时两者互斥，当天定时已跑完的就不再补。
+const DAILY_CRON = '0 9 * * *';
+
+async function dailyCronJob() {
+  console.log('[CPS Cron] 开始执行预警检测...');
+  try {
+    await runDailyCpsJob(yesterdayString());
+  } catch (err) {
+    // runDailyCpsJob 内部已分段兜底，这里只防「兜底本身抛错」把 cron 回调变成未处理拒绝
+    console.error('[CPS Cron] 执行失败:', err.message);
+  }
+}
+
+/**
+ * 启动补偿（只算不推）：阈值检测补跑 + 哨兵只计算。
+ * 09:00 之前不补：定时任务稍后就会完整跑一遍；在它之前占用同一个键会让当天的哨兵简报被吞掉。
+ * 09:00 之后走 runOnce(DAILY_CRON)：当天定时已跑过（done）就跳过；没跑过（进程当时不在）才补，且与定时互斥。
+ */
+async function compensationJob() {
+  const date = yesterdayString();
+  const events = await cpsAlertService.checkAlertsForDate(date);
+  console.log(`[CPS Cron] 启动补偿检测完成(${date})，产生/确认 ${events.length} 条预警`);
+  // 哨兵补偿只算不推：避免每次部署重启都给收件人重发一遍当天简报。
+  // 上面的阈值检测若新建了事件，raiseAlert 仍会照常通知（已存在的事件不重发）。
+  // 失败不能再 `catch(() => null)` 静默成「无异动」（M1）：记日志并告警管理员（节流）。
+  let r = null;
+  try {
+    r = await cpsSentinelService.runSentinel(date, null);
+  } catch (err) {
+    console.error(`[CPS 哨兵] 启动补偿计算失败 ${date}:`, err.message);
+    adminAlertService.notifyAdmin('cps_sentinel_failed', `CPS 异动哨兵执行失败 ${date}`,
+      `启动补偿时哨兵未能产出结果：${err.message}\n这不代表没有异动。`)
+      .catch((e) => console.error('[CPS 哨兵] 管理员告警未送达:', e.message));
+    return { date, alerts: events.length, sentinel: null, sentinel_error: err.message };
+  }
+  console.log(`[CPS 哨兵] 启动补偿(仅计算，不推送) ${date} 异动 ${r.summary.total}`);
+  return { date, alerts: events.length, sentinel: r.summary.total };
+}
+
+async function startupCompensation(now = new Date()) {
+  const { slotOf } = cron.__private || {};
+  const hhmm = slotOf ? slotOf(now) : `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  if (hhmm < '09:00') return { skipped: 'before_cron' };
+  return cron.runOnce(DAILY_CRON, compensationJob);
+}
+
 function initCpsCron() {
   // 每天 09:00 执行 CPS 预警检测 + 异动哨兵 + 队列断档（三段独立，见 runDailyCpsJob）
   // recoverMissedExecutions：进程若在整点前后被事件循环阻塞/系统休眠错过了 09:00，醒来即补跑
   //（Asia/Shanghai 无夏令时，不存在重复触发的时钟回拨；各段内部均幂等/去重）。
-  cron.schedule('0 9 * * *', async () => {
-    console.log('[CPS Cron] 开始执行预警检测...');
-    try {
-      await runDailyCpsJob(yesterdayString());
-    } catch (err) {
-      // runDailyCpsJob 内部已分段兜底，这里只防「兜底本身抛错」把 cron 回调变成未处理拒绝
-      console.error('[CPS Cron] 执行失败:', err.message);
-    }
-  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
+  cron.schedule(DAILY_CRON, dailyCronJob, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   // 错过补偿：进程若在 09:00 因部署/宕机错过定时点，当天检测会被静默跳过。
   // 启动后延迟补跑一次；checkAlertsForDate 内部按 (rule_code, channel) 去重，重复跑幂等、不会产生重复预警。
   setTimeout(async () => {
     try {
-      const date = yesterdayString();
-      const events = await cpsAlertService.checkAlertsForDate(date);
-      console.log(`[CPS Cron] 启动补偿检测完成(${date})，产生/确认 ${events.length} 条预警`);
-      // 哨兵补偿只算不推：避免每次部署重启都给收件人重发一遍当天简报。
-      // 上面的阈值检测若新建了事件，raiseAlert 仍会照常通知（已存在的事件不重发）。
-      const r = await cpsSentinelService.runSentinel(date, null).catch(() => null);
-      if (r) console.log(`[CPS 哨兵] 启动补偿(仅计算，不推送) ${date} 异动 ${r.summary.total}`);
+      await startupCompensation();
     } catch (err) {
       console.error('[CPS Cron] 启动补偿检测失败:', err.message);
     }
@@ -227,5 +260,5 @@ function initCpsCron() {
 
 module.exports = {
   initCpsCron, runCohortGapAlert, runDailyCpsJob,
-  _internal: { formatCohortGapText, runSentinelAndNotify },
+  _internal: { formatCohortGapText, runSentinelAndNotify, dailyCronJob, compensationJob, startupCompensation, DAILY_CRON },
 };

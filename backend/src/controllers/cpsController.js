@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { sequelize, CpsChannel, CpsProduct, CpsDailyMetric, CpsDailyMetricSnapshot, CpsAlertEvent } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const cpsCalc = require('../services/cpsCalcService');
 const { resolveUnitPrice } = require('../utils/cpsPrice');
@@ -446,7 +447,7 @@ async function upsertMetric(req, res) {
 
   const where = { stat_date: payload.stat_date, channel_id: payload.channel_id, product_id: payload.product_id };
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   let row;
   try {
     row = await CpsDailyMetric.findOne({ where, transaction: t, paranoid: false });
@@ -496,7 +497,7 @@ async function upsertMetric(req, res) {
  */
 async function updateFlowDims(req, res) {
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     if (!canSeeCpsSensitive(req)) {
       await t.rollback();
@@ -544,7 +545,7 @@ async function updateFlowDims(req, res) {
  */
 async function updateMetric(req, res) {
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     const row = await CpsDailyMetric.findOne({
       where: mergeScopeWhere(req, { id: Number(req.params.id) }),
@@ -624,7 +625,7 @@ async function updateMetric(req, res) {
  */
 async function deleteMetric(req, res) {
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   let before = null;
   try {
     const row = await CpsDailyMetric.findOne({

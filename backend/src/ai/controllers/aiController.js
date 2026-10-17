@@ -12,30 +12,24 @@ const { ActionItem, RiskRegister, User, Project } = require('../../models');
 const { canReadProject } = require('../../controllers/projectController');
 const { Op } = require('sequelize');
 const { normalizeDate } = require('../utils/aiSchemas');
+const { scopedWhere, requestScope } = require('../../utils/scopeWhere');
 
+// 指派/关联校验（AI 生成行动项、风险入台账）。2026-10 M2：统一走 utils/scopeWhere；
+// 缺 req.dataScope 一律拒绝（旧写法 `!scope → null` 等于放行），项目可见性与项目列表同口径。
 async function validateAssignmentScope(req, payload = {}) {
-  const scope = req.dataScope;
-  if (!scope || scope.type === 'all') return null;
+  let scope;
+  try { scope = requestScope(req); } catch (e) { return e.message; }
+  if (scope.type === 'all') return null;
 
   if (scope.type === 'self') {
-    if (payload.owner_id && Number(payload.owner_id) !== Number(req.user?.id)) {
+    if (payload.owner_id && Number(payload.owner_id) !== Number(scope.userId)) {
       return '无权指派给其他负责人';
     }
     if (payload.project_id) {
-      const userName = req.user?.name || req.user?.username;
-      const project = await Project.findOne({
-        where: {
-          id: payload.project_id,
-          dept_id: scope.deptId,
-          [Op.or]: [
-            { owner_user_id: req.user?.id },
-            { creator_id: req.user?.id },
-            { owner_name: userName }
-          ]
-        }
-      });
+      const project = await Project.findOne({ where: { id: payload.project_id, ...scopedWhere('project', scope) } });
       if (!project) return '无权关联此项目';
     }
+    return null;
   }
 
   if (scope.type === 'department') {
@@ -44,12 +38,13 @@ async function validateAssignmentScope(req, payload = {}) {
       if (!user) return '无权指派给其他部门成员';
     }
     if (payload.project_id) {
-      const project = await Project.findOne({ where: { id: payload.project_id, dept_id: scope.deptId } });
+      const project = await Project.findOne({ where: { id: payload.project_id, ...scopedWhere('project', scope) } });
       if (!project) return '无权关联其他部门项目';
     }
+    return null;
   }
 
-  return null;
+  return '当前账号的数据范围不允许指派或关联';
 }
 
 /**

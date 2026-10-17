@@ -154,20 +154,6 @@ function renderTemplateStatic(content, opts = {}) {
     .replace('</head>', '</head>');
 }
 
-function buildTemplateHtml(content, opts = {}) {
-  const data = buildReportData(content, opts);
-  // `<` 必须转义，否则数据里出现 </script> 会提前闭合脚本标签；
-  // U+2028/U+2029 在 JSON 中合法，但在 JS 源码里是换行符，直接内联会造成语法错误。
-  const json = JSON.stringify(data)
-    .replace(/</g, '\\u003c')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-  const inject = `<script>window.__REPORT_DATA__ = ${json};</script>\n</head>`;
-  const html = loadTemplate();
-  if (!html.includes('</head>')) throw new Error('周报模板缺少 </head>，无法注入数据');
-  return html.replace('</head>', inject);
-}
-
 /**
  * 生成周报 PNG
  * @param {Object} content - 周报 content_json 数据
@@ -824,4 +810,4 @@ async function closeBrowser() {
   if (browser && browser.connected) await browser.close();
 }
 
-module.exports = { generateReportPng, closeBrowser, buildReportHtml, buildTemplateHtml, renderTemplateStatic };
+module.exports = { generateReportPng, closeBrowser, buildReportHtml, renderTemplateStatic };

@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { sequelize, AsoProduct, AsoKeyword, AsoDailyKeywordMetric, AsoSnapshot, AsoImportLog } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const asoCalc = require('./asoCalcService');
 const { safeCode } = require('../utils/asoCode');
 const { parseBusinessDate, todayString } = require('../utils/businessDate');
@@ -265,7 +266,7 @@ async function importDailyMetrics(filePath, opts = {}) {
   const rows = sheetToJson(sheet, { defval: '' });
   if (!rows.length) return { success: 0, skip: 0, error: 1, total: 0, errors: ['空文件'] };
 
-  const transaction = await sequelize.transaction();
+  const transaction = await writeTx();
   try {
   let success = 0, skip = 0, ignored = 0;
   const errors = [];

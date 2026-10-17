@@ -244,6 +244,8 @@ ${JSON.stringify(ruleItems)}`,
       taskType: 'personal_digest',
       fallback: null,
       normalize: normalizeDigestPolish,
+      // 数字落地校验（§5.4 b）：改写里出现输入没有的数字 → 该句删除；整段删光的字段由 normalizeItems 回落规则原文
+      groundNumbers: true,
       // 2026-10：网关模型关思考 ~11s，8 条改写 2048 足够；截断按失败处理（chatJSON 默认），回落规则版
       maxTokens: 2048,
       reasoningEffort: 'none',

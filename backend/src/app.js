@@ -5,6 +5,8 @@
 require('dotenv').config({ path: process.env.DOTENV_PATH || require('path').resolve(__dirname, '../.env'), override: true });
 // 季度进度、日报「昨天」、moment() 等仍按进程本地时间计算：服务器不在东八区（如 Docker 默认 UTC）时会整体错 8 小时。
 process.env.TZ = process.env.TZ || process.env.APP_TIMEZONE || 'Asia/Shanghai';
+// 关键环境变量缺失只打印警告、不退出（L13，清单见 config/envSchema.js）
+require('./config/envSchema').warnMissingCritical();
 
 const express = require('express');
 const cors = require('cors');
@@ -402,8 +404,8 @@ async function seedAsoProducts() {
 // 2026-08-22 事故：cpsRedlineService 解构了已退役的 CpsFlowDaily，require 得 undefined，
 // 每次调用抛 "Cannot read properties of undefined (reading 'findAll')"，而调用方(哨兵)
 // 把它 catch 成「今日无异动」——红线倒计时在生产停摆而无人察觉。这类错必须在启动时炸出来，
-// 不能等某条被 catch 包住的支路默默失灵。同名回归测试在 test/ 下，但后端 npm test 不在
-// 部署流水线里(只跑前端)，所以护栏必须落在运行时启动路径上。
+// 不能等某条被 catch 包住的支路默默失灵。同名回归测试在 test/ 下（部署流水线也会跑），
+// 运行时这道仍保留：它拦的是「测试没覆盖到、启动才暴露」的那一类。
 // 大写开头但并非模型的合法导出名（models 未导出它们，解构会拿到 undefined）
 const KNOWN_NON_MODEL_NAMES = new Set(['Sequelize', 'Op', 'DataTypes', 'QueryTypes']);
 

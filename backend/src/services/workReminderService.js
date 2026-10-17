@@ -191,63 +191,130 @@ function pct(a, t) { return Number(t) > 0 ? Math.round((Number(a) / Number(t)) *
  * 每份日报只查昨天的数据，所以这些日子里的单日突发异动必须补查；持续偏离、断供、空白
  * 由昨天那次检测覆盖，这里只收单日异动。
  */
-async function missedSentinelDays(today = todayString()) {
+async function missedSentinelDays(today = todayString(), onError = null) {
   const out = [];
   const lastChecked = moment(previousWorkday(today)).subtract(1, 'day');
   for (let d = lastChecked.clone().add(1, 'day'); d.isBefore(moment(today).subtract(1, 'day'), 'day'); d.add(1, 'day')) {
     const date = d.format('YYYY-MM-DD');
+    // 补查失败 ≠ 那天没有异动（M1）：失败的日子交给调用方记成「数据不全」，不再静默当成无异动
     // eslint-disable-next-line no-await-in-loop
-    const r = await cpsSentinelService.runSentinel(date).catch(() => null);
+    const r = await cpsSentinelService.runSentinel(date).catch((e) => { if (onError) onError(date, e); return null; });
     const spikes = r ? cpsSentinelService._internal.foldAnomalies(r.anomalies.filter((a) => a.is_bad && a.kind !== 'persistent')) : [];
     if (spikes.length) out.push({ date, anomalies: spikes });
   }
   return out;
 }
 
+/* ---- 读失败 ≠ 无信号（2026-10 M1） ----
+ * 构建上下文时任何一块读库失败，原来一律 `.catch(() => [])`：下游拿到空数组就判成「今日无信号」，
+ * 要么被降噪静默，要么给负责人发「今日正常」（和 r9 红线哨兵事故同一类）。
+ * 现在每块读失败都记进 ctx.degraded（哪一块、给谁看），日报置顶一行「数据不全：X 读取失败」，
+ * 并告警管理员（adminAlertService 自带 30 分钟节流）。读失败的那块仍按空数据继续，其余板块照出。
+ * audience：all=人人；biz=管理员/部门经理（经营数据）；cps=管理员/CPS 运营/渠道；aso=ASO 负责人；
+ *           sentinel=推送目标账号（哨兵板块只给他）。
+ */
+const DEGRADED_AUDIENCE = {
+  all: () => true,
+  biz: (u) => isAdminRole(u) || !!isMgr(u),
+  cps: (u) => isAdminRole(u) || hasCpsOps(u) || isChannel(u),
+  aso: (u) => hasAso(u),
+  sentinel: (u) => pushTargetService.isTargetUser(u),
+};
+
+function recordDegraded(ctx, key, label, audience, err) {
+  if (!ctx.degraded) ctx.degraded = [];
+  const message = String((err && err.message) || err || '未知错误').slice(0, 200);
+  console.error(`[工作日报] ${label}读取失败（已标记数据不全，不按无信号处理）:`, message);
+  const existing = ctx.degraded.find((d) => d.key === key);
+  if (existing) return existing;
+  const entry = { key, label, audience, error: message };
+  ctx.degraded.push(entry);
+  // 上下文构建完成之后才出现的失败（惰性加载的 ASO / 预测）单独告警；构建期间的失败在构建末尾合并成一条
+  if (ctx.built) notifyDegraded([entry]);
+  return entry;
+}
+
+function notifyDegraded(entries) {
+  if (!entries || !entries.length) return;
+  const labels = entries.map((d) => d.label).join('、');
+  const detail = entries.map((d) => `· ${d.label}：${d.error}`).join('\n');
+  require('./adminAlertService')
+    .notifyAdmin(`work_reminder_degraded:${entries.map((d) => d.key).sort().join(',')}`,
+      `工作日报数据不全：${labels} 读取失败`,
+      `今天的日报照常发出，但这些板块按空数据处理，收件人会看到「数据不全」提示：\n${detail}`)
+    .catch((e) => console.error('[工作日报] 数据不全告警未送达:', e.message));
+}
+
+/** 该用户日报里应当提示的「数据不全」板块；没有返回 null。 */
+function degradedBlock(u, ctx) {
+  const items = (ctx && ctx.degraded || []).filter((d) => (DEGRADED_AUDIENCE[d.audience] || DEGRADED_AUDIENCE.all)(u));
+  if (!items.length) return null;
+  const labels = [...new Set(items.map((d) => d.label))].join('、');
+  const text = `数据不全：${labels} 读取失败`;
+  return {
+    icon: '!',
+    heading: '数据不全',
+    lines: [`${text}，相关板块按空数据处理，不代表今日正常`],
+    signals: [{ sev: 0, text }],
+    focus: 1,
+  };
+}
+
 async function buildRunContext() {
   const quarter = currentQuarter();
   const year = new Date().getFullYear();
   const tp = Math.round(getQuarterTimeProgress(quarter, year, new Date()));
-  const ctx = { quarter, year, tp, deptForecast: new Map() };
+  const ctx = { quarter, year, tp, deptForecast: new Map(), degraded: [], built: false };
+  const read = (key, label, audience, promise, fallback) => promise.catch((e) => {
+    recordDegraded(ctx, key, label, audience, e);
+    return fallback;
+  });
 
-  ctx.depts = await Department.findAll({ raw: true }).catch(() => []);
+  ctx.depts = await read('departments', '部门', 'all', Department.findAll({ raw: true }), []);
   ctx.deptName = new Map(ctx.depts.map((d) => [d.id, d.name]));
   // 显式配置的部门负责人（departments.manager_user_id）：userId → deptId，日报按部门经理视角出数
   ctx.managedDept = new Map(ctx.depts.filter((d) => d.manager_user_id && d.status !== 'deleted').map((d) => [Number(d.manager_user_id), d.id]));
-  ctx.kpis = await Kpi.findAll({ where: { quarter, year }, raw: true }).catch(() => []);
+  ctx.kpis = await read('kpis', 'KPI', 'biz', Kpi.findAll({ where: { quarter, year }, raw: true }), []);
   // CPS 预警事件没有自动关闭：不限窗口的话，几个月前没人 ack 的事件会天天挂在日报里。
   // 更早的 open 事件仍在 CPS 预警页可见，日报只提醒近 14 天的。
-  ctx.openAlerts = await CpsAlertEvent.findAll({
+  ctx.openAlerts = await read('cps_alerts', 'CPS 预警', 'cps', CpsAlertEvent.findAll({
     where: { status: 'open', created_at: { [Op.gte]: moment().subtract(14, 'days').startOf('day').toDate() } },
     include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
     order: [['created_at', 'DESC']],
-  }).catch(() => []);
+  }), []);
 
   // 异动哨兵：09:00 已单独推过一次给管理员，这里并进 09:40 的日报是为了
   // 让「今天该看什么」只有一个入口 —— 两条推送各说一半是最容易被忽略的形态。
   // 整个 ctx 只跑一次：按人跑的话，二十个人就是二十遍 90 天全表扫描。
-  ctx.sentinel = await cpsSentinelService.runSentinel(moment().subtract(1, 'day').format('YYYY-MM-DD'))
-    .catch((e) => { console.error('[工作日报] 哨兵失败(不影响其余板块):', e.message); return null; });
+  ctx.sentinel = await read('sentinel', '异动哨兵', 'sentinel',
+    cpsSentinelService.runSentinel(moment().subtract(1, 'day').format('YYYY-MM-DD')), null);
+  // 推送目标账号没配好是配置问题不是读失败（pushTargetService 自己会告警），而且那时没人看得到哨兵板块；
+  // 此处取不到就按「无提醒记录」处理——结果是多报不是漏报，所以不计入数据不全。
   const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
-  ctx.sentinelKnown = await alertMemory.knownSentinelFingerprints(targetId).catch(() => null);
-  ctx.sentinelMissed = await missedSentinelDays().catch(() => []);
+  ctx.sentinelKnown = await read('sentinel_memory', '哨兵提醒记录', 'sentinel', alertMemory.knownSentinelFingerprints(targetId), null);
+  const missedFailed = [];
+  ctx.sentinelMissed = await read('sentinel_missed', '节假日漏检哨兵', 'sentinel',
+    missedSentinelDays(todayString(), (date, e) => missedFailed.push({ date, e })), []);
+  if (missedFailed.length) {
+    recordDegraded(ctx, 'sentinel_missed', `节假日漏检哨兵（${missedFailed.map((f) => f.date).join('、')}）`, 'sentinel', missedFailed[0].e);
+  }
 
   // CPS 昨日流水 + 近7日日均（含渠道/产品维度,渠道账号收窄与新签质量分析用）
   const yd = moment().subtract(1, 'day').format('YYYY-MM-DD');
   ctx.yd = yd;
-  ctx.cpsYesterday = await CpsDailyMetric.findAll({
+  ctx.cpsYesterday = await read('cps_yesterday', 'CPS 昨日流水', 'cps', CpsDailyMetric.findAll({
     where: { stat_date: yd, deleted_at: null },
     attributes: ['channel_id', 'product_id', 'actual_amount', 'new_sign_amount', 'renewal_amount',
       'new_sign_count', 'new_terminate_count', 'new_refund_count'],
     raw: true,
-  }).catch(() => []);
-  ctx.cpsChannelName = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((c) => [c.id, c.name]));
-  ctx.cpsProductName = new Map((await CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((p) => [p.id, p.name]));
-  ctx.cps7 = await CpsDailyMetric.findAll({
+  }), []);
+  ctx.cpsChannelName = new Map((await read('cps_names', 'CPS 渠道/产品名', 'cps', CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }), [])).map((c) => [c.id, c.name]));
+  ctx.cpsProductName = new Map((await read('cps_names', 'CPS 渠道/产品名', 'cps', CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }), [])).map((p) => [p.id, p.name]));
+  ctx.cps7 = await read('cps_7d', 'CPS 近 7 日流水', 'cps', CpsDailyMetric.findAll({
     where: { stat_date: { [Op.gte]: moment().subtract(7, 'day').format('YYYY-MM-DD'), [Op.lt]: moment().format('YYYY-MM-DD') }, deleted_at: null },
     attributes: ['channel_id', 'actual_amount'],
     raw: true,
-  }).catch(() => []);
+  }), []);
 
   // ASO 分产品日数据（有 aso 角色的人才需要,惰性一次加载）
   ctx.getAsoDaily = async () => {
@@ -272,7 +339,7 @@ async function buildRunContext() {
         raw: true,
       });
       ctx._asoDaily = { products, ydRows, weekRows, baselines };
-    } catch (e) { ctx._asoDaily = null; }
+    } catch (e) { ctx._asoDaily = null; recordDegraded(ctx, 'aso_daily', 'ASO 日数据', 'aso', e); }
     return ctx._asoDaily;
   };
   // 预测（公司级/部门级,惰性+缓存）
@@ -281,10 +348,12 @@ async function buildRunContext() {
     if (ctx.deptForecast.has(key)) return ctx.deptForecast.get(key);
     let fc = null;
     try { fc = await require('./dashboardForecastService').getForecast(deptFilter ? { deptFilter } : {}); }
-    catch (e) { /* 预测失败不影响日报主体 */ }
+    catch (e) { /* 预测失败不影响日报主体，但要标「数据不全」（M1） */ recordDegraded(ctx, 'forecast', '经营预测', 'biz', e); }
     ctx.deptForecast.set(key, fc);
     return fc;
   };
+  ctx.built = true;
+  notifyDegraded(ctx.degraded);
   return ctx;
 }
 
@@ -779,10 +848,13 @@ async function buildDailyReport(rawUser, ctx) {
     } catch (e) { console.error('[工作日报] 主动能力板块失败(不影响其余):', e.message); }
   }
 
+  // 读库失败（M1）：置顶「数据不全」，参与结论与需关注计数，绝不因读失败判成「今日正常」
+  const dg = degradedBlock(u, ctx); if (dg) blocks.unshift(dg);
+
   // 结论:全模块信号按严重度排序
   const signals = blocks.flatMap((b) => b.signals || []).sort((a, b) => a.sev - b.sev);
   const conclusion = signals.length ? signals.slice(0, 4).map((s) => s.text).join(';') : '经营与项目节奏正常,保持推进';
-  const focus = (pj?.focus || 0) + (ac?.focus || 0) + (blocks.find((b) => b.icon === '📉')?.focus || 0) + (fa?.focus || 0);
+  const focus = (pj?.focus || 0) + (ac?.focus || 0) + (blocks.find((b) => b.icon === '📉')?.focus || 0) + (fa?.focus || 0) + (dg?.focus || 0);
 
   // POPO 文本
   const wd = ['日', '一', '二', '三', '四', '五', '六'][new Date().getDay()];
@@ -1000,20 +1072,38 @@ const skipNonWorkday = (label) => {
   return true;
 };
 
+// 09:40 定时与启动补偿共用同一个去重键（L8）：safeCron 对一天一次的表达式按「表达式:业务日」落 scheduled_runs，
+// 补偿走 cron.runOnce(同一个键) 就和定时任务互斥——部署恰在 09:40 前后时不会两轮并发跑 pushDailyWorkReminders。
+const DAILY_CRON = '40 9 * * *';
+
+async function dailyCronJob() {
+  // 节假日日历自检（H5）：每天跑一次（含周末），12 月起下一年缺失或仍是预填就告警；先于工作日判断
+  try { require('../utils/cnHolidays').checkNextYearCalendar(); }
+  catch (e) { console.error('[节假日] 日历自检失败(已忽略):', e.message); }
+  if (skipNonWorkday('每日推送')) return;
+  console.log('[工作日报] 开始每日推送...');
+  try { await pushDailyWorkReminders(); }
+  catch (err) {
+    // 日报是覆盖面最广的一条主动链路，它整条失败时必须有人知道（2026-09-03 审计 S2）。
+    // 原来只写 console.error —— 生产上没人盯 pm2 日志，等于静默。
+    console.error('[工作日报] 推送失败:', err.message);
+    require('./adminAlertService')
+      .notifyAdmin('work_reminder_failed', '每日工作日报推送失败', `今天的日报没有发出去：${err.message}`)
+      .catch((e) => console.error('[工作日报] 管理员告警未送达:', e.message));
+  }
+}
+
+/** 启动补偿：09:40 之后、18:00 之前的工作日才补；走与定时任务同一个 runOnce 键，当天已跑过就跳过。 */
+async function startupCompensation(now = moment(), today = todayString()) {
+  const past = now.isAfter(now.clone().startOf('day').add(9, 'hours').add(40, 'minutes'));
+  const before18 = now.hour() < 18; // 晚间部署不补推,避免打扰
+  if (!isWorkday(today) || !past || !before18) return { skipped: 'window' };
+  console.log('[工作日报] 启动补偿检查...');
+  return cron.runOnce(DAILY_CRON, dailyCronJob);
+}
+
 function initWorkReminderCron() {
-  cron.schedule('40 9 * * *', async () => {
-    if (skipNonWorkday('每日推送')) return;
-    console.log('[工作日报] 开始每日推送...');
-    try { await pushDailyWorkReminders(); }
-    catch (err) {
-      // 日报是覆盖面最广的一条主动链路，它整条失败时必须有人知道（2026-09-03 审计 S2）。
-      // 原来只写 console.error —— 生产上没人盯 pm2 日志，等于静默。
-      console.error('[工作日报] 推送失败:', err.message);
-      require('./adminAlertService')
-        .notifyAdmin('work_reminder_failed', '每日工作日报推送失败', `今天的日报没有发出去：${err.message}`)
-        .catch((e) => console.error('[工作日报] 管理员告警未送达:', e.message));
-    }
-  }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
+  cron.schedule(DAILY_CRON, dailyCronJob, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });
 
   // 补发轮次（2026-09-11 审计）：只对当天 POPO 明确失败的人重试外发；已发过的人只是一次
   // 廉价的站内行查询 + 账本查询，不重建 ctx。
@@ -1024,14 +1114,8 @@ function initWorkReminderCron() {
   }, { timezone: 'Asia/Shanghai', recoverMissedExecutions: true });  // 幂等：已发过的人只做两次廉价查询
 
   setTimeout(async () => {
-    try {
-      const now = moment();
-      const past = now.isAfter(moment().startOf('day').add(9, 'hours').add(40, 'minutes'));
-      const before18 = now.hour() < 18; // 晚间部署不补推,避免打扰
-      if (!isWorkday(todayString()) || !past || !before18) return;
-      console.log('[工作日报] 启动补偿检查...');
-      await pushDailyWorkReminders();
-    } catch (err) { console.error('[工作日报] 启动补偿失败:', err.message); }
+    try { await startupCompensation(); }
+    catch (err) { console.error('[工作日报] 启动补偿失败:', err.message); }
   }, 4 * 60 * 1000);
 
   const year = todayString().slice(0, 4);
@@ -1051,5 +1135,6 @@ module.exports = {
     buildRunContext, buildDailyReport, forecastAlertsBlock, forecastAlertWindowStart,
     missedSentinelDays, isFirstWorkdayOfWeek,
     ownerView, suppressReason, suppressedToday,
+    degradedBlock, recordDegraded, dailyCronJob, startupCompensation, DAILY_CRON,
   },
 };

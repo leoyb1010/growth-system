@@ -77,27 +77,6 @@ async function generateAgenda(context) {
   }
 }
 
-/**
- * 生成项目追问点
- */
-async function generateFollowUpQuestions(context) {
-  const { pageData, derivedSignals } = context;
-  const projects = pageData.projects || [];
-  const riskProjects = projects.filter(p => p.status === '风险' || p.status === '阻塞中');
-
-  const questions = [];
-  riskProjects.forEach(p => {
-    questions.push(`${p.name}的风险根因是什么？有没有明确的解决时间？`);
-    if (p.next_action) questions.push(`${p.name}的下一步动作是否有人跟进？`);
-  });
-
-  (derivedSignals.projectSignals || []).filter(s => s.staleDays >= 3).forEach(s => {
-    questions.push(`${s.name}已${s.staleDays}天未更新，是否有阻塞？`);
-  });
-
-  return questions.slice(0, 8);
-}
-
 function mapRole(role) {
   if (!role) return 'department_member';
   if (role === 'super_admin') return 'super_admin';
@@ -105,4 +84,4 @@ function mapRole(role) {
   return 'department_member';
 }
 
-module.exports = { generateAgenda, generateFollowUpQuestions };
+module.exports = { generateAgenda };

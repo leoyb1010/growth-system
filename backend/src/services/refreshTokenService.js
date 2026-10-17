@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { RefreshToken, sequelize } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { JWT_SECRET } = require('../utils/jwt');
 const ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
 const REFRESH_EXPIRES_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -200,7 +201,7 @@ async function verifyAndRotateRefreshToken(token) {
     // 轮转：旧 token 失效，生成新的。用事务包住撤销与创建，
     // 避免中途抛错烧掉用户唯一有效的 refresh token。
     const newToken = crypto.randomBytes(64).toString('hex');
-    await sequelize.transaction(async (t) => {
+    await writeTx(async (t) => {
       await recheck.update({ revoked: true, revoked_at: new Date(), revoke_reason: 'rotated' }, { transaction: t });
       await RefreshToken.create({
         user_id: user.id,

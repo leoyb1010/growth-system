@@ -69,27 +69,4 @@ function attachRates(row = {}) {
   };
 }
 
-function sumMetrics(rows = []) {
-  const base = {
-    new_sign_count: 0, new_terminate_count: 0, new_refund_count: 0,
-    renewal_count: 0, renewal_refund_count: 0, after_sale_refund_count: 0,
-    complaint_count: 0,
-    new_sign_amount: 0, new_refund_amount: 0, renewal_amount: 0,
-    renewal_refund_amount: 0, effective_count: 0, effective_amount: 0,
-    actual_count: 0, actual_amount: 0,
-  };
-
-  for (const row of rows) {
-    for (const key of Object.keys(base)) {
-      base[key] += toNumber(row[key]);
-    }
-  }
-
-  for (const key of Object.keys(base)) {
-    if (key.endsWith('_amount')) base[key] = money(base[key]);
-  }
-
-  return attachRates(base);
-}
-
-module.exports = { toNumber, toInt, money, rate, sanitizeInput, buildDerivedFields, attachRates, sumMetrics };
+module.exports = { toNumber, toInt, money, rate, sanitizeInput, buildDerivedFields, attachRates };

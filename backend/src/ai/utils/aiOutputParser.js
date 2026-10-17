@@ -80,36 +80,6 @@ function parseChatOutput(llmOutput) {
 }
 
 /**
- * 解析 panel 模式的 LLM 输出（今日判断/风险/汇报）
- * @param {string} llmOutput - LLM 原始输出
- * @param {string} mode - 模式
- * @returns {Object} { headline, items }
- */
-function parsePanelOutput(llmOutput, mode) {
-  if (!llmOutput) return { headline: '', items: [], rawAnalysis: llmOutput };
-
-  // 尝试 JSON 解析
-  const json = extractJSON(llmOutput);
-  if (json) {
-    return {
-      headline: json.headline || '',
-      items: json.cards || json.items || json.riskItems || json.unclosedItems || [],
-      rawAnalysis: llmOutput,
-    };
-  }
-
-  // 纯文本：尝试提取 headline
-  const lines = llmOutput.split('\n').filter(l => l.trim());
-  const headline = lines[0] ? lines[0].replace(/^[#\-*•]\s*/, '').substring(0, 30) : '';
-
-  return {
-    headline,
-    items: [],
-    rawAnalysis: llmOutput,
-  };
-}
-
-/**
  * @param {string} llmOutput
  * @param {*} fallback
  * @param {Function|null} normalize 任务级 schema 规范化（见 aiSchemas.js）：返回 null = 不合格 → fallback
@@ -145,6 +115,5 @@ module.exports = {
   extractJSON,
   parseStructuredJSON,
   parseChatOutput,
-  parsePanelOutput,
   cleanLLMOutput
 };
