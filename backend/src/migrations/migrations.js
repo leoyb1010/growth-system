@@ -610,4 +610,22 @@ module.exports = [
       return undefined;
     },
   },
+
+  // ----------------------------------------------------------------
+  // 025_ai_call_logs_structured_trace（2026-10-17 §5.4 AI 结构化输出）
+  // ai_call_logs 新增：structured_status（schema_ok / invalid / repaired / fell_back / unchecked）、
+  // trace_id（同一次调用的首轮与 schema 修复轮共用）、prompt_version（系统提示词指纹）。
+  // 纯新增可空列，幂等；历史行三列为空。全新库（表还没建）返回 false，由 sync 按模型建表。
+  // ----------------------------------------------------------------
+  {
+    id: '025_ai_call_logs_structured_trace',
+    description: 'ai_call_logs 新增 structured_status / trace_id / prompt_version',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'ai_call_logs'))) return false;
+      await h.addColumnIfMissing(sequelize, 'ai_call_logs', 'structured_status', 'VARCHAR(16)');
+      await h.addColumnIfMissing(sequelize, 'ai_call_logs', 'trace_id', 'VARCHAR(40)');
+      await h.addColumnIfMissing(sequelize, 'ai_call_logs', 'prompt_version', 'VARCHAR(20)');
+      return undefined;
+    },
+  },
 ];

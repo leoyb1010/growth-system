@@ -512,7 +512,12 @@ const AiCallLog = sequelize.define('AiCallLog', {
   completion_tokens: { type: DataTypes.INTEGER, allowNull: true },
   total_tokens: { type: DataTypes.INTEGER, allowNull: true },
   error_message: { type: DataTypes.TEXT, allowNull: true },
-  request_hash: { type: DataTypes.STRING(64), allowNull: true }
+  request_hash: { type: DataTypes.STRING(64), allowNull: true },
+  // 2026-10 §5.4（迁移 025）：结构化结果状态 schema_ok / invalid / repaired / fell_back / unchecked；
+  // trace_id 串起同一次调用的首轮与修复轮；prompt_version = 系统提示词指纹（或调用方显式版本）
+  structured_status: { type: DataTypes.STRING(16), allowNull: true },
+  trace_id: { type: DataTypes.STRING(40), allowNull: true },
+  prompt_version: { type: DataTypes.STRING(20), allowNull: true }
 }, {
   tableName: 'ai_call_logs',
   timestamps: true,
