@@ -12,6 +12,10 @@
     "db:migrate": "node src/migrations/run.js",
     "test": "NODE_ENV=test DB_DIALECT=sqlite DB_STORAGE=:memory: node --test"
   },
+  "//": [
+    "tweetnacl、ws：代码里没有直接 require，它们是 @clawemail/node-sdk（Claw 邮箱 SDK）运行时需要但漏声明的依赖（见 7a444e2），不能删除。",
+    "sqlite3 锁精确版本：原生模块，换小版本也要重新编译与隔离验收；zod 仅用于 AI 结构化输出校验（ai/utils/aiZodSchemas.js）。"
+  ],
   "dependencies": {
     "@clawemail/node-sdk": "^0.2.4",
     "axios": "^1.16.0",
@@ -32,9 +36,10 @@
     "pg-hstore": "^2.3.4",
     "puppeteer": "^25.12.0",
     "sequelize": "^6.35.0",
-    "sqlite3": "^6.0.1",
+    "sqlite3": "6.0.1",
     "tweetnacl": "^1.0.3",
-    "ws": "^8.21.3"
+    "ws": "^8.21.3",
+    "zod": "4.6.5"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"
