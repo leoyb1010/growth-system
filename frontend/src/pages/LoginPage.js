@@ -9,6 +9,9 @@ import LedgerIcon from '../components/ui/LedgerIcon';
 
 const { useBreakpoint } = Grid;
 
+// iOS Safari 的 100vh 含地址栏高度，底部登录按钮会被裁掉：支持 dvh 就用 dvh，老浏览器退回 vh
+const FULL_HEIGHT = (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', '100dvh')) ? '100dvh' : '100vh';
+
 function LoginPage() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -45,7 +48,7 @@ function LoginPage() {
 
   return (
     <div style={{
-      height: '100vh',
+      height: FULL_HEIGHT,
       display: 'flex',
       background: 'var(--panel)',
       flexDirection: isMobile ? 'column' : 'row',
@@ -145,12 +148,12 @@ function LoginPage() {
           </div>
         )}
 
-        <Form onFinish={handleSubmit} autoComplete="off" layout="vertical" requiredMark={false} className="ui-form">
+        <Form onFinish={handleSubmit} layout="vertical" requiredMark={false} className="ui-form">
           <Form.Item name="username" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>用户名</span>} rules={[{ required: true, message: '请输入用户名' }]}>
-            <Input prefix={<LedgerIcon name="user" style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" size="large" style={{ borderRadius: 0, height: 48 }}  className="ui-field"/>
+            <Input prefix={<LedgerIcon name="user" style={{ color: 'var(--faint)' }} />} placeholder="请输入用户名" autoComplete="username" size="large" style={{ borderRadius: 0, height: 48 }}  className="ui-field"/>
           </Form.Item>
           <Form.Item name="password" label={<span style={{ fontWeight: 500, color: 'var(--ink)' }}>密码</span>} rules={[{ required: true, message: '请输入密码' }]}>
-            <Input.Password prefix={<LedgerIcon name="lock" style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" size="large" style={{ borderRadius: 0, height: 48 }}  className="ui-field"/>
+            <Input.Password prefix={<LedgerIcon name="lock" style={{ color: 'var(--faint)' }} />} placeholder="请输入密码" autoComplete="current-password" size="large" style={{ borderRadius: 0, height: 48 }}  className="ui-field"/>
           </Form.Item>
           <Form.Item style={{ marginTop: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large"

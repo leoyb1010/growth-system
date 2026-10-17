@@ -1,29 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import PageHeader from '../components/ui/PageHeader';
-import { Card, Tag, Select, Pagination, Space, Typography, Tooltip } from 'antd';
+import { Card, Select, Pagination, Space } from 'antd';
+import PageSkeleton from '../components/ui/PageSkeleton';
 import { tableLabelOf, TABLE_LABELS, notifyFetchError } from '../utils/constants';
 import dayjs from 'dayjs';
 import { useAuth } from '../hooks/useAuth';
 
-const { Title } = Typography;
-
-const ACTION_COLORS = {
-  create: 'green',
-  update: 'blue',
-  delete: 'red'
-};
-
-const ACTION_LABELS = {
-  create: '创建',
-  update: '更新',
-  delete: '删除'
-};
-
-
 function AuditLogPage() {
   const { api } = useAuth();
   const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(false);
+  // 初值 true：挂载到首个请求发出之间也不许闪「没有记录」
+  const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ total: 0, page: 1, pageSize: 20 });
   const [filters, setFilters] = useState({ table_name: undefined, action: undefined });
 
@@ -62,62 +49,6 @@ function AuditLogPage() {
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
 
-  const columns = [
-    {
-      title: '时间',
-      dataIndex: 'created_at',
-      width: 180,
-      render: (v) => new Date(v).toLocaleString('zh-CN')
-    },
-    {
-      title: '操作',
-      dataIndex: 'action',
-      width: 80,
-      render: (v) => <Tag color={ACTION_COLORS[v]}>{ACTION_LABELS[v]}</Tag>
-    },
-    {
-      title: '模块',
-      dataIndex: 'table_name',
-      width: 120,
-      render: (v) => tableLabelOf(v)
-    },
-    {
-      title: '记录ID',
-      dataIndex: 'record_id',
-      width: 80
-    },
-    {
-      title: '操作人',
-      dataIndex: 'operator_name',
-      width: 120
-    },
-    {
-      title: '变更字段',
-      dataIndex: 'changed_fields',
-      ellipsis: true,
-      render: (fields) => {
-        if (!fields) return '-';
-        const keys = Object.keys(fields);
-        if (keys.length === 0) return '-';
-        return (
-          <Tooltip
-            title={
-              <div style={{ maxWidth: 400 }}>
-                {keys.map(k => (
-                  <div key={k} style={{ marginBottom: 4 }}>
-                    <strong>{k}</strong>: {JSON.stringify(fields[k].old)} → {JSON.stringify(fields[k].new)}
-                  </div>
-                ))}
-              </div>
-            }
-          >
-            <span>{keys.slice(0, 3).join(', ')}{keys.length > 3 ? ` +${keys.length - 3}` : ''}</span>
-          </Tooltip>
-        );
-      }
-    }
-  ];
-
   return (
     <div className="ui-page-auditlog">
       <PageHeader help="audit" title="审计日志" subtitle="全量写操作留痕，可按人、按对象、按时间回溯" />
@@ -146,8 +77,11 @@ function AuditLogPage() {
         </Space>
         {/* 时间轴（方案 §4.9）：时间 + 3px 语义色条 + 变更内容 + 操作人。
             表格把「改了什么」压进一列 JSON，看不出改动本身；时间轴直接给旧值 → 新值。 */}
-        <div className="au">
-          {logs.length === 0 ? (
+        <div className="au" aria-busy={loading || undefined}>
+          {/* 首屏 / 换筛选还没回来时出骨架，不先闪「没有记录」（读屏会把它当真空态播报） */}
+          {loading && logs.length === 0 ? (
+            <PageSkeleton variant="list" />
+          ) : logs.length === 0 ? (
             <div style={{ padding: 30, textAlign: 'center', color: 'var(--faint)', fontSize: 'var(--fs-5)' }}>
               当前筛选条件下没有记录
             </div>

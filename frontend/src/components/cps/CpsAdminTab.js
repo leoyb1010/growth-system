@@ -91,7 +91,7 @@ function CpsAdminTab() {
       )}
       <h4>渠道管理</h4>
       <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditCh(null); chForm.resetFields(); setChModal(true); }} style={{ marginBottom: 12 }} className="ui-control">新增渠道</Button>
-      <Table dataSource={channels} rowKey="id" size="small" pagination={false} columns={[
+      <Table dataSource={channels} rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '联系人', dataIndex: 'contact_name', width: 100 },
         { title: '联系信息', dataIndex: 'contact_info', width: 160, ellipsis: true },
@@ -108,7 +108,7 @@ function CpsAdminTab() {
       <Divider />
       <h4>产品管理</h4>
       <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditPr(null); prForm.resetFields(); setPrModal(true); }} style={{ marginBottom: 12 }} className="ui-control">新增产品</Button>
-      <Table dataSource={products} rowKey="id" size="small" pagination={false} columns={[
+      <Table dataSource={products} rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '类型', dataIndex: 'product_type', width: 80 },
         { title: '单价', dataIndex: 'unit_price', width: 80, render: v => Number(v).toFixed(2) },
@@ -121,7 +121,7 @@ function CpsAdminTab() {
       <Divider />
       <h4>预警规则</h4>
       <Button type="primary" icon={<LedgerIcon name="plus" />} size="small" onClick={() => { setEditRule(null); ruleForm.resetFields(); ruleForm.setFieldsValue({ level: 'warning', operator: '>=', scope_type: 'global', enabled: true }); setRuleModal(true); }} style={{ marginBottom: 12 }} className="ui-control">新增规则</Button>
-      <Table dataSource={rules} rowKey="id" size="small" pagination={false} columns={[
+      <Table dataSource={rules} rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} columns={[
         { title: '名称', dataIndex: 'name', width: 140 },
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
         { title: '条件', key: 'cond', width: 100, render: (_, r) => `${r.operator} ${fmtThreshold(r.metric, r.threshold_value)}` },

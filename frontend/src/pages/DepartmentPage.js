@@ -169,6 +169,7 @@ function DepartmentPage() {
         rowKey="id"
         loading={loading}
         pagination={false}
+        scroll={{ x: 'max-content' }}
        className="ui-table"/>
 
       <SurfaceModal

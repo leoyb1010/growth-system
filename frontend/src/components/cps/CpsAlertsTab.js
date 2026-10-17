@@ -117,7 +117,7 @@ function CpsAlertsTab() {
           </Button>
         )}
       </Space>
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }}  className="ui-table"/>
+      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} size="small" pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }} className="ui-table"/>
     </div>
   );
 }

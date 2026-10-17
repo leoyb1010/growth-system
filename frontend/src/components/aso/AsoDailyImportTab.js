@@ -238,7 +238,7 @@ function AsoDailyImportTab() {
                 ))}
               </div>
             ) : (
-              <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ y: 300 }}
+              <Table dataSource={preview?.sample || []} rowKey="row" size="small" pagination={false} scroll={{ x: 'max-content', y: 300 }}
                 columns={[
                   { title: 'Excel 行', dataIndex: 'row', width: 80 },
                   { title: '日期', dataIndex: 'date', width: 110 },

@@ -203,6 +203,16 @@ export function HorizonChip({ h, unit }) {
   );
 }
 
+// 「较中性」差值：提到模块级（2026-10-17），定义在组件体内时每次渲染都是新组件类型
+function Delta({ v, unit, digits = 0 }) {
+  if (v == null || Math.abs(v) < 0.5) return null;
+  return (
+    <span className="fc-delta" style={{ color: v > 0 ? 'var(--up)' : 'var(--down)' }}>
+      较中性 {v > 0 ? '+' : ''}{digits ? v.toFixed(digits) : Math.round(v)}{unit}
+    </span>
+  );
+}
+
 /**
  * 达成概率 Hero：全年达成概率大数字 + 预测/目标 + 缺口提示。
  * 数据单调落定 480ms，不过冲；reduced-motion 下直接显示终值。
@@ -260,11 +270,6 @@ export function AchievementHero({ ind, base }) {
   const bP50 = base?.horizons?.[3]?.p50;
   const dProb = bfy?.prob_pct != null ? Math.round(fy.prob_pct - bfy.prob_pct) : null;
   const dP50 = bP50 != null ? yearP50 - bP50 : null;
-  const Delta = ({ v, unit, digits = 0 }) => (v == null || Math.abs(v) < 0.5 ? null : (
-    <span className="fc-delta" style={{ color: v > 0 ? 'var(--up)' : 'var(--down)' }}>
-      较中性 {v > 0 ? '+' : ''}{digits ? v.toFixed(digits) : Math.round(v)}{unit}
-    </span>
-  ));
 
   return (
     <div className="fc-hero">

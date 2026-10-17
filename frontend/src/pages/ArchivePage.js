@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Typography, Empty } from 'antd';
+import { Table, Card, Button, Tag, Modal, Form, Select, Input, message, Popconfirm, Empty } from 'antd';
+import dayjs from 'dayjs';
 import { notifyFetchError } from '../utils/constants';
 import PageHeader from '../components/ui/PageHeader';
 import { useAuth } from '../hooks/useAuth';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import { canUser } from '../permissions/ability';
 import LedgerIcon from '../components/ui/LedgerIcon';
-
-const { Title } = Typography;
 
 const MODULE_OPTIONS = [
   { value: 'kpis', label: '核心指标' },
@@ -16,6 +15,9 @@ const MODULE_OPTIONS = [
   { value: 'monthly_tasks', label: '月度工作' },
   { value: 'achievements', label: '季度成果' }
 ];
+
+// 年份按当年 ±1 动态生成：写死 2025–2027 时，2028 年起就归档不了（第九轮修过别处同类的「写死 2026」）
+const yearOptions = (y = dayjs().year()) => [y - 1, y, y + 1].map((v) => ({ value: v, label: String(v) }));
 
 const QUARTER_OPTIONS = [
   { value: 'Q1', label: 'Q1' },
@@ -174,8 +176,8 @@ function ArchivePage() {
           <Form.Item name="quarter" label="季度" rules={[{ required: true }]}>
             <Select placeholder="选择季度" options={QUARTER_OPTIONS} />
           </Form.Item>
-          <Form.Item name="year" label="年份" rules={[{ required: true }]} initialValue={2026}>
-            <Select placeholder="选择年份" options={[{ value: 2025, label: '2025' }, { value: 2026, label: '2026' }, { value: 2027, label: '2027' }]} />
+          <Form.Item name="year" label="年份" rules={[{ required: true }]} initialValue={dayjs().year()}>
+            <Select placeholder="选择年份" options={yearOptions()} />
           </Form.Item>
           <Form.Item name="note" label="备注">
             <Input.TextArea rows={2} placeholder="可选：填写归档说明" />
