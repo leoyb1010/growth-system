@@ -250,31 +250,7 @@ function AppLayout() {
     const timer = setTimeout(() => { idleId = idle(() => { loadAIDrawer().catch(() => {}); }, { timeout: 5000 }); }, 3000);
     return () => { clearTimeout(timer); if (idleId != null) cancelIdle(idleId); };
   }, [hasAiAccess]);
-  const lastBadgeAtRef = useRef(0);   // 角标上次取数时刻，用于跨路由节流
-
-  // 定期刷新角标：后台标签页暂停轮询、回到前台立即刷新一次并恢复。
-  // 避免后台标签页每 60s 空跑一次（每次触发后端 4 条无索引表查询）。
-  useEffect(() => {
-    if (!hasAiAccess) return undefined;
-    let timer = null;
-    const tick = () => {
-      // 这个 effect 依赖 currentPage，切一次页就会重跑一次。若每次都立即打一发，
-      // 用户一分钟内点过 20 个页面就会撞上后端 AI 接口 20 次/分的限流，角标报 429。
-      // 角标不是实时刚需，这里加一道最小间隔：距上次取数不足 30s 就跳过立即请求，
-      // 轮询节奏（3 分钟）不变。
-      const now = Date.now();
-      if (now - lastBadgeAtRef.current < 30000) return;
-      lastBadgeAtRef.current = now;
-      aiAssistant.refreshBadge(aiContext.currentPage);
-    };
-    // 角标(AI 未读)非实时刚需，3 分钟一次即可；配合后端已补的表索引，后台轮询压力大幅下降。
-    const start = () => { if (!timer) { tick(); timer = setInterval(tick, 180000); } };
-    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const onVisibility = () => { document.hidden ? stop() : start(); };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
-  }, [aiContext.currentPage, hasAiAccess]);
+  // AI 未读角标轮询已随顶栏胶囊一起撤掉（D7，2026-10）：角标只显示在胶囊上，胶囊没了还每 3 分钟打一次接口是白耗。
 
   // 处理 AI 动作
   const handleAIAction = (actionKey, currentPage, currentObject) => {
@@ -501,16 +477,9 @@ function AppLayout() {
             { key: 'alerts', label: '预测告警', count: badgeOf('alerts') || 0, tone: 'down', hint: '全年缺口 / 概率变化', onGo: () => navigate('/forecast') },
             { key: 'stale', label: '超 3 天未更新', count: badgeOf('stale') || 0, tone: 'downSoft', hint: '进度已断更', onGo: () => navigate('/today') },
           ]} />
-          {/* AI 副驾驶：桌面是胶囊，手机收成图标（v1.66 曾用 !isMobile 直接隐藏，
-              加上浮球已撤 —— 手机用户当时根本打不开副驾驶，这是回归）。点击都走 PanelModal。 */}
-          <button type="button" className={isMobile ? 'topbar-btn topbar-ai-sm' : 'topbar-ai'}
-            disabled={!hasAiAccess} title={!hasAiAccess ? '当前账号未开放 AI 功能' : undefined}
-            onClick={() => aiAssistant.openDrawer('free_ask')} aria-label="打开 AI 副驾驶">
-            <LedgerIcon name="agent" />
-            {!isMobile && <span>AI 副驾驶</span>}
-            {aiAssistant.badgeData?.totalBadge > 0 && <i className="topbar-ai-dot" aria-label="有新建议" />}
-          </button>
-          {/* 手机顶栏只留 菜单/搜索/关注/AI/头像 五个；主题与录入收进头像菜单 */}
+          {/* AI 副驾驶常驻入口已降级（D7，2026-10）：顶栏胶囊撤掉，完整副驾驶收进 ⌘K「问 AI」；
+              日常提问走指标卡 / 预测卡 / 项目详情上的「问一下」（components/ai/AskButton，居中弹层）。 */}
+          {/* 手机顶栏只留 菜单/搜索/关注/头像 四个（AI 在搜索打开的命令面板里）；主题与录入收进头像菜单 */}
           {!isMobile && (
             <Tooltip title={`主题：${themeMeta.label} · 点击切到${themeMeta.next}`}>
               <button type="button" className="topbar-btn" aria-label={`主题：${themeMeta.label}，点击切到${themeMeta.next}`} onClick={cycle}>
@@ -637,7 +606,7 @@ function AppLayout() {
         onClose={(to) => { setSearchVisible(false); if (to) navigate(to); }}
         commands={[
           ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
-          ...(hasAiAccess ? [{ key: 'ai', label: '打开 AI 副驾驶', desc: '问它本页的问题', keywords: 'ai copilot 助手', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
+          ...(hasAiAccess ? [{ key: 'ai', label: '问 AI', desc: '打开 AI 副驾驶：自由提问、简报、周会准备', keywords: 'ai copilot 助手 副驾驶', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
           { key: 'hotkeys', label: '快捷键', desc: '查看全部快捷键（?）', keywords: 'shortcut keyboard 键盘', run: () => { openHotkeyHelp(); return null; } },
           { key: 'theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, desc: '主题', keywords: 'theme dark light auto 深色 浅色 自动', run: () => { cycle(); return null; } },
         ]}

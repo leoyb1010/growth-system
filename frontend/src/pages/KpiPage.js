@@ -10,6 +10,7 @@ import PanelModal from '../components/ui/PanelModal';
 import { api, useAuth } from '../hooks/useAuth';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';
+import AskButton from '../components/ai/AskButton';
 import PageHeader from '../components/ui/PageHeader';
 import SectionHeader from '../components/ui/SectionHeader';
 import PerformancePage from './PerformancePage';
@@ -390,7 +391,10 @@ function KpiPage() {
                         <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, color: 'var(--ink)' }}>{item.indicator}</div>
                         <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>{item.dept}</div>
                       </div>
-                      <Tag color={statusVar}>{statusLabel} {totalRate}%</Tag>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <AskButton context={`${filters.year}年 ${item.dept} ${item.indicator}，全年完成 ${Number(item.totalActual).toLocaleString(undefined, { maximumFractionDigits: 0 })}${item.unit || ''}，完成率 ${totalRate}%`} />
+                        <Tag color={statusVar}>{statusLabel} {totalRate}%</Tag>
+                      </span>
                     </div>
                     <Progress percent={Math.min(totalRate, 100)} strokeColor={statusVar} trailColor="var(--sunk)" showInfo={false} size={[undefined, 8]} style={{ marginBottom: 12 }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-5)', color: 'var(--dim)', marginBottom: 8 }}>

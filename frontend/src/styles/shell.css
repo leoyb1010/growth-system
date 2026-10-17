@@ -1661,15 +1661,7 @@
 .app-main .ant-table-tbody > tr > td { background: transparent; }
 /* 控件圆角（用户拍板 2px）：按钮 / 输入 / 胶囊 / 标签；数据面保持直角 */
 .ant-btn, .ant-input, .ant-input-affix-wrapper, .ant-select-selector, .ant-picker, .ant-input-number, .ant-tag, .ant-segmented, .ant-segmented-item, .topbar-cta, .topbar-btn, .dl-act button, .tu-btn, .kw, .pd-flag, .dc-tag, .mb-delta, .fc-flabel b { border-radius: var(--r-ctl) !important; }
-/* 顶栏：AI 副驾驶胶囊 + 关注中心 */
-.topbar-ai { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; margin-left: 4px;
-  background: var(--accent); color: var(--accent-fg); border: 1px solid var(--accent); border-radius: var(--r-ctl); cursor: pointer;
-  font-family: inherit; font-size: var(--fs-5); font-weight: 600; position: relative;
-  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
-.topbar-ai:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-.topbar-ai:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* 有新建议：角上一个静止红点——红在这里是"信号"，唯一的红 */
-.topbar-ai-dot { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; background: var(--up); border: 2px solid var(--panel); border-radius: 50%; }
+/* 顶栏：关注中心（AI 副驾驶胶囊 2026-10 撤掉，入口在 ⌘K「问 AI」与卡片「问一下」） */
 .topbar-attn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
   background: transparent; color: var(--dim); border: 1px solid transparent; border-radius: var(--r-ctl); cursor: pointer;
   font-family: inherit; font-size: var(--fs-5); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
@@ -1878,7 +1870,6 @@ body { line-height: var(--lh-body); }
   .topbar-btn { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-3); }
   .topbar-attn { height: 40px; padding: 0 8px; gap: 4px; }
   .topbar-attn span { display: none; }            /* 只留铃铛 + 数字 */
-  .topbar-ai-sm { position: relative; }
   .topbar-ver, .ticker { display: none; }
   .topbar-name { font-size: var(--fs-4); }
   .topbar-user { min-height: 40px; padding: 0 4px; }
@@ -2763,6 +2754,31 @@ body { line-height: var(--lh-body); }
    实测（浅 / 深）：普通档 downSoftText on down-100 4.64 / 6.07；强调档 down-900 on down-100 ≥ 7。 */
 .ant-tag.rm-tag { margin: 0; background: var(--down-100); color: var(--downSoftText); font-size: var(--fs-6); }
 .ant-tag.rm-tag-strong { color: var(--down-900); font-weight: 600; }
+
+/* ── 卡片原位「问一下」（D7，2026-10）──────────────────────────────
+   次级幽灵按钮：发丝线 + dim 字（白卡 8.3:1 / 深色 7.4:1），不抢主操作，不抬升。
+   视觉只有 22px 高，触点靠 ::after 向外扩到 ≥40px（手机拇指），不把卡头撑高。 */
+.ask-btn {
+  appearance: none; position: relative; display: inline-flex; align-items: center; flex: none;
+  height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-ctl);
+  background: transparent; color: var(--dim); font: inherit; font-size: var(--fs-6); font-weight: 500;
+  line-height: 1; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.ask-btn::after { content: ''; position: absolute; inset: -9px -4px; }
+.ask-btn:hover { background: var(--hover); border-color: var(--mute); color: var(--ink); }
+.ask-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ask-btn-head { margin-left: auto; }
+.ck-cell-tools { display: inline-flex; align-items: baseline; gap: 8px; flex: none; }
+/* 指标带格子窄、一排四五格：桌面上悬停 / 聚焦到格子才露出，触屏一直显示 */
+@media (hover: hover) and (pointer: fine) {
+  .ck-cell .ask-btn-cell { opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+  .ck-cell:hover .ask-btn-cell, .ck-cell:focus-within .ask-btn-cell { opacity: 1; }
+}
+.ask-form { margin: 0; }
+.ask-answer { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line); max-height: 52vh; overflow-y: auto; }
+.ask-wait { color: var(--dim); font-size: var(--fs-5); }
+.ask-err { display: flex; align-items: baseline; gap: var(--sp-3); margin-top: var(--sp-2); color: var(--down); font-size: var(--fs-5); }
 
 /* ── 快捷键帮助面板（? 键）── */
 .hk-help { display: flex; flex-direction: column; gap: var(--sp-4); }

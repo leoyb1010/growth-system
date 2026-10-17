@@ -13,8 +13,6 @@
 :root .ticker-value { font-size: var(--fs-5); }
 :root .topbar-btn { width: 32px; height: 32px; border-radius: var(--r-ctl); }
 :root .topbar-cta { height: 32px; padding-inline: var(--sp-4); border-radius: var(--r-ctl); }
-:root .topbar-ai { height: 32px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: var(--r-ctl); box-shadow: none; }
-:root .topbar-ai:hover { background: var(--hover); }
 :root .topbar-attn { height: 32px; border-radius: var(--r-ctl); }
 :root .topbar-user { min-height: 32px; }
 :root .siderail { width: 208px; flex-basis: 208px; top: 48px; height: calc(100vh - 48px); background: var(--surface1); }

@@ -7,6 +7,7 @@ import FactorHelp from '../components/ui/FactorHelp';
 
 import { api, useAuth } from '../hooks/useAuth';
 import CountUp from '../components/ui/CountUp';
+import AskButton from '../components/ai/AskButton';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
 import SettleBand from '../components/ui/SettleBand';
@@ -235,6 +236,7 @@ export function AchievementHero({ ind, base }) {
         <div className="fc-hero-h">
           <span className="fc-hero-t">{ind.name} · 全年</span>
           <StateTag state="locked" />
+          <AskButton className="ask-btn-head" context={`${ind.name} 全年已达成${Number(yearP50) > 0 ? `，预计收官 ${Math.round(Number(yearP50)).toLocaleString()}${ind.unit || ''}` : ''}`} />
         </div>
         <div className="fc-hero-row">
           <span className="fc-hero-n" style={{ color: 'var(--up)' }}>已达成</span>
@@ -273,6 +275,7 @@ export function AchievementHero({ ind, base }) {
         <MethodTag method={yearH.method} />
         <span className="forecast-basis-tag">推算 · 非对账数字</span>
         {cq && <span className="fc-hero-q">本季 {Math.round(cq.prob_pct)}%</span>}
+        <AskButton className="ask-btn-head" context={`${ind.name} 全年目标达成概率 ${prob}%${cq ? `、本季 ${Math.round(cq.prob_pct)}%` : ''}（${gapText}）`} />
       </div>
       <div className="fc-hero-row">
         <span className="fc-hero-n" style={{ color }}><CountUp value={prob} duration={480} format={(value) => Math.round(value)} /><i>%</i></span>

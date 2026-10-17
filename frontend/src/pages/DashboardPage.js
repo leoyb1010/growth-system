@@ -784,6 +784,7 @@ function DashboardPage() {
             timeProgress={timeProgress}
             intro={intro}
             memoryScope={reportingPeriodKey(displayedPeriod)}
+            askScope={modeLabel}
             watch={[
               // 「今天要盯的」三件全部锚定今天（7 日内到期在下方时间轴）
               { key: 'risk', label: '当前风险', count: riskCount, tone: 'down', hint: '需要立即处置', okText: '当前无风险项', to: '/projects?lens=risk' },
@@ -795,7 +796,7 @@ function DashboardPage() {
 
         {/* ═ 重点业务指标带：CPS / 学习会员等各自独立口径，不并入部门总计 ═ */}
         <div className="ck-block">
-          <CockpitBand items={[...secondaryBandItems, ...deptBandItems]} hideDelta={!isCurrentView} />
+          <CockpitBand items={[...secondaryBandItems, ...deptBandItems]} hideDelta={!isCurrentView} askScope={modeLabel} />
         </div>
 
         {/* ═ 3D 项目环廊 + 智能详情（右栏 / 内联）+ 更新弹层 ═ */}
