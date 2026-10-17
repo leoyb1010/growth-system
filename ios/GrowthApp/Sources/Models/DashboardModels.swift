@@ -36,12 +36,15 @@ struct DashboardData: Decodable {
 }
 
 struct KpiCards: Decodable {
-    @FlexibleDouble var total_gmv_rate: Double
+    /// 完成率（已是百分数 0–100）。后端目前兜 0，但以后改 null 不能被吞成 0。
+    let total_gmv_rate: Double?
     @FlexibleDouble var total_gmv_target: Double
     @FlexibleDouble var total_gmv_actual: Double
-    @FlexibleDouble var total_profit_rate: Double
-    @FlexibleDouble var total_profit_target: Double
-    @FlexibleDouble var total_profit_actual: Double
+    /// ⚠️ 本视角一行净利润 KPI 都没有时后端给 null + status:'none'（dashboardController.js:176）。
+    /// 那是「这个部门不承担这项指标」，不是「利润是 0」——必须显示「—」、不着色。
+    let total_profit_rate: Double?
+    let total_profit_target: Double?
+    let total_profit_actual: Double?
     @FlexibleInt var risk_project_count: Int
     @FlexibleInt var due_this_week_count: Int
     let total_gmv_status: String?
@@ -50,6 +53,30 @@ struct KpiCards: Decodable {
     let business_cards: [BusinessCard]?
     /// 后端仍返回，首页不再作为主展示（与 Web 对齐）。
     let dept_cards: [DeptCard]?
+
+    /// 利润卡是否有数据（status none 或 rate null 都算没有）
+    var hasProfit: Bool { total_profit_rate != nil && total_profit_status != "none" }
+
+    enum CodingKeys: String, CodingKey {
+        case total_gmv_rate, total_gmv_target, total_gmv_actual, total_gmv_status
+        case total_profit_rate, total_profit_target, total_profit_actual, total_profit_status
+        case risk_project_count, due_this_week_count, business_cards, dept_cards
+    }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        total_gmv_rate = c.decodeFiniteDoubleOptional(.total_gmv_rate)
+        _total_gmv_target = .init(wrappedValue: c.decodeFlexDouble(.total_gmv_target))
+        _total_gmv_actual = .init(wrappedValue: c.decodeFlexDouble(.total_gmv_actual))
+        total_profit_rate = c.decodeFiniteDoubleOptional(.total_profit_rate)
+        total_profit_target = c.decodeFiniteDoubleOptional(.total_profit_target)
+        total_profit_actual = c.decodeFiniteDoubleOptional(.total_profit_actual)
+        _risk_project_count = .init(wrappedValue: c.decodeFlexInt(.risk_project_count))
+        _due_this_week_count = .init(wrappedValue: c.decodeFlexInt(.due_this_week_count))
+        total_gmv_status = try? c.decode(String.self, forKey: .total_gmv_status)
+        total_profit_status = try? c.decode(String.self, forKey: .total_profit_status)
+        business_cards = (try? c.decode(LossyArray<BusinessCard>.self, forKey: .business_cards))?.items
+        dept_cards = (try? c.decode(LossyArray<DeptCard>.self, forKey: .dept_cards))?.items
+    }
 }
 
 /// 重点业务指标卡。`reference == true`（学习会员）表示只背参考目标、不背考核目标，

@@ -9,6 +9,8 @@ final class BusinessVM: ObservableObject {
     @Published var loadingCps = false
     @Published var errAso: String?
     @Published var errCps: String?
+    /// CPS 看板期间：默认本季，可切本年。卡片、趋势、渠道排行都按这个窗口取数。
+    @Published var cpsPeriod: CpsPeriod = .quarter
 
     func loadAso() async {
         loadingAso = (aso == nil); errAso = nil
@@ -17,7 +19,8 @@ final class BusinessVM: ObservableObject {
     }
     func loadCps() async {
         loadingCps = (cps == nil); errCps = nil
-        do { cps = try await API.cpsDashboard() } catch let e as APIError { errCps = e.message } catch let e { errCps = e.localizedDescription }
+        let r = cpsPeriod.range()
+        do { cps = try await API.cpsDashboard(startDate: r.start, endDate: r.end) } catch let e as APIError { errCps = e.message } catch let e { errCps = e.localizedDescription }
         loadingCps = false
     }
 }
@@ -91,8 +94,8 @@ struct BusinessView: View {
             if vm.aso?.hasKeywordObservations == true, let s = vm.aso?.summary {
                 LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     StatTile(label: "优化词", value: "\(s.optimized_keywords)", color: Theme.primary, icon: "magnifyingglass")
-                    StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "\(Int(s.t3_rate))%", color: Theme.success, icon: "trophy")
-                    StatTile(label: "T1-2 到榜", value: "\(s.t1_2_keywords)", sub: "\(Int(s.t1_2_rate))%", color: Theme.warning, icon: "star")
+                    StatTile(label: "T3 到榜", value: "\(s.t3_keywords)", sub: "到榜率 \(s.t3RateText)", color: Theme.success, icon: "trophy")
+                    StatTile(label: "T1 到榜", value: s.t1KeywordsText, sub: "到榜率 \(s.t1RateText)", color: Theme.warning, icon: "star")
                     StatTile(label: "总消耗", value: "¥\(Fmt.money(s.total_cost))", color: Theme.purple, icon: "yensign.circle")
                 }
             }
@@ -176,16 +179,21 @@ struct BusinessView: View {
                     }
                 }.buttonStyle(.plain)
             }
-            if let t = vm.cps?.total {
+            cpsPeriodPicker
+            if let t = vm.cps?.metrics(for: vm.cpsPeriod) {
+                Text(vm.cpsPeriod.label())
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("统计期间：\(vm.cpsPeriod.label())")
                 LazyVGrid(columns: .adaptiveTiles(), spacing: 12) {
                     if let amount = t.actual_amount {
-                        StatTile(label: "实收金额", value: "¥\(Fmt.money(amount))", color: Theme.success, icon: "creditcard")
+                        StatTile(label: "实收金额", value: "¥\(Fmt.money(amount))", sub: vm.cpsPeriod.title, color: Theme.success, icon: "creditcard")
                     } else {
                         StatTile(label: "实收金额", value: "—", sub: "无金额权限", color: Theme.textTertiary, icon: "eye.slash")
                     }
-                    StatTile(label: "签约单数", value: "\(t.actual_count)", color: Theme.primary, icon: "doc.text")
-                    StatTile(label: "退款率", value: "\(String(format: "%.1f", t.refund_rate))%", color: Theme.warning, icon: "arrow.uturn.backward")
-                    StatTile(label: "客诉率", value: "\(String(format: "%.1f", t.complaint_rate))%", color: Theme.danger, icon: "exclamationmark.bubble")
+                    StatTile(label: "签约单数", value: "\(t.actual_count)", sub: vm.cpsPeriod.title, color: Theme.primary, icon: "doc.text")
+                    StatTile(label: "退款率", value: t.refundRateText, color: Theme.warning, icon: "arrow.uturn.backward")
+                    StatTile(label: "客诉率", value: t.complaintRateText, sub: t.totalDeals > 0 ? "客诉 \(t.complaints) 单" : nil, color: Theme.danger, icon: "exclamationmark.bubble")
                 }
             }
             if let dod = vm.cps?.day_over_day, dod.current_date != nil {
@@ -243,8 +251,19 @@ struct BusinessView: View {
                     }
                 }
             }
-            if vm.cps?.total == nil { EmptyHint(icon: "creditcard", text: "暂无 CPS 数据") }
+            if vm.cps != nil && vm.cps?.metrics(for: vm.cpsPeriod) == nil { EmptyHint(icon: "creditcard", text: "暂无 CPS 数据") }
         }
+    }
+}
+
+extension BusinessView {
+    /// 本季 / 本年切换。切换即按新窗口重拉（趋势与渠道排行跟着期间走）。
+    fileprivate var cpsPeriodPicker: some View {
+        Picker("统计期间", selection: $vm.cpsPeriod) {
+            ForEach(CpsPeriod.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: vm.cpsPeriod) { _ in Task { await vm.loadCps() } }
     }
 }
 

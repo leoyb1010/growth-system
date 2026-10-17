@@ -90,7 +90,7 @@ struct DashboardView: View {
         VStack(spacing: 12) {
             LazyVGrid(columns: .heroTiles(), spacing: 12) {
                 HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, timeProgress: timeProgress, icon: "dollarsign.circle")
-                HeroMetric(label: "利润完成率", rate: c.total_profit_rate, actual: c.total_profit_actual, target: c.total_profit_target, timeProgress: timeProgress, icon: "chart.pie")
+                HeroMetric(label: "利润完成率", rate: c.hasProfit ? c.total_profit_rate : nil, actual: c.total_profit_actual, target: c.total_profit_target, timeProgress: timeProgress, icon: "chart.pie")
             }
             LazyVGrid(columns: .heroTiles(), spacing: 12) {
                 Button { detail = .risks } label: {

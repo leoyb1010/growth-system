@@ -56,8 +56,9 @@ enum API {
     static func asoDashboard() async throws -> AsoDashboard {
         try await APIClient.shared.request("/aso/dashboard", as: AsoDashboard.self)
     }
-    static func cpsDashboard() async throws -> CpsDashboard {
-        try await APIClient.shared.request("/cps/dashboard", as: CpsDashboard.self)
+    /// CPS 看板。必须带窗口：不带时 `total`/趋势/渠道排行都是历史全量累计，没有任何期间含义。
+    static func cpsDashboard(startDate: String, endDate: String) async throws -> CpsDashboard {
+        try await APIClient.shared.request("/cps/dashboard", query: ["start_date": startDate, "end_date": endDate], as: CpsDashboard.self)
     }
     /// CPS 经营预测（含新签 What-if 情景）。query 透传维度与情景参数。
     static func cpsForecast(query: [String: String]) async throws -> CpsForecast {
@@ -115,10 +116,14 @@ enum API {
     }
 
     // MARK: Projects
-    static func projects(quarter: String? = nil) async throws -> [Project] {
-        var q: [String: String] = [:]
-        if let quarter { q["quarter"] = quarter }
-        let resp = try await APIClient.shared.request("/projects", query: q.isEmpty ? nil : q, as: ProjectListResponse.self)
+    /// 项目列表。**始终带季度 + 年份**（默认当季当年，与 Web ProjectPage 一致）：
+    /// 后端 projectController.getProjects 在不带 quarter 时返回全库，往季已完成项目会混进来。
+    /// 带季度时后端额外返回往季未完成的承接项目（carried_over = true）。
+    static func projects(quarter: String? = nil, year: Int? = nil, sort: String? = nil) async throws -> [Project] {
+        let now = ReportingPeriod.current()
+        var q: [String: String] = ["quarter": quarter ?? now.quarter, "year": String(year ?? now.year)]
+        if let sort { q["sort"] = sort }
+        let resp = try await APIClient.shared.request("/projects", query: q, as: ProjectListResponse.self)
         return resp.list
     }
     static func projectRelations(_ id: Int) async throws -> ProjectRelations {
@@ -192,15 +197,23 @@ enum API {
     }
 }
 
-/// 兼容「数组 或 {list/data,total}」两种列表返回
+/// 兼容「数组 或 {list/data/items,total}」几种列表返回；逐行解码，坏行丢弃并计数（见 LossyArray）。
 struct ListWrap<T: Decodable>: Decodable {
     let items: [T]
+    let droppedCount: Int
+    let isBareArray: Bool
     init(from decoder: Decoder) throws {
-        if let arr = try? decoder.singleValueContainer().decode([T].self) { items = arr; return }
+        if let arr = try? decoder.singleValueContainer().decode(LossyArray<T>.self) {
+            items = arr.items; droppedCount = arr.droppedCount; isBareArray = true; return
+        }
         let c = try decoder.container(keyedBy: K.self)
-        items = (try? c.decode([T].self, forKey: .list)) ?? (try? c.decode([T].self, forKey: .data)) ?? []
+        let arr = (try? c.decode(LossyArray<T>.self, forKey: .list))
+            ?? (try? c.decode(LossyArray<T>.self, forKey: .data))
+            ?? (try? c.decode(LossyArray<T>.self, forKey: .items))
+            ?? LossyArray(items: [])
+        items = arr.items; droppedCount = arr.droppedCount; isBareArray = false
     }
-    enum K: String, CodingKey { case list, data }
+    enum K: String, CodingKey { case list, data, items }
 }
 
 struct EmptyBody: Encodable {}

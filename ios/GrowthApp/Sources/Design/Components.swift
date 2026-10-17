@@ -23,9 +23,10 @@ struct CardView<Content: View>: View {
 
 struct HeroMetric: View {
     let label: String
-    let rate: Double
-    let actual: Double
-    let target: Double
+    /// nil = 本视角没有这项指标（如部门账号没有净利润行）：显示「—」、中性色、不画进度。
+    let rate: Double?
+    let actual: Double?
+    let target: Double?
     /// 季度 KPI 的好坏必须按「完成率 vs 时间进度」判：季度中段谁都到不了 90%，
     /// 按绝对阈值判会让整屏发绿（Web v1.68.0 修过同一个 bug）。不传则退回绝对阈值。
     var timeProgress: Double? = nil
@@ -44,16 +45,22 @@ struct HeroMetric: View {
                     Text(label).font(.subheadline.weight(.semibold))
                     Spacer()
                 }.foregroundStyle(Theme.textSecondary)
-                SettleNumberText(value: rate, format: { Fmt.pct($0) }, font: .system(size: numberSize, weight: .heavy, design: .rounded), color: Theme.rateTextColor(rate, timeProgress: timeProgress))
-                Text("\(Fmt.money(actual)) / \(Fmt.money(target))")
+                if let rate {
+                    SettleNumberText(value: rate, format: { Fmt.pct($0) }, font: .system(size: numberSize, weight: .heavy, design: .rounded), color: Theme.rateTextColor(rate, timeProgress: timeProgress))
+                } else {
+                    Text("—").font(.system(size: numberSize, weight: .heavy, design: .rounded)).foregroundStyle(Theme.textTertiary)
+                }
+                Text(rate == nil ? "本视角无此指标" : "\(actual.map(Fmt.money) ?? "—") / \(target.map(Fmt.money) ?? "—")")
                     .font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Rectangle().fill(Theme.sunk).frame(height: 6)
                         // 用 scaleX 铺开而不是插值 frame(width:)，避免每帧触发布局。
-                        Rectangle().fill(Theme.rateColor(rate, timeProgress: timeProgress)).frame(width: geo.size.width, height: 6)
-                            .scaleEffect(x: filled ? max(0, min(rate, 100)) / 100 : 0, y: 1, anchor: .leading)
+                        if let rate {
+                            Rectangle().fill(Theme.rateColor(rate, timeProgress: timeProgress)).frame(width: geo.size.width, height: 6)
+                                .scaleEffect(x: filled ? max(0, min(rate, 100)) / 100 : 0, y: 1, anchor: .leading)
+                        }
                     }
                 }.frame(height: 6).padding(.top, 2)
             }.padding(16)
@@ -62,6 +69,8 @@ struct HeroMetric: View {
         .frame(minHeight: hClass == .regular ? 158 : 130)
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 6)   // 阴影不带语义色：一档环境阴影
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(rate.map { "\(label) \(Fmt.pct($0))" } ?? "\(label)，本视角无此指标")
         .onAppear {
             if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.08)) { filled = true } }
         }

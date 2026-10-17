@@ -44,6 +44,9 @@ struct ProjectsView: View {
                     // /projects 后端没有分页参数，返回的是全量列表；
                     // 用 LazyVStack 让离屏行不参与构建（每行都是带阴影的 CardView，急切构建代价不小）。
                     LazyVStack(spacing: 14) {
+                        Text("\(ReportingPeriod.current().label) · 含往季承接项目")
+                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         filterChips
                         ForEach(vm.sorted) { p in
                             NavigationLink { ProjectDetailView(projectId: p.id) } label: {
@@ -106,6 +109,10 @@ struct ProjectRow: View {
             HStack {
                 Text(project.name).font(.subheadline.weight(.semibold)).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 Spacer()
+                if let carried = project.carriedOverLabel {
+                    StatusTag(carried, color: Theme.mute)
+                        .accessibilityLabel("往季承接项目，\(carried)")
+                }
                 StatusTag(project.status)
             }
             detailsLayout {
