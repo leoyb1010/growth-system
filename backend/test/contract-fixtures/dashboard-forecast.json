@@ -1,0 +1,645 @@
+{
+  "code": 0,
+  "data": {
+    "as_of": "2026-11-16",
+    "year": 2026,
+    "current_quarter": "Q4",
+    "quarter_time_progress_pct": 50.45,
+    "year_time_progress_pct": 87.51,
+    "factors": {
+      "scenario": "neutral",
+      "global_growth": null,
+      "season_factor": 1,
+      "event_pct": 0,
+      "indicator_overrides": {}
+    },
+    "model": {
+      "version": "v10",
+      "prior_target_weight": 0,
+      "interval_source": "fallback",
+      "backtest_as_of": null
+    },
+    "quarter_switch": null,
+    "indicators": [
+      {
+        "name": "GMV",
+        "unit": "万元",
+        "path_to_target": {
+          "year_target": 8100,
+          "projected_total": 7847.77,
+          "gap": 252.23,
+          "required_current_quarter": 2260,
+          "feasible": null,
+          "needed_quarters": []
+        },
+        "basis": {
+          "current_quarter": "Q4",
+          "time_progress_pct": 50.45,
+          "current_actual": 560,
+          "current_target": 2250,
+          "attainment_pct": 24.89,
+          "hist_qoq_pct": 8.91,
+          "applied_growth_pct": 2.97,
+          "completed_quarters": [
+            "Q1",
+            "Q2",
+            "Q3"
+          ],
+          "direction": "higher_better",
+          "data_as_of": "2026-11-16",
+          "observed_progress_pct": 51.09,
+          "stale_days": 0,
+          "pace": 1096.1,
+          "pace_weight": 0.67,
+          "pace_capped": false,
+          "insufficient_data": false,
+          "completed_actual_sum": 5840,
+          "year_target": 8100,
+          "season_source": "none",
+          "season_ratios": null,
+          "backtest": null,
+          "calibration": null,
+          "unit_conflict": null,
+          "model": "v10",
+          "method": "pace",
+          "method_label": "流速",
+          "quarter_state": "normal",
+          "year_state": "normal",
+          "cumulative": true,
+          "prior": {
+            "value": 2111.12,
+            "method": "prior",
+            "target_weight": 0,
+            "anchor_quarter": "Q3",
+            "anchor_value": 2050
+          },
+          "qoq_pairs": 2,
+          "hist_qoq_shrunk_pct": 2.97,
+          "qoq_compound": false,
+          "backfill": null,
+          "days_to_quarter_end": 45,
+          "interval_source": "fallback",
+          "composite": [
+            {
+              "key": "dept|1",
+              "close": 1115.89,
+              "year": 4425.89
+            },
+            {
+              "key": "dept|2",
+              "close": 891.88,
+              "year": 3421.88
+            }
+          ]
+        },
+        "quarter_projection": [
+          {
+            "quarter": "Q1",
+            "value": 1740,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 1800,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q2",
+            "value": 2050,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 1950,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q3",
+            "value": 2050,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 2100,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q4",
+            "value": 2007.77,
+            "p25": 1786.47,
+            "p75": 2256.48,
+            "p10": 1608.22,
+            "p90": 2506.58,
+            "target": 2250,
+            "is_actual": false,
+            "is_current": true
+          }
+        ],
+        "horizons": [
+          {
+            "key": "current_quarter",
+            "label": "本季度",
+            "p10": 1608.22,
+            "p25": 1786.47,
+            "p50": 2007.77,
+            "p75": 2256.48,
+            "p90": 2506.58,
+            "interval_pct": 12.39,
+            "confidence": "medium",
+            "method": "pace",
+            "state": "normal"
+          },
+          {
+            "key": "next_quarter",
+            "label": "下季度",
+            "p10": 1509.47,
+            "p25": 1751.96,
+            "p50": 2067.31,
+            "p75": 2439.43,
+            "p90": 2831.31,
+            "interval_pct": 18,
+            "confidence": "medium",
+            "method": "prior",
+            "state": "normal"
+          },
+          {
+            "key": "half_year",
+            "label": "本半年度",
+            "p10": 3612.26,
+            "p25": 3823.3,
+            "p50": 4057.77,
+            "p75": 4292.24,
+            "p90": 4503.29,
+            "interval_pct": 5.78,
+            "confidence": "medium",
+            "method": "pace",
+            "state": "normal"
+          },
+          {
+            "key": "full_year",
+            "label": "本年度",
+            "p10": 7402.26,
+            "p25": 7613.3,
+            "p50": 7847.77,
+            "p75": 8082.24,
+            "p90": 8293.29,
+            "interval_pct": 2.99,
+            "confidence": "medium",
+            "method": "pace",
+            "state": "normal"
+          }
+        ],
+        "achievement": {
+          "current_quarter": {
+            "target": 2250,
+            "prob_pct": 25.53,
+            "gap": 242.23,
+            "prob_method": "lognormal",
+            "state": "normal"
+          },
+          "current_quarter_state": null,
+          "full_year": {
+            "target": 8100,
+            "actual_ytd": 6400,
+            "target_quarters": 4,
+            "prob_pct": 23.4,
+            "gap": 252.23,
+            "prob_method": "normal_sum",
+            "state": "normal"
+          },
+          "full_year_target_note": null
+        },
+        "backtest": null,
+        "year_actual_share": 0.82
+      },
+      {
+        "name": "净利润",
+        "unit": "万元",
+        "path_to_target": {
+          "year_target": 1220,
+          "projected_total": 1518.34,
+          "gap": -298.34,
+          "required_current_quarter": 340,
+          "feasible": null,
+          "needed_quarters": [],
+          "locked": true
+        },
+        "basis": {
+          "current_quarter": "Q4",
+          "time_progress_pct": 50.45,
+          "current_actual": 360,
+          "current_target": 320,
+          "attainment_pct": 112.5,
+          "hist_qoq_pct": 2.13,
+          "applied_growth_pct": 0.71,
+          "completed_quarters": [
+            "Q1",
+            "Q2",
+            "Q3"
+          ],
+          "direction": "higher_better",
+          "data_as_of": "2026-11-16",
+          "observed_progress_pct": 51.09,
+          "stale_days": 0,
+          "pace": 704.64,
+          "pace_weight": 0.67,
+          "pace_capped": false,
+          "insufficient_data": false,
+          "completed_actual_sum": 880,
+          "year_target": 1220,
+          "season_source": "none",
+          "season_ratios": null,
+          "backtest": null,
+          "calibration": null,
+          "unit_conflict": null,
+          "model": "v10",
+          "method": "pace",
+          "method_label": "流速",
+          "quarter_state": "locked",
+          "year_state": "locked",
+          "cumulative": true,
+          "prior": {
+            "value": 292.06,
+            "method": "prior",
+            "target_weight": 0,
+            "anchor_quarter": "Q3",
+            "anchor_value": 290
+          },
+          "qoq_pairs": 2,
+          "hist_qoq_shrunk_pct": 0.71,
+          "qoq_compound": false,
+          "backfill": null,
+          "days_to_quarter_end": 45,
+          "interval_source": "fallback",
+          "composite": null
+        },
+        "quarter_projection": [
+          {
+            "quarter": "Q1",
+            "value": 280,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 300,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q2",
+            "value": 310,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 300,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q3",
+            "value": 290,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 300,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q4",
+            "value": 638.34,
+            "p25": 567.98,
+            "p75": 717.41,
+            "p10": 511.31,
+            "p90": 796.93,
+            "target": 320,
+            "is_actual": false,
+            "is_current": true
+          }
+        ],
+        "horizons": [
+          {
+            "key": "current_quarter",
+            "label": "本季度",
+            "p10": 511.31,
+            "p25": 567.98,
+            "p50": 638.34,
+            "p75": 717.41,
+            "p90": 796.93,
+            "interval_pct": 12.39,
+            "confidence": "medium",
+            "method": "pace",
+            "state": "locked"
+          },
+          {
+            "key": "next_quarter",
+            "label": "下季度",
+            "p10": 469.4,
+            "p25": 544.81,
+            "p50": 642.87,
+            "p75": 758.59,
+            "p90": 880.45,
+            "interval_pct": 18,
+            "confidence": "medium",
+            "method": "prior",
+            "state": "normal"
+          },
+          {
+            "key": "half_year",
+            "label": "本半年度",
+            "p10": 786.69,
+            "p25": 853.79,
+            "p50": 928.34,
+            "p75": 1002.89,
+            "p90": 1069.98,
+            "interval_pct": 8.03,
+            "confidence": "medium",
+            "method": "pace",
+            "state": "locked"
+          },
+          {
+            "key": "full_year",
+            "label": "本年度",
+            "p10": 1376.69,
+            "p25": 1443.79,
+            "p50": 1518.34,
+            "p75": 1592.89,
+            "p90": 1659.98,
+            "interval_pct": 4.91,
+            "confidence": "medium",
+            "method": "pace",
+            "state": "locked"
+          }
+        ],
+        "achievement": {
+          "current_quarter": {
+            "target": 320,
+            "prob_pct": 100,
+            "gap": -318.34,
+            "state": "locked"
+          },
+          "current_quarter_state": null,
+          "full_year": {
+            "target": 1220,
+            "actual_ytd": 1240,
+            "target_quarters": 4,
+            "prob_pct": 100,
+            "gap": -298.34,
+            "state": "locked"
+          },
+          "full_year_target_note": null
+        },
+        "backtest": null,
+        "year_actual_share": 0.82
+      },
+      {
+        "name": "学习会员GMV",
+        "unit": "万元",
+        "path_to_target": {
+          "year_target": 820,
+          "projected_total": 812.78,
+          "gap": 7.22,
+          "required_current_quarter": 215,
+          "feasible": null,
+          "needed_quarters": []
+        },
+        "basis": {
+          "current_quarter": "Q4",
+          "time_progress_pct": 50.45,
+          "current_actual": 0,
+          "current_target": 220,
+          "attainment_pct": 0,
+          "hist_qoq_pct": 4.07,
+          "applied_growth_pct": 1.36,
+          "completed_quarters": [
+            "Q1",
+            "Q2",
+            "Q3"
+          ],
+          "direction": "higher_better",
+          "data_as_of": "2026-11-16",
+          "observed_progress_pct": 51.09,
+          "stale_days": 0,
+          "pace": null,
+          "pace_weight": null,
+          "pace_capped": false,
+          "insufficient_data": true,
+          "completed_actual_sum": 605,
+          "year_target": 820,
+          "season_source": "none",
+          "season_ratios": null,
+          "backtest": null,
+          "calibration": null,
+          "unit_conflict": null,
+          "model": "v10",
+          "method": "prior",
+          "method_label": "先验混合",
+          "quarter_state": "pending_entry",
+          "year_state": "normal",
+          "cumulative": true,
+          "prior": {
+            "value": 207.78,
+            "method": "prior",
+            "target_weight": 0,
+            "anchor_quarter": "Q3",
+            "anchor_value": 205
+          },
+          "qoq_pairs": 2,
+          "hist_qoq_shrunk_pct": 1.36,
+          "qoq_compound": false,
+          "backfill": null,
+          "days_to_quarter_end": 45,
+          "interval_source": "fallback",
+          "composite": null
+        },
+        "quarter_projection": [
+          {
+            "quarter": "Q1",
+            "value": 190,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 200,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q2",
+            "value": 210,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 200,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q3",
+            "value": 205,
+            "p25": null,
+            "p75": null,
+            "p10": null,
+            "p90": null,
+            "target": 200,
+            "is_actual": true,
+            "is_current": false
+          },
+          {
+            "quarter": "Q4",
+            "value": 207.78,
+            "p25": 184.88,
+            "p75": 233.52,
+            "p10": 166.43,
+            "p90": 259.4,
+            "target": 220,
+            "is_actual": false,
+            "is_current": true
+          }
+        ],
+        "horizons": [
+          {
+            "key": "current_quarter",
+            "label": "本季度",
+            "p10": 166.43,
+            "p25": 184.88,
+            "p50": 207.78,
+            "p75": 233.52,
+            "p90": 259.4,
+            "interval_pct": 12.39,
+            "confidence": "low",
+            "method": "prior",
+            "state": "pending_entry"
+          },
+          {
+            "key": "next_quarter",
+            "label": "下季度",
+            "p10": 153.77,
+            "p25": 178.48,
+            "p50": 210.6,
+            "p75": 248.51,
+            "p90": 288.43,
+            "interval_pct": 18,
+            "confidence": "low",
+            "method": "prior",
+            "state": "normal"
+          },
+          {
+            "key": "half_year",
+            "label": "本半年度",
+            "p10": 366.68,
+            "p25": 388.52,
+            "p50": 412.78,
+            "p75": 437.05,
+            "p90": 458.89,
+            "interval_pct": 5.88,
+            "confidence": "low",
+            "method": "prior",
+            "state": "normal"
+          },
+          {
+            "key": "full_year",
+            "label": "本年度",
+            "p10": 766.68,
+            "p25": 788.52,
+            "p50": 812.78,
+            "p75": 837.05,
+            "p90": 858.89,
+            "interval_pct": 2.99,
+            "confidence": "low",
+            "method": "prior",
+            "state": "normal"
+          }
+        ],
+        "achievement": {
+          "current_quarter": null,
+          "current_quarter_state": {
+            "state": "pending_entry",
+            "target": 220,
+            "reason": "本季还没有录入，暂按先验"
+          },
+          "full_year": {
+            "target": 820,
+            "actual_ytd": 605,
+            "target_quarters": 4,
+            "prob_pct": 42.05,
+            "gap": 7.22,
+            "prob_method": "normal_sum",
+            "state": "normal"
+          },
+          "full_year_target_note": null
+        },
+        "backtest": null,
+        "year_actual_share": 0.74
+      }
+    ],
+    "dept_groups": [
+      {
+        "dept_id": 1,
+        "dept_name": "拓展组",
+        "indicators": [
+          {
+            "name": "GMV",
+            "unit": "万元",
+            "current_quarter_close": 1115.89,
+            "full_year": 4425.89,
+            "confidence": "high",
+            "attainment_pct": 43.08,
+            "quarter_state": "normal",
+            "method": "pace"
+          }
+        ]
+      },
+      {
+        "dept_id": 2,
+        "dept_name": "运营组",
+        "indicators": [
+          {
+            "name": "GMV",
+            "unit": "万元",
+            "current_quarter_close": 891.88,
+            "full_year": 3421.88,
+            "confidence": "low",
+            "attainment_pct": 0,
+            "quarter_state": "pending_entry",
+            "method": "prior"
+          },
+          {
+            "name": "学习会员GMV",
+            "unit": "万元",
+            "current_quarter_close": 207.78,
+            "full_year": 812.78,
+            "confidence": "low",
+            "attainment_pct": 0,
+            "quarter_state": "pending_entry",
+            "method": "prior"
+          }
+        ]
+      },
+      {
+        "dept_id": 3,
+        "dept_name": "管理",
+        "indicators": [
+          {
+            "name": "净利润",
+            "unit": "万元",
+            "current_quarter_close": 638.34,
+            "full_year": 1518.34,
+            "confidence": "medium",
+            "attainment_pct": 112.5,
+            "quarter_state": "locked",
+            "method": "pace"
+          }
+        ]
+      }
+    ],
+    "cps_linkage": null
+  },
+  "message": "操作成功"
+}

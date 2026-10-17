@@ -1,0 +1,163 @@
+{
+  "code": 0,
+  "data": {
+    "period": {
+      "actual_count": 189,
+      "actual_amount": 75411,
+      "effective_count": 195,
+      "effective_amount": 77805,
+      "new_sign": 135,
+      "renewal": 60,
+      "new_refund": 4,
+      "renewal_refund": 2,
+      "after_sale_refund": 0,
+      "complaints": 3,
+      "refund_rate": 0.03076923076923077,
+      "complaint_rate": 0.015384615384615385
+    },
+    "yearly": {
+      "actual_count": 245,
+      "actual_amount": 97755,
+      "effective_count": 255,
+      "effective_amount": 101745,
+      "new_sign": 175,
+      "renewal": 80,
+      "new_refund": 7,
+      "renewal_refund": 3,
+      "after_sale_refund": 0,
+      "complaints": 4,
+      "refund_rate": 0.0392156862745098,
+      "complaint_rate": 0.01568627450980392
+    },
+    "quarterly": {
+      "actual_count": 189,
+      "actual_amount": 75411,
+      "effective_count": 195,
+      "effective_amount": 77805,
+      "new_sign": 135,
+      "renewal": 60,
+      "new_refund": 4,
+      "renewal_refund": 2,
+      "after_sale_refund": 0,
+      "complaints": 3,
+      "refund_rate": 0.03076923076923077,
+      "complaint_rate": 0.015384615384615385
+    },
+    "daily": {
+      "actual_count": 102,
+      "actual_amount": 40698,
+      "effective_count": 105,
+      "effective_amount": 41895,
+      "new_sign": 75,
+      "renewal": 30,
+      "new_refund": 2,
+      "renewal_refund": 1,
+      "after_sale_refund": 0,
+      "complaints": 1,
+      "refund_rate": 0.02857142857142857,
+      "complaint_rate": 0.009523809523809525
+    },
+    "total": {
+      "actual_count": 303,
+      "actual_amount": 120897,
+      "effective_count": 315,
+      "effective_amount": 125685,
+      "new_sign": 225,
+      "renewal": 90,
+      "new_refund": 9,
+      "renewal_refund": 3,
+      "after_sale_refund": 0,
+      "complaints": 5,
+      "refund_rate": 0.0380952380952381,
+      "complaint_rate": 0.015873015873015872
+    },
+    "day_over_day": {
+      "current_date": "2026-11-15",
+      "compare_date": "2026-11-14",
+      "actual_amount": 40698,
+      "actual_count": 102,
+      "refund_count": 3,
+      "actual_amount_delta": 5985,
+      "actual_amount_delta_pct": 0.1724137931034483,
+      "actual_count_delta": 15,
+      "actual_count_delta_pct": 0.1724137931034483,
+      "refund_count_delta": 0,
+      "refund_count_delta_pct": 0
+    },
+    "trend": [
+      {
+        "date": "2026-11-14",
+        "amount": 34713,
+        "count": 87,
+        "new_sign": 60,
+        "renewal": 30,
+        "refund": 3,
+        "complaints": 2
+      },
+      {
+        "date": "2026-11-15",
+        "amount": 40698,
+        "count": 102,
+        "new_sign": 75,
+        "renewal": 30,
+        "refund": 3,
+        "complaints": 1
+      }
+    ],
+    "top_channels": [
+      {
+        "channel_id": 1,
+        "channel_name": "渠道A",
+        "channel_code": "ch_a",
+        "amount": 65835,
+        "count": 165,
+        "new_sign": 115,
+        "renewal": 55,
+        "refunds": 5,
+        "complaints": 3,
+        "refund_rate": 0.029411764705882353,
+        "amount_delta": 43491,
+        "amount_delta_pct": 1.9464285714285714
+      },
+      {
+        "channel_id": 2,
+        "channel_name": "渠道B",
+        "channel_code": "ch_b",
+        "amount": 9576,
+        "count": 24,
+        "new_sign": 20,
+        "renewal": 5,
+        "refunds": 1,
+        "complaints": 0,
+        "refund_rate": 0.04,
+        "amount_delta": 9576,
+        "amount_delta_pct": null
+      }
+    ],
+    "alert_count": 0,
+    "channel_count": 2,
+    "period_range": {
+      "start": "2026-10-01",
+      "end": "2026-12-31"
+    },
+    "fixed_ranges": {
+      "yearly": {
+        "start": "2026-01-01",
+        "end": "2026-12-31"
+      },
+      "quarterly": {
+        "start": "2026-10-01",
+        "end": "2026-12-31"
+      },
+      "daily": {
+        "date": "2026-11-15"
+      },
+      "day_over_day": {
+        "current": "2026-11-15",
+        "compare": "2026-11-14"
+      }
+    },
+    "granularity": "day"
+  },
+  "message": "操作成功"
+}
