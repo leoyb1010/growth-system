@@ -35,7 +35,7 @@ test('年度指标前后端必须走单次 bulk endpoint + 服务端事务', () 
   assert.match(front, /api\.post\('\/kpis\/annual'/);
   assert.doesNotMatch(front, /for \(let i = 0; i < 4; i\+\+\)[\s\S]{0,200}api\.post\('\/kpis'/);
   assert.match(routes, /post\('\/kpis\/annual'/);
-  assert.match(handler, /sequelize\.transaction/);
+  assert.match(handler, /sequelize\.transaction|writeTx\(/); // M3：写事务统一走 writeTx（IMMEDIATE）
   assert.match(handler, /await t\.commit\(\)/);
   assert.match(handler, /if \(!t\.finished\) await t\.rollback\(\)/);
 });

@@ -58,7 +58,7 @@ test('ASO 日报导入必须先预检、确认后单事务提交', () => {
   assert.match(service, /function classifyDailyMetricRow/);
   const importer = service.slice(service.indexOf('async function importDailyMetrics'), service.indexOf('async function importKeywords'));
   assert.match(importer, /classifyDailyMetricRow/);
-  assert.match(importer, /sequelize\.transaction/);
+  assert.match(importer, /sequelize\.transaction|writeTx\(/); // M3：写事务统一走 writeTx（IMMEDIATE）
   assert.match(importer, /await transaction\.commit/);
   assert.match(importer, /await transaction\.rollback/);
 });

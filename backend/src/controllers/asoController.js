@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { sequelize, AsoProduct, AsoKeyword, AsoDailyKeywordMetric, AsoSnapshot, AsoCampaign, AsoCampaignKeyword, AsoMetadataVersion, AsoProductBaselineMetric } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const asoCalc = require('../services/asoCalcService');
 const asoDashboardService = require('../services/asoDashboardService');
@@ -136,7 +137,7 @@ async function upsertDailyMetric(req, res) {
 
   const where = { stat_date: payload.stat_date, product_id: payload.product_id, keyword_id: payload.keyword_id };
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   let row;
   try {
     row = await AsoDailyKeywordMetric.findOne({ where, transaction: t });
@@ -195,7 +196,7 @@ async function upsertDailyMetric(req, res) {
  */
 async function updateDailyMetric(req, res) {
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     const row = await AsoDailyKeywordMetric.findByPk(req.params.id, { transaction: t });
     if (!row) {
@@ -299,7 +300,7 @@ async function batchDeleteDailyMetrics(req, res) {
   if (!ids.length) return error(res, 'ids 必须是正整数数组', 400, 400);
 
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     // 先查再删：一是拿到删除前的整行内容写审计，二是能回真实删除条数（传进来的 id 可能已被别人删过）
     const rows = await AsoDailyKeywordMetric.findAll({ where: { id: { [Op.in]: ids } }, transaction: t });

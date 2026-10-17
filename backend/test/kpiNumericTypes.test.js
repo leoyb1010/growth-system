@@ -9,7 +9,8 @@ const mocks={ '../models':{sequelize,Kpi,Department},sequelize:{Op},'../utils/re
  '../services/auditLogService':{logAudit:async()=>{}},'../services/archiveCheckService':{checkArchived:async()=>false,isArchived:async()=>false},
  '../utils/timeProgress':require('../src/utils/timeProgress'),'../utils/indicatorDirection':require('../src/utils/indicatorDirection'),
  '../utils/gmvComposition':require('../src/utils/gmvComposition'),'../services/kpiHistoryService':{getKpiWeeklyDeltas:async()=>new Map()},
- '../services/forecastSnapshotService':{scheduleSnapshotRebuild:()=>false},moment:require('moment')};
+ '../services/forecastSnapshotService':{scheduleSnapshotRebuild:()=>false},moment:require('moment'),
+ '../utils/writeTx':{writeTx:(fn,o)=>typeof fn==='function'?sequelize.transaction(o||{},fn):sequelize.transaction(fn||{})}}; // M3：控制器改走 writeTx，沙箱里绑到本测试的 sequelize
 const moduleBox={exports:{}};
 const src=process.env.KPI_NUMERIC_BASELINE==='1'?require('node:child_process').execFileSync('git',['show','HEAD:backend/src/controllers/kpiController.js'],{cwd:root,encoding:'utf8'}):fs.readFileSync(path.join(root,'backend/src/controllers/kpiController.js'),'utf8');
 vm.runInNewContext(src,{module:moduleBox,console,process,Date,require(id){if(!(id in mocks))throw Error(`Unexpected dependency ${id}`);return mocks[id];}});

@@ -236,14 +236,14 @@ test('M-6 研究台列表：channel_id 非法时回 400 中文提示，而不是
 test('M-7 updateMetric / updateDailyMetric 必须在事务内并把 version 放进 UPDATE 的 where', () => {
   const cps = read('src/controllers/cpsController.js');
   const cpsBody = cps.slice(cps.indexOf('async function updateMetric'), cps.indexOf('async function deleteMetric'));
-  assert.match(cpsBody, /sequelize\.transaction\(\)/, '快照与更新必须同一个事务，否则冲突时留孤儿快照');
+  assert.match(cpsBody, /sequelize\.transaction\(\)|writeTx\(\)/, '快照与更新必须同一个事务，否则冲突时留孤儿快照'); // M3：writeTx = IMMEDIATE 写事务
   assert.match(cpsBody, /where: \{ id: row\.id, version: baseVersion \}/, 'UPDATE 的 where 必须带 version');
   assert.match(cpsBody, /409/, '冲突要回 409，与 kpiController 契约一致');
   assert.match(cpsBody, /await t\.rollback\(\)/);
 
   const aso = read('src/controllers/asoController.js');
   const asoBody = aso.slice(aso.indexOf('async function updateDailyMetric'), aso.indexOf('async function deleteDailyMetric'));
-  assert.match(asoBody, /sequelize\.transaction\(\)/);
+  assert.match(asoBody, /sequelize\.transaction\(\)|writeTx\(\)/);
   assert.match(asoBody, /where: \{ id: row\.id, version: baseVersion \}/);
   assert.match(asoBody, /409/);
 });

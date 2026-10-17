@@ -1,4 +1,5 @@
 const { sequelize, Project, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
@@ -285,7 +286,7 @@ async function createProject(req, res) {
     payload.creator_id = req.user?.id || null;
     payload.updater_id = req.user?.id || null;
 
-    const project = await sequelize.transaction(async transaction => {
+    const project = await writeTx(async transaction => {
       const created = await Project.create(payload, { transaction });
       await logAudit('projects', created.id, 'create', getOperator(req), null, created.toJSON(), { transaction });
       await syncProjectData(created, {
@@ -357,7 +358,7 @@ async function updateProject(req, res) {
     Object.assign(updateData, closureFields(project, updateData, req.user?.id));
     // 项目、审计、月度/成果同步、成果草稿是一次保存：任何一步失败都整体回滚，
     // 否则会留下「项目已改、审计或同步缺一半」的状态，乐观锁也挡不住下一次覆盖。
-    const t = await sequelize.transaction();
+    const t = await writeTx();
     try {
       const [affectedRows] = await Project.update(updateData, {
         where: { id: project.id, updated_at: providedUpdatedAt },
@@ -428,7 +429,7 @@ async function deleteProject(req, res) {
 
     const oldValues = project.toJSON();
     // 级联软删：项目删除时同步软删其名下活跃的月度任务/成果，否则孤儿子记录仍会计入统计。
-    await Project.sequelize.transaction(async (t) => {
+    await writeTx(async (t) => {
       await MonthlyTask.destroy({ where: { project_id: id }, transaction: t });
       await Achievement.destroy({ where: { project_id: id }, transaction: t });
       await project.destroy({ transaction: t });
@@ -567,7 +568,7 @@ async function quickUpdateProject(req, res) {
 
     const oldValues = project.toJSON();
     Object.assign(updateData, closureFields(project, updateData, req.user?.id));
-    const t = await sequelize.transaction();
+    const t = await writeTx();
     try {
       // 乐观锁：防止并发更新覆盖 — 仅当 updated_at 未变时才写入
       const [affected] = await Project.update(updateData, {

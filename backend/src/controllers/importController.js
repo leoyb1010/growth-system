@@ -1,5 +1,6 @@
 const { readWorkbook, sheetToJson } = require('../utils/safeExcel');
 const { sequelize, Kpi, Project, Performance, MonthlyTask, Achievement, Department } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
 const { isArchived } = require('../services/archiveCheckService');
@@ -136,7 +137,7 @@ async function importExcel(req, res) {
       const kpiAudits = [];
 
       try {
-        await sequelize.transaction(async (t) => {
+        await writeTx(async (t) => {
           const sheetLower = sheetName.toLowerCase();
           const headersLower = headers.map(h => String(h).toLowerCase());
 

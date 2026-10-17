@@ -22,14 +22,18 @@ if (dialect === 'sqlite') {
     dialectOptions: {
       mode: require('sqlite3').OPEN_READWRITE | require('sqlite3').OPEN_CREATE
     },
-    // SQLite 用单连接池。
-    // 原因有二：
-    //  1. 下面那段 afterConnect 钩子在本版本 Sequelize 的 sqlite 方言下**从不触发**
-    //     （已实测：触发 0 次，journal_mode 停在 delete、busy_timeout 1000、synchronous FULL）。
-    //     而 synchronous / busy_timeout 是**连接级**设置，app.js 启动时设的那一次只作用于
-    //     当时借到的那条连接；池里其余连接依旧是驱动默认值。单连接让启动时的加固对全部查询成立。
-    //  2. SQLite 本来就是单写者模型，多连接并不提高写吞吐，反而制造自我竞争（SQLITE_BUSY）。
-    //     本系统 15 个内部账号的负载，串行足够。
+    // SQLite 连接模型（2026-10 M3 实测后改写本注释，原注释「单连接让启动 PRAGMA 对全部查询成立」不成立）：
+    //  · sqlite 方言的 connection-manager 自己管连接、不走 pool（下面的 pool 配置对它不生效）：
+    //    非事务查询共用 uuid='default' 那一条连接；**每个事务按事务 uuid 另开一条新连接**，提交后关闭
+    //    （sequelize/lib/dialects/sqlite/connection-manager.js）。所以并发写事务之间、事务与普通查询之间
+    //    仍会争 SQLite 的写锁；:memory: 库例外，所有查询共用同一条连接。
+    //  · 下面的 afterConnect 钩子在本版本 sqlite 方言下**从不触发**（实测 0 次）；app.js 启动时那组 PRAGMA
+    //    只作用于 default 连接。事务连接上 synchronous=FULL（驱动默认），busy_timeout 原为驱动默认 1000ms。
+    //  · busy_timeout 现在由文件末尾的 getConnection 包装在**每条新连接**上设为 5000ms（实测生效）；
+    //    事务开头执行 PRAGMA busy_timeout 没用——IMMEDIATE 在 BEGIN 时就要拿写锁，PRAGMA 晚了一步。
+    //  · 写事务一律走 utils/writeTx（IMMEDIATE）：DEFERRED 事务「先读后写」在并发下会 SQLITE_BUSY_SNAPSHOT，
+    //    busy_timeout 与 sequelize 的 SQLITE_BUSY 重试都救不回来（test/sqliteWriteTxConcurrency.test.js）。
+    //  · journal_mode=WAL 是库级持久设置，对所有连接成立。
     pool: {
       max: 1,
       min: 0,
@@ -38,12 +42,8 @@ if (dialect === 'sqlite') {
     },
     hooks: {
       // ⚠️ 实测：本版本 Sequelize 的 sqlite 方言**不会**调用 afterConnect（hooks 与 addHook 两种写法都不触发）。
-      // 这段保留是为了「将来换驱动/升级版本时它能自动生效」，但**不能依赖它** ——
-      // 真正的加固靠 pool.max=1 + app.js 启动时的那组 PRAGMA。改动这里前先跑一遍触发次数验证。
-      // 原注释声称"每个新连接都设 PRAGMA"，那是从未成立过的描述。
-      // busy_timeout：node-sqlite3 会给每个连接一个 1000ms 的默认下限（实测事务连接也是 1000ms，
-      // 不是 0ms），已能避免并发写立即抛 SQLITE_BUSY；这里再尝试抬高到 5000ms（该栈下驱动可能仍钉在
-      // 1000ms，属尽力而为，不影响非 0 的安全下限）。
+      // 这段保留是为了「将来换驱动/升级版本时它能自动生效」，但**不能依赖它**；
+      // busy_timeout 靠文件末尾的 getConnection 包装，其余 PRAGMA 靠 app.js 启动时设置（只对 default 连接）。
       afterConnect: (connection) => new Promise((resolve, reject) => {
         try { connection.configure('busyTimeout', 5000); } catch (_) { /* 老版本驱动忽略 */ }
         connection.exec(
@@ -53,6 +53,21 @@ if (dialect === 'sqlite') {
       }),
     },
   });
+  // 每条新连接（含每个事务新开的那条）设 busyTimeout=5000ms。node-sqlite3 的 configure('busyTimeout') 没有被
+  // 驱动钉死，只是 afterConnect 不触发、没人调用（M3 实测：事务连接 1000ms → 包装后 5000ms，
+  // 另一连接持写锁 9s 时 IMMEDIATE 由失败变为成功）。:memory: 只有一条连接，只设一次。
+  const SQLITE_BUSY_TIMEOUT_MS = 5000;
+  const cm = sequelize.connectionManager;
+  const tuned = new WeakSet();
+  const originalGetConnection = cm.getConnection.bind(cm);
+  cm.getConnection = async function getConnectionWithBusyTimeout(options) {
+    const connection = await originalGetConnection(options);
+    if (connection && typeof connection === 'object' && !tuned.has(connection)) {
+      tuned.add(connection);
+      try { connection.configure('busyTimeout', SQLITE_BUSY_TIMEOUT_MS); } catch (_) { /* 老驱动无此项：保留默认 1000ms */ }
+    }
+    return connection;
+  };
 } else {
   const isProduction = process.env.NODE_ENV === 'production';
   const dbPassword = process.env.DB_PASSWORD;

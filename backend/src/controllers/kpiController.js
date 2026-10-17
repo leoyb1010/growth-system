@@ -1,4 +1,5 @@
 const { sequelize, Kpi, Department } = require('../models');
+const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
@@ -219,7 +220,7 @@ function normalizeAnnualRows(payload = {}) {
 /** POST /api/kpis/annual —— 年度指标批量创建，四季全有或全无。 */
 async function createAnnualKpis(req, res) {
   let t;
-  try { t = await sequelize.transaction(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
+  try { t = await writeTx(); } catch (err) { console.error('开启事务失败:', err.message); return error(res, '数据库繁忙，请稍后重试', 503, 503); }
   try {
     const { dept_id, year, indicator_name, unit } = req.body || {};
     if (!dept_id || !indicator_name) {

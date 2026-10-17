@@ -68,7 +68,7 @@ test('CPS flow-dims 必须消费 scopeWhere、事务快照且禁止静默失败'
   const block = src.slice(src.indexOf('async function updateFlowDims'), src.indexOf('async function updateMetric'));
   assert.match(block, /canSeeCpsSensitive/);
   assert.match(block, /mergeScopeWhere\(req, \{ id:/);
-  assert.match(block, /sequelize\.transaction/);
+  assert.match(block, /sequelize\.transaction|writeTx\(/); // M3：写事务统一走 writeTx（IMMEDIATE）
   assert.match(block, /payload_json:/);
   assert.match(block, /transaction: t/);
   assert.doesNotMatch(block, /findByPk/);
