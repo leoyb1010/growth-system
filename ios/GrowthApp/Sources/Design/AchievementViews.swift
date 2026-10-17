@@ -36,46 +36,66 @@ struct AchieveHero: View {
     let currentQuarter: DashAchieveBand?
     /// 全年 horizon（p25/p50/p75）。有它才画收敛带，没有就退回概率条。
     var yearHorizon: DashHorizon? = nil
+    /// 本季没有概率时的原因（待录入 / 观测不足 / 本季已达成），见 ForecastPresentation.quarterNote
+    var quarterNote: String? = nil
+    @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 34
+    @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
 
     var body: some View {
         let pct = fullYear.prob_pct
-        let tint = Achieve.color(pct)
+        let locked = fullYear.isLocked
+        let tint = locked ? Theme.up : Achieve.color(pct)
         return CardView(padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
-                    Text("全年达成概率").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    Text(locked ? "全年 · 已锁定" : "全年达成概率").font(.caption2).foregroundStyle(Theme.textTertiary)
                     Spacer()
-                    if pct < 40 { PulseDot(color: Theme.danger, size: 7) }
+                    if !locked && pct < 40 { PulseDot(color: Theme.danger, size: 7) }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    SettleNumberText(value: pct, format: { Fmt.pct($0) },
-                                     font: .system(size: 34, weight: .heavy, design: .rounded), color: tint)
-                    if let cq = currentQuarter {
-                        Text("本季 \(Fmt.pct(cq.prob_pct))").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    if locked {
+                        // 已经发生的事不再算概率：后端仍给 prob_pct=100，但显示 100% 会被读成「预测很稳」
+                        Text("已达成").font(.system(size: numberSize, weight: .heavy, design: .rounded)).foregroundStyle(Theme.up)
+                        Text("不再显示概率").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    } else {
+                        SettleNumberText(value: pct, format: { Fmt.pct($0) },
+                                         font: .system(size: numberSize, weight: .heavy, design: .rounded), color: tint)
+                        if let cq = currentQuarter {
+                            Text(cq.isLocked ? "本季已达成" : "本季 \(Fmt.pct(cq.prob_pct))").font(.caption2).foregroundStyle(Theme.textTertiary)
+                        }
                     }
+                }
+                if let quarterNote, currentQuarter == nil || currentQuarter?.isLocked == true {
+                    Text(quarterNote).font(.caption2).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 // 收敛带优先：它能同时说清可信度与"目标在区间哪一侧"，
                 // 概率条只能说"预测是目标的百分之多少"。没有分位数据时才退回概率条。
                 if let h = yearHorizon, let lo = h.p25, let hi = h.p75, h.is_partial != true {
                     SettleBandView(lo: lo, p50: h.p50, hi: hi, target: fullYear.target,
+                                   outerLo: h.p10, outerHi: h.p90,
                                    labelP50: "预测 \(Achieve.amount(h.p50, unit))",
                                    labelTarget: "目标")
-                    Text("推算、非对账数字")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
-                } else {
+                    Text(ForecastPresentation.intervalText(yearHorizon, unit: unit).map { "\($0) · 推算、非对账数字" } ?? "推算、非对账数字")
+                        .font(.system(size: noteSize)).foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if !locked {
                     ProbBar(pct: pct, tint: tint)
                 }
                 HStack(spacing: 4) {
-                    Text("目标 \(Achieve.amount(fullYear.target, unit))").font(.caption2).foregroundStyle(Theme.textSecondary)
-                    if let (text, color) = Achieve.gapText(fullYear.gap, unit) {
-                        Text("· \(text)").font(.caption2.weight(.semibold)).foregroundStyle(color)
+                    if locked, let ytd = fullYear.actual_ytd {
+                        Text("累计 \(Achieve.amount(ytd, unit)) / 目标 \(Achieve.amount(fullYear.target, unit))").font(.caption2).foregroundStyle(Theme.textSecondary)
+                    } else {
+                        Text("目标 \(Achieve.amount(fullYear.target, unit))").font(.caption2).foregroundStyle(Theme.textSecondary)
+                        if let (text, color) = Achieve.gapText(fullYear.gap, unit) {
+                            Text("· \(text)").font(.caption2.weight(.semibold)).foregroundStyle(color)
+                        }
                     }
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name) 全年达成概率 \(Int(pct))%")
+        .accessibilityLabel(locked ? "\(name) 全年已达成，不再显示概率" : "\(name) 全年达成概率 \(Int(pct))%")
     }
 }
 
@@ -84,6 +104,7 @@ struct AchieveHero: View {
 struct ForecastGlanceCard: View {
     let indicators: [DashIndicator]
     var onTap: (() -> Void)?
+    @ScaledMetric(relativeTo: .headline) private var glanceSize: CGFloat = 17
 
     /// 只挑有全年目标（后端才会算概率）的指标，最多 3 个——驾驶舱是速览不是清单。
     private var items: [(DashIndicator, DashAchieveBand)] {
@@ -98,7 +119,7 @@ struct ForecastGlanceCard: View {
         } else {
             CardView {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle(text: "🎯 经营预测速览", action: onTap, actionLabel: "看预测")
+                    SectionTitle(text: "经营预测速览", action: onTap, actionLabel: "看预测")
                     ForEach(Array(items.enumerated()), id: \.element.0.id) { idx, pair in
                         let (ind, fy) = pair
                         let tint = Achieve.color(fy.prob_pct)
@@ -106,15 +127,22 @@ struct ForecastGlanceCard: View {
                             HStack(spacing: 6) {
                                 Text(ind.name ?? "—").font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
                                 Spacer()
-                                if fy.prob_pct < 40 { PulseDot(color: Theme.danger, size: 6) }
-                                SettleNumberText(value: fy.prob_pct, format: { Fmt.pct($0) },
-                                                 font: .system(size: 17, weight: .bold, design: .rounded), color: tint)
+                                if fy.isLocked {
+                                    Text(ForecastPresentation.lockedText).font(.subheadline.weight(.bold)).foregroundStyle(Theme.up)
+                                } else {
+                                    if fy.prob_pct < 40 { PulseDot(color: Theme.danger, size: 6) }
+                                    SettleNumberText(value: fy.prob_pct, format: { Fmt.pct($0) },
+                                                     font: .system(size: glanceSize, weight: .bold, design: .rounded), color: tint)
+                                }
                             }
-                            ProbBar(pct: fy.prob_pct, tint: tint, height: 4)
-                            if let (text, color) = Achieve.gapText(fy.gap, ind.unit) {
-                                Text(text).font(.system(size: 12.5).weight(.semibold)).foregroundStyle(color)
+                            if !fy.isLocked {
+                                ProbBar(pct: fy.prob_pct, tint: tint, height: 4)
+                                if let (text, color) = Achieve.gapText(fy.gap, ind.unit) {
+                                    Text(text).font(.footnote.weight(.semibold)).foregroundStyle(color)
+                                }
                             }
                         }
+                        .accessibilityElement(children: .combine)
                         .staggerIn(idx)
                     }
                     Text("按当前流速推算的全年达成概率，非对账数字。").font(.caption2).foregroundStyle(Theme.textTertiary)
@@ -164,6 +192,9 @@ struct SettleBandView: View {
     let p50: Double
     let hi: Double?
     let target: Double
+    /// v10：80% 区间（p10/p90），画成更浅、更宽的一层
+    var outerLo: Double? = nil
+    var outerHi: Double? = nil
     var labelP50: String? = nil
     var labelTarget: String? = nil
     var height: CGFloat = 40
@@ -173,7 +204,7 @@ struct SettleBandView: View {
 
     /// 轨的取值域：两端各留 8% 余量，避免目标或区间上界贴边看不见
     private var domain: (Double, Double) {
-        let vs = [lo, hi, p50, target].compactMap { $0 }.filter { $0.isFinite }
+        let vs = [lo, hi, outerLo, outerHi, p50, target].compactMap { $0 }.filter { $0.isFinite }
         guard let mn = vs.min(), let mx = vs.max() else { return (0, 1) }
         let pad = (mx - mn) * 0.08
         return (mn - (pad > 0 ? pad : 1), mx + (pad > 0 ? pad : 1))
@@ -188,6 +219,7 @@ struct SettleBandView: View {
 
     var body: some View {
         let fLo = frac(lo), fHi = frac(hi), fMid = frac(p50), fTg = frac(target)
+        let fOutLo = frac(outerLo), fOutHi = frac(outerHi)
         return GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .topLeading) {
@@ -195,7 +227,13 @@ struct SettleBandView: View {
                 Rectangle().fill(Theme.border)
                     .frame(width: w, height: 1)
                     .offset(y: 15)
-                // 区间：未落定时铺满整轨，落定后收敛到 p25–p75
+                // 80% 区间：静止态即在位（不参与收敛动效），浅一档
+                if let fOutLo, let fOutHi, fOutHi > fOutLo {
+                    Rectangle().fill(Theme.upWash.opacity(0.55))
+                        .frame(width: max(2, (fOutHi - fOutLo) * w), height: 6)
+                        .offset(x: fOutLo * w, y: 12)
+                }
+                // 50% 区间：未落定时铺满整轨，落定后收敛到 p25–p75
                 if let fLo, let fHi, fHi > fLo {
                     let x = settled ? fLo * w : 0.02 * w
                     let bw = settled ? max(2, (fHi - fLo) * w) : 0.96 * w
@@ -209,7 +247,7 @@ struct SettleBandView: View {
                         .frame(width: 1.5, height: 18)
                         .offset(x: fTg * w, y: 6)
                     if let labelTarget {
-                        Text(labelTarget).font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
+                        Text(labelTarget).font(.footnote).foregroundStyle(Theme.textTertiary)
                             .fixedSize().offset(x: max(0, min(w - 60, fTg * w - 20)), y: 0)
                     }
                 }
@@ -219,7 +257,7 @@ struct SettleBandView: View {
                         .frame(width: 2, height: 18)
                         .offset(x: fMid * w, y: 6)
                     if let labelP50 {
-                        Text(labelP50).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                        Text(labelP50).font(.footnote.weight(.semibold)).foregroundStyle(Theme.textSecondary)
                             .fixedSize().offset(x: max(0, min(w - 80, fMid * w - 30)), y: 26)
                     }
                 }
@@ -299,7 +337,7 @@ struct QuarterBandChart: View {
                 AxisMarks { value in
                     AxisGridLine().foregroundStyle(Theme.border)
                     AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(Achieve.amount(v, nil)).font(.system(size: 12.5)) }
+                        if let v = value.as(Double.self) { Text(Achieve.amount(v, nil)).font(.footnote) }
                     }
                 }
             }
@@ -314,7 +352,7 @@ struct QuarterBandChart: View {
             if hasTarget { legendItem(color: Theme.textTertiary, text: "目标", dashed: true) }
             HStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 1).fill(Theme.primary.opacity(0.16)).frame(width: 14, height: 8)
-                Text("预测区间").font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
+                Text("预测区间").font(.footnote).foregroundStyle(Theme.textTertiary)
             }
         }
     }
@@ -323,7 +361,7 @@ struct QuarterBandChart: View {
         HStack(spacing: 3) {
             Capsule().fill(color).frame(width: dashed ? 5 : 14, height: 2)
             if dashed { Capsule().fill(color).frame(width: 5, height: 2) }
-            Text(text).font(.system(size: 12.5)).foregroundStyle(Theme.textTertiary)
+            Text(text).font(.footnote).foregroundStyle(Theme.textTertiary)
         }
     }
 }

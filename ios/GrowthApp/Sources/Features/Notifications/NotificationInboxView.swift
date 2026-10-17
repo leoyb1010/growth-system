@@ -5,24 +5,38 @@ import SwiftUI
 final class NotificationInboxVM {
     var items: [AppNotification] = []
     var loading = false
-    var unreadOnly = false
+    var filter: InboxFilter = .all
     var errorText: String?
+    /// 操作回执（如「1 小时后再提醒」），视图显示后自行清掉
+    var notice: String?
     var markingIDs: Set<Int> = []
     var markingAll = false
+    /// 兼容旧契约：未读筛选开关
+    var unreadOnly: Bool {
+        get { filter == .unread }
+        set { filter = newValue ? .unread : .all }
+    }
     @ObservationIgnored private var generation = 0
-    private let fetch: (Bool) async throws -> [AppNotification]
+    private let fetch: (InboxFilter) async throws -> [AppNotification]
     private let markOne: (Int) async throws -> Void
     private let markAll: () async throws -> Void
-    init(fetch: @escaping (Bool) async throws -> [AppNotification] = { try await API.notifications(unreadOnly: $0).items },
+    private let snoozeOne: (Int, SnoozeOption) async throws -> Void
+    private let archiveOne: (Int, Bool) async throws -> Void
+    private let sendFeedback: (Int, NotificationFeedback) async throws -> Void
+    init(fetch: @escaping (InboxFilter) async throws -> [AppNotification] = { try await API.notifications(filter: $0).items },
          markOne: @escaping (Int) async throws -> Void = { try await API.markNotificationRead($0) },
-         markAll: @escaping () async throws -> Void = { try await API.markAllNotificationsRead() }) {
+         markAll: @escaping () async throws -> Void = { try await API.markAllNotificationsRead() },
+         snoozeOne: @escaping (Int, SnoozeOption) async throws -> Void = { try await API.snoozeNotification($0, $1) },
+         archiveOne: @escaping (Int, Bool) async throws -> Void = { try await API.setNotificationArchived($0, archived: $1) },
+         sendFeedback: @escaping (Int, NotificationFeedback) async throws -> Void = { try await API.notificationFeedback($0, $1) }) {
         self.fetch = fetch; self.markOne = markOne; self.markAll = markAll
+        self.snoozeOne = snoozeOne; self.archiveOne = archiveOne; self.sendFeedback = sendFeedback
     }
     func load() async {
         generation += 1; let request = generation
         loading = true; errorText = nil
         do {
-            let response = try await fetch(unreadOnly)
+            let response = try await fetch(filter)
             guard request == generation else { return }
             items = response
         } catch is CancellationError {
@@ -40,12 +54,12 @@ final class NotificationInboxVM {
     }
     func markRead(_ item: AppNotification) async {
         guard item.isUnread, !markingAll, !markingIDs.contains(item.id) else { return }
-        let submittedFilter = unreadOnly
+        let submittedFilter = filter
         markingIDs.insert(item.id); errorText = nil
         defer { markingIDs.remove(item.id) }
         do {
             try await markOne(item.id)
-            let reloadCurrentFilter = loading || submittedFilter != unreadOnly
+            let reloadCurrentFilter = loading || submittedFilter != filter
             didWrite()
             if unreadOnly { items.removeAll { $0.id == item.id } }
             else if let index = items.firstIndex(where: { $0.id == item.id }) { items[index].readAt = ISO8601DateFormatter().string(from: Date()) }
@@ -54,13 +68,13 @@ final class NotificationInboxVM {
     }
     func markAllRead() async {
         guard !markingAll, markingIDs.isEmpty, items.contains(where: { $0.isUnread }) else { return }
-        let submittedFilter = unreadOnly
+        let submittedFilter = filter
         let submittedIDs = Set(items.filter { $0.isUnread }.map(\.id))
         markingAll = true; errorText = nil
         defer { markingAll = false }
         do {
             try await markAll()
-            let reloadCurrentFilter = loading || submittedFilter != unreadOnly
+            let reloadCurrentFilter = loading || submittedFilter != filter
             didWrite()
             if unreadOnly { items.removeAll { submittedIDs.contains($0.id) } }
             else {
@@ -70,44 +84,105 @@ final class NotificationInboxVM {
             if reloadCurrentFilter { await load() }
         } catch { failed(error) }
     }
+
+    /// 单条写操作的公共外壳：同一条不并发、与「全部已读」互斥；成功后从当前列表移走或就地更新。
+    private func write(_ item: AppNotification, _ op: () async throws -> Void, onSuccess: () -> Void) async {
+        guard !markingAll, !markingIDs.contains(item.id) else { return }
+        markingIDs.insert(item.id); errorText = nil
+        defer { markingIDs.remove(item.id) }
+        do {
+            try await op()
+            didWrite()
+            onSuccess()
+        } catch { failed(error) }
+    }
+    /// 稍后：到期前不在默认列表与未读数里出现（后端过滤），所以成功后直接移出当前列表。
+    func snooze(_ item: AppNotification, _ option: SnoozeOption) async {
+        guard !item.isArchived else { return }
+        await write(item, { try await snoozeOne(item.id, option) }) {
+            items.removeAll { $0.id == item.id }
+            notice = option.doneText
+        }
+    }
+    /// 归档 / 移回收件箱：两个列表互斥，成功后都是从当前列表移走。
+    func setArchived(_ item: AppNotification, _ archived: Bool) async {
+        guard item.isArchived != archived else { return }
+        await write(item, { try await archiveOne(item.id, archived) }) {
+            items.removeAll { $0.id == item.id }
+            notice = archived ? "已归档" : "已移回收件箱"
+        }
+    }
+    /// 反馈：后端同时把这条标为已读；误报 / 稍后只对带告警键的通知开放。
+    func feedback(_ item: AppNotification, _ kind: NotificationFeedback) async {
+        guard item.feedback == nil, kind == .useful || item.canMute else { return }
+        await write(item, { try await sendFeedback(item.id, kind) }) {
+            guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+            items[index].feedback = kind.rawValue
+            if items[index].readAt == nil {
+                if unreadOnly { items.remove(at: index); notice = NotificationFeedback.doneLabel[kind.rawValue]; return }
+                items[index].readAt = ISO8601DateFormatter().string(from: Date())
+            }
+        }
+    }
 }
 
-/// 通知中心：站内通知列表（全部/未读）+ 全部已读 + 通知偏好入口。
+/// 通知中心：站内通知列表（全部/未读/已归档）+ 全部已读 + 稍后 / 归档 / 反馈 + 按 link 跳转。
 /// 数据源为通知中枢（预测告警/CPS 预警/周报等多通道分发的"必达"落点）。
 struct NotificationInboxView: View {
     @State private var vm = NotificationInboxVM()
     @State private var showPrefs = false
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         Group {
         List {
             Section {
-                Picker("筛选", selection: $vm.unreadOnly) {
-                    Text("全部").tag(false)
-                    Text("未读").tag(true)
+                Picker("筛选", selection: $vm.filter) {
+                    ForEach(InboxFilter.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
 
+            if let notice = vm.notice {
+                Text(notice).font(.footnote).foregroundStyle(Theme.textSecondary)
+                    .listRowBackground(Color.clear)
+                    .task { try? await Task.sleep(nanoseconds: 2_500_000_000); if vm.notice == notice { vm.notice = nil } }
+            }
             if let errorText = vm.errorText {
                 Text(errorText).font(.caption).foregroundStyle(Theme.textSecondary)
                 Button("重试加载") { Task { await vm.load() } }
             }
             if !vm.loading && vm.items.isEmpty && vm.errorText == nil {
                 VStack(spacing: 8) {
-                    Image(systemName: "bell.slash").font(.title2).foregroundStyle(Theme.textTertiary)
-                    Text(vm.unreadOnly ? "没有未读通知" : "暂无通知").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    Image(systemName: "bell.slash").font(.title2).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
+                    Text(vm.filter.emptyText).font(.subheadline).foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 40)
                 .listRowBackground(Color.clear)
             } else {
                 ForEach(vm.items) { item in
-                    Button { Task { await vm.markRead(item) } } label: { NotificationRow(item: item) }
-                        .buttonStyle(.plain)
-                        .disabled(vm.markingAll || vm.markingIDs.contains(item.id))
-                        .accessibilityLabel("\(item.title ?? "通知")，\(item.isUnread ? "未读，标记已读" : "已读")")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button { open(item) } label: { NotificationRow(item: item) }
+                            .buttonStyle(.plain)
+                            .disabled(vm.markingAll || vm.markingIDs.contains(item.id))
+                            .accessibilityLabel(rowLabel(item))
+                            .accessibilityHint(item.deepLink != nil ? "打开相关页面" : (item.isUnread ? "标记已读" : ""))
+                        FeedbackBar(item: item, busy: vm.markingIDs.contains(item.id)) { kind in
+                            Task { await vm.feedback(item, kind) }
+                        }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if item.isArchived {
+                            Button("移回收件箱") { Task { await vm.setArchived(item, false) } }.tint(Theme.accent)
+                        } else {
+                            Button("归档") { Task { await vm.setArchived(item, true) } }.tint(Theme.graphite)
+                            Button("稍后") { Task { await vm.snooze(item, .oneHour) } }.tint(Theme.accent)
+                        }
+                    }
+                    .contextMenu { menu(item) }
+                    .accessibilityActions { menu(item) }
                 }
             }
         }
@@ -125,12 +200,62 @@ struct NotificationInboxView: View {
         }
         .sheet(isPresented: $showPrefs) { NotificationPrefsView() }
         .task { await vm.load() }
-        .onChange(of: vm.unreadOnly) { Task { await vm.load() } }
+        .onChange(of: vm.filter) { Task { await vm.load() } }
         .refreshable { await vm.load() }
         .overlay { if vm.loading && vm.items.isEmpty { ProgressView() } }
             }.refinedSurface()
     }
 
+    /// 点通知：标已读 + 按 link 跳到对应页面（项目 / 预测 / CPS / 周报…）；认不出的 link 只标已读。
+    private func open(_ item: AppNotification) {
+        Task { await vm.markRead(item) }
+        if let target = item.deepLink { router.open(target) }
+    }
+
+    @ViewBuilder private func menu(_ item: AppNotification) -> some View {
+        if item.isUnread { Button("标为已读") { Task { await vm.markRead(item) } } }
+        if !item.isArchived {
+            Button(SnoozeOption.oneHour.title) { Task { await vm.snooze(item, .oneHour) } }
+            Button(SnoozeOption.tomorrowNine.title) { Task { await vm.snooze(item, .tomorrowNine) } }
+            Button("归档") { Task { await vm.setArchived(item, true) } }
+        } else {
+            Button("移回收件箱") { Task { await vm.setArchived(item, false) } }
+        }
+    }
+
+    private func rowLabel(_ item: AppNotification) -> String {
+        var parts: [String] = []
+        if item.critical { parts.append("关键告警") }
+        if item.isUnread { parts.append("未读") }
+        parts.append(item.title ?? "通知")
+        if let r = item.reasonLabel { parts.append("原因：\(r)") }
+        if item.digestCount > 1 { parts.append("合并 \(item.digestCount) 条") }
+        return parts.joined(separator: "，")
+    }
+}
+
+/// 反馈条：有用 / 误报 / 稍后提醒（后两者只对带告警键的通知出现，与 Web 同条件）
+private struct FeedbackBar: View {
+    let item: AppNotification
+    let busy: Bool
+    let send: (NotificationFeedback) -> Void
+    var body: some View {
+        if let done = item.feedbackLabel {
+            Text(done).font(.caption2).foregroundStyle(Theme.textTertiary).padding(.leading, 18)
+        } else if !item.isArchived {
+            HStack(spacing: 8) {
+                ForEach(NotificationFeedback.allCases.filter { $0 == .useful || item.canMute }, id: \.self) { kind in
+                    Button(kind.title) { send(kind) }
+                        .font(.caption)
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .tint(Theme.accent)
+                        .disabled(busy)
+                        .accessibilityLabel("反馈：\(kind.title)")
+                }
+                Spacer()
+            }.padding(.leading, 18)
+        }
+    }
 }
 
 private struct NotificationRow: View {
@@ -139,49 +264,65 @@ private struct NotificationRow: View {
     private var levelColor: Color {
         switch item.level {
         case "critical": return Theme.danger
-        case "warning": return Theme.downSoftText
-        default: return Theme.primary
+        case "warning": return Theme.downSoft
+        default: return Theme.graphite
         }
     }
 
-    private var typeLabel: (String, Color) {
+    private var typeLabel: String {
         switch item.type {
-        case "forecast_alert": return ("预测告警", Theme.downSoftText)
-        case "cps_alert": return ("CPS", Theme.purple)
-        case "digest": return ("周报", Theme.primary)
-        case "work_reminder": return ("工作提醒", Theme.success)
-        default: return ("系统", Theme.textTertiary)
+        case "forecast_alert": return "预测告警"
+        case "cps_alert": return "CPS"
+        case "digest": return "周报"
+        case "work_reminder": return "工作提醒"
+        default: return "系统"
         }
     }
 
     var body: some View {
-        Group {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(item.isUnread ? levelColor : Color.gray.opacity(0.3))
+                .fill(item.isUnread ? levelColor : Theme.mute)
                 .frame(width: 8, height: 8)
                 .padding(.top, 6)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(item.title ?? "通知")
                         .font(.subheadline.weight(item.isUnread ? .bold : .medium))
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(typeLabel.0)
-                        .font(.caption2.weight(.medium))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(typeLabel.1.opacity(0.12))
-                        .foregroundStyle(typeLabel.1)
-                        .clipShape(Capsule())
+                    if let reason = item.reasonLabel { chip(reason) }
+                    chip(typeLabel)
                 }
                 if let body = item.body, !body.isEmpty {
                     Text(body).font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(3)
                 }
-                Text(Self.timeAgo(item.createdAt)).font(.caption2).foregroundStyle(Theme.textTertiary)
+                HStack(spacing: 6) {
+                    Text(Self.timeAgo(item.createdAt)).font(.caption2).foregroundStyle(Theme.textTertiary)
+                    if item.digestCount > 1 {
+                        Text("合并 \(item.digestCount) 条").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    }
+                    if item.deepLink != nil {
+                        Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
+                    }
+                }
             }
         }
         .padding(.vertical, 2)
-            }.refinedSurface()
+        // critical：风险色细边条（图形色只做边条，不当文字色）
+        .overlay(alignment: .leading) {
+            if item.critical { Rectangle().fill(Theme.down).frame(width: 2).padding(.vertical, -6).offset(x: -10) }
+        }
+    }
+
+    private func chip(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.medium))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Theme.sunk)
+            .foregroundStyle(Theme.textSecondary)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
     }
 
     static func timeAgo(_ iso: String?) -> String {

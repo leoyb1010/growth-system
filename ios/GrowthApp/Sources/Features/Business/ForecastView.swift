@@ -44,7 +44,7 @@ final class ForecastVM {
     func load() async {
         loading = (forecast == nil); error = nil
         do { forecast = try await API.cpsForecast(query: query()) }
-        catch let err { error = err.userFacingMessage }
+        catch let err { if err.invalidatesVisibleData { forecast = nil }; error = err.userFacingMessage }
         loading = false
     }
 
@@ -73,7 +73,7 @@ struct ForecastView: View {
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }, hasContent: vm.forecast != nil) {
                 if vm.forecast?.insufficient_data == true {
                     EmptyHint(icon: "chart.line.flattrend.xyaxis", text: vm.forecast?.message ?? "连续日数据不足，无法预测")
                 } else {
@@ -293,7 +293,7 @@ private struct HorizonCard: View {
                         }
                 }
                 Text("¥\(Fmt.money(h.baseline?.p50 ?? 0))")
-                    .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.textPrimary)
+                    .font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(Theme.textPrimary)
                     .monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
                 Text("区间 \(Fmt.money(h.baseline?.p25 ?? 0))~\(Fmt.money(h.baseline?.p75 ?? 0))")
                     .font(.caption2).foregroundStyle(Theme.textTertiary)

@@ -123,39 +123,6 @@ struct RingProgress: View {
     }
 }
 
-// MARK: - 迷你 sparkline
-
-struct Sparkline: View {
-    let data: [Double]
-    var color: Color = Theme.primary
-    var height: CGFloat = 36
-    var body: some View {
-        GeometryReader { geo in
-            let pts = points(in: geo.size)
-            ZStack {
-                if pts.count > 1 {
-                    Path { p in p.addLines(pts) }.stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    Path { p in
-                        p.addLines(pts)
-                        p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height))
-                        p.addLine(to: CGPoint(x: 0, y: geo.size.height))
-                        p.closeSubpath()
-                    }.fill(LinearGradient(colors: [color.opacity(0.18), color.opacity(0.01)], startPoint: .top, endPoint: .bottom))
-                }
-            }
-        }.frame(height: height)
-    }
-    private func points(in size: CGSize) -> [CGPoint] {
-        guard data.count > 1 else { return [] }
-        let mn = data.min() ?? 0, mx = data.max() ?? 1
-        let range = mx - mn == 0 ? 1 : mx - mn
-        return data.enumerated().map { i, v in
-            CGPoint(x: size.width * CGFloat(i)/CGFloat(data.count-1),
-                    y: size.height * (1 - CGFloat((v-mn)/range)))
-        }
-    }
-}
-
 // MARK: - 标签 / 标题
 
 struct StatusTag: View {
@@ -202,9 +169,18 @@ struct LoadStateView<Content: View>: View {
     let isLoading: Bool
     let error: String?
     var retry: (() -> Void)?
+    /// 已有可展示的数据。为 true 时：加载中不换骨架屏、刷新失败不整页替换——
+    /// 顶部给一条提示并保留旧数据（此前只有 MetricsVM 这样做，驾驶舱/项目页下拉刷新一失败数据就没了）。
+    /// 权限收窄 / 登录失效时 VM 会先清空数据（invalidatesVisibleData），这里自然退回整页错误态。
+    var hasContent: Bool = false
     @ViewBuilder var content: Content
     var body: some View {
-        if isLoading {
+        if hasContent {
+            VStack(spacing: 12) {
+                if let error { StaleDataBanner(message: error, retry: retry) }
+                content.contentResolve()
+            }
+        } else if isLoading {
             // 骨架屏而不是转圈：先给出版式，内容到位时是"填充"而非"替换"，观感上快得多。
             VStack(spacing: 14) {
                 ForEach(0..<3, id: \.self) { _ in
@@ -222,11 +198,52 @@ struct LoadStateView<Content: View>: View {
             .accessibilityLabel("加载中")
         } else if let error {
             VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.icloud").font(.system(size: 36)).foregroundStyle(Theme.textTertiary)
+                Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
                 Text(error).font(.subheadline).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
                 if let retry { Button(action: retry) { Text("重试").font(.subheadline.weight(.semibold)) }.buttonStyle(.borderedProminent).tint(Theme.primary) }
             }.frame(maxWidth: .infinity, minHeight: 220).padding()
         } else { content.contentResolve() }
+    }
+}
+
+/// 刷新失败但保留旧数据时的顶部提示条。
+struct StaleDataBanner: View {
+    let message: String
+    var retry: (() -> Void)?
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.downSoftText).accessibilityHidden(true)
+            Text("\(message) · 仍显示上次成功加载的数据")
+                .font(.footnote).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            if let retry {
+                Button("重试", action: retry).font(.footnote.weight(.semibold)).frame(minHeight: 44)
+                    .accessibilityLabel("刷新失败，重试")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.downWash)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 全局顶部提示（后端版本过低等）。
+struct TopNoticeBar: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.octagon").font(.footnote).accessibilityHidden(true)
+            Text(text).font(.footnote).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.downWash)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -235,7 +252,7 @@ struct EmptyHint: View {
     let text: String
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 30)).foregroundStyle(Theme.textTertiary)
+            Image(systemName: icon).font(.title).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
             Text(text).font(.subheadline).foregroundStyle(Theme.textTertiary)
         }.frame(maxWidth: .infinity, minHeight: 120)
     }

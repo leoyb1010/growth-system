@@ -10,7 +10,7 @@ final class UsersVM {
     var toast: String?
     func load() async {
         loading = users.isEmpty; error = nil
-        do { users = try await API.users() } catch let err { error = err.userFacingMessage }
+        do { users = try await API.users() } catch let err { if err.invalidatesVisibleData { users = [] }; error = err.userFacingMessage }
         loading = false
     }
     func toggle(_ u: ManagedUser) async {
@@ -32,7 +32,7 @@ struct UsersAdminView: View {
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }, hasContent: !vm.users.isEmpty) {
                 LazyVStack(spacing: 10) {
                     ForEach(filtered) { u in
                         CardView(refined: true) {
@@ -93,7 +93,7 @@ struct DeptsAdminView: View {
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }) {
+            LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }, hasContent: !depts.isEmpty) {
                 VStack(spacing: 10) {
                     ForEach(depts) { d in
                         CardView(refined: true) {
@@ -124,7 +124,7 @@ struct DeptsAdminView: View {
     }
     private func load() async {
         loading = depts.isEmpty; error = nil
-        do { depts = try await API.departments() } catch let err { error = err.userFacingMessage }
+        do { depts = try await API.departments() } catch let err { if err.invalidatesVisibleData { depts = [] }; error = err.userFacingMessage }
         loading = false
     }
 }
@@ -137,7 +137,7 @@ struct AuditLogView: View {
     var body: some View {
         Group {
         ScrollView {
-            LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }) {
+            LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }, hasContent: !logs.isEmpty) {
                 VStack(spacing: 8) {
                     ForEach(logs) { l in
                         CardView(refined: true, padding: 12) {
@@ -164,7 +164,7 @@ struct AuditLogView: View {
     }
     private func load() async {
         loading = logs.isEmpty; error = nil
-        do { logs = try await API.auditLogs() } catch let err { error = err.userFacingMessage }
+        do { logs = try await API.auditLogs() } catch let err { if err.invalidatesVisibleData { logs = [] }; error = err.userFacingMessage }
         loading = false
     }
     private func actionColor(_ a: String?) -> Color {

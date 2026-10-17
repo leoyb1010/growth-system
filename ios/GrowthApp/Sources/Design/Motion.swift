@@ -45,7 +45,7 @@ enum Motion {
         withTransaction(transaction, changes)
     }
 
-    /// stagger 步进与上限：超过第 8 个不再累加延迟，否则长列表末尾要等半秒以上。
+    /// stagger 步进与上限：第 6 个之后不再累加延迟（最多 6 × 0.03s），否则长列表末尾要等半秒以上。
     static let staggerStep: Double = 0.03
     static let staggerCap = 6
 
@@ -75,7 +75,7 @@ struct AnimatableNumber<Content: View>: View, Animatable {
 struct SettleNumberText: View {
     let value: Double
     var format: (Double) -> String = { Fmt.pct($0) }
-    var font: Font = .system(size: 30, weight: .bold, design: .rounded)
+    var font: Font = .system(.title, design: .rounded, weight: .bold)
     var color: Color = Theme.textPrimary
     /// 首次进场从 0 爬升；设为 false 则第一帧就落在目标上（只对后续变化做动画）。
     var animatesOnAppear = true

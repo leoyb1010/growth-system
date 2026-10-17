@@ -9,20 +9,40 @@ final class DashboardVM {
     var forecast: DashForecast?
     var loading = false
     var error: String?
-    var mode = "quarter"
+    /// 期间（年 + 全年/Q1–Q4），与 Web 主控台同参数。默认当季。
+    var period = ReportingPeriod.current()
+    @ObservationIgnored private var generation = 0
 
     func load() async {
+        generation += 1; let request = generation
+        let requested = period
         loading = (data == nil); error = nil
-        async let d = API.dashboard(mode: mode)
+        async let d = API.dashboard(period: requested)
         async let b = try? API.badge()
         // 速览卡是附加信息：失败就不显示，绝不能让它把整个驾驶舱拖进错误态。
         async let f = try? API.dashboardForecast(.neutral)
         do {
-            data = try await d
-            badge = await b
-            forecast = await f
-        } catch let err { error = err.userFacingMessage }
+            let value = try await d
+            let badgeValue = await b
+            let forecastValue = await f
+            guard request == generation else { return }   // 连续切期间：只认最后一次
+            data = value; badge = badgeValue; forecast = forecastValue
+        } catch let err {
+            _ = await b; _ = await f
+            guard request == generation else { return }
+            // 权限收窄 / 登录失效：不得继续展示旧数据
+            if err.invalidatesVisibleData { data = nil; badge = nil; forecast = nil }
+            error = err.userFacingMessage
+        }
         loading = false
+    }
+
+    /// 切换期间：换期间后旧数据不再代表当前选择，清掉再拉（避免「Q3 的数字顶着 Q4 的标题」）
+    func select(_ next: ReportingPeriod) async {
+        guard next != period else { return }
+        period = next
+        data = nil
+        await load()
     }
 }
 
@@ -31,16 +51,22 @@ struct DashboardView: View {
     @State private var vm = DashboardVM()
     @State private var detail: DashDetail?
     @State private var showForecast = false
+    @State private var showToday = false
 
     var body: some View {
         Group {
         NavigationStack {
             ScrollView {
-                LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }) {
+                VStack(spacing: 12) {
+                    periodPicker.padding(.horizontal, 16).padding(.top, 8).contentColumn()
+                LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }, hasContent: vm.data != nil) {
                     if let d = vm.data {
                         VStack(spacing: 18) {
-                            modeSwitch
-                            if let cards = d.kpi_cards { heroSection(cards, timeProgress: d.time_progress) }
+                            dataBasisLine(d)
+                            if d.has_period_data == false {
+                                EmptyHint(icon: "calendar.badge.exclamationmark", text: "\(vm.period.label) 还没有录入 KPI")
+                            }
+                            if let cards = d.kpi_cards, d.has_period_data != false { heroSection(cards, timeProgress: d.time_progress) }
                             if let b = vm.badge { badgeStrip(b) }
                             if let cards = d.kpi_cards, let biz = cards.business_cards, !biz.isEmpty {
                                 businessSection(biz, timeProgress: d.time_progress)
@@ -54,33 +80,95 @@ struct DashboardView: View {
                             if let changes = d.today_changes, !changes.isEmpty { todayChanges(changes) }
                             if let due = d.due_soon_projects, !due.isEmpty { dueSoon(due) }
                             Color.clear.frame(height: 80)
-                        }.padding(16).contentColumn()
+                        }.padding(.horizontal, 16).padding(.bottom, 16).contentColumn()
                     }
+                }
                 }
             }
             .background(Theme.bgLayout)
             .navigationTitle(session.user?.isSuperAdmin == true ? "经营驾驶舱" : "我的工作台")
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    NavigationLink(destination: DashboardForecastView()) {
-                        Label("经营预测", systemImage: "chart.line.uptrend.xyaxis").font(.caption)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Gated([.projectRead]) {
+                        Button { showToday = true } label: { Label("今日更新", systemImage: "checklist") }
+                            .accessibilityLabel("今日更新队列")
                     }
+                    NavigationLink(destination: DashboardForecastView()) {
+                        Label("经营预测", systemImage: "chart.line.uptrend.xyaxis")
+                    }.accessibilityLabel("经营预测")
                 }
             }
             .refreshable { await vm.load() }
             .task { if vm.data == nil { await vm.load() } }
-            .sheet(item: $detail) { DashDetailSheet(kind: $0, quarter: vm.data?.effective_quarter) }
+            .sheet(item: $detail) { kind in
+                DashDetailSheet(kind: kind, quarter: vm.period.isYear ? nil : vm.period.quarter, year: vm.period.year)
+            }
+            .sheet(isPresented: $showToday) { NavigationStack { TodayView() } }
             .navigationDestination(isPresented: $showForecast) { DashboardForecastView() }
         }
             }.refinedSurface()
     }
 
-    private var modeSwitch: some View {
-        HStack {
-            Picker("", selection: $vm.mode) {
-                Text("本季度").tag("quarter"); Text("全年累计").tag("year")
-            }.pickerStyle(.segmented).onChange(of: vm.mode) { Task { await vm.load() } }
+    /// 期间选择：年份菜单 + 全年 / Q1–Q4（与 Web 主控台 v1.105 同参数 mode/year/quarter）
+    private var periodPicker: some View {
+        HStack(spacing: 10) {
+            Menu {
+                ForEach(ReportingPeriod.selectableYears(), id: \.self) { y in
+                    Button { pick(year: y) } label: {
+                        if y == vm.period.year { Label("\(String(y)) 年", systemImage: "checkmark") } else { Text("\(String(y)) 年") }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("\(String(vm.period.year))").font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 10).frame(minHeight: 44)
+                .background(Theme.bgCard)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
+            }
+            .accessibilityLabel("年份，当前 \(vm.period.year) 年")
+            Picker("期间", selection: Binding(
+                get: { vm.period.isYear ? "year" : vm.period.quarter },
+                set: { pick(segment: $0) })) {
+                Text("全年").tag("year")
+                ForEach(["Q1", "Q2", "Q3", "Q4"], id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("期间")
         }
+    }
+
+    private func pick(year: Int) {
+        var next = vm.period; next.year = year
+        Task { await vm.select(next) }
+    }
+    private func pick(segment: String) {
+        var next = vm.period
+        if segment == "year" { next.mode = "year" } else { next.mode = "quarter"; next.quarter = segment }
+        Task { await vm.select(next) }
+    }
+
+    /// 数据口径条：期间 + 数据更新至
+    @ViewBuilder private func dataBasisLine(_ d: DashboardData) -> some View {
+        HStack(spacing: 6) {
+            Text(vm.period.isYear ? "\(vm.period.year) 全年累计" : "\(vm.period.year) \(vm.period.quarter)")
+                .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+            if d.is_historical == true { Text("已结束").font(.caption).foregroundStyle(Theme.textTertiary) }
+            Spacer()
+            if let asOf = d.data_as_of {
+                Text("数据更新至 \(Self.shortTime(asOf))").font(.caption).foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private static func shortTime(_ iso: String) -> String {
+        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = f1.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return String(iso.prefix(16)) }
+        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"
+        return out.string(from: date)
     }
 
     private func heroSection(_ c: KpiCards, timeProgress: Double) -> some View {
@@ -108,7 +196,8 @@ struct DashboardView: View {
         HStack(spacing: 10) {
             Button { detail = .risks } label: { badgePill("高风险", b.highRiskCount ?? 0, Theme.danger, "flame.fill") }.buttonStyle(.plain)
             Button { detail = .dueSoon } label: { badgePill("待收口", b.urgentCount ?? b.unclosedCount ?? 0, Theme.warning, "tray.fill") }.buttonStyle(.plain)
-            Button { detail = .stale } label: { badgePill("久未更新", b.staleCount ?? 0, Theme.textSecondary, "moon.zzz.fill") }.buttonStyle(.plain)
+            Button { showToday = true } label: { badgePill("久未更新", b.staleCount ?? 0, Theme.textSecondary, "moon.zzz.fill") }.buttonStyle(.plain)
+                .accessibilityHint("打开今日更新队列")
         }
     }
     private func badgePill(_ label: String, _ n: Int, _ color: Color, _ icon: String) -> some View {
@@ -139,7 +228,8 @@ struct DashboardView: View {
                             RoundedRectangle(cornerRadius: 10).fill(bizColor(b.key).opacity(0.14))
                                 .frame(width: 38, height: 38)
                             Image(systemName: "chart.line.uptrend.xyaxis")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.subheadline.weight(.semibold))
+                                .accessibilityHidden(true)
                                 .foregroundStyle(bizColor(b.key))
                         }
                         VStack(alignment: .leading, spacing: 3) {
@@ -242,7 +332,7 @@ struct DashboardView: View {
     private func weekFocus(_ items: [WeekFocusItem]) -> some View {
         CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(text: "⚡ 本周关注")
+                SectionTitle(text: "本周关注")
                 ForEach(items) { item in
                     HStack(alignment: .top, spacing: 10) {
                         Circle().fill(focusColor(item.type)).frame(width: 8, height: 8).padding(.top, 6)
@@ -257,7 +347,7 @@ struct DashboardView: View {
     private func todayChanges(_ changes: [TodayChange]) -> some View {
         CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(text: "📋 今日动态")
+                SectionTitle(text: "今日动态")
                 // 流水式进场：新条目从左滑入并逐条错开，读起来像"事件在发生"而不是一屏静态列表。
                 ForEach(Array(changes.prefix(8).enumerated()), id: \.element.id) { idx, c in
                     HStack(spacing: 8) {
@@ -275,7 +365,7 @@ struct DashboardView: View {
     private func dueSoon(_ ps: [ProjectBrief]) -> some View {
         CardView(refined: true) {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(text: "⏰ 即将到期", action: { detail = .dueSoon })
+                SectionTitle(text: "即将到期", action: { detail = .dueSoon })
                 ForEach(ps.prefix(6)) { p in
                     HStack {
                         Circle().fill(Theme.statusColor(p.status)).frame(width: 7, height: 7)
@@ -326,11 +416,12 @@ enum DashDetail: Identifiable {
 struct DashDetailSheet: View {
     let kind: DashDetail
     var quarter: String? = nil
+    var year: Int? = nil
     @Environment(\.horizontalSizeClass) private var hClass
     var body: some View {
         Group {
         NavigationStack {
-            FilteredProjectsView(kind: kind.filterKind, quarter: quarter)
+            FilteredProjectsView(kind: kind.filterKind, quarter: quarter, year: year)
         }
         // iPad 上 sheet 是居中浮窗而不是从底部升起的半屏，系统会挑 .medium，
         // 实测在 834pt 宽机型上只有约 575×370pt —— 20 条列表只露 5 行。

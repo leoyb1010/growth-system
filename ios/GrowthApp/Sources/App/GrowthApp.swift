@@ -4,13 +4,18 @@ import SwiftUI
 struct GrowthSystemApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session = SessionManager()
+    @State private var backend = BackendVersionMonitor()
+    @State private var router = AppRouter.shared
     @AppStorage("appearance") private var appearance = "system"
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(session)
+                .environment(backend)
+                .environment(router)
                 .task { await session.bootstrap() }
+                .task { await backend.check() }
                 .tint(Theme.primary)
                 .preferredColorScheme(colorScheme)
         }
@@ -52,7 +57,8 @@ struct OfflineRetryView: View {
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 44, weight: .light))
+                .font(.largeTitle.weight(.light))
+                .accessibilityHidden(true)
                 .foregroundStyle(Theme.warning)
             Text("连不上服务器").font(.headline)
             Text("网络异常或服务暂时不可达。\n登录状态仍保留，恢复后重试即可。")

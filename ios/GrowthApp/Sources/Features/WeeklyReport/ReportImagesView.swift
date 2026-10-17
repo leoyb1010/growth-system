@@ -15,7 +15,7 @@ final class ReportImagesVM {
     func load() async {
         loading = assets.isEmpty; error = nil
         do { assets = try await API.reportAssets(reportId) }
-        catch let err { error = err.userFacingMessage }
+        catch let err { if err.invalidatesVisibleData { assets = [] }; error = err.userFacingMessage }
         loading = false
     }
 

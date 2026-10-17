@@ -15,20 +15,34 @@ final class BusinessVM {
 
     func loadAso() async {
         loadingAso = (aso == nil); errAso = nil
-        do { aso = try await API.asoDashboard() } catch let e as APIError { errAso = e.message } catch let e { errAso = e.localizedDescription }
+        do { aso = try await API.asoDashboard() } catch let e {
+            if e.invalidatesVisibleData { aso = nil }
+            errAso = e.userFacingMessage
+        }
         loadingAso = false
     }
+    @ObservationIgnored private var cpsGeneration = 0
     func loadCps() async {
+        cpsGeneration += 1; let request = cpsGeneration
         loadingCps = (cps == nil); errCps = nil
         let r = cpsPeriod.range()
-        do { cps = try await API.cpsDashboard(startDate: r.start, endDate: r.end) } catch let e as APIError { errCps = e.message } catch let e { errCps = e.localizedDescription }
-        loadingCps = false
+        defer { if request == cpsGeneration { loadingCps = false } }
+        do {
+            let value = try await API.cpsDashboard(startDate: r.start, endDate: r.end)
+            guard request == cpsGeneration else { return }   // 快速切期间：只认最后一次
+            cps = value
+        } catch let e {
+            guard request == cpsGeneration else { return }
+            if e.invalidatesVisibleData { cps = nil }
+            errCps = e.userFacingMessage
+        }
     }
 }
 
 struct BusinessView: View {
     @Environment(SessionManager.self) private var session
     @Environment(\.ability) private var ability
+    @Environment(AppRouter.self) private var router
     @State private var vm = BusinessVM()
     @State private var seg = 0
 
@@ -58,9 +72,9 @@ struct BusinessView: View {
                     }
                     switch current {
                     case .aso:
-                        LoadStateView(isLoading: vm.loadingAso, error: vm.errAso, retry: { Task { await vm.loadAso() } }) { asoContent }
+                        LoadStateView(isLoading: vm.loadingAso, error: vm.errAso, retry: { Task { await vm.loadAso() } }, hasContent: vm.aso != nil) { asoContent }
                     case .cps:
-                        LoadStateView(isLoading: vm.loadingCps, error: vm.errCps, retry: { Task { await vm.loadCps() } }) { cpsContent }
+                        LoadStateView(isLoading: vm.loadingCps, error: vm.errCps, retry: { Task { await vm.loadCps() } }, hasContent: vm.cps != nil) { cpsContent }
                     case nil:
                         EmptyHint(icon: "lock", text: "当前账号没有重点业务模块的查看权限")
                     }
@@ -72,6 +86,12 @@ struct BusinessView: View {
             .refreshable { await loadCurrent() }
             .task { await loadCurrent() }
             .onChange(of: seg) { Task { await loadCurrent() } }
+            .onChange(of: router.businessSegment, initial: true) { _, want in
+                // 通知深链（/cps?tab=…）要求切到某一段
+                guard let want else { return }
+                router.businessSegment = nil
+                if let i = segments.firstIndex(where: { want == "cps" ? $0 == .cps : $0 == .aso }) { seg = i }
+            }
         }
             }.refinedSurface()
     }
@@ -264,7 +284,8 @@ extension BusinessView {
             ForEach(CpsPeriod.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
-        .onChange(of: vm.cpsPeriod) { Task { await vm.loadCps() } }
+        // 换期间后旧数字不再代表当前选择：先清掉，避免「本季的数顶着本年的标题」
+        .onChange(of: vm.cpsPeriod) { vm.cps = nil; Task { await vm.loadCps() } }
     }
 }
 

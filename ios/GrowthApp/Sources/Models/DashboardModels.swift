@@ -14,10 +14,22 @@ struct DashboardData: Decodable {
     /// 后端返回的是**数组**（dashboardController.js:301 建 `const weekFocus = []`，:369 直接返回）。
     /// 曾误建模成对象 `WeekFocus { items }`，`try?` 吞掉类型错误 → 恒为 nil → 本周关注卡从来没渲染过。
     let week_focus: [WeekFocusItem]?
+    // ── v1.105 期间选择 ──
+    let selected_year: Int?
+    let selected_quarter: String?
+    /// 所选期间一行 KPI 都没有（空期间保持空，不偷偷换成别的期间）
+    let has_period_data: Bool?
+    let is_current_period: Bool?
+    let is_historical: Bool?
+    /// 五张业务表最近一次留痕时间（数据口径条「数据更新至」）
+    let data_as_of: String?
+    /// 全量「今日到期」计数
+    let due_today_count: Int?
 
     enum CodingKeys: String, CodingKey {
         case current_quarter, effective_quarter, quarter_fallback, view_mode, time_progress
         case kpi_cards, project_status_distribution, recent_projects, due_soon_projects, today_changes, week_focus
+        case selected_year, selected_quarter, has_period_data, is_current_period, is_historical, data_as_of, due_today_count
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -27,11 +39,18 @@ struct DashboardData: Decodable {
         view_mode = try? c.decode(String.self, forKey: .view_mode)
         _time_progress = (try? c.decode(FlexibleDouble.self, forKey: .time_progress)) ?? FlexibleDouble(wrappedValue: 0)
         kpi_cards = try? c.decode(KpiCards.self, forKey: .kpi_cards)
-        project_status_distribution = try? c.decode([StatusCount].self, forKey: .project_status_distribution)
-        recent_projects = try? c.decode([ProjectBrief].self, forKey: .recent_projects)
-        due_soon_projects = try? c.decode([ProjectBrief].self, forKey: .due_soon_projects)
-        today_changes = try? c.decode([TodayChange].self, forKey: .today_changes)
+        project_status_distribution = (try? c.decode(LossyArray<StatusCount>.self, forKey: .project_status_distribution))?.items
+        recent_projects = (try? c.decode(LossyArray<ProjectBrief>.self, forKey: .recent_projects))?.items
+        due_soon_projects = (try? c.decode(LossyArray<ProjectBrief>.self, forKey: .due_soon_projects))?.items
+        today_changes = (try? c.decode(LossyArray<TodayChange>.self, forKey: .today_changes))?.items
         week_focus = try? c.decode([WeekFocusItem].self, forKey: .week_focus)
+        selected_year = c.decodeFiniteDoubleOptional(.selected_year).map { Int($0) }
+        selected_quarter = try? c.decode(String.self, forKey: .selected_quarter)
+        has_period_data = try? c.decode(Bool.self, forKey: .has_period_data)
+        is_current_period = try? c.decode(Bool.self, forKey: .is_current_period)
+        is_historical = try? c.decode(Bool.self, forKey: .is_historical)
+        data_as_of = try? c.decode(String.self, forKey: .data_as_of)
+        due_today_count = c.decodeFiniteDoubleOptional(.due_today_count).map { Int($0) }
     }
 }
 
@@ -169,9 +188,46 @@ struct ProjectBrief: Decodable, Identifiable {
 struct TodayChange: Decodable, Identifiable {
     let id: Int
     let table_name: String?
+    /// 被改记录的 id（/dashboard/today-changes 才有；/dashboard 内嵌版没有）
+    let record_id: Int?
+    let record_name: String?
     let action: String?
     let operator_name: String?
     let created_at: String?
+    let diffs: [ChangeDiff]?
+    enum CodingKeys: String, CodingKey { case id, table_name, record_id, record_name, action, operator_name, created_at, diffs }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(FlexibleInt.self, forKey: .id).wrappedValue
+        table_name = try? c.decode(String.self, forKey: .table_name)
+        record_id = c.decodeFiniteDoubleOptional(.record_id).map { Int($0) }
+        record_name = try? c.decode(String.self, forKey: .record_name)
+        action = try? c.decode(String.self, forKey: .action)
+        operator_name = try? c.decode(String.self, forKey: .operator_name)
+        created_at = try? c.decode(String.self, forKey: .created_at)
+        diffs = (try? c.decode(LossyArray<ChangeDiff>.self, forKey: .diffs))?.items
+    }
+}
+
+/// 可读的「旧值 → 新值」（后端 readableDiffs，白名单字段、最多 3 条）
+struct ChangeDiff: Decodable {
+    let label: String?
+    let from: String?
+    let to: String?
+    let longText: Bool?
+    enum CodingKeys: String, CodingKey { case label, from, to, longText }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        label = try? c.decode(String.self, forKey: .label)
+        from = (try? c.decode(String.self, forKey: .from)) ?? c.decodeFiniteDoubleOptional(.from).map { String(Int($0)) }
+        to = (try? c.decode(String.self, forKey: .to)) ?? c.decodeFiniteDoubleOptional(.to).map { String(Int($0)) }
+        longText = try? c.decode(Bool.self, forKey: .longText)
+    }
+    var text: String? {
+        guard let label else { return nil }
+        if longText == true { return "\(label)已更新" }
+        return "\(label) \(from ?? "—")→\(to ?? "—")"
+    }
 }
 
 /// 本周关注条目。后端形如 `{type, text, count}`（dashboardController.js:314/319/327）。

@@ -151,7 +151,7 @@ struct MetricsView: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("预计收官").font(.footnote).foregroundStyle(Theme.textTertiary)
                 SettleNumberText(value: fc.close, format: { "\(Int($0.rounded()))" },
-                                 font: .system(size: 13, weight: .semibold, design: .rounded),
+                                 font: .system(.footnote, design: .rounded, weight: .semibold),
                                  color: hit == nil ? Theme.textSecondary : (hit! ? Theme.success : Theme.warning))
                 Text("\(k.unit ?? "") · P50").font(.footnote).foregroundStyle(Theme.textTertiary)
                 Spacer()

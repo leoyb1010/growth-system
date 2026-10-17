@@ -13,18 +13,8 @@ struct ManagedUser: Decodable, Identifiable {
     let aso_role: String?
     let Department: Department?
     var deptName: String { Department?.name ?? "—" }
-    var displayRole: String {
-        switch role {
-        case "admin", "super_admin": return "管理员"
-        case "dept", "dept_manager", "department_manager": return "部门负责人"
-        case "dept_staff", "department_member": return "部门成员"
-        case "cps_channel_user": return "渠道账号"
-        case "supervisor": return "监督者"
-        case "cps_admin": return "CPS管理"; case "cps_ops": return "CPS运营"
-        case "aso_admin": return "ASO管理"; case "aso_ops": return "ASO运营"; case "aso_viewer": return "ASO查看"
-        default: return role
-        }
-    }
+    /// 与 CurrentUser 同一张表（StatusLabels.role，经 RoleTable.canonical 归一）
+    var displayRole: String { StatusLabels.role(role) }
     var isActive: Bool { (status ?? "active") == "active" }
 }
 

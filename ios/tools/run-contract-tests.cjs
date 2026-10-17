@@ -54,12 +54,15 @@ enum SyntheticFailure {
  static var forbidden: APIError { APIError(code:403,message:"forbidden",httpStatus:403,errorType:nil) }
 }
 enum API {
- static func notifications(unreadOnly: Bool) async throws -> NotificationList { throw SyntheticFailure.network }
+ static func notifications(filter: InboxFilter) async throws -> NotificationList { throw SyntheticFailure.network }
  static func markNotificationRead(_ id:Int) async throws { throw SyntheticFailure.network }
  static func markAllNotificationsRead() async throws { throw SyntheticFailure.network }
+ static func snoozeNotification(_ id:Int, _ option: SnoozeOption) async throws { throw SyntheticFailure.network }
+ static func setNotificationArchived(_ id:Int, archived: Bool) async throws { throw SyntheticFailure.network }
+ static func notificationFeedback(_ id:Int, _ kind: NotificationFeedback) async throws { throw SyntheticFailure.network }
 }
 `);
-  run('notification-inbox', [inbox, inboxStubs, src('Core/APIError.swift'), src('Models/Flexible.swift'), src('Models/NotificationModels.swift'), path.join(tests, 'NotificationInboxContract.swift')]);
+  run('notification-inbox', [inbox, inboxStubs, src('Core/APIError.swift'), src('Core/JSONValue.swift'), src('Core/AppRouter.swift'), src('Models/Flexible.swift'), src('Models/NotificationModels.swift'), path.join(tests, 'NotificationInboxContract.swift')]);
   const tabs = extract('App/MainTabView.swift', 'enum AppTab:', '\n/// iPad', 'import Foundation\nenum Perm { case dashboardRead, projectRead, kpiRead, performanceRead, cpsRead, asoRead }');
   run('navigation-selection', [tabs, path.join(tests, 'NavigationSelectionContract.swift')]);
   console.log('PASS: all native synthetic contracts; actual source, no live operations');

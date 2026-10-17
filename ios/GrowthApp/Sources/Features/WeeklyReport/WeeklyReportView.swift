@@ -15,7 +15,7 @@ final class WeeklyReportVM {
     func loadLatest() async {
         loading = (content == nil); error = nil
         do { content = try await API.latestReport() }
-        catch let err { error = err.userFacingMessage }
+        catch let err { if err.invalidatesVisibleData { content = nil }; error = err.userFacingMessage }
         loading = false
     }
 
@@ -72,7 +72,7 @@ struct WeeklyReportView: View {
         // 「周报」标题掉出导航栏、降级成内容区顶部一行小字，两个 toolbar 按钮被上提去和 pill 抢同一行。
         // 同目录的 ActionItemsView / MonthlyAchievementView 都是不自带栈的正确写法。
         ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }) {
+            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.loadLatest() } }, hasContent: vm.content != nil) {
                 if let c = vm.content {
                     VStack(spacing: 16) {
                         if c.preview { previewBanner }

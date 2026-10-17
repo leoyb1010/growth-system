@@ -68,10 +68,14 @@ private struct SidebarAdaptableStyle: ViewModifier {
 
 struct MainTabView: View {
     @Environment(SessionManager.self) private var session
+    @Environment(BackendVersionMonitor.self) private var backend
+    @Environment(AppRouter.self) private var router
     @State private var reminderMgr = ReminderManager()
     @State private var tab: AppTab = .dashboard
     @State private var showNotificationInbox = false
     @State private var showNotifyOnboarding = false
+    /// 通知 / 推送深链打开的原生页（以居中弹层呈现，关掉即回原处）
+    @State private var presented: DeepLink?
 
     init() {
         // TabBar 外观：毛玻璃 + 选中主色。
@@ -87,23 +91,29 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // selection 之前是缺的，于是下面那些 .tag(tab) 全是死代码，还带来一个真 bug：
-            // visibleTabs 因 session.ability 变化重算时，选中项会复位到第一个 tab。
-            TabView(selection: $tab) {
-                ForEach(visibleTabs) { t in
-                    view(for: t)
-                        .tabItem { Label(t.title, systemImage: t.icon) }
-                        .tag(t)
-                }
+        @Bindable var reminderMgr = reminderMgr
+        VStack(spacing: 0) {
+            if let text = backend.bannerText {
+                TopNoticeBar(text: text)
             }
-            .tint(Theme.primary)
-            .modifier(SidebarAdaptableStyle())
+            ZStack(alignment: .bottom) {
+                // selection 之前是缺的，于是下面那些 .tag(tab) 全是死代码，还带来一个真 bug：
+                // visibleTabs 因 session.ability 变化重算时，选中项会复位到第一个 tab。
+                TabView(selection: $tab) {
+                    ForEach(visibleTabs) { t in
+                        view(for: t)
+                            .tabItem { Label(t.title, systemImage: t.icon) }
+                            .tag(t)
+                    }
+                }
+                .tint(Theme.primary)
+                .modifier(SidebarAdaptableStyle())
 
-            // 全局悬浮 AI（覆盖在 Tab 之上）。
-            // 所有 /ai/* 路由要 ai.use，渠道账号没有——对它显示这个球只会点出 403。
-            Gated([.aiUse]) {
-                FloatingAIOverlay().allowsHitTesting(true)
+                // 全局悬浮 AI（覆盖在 Tab 之上）。
+                // 所有 /ai/* 路由要 ai.use，渠道账号没有——对它显示这个球只会点出 403。
+                Gated([.aiUse]) {
+                    FloatingAIOverlay().allowsHitTesting(true)
+                }
             }
         }
         .environment(\.ability, session.ability)
@@ -115,17 +125,74 @@ struct MainTabView: View {
                 DailyReminderView(reminders: r, onClose: { reminderMgr.dismiss() })
             }
         }
-        // 点击系统推送横幅 → 弹站内通知中心（AppDelegate 深链转发）
-        .onReceive(NotificationCenter.default.publisher(for: .growthOpenNotificationInbox)) { _ in
+        // 推送里没有可识别 link 时的退路：弹站内通知中心
+        .onChange(of: router.openInbox) { _, open in
+            guard open else { return }
+            router.openInbox = false
             showNotificationInbox = true
+        }
+        // 站内通知 / 推送的 link → 原生页面（同一张路由表 DeepLink）
+        .onChange(of: router.pending) { _, target in
+            guard let target else { return }
+            router.pending = nil
+            Task { await route(target) }
+        }
+        .task {
+            // 冷启动由推送拉起时，pending 在 MainTabView 出现前就已写好
+            if let target = router.pending { router.pending = nil; await route(target) }
+            if router.openInbox { router.openInbox = false; showNotificationInbox = true }
         }
         .sheet(isPresented: $showNotificationInbox) {
             NavigationStack { NotificationInboxView() }
+        }
+        .sheet(item: $presented) { target in
+            NavigationStack { destination(target) }
+                .environment(\.ability, session.ability)
         }
         // 通知录入引导（v1.38.0）：内部角色未录邮箱 → 每次启动弹偏好页,录入后条件不满足即不再弹。
         // 督导(supervisor)与 CPS 渠道账号豁免;用户下滑关闭 = 「稍后」,下次启动再提醒。
         .task { await checkNotifyOnboarding() }
         .sheet(isPresented: $showNotifyOnboarding) { NotificationPrefsView() }
+    }
+
+    /// 执行一次深链跳转。目标页没权限时不跳（不把人带进一屏 403）。
+    private func route(_ target: DeepLink) async {
+        // 已有弹层（通知中心等）先收起，再呈现目标，避免两个 sheet 叠加被系统丢弃
+        if showNotificationInbox || presented != nil || showNotifyOnboarding {
+            showNotificationInbox = false; presented = nil; showNotifyOnboarding = false
+            try? await Task.sleep(nanoseconds: 450_000_000)
+        }
+        let ab = session.ability
+        switch target {
+        case .dashboard:
+            if visibleTabs.contains(.dashboard) { tab = .dashboard }
+        case .projects:
+            if visibleTabs.contains(.projects) { tab = .projects }
+        case .cps:
+            if ab.can(.cpsRead) { router.businessSegment = "cps"; tab = .business }
+        case .forecast:
+            if ab.can(.dashboardRead) { presented = target }
+        case .project, .today:
+            if ab.can(.projectRead) { presented = target }
+        case .weeklyReports:
+            if ab.can(.weeklyReportRead) { presented = target }
+        case .actionItems:
+            if ab.can(.actionItemRead) { presented = target }
+        case .notifications:
+            showNotificationInbox = true
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ target: DeepLink) -> some View {
+        switch target {
+        case .forecast: DashboardForecastView().closeButton { presented = nil }
+        case .project(let id): ProjectDetailView(projectId: id).closeButton { presented = nil }
+        case .today: TodayView()
+        case .weeklyReports: WeeklyReportView().closeButton { presented = nil }
+        case .actionItems: ActionItemsView().closeButton { presented = nil }
+        default: EmptyView()
+        }
     }
 
     private func checkNotifyOnboarding() async {
@@ -148,4 +215,17 @@ struct MainTabView: View {
         case .profile:   ProfileView()
         }
     }
+}
+
+private struct CloseButton: ViewModifier {
+    let action: () -> Void
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("关闭", action: action) }
+        }
+    }
+}
+extension View {
+    /// 深链弹层里的页面补一个「关闭」
+    func closeButton(_ action: @escaping () -> Void) -> some View { modifier(CloseButton(action: action)) }
 }
