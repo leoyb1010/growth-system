@@ -150,3 +150,16 @@ test('数字落地接进 chatJSON：个人提醒改写里编出来的数字被�
   assert.equal(g.value.headline, '运营组全年 1.5 亿（未核实）');
   assert.equal(g.value.attribution_chain[0].level, 'company');
 });
+
+// 2026-10-17 审计：由输入两两推算的数（完成率、增幅、缺口）算有出处；凭空的数仍删
+test('数字落地：输入两两推算出的百分比 / 缺口不被误删，凭空数字仍删', () => {
+  const { groundText, contextNumbers } = require('../src/ai/utils/numberGrounding');
+  const ctx = contextNumbers('本季 GMV 实际 850 万，目标 1000 万；上周 720 万。');
+  const r1 = groundText('完成率 85%。较上周增长 18.1%。缺口 150 万。', ctx);
+  assert.equal(r1.removed, 0, JSON.stringify(r1));
+  const r2 = groundText('完成率 85%。预计全年 4321 万。', ctx);
+  assert.equal(r2.removed, 1);
+  assert.deepEqual(r2.unverified, ['4321 万']);
+  const r3 = groundText('渗透率 37%。', ctx);
+  assert.equal(r3.flagged + r3.removed, 1, '无法由输入推出的百分比仍判未核实');
+});

@@ -16,6 +16,9 @@ concurrency:
 
 env:
   APP_DIR: /Users/leo/WorkBuddy/20260421163042/growth-system
+  # 干净 verify worktree（约 450MB，含两份 node_modules）放外置盘，不占生产机内置盘（2026-10-17 Leo：别给本机造成存储压力）。
+  # 外置盘离线时备份已 fail-closed、部署本来就会停，这里不另设回落内置盘的路径。
+  VERIFY_ROOT: /Volumes/Leo-bubu/Mac-Offload/DevCache/growth-system-ci
   PM2: /Users/leo/.npm-global/bin/pm2
   PM2_APP: growth-system
   NOTIFY_OPS_CACHE: /private/tmp/growth-ops-${{ github.run_id }}
@@ -259,7 +262,7 @@ jobs:
       # ------------------------------------------------------------------
       # 4.5) 干净 worktree（2026-10-17 R1 / M11）：后端单测、前端 lint/test/构建都不再在生产工作区里跑。
       #      APP_DIR 仍按上面的流程 reset + npm install（线上运行目录，回滚语义不变）；
-      #      门禁在 $RUNNER_TEMP/gs-verify-<sha> 里只用已提交文件 + npm ci 跑，吃不到未跟踪文件、
+      #      门禁在 $VERIFY_ROOT/gs-verify-<sha>（外置盘）里只用已提交文件 + npm ci 跑，吃不到未跟踪文件、
       #      不往 APP_DIR 的 uploads/exports 写临时文件、旁边没有 backend/.env。
       #      清理在下面的「Cleanup verify worktree」（always()），失败、取消也清；本地复跑见脚本头注释。
       # ------------------------------------------------------------------
@@ -271,6 +274,7 @@ jobs:
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
           SHA="$(git rev-parse HEAD)"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          test -d /Volumes/Leo-bubu/Mac-Offload || { echo "❌ 外置盘 Leo-bubu 未挂载：verify worktree 不回落内置盘，部署中止"; exit 1; }
           bash "$APP_DIR/backend/scripts/ci/run-verify-in-worktree.sh" setup "$APP_DIR" "$SHA"
 
       # 后端单测（node:test）：此前一直存在却从没进过 CI。
@@ -338,7 +342,7 @@ jobs:
 
       # 干净 worktree 用完即删（成功、失败、取消都跑）：git worktree remove --force + 只 prune 本流程的残留
       # （外置盘离线时别的开发 worktree 也会显示成「目录不存在」，那些不许顺手 prune 掉）。
-      # sha 为空（setup 前就失败）时清掉 $RUNNER_TEMP 下所有 gs-verify-*。清理失败不影响部署结论。
+      # sha 为空（setup 前就失败）时清掉 $VERIFY_ROOT 下所有 gs-verify-*。清理失败不影响部署结论。
       - name: Cleanup verify worktree
         if: always()
         continue-on-error: true

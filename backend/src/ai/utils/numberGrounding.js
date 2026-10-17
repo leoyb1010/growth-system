@@ -63,13 +63,41 @@ function factorsOf(unit) {
   return [1];
 }
 
+// 由输入两两推算出来的数也算有出处（2026-10-17 审计）：完成率 850/1000→85%、增幅 (a−b)/b、缺口 a−b、合计 a+b。
+// 只对两个输入数字做一步运算——模型再怎么「推算」，也必须是输入里两个真实数字的直接结果。
+const PAIR_LIMIT = 400; // 去重后最多取 400 个输入数字参与两两推算（16 万对，单条数字 < 10ms）
+
+function derivedCandidates(fact, ctx) {
+  const uniq = [...new Set(ctx)].filter((v) => v > 0).slice(0, PAIR_LIMIT);
+  const out = [];
+  if (fact.unit === '%' || fact.unit === 'pp') {
+    for (const a of uniq) for (const b of uniq) {
+      if (a === b) continue;
+      out.push(a / b * 100, Math.abs(a - b) / b * 100);
+      if (fact.unit === 'pp') out.push(Math.abs(a - b));
+    }
+  } else {
+    for (let i = 0; i < uniq.length; i++) for (let j = i + 1; j < uniq.length; j++) out.push(Math.abs(uniq[i] - uniq[j]), uniq[i] + uniq[j]);
+  }
+  return out;
+}
+
+function matchAny(fact, values) {
+  for (const f of (fact.unit === '%' || fact.unit === 'pp') ? [1] : factorsOf(fact.unit)) {
+    const target = fact.value * f;
+    const tol = 0.5 * Math.pow(10, -fact.decimals) * f + 1e-9 * Math.max(1, target);
+    for (const c of values) if (Math.abs(c - target) <= tol) return true;
+  }
+  return false;
+}
+
 function groundNumber(fact, ctx) {
   for (const f of factorsOf(fact.unit)) {
     const target = fact.value * f;
     const tol = 0.5 * Math.pow(10, -fact.decimals) * f + 1e-9 * Math.max(1, target);
     for (const c of ctx) if (Math.abs(c - target) <= tol) return true;
   }
-  return false;
+  return matchAny(fact, derivedCandidates(fact, ctx));
 }
 
 function splitSentences(text) {

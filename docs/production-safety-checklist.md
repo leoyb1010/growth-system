@@ -120,6 +120,8 @@ bash backend/scripts/verify/reconcile.sh compare /private/tmp/rc-before.json
 ## 4. 回滚
 
 **代码回滚（首选）**：`git revert <坏提交>` → push main，走正常流水线。健康检查失败时流水线会自动退回上一个成功版本并重启。
+- **revert 也必须升版本号**：版本门禁（backend/scripts/ci/check-versions.js）要求本次 backend 版本 > 线上 /health 的版本。revert 之后版本会回落，所以同一个提交里要把 frontend/backend package.json 和 changelog latestVersion 一起改成下一个补丁号（例如 1.107.0 坏了，revert 时写 1.107.1），并在 changelog 里写「回滚 X」。不升版本号的 revert 会被门禁拦下，线上仍是坏版本。
+- **紧急手工回滚**（流水线不可用时）：`git reset --hard <好提交>` → `(cd backend && npm install) && (cd frontend && npm install --include=dev)` → `./start-prod.sh`。依赖必须先装：例如 v1.107.0 引入 zod 4，旧 node_modules 起不来新代码，反过来也一样。完成后把 `backend/backups/.last-successful-deploy-sha` 写成这个好提交，否则下次部署失败时会退到更旧的版本。
 
 **数据库恢复（只在数据被写坏时，人工执行）**：迁移只增不删，回退代码一般就够；DB 不自动回滚（会丢部署后的真实写入）。
 
