@@ -60,7 +60,8 @@ const paceOf = (rate, tp, status) => {
   return { text: `慢 ${Math.abs(gap).toFixed(0)}%`, tone };
 };
 
-export default function KpiTable({ rows = [], summary, timeProgress, unit = '万', onRow }) {
+// unit 曾用于拼单位，现在单位由列头统一给出；调用方仍可传，这里不再读
+export default function KpiTable({ rows = [], summary, timeProgress, onRow }) {
   if (!rows.length) return null;
 
   const line = (r, isSum) => {

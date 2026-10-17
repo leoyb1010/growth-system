@@ -90,6 +90,7 @@ function MonthlyTaskPage() {
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const [filters, setFilters] = useState({ month: currentMonth });
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters]);
 
   // 本月为空时，告诉用户最近哪个月有记录，一键切过去

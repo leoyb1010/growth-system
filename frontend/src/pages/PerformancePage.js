@@ -1,6 +1,6 @@
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Form, Input, InputNumber, Select, message, Tag, Row, Col, Popconfirm } from 'antd';
+import { Table, Button, Form, Input, InputNumber, message, Tag, Row, Col, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, useAuth } from '../hooks/useAuth';
@@ -9,8 +9,6 @@ import DepartmentSelect from '../components/DepartmentSelect';
 import useSubmitGuard from '../hooks/useSubmitGuard';
 import LedgerIcon from '../components/ui/LedgerIcon';
 import { paceTokenName } from '../theme/tokens';
-
-const { Option } = Select;
 
 function PerformancePage() {
   const [data, setData] = useState([]);

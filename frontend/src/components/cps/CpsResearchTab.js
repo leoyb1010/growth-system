@@ -80,7 +80,8 @@ function SentinelPanel() {
       setData(null);
     } finally { if (seq === reqSeq.current) setLoading(false); }
   };
-  useEffect(() => { load(date); /* eslint-disable-next-line */ }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时按默认日期拉一次；之后由日期选择器的 onChange 触发
+  useEffect(() => { load(date); }, []);
 
   const bad = (data?.anomalies || []).filter((a) => a.is_bad);
   const good = (data?.anomalies || []).filter((a) => !a.is_bad);
@@ -279,7 +280,8 @@ function DerivedPanel({ kind, meta }) {
       setErr(notifyFetchError(e, '加载失败')); setData(null);
     } finally { if (my === seq.current) setLoading(false); }
   };
-  useEffect(() => { load(range); /* eslint-disable-next-line */ }, [kind]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 切表时按当前窗口重拉；窗口变化由选择器的 onChange 触发，load 每次渲染新建
+  useEffect(() => { load(range); }, [kind]);
 
   const COLS = {
     'flow-daily': [
@@ -409,12 +411,12 @@ function LedgerPanel({ resource, meta, onReload }) {
       setRows([]);
     } finally { setLoading(false); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [resource]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load 每次渲染新建，只按台账类型重拉
+  useEffect(() => { load(); }, [resource]);
 
   const chName = useMemo(() => new Map((meta?.channels || []).map((c) => [c.id, c.name])), [meta]);
   const prName = useMemo(() => new Map((meta?.products || []).map((p) => [p.id, p.name])), [meta]);
   const pcName = useMemo(() => new Map((meta?.pay_channels || []).map((p) => [p.id, p.name])), [meta]);
-  const tsName = useMemo(() => new Map((meta?.traffic_sources || []).map((t) => [t.id, t.name])), [meta]);
   const canWrite = !!meta?.can_write;
   const canSee = !!meta?.can_see_sensitive;
 
@@ -724,9 +726,8 @@ function ShareBrief({ canSee }) {
 export default function CpsResearchTab() {
   const [meta, setMeta] = useState(null);
   const [metaErr, setMetaErr] = useState(null);
-  const [metaLoading, setMetaLoading] = useState(true);
   const loadMeta = async () => {
-    setMetaLoading(true); setMetaErr(null);
+    setMetaErr(null);
     try {
       const res = await api.get('/cps/research/meta');
       if (res.code === 0) setMeta(res.data);
@@ -735,7 +736,7 @@ export default function CpsResearchTab() {
       // meta 拿不到时不能装作"你没权限"：那会给超管显示一句错误的权限声明，
       // 而且整个研究台会永久只读且没有重试入口。
       setMetaErr(notifyFetchError(err, '加载基础信息失败'));
-    } finally { setMetaLoading(false); }
+    }
   };
   useEffect(() => { loadMeta(); }, []);
 

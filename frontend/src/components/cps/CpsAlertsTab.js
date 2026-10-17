@@ -41,6 +41,7 @@ function CpsAlertsTab() {
   // 2026-08-29 审计 FE-N1：快速切状态时旧响应可能后到，只认最后一次请求
   const fetchSeq = useRef(0);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [status]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);

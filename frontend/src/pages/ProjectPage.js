@@ -147,6 +147,7 @@ function ProjectPage() {
   };
   const nextWeek = getNextWeekRange();
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters, sortMode, searchText]);
 
   const [searchParams, setSearchParams] = useSearchParams();

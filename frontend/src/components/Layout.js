@@ -6,7 +6,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { isRefinedRoute } from './ui/refinedScope';
 import { markSeen, shouldShow } from '../utils/seenBadges';
 import { readStored, writeStored, removeStored } from '../utils/browserStorage';
-import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Modal, Tag, Form, message } from 'antd';
+import { Button, Avatar, Dropdown, Tooltip, Drawer, Grid, Input, Tag, Form, message } from 'antd';
 import BrandMark from './ui/BrandMark';
 
 import { useTheme } from '../theme/ThemeProvider';
@@ -45,6 +45,9 @@ function AIDrawerUnavailable({ open, onClose }) {
 const AIAssistantDrawer = lazy(() => loadAIDrawer().catch(() => ({ default: AIDrawerUnavailable })));
 
 // 本机记住的外壳偏好（隐私模式下读写都可能抛，一律兜住）
+// 角标 → 看过即消的页面
+const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };
+
 // 存储读写一律走 browserStorage（隐私模式 / 存储被禁时会抛，外壳不能因此崩到顶层）
 const readPref = (key, fallback) => { const v = readStored(key); return v == null ? fallback : v === '1'; };
 const writePref = (key, on) => writeStored(key, on ? '1' : '0');
@@ -277,6 +280,7 @@ function AppLayout() {
     if (!document.hidden) start();
     document.addEventListener('visibilitychange', onVisibility);
     return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- aiAssistant 是每次渲染新建的对象，放进依赖会每次渲染重挂轮询
   }, [aiContext.currentPage, hasAiAccess]);
 
   // 处理 AI 动作
@@ -303,6 +307,7 @@ function AppLayout() {
       },
     };
     return () => { delete window.__aiAssistant; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上：aiAssistant 每次渲染新建；方法内部读的是它自己的最新状态
   }, [aiContext.currentPage, aiContext.currentObject]);
 
   // ⌘K / Ctrl+K 唤起命令面板；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）
@@ -431,8 +436,7 @@ function AppLayout() {
     // 路由一变就重拉：在今日更新页补完进展回到主控台，角标得跟着降
   }, [role, location.pathname, user?.id]);
 
-  // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮
-  const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };
+  // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮（BADGE_ROUTE 在模块顶部）
   const [seenTick, setSeenTick] = useState(0);
   useEffect(() => {
     const key = Object.keys(BADGE_ROUTE).find((k) => location.pathname === BADGE_ROUTE[k]);

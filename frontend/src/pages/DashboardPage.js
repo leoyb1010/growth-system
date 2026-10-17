@@ -83,6 +83,7 @@ function DashboardPage() {
       .then((res) => { if (alive && res?.code === 0) setTrendSnapshot({ key: requestKey, data: res.data }); })
       .catch(() => { /* 取不到就不画走势线，不用假数据顶替 */ });
     return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- requestKey 由 viewMode / 年 / 季拼成，变化即重拉，是正确的间接依赖
   }, [requestKey]);
 
   // 首屏双主角的收敛带要分位预测与全年目标 —— 复用预测速览同一个接口。
@@ -158,6 +159,7 @@ function DashboardPage() {
   const dashSeq = useRef(0);
   useEffect(() => {
     fetchDashboard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上：按 requestKey 重拉，fetchDashboard 每次渲染新建
   }, [requestKey]);
 
   // 长期未更新项目、AI 个人摘要与 viewMode 无关，只在挂载时拉取一次，避免切换视图重复请求。

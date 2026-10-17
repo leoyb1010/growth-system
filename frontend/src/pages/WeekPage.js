@@ -80,6 +80,7 @@ function WeekPage() {
     return m < 3 ? 'Q1' : m < 6 ? 'Q2' : m < 9 ? 'Q3' : 'Q4';
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时拉一次；刷新按钮自己调 fetchAllData
   useEffect(() => { fetchAllData(); }, []);
 
   const fetchAllData = async ({ silent = false } = {}) => {

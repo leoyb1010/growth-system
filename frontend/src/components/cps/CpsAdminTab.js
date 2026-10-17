@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useState } from 'react';
-import { Table, Button, Space, Modal, Form, Input, InputNumber, Select, Switch, Popconfirm, message, Divider, Tag } from 'antd';
+import { Table, Button, Space, Form, Input, InputNumber, Select, Switch, Popconfirm, message, Divider, Tag } from 'antd';
 
 import { cpsApi } from '../../services/cpsService';
 import useSubmitGuard from '../../hooks/useSubmitGuard';

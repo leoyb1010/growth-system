@@ -84,6 +84,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
       .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters, pagination.page, pagination.pageSize]);
   // 卸载即作废在途请求，防卸载后 setState
   useEffect(() => () => { fetchSeq.current += 1; }, []);
