@@ -512,6 +512,8 @@ function ProjectPage() {
           }
         }}
         maskClosable={false}
+        // 本弹层自管未保存：新增存草稿、编辑走 editDirty + useUnsavedGuard，外壳不再重复询问
+        dirty={false}
         width={680}
       >
         <Form form={form} onFinish={handleSubmit} layout="vertical"

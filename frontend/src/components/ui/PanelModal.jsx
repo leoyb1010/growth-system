@@ -1,12 +1,12 @@
 import SurfaceModal from './SurfaceModal';
 import React, { useCallback } from 'react';
 import { confirmDiscard } from '../../utils/unsavedGuard';
-import useUnsavedGuard from '../../hooks/useUnsavedGuard';
 
 /**
  * 带「未保存改动」守卫的关闭（2026-09-23 v1.101.0）。
  * dirty 为真时先问一句「放弃未保存的修改？」，确认后才真正关闭；干净时直接关。
- * 弹层自己的遮罩 / Esc / 右上角 × 走它，调用方自己的「取消」按钮也应当走它。
+ * 弹层自己的遮罩 / Esc / 右上角 × 由 SurfaceModal 统一守卫（2026-10-17 起）；
+ * 调用方自己放在页脚的「取消」按钮应当走它。
  */
 export function useGuardedClose(dirty, onClose) {
   return useCallback(async () => {
@@ -37,11 +37,10 @@ export function useGuardedClose(dirty, onClose) {
  */
 export default function PanelModal({
   open, onClose, title, subtitle, footer, extra, note, width = 560, children,
-  destroyOnClose = true, className = '', dirty = false, ...rest
+  destroyOnClose = true, className = '', dirty, ...rest
 }) {
-  // 有未保存内容时：点遮罩不关、Esc/× 先确认；切页与关标签页也会被拦（useUnsavedGuard）
-  const guardedClose = useGuardedClose(dirty, onClose);
-  useUnsavedGuard(!!(open && dirty));
+  // 有未保存内容时：点遮罩不关、Esc/× 先确认；切页与关标签页也会被拦 —— 统一在 SurfaceModal 里做。
+  // dirty 不传时由 SurfaceModal 自动判断（弹层内 antd Form 本次打开以来被改过）。
   // Drawer 的 extra（右上角操作按钮）在 Modal 上没有对应位；统一落到页脚右侧，
   // 这也更符合对话框的读法：先看内容，再决定动作。
   const resolvedFooter = footer !== undefined ? footer
@@ -55,12 +54,12 @@ export default function PanelModal({
   return (
     <SurfaceModal
       open={open}
-      onCancel={guardedClose}
+      onCancel={onClose}
+      dirty={dirty}
       footer={resolvedFooter}
       width={width}
       centered
       destroyOnHidden={destroyOnClose}
-      maskClosable={!dirty}
       className={`panel-modal ${className}`.trim()}
       title={title ? (
         <div className="pm-head">

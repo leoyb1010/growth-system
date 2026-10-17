@@ -653,6 +653,8 @@ function AppLayout() {
         okText="确认修改"
         closable={!user?.must_change_password}
         maskClosable={!user?.must_change_password}
+        // 强制改密时关不掉，不必再问「放弃修改」；平时交给外壳的未保存保护
+        dirty={user?.must_change_password ? false : undefined}
         cancelButtonProps={user?.must_change_password ? { style: { display: 'none' } } : undefined}
       >
         <Form form={changePwdForm} onFinish={handleChangePassword} layout="vertical" className="ui-form">
@@ -776,10 +778,13 @@ function AppLayout() {
         title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />设置通知邮箱</span>}
         open={onboardVisible}
         onCancel={() => dismissOnboarding(setOnboardVisible)}
-        footer={[
-          <Button key="later" onClick={() => dismissOnboarding(setOnboardVisible)} className="ui-control">稍后（下次登录再提醒）</Button>,
-          <Button key="save" type="primary" loading={onboardSaving} onClick={() => onboardForm.submit()} className="ui-control">保存邮箱</Button>,
-        ]}
+        // 用默认页脚：「稍后」走 onCancel，填了一半时同样先确认（未保存保护）
+        onOk={() => onboardForm.submit()}
+        confirmLoading={onboardSaving}
+        okText="保存邮箱"
+        cancelText="稍后（下次登录再提醒）"
+        okButtonProps={{ className: 'ui-control' }}
+        cancelButtonProps={{ className: 'ui-control' }}
         maskClosable={false}
         width={480}
       >
