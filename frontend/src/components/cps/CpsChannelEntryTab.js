@@ -3,7 +3,7 @@ import { Form, InputNumber, Select, DatePicker, Button, message, Card, Space, Ty
 
 import { cpsApi } from '../../services/cpsService';
 import { useAuth } from '../../hooks/useAuth';
-import { fmtAmount, fmtCount, fmtInt, fmtYuan } from '../../utils/format';
+import { fmtAmount, fmtCount, fmtInt } from '../../utils/format';
 import MoneyInput from './MoneyInput';
 import dayjs from 'dayjs';
 import ImportReview from '../ui/ImportReview';
@@ -52,7 +52,7 @@ function CpsChannelEntryTab() {
         source: 'channel_entry',
       });
       if (res.code === 0) {
-        message.success(`数据已提交！有效签约 ${fmtCount(res.data?.effective_count)}，有效收入 ${fmtYuan(res.data?.effective_amount)}`);
+        message.success(`数据已提交！有效签约 ${fmtCount(res.data?.effective_count)}，有效收入 ${res.data?.effective_amount == null ? '—' : `${fmtAmount(res.data.effective_amount, { fixed: true })} 元`}`);
         form.setFieldValue('stat_date', dayjs().subtract(1, 'day'));
         // 不重置字段，方便连续录入（只更新日期）
       } else {

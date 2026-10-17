@@ -34,7 +34,9 @@ export function fmtNum(value) {
 /** 取整 + 千分位。原 QuarterBars / BulletTable / KpiTable / QuarterCards 各一份；unit 紧跟数字（「1,234万元」），缺失不带单位 */
 export function fmtInt(value, { unit = '' } = {}) {
   if (isMissing(value)) return DASH;
-  return `${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 0 })}${unit || ''}`;
+  const s = Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+  // -0.4 这类取整后是「-0」，显示成 0（2026-10-17 审计）
+  return `${s === '-0' ? '0' : s}${unit || ''}`;
 }
 
 /** 算术用：缺失当 0（求和、条宽、比较）。**不要**拿它的结果直接展示 —— 展示缺失要写「—」 */
@@ -53,7 +55,7 @@ export function fmtYuan(value, { digits = 1, yi = false } = {}) {
   if (isMissing(value)) return DASH;
   const n = Number(value);
   if (yi && Math.abs(n) >= 1e8) return fmtYi(n);
-  if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(digits)} 万元`;
+  if (Math.abs(n) >= 10000) return `${(n / 10000).toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits })} 万元`;
   return `${groupInt(n)} 元`;
 }
 

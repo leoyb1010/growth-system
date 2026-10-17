@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { message } from 'antd';
 import { notifyFetchError } from './constants';
 import { announceToScreenReader } from './antdStatic';
@@ -49,8 +49,17 @@ function syncUnloadGuard() {
 
 function UndoToast({ label, onUndo, onPause, onResume }) {
   const [paused, setPaused] = useState(false);
-  const pause = () => { setPaused(true); if (onPause) onPause(); };
-  const resume = () => { setPaused(false); if (onResume) onResume(); };
+  // 悬停与聚焦各算一次暂停（两者都离开才继续）；记次数供卸载时归还
+  const holdsRef = useRef(0);
+  const pause = () => { holdsRef.current += 1; setPaused(true); if (onPause) onPause(); };
+  const resume = () => { if (holdsRef.current > 0) holdsRef.current -= 1; setPaused(false); if (onResume) onResume(); };
+  // 悬停时被新提示挤出（message maxCount）会直接卸载、收不到 mouseleave / blur：卸载时把没归还的暂停都还回去，
+  // 否则删除永远不提交、离开页面一直被拦（2026-10-17 审计）
+  const resumeRef = useRef(onResume);
+  resumeRef.current = onResume;
+  useEffect(() => () => {
+    while (holdsRef.current > 0) { holdsRef.current -= 1; if (resumeRef.current) resumeRef.current(); }
+  }, []);
   return (
     <span className={paused ? 'undo-toast undo-toast-paused' : 'undo-toast'}
       onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}>
@@ -140,3 +149,4 @@ export function undoableDelete({ key, label, commit, onHide, onRestore, onCommit
 }
 
 export const __private = { pending, cancelAllPending };
+export { UndoToast as __UndoToastForTest };

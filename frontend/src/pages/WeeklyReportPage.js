@@ -676,7 +676,7 @@ function WeeklyReportPage() {
               {/* 跨月周：本部门分组的上月新增，小标识内嵌本行 */}
               {mrk && (mrk.groups || []).filter(g => String(g.label || '').startsWith(d.dept_name + ' · ')).map(g => (
                 <span key={g.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 0, background: 'var(--downWash)', border: '1px solid var(--downWash)', fontSize: compact ? 'var(--fs-6)' : 'var(--fs-6)', color: 'var(--downSoftText)' }}>
-                  {String(g.label).split('·').pop().trim()} {mLabel} {g.inc >= 0 ? '+' : ''}{g.inc}万
+                  {String(g.label).split('·').pop().trim()} {mLabel} {g.inc == null ? '—' : `${g.inc >= 0 ? '+' : ''}${g.inc}万`}
                 </span>
               ))}
             </div>

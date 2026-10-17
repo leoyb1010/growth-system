@@ -47,7 +47,8 @@ export default function AskButton({ context, className = '', label = '问一下'
       </button>
       {mounted && (
         <Suspense fallback={null}>
-          <AskModal open={open} onClose={() => setOpen(false)} context={context} />
+          {/* key=context：切换季度 / 部门后卡片数字变了，弹层整体重建，问题框预填新数字、旧回答清掉（2026-10-17 审计） */}
+          <AskModal key={context} open={open} onClose={() => setOpen(false)} context={context} />
         </Suspense>
       )}
     </>

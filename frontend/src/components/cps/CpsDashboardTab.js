@@ -236,7 +236,8 @@ function CpsDashboardTab({ channelId }) {
   if (!data) return <EmptyState variant="data" title="当前筛选范围没有 CPS 数据" reason="调整日期 / 渠道，或先完成日报录入。" />;
 
   const dod = data?.day_over_day || null;
-  const refundCount = (Number(period.new_refund) || 0) + (Number(period.renewal_refund) || 0);
+  // 两项都缺失时是「—」而不是 0（2026-10-17 审计）
+  const refundCount = (period.new_refund == null && period.renewal_refund == null) ? null : num0(period.new_refund) + num0(period.renewal_refund);
   const quarterlyRefundCount = (Number(quarterly.new_refund) || 0) + (Number(quarterly.renewal_refund) || 0);
 
   return (
@@ -278,7 +279,7 @@ function CpsDashboardTab({ channelId }) {
           客诉率已确认不准确并下线，这里不显示。 */}
       <MetricBand dense items={[
         {
-          key: 'amount', label: '本期实收', value: (period.actual_amount || 0) / 10000, unit: '万元',
+          key: 'amount', label: '本期实收', value: period.actual_amount == null ? null : Number(period.actual_amount) / 10000, unit: '万元',
           delta: dod?.actual_amount_delta != null ? dod.actual_amount_delta / 10000 : null, deltaUnit: '万（日环比）',
           series: trend.map((x) => x.amount), tone: 'up',
           hint: `有效收入 ${money(period.effective_amount)}`,
@@ -294,7 +295,7 @@ function CpsDashboardTab({ channelId }) {
           // 走势点直接用后端同口径的 refund_rate（分母 新签+续费）；此前用 refund/count（分母实收单）与主数字口径不同（复审 R3）
           series: trend.map((x) => (x.refund_rate != null ? Number(x.refund_rate) * 100 : (x.count ? (x.refund / x.count) * 100 : null))),
           tone: period.refund_rate != null && period.refund_rate * 100 >= 25 ? 'down' : period.refund_rate != null && period.refund_rate * 100 >= 15 ? 'downSoft' : 'upSoft',
-          hint: `新签+续费退款 ${refundCount} 笔（不含售后）· 阈值 25%`,
+          hint: `新签+续费退款 ${refundCount == null ? '—' : refundCount} 笔（不含售后）· 阈值 25%`,
         },
         {
           // 与下方预警块同源：全量未处理预警。alert_count 是"本期窗口内新触发的"，

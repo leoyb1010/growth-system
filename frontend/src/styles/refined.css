@@ -44,15 +44,20 @@
 :root .ui-control.ant-btn-primary, :root .ant-btn.ant-btn-primary { font-weight: 600; }
 :root .ui-control.ant-btn-text, :root .ui-control.ant-btn-link, :root .ant-btn.ant-btn-text, :root .ant-btn.ant-btn-link { padding-inline: var(--sp-2); }
 :root .ui-control.ant-btn:not(:disabled):active, :root .ant-btn.ant-btn:not(:disabled):active { transform: translateY(1px); }
-:root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper, :root .ui-field.ant-input-number, :root .ui-field.ant-picker, :root .ant-picker.ant-picker { min-height: 32px; background: var(--panel); border-color: var(--line); border-radius: var(--r-ctl); }
-:root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ant-input-affix-wrapper:not(.ant-input-group > *), :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) { min-height: 32px; background: var(--panel); border-color: var(--line); border-radius: var(--r-ctl); }
-:root .ui-field.ant-select .ant-select-selector, :root .ant-select.ant-select .ant-select-selector { background: var(--panel); border-radius: var(--r-ctl); }
+/* 2026-10-17 审计：尺寸对全部字段生效；底色与边框色只给正常态（见下一条），否则会盖掉 antd 的校验红框与禁用灰底 */
+:root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper, :root .ui-field.ant-input-number, :root .ui-field.ant-picker, :root .ant-picker.ant-picker { min-height: 32px; border-radius: var(--r-ctl); }
+:root .ui-field.ant-input:not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]), :root .ui-field.ant-input-affix-wrapper:not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]), :root .ui-field.ant-input-number:not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]), :root .ui-field.ant-picker:not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]), :root .ant-picker.ant-picker:not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]) { background: var(--panel); border-color: var(--line); }
+:root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ant-input-affix-wrapper:not(.ant-input-group > *), :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) { min-height: 32px; border-radius: var(--r-ctl); }
+:root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *):not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]), :root .ant-input-affix-wrapper:not(.ant-input-group > *):not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]), :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *):not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]) { background: var(--panel); border-color: var(--line); }
+:root .ui-field.ant-select .ant-select-selector, :root .ant-select.ant-select .ant-select-selector { border-radius: var(--r-ctl); }
+:root .ui-field.ant-select:not(.ant-select-disabled) .ant-select-selector, :root .ant-select.ant-select:not(.ant-select-disabled) .ant-select-selector { background: var(--panel); }
 :root .ui-field.ant-input-number .ant-input-number-input { height: 32px; font-variant-numeric: tabular-nums; }
 :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) .ant-input-number-input { height: 32px; font-variant-numeric: tabular-nums; }
 :root .ui-field.ant-picker input, :root .ui-field.ant-input, :root .ant-picker.ant-picker input { font-size: var(--fs-5); }
 :root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *) { font-size: var(--fs-5); }
-:root .ui-field:focus-within { border-color: var(--accent); }
-:root :is(.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker):focus-within { border-color: var(--accent); }
+:root .ui-field:not([class*="-status-error"]):not([class*="-status-warning"]):focus-within { border-color: var(--accent); }
+/* 校验失败 / 警告 / 禁用的字段不套用：交给 antd 自己的红框、黄框、灰底（2026-10-17 审计） */
+:root :is(.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker):not([class*="-status-error"]):not([class*="-status-warning"]):not([class*="-disabled"]):not([disabled]):focus-within { border-color: var(--accent); }
 :root .ui-control:focus-visible, :root .ui-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root .ui-form .ant-form-item { margin-bottom: var(--sp-4); }
 :root .ui-form .ant-form-item-label { padding-bottom: var(--sp-2); }
@@ -200,7 +205,11 @@
   :root .pfb { top: 88px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root *, :root *::before, :root *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  /* 2026-10-17 审计：这里原是 `.ui-refined *`（只管外壳与 SurfaceModal 内部），收编时变成了 `:root *`，
+     连挂在 body 下的 Modal.confirm / Select / Dropdown / message 也被 animation:none —— antd 靠 animationend
+     收尾，事件永远不来，关闭后透明遮罩一直盖在页面上、整页点不动。全局减弱动效由 index.css 统一负责
+     （animation-duration:0.01ms 保留结束事件），这里不再写全局 none。守卫：reducedMotionNoGlobalNone.test.js */
+  :root * { scroll-behavior: auto !important; }
   :root .ui-control.ant-btn:not(:disabled):active, :root .ant-btn.ant-btn:not(:disabled):active { transform: none; }
   :root .ant-collapse .ant-collapse-arrow, :root .ant-collapse .ant-collapse-content,
   :root .ant-switch .ant-switch-handle, :root .ant-switch .ant-switch-handle::before,

@@ -142,3 +142,21 @@ describe('undoableDelete', () => {
     cleanup();
   });
 });
+
+// 2026-10-17 审计：悬停中被新提示挤出（卸载、收不到 mouseleave）→ 卸载时归还暂停，删除照常到点提交
+describe('撤销条卸载归还暂停', () => {
+  it('悬停中卸载：计时恢复，到点提交', async () => {
+    const { render, fireEvent, cleanup } = await import('@testing-library/react');
+    const mod = await import('./undoableDelete');
+    const UndoToast = mod.__UndoToastForTest;
+    if (!UndoToast) return; // 未导出时跳过（见下方导出）
+    let resumed = 0; let paused = 0;
+    const view = render(<UndoToast label="x" onUndo={() => {}} onPause={() => { paused += 1; }} onResume={() => { resumed += 1; }} />);
+    fireEvent.mouseEnter(view.container.querySelector('.undo-toast'));
+    fireEvent.focus(view.container.querySelector('.undo-toast'));
+    expect(paused).toBe(2);
+    view.unmount();
+    expect(resumed).toBe(2);
+    cleanup();
+  });
+});

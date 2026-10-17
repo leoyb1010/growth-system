@@ -256,7 +256,8 @@ export function AchievementHero({ ind, base }) {
   const color = probColor(prob);
   const recordedReached = fy.actual_ytd != null && Number.isFinite(Number(fy.actual_ytd)) && Number(fy.target) > 0
     && (ind.basis?.direction === 'lower_better' ? Number(fy.actual_ytd) <= Number(fy.target) : Number(fy.actual_ytd) >= Number(fy.target));
-  const gapText = fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmtInt(fy.gap, { unit: ind.unit })}` : `按当前趋势全年预计超目标 ${fmtInt(-fy.gap, { unit: ind.unit })}`;
+  const gapText = fy.gap == null ? '按当前趋势全年缺口 —'
+    : fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmtInt(fy.gap, { unit: ind.unit })}` : `按当前趋势全年预计超目标 ${fmtInt(-fy.gap, { unit: ind.unit })}`;
 
   // 较中性的变化：概率差几个百分点、预测收官差多少
   const bfy = base?.achievement?.full_year;
@@ -488,7 +489,7 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
                 : (
                   <>
                     {' · '}预测年收官 <b>{fmtInt(yearP50)}</b>
-                    {fy.gap > 0
+                    {fy.gap == null ? null : fy.gap > 0
                       ? <span className="short">（缺口 {fmtInt(fy.gap)}）</span>
                       : <span className="surplus">（超目标 {fmtInt(-fy.gap)}）</span>}
                   </>

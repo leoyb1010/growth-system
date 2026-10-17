@@ -38,6 +38,9 @@ const fmtCpsDayOverDay = (cps) => {
  * 同组 rowSpan 合并辅助函数
  * 返回带 rowSpan 信息的数组，同 dept_name 连续行的部门列合并
  */
+// 带符号的「万」；缺失写「—」，不写「+null万」（2026-10-17 审计：Word 导出分支）
+const signedWan = (v) => (v == null || !Number.isFinite(Number(v)) ? '—' : `${Number(v) >= 0 ? '+' : ''}${v}万`);
+
 function addRowSpan(items) {
   if (!items || items.length === 0) return [];
   // 按 dept_name 分组，保持原始顺序
@@ -345,12 +348,12 @@ td.text-cell { white-space: pre-wrap; }
     if (mrKpiShow) {
       const mk = mrMd.kpi;
       html += `<h3>部门 GMV 本月新增</h3><table><tr><th>部门</th><th>本月新增 GMV</th><th>环比${cmp}</th></tr>`;
-      html += `<tr><td><strong>合计</strong></td><td><strong>${mk.total_gmv_inc >= 0 ? '+' : ''}${mk.total_gmv_inc}万</strong></td><td>${mk.total_gmv_inc_mom != null ? (mk.total_gmv_inc_mom >= 0 ? '+' : '') + mk.total_gmv_inc_mom + '万' : '-'}</td></tr>`;
-      (mk.departments || []).forEach(d => { html += `<tr><td>${docEsc(d.dept_name)}</td><td>${d.gmv_inc >= 0 ? '+' : ''}${d.gmv_inc}万</td><td>${d.gmv_inc_mom != null ? (d.gmv_inc_mom >= 0 ? '+' : '') + d.gmv_inc_mom + '万' : '-'}</td></tr>`; });
+      html += `<tr><td><strong>合计</strong></td><td><strong>${signedWan(mk.total_gmv_inc)}</strong></td><td>${mk.total_gmv_inc_mom != null ? (mk.total_gmv_inc_mom >= 0 ? '+' : '') + mk.total_gmv_inc_mom + '万' : '-'}</td></tr>`;
+      (mk.departments || []).forEach(d => { html += `<tr><td>${docEsc(d.dept_name)}</td><td>${signedWan(d.gmv_inc)}</td><td>${d.gmv_inc_mom != null ? (d.gmv_inc_mom >= 0 ? '+' : '') + d.gmv_inc_mom + '万' : '-'}</td></tr>`; });
       html += `</table>`;
       if ((mk.groups || []).length) {
         html += `<h3>分组明细</h3><table><tr><th>分组</th><th>本月新增</th><th>环比${cmp}</th></tr>`;
-        mk.groups.forEach(g => { html += `<tr><td>${docEsc(g.label)}</td><td>${g.inc >= 0 ? '+' : ''}${g.inc}万</td><td>${g.inc_mom != null ? (g.inc_mom >= 0 ? '+' : '') + g.inc_mom + '万' : '-'}</td></tr>`; });
+        mk.groups.forEach(g => { html += `<tr><td>${docEsc(g.label)}</td><td>${signedWan(g.inc)}</td><td>${g.inc_mom != null ? (g.inc_mom >= 0 ? '+' : '') + g.inc_mom + '万' : '-'}</td></tr>`; });
         html += `</table>`;
       }
       if (mk.approximate) html += `<p style="color:var(--dim);font-size:13px">* 部门/分组 GMV 为周报快照差分近似值</p>`;

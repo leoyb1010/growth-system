@@ -93,7 +93,7 @@ describe('2026-10-17 统一（D6）：fmtWan / fmtYi / fmtSignedPct / fmtAmount 
   it('fmtYi / fmtYuan(yi)：元金额进亿', () => {
     expect(fmtYi(123456789)).toBe('1.23 亿元');
     expect(fmtYuan(123456789, { yi: true })).toBe('1.23 亿元');
-    expect(fmtYuan(123456789)).toBe('12345.7 万元');
+    expect(fmtYuan(123456789)).toBe('12,345.7 万元');
     expect(fmtYuan(5000, { yi: true })).toBe('5,000 元');
   });
   it('fmtSignedPct：已乘 100 的百分数带符号；0 与 -0.0 不带符号', () => {
