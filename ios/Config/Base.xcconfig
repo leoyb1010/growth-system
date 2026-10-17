@@ -7,3 +7,9 @@
 CURRENT_PROJECT_VERSION = 19
 
 #include? "BuildNumber.local.xcconfig"
+
+// 签名 Team：默认空（免费个人账号在 Xcode 里手选）。付费账号开通后新建
+//   ios/Config/Signing.local.xcconfig   （已 gitignore）
+// 写一行：DEVELOPMENT_TEAM = ABCDE12345
+DEVELOPMENT_TEAM =
+#include? "Signing.local.xcconfig"

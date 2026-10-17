@@ -30,7 +30,9 @@ settings:
     # 语言模式仍是 5，所以下面这些只是告警不是错误；先把并发问题暴露出来逐步收敛。
     # 不用 complete：多出来的诊断大多只能靠 @unchecked Sendable 消音，不是真修。
     SWIFT_STRICT_CONCURRENCY: targeted
-    DEVELOPMENT_TEAM: ""
+    # DEVELOPMENT_TEAM 不写在这里（project 级 settings 会盖过 xcconfig）：
+    # 开通付费账号后在 ios/Config/Signing.local.xcconfig（gitignore）写一行 DEVELOPMENT_TEAM = <Team ID>，
+    # 之后每次 xcodegen generate 都自动带上；release-testflight.sh 则从环境变量传入。
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
