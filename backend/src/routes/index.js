@@ -3,7 +3,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
-const { authenticate, injectAccessContext, requirePermission, applyDataScope, requireAdmin, requireDeptAccess } = require('../middleware/auth');
+const { authenticate, injectAccessContext, requirePermission, applyDataScope, requireAdmin } = require('../middleware/auth');
 const { error } = require('../utils/response');
 // 面向客户端的错误文案收敛：中文业务提示原样回传，英文技术串（ECONNREFUSED、堆栈、路径）只进日志
 const { clientErrorMessage } = require('../utils/clientError');

@@ -2,74 +2,57 @@ const { RiskRegister, Project, User, sequelize } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
+const { scopedWhere, requestScope } = require('../utils/scopeWhere');
 
 function getOperator(req) {
   return { id: req.user?.id, name: req.user?.name || req.user?.username };
 }
 
-async function buildRiskScopeWhere(req) {
-  const scope = req.dataScope;
-  if (!scope || scope.type === 'all') return {};
-
-  if (scope.type === 'self') {
-    return {
-      [Op.or]: [
-        { owner_id: req.user?.id },
-        { created_by: req.user?.id }
-      ]
-    };
-  }
-
+// 数据范围：统一走 utils/scopeWhere（形态 B：无 dept_id 列，部门范围 = 本部门人建/负责的 + 挂在本部门项目下的）。
+// 2026-10 M2：旧写法 `!scope → {}` 在 req.dataScope 缺失时等于不过滤；现在缺失即抛 scopeError → 403（失败关闭）。
+async function riskScope(req) {
+  const scope = requestScope(req);
   if (scope.type === 'department') {
     const [users, projects] = await Promise.all([
       User.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true }),
-      Project.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true })
+      Project.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true }),
     ]);
-    const userIds = users.map(u => u.id);
-    const projectIds = projects.map(p => p.id);
-    const clauses = [];
-    if (userIds.length) {
-      clauses.push({ owner_id: { [Op.in]: userIds } }, { created_by: { [Op.in]: userIds } });
-    }
-    if (projectIds.length) {
-      clauses.push({ project_id: { [Op.in]: projectIds } });
-    }
-    return clauses.length ? { [Op.or]: clauses } : { id: -1 };
+    scope.deptUserIds = users.map((u) => u.id);
+    scope.deptProjectIds = projects.map((p) => p.id);
   }
+  return scope;
+}
 
-  return { id: -1 };
+async function buildRiskScopeWhere(req) {
+  return scopedWhere('risk_register', await riskScope(req));
 }
 
 async function canAccessRisk(req, risk) {
-  const scopeWhere = await buildRiskScopeWhere(req);
-  if (!scopeWhere || Object.keys(scopeWhere).length === 0) return true;
-  const count = await RiskRegister.count({ where: { id: risk.id, ...scopeWhere } });
+  const scope = await riskScope(req);
+  if (scope.type === 'all') return true;
+  const count = await RiskRegister.count({ where: { id: risk.id, ...scopedWhere('risk_register', scope) } });
   return count > 0;
 }
 
+/**
+ * 写入时的指派/关联校验：负责人必须在范围内，关联项目必须是本人（self）/本部门（department）可见的项目。
+ * 项目可见性与项目列表同一口径（buildScopeWhere('project')：本人 = 负责/创建/协作/历史 owner_name）。
+ * 缺范围 → 拒绝（失败关闭）。
+ */
 async function validateRiskPayloadScope(req, payload) {
-  const scope = req.dataScope;
-  if (!scope || scope.type === 'all') return null;
+  let scope;
+  try { scope = requestScope(req); } catch (e) { return e.message; }
+  if (scope.type === 'all') return null;
 
   if (scope.type === 'self') {
-    if (payload.owner_id && Number(payload.owner_id) !== Number(req.user?.id)) {
+    if (payload.owner_id && Number(payload.owner_id) !== Number(scope.userId)) {
       return '无权指派给其他负责人';
     }
     if (payload.project_id) {
-      const userName = req.user?.name || req.user?.username;
-      const project = await Project.findOne({
-        where: {
-          id: payload.project_id,
-          dept_id: scope.deptId,
-          [Op.or]: [
-            { owner_user_id: req.user?.id },
-            { creator_id: req.user?.id },
-            { owner_name: userName }
-          ]
-        }
-      });
+      const project = await Project.findOne({ where: { id: payload.project_id, ...scopedWhere('project', scope) } });
       if (!project) return '无权关联此项目';
     }
+    return null;
   }
 
   if (scope.type === 'department') {
@@ -78,12 +61,18 @@ async function validateRiskPayloadScope(req, payload) {
       if (!user) return '无权指派给其他部门成员';
     }
     if (payload.project_id) {
-      const project = await Project.findOne({ where: { id: payload.project_id, dept_id: scope.deptId } });
+      const project = await Project.findOne({ where: { id: payload.project_id, ...scopedWhere('project', scope) } });
       if (!project) return '无权关联其他部门项目';
     }
+    return null;
   }
 
-  return null;
+  // 其余范围（cps_channel 等）没有风险台账权限，到这里一律拒绝
+  return '当前账号的数据范围不允许操作风险台账';
+}
+
+function scopeDenied(res, err) {
+  return error(res, err.message || '数据范围配置异常，请联系管理员', 403, 403);
 }
 
 /**
@@ -132,6 +121,7 @@ async function list(req, res) {
 
     success(res, { data: rows, pagination: { page: parseInt(page), pageSize: limit, total: count } });
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('获取风险台账失败:', err);
     error(res, '获取风险台账失败', 1, 500);
   }
@@ -181,6 +171,7 @@ async function create(req, res) {
 
     success(res, result, '创建成功');
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('创建风险失败:', err);
     error(res, '创建风险失败', 1, 500);
   }
@@ -224,6 +215,7 @@ async function update(req, res) {
 
     success(res, result, '更新成功');
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('更新风险失败:', err);
     error(res, '更新风险失败', 1, 500);
   }

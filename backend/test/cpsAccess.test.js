@@ -77,7 +77,9 @@ test('CPS 叠加权限不污染全局角色权限，也不放大非 CPS 数据�
 
   const cps = applyScope(req, 'cps_metric');
   assert.equal(cps.nextCount, 1);
-  assert.deepStrictEqual(cps.req.dataScope.where, {});
+  // 2026-10 M2：where 带一个可枚举的范围标记 Symbol（sequelize 不认、不进 SQL），这里只比对真正的过滤条件
+  assert.deepStrictEqual({ ...cps.req.dataScope.where, [Symbol.for('growth.scopeWhere')]: undefined }, { [Symbol.for('growth.scopeWhere')]: undefined });
+  assert.equal(cps.req.dataScope.where[Symbol.for('growth.scopeWhere')], true, 'applyDataScope 的产物要带范围标记');
 });
 
 test('损坏的 CPS 产品白名单必须 403，不能失败敞开', async () => {

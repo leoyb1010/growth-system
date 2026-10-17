@@ -3,48 +3,36 @@ const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { todayString } = require('../utils/businessDate');
+const { scopedWhere, requestScope } = require('../utils/scopeWhere');
 
 function getOperator(req) {
   return { id: req.user?.id, name: req.user?.name || req.user?.username };
 }
 
-async function buildActionItemScopeWhere(req) {
-  const scope = req.dataScope;
-  if (!scope || scope.type === 'all') return {};
-
-  if (scope.type === 'self') {
-    return {
-      [Op.or]: [
-        { owner_id: req.user?.id },
-        { created_by: req.user?.id }
-      ]
-    };
-  }
-
+// 数据范围：统一走 utils/scopeWhere（形态 B：无 dept_id 列，部门范围靠本部门 user id 集合）。
+// 2026-10 M2：旧写法 `!scope → {}` 在 req.dataScope 缺失时等于不过滤；现在缺失即抛 scopeError → 403（失败关闭）。
+async function actionItemScope(req) {
+  const scope = requestScope(req);
   if (scope.type === 'department') {
-    const users = await User.findAll({
-      where: { dept_id: scope.deptId },
-      attributes: ['id'],
-      raw: true
-    });
-    const ids = users.map(u => u.id);
-    if (!ids.length) return { id: -1 };
-    return {
-      [Op.or]: [
-        { owner_id: { [Op.in]: ids } },
-        { created_by: { [Op.in]: ids } }
-      ]
-    };
+    const users = await User.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true });
+    scope.deptUserIds = users.map((u) => u.id);
   }
+  return scope;
+}
 
-  return { id: -1 };
+async function buildActionItemScopeWhere(req) {
+  return scopedWhere('action_item', await actionItemScope(req));
 }
 
 async function canAccessActionItem(req, item) {
-  const scopeWhere = await buildActionItemScopeWhere(req);
-  if (!scopeWhere || Object.keys(scopeWhere).length === 0) return true;
-  const count = await ActionItem.count({ where: { id: item.id, ...scopeWhere } });
+  const scope = await actionItemScope(req);
+  if (scope.type === 'all') return true;
+  const count = await ActionItem.count({ where: { id: item.id, ...scopedWhere('action_item', scope) } });
   return count > 0;
+}
+
+function scopeDenied(res, err) {
+  return error(res, err.message || '数据范围配置异常，请联系管理员', 403, 403);
 }
 
 /**
@@ -103,6 +91,7 @@ async function list(req, res) {
 
     success(res, { data: rows, pagination: { page: parseInt(page), pageSize: limit, total: count } });
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('获取行动项失败:', err);
     error(res, '获取行动项失败', 1, 500);
   }
@@ -115,7 +104,9 @@ async function list(req, res) {
  */
 async function validateOwnerScope(req, owner_id) {
   const scope = req.dataScope;
-  if (!owner_id || !scope || scope.type === 'all') return null;
+  // 缺范围 = 失败关闭（M2）：旧写法 `!scope → null` 等于放行任意指派
+  if (!scope || !scope.type) return { msg: '数据范围未初始化，已拒绝访问', biz: 403, http: 403 };
+  if (!owner_id || scope.type === 'all') return null;
   const target = await User.findByPk(owner_id, { attributes: ['id', 'dept_id'] });
   if (!target) return { msg: '负责人不存在', biz: 1, http: 400 };
   if (scope.type === 'self' && Number(owner_id) !== Number(req.user?.id)) {
@@ -168,6 +159,7 @@ async function create(req, res) {
 
     success(res, result, '创建成功');
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('创建行动项失败:', err);
     error(res, '创建行动项失败', 1, 500);
   }
@@ -212,6 +204,7 @@ async function update(req, res) {
 
     success(res, result, '更新成功');
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('更新行动项失败:', err);
     error(res, '更新行动项失败', 1, 500);
   }
@@ -236,6 +229,7 @@ async function remove(req, res) {
 
     success(res, null, '已取消');
   } catch (err) {
+    if (err && err.scopeError) return scopeDenied(res, err);
     console.error('删除行动项失败:', err);
     error(res, '删除行动项失败', 1, 500);
   }

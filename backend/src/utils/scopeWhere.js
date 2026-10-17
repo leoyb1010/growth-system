@@ -154,4 +154,51 @@ function throwScope(err) {
   throw err;
 }
 
-module.exports = { buildScopeWhere };
+/* ── 范围标记（2026-10 M2 全局守卫） ─────────────────────────────────────
+ * 经过本模块收窄的 where 打一个**可枚举的 Symbol 键**：
+ *   · 对象展开 `{ ...where }` / Object.assign / sequelize 内部 cloneDeep 都会带着它走；
+ *   · sequelize 生成 SQL 时只认 Op.* 这批 Symbol（utils.getOperators 过滤），其余 Symbol 一律忽略，
+ *     所以标记**不改变任何查询**（test/scopeGuard.test.js 有 SQL 对照）。
+ * 全局守卫（utils/scopeGuard.js）据此区分「走过数据范围」与「裸查询」。
+ * buildScopeWhere 本身保持纯函数、不打标记（其单测按 deepStrictEqual 比对形状）；
+ * 需要被守卫认作「已收窄」的路径用 scopedWhere / markScoped。
+ */
+const SCOPE_MARK = Symbol.for('growth.scopeWhere');
+
+function markScoped(where) {
+  if (where && typeof where === 'object') where[SCOPE_MARK] = true;
+  return where;
+}
+
+function isScopedWhere(where) {
+  return !!(where && typeof where === 'object' && where[SCOPE_MARK] === true);
+}
+
+/** buildScopeWhere + 打标记 */
+function scopedWhere(resourceType, scope) {
+  return markScoped(buildScopeWhere(resourceType, scope));
+}
+
+/**
+ * 从请求取数据范围（applyDataScope 注入的 req.dataScope）。缺失 → 抛 scopeError（调用方转 403），
+ * 绝不退回「无过滤」——这正是 actionItem / riskRegister / aiController 旧写法 `!scope → {}` 的洞。
+ */
+function requestScope(req, extra = {}) {
+  const ds = req && req.dataScope;
+  if (!ds || !ds.type) {
+    const err = new Error('数据范围未初始化，已拒绝访问');
+    err.scopeError = true;
+    throw err;
+  }
+  return {
+    type: ds.type,
+    value: ds.value,
+    deptId: ds.deptId,
+    userId: ds.userId != null ? ds.userId : (req.user && req.user.id),
+    userName: (req.user && (req.user.name || req.user.username)) || undefined,
+    productIds: ds.productIds,
+    ...extra,
+  };
+}
+
+module.exports = { buildScopeWhere, scopedWhere, markScoped, isScopedWhere, requestScope, SCOPE_MARK };

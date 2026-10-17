@@ -5,7 +5,7 @@ const { error } = require('../utils/response');
 // 顺带让启动自检（app.js 的模型引用完整性检查）能真的覆盖到本文件。
 const { User, Department } = require('../models');
 const { Op } = require('sequelize');
-const { buildScopeWhere } = require('../utils/scopeWhere');
+const { buildScopeWhere, markScoped } = require('../utils/scopeWhere');
 
 // ==================== 权限定义 ====================
 // 角色权限映射。
@@ -100,6 +100,9 @@ const DATA_SCOPE_MAP = {
   department_member: { type: 'self', value: null }
 };
 
+// 无部门账号仍可访问的认证路径（不读业务数据）；与 authenticate 的改密白名单同一组
+const SCOPE_EXEMPT_PATHS = new Set(['/auth/me', '/auth/change-password', '/auth/logout']);
+
 /**
  * 统一注入访问上下文
  * 在 authenticate 之后使用，给 req.access 注入完整权限信息
@@ -184,6 +187,17 @@ async function injectAccessContext(req, res, next) {
     // 只读观察者：接口层屏蔽全部金额字段，只返回订单数
     cpsCountOnly: canonicalRole === 'cps_channel_viewer',
   };
+
+  // 部门/本人范围却没有部门（2026-10 M2）：老写法 `if (req.deptFilter) where.dept_id = …` 会把 null 当成
+  // 「看全部」——非全量角色的无部门账号等于拿到了全公司数据。这里失败关闭。
+  // 只放行认证自身的几条路径（看自己是谁 / 改密 / 退出），它们不读业务数据。
+  // 2026-10-17 生产只读核对：活跃账号里 department/self 范围且 dept_id 为空的 0 个（无部门的只有
+  // 2 个 admin、3 个督导（全量范围）与 1 个渠道观察者（cps_channel 范围），都不受影响）。
+  if ((scopeConfig.type === 'department' || scopeConfig.type === 'self') && !user.dept_id
+      && !SCOPE_EXEMPT_PATHS.has(req.path)) {
+    console.warn(`[权限] 拒绝无部门的${scopeConfig.type === 'self' ? '本人' : '部门'}范围账号 user=${user.id} role=${user.role} path=${req.path}`);
+    return error(res, '账号尚未分配部门，无法确定可见的数据范围，请联系管理员分配部门后再使用', 403, 403);
+  }
 
   // 向后兼容：同时设 req.deptFilter
   req.deptFilter = scopeConfig.type === 'all' ? null : user.dept_id;
@@ -335,7 +349,8 @@ function applyDataScope(resourceType) {
       userId,
       productIds: cpsProductIds,
       countOnly: cpsCountOnly,
-      where: scopeWhere
+      // 打范围标记：消费 req.dataScope.where 的查询会被全局守卫认作「已收窄」（不改变 SQL）
+      where: markScoped(scopeWhere)
     };
 
     next();
@@ -349,30 +364,6 @@ function requireAdmin(req, res, next) {
   if (req.access && req.access.role === 'super_admin') return next();
   if (req.user && req.user.roleLevel === 0) return next();
   return error(res, '需要管理员权限', 403, 403);
-}
-
-/**
- * 部门权限校验（兼容旧接口）
- */
-function requireDeptAccess(req, res, next) {
-  const user = req.user || {};
-  if (user.roleLevel === 0) {
-    req.deptFilter = null;
-    return next();
-  }
-  if (user.dept_id) {
-    req.deptFilter = user.dept_id;
-    return next();
-  }
-  return error(res, '无权访问该部门数据', 403, 403);
-}
-
-/**
- * 部门负责人权限校验（兼容旧接口）
- */
-function requireDeptManager(req, res, next) {
-  if (req.user && req.user.roleLevel <= 1) return next();
-  return error(res, '需要部门负责人权限', 403, 403);
 }
 
 /**
@@ -393,8 +384,6 @@ module.exports = {
   requirePermission,
   applyDataScope,
   requireAdmin,
-  requireDeptAccess,
-  requireDeptManager,
   validateCpsUserPayload,
   ROLE_PERMISSIONS,
   ROLE_COMPAT
