@@ -11,31 +11,136 @@ async function accountEmail(userId) {
   return (u?.email || '').trim();
 }
 
-/** GET /notifications?unread_only=1&type=&limit=&before_id= 通知列表（游标分页） */
+const flag = (v) => String(v) === '1' || String(v) === 'true';
+
+/** 「稍后」未到期：snoozed_until > now；到期后重新出现 */
+const notSnoozed = (now) => ({ [Op.or]: [{ snoozed_until: null }, { snoozed_until: { [Op.lte]: now } }] });
+
+/**
+ * 对外 JSON 契约（Web 与 iOS 共用，字段名不得改）：
+ *   id, type, level, title, body, link, data_json, read_at, feedback, feedback_at, created_at, updated_at,
+ *   reason（owner/collaborator/manager/threshold/deadline/digest/system/mention，旧数据为 null）,
+ *   critical（boolean）, snoozed_until（ISO|null）, archived_at（ISO|null）, digest_count（≥1）, digest_key（string|null）
+ */
+function serialize(row) {
+  const o = typeof row.toJSON === 'function' ? row.toJSON() : { ...row };
+  o.critical = o.critical === true || o.critical === 1 || o.critical === '1';
+  o.digest_count = Number(o.digest_count) > 0 ? Number(o.digest_count) : 1;
+  o.reason = o.reason || null;
+  o.snoozed_until = o.snoozed_until || null;
+  o.archived_at = o.archived_at || null;
+  o.digest_key = o.digest_key || null;
+  return o;
+}
+
+/**
+ * GET /notifications?unread_only=1&type=&limit=&before_id=&include_snoozed=1&include_archived=1&archived_only=1
+ * 默认排除「稍后」未到期与已归档；按 coalesce(snoozed_until, created_at) 倒序（稍后到期的回到顶部）。
+ * before_id 仍按 id 截断（保留兼容；Web / iOS 均只取首屏 50 条）。
+ */
 async function getNotifications(req, res) {
   try {
-    const { unread_only, type, limit, before_id } = req.query || {};
-    const where = { user_id: req.user.id };
-    if (String(unread_only) === '1' || String(unread_only) === 'true') where.read_at = null;
-    if (type) where.type = String(type);
-    if (before_id && Number(before_id) > 0) where.id = { [Op.lt]: Number(before_id) };
+    const { unread_only, type, limit, before_id, include_snoozed, include_archived, archived_only } = req.query || {};
+    const now = new Date();
+    const and = [{ user_id: req.user.id }];
+    if (flag(unread_only)) and.push({ read_at: null });
+    if (type) and.push({ type: String(type) });
+    if (before_id && Number(before_id) > 0) and.push({ id: { [Op.lt]: Number(before_id) } });
+    if (flag(archived_only)) and.push({ archived_at: { [Op.ne]: null } });
+    else if (!flag(include_archived)) and.push({ archived_at: null });
+    if (!flag(include_snoozed) && !flag(archived_only)) and.push(notSnoozed(now));
     const size = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 100);
-    const rows = await Notification.findAll({ where, order: [['id', 'DESC']], limit: size });
-    return success(res, { items: rows, has_more: rows.length === size });
+    const sortKey = Notification.sequelize.fn('COALESCE', Notification.sequelize.col('snoozed_until'), Notification.sequelize.col('created_at'));
+    const rows = await Notification.findAll({ where: { [Op.and]: and }, order: [[sortKey, 'DESC'], ['id', 'DESC']], limit: size });
+    return success(res, { items: rows.map(serialize), has_more: rows.length === size });
   } catch (err) {
     console.error('getNotifications error:', err);
     return error(res, '获取通知失败');
   }
 }
 
-/** GET /notifications/unread-count 未读数（轻量，供角标轮询） */
+/** GET /notifications/unread-count 未读数（轻量，供角标轮询）：不计「稍后」未到期与已归档 */
 async function getUnreadCount(req, res) {
   try {
-    const count = await Notification.count({ where: { user_id: req.user.id, read_at: null } });
+    const count = await Notification.count({
+      where: { [Op.and]: [{ user_id: req.user.id, read_at: null, archived_at: null }, notSnoozed(new Date())] },
+    });
     return success(res, { count });
   } catch (err) {
     console.error('getUnreadCount error:', err);
     return error(res, '获取未读数失败');
+  }
+}
+
+const SNOOZE_MAX_MS = 7 * 86400000;
+
+/**
+ * POST /notifications/:id/snooze { until: ISO } | { minutes: int }（仅本人）
+ * 稍后：到期前不在列表与未读数里出现，到期后回到列表顶部。上限 7 天。
+ */
+async function snooze(req, res) {
+  try {
+    const body = req.body || {};
+    const now = Date.now();
+    let until = null;
+    if (body.minutes !== undefined && body.minutes !== null && body.minutes !== '') {
+      const m = Number(body.minutes);
+      if (!Number.isInteger(m) || m < 1) return error(res, 'minutes 须为正整数', 400, 400);
+      until = new Date(now + m * 60000);
+    } else if (body.until) {
+      const t = Date.parse(String(body.until));
+      if (!Number.isFinite(t)) return error(res, 'until 不是合法时间', 400, 400);
+      until = new Date(t);
+    } else {
+      return error(res, '需要 until 或 minutes', 400, 400);
+    }
+    if (until.getTime() <= now) return error(res, '稍后时间必须晚于现在', 400, 400);
+    if (until.getTime() - now > SNOOZE_MAX_MS) return error(res, '最多稍后 7 天', 400, 400);
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    if (!row) return error(res, '通知不存在', 404, 404);
+    await row.update({ snoozed_until: until });
+    return success(res, serialize(row));
+  } catch (err) {
+    console.error('snooze error:', err);
+    return error(res, '稍后提醒设置失败');
+  }
+}
+
+/** POST /notifications/:id/archive（仅本人）：归档后默认列表与未读数都不再出现 */
+async function archive(req, res) {
+  try {
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    if (!row) return error(res, '通知不存在', 404, 404);
+    if (!row.archived_at) await row.update({ archived_at: new Date() });
+    return success(res, serialize(row));
+  } catch (err) {
+    console.error('archive error:', err);
+    return error(res, '归档失败');
+  }
+}
+
+/** POST /notifications/:id/unarchive（仅本人） */
+async function unarchive(req, res) {
+  try {
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    if (!row) return error(res, '通知不存在', 404, 404);
+    if (row.archived_at) await row.update({ archived_at: null });
+    return success(res, serialize(row));
+  } catch (err) {
+    console.error('unarchive error:', err);
+    return error(res, '取消归档失败');
+  }
+}
+
+/** GET /notifications/effectiveness?days=30（admin）：各类型发送 / 已读率 / 反馈 + 连续低阅读率建议名单（只建议，不停发） */
+async function getEffectiveness(req, res) {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 7), 90);
+    const { notificationEffectiveness } = require('../services/reminderEffectivenessService');
+    return success(res, await notificationEffectiveness({ days }));
+  } catch (err) {
+    console.error('getEffectiveness error:', err);
+    return error(res, '获取提醒成效失败');
   }
 }
 
@@ -258,6 +363,7 @@ async function pushWorkRemindersNow(req, res) {
 
 module.exports = {
   getNotifications, getUnreadCount, markRead, markAllRead, submitFeedback, getFeedbackSummary,
+  snooze, archive, unarchive, getEffectiveness,
   getPreference, updatePreference, pushWorkRemindersNow,
-  __private: { rejectNotificationEmail, emailDomain },
+  __private: { rejectNotificationEmail, emailDomain, serialize, SNOOZE_MAX_MS },
 };

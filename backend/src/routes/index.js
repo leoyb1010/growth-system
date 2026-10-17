@@ -480,6 +480,10 @@ router.post('/notifications/:id/read', ...auth, notificationController.markRead)
 router.post('/notifications/read-all', ...auth, notificationController.markAllRead);
 router.post('/notifications/:id/feedback', ...auth, notificationController.submitFeedback);
 router.get('/notifications/feedback-summary', ...auth, requireAdmin, notificationController.getFeedbackSummary);
+router.get('/notifications/effectiveness', ...auth, requireAdmin, notificationController.getEffectiveness);
+router.post('/notifications/:id/snooze', ...auth, notificationController.snooze);
+router.post('/notifications/:id/archive', ...auth, notificationController.archive);
+router.post('/notifications/:id/unarchive', ...auth, notificationController.unarchive);
 router.get('/me/notification-preference', ...auth, notificationController.getPreference);
 router.put('/me/notification-preference', ...auth, notificationController.updatePreference);
 router.post('/notifications/work-reminders/push-now', ...auth, requireAdmin, notificationController.pushWorkRemindersNow);

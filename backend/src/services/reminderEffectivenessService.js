@@ -110,4 +110,81 @@ async function weeklyFootnote({ weekStartStr, weekEndStr }) {
   };
 }
 
-module.exports = { stats, weeklyFootnote, LABELS, _internal: { rate, row } };
+// ==================== 通知成效即指标（2026-10 通知改造 §5.1） ====================
+// 每类站内通知近 N 天的发送 / 已读率 / 反馈分布，以及「连续 4 周已读率 < 15%」的类型清单。
+// 名单只是建议（合并或停发由负责人决定），这里绝不自动停发任何类型。
+const LOW_READ_PCT = 15;
+const LOW_READ_WEEKS = 4;
+const WEEK_MS = 7 * 86400000;
+
+/**
+ * @param {{days?: number, now?: Date}} opts
+ * @returns {{days, threshold_pct, weeks, rows: Array, suggestions: Array}}
+ *   rows[i] = { type, label, sent, events, read, read_rate, feedback: {useful,false_alarm,snooze}, feedback_total,
+ *               weekly: [{from,to,sent,read,read_rate}]（旧→新，共 4 周）, suggest: 'merge_or_stop' | null }
+ *   sent=站内条数（合并摘要算一条），events=合并前事件数（digest_count 之和）
+ */
+async function notificationEffectiveness({ days = 30, now = new Date() } = {}) {
+  const end = now.getTime();
+  const since = new Date(end - Math.max(days * 86400000, LOW_READ_WEEKS * WEEK_MS));
+  const notes = await Notification.findAll({
+    where: { created_at: { [Op.gte]: since, [Op.lte]: new Date(end) } },
+    attributes: ['type', 'read_at', 'feedback', 'created_at', 'digest_count'], raw: true,
+  });
+  const windowStart = end - days * 86400000;
+  const byType = new Map();
+  const get = (type) => {
+    if (!byType.has(type)) {
+      byType.set(type, {
+        sent: 0, events: 0, read: 0, feedback: { useful: 0, false_alarm: 0, snooze: 0 }, feedback_total: 0,
+        weekly: Array.from({ length: LOW_READ_WEEKS }, () => ({ sent: 0, read: 0 })),
+      });
+    }
+    return byType.get(type);
+  };
+  for (const n of notes) {
+    const t = get(n.type);
+    const at = new Date(n.created_at).getTime();
+    if (at >= windowStart) {
+      t.sent += 1;
+      t.events += Number(n.digest_count) > 0 ? Number(n.digest_count) : 1;
+      if (n.read_at) t.read += 1;
+      if (n.feedback) {
+        t.feedback_total += 1;
+        if (t.feedback[n.feedback] !== undefined) t.feedback[n.feedback] += 1;
+      }
+    }
+    // 第 0 格 = 最早一周，第 3 格 = 最近一周
+    const back = Math.floor((end - at) / WEEK_MS);
+    if (back >= 0 && back < LOW_READ_WEEKS) {
+      const w = t.weekly[LOW_READ_WEEKS - 1 - back];
+      w.sent += 1;
+      if (n.read_at) w.read += 1;
+    }
+  }
+  const rows = [];
+  for (const [type, t] of byType) {
+    if (!t.sent && !t.weekly.some((w) => w.sent)) continue;
+    const weekly = t.weekly.map((w, i) => {
+      const to = end - (LOW_READ_WEEKS - 1 - i) * WEEK_MS;
+      return { from: new Date(to - WEEK_MS).toISOString(), to: new Date(to).toISOString(), sent: w.sent, read: w.read, read_rate: rate(w.read, w.sent) };
+    });
+    // 「连续 4 周」：4 周每周都有发送且已读率都低于阈值；某周没发就不算连续
+    const low = weekly.every((w) => w.sent > 0 && w.read_rate < LOW_READ_PCT);
+    rows.push({
+      type, label: LABELS[type] || type,
+      sent: t.sent, events: t.events, read: t.read, read_rate: rate(t.read, t.sent),
+      feedback: t.feedback, feedback_total: t.feedback_total,
+      weekly, suggest: low ? 'merge_or_stop' : null,
+    });
+  }
+  const order = Object.keys(LABELS);
+  rows.sort((a, b) => (order.indexOf(a.type) === -1 ? 99 : order.indexOf(a.type)) - (order.indexOf(b.type) === -1 ? 99 : order.indexOf(b.type)));
+  return {
+    days, threshold_pct: LOW_READ_PCT, weeks: LOW_READ_WEEKS,
+    rows,
+    suggestions: rows.filter((r) => r.suggest).map((r) => ({ type: r.type, label: r.label, suggest: r.suggest, note: `连续 ${LOW_READ_WEEKS} 周已读率低于 ${LOW_READ_PCT}%` })),
+  };
+}
+
+module.exports = { stats, weeklyFootnote, notificationEffectiveness, LABELS, LOW_READ_PCT, LOW_READ_WEEKS, _internal: { rate, row } };
