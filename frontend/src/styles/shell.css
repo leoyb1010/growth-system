@@ -1561,7 +1561,7 @@
 .pm-foot > .ant-space .ant-space-item { flex: 0 0 auto; }
 /* PanelModal 自己画页脚发丝线；antd 的 .ant-modal-footer 在 refined 皮肤下又画一条并留 24px 空——
    两条线夹一段空白（2026-09-06 用户截图）。这里把 antd 那层归零，只留 .pm-foot 的一条。 */
-.ui-refined.ui-modal .panel-modal .ant-modal-footer, .panel-modal .ant-modal-footer { border-top: 0; margin-top: 0; padding: 0; }
+:root .ui-modal .panel-modal .ant-modal-footer, .panel-modal .ant-modal-footer { border-top: 0; margin-top: 0; padding: 0; }
 .pm-foot .pm-foot-note { flex: 1 1 auto; min-width: 0; font-size: var(--fs-6); color: var(--faint); line-height: 1.5; text-align: left; }
 .pm-foot .pm-foot-note b { font-family: var(--font-mono); font-weight: 400; color: var(--dim); }
 /* 冲突提示占满整行，排在按钮之上 */
@@ -2453,7 +2453,7 @@ body { line-height: var(--lh-body); }
 }
 .rail-toggle:hover { background-color: var(--hover); color: var(--ink); }
 .rail-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.app-shell.rail-collapsed .siderail, .ui-refined.rail-collapsed .siderail { width: 56px; flex-basis: 56px; }
+.app-shell.rail-collapsed .siderail { width: 56px; flex-basis: 56px; }
 .rail-collapsed .navgroup-title, .rail-collapsed .siderail-legend { display: none; }
 .rail-collapsed .navitem { justify-content: center; padding-inline: 0; }
 .rail-collapsed .navitem-label, .rail-collapsed .rail-toggle-l {
@@ -2605,7 +2605,7 @@ body { line-height: var(--lh-body); }
 .dl-upd-ghost { border-color: transparent; background: transparent; color: var(--dim); }
 .dl-upd-ghost:hover { border-color: var(--line); color: var(--ink); }
 @media (hover: none) { .dl-upd, .pk-upd { opacity: 1; } }
-/* 选择器多一级 .dl：压过 refined 皮肤的 .ui-refined .dl-row { background: var(--panel) } */
+/* 选择器多一级 .dl：压过精修层的 :root .dl-row { background: var(--panel) } */
 .dl.dl-v2 .dl-row:hover { background: var(--hover); }
 .dl.dl-v2 .dl-row-on { background: var(--sel); }
 /* 今日已更新：整行浅红底（同 demo D），替代名字前的小红点 */
@@ -2790,7 +2790,7 @@ body { line-height: var(--lh-body); }
   .dl.dl-mt .dl-cat { display: none; }
   .dl.dl-mt .dl-head > span:nth-child(3) { display: none; }
 }
-/* ≤1080：表头收起、行改卡片（与 refined 皮肤的断点一致；选择器多一级 .dl，压过 .ui-refined .dl-row 的旧区域定义） */
+/* ≤1080：表头收起、行改卡片（与 refined 皮肤的断点一致；选择器多一级 .dl，压过精修层 :root .dl-row 的旧区域定义） */
 @media (max-width: 1080px) {
   .dl.dl-v2 .dl-head { display: none; }
   .dl.dl-v2 .dl-row {
