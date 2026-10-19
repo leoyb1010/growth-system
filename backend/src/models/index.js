@@ -83,6 +83,7 @@ const Project = sequelize.define('Project', {
   dept_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: Department, key: 'id' } },
   type: { type: DataTypes.STRING(50), allowNull: false }, // 项目类型
   name: { type: DataTypes.STRING(200), allowNull: false }, // 项目名称
+  management_mode: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'continuous', validate: { isIn: [['continuous', 'delivery']] } },
   owner_name: { type: DataTypes.STRING(50), allowNull: false }, // 负责人（展示用，过渡期保留）
   owner_user_id: { type: DataTypes.INTEGER, allowNull: true, references: { model: User, key: 'id' } }, // V4: 稳定用户主键
   goal: { type: DataTypes.TEXT, allowNull: true }, // 工作目标
@@ -115,6 +116,21 @@ const Project = sequelize.define('Project', {
   paranoid: true,
   deletedAt: 'deleted_at'
 });
+
+// 持续运营项目的周期目标：与项目生命周期分开，每季独立留档。
+const ProjectCycleGoal = sequelize.define('ProjectCycleGoal', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  project_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: Project, key: 'id' } },
+  year: { type: DataTypes.INTEGER, allowNull: false },
+  quarter: { type: DataTypes.STRING(2), allowNull: false },
+  metric_name: { type: DataTypes.STRING(200), allowNull: false },
+  target_value: { type: DataTypes.DECIMAL(15, 2), allowNull: false },
+  actual_value: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
+  unit: { type: DataTypes.STRING(20), allowNull: false, defaultValue: '' },
+  checkpoint_value: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+  checkpoint_date: { type: DataTypes.DATEONLY, allowNull: true },
+}, { tableName: 'project_cycle_goals', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  indexes: [{ unique: true, fields: ['project_id', 'year', 'quarter'], name: 'project_cycle_goals_project_period' }] });
 
 // C表：业务线业绩追踪
 const Performance = sequelize.define('Performance', {
@@ -307,6 +323,8 @@ const ProjectUpdateLog = sequelize.define('ProjectUpdateLog', {
   progress_content: { type: DataTypes.TEXT, allowNull: true }, // 本次进展
   status: { type: DataTypes.STRING(20), allowNull: true }, // 更新时状态
   progress_pct: { type: DataTypes.INTEGER, allowNull: true }, // 更新时进度
+  management_mode: { type: DataTypes.STRING(20), allowNull: true },
+  cycle_goal_snapshot: { type: DataTypes.TEXT, allowNull: true }, // 新口径快照；旧日志不回填、不重写
   risk_desc: { type: DataTypes.TEXT, allowNull: true }, // 风险说明
   next_action: { type: DataTypes.TEXT, allowNull: true }, // 下一步动作
   created_by: { type: DataTypes.INTEGER, allowNull: true }, // 更新人
@@ -1377,6 +1395,7 @@ module.exports = {
   User,
   Kpi,
   Project,
+  ProjectCycleGoal,
   Performance,
   MonthlyTask,
   Achievement,

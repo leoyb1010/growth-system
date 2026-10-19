@@ -128,6 +128,71 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(wrapped.list[1].status, "风险")
     }
 
+    // MARK: 长期运营口径：旧百分比不可充当目标达成率
+
+    func testContinuousProjectWithoutGoalKeepsUnknown() throws {
+        let p = try decode(Project.self, #"{"id":1,"name":"持续运营","management_mode":"continuous","progress_pct":99,"status":"进行中","goal_attainment_pct":null}"#)
+        XCTAssertNil(p.displayProgress)
+        XCTAssertEqual(p.displayStatus, "待评估")
+        XCTAssertFalse(p.progressText.contains("99"))
+        let fields = QuickUpdate.fields(original: p, progress: 99, status: "合作中", weeklyProgress: " 完成渠道复盘 ")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(fields)) as? [String: Any])
+        XCTAssertNil(body["progress_pct"], "运营快速更新不能回写历史百分比")
+        XCTAssertEqual(body["status"] as? String, "合作中")
+        XCTAssertEqual(body["weekly_progress"] as? String, "完成渠道复盘")
+    }
+
+    func testContinuousGoalDecodesDecimalsAndActionDeadline() throws {
+        let p = try decode(Project.self, #"{"id":1,"name":"持续运营","management_mode":"continuous","progress_pct":99,"status":"进行中","goal_attainment_pct":"60","operating_status":"正常运营","due_date":"2026-12-31","action_due_date":"2026-10-23","cycle_goal":{"year":2026,"quarter":"Q4","metric_name":"有效渠道","target_value":"20","actual_value":"12","unit":"家","checkpoint_value":"10","checkpoint_date":"2026-10-19"}}"#)
+        XCTAssertEqual(p.displayProgress, 60)
+        XCTAssertEqual(p.displayStatus, "正常运营")
+        XCTAssertEqual(p.cycle_goal?.actual_value, 12)
+        XCTAssertEqual(p.actionDueDate, "2026-10-23")
+        XCTAssertTrue(p.progressText.contains("12 / 20"))
+        XCTAssertFalse(p.progressText.contains("99"))
+    }
+
+    func testOperatingTodayQueueUsesActionDeadlineAndEvaluatedRisk() throws {
+        let p = try decode(Project.self, #"{"id":1,"name":"运营","management_mode":"continuous","status":"进行中","operating_status":"需关注","due_date":"2026-12-31","action_due_date":"2026-10-19"}"#)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-19T12:00:00Z"))
+        XCTAssertTrue(TodayQueue.isDueToday(p, now: now, calendar: calendar))
+        XCTAssertTrue(TodayQueue.isRisky(p), "检查点评估需关注也应进入风险筛选")
+        let noAction = try decode(Project.self, #"{"id":2,"name":"运营","management_mode":"continuous","status":"进行中","due_date":"2026-10-19"}"#)
+        XCTAssertFalse(TodayQueue.isDueToday(noAction, now: now, calendar: calendar), "历史项目截止日不能当成运营动作到期日")
+    }
+
+    func testLegacyDeliveryStillUpdatesProgress() throws {
+        let p = try decode(Project.self, #"{"id":2,"name":"一次性交付","progress_pct":45,"status":"进行中","due_date":"2026-12-31"}"#)
+        XCTAssertFalse(p.isContinuous)
+        XCTAssertEqual(p.displayProgress, 45)
+        XCTAssertEqual(p.displayStatus, "进行中")
+        XCTAssertEqual(p.actionDueDate, "2026-12-31")
+        let fields = QuickUpdate.fields(original: p, progress: 50, status: "进行中", weeklyProgress: "")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(fields)) as? [String: Any])
+        XCTAssertEqual(body["progress_pct"] as? Int, 50)
+    }
+
+    func testHistoricalGoalSnapshotDoesNotUseCurrentActuals() throws {
+        let old = try decode(ProjectUpdateLog.self, #"{"id":1,"progress_pct":80}"#)
+        XCTAssertEqual(old.historicalProgressText, "原口径 80%")
+        let log = try decode(ProjectUpdateLog.self, #"{"id":2,"management_mode":"continuous","progress_pct":80,"cycle_goal_snapshot":"{\"year\":2026,\"quarter\":\"Q3\",\"goal\":{\"year\":2026,\"quarter\":\"Q3\",\"metric_name\":\"渠道\",\"target_value\":20,\"actual_value\":8}}"}"#)
+        XCTAssertTrue(log.historicalProgressText?.contains("8 / 20") == true)
+        XCTAssertTrue(log.historicalProgressText?.contains("Q3") == true)
+        let missing = try decode(ProjectUpdateLog.self, #"{"id":3,"management_mode":"continuous","progress_pct":80,"cycle_goal_snapshot":"invalid"}"#)
+        XCTAssertEqual(missing.historicalProgressText, "本期目标未记录 · 待评估")
+    }
+
+    func testReportSnapshotKeepsNewAndHistoricalMeanings() throws {
+        let report = try decode(ReportProject.self, #"{"id":1,"management_mode":"continuous","progress_pct":80,"status":"进行中","operating_status":"待评估","project_progress_text":"本期目标待完善"}"#)
+        XCTAssertEqual(report.progressText, "本期目标待完善")
+        XCTAssertEqual(report.displayStatus, "待评估")
+        let old = try decode(ReportProject.self, #"{"id":2,"progress_pct":80,"status":"进行中"}"#)
+        XCTAssertEqual(old.progressText, "历史进度 80%")
+        XCTAssertEqual(old.displayStatus, "进行中")
+    }
+
     // MARK: JSONValue —— 取代 AnyCodable 的关键理由
 
     /// AnyCodable 遇到数组/字典会走 `default: encodeNil()`，把值静默变成 null 发出去。

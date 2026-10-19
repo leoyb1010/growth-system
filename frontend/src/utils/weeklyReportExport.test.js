@@ -63,3 +63,21 @@ describe('weeklyReportExport', () => {
     expect(md).toContain('| A 组 | — |');
   });
 });
+
+it('持续运营按周报目标快照导出，历史总体百分比不再充当真实完成率', () => {
+  const row = { dept_name: '拓展组', name: '长期渠道', management_mode: 'continuous', progress_pct: 99,
+    operating_status: '需关注', status: '进行中', project_progress_text: '有效渠道 3 / 20 家（达成 15%）', weekly_progress: '试运营', next_week_focus: '回访' };
+  const input = { ...content, project_progress: [row], next_week_key_work: [row] };
+  const original = JSON.stringify(input);
+  const md = generateMarkdown(input);
+  const word = generateDocHtml(input);
+  for (const output of [md, word]) {
+    expect(output).toContain('有效渠道 3 / 20 家（达成 15%）');
+    expect(output).toContain('需关注');
+    expect(output).not.toContain('99%');
+  }
+  expect(JSON.stringify(input)).toBe(original);
+  const historical = { ...input, project_progress: [{ ...row, project_progress_text: '历史口径，未记录周期目标', operating_status: '待评估' }] };
+  expect(generateMarkdown(historical)).toContain('历史口径，未记录周期目标');
+  expect(generateDocHtml(historical)).toContain('待评估');
+});

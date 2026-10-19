@@ -7,6 +7,7 @@
 const { Project, Kpi, ProjectUpdateLog, Performance, WeeklyReport, Department, User, sequelize } = require('../../models');
 const { Op } = require('sequelize');
 const moment = require('moment');
+const { withProjectCycles } = require('../../services/projectCycleService');
 const { getQuarterTimeProgress, getProgressStatus } = require('../../utils/timeProgress');
 const { detectRiskKeywords, analyzeOwnerLoad } = require('../utils/riskRules');
 const { checkClosureCompleteness, comprehensiveClosureCheck } = require('../utils/closureRules');
@@ -114,6 +115,8 @@ async function fetchPageData(page, object, user) {
     nest: true
   });
 
+  data.projects = await withProjectCycles(data.projects, { quarter: currentQuarter, year: currentYear, now });
+
   // 所有页面都需要KPI数据
   data.kpis = await Kpi.findAll({
     where: { quarter: currentQuarter, year: currentYear, ...kpiScopeWhere },
@@ -189,7 +192,7 @@ async function fetchPageData(page, object, user) {
   // 序列化项目数据（处理 Sequelize raw 结果）
   data.projects = data.projects.map(p => ({
     ...p,
-    progress_pct: p.progress_pct || 0,
+    progress_pct: p.management_mode === 'continuous' ? null : (p.progress_pct ?? null),
     target: p.target ? parseFloat(p.target) : 0,
     actual: p.actual ? parseFloat(p.actual) : 0,
   }));
@@ -247,14 +250,15 @@ async function computeDerivedSignals(pageData, currentObject) {
     const staleDays = lastUpdate ? now.diff(lastUpdate, 'days') : 999;
 
     // dueInDays
-    const dueMoment = p.due_date ? safeMoment(p.due_date) : null;
+    const deadline = p.management_mode === 'continuous' ? p.action_due_date : p.due_date;
+    const dueMoment = deadline ? safeMoment(deadline) : null;
     const dueDate = dueMoment && dueMoment.isValid() ? dueMoment : null;
     const dueInDays = dueDate ? dueDate.diff(now, 'days') : null;
 
     // progressRisk。progress_pct 缺失时不能兜底成 'on_track' —— 那等于替没填进度的项目
     // 断言"进度正常"，而下游规则又会把 on_track 当成"略落后"报出来。用 null 表示无从判断。
     const hasProgress = p.progress_pct !== undefined && p.progress_pct !== null;
-    const progressRisk = hasProgress ? getProgressStatus(p.progress_pct, quarterTimeProgress) : null;
+    const progressRisk = p.management_mode === 'continuous' ? (p.progress_status ?? null) : (hasProgress ? getProgressStatus(p.progress_pct, quarterTimeProgress) : null);
 
     // textualRiskSignals
     const textContent = [p.weekly_progress, p.risk_desc, p.next_action, p.next_week_focus].filter(Boolean).join(' ');
@@ -262,8 +266,10 @@ async function computeDerivedSignals(pageData, currentObject) {
 
     // 风险评估
     const derivedData = {
-      staleDays, dueInDays, progressRisk, textualRiskSignals,
-      progressPct: hasProgress ? Number(p.progress_pct) : null,
+      staleDays, dueInDays, actionDueInDays: p.management_mode === 'continuous' ? dueInDays : null, progressRisk, textualRiskSignals,
+      progressPct: p.management_mode === 'continuous' ? null : (hasProgress ? Number(p.progress_pct) : null),
+      operatingStatus: p.operating_status,
+      operatingStatusReason: p.operating_status_reason,
       timeProgressPct: quarterTimeProgress,
     };
     const { evaluateProjectRisk } = require('../utils/riskRules');
@@ -275,6 +281,9 @@ async function computeDerivedSignals(pageData, currentObject) {
       staleDays,
       dueInDays,
       progressRisk,
+      managementMode: p.management_mode,
+      operatingStatus: p.operating_status,
+      operatingStatusReason: p.operating_status_reason,
       textualRiskSignals,
       riskLevel: riskResult.riskLevel,
       riskSources: riskResult.riskSources

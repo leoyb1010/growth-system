@@ -10,6 +10,9 @@
  * 口径：GMV 精确匹配 'GMV'；学习会员 / CPS 是独立指标，不并入总计；净利润不进洞察（推算值）。
  */
 const moment = require('moment');
+const { withProjectCycles } = require('./projectCycleService');
+const { projectReportFields } = require('../utils/projectReportSnapshot');
+const { projectProgressText } = require('../utils/projectManagement');
 const { Op } = require('sequelize');
 const {
   WeeklyInsight, ForecastSnapshot, ForecastAlertEvent, CpsDailyMetric, CpsChannel, Project, ProjectUpdateLog,
@@ -29,7 +32,8 @@ const SYSTEM_PROMPT = `你是网易有道增长团队的经营分析助手。我
 2. 不要出现「利润」「净利润」。
 3. attribution_chain 按从总到分排列（company → department → channel → project），每条 finding 写变化与原因，evidence 写依据数字。
 4. actions 恰好 3 条，具体可执行；owner_user_id 只能从候选负责人选，拿不准填 null；due_date 为 YYYY-MM-DD（下周内）或 null。
-5. last_week_followup：一句话说上周洞察/结论里的行动兑现情况（没有就写「无上周行动」）。
+5. 持续运营项目按周期目标、检查点和运营状态判断；季度时间只作参考，历史总体百分比不可用于判定落后，资料不足明确待评估。
+6. last_week_followup：一句话说上周洞察/结论里的行动兑现情况（没有就写「无上周行动」）。
 只输出 JSON：{"headline":"一句话结论(40字内)","attribution_chain":[{"level":"company","subject":"公司","finding":"…","evidence":"…"}],"actions":[{"title":"…","why":"…","owner_user_id":null,"priority":"high","due_date":null}],"last_week_followup":"…"}`;
 
 /** 业务时区「今天」所在的 ISO 周（周一 ~ 周日） */
@@ -95,11 +99,11 @@ async function cpsChannelDeltas(today) {
 
 async function projectDynamics(weekStart) {
   const since = new Date(`${weekStart}T00:00:00+08:00`);
-  const risky = await Project.findAll({ where: { status: { [Op.in]: ['风险', '阻塞中'] } }, attributes: ['id', 'name', 'status', 'progress_pct', 'block_reason', 'risk_desc', 'dept_id'], limit: 10, raw: true });
+  const risky = await Project.findAll({ where: { status: { [Op.in]: ['风险', '阻塞中'] } }, attributes: ['id', 'name', 'status', 'management_mode', 'progress_pct', 'block_reason', 'risk_desc', 'dept_id'], limit: 10, raw: true });
   const logs = await ProjectUpdateLog.findAll({ where: { created_at: { [Op.gte]: since } }, attributes: ['project_id', 'status', 'progress_pct'], raw: true });
   const updated = new Set(logs.map((l) => l.project_id));
   return {
-    risk_or_blocked: risky.map((p) => ({ name: p.name, status: p.status, progress_pct: p.progress_pct, reason: String(p.block_reason || p.risk_desc || '').slice(0, 80) })),
+    risk_or_blocked: (await withProjectCycles(risky)).map((p) => ({ name: p.name, status: p.status, ...projectReportFields(p), progress_pct: p.management_mode === 'continuous' ? null : p.progress_pct, reason: String(p.block_reason || p.risk_desc || '').slice(0, 80) })),
     updated_this_week: updated.size,
   };
 }
@@ -160,7 +164,7 @@ function ruleInsight(payload, candidates) {
   }));
   const worstCh = [...payload.cps_channels].filter((c) => c.change_pct != null).sort((a, b) => a.change_pct - b.change_pct)[0];
   if (worstCh && worstCh.change_pct < 0) chain.push({ level: 'channel', subject: worstCh.channel, finding: `近 7 天实收环比 ${worstCh.change_pct}%`, evidence: `${worstCh.revenue_prev_7d_yuan} → ${worstCh.revenue_7d_yuan} 元` });
-  for (const p of payload.projects.risk_or_blocked.slice(0, 2)) chain.push({ level: 'project', subject: p.name, finding: `状态${p.status}`, evidence: p.reason || `进度 ${p.progress_pct}%` });
+  for (const p of payload.projects.risk_or_blocked.slice(0, 2)) chain.push({ level: 'project', subject: p.name, finding: `状态${p.status}`, evidence: p.reason || projectProgressText(p) });
   if (!chain.length) chain.push({ level: 'company', subject: '公司', finding: '本周预测与渠道无显著变化', evidence: '7 日对比变化不大' });
   const company = candidates.find((c) => c.duty === '公司');
   const cps = candidates.find((c) => c.duty === 'CPS');

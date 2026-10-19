@@ -30,6 +30,8 @@ const cpsSentinelService = require('./cpsSentinelService');
 const alertMemory = require('./alertMemoryService');
 const { isWorkday, previousWorkday, hasCalendar } = require('../utils/cnHolidays');
 const { todayString } = require('../utils/businessDate');
+const { withProjectCycles } = require('./projectCycleService');
+const { projectProgressText } = require('../utils/projectManagement');
 const { inProjectPeriod } = require('../utils/projectPeriod');
 
 const EXCLUDED_ROLES = ['supervisor']; // 督导不推送（前端弹窗同口径豁免）
@@ -582,28 +584,30 @@ async function projectsBlock(u, ctx) {
   const scope = projectScope(u);
   const projs = await Project.findAll({
     where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' } }, ctx.quarter, ctx.year),
-    attributes: ['name', 'progress_pct', 'status', 'updated_at'],
+    attributes: ['id', 'name', 'management_mode', 'progress_pct', 'status', 'updated_at'],
     raw: true,
   }).catch(() => []);
   if (!projs.length) return null;
   const staleDate = moment().subtract(3, 'days');
   const asoUser = hasAso(u);
-  const pl = projs.map((p) => ({
+  const pl = (await withProjectCycles(projs, { quarter: ctx.quarter, year: ctx.year })).map((p) => ({
     ...p,
     stale: toMoment(p.updated_at).isBefore(staleDate) ? moment().diff(toMoment(p.updated_at), 'days') : 0,
     star: asoUser && /aso/i.test(p.name || ''),
   })).sort((x, y) => (y.star - x.star) || ((y.status === '风险') - (x.status === '风险')) || (y.stale - x.stale));
 
   const lines = pl.slice(0, 6).map((p, i) =>
-    `${i + 1}. ${String(p.name || '').slice(0, 34)} — ${p.progress_pct || 0}%${p.star ? ' ⭐' : ''}${p.status === '风险' ? ' 🔴风险' : ''}${p.stale ? ` · 停滞${p.stale}天⏸` : ''}`);
+    `${i + 1}. ${String(p.name || '').slice(0, 34)} — ${projectProgressText(p)} · ${p.operating_status || p.status}${p.star ? ' ⭐' : ''}${p.status === '风险' ? ' 🔴风险' : ''}${p.stale ? ` · 停滞${p.stale}天⏸` : ''}`);
   if (pl.length > 6) lines.push(`…等 ${pl.length} 个进行中项目`);
 
-  const riskN = pl.filter((p) => p.status === '风险').length;
+  const riskN = pl.filter((p) => ['风险', '阻塞中'].includes(p.status) || p.operating_status === '需关注').length;
+  const unknownN = pl.filter(p => p.management_mode === 'continuous' && p.operating_status === '待评估').length;
   const staleN = pl.filter((p) => p.stale).length;
   const signals = [];
   if (riskN) signals.push({ sev: 1, text: `${riskN} 个风险项目需介入` });
   if (staleN) signals.push({ sev: 3, text: `${staleN} 个项目停滞需推进` });
-  return { icon: '📁', heading: `项目进度(${pl.length} 个进行中${asoUser ? ',ASO 相关置顶' : ''})`, lines, signals, focus: riskN + staleN };
+  if (unknownN) signals.push({ sev: 4, text: `${unknownN} 个运营项目待评估，请核对周期目标和检查点` });
+  return { icon: '📁', heading: `项目进度(${pl.length} 个进行中${asoUser ? ',ASO 相关置顶' : ''})`, lines, signals, focus: riskN + staleN + unknownN };
 }
 
 async function actionsBlock(u) {

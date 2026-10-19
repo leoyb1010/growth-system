@@ -1,8 +1,12 @@
+const { withProjectCycles } = require('../services/projectCycleService');
+const { isContinuous } = require('../utils/projectManagement');
 const { Kpi, Project, Performance, Department, AuditLog, sequelize } = require('../models');
 const { clientErrorMessage } = require('../utils/clientError');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
+const projectDue = sequelize.literal("CASE WHEN \"Project\".\"management_mode\" = 'continuous' THEN \"Project\".\"action_due_date\" ELSE \"Project\".\"due_date\" END");
+const dueWhere = value => sequelize.where(projectDue, value);
 const { getQuarterTimeProgress, getProjectTimeProgress, getYearTimeProgress, getProgressStatus, getProgressColorKey } = require('../utils/timeProgress');
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
@@ -248,17 +252,17 @@ async function getDashboard(req, res) {
 
     let ganttWindow = 'near';
     let ganttProjects = await Project.findAll({
-      where: { ...ganttWhere, due_date: { [Op.between]: [nearFrom, nearTo] } },
+      where: { ...ganttWhere, [Op.and]: [dueWhere({ [Op.between]: [nearFrom, nearTo] })] },
       include: [{ model: Department, attributes: ['name'] }],
-      order: [['due_date', 'ASC']],
+      order: [[projectDue, 'ASC']],
       limit: 14,
     });
     if (!ganttProjects.length) {
       ganttWindow = 'upcoming';
       ganttProjects = await Project.findAll({
-        where: { ...ganttWhere, due_date: { [Op.ne]: null } },
+        where: { ...ganttWhere, [Op.and]: [dueWhere({ [Op.ne]: null })] },
         include: [{ model: Department, attributes: ['name'] }],
-        order: [['due_date', 'ASC']],
+        order: [[projectDue, 'ASC']],
         limit: 8,
       });
     }
@@ -283,10 +287,12 @@ async function getDashboard(req, res) {
       ],
       limit: FOCUS_LIMIT,
     });
-    const focusProjects = focusRows.map(p => {
-      const projectTimeProgress = getProjectTimeProgress(p);
-      const progressStatus = getProgressStatus(Number(p.progress_pct) || 0, projectTimeProgress);
+    const focusProjects = (await withProjectCycles(focusRows)).map(p => {
+      const due = isContinuous(p) ? p.action_due_date : p.due_date;
+      const projectTimeProgress = p.time_progress;
+      const progressStatus = p.progress_status;
       return {
+        ...p,
         id: p.id,
         name: p.name,
         type: p.type || null,
@@ -301,8 +307,8 @@ async function getDashboard(req, res) {
         goal: p.goal || null,
         weekly_progress: p.weekly_progress || null,
         next_action: p.next_action || null,
-        due_date: p.due_date || null,
-        days_until: p.due_date ? computeDaysUntil(p.due_date) : null,
+        due_date: due || null,
+        days_until: due ? computeDaysUntil(due) : null,
         days_running: p.created_at ? moment().startOf('day').diff(moment(p.created_at).startOf('day'), 'days') : null,
         days_since_update: p.updated_at ? moment().startOf('day').diff(moment(p.updated_at).startOf('day'), 'days') : null,
         // 乐观锁令牌：右栏「更新进展」直接复用今日更新弹层，弹层按它判冲突
@@ -324,12 +330,12 @@ async function getDashboard(req, res) {
     const today = moment().format('YYYY-MM-DD');
     const dueSoonProjects = await Project.findAll({
       where: {
-        due_date: { [Op.between]: [today, nextWeek] },
+        [Op.and]: [dueWhere({ [Op.between]: [today, nextWeek] })],
         status: { [Op.ne]: '完成' },
         ...deptFilter
       },
       include: [{ model: Department, attributes: ['name'] }],
-      order: [['due_date', 'ASC']],
+      order: [[projectDue, 'ASC']],
       limit: 10
     });
 
@@ -342,7 +348,7 @@ async function getDashboard(req, res) {
     const projectScopeWhere = req.dataScope?.where || deptFilter;
     const dueTodayCount = await Project.count({
       where: {
-        due_date: today,
+        [Op.and]: [dueWhere(today)],
         status: { [Op.ne]: '完成' },
         ...projectScopeWhere,
       },
@@ -367,7 +373,7 @@ async function getDashboard(req, res) {
     const weekFocus = [];
     // 本周需收口
     const dueThisWeek = await Project.findAll({
-      where: inProjectPeriod({ due_date: { [Op.lte]: weekEnd }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
+      where: inProjectPeriod({ [Op.and]: [dueWhere({ [Op.lte]: weekEnd })], status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }]
     });
     if (dueThisWeek.length > 0) {
@@ -421,27 +427,28 @@ async function getDashboard(req, res) {
         status: s.status,
         count: parseInt(s.get('count'))
       })),
-      recent_projects: recentProjects,
+      recent_projects: await withProjectCycles(recentProjects),
       gantt_window: ganttWindow,          // near = 已逾期+未来14天；upcoming = 无临期项，退为最近到期
       gantt_near_days: GANTT_NEAR_DAYS,
-      gantt_projects: ganttProjects.map(p => ({
+      gantt_projects: (await withProjectCycles(ganttProjects)).map(p => ({
+        ...p,
         id: p.id,
         name: p.name,
         status: p.status,
         progress_pct: p.progress_pct,
         owner_name: p.owner_name,
-        due_date: p.due_date,
+        due_date: isContinuous(p) ? p.action_due_date : p.due_date,
         dept_name: p.Department?.name || null,
-        days_until: moment(p.due_date).startOf('day').diff(moment().startOf('day'), 'days'),
+        days_until: moment(isContinuous(p) ? p.action_due_date : p.due_date).startOf('day').diff(moment().startOf('day'), 'days'),
         // 已进行天数：从建档日算起，用来回答"这项做了多久"，与"还剩多久"分列显示
         days_running: p.created_at ? moment().startOf('day').diff(moment(p.created_at).startOf('day'), 'days') : null,
         days_since_update: p.updated_at ? moment().startOf('day').diff(moment(p.updated_at).startOf('day'), 'days') : null,
       })),
-      due_soon_projects: dueSoonProjects.map(p => ({
-        ...p.toJSON(),
+      due_soon_projects: (await withProjectCycles(dueSoonProjects)).map(p => ({
+        ...p,
         // 与 gantt_projects 同款按自然日算（2026-09-04 L4）：moment().diff 按 24 小时截断，
         // 下午看「明天到期」会显示 0 天
-        days_until: computeDaysUntil(p.due_date)
+        days_until: computeDaysUntil(isContinuous(p) ? p.action_due_date : p.due_date)
       })),
       // 全量「今日到期」计数：前端 Hero 直接读这个数，不要再去 recent_projects 里数（审计 M-5）
       due_today_count: dueTodayCount,
@@ -589,9 +596,9 @@ async function getWeekFocus(req, res) {
 
     // 本周需收口
     const dueThisWeek = await Project.findAll({
-      where: inProjectPeriod({ due_date: { [Op.lte]: weekEnd }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
+      where: inProjectPeriod({ [Op.and]: [dueWhere({ [Op.lte]: weekEnd })], status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
-      order: [['due_date', 'ASC']]
+      order: [[projectDue, 'ASC']]
     });
     if (dueThisWeek.length > 0) {
       focus.push({
@@ -830,17 +837,17 @@ async function getTop3Priorities(req, res) {
 
     // 1. 临期项目（截止日今天或已过期，未完成）
     const overdueProjects = await Project.findAll({
-      where: inProjectPeriod({ due_date: { [Op.lte]: today }, status: { [Op.notIn]: ['完成'] }, ...deptFilter }, currentQuarter, currentYear),
+      where: inProjectPeriod({ [Op.and]: [dueWhere({ [Op.lte]: today })], status: { [Op.notIn]: ['完成'] }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
-      order: [['due_date', 'ASC']],
+      order: [[projectDue, 'ASC']],
       limit: 5
     });
-    overdueProjects.forEach(p => {
+    (await withProjectCycles(overdueProjects)).forEach(p => {
       top3.push({
         type: 'overdue',
         label: '临期/逾期',
         title: p.name,
-        description: `截止日: ${p.due_date || '未设'} | 进度: ${p.progress_pct}%`,
+        description: `${isContinuous(p) ? '动作截止日' : '截止日'}: ${(isContinuous(p) ? p.action_due_date : p.due_date) || '未设'} | ${p.project_progress_text}`,
         project_id: p.id,
         dept: p.Department?.name,
         priority: 'high'
@@ -873,13 +880,13 @@ async function getTop3Priorities(req, res) {
       order: [['updated_at', 'ASC']],
       limit: 5
     });
-    stale.forEach(p => {
+    (await withProjectCycles(stale)).forEach(p => {
       const days = Math.floor((now - new Date(p.updated_at)) / (1000 * 60 * 60 * 24));
       top3.push({
         type: 'stale',
         label: `${days}天未更新`,
         title: p.name,
-        description: `最后更新: ${moment(p.updated_at).format('MM-DD')} | 进度: ${p.progress_pct}%`,
+        description: `最后更新: ${moment(p.updated_at).format('MM-DD')} | ${p.project_progress_text}`,
         project_id: p.id,
         dept: p.Department?.name,
         priority: days > 7 ? 'high' : 'medium'

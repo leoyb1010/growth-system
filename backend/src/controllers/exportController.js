@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { getYearTimeProgress, getWarningStatus } = require('../utils/timeProgress');
 const { buildScopeWhere } = require('../utils/scopeWhere');
 const { inProjectPeriod } = require('../utils/projectPeriod');
+const { withProjectCycles } = require('../services/projectCycleService');
 
 // 导出模块 → 真实资源类型。
 // 路由挂的是 applyDataScope('export')，'export' 只是别名（一个入口对五张表），
@@ -88,12 +89,12 @@ async function exportModule(req, res) {
 
       case 'projects':
         sheetName = '重点工作';
-        headers = ['部门', '项目类型', '项目名称', '负责人', '工作目标', '本周进展', '进度%', '状态', '风险与问题', '预计完成时间', '季度'];
+        headers = ['部门', '项目类型', '项目名称', '负责人', '工作目标', '本周进展', '历史进度%（运营不作判断）/交付进度%', '状态', '风险与问题', '历史预计完成时间/交付截止', '建立季度', '管理模式', '本期目标结果', '运营状态'];
         const projects = await Project.findAll({
           where: quarter ? inProjectPeriod(where, quarter, year) : where,
           include: [{ model: Department, attributes: ['name'] }]
         });
-        data = projects.map(p => [
+        data = (await withProjectCycles(projects, { quarter, year })).map(p => [
           p.Department?.name || '',
           p.type,
           p.name,
@@ -104,7 +105,10 @@ async function exportModule(req, res) {
           p.status,
           p.risk_desc,
           p.due_date,
-          p.quarter
+          p.quarter,
+          p.management_mode === 'continuous' ? '持续运营' : '一次性交付',
+          p.project_progress_text,
+          p.operating_status,
         ]);
         break;
 

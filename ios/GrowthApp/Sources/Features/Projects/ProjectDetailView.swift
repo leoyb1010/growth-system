@@ -69,17 +69,24 @@ struct ProjectDetailView: View {
         CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    StatusTag(p.status)
+                    StatusTag(p.displayStatus)
                     if let pr = p.priority { StatusTag(pr, color: Theme.priorityColor(pr)) }
                     if let carried = p.carriedOverLabel { StatusTag(carried, color: Theme.mute) }
                     Spacer()
-                    Text("\(p.progress_pct)%").bold().foregroundStyle(Theme.rateTextColor(Double(p.progress_pct))).monospacedDigit()
+                    if !p.isContinuous {
+                        Text("\(p.progress_pct)%").bold().foregroundStyle(Theme.rateTextColor(Double(p.progress_pct))).monospacedDigit()
+                    }
                 }
-                ProgressView(value: Double(min(p.progress_pct, 100)), total: 100).tint(Theme.statusColor(p.status))
-                    .accessibilityLabel("进度 \(p.progress_pct)%")
+                Text(p.isContinuous ? "持续运营 · 本期目标" : "一次性交付").font(.caption).foregroundStyle(Theme.textSecondary)
+                if p.isContinuous { infoRow("本期目标", p.progressText) }
+                if let value = p.displayProgress {
+                    ProgressView(value: max(0, min(value, 100)), total: 100).tint(Theme.statusColor(p.displayStatus))
+                        .accessibilityLabel(p.progressText)
+                }
+                if p.isContinuous, let reason = p.operating_status_reason { infoRow("评估依据", reason) }
                 if let owner = p.owner_name { infoRow("负责人", owner) }
                 if !p.memberNames.isEmpty { infoRow("协作人", p.memberNames.joined(separator: "、")) }
-                if let due = p.due_date { infoRow("截止", due) }
+                if let due = p.actionDueDate { infoRow(p.isContinuous ? "下一步动作截止" : "交付截止", due) }
                 infoRow("更新", staleText(p), color: ProjectStaleness.days(p).map { $0 >= 3 } == true ? Theme.downSoftText : Theme.textPrimary)
                 if let g = p.goal, !g.isEmpty { infoRow("目标", g) }
                 if let w = p.weekly_progress, !w.isEmpty { infoRow("本周进展", w) }
@@ -132,7 +139,9 @@ struct ProjectDetailView: View {
                         Text(l.update_date ?? "—").font(.caption.weight(.semibold)).monospacedDigit()
                         if let s = l.status { StatusTag(s) }
                         Spacer()
-                        if let pct = l.progress_pct { Text("\(pct)%").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.textSecondary) }
+                    }
+                    if let text = l.historicalProgressText {
+                        Text(text).font(.caption).foregroundStyle(Theme.textSecondary)
                     }
                     if let c = l.progress_content, !c.isEmpty {
                         Text(c).font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(4)

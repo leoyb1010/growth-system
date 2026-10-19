@@ -1,3 +1,5 @@
+const { withProjectCycles } = require('../../services/projectCycleService');
+const { projectProgressText } = require('../../utils/projectManagement');
 /**
  * 项目机会延展引擎
  * ------------------------------------------------------------------
@@ -35,7 +37,8 @@ const SYSTEM_PROMPT = `你是网易有道增长团队的业务分析助手。你
    产品线、已完成的动作、数据）。不许引入我没提供的外部事实，不许编造合作方或数据。
 2. 如果提供的信息不足以支撑任何有价值的延展建议，就明确说信息不足，不要硬凑。
 3. 机会要具体到"可以做什么"，不要写"加强协同""深化合作"这类空话。
-4. 每条标注置信度：high（依据充分且路径清晰）/ medium（方向成立但需验证）/ low（仅为线索）。
+4. 持续运营项目按周期目标和检查点评估，时间只参考，不得把历史百分比当作业务成果；待评估不代表正常。
+5. 每条标注置信度：high（依据充分且路径清晰）/ medium（方向成立但需验证）/ low（仅为线索）。
 
 只输出 JSON，格式：
 {"opportunities":[{"type":"partner_crossover|channel_reuse|fill_gap|pattern_copy","title":"一句话机会",
@@ -60,7 +63,7 @@ function textOf(p) {
     `项目：${p.name}`,
     p.dept_name ? `部门：${p.dept_name}` : '',
     p.owner_name ? `负责人：${p.owner_name}` : '',
-    p.status ? `状态：${p.status}（进度 ${p.progress_pct ?? '?'}%）` : '',
+    p.status ? `状态：${p.operating_status || p.status}（${projectProgressText(p)}）` : '',
     p.goal ? `目标：${p.goal}` : '',
     p.weekly_progress ? `本周进展：${p.weekly_progress}` : '',
     p.next_week_focus ? `下周安排：${p.next_week_focus}` : '',
@@ -81,7 +84,7 @@ async function suggestOpportunities(projectId, scope = {}) {
   });
   if (!project) return { ok: false, message: '项目不存在或无权分析', status: 403 };
 
-  const self = { ...project.toJSON(), dept_name: project.Department?.name };
+  const [self] = await withProjectCycles([{ ...project.toJSON(), dept_name: project.Department?.name }]);
 
   // 同范围的其他在办项目（用于跨项目关联）。2026-10：已完成项目真正排除——此前注释说不参与，
   // 查询却没过滤，模型会把收尾项目当成「当前可协同」的伙伴。
@@ -92,7 +95,7 @@ async function suggestOpportunities(projectId, scope = {}) {
     order: [['updated_at', 'DESC']],
     limit: MAX_PEER_PROJECTS,
   });
-  const peerRows = peers.map((p) => ({ ...p.toJSON(), dept_name: p.Department?.name }));
+  const peerRows = await withProjectCycles(peers.map((p) => ({ ...p.toJSON(), dept_name: p.Department?.name })));
 
   // 最近更新日志作为补充语料
   const logs = await ProjectUpdateLog.findAll({

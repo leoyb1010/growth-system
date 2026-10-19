@@ -4,6 +4,8 @@ const { sequelize, AgentOperationDraft, Project, ProjectUpdateLog, ActionItem, R
 const { logAudit } = require('./auditLogService');
 const { isArchived } = require('./archiveCheckService');
 const { agentHasPermission } = require('./agentIdentityService');
+const { isContinuous } = require('../utils/projectManagement');
+const { assertProjectWritable, cycleSnapshot, writePeriod } = require('./projectCycleService');
 
 const PROJECT_FIELDS = ['weekly_progress', 'risk_desc', 'next_action', 'block_reason'];
 
@@ -72,6 +74,7 @@ const { closureFields } = require('../utils/projectPeriod');
 
 function filterProjectPayload(payload, project) {
   const updateData = {};
+  if (isContinuous(project) && payload.progress_pct !== undefined) throw new Error('持续运营项目不使用整体完成率，请记录实际结果、下一步或在项目台账更新周期目标');
   PROJECT_FIELDS.forEach(f => {
     if (payload[f] !== undefined && payload[f] !== null) updateData[f] = payload[f];
   });
@@ -94,8 +97,7 @@ async function executeProjectQuickUpdate(draft, user, transaction) {
   if (!project) throw new Error('项目不存在');
   if (!canModifyProject(project, user)) throw new Error('无权更新此项目');
 
-  const archived = await isArchived('projects', project.quarter, project.year, { transaction });
-  if (archived) throw new Error('该季度已归档，禁止更新');
+  await assertProjectWritable(project, {}, transaction);
 
   const oldValues = project.toJSON();
   const updateData = filterProjectPayload({ ...draft.payload, user_id: user.id }, project);
@@ -115,6 +117,8 @@ async function executeProjectQuickUpdate(draft, user, transaction) {
     risk_desc: draft.payload.risk_desc !== undefined ? draft.payload.risk_desc : oldValues.risk_desc || '',
     next_action: draft.payload.next_action || '',
     created_by: user.id,
+    management_mode: project.management_mode,
+    cycle_goal_snapshot: await cycleSnapshot(project, writePeriod({}, project), transaction),
   }, { transaction });
 
   await logAudit('projects', project.id, 'update', operatorFromUser(user), oldValues, project.toJSON(), { transaction });

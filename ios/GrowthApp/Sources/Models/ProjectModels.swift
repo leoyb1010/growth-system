@@ -28,14 +28,23 @@ struct Project: Decodable, Identifiable {
     /// 协作人（后端 withMemberNames 解析 member_user_ids 后给 {id,name}）
     let members: [ProjectMember]?
     let severe_warning: Bool?
-    /// ahead / normal / behind —— 进度相对时间进度
+    /// 交付模式比较进度与时间；运营模式由检查点/风险评估，缺数据为 nil。
     let progress_status: String?
+    let management_mode: String?
+    let cycle_goal: ProjectCycleGoal?
+    let goal_period: ProjectGoalPeriod?
+    let goal_attainment_pct: Double?
+    let operating_status: String?
+    let operating_status_reason: String?
+    let project_progress_text: String?
+    let action_due_date: String?
 
     enum CodingKeys: String, CodingKey {
         case id, dept_id, type, name, owner_name, goal, weekly_progress, progress_pct
         case status, risk_desc, next_week_focus, next_action, block_reason, priority
         case due_date, quarter, year, updated_at, Department
         case carried_over, days_since_update, owner_user_id, members, severe_warning, progress_status
+        case management_mode, cycle_goal, goal_period, goal_attainment_pct, operating_status, operating_status_reason, project_progress_text, action_due_date
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,7 +73,30 @@ struct Project: Decodable, Identifiable {
         members = (try? c.decode(LossyArray<ProjectMember>.self, forKey: .members))?.items
         severe_warning = try? c.decode(Bool.self, forKey: .severe_warning)
         progress_status = try? c.decode(String.self, forKey: .progress_status)
+        management_mode = try? c.decode(String.self, forKey: .management_mode)
+        cycle_goal = try? c.decode(ProjectCycleGoal.self, forKey: .cycle_goal)
+        goal_period = try? c.decode(ProjectGoalPeriod.self, forKey: .goal_period)
+        goal_attainment_pct = c.decodeFiniteDoubleOptional(.goal_attainment_pct)
+        operating_status = try? c.decode(String.self, forKey: .operating_status)
+        operating_status_reason = try? c.decode(String.self, forKey: .operating_status_reason)
+        project_progress_text = try? c.decode(String.self, forKey: .project_progress_text)
+        action_due_date = try? c.decode(String.self, forKey: .action_due_date)
     }
+
+    // 缺少模式字段的是旧响应，继续按交付项目显示；绝不将旧百分比推断为运营目标达成率。
+    var isContinuous: Bool { management_mode == "continuous" }
+    var displayStatus: String {
+        guard isContinuous else { return status }
+        return operating_status ?? (status == "风险" ? "需关注" : status == "阻塞中" ? "阻塞中" : status == "完成" ? "已结束" : "待评估")
+    }
+    var progressText: String {
+        if let text = project_progress_text, !text.isEmpty { return text }
+        return isContinuous ? (cycle_goal?.progressText ?? "未设置本期目标 · 待评估") : "交付进度 \(progress_pct)%"
+    }
+    var displayProgress: Double? {
+        isContinuous ? goal_attainment_pct : Double(progress_pct)
+    }
+    var actionDueDate: String? { isContinuous ? action_due_date : due_date }
 
     var deptName: String { Department?.name ?? "" }
     var isCarriedOver: Bool { carried_over == true }
@@ -76,6 +108,43 @@ struct Project: Decodable, Identifiable {
     }
     /// 协作人姓名（有名字的才列；名字为空说明账号已删，不显示 id）
     var memberNames: [String] { (members ?? []).compactMap { $0.name?.isEmpty == false ? $0.name : nil } }
+}
+
+struct ProjectGoalPeriod: Decodable {
+    let year: Int
+    let quarter: String
+}
+
+/// 周期目标的数值允许服务端 DECIMAL 字符串；缺实际值必须保留 nil。
+struct ProjectCycleGoal: Decodable {
+    let year: Int?
+    let quarter: String?
+    let metric_name: String?
+    let target_value: Double?
+    let actual_value: Double?
+    let unit: String?
+    let checkpoint_value: Double?
+    let checkpoint_date: String?
+    enum CodingKeys: String, CodingKey {
+        case year, quarter, metric_name, target_value, actual_value, unit, checkpoint_value, checkpoint_date
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        year = c.decodeFiniteDoubleOptional(.year).map { Int($0) }
+        quarter = try? c.decode(String.self, forKey: .quarter)
+        metric_name = try? c.decode(String.self, forKey: .metric_name)
+        target_value = c.decodeFiniteDoubleOptional(.target_value)
+        actual_value = c.decodeFiniteDoubleOptional(.actual_value)
+        unit = try? c.decode(String.self, forKey: .unit)
+        checkpoint_value = c.decodeFiniteDoubleOptional(.checkpoint_value)
+        checkpoint_date = try? c.decode(String.self, forKey: .checkpoint_date)
+    }
+    var progressText: String {
+        guard let target = target_value, target > 0 else { return "本期目标待完善 · 待评估" }
+        let period = [year.map(String.init), quarter].compactMap { $0 }.joined(separator: " ")
+        let actual = actual_value.map { $0.formatted(.number.precision(.fractionLength(0...2))) } ?? "待录入"
+        return "\(period) \(metric_name ?? "本期目标")：\(actual) / \(target.formatted(.number.precision(.fractionLength(0...2)))) \(unit ?? "")"
+    }
 }
 
 struct ProjectMember: Decodable, Hashable, Identifiable {
@@ -128,7 +197,19 @@ struct ProjectUpdateLog: Decodable, Identifiable {
     let risk_desc: String?
     let next_action: String?
     let created_at: String?
-    enum CodingKeys: String, CodingKey { case id, update_date, progress_content, status, progress_pct, risk_desc, next_action, created_at }
+    let management_mode: String?
+    let cycle_goal_snapshot: String?
+    var historicalProgressText: String? {
+        if management_mode == "continuous" {
+            struct Snapshot: Decodable { let goal: ProjectCycleGoal? }
+            guard let data = cycle_goal_snapshot?.data(using: .utf8),
+                  let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+                  let goal = snapshot.goal else { return "本期目标未记录 · 待评估" }
+            return goal.progressText
+        }
+        return progress_pct.map { "原口径 \($0)%" }
+    }
+    enum CodingKeys: String, CodingKey { case id, update_date, progress_content, status, progress_pct, risk_desc, next_action, created_at, management_mode, cycle_goal_snapshot }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.decodeFlexInt(.id)
@@ -139,6 +220,8 @@ struct ProjectUpdateLog: Decodable, Identifiable {
         risk_desc = try? c.decode(String.self, forKey: .risk_desc)
         next_action = try? c.decode(String.self, forKey: .next_action)
         created_at = try? c.decode(String.self, forKey: .created_at)
+        management_mode = try? c.decode(String.self, forKey: .management_mode)
+        cycle_goal_snapshot = try? c.decode(String.self, forKey: .cycle_goal_snapshot)
     }
 }
 

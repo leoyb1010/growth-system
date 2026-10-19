@@ -1,3 +1,4 @@
+import CycleGoalFields from '../components/ui/CycleGoalFields';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
@@ -46,6 +47,8 @@ function DataEntryPage() {
 
   const [kpiForm] = Form.useForm();
   const [projectForm] = Form.useForm();
+  const projectMode = Form.useWatch('management_mode', projectForm);
+  const projectQuarter = Form.useWatch('quarter', projectForm);
   const [performanceForm] = Form.useForm();
   const [taskForm] = Form.useForm();
   const [achievementForm] = Form.useForm();
@@ -64,6 +67,13 @@ function DataEntryPage() {
       // 月份字段：DatePicker 返回 dayjs 对象，转为 YYYY-MM 字符串
       if (payload.month && dayjs.isDayjs(payload.month)) {
         payload.month = payload.month.format('YYYY-MM');
+      }
+      if (endpoint === '/projects' && payload.management_mode === 'continuous') {
+        delete payload.progress_pct;
+        if (payload.cycle_goal && (payload.cycle_goal.metric_name || payload.cycle_goal.target_value != null)) {
+          if (!payload.cycle_goal.metric_name?.trim() || !(Number(payload.cycle_goal.target_value) > 0)) { message.error('请完整填写周期目标指标和大于 0 的目标值'); return; }
+          payload.cycle_goal = { ...payload.cycle_goal, year: dayjs().year(), quarter: payload.quarter, checkpoint_date: payload.cycle_goal.checkpoint_date?.format('YYYY-MM-DD') || null };
+        } else delete payload.cycle_goal;
       }
       if (extraTransform) {
         payload = extraTransform(payload);
@@ -244,6 +254,8 @@ function DataEntryPage() {
                       </Form.Item>
                     </Col>
                   </Row>
+                  <Form.Item name="management_mode" label="管理模式" initialValue="continuous"><Select options={[{ value: 'continuous', label: '持续运营' }, { value: 'delivery', label: '一次性交付' }]} /></Form.Item>
+                  {projectMode === 'continuous' && <CycleGoalFields year={dayjs().year()} quarter={projectQuarter || defaultQuarter} />}
                   <Form.Item name="type" label="项目类型" rules={[{ required: true }]}>
                     <Input placeholder="如：新客拓展、渠道合作、产品迭代"  className="ui-field"/>
                   </Form.Item>
@@ -260,11 +272,11 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="本周具体进展" />
                   </Form.Item>
                   <Row gutter={16}>
-                    <Col span={12}>
+                    {projectMode !== 'continuous' && <Col span={12}>
                       <Form.Item name="progress_pct" label="进度%" rules={[{ required: true }]} initialValue={0}>
                         <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
-                    </Col>
+                    </Col>}
                     <Col span={12}>
                       <Form.Item name="status" label="状态" rules={[{ required: true }]} initialValue="未启动">
                         {statusSelect}
@@ -274,9 +286,9 @@ function DataEntryPage() {
                   <Form.Item name="risk_desc" label="风险与问题">
                     <TextArea rows={4} placeholder="如有风险或问题请详细描述" />
                   </Form.Item>
-                  <Form.Item name="due_date" label="预计完成时间">
+                  {projectMode !== 'continuous' && <Form.Item name="due_date" label="预计完成时间">
                     <DatePicker style={{ width: '100%' }}  className="ui-field"/>
-                  </Form.Item>
+                  </Form.Item>}
                   <Form.Item>
                     <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
                       提交录入

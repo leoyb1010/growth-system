@@ -1,5 +1,6 @@
 import SurfaceModal from './SurfaceModal';
 import React, { useState, useMemo, useEffect } from 'react';
+import { isContinuous, goalPctOf, projectMetricText, operatingStatusOf } from '../../utils/projectManagement';
 import { STATUS_COLORS } from '../../utils/constants';
 
 /**
@@ -79,16 +80,16 @@ export default function AllProjectsModal({
                 <span className="ap-name" title={p.name}>{p.name}</span>
                 <span className="ap-dept">{p.Department?.name || '—'}</span>
                 <span className="ap-status">
-                  <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}
+                  <i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{operatingStatusOf(p)}
                 </span>
                 <span className="ap-prog">
                   <span className="ap-prog-track">
-                    <i style={{ width: `${Math.max(0, Math.min(100, p.progress_pct || 0))}%`,
+                    <i style={{ width: `${Math.max(0, Math.min(100, goalPctOf(p) || 0))}%`,
                       background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />
                   </span>
-                  <b>{p.progress_pct ?? 0}%</b>
+                  <b>{goalPctOf(p) == null ? '待评估' : `${Math.round(goalPctOf(p))}%`}</b>
                 </span>
-                <span className="ap-due">{dueText(p.days_until_due)}</span>
+                <span className="ap-due">{isContinuous(p) ? p.action_due_date || '未设动作日期' : dueText(p.days_until_due)}</span>
               </div>
             ))}
           </div>
@@ -98,11 +99,11 @@ export default function AllProjectsModal({
           {!sel ? <div className="ap-none">选择左侧任一项目查看预览</div> : (
             <>
               <div className="ap-side-head">
-                <span className="ap-side-tag"><i style={{ background: st.dot || 'var(--mute)' }} />{sel.status}</span>
+                <span className="ap-side-tag"><i style={{ background: st.dot || 'var(--mute)' }} />{operatingStatusOf(sel)}</span>
                 <span className="ap-side-name">{sel.name}</span>
               </div>
 
-              <div className="ap-ring"><Ring pct={sel.progress_pct ?? 0} tone={tone} /></div>
+              <div className="ap-ring">{isContinuous(sel) ? <div className="op-goal-cell"><b>{projectMetricText(sel)}</b><small>{sel.cycle_goal?.metric_name || '待明确周期目标'}</small><small>{sel.operating_status_reason}</small></div> : <Ring pct={sel.progress_pct ?? 0} tone={tone} />}</div>
 
               <div className="ap-facts">
                 <div><span>负责人</span><b>{sel.owner_name || '未指派'}</b></div>
@@ -121,7 +122,7 @@ export default function AllProjectsModal({
                   : logs.slice(0, 3).map((l) => (
                     <div className="ap-log" key={l.id}>
                       <span>{String(l.created_at || '').slice(5, 10)}</span>
-                      <p>{l.weekly_progress || l.content || '—'}</p>
+                      <p>{l.progress_content || l.weekly_progress || l.content || '—'}</p>
                     </div>
                   ))}
               </div>

@@ -29,13 +29,13 @@ enum TodayQueue {
     }
 
     static func isDueToday(_ p: Project, now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        guard p.status != "完成", let due = p.due_date else { return false }
+        guard p.status != "完成", let due = p.actionDueDate else { return false }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; f.timeZone = calendar.timeZone
         guard let d = f.date(from: String(due.prefix(10))) else { return false }
         return calendar.isDate(d, inSameDayAs: now)
     }
 
-    static func isRisky(_ p: Project) -> Bool { p.status == "风险" || p.status == "阻塞中" }
+    static func isRisky(_ p: Project) -> Bool { ["风险", "需关注", "阻塞中"].contains(p.displayStatus) }
 
     /// 按负责人分组，保持管理优先级顺序：组按首次出现排，组内按原顺序
     static func groups(_ projects: [Project]) -> [Group] {
@@ -254,8 +254,8 @@ struct TodayView: View {
                         if let carried = p.carriedOverLabel { StatusTag(carried, color: Theme.mute) }
                     }
                     HStack(spacing: 8) {
-                        Text("\(p.progress_pct)%").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.textSecondary)
-                        StatusTag(p.status)
+                        Text(p.progressText).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.textSecondary)
+                        StatusTag(p.displayStatus)
                         if done, let t = change?.created_at {
                             Label(Self.hhmm(t), systemImage: "checkmark").font(.caption).foregroundStyle(Theme.up)
                         } else if let stale, stale >= 3 {
@@ -271,7 +271,7 @@ struct TodayView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(p.name)，进度 \(p.progress_pct)%，\(done ? "今天已更新" : "待更新")")
+            .accessibilityLabel("\(p.name)，\(p.progressText)，\(p.displayStatus)，\(done ? "今天已更新" : "待更新")")
             if canUpdate {
                 Button("更新") { editing = [p] }
                     .font(.footnote.weight(.semibold))

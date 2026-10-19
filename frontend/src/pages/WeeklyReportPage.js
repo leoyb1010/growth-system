@@ -1,3 +1,4 @@
+import { weeklyProjectProgress, weeklyProjectStatus } from '../utils/weeklyProjectProgress';
 import SurfaceModal from '../components/ui/SurfaceModal';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Button, Card, Table, Tag, message, Tabs, Space, Row, Col, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
@@ -144,7 +145,7 @@ function WeeklyReportPage() {
     dept: { width: 80, minWidth: 80, whiteSpace: 'nowrap' },
     name: { width: 180, minWidth: 120 },
     text: cellStyle,
-    progress: { width: 100, minWidth: 80, textAlign: 'center' },
+    progress: { width: 200, minWidth: 120, textAlign: 'left', overflowWrap: 'anywhere' },
     status: { width: 70, minWidth: 70, textAlign: 'center' },
   };
 
@@ -468,19 +469,19 @@ function WeeklyReportPage() {
                 <div className="weekly-mobile-title">{p.name || '-'}</div>
                 <div className="weekly-mobile-meta">
                   <Tag style={{ margin: 0 }}>{p.dept_name || '未分组'}</Tag>
-                  {renderStatus(p.status)}
+                  {renderStatus(weeklyProjectStatus(p))}
                 </div>
               </div>
             </div>
 
-            <div className="weekly-mobile-progress">
-              <span>进度</span>
-              <Progress
+            <div className="weekly-mobile-progress" style={p.management_mode === 'continuous' ? { display: 'grid', gap: 4, overflowWrap: 'anywhere' } : undefined}>
+              <span>{p.management_mode === 'continuous' ? '周期目标' : '交付进度'}</span>
+              {p.management_mode === 'continuous' ? <span style={{ color: 'var(--ink)', lineHeight: 1.5 }}>{weeklyProjectProgress(p)}</span> : <Progress
                 percent={progress}
                 size="small"
                 strokeColor={progressColor}
                 format={() => `${progress}%`}
-              />
+              />}
             </div>
 
             <div className="weekly-mobile-field">
@@ -511,14 +512,14 @@ function WeeklyReportPage() {
           <col style={{ width: 80 }} />
           <col style={{ width: 180 }} />
           <col />
+          <col style={{ width: 200 }} />
           <col style={{ width: 80 }} />
-          <col style={{ width: 70 }} />
         </colgroup>
         <thead><tr style={{ background: 'var(--sunk)' }}>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>部门</th>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>项目名称</th>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>{columns.textTitle}</th>
-          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>进度</th>
+          <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>周期目标 / 交付进度</th>
           <th style={{ padding: '8px 12px', textAlign: 'left', borderBottom: '2px solid var(--line)', fontSize: 'var(--fs-5)', fontWeight: 600, color: 'var(--ink)' }}>状态</th>
         </tr></thead>
         <tbody>
@@ -536,10 +537,10 @@ function WeeklyReportPage() {
                   <TextCell value={items[origIdx][columns.textField]} cellStyle={cellStyle} />
                 </td>
                 <td style={{ ...colStyles.progress, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
-                  <Progress percent={p.progress_pct} size="small" strokeColor={getProgressColor(p.progress_pct)} format={() => `${p.progress_pct}%`} />
+                  {p.management_mode === 'continuous' ? <span style={{ lineHeight: 1.6 }}>{weeklyProjectProgress(p)}</span> : <Progress percent={p.progress_pct} size="small" strokeColor={getProgressColor(p.progress_pct)} format={() => `${p.progress_pct}%`} />}
                 </td>
                 <td style={{ ...colStyles.status, padding: '8px 12px', borderBottom: '1px solid var(--line)' }}>
-                  {p.status === '风险' ? <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag> : (p.status || '-')}
+                  {p.status === '风险' ? <Tag color="var(--down)" style={{ margin: 0 }}>风险</Tag> : (weeklyProjectStatus(p))}
                 </td>
               </tr>
             );
@@ -1012,7 +1013,7 @@ function WeeklyReportPage() {
                 if (p.decision_needed) reasons.push('需决策');
                 if (p.status === '风险') reasons.push('风险');
                 const isRisk = p.status === '风险';
-                const progressColor = getProgressColor(p.progress_pct);
+                const progressColor = p.management_mode === 'continuous' ? 'var(--dim)' : getProgressColor(p.progress_pct);
                 return (
                   <div key={idx} style={{
                     padding: compact ? '6px 10px' : '8px 12px',
@@ -1022,12 +1023,12 @@ function WeeklyReportPage() {
                     borderLeft: `3px solid ${isRisk ? 'var(--down)' : 'var(--line)'}`,
                     fontSize: compact ? 'var(--fs-6)' : 'var(--fs-5)',
                   }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4, gap: 8, flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{p.name}</span>
                         <Tag color={isRisk ? 'var(--down)' : 'var(--mute)'} style={{ margin: 0, fontSize: 'var(--fs-6)', lineHeight: '16px', padding: '0 4px' }}>{p.dept_name}</Tag>
                       </div>
-                      <span style={{ fontSize: 'var(--fs-6)', fontWeight: 700, color: progressColor }}>{p.progress_pct}%</span>
+                      <span style={{ fontSize: 'var(--fs-6)', fontWeight: 700, color: progressColor, overflowWrap: 'anywhere', ...(p.management_mode === 'continuous' ? { flexBasis: '100%', lineHeight: 1.5 } : {}) }}>{weeklyProjectProgress(p)}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                       {reasons.map((r, ri) => (

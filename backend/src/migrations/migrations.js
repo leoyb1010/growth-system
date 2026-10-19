@@ -765,4 +765,26 @@ module.exports = [
       return undefined;
     },
   },
+  {
+    id: '027_continuous_project_cycles',
+    description: '持续运营项目增加独立周期目标及进展快照，保留所有历史字段与记录',
+    async up(sequelize, h) {
+      const sqlite = h.getDialect(sequelize) === 'sqlite';
+      const ts = sqlite ? 'DATETIME' : 'TIMESTAMP WITH TIME ZONE';
+      await h.addColumnIfMissing(sequelize, 'projects', 'management_mode', "VARCHAR(20) NOT NULL DEFAULT 'continuous'");
+      await h.addColumnIfMissing(sequelize, 'project_update_logs', 'management_mode', 'VARCHAR(20)');
+      await h.addColumnIfMissing(sequelize, 'project_update_logs', 'cycle_goal_snapshot', 'TEXT');
+      if (!(await h.tableExists(sequelize, 'projects'))) return false;
+      await sequelize.query(`CREATE TABLE IF NOT EXISTS project_cycle_goals (
+        id ${sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'SERIAL PRIMARY KEY'},
+        project_id INTEGER NOT NULL REFERENCES projects(id), year INTEGER NOT NULL, quarter VARCHAR(2) NOT NULL,
+        metric_name VARCHAR(200) NOT NULL, target_value DECIMAL(15,2) NOT NULL,
+        actual_value DECIMAL(15,2) NOT NULL DEFAULT 0, unit VARCHAR(20) NOT NULL DEFAULT '',
+        checkpoint_value DECIMAL(15,2), checkpoint_date DATE,
+        created_at ${ts} NOT NULL, updated_at ${ts} NOT NULL
+      )`);
+      await sequelize.query('CREATE UNIQUE INDEX IF NOT EXISTS project_cycle_goals_project_period ON project_cycle_goals (project_id, year, quarter)');
+      return undefined;
+    },
+  },
 ];

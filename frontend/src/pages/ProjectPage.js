@@ -1,3 +1,5 @@
+import CycleGoalFields from '../components/ui/CycleGoalFields';
+import { isContinuous, operatingStatusOf } from '../utils/projectManagement';
 import SurfaceModal from '../components/ui/SurfaceModal';
 import ReportingPeriodPicker from '../components/ui/ReportingPeriodPicker';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
@@ -96,6 +98,10 @@ function ProjectPage() {
   const [sortMode, setSortMode] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sort') === 'time' ? 'time' : 'priority'; } catch (e) { return 'priority'; }
   });
+  const [managementMode, setManagementMode] = useState('all');
+  const [operatingFilter, setOperatingFilter] = useState(undefined);
+  const watchedMode = Form.useWatch('management_mode', form);
+  const watchedQuarter = Form.useWatch('quarter', form);
   const [ownerFilter, setOwnerFilter] = useState(undefined);
   const { user } = useAuth();
   // 负责人 / 协作人候选（/users/options：管理员全量、部门账号本部门；渠道账号不参与项目）
@@ -201,13 +207,14 @@ function ProjectPage() {
     return [...opts, ...extra];
   }, [userOpts, editingRecord, user]);
   const owners = useMemo(() => [...new Set(data.map((p) => p.owner_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')), [data]);
-  const scoped = useMemo(() => (ownerFilter ? data.filter((p) => p.owner_name === ownerFilter) : data), [data, ownerFilter]);
+  const scoped = useMemo(() => data.filter((p) => (!ownerFilter || p.owner_name === ownerFilter) && (managementMode === 'all' || (managementMode === 'continuous' ? isContinuous(p) : !isContinuous(p))) && (!operatingFilter || operatingStatusOf(p) === operatingFilter)), [data, ownerFilter, managementMode, operatingFilter]);
   // 视角筛选在客户端做：风险/断更/临期/低进度是派生条件，与后端的 status 过滤正交
   const lensed = useMemo(() => scoped.filter((p) => matchLens(p, lens)), [scoped, lens]);
   const lensCounts = useMemo(() => LENSES.reduce((acc, l) => {
     acc[l.key] = scoped.filter((p) => matchLens(p, l.key)).length;
     return acc;
   }, {}), [scoped]);
+  const updateRecord = useMemo(() => todayUpdateItem ? { ...todayUpdateItem, goal_period: { year: filters.year, quarter: filters.quarter } } : null, [todayUpdateItem, filters.year, filters.quarter]);
   const detailRecord = useMemo(() => (detailId == null ? null : (data.find((p) => p.id === detailId) || detailSnap)), [data, detailId, detailSnap]);
 
   // 今日更新保存后：先就地改好这一行，再静默重拉对账；数据回来后给这一行一个保存回执
@@ -259,7 +266,7 @@ function ProjectPage() {
         ...rest,
         type,
         year: editingRecord?.year || filters.year,
-        due_date: values.due_date ? values.due_date.format('YYYY-MM-DD') : (isNextWeek ? nextWeek.end : null),
+        due_date: values.management_mode === 'continuous' && editingRecord ? editingRecord.due_date : values.due_date ? values.due_date.format('YYYY-MM-DD') : (isNextWeek ? nextWeek.end : null),
         action_due_date: values.action_due_date ? values.action_due_date.format('YYYY-MM-DD') : null,
         decision_needed: values.decision_needed || false,
         owner_user_id: values.owner_user_id || user?.id,
@@ -269,6 +276,13 @@ function ProjectPage() {
         sync_to_monthly: values.sync_to_monthly || false,
         sync_to_achievement: values.sync_to_achievement || false,
       };
+      if (values.management_mode === 'continuous') delete payload.progress_pct;
+      const cycle = values.cycle_goal;
+      if (values.management_mode === 'continuous' && cycle && (cycle.metric_name || cycle.target_value != null)) {
+        if (!cycle.metric_name?.trim() || !(Number(cycle.target_value) > 0)) { message.error('请完整填写周期目标指标和大于 0 的目标值'); return; }
+        payload.cycle_goal = { ...cycle, year: filters.year, quarter: editingRecord ? filters.quarter : values.quarter || filters.quarter, checkpoint_date: cycle.checkpoint_date ? cycle.checkpoint_date.format('YYYY-MM-DD') : null };
+      } else delete payload.cycle_goal;
+      payload.goal_period = { year: filters.year, quarter: editingRecord ? filters.quarter : values.quarter || filters.quarter };
       if (editingRecord) {
         payload.updated_at = editingRecord.updated_at;
         await api.put(`/projects/${editingRecord.id}`, payload);
@@ -310,8 +324,11 @@ function ProjectPage() {
   };
   const handleEdit = (record) => {
     setEditingRecord(record);
+    form.resetFields();
     // 字段白名单，防止脏数据导致白屏
     form.setFieldsValue({
+      management_mode: record.management_mode || 'delivery',
+      cycle_goal: record.cycle_goal ? { ...record.cycle_goal, checkpoint_date: safeMoment(record.cycle_goal.checkpoint_date) } : undefined,
       dept_id: record.dept_id,
       quarter: record.quarter,
       ...typeFieldsOf(record),
@@ -343,7 +360,7 @@ function ProjectPage() {
       const saved = localStorage.getItem(PROJECT_DRAFT_KEY);
       if (saved) {
         const draft = JSON.parse(saved);
-        form.setFieldsValue({ ...draft, due_date: safeMoment(draft.due_date), action_due_date: safeMoment(draft.action_due_date) });
+        form.setFieldsValue({ ...draft, cycle_goal: draft.cycle_goal ? { ...draft.cycle_goal, checkpoint_date: safeMoment(draft.cycle_goal.checkpoint_date) } : undefined, due_date: safeMoment(draft.due_date), action_due_date: safeMoment(draft.action_due_date) });
         message.info('已恢复上次未提交的草稿', 2);
       }
     } catch (e) { /* 草稿损坏则忽略 */ }
@@ -393,6 +410,11 @@ function ProjectPage() {
     returnToDetailRef.current = false;
   };
 
+  const operatingProjects = data.filter(isContinuous);
+  const quarterStart = new Date(filters.year, QUARTERS.indexOf(filters.quarter) * 3, 1).getTime();
+  const quarterEnd = new Date(filters.year, QUARTERS.indexOf(filters.quarter) * 3 + 3, 1).getTime();
+  const quarterTimePct = Math.round(Math.max(0, Math.min(100, (Date.now() - quarterStart) / (quarterEnd - quarterStart) * 100)));
+
   const headerMenu = [
     { key: 'ledger', label: '商机台账', hidden: !canUseAi, onClick: () => setLedgerVisible(true) },
     { key: 'closure', label: '风险闭环', onClick: () => window.__aiAssistant?.openDrawer('risk_closure') },
@@ -403,7 +425,7 @@ function ProjectPage() {
     <div className={["app-page", 'ui-page-project'].filter(Boolean).join(' ')}>
       <PageHeader help="projects"
         title="重点工作"
-        subtitle={`${filters.year} ${filters.quarter} · 含往季承接`}
+        subtitle={`${filters.year} ${filters.quarter} · 持续运营按周期复盘，交付项目按节点管理`}
         extra={[
           <ReportingPeriodPicker key="period" year={filters.year} quarter={filters.quarter} onChange={patch => setFilters(prev => ({ ...prev, ...patch }))} />,
           <MoreMenu key="more" items={headerMenu} label="更多操作" />,
@@ -415,8 +437,12 @@ function ProjectPage() {
         ]}
       />
 
+      {operatingProjects.length > 0 && <section className="op-summary" aria-label="运营概览"><div><b>{operatingProjects.length}</b><span>持续运营</span></div><div><b>{operatingProjects.filter((p) => operatingStatusOf(p) === '需关注').length}</b><span>需关注</span></div><div><b>{operatingProjects.filter((p) => operatingStatusOf(p) === '阻塞中').length}</b><span>阻塞中</span></div><div className="op-quarter-time"><span>{filters.quarter} 季度时间 <b>{quarterTimePct}%</b></span><i><u style={{ width: `${quarterTimePct}%` }} /></i><small>周期参考，不代表项目完成率</small></div></section>}
+      <div className="op-mode-bar" role="group" aria-label="管理模式">{[{ key: 'all', label: '全部项目' }, { key: 'continuous', label: '持续运营' }, { key: 'delivery', label: '一次性交付' }].map((m) => <button type="button" key={m.key} aria-pressed={managementMode === m.key} onClick={() => { setManagementMode(m.key); setOperatingFilter(undefined); }}>{m.label}<small>{data.filter((p) => m.key === 'all' || (m.key === 'continuous' ? isContinuous(p) : !isContinuous(p))).length}</small></button>)}</div>
+      {data.some(isContinuous) && <div className="op-scope-note"><b>运营管理口径</b><span>目标达成与季度时间分别记录；按约定检查点、风险和具体动作评估。本季结束后保留结果，项目继续运营。</span></div>}
       {/* 筛选行（粘顶）：左视角，右 部门 / 负责人 / 搜索 / 排序 / 视图 */}
       <ProjectFilterBar lens={lens} onLens={setLens} counts={lensCounts} view={viewMode} onView={setViewMode} panelId="project-ledger">
+        {managementMode !== 'delivery' && <Select aria-label="运营状态" placeholder="运营状态" value={operatingFilter} onChange={setOperatingFilter} allowClear style={{ width: 112 }} options={['正常运营', '需关注', '阻塞中', '待评估', '已结束'].map((v) => ({ value: v, label: v }))} />}
         <Select placeholder="部门" value={filters.dept_id} onChange={(v) => setFilters({ ...filters, dept_id: v })}
           style={{ width: 104 }} allowClear className="ui-field" aria-label="部门">
           {(departments || []).map(d => <Option key={d.id} value={d.id}>{d.name}</Option>)}
@@ -495,6 +521,7 @@ function ProjectPage() {
               cancelText: '继续填写',
               onOk: () => {
                 const draft = { ...values };
+                if (draft.cycle_goal?.checkpoint_date && dayjs.isDayjs(draft.cycle_goal.checkpoint_date)) draft.cycle_goal = { ...draft.cycle_goal, checkpoint_date: draft.cycle_goal.checkpoint_date.format('YYYY-MM-DD') };
                 if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
                 if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
                 writeStored(PROJECT_DRAFT_KEY, JSON.stringify(draft));
@@ -530,6 +557,7 @@ function ProjectPage() {
             if (!editingRecord) {
               try {
                 const draft = { ...allValues };
+                if (draft.cycle_goal?.checkpoint_date && dayjs.isDayjs(draft.cycle_goal.checkpoint_date)) draft.cycle_goal = { ...draft.cycle_goal, checkpoint_date: draft.cycle_goal.checkpoint_date.format('YYYY-MM-DD') };
                 if (draft.due_date && dayjs.isDayjs(draft.due_date)) draft.due_date = draft.due_date.format('YYYY-MM-DD');
                 if (draft.action_due_date && dayjs.isDayjs(draft.action_due_date)) draft.action_due_date = draft.action_due_date.format('YYYY-MM-DD');
                 localStorage.setItem(PROJECT_DRAFT_KEY, JSON.stringify(draft));
@@ -547,6 +575,7 @@ function ProjectPage() {
                 key: 'basic', label: '基本', forceRender: true,
                 children: (
                   <>
+                    <Form.Item name="management_mode" label="管理模式" initialValue="continuous"><Select options={[{ value: 'continuous', label: '持续运营 · 按周期目标与行动管理' }, { value: 'delivery', label: '一次性交付 · 按完成率与交付日期管理' }]} /></Form.Item>
                     <Row gutter={16}>
                       <Col xs={24} sm={12}>
                         <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
@@ -554,8 +583,8 @@ function ProjectPage() {
                         </Form.Item>
                       </Col>
                       <Col xs={24} sm={12}>
-                        <Form.Item name="quarter" label="所属季度" rules={[{ required: true }]} initialValue={currentQuarter}>
-                          <Select className="ui-field" options={QUARTERS.map((q) => ({ value: q, label: q }))} />
+                        <Form.Item name="quarter" label="立项季度" rules={[{ required: true }]} initialValue={filters.quarter}>
+                          <Select className="ui-field" disabled={!!editingRecord && isContinuous(editingRecord)} options={QUARTERS.map((q) => ({ value: q, label: q }))} />
                         </Form.Item>
                       </Col>
                     </Row>
@@ -595,11 +624,11 @@ function ProjectPage() {
                           <Select className="ui-field" options={['高', '中', '低'].map((v) => ({ value: v, label: v }))} />
                         </Form.Item>
                       </Col>
-                      <Col xs={12} sm={8}>
-                        <Form.Item name="due_date" label="到期">
+                      {watchedMode !== 'continuous' && <Col xs={12} sm={8}>
+                        <Form.Item name="due_date" label="交付到期">
                           <DatePicker style={{ width: '100%' }} placeholder="选择日期" className="ui-field" />
                         </Form.Item>
-                      </Col>
+                      </Col>}
                     </Row>
                     <Form.Item name="member_user_ids" label="协作人" extra="提醒会同时发给负责人和协作人">
                       <Select className="ui-field" mode="multiple" allowClear showSearch optionFilterProp="label" maxCount={10}
@@ -613,17 +642,18 @@ function ProjectPage() {
                 children: (
                   <>
                     <Row gutter={16}>
-                      <Col xs={12} sm={8}>
+                      {watchedMode !== 'continuous' && <Col xs={12} sm={8}>
                         <Form.Item name="progress_pct" label="进度 %" initialValue={0}>
                           <InputNumber min={0} max={100} precision={0} style={{ width: '100%' }} className="ui-field" />
                         </Form.Item>
-                      </Col>
+                      </Col>}
                       <Col xs={12} sm={8}>
-                        <Form.Item name="status" label="状态" initialValue="进行中">
-                          <Select className="ui-field" options={PROJECT_STATUSES.map((s) => ({ value: s, label: s }))} />
+                        <Form.Item name="status" label={watchedMode === 'continuous' ? '业务状态' : '状态'} initialValue="进行中">
+                          <Select className="ui-field" options={PROJECT_STATUSES.map((s) => ({ value: s, label: watchedMode === 'continuous' ? ({ 进行中: '正常推进', 合作中: '合作推进', 风险: '需关注', 完成: '终止运营' }[s] || s) : s }))} />
                         </Form.Item>
                       </Col>
                     </Row>
+                    {watchedMode === 'continuous' && <CycleGoalFields year={filters.year} quarter={editingRecord ? filters.quarter : watchedQuarter || filters.quarter} />}
                     <Form.Item name="goal" label="工作目标"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder="预期达成的目标" /></Form.Item>
                     <Form.Item name="weekly_progress" label="本周进展"><TextArea autoSize={{ minRows: 2, maxRows: 8 }} placeholder="本周进展或计划" /></Form.Item>
                     <Form.Item name="next_week_focus" label="下周重点工作"><TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder="下周计划推进的重点工作" /></Form.Item>
@@ -677,7 +707,7 @@ function ProjectPage() {
       {/* 今日更新：行内 / 详情打开都是单条（只有「保存」）；本页没有队列入口 */}
       <TodayUpdateDrawer
         open={!!todayUpdateItem}
-        item={todayUpdateItem}
+        item={updateRecord}
         onClose={closeTodayUpdate}
         onSaved={handleQuickSaved}
       />

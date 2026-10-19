@@ -3,6 +3,7 @@
  * system + mode + page + role + data summary
  */
 
+const { projectProgressText } = require('../../utils/projectManagement');
 const { buildSafeUserPrompt, sanitizeUserInput } = require('../utils/promptSecurity');
 
 // ===== System Prompt =====
@@ -23,7 +24,8 @@ const SYSTEM_PROMPT = `你是网易有道增长部门管理系统的 AI 副驾�
 7. 严禁编造不存在的项目、指标或负责人。只基于提供的数据回答。
 8. 如果数据不足以得出结论，明确说明，不要猜测。
 9. 禁止使用：总而言之、综上所述、需要关注的是、不言而喻
-10. 数字直接说，不说"约"、"大约"、"大概"`;
+10. 持续运营项目以周期目标、检查点、运营状态和更新记录评估；季度时间只作参考，禁止拿历史 progress_pct 与时间比较。目标不足或检查点未到时为待评估，不得推断正常或落后。历史日志无周期目标快照时不可用当前值回填。交付项目才使用总体完成百分比。
+11. 数字直接说，不说"约"、"大约"、"大概"`;
 
 // ===== Mode Prompts =====
 const MODE_PROMPTS = {
@@ -156,7 +158,8 @@ function formatDataSummary(context) {
   if (projects.length > 0) {
     lines.push(`=== 项目概览（共${projects.length}个）===`);
     projects.slice(0, 15).forEach(p => {
-      lines.push(`- ${p.name} | 状态:${p.status} | 进度:${p.progress_pct}% | 负责人:${p.owner_name} | 优先级:${p.priority || '中'}`);
+      lines.push(`- ${p.name} | 管理模式:${p.management_mode === 'continuous' ? '持续运营' : '一次性交付'} | 状态:${p.operating_status || p.status} | ${projectProgressText(p)} | 负责人:${p.owner_name} | 优先级:${p.priority || '中'}`);
+      if (p.management_mode === 'continuous') lines.push(`  运营评估依据：${p.operating_status_reason || '资料不足，待评估'}`);
       if (p.risk_desc) lines.push(`  风险：${p.risk_desc.substring(0, 100)}`);
       if (p.next_action) lines.push(`  下一步：${p.next_action.substring(0, 100)}`);
     });

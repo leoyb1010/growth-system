@@ -1,6 +1,7 @@
 const { Project, Kpi, MonthlyTask, Achievement, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
+const { withProjectCycles } = require('../services/projectCycleService');
 
 /**
  * 构建搜索条件下的数据范围过滤
@@ -147,13 +148,13 @@ async function globalSearch(req, res) {
     });
 
     const results = [
-      ...projects.map(p => ({
+      ...(await withProjectCycles(projects)).map(p => ({
         type: 'project',
         typeLabel: '重点工作',
         id: p.id,
         title: p.name,
         subtitle: p.Department?.name || '',
-        meta: `${p.owner_name} · ${p.status} · ${p.progress_pct}%`,
+        meta: `${p.owner_name} · ${p.operating_status} · ${p.project_progress_text}`,
         url: `/projects`,
         updated_at: p.updated_at
       })),

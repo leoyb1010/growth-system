@@ -1,3 +1,4 @@
+const { projectProgressText } = require('../../utils/projectManagement');
 /**
  * 项目诊断服务
  * 单项目深度分析
@@ -48,7 +49,8 @@ async function diagnose(context) {
     userId: context.currentUser?.id,
     projectId: project.id,
     updatedAt: project.updated_at,
-    progressPct: project.progress_pct,
+    progressPct: project.management_mode === 'continuous' ? null : project.progress_pct,
+    managementMode: project.management_mode, cycleGoal: project.cycle_goal, operatingStatus: project.operating_status,
     riskDesc: project.risk_desc,
     nextAction: project.next_action,
     ruleDiagnosis
@@ -107,7 +109,7 @@ async function diagnose(context) {
 function buildFallbackResponse(project, ruleDiagnosis) {
   const riskLevel = ruleDiagnosis.riskLevel;
   return formatAIResponse({
-    headline: `${project.name}：${riskLevel === 'high' ? '高风险' : riskLevel === 'medium' ? '需关注' : '状态正常'}`,
+    headline: `${project.name}：${riskLevel === 'high' ? '高风险' : riskLevel === 'medium' ? '需关注' : project.operating_status === '待评估' ? '待评估' : '状态正常'}`,
     mode: 'today_judgment',
     cards: buildDiagnosisCards(project, ruleDiagnosis),
     actions: [
@@ -148,7 +150,7 @@ function buildDiagnosisCards(project, diagnosis, structured = null) {
     });
   }
 
-  if (diagnosis.progressRisk === 'behind') {
+  if (project.management_mode !== 'continuous' && diagnosis.progressRisk === 'behind') {
     cards.push({
       type: 'danger',
       title: '进度落后',
@@ -195,9 +197,9 @@ function buildDiagnosisCards(project, diagnosis, structured = null) {
 
   if (cards.length === 0) {
     cards.push({
-      type: 'success',
-      title: '项目状态正常',
-      description: `进度${project.progress_pct}%，无显著风险`,
+      type: project.operating_status === '待评估' ? 'info' : 'success',
+      title: project.operating_status === '待评估' ? '运营待评估' : '项目状态正常',
+      description: `${projectProgressText(project)}，${project.operating_status || '无显著风险'}`,
       icon: '✅',
       tags: []
     });

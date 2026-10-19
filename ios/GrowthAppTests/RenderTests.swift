@@ -54,6 +54,20 @@ final class RenderTests: XCTestCase {
         XCTAssertFalse(isFlat(image), "\(name) 渲染成了纯色——静止态没有可读内容")
     }
 
+    func testContinuousProjectRowsRenderAtNarrowAndRegularWidths() throws {
+        let samples = [
+            #"{"id":1,"name":"渠道合作持续运营与联合活动拓展","management_mode":"continuous","progress_pct":99,"status":"进行中","operating_status":"正常运营","cycle_goal":{"year":2026,"quarter":"Q4","metric_name":"新增有效渠道","actual_value":12,"target_value":20,"unit":"家"},"goal_attainment_pct":60,"owner_name":"张三"}"#,
+            #"{"id":2,"name":"会员续费召回","management_mode":"continuous","progress_pct":99,"status":"进行中","operating_status":"待评估","project_progress_text":"未设置本期目标","owner_name":"李四"}"#
+        ]
+        for (index, json) in samples.enumerated() {
+            let p = try JSONDecoder().decode(Project.self, from: Data(json.utf8))
+            for width in [320.0, 390.0, 760.0] {
+                try assertHasContent(CardView(refined: true) { ProjectRow(project: p) },
+                                     CGSize(width: width, height: 190), "continuous-project-\(index)-\(Int(width))")
+            }
+        }
+    }
+
     // MARK: 达成概率视图
 
     private func band(_ prob: Double, gap: Double = 0) -> DashAchieveBand {

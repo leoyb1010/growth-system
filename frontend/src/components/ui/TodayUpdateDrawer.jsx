@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Input, InputNumber, Slider, message } from 'antd';
+import { Input, InputNumber, Slider, DatePicker, message } from 'antd';
 import dayjs from 'dayjs';
 import PanelModal, { useGuardedClose } from './PanelModal';
 import { useHotkeys, useHotkeyScope } from '../../utils/hotkeys';
 import { api } from '../../hooks/useAuth';
+import { isContinuous, goalPeriodOf, projectMetricText } from '../../utils/projectManagement';
 import { STATUS_COLORS } from '../../utils/constants';
 
 /**
@@ -43,6 +44,8 @@ function QueueRing({ index, total }) {
 
 export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue = null, onNext }) {
   const [progress, setProgress] = useState(0);
+  const [actual, setActual] = useState(null);
+  const [actionDue, setActionDue] = useState(null);
   const [status, setStatus] = useState('');
   const [note, setNote] = useState('');
   const [risk, setRisk] = useState('');
@@ -65,20 +68,23 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   const savedRef = useRef(new Map());
   const base = item ? { ...item, ...(savedRef.current.get(item.id) || {}) } : null;
 
+  const continuous = isContinuous(base);
   useEffect(() => {
     if (!open) { draftsRef.current.clear(); setDraftCount(0); savedRef.current.clear(); return; }
     if (!item) return;
     const d = draftsRef.current.get(item.id);
     const b = { ...item, ...(savedRef.current.get(item.id) || {}) };
     setProgress(d ? d.progress : (b.progress_pct ?? 0));
+    setActual(d ? d.actual : (b.cycle_goal?.actual_value ?? null));
+    setActionDue(d ? d.actionDue : (b.action_due_date ? dayjs(b.action_due_date) : null));
     setStatus(d ? d.status : (b.status || '进行中'));
     setNote(d ? d.note : '');
     setRisk(d ? d.risk : '');
-    setNextAction(d ? d.nextAction : '');
+    setNextAction(d ? d.nextAction : (isContinuous(b) ? b.next_action || '' : ''));
     setSyncMonthly(d ? d.syncMonthly : false);
     setSyncAchievement(d ? d.syncAchievement : false);
     setFileRisk(d ? d.fileRisk : false);
-    setMoreOpen(d ? !!d.moreOpen : false);
+    setMoreOpen(d ? !!d.moreOpen : isContinuous(b));
     setConflict(false);
     if (d) { draftsRef.current.delete(item.id); setDraftCount(draftsRef.current.size); }
     // 光标直接放进「今天的进展」：写完 ⌘↵ 就到下一条
@@ -90,7 +96,9 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   const origStatus = base?.status || '';
   const delta = progress - origProgress;
 
-  const dirty = !!(progress !== origProgress || status !== origStatus || stripToken(note) || risk.trim() || nextAction.trim());
+  const actualChanged = continuous && actual !== (base?.cycle_goal?.actual_value ?? null);
+  const dueChanged = (actionDue ? actionDue.format('YYYY-MM-DD') : null) !== (base?.action_due_date || null);
+  const dirty = !!((!continuous && progress !== origProgress) || actualChanged || dueChanged || status !== origStatus || stripToken(note) || risk.trim() || (continuous ? nextAction.trim() !== String(base?.next_action || '').trim() : nextAction.trim()));
   const anyUnsaved = (dirty || draftCount > 0) && !saving;
   const requestClose = useGuardedClose(anyUnsaved, onClose);
 
@@ -106,7 +114,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   const switchTo = (target) => {
     if (!target || !onNext || !item) return;
     if (dirty) {
-      draftsRef.current.set(item.id, { progress, status, note, risk, nextAction, syncMonthly, syncAchievement, fileRisk, moreOpen });
+      draftsRef.current.set(item.id, { progress, actual, actionDue, status, note, risk, nextAction, syncMonthly, syncAchievement, fileRisk, moreOpen });
       setDraftCount(draftsRef.current.size);
     }
     onNext(target);
@@ -114,12 +122,16 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
 
   const save = async (andNext = false) => {
     if (!item || !dirty || savingRef.current) return;
+    if (continuous && actualChanged && actual == null) { message.error('请填写实际值；暂未核实时保留原值'); return; }
+    if (continuous && ['风险', '阻塞中'].includes(status) && !risk.trim() && !base?.risk_desc) { message.error('请说明当前卡点或风险'); return; }
     savingRef.current = true;
     setSaving(true);
     setConflict(false);
     try {
       const payload = { updated_at: base.updated_at };
-      if (progress !== origProgress) payload.progress_pct = progress;
+      if (!continuous && progress !== origProgress) payload.progress_pct = progress;
+      if (continuous) { payload.goal_period = goalPeriodOf(base); if (actualChanged && base.cycle_goal) payload.cycle_goal = { ...goalPeriodOf(base), actual_value: actual }; }
+      if (dueChanged) payload.action_due_date = actionDue ? actionDue.format('YYYY-MM-DD') : null;
       if (status !== origStatus) payload.status = status;
       const text = stripToken(note);
       if (text) payload.weekly_progress = text;
@@ -131,7 +143,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       const res = await api.put(`/projects/${item.id}/quick-update`, payload);
       // 以服务器读回的那一行为准（版本号必须是服务器的，前端时间戳对不上乐观锁）
       const fresh = res && res.data && res.data.updated_at ? res.data : null;
-      if (fresh) savedRef.current.set(item.id, { progress_pct: fresh.progress_pct, status: fresh.status, updated_at: fresh.updated_at });
+      if (fresh) savedRef.current.set(item.id, fresh);
 
       // 风险台账是独立一张表，主更新成功后再登记；失败不回滚主更新，但要如实说「进展已存、风险未登记」
       if (fileRisk && risk.trim()) {
@@ -155,7 +167,8 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       setDraftCount(draftsRef.current.size);
       message.success(andNext && nextItem ? `已保存 · 下一条：${nextItem.name}` : '已保存');
       onSaved && onSaved(item, {
-        ...(progress !== origProgress ? { progress_pct: progress } : {}),
+        ...(!continuous && progress !== origProgress ? { progress_pct: progress } : {}),
+        ...(fresh || {}),
         ...(status !== origStatus ? { status } : {}),
         ...(fresh ? { updated_at: fresh.updated_at } : {}),
       });
@@ -228,7 +241,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   return (
     <PanelModal
       title={<span className="tu-title">{inQueue && <QueueRing index={queueIdx} total={queue.length} />}<span>今日更新</span></span>}
-      subtitle={`${item.name} · 上次 ${origProgress}%${lastDate ? `（${lastDate}）` : ''}${draftCount ? ` · 另有 ${draftCount} 条草稿未保存` : ''}`}
+      subtitle={`${item.name} · ${continuous ? projectMetricText(base) : `上次 ${origProgress}%`}${lastDate ? `（${lastDate}）` : ''}${draftCount ? ` · 另有 ${draftCount} 条草稿未保存` : ''}`}
       open={open}
       onClose={onClose}
       dirty={anyUnsaved}
@@ -261,7 +274,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       }
     >
       <div className="tu-swap tu-v2" key={item.id}>
-        <div className="tu-field">
+        {continuous ? <div className="tu-field op-update-goal"><div className="tu-label">{goalPeriodOf(base).year} {goalPeriodOf(base).quarter} · 周期实际值</div>{base.cycle_goal ? <><p>{base.cycle_goal.metric_name} · 目标 {base.cycle_goal.target_value} {base.cycle_goal.unit}</p><InputNumber min={0} value={actual} onChange={setActual} aria-label="本季实际值" className="ui-field" /></> : <p>尚未设置周期目标。本次可记录进展，目标请在「编辑项目」中明确填写。</p>}<small>长期项目不填写总体完成百分比。目标实际值与进展记录一同保存。</small></div> : <div className="tu-field">
           <div className="tu-label" id={`tu-pg-${item.id}`}>
             进度
             {delta !== 0 && (
@@ -277,16 +290,16 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
               <span aria-hidden="true">%</span>
             </span>
           </div>
-        </div>
+        </div>}
 
         <div className="tu-field">
-          <div className="tu-label">状态</div>
+          <div className="tu-label">{continuous ? '业务状态 / 卡点' : '状态'}</div>
           <div className="tu-status" role="group" aria-label="状态">
             {STATUSES.map((s) => (
               <button type="button" key={s} aria-pressed={status === s}
                 className={status === s ? 'tu-st tu-st-on' : 'tu-st'}
                 onClick={() => setStatus(s)}>
-                <i style={{ background: (STATUS_COLORS[s] || {}).dot || 'var(--mute)' }} />{s}
+                <i style={{ background: (STATUS_COLORS[s] || {}).dot || 'var(--mute)' }} />{continuous ? ({ 进行中: '正常推进', 合作中: '合作推进', 风险: '需关注', 完成: '终止运营' }[s] || s) : s}
               </button>
             ))}
           </div>
@@ -323,6 +336,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
               <Input.TextArea id={`tu-next-${item.id}`} autoSize={{ minRows: 1, maxRows: 4 }} value={nextAction}
                 onChange={(e) => setNextAction(e.target.value)} placeholder="下一步谁做什么" className="ui-field" />
             </div>
+            <div className="tu-field"><label className="tu-label" htmlFor={`tu-due-${item.id}`}>动作截止日</label><DatePicker id={`tu-due-${item.id}`} value={actionDue} onChange={setActionDue} className="ui-field" /></div>
             <div className="tu-field">
               <div className="tu-label">同步</div>
               <label className="tu-check">

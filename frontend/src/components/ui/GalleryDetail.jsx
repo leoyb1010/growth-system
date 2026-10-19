@@ -1,3 +1,4 @@
+import { isContinuous, goalPctOf, projectMetricText, operatingStatusOf, operatingToneOf } from '../../utils/projectManagement';
 import React, { useRef } from 'react';
 
 /**
@@ -32,8 +33,9 @@ export default function GalleryDetail({
   const focusRef = useRef(false);
   const p = project;
   const tp = p?.time_progress ?? timeProgress;
-  const tpc = tp == null ? null : clamp(tp);
-  const barTone = p ? (PROGRESS_BAR_TONE[p.progress_status] || 'graphite') : 'graphite';
+  const continuous = isContinuous(p);
+  const tpc = continuous || tp == null ? null : clamp(tp);
+  const barTone = continuous ? operatingToneOf(p) : p ? (PROGRESS_BAR_TONE[p.progress_status] || 'graphite') : 'graphite';
   const stTone = p ? (STATUS_TEXT_TONE[p.status] || 'ink') : 'ink';
   const priHi = p?.priority === '高';
 
@@ -56,21 +58,21 @@ export default function GalleryDetail({
           <div className="ck-dt-desc">{p.goal || p.weekly_progress || '尚未填写工作目标 —— 在重点工作里补一句，周报与 AI 提醒都会引用它。'}</div>
           <div className="ck-dt-bar">
             <span className="ck-track">
-              <i style={{ width: `${clamp(p.progress_pct)}%`, background: `var(--${barTone})` }} />
+              <i style={{ width: `${clamp(goalPctOf(p))}%`, background: `var(--${barTone})` }} />
               {tpc != null && <b style={{ left: `${tpc}%` }} title={`时间进度 ${tpc.toFixed(0)}%`} />}
             </span>
             {/* 数字照实显示（数据里真有 250% / −20% 这种脏值时不能把它洗成 100% / 0%），条宽才夹到 0–100 */}
-            <b className="ck-dt-pct">{Number.isFinite(Number(p.progress_pct)) ? Math.round(Number(p.progress_pct)) : 0}%</b>
+            <b className="ck-dt-pct">{goalPctOf(p) == null ? '—' : `${Math.round(goalPctOf(p))}%`}</b>
           </div>
           <div className="ck-dt-sub">
-            完成率 vs 时间进度{tpc != null ? ` ${tpc.toFixed(0)}%` : ''}
-            {p.progress_status === 'behind' ? ' · 落后' : p.progress_status === 'ahead' ? ' · 领先' : p.progress_status === 'on_track' ? ' · 接近' : ''}
+            {continuous ? `本季目标：${projectMetricText(p)}` : '完成率 vs 时间进度'}{tpc != null ? ` ${tpc.toFixed(0)}%` : ''}
+            {!continuous && (p.progress_status === 'behind' ? ' · 落后' : p.progress_status === 'ahead' ? ' · 领先' : p.progress_status === 'on_track' ? ' · 接近' : '')}
           </div>
           <div className="ck-dt-rows">
             <div className="ck-dt-row"><span>负责人</span><b>{p.owner_name || '未指派'}</b></div>
             <div className="ck-dt-row"><span>所属线</span><b>{p.type || p.dept_name || '—'}</b></div>
-            <div className="ck-dt-row"><span>截止</span><b style={p.days_until != null && p.days_until < 0 ? { color: 'var(--down)' } : undefined}>{dueText(p)}</b></div>
-            <div className="ck-dt-row"><span>当前状态</span><b style={{ color: `var(--${stTone})` }}>{p.status || '—'}</b></div>
+            <div className="ck-dt-row"><span>{continuous ? '动作截止' : '截止'}</span><b style={p.days_until != null && p.days_until < 0 ? { color: 'var(--down)' } : undefined}>{continuous ? p.action_due_date || '未设动作日期' : dueText(p)}</b></div>
+            <div className="ck-dt-row"><span>当前状态</span><b style={{ color: `var(--${stTone})` }}>{operatingStatusOf(p)}</b></div>
             <div className="ck-dt-row"><span>优先级</span><b style={priHi ? { color: 'var(--up)' } : undefined}>{p.priority || '中'}</b></div>
             {p.days_since_update != null && (
               <div className="ck-dt-row"><span>最近更新</span><b style={p.days_since_update > 3 ? { color: 'var(--downSoftText)' } : undefined}>{p.days_since_update === 0 ? '今天' : `${p.days_since_update} 天前`}</b></div>

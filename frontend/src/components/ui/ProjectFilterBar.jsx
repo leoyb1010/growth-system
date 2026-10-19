@@ -1,6 +1,7 @@
 import React from 'react';
 import FilterBar from './FilterBar';
-import { isStale } from '../../utils/projectTime';
+import { isContinuous, operatingStatusOf } from '../../utils/projectManagement';
+import { isStale, actionDaysUntil } from '../../utils/projectTime';
 
 /**
  * 重点工作筛选行（设计方案 §4.4；2026-10 改版后是通用 FilterBar 的一层薄封装）
@@ -13,10 +14,10 @@ import { isStale } from '../../utils/projectTime';
  */
 export const LENSES = [
   { key: 'all', label: '全部' },
-  { key: 'risk', label: '风险', hint: '状态为风险或阻塞中' },
+  { key: 'risk', label: '风险', hint: '运营需关注、阻塞或交付风险' },
   { key: 'stale', label: '断更', hint: '超过 3 天没有更新' },
   { key: 'due', label: '临期', hint: '7 天内到期或已逾期' },
-  { key: 'low', label: '低进度', hint: '进度低于 60%' },
+  { key: 'low', label: '需关注', hint: '运营项目按检查点判断；交付项目进度低于 60%' },
   { key: 'doing', label: '进行中' },
   { key: 'done', label: '完成' },
 ];
@@ -26,16 +27,17 @@ export const LENS_KEYS = LENSES.map((l) => l.key);
 /** 视角判定：与 constants 里的业务阈值保持一致，不另立标准 */
 export function matchLens(p, lens) {
   if (lens === 'all') return true;
-  if (lens === 'risk') return p.status === '风险' || p.status === '阻塞中';
+  if (lens === 'risk') return isContinuous(p) ? ['需关注', '阻塞中'].includes(operatingStatusOf(p)) : p.status === '风险' || p.status === '阻塞中';
   if (lens === 'done') return p.status === '完成';
   if (lens === 'doing') return p.status === '进行中' || p.status === '合作中';
   if (lens === 'stale') return isStale(p);
   if (lens === 'due') {
+    if (isContinuous(p)) { const d = actionDaysUntil(p); return p.status !== '完成' && d != null && d <= 7; }
     const d = p.days_until_due;
     return p.status !== '完成' && d != null && d <= 7;
   }
   if (lens === 'low') {
-    return p.status !== '完成' && (p.progress_pct ?? 0) < 60;
+    return isContinuous(p) ? operatingStatusOf(p) === '需关注' : p.status !== '完成' && (p.progress_pct ?? 0) < 60;
   }
   return true;
 }

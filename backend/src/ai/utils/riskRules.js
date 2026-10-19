@@ -15,6 +15,8 @@ const RISK_TYPE_LABELS = {
   status_risk: '状态异常',
   progress_behind: '进度落后',
   progress_warning: '进度偏慢',
+  cycle_goal_behind: '周期检查点未达成',
+  cycle_goal_unknown: '周期目标待评估',
   textual_risk: '文本风险',
   priority_mismatch: '优先级错配',
   decision_gap: '缺决策人',
@@ -37,13 +39,15 @@ function evaluateProjectRisk(project, derivedSignals) {
   const sources = [];
 
   // 规则1：截止时间临近
-  if (derivedSignals.dueInDays !== null) {
-    if (derivedSignals.dueInDays <= 0 && project.status !== '完成') {
-      sources.push({ type: 'overdue', severity: 'high', desc: `已逾期${Math.abs(derivedSignals.dueInDays)}天` });
-    } else if (derivedSignals.dueInDays <= 3 && project.status !== '完成') {
-      sources.push({ type: 'due_soon', severity: 'high', desc: `距截止日仅${derivedSignals.dueInDays}天` });
-    } else if (derivedSignals.dueInDays <= 7 && project.status !== '完成') {
-      sources.push({ type: 'due_approaching', severity: 'medium', desc: `距截止日${derivedSignals.dueInDays}天` });
+  const deadlineDays = project.management_mode === 'continuous' ? derivedSignals.actionDueInDays : derivedSignals.dueInDays;
+  const deadlineLabel = project.management_mode === 'continuous' ? '下一步动作' : '';
+  if (deadlineDays != null) {
+    if (deadlineDays <= 0 && project.status !== '完成') {
+      sources.push({ type: 'overdue', severity: 'high', desc: `${deadlineLabel}已逾期${Math.abs(deadlineDays)}天` });
+    } else if (deadlineDays <= 3 && project.status !== '完成') {
+      sources.push({ type: 'due_soon', severity: 'high', desc: `${deadlineLabel}距截止日仅${deadlineDays}天` });
+    } else if (deadlineDays <= 7 && project.status !== '完成') {
+      sources.push({ type: 'due_approaching', severity: 'medium', desc: `${deadlineLabel}距截止日${deadlineDays}天` });
     }
   }
 
@@ -66,7 +70,11 @@ function evaluateProjectRisk(project, derivedSignals) {
   // [时间进度−5, 时间进度+5)，**包含超前不足 5 个点的项目**，等于把一批正常甚至领先的项目
   // 每天报成落后（实测 Q3 进度≈64% 时，15 个在办项目里有 9 个进度在 60–65 落进这一档）。
   // 「略落后」必须用真实数值判：确实低于时间进度、但差距在 5 个点以内。
-  if (!isDone && derivedSignals.progressRisk === 'behind') {
+  if (!isDone && project.management_mode === 'continuous') {
+    const status = derivedSignals.operatingStatus || project.operating_status;
+    if (status === '需关注' && project.status !== '风险') sources.push({ type: 'cycle_goal_behind', severity: 'medium', desc: project.operating_status_reason || '周期检查点未达成' });
+    if (status === '待评估') sources.push({ type: 'cycle_goal_unknown', severity: 'medium', desc: project.operating_status_reason || '周期目标资料不足，待评估' });
+  } else if (!isDone && derivedSignals.progressRisk === 'behind') {
     sources.push({ type: 'progress_behind', severity: 'high', desc: '进度严重落后于时间进度' });
   } else if (!isDone && derivedSignals.progressPct != null && derivedSignals.timeProgressPct != null
              && derivedSignals.timeProgressPct - derivedSignals.progressPct >= 1) {

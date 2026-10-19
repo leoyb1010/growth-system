@@ -1,3 +1,4 @@
+import { isContinuous, operatingStatusOf } from '../../utils/projectManagement';
 import React from 'react';
 import { STATUS_COLORS } from '../../utils/constants';
 
@@ -78,7 +79,7 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
                   <i className="ck-tl-today" style={{ left: `${todayX}%` }} />
                   <span className={`ck-tl-bar ck-tl-bar-${tone}${overdue ? ' ck-tl-bar-over' : ''}`} style={{ left: `${left}%`, width: `${width}%` }} />
                 </span>
-                <span className="ck-tl-pct">{p.progress_pct != null ? `${p.progress_pct}%` : '—'}</span>
+                <span className="ck-tl-pct">{isContinuous(p) ? operatingStatusOf(p) : p.progress_pct != null ? `${p.progress_pct}%` : '—'}</span>
                 <span className={`ck-tl-due ck-tl-due-${tone}`}>{dueText}</span>
               </div>
             );
@@ -152,7 +153,7 @@ export default function DueGantt({ items = [], nearDays = 14, windowKind = 'near
               <span className="gantt-bar" style={{ left: `${left}%`, width: `${width}%`, background: `var(--${tone})` }} />
             </div>
             {/* 到期与进度各占独立定宽列，都不压条 */}
-            <div className="gantt-pct">{p.progress_pct != null ? `${p.progress_pct}%` : '—'}</div>
+            <div className="gantt-pct">{isContinuous(p) ? operatingStatusOf(p) : p.progress_pct != null ? `${p.progress_pct}%` : '—'}</div>
             <div className="gantt-due" style={{ color: overdue ? 'var(--down)' : 'var(--dim)' }}
               title={p.days_running != null ? `已进行 ${p.days_running} 天` : ''}>
               {overdue ? `逾期 ${-d} 天` : d === 0 ? '今天' : `还剩 ${d} 天`}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { isContinuous, goalPctOf, projectMetricText, operatingStatusOf } from '../../utils/projectManagement';
 import { STATUS_COLORS, projectBarTone, statusTextColor } from '../../utils/constants';
 
 /**
@@ -34,7 +35,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
     <div className={peers.length ? 'dc' : 'dc dc-solo'}>
       <div className="dc-main">
         <div className="dc-tags">
-          <span className="dc-tag" style={{ color: statusTextColor(item.status) }}>{item.status}</span>
+          <span className="dc-tag" style={{ color: statusTextColor(item.status) }}>{operatingStatusOf(item)}</span>
           {item.priority && <span className="dc-tag dc-tag-plain">{item.priority}优先级</span>}
           {(item._reasons || []).map((r, i) => <span className="dc-tag" key={i} style={{ color: r.color }}>{r.text}</span>)}
           <span className="dc-dept">{item.Department?.name || item.dept_name || '—'} · {item.owner_name || '未指派'}</span>
@@ -53,9 +54,9 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
 
         <div className="dc-prog">
           <div className="dc-prog-track">
-            <i style={{ width: `${Math.max(0, Math.min(100, item.progress_pct || 0))}%`, background: `var(--${tone})` }} />
+            <i style={{ width: `${Math.max(0, Math.min(100, goalPctOf(item) || 0))}%`, background: `var(--${tone})` }} />
           </div>
-          <span className="dc-prog-txt">{item.progress_pct ?? 0}%</span>
+          <span className="dc-prog-txt">{isContinuous(item) ? projectMetricText(item) : `${item.progress_pct ?? 0}%`}</span>
         </div>
 
         {item.next_step || item.next_action ? (
@@ -79,9 +80,9 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
         <dl className="dc-facts">
           <dt>负责人</dt><dd className="dc-facts-text">{item.owner_name || '未指派'}</dd>
           <dt>部门</dt><dd className="dc-facts-text">{item.Department?.name || item.dept_name || '—'}</dd>
-          <dt>到期日</dt><dd>{item.due_date ? String(item.due_date).slice(0, 10) : '未设'}</dd>
+          <dt>{isContinuous(item) ? '动作截止日' : '到期日'}</dt><dd>{item.due_date ? String(item.due_date).slice(0, 10) : '未设'}</dd>
           <dt>最近更新</dt><dd>{daysAgo(item.updated_at)}</dd>
-          <dt>时间进度</dt><dd>{Number.isFinite(Number(item.time_progress)) ? `${Math.round(Number(item.time_progress))}%` : '—'}</dd>
+          <dt>{isContinuous(item) ? '季度时间参考' : '时间进度'}</dt><dd>{Number.isFinite(Number(item.time_progress)) ? `${Math.round(Number(item.time_progress))}%` : '—'}</dd>
           <dt>季度</dt><dd>{item.quarter || '—'}{item.year ? ` · ${item.year}` : ''}</dd>
         </dl>
       </div>
@@ -99,7 +100,7 @@ export default function DecisionCard({ item, peers = [], onOpen, onDetail }) {
                 {(p._reasons || []).map((r, i) => <span key={i} style={{ color: r.color }}>{r.text}</span>)}
               </span>
               <span className="dc-queue-d">{dueText(p.days_until_due)}</span>
-              <span className="dc-queue-p">{p.progress_pct ?? 0}%</span>
+              <span className="dc-queue-p">{isContinuous(p) ? operatingStatusOf(p) : `${p.progress_pct ?? 0}%`}</span>
               <span className="dc-queue-a">{onOpen ? '更新' : '详情'}</span>
             </button>
           ))}

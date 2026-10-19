@@ -86,7 +86,7 @@ final class FilteredProjectsVM {
         switch kind {
         case .risk: return all.filter { $0.status == "风险" }
         case .dueSoon: return all.filter { p in
-            guard let due = p.due_date, p.status != "完成" else { return false }
+            guard let due = p.actionDueDate, p.status != "完成" else { return false }
             return daysUntil(due).map { $0 <= 7 } ?? false
         }
         case .stale: return all.filter { let d = staleDays($0.updated_at); return d >= 3 && d < 999 }
@@ -141,7 +141,7 @@ struct FilteredProjectsView: View {
                             CardView(refined: true) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ProjectRow(project: p)
-                                    if kind == .dueSoon, let due = p.due_date, let d = daysUntil(due) {
+                                    if kind == .dueSoon, let due = p.actionDueDate, let d = daysUntil(due) {
                                         Text(d < 0 ? "已逾期\(-d)天" : "剩 \(d) 天").font(.system(size: noteSize)).foregroundStyle(d < 0 ? Theme.down : Theme.downSoftText)
                                     }
                                     if kind == .stale {

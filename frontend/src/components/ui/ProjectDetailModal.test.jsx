@@ -86,3 +86,15 @@ test('更新记录：按天分组，只摘当天那一段', async () => {
   expect(days[0].textContent).toMatch(/^10\/12/);
   expect(days[0].querySelector('.pd-tl-body').textContent).toBe('法务约了周三');
 });
+
+test('持续运营详情以当前周期目标为主，历史目标单独保留，无目标时不推断完成率', async () => {
+  h.get.mockImplementationOnce(() => Promise.resolve({ code: 0, data: [] }));
+  await renderModal({ record: { ...RECORD, management_mode: 'continuous', operating_status: '待评估', operating_status_reason: '本季尚未设定可验证的检查点', cycle_goal: null, goal_period: { year: 2027, quarter: 'Q1' } } });
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.textContent).toContain('2027 Q1 · 本季目标');
+  expect(dialog.textContent).toContain('本季尚未设定可验证的检查点');
+  expect(dialog.textContent).toContain('历史总体进度 35%');
+  expect(dialog.textContent).not.toContain('落后−23pp');
+  expect(dialog.textContent).not.toContain('时间进度58%');
+  await waitFor(() => expect(h.get).toHaveBeenCalledWith('/projects/9/cycle-goals'));
+});

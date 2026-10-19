@@ -1,3 +1,5 @@
+const { projectProgressText } = require('../utils/projectManagement');
+const reportProjectProgress = p => p.management_mode === 'continuous' ? (p.project_progress_text || projectProgressText(p)) : (p.progress_pct == null ? '—' : `${p.progress_pct}%`);
 /**
  * 周报 PNG 截图服务
  * 使用 puppeteer 渲染专用 HTML 模板，生成高质量 PNG
@@ -381,9 +383,9 @@ function buildReportHtml(content, assets = null) {
     return rows.map(p => {
       const rowStyle = p.status === '风险' ? ' style="background:#FEF2F2"' : '';
       const deptCell = p.deptRowSpan > 0 ? `<td rowspan="${p.deptRowSpan}" style="width:80px;white-space:nowrap">${escapeHtml(p.dept_name || '-')}</td>` : '';
-      const statusHtml = p.status === '风险' ? '<span class="risk-tag">风险</span>' : escapeHtml(p.status || '-');
+      const statusHtml = p.status === '风险' ? '<span class="risk-tag">风险</span>' : escapeHtml(p.operating_status || p.status || '-');
       const imgsHtml = withImages ? projectImagesHtml(p.id) : '';
-      return `<tr${rowStyle}>${deptCell}<td style="width:180px">${escapeHtml(p.name || '-')}</td><td class="text-cell">${textFn(p)}${imgsHtml}</td><td style="width:112px">${meterHtml(p.progress_pct)}</td><td style="width:70px;text-align:center">${statusHtml}</td></tr>`;
+      return `<tr${rowStyle}>${deptCell}<td style="width:180px">${escapeHtml(p.name || '-')}</td><td class="text-cell">${textFn(p)}${imgsHtml}</td><td style="width:112px">${p.management_mode === 'continuous' ? `<span style="line-height:1.5">${escapeHtml(reportProjectProgress(p))}</span>` : meterHtml(p.progress_pct)}</td><td style="width:70px;text-align:center">${statusHtml}</td></tr>`;
     }).join('');
   }
 
@@ -565,7 +567,7 @@ function buildReportHtml(content, assets = null) {
   if (visibleProjects.length) {
     progressHtml = `<table>
       <colgroup><col style="width:80px"/><col style="width:172px"/><col/><col style="width:112px"/><col style="width:70px"/></colgroup>
-      <thead><tr><th>部门</th><th>项目名称</th><th>本周进展</th><th>进度</th><th>状态</th></tr></thead>
+      <thead><tr><th>部门</th><th>项目名称</th><th>本周进展</th><th>周期目标 / 交付进度</th><th>状态</th></tr></thead>
       <tbody>${buildMergedRows(visibleProjects, p => textToHtml(p.weekly_progress), true)}</tbody></table>`;
   } else {
     progressHtml = `<p class="no-data">本周无更新项目</p>`;
@@ -602,12 +604,12 @@ function buildReportHtml(content, assets = null) {
       const track = STATUS_TRACK[color] || '#E1E3E6';
       const chipStyle = p.status === '风险' ? 'background:#F6E1DD;color:#B91C1C' : p.status === '完成' ? 'background:#F3F4F6;color:#64696F' : 'background:#EFF3FF;color:#2A2E35';
       return `<div class="nw-card">
-        <div class="nw-head"><span class="nw-name">${escapeHtml(p.name || '-')}</span><span class="status-chip" style="${chipStyle}">${escapeHtml(p.status || '-')}</span></div>
+        <div class="nw-head"><span class="nw-name">${escapeHtml(p.name || '-')}</span><span class="status-chip" style="${chipStyle}">${escapeHtml(p.operating_status || p.status || '-')}</span></div>
         <div class="nw-meta">${escapeHtml(p.dept_name || '-')}${p.owner_name ? ' · ' + escapeHtml(p.owner_name) : ''}</div>
         <div class="nw-text">${textToHtml(p.next_week_focus || p.due_date)}</div>
         <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
-          <div style="position:relative;width:64px;height:7px;background:${track};border-radius:4px;flex:none">${n > 0 ? `<div style="position:absolute;left:0;top:0;bottom:0;width:${n}%;background:${color};border-radius:${n >= 100 ? '4px' : '4px 3px 3px 4px'}"></div>` : ''}</div>
-          <span style="font-size:11px;color:#64696F">当前进度 ${escapeHtml(Number(p.progress_pct) || 0)}%</span>
+          <div style="position:relative;width:64px;height:7px;background:${track};border-radius:4px;flex:none">${n > 0 && p.management_mode !== 'continuous' ? `<div style="position:absolute;left:0;top:0;bottom:0;width:${n}%;background:${color};border-radius:${n >= 100 ? '4px' : '4px 3px 3px 4px'}"></div>` : ''}</div>
+          <span style="font-size:11px;color:#64696F">${escapeHtml(reportProjectProgress(p))}</span>
         </div>
       </div>`;
     }).join('');
@@ -628,7 +630,7 @@ function buildReportHtml(content, assets = null) {
       const body = [a.risk_desc, a.next_action].filter(Boolean).join('\n');
       return `<div class="attn-card">
         <div class="attn-head"><span class="attn-name">${escapeHtml(a.name || '-')}</span><span style="display:flex;gap:5px;flex:none">${a.decision_needed ? '<span class="badge" style="background:#F6E1DD;color:#B91C1C">需决策</span>' : ''}${a.priority ? `<span class="badge" style="${priStyle}">${escapeHtml(a.priority)}优先</span>` : ''}</span></div>
-        <div class="attn-meta">${escapeHtml(a.dept_name || '-')}${a.owner_name ? ' · ' + escapeHtml(a.owner_name) : ''} · 进度 ${escapeHtml(Number(a.progress_pct) || 0)}% · ${escapeHtml(a.status || '-')}</div>
+        <div class="attn-meta">${escapeHtml(a.dept_name || '-')}${a.owner_name ? ' · ' + escapeHtml(a.owner_name) : ''} · ${escapeHtml(reportProjectProgress(a))} · ${escapeHtml(a.operating_status || a.status || '-')}</div>
         ${body ? `<div class="attn-text">${textToHtml(body)}</div>` : ''}
       </div>`;
     }).join('');

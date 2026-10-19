@@ -10,7 +10,7 @@
 const moment = require('moment');
 const { Op } = require('sequelize');
 
-const CONTENT_FIELDS = ['weekly_progress', 'status', 'progress_pct', 'risk_desc', 'next_action', 'next_week_focus', 'block_reason'];
+const CONTENT_FIELDS = ['weekly_progress', 'status', 'progress_pct', 'risk_desc', 'next_action', 'next_week_focus', 'block_reason', 'management_mode'];
 
 const norm = (v) => (v == null ? '' : String(v).trim());
 
@@ -30,6 +30,8 @@ function buildLogRow(oldValues = {}, newValues = {}, { userId = null, date = nul
     risk_desc: newValues.risk_desc || '',
     next_action: newValues.next_action || '',
     created_by: userId,
+    ...(newValues.management_mode ? { management_mode: newValues.management_mode } : {}),
+    ...(newValues.cycle_goal_snapshot !== undefined ? { cycle_goal_snapshot: newValues.cycle_goal_snapshot } : {}),
     ...(createdAt ? { created_at: createdAt } : {}),
   };
 }
@@ -38,10 +40,10 @@ function buildLogRow(oldValues = {}, newValues = {}, { userId = null, date = nul
  * 编辑保存后调用：内容有变化才写。
  * @returns {Promise<object|null>} 新建的日志行
  */
-async function logProjectEdit(oldValues, newValues, { userId = null, transaction } = {}) {
-  if (!contentChanged(oldValues, newValues)) return null;
+async function logProjectEdit(oldValues, newValues, { userId = null, transaction, cycleGoalSnapshot, force = false } = {}) {
+  if (!force && !contentChanged(oldValues, newValues)) return null;
   const { ProjectUpdateLog } = require('../models');
-  return ProjectUpdateLog.create(buildLogRow(oldValues, newValues, { userId }), { transaction });
+  return ProjectUpdateLog.create(buildLogRow(oldValues, { ...newValues, ...(cycleGoalSnapshot !== undefined ? { cycle_goal_snapshot: cycleGoalSnapshot } : {}) }, { userId }), { transaction });
 }
 
 function parseJson(v) {

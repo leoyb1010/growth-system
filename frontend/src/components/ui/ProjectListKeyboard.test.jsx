@@ -63,3 +63,22 @@ test('due column shows MM/DD, completed rows have no update button', () => {
   expect(container.querySelector('.dl-due2').textContent).toBe(dayjs(project.due_date).format('MM/DD'));
   expect(screen.queryByRole('button', { name: '更新「完成项目」' })).toBeNull();
 });
+
+test('持续运营展示真实目标与下一步，不把历史进度与季度时间画成当前完成率', () => {
+  const ops = { ...project, management_mode: 'continuous', progress_pct: 91, time_progress: 91, operating_status: '需关注', operating_status_reason: '检查点计划10家，实际8家', next_action: '完成两家渠道试运行', action_due_date: '2027-01-20', cycle_goal: { metric_name: '有效渠道', target_value: 20, actual_value: 8, unit: '家' }, goal_attainment_pct: 40 };
+  const { container } = render(<ProjectList items={[ops]} onToday={vi.fn()} />);
+  expect(container.textContent).toContain('8 / 20 家');
+  expect(container.textContent).toContain('有效渠道');
+  expect(container.textContent).toContain('40%');
+  expect(container.textContent).not.toContain('91%');
+  expect(container.textContent).toContain('需关注');
+  expect(container.textContent).toContain('完成两家渠道试运行');
+  expect(container.querySelector('.dl-bar u')).toBeNull();
+});
+
+test('跨季无目标时明确待评估，保留更新入口', () => {
+  const { container } = render(<ProjectList items={[{ ...project, management_mode: 'continuous', operating_status: '待评估', cycle_goal: null }]} onToday={vi.fn()} />);
+  expect(container.textContent).toContain('尚未设置周期目标');
+  expect(container.textContent).not.toContain('30%');
+  expect(screen.getByRole('button', { name: '更新「合成键盘项目」' })).toBeTruthy();
+});

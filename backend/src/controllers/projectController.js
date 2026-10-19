@@ -1,11 +1,12 @@
-const { sequelize, Project, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
+const { sequelize, Project, ProjectCycleGoal, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
 const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const moment = require('moment');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived, isArchived } = require('../services/archiveCheckService');
-const { getQuarterTimeProgress, getProjectTimeProgress, getProgressStatus } = require('../utils/timeProgress');
+const { withProjectCycles, saveCycleGoal, cycleSnapshot, writePeriod, assertProjectWritable } = require('../services/projectCycleService');
+const { isContinuous } = require('../utils/projectManagement');
 const { inProjectPeriod, closureFields, periodAt } = require('../utils/projectPeriod');
 const { createCompletionAchievement } = require('../services/projectCompletionService');
 const { parseMemberIds, serializeMemberIds, memberLikeClauses, isMember } = require('../utils/projectMembers');
@@ -183,42 +184,15 @@ async function getProjects(req, res) {
       order
     });
 
-    // 添加预警标记
-    // 时间进度必须按「每个项目自身的 (quarter, year)」计算：
-    // 用当前季度一刀切会拿 Q3 的时间进度去评判 Q2/去年 的项目，导致预警状态错误。
     const nowForTP = new Date();
-    const monthForTP = nowForTP.getMonth() + 1;
-    const currentQuarterForTP = monthForTP <= 3 ? 'Q1' : monthForTP <= 6 ? 'Q2' : monthForTP <= 9 ? 'Q3' : 'Q4';
-    const tpCache = {};
-    const timeProgressFor = (quarter, year) => {
-      const q = quarter || currentQuarterForTP;
-      const y = Number(year) || nowForTP.getFullYear();
-      const key = `${y}-${q}`;
-      if (tpCache[key] === undefined) tpCache[key] = getQuarterTimeProgress(q, y);
-      return tpCache[key];
-    };
-
-    const result = projects.map(p => {
-      const data = p.toJSON();
+    const decorated = await withProjectCycles(projects, { quarter, year, now: nowForTP });
+    const result = decorated.map(data => {
       data.carried_over = Boolean(quarter && (data.quarter !== quarter || data.year !== Number(year || new Date().getFullYear())));
-      // 所属季度已结束仍在推进的承接项目按自身时间线算（见 getProjectTimeProgress），否则与原口径一致
-      const projTimeProgress = data.status !== '完成' && timeProgressFor(data.quarter, data.year) >= 100
-        ? getProjectTimeProgress(data, nowForTP)
-        : timeProgressFor(data.quarter, data.year);
-      // 严重预警：完成率落后于（该项目所属季度的）时间进度 且非完成状态
-      const progressStatus = getProgressStatus(data.progress_pct, projTimeProgress);
-      data.severe_warning = progressStatus === 'behind' && data.status !== '完成';
-      data.progress_status = data.status === '完成' ? 'ahead' : progressStatus;
-      // 风险标记
-      data.is_risk = data.status === '风险';
-      // 即将到期（7天内）- 已完成项目不计算，避免逾期天数持续叠加
-      if (data.due_date && data.status !== '完成') {
-        const daysUntil = moment(data.due_date).diff(moment(), 'days');
-        data.is_due_soon = daysUntil >= 0 && daysUntil <= 7;
-        data.days_until_due = daysUntil;
-      }
-      data.time_progress = projTimeProgress;
-      // 距上次更新的整天数（2026-10 界面改版「更新于」列与「断更」视角）：与 /projects/stale 同一算法
+      // Parent due_date is historical metadata for continuous operations.
+      const due = isContinuous(data) ? data.action_due_date : data.due_date;
+      const daysUntil = due ? moment(due).diff(moment().startOf('day'), 'days') : null;
+      data.is_due_soon = data.status !== '完成' && daysUntil != null && daysUntil >= 0 && daysUntil <= 7;
+      data.days_until_due = daysUntil;
       data.days_since_update = data.updated_at ? moment().diff(moment(data.updated_at), 'days') : null;
       return data;
     });
@@ -273,7 +247,7 @@ async function createProject(req, res) {
     if (createBlocked) return;
 
     // 字段白名单
-    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason', 'member_user_ids'];
+    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason', 'member_user_ids', 'management_mode'];
     const payload = {};
     allowedFields.forEach(f => { if (data[f] !== undefined) payload[f] = data[f]; });
     const ownerErr = await normalizeOwnerFields(payload);
@@ -283,11 +257,16 @@ async function createProject(req, res) {
       payload.progress_pct = Math.max(0, Math.min(100, Number(payload.progress_pct) || 0));
     }
 
+    payload.management_mode = payload.management_mode || 'continuous';
+    if (!['continuous', 'delivery'].includes(payload.management_mode)) return error(res, '项目管理模式无效', 1, 400);
+    if (isContinuous(payload)) delete payload.progress_pct;
     payload.creator_id = req.user?.id || null;
     payload.updater_id = req.user?.id || null;
 
     const project = await writeTx(async transaction => {
       const created = await Project.create(payload, { transaction });
+      await saveCycleGoal(created, data.cycle_goal, { transaction, operator: getOperator(req) });
+      if (data.weekly_progress || data.cycle_goal) await require('../services/projectUpdateLogService').logProjectEdit({}, created.toJSON(), { userId: req.user?.id || null, transaction, force: true, cycleGoalSnapshot: await cycleSnapshot(created, writePeriod(data, created), transaction) });
       await logAudit('projects', created.id, 'create', getOperator(req), null, created.toJSON(), { transaction });
       await syncProjectData(created, {
         sync_to_monthly: data.sync_to_monthly,
@@ -299,7 +278,7 @@ async function createProject(req, res) {
       return created;
     });
 
-    success(res, project, '项目创建成功');
+    success(res, (await withProjectCycles([project], req.body.cycle_goal || req.body.goal_period || {}))[0], '项目创建成功');
   } catch (err) {
     console.error('创建项目失败:', err);
     error(res, err.status === 400 ? err.message : '创建项目失败', 1, err.status || 500);
@@ -327,11 +306,10 @@ async function updateProject(req, res) {
       return error(res, '无权修改此项目', 403, 403);
     }
 
-    const isBlocked = await checkArchived('projects', project.quarter, project.year, error, res);
-    if (isBlocked) return;
+    await assertProjectWritable(project, req.body);
 
     // 字段白名单，禁止任意字段直传
-    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason', 'member_user_ids'];
+    const allowedFields = ['dept_id', 'type', 'name', 'owner_name', 'owner_user_id', 'goal', 'weekly_progress', 'next_week_focus', 'progress_pct', 'status', 'risk_desc', 'due_date', 'quarter', 'year', 'priority', 'next_action', 'action_owner_user_id', 'action_due_date', 'decision_needed', 'decision_owner_user_id', 'block_reason', 'member_user_ids', 'management_mode'];
     const updateData = {};
     allowedFields.forEach(f => {
       if (req.body[f] !== undefined) updateData[f] = req.body[f];
@@ -345,6 +323,7 @@ async function updateProject(req, res) {
       return error(res, '无权将数据转移到其他部门', 403, 403);
     }
 
+    if (isContinuous({ ...project.toJSON(), ...updateData })) delete updateData.progress_pct;
     if (updateData.progress_pct !== undefined) {
       updateData.progress_pct = Math.max(0, Math.min(100, Number(updateData.progress_pct) || 0));
     }
@@ -355,6 +334,7 @@ async function updateProject(req, res) {
     }
 
     const oldValues = project.toJSON();
+    updateData.updated_at = new Date(Math.max(Date.now(), new Date(project.updated_at).getTime() + 1));
     Object.assign(updateData, closureFields(project, updateData, req.user?.id));
     // 项目、审计、月度/成果同步、成果草稿是一次保存：任何一步失败都整体回滚，
     // 否则会留下「项目已改、审计或同步缺一半」的状态，乐观锁也挡不住下一次覆盖。
@@ -363,17 +343,20 @@ async function updateProject(req, res) {
       const [affectedRows] = await Project.update(updateData, {
         where: { id: project.id, updated_at: providedUpdatedAt },
         individualHooks: false,
+        silent: true, // explicit monotonic updated_at remains the optimistic-lock token
         transaction: t,
       });
       if (affectedRows === 0) {
         await t.rollback();
         return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
       }
+      await assertProjectWritable(project, req.body, t);
       // 刷新实例以获取更新后的值
       await project.reload({ transaction: t });
+      await saveCycleGoal(project, req.body.cycle_goal, { transaction: t, operator: getOperator(req) });
       await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON(), { transaction: t });
       // 编辑保存同样记进展日志（2026-10：此前只有快速更新写，9/11 后的历史断档）；内容字段没变不记
-      await require('../services/projectUpdateLogService').logProjectEdit(oldValues, project.toJSON(), { userId: req.user?.id || null, transaction: t });
+      await require('../services/projectUpdateLogService').logProjectEdit(oldValues, project.toJSON(), { userId: req.user?.id || null, transaction: t, force: !!req.body.cycle_goal, cycleGoalSnapshot: await cycleSnapshot(project, writePeriod(req.body, project), t) });
 
       // 同步选项：同步到月度任务和季度成果
       await syncProjectData(project, {
@@ -394,7 +377,7 @@ async function updateProject(req, res) {
       throw err;
     }
 
-    success(res, project, '项目更新成功');
+    success(res, (await withProjectCycles([project], req.body.cycle_goal || req.body.goal_period || {}))[0], '项目更新成功');
   } catch (err) {
     console.error('更新项目失败:', err);
     error(res, err.status === 400 ? err.message : '更新项目失败', 1, err.status || 500);
@@ -453,7 +436,7 @@ async function getProjectStats(req, res) {
     if (req.deptFilter) where.dept_id = req.deptFilter;
     applyProjectRoleFilter(where, req);
 
-    const projects = await Project.findAll({ where: quarter ? inProjectPeriod(where, quarter, year) : where });
+    const projects = await withProjectCycles(await Project.findAll({ where: quarter ? inProjectPeriod(where, quarter, year) : where }), { quarter, year });
 
     const stats = {
       total: projects.length,
@@ -462,21 +445,23 @@ async function getProjectStats(req, res) {
       cooperating: projects.filter(p => p.status === '合作中').length,
       risk: projects.filter(p => p.status === '风险').length,
       completed: projects.filter(p => p.status === '完成').length,
+      operating_counts: Object.fromEntries(['正常运营', '需关注', '阻塞中', '待评估', '已结束'].map(status => [status, projects.filter(p => isContinuous(p) && p.operating_status === status).length])),
       risk_list: projects
         .filter(p => p.status === '风险')
         .map(p => ({ id: p.id, name: p.name, owner_name: p.owner_name, risk_desc: p.risk_desc })),
       due_soon: projects
         .filter(p => {
-          if (!p.due_date) return false;
-          const days = moment(p.due_date).diff(moment(), 'days');
+          const due = isContinuous(p) ? p.action_due_date : p.due_date;
+          if (!due) return false;
+          const days = moment(due).diff(moment().startOf('day'), 'days');
           return days >= 0 && days <= 7 && p.status !== '完成';
         })
         .map(p => ({
           id: p.id,
           name: p.name,
           owner_name: p.owner_name,
-          due_date: p.due_date,
-          days_until: moment(p.due_date).diff(moment(), 'days')
+          due_date: isContinuous(p) ? p.action_due_date : p.due_date,
+          days_until: moment(isContinuous(p) ? p.action_due_date : p.due_date).diff(moment().startOf('day'), 'days')
         }))
         .sort((a, b) => a.days_until - b.days_until)
     };
@@ -509,8 +494,8 @@ async function getStaleProjects(req, res) {
       order: [['updated_at', 'ASC']]
     });
 
-    success(res, projects.map(p => ({
-      ...p.toJSON(),
+    success(res, (await withProjectCycles(projects, req.query)).map(p => ({
+      ...p,
       days_since_update: moment().diff(moment(p.updated_at), 'days')
     })));
   } catch (err) {
@@ -540,10 +525,9 @@ async function quickUpdateProject(req, res) {
       return error(res, '无权更新此项目', 403, 403);
     }
 
-    const isBlocked = await checkArchived('projects', project.quarter, project.year, error, res);
-    if (isBlocked) return;
+    await assertProjectWritable(project, req.body);
 
-    const allowedFields = ['progress_pct', 'status', 'weekly_progress', 'next_week_focus', 'risk_desc', 'next_action', 'block_reason'];
+    const allowedFields = ['progress_pct', 'status', 'weekly_progress', 'next_week_focus', 'risk_desc', 'next_action', 'action_due_date', 'block_reason'];
     const updateData = {};
     allowedFields.forEach(f => {
       if (req.body[f] !== undefined) updateData[f] = req.body[f];
@@ -557,6 +541,7 @@ async function quickUpdateProject(req, res) {
 
     updateData.updater_id = req.user?.id || null;
 
+    if (isContinuous({ ...project.toJSON(), ...updateData })) delete updateData.progress_pct;
     if (updateData.progress_pct !== undefined) {
       updateData.progress_pct = Math.max(0, Math.min(100, Number(updateData.progress_pct) || 0));
     }
@@ -567,13 +552,16 @@ async function quickUpdateProject(req, res) {
     }
 
     const oldValues = project.toJSON();
+    updateData.updated_at = new Date(Math.max(Date.now(), new Date(project.updated_at).getTime() + 1));
     Object.assign(updateData, closureFields(project, updateData, req.user?.id));
     const t = await writeTx();
     try {
+      await assertProjectWritable(project, req.body, t);
       // 乐观锁：防止并发更新覆盖 — 仅当 updated_at 未变时才写入
       const [affected] = await Project.update(updateData, {
         where: { id: project.id, updated_at: providedUpdatedAt },
         individualHooks: false,
+        silent: true, // explicit monotonic updated_at remains the optimistic-lock token
         transaction: t,
       });
       if (affected === 0) {
@@ -581,6 +569,7 @@ async function quickUpdateProject(req, res) {
         return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
       }
       await project.reload({ transaction: t });
+      await saveCycleGoal(project, req.body.cycle_goal, { transaction: t, operator: getOperator(req) });
 
       // 写入项目每日更新日志（内容更新，非操作审计）
       await ProjectUpdateLog.create({
@@ -589,9 +578,11 @@ async function quickUpdateProject(req, res) {
         progress_content: updateData.weekly_progress || oldValues.weekly_progress || '',
         status: updateData.status || oldValues.status,
         progress_pct: updateData.progress_pct !== undefined ? updateData.progress_pct : oldValues.progress_pct,
-        risk_desc: updateData.risk_desc || oldValues.risk_desc || '',
-        next_action: updateData.next_action || '',
+        risk_desc: project.risk_desc || '',
+        next_action: project.next_action || '',
         created_by: req.user?.id || null,
+        management_mode: project.management_mode,
+        cycle_goal_snapshot: await cycleSnapshot(project, writePeriod(req.body, project), t),
       }, { transaction: t });
 
       await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON(), { transaction: t });
@@ -613,7 +604,7 @@ async function quickUpdateProject(req, res) {
       throw err;
     }
 
-    success(res, project, '快速更新成功');
+    success(res, (await withProjectCycles([project], req.body.cycle_goal || req.body.goal_period || {}))[0], '快速更新成功');
   } catch (err) {
     console.error('快速更新项目失败:', err);
     error(res, err.status === 400 ? err.message : '快速更新项目失败', 1, err.status || 500);
@@ -650,6 +641,17 @@ async function getProjectUpdateLogs(req, res) {
   }
 }
 
+/** Read all cycles without changing project identity or old update records. */
+async function getProjectCycleGoals(req, res) {
+  try {
+    const project = await Project.findByPk(req.params.id);
+    if (!project) return error(res, '项目不存在', 1, 404);
+    if ((req.deptFilter && req.deptFilter !== project.dept_id) || !canReadProject(project, req)) return error(res, '无权查看此项目目标', 403, 403);
+    const goals = await ProjectCycleGoal.findAll({ where: { project_id: project.id }, order: [['year', 'DESC'], ['quarter', 'DESC']], raw: true });
+    success(res, goals);
+  } catch (err) { console.error('获取周期目标失败:', err); error(res, '获取周期目标失败', 1, 500); }
+}
+
 /**
  * 项目 360 视图：一个项目 + 其关联的动作项 / 风险 / 季度成果 / 月度任务 / 更新日志。
  * 用于「从项目一眼看到它的全部关联」，打通跨模块数据关联。
@@ -681,7 +683,7 @@ async function getProjectRelations(req, res) {
     ]);
 
     success(res, {
-      project,
+      project: (await withProjectCycles([project], req.query))[0],
       action_items: actionItems,
       risks,
       achievements,
@@ -732,7 +734,7 @@ async function syncProjectData(project, opts = {}) {
         task: project.name,
         goal: project.goal || '',
         actual_result: '',
-        completion_rate: project.progress_pct || 0,
+        completion_rate: isContinuous(project) ? 0 : project.progress_pct || 0,
         status: project.status === '完成' ? '完成' : '进行中',
         quarter: currentPeriod.quarter,
         year: currentPeriod.year,
@@ -746,7 +748,7 @@ async function syncProjectData(project, opts = {}) {
     const newResult = existing
       ? `${existing}\n[同步${moment().format('M/D')}] ${syncContent}`
       : `[同步${moment().format('M/D')}] ${syncContent}`;
-    await monthlyTask.update({ actual_result: newResult, completion_rate: project.progress_pct || 0, updater_id: updaterId }, { transaction });
+    await monthlyTask.update({ actual_result: newResult, ...(!isContinuous(project) ? { completion_rate: project.progress_pct || 0 } : {}), updater_id: updaterId }, { transaction });
   }
 
   if (sync_to_achievement) {
@@ -802,6 +804,7 @@ module.exports = {
   quickUpdateProject,
   getProjectUpdateLogs,
   getProjectRelations,
+  getProjectCycleGoals,
   canReadProject,
   __private: {
     applyProjectRoleFilter,

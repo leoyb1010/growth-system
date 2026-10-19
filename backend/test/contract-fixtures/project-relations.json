@@ -6,6 +6,7 @@
       "dept_id": 1,
       "type": "增长",
       "name": "CPS投放精细化运营",
+      "management_mode": "continuous",
       "owner_name": "张三",
       "owner_user_id": 2,
       "goal": "新签提升 20%",
@@ -35,7 +36,23 @@
       "Department": {
         "id": 1,
         "name": "拓展组"
-      }
+      },
+      "goal_period": {
+        "year": 2026,
+        "quarter": "Q4"
+      },
+      "cycle_goal": null,
+      "goal_attainment_pct": null,
+      "operating_status": "待评估",
+      "operating_status_reason": "缺少本期目标或检查点，暂不能判断运营是否达标。",
+      "time_progress": 50.45,
+      "progress_status": null,
+      "severe_warning": false,
+      "is_risk": false,
+      "days_until_due": null,
+      "days_until": null,
+      "is_due_soon": false,
+      "project_progress_text": "未设置本期目标"
     },
     "action_items": [
       {
@@ -91,6 +108,8 @@
         "progress_content": "[11/16] 渠道 A 上线",
         "status": "进行中",
         "progress_pct": 45,
+        "management_mode": null,
+        "cycle_goal_snapshot": null,
         "risk_desc": "",
         "next_action": "扩到渠道 B",
         "created_by": 2,
@@ -103,6 +122,8 @@
         "progress_content": "[11/12] 素材准备完成",
         "status": "进行中",
         "progress_pct": 30,
+        "management_mode": null,
+        "cycle_goal_snapshot": null,
         "risk_desc": "",
         "next_action": "",
         "created_by": 2,

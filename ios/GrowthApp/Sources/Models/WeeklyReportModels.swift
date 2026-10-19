@@ -52,8 +52,16 @@ struct ReportProject: Decodable, Identifiable {
     let weekly_progress: String?
     @FlexibleInt var progress_pct: Int
     let status: String?
+    let management_mode: String?
+    let operating_status: String?
+    let project_progress_text: String?
+    var displayStatus: String { operating_status ?? status ?? "—" }
+    var progressText: String {
+        if let text = project_progress_text, !text.isEmpty { return text }
+        return management_mode == "continuous" ? "本期目标未记录 · 待评估" : "历史进度 \(progress_pct)%"
+    }
 
-    enum CodingKeys: String, CodingKey { case id, dept_name, name, weekly_progress, progress_pct, status }
+    enum CodingKeys: String, CodingKey { case id, dept_name, name, weekly_progress, progress_pct, status, management_mode, operating_status, project_progress_text }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.decodeFlexInt(.id)
@@ -62,6 +70,9 @@ struct ReportProject: Decodable, Identifiable {
         weekly_progress = try? c.decode(String.self, forKey: .weekly_progress)
         _progress_pct = (try? c.decode(FlexibleInt.self, forKey: .progress_pct)) ?? FlexibleInt(wrappedValue: 0)
         status = try? c.decode(String.self, forKey: .status)
+        management_mode = try? c.decode(String.self, forKey: .management_mode)
+        operating_status = try? c.decode(String.self, forKey: .operating_status)
+        project_progress_text = try? c.decode(String.self, forKey: .project_progress_text)
     }
 }
 

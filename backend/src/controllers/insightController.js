@@ -8,6 +8,8 @@
  *  POST /insights/weekly/:id/dismiss      驳回（管理员）
  * 数据范围：一律用 applyDataScope('project') 注入的 req.dataScope + 共享 projectWhere 收窄，失败关闭。
  */
+const { withProjectCycles } = require('../services/projectCycleService');
+const { comparableProjectMetric } = require('../utils/projectReportSnapshot');
 const { Op } = require('sequelize');
 const { ActionItem, Project, ProjectHealthCheck, ProjectOpportunity, WeeklyInsight, User } = require('../models');
 const { success, error } = require('../utils/response');
@@ -49,7 +51,7 @@ async function loop(req, res) {
     const days = windowDays(req, 30);
     const since = new Date(Date.now() - days * 86400000);
     const scope = scopeFromRequest(req);
-    const projects = await Project.findAll({ where: projectWhere(scope), attributes: ['id', 'name', 'progress_pct', 'status'], raw: true });
+    const projects = await withProjectCycles(await Project.findAll({ where: projectWhere(scope), attributes: ['id', 'name', 'management_mode', 'progress_pct', 'status'], raw: true }));
     const pmap = new Map(projects.map((p) => [p.id, p]));
     const pids = projects.map((p) => p.id).concat([-1]);
 
@@ -66,7 +68,7 @@ async function loop(req, res) {
     const owners = new Map((await User.findAll({ where: { id: { [Op.in]: actions.map((a) => a.owner_id).filter(Boolean).concat([-1]) } }, attributes: ['id', 'name'], raw: true })).map((u) => [u.id, u.name]));
     const checkById = new Map(checks.map((c) => [c.id, c]));
 
-    // 指标变化：体检来源 → 项目进度（体检时 vs 现在）；其余来源暂无可对照的指标，标「—」
+    // 指标变化：持续运营只比较同周期、同指标和同目标的实绩达成；不可比时留空。
     const metricChange = (a) => {
       if (a.source_type !== 'health_check') return null;
       const c = checkById.get(a.source_id);
@@ -74,7 +76,7 @@ async function loop(req, res) {
       try { snap = c ? JSON.parse(c.result_json).project_snapshot : null; } catch (e) { snap = null; }
       const p = c ? pmap.get(c.project_id) : null;
       if (!p) return null;
-      return { label: '项目进度', from: snap?.progress_pct ?? null, to: p.progress_pct, project: p.name };
+      return comparableProjectMetric(snap, p);
     };
 
     const bySource = {};
@@ -89,7 +91,7 @@ async function loop(req, res) {
       { key: 'insight', label: '洞察', value: checks.length + opps.length + insights.length, detail: { health_check: checks.length, opportunity: opps.length, weekly_insight: insights.length } },
       { key: 'action', label: '行动项', value: actions.length },
       { key: 'done', label: '完成', value: actions.filter((a) => a.status === 'done').length },
-      { key: 'moved', label: '指标有变化', value: actions.filter((a) => { const m = metricChange(a); return a.status === 'done' && m && m.from != null && m.to !== m.from; }).length },
+      { key: 'moved', label: '指标有变化', value: actions.filter((a) => { const m = metricChange(a); return a.status === 'done' && m && m.from != null && m.to != null && m.to !== m.from; }).length },
     ];
     return success(res, {
       days,

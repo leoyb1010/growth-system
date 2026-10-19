@@ -17,7 +17,7 @@ const { inProjectPeriod } = require('../src/utils/projectPeriod');
 let dept, other, user;
 const res = () => ({ statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } });
 const req = (query = {}) => ({ query, user: { id: user.id, name: '本人', role: 'admin', roleLevel: 0 }, deptFilter: null, dataScope: { type: 'all', userId: user.id } });
-const create = (extra = {}) => Project.create({ dept_id: dept.id, name: '合成承接项目', type: '合作', owner_name: '本人', owner_user_id: user.id, creator_id: user.id, quarter: 'Q3', year: 2026, status: '进行中', ...extra });
+const create = (extra = {}) => Project.create({ management_mode: 'delivery', dept_id: dept.id, name: '合成承接项目', type: '合作', owner_name: '本人', owner_user_id: user.id, creator_id: user.id, quarter: 'Q3', year: 2026, status: '进行中', ...extra });
 async function list(query, request = req(query)) { const out = res(); await controller.getProjects(request, out); assert.equal(out.body.code, 0, out.body.message); return out.body.data; }
 async function edit(p, body, quick = false) { const out = res(); await controller[quick ? 'quickUpdateProject' : 'updateProject']({ ...req(), params: { id: p.id }, body: { ...body, updated_at: p.updated_at } }, out); return out; }
 

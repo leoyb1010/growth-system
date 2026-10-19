@@ -13,6 +13,8 @@
 
 // ---------- 语义色与文案 ----------
 // 差值(完成率 − 时间进度)：>=0 领先；>=-7 接近；否则落后。
+const { projectProgressText } = require('../utils/projectManagement');
+const reportProjectProgress = p => p.management_mode === 'continuous' ? (p.project_progress_text || projectProgressText(p)) : (p.progress_pct == null ? '—' : `${Math.round(Number(p.progress_pct) || 0)}%`);
 const { isProfitIndicator } = require('../utils/gmvComposition');
 
 const NEAR_BAND = 7;
@@ -447,9 +449,11 @@ function buildReportData(content, opts = {}) {
     .map(({ p, i }) => ({
       _key: srcKey('project_progress', p, i),
       name: oneLine(p.name, 22),
-      stage: p.status || '进行中',
+      stage: p.operating_status || p.status || '进行中',
+      managementMode: p.management_mode,
+      progressValue: p.management_mode === 'continuous' ? null : Math.max(0, Math.min(100, Number(p.progress_pct) || 0)),
       owner: p.owner_name || DASH,
-      progress: `${Math.round(num(p.progress_pct) ?? 0)}%`,
+      progress: reportProjectProgress(p),
       now: oneLine(p.weekly_progress),
       next: oneLine(nextOf(p)),
     }));
@@ -460,7 +464,7 @@ function buildReportData(content, opts = {}) {
     name: oneLine(p.name, 26),
     owner: p.owner_name || DASH,
     dept: p.dept_name || '',
-    progress: p.progress_pct == null ? DASH : `${Math.round(num(p.progress_pct) ?? 0)}%`,
+    progress: reportProjectProgress(p),
     focus: oneLine(p.next_week_focus, 80),
   }));
 

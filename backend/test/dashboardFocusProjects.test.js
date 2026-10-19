@@ -39,7 +39,7 @@ test.before(async () => {
   deptA = await Department.create({ name: '拓展组-环廊', type: 'team' });
   deptB = await Department.create({ name: '运营组-环廊', type: 'team' });
   const mk = (over) => Project.create({
-    dept_id: deptA.id, type: '增长', owner_name: '甲', quarter: Q, year: Y, progress_pct: 50, ...over,
+    management_mode: 'delivery', dept_id: deptA.id, type: '增长', owner_name: '甲', quarter: Q, year: Y, progress_pct: 50, ...over,
   });
   // 本部门 11 条活跃 + 1 未启动 + 1 完成；另一部门 1 条风险
   await mk({ name: 'P-进行中-中-远', status: '进行中', priority: '中', due_date: d(20) });

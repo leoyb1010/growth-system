@@ -1,5 +1,8 @@
 const { Kpi, Project, Performance, MonthlyTask, Achievement, WeeklyReport, Department, ProjectUpdateLog } = require('../models');
 const moment = require('moment');
+const { withProjectCycles } = require('./projectCycleService');
+const { projectProgressText } = require('../utils/projectManagement');
+const { projectReportFields, projectLogReportFields } = require('../utils/projectReportSnapshot');
 const { Op } = require('sequelize');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
 const { getQuarterTimeProgress, getProgressStatus, getProgressLabel } = require('../utils/timeProgress');
@@ -234,7 +237,7 @@ function formatDeptSummaryForPrompt(deptSummary, projectProgress = [], riskList 
   lines.push(`时间进度：${deptSummary.time_progress}%`);
   lines.push(`风险项目：${riskList.length} 个`);
   if (projectProgress.length) {
-    const top = projectProgress.slice(0, 6).map((p) => `${p.dept_name}·${p.name}（进度${p.progress_pct ?? '?'}%${p.status ? '，' + p.status : ''}）`);
+    const top = projectProgress.slice(0, 6).map((p) => `${p.dept_name}·${p.name}（${p.project_progress_text || projectProgressText(p)}${p.operating_status || p.status ? '，' + (p.operating_status || p.status) : ''}）`);
     lines.push(`本周有进展项目（${projectProgress.length} 个）：${top.join('、')}`);
   }
   const cps = businessSummary.cps;
@@ -289,7 +292,7 @@ function formatCommitmentContext(extra = {}) {
   if (extra.lastConclusion) lines.push(`上周结论（原文节选）：${String(extra.lastConclusion).slice(0, 300)}`);
   const cr = extra.commitmentReview;
   if (cr && cr.total) {
-    lines.push(`上周承诺的下周重点 ${cr.total} 项，本周有进展 ${cr.fulfilled} 项；未见进展：${cr.items.filter((i) => !i.delivered).slice(0, 4).map((i) => i.name).join('、') || '无'}`);
+    lines.push(`上周承诺的下周重点 ${cr.total} 项，本周有进展 ${cr.fulfilled} 项（有记录不等于承诺已完成，需核对具体动作）；未见进展：${cr.items.filter((i) => !i.delivered).slice(0, 4).map((i) => i.name).join('、') || '无'}`);
   }
   return lines.join('\n');
 }
@@ -306,6 +309,7 @@ async function generateAIConclusion(deptSummary, projectProgress, riskList, busi
     const systemPrompt = [
       '你是增长业务的经营分析助手。基于给定的部门级周度数据，写一段面向部门经营会的本周结论。',
       '要求：中文；总共 3 段以内，每段 1-3 句；',
+      '持续运营项目按周期目标、检查点和运营状态分析；时间只参考，旧总体百分比不得比较时间或推断里程碑，资料不足为待评估；历史目标不可用当前值回填。',
       '第一段讲整体达成与增长（用部门 GMV 与环比），第二段点出需要加力的部门指标（低于时间进度的），第三段一句给下周着力点或收尾（可结合项目里程碑与风险）。',
       commitText ? '若给了全年预测与上周承诺，第三段先用一句话对照「上周承诺→本周兑现」，再给下周着力点；预测数字只引用给定值。' : '',
       '口径是部门级，不要出现分组/拆分指标名（如私域、学习会员）。',
@@ -360,7 +364,7 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
 
   (projectProgress || []).forEach((p) => {
     const pct = Number(p.progress_pct) || 0;
-    if (pct >= PROJECT_HIGH_PROGRESS_PCT) items.push({ w: W.milestone, type: 'progress', text: `${p.dept_name}·${p.name} 进度达 ${pct}%` });
+    if (p.management_mode !== 'continuous' && pct >= PROJECT_HIGH_PROGRESS_PCT) items.push({ w: W.milestone, type: 'progress', text: `${p.dept_name}·${p.name} 进度达 ${pct}%` });
   });
 
   (deptSummary.departments || []).forEach((d) => {
@@ -1299,6 +1303,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       dept_name: p.Department?.name || '',
       name: p.name,
       owner_name: p.owner_name,
+      ...projectLogReportFields(p.get ? p.get({ plain: true }) : p, log, { quarter: quarterLabel, year: currentYear, now: quarterAnchor }),
       weekly_progress: log.progress_content || p.weekly_progress,
       progress_pct: log.progress_pct ?? p.progress_pct,
       status: log.status || p.status,
@@ -1329,13 +1334,27 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     order: [['updated_at', 'DESC']]
   });
 
-  fallbackProjects.forEach(p => {
+  const cycleOptions = { quarter: quarterLabel, year: currentYear, now: quarterAnchor };
+  // A newly generated historical report must not borrow an actual last changed after week end.
+  const reportProjects = async rows => (await withProjectCycles(rows, cycleOptions)).map(p => {
+    if (p.management_mode !== 'continuous' || !p.cycle_goal) return p;
+    const goalUpdated = p.cycle_goal.updated_at || p.cycle_goal.created_at;
+    const goalAt = moment(goalUpdated, [moment.ISO_8601, 'YYYY-MM-DD HH:mm:ss.SSS Z', 'YYYY-MM-DD HH:mm:ss Z'], true);
+    if (!goalUpdated || !goalAt.isValid() || goalAt.isAfter(quarterAnchor)) {
+      return { ...p, ...projectReportFields(p, null, cycleOptions), project_progress_text: '截至周末未记录可用的周期目标快照' };
+    }
+    return p;
+  });
+  const decoratedFallback = await reportProjects(fallbackProjects);
+  decoratedFallback.forEach(p => {
     projectProgressById.set(p.id, {
       id: p.id,
       dept_id: p.dept_id,
       dept_name: p.Department?.name || '',
       name: p.name,
       owner_name: p.owner_name,
+      ...projectReportFields(p, p.cycle_goal, cycleOptions),
+      project_progress_text: p.project_progress_text,
       weekly_progress: p.weekly_progress,
       progress_pct: p.progress_pct,
       status: p.status,
@@ -1373,9 +1392,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const projectProgress = dedupeProjects(Array.from(projectProgressById.values())).sort(sortByDept);
 
   // 3. 风险与预警
-  // 风险项目：只认 status='风险'（risk_desc 是风险备注，不是风险声明）
+  // 声明风险/阻塞或运营检查点未达成；风险备注本身不构成风险声明。
   const riskWhere = {
-    status: '风险'
+    status: { [Op.ne]: '完成' }
   };
   if (deptFilter) riskWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) riskWhere.dept_id = { [Op.notIn]: excludeDeptIds };
@@ -1385,13 +1404,16 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   });
 
   // 同部门同名项目去重（新旧两个同名项目都为风险时避免两行 + 计数虚高），口径对齐其它列表。
-  const riskList = dedupeProjects(riskProjects.map(p => ({
+  const riskList = dedupeProjects((await reportProjects(riskProjects)).filter(p => ['风险', '阻塞中'].includes(p.status) || (p.management_mode === 'continuous' && ['需关注', '阻塞中'].includes(p.operating_status))).map(p => ({
+    ...projectReportFields(p, p.cycle_goal, cycleOptions),
+    project_progress_text: p.project_progress_text,
+    status: p.status,
     id: p.id,
     dept_id: p.dept_id,
     dept_name: p.Department?.name || '',
     name: p.name,
     owner_name: p.owner_name,
-    risk_desc: p.risk_desc,
+    risk_desc: p.risk_desc || p.block_reason || p.operating_status_reason,
     progress_pct: p.progress_pct
   }))).sort(sortByDept);
 
@@ -1477,7 +1499,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     [Op.or]: [
       { priority: '高' },
       { decision_needed: true },
-      { status: '风险' },
+      { status: { [Op.in]: ['风险', '阻塞中'] } },
     ]
   };
   if (deptFilter) attentionWhere.dept_id = deptFilter;
@@ -1488,7 +1510,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     order: [['updated_at', 'DESC']]
   });
 
-  const weekAttention = attentionProjects.map(p => ({
+  const weekAttention = (await reportProjects(attentionProjects)).map(p => ({
+    ...projectReportFields(p, p.cycle_goal, cycleOptions),
+    project_progress_text: p.project_progress_text,
     id: p.id,
     dept_id: p.dept_id,
     dept_name: p.Department?.name || '',
@@ -1497,13 +1521,15 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     status: p.status,
     priority: p.priority,
     decision_needed: p.decision_needed,
-    risk_desc: p.risk_desc,
+    risk_desc: p.risk_desc || p.block_reason || p.operating_status_reason,
     progress_pct: p.progress_pct,
     next_action: p.next_action,
   }));
   const weekAttentionDeduped = dedupeProjects(weekAttention).sort(sortByDept);
 
-  const nextWeekKeyWork = focusProjects.map(p => ({
+  const nextWeekKeyWork = (await reportProjects(focusProjects)).map(p => ({
+    ...projectReportFields(p, p.cycle_goal, cycleOptions),
+    project_progress_text: p.project_progress_text,
     id: p.id,
     dept_id: p.dept_id,
     dept_name: p.Department?.name || '',

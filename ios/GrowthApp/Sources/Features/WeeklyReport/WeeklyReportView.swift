@@ -177,8 +177,9 @@ struct WeeklyReportView: View {
                 if let d = p.dept_name, !d.isEmpty { Text(d).font(.caption2).foregroundStyle(Theme.textSecondary) }
                 Text(p.name ?? "—").font(.subheadline).bold()
                 Spacer()
-                StatusTag(p.status ?? "—")
+                StatusTag(p.displayStatus)
             }
+            Text(p.progressText).font(.caption).foregroundStyle(Theme.textSecondary)
             if let w = p.weekly_progress, !w.isEmpty { Text(w).font(.caption).foregroundStyle(Theme.textSecondary) }
             Divider()
         }

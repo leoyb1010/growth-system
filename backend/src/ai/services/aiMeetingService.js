@@ -1,3 +1,4 @@
+const { projectProgressText } = require('../../utils/projectManagement');
 /**
  * 周会辅助服务
  */
@@ -14,7 +15,7 @@ async function generateAgenda(context) {
   const projects = pageData.projects || [];
   const riskProjects = projects.filter(p => p.status === '风险' || p.status === '阻塞中');
   const highPriorityProjects = projects.filter(p => p.priority === '高' && p.status !== '完成');
-  const behindSignals = (derivedSignals.projectSignals || []).filter(s => s.progressRisk === 'behind');
+  const behindSignals = (derivedSignals.projectSignals || []).filter(s => s.progressRisk === 'behind' || s.operatingStatus === '待评估');
 
   if (!llmProvider.isAvailable()) {
     return formatBriefingResponse({
@@ -26,12 +27,12 @@ async function generateAgenda(context) {
           content: riskProjects.length > 0 ? riskProjects.map(p => `- ${p.name}（${p.status}）：${p.risk_desc || '待补充'}`).join('\n') : '无风险项目'
         },
         {
-          title: '2. 进度落后项目',
-          content: behindSignals.length > 0 ? behindSignals.map(s => `- **${s.name}**：${s.riskSources.map(r => r.desc).join('；')}`).join('\n') : '无进度落后项目'
+          title: '2. 目标与交付需关注项目',
+          content: behindSignals.length > 0 ? behindSignals.map(s => `- **${s.name}**：${s.riskSources.map(r => r.desc).join('；')}`).join('\n') : '无已识别的目标或交付偏差信号'
         },
         {
           title: '3. 高优先级项目推进',
-          content: highPriorityProjects.length > 0 ? highPriorityProjects.map(p => `- ${p.name}（进度${p.progress_pct}%）`).join('\n') : '无高优先级项目'
+          content: highPriorityProjects.length > 0 ? highPriorityProjects.map(p => `- ${p.name}（${projectProgressText(p)}）`).join('\n') : '无高优先级项目'
         },
         {
           title: '4. 指标达成分析',

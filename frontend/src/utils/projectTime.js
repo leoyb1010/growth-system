@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import { isContinuous } from './projectManagement';
 
 /**
  * 项目台账的时间文案（2026-10 界面改版，三个台账页共用一个出处）
@@ -52,6 +53,7 @@ export function dueShort(dueDate, now = dayjs()) {
 
 /** 到期悬停：「还剩 N 天」「今天到期」「逾期 N 天」「已完成」 */
 export function dueTip(p) {
+  if (isContinuous(p)) { const n = actionDaysUntil(p); return p.status === '完成' ? '已结束' : n == null ? '未设动作截止日' : n < 0 ? `动作逾期 ${-n} 天` : n === 0 ? '动作今天到期' : `动作还剩 ${n} 天`; }
   if (!p || !p.due_date) return '未设到期日';
   if (p.status === '完成') return '已完成';
   const n = p.days_until_due;
@@ -62,7 +64,8 @@ export function dueTip(p) {
 }
 
 /** 逾期（未完成） */
-export const isOverdue = (p) => !!p && p.status !== '完成' && p.days_until_due != null && p.days_until_due < 0;
+export function actionDaysUntil(p, now = dayjs()) { const d = parse(p?.action_due_date); return d ? d.startOf('day').diff(dayjs(now).startOf('day'), 'day') : null; }
+export const isOverdue = (p) => !!p && p.status !== '完成' && (isContinuous(p) ? actionDaysUntil(p) != null && actionDaysUntil(p) < 0 : p.days_until_due != null && p.days_until_due < 0);
 
 /** 时间进度（0–100 或 null） */
 export function timeProgressOf(p) {
@@ -73,7 +76,7 @@ export function timeProgressOf(p) {
 /** 刻度只在「季度进行中且项目未完成」时画：0 / 100 处的刻度没有信息量 */
 export function showTick(p) {
   const tp = timeProgressOf(p);
-  return tp != null && tp > 0 && tp < 100 && p.status !== '完成';
+  return !isContinuous(p) && tp != null && tp > 0 && tp < 100 && p.status !== '完成';
 }
 
 /** 进度百分比，夹到 0–100 */

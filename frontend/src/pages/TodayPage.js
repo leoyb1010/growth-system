@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { api, useAuth } from '../hooks/useAuth';
 import PageHeader from '../components/ui/PageHeader';
 import { projectBarTone, STATUS_COLORS, notifyFetchError } from '../utils/constants';
+import { isContinuous, goalPctOf, projectMetricText, operatingStatusOf, operatingToneOf } from '../utils/projectManagement';
 import { freshText, isStale, timeProgressOf, showTick, pctOf } from '../utils/projectTime';
 import { undoableDelete } from '../utils/undoableDelete';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -109,8 +110,8 @@ function TodayPage() {
     return m;
   }, [todayChanges, liveIds]);
   const updatedToday = (p) => changeByProject.has(p.id);
-  const dueToday = (p) => !!p.due_date && p.status !== '完成' && dayjs(p.due_date).isSame(dayjs(), 'day');
-  const isRisky = (p) => p.status === '风险' || p.status === '阻塞中' || p.is_risk;
+  const dueToday = (p) => { const date = isContinuous(p) ? p.action_due_date : p.due_date; return !!date && p.status !== '完成' && dayjs(date).isSame(dayjs(), 'day'); };
+  const isRisky = (p) => isContinuous(p) ? ['需关注', '阻塞中'].includes(operatingStatusOf(p)) : p.status === '风险' || p.status === '阻塞中' || p.is_risk;
 
   const owners = useMemo(() => [...new Set(projects.filter((p) => p.status !== '完成').map((p) => p.owner_name || '未指派'))], [projects]);
   // 部门 / 负责人筛选先作用于全部未完成项目；三格的数字跟着筛选走
@@ -179,7 +180,8 @@ function TodayPage() {
     const done = updatedToday(p);
     const change = changeByProject.get(p.id);
     const stale = isStale(p);
-    const pct = pctOf(p);
+    const continuous = isContinuous(p);
+    const pct = continuous ? goalPctOf(p) : pctOf(p);
     const tp = timeProgressOf(p);
     const doneAt = change?.created_at ? dayjs(change.created_at) : (p.updated_at ? dayjs(p.updated_at) : null);
     const diffs = change?.diffs?.length
@@ -199,12 +201,12 @@ function TodayPage() {
           </div>
           {diffs && <div className="dl-nm-sub" title={diffs}>{diffs}</div>}
         </div>
-        <div className="dl-st"><i style={{ background: (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{p.status}</div>
-        <div className="dl-bar" title={tp != null ? `进度 ${pct}% · 时间进度 ${Math.round(tp)}%` : `进度 ${pct}%`}>
-          <b style={{ width: `${pct}%`, background: `var(--${projectBarTone(p)})` }} />
-          {showTick(p) ? <u style={{ left: `${tp}%` }} /> : null}
+        <div className="dl-st"><i style={{ background: continuous ? `var(--${operatingToneOf(p)})` : (STATUS_COLORS[p.status] || {}).dot || 'var(--mute)' }} />{operatingStatusOf(p)}</div>
+        <div className="dl-bar" title={continuous ? projectMetricText(p) : tp != null ? `进度 ${pct}% · 时间进度 ${Math.round(tp)}%` : `进度 ${pct}%`}>
+          <b style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: `var(--${projectBarTone(p)})` }} />
+          {!continuous && showTick(p) ? <u style={{ left: `${tp}%` }} /> : null}
         </div>
-        <div className="dl-pct">{pct}%</div>
+        <div className="dl-pct" title={continuous ? projectMetricText(p) : undefined}>{pct == null ? '待评估' : `${Math.round(pct)}%`}</div>
         <div className={done ? 'dl-fresh dl-fresh-done' : stale ? 'dl-fresh dl-fresh-stale' : 'dl-fresh'}>
           {done ? <span>✓ {doneAt && doneAt.isValid() ? doneAt.format('HH:mm') : '今天'}</span> : <span>{freshText(p.updated_at)}</span>}
         </div>

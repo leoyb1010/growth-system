@@ -1,3 +1,4 @@
+import { isContinuous, operatingStatusOf } from '../utils/projectManagement';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Collapse } from 'antd';
 import EmptyState from '../components/EmptyState';
@@ -131,14 +132,14 @@ function WeekPage() {
   // 计算"需立即处理"的原因标签
   const actionReasons = (p) => {
     const r = [];
-    if (p.is_risk || p.status === '风险') r.push({ text: '风险', color: 'var(--down)' });
+    if (isContinuous(p) ? ['需关注', '阻塞中'].includes(operatingStatusOf(p)) : p.is_risk || p.status === '风险') r.push({ text: '风险', color: 'var(--down)' });
     const d = p.days_until_due;
     if (d !== undefined && d !== null && p.status !== '完成') {
       if (d < 0) r.push({ text: `逾期 ${Math.abs(d)} 天`, color: 'var(--down)' });
       else if (d === 0) r.push({ text: '今天到期', color: 'var(--downSoftText)' });
       else if (d <= 7) r.push({ text: `剩 ${d} 天`, color: 'var(--downSoftText)' });
     }
-    if (p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'var(--downSoftText)' });
+    if (!isContinuous(p) && p.progress_status === 'behind' && p.status !== '完成') r.push({ text: '落后进度', color: 'var(--downSoftText)' });
     return r;
   };
 
@@ -174,8 +175,8 @@ function WeekPage() {
   // 未来 7 天到期：只列有事的日子（原横向 7 格日历常年 6 格空）
   const todayKey = dayjs().format('YYYY-MM-DD');
   const dueSoon = weekProjects
-    .filter((p) => p.due_date && p.status !== '完成')
-    .map((p) => ({ p, key: String(p.due_date).slice(0, 10) }))
+    .filter((p) => (isContinuous(p) ? p.action_due_date : p.due_date) && p.status !== '完成')
+    .map((p) => ({ p, key: String(isContinuous(p) ? p.action_due_date : p.due_date).slice(0, 10) }))
     .filter(({ key }) => key >= todayKey && key <= dayjs().add(6, 'day').format('YYYY-MM-DD'))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
@@ -308,7 +309,7 @@ function WeekPage() {
                     onClick={() => navigate(`/projects?focus=${p.id}`)} title={`${p.name} · ${p.status}`}>
                     <span className={key === todayKey ? 'wk-due-day today' : 'wk-due-day'}>{WD[d.day()]} {d.format('M/D')}</span>
                     <span className="wk-due-n">{p.name}</span>
-                    <span className="wk-due-s">{key === todayKey ? '今天' : `${p.progress_pct ?? 0}%`}</span>
+                    <span className="wk-due-s">{key === todayKey ? '今天' : isContinuous(p) ? operatingStatusOf(p) : `${p.progress_pct ?? 0}%`}</span>
                   </button>
                 );
               })}

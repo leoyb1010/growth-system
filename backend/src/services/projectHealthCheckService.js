@@ -14,6 +14,8 @@
  * 触发：手动（POST /projects/:id/health-check）、Agent「诊断项目」、每周一 08:30 对风险/停滞项目批量。
  */
 const crypto = require('crypto');
+const { withProjectCycles } = require('./projectCycleService');
+const { projectReportFields, projectLogReportFields } = require('../utils/projectReportSnapshot');
 const moment = require('moment');
 const { Op } = require('sequelize');
 const {
@@ -36,14 +38,15 @@ const SYSTEM_PROMPT = `你是网易有道增长团队的项目体检助手。我
 3. suggestions 最多 4 条，每条是一个可执行动作；owner_user_id 只能从候选负责人名单里选 ID，拿不准填 null；due_date 用 YYYY-MM-DD，必须在今天之后 60 天内，拿不准填 null。
 4. gap_contribution.amount_wan：只有项目目标或进展里有明确金额时才估算（单位万元），否则 null，并在 note 里说明依据或缺什么。
 5. confidence：高（事实充分、结论直接）/ 中（方向成立但缺数据）/ 低（信息很少）。
-6. 不要出现「利润」「净利润」。
+6. 持续运营项目按周期目标/检查点/运营状态判断；时间只作参考，旧百分比不可与时间比较。历史日志没有周期目标快照时标明未知，不得拿当前目标值回填；检查点未到/未设置不能推断运营正常。交付项目才看整体完成百分比。
+7. 不要出现「利润」「净利润」。
 只输出 JSON：{"root_cause":"一句话根因(60字内)","followthrough":{"fulfilled":true,"note":"依据"},"extension":{"next_steps":["…"],"knock_on":["连带影响"],"dependencies":["依赖谁/什么"],"risks":["…"]},"gap_contribution":{"amount_wan":null,"note":"…"},"suggestions":[{"title":"…","owner_user_id":null,"due_date":null}],"confidence":"中"}`;
 
 const clip = (v, n) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n));
 
 function fingerprintOf(project, latestLogId) {
   const updated = project.updated_at ? new Date(project.updated_at).toISOString() : '';
-  return crypto.createHash('sha256').update(`${project.id}|${updated}|${latestLogId || 0}`).digest('hex');
+  return crypto.createHash('sha256').update(`operating-v1|${project.management_mode || 'delivery'}|${project.id}|${updated}|${latestLogId || 0}`).digest('hex');
 }
 
 /** 上周的「下一步」：至少 5 天前的最近一条带 next_action 的日志；没有则取项目当前 next_action */
@@ -95,15 +98,16 @@ async function deptKpiContext(project, forecastCache, { includeForecast = true }
 async function similarProjects(project, scope) {
   const rows = await Project.findAll({
     where: { [Op.and]: [projectWhere(scope), { id: { [Op.ne]: project.id } }, { [Op.or]: [{ type: project.type }, { dept_id: project.dept_id }] }] },
-    attributes: ['id', 'name', 'type', 'status', 'progress_pct', 'goal', 'next_action'],
+    attributes: ['id', 'name', 'type', 'status', 'management_mode', 'progress_pct', 'goal', 'next_action'],
     order: [['updated_at', 'DESC']],
     limit: 5,
     raw: true,
   });
-  return rows.map((p) => ({ name: p.name, type: p.type, status: p.status, progress_pct: p.progress_pct, goal: clip(p.goal, 80), next_action: clip(p.next_action, 60) }));
+  return (await withProjectCycles(rows)).map((p) => ({ name: p.name, type: p.type, status: p.status, ...projectReportFields(p), progress_pct: p.management_mode === 'continuous' ? null : p.progress_pct, goal: clip(p.goal, 80), next_action: clip(p.next_action, 60) }));
 }
 
 async function buildInputs(project, scope, opts = {}) {
+  [project] = await withProjectCycles([project]);
   const logs = await ProjectUpdateLog.findAll({ where: { project_id: project.id }, order: [['update_date', 'DESC'], ['id', 'DESC']], limit: 30, raw: true });
   logs.reverse(); // 时间正序
   const dept = await Department.findByPk(project.dept_id, { attributes: ['name'], raw: true }).catch(() => null);
@@ -116,7 +120,7 @@ async function buildInputs(project, scope, opts = {}) {
       today: todayString(),
       project: {
         id: project.id, name: project.name, type: project.type, dept: dept?.name || null,
-        owner_name: project.owner_name, priority: project.priority, status: project.status, progress_pct: project.progress_pct,
+        owner_name: project.owner_name, priority: project.priority, status: project.status, ...projectReportFields(project), progress_pct: project.management_mode === 'continuous' ? null : project.progress_pct,
         goal: clip(project.goal, 400), weekly_progress: clip(project.weekly_progress, 800), next_week_focus: clip(project.next_week_focus, 400),
         risk_desc: clip(project.risk_desc, 300), block_reason: clip(project.block_reason, 300), next_action: clip(project.next_action, 300),
         action_due_date: project.action_due_date || null, due_date: project.due_date || null,
@@ -124,7 +128,7 @@ async function buildInputs(project, scope, opts = {}) {
         last_updated: project.updated_at ? moment(project.updated_at).format('YYYY-MM-DD') : null,
       },
       last_next_action: lastNextAction,
-      update_logs: logs.map((l) => ({ date: l.update_date, status: l.status, progress_pct: l.progress_pct, progress: clip(l.progress_content, 200), next_action: clip(l.next_action, 120), risk: clip(l.risk_desc, 120) })),
+      update_logs: logs.map((l) => ({ date: l.update_date, status: l.status, ...projectLogReportFields(project, l), progress_pct: project.management_mode === 'continuous' ? null : l.progress_pct, progress: clip(l.progress_content, 200), next_action: clip(l.next_action, 120), risk: clip(l.risk_desc, 120) })),
       dept_kpi: kpi,
       similar_projects: similar,
       candidate_owners: owners.map((o) => ({ id: o.id, name: o.name })),
@@ -139,7 +143,9 @@ function ruleCheck(project, inputs) {
   const causes = [];
   if (project.status === '阻塞中' || project.status === '风险') causes.push(`状态为${project.status}${project.block_reason ? `：${clip(project.block_reason, 40)}` : project.risk_desc ? `：${clip(project.risk_desc, 40)}` : ''}`);
   if (staleDays != null && staleDays >= STALE_DAYS) causes.push(`已 ${staleDays} 天未更新`);
-  if (project.due_date && String(project.due_date) < today && project.status !== '完成') causes.push(`已过预计完成日 ${project.due_date}`);
+  if (project.management_mode !== 'continuous' && project.due_date && String(project.due_date) < today && project.status !== '完成') causes.push(`已过预计完成日 ${project.due_date}`);
+  if (inputs.payload?.project?.operating_status === '待评估') causes.push('周期目标或检查点资料不足，待评估');
+  if (project.management_mode === 'continuous' && project.action_due_date && String(project.action_due_date) < today && project.status !== '完成') causes.push(`下一步动作已过截止日 ${project.action_due_date}`);
   if (!project.next_action) causes.push('没有明确的下一步动作');
   const ownerOk = inputs.owners.find((o) => Number(o.id) === Number(project.owner_user_id));
   const due = normalizeDate(project.action_due_date);
@@ -203,7 +209,7 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
     generated_by: result ? 'ai' : 'rule',
     confidence: final.confidence,
     // project_snapshot：体检时的进度/状态，闭环页据此对照「行动完成后指标有没有动」
-    result_json: JSON.stringify({ ...final, adopted: {}, project_snapshot: { progress_pct: project.progress_pct, status: project.status } }),
+    result_json: JSON.stringify({ ...final, adopted: {}, project_snapshot: { ...inputs.payload.project, progress_pct: project.management_mode === 'continuous' ? null : project.progress_pct, status: project.status } }),
     input_fingerprint: fingerprintOf(project, latestLogId),
   });
   return row;

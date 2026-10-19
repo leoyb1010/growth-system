@@ -51,6 +51,7 @@ export const getProgressColor = (pct) => {
  */
 export const projectBarTone = (p) => {
   if (!p) return 'mute';
+  if (p.management_mode === 'continuous') return ({ '正常运营': 'upSoft', '需关注': 'downSoft', '阻塞中': 'down', '待评估': 'mute', '已结束': 'up' }[p.operating_status] || 'mute');
   if (p.status === '完成') return 'up';
   if (p.status === '未启动') return 'mute';
   if (p.status === '风险' || p.is_risk) return 'down';

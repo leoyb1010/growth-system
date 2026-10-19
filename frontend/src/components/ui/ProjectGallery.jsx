@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useReducedMotion from '../../hooks/useReducedMotion';
+import { isContinuous, goalPctOf, projectMetricText, operatingStatusOf } from '../../utils/projectManagement';
 import { fmtPct } from '../../utils/format';
 
 /**
@@ -25,6 +26,7 @@ import { fmtPct } from '../../utils/format';
  */
 const lerp = (a, b, k) => a + (b - a) * k;
 const fmtDue = (p) => {
+  if (isContinuous(p)) return p.action_due_date ? `动作截止 ${p.action_due_date}` : '按周期持续运营';
   if (!p.due_date) return '未设到期';
   const md = String(p.due_date).slice(5).replace(/^0/, '').replace('-0', '/').replace('-', '/');
   const d = p.days_until;
@@ -39,9 +41,9 @@ function CardBody({ p }) {
     <>
       <div className="ck-card-code">{[p.dept_name, p.type].filter(Boolean).join(' · ') || '未归类'}</div>
       <div className="ck-card-name">{p.name}</div>
-      <div className="ck-card-pct">{fmtPct(p.progress_pct, 0)}</div>
-      <div className="ck-card-track"><i style={{ width: `${Math.max(0, Math.min(100, Number(p.progress_pct) || 0))}%` }} /></div>
-      <div className="ck-card-due">{fmtDue(p)}</div>
+      <div className="ck-card-pct">{isContinuous(p) ? operatingStatusOf(p) : fmtPct(p.progress_pct, 0)}</div>
+      <div className="ck-card-track"><i style={{ width: `${Math.max(0, Math.min(100, goalPctOf(p) || 0))}%` }} /></div>
+      <div className="ck-card-due">{isContinuous(p) ? projectMetricText(p) : fmtDue(p)}</div>
       <div className="ck-card-owner">{[p.dept_name, p.owner_name].filter(Boolean).join(' · ') || '未指派'}</div>
     </>
   );
@@ -268,7 +270,7 @@ export default function ProjectGallery({
               className={i === sel ? 'ck-gal-row ck-gal-row-on' : 'ck-gal-row'}
               onClick={() => { if (onSelect) onSelect(i); }}>
               <span><b>{p.name}</b><em>{fmtDue(p)} · {p.owner_name || '未指派'}</em></span>
-              <i>{fmtPct(p.progress_pct, 0)}</i>
+              <i>{isContinuous(p) ? operatingStatusOf(p) : fmtPct(p.progress_pct, 0)}</i>
             </button>
           ))}
         </div>

@@ -1,3 +1,4 @@
+import { weeklyProjectProgress, weeklyProjectStatus } from './weeklyProjectProgress';
 import { paceColorOf } from '../components/ui/KpiTable';
 import { fmtYuan, fmtSignedYuan, fmtCount, fmtRatioPct, isMissing, DASH } from './format';
 
@@ -85,7 +86,7 @@ const buildMergedHtmlRows = (items, textFn) => {
   return rows.map(p => {
     const rowStyle = p.status === '风险' ? ' style="background:var(--downWash)"' : '';   // 同上：风险=--down 系
     const deptCell = p.deptRowSpan > 0 ? `<td rowspan="${p.deptRowSpan}" style="width:80px;white-space:nowrap">${docEsc(p.dept_name)}</td>` : '';
-    return `<tr${rowStyle}>${deptCell}<td style="width:180px">${docEsc(p.name)}</td><td class="text-cell">${textFn(p)}</td><td style="width:60px;text-align:center">${p.progress_pct}%</td><td style="width:70px;text-align:center">${p.status === '风险' ? '<span style="background:var(--down);color:#fff;padding:2px 8px;border-radius:0;font-size:11.5px">风险</span>' : (docEsc(p.status || '-'))}</td></tr>`;
+    return `<tr${rowStyle}>${deptCell}<td style="width:180px">${docEsc(p.name)}</td><td class="text-cell">${textFn(p)}</td><td style="width:180px;text-align:left">${docEsc(weeklyProjectProgress(p))}</td><td style="width:70px;text-align:center">${p.status === '风险' ? '<span style="background:var(--down);color:#fff;padding:2px 8px;border-radius:0;font-size:11.5px">风险</span>' : (docEsc(weeklyProjectStatus(p)))}</td></tr>`;
   }).join('');
 };
 
@@ -216,8 +217,8 @@ const generateMarkdown = (content) => {
   md += `\n## 二、重点工作进展\n\n`;
   const visiblePp = (project_progress || []).filter(p => !p._hidden);
   if (visiblePp.length) {
-    md += `| 部门 | 项目名称 | 本周进展 | 进度 | 状态 |\n|------|----------|----------|------|------|\n`;
-    visiblePp.forEach(p => { md += `| ${mdCell(p.dept_name)} | ${mdCell(p.name)} | ${mdCell(p.weekly_progress || '-')} | ${p.progress_pct}% | ${mdCell(p.status)} |\n`; });
+    md += `| 部门 | 项目名称 | 本周进展 | 周期目标 / 交付进度 | 状态 |\n|------|----------|----------|------|------|\n`;
+    visiblePp.forEach(p => { md += `| ${mdCell(p.dept_name)} | ${mdCell(p.name)} | ${mdCell(p.weekly_progress || '-')} | ${mdCell(weeklyProjectProgress(p))} | ${mdCell(weeklyProjectStatus(p))} |\n`; });
   } else { md += `本周无更新项目\n`; }
   md += `\n## 三、风险与预警\n\n`;
   const riskProjects = Array.isArray(risk_and_warnings?.risk_projects) ? risk_and_warnings.risk_projects : [];
@@ -232,8 +233,8 @@ const generateMarkdown = (content) => {
   md += `## 四、下周重点工作\n\n`;
   const visibleKeyWork = keyWorkItems.filter(p => !p._hidden);
   if (visibleKeyWork.length) {
-    md += `| 部门 | 项目名称 | 下周重点工作 | 进度 | 状态 |\n|------|----------|-------------|------|------|\n`;
-    visibleKeyWork.forEach(p => { md += `| ${mdCell(p.dept_name)} | ${mdCell(p.name)} | ${mdCell(p.next_week_focus || p.due_date || '-')} | ${p.progress_pct}% | ${mdCell(p.status || '-')} |\n`; });
+    md += `| 部门 | 项目名称 | 下周重点工作 | 周期目标 / 交付进度 | 状态 |\n|------|----------|-------------|------|------|\n`;
+    visibleKeyWork.forEach(p => { md += `| ${mdCell(p.dept_name)} | ${mdCell(p.name)} | ${mdCell(p.next_week_focus || p.due_date || '-')} | ${mdCell(weeklyProjectProgress(p))} | ${mdCell(weeklyProjectStatus(p))} |\n`; });
     md += `\n`;
   }
   md += `## 五、新增成果\n\n`;
@@ -406,8 +407,8 @@ td.text-cell { white-space: pre-wrap; }
   {
     const visiblePp = (project_progress || []).filter(p => !p._hidden);
     if (visiblePp.length) {
-      html += `<table><colgroup><col style="width:80px"/><col style="width:180px"/><col/><col style="width:60px"/><col style="width:70px"/></colgroup>`;
-      html += `<thead><tr><th>部门</th><th>项目名称</th><th>本周进展</th><th>进度</th><th>状态</th></tr></thead><tbody>`;
+      html += `<table><colgroup><col style="width:80px"/><col style="width:180px"/><col/><col style="width:180px"/><col style="width:70px"/></colgroup>`;
+      html += `<thead><tr><th>部门</th><th>项目名称</th><th>本周进展</th><th>周期目标 / 交付进度</th><th>状态</th></tr></thead><tbody>`;
       html += buildMergedHtmlRows(visiblePp, p => textToHtml(p.weekly_progress));
       html += `</tbody></table>`;
     } else { html += `<p>本周无更新项目</p>`; }
@@ -434,8 +435,8 @@ td.text-cell { white-space: pre-wrap; }
   {
     const visibleKeyWork = keyWorkItems.filter(p => !p._hidden);
     if (visibleKeyWork.length) {
-      html += `<table><colgroup><col style="width:80px"/><col style="width:180px"/><col/><col style="width:60px"/><col style="width:70px"/></colgroup>`;
-      html += `<thead><tr><th>部门</th><th>项目名称</th><th>下周重点工作</th><th>进度</th><th>状态</th></tr></thead><tbody>`;
+      html += `<table><colgroup><col style="width:80px"/><col style="width:180px"/><col/><col style="width:180px"/><col style="width:70px"/></colgroup>`;
+      html += `<thead><tr><th>部门</th><th>项目名称</th><th>下周重点工作</th><th>周期目标 / 交付进度</th><th>状态</th></tr></thead><tbody>`;
       html += buildMergedHtmlRows(visibleKeyWork, p => textToHtml(p.next_week_focus || p.due_date));
       html += `</tbody></table>`;
     } else { html += `<p>暂无项目填写下周重点工作</p>`; }

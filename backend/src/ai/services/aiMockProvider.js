@@ -13,14 +13,15 @@ function mockTodayJudgment(context) {
   const highRiskProjects = (pageData.projects || []).filter(p => p.status === '风险' || p.status === '阻塞中');
   const staleProjects = (derivedSignals.projectSignals || []).filter(s => s.staleDays >= 3);
   const behindProjects = (derivedSignals.projectSignals || []).filter(s => s.progressRisk === 'behind');
+  const unknownProjects = (pageData.projects || []).filter(p => p.management_mode === 'continuous' && p.operating_status === '待评估');
 
   const headline = highRiskProjects.length > 0
     ? `⚠️ 当前有 ${highRiskProjects.length} 个高风险项目需要关注`
     : staleProjects.length > 0
     ? `${staleProjects.length} 个项目多日未更新，请确认进展`
     : behindProjects.length > 0
-    ? `${behindProjects.length} 个项目进度落后，建议加速推进`
-    : '当前各项业务运行平稳，无紧急风险';
+    ? `${behindProjects.length} 个项目需关注，请核对检查点或交付计划`
+    : unknownProjects.length ? `${unknownProjects.length} 个运营项目待评估，请补充周期目标或检查点` : '当前各项业务运行平稳，无紧急风险';
 
   const cards = [];
 
@@ -49,13 +50,15 @@ function mockTodayJudgment(context) {
   if (behindProjects.length > 0) {
     cards.push({
       type: 'warning',
-      title: '进度落后',
-      description: behindProjects.slice(0, 3).map(s => `- **${s.name}** 进度落后于时间进度`).join('\n'),
+      title: '目标/交付需关注',
+      description: behindProjects.slice(0, 3).map(s => `- **${s.name}** ${s.managementMode === 'continuous' ? (s.operatingStatusReason || '周期检查点未达成') : '交付进度落后于时间进度'}`).join('\n'),
       icon: '📊',
       tags: ['落后'],
       actions: [{ key: 'view_behind', label: '查看落后项目', type: 'default' }]
     });
   }
+
+  if (unknownProjects.length) cards.push({ type: 'info', title: '运营待评估', description: unknownProjects.slice(0, 3).map(p => `${p.name}：${p.operating_status_reason || '缺少周期目标或检查点'}`).join('；'), tags: ['待评估'], actions: [] });
 
   if (cards.length === 0) {
     cards.push({

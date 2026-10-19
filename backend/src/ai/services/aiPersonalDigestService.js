@@ -71,7 +71,7 @@ async function generateForUser(currentUser, opts = {}) {
   // Always reauthorize/rebuild rule inputs before a cache hit: ownership may have changed
   // without changing the user's role or scope configuration.
   const cacheKey = createCacheKey('personal_digest', {
-    version: 3, userId: currentUser.id, date: today, role: currentUser.role,
+    version: 4, userId: currentUser.id, date: today, role: currentUser.role,
     deptId: currentUser.deptId, scopeType: currentUser.dataScopeType,
     scopeValue: currentUser.dataScopeValue, rules: ruleItems,
   });
@@ -139,7 +139,7 @@ async function reuseTodayWording(todayRow, ruleItems) {
   const byKey = new Map(rows.map(r => [itemKey(r), r]));
   const items = ruleItems.map(rule => {
     const prev = byKey.get(itemKey(rule));
-    if (!prev) return rule;
+    if (!prev || rule.management_mode === 'continuous') return rule;
     hits += 1;
     return { ...rule, title: prev.title || rule.title, description: prev.description || rule.description, suggested_action: prev.suggested_action || rule.suggested_action };
   });
@@ -155,13 +155,14 @@ async function buildRuleItems(context, currentUser) {
     if (signal.riskLevel === 'high' || signal.riskLevel === 'medium') {
       items.push({
         type: 'project_risk',
+        management_mode: project.management_mode,
         title: project.name || signal.name,
         description: signal.riskSources?.map(r => r.desc).join('；') || '项目存在风险信号',
         priority: signal.riskLevel === 'high' ? 'high' : 'medium',
         source_type: 'project',
         source_id: signal.projectId,
         suggested_action: project.next_action || '补充风险原因和下一步动作',
-        due_date: project.due_date || null,
+        due_date: (project.management_mode === 'continuous' ? project.action_due_date : project.due_date) || null,
       });
     }
 
@@ -236,7 +237,7 @@ async function polishItems(ruleItems, currentUser) {
 
   try {
     return await llmProvider.chatJSON({
-      systemPrompt: '你是增长业务个人提醒助手。只基于输入提醒做去重、排序和改写，不新增事实。',
+      systemPrompt: '持续运营项目按周期目标、检查点和运营状态评估；季度时间只参考，目标或检查点不足保持待评估，不得改写为进度落后或正常。你是增长业务个人提醒助手。只基于输入提醒做去重、排序和改写，不新增事实。',
       prompt: `请把以下提醒压缩成最多8条，输出 JSON：{"items":[{"type":"原type","title":"标题","description":"50字内描述","source_type":"原source_type","source_id":原source_id,"suggested_action":"建议动作"}]}
 
 ${JSON.stringify(ruleItems)}`,

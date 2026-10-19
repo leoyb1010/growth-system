@@ -9,12 +9,12 @@ enum QuickUpdate {
         case failure(String)
     }
 
-    /// 进度与状态总是带上：「进度没变」也是一次有效更新（今日更新队列靠这次留痕判定「今天已更新」）
+    /// 运营项目只更新实际进展与状态，不回写历史百分比；交付项目进度与状态总是带上：「进度没变」也是一次有效更新（今日更新队列靠这次留痕判定「今天已更新」）
     static func fields(original: Project, progress: Int, status: String, weeklyProgress: String) -> [String: JSONValue] {
         var f: [String: JSONValue] = [
-            "progress_pct": JSONValue(max(0, min(100, progress))),
             "status": JSONValue(status),
         ]
+        if !original.isContinuous { f["progress_pct"] = JSONValue(max(0, min(100, progress))) }
         let text = weeklyProgress.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { f["weekly_progress"] = JSONValue(text) }
         return f
@@ -95,14 +95,22 @@ private struct QuickUpdateForm: View {
                 Text(project.name).font(.subheadline.weight(.semibold))
                 if let owner = project.owner_name { Text("负责人 \(owner)").font(.caption).foregroundStyle(Theme.textSecondary) }
             }
-            Section("进度 \(progress)%") {
-                // 步长 1%（与 Web 今日更新一致）；滑块粗调 + 步进器微调
-                Slider(value: Binding(get: { Double(progress) }, set: { progress = Int($0.rounded()) }), in: 0...100, step: 1)
-                    .accessibilityLabel("进度")
-                    .accessibilityValue("\(progress)%")
-                Stepper("微调 \(progress)%", value: $progress, in: 0...100, step: 1)
+            if project.isContinuous {
+                Section("本期目标") {
+                    Text(project.progressText).font(.subheadline)
+                    Text("运营状态由周期目标、检查点及风险评估。更新进展会保留历史记录。")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+            } else {
+                Section("交付进度 \(progress)%") {
+                    // 步长 1%（与 Web 今日更新一致）；滑块粗调 + 步进器微调
+                    Slider(value: Binding(get: { Double(progress) }, set: { progress = Int($0.rounded()) }), in: 0...100, step: 1)
+                        .accessibilityLabel("进度")
+                        .accessibilityValue("\(progress)%")
+                    Stepper("微调 \(progress)%", value: $progress, in: 0...100, step: 1)
+                }
             }
-            Section("状态") {
+            Section(project.isContinuous ? "执行状态" : "状态") {
                 Picker("状态", selection: $status) {
                     ForEach(statuses, id: \.self) { Text($0).tag($0) }
                 }.pickerStyle(.menu)

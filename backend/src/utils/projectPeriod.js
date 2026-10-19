@@ -11,7 +11,10 @@ function projectPeriodWhere(quarter, year = new Date().getFullYear(), now = new 
   }
   const exact = { quarter, year: y };
   const current = periodAt(now);
-  if (y * 4 + Number(quarter[1]) > current.year * 4 + Number(current.quarter[1])) return exact;
+  if (y * 4 + Number(quarter[1]) > current.year * 4 + Number(current.quarter[1])) return { [Op.or]: [exact, { [Op.and]: [
+    { management_mode: 'continuous', status: { [Op.ne]: '完成' } },
+    { [Op.or]: [{ year: { [Op.lt]: y } }, { year: y, quarter: { [Op.lt]: quarter } }] },
+  ] }] };
   // A project retains its original identity/period. Open projects continue into
   // later periods; a recorded closure keeps it visible through its closing period.
   // Never guess legacy completion dates from updated_at (which also changes on edits).

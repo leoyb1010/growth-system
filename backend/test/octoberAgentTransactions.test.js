@@ -45,7 +45,7 @@ test('undo refuses to erase a later human edit and keeps its effect unclaimed', 
   assert.equal(item.status, 'pending'); assert.equal((await m.AgentOperationEffect.findOne()).reverted_at, null);
 });
 test('project undo rechecks current department/ownership scope', async () => {
-  const project = await m.Project.create({ dept_id: 1, name: 'Synthetic project', type: 'test', owner_name: 'Synthetic', owner_user_id: 1, creator_id: 1, quarter: 'Q4', year: 2026 });
+  const project = await m.Project.create({ dept_id: 1, management_mode: 'delivery', name: 'Synthetic project', type: 'test', owner_name: 'Synthetic', owner_user_id: 1, creator_id: 1, quarter: 'Q4', year: 2026 });
   const d = await draft('project.quick_update', { target_type: 'project', target_id: project.id, payload: { progress_pct: 25 } });
   await executeDraft(d, user); await project.reload(); await project.update({ dept_id: 2 });
   await assert.rejects(revertDraft(d, { ...user, role: 'dept_staff', roleLevel: 2, dept_id: 1 }), /无权|范围|修改/);

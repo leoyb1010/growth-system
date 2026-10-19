@@ -23,16 +23,16 @@ final class ProjectsVM {
         let q = search.trimmingCharacters(in: .whitespaces)
         var base = projects
         if !q.isEmpty { base = base.filter { $0.name.contains(q) || ($0.owner_name ?? "").contains(q) || $0.deptName.contains(q) } }
-        if let s = statusFilter { base = base.filter { $0.status == s } }
+        if let s = statusFilter { base = base.filter { $0.displayStatus == s } }
         return base.sorted { rank($0) < rank($1) }
     }
     private func rank(_ p: Project) -> Int {
-        switch p.status { case "风险": return 0; case "阻塞中": return 1; default: break }
-        if p.progress_pct < 60 { return 2 }
+        switch p.displayStatus { case "风险", "需关注": return 0; case "阻塞中": return 1; case "待评估": return 2; default: break }
+        if !p.isContinuous && p.progress_pct < 60 { return 2 }
         return 3
     }
     var statusCounts: [(String, Int)] {
-        Dictionary(grouping: projects, by: { $0.status }).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
+        Dictionary(grouping: projects, by: { $0.displayStatus }).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
     }
 }
 
@@ -163,7 +163,7 @@ struct ProjectRow: View {
                     StatusTag(carried, color: Theme.mute)
                         .accessibilityLabel("往季承接项目，\(carried)")
                 }
-                StatusTag(project.status)
+                StatusTag(project.displayStatus)
             }
             detailsLayout {
                 if !project.deptName.isEmpty {
@@ -178,14 +178,22 @@ struct ProjectRow: View {
                     Text("\(stale) 天未更新").font(.system(size: noteSize)).foregroundStyle(Theme.downSoftText)
                 }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                Text("\(project.progress_pct)%").font(.system(size: noteSize, weight: .bold)).foregroundStyle(Theme.rateTextColor(Double(project.progress_pct))).monospacedDigit()
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.border).frame(height: 6)
-                    Capsule().fill(Theme.statusColor(project.status)).frame(width: geo.size.width * CGFloat(min(project.progress_pct,100))/100, height: 6)
+                if !project.isContinuous {
+                    Text("\(project.progress_pct)%").font(.system(size: noteSize, weight: .bold)).foregroundStyle(Theme.rateTextColor(Double(project.progress_pct))).monospacedDigit()
                 }
-            }.frame(height: 6)
+            }
+            if project.isContinuous {
+                Text(project.progressText).font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let progress = project.displayProgress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.border).frame(height: 6)
+                        Capsule().fill(Theme.statusColor(project.displayStatus)).frame(width: geo.size.width * CGFloat(max(0, min(progress,100)))/100, height: 6)
+                    }
+                }.frame(height: 6)
+            }
         }
             }.refinedSurface()
     }

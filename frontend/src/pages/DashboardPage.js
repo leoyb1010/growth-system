@@ -1,3 +1,4 @@
+import { isContinuous, projectMetricText, operatingStatusOf } from '../utils/projectManagement';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Row, Col, Card, Tag, Button, message, Progress, Badge, Tooltip } from 'antd';
 import EmptyState from '../components/EmptyState';
@@ -615,7 +616,7 @@ function DashboardPage() {
                     {p.status === '风险' && <Tag color="var(--down)" style={{ margin: 0, fontSize: 'var(--fs-6)' }}>风险</Tag>}
                     {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 'var(--fs-6)' }}>临期</Tag>}
                     <span style={{ flex: 1, fontSize: 'var(--fs-4)', color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
-                    <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />
+                    {isContinuous(p) ? <span style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)' }} title={projectMetricText(p)}>{operatingStatusOf(p)}</span> : <Progress type="circle" percent={p.progress_pct} size={32} strokeColor={getProgressColor(p.progress_pct)} />}
                     <Button type="link" size="small" icon={<LedgerIcon name="edit" />} onClick={openTodayDrawer} className="ui-control">更新</Button>
                   </div>
                 ));

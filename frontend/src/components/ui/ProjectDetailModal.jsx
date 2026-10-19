@@ -11,6 +11,7 @@ import ProjectHealthCard, { useProjectHealthCheck } from './ProjectHealthCard';
 import { api } from '../../hooks/useAuth';
 import { fetchAIAnalyze } from '../../services/aiService';
 import { getStatusStyle, notifyFetchError, projectBarTone } from '../../utils/constants';
+import { isContinuous, goalPctOf, goalPeriodOf, operatingStatusOf, operatingToneOf, managementSummary } from '../../utils/projectManagement';
 import { freshText, dueShort, dueTip, isOverdue, timeProgressOf, pctOf, daySegment } from '../../utils/projectTime';
 
 /**
@@ -29,6 +30,13 @@ const WD = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'
 
 // 方向验证只对「探索/拓新」类项目开放：罗盘回答"要不要进这个市场"，对已在执行的合作只会给宏观读数
 const canVerifyDirection = (r) => !!r && ['新客拓展', '其他'].includes(r.type) && r.status !== '完成';
+
+function LogGoal({ log }) {
+  let snapshot;
+  try { snapshot = typeof log.cycle_goal_snapshot === 'string' ? JSON.parse(log.cycle_goal_snapshot) : log.cycle_goal_snapshot; } catch (e) { return null; }
+  const g = snapshot?.goal;
+  return g ? <span className="pd-tl-pct">{snapshot.year} {snapshot.quarter} · {g.metric_name} {g.actual_value ?? '—'} / {g.target_value} {g.unit}</span> : null;
+}
 
 function LogTimeline({ logs }) {
   if (!logs.length) return <div className="pd-ra-empty">还没有更新记录。用「今日更新」写进展后，这里按天列出。</div>;
@@ -56,7 +64,8 @@ function LogTimeline({ logs }) {
                 <div className="pd-tl-meta">
                   <span className="pd-tl-time">{log.created_at ? dayjs(log.created_at).format('HH:mm') : ''}</span>
                   {log.status && <span className="pd-status-sm"><i style={{ background: getStatusStyle(log.status).dot }} />{log.status}</span>}
-                  {log.progress_pct != null && <span className="pd-tl-pct">进度 {log.progress_pct}%</span>}
+                  {log.progress_pct != null && log.management_mode !== 'continuous' && <span className="pd-tl-pct">历史进度 {log.progress_pct}%</span>}
+                  <LogGoal log={log} />
                 </div>
                 {log.progress_content && <div className="pd-tl-body">{daySegment(log.progress_content, log.update_date || d.day)}</div>}
                 {log.risk_desc && <div className="pd-tl-risk">风险：{log.risk_desc}</div>}
@@ -76,6 +85,8 @@ export default function ProjectDetailModal({
 }) {
   const pid = record?.id ?? null;
   const [tab, setTab] = useState('overview');
+  const [cycleGoals, setCycleGoals] = useState([]);
+  const [goalsError, setGoalsError] = useState(false);
   const [updateLogs, setUpdateLogs] = useState([]);
   const [projRisks, setProjRisks] = useState([]);
   const [projActions, setProjActions] = useState([]);
@@ -117,6 +128,12 @@ export default function ProjectDetailModal({
     if (!canUseAi) return;
     api.get('/opportunities/status').then((r) => { if (r.code === 0) setOppStatusInfo(r.data); }).catch(() => {});
   }, [canUseAi]);
+
+  const loadGoals = async (id) => {
+    setGoalsError(false);
+    try { const res = await api.get(`/projects/${id}/cycle-goals`); if (isActive(id)) setCycleGoals(res.code === 0 && Array.isArray(res.data) ? res.data : []); }
+    catch (e) { if (isActive(id)) setGoalsError(true); }
+  };
 
   const loadLogs = async (id) => {
     try {
@@ -166,6 +183,8 @@ export default function ProjectDetailModal({
     if (!open || pid == null) return;
     setTab('overview');
     setUpdateLogs([]);
+    setCycleGoals([]);
+    if (isContinuous(record)) loadGoals(pid);
     loadLogs(pid);
     loadRisksAndActions(pid);
     loadMarketScan(pid);
@@ -177,7 +196,7 @@ export default function ProjectDetailModal({
   useEffect(() => {
     if (!open || pid == null) { lastStamp.current = null; return; }
     const stamp = `${pid}:${record?.updated_at || ''}`;
-    if (lastStamp.current && lastStamp.current !== stamp && lastStamp.current.startsWith(`${pid}:`)) loadLogs(pid);
+    if (lastStamp.current && lastStamp.current !== stamp && lastStamp.current.startsWith(`${pid}:`)) { loadLogs(pid); if (isContinuous(record)) loadGoals(pid); }
     lastStamp.current = stamp;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pid, record?.updated_at]);
@@ -297,7 +316,10 @@ export default function ProjectDetailModal({
   const close = () => { stopScanPolling(); if (onClose) onClose(); };
 
   const r = record;
-  const pct = pctOf(r);
+  const continuous = isContinuous(r);
+  const pct = continuous ? goalPctOf(r) : pctOf(r);
+  const goal = r?.cycle_goal;
+  const period = goalPeriodOf(r);
   const tp = timeProgressOf(r);
   const done = r?.status === '完成';
   const gap = !done && tp != null ? Math.round(pct - tp) : null;
@@ -310,7 +332,7 @@ export default function ProjectDetailModal({
     r.owner_name || '未指派',
     Array.isArray(r.members) && r.members.length ? `协作 ${r.members.map((m) => m.name).filter(Boolean).join('、')}` : null,
     r.Department?.name,
-    r.due_date ? `到期 ${dueShort(r.due_date)}` : '未设到期',
+    continuous ? '持续运营 · 按周期复盘' : r.due_date ? `到期 ${dueShort(r.due_date)}` : '未设到期',
     r.updated_at ? `${freshText(r.updated_at)}更新` : null,
   ].filter(Boolean).join(' · ') : '';
 
@@ -340,14 +362,20 @@ export default function ProjectDetailModal({
   const title = r ? (
     <span className="pd-title">
       <span className="pd-title-n">{r.name}</span>
-      <span className="pd-status-sm"><i style={{ background: getStatusStyle(r.status).dot }} />{r.status}</span>
-      <AskButton className="ask-btn-head" context={`项目「${r.name}」，${r.status}，进度 ${pct}%${tp != null && !done ? `，时间进度 ${Math.round(tp)}%` : ''}${r.due_date ? `，到期 ${dueShort(r.due_date)}` : ''}`} />
+      <span className="pd-status-sm"><i style={{ background: continuous ? `var(--${operatingToneOf(r)})` : getStatusStyle(r.status).dot }} />{operatingStatusOf(r)}</span>
+      <AskButton className="ask-btn-head" context={`项目「${r.name}」，${managementSummary(r)}${!continuous && tp != null && !done ? `，时间进度 ${Math.round(tp)}%` : ''}${!continuous && r.due_date ? `，到期 ${dueShort(r.due_date)}` : ''}`} />
     </span>
   ) : '项目详情';
 
   const overview = r ? (
     <div className="pd-ov">
-      <div className="pd-kv">
+      {continuous ? <section className="op-detail-goal">
+        <div className="op-goal-head"><h4>{period.year} {period.quarter} · 本季目标</h4><span>{operatingStatusOf(r)}</span></div>
+        {goal ? <><p>{goal.metric_name}</p><div className="op-goal-value"><b>{goal.actual_value ?? '—'}</b><span>/ {goal.target_value} {goal.unit}</span><em>{pct == null ? '—' : `${Math.round(pct)}%`}</em></div><div className="op-goal-track"><i style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: `var(--${operatingToneOf(r)})` }} /></div><p className="op-checkpoint">{goal.checkpoint_value != null && goal.checkpoint_date ? `${dueShort(goal.checkpoint_date)} 检查点计划 ${goal.checkpoint_value} ${goal.unit || ''}` : '尚未设定阶段检查点，待明确评估标准'}</p></> : <p className="pd-none">尚未设置本季目标。请在编辑项目中明确业务指标或可验收的阶段任务。</p>}
+        <details className="op-basis" open><summary>运营状态的判断依据</summary><p>{r.operating_status_reason || '缺少可验证的目标或检查点，暂不能认定为正常运营。'}</p><small>季度时间仅作周期参考；项目总体历史进度不参与此项判断。</small></details>
+        <details className="op-history"><summary>历史周期目标 · {cycleGoals.length} 期</summary>{goalsError ? <p role="status">历史目标读取失败。<button type="button" className="link-btn" onClick={() => loadGoals(pid)}>重试</button></p> : cycleGoals.length ? cycleGoals.map((g) => <div className="op-history-row" key={g.id || `${g.year}${g.quarter}`}><b>{g.year} {g.quarter}</b><span>{g.metric_name}</span><span>{g.actual_value ?? '—'} / {g.target_value} {g.unit}</span></div>) : <p>暂无历史周期目标。季度结束后结果保留，新周期另建目标。</p>}</details>
+        {r.progress_pct != null && <small className="op-historical-pct">历史总体进度 {r.progress_pct}% · 原记录保留，仅供追溯</small>}
+      </section> : <><div className="pd-kv">
         <div><div className="pd-k">进度</div><div className="pd-v">{pct}%</div></div>
         <div><div className="pd-k">时间进度</div><div className="pd-v">{tp != null && !done ? `${Math.round(tp)}%` : '—'}</div></div>
         <div>
@@ -368,10 +396,11 @@ export default function ProjectDetailModal({
         {tp != null && tp > 0 && tp < 100 && !done ? <u style={{ left: `${tp}%` }} /> : null}
       </div>
 
-      {(r.severe_warning || r.decision_needed || isOverdue(r) || r.carried_over) && (
+      </>}
+      {((!continuous && r.severe_warning) || r.decision_needed || isOverdue(r) || r.carried_over) && (
         <div className="pd-flags">
           {isOverdue(r) && <span className="pd-flag pd-flag-down">{dueTip(r)}</span>}
-          {r.severe_warning && <span className="pd-flag pd-flag-down">严重预警</span>}
+          {!continuous && r.severe_warning && <span className="pd-flag pd-flag-down">严重预警</span>}
           {r.decision_needed && <span className="pd-flag pd-flag-soft">需决策</span>}
           {r.carried_over && <span className="pd-flag pd-flag-mute">承接自 {r.year} {r.quarter}</span>}
         </div>
@@ -408,7 +437,7 @@ export default function ProjectDetailModal({
         </div>
       )}
       <div className="pd-facts">
-        <span>类型<b>{r.type || '—'}</b></span>
+        <span>管理模式<b>{continuous ? '持续运营' : '一次性交付'}</b></span><span>类型<b>{r.type || '—'}</b></span>
         <span>优先级<b className={r.priority === '高' ? 'pd-pri-hi' : ''}>{r.priority || '中'}</b></span>
         <span>归属<b>{r.year} {r.quarter}</b></span>
       </div>

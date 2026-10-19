@@ -6,6 +6,7 @@
  * 同时取公司口径全年 GMV 预测（P50 / 缺口 / 达成概率）喂给结论提示词，只引用给定值。
  * 仅公司视角生成（部门视角由周报控制器剔除）。
  */
+const { projectProgressText } = require('../utils/projectManagement');
 const { WeeklyReport } = require('../models');
 
 function parseContent(v) {
@@ -21,14 +22,19 @@ function buildCommitmentReview(lastContent, projectProgress = []) {
   const nowById = new Map((projectProgress || []).map((p) => [Number(p.id), p]));
   const items = promised.slice(0, 20).map((p) => {
     const cur = nowById.get(Number(p.id));
+    const continuous = p.management_mode === 'continuous' || cur?.management_mode === 'continuous';
     return {
+      management_mode: continuous ? 'continuous' : 'delivery',
+      evidence_basis: '本周有进展记录不等于承诺已完成，需核对具体动作',
+      progress_from_text: p.project_progress_text || (continuous && p.management_mode !== 'continuous' ? '历史口径，未记录周期目标' : projectProgressText(p)),
+      progress_to_text: cur ? (cur.project_progress_text || projectProgressText(cur)) : null,
       project_id: Number(p.id) || null,
       name: p.name,
       dept_name: p.dept_name || '',
       promised: String(p.next_week_focus || '').slice(0, 160),
       delivered: !!cur,
-      progress_from: p.progress_pct ?? null,
-      progress_to: cur ? (cur.progress_pct ?? null) : null,
+      progress_from: continuous ? null : (p.progress_pct ?? null),
+      progress_to: continuous ? null : (cur ? (cur.progress_pct ?? null) : null),
       status_to: cur ? (cur.status || null) : null,
     };
   });

@@ -135,9 +135,9 @@ enum Theme {
     // MARK: 状态色
     static func statusColor(_ status: String?) -> Color {
         switch status {
-        case "完成", "正常", "done", "已确认": return up          // 达成 = 红
+        case "正常运营", "已结束", "完成", "正常", "done", "已确认": return up          // 达成 = 红
         case "进行中", "合作中", "in_progress", "monitoring": return graphite   // Web STATUS_TOKEN：进行中=中性石墨，不是浅红
-        case "风险", "预警", "open", "high", "critical": return down
+        case "风险", "需关注", "预警", "open", "high", "critical": return down
         case "阻塞中", "临期": return downSoft                     // Web 同款：次级风险用浅绿
         case "严重", "urgent": return down
         case "未启动", "待开始", "pending", "草稿": return mute

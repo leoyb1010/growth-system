@@ -89,6 +89,8 @@ async function generateOperatingBrief(context) {
   }
 
   const cacheKey = createCacheKey('weekly_operating_brief', {
+    version: 'operating-v1',
+    dataSummary: promptBuilder.formatDataSummary(context),
     userId: context.currentUser?.id,
     role: context.currentUser?.role,
     projectCount: context.pageData.projects?.length || 0,
@@ -113,7 +115,7 @@ async function generateOperatingBrief(context) {
   try {
     const dataSummary = promptBuilder.formatDataSummary(context);
     const structured = await llmProvider.chatJSON({
-      systemPrompt: '你是增长业务经营分析助手。输出用于内部备会，不是正式周报正文。只基于输入数据，不编造。必须给出可用于管理会议的具体判断、追问和下一步动作。',
+      systemPrompt: '持续运营项目按周期目标、检查点和运营状态判断；季度时间只参考，不与历史总体百分比比较，缺少目标或检查点未到时为待评估。你是增长业务经营分析助手。输出用于内部备会，不是正式周报正文。只基于输入数据，不编造。必须给出可用于管理会议的具体判断、追问和下一步动作。',
       prompt: `${dataSummary}
 
 请输出 AI 经营分析/备会 JSON。内容要比简报更扎实，避免空泛套话；每个数组尽量给 3-6 条，单条 40-90 字，必须包含可追问对象/事项/动作：

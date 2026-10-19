@@ -23,11 +23,13 @@ vi.mock('antd', () => {
   return {
     Input: { TextArea },
     Slider: () => null,
-    InputNumber: ({ value, onChange }) => <input aria-label="进度数值" value={value} onChange={(e) => onChange(Number(e.target.value))} />,
+    InputNumber: ({ value, onChange, 'aria-label': label }) => <input aria-label={label || '进度数值'} value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} />,
+    DatePicker: ({ id, value, onChange }) => <input type="date" id={id} value={value ? value.format('YYYY-MM-DD') : ''} onChange={(e) => onChange(e.target.value ? dayjs(e.target.value) : null)} />,
     message: { success: (...a) => h.success(...a), info: (...a) => h.info(...a), warning: vi.fn(), error: (...a) => h.error(...a) },
   };
 });
 import TodayUpdateDrawer from './TodayUpdateDrawer';
+import dayjs from 'dayjs';
 
 const A = { id: 1, name: 'A 项目', progress_pct: 10, status: '进行中', updated_at: 'v1' };
 const B = { id: 2, name: 'B 项目', progress_pct: 50, status: '进行中', updated_at: 'w1' };
@@ -126,4 +128,33 @@ test('⑤ 409：显示冲突提示，不弹「保存失败」，弹层不关', a
   expect(screen.getByRole('alert').textContent).toMatch(/被别人改过/);
   expect(h.error).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+const OPS = { ...A, management_mode: 'continuous', goal_period: { year: 2027, quarter: 'Q1' }, next_action: '保留原动作', action_due_date: '2027-01-15', cycle_goal: { year: 2027, quarter: 'Q1', metric_name: '有效渠道', target_value: 20, actual_value: 5, unit: '家' } };
+
+test('持续运营更新真实结果：保留历史percent，只提交所选周期实际值和动作日期', async () => {
+  render(<TodayUpdateDrawer open item={OPS} onClose={vi.fn()} onSaved={vi.fn()} />);
+  expect(screen.queryByLabelText('进度数值')).toBeNull();
+  expect(screen.getByPlaceholderText(/下一步谁做什么/).value).toBe('保留原动作');
+  expect(screen.getByLabelText('动作截止日').value).toBe('2027-01-15');
+  expect(screen.getByText('保存').disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('本季实际值'), { target: { value: '8' } });
+  typeNote('新增三家，实际结果已核验');
+  fireEvent.change(screen.getByLabelText('动作截止日'), { target: { value: '2027-01-20' } });
+  await act(async () => { fireEvent.click(screen.getByText('保存')); });
+  const payload = h.put.mock.calls[0][1];
+  expect(payload.cycle_goal).toEqual({ year: 2027, quarter: 'Q1', actual_value: 8 });
+  expect(payload.action_due_date).toBe('2027-01-20');
+  expect(payload).not.toHaveProperty('progress_pct');
+  expect(payload.next_action).toBe('保留原动作');
+});
+
+test('新季度没有目标也能记录进展，不把历史percent换算成新目标', async () => {
+  render(<TodayUpdateDrawer open item={{ ...OPS, cycle_goal: null, goal_period: { year: 2027, quarter: 'Q2' } }} onClose={vi.fn()} onSaved={vi.fn()} />);
+  expect(screen.queryByLabelText('本季实际值')).toBeNull();
+  typeNote('开始第二季度运营复盘');
+  await act(async () => { fireEvent.click(screen.getByText('保存')); });
+  expect(h.put.mock.calls[0][1]).toMatchObject({ goal_period: { year: 2027, quarter: 'Q2' }, weekly_progress: '开始第二季度运营复盘' });
+  expect(h.put.mock.calls[0][1]).not.toHaveProperty('cycle_goal');
+  expect(h.put.mock.calls[0][1]).not.toHaveProperty('progress_pct');
 });

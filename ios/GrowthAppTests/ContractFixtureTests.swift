@@ -111,9 +111,17 @@ final class ContractFixtureTests: XCTestCase {
         let main = try XCTUnwrap(list.first { $0.name == "CPS投放精细化运营" })
         XCTAssertEqual(main.memberNames, ["苏泽鸿"])
         XCTAssertNil(main.carriedOverLabel)
+        XCTAssertTrue(main.isContinuous)
+        XCTAssertEqual(main.displayStatus, "待评估")
+        XCTAssertNil(main.displayProgress, "旧 progress_pct 45 仅供追溯，不能显示成目标达成率")
+        XCTAssertNil(main.progress_status)
+        XCTAssertEqual(main.severe_warning, false)
+        XCTAssertEqual(main.progressText, "未设置本期目标")
+        XCTAssertEqual(main.goal_period?.quarter, "Q4")
         let risk = try XCTUnwrap(list.first { $0.name == "ASO 关键词扩量" })
         XCTAssertEqual(ProjectStaleness.days(risk), 5)
         XCTAssertEqual(risk.progress_status, "behind")
+        XCTAssertEqual(risk.displayStatus, "需关注", "明确风险仍应关注，与旧百分比无关")
     }
 
     func testTodayQueueFromFixtures() throws {
@@ -132,6 +140,7 @@ final class ContractFixtureTests: XCTestCase {
         let r = try envelope(ProjectRelations.self, "project-relations")
         XCTAssertEqual(r.update_logs?.count, 2)
         XCTAssertEqual(r.update_logs?.first?.update_date, "2026-11-16")
+        XCTAssertEqual(r.update_logs?.first?.historicalProgressText, "原口径 45%")
         XCTAssertEqual(r.counts?.update_logs, 2)
         XCTAssertEqual(r.action_items?.count, 1)
         XCTAssertEqual(r.risks?.count, 1)
