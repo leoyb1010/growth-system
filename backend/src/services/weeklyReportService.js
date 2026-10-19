@@ -1,8 +1,7 @@
 const { Kpi, Project, Performance, MonthlyTask, Achievement, WeeklyReport, Department, ProjectUpdateLog } = require('../models');
 const moment = require('moment');
-const { withProjectCycles } = require('./projectCycleService');
 const { projectProgressText } = require('../utils/projectManagement');
-const { projectReportFields, projectLogReportFields } = require('../utils/projectReportSnapshot');
+const { projectReportFields, projectLogReportFields, selectProjectCycleLog } = require('../utils/projectReportSnapshot');
 const { Op } = require('sequelize');
 const { sendWeeklyReportToFeishu } = require('./feishuService');
 const { getQuarterTimeProgress, getProgressStatus, getProgressLabel } = require('../utils/timeProgress');
@@ -1290,8 +1289,29 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       where: projectScopeWhere,
       include: [{ model: Department, attributes: ['name'] }]
     }],
-    order: [['update_date', 'DESC'], ['created_at', 'DESC']]
+    order: [['update_date', 'DESC'], ['created_at', 'DESC'], ['id', 'DESC']]
   });
+
+  const cycleOptions = { quarter: quarterLabel, year: currentYear, now: quarterAnchor, asOfDate: weekEndStr };
+  const cycleLogCache = new Map();
+  const loadCycleLogs = async ids => {
+    const missing = [...new Set(ids)].filter(id => !cycleLogCache.has(id));
+    if (!missing.length) return;
+    missing.forEach(id => cycleLogCache.set(id, []));
+    const logs = await ProjectUpdateLog.findAll({
+      where: { project_id: { [Op.in]: missing }, update_date: { [Op.lte]: weekEndStr } },
+      order: [['update_date', 'DESC'], ['created_at', 'DESC'], ['id', 'DESC']], raw: true
+    });
+    logs.forEach(log => cycleLogCache.get(log.project_id)?.push(log));
+  };
+  await loadCycleLogs(updateLogs.map(log => log.project_id));
+  const periodLogFields = (p, progressLog) => {
+    if (p.management_mode !== 'continuous' && progressLog.management_mode !== 'continuous') return projectLogReportFields(p, progressLog, cycleOptions);
+    const goalLog = selectProjectCycleLog(cycleLogCache.get(p.id), cycleOptions);
+    const fields = projectLogReportFields(p, { ...progressLog, cycle_goal_snapshot: goalLog?.cycle_goal_snapshot || null }, cycleOptions);
+    if (!goalLog) fields.project_progress_text = '截至周末未记录本期周期目标快照 · 待评估';
+    return fields;
+  };
 
   const projectProgressById = new Map();
   updateLogs.forEach(log => {
@@ -1303,7 +1323,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       dept_name: p.Department?.name || '',
       name: p.name,
       owner_name: p.owner_name,
-      ...projectLogReportFields(p.get ? p.get({ plain: true }) : p, log, { quarter: quarterLabel, year: currentYear, now: quarterAnchor }),
+      ...periodLogFields(p.get ? p.get({ plain: true }) : p, log.get ? log.get({ plain: true }) : log),
       weekly_progress: log.progress_content || p.weekly_progress,
       progress_pct: log.progress_pct ?? p.progress_pct,
       status: log.status || p.status,
@@ -1334,17 +1354,12 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     order: [['updated_at', 'DESC']]
   });
 
-  const cycleOptions = { quarter: quarterLabel, year: currentYear, now: quarterAnchor };
-  // A newly generated historical report must not borrow an actual last changed after week end.
-  const reportProjects = async rows => (await withProjectCycles(rows, cycleOptions)).map(p => {
-    if (p.management_mode !== 'continuous' || !p.cycle_goal) return p;
-    const goalUpdated = p.cycle_goal.updated_at || p.cycle_goal.created_at;
-    const goalAt = moment(goalUpdated, [moment.ISO_8601, 'YYYY-MM-DD HH:mm:ss.SSS Z', 'YYYY-MM-DD HH:mm:ss Z'], true);
-    if (!goalUpdated || !goalAt.isValid() || goalAt.isAfter(quarterAnchor)) {
-      return { ...p, ...projectReportFields(p, null, cycleOptions), project_progress_text: '截至周末未记录可用的周期目标快照' };
-    }
-    return p;
-  });
+  // All report sections use snapshots as of week end, never today's cycle table.
+  const reportProjects = async rows => {
+    const plain = rows.map(p => p.get ? p.get({ plain: true }) : p);
+    await loadCycleLogs(plain.map(p => p.id));
+    return plain.map(p => ({ ...p, ...periodLogFields(p, { ...p, update_date: weekEndStr }) }));
+  };
   const decoratedFallback = await reportProjects(fallbackProjects);
   decoratedFallback.forEach(p => {
     projectProgressById.set(p.id, {

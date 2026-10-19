@@ -6,7 +6,7 @@ process.env.AI_LLM_BASE_URL = 'http://127.0.0.1:9';
 delete process.env.AI_LLM_API_KEY;
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { projectReportFields, projectLogReportFields } = require('../src/utils/projectReportSnapshot');
+const { projectReportFields, projectLogReportFields, selectProjectCycleLog } = require('../src/utils/projectReportSnapshot');
 const { projectManagement } = require('../src/utils/projectManagement');
 const { evaluateProjectRisk } = require('../src/ai/utils/riskRules');
 const { computeDerivedSignals } = require('../src/ai/services/aiContextService');
@@ -30,7 +30,7 @@ test('历史日志无目标快照时明确未知，绝不借当前目标或断�
 
 test('日志按当时的目标和季度快照生成报告，不用后来实际值', () => {
   const snapshot = { year: 2026, quarter: 'Q3', goal: { ...goal, quarter: 'Q3', actual_value: 2, checkpoint_date: '2026-09-20' } };
-  const row = projectLogReportFields({ ...project, cycle_goal: { ...goal, actual_value: 18 } }, { management_mode: 'continuous', cycle_goal_snapshot: JSON.stringify(snapshot), update_date: '2026-09-21', status: '进行中' }, opts);
+  const row = projectLogReportFields({ ...project, cycle_goal: { ...goal, actual_value: 18 } }, { management_mode: 'continuous', cycle_goal_snapshot: JSON.stringify(snapshot), update_date: '2026-09-21', status: '进行中' }, { ...opts, quarter: 'Q3' });
   assert.equal(row.cycle_goal.actual_value, 2);
   assert.equal(row.goal_attainment_pct, 10);
   assert.match(row.project_progress_text, /2026 Q3.*2 \/ 20/);
@@ -101,13 +101,45 @@ test('真实周报生成保留日志当时实绩，旧日志待评估，并保�
     const rows = new Map(report.project_progress.map(r => [r.id, r]));
     assert.equal(rows.get(p.id).cycle_goal.actual_value, 3);
     assert.equal(rows.get(old.id).cycle_goal, null);
-    assert.match(rows.get(old.id).project_progress_text, /历史口径/);
+    assert.match(rows.get(old.id).project_progress_text, /未记录本期周期目标快照/);
     assert.equal(rows.get(fallback.id).cycle_goal, null);
     assert.match(rows.get(fallback.id).project_progress_text, /截至周末/);
     assert.equal(report.kpi_summary[0].completion_rate, 1);
     assert.ok(report.kpi_summary_grouped.time_progress > 0);
     assert.equal(await ProjectUpdateLog.count(), 2);
     assert.equal((await ProjectCycleGoal.findOne({ where: { project_id: p.id } })).actual_value, 18);
+
+    // Same date: a later next-quarter planning edit must not replace this quarter's result.
+    const multi = await create('同日多季度运营');
+    const planningOnly = await create('只有下季规划');
+    await ProjectCycleGoal.create({ ...goal, project_id: planningOnly.id, actual_value: 18 });
+    const futureGoal = { ...goal, year: 2027, quarter: 'Q1', target_value: 18, actual_value: 1, checkpoint_date: '2027-01-15' };
+    const addLog = (item, date, snapshot, created) => ProjectUpdateLog.create({ project_id: item.id, update_date: date,
+      progress_content: `进展 ${snapshot.year}${snapshot.quarter}`, status: '进行中', management_mode: 'continuous',
+      cycle_goal_snapshot: JSON.stringify(snapshot), ...(created ? { created_at: new Date(created) } : {}) });
+    await addLog(multi, '2026-10-19', { year: 2026, quarter: 'Q4', goal: { ...goal, actual_value: 23 } }, '2026-10-19T01:00:00Z');
+    await addLog(multi, '2026-10-19', { year: 2027, quarter: 'Q1', goal: futureGoal }, '2026-10-19T02:00:00Z');
+    // Later insert time with an older effective date is still older evidence.
+    await addLog(multi, '2026-10-18', { year: 2026, quarter: 'Q4', goal: { ...goal, actual_value: 2 } }, '2026-10-20T01:00:00Z');
+    await addLog(planningOnly, '2026-10-19', { year: 2027, quarter: 'Q1', goal: futureGoal });
+    const service = require('../src/services/weeklyReportService');
+    const current = await service.generateWeeklyReportData(new Date('2026-10-19T00:00:00+08:00'), new Date('2026-10-25T23:59:59+08:00'), dept.id, false, {});
+    const currentRows = new Map(current.project_progress.map(r => [r.id, r]));
+    assert.equal(currentRows.get(multi.id).cycle_goal.actual_value, 23);
+    assert.equal(currentRows.get(multi.id).goal_attainment_pct, 115);
+    assert.equal(currentRows.get(multi.id).goal_period.year, 2026);
+    assert.equal(currentRows.get(multi.id).goal_period.quarter, 'Q4');
+    assert.match(currentRows.get(multi.id).weekly_progress, /2027Q1/, 'planning remains an update, not current-cycle numerical evidence');
+    assert.equal(currentRows.get(planningOnly.id).cycle_goal, null, 'even a current cycle table value cannot replace a missing historical snapshot');
+    assert.equal(currentRows.get(planningOnly.id).operating_status, '待评估');
+    // A new week spanning the year boundary uses the new quarter owned by week_end.
+    await addLog(multi, '2026-12-31', { year: 2026, quarter: 'Q4', goal: { ...goal, actual_value: 25 } });
+    await addLog(multi, '2027-01-01', { year: 2027, quarter: 'Q1', goal: futureGoal });
+    const cross = await service.generateWeeklyReportData(new Date('2026-12-28T00:00:00+08:00'), new Date('2027-01-03T23:59:59+08:00'), dept.id, false, {});
+    const crossRow = cross.project_progress.find(r => r.id === multi.id);
+    assert.equal(crossRow.cycle_goal.actual_value, 1);
+    assert.equal(crossRow.cycle_goal.quarter, 'Q1');
+    assert.equal(crossRow.cycle_goal.year, 2027);
   } finally { llm.isAvailable = available; await sequelize.close(); }
 });
 
@@ -132,4 +164,24 @@ test('闭环持续运营只比较同周期同指标同目标，跨季或旧百�
   const template = fs.readFileSync(path.join(__dirname, '../src/templates/weekly-report.html'), 'utf8');
   assert.ok(!template.includes('全部完成率对比'));
   assert.ok(template.includes('运营项目按目标检查点评估'));
+});
+
+
+test('报告周期优先于wrapper，未来规划/周期冲突不可当本期实绩，日期与插入顺序分离', () => {
+  const wrap = (id, update_date, year, quarter, actual, created_at = '') => ({ id, update_date, created_at, management_mode: 'continuous',
+    cycle_goal_snapshot: JSON.stringify({ year, quarter, goal: { ...goal, year, quarter, actual_value: actual } }) });
+  const q4 = wrap(1, '2026-10-19', 2026, 'Q4', 23, '2026-10-19T01:00:00Z');
+  const future = wrap(2, '2026-10-19', 2027, 'Q1', 1, '2026-10-19T02:00:00Z');
+  const older = wrap(3, '2026-10-18', 2026, 'Q4', 2, '2026-10-20T02:00:00Z');
+  const afterCutoff = wrap(4, '2026-10-26', 2026, 'Q4', 30);
+  const conflict = { ...future, id: 5, cycle_goal_snapshot: JSON.stringify({ year: 2026, quarter: 'Q4', goal: { ...goal, year: 2027, quarter: 'Q1' } }) };
+  assert.equal(selectProjectCycleLog([older, future, afterCutoff, conflict, q4], opts).id, 1);
+  assert.equal(selectProjectCycleLog([future, conflict], opts), null);
+  assert.equal(projectLogReportFields(project, future, opts).cycle_goal, null);
+  assert.equal(projectLogReportFields(project, conflict, opts).cycle_goal, null);
+  const q4LaterId = { ...q4, id: 6 };
+  assert.equal(selectProjectCycleLog([q4LaterId, q4], opts).id, 6, 'identical timestamps use id as stable tie breaker');
+  const q3 = wrap(8, '2026-09-30', 2026, 'Q3', 5);
+  const crossOptions = { year: 2026, quarter: 'Q4', now: new Date('2026-10-04T04:00:00Z') };
+  assert.equal(projectLogReportFields(project, q3, crossOptions).cycle_goal, null, 'a cross-quarter week does not attribute last-quarter actuals to this quarter');
 });

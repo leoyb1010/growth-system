@@ -443,12 +443,12 @@ async function getProjectStats(req, res) {
       not_started: projects.filter(p => p.status === '未启动').length,
       in_progress: projects.filter(p => p.status === '进行中').length,
       cooperating: projects.filter(p => p.status === '合作中').length,
-      risk: projects.filter(p => p.status === '风险').length,
+      risk: projects.filter(p => p.status === '风险' || p.status === '阻塞中' || (isContinuous(p) && p.operating_status === '需关注')).length,
       completed: projects.filter(p => p.status === '完成').length,
       operating_counts: Object.fromEntries(['正常运营', '需关注', '阻塞中', '待评估', '已结束'].map(status => [status, projects.filter(p => isContinuous(p) && p.operating_status === status).length])),
       risk_list: projects
-        .filter(p => p.status === '风险')
-        .map(p => ({ id: p.id, name: p.name, owner_name: p.owner_name, risk_desc: p.risk_desc })),
+        .filter(p => p.status === '风险' || p.status === '阻塞中' || (isContinuous(p) && p.operating_status === '需关注'))
+        .map(p => ({ id: p.id, name: p.name, owner_name: p.owner_name, risk_desc: p.risk_desc || p.block_reason || p.operating_status_reason })),
       due_soon: projects
         .filter(p => {
           const due = isContinuous(p) ? p.action_due_date : p.due_date;

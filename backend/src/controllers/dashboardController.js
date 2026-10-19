@@ -7,6 +7,7 @@ const { Op } = require('sequelize');
 const moment = require('moment');
 const projectDue = sequelize.literal("CASE WHEN \"Project\".\"management_mode\" = 'continuous' THEN \"Project\".\"action_due_date\" ELSE \"Project\".\"due_date\" END");
 const dueWhere = value => sequelize.where(projectDue, value);
+const projectNeedsAttention = p => ['风险', '阻塞中'].includes(p.status) || (isContinuous(p) && p.operating_status === '需关注');
 const { getQuarterTimeProgress, getProjectTimeProgress, getYearTimeProgress, getProgressStatus, getProgressColorKey } = require('../utils/timeProgress');
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
@@ -216,9 +217,9 @@ async function getDashboard(req, res) {
     }).filter(Boolean);
 
     // ========== 2. 风险项目数 ==========
-    const riskProjects = await Project.count({
-      where: inProjectPeriod({ status: '风险', ...deptFilter }, currentQuarter, currentYear)
-    });
+    const riskProjects = (await withProjectCycles(await Project.findAll({
+      where: inProjectPeriod({ status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear)
+    }))).filter(projectNeedsAttention).length;
 
     // ========== 3. 本周待收口事项数 ==========
     // weekEnd 供后面「本周关注/待收口」复用；待收口计数直接用下方 dueThisWeek(findAll) 的 length，
@@ -605,15 +606,15 @@ async function getWeekFocus(req, res) {
         type: 'due_soon',
         title: '本周需收口',
         count: dueThisWeek.length,
-        items: dueThisWeek.map(p => ({ id: p.id, name: p.name, dept: p.Department?.name, due_date: p.due_date }))
+        items: dueThisWeek.map(p => ({ id: p.id, name: p.name, dept: p.Department?.name, due_date: isContinuous(p) ? p.action_due_date : p.due_date }))
       });
     }
 
     // 风险项目
-    const riskProjects = await Project.findAll({
-      where: inProjectPeriod({ status: '风险', ...deptFilter }, currentQuarter, currentYear),
+    const riskProjects = (await withProjectCycles(await Project.findAll({
+      where: inProjectPeriod({ status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }]
-    });
+    }))).filter(projectNeedsAttention);
     if (riskProjects.length > 0) {
       focus.push({
         type: 'risk',
@@ -855,18 +856,17 @@ async function getTop3Priorities(req, res) {
     });
 
     // 2. 风险项目
-    const risks = await Project.findAll({
-      where: inProjectPeriod({ status: '风险', ...deptFilter }, currentQuarter, currentYear),
+    const risks = (await withProjectCycles(await Project.findAll({
+      where: inProjectPeriod({ status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
       order: [['updated_at', 'DESC']],
-      limit: 5
-    });
+    }))).filter(projectNeedsAttention).slice(0, 5);
     risks.forEach(p => {
       top3.push({
         type: 'risk',
         label: '风险',
         title: p.name,
-        description: p.risk_desc ? p.risk_desc.substring(0, 60) + (p.risk_desc.length > 60 ? '...' : '') : '需关注',
+        description: String(p.risk_desc || p.block_reason || p.operating_status_reason || '需关注').slice(0, 60),
         project_id: p.id,
         dept: p.Department?.name,
         priority: 'high'

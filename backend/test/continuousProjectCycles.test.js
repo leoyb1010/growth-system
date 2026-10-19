@@ -95,3 +95,11 @@ test('检查点日期、单位、数值严格校验，交付项目继续支持�
   const changed = await update(delivery, { progress_pct: 55, weekly_progress: '完成核心功能' });
   assert.equal(changed.body.code, 0); assert.equal(changed.body.data.progress_pct, 55); assert.equal(await ProjectCycleGoal.count(), 0);
 });
+
+test('项目统计将检查点偏差计入需关注，并忽略运营项目历史终点', async () => {
+  await create({ cycle_goal: goal({ actual_value: 3 }), due_date: '2026-10-21' });
+  const response = res(), request = req({}); request.query = { year: 2026, quarter: 'Q4' };
+  await controller.getProjectStats(request, response);
+  assert.equal(response.body.code, 0); assert.equal(response.body.data.risk, 1);
+  assert.equal(response.body.data.operating_counts['需关注'], 1); assert.equal(response.body.data.due_soon.length, 0);
+});

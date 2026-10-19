@@ -1,4 +1,5 @@
-const { projectManagement, projectProgressText } = require('./projectManagement');
+const { projectManagement, projectProgressText, managementPeriod } = require('./projectManagement');
+const { formatDateInTimeZone } = require('./businessDate');
 
 // Report JSON is a snapshot: never enrich an old log with today's cycle actuals.
 function projectReportFields(project, cycleGoal = project.cycle_goal, options = {}) {
@@ -17,24 +18,56 @@ function projectReportFields(project, cycleGoal = project.cycle_goal, options = 
   };
 }
 
+// A report period is authoritative. A planning edit may share today's update_date
+// with the current cycle, so never infer result ownership from the log date alone.
+function parseCycleSnapshot(log) {
+  try {
+    const raw = typeof log.cycle_goal_snapshot === 'string' ? JSON.parse(log.cycle_goal_snapshot) : log.cycle_goal_snapshot;
+    if (!raw || typeof raw !== 'object') return null;
+    const wrapped = Object.prototype.hasOwnProperty.call(raw, 'goal');
+    const period = { year: Number(raw.year), quarter: raw.quarter };
+    if (!Number.isInteger(period.year) || !/^Q[1-4]$/.test(period.quarter || '')) return null;
+    const goal = wrapped ? raw.goal : raw;
+    if (goal != null && (Number(goal.year) !== period.year || goal.quarter !== period.quarter
+      || !Number.isFinite(Number(goal.target_value)) || Number(goal.target_value) <= 0
+      || goal.actual_value == null || !Number.isFinite(Number(goal.actual_value)))) return null;
+    return { ...period, goal: goal || null };
+  } catch (_) { return null; }
+}
+
+// update_date owns the reporting date; created_at and id break ties deterministically.
+// Backfilled older dates must not supersede a newer effective update_date.
+function selectProjectCycleLog(logs, options = {}) {
+  const period = managementPeriod(options);
+  const cutoff = options.asOfDate || (options.now ? formatDateInTimeZone(options.now) : null);
+  const timestamp = value => {
+    if (value instanceof Date) return value.getTime();
+    const parsed = Date.parse(String(value || '').replace(/^(\d{4}-\d{2}-\d{2}) /, '$1T').replace(/ ([-+]\d{2}:\d{2})$/, '$1'));
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return [...(logs || [])].filter(log => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(log.update_date || ''))) return false;
+    if (cutoff && String(log.update_date || '') > cutoff) return false;
+    const snap = parseCycleSnapshot(log);
+    return snap && snap.year === period.year && snap.quarter === period.quarter;
+  }).sort((a, b) => String(b.update_date || '').localeCompare(String(a.update_date || ''))
+    || timestamp(b.created_at) - timestamp(a.created_at)
+    || (Number(b.id) || 0) - (Number(a.id) || 0))[0] || null;
+}
+
 function projectLogReportFields(project, log, options = {}) {
   const mode = log.management_mode || project.management_mode;
-  let goal = null;
-  try {
-    goal = (typeof log.cycle_goal_snapshot === 'string' ? JSON.parse(log.cycle_goal_snapshot) : log.cycle_goal_snapshot) || null;
-  } catch (_) { /* A malformed historical snapshot is unknown, never today's value. */ }
-  const period = goal && goal.goal !== undefined ? { year: goal.year, quarter: goal.quarter } : options;
-  if (goal && goal.goal !== undefined) goal = goal.goal;
+  const logTime = /^\d{4}-\d{2}-\d{2}$/.test(String(log.update_date || '')) ? new Date(`${log.update_date}T12:00:00+08:00`) : new Date();
+  const period = managementPeriod({ ...options, now: options.now || logTime });
+  const parsed = parseCycleSnapshot(log);
+  const goal = parsed && parsed.year === period.year && parsed.quarter === period.quarter ? parsed.goal : null;
   const snapshot = { ...project, cycle_goal: null, management_mode: mode, status: log.status || project.status,
     progress_pct: log.progress_pct ?? null, risk_desc: log.risk_desc || '', block_reason: log.block_reason || '',
     next_action: log.next_action || '', updated_at: log.update_date };
-  const logTime = /^\d{4}-\d{2}-\d{2}$/.test(String(log.update_date || '')) ? new Date(`${log.update_date}T12:00:00+08:00`) : new Date();
   const fields = projectReportFields(snapshot, goal, { ...options, ...period, now: options.now || logTime });
-  if (mode === 'continuous' && !log.cycle_goal_snapshot) {
-    fields.project_progress_text = '历史口径，未记录周期目标（原百分比仅供追溯）';
-    fields.operating_status = ['风险', '阻塞中'].includes(log.status) ? (log.status === '风险' ? '需关注' : '阻塞中') : '待评估';
-    fields.operating_status_reason = '历史日志未记录周期目标快照';
-    fields.progress_status = null;
+  if (mode === 'continuous' && !goal) {
+    fields.project_progress_text = !log.cycle_goal_snapshot ? '历史口径，未记录周期目标（原百分比仅供追溯）' : '未记录本期有效周期目标快照 · 待评估';
+    if (fields.operating_status === '待评估') fields.operating_status_reason = '未记录本期有效周期目标快照';
   }
   return fields;
 }
@@ -55,4 +88,4 @@ function comparableProjectMetric(snapshot, current) {
   return { label: '项目进度', from: snapshot.progress_pct ?? null, to: current.progress_pct ?? null, project: current.name };
 }
 
-module.exports = { projectReportFields, projectLogReportFields, comparableProjectMetric };
+module.exports = { projectReportFields, projectLogReportFields, selectProjectCycleLog, comparableProjectMetric };
