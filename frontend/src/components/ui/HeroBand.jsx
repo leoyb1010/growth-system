@@ -52,9 +52,9 @@ const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 
 const METHOD_TEXT = { target: '目标节奏', pace: '流速', prior: '先验混合', manual: '手工', actual: '实际' };
 
-/** 收敛带下方左侧那句：按预测状态说话（v10）—— 已锁定不再给概率、待录入/数据不足不给概率 */
+/** 收敛带下方左侧那句：按预测状态说话（v10）—— 达成后保留预测、待录入/数据不足不给概率 */
 function ForecastStateText({ f, scopeLabel }) {
-  if (f.state === 'locked') return <span>{scopeLabel}已达成 · 不再显示概率</span>;
+  if (f.state === 'locked') return <span>{scopeLabel}目标已达成 · 预测继续更新</span>;
   if (f.state === 'pending_entry') return <span>{f.note || '本季还没有录入，暂按先验'}</span>;
   if (f.state === 'insufficient') return <span title={f.note || '本季观测不足两周'}>数据不足 · 暂不给概率</span>;
   if (f.prob == null) return <span />;

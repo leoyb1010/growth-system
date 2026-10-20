@@ -85,6 +85,21 @@ final class RenderTests: XCTestCase {
         }
     }
 
+    func testAchievedForecastKeepsClosingAmountAndSurplus() throws {
+        let ind = try JSONDecoder().decode(DashIndicator.self, from: Data(#"{"name":"GMV","unit":"万元","achievement":{"full_year":{"target":6704,"actual_ytd":8012,"prob_pct":100,"gap":-3870,"state":"locked"}},"horizons":[{"key":"full_year","p10":10000,"p25":10300,"p50":10574,"p75":10840,"p90":11000,"state":"locked"}]}"#.utf8))
+        let fy = try XCTUnwrap(ind.achievement?.full_year)
+        XCTAssertEqual(Achieve.amount(10574, "万元"), DashPresentation.amount(10574, "万元"))
+        XCTAssertFalse(Achieve.amount(10574, "万元").contains("万万"))
+        XCTAssertTrue(try XCTUnwrap(Achieve.gapText(fy.gap, "万元")).0.contains("预计超目标"))
+        for width in [320.0, 390.0, 760.0] {
+            try assertHasContent(AchieveHero(name: "GMV", unit: "万元", fullYear: fy, currentQuarter: nil,
+                                            yearHorizon: ind.horizon("full_year")),
+                                 CGSize(width: width, height: 310), "achieved-hero-\(Int(width))")
+            try assertHasContent(ForecastGlanceCard(indicators: [ind]),
+                                 CGSize(width: width, height: 300), "achieved-glance-\(Int(width))")
+        }
+    }
+
     func testForecastGlanceRenders() throws {
         let forecast = try JSONDecoder().decode(DashForecast.self, from: Data("""
         {"indicators":[

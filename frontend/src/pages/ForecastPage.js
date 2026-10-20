@@ -62,9 +62,9 @@ const METHOD_TIP = {
   manual: '叠加了手工设定的增速 / 情景 / 季节 / 事件',
   actual: '已结束，取录入实际',
 };
-const STATE_TEXT = { locked: '已锁定', pending_entry: '待录入', insufficient: '数据不足' };
+const STATE_TEXT = { locked: '已达成', pending_entry: '待录入', insufficient: '数据不足' };
 const STATE_TIP = {
-  locked: '累计实际已超过目标，结果不会再变，不再显示概率',
+  locked: '累计实际已达目标；预计收官与预测区间仍会随实际录入和情景调整更新',
   pending_entry: '本季还没有录入，暂按先验；录入后自动更新',
   insufficient: '本季观测不足两周，暂不给达成概率',
 };
@@ -213,10 +213,15 @@ export function AchievementHero({ ind, base }) {
   const fy = ind.achievement?.full_year;
   const cq = ind.achievement?.current_quarter;
   const prob = Math.round(fy?.prob_pct ?? 0);
-  const yearH = ind.horizons?.[3] || {};
-  const yearP50 = yearH.p50 || 0;
+  const yearH = ind.horizons?.find(h => h.key === 'full_year') || ind.horizons?.[3] || {};
+  const yearP50 = yearH.p50 ?? null;
+  const bP50 = base?.horizons?.find(h => h.key === 'full_year')?.p50 ?? base?.horizons?.[3]?.p50;
+  const dP50 = bP50 != null && yearP50 != null ? yearP50 - bP50 : null;
+  const gapText = fy?.gap == null ? '按当前趋势全年缺口 —'
+    : fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmtInt(fy.gap, { unit: ind.unit })}`
+      : fy.gap < 0 ? `按当前趋势全年预计超目标 ${fmtInt(-fy.gap, { unit: ind.unit })}` : '按当前趋势全年预计恰好达标';
   if (!fy) return null;
-  if (ind.basis?.insufficient_data) {
+  if (ind.basis?.insufficient_data && fy.state !== 'locked') {
     // 零实际：后端的 prob/gap 是「剩余时间按目标节奏」的占位值，大数字一挂上去就是结论
     return (
       <div className="fc-hero">
@@ -231,23 +236,26 @@ export function AchievementHero({ ind, base }) {
     );
   }
   if (fy.state === 'locked') {
-    // 累计实际已过全年目标：已经发生的事不再算概率（YTD 119% 还显示 97.4% 就是这里修的）
+    // 达成状态只说明已确认实际越过目标，全年收官数与超额仍然需要预测。
     return (
       <div className="fc-hero">
         <div className="fc-hero-h">
-          <span className="fc-hero-t">{ind.name} · 全年</span>
+          <span className="fc-hero-t">{ind.name} · 全年预计收官</span>
+          <MethodTag method={yearH.method} />
           <StateTag state="locked" />
-          <AskButton className="ask-btn-head" context={`${ind.name} 全年已达成${Number(yearP50) > 0 ? `，预计收官 ${Math.round(Number(yearP50)).toLocaleString()}${ind.unit || ''}` : ''}`} />
+          <AskButton className="ask-btn-head" context={`${ind.name} 全年目标已达成，预计收官 ${fmtInt(yearP50, { unit: ind.unit })}（${gapText}）`} />
         </div>
         <div className="fc-hero-row">
-          <span className="fc-hero-n" style={{ color: 'var(--up)' }}>已达成</span>
+          <span className="fc-hero-n" style={{ color: 'var(--up)' }}><CountUp value={yearP50} duration={480} format={(value) => fmtInt(value)} /><i>{ind.unit}</i></span>
+          <Delta v={dP50} unit={` ${ind.unit}`} digits={0} />
           <span className="fc-hero-sub">累计 <b>{fmtInt(fy.actual_ytd, { unit: ind.unit })}</b> / 目标 <b>{fmtInt(fy.target, { unit: ind.unit })}</b></span>
         </div>
         <SettleBand fan lo={yearH.p25} p50={yearP50} hi={yearH.p75} outerLo={yearH.p10} outerHi={yearH.p90} target={fy.target}
-          labelP50={`预计收官 ${fmtInt(yearP50, { unit: ind.unit })}`}
+          labelP50={`预计收官 ${fmtInt(yearP50, { unit: ind.unit })}`} labelTarget={`目标 ${fmtInt(fy.target, { unit: ind.unit })}`}
           height={48} style={{ margin: '10px 0 2px' }} memoryKey={`fc-settle:${ind.name}`} />
+        <div className="fc-hero-gap" style={{ color: fy.gap > 0 ? 'var(--down)' : 'var(--up)' }}>{gapText}</div>
         <div className="fc-hero-sub" style={{ marginTop: 6 }}>
-          不再显示概率
+          目标已达成，收官预测继续更新
           {yearH.interval_pct != null && <>{' · '}<Tooltip title={intervalText(yearH, ind.unit)}><span className="fc-qcard-help">区间 ±{Math.round(yearH.interval_pct)}%</span></Tooltip></>}
         </div>
       </div>
@@ -256,14 +264,10 @@ export function AchievementHero({ ind, base }) {
   const color = probColor(prob);
   const recordedReached = fy.actual_ytd != null && Number.isFinite(Number(fy.actual_ytd)) && Number(fy.target) > 0
     && (ind.basis?.direction === 'lower_better' ? Number(fy.actual_ytd) <= Number(fy.target) : Number(fy.actual_ytd) >= Number(fy.target));
-  const gapText = fy.gap == null ? '按当前趋势全年缺口 —'
-    : fy.gap > 0 ? `按当前趋势全年预计缺口 ${fmtInt(fy.gap, { unit: ind.unit })}` : `按当前趋势全年预计超目标 ${fmtInt(-fy.gap, { unit: ind.unit })}`;
 
   // 较中性的变化：概率差几个百分点、预测收官差多少
   const bfy = base?.achievement?.full_year;
-  const bP50 = base?.horizons?.[3]?.p50;
   const dProb = bfy?.prob_pct != null ? Math.round(fy.prob_pct - bfy.prob_pct) : null;
-  const dP50 = bP50 != null ? yearP50 - bP50 : null;
 
   return (
     <div className="fc-hero">

@@ -35,16 +35,16 @@ enum DashPresentation {
 /// 预测 v10 的展示口径（与 Web ForecastPage 的 STATE_TEXT / METHOD_TEXT / intervalText 同表同文案）。
 /// 纯 Foundation，便于契约测试直接断言。
 enum ForecastPresentation {
-    static let lockedText = "已达成 · 不再显示概率"
-    static let stateText: [String: String] = ["locked": "已锁定", "pending_entry": "待录入", "insufficient": "数据不足"]
+    static let lockedText = "目标已达成 · 预测继续更新"
+    static let stateText: [String: String] = ["locked": "已达成", "pending_entry": "待录入", "insufficient": "数据不足"]
     static let stateTip: [String: String] = [
-        "locked": "累计实际已超过目标，结果不会再变，不再显示概率",
+        "locked": "累计实际已达目标；预计收官与预测区间仍会随实际录入和情景调整更新",
         "pending_entry": "本季还没有录入，暂按先验；录入后自动更新",
         "insufficient": "本季观测不足两周，暂不给达成概率",
     ]
     static let methodText: [String: String] = ["target": "目标节奏", "pace": "流速", "prior": "先验混合", "manual": "手工", "actual": "实际"]
 
-    /// 概率位上显示什么：已锁定 → 「已达成 · 不再显示概率」；没有概率 → 「—」
+    /// 概率位上显示什么：已锁定 → 「目标已达成 · 预测继续更新」；没有概率 → 「—」
     static func probabilityText(_ band: DashAchieveBand?) -> String {
         guard let band else { return "—" }
         if band.isLocked { return lockedText }
@@ -53,7 +53,7 @@ enum ForecastPresentation {
 
     /// 本季没有概率时给出原因（待录入 / 观测不足），已锁定时给锁定说明
     static func quarterNote(_ ind: DashIndicator) -> String? {
-        if let band = ind.achievement?.current_quarter, band.isLocked { return "本季已达成 · 不再显示概率" }
+        if let band = ind.achievement?.current_quarter, band.isLocked { return "本季目标已达成 · 预测继续更新" }
         if let note = ind.achievement?.current_quarter_state {
             return note.reason ?? note.state.flatMap { stateTip[$0] }
         }
@@ -176,7 +176,7 @@ struct DashAchieveBand: Decodable {
     var prob_pct: Double
     /// >0 是预计缺口，<0 是预计富余（与后端注释同向）。
     var gap: Double
-    /// v10：locked = 累计实际已超过目标，结果不会再变——**不再显示概率**（后端仍给 100）。
+    /// locked 仅标记累计实际已达目标；收官预测和区间继续更新（后端达成概率为 100）。
     let state: String?
     /// 全年：已确认的累计实际
     let actual_ytd: Double?

@@ -2,6 +2,8 @@ import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { LIGHT } from '../theme/tokens';
+import { MemoryRouter } from 'react-router-dom';
+import HeroBand from '../components/ui/HeroBand';
 
 const api = vi.hoisted(() => ({ get: vi.fn(() => { throw new Error('Unexpected network'); }), post: vi.fn(() => { throw new Error('Unexpected network'); }) }));
 vi.mock('../hooks/useAuth', () => ({ api, useAuth: () => ({ user: { id: 1, role: 'admin' } }) }));
@@ -16,7 +18,7 @@ vi.mock('antd', () => {
 vi.mock('../components/ForecastAlertPanel', () => ({ default: () => null }));
 vi.mock('../components/ForecastInsightPanel', () => ({ PathToTargetPanel: () => null, AiDiagnosisCard: () => null, ModelBadges: () => null }));
 vi.mock('../components/ui/QuarterBars', () => ({ default: () => null }));
-vi.mock('../components/ui/CountUp', () => ({ default: ({ value }) => <span>{value}</span> }));
+vi.mock('../components/ui/CountUp', () => ({ default: ({ value, format }) => <span>{format ? format(value) : value}</span> }));
 vi.mock('../components/ui/SettleBand', () => ({ default: () => null }));
 vi.mock('../components/ui/LedgerIcon', () => ({ default: () => null }));
 import { AchievementHero, ConfBadge, HorizonChip, IndicatorCard, QuarterHero, BacktestLine } from './ForecastPage';
@@ -125,18 +127,50 @@ test('guards self-prove against rendered old-behavior fixtures, not source keywo
 const qHorizon = (o) => ({ key: 'current_quarter', label: '本季度', p10: 1700, p25: 1800, p50: 2000, p75: 2220, p90: 2400, interval_pct: 11, confidence: 'medium', method: 'pace', state: 'normal', ...o });
 const bt = { quarter: 'Q3', label: '2026-Q3', mape_pct: 3.6, cover50_pct: 52, cover80_pct: 81, bias_pct: -1.3, samples: 92, quarters: [{ label: '2026-Q3', mape_pct: 3.6, cover50_pct: 52, cover80_pct: 81 }] };
 
-test('full-year locked: shows 已达成 and stops showing a probability', () => {
+test('full-year achieved: keeps the closing forecast and expected surplus prominent', () => {
   const ind = indicator({
     achievement: { full_year: { target: 6704, actual_ytd: 8012, prob_pct: 100, gap: -3870, state: 'locked' } },
     horizons: [{}, {}, {}, { key: 'full_year', p25: 10300, p50: 10574, p75: 10840, method: 'prior', state: 'locked' }],
   });
   const { container } = render(<AchievementHero ind={ind} />);
   expect(container.textContent).toContain('已达成');
-  expect(container.textContent).toContain('不再显示概率');
+  expect(container.textContent).toContain('全年预计收官');
+  expect(container.textContent).toContain('目标已达成，收官预测继续更新');
+  expect(container.textContent).toContain('全年预计超目标 3,870万元');
   expect(container.textContent).toContain('累计 8,012');
-  expect(container.textContent).toContain('已锁定');
-  expect(container.querySelector('.fc-hero-n').textContent).toBe('已达成');
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('10,574万元');
+  expect(container.textContent).not.toContain('已锁定');
   expect(container.textContent).not.toMatch(/100%/);
+});
+
+test('achieved annual forecast still responds to scenario changes when this quarter has no actual', () => {
+  const annual = { key: 'full_year', p25: 10000, p50: 10574, p75: 11000, method: 'prior', state: 'locked', interval_pct: 4 };
+  const ind = indicator({
+    basis: { insufficient_data: true },
+    achievement: { full_year: { target: 6704, actual_ytd: 8012, prob_pct: 100, gap: -3870, state: 'locked' } },
+    horizons: [annual],
+  });
+  const { container, rerender } = render(<AchievementHero ind={ind} />);
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('10,574万元');
+  expect(container.textContent).toContain('区间 ±4%');
+  const revised = { ...ind, horizons: [{ ...annual, p50: 11574, method: 'manual' }],
+    achievement: { full_year: { ...ind.achievement.full_year, gap: -4870 } } };
+  rerender(<AchievementHero ind={revised} base={ind} />);
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('11,574万元');
+  expect(container.textContent).toContain('全年预计超目标 4,870万元');
+  expect(container.textContent).toContain('手工');
+  expect(container.textContent).toContain('+1000');
+  expect(container.textContent).toContain('累计 8,012');
+});
+
+test('achieved annual forecast treats zero as a value and missing prediction as unknown', () => {
+  const ind = indicator({ achievement: { full_year: { target: 100, actual_ytd: 120, state: 'locked', gap: 0 } },
+    horizons: [{ key: 'full_year', p50: 0 }] });
+  const { container, rerender } = render(<AchievementHero ind={ind} />);
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('0万元');
+  expect(container.textContent).toContain('全年预计恰好达标');
+  rerender(<AchievementHero ind={{ ...ind, horizons: [] }} />);
+  expect(container.querySelector('.fc-hero-n').textContent).toBe('—万元');
 });
 
 test('quarter card (normal): fan bar foot shows interval and probability; backtest line below', () => {
@@ -193,4 +227,24 @@ test('horizon chip: pending current quarter shows a dash and the state; tooltip 
 test('backtest line renders nothing without a backtest', () => {
   const { container } = render(<BacktestLine bt={null} />);
   expect(container.textContent).toBe('');
+});
+
+for (const key of ['current_quarter', 'half_year', 'full_year']) {
+  test(`${key} keeps its numeric prediction when the target is achieved`, () => {
+    const { container } = render(<HorizonChip h={horizon({ key, state: 'locked' })} unit="万元" />);
+    expect(container.querySelector('.fc-horizon-value').textContent).toBe('12,345万元');
+    expect(container.textContent).toContain('已达成');
+    expect(container.textContent).toContain('高置信');
+    expect(container.textContent).not.toContain('已锁定');
+  });
+}
+
+test('dashboard keeps the annual forecast and describes achievement as a status', () => {
+  const { container } = render(<MemoryRouter><HeroBand timeProgress={80} gmv={{
+    label: 'GMV', value: 8012, rate: 120, unit: '万元',
+    forecast: { scope: 'year', state: 'locked', lo: 10300, p50: 10574, hi: 10840, target: 6704 },
+  }} /></MemoryRouter>);
+  expect(container.textContent).toContain('全年目标已达成 · 预测继续更新');
+  expect(container.querySelector('.ck-hero-settle')).not.toBeNull();
+  expect(container.textContent).not.toContain('不再显示概率');
 });

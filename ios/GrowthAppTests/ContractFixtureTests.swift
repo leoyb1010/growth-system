@@ -69,7 +69,7 @@ final class ContractFixtureTests: XCTestCase {
         let profit = try XCTUnwrap(inds.first { $0.name == "净利润" })
         let fy = try XCTUnwrap(profit.achievement?.full_year)
         XCTAssertTrue(fy.isLocked)
-        XCTAssertEqual(ForecastPresentation.probabilityText(fy), "已达成 · 不再显示概率")
+        XCTAssertEqual(ForecastPresentation.probabilityText(fy), "目标已达成 · 预测继续更新")
         XCTAssertEqual(profit.horizon("full_year")?.isLocked, true)
         XCTAssertEqual(profit.basis?.year_state, "locked")
         XCTAssertNotNil(fy.actual_ytd)

@@ -38,6 +38,14 @@ test('P0-1 全年已锁定：YTD ≥ 全年目标 → 状态 locked、概率 100
   assert.equal(r.basis.year_state, 'locked');
   assert.equal(H(r, 'full_year').state, 'locked');
   assert.ok(H(r, 'full_year').p10 >= fy.actual_ytd - 1e-6, '已发生的实际不会再「没发生」');
+  assert.ok(H(r, 'full_year').p50 > fy.actual_ytd, '目标达成后仍继续预测全年收官');
+  const adjusted = projectIndicator('GMV', '万元', {
+    Q1: { target: 300, actual: 700 }, Q2: { target: 300, actual: 600 },
+    Q3: { target: 300, actual: 50, as_of: '2026-07-20' }, Q4: { target: 300, actual: 0 },
+  }, ctxAt('2026-07-21T18:30:00', { factors: { scenario: 'optimistic' } }));
+  assert.equal(adjusted.achievement.full_year.state, 'locked');
+  assert.ok(H(adjusted, 'full_year').p50 > H(r, 'full_year').p50, '达成状态不冻结情景预测');
+
 });
 
 test('P0-1 全年 σ 只来自未来季度：σ_year = √(σ_Q3² + σ_Q4²)，已完结季度不计', () => {

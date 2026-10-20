@@ -430,8 +430,9 @@ private struct IndicatorCardView: View {
                             Text(h.label ?? "").font(.caption2).foregroundStyle(Theme.textSecondary)
                             Text(h.is_partial == true || h.outcome_status == "unknown" ? "资料待补齐" : money(h.p50, ind.unit)).font(.footnote.weight(.bold)).foregroundStyle(Theme.textPrimary).minimumScaleFactor(0.75).lineLimit(2)
                             if h.isLocked {
-                                Text("已锁定").font(.footnote.weight(.semibold)).foregroundStyle(Theme.up)
-                            } else if h.is_partial != true && h.outcome_status != "unknown" {
+                                Text("已达成").font(.footnote.weight(.semibold)).foregroundStyle(Theme.up)
+                            }
+                            if h.is_partial != true && h.outcome_status != "unknown" {
                                 Text("\(cf.0)置信").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
                                     .padding(.horizontal, 6).background(Theme.textPrimary.opacity(0.1))
                                     .overlay(alignment: .leading) { Rectangle().fill(cf.1).frame(width: 2) }

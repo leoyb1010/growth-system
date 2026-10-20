@@ -13,16 +13,15 @@ enum Achieve {
         pct >= 70 ? Theme.success : pct >= 40 ? Theme.warning : Theme.danger
     }
 
-    /// 金额类指标按「万」压缩，非金额（如个数）直接取整。与预测页既有 money() 同规则。
+    /// 沿用指标单位；已是万元/万单时不再压万，与预测页 money() 同口径。
     static func amount(_ v: Double, _ unit: String?) -> String {
-        let u = unit ?? ""
-        return abs(v) >= 10000 ? String(format: "%.1f万%@", v / 10000, u) : "\(Int(v))\(u)"
+        DashPresentation.amount(v, unit)
     }
 
     /// gap>0 缺口 / <0 富余 / ==0 刚好。返回 nil 表示不值得单独说一句。
     static func gapText(_ gap: Double, _ unit: String?) -> (String, Color)? {
-        if gap > 0 { return ("缺口 \(amount(gap, unit))", Theme.danger) }
-        if gap < 0 { return ("富余 \(amount(-gap, unit))", Theme.success) }
+        if gap > 0 { return ("预计缺口 \(amount(gap, unit))", Theme.danger) }
+        if gap < 0 { return ("预计超目标 \(amount(-gap, unit))", Theme.success) }
         return nil
     }
 }
@@ -49,15 +48,19 @@ struct AchieveHero: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(name).font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
-                    Text(locked ? "全年 · 已锁定" : "全年达成概率").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    Text(locked ? "全年预计收官" : "全年达成概率").font(.caption2).foregroundStyle(Theme.textTertiary)
                     Spacer()
                     if !locked && pct < 40 { PulseDot(color: Theme.danger, size: 7) }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if locked {
-                        // 已经发生的事不再算概率：后端仍给 prob_pct=100，但显示 100% 会被读成「预测很稳」
-                        Text("已达成").font(.system(size: numberSize, weight: .heavy, design: .rounded)).foregroundStyle(Theme.up)
-                        Text("不再显示概率").font(.caption2).foregroundStyle(Theme.textTertiary)
+                        if let h = yearHorizon, h.is_partial != true {
+                            Text(Achieve.amount(h.p50, unit))
+                                .font(.system(size: numberSize, weight: .heavy, design: .rounded)).foregroundStyle(Theme.up)
+                                .monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+                        } else {
+                            Text("预测待更新").font(.headline).foregroundStyle(Theme.textSecondary)
+                        }
                     } else {
                         SettleNumberText(value: pct, format: { Fmt.pct($0) },
                                          font: .system(size: numberSize, weight: .heavy, design: .rounded), color: tint)
@@ -65,6 +68,9 @@ struct AchieveHero: View {
                             Text(cq.isLocked ? "本季已达成" : "本季 \(Fmt.pct(cq.prob_pct))").font(.caption2).foregroundStyle(Theme.textTertiary)
                         }
                     }
+                }
+                if locked {
+                    Text(ForecastPresentation.lockedText).font(.caption2).foregroundStyle(Theme.up)
                 }
                 if let quarterNote, currentQuarter == nil || currentQuarter?.isLocked == true {
                     Text(quarterNote).font(.caption2).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -74,7 +80,7 @@ struct AchieveHero: View {
                 if let h = yearHorizon, let lo = h.p25, let hi = h.p75, h.is_partial != true {
                     SettleBandView(lo: lo, p50: h.p50, hi: hi, target: fullYear.target,
                                    outerLo: h.p10, outerHi: h.p90,
-                                   labelP50: "预测 \(Achieve.amount(h.p50, unit))",
+                                   labelP50: locked ? "预计收官" : "预测 \(Achieve.amount(h.p50, unit))",
                                    labelTarget: "目标")
                     Text(ForecastPresentation.intervalText(yearHorizon, unit: unit).map { "\($0) · 推算、非对账数字" } ?? "推算、非对账数字")
                         .font(.system(size: noteSize)).foregroundStyle(Theme.textTertiary)
@@ -87,15 +93,14 @@ struct AchieveHero: View {
                         Text("累计 \(Achieve.amount(ytd, unit)) / 目标 \(Achieve.amount(fullYear.target, unit))").font(.caption2).foregroundStyle(Theme.textSecondary)
                     } else {
                         Text("目标 \(Achieve.amount(fullYear.target, unit))").font(.caption2).foregroundStyle(Theme.textSecondary)
-                        if let (text, color) = Achieve.gapText(fullYear.gap, unit) {
-                            Text("· \(text)").font(.caption2.weight(.semibold)).foregroundStyle(color)
-                        }
                     }
+                }
+                if let (text, color) = Achieve.gapText(fullYear.gap, unit) {
+                    Text(text).font(.caption2.weight(.semibold)).foregroundStyle(color)
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(locked ? "\(name) 全年已达成，不再显示概率" : "\(name) 全年达成概率 \(Int(pct))%")
     }
 }
 
@@ -135,17 +140,22 @@ struct ForecastGlanceCard: View {
                                                      font: .system(size: glanceSize, weight: .bold, design: .rounded), color: tint)
                                 }
                             }
-                            if !fy.isLocked {
-                                ProbBar(pct: fy.prob_pct, tint: tint, height: 4)
-                                if let (text, color) = Achieve.gapText(fy.gap, ind.unit) {
-                                    Text(text).font(.footnote.weight(.semibold)).foregroundStyle(color)
+                            if let h = ind.horizon("full_year"), h.is_partial != true {
+                                Text("预计收官 \(Achieve.amount(h.p50, ind.unit))")
+                                    .font(.system(size: glanceSize, weight: .bold, design: .rounded)).foregroundStyle(Theme.textPrimary)
+                                if let interval = ForecastPresentation.intervalText(h, unit: ind.unit) {
+                                    Text(interval).font(.caption2).foregroundStyle(Theme.textTertiary)
                                 }
+                            }
+                            if !fy.isLocked { ProbBar(pct: fy.prob_pct, tint: tint, height: 4) }
+                            if let (text, color) = Achieve.gapText(fy.gap, ind.unit) {
+                                Text(text).font(.footnote.weight(.semibold)).foregroundStyle(color)
                             }
                         }
                         .accessibilityElement(children: .combine)
                         .staggerIn(idx)
                     }
-                    Text("按当前流速推算的全年达成概率，非对账数字。").font(.caption2).foregroundStyle(Theme.textTertiary)
+                    Text("按当前流速推算全年收官，目标达成后仍继续预测。").font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
             }
         }
