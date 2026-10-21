@@ -59,12 +59,15 @@ async function getUsers(req, res) {
  */
 async function createUser(req, res) {
   try {
-    const { username, name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, email, mobile, status, must_change_password, password } = req.body;
+    const { username, name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, cps_import_create_product, email, mobile, status, must_change_password, password } = req.body;
 
     if (!username || !name || !password) {
       return error(res, '用户名、姓名和密码不能为空');
     }
 
+    if (cps_import_create_product !== undefined && typeof cps_import_create_product !== 'boolean') {
+      return error(res, '导入自动建产品权限必须为布尔值', 400, 400);
+    }
     const productScope = normalizeCpsProductIds(cps_product_ids);
     if (productScope === INVALID) return error(res, 'CPS产品白名单格式不正确，应为产品ID数组', 400, 400);
 
@@ -92,6 +95,7 @@ async function createUser(req, res) {
       cps_role: cps_role || null,
       aso_role: aso_role || null,
       cps_product_ids: productScope,
+      cps_import_create_product: cps_import_create_product === true,
       email: email || null,
       mobile: mobile || null,
       status: status || 'active',
@@ -120,8 +124,11 @@ async function createUser(req, res) {
 async function updateUser(req, res) {
   try {
     const { id } = req.params;
-    const { name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, email, mobile, status, must_change_password } = req.body;
+    const { name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, cps_import_create_product, email, mobile, status, must_change_password } = req.body;
 
+    if (cps_import_create_product !== undefined && typeof cps_import_create_product !== 'boolean') {
+      return error(res, '导入自动建产品权限必须为布尔值', 400, 400);
+    }
     const user = await User.findByPk(id);
     if (!user) {
       return error(res, '用户不存在');
@@ -162,6 +169,7 @@ async function updateUser(req, res) {
     if (cps_role !== undefined) updateData.cps_role = cps_role || null;
     if (aso_role !== undefined) updateData.aso_role = aso_role || null;
     if (productScope !== undefined) updateData.cps_product_ids = productScope;
+    if (cps_import_create_product !== undefined) updateData.cps_import_create_product = cps_import_create_product;
     if (email !== undefined) updateData.email = email || null;
     if (mobile !== undefined) updateData.mobile = mobile || null;
     if (status !== undefined) updateData.status = status;

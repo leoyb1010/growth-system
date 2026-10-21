@@ -102,8 +102,8 @@ function extractRowDim(raw) {
   return {
     channelCode: norm(getCell(raw, ['channel_code', '渠道编码'])),
     channelName: String(getCell(raw, ['channel_name', '渠道名称', '渠道'])).trim(),
-    productCode: norm(getCell(raw, ['product_code', '产品编码'])),
-    productName: String(getCell(raw, ['product_name', '产品名称', '产品'])).trim(),
+    productCode: norm(getCell(raw, ['product_code', '产品编码', 'sku', 'sku_code', 'SKU编码', 'SKU编号', '商品编码'])),
+    productName: String(getCell(raw, ['product_name', '产品名称', '产品', 'sku_name', 'SKU名称', '商品名称'])).trim(),
   };
 }
 
@@ -180,9 +180,11 @@ async function importFromExcel(filePath, opts = {}) {
     };
   }
 
-  // 建字典是 cps.admin 的能力：无此资格时无论 opts.auto_create_dim 传什么都强制关闭
   const canManageDim = callerCanManageDim(opts);
-  const autoCreate = canManageDim && opts.auto_create_dim !== false;
+  const autoCreateChannels = canManageDim && opts.auto_create_dim !== false;
+  // 控制器只从服务端权限上下文传入此开关；必须绑定渠道，产品白名单仍优先。
+  const canCreateProducts = canManageDim || (opts.can_create_products === true && Number(opts.forced_channel_id) > 0);
+  const autoCreateProducts = canCreateProducts && opts.auto_create_dim !== false;
   const forcedChannelId = opts.forced_channel_id ? Number(opts.forced_channel_id) : null;
   const allowedProductIds = Array.isArray(opts.allowed_product_ids)
     ? opts.allowed_product_ids.map(Number).filter(Number.isFinite)
@@ -231,28 +233,44 @@ async function importFromExcel(filePath, opts = {}) {
   for (const raw of rows) {
     const dim = extractRowDim(raw);
     const hasChannel = (dim.channelCode && maps.channelByCode.has(dim.channelCode)) || (dim.channelName && maps.channelByName.has(norm(dim.channelName)));
-    const hasProduct = (dim.productCode && maps.productByCode.has(dim.productCode)) || (dim.productName && maps.productByName.has(norm(dim.productName)));
+    const hasProduct = (dim.productCode && maps.productByCode.has(dim.productCode)) || maps.productByName.has(norm(dim.productName || dim.productCode));
     if (!forcedChannelId && !hasChannel && dim.channelName) needChannels.set(norm(dim.channelName), dim.channelName);
-    if (!allowedProductIds?.length && !hasProduct && dim.productName) needProducts.set(norm(dim.productName), dim.productName);
+    const rowDateCell = getCell(raw, DATE_KEYS);
+    const usableRow = canManageDim || (STRICT_DATE_RE.test(rowDateCell !== '' ? formatDate(rowDateCell) : statDate) && getCell(raw, PERIOD_KEYS) === '');
+    if (usableRow && !allowedProductIds?.length && !hasProduct && (dim.productName || dim.productCode)) {
+      needProducts.set(dim.productCode ? `code:${dim.productCode}` : `name:${norm(dim.productName)}`, dim);
+    }
   }
 
   const created_channels = [];
   const created_products = [];
 
-  if (autoCreate) {
+  if (autoCreateChannels) {
     for (const name of needChannels.values()) {
       const ch = await createWithUniqueCode(CpsChannel, name, 'ch', (code) => ({ code, name, status: 'active' }));
       channels.push(ch);
       created_channels.push({ id: ch.id, code: ch.code, name: ch.name });
     }
-    for (const name of needProducts.values()) {
-      // 单价按名称末尾推断（echo49.8 → 49.8），推不出才是 0；此前一律写 0，字典里长期没人补
-      const pr = await createWithUniqueCode(CpsProduct, name, 'pr', (code) => ({ code, name, unit_price: priceFromName(name) || 0, status: 'active' }));
-      products.push(pr);
-      created_products.push({ id: pr.id, code: pr.code, name: pr.name });
-    }
-    maps = rebuildMaps();
   }
+  if (autoCreateProducts && (!forcedChannelId || channels.some(c => Number(c.id) === forcedChannelId))) {
+    for (const dim of needProducts.values()) {
+      const name = dim.productName || dim.productCode;
+      // 多行同 SKU / 名称只建一次；显式 SKU 编码保留，只有名称时沿用自动编码。
+      if (products.some(p => (dim.productCode && norm(p.code) === dim.productCode) || norm(p.name) === norm(name))) continue;
+      const values = { name, unit_price: dim.productName ? priceFromName(name) || 0 : 0, status: 'active' };
+      let pr, created = true;
+      if (dim.productCode) {
+        if (dim.productCode.length > 64 || name.length > 100) continue;
+        [pr, created] = await CpsProduct.findOrCreate({ where: { code: dim.productCode }, defaults: values });
+      } else {
+        pr = await createWithUniqueCode(CpsProduct, name, 'pr', code => ({ code, ...values }));
+      }
+      if (pr.status !== 'active') continue;
+      products.push(pr);
+      if (created) created_products.push({ id: pr.id, code: pr.code, name: pr.name });
+    }
+  }
+  if (autoCreateChannels || autoCreateProducts) maps = rebuildMaps();
 
   let success = 0, skip = 0;
   const errors = [];
@@ -303,11 +321,12 @@ async function importFromExcel(filePath, opts = {}) {
         : maps.channelByCode.get(dim.channelCode) || maps.channelByName.get(norm(dim.channelName));
       const pr = dim.productId
         ? products.find(p => Number(p.id) === dim.productId)
-        : maps.productByCode.get(dim.productCode) || maps.productByName.get(norm(dim.productName));
+        : maps.productByCode.get(dim.productCode) || maps.productByName.get(norm(dim.productName || dim.productCode));
 
       const dimHint = canManageDim ? '' : UNKNOWN_DIM_HINT;
       if (!ch) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知渠道 ${dim.channelCode || dim.channelName || '(空)'}${dimHint}`); skip++; continue; }
-      if (!pr) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知产品 ${dim.productCode || dim.productName || '(空)'}${dimHint}`); skip++; continue; }
+      const productHint = canCreateProducts ? '（请检查 SKU 编码/名称、日期和产品授权范围）' : dimHint;
+      if (!pr) { errors.push(`行 ${raw.__rowNum__ || '?'}: 未知产品 ${dim.productCode || dim.productName || '(空)'}${productHint}`); skip++; continue; }
       if (allowedProductIds?.length && !allowedProductIds.includes(Number(pr.id))) {
         errors.push(`行 ${raw.__rowNum__ || '?'}: 产品不在当前账号授权范围`);
         skip++;

@@ -6,6 +6,7 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
+  // 2026-10-21 v1.108.2：独立渠道导入建产品授权；账号授权/撤权、文件伪造、跨渠道、白名单与迁移回归通过；新增导入后字典刷新。
   // 2026-10-19 v1.108.0：授权的运营周期目标改造；新增模型/接口/表单及周报、AI语义，经历史保留和权限/归档/乐观锁回归后更新指纹。
   // 2026-10-17 v1.107.0：全面升级集成后统一重生成（ops/backend/notify/fe-core/fe-visual/ios 六条流，见 docs/upgrade-plan-2026-10-17.md）。
   // 前端契约差异已逐项核对：仅删除死编辑模式里的一处 PUT（行内编辑仍走同一接口）、删除 RegisterPage / echarts Sparkline、新增 5 个组件。

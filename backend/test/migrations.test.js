@@ -91,7 +91,7 @@ test('生产对账：已有完整 V4 列的库不被改动且数据保留', asyn
     }
     assert.strictEqual(new Set(colsAfter).size, colsAfter.length, '不应出现重复列');
     const added = colsAfter.filter(c => !colsBefore.includes(c));
-    assert.deepStrictEqual(added, ['cps_product_ids'], '除已知迁移外不应新增列');
+    assert.deepStrictEqual(added, ['cps_product_ids', 'cps_import_create_product'], '除已知迁移外不应新增列');
   } finally {
     await sequelize.close();
     fs.rmSync(dbp, { force: true });
@@ -118,4 +118,17 @@ test('补列：缺失列的库会被安全补齐且不动数据', async () => {
     await sequelize.close();
     fs.rmSync(dbp, { force: true });
   }
+});
+
+
+test('渠道导入建产品权限迁移：保留存量用户，默认关闭，重复执行无副作用', async () => {
+  const db = newSequelize(':memory:');
+  try {
+    await db.query('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, role TEXT)');
+    await db.query("INSERT INTO users VALUES (1, 'legacy', 'cps_channel_user')");
+    const migration = require('../src/migrations/migrations').find(m => m.id === '028_cps_import_create_product');
+    await migration.up(db, helpers); await migration.up(db, helpers);
+    const [rows] = await db.query('SELECT * FROM users');
+    assert.deepStrictEqual(rows, [{ id: 1, username: 'legacy', role: 'cps_channel_user', cps_import_create_product: 0 }]);
+  } finally { await db.close(); }
 });

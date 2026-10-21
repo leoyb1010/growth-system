@@ -67,7 +67,7 @@ function CpsChannelEntryTab() {
   };
 
   const handleImport = async (file) => {
-    if (!channelId) { message.error('未绑定渠道'); return; }
+    if (!channelId) { message.error('未绑定渠道'); return false; }
     setImporting(true);
     try {
       const formData = new FormData();
@@ -77,6 +77,13 @@ function CpsChannelEntryTab() {
         const d = res.data;
         // 结果落到页面上的复核块，逐行原因可以对着 Excel 改；不再靠几秒就消失的 message
         setImportResult(d);
+        if (d.created_products?.length) {
+          try {
+            const dictionary = await cpsApi.getProducts();
+            if (dictionary.code === 0) setProducts(dictionary.data || []);
+            else message.warning('导入已完成，产品选项刷新失败，请刷新页面');
+          } catch { message.warning('导入已完成，产品选项刷新失败，请刷新页面'); }
+        }
         if ((d.success || 0) === 0) {
           message.error('导入未写入任何数据，见下方复核', 5);
         } else {
@@ -90,6 +97,8 @@ function CpsChannelEntryTab() {
     } finally {
       setImporting(false);
     }
+    // 文件已由 channelImportMetrics 提交，禁止 Upload 再向当前页面地址默认提交一次。
+    return false;
   };
 
   return (
@@ -107,12 +116,12 @@ function CpsChannelEntryTab() {
         </Form.Item>
         <Form.Item name="unit_price" label="产品金额" extra="留空按字典单价；字典单价为 0 时才用这里填的"><MoneyInput /></Form.Item>
         <Space style={{ width: '100%' }} direction="vertical">
-          <Space>
+          <Space wrap style={{ width: '100%' }}>
             <Form.Item name="new_sign_count" label="新签数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
             <Form.Item name="new_terminate_count" label="解约数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
             <Form.Item name="new_refund_count" label="退款数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
           </Space>
-          <Space>
+          <Space wrap style={{ width: '100%' }}>
             <Form.Item name="renewal_count" label="续费数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
             <Form.Item name="renewal_refund_count" label="续费退款" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
             <Form.Item name="after_sale_refund_count" label="售后" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>

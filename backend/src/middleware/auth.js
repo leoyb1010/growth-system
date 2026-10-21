@@ -124,6 +124,11 @@ async function injectAccessContext(req, res, next) {
   if (user.cps_role && CPS_ROLE_PERMS[user.cps_role]) {
     CPS_ROLE_PERMS[user.cps_role].forEach(p => { if (!permissions.includes(p)) permissions.push(p); });
   }
+  // 独立账号授权仅允许渠道文件导入补建产品，不授予渠道/定价/研究台管理权限。
+  if ((canonicalRole === 'cps_channel_user' || user.cps_role === 'channel_user')
+      && user.cps_import_create_product === true && user.cps_channel_id) {
+    permissions.push('cps.import_create_product');
+  }
   const ASO_ROLE_PERMS = {
     admin: ['aso.read', 'aso.write', 'aso.admin'],
     ops: ['aso.read', 'aso.write'],
@@ -232,7 +237,7 @@ async function authenticate(req, res, next) {
   // 从数据库获取用户最新状态，防止禁用用户的旧 token 继续访问
   try {
     const dbUser = await User.findByPk(decoded.id, {
-      attributes: ['id', 'username', 'name', 'role', 'dept_id', 'status', 'must_change_password', 'token_version', 'cps_channel_id', 'cps_role', 'aso_role', 'cps_product_ids'],
+      attributes: ['id', 'username', 'name', 'role', 'dept_id', 'status', 'must_change_password', 'token_version', 'cps_channel_id', 'cps_role', 'aso_role', 'cps_product_ids', 'cps_import_create_product'],
       include: [{ model: Department, attributes: ['id', 'name'] }]
     });
 
@@ -282,6 +287,7 @@ async function authenticate(req, res, next) {
       cps_role: dbUser.cps_role,
       aso_role: dbUser.aso_role,
       cps_product_ids: dbUser.cps_product_ids,
+      cps_import_create_product: dbUser.cps_import_create_product,
       name: dbUser.name,
       username: dbUser.username,
       status: dbUser.status,

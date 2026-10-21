@@ -787,4 +787,15 @@ module.exports = [
       return undefined;
     },
   },
+  {
+    id: '028_cps_import_create_product',
+    description: 'users 新增独立的渠道导入自动建产品权限，默认关闭',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'users'))) return false;
+      const ddl = h.getDialect(sequelize) === 'sqlite' ? 'TINYINT(1) NOT NULL DEFAULT 0' : 'BOOLEAN NOT NULL DEFAULT false';
+      await h.addColumnIfMissing(sequelize, 'users', 'cps_import_create_product', ddl);
+      return undefined;
+    },
+  },
+
 ];

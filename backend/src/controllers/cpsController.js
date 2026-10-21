@@ -701,6 +701,7 @@ async function importMetrics(req, res) {
         // （有 cps.write、无 cps.admin，数据范围又是全量）算进管理员分支。
         // 这里显式补传权限判定结果，让 service 用它而不是用兜底。
         can_admin_dim: !!req.access?.permissions?.includes('cps.admin'),
+        can_create_products: channelScoped && !!req.access?.permissions?.includes('cps.import_create_product'),
         forced_channel_id: channelScoped ? ownChannelId : (req.body.forced_channel_id || null),
         default_product_id: req.body.default_product_id || null,
         allowed_product_ids: allowedProductIds,
