@@ -1268,7 +1268,7 @@
     "backend/src/services/pushTargetService.js": "79b8fc8fd474336c56aa936475964a683586b11b8a8b9106c444c1567ca04bd7",
     "backend/src/services/refreshTokenService.js": "8a0a34d43a3329bad55056a4ee6222147452657bd13d4c595da8050461fd9271",
     "backend/src/services/reminderEffectivenessService.js": "e362a95d3e9818295c5fa4f78519e5feb57985ace38a7a2e33e95449daab949a",
-    "backend/src/services/reportDataAdapter.js": "a9f4d67f3040d456d4de249636e11648cf2f7402d121f9f5cf012065fb199567",
+    "backend/src/services/reportDataAdapter.js": "f6feca5c7b69cdc7d05718bf1e17c7708d06bcd9594bb07850362037fdb93caa",
     "backend/src/services/reportScreenshotService.js": "9e717ca41bb98c73606a70a2a1684af1a2b6494b1d919dc1b9bc449f36c873bf",
     "backend/src/services/safeCron.js": "46a258dd393f0c7b3c42b96e58e544250d65a0aee534b3b28a21c86eaddda356",
     "backend/src/services/search/webSearchAdapter.js": "dc9812fae5cfb3e43ca84da939d5af8c92bf58b7a14a2a9b63ccf900dced79f5",

@@ -198,6 +198,7 @@ function buildReportData(content, opts = {}) {
     issue: issueNo,
     quarterWeek: `${q.quarter} 第 ${weekIndexInQuarter(c.week_end) || '-'} 周`,
     generatedAt: c.generated_at || '',
+    asOf: c.week_end || '',   // 检查点是否已过，按周报截止日判断
     // Preserve unknown metadata for the renderer; an absent progress must not become a fake 0% line.
     timeProgress: TP === null ? null : Math.round(TP),
     footnoteLeft: `数据来源：growth-system 周报${opts.reportId != null ? ` #${opts.reportId}` : ''}　·　生成时间 ${c.generated_at || ''}`,
@@ -436,6 +437,18 @@ function buildReportData(content, opts = {}) {
     if (!t) return DASH;
     return t.length > max ? `${t.slice(0, max)}…` : t;
   };
+  // 正文类字段（本周进展 / 下周安排）全文输出：保留换行与「1. 2.」编号，不截断。
+  // 此前用 oneLine 压成单行并截到 60/80 字加「…」，长图和编辑面板都看不到后半段（2026-10-26）。
+  const fullText = (s) => {
+    const t = String(s || '').replace(/\r\n?/g, '\n').split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return t || DASH;
+  };
+  // 运营项目的本期目标原样透出，由模板画目标条（完成率 / 检查点 / 实际与目标）
+  const goalOf = (p) => (p.cycle_goal && p.cycle_goal.target_value != null ? {
+    metric_name: p.cycle_goal.metric_name, target_value: p.cycle_goal.target_value, actual_value: p.cycle_goal.actual_value,
+    unit: p.cycle_goal.unit || '', checkpoint_value: p.cycle_goal.checkpoint_value, checkpoint_date: p.cycle_goal.checkpoint_date,
+    quarter: p.cycle_goal.quarter || '',
+  } : null);
   const nextOf = (p) => nextById.get(String(p.id)) ?? nextById.get(`n:${p.name}`);
   // 版式固定 4 行：优先「本周有进展 且 有下周安排」的项目，避免整行「—」占位；
   // 不足 4 项再用其余项目补齐，保持顺序稳定。
@@ -454,8 +467,10 @@ function buildReportData(content, opts = {}) {
       progressValue: p.management_mode === 'continuous' ? null : Math.max(0, Math.min(100, Number(p.progress_pct) || 0)),
       owner: p.owner_name || DASH,
       progress: reportProjectProgress(p),
-      now: oneLine(p.weekly_progress),
-      next: oneLine(nextOf(p)),
+      now: fullText(p.weekly_progress),
+      next: fullText(nextOf(p)),
+      dept: p.dept_name || '',
+      goal: goalOf(p),
     }));
 
   // ===== 下周重点工作（完整列表，此前整块缺失）=====
@@ -465,7 +480,7 @@ function buildReportData(content, opts = {}) {
     owner: p.owner_name || DASH,
     dept: p.dept_name || '',
     progress: reportProjectProgress(p),
-    focus: oneLine(p.next_week_focus, 80),
+    focus: fullText(p.next_week_focus),
   }));
 
   // ===== 本周关注（需要决策/风险/临期）=====

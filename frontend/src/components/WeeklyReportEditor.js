@@ -166,7 +166,7 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
         </div>
         <C
           value={effective(path)}
-          autoSize={multi ? { minRows: 2, maxRows: 6 } : undefined}
+          autoSize={multi ? { minRows: 2, maxRows: 16 } : undefined}
           onChange={e => onChange(path, e.target.value)}
         />
       </div>

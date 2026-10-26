@@ -135,7 +135,7 @@ test('项目不超过 4 个时全部展示，保持原始顺序', () => {
   assert.deepStrictEqual(d.works.map(w => w.name), ['无下周安排项目', '学习会员平台化']);
   const item = d.works.find(w => w.name === '学习会员平台化');
   assert.strictEqual(item.next, '确认支付方式');
-  assert.strictEqual(item.now, '尚未上线', '应剥离「1、」序号前缀并压成单行');
+  assert.strictEqual(item.now, '1、尚未上线', '正文全文输出，保留原编号');
   assert.strictEqual(d.works.find(w => w.name === '无下周安排项目').next, '—');
 });
 
@@ -297,4 +297,17 @@ test('自定义与区块开关可叠加：关掉的区块即便有改写也不�
   c.png_overrides = { works: [{ now: '改写但该区块已关闭' }] };
   const d = buildReportData(c, { reportId: 124 });
   assert.deepStrictEqual(d.works, [], '区块关闭优先于内容改写');
+});
+
+test('本周进展 / 下周安排全文输出：不截断、保留换行编号', () => {
+  const c = sampleContent();
+  const long = ['1. ' + '甲'.repeat(80), '2. 第二条进展', '3. 第三条进展'].join('\n');
+  c.project_progress[1].weekly_progress = long;
+  c.next_week_key_work[0].next_week_focus = '1. ' + '乙'.repeat(120);
+  const d = buildReportData(c, { reportId: 1 });
+  const w = d.works.find(x => x.name === '学习会员平台化');
+  assert.strictEqual(w.now, long);
+  assert.ok(!w.now.includes('…'));
+  assert.strictEqual(w.next, '1. ' + '乙'.repeat(120));
+  assert.strictEqual(d.nextWeekItems[0].focus, '1. ' + '乙'.repeat(120));
 });
