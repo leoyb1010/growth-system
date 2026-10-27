@@ -160,3 +160,10 @@ test('M1 CPS 补偿里哨兵失败：告警管理员，不再 catch 成 null 当
     cpsSentinelService.runSentinel = async (date) => ({ date, anomalies: [], summary: { total: 0, bad: 0, stale: 0, blank: 0 } });
   }
 });
+
+test('日报标题：没有待办但有经营信号时不写「今日正常」', () => {
+  const { dailyTitle } = require('../src/services/workReminderService')._internal;
+  assert.match(dailyTitle({ focus: 2, signalCount: 5 }), /2 项需关注/);
+  assert.match(dailyTitle({ focus: 0, signalCount: 3 }), /3 条经营信号/);
+  assert.match(dailyTitle({ focus: 0, signalCount: 0 }), /今日正常/);
+});

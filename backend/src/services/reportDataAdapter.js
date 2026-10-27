@@ -525,7 +525,11 @@ function buildReportData(content, opts = {}) {
     }));
 
   // ===== nextFocus =====
-  const focusItems = nextList.slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);
+  // 在「重点工作」里被隐藏的项目也不进页脚：否则用户藏掉的项目会从这一行冒出来
+  const hiddenProjects = new Set((Array.isArray(c.project_progress) ? c.project_progress : [])
+    .filter(p => p && p._hidden && p.id != null).map(p => String(p.id)));
+  const focusItems = nextList.filter(p => p.id == null || !hiddenProjects.has(String(p.id)))
+    .slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);
   const nextFocus = focusItems.length ? focusItems.join('　·　') : DASH;
 
   // ===== 模块显隐 =====
@@ -567,6 +571,14 @@ function applyOverrides(base, ov) {
     if (Array.isArray(b) && Array.isArray(o)) {
       return b.map((item, i) => (i < o.length ? merge(item, o[i]) : item));
     }
+    // 按条目稳定键存的改写（keyListOverrides 的产物）：{ "project_progress#31": {...} }；
+    // 换不成键的旧条目以下标字符串保留，仍按位置叠加
+    if (Array.isArray(b) && o && typeof o === 'object') {
+      return b.map((item, i) => {
+        const hit = item && item._key != null && o[item._key] != null ? o[item._key] : o[String(i)];
+        return merge(item, hit);
+      });
+    }
     if (Array.isArray(b) || Array.isArray(o)) return Array.isArray(o) ? o : b;
     if (b && typeof b === 'object' && o && typeof o === 'object') {
       const out = { ...b };
@@ -576,6 +588,38 @@ function applyOverrides(base, ov) {
     return o;
   };
   return merge(base, ov);
+}
+
+/**
+ * 把列表型改写从「下标」换成「条目稳定键」（_key，如 project_progress#31）。
+ * 下标会随隐藏条目、重排和周五重生成漂移：#135 里给「鸿蒙有礼」写的进展，在隐藏了前面
+ * 几个项目后落到了「商务储备」上。下标只在「用户正看着的那一版」里有意义，因此由保存接口
+ * 用库里现存内容渲染出的同一份数据（view）来换；换不到键的条目原样以下标字符串保留。
+ */
+function keyListOverrides(ov, view) {
+  if (!ov || typeof ov !== 'object' || Array.isArray(ov) || !view) return ov;
+  const out = { ...ov };
+  Object.keys(out).forEach((list) => {
+    const src = out[list];
+    const items = view[list];
+    if (!src || typeof src !== 'object' || !Array.isArray(items) || !items.some(x => x && x._key != null)) return;
+    // 对象里整数键会被 JS 排在最前；先放已有键、后放新下标，保证「新写的覆盖旧的」
+    const isIdx = ([k]) => /^\d+$/.test(k);
+    const raw = Array.isArray(src) ? src.map((v, i) => [String(i), v]) : Object.entries(src);
+    const entries = raw.filter(e => !isIdx(e)).concat(raw.filter(isIdx));
+    if (!entries.some(isIdx)) return;   // 已是键值形式
+    const keyed = {};
+    entries.forEach(([k, v]) => {
+      if (v === undefined || v === null) return;
+      const item = /^\d+$/.test(k) ? items[Number(k)] : null;
+      const target = item && item._key != null ? item._key : k;
+      // 同一条目既有旧键又有新下标改写时，逐字段合并，新写的覆盖旧的
+      keyed[target] = keyed[target] && typeof keyed[target] === 'object' && typeof v === 'object'
+        ? { ...keyed[target], ...v } : v;
+    });
+    out[list] = keyed;
+  });
+  return out;
 }
 
 /** 可切换的区块清单（顺序即渲染顺序，供前端生成勾选项） */
@@ -606,7 +650,7 @@ function normalizeSections(raw) {
 }
 
 module.exports = {
-  buildReportData, applyOverrides,
+  buildReportData, applyOverrides, keyListOverrides,
   SECTION_KEYS, SECTION_LABELS, normalizeSections,
   // 导出内部工具便于单测
   _internal: { toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan, avgPrice, dailyAvg },

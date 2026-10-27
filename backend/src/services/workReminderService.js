@@ -894,6 +894,14 @@ async function buildDailyReport(rawUser, ctx) {
   return { focus, conclusion, popoText, emailHtml, inappBody, signalCount: signals.length, blockCount: blocks.length };
 }
 
+// 标题只看 focus 会漏掉 KPI 落后 / CPS 低于均值这类经营信号：10 月有 43 条标题写「今日正常」、
+// 正文却列着问题。没有待办但有信号时如实说「有信号」。
+function dailyTitle(rep) {
+  if (rep.focus) return `每日工作日报 · ${rep.focus} 项需关注`;
+  if (rep.signalCount) return `每日工作日报 · ${rep.signalCount} 条经营信号`;
+  return '每日工作日报 · 今日正常';
+}
+
 /**
  * 「今日正常」降噪（2026-10 主动能力 P0-1）：无信号的日报谁该收？
  *  - 渠道账号（cps_channel_user / viewer）：一律不发——30 天 19 条「今日正常」0 已读；
@@ -978,7 +986,7 @@ async function pushDailyWorkRemindersOnce() {
           const rep = await buildDailyReport(u, await getCtx());
           const r = await notificationService.notify([u.id], {
             type: 'work_reminder', externalOnly: true, channels: ['popo'], level: 'info',
-            title: `每日工作日报${rep.focus ? ` · ${rep.focus} 项需关注` : ' · 今日正常'}`,
+            title: dailyTitle(rep),
             body: rep.inappBody, link: '/week', popo: { content: rep.popoText },
           });
           stats.popo += r.popo || 0;
@@ -1012,7 +1020,7 @@ async function pushDailyWorkRemindersOnce() {
         // 为什么是我：目标账号=负责人；其余由通知中枢按部门负责人关系推断（manager / owner）
         reason: pushTargetService.isTargetUser(u) ? 'owner' : null,
         digestKey: 'work_reminder:daily',
-        title: `每日工作日报${rep.focus ? ` · ${rep.focus} 项需关注` : ' · 今日正常'}`,
+        title: dailyTitle(rep),
         body: rep.inappBody,
         link: '/week',
         collapseId: `work_reminder_${u.id}`,
@@ -1134,7 +1142,7 @@ module.exports = {
   initWorkReminderCron,
   EXCLUDED_ROLES,
   _internal: {
-    projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct,
+    projectScope, roleBadge, cpsFlowLines, buildRunContext, fmtWan, pct, dailyTitle,
     asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock, sentinelBlock,
     buildRunContext, buildDailyReport, forecastAlertsBlock, forecastAlertWindowStart,
     missedSentinelDays, isFirstWorkdayOfWeek,

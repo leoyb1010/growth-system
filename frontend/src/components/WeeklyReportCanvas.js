@@ -16,6 +16,8 @@ import { useHotkeys } from '../utils/hotkeys';
  *
  * 用 iframe 承载是为了让模板的内联样式与主站 antd 样式完全隔离，避免版式被污染。
  */
+const REPORT_W = 1080;
+
 function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoaded, onEdit, onHide, onHideSection, scale = 'fit' }) {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
@@ -51,12 +53,12 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
     return () => { cancelled = true; };
   }, [reportId, refreshKey, onLoaded]);
 
-  // 模板固定 1200px 逻辑宽度；容器更窄时整体等比缩放，保证小屏也能看全版式
+  // 模板固定 REPORT_W 逻辑宽度（与 weekly-report.html 的 #report、截图视口一致）；容器更窄时整体等比缩放
   const measure = useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
     const w = wrap.clientWidth;
-    setRatio(scale === 'fit' && w > 0 && w < 1200 ? w / 1200 : 1);
+    setRatio(scale === 'fit' && w > 0 && w < REPORT_W ? w / REPORT_W : 1);
   }, [scale]);
 
   useEffect(() => {
@@ -249,7 +251,7 @@ function WeeklyReportCanvas({ reportId, refreshKey = 0, editing = false, onLoade
             onLoad={handleLoad}
             sandbox="allow-same-origin"
             style={{
-              width: 1200,
+              width: REPORT_W,
               height,
               border: 0,
               display: 'block',

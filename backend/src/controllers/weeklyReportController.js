@@ -242,6 +242,8 @@ async function getReportById(req, res) {
  * 保存周报内容（编辑后）
  * PUT /api/weekly-reports/:id/content
  */
+const ROW_COLUMNS_NOT_CONTENT = ['id', 'content_json', 'html_content', 'png_url', 'pdf_url', 'base_rev'];
+
 async function saveReportContent(req, res) {
   try {
     const { id } = req.params;
@@ -297,15 +299,31 @@ async function saveReportContent(req, res) {
       return error(res, '这份周报已被他人修改，请刷新页面后再编辑', 409, 409);
     }
 
+    // 列表改写换成条目稳定键（见 reportDataAdapter.keyListOverrides）：下标按「用户正看着的那一版」解释，
+    // 即库里现存内容（部门视角按部门过滤后）的渲染结果；区块全开，避免被关掉的区块取不到条目
+    // 前端在 content 缺失时会把整行（含 id、html_content 等列）回传；这些是表字段不是周报内容，
+    // 混进 content_json 后部门视角每次都要告警丢弃（#114/#116/#135 已有）
+    let incoming = { ...content_json };
+    ROW_COLUMNS_NOT_CONTENT.forEach((k) => { delete incoming[k]; });
+    if (content_json.png_overrides && typeof content_json.png_overrides === 'object') {
+      const { buildReportData, keyListOverrides } = require('../services/reportDataAdapter');
+      const seen = deptFilter
+        ? (await filterReportContentForDept(report.content_json, deptFilter, undefined, deptViewOpts(req))).content
+        : report.content_json;
+      const view = buildReportData({ ...(seen || {}), png_sections: {} }, { reportId: report.id });
+      incoming.png_overrides = keyListOverrides(content_json.png_overrides, view);
+    }
+
     // 合并更新：保留原始数据，用编辑后的字段覆盖
-    const merged = { ...report.content_json, ...content_json };
+    const merged = { ...report.content_json, ...incoming };
+    ROW_COLUMNS_NOT_CONTENT.forEach((k) => { delete merged[k]; });
     merged.content_rev = currentRev + 1;
     // 记下手工编辑过的顶层 key：周五 cron 原地重生成时要保留这些 key，
     // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）。
     // 只记「与库中现值不同」的键（2026-09-04 M7）：前端是整份 content_json 回写，
     // 旧写法 Object.keys(content_json) 会把全部键都记成手工编辑 → cron 重生成时一个字段都不刷新。
     merged.manual_edited_keys = computeManualEditedKeys(
-      report.content_json, content_json, report.content_json?.manual_edited_keys,
+      report.content_json, incoming, report.content_json?.manual_edited_keys,
     );
     await report.update({ content_json: merged });
     success(res, { id: report.id, ...merged }, '周报内容保存成功');

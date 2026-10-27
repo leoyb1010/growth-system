@@ -58,7 +58,10 @@ export default function TransitionRoutes({ children }) {
         });
         activeVtRef.current = vt;
         const done = () => { if (activeVtRef.current === vt) { root.classList.remove('vt-route'); activeVtRef.current = null; } };
-        if (vt && vt.finished && typeof vt.finished.finally === 'function') vt.finished.finally(done);
+        // 过渡被浏览器中止（页面隐藏、连点导航）时 ready/finished 会 reject；切页本身已在回调里完成，吞掉即可，
+        // 否则每次都是一条 unhandledrejection 上报
+        vt?.ready?.catch?.(() => {});
+        if (vt && vt.finished && typeof vt.finished.finally === 'function') vt.finished.finally(done).catch(() => {});
         else done();
       } catch (e) {
         root.classList.remove('vt-route');

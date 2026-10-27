@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { reportClientError } from '../../utils/errorReporter';
 
 /**
  * 顶部滚动数据条
@@ -33,7 +34,19 @@ function Item({ label, value, unit, tone }) {
   );
 }
 
-export default function Ticker({ items = [] }) {
+// 数据条只是顶栏装饰：自己出错时隐藏自己，不把整个应用壳换成错误页
+class TickerBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error, info) { reportClientError('ticker', error, { stack: info?.componentStack }); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+export default function SafeTicker(props) {
+  return <TickerBoundary><Ticker {...props} /></TickerBoundary>;
+}
+
+function Ticker({ items = [] }) {
   const wrapRef = useRef(null);
   const trackRef = useRef(null);
   // 单份内容的平铺次数：凑出一个不小于容器宽的循环单元，-50% 位移才能无缝
@@ -64,8 +77,11 @@ export default function Ticker({ items = [] }) {
       const wrap = wrapRef.current;
       const track = trackRef.current;
       if (!wrap || !track) return;
-      const tile = track.scrollWidth / 2;      // 循环单元宽（track 恒渲染两份单元）
-      const unit = tile / repeatRef.current;   // 单份内容宽（与平铺次数无关，收敛只需一轮）
+      // 单份内容宽 = (总宽 + 一个 gap) / 份数：track 里 2×repeat 份之间只有 2×repeat−1 个 gap。
+      // 旧算法 scrollWidth/2/repeat 漏了这个 gap，单份宽随 repeat 微变，某些窗口宽下
+      // repeat 在 k 与 k+1 间来回翻 → 无限重渲染（React #185，10-24 线上 /aso 实例）。
+      const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+      const unit = (track.scrollWidth + gap) / (2 * repeatRef.current);
       if (!(unit > 0) || !(wrap.clientWidth > 0)) return;
       const next = Math.max(1, Math.ceil(wrap.clientWidth / unit));
       if (next !== repeatRef.current) setRepeat(next);

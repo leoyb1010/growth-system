@@ -4,72 +4,169 @@
 <meta charset="utf-8">
 <title>X 增长业务周报</title>
 <style>
-  /* 2026-08-23 对齐主品牌「东方行情台」。此前整套是藏青 + 蓝调灰 + 橙色近档 ——
-     周报 PNG 是每周五推给全员的门面，配色却停在两代前：
-     · 藏青报头/基线 → 交互墨（与产品顶栏、按钮同源）
-     · 接近档统一为浅红文字档 #A25146（v2.2 拍板：接近=还在够得着的
-       好消息侧，用浅红，不用黄）
-     · 蓝调灰阶 → 产品同款冷灰阶；领先/落后与产品 --up/--down 完全同值 */
+  /* 2026-10-27 v3「经营报告」版式。
+     旧版的问题不在内容，在装饰：藏青报头、黑色编号块、2px 黑基线、灰底卡片、红色部门竖条、
+     左竖线阶段签、灰底目标框……七八种容器语言同时出现，长图就显得乱。这一版只留三种：
+       · 细线（层级分隔）　· 浅底（唯一的面：季度标尺区 / 下周重点）　· 色彩只给「领先/接近/落后」
+     字体分三个角色：宋体 = 标题（报告感），DIN = 数字（行情台感），苹方 = 正文。
+     画布 1080 逻辑宽（2x = 2160px）：贴进在线文档通常按 ~800px 显示，比 1200 宽时字号大约 1/9。
+     色值与产品令牌同源：领先/增长 = --up，落后/下降 = --down，接近 = 浅红文字档。 */
   :root{
-    --navy:#2A2E35; --ink:#1D2024; --ink2:#3A4048; --muted:#4A4F55; --muted2:#64696F; --header-muted:#C9CDD3;
-    --line:#E1E3E6; --line2:#E9EAEC; --line3:#C3C7CB; --bg:#F2F3F4; --bg2:#F2F3F4; --track:#E9EAEC;
-    --ahead:#B32619;   /* 领先 / 增长（= 产品 --up） */
-    --near:#A25146;    /* 接近（浅红文字档 = 产品 --upSoftText） */
-    --behind:#1B6F49;  /* 落后 / 下降（= 产品 --down） */
+    --ink:#15171A; --ink2:#33373D; --muted:#5C6168; --muted2:#868B92;
+    --line:#E3E4E6; --line2:#EEEFF0; --rule:#15171A;
+    --paper:#FFFFFF; --wash:#F5F5F4; --track:#E8E9EB;
+    --ahead:#B32619; --near:#A25146; --behind:#1B6F49;
+    --serif:"Songti SC","STSong","Source Han Serif SC","Noto Serif SC","SimSun",serif;
+    --sans:-apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+    --num:"DIN Alternate","Bahnschrift","DIN","Helvetica Neue",Arial,sans-serif;
+    /* 兼容旧令牌名：编辑态注入样式与外部脚本可能引用 */
+    --navy:var(--ink); --line3:#C9CCD0; --bg:var(--wash); --bg2:var(--wash);
   }
   *{box-sizing:border-box}
-  body{margin:0;background:#fff;color:var(--ink);font:14.5px/1.5 -apple-system,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
-  #report{width:1200px}
-  .pad{padding-left:56px;padding-right:56px}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+  #report{width:1080px;counter-reset:mod}
+  .pad{padding-left:64px;padding-right:64px}
   .row{display:flex}
   .sp{display:flex;justify-content:space-between}
-  .h2{font:600 22px/1.3 -apple-system,sans-serif;letter-spacing:-.02em}
-  .rule{border-bottom:1px solid var(--navy);padding-bottom:16px}
-  .lbl{font-size:13px;line-height:1.6;color:var(--muted)}
-  .cap{font-size:11.5px;color:var(--muted2)}
-  .num{font:600 26px/1.15 -apple-system,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-  .bar{position:relative;height:16px}
-  .bar .track{position:absolute;top:5px;left:0;right:0;height:6px;background:var(--track);border-radius:0}
-  .bar .fill{position:absolute;top:5px;left:0;height:6px;border-radius:0}
-  .bar .base{position:absolute;top:0;bottom:0;width:2px;background:var(--navy)}
-  .cell{border-bottom:1px solid var(--line2)}
-  .stage{display:inline-block;font-size:13px;font-weight:600;color:var(--navy);background:var(--bg);border-left:2px solid var(--navy);padding:6px 12px}
+  .n{font-family:var(--num);font-weight:700;letter-spacing:0;font-variant-numeric:tabular-nums}
+  .u{font-family:var(--sans);font-weight:500;font-size:.58em;margin-left:2px;letter-spacing:0}
+  .lbl{font-size:13.5px;line-height:1.5;color:var(--muted)}
+  .cap{font-size:12.5px;line-height:1.5;color:var(--muted2)}
 
-  /* v2：每个模块带编号色块 + 2px 墨色基线，模块之间留 52px，长图里一眼分得清 */
-  #report{counter-reset:mod}
-  .h2{font:600 24px/1.3 -apple-system,sans-serif;display:flex;align-items:center;gap:12px}
-  .h2::before{counter-increment:mod;content:counter(mod,decimal-leading-zero);font:600 14px/1 -apple-system,sans-serif;color:#fff;background:var(--navy);padding:6px 8px;letter-spacing:.04em}
-  .rule{border-bottom:2px solid var(--navy);padding-bottom:14px}
-  .lbl{font-size:14px}
-  .mod{padding-top:52px}
-  /* 重点工作：部门分组条 + 项目块 */
-  .dept{display:flex;align-items:baseline;gap:12px;margin-top:22px;padding:10px 16px;background:var(--bg);border-left:4px solid var(--ahead)}
-  .dept b{font-size:17px}
+  /* ---- 报头 ---- */
+  .mast{padding:44px 64px 0;position:relative}
+  .mast::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--ink)}
+  .mast::after{content:"";position:absolute;left:64px;top:0;width:96px;height:6px;background:var(--ahead)}
+  .kicker{font-size:13.5px;font-weight:600;letter-spacing:.08em;color:var(--ahead)}
+  .title{font:700 44px/1.15 var(--serif);letter-spacing:.02em;margin-top:12px}
+  .range{margin-top:12px;font-size:15px;color:var(--muted);letter-spacing:.02em}
+  .mmeta{text-align:right;font-size:13px;line-height:1.85;color:var(--muted2);padding-top:26px}
+
+  /* ---- 季度标尺：全篇唯一的「面」 ---- */
+  .score{margin:30px 64px 0;background:var(--wash);padding:30px 36px 26px}
+  .score-top{display:grid;grid-template-columns:1.05fr 1.2fr 1fr;align-items:end}
+  .score-top > div + div{padding-left:30px;border-left:1px solid var(--line)}
+  .score-top > div{padding-right:22px}
+  .big{font-size:58px;line-height:.95}
+  .huge{font-size:76px;line-height:.9}
+  .gapline{font-size:17px;font-weight:600;margin-top:10px}
+  .kpis{display:flex;gap:30px}
+  .kpis .v{font-size:32px;line-height:1;margin-top:10px}
+  .kpis .s{font-size:13px;font-weight:600;margin-top:8px}
+  .ruler{position:relative;height:44px;margin-top:30px}
+  .ruler .rail{position:absolute;left:0;right:0;top:22px;height:10px;background:#E2E3E5}
+  .ruler .fill{position:absolute;left:0;top:22px;height:10px}
+  .ruler .tick{position:absolute;top:34px;width:1px;height:6px;background:#B9BDC2}
+  .ruler .tp{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}
+  .ruler .tp span{position:absolute;bottom:100%;transform:translate(-50%,-2px);left:1px;white-space:nowrap;font-size:12.5px;font-weight:600;color:var(--ink);background:var(--wash);padding:0 6px}
+  .ruler-scale{display:flex;justify-content:space-between;margin-top:4px}
+
+  /* ---- 摘要 ---- */
+  .summary{display:grid;grid-template-columns:1.35fr 1fr;gap:44px;padding-top:40px}
+  .eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;color:var(--ink)}
+  .lede{margin-top:12px;font-size:18px;line-height:1.85;color:var(--ink2);text-wrap:pretty}
+  .stats{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--rule)}
+  .stats > div{padding:14px 0 14px;border-bottom:1px solid var(--line)}
+  .stats > div:nth-child(even){padding-left:22px;border-left:1px solid var(--line)}
+  .stats .v{font-size:30px;line-height:1}
+  .stats .t{font-size:13px;font-weight:600;margin-left:8px}
+
+  /* ---- 模块标题：编号 + 宋体标题 + 细线，取代黑色编号块 ---- */
+  .mod{padding-top:60px}
+  .head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+  .h2{display:flex;align-items:baseline;gap:14px;font:700 27px/1.2 var(--serif);letter-spacing:.02em}
+  .h2::before{counter-increment:mod;content:counter(mod,decimal-leading-zero);font:700 17px/1 var(--num);color:var(--ahead);letter-spacing:.04em}
+  .h3{font:700 19px/1.3 var(--serif);letter-spacing:.02em}
+  .legend{display:flex;gap:16px;align-items:center}
+  .legend i{display:inline-block;width:14px;height:4px;margin-right:6px;vertical-align:middle}
+
+  /* ---- 主指标双栏 ---- */
+  .prim{display:grid;grid-template-columns:1fr 1fr}
+  .prim > div{padding:26px 34px 6px 0}
+  .prim > div + div{padding-left:34px;padding-right:0;border-left:1px solid var(--line)}
+  .pname2{font-size:17px;font-weight:600}
+  .bar{position:relative;height:22px}
+  .bar .rail{position:absolute;left:0;right:0;top:8px;height:7px;background:var(--track)}
+  .bar .fill{position:absolute;left:0;top:8px;height:7px}
+  .bar .base{position:absolute;top:2px;bottom:1px;width:2px;margin-left:-1px;background:var(--ink)}
+  .periods{display:grid;grid-template-columns:repeat(4,1fr);margin-top:18px;padding-top:14px;border-top:1px solid var(--line2)}
+  .periods .v{font-size:19px;margin-top:4px;color:var(--muted)}
+  .periods .v.cur{color:var(--ink)}
+
+  /* ---- 次要指标表 ---- */
+  .tbl .tr{display:flex;align-items:center;border-bottom:1px solid var(--line2)}
+  .tbl .th{padding:12px 0 9px;font-size:12.5px;color:var(--muted2);border-bottom:1px solid var(--line)}
+  .tbl .td{padding:14px 0}
+  .tbl .c-name{width:196px;flex:none;padding-right:14px;font-weight:600;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+  .tbl .c-bar{width:140px;flex:none;padding-right:12px}
+  .tbl .c-pct{width:62px;text-align:right;font-size:19px}
+  .tbl .c-gap{width:92px;text-align:right;font-size:14px;font-weight:600}
+  .tbl .c-v{flex:1;text-align:right;font-size:15px;color:var(--muted)}
+  .tbl .c-v.cur{color:var(--ink);font-weight:600}
+  .tbl .c-goal{width:84px;text-align:right;font-size:15px;color:var(--muted)}
+
+  /* ---- 业务表现 + CPS ---- */
+  .duo{display:flex;gap:48px}
+  .hl{padding:18px 0;border-bottom:1px solid var(--line2);display:grid;grid-template-columns:30px 1fr;column-gap:4px}
+  .hl .ix{font:700 15px/1.5 var(--num);color:var(--muted2)}
+  .hl .tt{font-size:17px;font-weight:600;line-height:1.45}
+  .hl .ds{font-size:14px;line-height:1.75;color:var(--muted);margin-top:4px}
+  .cpsgrid{display:grid;grid-template-columns:repeat(4,1fr)}
+  .cpsgrid > div{padding:16px 0 15px;border-bottom:1px solid var(--line2)}
+  .cpsgrid .v{font-size:28px;line-height:1;margin-top:8px}
+  .cpsgrid .v.sm{font-size:18px;margin-top:6px}
+  .chan{display:grid;grid-template-columns:64px 1fr 64px 70px;align-items:center;gap:14px}
+  .chan .tk{height:6px;background:var(--track);position:relative}
+  .chan .tk i{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
+
+  /* ---- 变化列表 ---- */
+  .kc{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;padding-top:6px}
+  .kc > div{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line2)}
+  .kc .dot{width:6px;height:6px;margin-top:10px;flex:none}
+
+  /* ---- 项目块 ---- */
+  .dept{display:flex;align-items:baseline;gap:14px;margin-top:34px;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+  .dept b{font:700 22px/1.2 var(--serif);letter-spacing:.04em}
   .dept span{font-size:14px;color:var(--muted)}
-  .proj{padding:22px 0 24px;border-bottom:1px solid var(--line)}
-  .ptop{display:flex;align-items:center;gap:28px}
-  .who{flex:1;min-width:0;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-  .pname{font-weight:600;font-size:20px;line-height:1.35}
-  .owner{font-size:15px;color:var(--muted)}
-  .gs{width:500px;flex:none;display:flex;align-items:center;gap:18px;background:var(--bg);padding:12px 18px}
-  .gs .gl{width:150px;flex:none}
-  .gs .metric{font-size:13px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
-  .gs .pct{font:600 26px/1.15 -apple-system,sans-serif;letter-spacing:-.02em}
-  .gs .gr{flex:1;min-width:0}
-  .gs .state{font-size:14px;font-weight:600}
-  .gb{position:relative;height:14px;margin-top:5px}
-  .gb .tr{position:absolute;top:4px;left:0;right:0;height:6px;background:var(--track)}
-  .gb .fl{position:absolute;top:4px;left:0;height:6px}
-  .gb .cp{position:absolute;top:0;bottom:0;width:2px;background:var(--navy)}
-  .gs .nums{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font-size:13px;color:var(--muted)}
-  .gs .nums b{color:var(--ink);font-weight:600}
-  .gs.none{background:transparent;border:1px dashed var(--line3);color:var(--muted2);font-size:14px;justify-content:center}
-  .pcols{display:grid;grid-template-columns:1fr 1fr;gap:0 48px;margin-top:16px}
-  .fh{font-size:13px;font-weight:600;color:var(--navy);letter-spacing:.1em;margin-bottom:6px;padding-left:9px;border-left:3px solid var(--navy);line-height:1}
-  .txt{font-size:16px;line-height:1.75;color:var(--ink2)}
+  .proj{padding:26px 0 26px;border-bottom:1px solid var(--line)}
+  .ptop{display:flex;align-items:flex-start;gap:32px}
+  .who{flex:1;min-width:0}
+  .pname{font-weight:600;font-size:21px;line-height:1.4}
+  .pmeta{margin-top:6px;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pmeta .sep{width:1px;height:12px;background:var(--line3)}
+  .stage{font-size:13px;font-weight:600;color:var(--ink2);padding:2px 9px;border:1px solid var(--line3)}
+  .gs{width:390px;flex:none;display:grid;grid-template-columns:auto 1fr;column-gap:18px;align-items:end;padding-left:20px;border-left:3px solid var(--line3)}
+  .gs .metric{grid-column:1 / -1;display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted);line-height:1.4}
+  .gs .metric .state{font-weight:600;white-space:nowrap}
+  .gs .pct{font-size:34px;line-height:1;margin-top:8px}
+  .gb{position:relative;height:16px}
+  .gb .tr{position:absolute;top:5px;left:0;right:0;height:6px;background:var(--track)}
+  .gb .fl{position:absolute;top:5px;left:0;height:6px}
+  .gb .cp{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
+  .gs .nums{grid-column:1 / -1;display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:13px;color:var(--muted)}
+  .gs .nums b{color:var(--ink);font-weight:700;font-family:var(--num)}
+  .gs.none{display:block;color:var(--muted2);font-size:14px;padding-top:4px;padding-bottom:4px}
+  .pcols{display:grid;grid-template-columns:1fr 1fr;gap:0 44px;margin-top:20px}
+  .fh{font-size:12.5px;font-weight:700;letter-spacing:.14em;color:var(--muted);margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .fh::before{content:"";width:12px;height:2px;background:var(--ahead)}
+  .fh.nx::before{background:var(--ink)}
+  .txt{font-size:16px;line-height:1.8;color:var(--ink2)}
   .txt .ln{padding-left:1.45em;text-indent:-1.45em}
   .txt .ln.plain{padding-left:0;text-indent:0}
+  .txt .ln + .ln{margin-top:2px}
   .txt .empty{color:var(--muted2)}
+
+  /* ---- 列表型模块（关注 / 下周 / 成果） ---- */
+  .li{display:flex;align-items:flex-start;gap:28px;padding:16px 0;border-bottom:1px solid var(--line2)}
+  .li .l{width:250px;flex:none}
+  .li .nm{font-weight:600;font-size:16px;line-height:1.45}
+  .li .tg{width:76px;flex:none;font-size:13px;font-weight:600;padding-top:2px}
+
+  /* ---- 页脚 ---- */
+  .focus{margin:48px 64px 0;background:var(--wash);padding:22px 28px;display:grid;grid-template-columns:120px 1fr;gap:24px;align-items:baseline}
+  .focus .k{font:700 16px/1.4 var(--serif);letter-spacing:.06em}
+  .focus .t{font-size:15px;line-height:1.75;color:var(--ink2)}
+  .foot{margin:22px 64px 0;padding:16px 0 40px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
 </style>
 </head>
 <body>
@@ -134,156 +231,150 @@ var TONE = { ahead:'var(--ahead)', near:'var(--near)', behind:'var(--behind)', m
 function c(t){ return TONE[t] || 'var(--ink)'; }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>]/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[m]; }); }
 /* 可编辑标记：页面从 iframe 外部按 data-edit 找到这些节点并开启就地编辑（不用内联脚本，避开 CSP）。
-   值为数据契约里的路径，保存时原样写进 png_overrides。 */
+   值为数据契约里的路径，保存时由页面换成条目稳定键写进 png_overrides。 */
 function ed(path){ return ' data-edit="' + esc(path) + '"'; }
 /* 行级定位键：页面据此在编辑态给每条加「隐藏」按钮，隐藏后写回源数据的 _hidden */
 function it(k){ return k ? ' data-item="' + esc(k) + '"' : ''; }
 /* 区块定位键：页面据此在编辑态给整栏加「隐藏本栏」按钮，写回 png_sections */
 function sec(k){ return ' data-section="' + esc(k) + '"'; }
+function pctW(v){ v = Number(v); return Number.isFinite(v) ? Math.max(0, Math.min(v, 100)) : 0; }
+/* 「665万」→ 数字用 DIN、单位缩小；「—」等非数字原样输出 */
+function numHtml(s, cls){
+  var k = 'n' + (cls ? ' ' + cls : ''), t = esc(s);
+  if (!/\d/.test(t)) return '<span class="' + k + '">' + t + '</span>';
+  return t.replace(/([+\-−]?\d[\d,]*(?:\.\d+)?)\s?(%|万单|万元|万|元|单|家|个|人)?/g, function(_, n, u){
+    return '<span class="' + k + '">' + n + (u ? (u === '%' ? '%' : '<span class="u">' + u + '</span>') : '') + '</span>';
+  });
+}
+function head(title, right, cls){
+  return '<div class="head' + (cls ? ' ' + cls : '') + '"><div class="h2">' + title + '</div>' + (right ? '<div class="lbl" style="display:flex;align-items:center;gap:22px">' + right + '</div>' : '') + '</div>';
+}
 
 function header(){
   var m = D.meta, h = D.headline;
-  return '<div style="background:var(--navy);color:#fff;padding:30px 56px 28px" class="sp">'
-    + '<div><div style="display:flex;align-items:center;gap:12px">'
-    + '<span style="display:inline-block;width:13px;height:13px;background:var(--ahead);flex:none"></span>'
-    + '<div' + ed('meta.title') + ' style="font:600 30px/1.1 -apple-system,sans-serif">' + esc(m.title) + '</div></div>'
-    + '<div style="margin-top:11px;font-size:14.5px;color:var(--header-muted)">' + esc(m.range) + '　·　' + esc(m.issue) + '　·　' + esc(m.quarterWeek) + '</div></div>'
-    + '<div style="text-align:right;font-size:13px;color:var(--header-muted);line-height:1.7"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
-    + '<div>指标完成率对比 ' + QUARTER_TIME + '</div><div>运营项目按目标检查点评估</div></div></div>'
-
-    + '<div class="pad row" style="padding-top:30px">'
-    + '<div style="flex:1.15;padding-right:36px"><div class="lbl">' + esc(h.quarterLabel) + '</div>'
-    + '<div style="display:flex;align-items:baseline;gap:12px;margin-top:9px">'
-    + '<div style="font:600 40px/1 -apple-system,sans-serif">' + esc(h.quarterValue) + '<span style="font-size:22px;margin-left:3px">' + esc(h.quarterUnit) + '</span></div>'
-    + '<div style="font-size:14.5px;color:var(--muted2)">' + esc(h.quarterGoal) + '</div></div></div>'
-    + '<div style="flex:1.5;padding:0 36px;border-left:1px solid var(--line)">'
-    + '<div class="sp lbl"><span>季度完成率</span><span>' + TP_TEXT + '</span></div>'
-    + '<div style="display:flex;align-items:baseline;gap:14px;margin-top:9px"><div style="font:600 40px/1 -apple-system,sans-serif">' + esc(h.completion) + '</div>'
-    + '<div style="font-size:17px;font-weight:600;white-space:nowrap;color:' + c(h.gapTone) + '">' + esc(h.gapText) + '</div></div>'
-    + '<div class="bar" style="margin-top:14px"><div class="track"></div>'
-    + '<div class="fill" style="width:' + Math.min(h.completionValue,100) + '%;background:' + c(h.gapTone) + '"></div>'
-    + (TP === null ? '' : '<div class="base" data-time-reference style="left:' + TP + '%"></div>') + '</div></div>'
-    + '<div style="flex:1.35;padding-left:36px;border-left:1px solid var(--line);display:flex;gap:34px">'
-    + h.kpis.map(function(k){ return '<div><div class="lbl">' + esc(k.label) + '</div>'
-        + '<div style="font:600 30px/1.1 -apple-system,sans-serif;margin-top:9px">' + esc(k.value) + '</div>'
-        + '<div style="font-size:13px;font-weight:600;margin-top:7px;color:' + c(k.subTone) + '">' + esc(k.sub) + '</div></div>'; }).join('')
-    + '</div></div>';
+  var qw = String(m.quarterWeek || ''), wk = Number((qw.match(/第\s*(\d+)\s*周/) || [])[1]) || 0;
+  var out = '<div class="mast sp">'
+    + '<div><div class="kicker">' + esc([m.issue, qw].filter(Boolean).join('　·　')) + '</div>'
+    + '<div class="title"' + ed('meta.title') + '>' + esc(m.title) + '</div>'
+    + '<div class="range">' + esc(m.range) + '</div></div>'
+    + '<div class="mmeta"><div>数据截至 ' + esc(m.generatedAt) + '</div>'
+    + '<div>指标完成率对比 ' + QUARTER_TIME + '</div><div>运营项目按目标检查点评估</div></div></div>';
+  /* 季度概览被关掉时 headline 只剩空壳，不画一排「—」 */
+  if (!h || (!h.quarterLabel && !(h.kpis && h.kpis.length))) return out;
+  var ticks = '';
+  for (var i = 1; i < 13; i++) ticks += '<div class="tick" style="left:' + (i * 100 / 13) + '%"></div>';
+  return out + '<div class="score">'
+    + '<div class="score-top">'
+    + '<div><div class="lbl">' + esc(h.quarterLabel) + '</div>'
+    + '<div style="margin-top:12px"><span class="n big">' + esc(h.quarterValue) + '</span><span style="font-size:22px;font-weight:600;margin-left:4px">' + esc(h.quarterUnit) + '</span></div>'
+    + '<div class="lbl" style="margin-top:8px">' + esc(h.quarterGoal) + '</div></div>'
+    + '<div><div class="lbl">季度完成率</div>'
+    + '<div class="n huge" style="margin-top:12px;color:' + c(h.gapTone) + '">' + esc(h.completion) + '</div>'
+    + '<div class="gapline" style="color:' + c(h.gapTone) + '">' + esc(h.gapText) + '</div></div>'
+    + '<div class="kpis">' + (h.kpis || []).map(function(k){ return '<div><div class="lbl">' + esc(k.label) + '</div>'
+        + '<div class="v">' + numHtml(k.value) + '</div>'
+        + '<div class="s" style="color:' + c(k.subTone) + '">' + esc(k.sub) + '</div></div>'; }).join('') + '</div>'
+    + '</div>'
+    + '<div class="ruler"><div class="rail"></div>' + ticks
+    + '<div class="fill" style="width:' + pctW(h.completionValue) + '%;background:' + c(h.gapTone) + '"></div>'
+    + (TP === null ? '' : '<div class="tp" data-time-reference style="left:' + TP + '%"><span>' + TP_TEXT + '</span></div>') + '</div>'
+    + '<div class="ruler-scale cap"><span>季初</span><span>' + (wk ? (QUARTER || '本季') + ' 第 ' + wk + ' / 13 周' : '') + '</span><span>季末</span></div>'
+    + '</div>';
 }
 
 function summary(){
   var s = D.summary;
-  return '<div class="pad row mod"' + sec('summary') + ' style="padding-top:36px;gap:38px">'
-    + '<div style="flex:1.45;border-left:3px solid var(--navy);padding-left:22px">'
-    + '<div style="font:600 13px/1 -apple-system,sans-serif;color:var(--navy);letter-spacing:.1em">本周经营摘要</div>'
-    + '<div' + ed('summary.text') + ' style="margin-top:13px;font-size:17px;line-height:1.78;color:var(--ink2);text-wrap:pretty">' + esc(s.text) + '</div></div>'
-    + '<div style="flex:1;display:grid;grid-template-columns:1fr 1fr">'
-    + s.stats.map(function(t,i){
-        var top = i > 1, left = i % 2 === 1;
-        return '<div style="padding:' + (top ? '15px' : '0') + ' ' + (left ? '0' : '22px') + ' ' + (top ? '0' : '15px') + ' ' + (left ? '22px' : '0') + ';'
-          + (left ? 'border-left:1px solid var(--line);' : '') + (top ? '' : 'border-bottom:1px solid var(--line);') + '">'
-          + '<div class="lbl">' + esc(t.label) + '</div><div style="display:flex;align-items:baseline;gap:8px;margin-top:6px">'
-          + '<span style="font:600 26px/1.1 -apple-system,sans-serif">' + esc(t.value) + '</span>'
-          + '<span style="font-size:13px;font-weight:600;color:' + c(t.tone) + '">' + esc(t.note) + '</span></div></div>'; }).join('')
-    + '</div></div>';
+  return '<div class="pad summary"' + sec('summary') + '>'
+    + '<div><div class="eyebrow">本周经营摘要</div>'
+    + '<div class="lede"' + ed('summary.text') + '>' + esc(s.text) + '</div></div>'
+    + (s.stats && s.stats.length ? '<div class="stats">' + s.stats.map(function(t){
+        return '<div><div class="lbl">' + esc(t.label) + '</div><div style="display:flex;align-items:baseline;margin-top:8px">'
+          + '<span class="n v">' + esc(t.value) + '</span>'
+          + '<span class="t" style="color:' + c(t.tone) + '">' + esc(t.note) + '</span></div></div>'; }).join('') + '</div>' : '<div></div>')
+    + '</div>';
+}
+
+function legendTP(){
+  return '<span class="legend cap">' + ['ahead:领先','near:接近','behind:落后'].map(function(x){ var p = x.split(':');
+      return '<span><i style="background:' + c(p[0]) + '"></i>' + p[1] + '时间进度</span>'; }).join('') + '</span>';
 }
 
 function primary(){
-  return '<div class=\"pad mod\"' + sec('primary') + '>'
-    + '<div class="sp rule" style="align-items:baseline">'
-    + '<div style="display:flex;align-items:baseline;gap:14px"><div class="h2">主要指标</div>'
-    + '<div class="lbl">部门 GMV 与部门利润，对比 ' + QUARTER_TIME + '</div></div>'
-    + '<div style="display:flex;align-items:center;gap:20px" class="cap">'
-    + ['ahead:领先时间进度','near:接近时间进度','behind:落后时间进度'].map(function(x){ var p = x.split(':');
-        return '<span style="display:inline-flex;align-items:center;gap:7px"><span style="width:18px;height:4px;border-radius:0;background:' + c(p[0]) + '"></span>' + p[1] + '</span>'; }).join('')
-    + '</div></div>'
-    + '<div style="display:flex;gap:32px;padding-top:22px">'
+  return '<div class="pad mod"' + sec('primary') + '>'
+    + head('主要指标', '<span>部门 GMV 与部门利润，对比 ' + QUARTER_TIME + '</span>' + legendTP())
+    + '<div class="prim">'
     + D.primary.map(function(m){
-        return '<div style="flex:1;background:var(--bg);padding:24px 28px">'
-        + '<div class="sp" style="align-items:baseline"><div style="font:600 17px/1 -apple-system,sans-serif">' + esc(m.name) + '</div>'
-        + '<div style="font-size:14.5px;color:var(--muted)">季度目标 ' + esc(m.goal) + '</div></div>'
-        + '<div style="display:flex;align-items:baseline;gap:16px;margin-top:16px">'
-        + '<div style="font:600 40px/1 -apple-system,sans-serif;color:' + c(m.tone) + '">' + esc(m.pct) + '</div>'
-        + '<div style="font-size:17px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div></div>'
-        + '<div class="bar" style="height:20px;margin-top:16px"><div class="track" style="top:7px;height:8px;background:var(--track);border-radius:0"></div>'
-        + '<div class="fill" style="top:7px;height:8px;border-radius:0;width:' + Math.min(m.value,100) + '%;background:' + c(m.tone) + '"></div>'
+        return '<div><div class="sp" style="align-items:baseline"><div class="pname2">' + esc(m.name) + '</div>'
+        + '<div class="lbl">季度目标 ' + numHtml(m.goal) + '</div></div>'
+        + '<div style="display:flex;align-items:baseline;gap:16px;margin-top:14px">'
+        + '<span class="n" style="font-size:52px;line-height:1;color:' + c(m.tone) + '">' + esc(m.pct) + '</span>'
+        + '<span style="font-size:16px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</span></div>'
+        + '<div class="bar" style="margin-top:14px"><div class="rail"></div>'
+        + '<div class="fill" style="width:' + pctW(m.value) + '%;background:' + c(m.tone) + '"></div>'
         + (TP === null ? '' : '<div class="base" data-time-reference style="left:' + TP + '%"></div>') + '</div>'
-        + '<div class="sp cap" style="margin-top:8px"><span>0</span><span style="color:var(--navy);font-weight:600">' + TP_TEXT + '</span><span>100%</span></div>'
-        + '<div style="display:flex;margin-top:20px;padding-top:18px;border-top:1px solid var(--line)">'
+        + '<div class="sp cap" style="margin-top:4px"><span>0</span><span style="color:var(--ink);font-weight:600">' + TP_TEXT + '</span><span>100%</span></div>'
+        + '<div class="periods">'
         + [['本周',m.wk,1],['上周',m.last,0],['本月累计',m.month,0],['本季累计',m.quarter,0]].map(function(p){
-            return '<div style="flex:1"><div class="cap">' + p[0] + '</div>'
-              + (p[2] ? '<div style="font-weight:600;font-size:17px;margin-top:5px">' : '<div style="font-size:17px;color:var(--muted);margin-top:6px">')
-              + esc(p[1]) + '</div></div>'; }).join('')
+            return '<div><div class="cap">' + p[0] + '</div><div class="v' + (p[2] ? ' cur' : '') + '">' + numHtml(p[1]) + '</div></div>'; }).join('')
         + '</div></div>'; }).join('')
     + '</div></div>';
 }
 
 function secondary(){
-  var BAR = 154;
-  var head = [['指标',180,'left'],['完成进度',180,'left'],['完成率',66,'right'],['对比时间进度',96,'right']];
-  return '<div class=\"pad mod\"' + sec('secondary') + '>'
-    + '<div class="sp" style="align-items:baseline;border-bottom:1px solid var(--line3);padding-bottom:10px">'
-    + '<div style="font:600 17px/1 -apple-system,sans-serif;color:var(--ink2)">其他业务指标</div>'
-    + '<div class="cap">' + (TP === null ? '时间进度未知，暂不提供时间参考线' : '对比列为完成率与时间进度 ' + TP + '% 的差值') + '　·　本月累计为周报快照差分近似值</div></div>'
-    + '<div class="row cap" style="padding:11px 0 9px;border-bottom:1px solid var(--line2)">'
-    + head.map(function(h){ return '<div style="width:' + h[1] + 'px;text-align:' + h[2] + '">' + h[0] + '</div>'; }).join('')
-    + ['本周','上周','本月累计','本季累计'].map(function(t){ return '<div style="flex:1;text-align:right">' + t + '</div>'; }).join('')
-    + '<div style="width:88px;text-align:right">季度目标</div></div>'
+  var BAR = 124;
+  return '<div class="pad mod"' + sec('secondary') + '>'
+    + head('其他业务指标', '<span class="cap">' + (TP === null ? '时间进度未知，暂不提供时间参考线' : '对比列 = 完成率 − 时间进度 ' + TP + '%') + '　·　本月累计为周报快照差分近似值</span>')
+    + '<div class="tbl"><div class="tr th"><div class="c-name">指标</div><div class="c-bar">完成进度</div><div class="c-pct" style="font-size:12.5px">完成率</div><div class="c-gap" style="font-weight:400">对比时间</div>'
+    + ['本周','上周','本月累计','本季累计'].map(function(t){ return '<div class="c-v" style="font-size:12.5px;color:var(--muted2)">' + t + '</div>'; }).join('')
+    + '<div class="c-goal" style="font-size:12.5px;color:var(--muted2)">季度目标</div></div>'
     + D.secondary.map(function(m){
-        return '<div class="row cell" style="align-items:center;padding:13px 0">'
-        + '<div style="width:180px;font-weight:600;font-size:14.5px">' + esc(m.name) + '</div>'
-        + '<div style="width:180px;padding-right:26px"><div style="position:relative;height:16px">'
-        + '<div style="position:absolute;top:6px;left:0;right:26px;height:4px;background:var(--track);border-radius:0"></div>'
-        + '<div style="position:absolute;top:6px;left:0;height:4px;border-radius:0;width:' + (BAR * Math.min(m.value,100) / 100) + 'px;background:' + c(m.tone) + '"></div>'
-        + (TP === null ? '' : '<div data-time-reference style="position:absolute;top:0;bottom:0;left:' + (BAR * TP / 100) + 'px;width:1px;background:var(--navy);opacity:.6"></div>') + '</div></div>'
-        + '<div style="width:66px;text-align:right;font:600 17px/1 -apple-system,sans-serif">' + esc(m.pct) + '</div>'
-        + '<div style="width:96px;text-align:right;font-size:14.5px;font-weight:600;color:' + c(m.tone) + '">' + esc(m.gap) + '</div>'
-        + [m.wk,m.last,m.month,m.quarter].map(function(v,i){
-            return '<div style="flex:1;text-align:right;font-size:14.5px;' + (i === 0 ? 'font-weight:600' : 'color:var(--muted)') + '">' + esc(v) + '</div>'; }).join('')
-        + '<div style="width:88px;text-align:right;font-size:14.5px;color:var(--muted)">' + esc(m.goal) + '</div></div>'; }).join('')
-    + '<div class="cap" style="padding-top:10px">CPS 投流实收为独立口径，不参与 GMV 完成率计算</div></div>';
+        return '<div class="tr td"><div class="c-name">' + esc(m.name) + '</div>'
+        + '<div class="c-bar"><div style="position:relative;height:16px">'
+        + '<div style="position:absolute;top:6px;left:0;width:' + BAR + 'px;height:4px;background:var(--track)"></div>'
+        + '<div style="position:absolute;top:6px;left:0;height:4px;width:' + (BAR * pctW(m.value) / 100) + 'px;background:' + c(m.tone) + '"></div>'
+        + (TP === null ? '' : '<div data-time-reference style="position:absolute;top:1px;bottom:1px;left:' + (BAR * TP / 100) + 'px;width:1.5px;background:var(--ink)"></div>') + '</div></div>'
+        + '<div class="c-pct n">' + esc(m.pct) + '</div>'
+        + '<div class="c-gap" style="color:' + c(m.tone) + '">' + esc(m.gap) + '</div>'
+        + [m.wk,m.last,m.month,m.quarter].map(function(v,i){ return '<div class="c-v' + (i === 0 ? ' cur' : '') + '">' + esc(v) + '</div>'; }).join('')
+        + '<div class="c-goal">' + esc(m.goal) + '</div></div>'; }).join('')
+    + '</div><div class="cap" style="padding-top:10px">CPS 投流实收为独立口径，不参与 GMV 完成率计算</div></div>';
 }
 
 function midBlock(){
   var cps = D.cps;
-  function statRow(list, big){
-    return '<div class="row" style="padding:' + (big ? '18px' : '16px') + ' 0;border-bottom:1px solid var(--line)">'
-      + list.map(function(s,i){ return '<div style="flex:' + (i === 3 ? 1.1 : 1) + '"><div class="lbl">' + esc(s.label) + '</div>'
-          + (big ? '<div class="num" style="margin-top:6px;color:' + (s.tone ? c(s.tone) : 'inherit') + '">' : '<div style="font-weight:600;font-size:17px;margin-top:5px">')
-          + esc(s.value) + '</div></div>'; }).join('') + '</div>';
-  }
   /* 左右两栏可各自单独关闭：只留一栏时该栏占满整行，不留空洞 */
   var hasHl = D.highlights && D.highlights.length;
   var hasCps = cps && cps.stats1 && cps.stats1.length;
   var left = hasHl
-    ? ('<div' + sec('highlights') + ' style="' + (hasCps ? 'width:412px' : 'flex:1') + '"><div class="h2 rule">本周业务表现</div><div style="margin-top:6px">'
-    + D.highlights.map(function(h,i){ return '<div class="cell" style="padding:16px 0">'
-        + '<div class="sp" style="align-items:baseline"><div class="cap" style="letter-spacing:.08em">' + esc(h.kind) + '</div>'
+    ? ('<div' + sec('highlights') + ' style="' + (hasCps ? 'width:350px;flex:none' : 'flex:1') + '">' + head('本周业务表现') + '<div>'
+    + D.highlights.map(function(h,i){ return '<div class="hl"><div class="ix">' + (i < 9 ? '0' : '') + (i + 1) + '</div><div>'
+        + '<div class="sp" style="align-items:baseline;gap:12px"><div class="cap" style="letter-spacing:.1em">' + esc(h.kind) + '</div>'
         + '<div' + ed('highlights.' + i + '.tag') + ' style="font-size:13px;font-weight:600;color:' + c(h.tone) + '">' + esc(h.tag) + '</div></div>'
-        + '<div' + ed('highlights.' + i + '.title') + ' style="font-weight:600;font-size:17px;margin-top:6px">' + esc(h.title) + '</div>'
-        + '<div' + ed('highlights.' + i + '.desc') + ' style="font-size:13px;line-height:1.7;color:var(--muted);margin-top:5px">' + esc(h.desc) + '</div></div>'; }).join('')
+        + '<div class="tt"' + ed('highlights.' + i + '.title') + ' style="margin-top:4px">' + esc(h.title) + '</div>'
+        + '<div class="ds"' + ed('highlights.' + i + '.desc') + '>' + esc(h.desc) + '</div></div></div>'; }).join('')
     + '</div></div>')
     : '';
+  function grid(list, big){
+    return '<div class="cpsgrid">' + list.map(function(s){ return '<div><div class="lbl">' + esc(s.label) + '</div>'
+      + '<div class="v' + (big ? '' : ' sm') + '" style="color:' + (s.tone ? c(s.tone) : 'var(--ink)') + '">' + numHtml(s.value) + '</div></div>'; }).join('') + '</div>';
+  }
   var right = hasCps
-    ? ('<div' + sec('cps') + ' style="flex:1"><div class="sp rule" style="align-items:baseline"><div class="h2">CPS 业务速览</div>'
-    + '<div class="lbl">投流实收口径　·　' + esc(cps.range) + '</div></div>'
-    + statRow(cps.stats1, true) + (cps.stats2 && cps.stats2.length ? statRow(cps.stats2, false) : '')
+    ? ('<div' + sec('cps') + ' style="flex:1;min-width:0">' + head('CPS 业务速览', '<span class="cap">投流实收口径　·　' + esc(cps.range) + '</span>')
+    + grid(cps.stats1, true) + (cps.stats2 && cps.stats2.length ? grid(cps.stats2, false) : '')
     + (cps.channels && cps.channels.length
-      ? ('<div style="padding-top:18px"><div class="sp" style="font-size:13px;color:var(--muted2)"><span>Top 渠道实收</span><span>渠道以首字母简称展示</span></div>'
-        + '<div style="margin-top:14px;display:flex;flex-direction:column;gap:14px">'
-        + cps.channels.map(function(ch){ return '<div style="display:flex;align-items:center;gap:16px">'
-            + '<div style="width:66px;font-size:14.5px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
-            + '<div style="flex:1;height:8px;background:var(--track);border-radius:0;position:relative">'
-            + '<div style="position:absolute;inset:0 auto 0 0;border-radius:0;width:' + ch.w + '%;background:var(--navy)"></div></div>'
-            + '<div style="width:84px;text-align:right;font-size:14.5px;color:var(--muted2)">占比 ' + esc(ch.share) + '</div>'
-            + '<div style="width:72px;text-align:right;font-weight:600;font-size:17px">' + esc(ch.v) + '</div></div>'; }).join('')
+      ? ('<div style="padding-top:18px"><div class="sp cap"><span>Top 渠道实收</span><span>渠道以首字母简称展示</span></div>'
+        + '<div style="margin-top:12px;display:flex;flex-direction:column;gap:12px">'
+        + cps.channels.map(function(ch){ return '<div class="chan">'
+            + '<div style="font-size:14px;font-weight:600;letter-spacing:.04em">' + esc(ch.name) + '</div>'
+            + '<div class="tk"><i style="width:' + pctW(ch.w) + '%"></i></div>'
+            + '<div class="cap" style="text-align:right">' + esc(ch.share) + '</div>'
+            + '<div style="text-align:right;font-size:16px">' + numHtml(ch.v) + '</div></div>'; }).join('')
         + '</div></div>')
       : '')
     + '</div>')
     : '';
-  return '<div class="pad row mod" style="gap:40px">' + left + right + '</div>';
+  return '<div class="pad duo mod">' + left + right + '</div>';
 }
-
-
 
 /* 多行文本：保留换行与编号（悬挂缩进），全文输出，不截断 */
 function lines(s){
@@ -302,8 +393,8 @@ var ASOF = String(D.meta && D.meta.asOf || '');
 function goalStrip(w){
   if (w.managementMode !== 'continuous'){
     var p = Math.max(0, Math.min(100, Number(w.progressValue) || 0));
-    return '<div class="gs"><div class="gl"><div class="metric">交付进度</div><div class="pct">' + p + '%</div></div>'
-      + '<div class="gr"><div class="gb"><div class="tr"></div><div class="fl" style="width:' + p + '%;background:var(--navy)"></div></div></div></div>';
+    return '<div class="gs"><div class="metric"><span>交付进度</span></div><div class="n pct">' + p + '%</div>'
+      + '<div class="gb"><div class="tr"></div><div class="fl" style="width:' + p + '%;background:var(--ink)"></div></div></div>';
   }
   var g = w.goal;
   if (!g || g.target_value == null) return '<div class="gs none">未设置本期目标</div>';
@@ -311,8 +402,9 @@ function goalStrip(w){
   var unit = g.unit || '', q = g.quarter || '';
   if (tgt <= 0.01 && !unit){
     var done = act >= tgt;
-    return '<div class="gs"><div class="gl"><div class="metric">' + esc(q) + ' 定性目标</div><div class="pct" style="font-size:20px;color:' + c(done ? 'ahead' : 'near') + '">' + (done ? '✓ 已达成' : '推进中') + '</div></div>'
-      + '<div class="gr"><div class="state" style="color:var(--ink2)">' + esc(g.metric_name) + '</div><div class="nums"><span>无数值口径</span><span>' + (g.checkpoint_date ? '检查点 ' + md(g.checkpoint_date) : '') + '</span></div></div></div>';
+    return '<div class="gs" style="border-left-color:' + c(done ? 'ahead' : 'near') + '"><div class="metric"><span>' + esc(q) + ' 定性目标 · ' + esc(g.metric_name) + '</span></div>'
+      + '<div class="pct" style="font-size:22px;font-weight:700;color:' + c(done ? 'ahead' : 'near') + '">' + (done ? '✓ 已达成' : '推进中') + '</div>'
+      + '<div class="cap" style="text-align:right">' + (g.checkpoint_date ? '检查点 ' + md(g.checkpoint_date) : '无数值口径') + '</div></div>';
   }
   var att = tgt > 0 ? Math.round(act / tgt * 100) : 0, tone, state;
   if (att >= 100){ tone = 'ahead'; state = '已达成本期目标'; }
@@ -321,45 +413,43 @@ function goalStrip(w){
   else if (cpv != null){ tone = 'near'; state = '距检查点差 ' + fmtN(cpv - act, unit) + unit; }
   else { tone = 'near'; state = '进行中'; }
   var cpPos = cpv != null && tgt > 0 ? Math.min(100, cpv / tgt * 100) : null;
-  return '<div class="gs"><div class="gl"><div class="metric">' + esc(q) + ' ' + esc(g.metric_name) + '</div><div class="pct" style="color:' + c(tone) + '">' + att + '%</div></div>'
-    + '<div class="gr"><div class="state" style="color:' + c(tone) + '">' + esc(state) + '</div>'
+  return '<div class="gs" style="border-left-color:' + c(tone) + '"><div class="metric"><span>' + esc(q) + ' ' + esc(g.metric_name) + '</span><span class="state" style="color:' + c(tone) + '">' + esc(state) + '</span></div>'
+    + '<div class="n pct" style="color:' + c(tone) + '">' + att + '%</div>'
     + '<div class="gb"><div class="tr"></div><div class="fl" style="width:' + Math.min(att, 100) + '%;background:' + c(tone) + '"></div>'
     + (cpPos == null ? '' : '<div class="cp" style="left:calc(' + cpPos + '% - 1px)"></div>') + '</div>'
     + '<div class="nums"><span><b>' + fmtN(act, unit) + '</b> / ' + fmtN(tgt, unit) + ' ' + esc(unit) + '</span>'
-    + '<span>' + (g.checkpoint_date ? '检查点 ' + md(g.checkpoint_date) + (cpv != null ? ' · ' + fmtN(cpv, unit) : '') : '') + '</span></div></div></div>';
+    + '<span>' + (g.checkpoint_date ? '检查点 ' + md(g.checkpoint_date) + (cpv != null ? ' · ' + fmtN(cpv, unit) : '') : '') + '</span></div></div>';
 }
 function legend(){
-  return '<div class="cap" style="display:flex;gap:18px;align-items:center">'
+  return '<span class="legend cap">'
     + ['ahead:达成 / 已过检查点','near:未到检查点','behind:落后检查点'].map(function(x){ var p = x.split(':');
-        return '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:16px;height:4px;background:' + c(p[0]) + '"></span>' + p[1] + '</span>'; }).join('')
-    + '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:2px;height:12px;background:var(--navy)"></span>检查点</span></div>';
+        return '<span><i style="background:' + c(p[0]) + '"></i>' + p[1] + '</span>'; }).join('')
+    + '<span><i style="width:2px;height:12px;background:var(--ink)"></i>检查点</span></span>';
 }
 function works(){
   var depts = [];
   D.works.forEach(function(w){ var d = w.dept || '未分组'; if (depts.indexOf(d) < 0) depts.push(d); });
   return '<div class="pad mod"' + sec('works') + '>'
-    + '<div class="sp rule" style="align-items:center"><div class="h2">重点工作汇报</div>'
-    + '<div style="display:flex;align-items:center;gap:22px">' + legend() + '<div class="lbl">共 ' + D.works.length + ' 项</div></div></div>'
+    + head('重点工作汇报', legend() + '<span>共 ' + D.works.length + ' 项</span>')
     + depts.map(function(d){
         var list = []; D.works.forEach(function(w, i){ if ((w.dept || '未分组') === d) list.push([w, i]); });
-        var owners = []; list.forEach(function(x){ if (owners.indexOf(x[0].owner) < 0) owners.push(x[0].owner); });
-        return '<div class="dept"><b>' + esc(d) + '</b><span>' + list.length + ' 项　·　' + esc(owners.join('、')) + '</span></div>'
+        var owners = []; list.forEach(function(x){ if (x[0].owner && owners.indexOf(x[0].owner) < 0) owners.push(x[0].owner); });
+        return '<div class="dept"><b>' + esc(d) + '</b><span>' + list.length + ' 项' + (owners.length ? '　·　' + esc(owners.join('、')) : '') + '</span></div>'
           + list.map(function(x){ var w = x[0], i = x[1];
               return '<div class="proj"' + it(w._key) + '>'
-                + '<div class="ptop"><div class="who"><span' + ed('works.' + i + '.name') + ' class="pname">' + esc(w.name) + '</span>'
-                + '<span class="owner">负责人 <span' + ed('works.' + i + '.owner') + '>' + esc(w.owner) + '</span></span>'
-                + '<span class="stage"' + ed('works.' + i + '.stage') + ' style="padding:3px 10px">' + esc(w.stage) + '</span></div>' + goalStrip(w) + '</div>'
+                + '<div class="ptop"><div class="who"><div' + ed('works.' + i + '.name') + ' class="pname">' + esc(w.name) + '</div>'
+                + '<div class="pmeta"><span>负责人 <span' + ed('works.' + i + '.owner') + '>' + esc(w.owner) + '</span></span><span class="sep"></span>'
+                + '<span class="stage"' + ed('works.' + i + '.stage') + '>' + esc(w.stage) + '</span></div></div>' + goalStrip(w) + '</div>'
                 + '<div class="pcols"><div><div class="fh">本周进展</div><div class="txt"' + ed('works.' + i + '.now') + '>' + lines(w.now) + '</div></div>'
-                + '<div><div class="fh">下周安排</div><div class="txt"' + ed('works.' + i + '.next') + '>' + lines(w.next) + '</div></div></div></div>'; }).join('');
+                + '<div><div class="fh nx">下周安排</div><div class="txt"' + ed('works.' + i + '.next') + '>' + lines(w.next) + '</div></div></div></div>'; }).join('');
       }).join('')
     + '</div>';
 }
 function nextWeekWorks(){
   return '<div class="pad mod"' + sec('nextWeekItems') + '>'
-    + '<div class="sp rule" style="align-items:baseline"><div class="h2">下周重点工作</div>'
-    + '<div class="lbl">共 ' + D.nextWeekItems.length + ' 项</div></div>'
-    + D.nextWeekItems.map(function(w,i){ return '<div class="row cell"' + it(w._key) + ' style="align-items:flex-start;padding:16px 0;gap:32px">'
-        + '<div style="width:260px;flex:none"><div' + ed('nextWeekItems.' + i + '.name') + ' style="font-weight:600;font-size:17px">' + esc(w.name) + '</div>'
+    + head('下周重点工作', '<span>共 ' + D.nextWeekItems.length + ' 项</span>')
+    + D.nextWeekItems.map(function(w,i){ return '<div class="li"' + it(w._key) + '>'
+        + '<div class="l"><div class="nm"' + ed('nextWeekItems.' + i + '.name') + '>' + esc(w.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(w.owner) + (w.dept ? '　·　' + esc(w.dept) : '') + '</div></div>'
         + '<div class="txt" style="flex:1"' + ed('nextWeekItems.' + i + '.focus') + '>' + lines(w.focus) + '</div></div>'; }).join('')
     + '</div>';
@@ -367,50 +457,42 @@ function nextWeekWorks(){
 
 /* ---- 本周关键变化：规则引擎抽出的达成/进展/偏差 ---- */
 function keyChanges(){
-  return '<div class=\"pad mod\"' + sec('keyChanges') + '>'
-    + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关键变化</div>'
-    + '<div class="lbl">共 ' + D.keyChanges.length + ' 条</div></div>'
-    + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 34px;padding-top:14px">'
-    + D.keyChanges.map(function(k,i){ return '<div' + it(k._key) + ' style="display:flex;gap:10px;align-items:flex-start">'
-        + '<span style="width:5px;height:5px;border-radius:50%;background:' + c(k.tone) + ';margin-top:8px;flex:none"></span>'
-        + '<span' + ed('keyChanges.' + i + '.text') + ' style="font-size:16px;line-height:1.72;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
+  return '<div class="pad mod"' + sec('keyChanges') + '>'
+    + head('本周关键变化', '<span>共 ' + D.keyChanges.length + ' 条</span>')
+    + '<div class="kc">'
+    + D.keyChanges.map(function(k,i){ return '<div' + it(k._key) + '>'
+        + '<span class="dot" style="background:' + c(k.tone) + '"></span>'
+        + '<span' + ed('keyChanges.' + i + '.text') + ' style="font-size:16px;line-height:1.75;color:var(--ink2)">' + esc(k.text) + '</span></div>'; }).join('')
     + '</div></div>';
 }
 
-
 /* ---- 本周关注与风险 ---- */
 function attention(){
-  return '<div class=\"pad mod\"' + sec('attentionItems') + '>'
-    + '<div class="sp rule" style="align-items:baseline"><div class="h2">本周关注与风险</div>'
-    + '<div class="lbl">共 ' + D.attentionItems.length + ' 项</div></div>'
-    + '<div style="padding-top:6px">'
-    + D.attentionItems.map(function(a,i){ return '<div class="cell row"' + it(a._key) + ' style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div' + ed('attentionItems.' + i + '.name') + ' style="font-weight:600;font-size:14.5px">' + esc(a.name) + '</div>'
+  return '<div class="pad mod"' + sec('attentionItems') + '>'
+    + head('本周关注与风险', '<span>共 ' + D.attentionItems.length + ' 项</span>')
+    + D.attentionItems.map(function(a,i){ return '<div class="li"' + it(a._key) + '>'
+        + '<div class="l"><div class="nm"' + ed('attentionItems.' + i + '.name') + '>' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + '</div></div>'
-        + '<div style="width:96px"><span' + ed('attentionItems.' + i + '.tag') + ' style="font-size:11.5px;font-weight:600;color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
-        + '<div' + ed('attentionItems.' + i + '.desc') + ' style="flex:1;font-size:16px;line-height:1.72;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
-    + '</div></div>';
+        + '<div class="tg"><span' + ed('attentionItems.' + i + '.tag') + ' style="color:' + c(a.tone) + '">' + esc(a.tag) + '</span></div>'
+        + '<div class="txt" style="flex:1"' + ed('attentionItems.' + i + '.desc') + '>' + esc(a.desc) + '</div></div>'; }).join('')
+    + '</div>';
 }
 
 /* ---- 新增成果 ---- */
 function achievements(){
-  return '<div class=\"pad mod\"' + sec('achievementItems') + '>'
-    + '<div class="sp rule" style="align-items:baseline"><div class="h2">新增成果</div>'
-    + '<div class="lbl">共 ' + D.achievementItems.length + ' 项</div></div>'
-    + '<div style="padding-top:6px">'
-    + D.achievementItems.map(function(a,i){ return '<div class="cell row"' + it(a._key) + ' style="align-items:flex-start;padding:13px 0">'
-        + '<div style="width:280px;padding-right:22px"><div' + ed('achievementItems.' + i + '.name') + ' style="font-weight:600;font-size:14.5px">' + esc(a.name) + '</div>'
+  return '<div class="pad mod"' + sec('achievementItems') + '>'
+    + head('新增成果', '<span>共 ' + D.achievementItems.length + ' 项</span>')
+    + D.achievementItems.map(function(a,i){ return '<div class="li"' + it(a._key) + '>'
+        + '<div class="l"><div class="nm"' + ed('achievementItems.' + i + '.name') + '>' + esc(a.name) + '</div>'
         + '<div class="lbl" style="margin-top:4px">' + esc(a.owner) + (a.type ? '　·　' + esc(a.type) : '') + '</div></div>'
-        + '<div' + ed('achievementItems.' + i + '.desc') + ' style="flex:1;font-size:16px;line-height:1.72;color:var(--ink2)">' + esc(a.desc) + '</div></div>'; }).join('')
-    + '</div></div>';
+        + '<div class="txt" style="flex:1"' + ed('achievementItems.' + i + '.desc') + '>' + esc(a.desc) + '</div></div>'; }).join('')
+    + '</div>';
 }
 
 function footer(){
   var m = D.meta;
-  return '<div' + sec('nextFocus') + ' style="margin:28px 56px 0;background:var(--bg2);padding:20px 26px;display:flex;gap:40px;font-size:13px;color:var(--muted);line-height:1.7">'
-    + '<div style="width:112px;flex:none;font-weight:600;color:var(--navy)">下周汇报重点</div><div' + ed('nextFocus') + ' style="flex:1">' + esc(D.nextFocus) + '</div></div>'
-    + '<div class="sp cap" style="margin:20px 56px 0;padding:16px 0 34px;border-top:1px solid var(--line)">'
-    + '<div>' + esc(m.footnoteLeft) + '</div><div' + ed('meta.footnoteRight') + '>' + esc(m.footnoteRight) + '</div></div>';
+  return (D.nextFocus ? '<div class="focus"' + sec('nextFocus') + '><div class="k">下周汇报重点</div><div class="t"' + ed('nextFocus') + '>' + esc(D.nextFocus) + '</div></div>' : '')
+    + '<div class="foot cap"><div>' + esc(m.footnoteLeft) + '</div><div' + ed('meta.footnoteRight') + '>' + esc(m.footnoteRight) + '</div></div>';
 }
 
 /* 模块显隐：后端按用户在周报页勾选的区块决定给不给数据，无数据的模块整体跳过，

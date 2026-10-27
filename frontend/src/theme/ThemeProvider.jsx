@@ -66,7 +66,8 @@ function runThemeTransition(apply, origin) {
   try {
     const vt = document.startViewTransition(() => { flushSync(apply); });
     const done = () => root.classList.remove('vt-theme');
-    if (vt?.finished?.finally) vt.finished.finally(done); else done();
+    vt?.ready?.catch?.(() => {});   // 过渡被中止时只是没有动效，主题已在回调里切好
+    if (vt?.finished?.finally) vt.finished.finally(done).catch(() => {}); else done();
   } catch (e) {
     root.classList.remove('vt-theme');
     apply();

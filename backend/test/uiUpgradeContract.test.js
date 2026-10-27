@@ -6,6 +6,8 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
+  // 2026-10-27 v1.109.0：周报 v3 版式（截图视口 1080）、改写按条目稳定键保存（keyListOverrides，保存时剥离表字段）、
+  // 页脚不列隐藏项目、日报标题不再把有经营信号的日子写成「今日正常」；接口与鉴权不变，由 reportOverrideKeys / workReminderDegraded 覆盖。
   // 2026-10-21 v1.108.2：独立渠道导入建产品授权；账号授权/撤权、文件伪造、跨渠道、白名单与迁移回归通过；新增导入后字典刷新。
   // 2026-10-19 v1.108.0：授权的运营周期目标改造；新增模型/接口/表单及周报、AI语义，经历史保留和权限/归档/乐观锁回归后更新指纹。
   // 2026-10-17 v1.107.0：全面升级集成后统一重生成（ops/backend/notify/fe-core/fe-visual/ios 六条流，见 docs/upgrade-plan-2026-10-17.md）。

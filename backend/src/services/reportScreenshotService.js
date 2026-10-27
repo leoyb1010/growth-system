@@ -186,7 +186,8 @@ async function generateReportPng(content, assets = null, opts = {}) {
       return request.abort();
     });
     // 先设视口（含 2x 高清），再 setContent，避免布局基于默认 800x600 计算后再变化
-    await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
+    // 新模板 1080 逻辑宽（v3 版式，贴进在线文档缩放后字更大）；旧版兜底 buildReportHtml 仍是 1200
+    await page.setViewport({ width: useTemplate ? 1080 : 1200, height: 800, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
 
     // 等待字体渲染完成
@@ -199,7 +200,7 @@ async function generateReportPng(content, assets = null, opts = {}) {
     // 额外等 200ms 确保布局稳定
     await new Promise(r => setTimeout(r, 200));
 
-    // 截图参数（fullPage 高度自适应；deviceScaleFactor=2 → 输出 2400px 宽高清图，贴 PPT/文档更清晰）
+    // 截图参数（fullPage 高度自适应；deviceScaleFactor=2 → 输出 2160px 宽高清图，贴 PPT/文档更清晰）
     const screenshot = await page.screenshot({
       type: 'png',
       fullPage: true,

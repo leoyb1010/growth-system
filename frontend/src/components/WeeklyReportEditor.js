@@ -104,15 +104,24 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
     if (open) setDraft(content?.png_overrides || {});
   }, [open, content]);
 
+  // 列表条目的改写按稳定键存（如 works["project_progress#31"]，见后端 keyListOverrides），
+  // 下标只用来取渲染值；旧数据仍是数组时沿用下标，保存时由后端换成键
+  const ovPath = (path) => {
+    const item = typeof path[1] === 'number' ? rendered?.[path[0]]?.[path[1]] : null;
+    return item && item._key != null && !Array.isArray(draft?.[path[0]])
+      ? [path[0], item._key, ...path.slice(2)] : path;
+  };
+
   // 当前生效值：有改写取改写，否则取派生值（让用户看到的就是图上的字）
   const effective = (path) => {
-    const ov = getAt(draft, path);
+    const ov = getAt(draft, ovPath(path));
     return ov !== undefined && ov !== null ? ov : (getAt(rendered, path) ?? '');
   };
 
-  const onChange = (path, value) => setDraft(prev => setAt(prev, path, value));
+  const onChange = (path, value) => setDraft(prev => setAt(prev, ovPath(path), value));
 
-  const resetField = (path) => {
+  const resetField = (rawPath) => {
+    const path = ovPath(rawPath);
     setDraft(prev => {
       const next = JSON.parse(JSON.stringify(prev || {}));
       let cur = next;
@@ -149,7 +158,8 @@ function WeeklyReportEditor({ open, onClose, reportId, rendered, content, onSave
 
   const renderField = (basePath, [rel, label, multi]) => {
     const path = [...basePath, ...rel];
-    const overridden = getAt(draft, path) !== undefined && getAt(draft, path) !== null;
+    const ov = getAt(draft, ovPath(path));
+    const overridden = ov !== undefined && ov !== null;
     const C = multi ? TextArea : Input;
     return (
       <div key={path.join('.')} style={{ marginBottom: 14 }}>

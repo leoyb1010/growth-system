@@ -361,7 +361,15 @@ app.use((err, req, res, next) => {
 // 第一层：SQLITE_READONLY 专用拦截（在通用 500 之前）
 app.use(dbReadOnlyGuard);
 // 第二层：通用错误兜底
+// 中间件抛出的客户端错误（body-parser 的 413/400、路由参数解码失败的 400 等）带着 status，
+// 按原状态回，不记堆栈——此前一律 500 + 整段堆栈，扫描器流量淹没真实错误，超限导入也只看到「服务器内部错误」
+const CLIENT_ERROR_MESSAGES = { 400: '请求格式不正确', 413: '提交的内容过大', 415: '不支持的内容类型' };
 app.use((err, req, res, next) => {
+  const status = Number(err.status || err.statusCode);
+  if (status >= 400 && status < 500) {
+    console.warn(`客户端错误 ${status} ${req.method} ${req.path}: ${err.message}`);
+    return res.status(status).json({ code: 1, data: null, message: CLIENT_ERROR_MESSAGES[status] || '请求无法处理' });
+  }
   console.error('服务器错误:', err);
   res.status(500).json({
     code: 1,
