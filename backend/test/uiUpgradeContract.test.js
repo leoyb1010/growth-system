@@ -6,6 +6,9 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
+  // 2026-11-06 feat/cps-living-system（CPS 活系统一期）：新增作战室接口 /cps/war-room/*（cpsWarRoomController，内部角色专用、渠道账号 403）、
+  // 三张新表模型（cps_insights / cps_daily_briefs / cps_actions）、cron 第四段每日分析员、研究台导出 notifyHighImpactIntel 供复用；
+  // 既有接口与鉴权不变，由 cpsWarRoomAccess / cpsInsights / cpsIntelFeed / cpsLivingMigration029 覆盖，定点更新以上文件指纹。
   // 2026-10-27 v1.109.0：周报 v3 版式（截图视口 1080）、改写按条目稳定键保存（keyListOverrides，保存时剥离表字段）、
   // 页脚不列隐藏项目、日报标题不再把有经营信号的日子写成「今日正常」；接口与鉴权不变，由 reportOverrideKeys / workReminderDegraded 覆盖。
   // 2026-10-21 v1.108.2：独立渠道导入建产品授权；账号授权/撤权、文件伪造、跨渠道、白名单与迁移回归通过；新增导入后字典刷新。

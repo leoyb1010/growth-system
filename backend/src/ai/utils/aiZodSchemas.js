@@ -53,6 +53,20 @@ const SCHEMAS = {
   agent_intent: z.looseObject({ intent: z.enum(INTENTS), project_hint: optStr }),
   // AI 备会分析：normalizeOperatingBrief 要求 summary
   weekly_operating_brief: z.looseObject({ summary: nonEmpty() }),
+  // CPS 活系统 · 每日分析员（cpsInsightService）：结构不对就修一次，再不对走规则版简报。
+  // 条目级的枚举、数字落地与编号核对在 cpsInsightService.validateItems 里逐条做（不合格的条目丢弃，不连坐整份）。
+  cps_daily_analyst: z.looseObject({
+    brief: z.looseObject({ headline: nonEmpty(), summary: optStr, today_focus: optStr, blind_spots: optStr }),
+    items: z.array(z.looseObject({
+      type: optStr, priority: optStr, title: optStr, evidence: optStr, suggested_action: optStr,
+      candidate_ref: optStr, impact_ref: optStr,
+    })),
+  }),
+  // CPS 活系统 · 人工投喂抽取（cpsIntelFeedService）
+  cps_intel_extract: z.looseObject({
+    intel_type: optStr, title: optStr, time_quote: optStr, magnitude_quote: optStr,
+    confidence: optStr, confidence_reason: optStr, impact_level: optStr,
+  }),
 };
 
 function schemaFor(taskType) {

@@ -36,6 +36,7 @@ const cpsResearchController = require('../controllers/cpsResearchController');
 const cpsRedlineController = require('../controllers/cpsRedlineController');
 const cpsResearchDerivedController = require('../controllers/cpsResearchDerivedController');
 const cpsAdminController = require('../controllers/cpsAdminController');
+const cpsWarRoomController = require('../controllers/cpsWarRoomController');
 const pushController = require('../controllers/pushController');
 const reminderController = require('../controllers/reminderController');
 const notificationController = require('../controllers/notificationController');
@@ -462,6 +463,18 @@ router.post('/cps/research/:resource', ...auth, requirePermission('cps.write'), 
 router.put('/cps/research/:resource/:id', ...auth, requirePermission('cps.write'), cpsResearchController.update);
 router.delete('/cps/research/:resource/:id', ...auth, requirePermission('cps.write'), cpsResearchController.remove);
 router.get('/cps/sentinel', ...auth, requirePermission('cps.read'), applyDataScope('cps_metric'), cpsSentinelController.getSentinel);
+// CPS 活系统一期 · 今日作战室（2026-11-06）：只给内部经营角色，渠道账号在控制器第一句 403。
+// 整组路由 + cpsWarRoomController 可整体摘掉，不影响上面任何 CPS 接口。
+router.get('/cps/war-room', ...auth, requirePermission('cps.read'), cpsWarRoomController.getWarRoom);
+router.get('/cps/war-room/scenario', ...auth, requirePermission('cps.read'), cpsWarRoomController.getScenario);
+router.patch('/cps/war-room/insights/:id', ...auth, requirePermission('cps.write'), cpsWarRoomController.updateInsight);
+router.post('/cps/war-room/insights/:id/convert', ...auth, requirePermission('cps.write'), cpsWarRoomController.convertInsight);
+router.get('/cps/war-room/actions', ...auth, requirePermission('cps.read'), cpsWarRoomController.listActions);
+router.post('/cps/war-room/actions', ...auth, requirePermission('cps.write'), cpsWarRoomController.createAction);
+router.put('/cps/war-room/actions/:id', ...auth, requirePermission('cps.write'), cpsWarRoomController.updateAction);
+router.post('/cps/war-room/feed/parse', aiLimiter || [], ...auth, requirePermission('cps.write'), cpsWarRoomController.parseFeed);
+router.post('/cps/war-room/feed/confirm', ...auth, requirePermission('cps.write'), cpsWarRoomController.confirmFeed);
+router.post('/cps/war-room/run', aiLimiter || [], ...auth, requirePermission('cps.admin'), cpsWarRoomController.runNow);
 router.get('/cps/alerts', ...auth, requirePermission('cps.read'), applyDataScope('cps_alert'), cpsController.getAlerts);
 router.post('/cps/alerts/:id/ack', ...auth, requirePermission('cps.write'), applyDataScope('cps_alert'), cpsController.ackAlert);
 	router.post('/cps/alerts/check', ...auth, requirePermission('cps.admin'), cpsController.checkAlertsNow);

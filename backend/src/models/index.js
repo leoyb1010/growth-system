@@ -895,6 +895,82 @@ const CpsRenewalCohort = sequelize.define('CpsRenewalCohort', {
   ],
 });
 
+// ══════════════════════════════════════════════════════════════════
+// CPS 活系统一期（2026-11-06）：AI 每日分析员 / 今日简报 / 事项台账
+// 三张新表，不改任何既有 CPS 表的列，也不给既有表加关联。新服务只写这三张（外加经用户确认的 cps_intel_feed）。
+// 整体删除（三张表 + cpsInsightService / cpsWarRoomController / 前端作战室页签）不影响既有能力。
+// ══════════════════════════════════════════════════════════════════
+
+// 定义写成工厂：迁移 029 要在「传进来的那个 sequelize 实例」上建表（迁移测试与独立迁移脚本用的不是这里的实例），
+// 模型与迁移共用同一份定义，保证建出来的表逐列一致。
+const CPS_LIVING_DEFS = {
+  // 每日洞察：问题 / 机会 / 需要人判断的问题。fingerprint 唯一 —— 同一件事不每天新起一条，
+  // 而是刷新 last_seen_date 与 seen_days（「已持续 N 天」本身就是信息）。
+  CpsInsight: () => [{
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    insight_date: { type: DataTypes.DATEONLY, allowNull: false },       // 首次出现的数据日
+    last_seen_date: { type: DataTypes.DATEONLY, allowNull: false },     // 最近一次仍被识别出来的数据日
+    seen_days: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+    insight_type: { type: DataTypes.STRING(16), allowNull: false },     // problem | opportunity | question
+    priority: { type: DataTypes.STRING(4), allowNull: false, defaultValue: 'P2' },
+    title: { type: DataTypes.STRING(255), allowNull: false },
+    evidence: { type: DataTypes.TEXT, allowNull: true },
+    // 影响金额只能来自计算器或可追溯的模型值（impact_basis 写明出处）；算不出就是 null
+    impact_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+    impact_basis: { type: DataTypes.TEXT, allowNull: true },
+    impact_month: { type: DataTypes.STRING(7), allowNull: true },
+    suggested_action: { type: DataTypes.TEXT, allowNull: true },
+    channel_id: { type: DataTypes.INTEGER, allowNull: true },
+    product_id: { type: DataTypes.INTEGER, allowNull: true },
+    pay_channel_id: { type: DataTypes.INTEGER, allowNull: true },
+    fingerprint: { type: DataTypes.STRING(64), allowNull: false, unique: true },
+    topic_key: { type: DataTypes.STRING(120), allowNull: true },
+    source: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'rule' }, // ai | rule | action_review
+    status: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'open' }, // open | converted | dismissed | resolved
+    action_id: { type: DataTypes.INTEGER, allowNull: true },
+    refs_json: { type: DataTypes.TEXT, allowNull: true },
+  }, {
+    tableName: 'cps_insights', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+    indexes: [{ fields: ['last_seen_date'] }, { fields: ['status'] }, { fields: ['insight_type'] }],
+  }],
+  // 今日简报：每个数据日一条。mode=rule 表示 AI 未生成、走的是规则版（哨兵文本 + 计算器结果）。
+  CpsDailyBrief: () => [{
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    brief_date: { type: DataTypes.DATEONLY, allowNull: false, unique: true }, // 数据日（cron 跑昨天）
+    mode: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'rule' }, // ai | rule
+    ai_error: { type: DataTypes.TEXT, allowNull: true },
+    headline: { type: DataTypes.STRING(255), allowNull: true },
+    body: { type: DataTypes.TEXT, allowNull: true },
+    kpi_json: { type: DataTypes.TEXT, allowNull: true },
+    inputs_json: { type: DataTypes.TEXT, allowNull: true },
+    stats_json: { type: DataTypes.TEXT, allowNull: true },
+    model_version: { type: DataTypes.STRING(64), allowNull: true },
+  }, { tableName: 'cps_daily_briefs', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' }],
+  // 事项台账：洞察转成的待办，带负责人、预期影响与复盘日期。到期写一条「到期待复盘」（自动复盘留三期）。
+  CpsAction: () => [{
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    insight_id: { type: DataTypes.INTEGER, allowNull: true },
+    title: { type: DataTypes.STRING(255), allowNull: false },
+    owner_name: { type: DataTypes.STRING(100), allowNull: true },
+    owner_user_id: { type: DataTypes.INTEGER, allowNull: true },
+    status: { type: DataTypes.STRING(16), allowNull: false, defaultValue: 'open' }, // open | doing | done | dropped
+    expected_impact: { type: DataTypes.DECIMAL(15, 2), allowNull: true },
+    expected_impact_note: { type: DataTypes.TEXT, allowNull: true },
+    review_date: { type: DataTypes.DATEONLY, allowNull: true },
+    review_conclusion: { type: DataTypes.TEXT, allowNull: true },
+    review_reminded_at: { type: DataTypes.DATE, allowNull: true },
+    created_by: { type: DataTypes.INTEGER, allowNull: true },
+    created_by_name: { type: DataTypes.STRING(100), allowNull: true },
+    closed_at: { type: DataTypes.DATE, allowNull: true },
+  }, {
+    tableName: 'cps_actions', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+    indexes: [{ fields: ['status'] }, { fields: ['review_date'] }, { fields: ['insight_id'] }],
+  }],
+};
+const CpsInsight = sequelize.define('CpsInsight', ...CPS_LIVING_DEFS.CpsInsight());
+const CpsDailyBrief = sequelize.define('CpsDailyBrief', ...CPS_LIVING_DEFS.CpsDailyBrief());
+const CpsAction = sequelize.define('CpsAction', ...CPS_LIVING_DEFS.CpsAction());
+
 CpsRenewalCohort.belongsTo(CpsChannel, { foreignKey: 'channel_id', as: 'channel' });
 CpsRenewalCohort.belongsTo(CpsProduct, { foreignKey: 'product_id', as: 'product' });
 CpsRenewalCohort.belongsTo(CpsPayChannel, { foreignKey: 'pay_channel_id', as: 'payChannel' });
@@ -1424,6 +1500,7 @@ module.exports = {
   CpsPayChannel,
   CpsRenewalCohort,
   CpsIntelFeed, CpsComplaint,
+  CpsInsight, CpsDailyBrief, CpsAction, CPS_LIVING_DEFS,
   AsoProduct,
   AsoKeyword,
   AsoDailyKeywordMetric,

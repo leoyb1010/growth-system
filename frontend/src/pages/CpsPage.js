@@ -13,6 +13,7 @@ import CpsAlertsTab from '../components/cps/CpsAlertsTab';
 import CpsAdminTab from '../components/cps/CpsAdminTab';
 import CpsResearchTab from '../components/cps/CpsResearchTab';
 import CpsChannelEntryTab from '../components/cps/CpsChannelEntryTab';
+import CpsWarRoomTab from '../components/cps/CpsWarRoomTab';
 
 function CpsPage() {
   const { user } = useAuth();
@@ -54,8 +55,12 @@ function CpsPage() {
     );
   }
 
+  // 今日作战室（CPS 活系统一期）：只给内部经营角色（cps_admin / cps_ops / 管理员，即有 cps.write 的）。
+  // 渠道账号在上面已经提前 return 走极简视图；只读督导没有 cps.write，也不显示。接口层另有 403 兜底。
+  const showWarRoom = can(role, 'cps.write', cpsRole);
   // 管理员/运营：完整视图
   const tabItems = [
+    ...(showWarRoom ? [{ key: 'warroom', label: <span><LedgerIcon name="today" /> 作战室</span>, children: <CpsWarRoomTab /> }] : []),
     { key: 'dashboard', label: <span><LedgerIcon name="dashboard" /> 看板</span>, children: <CpsDashboardTab channelId={channelId} /> },
     { key: 'forecast', label: <span><LedgerIcon name="forecast" /> 预测</span>, children: <CpsForecastTab channelId={channelId} /> },
     { key: 'metrics', label: '明细数据', children: <CpsMetricsTab channelId={channelId} /> },
@@ -63,6 +68,8 @@ function CpsPage() {
     // 投流研究：异动哨兵 + 八本台账。与上面四个页签零耦合，整块摘掉不影响它们。
     { key: 'research', label: <span><LedgerIcon name="channelNet" /> 投流研究</span>, children: <CpsResearchTab /> },
   ];
+  // 作战室是第一个页签，也是内部角色进 /cps 的落点；没有作战室的角色仍落在看板
+  const defaultTab = showWarRoom ? 'warroom' : 'dashboard';
   if (can(role, 'cps.admin', cpsRole)) {
     tabItems.push({ key: 'admin', label: <span><LedgerIcon name="settings" /> 字典管理</span>, children: <CpsAdminTab /> });
   }
@@ -78,8 +85,8 @@ function CpsPage() {
       {/* 外层卡片不再给内边距：PanelCard 行内写死 padding 20，refined 的归零规则压不过它，页签整体又缩进 20px */}
       <PanelCard className="surface-card ui-card" bodyStyle={{ padding: 0 }}>
         <Tabs
-          activeKey={tabItems.some((t) => t.key === urlTab) ? urlTab : 'dashboard'}
-          onChange={(k) => setSearchParams(k === 'dashboard' ? {} : { tab: k }, { replace: true })}
+          activeKey={tabItems.some((t) => t.key === urlTab) ? urlTab : defaultTab}
+          onChange={(k) => setSearchParams(k === defaultTab ? {} : { tab: k }, { replace: true })}
           items={tabItems}
          className="ui-tabs"/>
       </PanelCard>

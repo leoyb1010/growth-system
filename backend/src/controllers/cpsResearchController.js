@@ -407,4 +407,5 @@ async function meta(req, res) {
   }
 }
 
-module.exports = { list, create, update, remove, meta, _internal: { canSeeSensitive, isWriteAllowed, hasSensitiveInput, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields, toPositiveInt, clampPageSize } };
+// notifyHighImpactIntel 供作战室「人工投喂」确认入库后复用同一条高影响推送（2026-11-06）
+module.exports = { list, create, update, remove, meta, notifyHighImpactIntel, _internal: { canSeeSensitive, isWriteAllowed, hasSensitiveInput, DEFAULT_OUR_SHARE, SENSITIVE_FIELDS, validateFields, toPositiveInt, clampPageSize } };

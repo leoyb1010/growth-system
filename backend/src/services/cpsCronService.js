@@ -102,13 +102,19 @@ async function runCohortGapAlert(date) {
  * 跑哨兵并推 POPO。best-effort：任何失败只记日志，绝不影响既有预警检测。
  * 无异动时也发一行「今日无异动」——让"没消息"和"系统挂了"可区分。
  */
-async function runSentinelAndNotify(date) {
+/**
+ * @param {string} date
+ * @param {{ sentinelPromise?: Promise, appendix?: string|null }} opts
+ *   sentinelPromise：与每日分析员段共用同一次哨兵计算（不传则自己算，行为与此前一致）
+ *   appendix：今日简报 + P0 事项（活系统一期），拼在哨兵正文后面合并成一条推送，沿用同一个 collapseId
+ */
+async function runSentinelAndNotify(date, opts = {}) {
   try {
-    const result = await cpsSentinelService.runSentinel(date, null);
+    const result = await (opts.sentinelPromise || cpsSentinelService.runSentinel(date, null));
     // 近 7 天以「新增」身份提醒过的、或被收件人静音的异动只计入「持续中」，不再逐条重复
     const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
     const known = await alertMemory.knownSentinelFingerprints(targetId).catch(() => null);
-    const text = cpsSentinelService.formatReport(result, { known });
+    const text = cpsSentinelService.formatReport(result, { known }) + (opts.appendix ? `\n${opts.appendix}` : '');
     const memory = cpsSentinelService.reportFingerprints(result, known);
     const fresh = memory.new_fingerprints.length;
     console.log(`[CPS 哨兵] ${date} 异动 ${result.summary.total}（坏 ${result.summary.bad}，新增 ${fresh}）断供 ${result.summary.stale} 空白 ${result.summary.blank}`);
@@ -158,14 +164,14 @@ async function runSentinelAndNotify(date) {
 }
 
 /**
- * 每日三段各自独立（2026-09-04 L7）：预警检测 / 异动哨兵 / 队列断档。
+ * 每日四段各自独立（2026-09-04 L7；2026-11-06 加第四段每日分析员）：预警检测 / 每日分析员 / 异动哨兵 / 队列断档。
  * 此前三者写在同一个 try 里，注释却声称「独立」——checkAlertsForDate 一抛，
  * 哨兵与断档当天一个都不跑，收件人只收到一条「每日检测失败」，看不出另外两段其实没跑。
  * 现在：每段自己 try/catch，失败各自外发（目标账号 → 管理员通道兜底），后面的段照跑。
  * 返回各段结果便于单测与补偿路径核对。
  */
 async function runDailyCpsJob(date = yesterdayString()) {
-  const result = { date, alerts: null, sentinel: null, cohort_gap: null, errors: [] };
+  const result = { date, alerts: null, sentinel: null, cohort_gap: null, insights: null, errors: [] };
   try {
     const events = await cpsAlertService.checkAlertsForDate(date);
     result.alerts = events.length;
@@ -186,10 +192,64 @@ async function runDailyCpsJob(date = yesterdayString()) {
       .then((r) => ((r && r.popo > 0) ? null : adminFallback()))
       .catch((notifyError) => { console.error('[CPS Cron] 失败通知未送达:', notifyError.message); return adminFallback(); });
   }
+  // 哨兵只算一次：分析员段与哨兵推送段共用同一个 promise。.catch 只是防「未处理拒绝」，
+  // 失败本身仍由两段各自处理（哨兵段照旧外发失败通知，分析员段降级为缺哨兵输入）。
+  const sentinelPromise = cpsSentinelService.runSentinel(date, null);
+  sentinelPromise.catch(() => {});
+  // 第四段（活系统一期）：AI 每日分析员。放在哨兵推送之前，是为了把今日简报 + P0 事项并进同一条早报；
+  // 它自己 try/catch、失败外发，并且有总超时——绝不拖垮或拦住后面的哨兵推送与队列断档。
+  const insights = await runInsightsSegment(date, { sentinelPromise });
+  // errors 只记预警检测段（既有约定）；分析员段的成败单独记在 insights 上，失败时 failed=true
+  result.insights = insights
+    ? { mode: insights.mode, items: insights.items.length, created: insights.created, ai_error: insights.ai_error }
+    : { failed: true };
   // 哨兵与断档各自在函数内部 try/catch（失败走 notifyAdmin），这里只保证「前一段挂了后一段照跑」
-  result.sentinel = await runSentinelAndNotify(date);
+  result.sentinel = await runSentinelAndNotify(date, { sentinelPromise, appendix: insights ? insights.popo_appendix : null });
+  if (!result.sentinel && insights) await pushBriefAlone(date, insights);
   result.cohort_gap = await runCohortGapAlert(date);
   return result;
+}
+
+/**
+ * 每日分析员段（2026-11-06 活系统一期）。best-effort：任何失败只记日志 + 外发，返回 null。
+ * 外发走与其它段同一条串联兜底（目标账号 → 没送出 POPO 才走管理员通道）。
+ * notify=false（启动补偿 / 手动重跑）时只算不推。
+ */
+async function runInsightsSegment(date, { sentinelPromise = null, notify = true } = {}) {
+  try {
+    const insightService = require('./cpsInsightService');
+    const r = await insightService.runDailyInsights(date, { sentinelPromise });
+    console.log(`[CPS 分析员] ${date} 完成：${r.mode === 'ai' ? 'AI' : `规则版（${r.ai_error}）`}，${r.items.length} 条（新 ${r.created}），丢弃 ${r.dropped.length}`);
+    return r;
+  } catch (err) {
+    console.error('[CPS 分析员] 执行失败:', err.message);
+    if (!notify) return null;
+    const failText = `AI 每日分析员未能产出今日简报：${err.message}\n哨兵、预警与队列断档照常运行；作战室今天显示的是上一期简报。`;
+    const adminFallback = () => adminAlertService.notifyAdmin('cps_insights_failed', `CPS 每日分析员失败 ${date}`, failText)
+      .catch((e) => console.error('[CPS 分析员] 管理员告警未送达:', e.message));
+    await pushTargetService.notifyTarget({
+      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'warning', reason: 'system',
+      title: `CPS 每日分析员失败 ${date}`, body: failText, link: '/cps?tab=warroom',
+      collapseId: 'cps_insights_failed',
+    })
+      .then((r) => ((r && r.popo > 0) ? null : adminFallback()))
+      .catch((notifyError) => { console.error('[CPS 分析员] 失败通知未送达:', notifyError.message); return adminFallback(); });
+    return null;
+  }
+}
+
+/** 哨兵段失败、但简报已生成：简报单独发一条（哨兵失败通知已由哨兵段发出） */
+async function pushBriefAlone(date, insights) {
+  try {
+    const text = `CPS 今日简报 · ${date}${insights.popo_appendix}`;
+    await pushTargetService.notifyTarget({
+      type: 'cps_alert', channels: ['inapp', 'popo'], level: 'info', reason: 'threshold',
+      title: `CPS 今日简报 ${date}`, body: text, link: '/cps?tab=warroom', popo: { content: text },
+      data: { brief_date: date }, collapseId: `cps_brief_${date}`,
+    });
+  } catch (e) {
+    console.error('[CPS 分析员] 简报单独推送失败:', e.message);
+  }
 }
 
 // 09:00 定时与启动补偿共用同一个 safeCron 去重键（L8）：补偿走 cron.runOnce(同一个键)，
@@ -229,7 +289,9 @@ async function compensationJob() {
     return { date, alerts: events.length, sentinel: null, sentinel_error: err.message };
   }
   console.log(`[CPS 哨兵] 启动补偿(仅计算，不推送) ${date} 异动 ${r.summary.total}`);
-  return { date, alerts: events.length, sentinel: r.summary.total };
+  // 分析员同样只算不推：进程错过 09:00 时，作战室当天也要有简报
+  const insights = await runInsightsSegment(date, { sentinelPromise: Promise.resolve(r), notify: false });
+  return { date, alerts: events.length, sentinel: r.summary.total, insights: insights ? insights.mode : null };
 }
 
 async function startupCompensation(now = new Date()) {
@@ -255,10 +317,10 @@ function initCpsCron() {
     }
   }, 90 * 1000); // 延迟 90s 避开启动/迁移负载
 
-  console.log('[CPS Cron] 定时任务已注册 (每日 09:00 预警 + 异动哨兵 + 队列断档 + 启动补偿)');
+  console.log('[CPS Cron] 定时任务已注册 (每日 09:00 预警 + 每日分析员 + 异动哨兵 + 队列断档 + 启动补偿)');
 }
 
 module.exports = {
-  initCpsCron, runCohortGapAlert, runDailyCpsJob,
-  _internal: { formatCohortGapText, runSentinelAndNotify, dailyCronJob, compensationJob, startupCompensation, DAILY_CRON },
+  initCpsCron, runCohortGapAlert, runDailyCpsJob, runInsightsSegment,
+  _internal: { formatCohortGapText, runSentinelAndNotify, runInsightsSegment, pushBriefAlone, dailyCronJob, compensationJob, startupCompensation, DAILY_CRON },
 };

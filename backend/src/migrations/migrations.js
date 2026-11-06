@@ -797,5 +797,26 @@ module.exports = [
       return undefined;
     },
   },
+  // ----------------------------------------------------------------
+  // 029_cps_living_system（2026-11-06 CPS 活系统一期）
+  // 三张新表：cps_insights / cps_daily_briefs / cps_actions。纯新增，不碰任何既有表。
+  // 用模型自己的 sync() 建表（CREATE TABLE IF NOT EXISTS + 模型里声明的索引），
+  // 保证迁移建出来的表与模型定义逐列一致，不会出现「迁移一份 DDL、模型一份定义」的漂移。
+  // 回退：DROP 这三张表即可（见交付报告），既有功能不读它们。
+  // ----------------------------------------------------------------
+  {
+    id: '029_cps_living_system',
+    description: 'CPS 活系统一期：新建 cps_insights / cps_daily_briefs / cps_actions',
+    async up(sequelize) {
+      // 必须在「传进来的实例」上建表：app 启动时它就是模型所在的实例（直接复用已定义的模型）；
+      // 迁移测试 / 独立迁移脚本给的是另一个连接，这时按同一份定义临时 define 一次再 sync。
+      const { CPS_LIVING_DEFS } = require('../models');
+      for (const name of ['CpsInsight', 'CpsDailyBrief', 'CpsAction']) {
+        const model = sequelize.isDefined(name) ? sequelize.model(name) : sequelize.define(name, ...CPS_LIVING_DEFS[name]());
+        await model.sync();
+      }
+      return undefined;
+    },
+  },
 
 ];

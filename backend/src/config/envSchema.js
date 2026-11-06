@@ -113,6 +113,8 @@ const ENV_SCHEMA = [
   { key: 'NOTIFY_THROTTLE_DB_TIMEOUT_MS', group: 'jobs', default: '3000', desc: '通知节流落库查询超时，超时退回进程内节流' },
   { key: 'CN_HOLIDAYS_FILE', group: 'jobs', default: '(空=内置日历)', desc: '节假日日历 JSON（同年份整体覆盖内置数据）' },
   { key: 'CPS_RESEARCH_SENSITIVE_USERS', group: 'jobs', default: '见 cpsAccess', desc: '可见 CPS 研究台敏感字段的账号' },
+  { key: 'CPS_INSIGHTS_LLM_TIMEOUT_MS', group: 'jobs', default: '120000', desc: 'CPS 每日分析员（活系统一期）单次 AI 调用的总超时；超时即降级为规则版简报，不拖住 09:00 哨兵推送' },
+  { key: 'CPS_INTEL_FETCH_TIMEOUT_MS', group: 'jobs', default: '8000', desc: '作战室人工投喂抓取链接正文的超时（只收 http(s)、拒绝内网地址）' },
   { key: 'EXCEL_MAX_ROWS', group: 'jobs', default: '见 safeExcel', desc: 'Excel 导入行数上限' },
   { key: 'EXCEL_MAX_UNCOMPRESSED_BYTES', group: 'jobs', default: '见 safeExcel', desc: 'Excel 解压体积上限' },
   { key: 'PUPPETEER_IDLE_TIMEOUT_MS', group: 'jobs', default: '见 reportScreenshotService', desc: '截图浏览器空闲回收' },
