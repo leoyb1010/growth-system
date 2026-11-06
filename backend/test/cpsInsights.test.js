@@ -103,6 +103,23 @@ test('逐条校验：枚举/编号/数字对不上的整条丢弃；金额只继
   assert.ok(dropped.some((d) => /数字对不上/.test(d.reason)));
 });
 
+test('单位经济口径：LTV 不能被写成出价/获客成本上限（锁定候选文案、补充条目整条丢、简报句置空）', () => {
+  const contextText = JSON.stringify({ ltv: 134.08 });
+  const cand = { ref: 'C1', key: 'unit_economics', type: 'opportunity', locked_text: true, title: '单位经济：每个新签的生命周期价值', evidence: '规则口径 LTV × 渠道分成比例', suggested_action: '按「LTV × 渠道分成比例」核对' };
+  const ctx = { contextText, candidatesByRef: new Map([['C1', cand]]), scenariosByRef: new Map(), ids: { ch: new Set(), pr: new Set(), pay: new Set() } };
+  const { items, dropped } = validateItems([
+    { type: 'opportunity', priority: 'P2', title: '依据 LTV 指导出价', suggested_action: '将 134.08 元净 LTV 作为各渠道最大出价保护线', candidate_ref: 'C1' },
+    { type: 'opportunity', priority: 'P2', title: '出价上限', suggested_action: '以生命周期价值 134.08 元作为获客成本上限' },
+  ], ctx);
+  assert.equal(items.length, 1, JSON.stringify(dropped));
+  assert.equal(items[0].suggested_action, cand.suggested_action, '引用锁定候选时沿用规则文案');
+  assert.equal(items[0].title, cand.title);
+  assert.ok(dropped.some((d) => /LTV/.test(d.reason)));
+  const g = groundBrief({ headline: '新签回暖', today_focus: '把 LTV 134.08 元作为出价保护线' }, contextText);
+  assert.equal(g.brief.headline, '新签回暖');
+  assert.equal(g.brief.today_focus, null);
+});
+
 test('补充条目（无候选引用）最多 4 条', () => {
   const ctx = { contextText: '{}', candidatesByRef: new Map(), scenariosByRef: new Map(), ids: { ch: new Set(), pr: new Set(), pay: new Set() } };
   const raw = Array.from({ length: 7 }, (_, i) => ({ type: 'question', priority: 'P2', title: `问题${'甲乙丙丁戊己庚'[i]}` }));

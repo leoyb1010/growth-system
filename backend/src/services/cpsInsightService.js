@@ -357,11 +357,13 @@ function buildCandidates(inputs, baseline) {
   if (ue.ok) {
     add({
       key: 'unit_economics', type: 'opportunity', priority: 'P2',
-      title: '单位经济：渠道能接受的获客成本上限',
+      title: '单位经济：每个新签的生命周期价值',
       // 分成比例与双方单客值属成本底牌（canSeeCpsSensitive），不进洞察正文与 LLM 上下文；作战室的单位经济卡按权限另给
-      evidence: `每个新签生命周期毛额约 ¥${ue.ltv_gross}${ue.ltv_net != null ? `，扣售后约 ¥${ue.ltv_net}` : '（售后率缺失，净值未算）'}；续费期数约 ${ue.renewal_periods} 期。`,
-      impact: null, impact_note: '单客价值，不是月度增量',
-      suggested_action: '录入投放消耗后，逐渠道判断还能不能再放量',
+      // 口径：LTV 是我方与渠道共享的总收入，渠道能花的获客成本 = LTV × 渠道分成比例，不是 LTV 本身
+      evidence: `每个新签生命周期毛额约 ¥${ue.ltv_gross}${ue.ltv_net != null ? `，扣售后约 ¥${ue.ltv_net}` : '（售后率缺失，净值未算）'}；续费期数约 ${ue.renewal_periods} 期。这是双方共享的总收入，渠道可承受的获客成本 = LTV × 渠道分成比例。`,
+      impact: null, impact_note: '单客价值，不是月度增量；不等于任何一方的出价上限',
+      suggested_action: '录入投放消耗后，按「LTV × 渠道分成比例」逐渠道核对获客成本是否还有空间，不要把 LTV 直接当出价上限',
+      locked_text: true,
     });
   }
 
@@ -469,6 +471,8 @@ function budgetContext(ctx, budget = CONTEXT_CHAR_BUDGET) {
 /* ============================== ④ 校验 ============================== */
 
 const TEXT_FIELDS = ['title', 'evidence', 'suggested_action'];
+// LTV 与「出价 / 获客成本上限 / 保护线」同句出现 = 把双方共享的总收入当成一方可花的成本
+const LTV_AS_CAP_RE = /(LTV|生命周期)[^。；;\n]{0,30}(出价|获客成本上限|成本上限|保护线)|(出价|获客成本上限|成本上限|保护线)[^。；;\n]{0,30}(LTV|生命周期)/i;
 const nullableId = (v, allowed) => {
   const n = Number(v);
   return Number.isInteger(n) && n > 0 && allowed.has(n) ? n : null;
@@ -501,6 +505,8 @@ function validateItems(rawItems, { contextText, candidatesByRef, scenariosByRef,
       for (const n of factNumbers(raw[f] || '')) if (!groundNumber(n, ctxNums)) bad.push(n.raw);
     }
     if (bad.length) { drop(`数字对不上：${[...new Set(bad)].slice(0, 4).join('、')}`); continue; }
+    const locked = !!(candRef && candidatesByRef.get(candRef).locked_text);
+    if (!locked && LTV_AS_CAP_RE.test(TEXT_FIELDS.map((f) => raw[f] || '').join(' '))) { drop('把 LTV 当作出价/获客成本上限（口径错误）'); continue; }
     if (!candRef) {
       if (free >= MAX_FREE_ITEMS) { drop('超出补充条目上限'); continue; }
       free += 1;
@@ -516,9 +522,10 @@ function validateItems(rawItems, { contextText, candidatesByRef, scenariosByRef,
     items.push({
       type: raw.type,
       priority: raw.priority,
-      title: title.slice(0, 255),
-      evidence: raw.evidence ? String(raw.evidence).slice(0, 2000) : (cand ? cand.evidence : null),
-      suggested_action: raw.suggested_action ? String(raw.suggested_action).slice(0, 1000) : (cand ? cand.suggested_action : null),
+      // locked_text 的候选（单位经济）口径敏感：沿用规则文案，不让模型改写成「LTV 即出价上限」
+      title: cand && cand.locked_text ? cand.title : title.slice(0, 255),
+      evidence: cand && cand.locked_text ? cand.evidence : (raw.evidence ? String(raw.evidence).slice(0, 2000) : (cand ? cand.evidence : null)),
+      suggested_action: cand && cand.locked_text ? cand.suggested_action : (raw.suggested_action ? String(raw.suggested_action).slice(0, 1000) : (cand ? cand.suggested_action : null)),
       channel_id: cand ? cand.channel_id || null : nullableId(raw.channel_id, ids.ch),
       product_id: cand ? cand.product_id || null : nullableId(raw.product_id, ids.pr),
       pay_channel_id: cand ? cand.pay_channel_id || null : nullableId(raw.pay_channel_id, ids.pay),
@@ -540,6 +547,7 @@ function groundBrief(brief, contextText) {
   for (const k of ['headline', 'summary', 'today_focus', 'blind_spots']) {
     const v = brief && brief[k] ? String(brief[k]).trim() : '';
     if (!v) { out[k] = null; continue; }
+    if (LTV_AS_CAP_RE.test(v)) { out[k] = null; removed += 1; continue; }
     const g = groundText(v, ctxNums);
     removed += g.removed + g.flagged;
     out[k] = g.flagged ? null : g.text;

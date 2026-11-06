@@ -83,7 +83,7 @@ async function getRedlineStatus(endDate, days = ROLL_DAYS) {
     // 2026-08-22 事故教训:这里曾引用已退役的 CpsFlowDaily 模型 → require 得 undefined
     // → 每次调用抛错 → 接口 500、哨兵红线段被 catch 静默吞掉,「触线倒计时」实际停摆。
     // 引用已删模型这种错必须由启动自检拦住,见 app.js 的模型完整性检查。
-    CpsDailyMetric.findAll({
+    CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
       where: { stat_date: { [Op.between]: [from, endDate] }, pay_channel_id: { [Op.ne]: null } },
       attributes: ['stat_date', 'pay_channel_id', 'effective_count'],
       raw: true,

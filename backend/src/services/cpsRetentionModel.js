@@ -132,7 +132,7 @@ async function estimateRetention(filters = {}, windowStart, asOf) {
   if (ch.length) where.channel_id = { [Op.in]: ch };
   if (pr.length) where.product_id = { [Op.in]: pr };
 
-  const raw = await CpsDailyMetric.findAll({
+  const raw = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where,
     attributes: ['stat_date', 'new_sign_count', 'renewal_count', 'renewal_refund_count', 'after_sale_refund_count'],
     raw: true,

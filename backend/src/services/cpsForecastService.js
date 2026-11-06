@@ -143,7 +143,7 @@ function buildWhere({ channel_ids, product_ids }, windowStart, asOf) {
 
 /* ------------------------- 取按日聚合的历史 ------------------------- */
 async function loadDailySeries(filters, windowStart, asOf) {
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, windowStart, asOf),
     attributes: [
       'stat_date',
@@ -190,7 +190,7 @@ async function loadDailySeries(filters, windowStart, asOf) {
 
 // 统计 [start, end] 区间内的实收合计（含 1-4 月的整月汇总行，不受模型窗口限制）
 async function sumActual(filters, start, end) {
-  const row = await CpsDailyMetric.findOne({
+  const row = await CpsDailyMetric.findOne({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, start, end),
     attributes: [[fn('COALESCE', fn('SUM', col('actual_amount')), 0), 'amt']],
     raw: true,
@@ -200,7 +200,7 @@ async function sumActual(filters, start, end) {
 
 // 按产品线拆分窗口内的净日均（用于产品线视图 + "停某条线"的目标份额计算）
 async function loadProductBreakdown(filters, windowStart, asOf) {
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, windowStart, asOf),
     attributes: [
       'product_id',
@@ -450,7 +450,7 @@ async function getForecast(params = {}) {
   // "昨天"用本地日历(与看板/录入口径一致)，避免 UTC 在东八区 0-8 点把日期错移一天。
   const nowLocal = new Date();
   const yesterday = normalizeDate(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 1));
-  const latestRow = await CpsDailyMetric.findOne({
+  const latestRow = await CpsDailyMetric.findOne({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, '1970-01-01', yesterday),
     attributes: [[fn('MAX', col('stat_date')), 'd']],
     raw: true,

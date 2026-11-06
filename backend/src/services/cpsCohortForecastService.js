@@ -701,7 +701,7 @@ const SUM_FIELDS = [
 
 /** 按月聚合。SQLite/Postgres 都用 substr(stat_date,1,7)，方言差异在这层被吃掉。 */
 async function loadMonthlyHistory(filters, endDate) {
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, null, endDate),
     attributes: [
       'stat_date',
@@ -731,7 +731,7 @@ async function loadNewSignTail(filters, asOf, days = NEWSIGN_TAIL_DAYS) {
     d.setUTCDate(d.getUTCDate() - days + 1);
     return d.toISOString().slice(0, 10);
   })();
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, start, asOf),
     attributes: ['stat_date', [fn('COALESCE', fn('SUM', col('new_sign_count')), 0), 'n']],
     group: ['stat_date'], raw: true,
@@ -750,7 +750,7 @@ async function loadNewSignTail(filters, asOf, days = NEWSIGN_TAIL_DAYS) {
  * 数据补齐后 by_pay_channel 会自动有内容，队列模型也能直接按通道分组跑。
  */
 async function loadPayChannelCoverage(filters, start, end) {
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, start, end),
     attributes: [
       [fn('COUNT', col('id')), 'total'],
@@ -764,7 +764,7 @@ async function loadPayChannelCoverage(filters, start, end) {
 }
 
 async function loadPayChannelParams(filters, start, end) {
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: { ...buildWhere(filters, start, end), pay_channel_id: { [Op.ne]: null } },
     attributes: [
       'pay_channel_id',
@@ -832,7 +832,7 @@ async function getCohortForecast(params = {}) {
   // 观测点 = 「数据到哪天」，不是「问的是哪天」（2026-09-03 复审 M2）：
   // as_of=2026-09-30 而日报只到 9/2 时，原来把 9 月当成已完结整月——2 天的新签当一个月，
   // legacy 池清零、10 月预测塌一半、断档 −97% critical。现在按 ≤as_of 的最新数据日锚定，并把裁剪留痕。
-  const latest = await CpsDailyMetric.findOne({
+  const latest = await CpsDailyMetric.findOne({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: buildWhere(filters, null, requestedAsOf),
     attributes: [[fn('MAX', col('stat_date')), 'd']],
     raw: true,
@@ -940,7 +940,7 @@ async function getCohortForecast(params = {}) {
   const byChannel = {};
   const chIds = parseIds(filters.channel_ids);
   if (params.include_by_channel !== false) {
-    const chRows = await CpsDailyMetric.findAll({
+    const chRows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
       where: buildWhere(filters, monthStart(history[Math.max(0, history.length - CALIB_MONTHS)].month), asOf),
       attributes: [
         'channel_id',

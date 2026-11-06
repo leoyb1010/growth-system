@@ -1,6 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
 const {Sequelize,DataTypes,Op}=require('sequelize');
-const sequelize=new Sequelize('sqlite::memory:',{logging:false});
+const sequelize=new Sequelize({dialect:'sqlite',storage:':memory:',logging:false});
 const Department=sequelize.define('Department',{name:DataTypes.STRING});
 const Kpi=sequelize.define('Kpi',{dept_id:DataTypes.INTEGER,quarter:DataTypes.STRING,year:DataTypes.INTEGER,indicator_name:DataTypes.STRING,target:DataTypes.FLOAT,actual:DataTypes.FLOAT,unit:DataTypes.STRING},{createdAt:'created_at',updatedAt:'updated_at'});
 Kpi.belongsTo(Department,{foreignKey:'dept_id'});

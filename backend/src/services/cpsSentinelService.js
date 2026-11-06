@@ -133,7 +133,7 @@ function dateMinus(dateStr, days) {
 async function loadRows(from, to, channelIds = null) {
   const where = { stat_date: { [Op.between]: [from, to] } };
   if (Array.isArray(channelIds) && channelIds.length) where.channel_id = { [Op.in]: channelIds };
-  return CpsDailyMetric.findAll({
+  return CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where,
     attributes: [
       'stat_date', 'channel_id', 'product_id',
@@ -361,7 +361,7 @@ function attribute(rowsToday, rowsBaseline, metricKey, dimKey, nameMap, directio
 async function detectStale(targetDate, channels) {
   // 不能只查最近十天：超过窗口的渠道会被当成"从未回传"，既丢了天数，
   // 也把「11 天没传」和「从来没开张」混为一谈。直接取各渠道的真实最后回传日。
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     attributes: ['channel_id', [fn('MAX', col('stat_date')), 'last_date']],
     where: { stat_date: { [Op.lte]: targetDate } },
     group: ['channel_id'],
@@ -388,7 +388,7 @@ async function detectStale(targetDate, channels) {
  */
 async function detectBlankFields(targetDate, days = 30) {
   const from = dateMinus(targetDate, days);
-  const rows = await CpsDailyMetric.findAll({
+  const rows = await CpsDailyMetric.findAll({ systemBypass: 'cps_model：CPS 模型内部只读聚合',
     where: { stat_date: { [Op.between]: [from, targetDate] } },
     attributes: METRICS.map((m) => m.key),
     raw: true,
