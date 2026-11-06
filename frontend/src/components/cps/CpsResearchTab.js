@@ -58,6 +58,244 @@ const CARD = {
 // 数字走 utils/format（2026-10-17 统一）：明细金额 fmtAmount（千分位、最多 2 位小数），计数 fmtAmount(…, { digits: 3 })
 // 与原 toLocaleString 默认精度一致；速览卡金额 fmtYuan（元 →「X 万元 / N 元」）。缺失一律「—」。
 
+/* ---------------------------- 异动哨兵 · 展示层 ----------------------------
+ * 哨兵按「范围 × 指标」逐条报，一个渠道断签会同时报「新签」「新签金额」两条，
+ * 平铺出来就是几十行同构文字。这里只做展示整理，不改判定：
+ *   · 按范围（渠道 / 产品 / 整体）分组成卡片；
+ *   · 同一指标的笔数与金额合并成一行（如「新签」+「新签金额」）；
+ *   · 组内与组间按「持续偏离优先、偏离幅度次之」排序，最该看的在最上面。
+ */
+const SCOPE_TYPE_LABEL = { channel: '渠道', product: '产品', all: '整体' };
+const metricBase = (m) => String(m || '').replace(/_(count|amount)$/, '');
+const isAmountMetric = (m) => /_amount$/.test(String(m || ''));
+const scopeTypeOf = (a) => (a.channel_id ? 'channel' : a.product_id ? 'product' : 'all');
+// 排序分：持续偏离 > 单日突变；其次看持续天数、偏离幅度和金额体量 ——
+// 一个大渠道断签 90 天，必须排在小渠道退款翻几倍之前。
+const rowScore = (r) => {
+  const a = r.main;
+  const amt = Math.abs(Number((r.amount || (isAmountMetric(a.metric) ? a : null))?.baseline) || 0);
+  return (a.kind === 'persistent' ? 1000 : 0)
+    + Math.min(Math.abs(Number(a.pct_change) || 0), 300)
+    + Math.min(Number(a.persist_days) || 0, 90) * 3
+    + 50 * Math.log10(1 + amt);
+};
+
+function fmtMetricValue(metric, v) {
+  if (v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  if (isAmountMetric(metric)) return fmtYuan(n, { digits: 1 });
+  return fmtAmount(Math.abs(n) >= 100 ? Math.round(n) : n, { digits: 1 });
+}
+
+function groupAnomalies(list) {
+  const groups = new Map();
+  for (const a of list) {
+    const type = scopeTypeOf(a);
+    const key = `${type}:${a.channel_id || a.product_id || a.scope}`;
+    if (!groups.has(key)) groups.set(key, { key, type, scope: a.scope, rows: new Map() });
+    const rows = groups.get(key).rows;
+    const rk = `${metricBase(a.metric)}|${a.kind || 'spike'}`;
+    if (!rows.has(rk)) rows.set(rk, { key: rk, count: null, amount: null });
+    rows.get(rk)[isAmountMetric(a.metric) ? 'amount' : 'count'] = a;
+  }
+  const built = [...groups.values()].map((g) => {
+    const persistentBases = new Set([...g.rows.keys()].filter((k) => k.endsWith('|persistent')).map((k) => k.split('|')[0]));
+    const rows = [...g.rows.values()].filter((r) => !(r.key.endsWith('|spike') && persistentBases.has(r.key.split('|')[0]))).map((r) => {
+      const main = r.count || r.amount;
+      const label = r.count ? r.count.metric_label : String(r.amount.metric_label).replace(/金额$/, '');
+      return { ...r, main, label };
+    }).sort((x, y) => rowScore(y) - rowScore(x));
+    return {
+      ...g,
+      rows,
+      score: Math.max(...rows.map(rowScore)),
+      longest: Math.max(0, ...rows.map((r) => Number(r.main.persist_days) || 0)),
+    };
+  });
+  return clusterSameEvent(built).sort((a, b) => b.score - a.score || b.rows.length - a.rows.length);
+}
+
+/**
+ * 「同一件事」合并：多个产品只有一条持续偏离、且指标与起始日都相同（典型是渠道断供后
+ * 一串产品同日新签归零），合成一张卡，行标签换成产品名 —— 否则十几张一模一样的单行卡片。
+ */
+function clusterSameEvent(groups) {
+  const buckets = new Map();
+  const rest = [];
+  for (const g of groups) {
+    const r = g.rows[0];
+    if (g.type === 'product' && g.rows.length === 1 && r.main.kind === 'persistent') {
+      const k = `${metricBase(r.main.metric)}|${r.main.since}|${r.main.direction}`;
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push(g);
+    } else rest.push(g);
+  }
+  for (const [k, list] of buckets) {
+    if (list.length < 3) { rest.push(...list); continue; }
+    const first = list[0].rows[0];
+    const rows = list.map((g) => ({ ...g.rows[0], key: g.key, label: g.scope }))
+      .sort((x, y) => rowScore(y) - rowScore(x));
+    rest.push({
+      key: `cluster:${k}`,
+      type: 'product',
+      cluster: true,
+      scope: `${list.length} 个产品${first.label}${first.main.direction === 'down' ? '持续走低' : '持续走高'}`,
+      sub: `同自 ${first.main.since} 起，多为渠道断供的连带结果`,
+      rows,
+      score: Math.max(...list.map((g) => g.score)),
+      longest: Math.max(...list.map((g) => g.longest)),
+      members: list.length,
+    });
+  }
+  return rest;
+}
+
+/** 当前值相对常态的位置条：中线 = 常态，满格 = 常态的 2 倍；归零时只剩一个空槽 */
+function RatioBar({ value, baseline, bad }) {
+  const v = Number(value) || 0;
+  const b = Number(baseline) || 0;
+  const ratio = b > 0 ? Math.max(0, Math.min(v / b, 2)) : (v > 0 ? 2 : 0);
+  return (
+    <div className="sn-bar" title={b > 0 ? `当前为常态的 ${Math.round((v / b) * 100)}%` : ''}>
+      <i className={bad ? 'is-bad' : 'is-good'} style={{ width: `${(ratio / 2) * 100}%` }} />
+      <b />
+    </div>
+  );
+}
+
+function AnomalyRow({ row }) {
+  const a = row.main;
+  const persistent = a.kind === 'persistent';
+  const pct = Number(a.pct_change) || 0;
+  const second = row.count && row.amount ? row.amount : null;
+  const attribution = [...(a.by_channel || []), ...(a.by_product || [])].slice(0, 3);
+  return (
+    <div className="sn-row">
+      <div className="sn-metric">{row.label}</div>
+      <div className="sn-num">
+        <span>{fmtMetricValue(a.metric, a.value)}</span>
+        {second && <small>{fmtMetricValue(second.metric, second.value)}</small>}
+      </div>
+      <div className="sn-num sn-dim">
+        <span>{fmtMetricValue(a.metric, a.baseline)}</span>
+        {second && <small>{fmtMetricValue(second.metric, second.baseline)}</small>}
+      </div>
+      <div><span className={`sn-delta ${a.is_bad ? 'is-bad' : 'is-good'}`}>{pct > 0 ? '↑' : '↓'} {Math.round(Math.abs(pct))}%</span></div>
+      <RatioBar value={a.value} baseline={a.baseline} bad={a.is_bad} />
+      <div className="sn-when">
+        {persistent
+          ? <><b>{a.persist_days} 天</b><small>自 {String(a.since || '').slice(5)}</small></>
+          : <><b>单日</b><small>对比 28 日中位</small></>}
+      </div>
+      {!!attribution.length && (
+        <div className="sn-attr">
+          主因
+          {attribution.map((t) => (
+            <span key={t.name}>{t.name} {t.delta > 0 ? '+' : ''}{fmtAmount(t.delta, { digits: 1 })}{t.share_pct != null ? ` · ${t.share_pct}%` : ''}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AnomalyGroup({ group }) {
+  return (
+    <div className="sn-card">
+      <div className="sn-card-hd">
+        <span className="sn-type">{SCOPE_TYPE_LABEL[group.type]}</span>
+        <b className="sn-scope">{group.scope}</b>
+        {group.sub && <span className="sn-sub">{group.sub}</span>}
+        {group.longest >= 30 && <span className="sn-flag">长期 · {group.longest} 天</span>}
+        <span className="sn-count">{group.rows.length} 项</span>
+      </div>
+      <div className="sn-head">
+        <span>{group.cluster ? '产品' : '指标'}</span><span>当前</span><span>常态</span><span>变化</span><span>相对常态</span><span>持续</span>
+      </div>
+      {group.rows.map((r) => <AnomalyRow key={r.key} row={r} />)}
+    </div>
+  );
+}
+
+const GROUP_PAGE = 6;
+
+function AnomalyBoard({ bad, good }) {
+  const [filter, setFilter] = useState('all');
+  const [showAll, setShowAll] = useState(false);
+  const [showGood, setShowGood] = useState(false);
+  const badGroups = useMemo(() => groupAnomalies(bad), [bad]);
+  const goodGroups = useMemo(() => groupAnomalies(good), [good]);
+  const counts = useMemo(() => {
+    const c = { all: badGroups.length, channel: 0, product: 0, all_scope: 0 };
+    badGroups.forEach((g) => { c[g.type === 'all' ? 'all_scope' : g.type] += 1; });
+    return c;
+  }, [badGroups]);
+  const shown = badGroups.filter((g) => filter === 'all' || (filter === 'all_scope' ? g.type === 'all' : g.type === filter));
+  const visible = showAll ? shown : shown.slice(0, GROUP_PAGE);
+
+  return (
+    <div>
+      {!!badGroups.length && (
+        <>
+          <div className="sn-toolbar">
+            <div className="section-title" style={{ margin: 0 }}>需要关注</div>
+            <div className="sn-filter" role="tablist">
+              {[['all', '全部'], ['all_scope', '整体'], ['channel', '渠道'], ['product', '产品']].filter(([k]) => k === 'all' || counts[k] > 0).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={filter === k}
+                  className={filter === k ? 'on' : ''} onClick={() => { setFilter(k); setShowAll(false); }}>
+                  {label}<em>{counts[k]}</em>
+                </button>
+              ))}
+            </div>
+          </div>
+          {visible.map((g) => <AnomalyGroup key={g.key} group={g} />)}
+          {shown.length > GROUP_PAGE && (
+            <button type="button" className="sn-more" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? '收起' : `展开其余 ${shown.length - GROUP_PAGE} 个范围`}
+            </button>
+          )}
+        </>
+      )}
+      {!!goodGroups.length && (
+        <div style={{ marginTop: 20 }}>
+          <button type="button" className="sn-more sn-more-plain" onClick={() => setShowGood((v) => !v)}>
+            {showGood ? '收起正向变化' : `正向变化 ${good.length} 项（${goodGroups.length} 个范围）· 展开`}
+          </button>
+          {showGood && goodGroups.map((g) => <AnomalyGroup key={g.key} group={g} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SentinelSummary({ data, bad }) {
+  const persistent = bad.filter((a) => a.kind === 'persistent');
+  const groups = useMemo(() => groupAnomalies(bad), [bad]);
+  const longest = persistent.reduce((m, a) => ((Number(a.persist_days) || 0) > (Number(m?.persist_days) || 0) ? a : m), null);
+  const health = (data.blank_fields || []).length + (data.stale_channels || []).length;
+  const redline = data.redline?.summary || {};
+  const over = Number(redline.over) || 0;
+  const near = Number(redline.near) || 0;
+  const tiles = [
+    { k: '需要关注', v: groups.length, n: `个范围 · 共 ${bad.length} 条异动`, tone: groups.length ? 'bad' : null },
+    { k: '持续偏离', v: persistent.length, n: '已成趋势，非单日波动', tone: persistent.length ? 'bad' : null },
+    { k: '最长偏离', v: longest ? `${longest.persist_days} 天` : '—', n: longest ? `${longest.scope} · ${longest.metric_label}` : '无' },
+    { k: '红线', v: redline.total ? over + near : '—', n: redline.total ? `${over} 触线 · ${near} 临近` : '未录客诉，无法判断', tone: over ? 'bad' : null },
+    { k: '数据健康', v: health ? `${health} 项` : '正常', n: health ? '有字段空白或断供' : '回传完整', tone: health ? 'warn' : null },
+  ];
+  return (
+    <div className="sn-summary">
+      {tiles.map((t) => (
+        <div key={t.k} className={`sn-tile${t.tone ? ` is-${t.tone}` : ''}`}>
+          <div className="sn-tile-k">{t.k}</div>
+          <div className="sn-tile-v">{t.v}</div>
+          <div className="sn-tile-n" title={t.n}>{t.n}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SentinelPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -83,18 +321,45 @@ function SentinelPanel() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在挂载时按默认日期拉一次；之后由日期选择器的 onChange 触发
   useEffect(() => { load(date); }, []);
 
-  const bad = (data?.anomalies || []).filter((a) => a.is_bad);
-  const good = (data?.anomalies || []).filter((a) => !a.is_bad);
+  const bad = useMemo(() => (data?.anomalies || []).filter((a) => a.is_bad), [data]);
+  const good = useMemo(() => (data?.anomalies || []).filter((a) => !a.is_bad), [data]);
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }}>
-        <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false}  className="ui-field"/>
-        <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(date)} loading={loading} className="ui-control">重新检测</Button>
-        <span style={{ ...DIM, fontSize: 'var(--fs-5)' }}>
-          与每日 09:00 推送的是同一份结果；基线 {data?.baseline_days || 28} 天
+      <div className="sn-top">
+        <Space wrap>
+          <DatePicker value={date} onChange={(d) => { if (d) { setDate(d); load(d); } }} allowClear={false}  className="ui-field"/>
+          <Button icon={<LedgerIcon name="refresh" />} onClick={() => load(date)} loading={loading} className="ui-control">重新检测</Button>
+        </Space>
+        <span style={{ ...FAINT, fontSize: 'var(--fs-6)' }}>
+          与每日 09:00 推送同一份结果 · 基线 {data?.baseline_days || 28} 天 · 中位数 + MAD 稳健判定
         </span>
-      </Space>
+      </div>
+
+      {data && !data.no_data && <SentinelSummary data={data} bad={bad} />}
+
+      {!!((data?.blank_fields || []).length || (data?.stale_channels || []).length) && (
+        <div className="sn-health">
+          {(data.blank_fields || []).map((b) => (
+            <div key={b.metric}>
+              <span className="sn-dot is-warn" />
+              <b>{b.metric_label}近 {b.days} 天没有数据</b>
+              <span>
+                {b.metric === 'complaint_ledger'
+                  ? '红线距离与冲量成本都算不出来；到本页「客诉台账」录入（来自通道方通报或客服侧）。'
+                  : '依赖它的分析无法开展。'}
+              </span>
+            </div>
+          ))}
+          {(data.stale_channels || []).map((s) => (
+            <div key={s.channel}>
+              <span className="sn-dot is-warn" />
+              <b>{s.channel} 断供</b>
+              <span>最后回传 {s.last_date || '从未'}{s.days != null ? `，已 ${s.days} 天` : ''}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!!(data?.redline?.channels || []).length && (
         <div style={{ marginBottom: 16 }}>
@@ -148,14 +413,6 @@ function SentinelPanel() {
           description={`无任何数据可检测。最后有数据的日期：${data.last_data_date || '无'}。若尚未到当日回传时点属正常，否则请核查上报链路。`} />
       )}
 
-      {!!(data?.blank_fields || []).length && (
-        <Alert type="error" showIcon style={{ marginBottom: 16 }}
-          message={`字段空白：${data.blank_fields.map((b) => b.metric_label).join('、')}（近 ${data.blank_fields[0].days} 天一条非零都没有）`}
-          description={data.blank_fields.some((b) => b.metric === 'complaint_ledger')
-            ? '客诉台账没有数据，红线距离与冲量成本都算不出来。请在本页「客诉台账」页签手工录入（客诉来自通道方通报或客服侧，不是渠道日报里的数）。'
-            : '该字段没有数据来源，依赖它的分析无法开展。'} />
-      )}
-
       {/* 生效倒计时：这个业务里唯一能提前知道的硬时间点，必须排在异动列表之前 —— */}
       {/* 异动是「已经发生」，倒计时是「还来得及准备」，后者更急。 */}
       {!!(data?.upcoming_intel || []).length && (
@@ -177,12 +434,6 @@ function SentinelPanel() {
         </div>
       )}
 
-      {!!(data?.stale_channels || []).length && (
-        <Alert type="warning" showIcon style={{ marginBottom: 16 }}
-          message="数据断供"
-          description={data.stale_channels.map((s) => `${s.channel}（最后回传 ${s.last_date || '从未'}${s.days != null ? `，已 ${s.days} 天` : ''}）`).join('；')} />
-      )}
-
       {loadError && (
         <Alert type="error" showIcon style={{ marginBottom: 16 }}
           message="哨兵没能跑出结果"
@@ -194,36 +445,7 @@ function SentinelPanel() {
         <EmptyState compact variant="inbox" title="今日无异动" reason="哨兵每天按渠道 × 产品扫一遍，有异动会列在这里。" />
       )}
 
-      {[['需要关注', bad], ['其他变化', good]].map(([title, list]) => (list.length ? (
-        <div key={title} style={{ marginBottom: 20 }}>
-          <div className="section-title" style={{ marginBottom: 8 }}>{title}</div>
-          {list.map((a, i) => (
-            <div key={i} style={CARD}>
-              <Space wrap>
-                {/* scope 必须一直显示：持续偏离会同时报「整体」与逐个渠道，
-                    只标「持续偏离 N 天」的话，四条同名告警在页面上完全分不出是谁。 */}
-                <Tag>{a.scope}</Tag>
-                {a.kind === 'persistent' && <Tag>持续偏离 {a.persist_days} 天</Tag>}
-                <b>{a.metric_label}</b>
-                <span style={{ color: a.is_bad ? 'var(--down)' : 'var(--up)', fontWeight: 600 }}>
-                  {a.direction === 'up' ? '↑' : '↓'}{Math.abs(a.pct_change)}%
-                </span>
-                <span style={DIM}>当前 {fmtAmount(a.value, { digits: 3 })} · 基线 {fmtAmount(a.baseline, { digits: 3 })}</span>
-              </Space>
-              {!!(a.by_channel || []).length && (
-                <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 6 }}>
-                  主因：{a.by_channel.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${fmtAmount(t.delta, { digits: 3 })}（占 ${t.share_pct}%）`).join('；')}
-                </div>
-              )}
-              {!!(a.by_product || []).length && (
-                <div style={{ ...DIM, fontSize: 'var(--fs-5)' }}>
-                  产品：{a.by_product.map((t) => `${t.name} ${t.delta > 0 ? '+' : ''}${fmtAmount(t.delta, { digits: 3 })}`).join('；')}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : null))}
+      {data && <AnomalyBoard bad={bad} good={good} />}
     </div>
   );
 }
@@ -472,7 +694,7 @@ function LedgerPanel({ resource, meta, onReload }) {
       { title: '归因渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || <span style={DIM}>未归因</span> },
       { title: '产品', dataIndex: 'product_id', render: (v) => prName.get(v) || '—' },
       { title: '录入', dataIndex: 'recorder_name', width: 90, render: (v) => v || '—' },
-      { title: '备注', dataIndex: 'remark', ellipsis: true, render: (v) => v || '—' },
+      { title: '备注', dataIndex: 'remark', render: (v) => (v ? <span className="cell-clip" title={v}>{v}</span> : '—') },
     ],
     'pay-channels': [
       { title: '通道', dataIndex: 'name' },
@@ -490,13 +712,13 @@ function LedgerPanel({ resource, meta, onReload }) {
           return rate == null ? <span style={DIM}>—</span> : `${(rate * 100).toFixed(0)}%`;
         },
       },
-      { title: '触线处置', dataIndex: 'redline_action', ellipsis: true, render: (v) => v || '—' },
+      { title: '触线处置', dataIndex: 'redline_action', render: (v) => (v ? <span className="cell-clip" title={v}>{v}</span> : '—') },
       { title: '状态', dataIndex: 'status', width: 80, render: (v) => <Tag>{v === 'active' ? '启用' : '停用'}</Tag> },
     ],
     intel: [
       { title: '日期', dataIndex: 'happened_at', width: 110 },
       { title: '类型', dataIndex: 'intel_type', width: 100, render: (v) => <Tag>{INTEL_TYPES.find((t) => t.value === v)?.label || v}</Tag> },
-      { title: '标题', dataIndex: 'title' },
+      { title: '标题', dataIndex: 'title', render: (v) => (v ? <span className="cell-clip cell-clip-wide" title={v}>{v}</span> : '—') },
       { title: '关联通道', dataIndex: 'pay_channel_id', render: (v) => pcName.get(v) || '—' },
       { title: '关联渠道', dataIndex: 'channel_id', render: (v) => chName.get(v) || '—' },
       {
@@ -685,7 +907,8 @@ function ShareBrief({ canSee }) {
         erosionPct={d.erosion_pct}
         centerValue={`${d.effective_share_pct}%`}
         centerLabel="有效留成率"
-        footNote={<>近 90 天 · 我方 {fmtYuan(d.our_share_net, { digits: 0 })}</>}
+        footNote={<>近 90 天 · 我方净留成 <b>{fmtYuan(d.our_share_net, { digits: 0 })}</b></>}
+        size={144}
       />
       <div className="res-brief-facts">
         <div>

@@ -216,7 +216,9 @@ test('LLM 失败：降级为规则版简报，标明「AI 未生成」，P0 候�
   const brief = await CpsDailyBrief.findOne({ where: { brief_date: '2026-10-16' } });
   assert.equal(brief.mode, 'rule');
   assert.match(brief.body, /AI 未生成/);
-  assert.match(brief.body, /连包投流哨兵/, '规则版要带哨兵文本');
+  // 2026-11-06：哨兵逐条明细不再整段塞进作战室简报（文字墙），只给条数和去处；早报里哨兵正文照旧完整
+  assert.doesNotMatch(brief.body, /连包投流哨兵 ·/, '规则版简报不再内嵌哨兵全文');
+  assert.match(brief.body, /异动哨兵/, '规则版要指向异动哨兵页签');
   assert.match(r.popo_appendix, /AI 未生成，规则版/);
   assert.ok(r.items.some((i) => i.priority === 'P0' && i.source === 'rule'));
 });

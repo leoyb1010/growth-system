@@ -16,8 +16,8 @@ import React, { useEffect, useRef, useState } from 'react';
  * 因此弧用 butt 端点（square 会让相邻段互相压掉半个线宽，读出来的比例就不准了）。
  * 动效：480ms「数据到位」单次绘入，reduced-motion 直接落位。
  */
-const R = 52;          // 半径
-const SW = 14;         // 环宽
+const R = 54;          // 半径
+const SW = 11;         // 环宽（内径留给中心数字与标签，不贴环）
 const C = 2 * Math.PI * R;
 
 function Arc({ from, to, color, delay = 0, run }) {

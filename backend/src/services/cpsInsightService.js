@@ -598,16 +598,17 @@ function ruleBrief(inputs, items, built, reason) {
   const p0 = items.filter((i) => i.priority === 'P0');
   const s0 = built.scenarios.find((s) => s.ref === 'S0');
   const lines = [];
-  lines.push(`（AI 未生成：${reason}。以下为规则版：哨兵 + 计算器结果）`);
+  // 原因放在简报标签的悬停提示里（ai_error），正文只留一句，不把报错原文堆进简报
+  lines.push('AI 未生成，以下为规则版（哨兵 + 计算器结果）。');
   if (s0) lines.push(`模型基线：${s0.target_month} 月实收 ${fmtWan(s0.value)}（${s0.basis}）。`);
   for (const it of items.filter((i) => i.impact && isNum(i.impact.amount)).slice(0, 3)) {
     lines.push(`· ${it.title}：${it.impact.basis.split('；')[0]}。`);
   }
+  // 数据缺口由 blind_spots 单独成段，正文不再重复
   const zero = (inputs.coverage || []).filter((c) => c.coverage_pct === 0);
-  if (zero.length) lines.push(`系统看不见的：${zero.map((c) => c.name).join('、')}仍为 0%。`);
-  if (inputs.sentinel) {
-    const text = require('./cpsSentinelService').formatReport(inputs.sentinel);
-    lines.push('', text.length > 900 ? `${text.slice(0, 900)}…` : text);
+  // 哨兵逐条明细不再整段塞进简报（作战室会变成文字墙）：它有自己的页签，早报里也已有完整哨兵正文
+  if (inputs.sentinel && (inputs.sentinel.anomalies || []).some((a) => a.is_bad)) {
+    lines.push(`异动明细 ${(inputs.sentinel.anomalies || []).filter((a) => a.is_bad).length} 条，见「投流研究 · 异动哨兵」。`);
   }
   return {
     headline: p0.length ? `${p0.length} 项 P0：${p0[0].title}`.slice(0, 120) : '今日无 P0 问题',

@@ -397,7 +397,8 @@ function CpsWarRoomTab() {
             </div>
             {brief.headline && <div style={{ fontSize: 17, fontWeight: 600, marginTop: 6 }}>{brief.headline}</div>}
             {brief.body && <div style={{ whiteSpace: 'pre-wrap', marginTop: 6, lineHeight: 1.7 }}>{brief.body}</div>}
-            {zero.length > 0 && (
+            {/* 简报里已有「系统看不见的」一段时不再重复列缺口 */}
+            {zero.length > 0 && !String(brief.body || '').includes('系统看不见的') && (
               <div style={{ ...FAINT, ...SMALL, marginTop: 8 }}>
                 数据缺口：{zero.map((c) => `${c.name} 0%`).join(' · ')}——{zero.map((c) => c.effect).join('；')}
               </div>
