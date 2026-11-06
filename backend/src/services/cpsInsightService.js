@@ -146,7 +146,7 @@ function buildKpis(inputs) {
     actual_amount: today ? r2(today.actual_amount) : null,
     actual_amount_vs_7d_pct: vsAvg('actual_amount'),
     new_sign: today ? today.new_sign_count : null,
-    new_sign_avg7: avg('new_sign_count') == null ? null : r1(avg('new_sign_count')),
+    new_sign_prev7_avg: avg('new_sign_count') == null ? null : r1(avg('new_sign_count')),   // 前 7 天（不含当日）日均，与 vs_7d 同一分母
     new_sign_vs_7d_pct: vsAvg('new_sign_count'),
     renewal: today ? today.renewal_count : null,
     terminate: today ? today.new_terminate_count : null,
@@ -206,8 +206,12 @@ function buildCandidates(inputs, baseline) {
   }
 
   // —— 哨兵：持续偏离 / 突发异动（已按根因折叠）——
+  // 再按「范围」归并：同一个产品的退款与解约一起涨是一件事（放量质量），不该在作战室里占两条；
+  // 多个产品的新签同时归零往往是渠道断供的果，合成一条「N 个产品」，不逐个刷屏。
   const folded = sentinel ? require('./cpsSentinelService').splitReport(sentinel, null).folded : [];
-  for (const a of folded.slice(0, 10)) {
+  const byScope = new Map();
+  const productNewSignDown = [];
+  for (const a of folded.slice(0, 12)) {
     const isNewSign = a.metric === 'new_sign_count' || a.metric === 'new_sign_amount';
     const scopeId = a.channel_id ? { channel_id: a.channel_id } : a.product_id ? { product_id: a.product_id } : {};
     const scopeKey = a.channel_id ? `ch:${a.channel_id}` : a.product_id ? `pr:${a.product_id}` : 'all';
@@ -226,8 +230,10 @@ function buildCandidates(inputs, baseline) {
     if (a.kind === 'persistent' && isNewSign && countRow && countRow.direction === 'down' && !a.product_id) {
       // 新签持续塌：可以量化 —— 恢复到常态（哨兵的长基线）后目标月能回补多少
       const s = addScenario(`${a.scope}恢复常态（${countRow.baseline} 单/日）`, { type: 'channel_restore', current_daily: countRow.value, normal_daily: countRow.baseline });
+      // P0 看量级：回补 ≥ 50 万/月或 ≥ 基线 5% 才算「今天就要处理」，小渠道归零是 P1
+      const big = s && (Math.abs(s.delta) >= 500000 || (s.base > 0 && Math.abs(s.delta) / s.base >= 0.05));
       add({
-        key: `persist:new_sign:${scopeKey}`, type: 'problem', priority: 'P0', ...scopeId,
+        key: `persist:new_sign:${scopeKey}`, type: 'problem', priority: s && !big ? 'P1' : 'P0', ...scopeId,
         title: `${a.scope}新签持续低于常态 ${countRow.persist_days} 天`,
         evidence: `新签自 ${countRow.since} 起持续低于常态（常态 ${countRow.baseline} 单/日 → 现 ${countRow.value}）。`,
         impact: impactOf(s, s ? `若恢复到常态，${s.target_month} 月实收 ${fmtSignedWan(s.delta)}（维持现状即每月少这么多）` : ''),
@@ -236,20 +242,40 @@ function buildCandidates(inputs, baseline) {
       });
       continue;
     }
-    const bad = a.is_bad;
-    if (!bad) continue;
+    if (!a.is_bad) continue;
+    if (a.product_id && isNewSign && a.kind === 'persistent' && a.direction === 'down') { productNewSignDown.push(a); continue; }
+    if (!byScope.has(scopeKey)) byScope.set(scopeKey, { scopeKey, scopeId, scope: a.scope, list: [] });
+    byScope.get(scopeKey).list.push(a);
+  }
+  const sign = (v) => `${Number(v) > 0 ? '+' : ''}${v}`;
+  const rankOf = (a) => {
     const pct = isNum(a.pct_change) ? Math.abs(Number(a.pct_change)) : 0;
-    const persistent = a.kind === 'persistent';
+    return a.kind === 'persistent' && pct >= 300 ? 0 : (a.kind === 'persistent' || pct >= 100 ? 1 : 2);
+  };
+  for (const g of byScope.values()) {
+    const list = g.list.slice(0, 3);
+    const persistent = list.find((x) => x.kind === 'persistent');
+    const up = list.every((x) => x.direction === 'up');
+    const quality = list.some((x) => /refund|terminate|complaint/.test(x.metric));
     add({
-      key: `${persistent ? 'persist' : 'spike'}:${a.metric}:${scopeKey}`, type: 'problem',
-      priority: persistent && pct >= 300 ? 'P0' : (persistent || pct >= 100 ? 'P1' : 'P2'), ...scopeId,
-      title: `${a.scope}${a.metric_label}${a.direction === 'up' ? '异常上升' : '异常下降'}${persistent ? `（已持续 ${a.persist_days} 天）` : ''}`,
-      evidence: persistent
-        ? `自 ${a.since} 起，${a.metric_label}现 ${a.value}（常态 ${a.baseline}，${a.pct_change > 0 ? '+' : ''}${a.pct_change}%）。`
-        : `${a.metric_label} ${a.value}（近 28 日中位 ${a.baseline}，${a.pct_change > 0 ? '+' : ''}${a.pct_change}%）。`,
+      key: `anomaly:${g.scopeKey}`, type: 'problem', priority: `P${Math.min(...list.map(rankOf))}`, ...g.scopeId,
+      title: `${g.scope}${list.map((x) => x.metric_label).join('、')}异常${up ? '上升' : list.every((x) => x.direction === 'down') ? '下降' : '波动'}${persistent ? `（已持续 ${persistent.persist_days} 天）` : ''}`,
+      evidence: list.map((x) => (x.kind === 'persistent'
+        ? `自 ${x.since} 起${x.metric_label}现 ${x.value}（常态 ${x.baseline}，${sign(x.pct_change)}%）`
+        : `${x.metric_label} ${x.value}（近 28 日中位 ${x.baseline}，${sign(x.pct_change)}%）`)).join('；') + '。',
       impact: null,
-      impact_note: isNewSign ? '突发波动，未做情景量化' : '该指标不直接映射到收入情景，未量化',
-      suggested_action: /refund|terminate|complaint/.test(a.metric) ? '拉该范围的退款/解约明细，核实放量质量' : '核实数据是否完整回传，再看是否需要找渠道',
+      impact_note: quality ? '质量指标，不直接映射到收入情景，未量化' : '突发波动，未做情景量化',
+      suggested_action: quality ? '拉该范围的退款/解约明细（按渠道），核实放量质量' : '核实数据是否完整回传，再看是否需要找渠道',
+    });
+  }
+  if (productNewSignDown.length) {
+    const top = [...productNewSignDown].sort((x, y) => num(y.baseline) - num(x.baseline)).slice(0, 3);
+    add({
+      key: 'persist:new_sign:products', type: 'problem', priority: 'P1',
+      title: `${productNewSignDown.length} 个产品新签持续低于常态`,
+      evidence: `${top.map((x) => `${x.scope}自 ${x.since} 起${x.metric_label}现 ${x.value}（常态 ${x.baseline}）`).join('；')}${productNewSignDown.length > 3 ? ' 等' : ''}。`,
+      impact: null, impact_note: '多为渠道断供的果，量化见对应渠道的恢复情景',
+      suggested_action: '对照渠道断供名单，确认是渠道停量还是产品下线',
     });
   }
 

@@ -1240,7 +1240,7 @@
     "backend/src/services/cpsForecastService.js": "9f8241144d7306de8fdc9e9cea0ddae40f128a752250e8ce6b4a27ac4a89e95b",
     "backend/src/services/cpsImpactCalculator.js": "a0402b15fc4ed91bb690ae99e5bd1965ff3c71decf2022a9a295dad3f3003a7f",
     "backend/src/services/cpsImportService.js": "abcd99ae4c1226d32254fe2d7fece087e82a95e2c245046a9d13a99f125804bc",
-    "backend/src/services/cpsInsightService.js": "7365814078faf759cb35e004f0b332573b01f03546ba06beedc98501be7822dc",
+    "backend/src/services/cpsInsightService.js": "db26518bd7e32542b18b0e111d5d28badf4834741e8649170e6fef0d82fcda34",
     "backend/src/services/cpsIntelFeedService.js": "0effb31043815c12bc557c859029f390052ca819117676077b9b3727f8366942",
     "backend/src/services/cpsRedlineService.js": "b4a5f041ed29c18c95c8555221cacec4eebe564e0f3984fea7a2894d57ccb5bd",
     "backend/src/services/cpsResearchDerivedService.js": "99b209b2a41d2497d3eaadeb09ffec15a5b83b34dc28cae00d30d4f4fcea27be",

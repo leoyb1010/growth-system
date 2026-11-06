@@ -23,7 +23,7 @@ afterEach(() => { cleanup(); get.mockReset(); });
 
 const base = {
   brief: { brief_date: '2026-11-05', mode: 'ai', headline: '深圳指尖断供仍是头号问题', body: '11 月新签回暖。', generated_at: '2026-11-06T01:10:00Z' },
-  kpis: { actual_amount: 224000, actual_amount_vs_7d_pct: -21, new_sign: 2610, new_sign_avg7: 1734, terminate: 642, terminate_per_new_pct: 24.6, quarter: { label: '本季度', p50: 22910000, p25: 22070000, p75: 23740000, realized_pct: 39.6 } },
+  kpis: { actual_amount: 224000, actual_amount_vs_7d_pct: -21, new_sign: 2610, new_sign_prev7_avg: 1734, terminate: 642, terminate_per_new_pct: 24.6, quarter: { label: '本季度', p50: 22910000, p25: 22070000, p75: 23740000, realized_pct: 39.6 } },
   coverage: [{ key: 'pay_channel', name: '支付通道归属', coverage_pct: 0, effect: '无法按通道拆风险' }],
   scenarios: [{ ref: 'S0', label: '现状延续（模型基线）', target_month: '2027-05', base: 5783225, value: 5783225, delta: 0, basis: '队列模型 P50' }],
   unit_economics: { ok: true, ltv_gross: 166.79, ltv_net: 133.4, renewal_periods: 3.45, share_masked: true, formula: 'keep×(…)' },

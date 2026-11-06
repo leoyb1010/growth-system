@@ -163,11 +163,11 @@ function ScenarioWidget({ presets, unitEconomics }) {
             </div>
             <div>
               <div style={{ ...DIM, ...SMALL }}>较模型基线</div>
-              <div style={{ fontSize: 18, fontWeight: 600, color: toneOf(shown.delta), fontFamily: 'var(--font-mono)' }}>{loading ? '…' : fmtSignedYuan(shown.delta)}</div>
+              <div style={{ fontSize: 17, fontWeight: 600, color: toneOf(shown.delta), fontFamily: 'var(--font-mono)' }}>{loading ? '…' : fmtSignedYuan(shown.delta)}</div>
             </div>
             <div>
               <div style={{ ...DIM, ...SMALL }}>基线</div>
-              <div style={{ fontSize: 18, fontFamily: 'var(--font-mono)' }}>{fmtYuan(shown.base)}</div>
+              <div style={{ fontSize: 17, fontFamily: 'var(--font-mono)' }}>{fmtYuan(shown.base)}</div>
             </div>
           </div>
           <div style={{ ...FAINT, ...SMALL, marginTop: 6 }}>{shown.basis}</div>
@@ -336,8 +336,8 @@ function CpsWarRoomTab() {
 
   const k = data?.kpis;
   const kpiItems = useMemo(() => (k ? [
-    { key: 'amount', label: '昨日实收', value: wanNum(k.actual_amount), unit: '万元', delta: k.actual_amount_vs_7d_pct, deltaUnit: '%（较近 7 日均）', tone: 'up' },
-    { key: 'new', label: '昨日新签', value: k.new_sign, unit: '笔', delta: k.new_sign_vs_7d_pct, deltaUnit: '%（较近 7 日均）', tone: 'upSoft', hint: `近 7 日日均 ${fmtCount(k.new_sign_avg7)}` },
+    { key: 'amount', label: '昨日实收', value: wanNum(k.actual_amount), unit: '万元', delta: k.actual_amount_vs_7d_pct, deltaUnit: '%', tone: 'up', hint: '增减较前 7 日日均' },
+    { key: 'new', label: '昨日新签', value: k.new_sign, unit: '笔', delta: k.new_sign_vs_7d_pct, deltaUnit: '%', tone: 'upSoft', hint: `增减较前 7 日日均 ${fmtCount(k.new_sign_prev7_avg)}` },
     { key: 'term', label: '昨日解约', value: k.terminate, unit: '笔', tone: 'downSoft', hint: `解约/新签 ${fmtPct(k.terminate_per_new_pct)}` },
     k.quarter ? { key: 'q', label: `${k.quarter.label}实收 P50`, value: wanNum(k.quarter.p50), unit: '万元', rate: k.quarter.realized_pct, tone: 'graphite', hint: `区间 ${fmtYuan(k.quarter.p25)}–${fmtYuan(k.quarter.p75)} · 已实现 ${fmtPct(k.quarter.realized_pct)}` } : null,
   ] : []), [k]);
@@ -395,7 +395,7 @@ function CpsWarRoomTab() {
                 ? <Tag color="var(--graphite)">AI 生成 · 数字已逐一核对</Tag>
                 : <Tooltip title={brief.ai_error}><Tag color="var(--downSoft)">AI 未生成 · 规则版</Tag></Tooltip>}
             </div>
-            {brief.headline && <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{brief.headline}</div>}
+            {brief.headline && <div style={{ fontSize: 17, fontWeight: 600, marginTop: 6 }}>{brief.headline}</div>}
             {brief.body && <div style={{ whiteSpace: 'pre-wrap', marginTop: 6, lineHeight: 1.7 }}>{brief.body}</div>}
             {zero.length > 0 && (
               <div style={{ ...FAINT, ...SMALL, marginTop: 8 }}>
