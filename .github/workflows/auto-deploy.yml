@@ -257,7 +257,9 @@ jobs:
         run: |
           cd "$APP_DIR"
           unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy
-          npm install --prefix backend
+          # --no-save：只按锁文件装依赖，不回写 package-lock.json。不带它时 npm 会把锁文件里的版本号
+          # 改成 package.json 的版本，生产工作区从此带一处未提交改动，下一次部署必然 stash 并推 POPO 误报。
+          npm install --prefix backend --no-save
 
       # ------------------------------------------------------------------
       # 4.5) 干净 worktree（2026-10-17 R1 / M11）：后端单测、前端 lint/test/构建都不再在生产工作区里跑。
