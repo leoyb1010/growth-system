@@ -2,6 +2,9 @@
   "code": 0,
   "data": {
     "period": {
+      "recorded_rows": 3,
+      "new_sign_amount": 0,
+      "renewal_amount": 0,
       "actual_count": 189,
       "actual_amount": 75411,
       "effective_count": 195,
@@ -16,6 +19,9 @@
       "complaint_rate": 0.015384615384615385
     },
     "yearly": {
+      "recorded_rows": 4,
+      "new_sign_amount": 0,
+      "renewal_amount": 0,
       "actual_count": 245,
       "actual_amount": 97755,
       "effective_count": 255,
@@ -30,6 +36,9 @@
       "complaint_rate": 0.01568627450980392
     },
     "quarterly": {
+      "recorded_rows": 3,
+      "new_sign_amount": 0,
+      "renewal_amount": 0,
       "actual_count": 189,
       "actual_amount": 75411,
       "effective_count": 195,
@@ -44,6 +53,9 @@
       "complaint_rate": 0.015384615384615385
     },
     "daily": {
+      "recorded_rows": 2,
+      "new_sign_amount": 0,
+      "renewal_amount": 0,
       "actual_count": 102,
       "actual_amount": 40698,
       "effective_count": 105,
@@ -58,6 +70,9 @@
       "complaint_rate": 0.009523809523809525
     },
     "total": {
+      "recorded_rows": 5,
+      "new_sign_amount": 0,
+      "renewal_amount": 0,
       "actual_count": 303,
       "actual_amount": 120897,
       "effective_count": 315,
@@ -87,6 +102,10 @@
     "trend": [
       {
         "date": "2026-11-14",
+        "recorded_rows": 1,
+        "new_sign_amount": 0,
+        "renewal_amount": 0,
+        "after_sale_refund": 0,
         "amount": 34713,
         "count": 87,
         "new_sign": 60,
@@ -96,6 +115,10 @@
       },
       {
         "date": "2026-11-15",
+        "recorded_rows": 2,
+        "new_sign_amount": 0,
+        "renewal_amount": 0,
+        "after_sale_refund": 0,
         "amount": 40698,
         "count": 102,
         "new_sign": 75,

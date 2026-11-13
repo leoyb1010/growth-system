@@ -1,3 +1,4 @@
+import ForecastPeriodBoundary from '../components/dashboard/ForecastPeriodBoundary';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Row, Col, Segmented, Slider, Spin, Tag, Tooltip, Collapse } from 'antd';
 import EmptyState from '../components/EmptyState';
@@ -508,7 +509,7 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
   );
 }
 
-function ForecastPage() {
+function LiveForecastPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [scenario, setScenario] = useState('neutral');
@@ -903,4 +904,6 @@ function ForecastPage() {
   );
 }
 
-export default ForecastPage;
+export default function ForecastPage() {
+  return <ForecastPeriodBoundary kind="business"><LiveForecastPage /></ForecastPeriodBoundary>;
+}

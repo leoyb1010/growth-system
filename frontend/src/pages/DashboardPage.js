@@ -1,4 +1,5 @@
 import { isContinuous, projectMetricText, operatingStatusOf } from '../utils/projectManagement';
+import ManagementDashboard from '../components/dashboard/ManagementDashboard';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Row, Col, Card, Tag, Button, message, Progress, Badge, Tooltip } from 'antd';
 import EmptyState from '../components/EmptyState';
@@ -40,7 +41,7 @@ function isMyProject(p, user) {
 // 入场编排是否已播过（模块级 = 本次打开网页内有效；刷新 / 重新打开网页会再播一次）
 let cockpitIntroPlayed = false;
 
-function DashboardPage() {
+function MemberDashboardPage() {
   const [dashboardSnapshot, setDashboardSnapshot] = useState(null);
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -963,6 +964,12 @@ function DashboardPage() {
   );
 }
 
+function DashboardPage() {
+  const { user } = useAuth();
+  return getCanonicalRole(user?.role || 'dept_staff') === 'department_member'
+    ? <MemberDashboardPage />
+    : <ManagementDashboard />;
+}
 export default DashboardPage;
 
 /**

@@ -56,6 +56,9 @@ function getQuarterEnd(year, quarter) {
 }
 
 const AGG_ATTRS = [
+  [fn('COUNT', col('id')), 'recorded_rows'],
+  [fn('COALESCE', fn('SUM', col('new_sign_amount')), 0), 'new_sign_amount'],
+  [fn('COALESCE', fn('SUM', col('renewal_amount')), 0), 'renewal_amount'],
   [fn('COALESCE', fn('SUM', col('actual_count')), 0), 'actual_count'],
   [fn('COALESCE', fn('SUM', col('actual_amount')), 0), 'actual_amount'],
   [fn('COALESCE', fn('SUM', col('effective_count')), 0), 'effective_count'],
@@ -80,6 +83,9 @@ async function aggregate(where) {
   const refunds = Number(row.new_refund || 0) + Number(row.renewal_refund || 0);
 
   return {
+    recorded_rows: Number(row.recorded_rows) || 0,
+    new_sign_amount: Number(row.new_sign_amount) || 0,
+    renewal_amount: Number(row.renewal_amount) || 0,
     actual_count: Number(row.actual_count) || 0,
     actual_amount: Number(row.actual_amount) || 0,
     effective_count: Number(row.effective_count) || 0,
@@ -284,6 +290,10 @@ async function getDashboard(query = {}) {
     where: periodWhere,
     attributes: [
       'stat_date',
+      [fn('COUNT', col('id')), 'recorded_rows'],
+      [fn('SUM', col('new_sign_amount')), 'new_sign_amount'],
+      [fn('SUM', col('renewal_amount')), 'renewal_amount'],
+      [fn('SUM', col('after_sale_refund_count')), 'after_sale_refund'],
       [fn('SUM', col('actual_amount')), 'amount'],
       [fn('SUM', col('actual_count')), 'count'],
       [fn('SUM', col('new_sign_count')), 'new_sign'],
@@ -298,6 +308,10 @@ async function getDashboard(query = {}) {
 
   const dailyTrend = trendRaw.map(row => ({
     date: row.stat_date,
+    recorded_rows: Number(row.recorded_rows) || 0,
+    new_sign_amount: Number(row.new_sign_amount) || 0,
+    renewal_amount: Number(row.renewal_amount) || 0,
+    after_sale_refund: Number(row.after_sale_refund) || 0,
     amount: Number(row.amount) || 0,
     count: Number(row.count) || 0,
     new_sign: Number(row.new_sign) || 0,

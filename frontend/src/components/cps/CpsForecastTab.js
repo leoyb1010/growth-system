@@ -1,4 +1,7 @@
 import SurfaceModal from '../ui/SurfaceModal';
+import ForecastPeriodBoundary from '../dashboard/ForecastPeriodBoundary';
+import { parseDimensionIds } from '../dashboard/homeData';
+import { useSearchParams } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Tag, Tooltip, Space, Table, Alert, message } from 'antd';
 import EmptyState from '../EmptyState';
@@ -301,11 +304,25 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
   );
 }
 
-function CpsForecastTab({ channelId }) {
+function LiveCpsForecastTab({ channelId }) {
+  const [scopeParams, setScopeParams] = useSearchParams();
   const [channels, setChannels] = useState([]);
   const [products, setProducts] = useState([]);
-  const [selChannels, setSelChannels] = useState([]);
-  const [selProducts, setSelProducts] = useState([]);
+  const [selChannels, setSelChannels] = useState(() => parseDimensionIds(scopeParams.get('channel_ids')));
+  const [selProducts, setSelProducts] = useState(() => parseDimensionIds(scopeParams.get('product_ids')));
+  const changeDimension = (key, setter) => values => {
+    setter(values);
+    setScopeParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (values.length) next.set(key, values.join(','));
+      else next.delete(key);
+      return next;
+    }, { replace: true });
+  };
+  useEffect(() => {
+    setSelChannels(parseDimensionIds(scopeParams.get('channel_ids')));
+    setSelProducts(parseDimensionIds(scopeParams.get('product_ids')));
+  }, [scopeParams]);
 
   const [factor, setFactor] = useState(100);          // 新签强度 %
   const [recover, setRecover] = useState(false);
@@ -480,11 +497,11 @@ function CpsForecastTab({ channelId }) {
       {/* 维度筛选 */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 14, borderBottom: '1px solid var(--line)' }}>
         {!channelId && (
-          <Select mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={setSelChannels} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
+          <Select mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={changeDimension('channel_ids', setSelChannels)} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
             {channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}
           </Select>
         )}
-        <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
+        <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={changeDimension('product_ids', setSelProducts)} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
         <Button size="small" type="primary" ghost icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAi} disabled={insufficient} className="ui-control">AI 预测解读</Button>
@@ -668,4 +685,6 @@ function CpsForecastTab({ channelId }) {
   );
 }
 
-export default CpsForecastTab;
+export default function CpsForecastTab(props) {
+  return <ForecastPeriodBoundary kind="cps"><LiveCpsForecastTab {...props} /></ForecastPeriodBoundary>;
+}

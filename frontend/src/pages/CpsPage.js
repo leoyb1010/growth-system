@@ -86,7 +86,12 @@ function CpsPage() {
       <PanelCard className="surface-card ui-card" bodyStyle={{ padding: 0 }}>
         <Tabs
           activeKey={tabItems.some((t) => t.key === urlTab) ? urlTab : defaultTab}
-          onChange={(k) => setSearchParams(k === defaultTab ? {} : { tab: k }, { replace: true })}
+          onChange={(k) => setSearchParams(previous => {
+            const next = new URLSearchParams(previous);
+            if (k === defaultTab) next.delete('tab');
+            else next.set('tab', k);
+            return next;
+          }, { replace: true })}
           items={tabItems}
          className="ui-tabs"/>
       </PanelCard>

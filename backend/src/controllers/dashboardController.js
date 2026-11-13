@@ -144,6 +144,8 @@ async function getDashboard(req, res) {
       return {
         dept_id: d.id,
         dept_name: d.name,
+        gmv_in_total: isDeptInGmvTotal(d.id),
+        has_profit_data: !!profit,
         gmv_rate: gmvRate,
         gmv_target: gmv?.target || 0,
         gmv_actual: gmv?.actual || 0,

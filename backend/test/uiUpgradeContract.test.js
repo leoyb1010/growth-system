@@ -20,6 +20,8 @@ test('Reviewed backend contract stays pinned after the documented October securi
   // backupWorker.test.js 验证阻塞不影响主线程、并发去重与副本校验。
   // 2026-10-15: compassService 仅增加公共健康状态 15 秒缓存、并发合并与计时器清理；
   // API/鉴权契约不变，行为由 compassHealth.test.js 覆盖，定点更新该文件指纹。
+  // 2026-11-13 v1.111.0: 首页只读聚合兼容增加已存签约金额/记录存在性及部门构成元数据；
+  // 仅更新 dashboardController/cpsDashboardService 指纹，公式/写入/权限不变；dashboardHomeCps 与契约快照覆盖零值、scope 和金额脱敏。
   const current=collect();assert.deepEqual(current.backend,baseline.backend);assert.deepEqual(current.emailLogic,baseline.emailLogic);
 });
 test('contract guard self-proof: a changed HTTP method or dropped field is detected',()=>{

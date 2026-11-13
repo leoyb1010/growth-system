@@ -1,165 +1,262 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-
-const state = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), notify: vi.fn(), requests: [], user: { id: 1, name: '合成审计用户', role: 'admin' } }));
-vi.mock('../hooks/useAuth', () => ({ api: { get: state.get, post: state.post }, useAuth: () => ({ user: state.user }) }));
-vi.mock('react-router-dom', async importOriginal => ({ ...await importOriginal(), useNavigate: () => vi.fn() }));
-vi.mock('../permissions/ability', () => ({ can: () => true, canUser: () => true, getCanonicalRole: () => 'super_admin', homeRouteFor: () => '/' }));
-vi.mock('../utils/constants', () => ({ getProgressColor: () => '', tableLabelOf: () => '', notifyFetchError: state.notify }));
-vi.mock('../services/aiService', () => ({ fetchPersonalDigest: async () => ({ code: 0, data: { enabled: false, items: [] } }) }));
-vi.mock('../hooks/useHealth', () => ({ default: () => ({ pending: false, ok: true, ms: 1 }) }));
+const state = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  requests: [],
+  navigate: vi.fn(),
+  user: { id: 1, role: 'admin' },
+}));
+vi.mock('../hooks/useAuth', () => ({
+  api: { get: state.get, post: state.post },
+  useAuth: () => ({ user: state.user }),
+}));
+vi.mock('react-router-dom', async (original) => ({
+  ...(await original()),
+  useNavigate: () => state.navigate,
+}));
+vi.mock('../permissions/ability', () => ({
+  can: (_r, action) => action !== 'cps.read',
+  canUser: () => true,
+  getCanonicalRole: () => 'super_admin',
+  homeRouteFor: () => '/',
+  isCpsChannelViewer: () => false,
+  isCpsChannelUser: () => false,
+}));
+vi.mock('../utils/constants', () => ({
+  getProgressColor: () => '',
+  tableLabelOf: () => '',
+  notifyFetchError: vi.fn(),
+}));
+vi.mock('../services/aiService', () => ({
+  fetchPersonalDigest: async () => ({
+    code: 0,
+    data: { enabled: false, items: [] },
+  }),
+}));
+vi.mock('../hooks/useHealth', () => ({
+  default: () => ({ pending: false, ok: true, ms: 1 }),
+}));
 vi.mock('../hooks/useMediaQuery', () => ({ default: () => false }));
 vi.mock('../theme/tokens', () => ({ paceTokenName: () => 'up' }));
 vi.mock('antd', () => {
   const Wrap = ({ children }) => <div>{children}</div>;
   return {
-    Row: Wrap, Col: Wrap, Card: Wrap, Tag: Wrap, Progress: Wrap, Badge: Wrap, Empty: Wrap, Tooltip: Wrap, Space: Wrap,
-    Input: ({ value, onChange, onBlur }) => <input aria-label="年份" value={value ?? ''} onChange={onChange} onBlur={onBlur} />,
-    Select: ({ value, options, onChange, disabled }) => <select aria-label="季度" value={value} onChange={e => onChange(e.target.value)} disabled={disabled}>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>,
-    Button: ({ children, onClick, disabled }) => <button onClick={onClick} disabled={disabled}>{children}</button>,
-    Segmented: ({ options, value, onChange }) => <div role="group" aria-label="统计口径">{options.map(option => <button key={option.value} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</div>,
+    Row: Wrap,
+    Col: Wrap,
+    Card: Wrap,
+    Tag: Wrap,
+    Progress: Wrap,
+    Badge: Wrap,
+    Tooltip: Wrap,
+    Space: Wrap,
+    Empty: Wrap,
+    Input: ({ value, onChange, onBlur, ...p }) => (
+      <input
+        aria-label={p['aria-label']}
+        value={value ?? ''}
+        onChange={onChange}
+        onBlur={onBlur}
+      />
+    ),
+    Select: ({ value, options, onChange, disabled, ...p }) => (
+      <select
+        aria-label={p['aria-label']}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+      >
+        {(options || []).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    ),
+    Button: ({ children, onClick, disabled }) => (
+      <button onClick={onClick} disabled={disabled}>
+        {children}
+      </button>
+    ),
+    Segmented: ({ options, value, onChange }) => (
+      <div>
+        {options.map((o) => (
+          <button
+            key={o.value}
+            aria-pressed={value === o.value}
+            onClick={() => onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    ),
     message: { error: vi.fn(), success: vi.fn() },
   };
 });
-vi.mock('../components/ui/PageHeader', () => ({ default: ({ title, subtitle, extra }) => <header><h1>{title}</h1><p data-testid="scope-heading">{subtitle}</p>{extra}</header> }));
-vi.mock('../components/ui/HeroBand', () => ({ default: ({ gmv, profit }) => <output data-testid="hero">{JSON.stringify({ gmv, profit })}</output> }));
+vi.mock('../components/ui/SurfaceModal', () => ({ default: () => null }));
+vi.mock('../components/ui/PageHeader', () => ({
+  default: ({ title, subtitle, extra }) => (
+    <header>
+      <h1>{title}</h1>
+      <p>{subtitle}</p>
+      {extra}
+    </header>
+  ),
+}));
 vi.mock('../components/ui/PanelModal', () => ({ default: () => null }));
-vi.mock('../components/ui/PanelCard', () => ({ default: () => null }));
-vi.mock('../components/ui/CockpitBand', () => ({ default: () => null }));
-vi.mock('../components/ui/CockpitGallerySection', () => ({ default: () => null }));
-vi.mock('../components/ui/MobileFold', () => ({ default: () => null }));
-vi.mock('../components/ui/DueGantt', () => ({ default: () => null }));
-vi.mock('../components/ui/DailyHeatmap', () => ({ default: () => null }));
-vi.mock('../components/ui/PageSkeleton', () => ({ default: () => <div>正在加载主控台</div> }));
 vi.mock('../components/ui/LedgerIcon', () => ({ default: () => null }));
-vi.mock('../components/ui/motion/StatusButton', () => ({ default: () => null }));
 import DashboardPage from './DashboardPage';
-
+const dashboard = (actual) => ({
+  has_period_data: true,
+  kpi_cards: {
+    total_gmv_actual: actual,
+    total_gmv_target: actual * 2,
+    total_profit_actual: actual / 10,
+    total_profit_target: actual / 5,
+    dept_cards: [],
+  },
+});
 function deferred() {
   let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
-const dashboard = actual => ({ current_year: 2026, current_quarter: 'Q3', time_progress: 50, kpi_cards: { total_gmv_actual: actual, total_gmv_target: actual * 2, total_gmv_rate: 50, total_profit_actual: actual / 10, total_profit_target: actual / 5, total_profit_rate: 50 } });
-const trend = actual => ({ gmv: [actual - 1, actual], profit: [1, 2] });
-const hero = () => JSON.parse(screen.getByTestId('hero').textContent);
-const request = (kind, mode, index = 0) => state.requests.filter(req => req.kind === kind && req.mode === mode)[index];
-async function succeed(req, data) { expect(req).toBeTruthy(); await act(async () => { req.resolve({ code: 0, data }); }); }
-async function fail(req) { expect(req).toBeTruthy(); await act(async () => { req.reject({ code: 500, message: '合成服务错误' }); }); }
+const request = (mode, index = 0) =>
+  state.requests.filter((r) => r.mode === mode)[index];
+async function succeed(req, value) {
+  expect(req).toBeTruthy();
+  await act(async () => req.resolve({ code: 0, data: dashboard(value) }));
+}
 async function initial() {
-  render(<MemoryRouter initialEntries={['/?year=2026&quarter=Q3']}><DashboardPage /></MemoryRouter>);
-  await succeed(request('dashboard', 'quarter'), dashboard(100));
-  await succeed(request('trend', 'quarter'), trend(100));
-  expect(hero().gmv.value).toBe(100);
+  render(
+    <MemoryRouter initialEntries={['/?year=2026&quarter=Q3']}>
+      <DashboardPage />
+    </MemoryRouter>,
+  );
+  await waitFor(() => expect(request('quarter')).toBeTruthy());
+  await succeed(request('quarter'), 100);
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
 }
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-20T04:00:00Z'));
   state.requests.length = 0;
-  state.get.mockReset(); state.post.mockReset(); state.notify.mockReset();
-  vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Real network prohibited in this test'); }));
-  state.get.mockImplementation(url => {
-    if (url === '/projects/stale') return Promise.resolve({ code: 0, data: [] });
-    const parsed = new URL(url, 'http://synthetic');
-    if (!['/dashboard', '/dashboard/trend'].includes(parsed.pathname)) throw new Error(`Unmocked API prohibited: ${url}`);
-    const req = { ...deferred(), kind: parsed.pathname.endsWith('/trend') ? 'trend' : 'dashboard', mode: parsed.searchParams.get('mode'), year: parsed.searchParams.get('year'), quarter: parsed.searchParams.get('quarter') };
-    state.requests.push(req); return req.promise;
+  state.get.mockReset();
+  state.post.mockReset();
+  state.navigate.mockReset();
+  state.get.mockImplementation((url) => {
+    if (url === '/projects') return Promise.resolve({ code: 0, data: [] });
+    const p = new URL(url, 'http://synthetic');
+    if (p.pathname !== '/dashboard') throw new Error('Unexpected API: ' + url);
+    const req = {
+      ...deferred(),
+      mode: p.searchParams.get('mode'),
+      year: p.searchParams.get('year'),
+      quarter: p.searchParams.get('quarter'),
+    };
+    state.requests.push(req);
+    return req.promise;
   });
-  state.post.mockImplementation(url => {
-    if (url !== '/dashboard/forecast') throw new Error(`Unmocked POST prohibited: ${url}`);
-    return Promise.resolve({ code: 0, data: { indicators: [{ name: 'GMV', horizons: [{ key: 'current_quarter', p25: 180, p50: 200, p75: 220 }, { key: 'full_year', p25: 900, p50: 1000, p75: 1100 }], achievement: { current_quarter: { target: 200 }, full_year: { target: 1000 } } }] } });
-  });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-
-test('slow mode switch retains an atomic successful data/label/forecast scope and explicit loading notice', async () => {
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+test('pending period switch retains successful data and period label atomically', async () => {
   await initial();
   fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
-  expect(screen.getByTestId('scope-heading').textContent).toContain('Q3 季度');
-  expect(hero().gmv.value).toBe(100);
-  expect(hero().gmv.hint).toContain('本季目标');
-  expect(hero().gmv.forecast.scope).toBe('quarter');
-  expect(screen.getByText(/正在加载.*全年累计.*仍显示.*Q3 季度/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: '季度' }).disabled).toBe(false);
-  await succeed(request('dashboard', 'year'), dashboard(500));
-  expect(screen.getByTestId('scope-heading').textContent).toContain('全年累计');
-  expect(hero().gmv.value).toBe(500);
-  expect(hero().gmv.hint).toContain('全年目标');
-  expect(hero().gmv.forecast.scope).toBe('year');
-  expect(hero().gmv.series).toBeUndefined();
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+  expect(
+    screen.getByText(/正在加载2026年 全年累计，仍显示2026年 Q3 季度/),
+  ).toBeTruthy();
+  await waitFor(() => expect(request('year')).toBeTruthy());
+  await succeed(request('year'), 500);
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('500.0');
 });
-
-test('failed switch keeps successful scope and supports retry without hiding existing actions', async () => {
+test('failed switch retains successful scope and supports retry', async () => {
   await initial();
   fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
-  await fail(request('dashboard', 'year'));
-  expect(screen.getByTestId('scope-heading').textContent).toContain('Q3 季度');
-  expect(hero().gmv.forecast.scope).toBe('quarter');
-  expect(screen.getByText(/全年累计加载失败.*仍显示.*Q3 季度/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '重试加载' }));
-  await succeed(request('dashboard', 'year', 1), dashboard(600));
-  expect(hero().gmv.value).toBe(600);
-  expect(screen.getByTestId('scope-heading').textContent).toContain('全年累计');
-  expect(screen.queryByText(/全年累计加载失败/)).toBeNull();
+  await waitFor(() => expect(request('year')).toBeTruthy());
+  await act(async () => request('year').reject(new Error('合成失败')));
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+  fireEvent.click(screen.getByRole('button', { name: '重试部门数据' }));
+  await waitFor(() => expect(request('year', 1)).toBeTruthy());
+  await succeed(request('year', 1), 600);
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('600.0');
 });
-
-test('fast new trend must not attach to old-scope metrics while the dashboard request is pending', async () => {
+test('rapid quarter-year-quarter ignores late previous replies', async () => {
   await initial();
   fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
-  await succeed(request('trend', 'year'), trend(500));
-  expect(hero().gmv.value).toBe(100);
-  expect(hero().gmv.series).toBeUndefined();
-  await succeed(request('dashboard', 'year'), dashboard(500));
-  expect(hero().gmv.series).toEqual([499, 500]);
-});
-
-test('rapid quarter-year-quarter keeps latest dashboard and trend, ignoring older late replies', async () => {
-  await initial();
-  fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
+  await waitFor(() => expect(request('year')).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: '季度' }));
-  await succeed(request('dashboard', 'quarter', 1), dashboard(120));
-  await succeed(request('trend', 'quarter', 1), trend(120));
-  await succeed(request('dashboard', 'year'), dashboard(500));
-  await succeed(request('trend', 'year'), trend(500));
-  expect(hero().gmv.value).toBe(120);
-  expect(hero().gmv.series).toEqual([119, 120]);
-  expect(hero().gmv.forecast.scope).toBe('quarter');
-  expect(screen.getByTestId('scope-heading').textContent).toContain('Q3 季度');
+  await waitFor(() => expect(request('quarter', 1)).toBeTruthy());
+  await succeed(request('quarter', 1), 120);
+  await succeed(request('year'), 500);
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('120.0');
 });
-
-test('year selection is propagated, never relabels pending data, and hides the current forecast for history', async () => {
+test('historical year is queried and opens same-period review', async () => {
   await initial();
-  fireEvent.change(screen.getByLabelText('年份'), { target: { value: '2025' } });
+  fireEvent.change(screen.getByLabelText('年份'), {
+    target: { value: '2025' },
+  });
   fireEvent.blur(screen.getByLabelText('年份'));
-  const next = request('dashboard', 'quarter', 1);
-  expect(next.year).toBe('2025'); expect(next.quarter).toBe('Q3');
-  expect(screen.getByTestId('scope-heading').textContent).toContain('2026年');
-  await succeed(next, dashboard(222));
-  expect(screen.getByTestId('scope-heading').textContent).toContain('2025年 Q3');
-  expect(hero().gmv.value).toBe(222); expect(hero().gmv.forecast).toBeNull();
-  expect(hero().gmv.forecastPending).toBe(false);
-  expect(hero().gmv.hideDelta).toBe(true);
-  expect(screen.getByText(/非当前期间不显示当前预测/)).toBeTruthy();
+  await waitFor(() => expect(request('quarter', 1)).toBeTruthy());
+  expect(request('quarter', 1).year).toBe('2025');
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+  await succeed(request('quarter', 1), 222);
+  fireEvent.click(screen.getByRole('button', { name: '整体业务复盘 →' }));
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/forecast?mode=quarter&year=2025&quarter=Q3',
+    expect.objectContaining({
+      state: expect.objectContaining({
+        homeFilters: { channels: [], products: [] },
+      }),
+    }),
+  );
 });
-
-test('same-mode quarter changes do not accept a late response for a different quarter', async () => {
+test('same-mode quarter changes cannot attach an older response to newer heading', async () => {
   await initial();
   fireEvent.change(screen.getByLabelText('季度'), { target: { value: 'Q1' } });
+  await waitFor(() => expect(request('quarter', 1)).toBeTruthy());
   fireEvent.change(screen.getByLabelText('季度'), { target: { value: 'Q2' } });
-  const first = request('dashboard', 'quarter', 1), last = request('dashboard', 'quarter', 2);
-  expect(first.quarter).toBe('Q1'); expect(last.quarter).toBe('Q2');
-  await succeed(last, dashboard(200)); await succeed(first, dashboard(100));
-  expect(hero().gmv.value).toBe(200);
-  expect(screen.getByTestId('scope-heading').textContent).toContain('Q2');
-  expect(hero().gmv.forecast).toBeNull();
+  await waitFor(() => expect(request('quarter', 2)).toBeTruthy());
+  await succeed(request('quarter', 2), 200);
+  await succeed(request('quarter', 1), 999);
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('200.0');
+  expect(screen.getByText('2026年 Q2 季度')).toBeTruthy();
 });
-
-test('partial/invalid year input never triggers a query', async () => {
-  await initial(); const count = state.requests.length;
+test('partial invalid year never queries dashboard', async () => {
+  await initial();
+  const count = state.requests.length;
   fireEvent.change(screen.getByLabelText('年份'), { target: { value: '202' } });
   fireEvent.blur(screen.getByLabelText('年份'));
-  expect(state.requests.length).toBe(count);
+  expect(state.requests).toHaveLength(count);
   expect(screen.getByLabelText('年份').value).toBe('2026');
+});
+test('prediction link during pending switch uses the period actually displayed', async () => {
+  await initial();
+  fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
+  fireEvent.click(screen.getByRole('button', { name: '整体业务预测 →' }));
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/forecast?mode=quarter&year=2026&quarter=Q3',
+    expect.objectContaining({
+      state: expect.objectContaining({
+        homeFilters: { channels: [], products: [] },
+      }),
+    }),
+  );
+  expect(state.post).not.toHaveBeenCalled();
 });

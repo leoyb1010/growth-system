@@ -1,0 +1,339 @@
+import React from 'react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+const state = vi.hoisted(() => ({
+  get: vi.fn(),
+  cps: vi.fn(),
+  user: { id: 1, role: 'admin' },
+  canCps: true,
+}));
+vi.mock('../../hooks/useAuth', () => ({
+  api: { get: state.get },
+  useAuth: () => ({ user: state.user }),
+}));
+vi.mock('../../permissions/ability', () => ({
+  can: (_r, action) => action !== 'cps.read' || state.canCps,
+  isCpsChannelViewer: () => false,
+  isCpsChannelUser: () => false,
+}));
+vi.mock('../../services/cpsService', () => ({
+  cpsApi: {
+    getDashboard: state.cps,
+    getChannels: async () => ({
+      code: 0,
+      data: [
+        { id: 1, name: '渠道甲' },
+        { id: 2, name: '渠道乙' },
+      ],
+    }),
+    getProducts: async () => ({ code: 0, data: [{ id: 3, name: '产品甲' }] }),
+  },
+}));
+vi.mock('antd', () => ({
+  Button: ({ children, onClick, disabled, ...props }) => (
+    <button onClick={onClick} disabled={disabled} id={props.id}>
+      {children}
+    </button>
+  ),
+  Input: ({ onPressEnter, ...props }) => <input {...props} />,
+  Select: ({ value, onChange, options = [], mode, ...props }) => (
+    <select
+      aria-label={props['aria-label']}
+      multiple={mode === 'multiple'}
+      value={value}
+      onChange={(e) =>
+        onChange(
+          mode === 'multiple'
+            ? [...e.target.selectedOptions].map((o) => Number(o.value))
+            : e.target.value,
+        )
+      }
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  ),
+}));
+vi.mock('../ui/SurfaceModal', () => ({
+  default: ({ open, title, children, onCancel, onOk }) =>
+    open ? (
+      <div role="dialog">
+        <h2>{title}</h2>
+        {children}
+        <button onClick={onCancel}>取消</button>
+        <button onClick={onOk}>应用</button>
+      </div>
+    ) : null,
+}));
+vi.mock('../ui/PageHeader', () => ({
+  default: ({ title, subtitle, extra }) => (
+    <header>
+      <h1>{title}</h1>
+      <p>{subtitle}</p>
+      {extra}
+    </header>
+  ),
+}));
+vi.mock('../ui/ReportingPeriodPicker', () => ({
+  default: ({ onChange }) => (
+    <button onClick={() => onChange({ mode: 'year' })}>全年累计</button>
+  ),
+}));
+import ManagementDashboard from './ManagementDashboard';
+import ForecastPeriodBoundary from './ForecastPeriodBoundary';
+const dept = (gmv) => ({
+  has_period_data: true,
+  kpi_cards: {
+    total_gmv_actual: gmv,
+    total_gmv_target: 200,
+    total_profit_actual: 20,
+    total_profit_target: 40,
+    dept_cards: [],
+  },
+});
+const cpsData = {
+  period: {
+    recorded_rows: 1,
+    new_sign: 3,
+    renewal: 4,
+    new_sign_amount: 12000,
+    renewal_amount: 23000,
+    actual_count: 6,
+    actual_amount: 30000,
+  },
+  daily: {
+    recorded_rows: 1,
+    new_sign: 3,
+    renewal: 4,
+    new_sign_amount: 12000,
+    renewal_amount: 23000,
+    after_sale_refund: 1,
+  },
+  fixed_ranges: { daily: { date: '2026-11-12' } },
+  trend: [
+    { date: '2026-11-12', amount: 30000, count: 6, new_sign: 3, renewal: 4 },
+  ],
+};
+const Location = () => (
+  <output data-testid="location">
+    {useLocation().pathname + useLocation().search}
+  </output>
+);
+const mount = () =>
+  render(
+    <MemoryRouter initialEntries={['/?year=2026&quarter=Q4']}>
+      <ManagementDashboard />
+      <Location />
+    </MemoryRouter>,
+  );
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-13T04:00:00Z'));
+  state.canCps = true;
+  localStorage.clear();
+  state.get.mockReset();
+  state.cps.mockReset();
+  state.get.mockImplementation((url) =>
+    Promise.resolve({
+      code: 0,
+      data: url.startsWith('/dashboard')
+        ? dept(100)
+        : [
+            {
+              id: 1,
+              name: '项目甲',
+              management_mode: 'delivery',
+              progress_pct: 50,
+              status: '进行中',
+            },
+          ],
+    }),
+  );
+  state.cps.mockResolvedValue({ code: 0, data: cpsData });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+test('real signing/receipt amounts stay separate; local filters never change department request or figures', async () => {
+  mount();
+  await screen.findByText('100.0');
+  expect(screen.getByTestId('home-cps-gmv').textContent).toBe('3.5');
+  expect(screen.getByTestId('home-cps-revenue').textContent).toBe('3.0');
+  const before = state.get.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: /CPS 筛选/ }));
+  fireEvent.change(screen.getByLabelText('渠道'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+  await waitFor(() =>
+    expect(state.cps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ channel_ids: '1' }),
+    ),
+  );
+  expect(state.get.mock.calls.length).toBe(before);
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+});
+test('no CPS permission means no CPS request, no heatmap or CPS prediction entry', async () => {
+  state.canCps = false;
+  mount();
+  await screen.findByText('100.0');
+  expect(state.cps).not.toHaveBeenCalled();
+  expect(screen.queryByText('日实收热力图')).toBeNull();
+  expect(screen.queryByRole('button', { name: /CPS 分析预测/ })).toBeNull();
+});
+test('a pending/failed new period retains old successful period labels and values, with retry', async () => {
+  let reject;
+  mount();
+  await screen.findByText('100.0');
+  state.get.mockImplementation((url) =>
+    url.startsWith('/dashboard')
+      ? new Promise((_r, no) => {
+          reject = no;
+        })
+      : Promise.resolve({ code: 0, data: [] }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
+  await waitFor(() => expect(reject).toBeTypeOf('function'));
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+  expect(
+    screen.getByText(/正在加载2026年 全年累计.*仍显示2026年 Q4 季度/),
+  ).toBeTruthy();
+  await act(async () => reject(new Error('合成失败')));
+  expect(screen.getByRole('button', { name: '重试部门数据' })).toBeTruthy();
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+});
+test('project preferences allow empty selection and never call a write API', async () => {
+  mount();
+  await screen.findByText('项目甲');
+  fireEvent.click(screen.getByRole('button', { name: '调整重点项目' }));
+  fireEvent.click(screen.getByLabelText('项目甲'));
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+  expect(screen.queryByRole('button', { name: /项目甲.*50/ })).toBeNull();
+  expect(
+    JSON.parse(localStorage.getItem('leobms:home-focus:v1:1:quarter:2026:Q4')),
+  ).toEqual([]);
+});
+
+test('future quarter never sends an inverted CPS range, shows future outlines and never fabricates zeros', async () => {
+  render(
+    <MemoryRouter initialEntries={['/?year=2027&quarter=Q1']}>
+      <ManagementDashboard />
+    </MemoryRouter>,
+  );
+  await screen.findByText('所选期间尚未开始。');
+  expect(state.cps).not.toHaveBeenCalled();
+  expect(document.querySelectorAll('.mh-day.future')).toHaveLength(90);
+  expect(screen.getByTestId('home-cps-count').textContent).toBe('—');
+});
+test('yesterday date and heat boundary follow the server anchor instead of the browser fallback', async () => {
+  state.cps.mockResolvedValue({
+    code: 0,
+    data: { ...cpsData, fixed_ranges: { daily: { date: '2026-11-10' } } },
+  });
+  mount();
+  await screen.findByText('100.0');
+  expect(document.querySelector('.mh-yesterday-head').textContent).toContain(
+    '2026-11-10',
+  );
+  expect(
+    document
+      .querySelector('[data-date="2026-11-11"]')
+      .classList.contains('future'),
+  ).toBe(true);
+});
+
+test('overall forecast return preserves homepage CPS filters while keeping them out of the overall model URL', async () => {
+  render(
+    <MemoryRouter
+      initialEntries={['/?year=2026&quarter=Q4&channel_ids=1&product_ids=3']}
+    >
+      <Routes>
+        <Route path="/" element={<ManagementDashboard />} />
+        <Route
+          path="/forecast"
+          element={
+            <ForecastPeriodBoundary kind="business">
+              <div>现有整体预测</div>
+            </ForecastPeriodBoundary>
+          }
+        />
+      </Routes>
+      <Location />
+    </MemoryRouter>,
+  );
+  await screen.findByText('100.0');
+  fireEvent.click(screen.getByRole('button', { name: '整体业务预测 →' }));
+  expect(screen.getByTestId('location').textContent).toBe(
+    '/forecast?mode=quarter&year=2026&quarter=Q4',
+  );
+  fireEvent.click(screen.getByRole('button', { name: '← 返回经营主控台' }));
+  await screen.findByText('100.0');
+  expect(screen.getByTestId('location').textContent).toContain('channel_ids=1');
+  expect(screen.getByTestId('location').textContent).toContain('product_ids=3');
+});
+
+test('failed period switch opens displayed-period prediction but returns to the complete homepage selection', async () => {
+  render(
+    <MemoryRouter
+      initialEntries={['/?year=2026&quarter=Q4&channel_ids=1&product_ids=3']}
+    >
+      <Routes>
+        <Route path="/" element={<ManagementDashboard />} />
+        <Route
+          path="/forecast"
+          element={
+            <ForecastPeriodBoundary kind="business">
+              <div>现有整体预测</div>
+            </ForecastPeriodBoundary>
+          }
+        />
+      </Routes>
+      <Location />
+    </MemoryRouter>,
+  );
+  await screen.findByText('100.0');
+  state.get.mockImplementation((url) =>
+    url.startsWith('/dashboard') && url.includes('mode=year')
+      ? Promise.reject(new Error('年度读取失败'))
+      : Promise.resolve({
+          code: 0,
+          data: url.startsWith('/dashboard') ? dept(100) : [],
+        }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
+  await screen.findByRole('button', { name: '重试部门数据' });
+  fireEvent.click(screen.getByRole('button', { name: '整体业务预测 →' }));
+  expect(screen.getByTestId('location').textContent).toBe(
+    '/forecast?mode=quarter&year=2026&quarter=Q4',
+  );
+  fireEvent.click(screen.getByRole('button', { name: '← 返回经营主控台' }));
+  expect(screen.getByTestId('location').textContent).toContain('mode=year');
+  expect(screen.getByTestId('location').textContent).toContain('channel_ids=1');
+  expect(screen.getByTestId('location').textContent).toContain('product_ids=3');
+});
+
+test('on Shanghai quarter-start the homepage defaults to the new quarter without calling an inverted CPS range', async () => {
+  vi.setSystemTime(new Date('2026-03-31T16:30:00Z'));
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <ManagementDashboard />
+    </MemoryRouter>,
+  );
+  await screen.findByText('100.0');
+  expect(state.get).toHaveBeenCalledWith(
+    '/dashboard?mode=quarter&year=2026&quarter=Q2',
+  );
+  expect(state.cps).not.toHaveBeenCalled();
+  expect(screen.getByText('所选期间截至昨日尚无可汇总日期。')).toBeTruthy();
+  expect(screen.getByTestId('home-cps-gmv').textContent).toBe('—');
+});

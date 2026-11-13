@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.19.1-2673FF?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.111.0-2673FF?style=flat-square">
   <img alt="React" src="https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white">
   <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white">
   <img alt="Ant Design" src="https://img.shields.io/badge/Ant%20Design-5-0170FE?style=flat-square&logo=antdesign&logoColor=white">
@@ -47,7 +47,8 @@
 
 LeoBMS（**Leo Business Management System**）是一套**部门级业务数据中枢**，把"KPI 核心指标、重点工作、业务线业绩、月度工作、季度成果"5 大模块装进同一套权限/驾驶舱/周报闭环里，让管理者一周一份**带结论、带关键变化、带下周焦点的可交付周报**。
 
-- **驱动行动而非展示数据**：管理驾驶舱不是仪表盘秀场，"今日变化 + 本周关注"双栏推动当周的下一步动作
+- **经营简报式首页**：部门 GMV / 利润及部门分解集中展示；CPS 按季度、年度、渠道和产品筛选，签约 GMV、实收与昨日新签 / 续费分别呈现。手选最多 3 个重点项目，配合日实收热力查看每日变化。
+- **期间与预测连贯**：首页可进入整体业务预测与 CPS 分析预测；继承期间及适用筛选，历史期间仅复盘。重点项目的选择、排序只作为本机偏好按账号与周期保存，不改项目记录。
 - **周 + 日双节奏**：周一规划、周中跟进、周五自动生成周报草稿（node-cron），项目今日更新写回项目表 + 审计日志
 - **结论由规则驱动**：周报本周结论 / 关键变化由规则引擎自动写入，不依赖 LLM 幻觉，LLM 只负责润色
 - **ASO / CPS 业务速览**：周报集成 ASO 关键词到榜、CPS 实收 / 签约 / 日环比，异常自动写入告警
@@ -226,7 +227,7 @@ growth-system/
 │       │   ├── ErrorBoundary.js  # 错误边界（全局+每页）[v6.1]
 │       │   └── AsyncState.js     # 统一异步状态组件 [v6.1]
 │       └── pages/             # 页面组件
-│           ├── DashboardPage.js      # 管理首页（今日提醒+本周关注+重点推进+长期未更新）[v3.2重构]
+│           ├── DashboardPage.js      # 按角色首页：经营简报 / 成员工作台
 │           ├── KpiPage.js            # 核心指标（含业务线业绩表）[v3.0增强]
 │           ├── ProjectPage.js        # 重点工作（今日更新+行内编辑+快速更新+优先排序）[v3.2增强]
 │           ├── WeekPage.js           # 周管理页（本周概览/今日更新/下周重点）[v3.0新增]

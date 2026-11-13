@@ -29,6 +29,8 @@
         {
           "dept_id": 1,
           "dept_name": "拓展组",
+          "gmv_in_total": true,
+          "has_profit_data": false,
           "gmv_rate": 43.08,
           "gmv_target": 1300,
           "gmv_actual": 560,
