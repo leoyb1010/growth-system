@@ -1,8 +1,5 @@
 import dayjs from 'dayjs';
-import {
-  readReportingPeriod,
-  reportingPeriodKey,
-} from '../../utils/reportingPeriod';
+import { readReportingPeriod } from '../../utils/reportingPeriod';
 export const finite = (value) =>
   value !== null &&
   value !== undefined &&
@@ -88,24 +85,6 @@ export function calendarDays(period, rows = [], cutoff = businessYesterday()) {
   }
   return days;
 }
-export const projectPreferenceKey = (userId, period) =>
-  `leobms:home-focus:v1:${userId}:${reportingPeriodKey(period)}`;
-export function readProjectPreference(raw) {
-  try {
-    const ids = JSON.parse(raw);
-    return Array.isArray(ids)
-      ? [
-          ...new Set(
-            ids
-              .filter((id) => typeof id === 'number' || typeof id === 'string')
-              .map(String),
-          ),
-        ].slice(0, 3)
-      : null;
-  } catch {
-    return null;
-  }
-}
 export function forecastHref(kind, period, filters = {}) {
   // Stable ordering keeps URLs shareable and easy to inspect.
   const ordered = new URLSearchParams(
@@ -139,4 +118,26 @@ export function cpsQuery(period, filters = {}, cutoff = businessYesterday()) {
       ? { product_ids: filters.products.join(',') }
       : {}),
   };
+}
+
+export function projectDetailHref(project, period) {
+  const query = new URLSearchParams({ focus: String(project.id) });
+  const source =
+    period.mode === 'quarter'
+      ? period
+      : project.management_mode === 'continuous'
+        ? project.goal_period || project.cycle_goal || project
+        : project;
+  const year = Number(source.year),
+    quarter = source.quarter;
+  if (
+    Number.isInteger(year) &&
+    year >= 2000 &&
+    year <= 2199 &&
+    /^Q[1-4]$/.test(quarter || '')
+  ) {
+    query.set('year', String(year));
+    query.set('quarter', quarter);
+  }
+  return '/projects?' + query;
 }

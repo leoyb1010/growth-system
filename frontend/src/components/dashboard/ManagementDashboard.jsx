@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Input, Select } from 'antd';
+import { Button, Select } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { api, useAuth } from '../../hooks/useAuth';
@@ -16,12 +16,7 @@ import {
   reportingPeriodKey,
   reportingPeriodLabel,
 } from '../../utils/reportingPeriod';
-import {
-  goalPctOf,
-  isContinuous,
-  operatingStatusOf,
-  projectMetricText,
-} from '../../utils/projectManagement';
+import { paceTokenName } from '../../theme/tokens';
 import {
   businessToday,
   businessYesterday,
@@ -32,15 +27,16 @@ import {
   numberText,
   parseDimensionIds,
   periodRange,
-  projectPreferenceKey,
-  readProjectPreference,
+  projectDetailHref,
   signingGmv,
   yuanToWan,
 } from './homeData';
 import useScopedRead from './useScopedRead';
 import HomeHeatmap from './HomeHeatmap';
+import HomeProjectList from './HomeProjectList';
 export { HomeHeatmap } from './HomeHeatmap';
 import './managementHome.css';
+import './homePalette.css';
 
 function ScopeNotice({ resource, requested, children, retryLabel }) {
   const old = resource.snapshot,
@@ -61,9 +57,45 @@ function ScopeNotice({ resource, requested, children, retryLabel }) {
     </div>
   );
 }
-function Metric({ label, value, target, rate, testId, children }) {
+function Metric({
+  label,
+  value,
+  target,
+  rate,
+  timeProgress,
+  tone,
+  testId,
+  children,
+}) {
+  const completion =
+    finite(target) > 0 && finite(value) !== null
+      ? (finite(rate) ?? (Number(value) / Number(target)) * 100)
+      : null;
+  const elapsed = finite(timeProgress);
+  const state =
+    completion === null
+      ? 'unknown'
+      : completion >= 100
+        ? 'complete'
+        : elapsed === null
+          ? 'unknown'
+          : { up: 'ahead', upSoft: 'close', down: 'behind', mute: 'unknown' }[
+              paceTokenName(completion, elapsed)
+            ] || 'unknown';
+  const gap =
+    completion === null || elapsed === null ? null : completion - elapsed;
+  const status =
+    state === 'complete'
+      ? '目标已达成'
+      : gap === null
+        ? '时间进度暂不可比'
+        : gap > 0
+          ? `领先时间进度 ${numberText(gap)} 个百分点`
+          : gap < 0
+            ? `落后时间进度 ${numberText(Math.abs(gap))} 个百分点`
+            : '与时间进度持平';
   return (
-    <div className="mh-metric">
+    <div className={`mh-metric mh-metric-${tone}`}>
       <div className="mh-label">
         {label}
         <span> / 万元</span>
@@ -87,6 +119,18 @@ function Metric({ label, value, target, rate, testId, children }) {
             }}
           />
         )}
+        {elapsed !== null && (
+          <b
+            className="mh-time-marker"
+            style={{ left: `${Math.min(100, Math.max(0, elapsed))}%` }}
+          />
+        )}
+      </div>
+      <div className={`mh-pace-state ${state}`}>
+        <span>{status}</span>
+        <span>
+          {elapsed === null ? '时间进度未提供' : `时间 ${numberText(elapsed)}%`}
+        </span>
       </div>
       {children}
     </div>
@@ -119,7 +163,7 @@ function Trend({ rows }) {
         <path
           d={path}
           fill="none"
-          stroke="var(--accent)"
+          stroke="var(--mh-blue)"
           strokeWidth="1.6"
           vectorEffect="non-scaling-stroke"
         />
@@ -158,6 +202,12 @@ export default function ManagementDashboard() {
     true,
     owner,
   );
+  const allowProjects = can(
+    user?.role || 'dept_staff',
+    'project.read',
+    user?.cps_role,
+    user?.aso_role,
+  );
   const projects = useScopedRead(
     periodKey,
     period,
@@ -169,7 +219,7 @@ export default function ManagementDashboard() {
           sort: 'priority',
         },
       }),
-    true,
+    allowProjects,
     owner,
   );
   const requestedCpsQuery = cpsQuery(period, filters),
@@ -219,30 +269,11 @@ export default function ManagementDashboard() {
     c = cpsData?.period;
   const [filterOpen, setFilterOpen] = useState(false),
     [filterDraft, setFilterDraft] = useState(null),
-    [projectOpen, setProjectOpen] = useState(false),
-    [projectDraft, setProjectDraft] = useState([]),
-    [search, setSearch] = useState(''),
-    [preferences, setPreferences] = useState({}),
     [dayOpen, setDayOpen] = useState(false);
-  const projectPeriod = projects.snapshot?.scope || period,
-    prefKey = projectPreferenceKey(owner, projectPeriod),
-    allProjects = Array.isArray(projects.snapshot?.data)
-      ? projects.snapshot.data
-      : [],
-    storageKey = owner + ':' + prefKey;
-  let stored = preferences[storageKey];
-  if (stored === undefined) {
-    try {
-      stored = readProjectPreference(localStorage.getItem(prefKey));
-    } catch {
-      stored = null;
-    }
-  }
-  const selectedIds =
-      stored ?? allProjects.slice(0, 3).map((p) => String(p.id)),
-    selectedProjects = selectedIds
-      .map((id) => allProjects.find((p) => String(p.id) === id))
-      .filter(Boolean);
+  const projectPeriod = projects.snapshot?.scope || period;
+  const allProjects = Array.isArray(projects.snapshot?.data)
+    ? projects.snapshot.data
+    : [];
   const dirtyDimensions =
     filters.channels.length > 0 || filters.products.length > 0;
   const openFilters = () => {
@@ -260,23 +291,6 @@ export default function ManagementDashboard() {
       next.delete('product_ids');
       return next;
     });
-  const openProjects = () => {
-    setSearch('');
-    setProjectDraft(
-      selectedIds.filter((id) => allProjects.some((p) => String(p.id) === id)),
-    );
-    setProjectOpen(true);
-  };
-  const saveProjects = () => {
-    const ids = projectDraft.slice(0, 3);
-    try {
-      localStorage.setItem(prefKey, JSON.stringify(ids));
-    } catch {
-      /* Privacy mode retains in-memory preference. */
-    }
-    setPreferences((previous) => ({ ...previous, [storageKey]: ids }));
-    setProjectOpen(false);
-  };
   const applyFilters = () => {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -317,12 +331,6 @@ export default function ManagementDashboard() {
       {label} →
     </Button>
   );
-  const orderedChoices = [
-    ...projectDraft
-      .map((id) => allProjects.find((p) => String(p.id) === id))
-      .filter(Boolean),
-    ...allProjects.filter((p) => !projectDraft.includes(String(p.id))),
-  ].filter((p) => p.name.includes(search));
   return (
     <div className="app-page ui-page-dashboard mh-home">
       <PageHeader
@@ -372,6 +380,8 @@ export default function ManagementDashboard() {
             target={cards?.total_gmv_target}
             rate={cards?.total_gmv_rate}
             testId="home-dept-gmv"
+            tone="gmv"
+            timeProgress={data?.time_progress}
           >
             <div className="mh-components">
               {(cards?.dept_cards || [])
@@ -396,6 +406,8 @@ export default function ManagementDashboard() {
             target={cards?.total_profit_target}
             rate={cards?.total_profit_rate}
             testId="home-dept-profit"
+            tone="profit"
+            timeProgress={data?.time_progress}
           >
             <div className="mh-components">
               {(cards?.dept_cards || [])
@@ -622,88 +634,32 @@ export default function ManagementDashboard() {
         <section className="mh-projects">
           <div className="mh-section-head">
             <div className="mh-section-title">
-              <h2>重点项目</h2>
-              <span>
-                {selectedProjects.length} / 3 · {projectPeriod.year}{' '}
-                {projectPeriod.mode === 'year' ? '年度' : projectPeriod.quarter}
-              </span>
+              <h2>全部项目</h2>
+              <span>{reportingPeriodLabel(projectPeriod)}</span>
             </div>
-            <Button
-              type="link"
-              className="ui-control mh-link"
-              onClick={openProjects}
-              disabled={!projects.snapshot}
-            >
-              调整重点项目
-            </Button>
           </div>
           <ScopeNotice
             resource={projects}
             requested={selectedPeriodLabel + '项目'}
             retryLabel="重试项目数据"
           />
-          <div id="home-project-list">
-            {selectedProjects.map((p, i) => {
-              const rate = goalPctOf(p);
-              return (
-                <button
-                  type="button"
-                  className="mh-project-row"
-                  key={p.id}
-                  onClick={() =>
-                    navigate(
-                      `/projects?focus=${p.id}&year=${projectPeriod.year}&quarter=${projectPeriod.quarter}`,
-                    )
-                  }
-                >
-                  <div className="mh-project-main">
-                    <span className="mh-project-index">0{i + 1}</span>
-                    <div>
-                      <strong>{p.name}</strong>
-                      <div className="mh-project-meta">
-                        {projectPeriod.mode === 'year' && isContinuous(p)
-                          ? `目标期 ${p.goal_period?.year || p.cycle_goal?.year || '—'} ${p.goal_period?.quarter || p.cycle_goal?.quarter || ''} · `
-                          : ''}
-                        {projectMetricText(p)}
-                      </div>
-                      {rate !== null && (
-                        <div className="mh-project-track">
-                          <i
-                            style={{
-                              width: `${Math.min(100, Math.max(0, rate))}%`,
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <span
-                    className={p.status === '风险' ? 'mh-risk' : 'mh-muted'}
-                  >
-                    {operatingStatusOf(p)}
-                    <small>
-                      {rate === null
-                        ? '未设可比目标'
-                        : `${numberText(rate, 0)}%`}
-                    </small>
-                  </span>
-                </button>
-              );
-            })}
-            {Array.from({ length: 3 - selectedProjects.length }, (_, i) => (
-              <Button
-                key={i}
-                className="ui-control mh-project-empty"
-                onClick={openProjects}
-                disabled={!projects.snapshot}
-              >
-                + 添加重点项目
-              </Button>
-            ))}
-          </div>
-          <p className="mh-inline-note">
-            展示真实项目目标与进度；未提供项目 GMV 时不推算金额。
-          </p>
+          <HomeProjectList
+            key={reportingPeriodKey(projectPeriod)}
+            period={projectPeriod}
+            projects={allProjects}
+            availability={
+              !allowProjects
+                ? 'forbidden'
+                : projects.snapshot
+                  ? 'ready'
+                  : projects.error
+                    ? 'error'
+                    : 'loading'
+            }
+            onOpen={(project) =>
+              navigate(projectDetailHref(project, projectPeriod))
+            }
+          />
         </section>
         {allowCps && (
           <section className="mh-heat">
@@ -841,100 +797,6 @@ export default function ManagementDashboard() {
             </Button>
           </>
         )}
-      </SurfaceModal>
-      <SurfaceModal
-        title="调整重点项目"
-        open={projectOpen}
-        onCancel={() => setProjectOpen(false)}
-        onOk={saveProjects}
-        okText="应用选择"
-        cancelText="取消"
-        width={420}
-        rootClassName="mh-project-modal"
-      >
-        <p className="mh-inline-note">
-          {reportingPeriodLabel(projectPeriod)} · 已选 {projectDraft.length} / 3
-          · {projectDraft.length === 3 ? '先取消一项再替换' : '最多选择3项'}
-        </p>
-        <Input
-          className="ui-field"
-          aria-label="搜索项目"
-          placeholder="搜索项目名称"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <div className="mh-project-choices">
-          {orderedChoices.map((p) => {
-            const id = String(p.id),
-              index = projectDraft.indexOf(id),
-              selected = index >= 0;
-            return (
-              <div key={p.id} className="mh-project-choice">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    disabled={!selected && projectDraft.length >= 3}
-                    onChange={(e) =>
-                      setProjectDraft((previous) =>
-                        e.target.checked
-                          ? [...previous, id].slice(0, 3)
-                          : previous.filter((v) => v !== id),
-                      )
-                    }
-                  />
-                  <span>{p.name}</span>
-                </label>
-                {selected && (
-                  <div>
-                    <Button
-                      className="ui-control"
-                      size="small"
-                      aria-label={`${p.name}上移`}
-                      disabled={index === 0}
-                      onClick={() =>
-                        setProjectDraft((previous) => {
-                          const next = [...previous];
-                          [next[index - 1], next[index]] = [
-                            next[index],
-                            next[index - 1],
-                          ];
-                          return next;
-                        })
-                      }
-                    >
-                      ↑
-                    </Button>
-                    <Button
-                      className="ui-control"
-                      size="small"
-                      aria-label={`${p.name}下移`}
-                      disabled={index === projectDraft.length - 1}
-                      onClick={() =>
-                        setProjectDraft((previous) => {
-                          const next = [...previous];
-                          [next[index + 1], next[index]] = [
-                            next[index],
-                            next[index + 1],
-                          ];
-                          return next;
-                        })
-                      }
-                    >
-                      ↓
-                    </Button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {!orderedChoices.length && (
-            <p className="mh-empty">没有匹配的项目。</p>
-          )}
-        </div>
-        <p className="mh-inline-note">
-          仅影响首页展示，不改动项目数据。按当前账号和周期保存在本机浏览器；可全部取消。
-        </p>
       </SurfaceModal>
     </div>
   );

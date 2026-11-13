@@ -14,13 +14,19 @@ const state = vi.hoisted(() => ({
   cps: vi.fn(),
   user: { id: 1, role: 'admin' },
   canCps: true,
+  canProjects: true,
 }));
 vi.mock('../../hooks/useAuth', () => ({
   api: { get: state.get },
   useAuth: () => ({ user: state.user }),
 }));
 vi.mock('../../permissions/ability', () => ({
-  can: (_r, action) => action !== 'cps.read' || state.canCps,
+  can: (_r, action) =>
+    action === 'cps.read'
+      ? state.canCps
+      : action === 'project.read'
+        ? state.canProjects
+        : true,
   isCpsChannelViewer: () => false,
   isCpsChannelUser: () => false,
 }));
@@ -141,6 +147,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-13T04:00:00Z'));
   state.canCps = true;
+  state.canProjects = true;
   localStorage.clear();
   state.get.mockReset();
   state.cps.mockReset();
@@ -212,16 +219,60 @@ test('a pending/failed new period retains old successful period labels and value
   expect(screen.getByRole('button', { name: '重试部门数据' })).toBeTruthy();
   expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
 });
-test('project preferences allow empty selection and never call a write API', async () => {
+test('all period projects ignore the retired local preference without deleting it', async () => {
+  const oldKey = 'leobms:home-focus:v1:1:quarter:2026:Q4';
+  localStorage.setItem(oldKey, '[1]');
+  state.get.mockImplementation((url) =>
+    Promise.resolve({
+      code: 0,
+      data: url.startsWith('/dashboard')
+        ? dept(100)
+        : Array.from({ length: 8 }, (_, i) => ({
+            id: i + 1,
+            name: '完整项目' + (i + 1),
+            management_mode: i % 2 ? 'continuous' : 'delivery',
+            progress_pct: 25,
+            status: '进行中',
+          })),
+    }),
+  );
   mount();
-  await screen.findByText('项目甲');
-  fireEvent.click(screen.getByRole('button', { name: '调整重点项目' }));
-  fireEvent.click(screen.getByLabelText('项目甲'));
-  fireEvent.click(screen.getByRole('button', { name: '应用' }));
-  expect(screen.queryByRole('button', { name: /项目甲.*50/ })).toBeNull();
+  await screen.findByText('完整项目8');
   expect(
-    JSON.parse(localStorage.getItem('leobms:home-focus:v1:1:quarter:2026:Q4')),
-  ).toEqual([]);
+    document.querySelectorAll('#home-project-list .mh-project-row'),
+  ).toHaveLength(8);
+  expect(screen.queryByRole('button', { name: '调整重点项目' })).toBeNull();
+  expect(localStorage.getItem(oldKey)).toBe('[1]');
+});
+test('project permissions prevent a project request and do not turn denial into an empty count', async () => {
+  state.canProjects = false;
+  mount();
+  await screen.findByText('100.0');
+  expect(screen.getByText('当前账号暂无项目查看权限')).toBeTruthy();
+  expect(state.get.mock.calls.some(([url]) => url === '/projects')).toBe(false);
+});
+test('a successful period change replaces the full project list while CPS dimensions leave it untouched', async () => {
+  state.get.mockImplementation((url, config) =>
+    Promise.resolve({
+      code: 0,
+      data: url.startsWith('/dashboard')
+        ? dept(100)
+        : [
+            {
+              id: config.params.quarter ? 1 : 2,
+              name: config.params.quarter ? '季度项目' : '年度项目',
+              management_mode: 'delivery',
+              progress_pct: 50,
+            },
+          ],
+    }),
+  );
+  mount();
+  await screen.findByText('季度项目');
+  fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
+  await screen.findByText('年度项目');
+  expect(screen.queryByText('季度项目')).toBeNull();
+  expect(screen.getByText('展示 1 项 · 共 1 项')).toBeTruthy();
 });
 
 test('future quarter never sends an inverted CPS range, shows future outlines and never fabricates zeros', async () => {

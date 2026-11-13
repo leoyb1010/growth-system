@@ -3,8 +3,7 @@ import {
   periodRange,
   signingGmv,
   calendarDays,
-  projectPreferenceKey,
-  readProjectPreference,
+  projectDetailHref,
   forecastHref,
   cpsQuery,
 } from './homeData';
@@ -34,16 +33,6 @@ test('signing GMV uses persisted amounts only; masked or missing fields remain m
   expect(signingGmv({ new_sign: 3, renewal: 4, unit_price: 999 })).toBeNull();
   expect(signingGmv({ new_sign_amount: null, renewal_amount: 0 })).toBeNull();
 });
-test('local focus preference isolates user and period, retains explicit empty selection, and caps to three', () => {
-  const p = { mode: 'quarter', year: 2026, quarter: 'Q4' };
-  expect(projectPreferenceKey(1, p)).not.toBe(projectPreferenceKey(2, p));
-  expect(projectPreferenceKey(1, p)).not.toBe(
-    projectPreferenceKey(1, { ...p, mode: 'year' }),
-  );
-  expect(readProjectPreference('[]')).toEqual([]);
-  expect(readProjectPreference('[1,2,3,4,1]')).toEqual(['1', '2', '3']);
-  expect(readProjectPreference('bad')).toBeNull();
-});
 test('prediction links preserve actual selected period and CPS dimensions without leaking them into overall forecast', () => {
   const p = { mode: 'year', year: 2025, quarter: 'Q4' },
     f = { channels: [1, 2], products: [3] };
@@ -59,4 +48,32 @@ test('future CPS period has no request rather than an inverted range', () => {
   expect(
     cpsQuery({ year: 2027, quarter: 'Q1', mode: 'quarter' }, {}, '2026-11-12'),
   ).toBeNull();
+});
+
+test('project detail links use the actual project cycle for an annual view', () => {
+  const period = { mode: 'year', year: 2026, quarter: 'Q4' };
+  expect(
+    projectDetailHref(
+      { id: 7, management_mode: 'delivery', year: 2026, quarter: 'Q1' },
+      period,
+    ),
+  ).toBe('/projects?focus=7&year=2026&quarter=Q1');
+  expect(
+    projectDetailHref(
+      {
+        id: 8,
+        management_mode: 'continuous',
+        goal_period: { year: 2026, quarter: 'Q2' },
+        year: 2025,
+        quarter: 'Q1',
+      },
+      period,
+    ),
+  ).toBe('/projects?focus=8&year=2026&quarter=Q2');
+  expect(
+    projectDetailHref(
+      { id: 7, year: 2026, quarter: 'Q1' },
+      { ...period, mode: 'quarter', quarter: 'Q4' },
+    ),
+  ).toBe('/projects?focus=7&year=2026&quarter=Q4');
 });

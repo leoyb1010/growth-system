@@ -65,3 +65,11 @@ test('主路径：新增项目填了项目名后关闭，只问一次「确认�
   expect(confirm.mock.calls[0][0].title).toBe('确认关闭？');
   confirm.mockRestore();
 }, 30000);
+
+test('focus deep link opens the requested project detail after the authorized period list loads', async () => {
+  window.history.replaceState({}, '', '/projects?focus=21&year=2026&quarter=Q4');
+  render(<MemoryRouter initialEntries={['/projects?focus=21&year=2026&quarter=Q4']}><ProjectPage /></MemoryRouter>);
+  await waitFor(() => expect(screen.queryAllByRole('dialog').some(dialog => dialog.textContent.includes('合成项目甲'))).toBe(true));
+  expect(state.calls).toContain('/projects');
+  window.history.replaceState({}, '', '/');
+}, 30000);

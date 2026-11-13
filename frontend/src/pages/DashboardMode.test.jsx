@@ -236,7 +236,7 @@ test('same-mode quarter changes cannot attach an older response to newer heading
   await succeed(request('quarter', 2), 200);
   await succeed(request('quarter', 1), 999);
   expect(screen.getByTestId('home-dept-gmv').textContent).toBe('200.0');
-  expect(screen.getByText('2026年 Q2 季度')).toBeTruthy();
+  expect(document.querySelector('.mh-department .mh-section-title').textContent).toContain('2026年 Q2 季度');
 });
 test('partial invalid year never queries dashboard', async () => {
   await initial();
