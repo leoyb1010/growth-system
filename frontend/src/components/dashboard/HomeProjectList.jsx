@@ -7,6 +7,7 @@ import {
   projectMetricText,
 } from '../../utils/projectManagement';
 import { finite, numberText } from './homeData';
+import { projectPresentationTone } from './heatPresentation';
 
 export default function HomeProjectList({
   projects = [],
@@ -178,7 +179,9 @@ export default function HomeProjectList({
                         : ''}
                     </div>
                     {rate !== null && (
-                      <div className="mh-project-track">
+                      <div
+                        className={`mh-project-track tone-${projectPresentationTone(status, rate)}`}
+                      >
                         <i
                           style={{
                             width: `${Math.min(100, Math.max(0, rate))}%`,
@@ -189,7 +192,7 @@ export default function HomeProjectList({
                   </div>
                 </div>
                 <span
-                  className={`mh-project-status ${['风险', '阻塞中', '阻塞'].includes(status) ? 'mh-risk' : ['需关注', '关注'].includes(status) ? 'mh-warning' : ''}`}
+                  className={`mh-project-status tone-${projectPresentationTone(status, rate)}`}
                 >
                   {status}
                   <small>

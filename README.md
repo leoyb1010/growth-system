@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.111.1-2673FF?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.111.2-2673FF?style=flat-square">
   <img alt="React" src="https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white">
   <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white">
   <img alt="Ant Design" src="https://img.shields.io/badge/Ant%20Design-5-0170FE?style=flat-square&logo=antdesign&logoColor=white">
@@ -47,8 +47,8 @@
 
 LeoBMS（**Leo Business Management System**）是一套**部门级业务数据中枢**，把"KPI 核心指标、重点工作、业务线业绩、月度工作、季度成果"5 大模块装进同一套权限/驾驶舱/周报闭环里，让管理者一周一份**带结论、带关键变化、带下周焦点的可交付周报**。
 
-- **经营简报式首页**：部门 GMV / 利润及部门分解集中展示；CPS 按季度、年度、渠道和产品筛选，签约 GMV、实收与昨日新签 / 续费分别呈现。所有类型项目按所选期间逐项滚动展示，可搜索与筛选；三个月独立日历核对日实收，五档蓝色区分正实收，净退款单独标识。
-- **期间与预测连贯**：首页可进入整体业务预测与 CPS 分析预测；继承期间及适用筛选，历史期间仅复盘。首页采用局部蓝色层级对照真实完成率与时间进度；项目列表不再读取旧手选偏好，也不改变项目记录。
+- **经营简报式首页**：部门 GMV / 利润及部门分解集中展示；CPS 按季度、年度、渠道和产品筛选，签约 GMV、实收与昨日新签 / 续费分别呈现。所有类型项目按所选期间逐项滚动展示，可搜索与筛选；三个月独立日历核对日实收，金额模式以五档红色展示正实收、净负实收绿色单列；可切换日环比，严格比较前一自然日，红涨绿跌、持平中性。
+- **期间与预测连贯**：首页可进入整体业务预测与 CPS 分析预测；继承期间及适用筛选，历史期间仅复盘。首页沿用全站原红涨绿跌语义对照真实完成率与时间进度，大数字及交互控件保持中性；项目列表不再读取旧手选偏好，也不改变项目记录。
 - **周 + 日双节奏**：周一规划、周中跟进、周五自动生成周报草稿（node-cron），项目今日更新写回项目表 + 审计日志
 - **结论由规则驱动**：周报本周结论 / 关键变化由规则引擎自动写入，不依赖 LLM 幻觉，LLM 只负责润色
 - **ASO / CPS 业务速览**：周报集成 ASO 关键词到榜、CPS 实收 / 签约 / 日环比，异常自动写入告警

@@ -176,7 +176,7 @@ test('the displayed operating attention status is surfaced even if raw status is
     '需关注',
   );
   expect(
-    row.querySelector('.mh-project-status').classList.contains('mh-warning'),
+    row.querySelector('.mh-project-status').classList.contains('tone-downSoft'),
   ).toBe(true);
 });
 test('period primitives reset scrolling, while an otherwise unchanged rerender keeps position', () => {

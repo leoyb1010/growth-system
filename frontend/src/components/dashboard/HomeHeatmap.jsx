@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { calendarDays, numberText, yuanToWan } from './homeData';
+import { amountPresentation, dayReceiptChange } from './heatPresentation';
 
 export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
   const days = useMemo(
@@ -8,6 +9,7 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
     [period, rows, cutoff],
   );
   const [chosen, setChosen] = useState(cutoff);
+  const [mode, setMode] = useState('amount');
   const scroll = useRef(null),
     year = period.mode === 'year',
     cell = year ? 10 : 20;
@@ -16,14 +18,12 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
     .map((day) => day.value)
     .filter((value) => value > 0)
     .sort((a, b) => a - b);
-  // Empirical quintiles are visual only. Tied amounts always share their midpoint rank.
-  const tierFor = (value) => {
-    if (!(value > 0)) return null;
-    const rank =
-      ((positive.indexOf(value) + positive.lastIndexOf(value)) / 2 + 0.5) /
-      positive.length;
-    return Math.max(1, Math.min(5, Math.ceil(rank * 5)));
-  };
+  const byDate = new Map(days.map((day) => [day.date, day]));
+  const comparison = (day) =>
+    dayReceiptChange(
+      day,
+      byDate.get(dayjs(day.date).subtract(1, 'day').format('YYYY-MM-DD')),
+    );
   const selected =
     days.find((day) => day.date === chosen) ||
     days.find((day) => day.date === cutoff) ||
@@ -34,7 +34,7 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
       days: days.filter((day) => day.date.startsWith(month)),
     }),
   );
-  const describe = (day) =>
+  const amountDescription = (day) =>
     day.state === 'future'
       ? '未来日期，尚未产生数据'
       : day.state === 'missing'
@@ -42,6 +42,14 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
         : day.state === 'masked'
           ? `实收金额未授权 · ${numberText(day.row?.count, 0)} 笔`
           : `${day.value < 0 ? '净退款' : '实收'} ${numberText(yuanToWan(day.value))} 万元 · ${numberText(day.row?.count, 0)} 笔`;
+  const describe = (day) => {
+    const amount = amountDescription(day);
+    if (mode === 'amount') return '金额 · ' + amount;
+    const change = comparison(day);
+    return change.comparable
+      ? `日环比 ${change.pct > 0 ? '+' : ''}${numberText(change.pct)}%${change.reason ? ' · ' + change.reason : ''} · ${amount}`
+      : `日环比不可比 · ${change.reason} · ${amount}`;
+  };
   useEffect(() => {
     if (year && window.innerWidth <= 600 && scroll.current) {
       const index = days.findIndex((day) => day.date === cutoff);
@@ -60,13 +68,17 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
       );
   };
   const renderDay = (day) => {
-    const tier = day.state === 'value' ? tierFor(day.value) : null;
+    const visual =
+      mode === 'amount'
+        ? amountPresentation(day.value, positive)
+        : comparison(day);
+    const painted = ['value', 'zero'].includes(day.state) && visual.tier > 0;
     return (
       <button
         type="button"
         key={day.date}
         data-date={day.date}
-        className={`mh-day ${day.state} ${tier ? 'heat-' + tier : ''} ${day.value < 0 && day.state === 'value' ? 'negative' : ''} ${day.date === cutoff ? 'yesterday' : ''}`}
+        className={`mh-day ${day.state} ${painted ? `heat-${visual.tone}-${visual.tier}` : ''} ${mode === 'amount' && day.value < 0 && day.state === 'value' ? 'negative' : ''} ${mode === 'change' && visual.comparable && visual.tone === 'neutral' ? 'change-flat' : ''} ${day.date === cutoff ? 'yesterday' : ''}`}
         title={`${day.date}${day.date === cutoff ? ' 昨日' : ''} · ${describe(day)}`}
         aria-label={`${year ? '' : Number(day.date.slice(8)) + ' · '}${day.date}${day.date === cutoff ? ' 昨日' : ''} · ${describe(day)}`}
         tabIndex={day.date === selected.date ? 0 : -1}
@@ -89,8 +101,25 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
   };
   return (
     <>
+      <div className="mh-heat-mode" role="group" aria-label="热力图口径">
+        <button
+          type="button"
+          aria-pressed={mode === 'amount'}
+          onClick={() => setMode('amount')}
+        >
+          金额
+        </button>
+        <button
+          type="button"
+          aria-pressed={mode === 'change'}
+          onClick={() => setMode('change')}
+        >
+          日环比
+        </button>
+      </div>
       <div className="mh-calendar-caption">
         {days[0].date} 至 {days.at(-1).date} · {days.length} 个自然日 · 每格一天
+        · {mode === 'amount' ? '金额' : '日环比'}
       </div>
       <div
         className={year ? 'mh-heat-scroll' : 'mh-heat-quarter'}
@@ -183,10 +212,12 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
         )}
       </div>
       <div className="mh-heat-legend">
-        <span>
-          <i className="zero" />
-          实收0
-        </span>
+        {mode === 'amount' && (
+          <span>
+            <i className="zero" />
+            实收0
+          </span>
+        )}
         <span>
           <i className="missing" />
           未录入
@@ -195,21 +226,52 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
           <i className="future" />
           未来
         </span>
-        <span>
-          <i className="negative" />
-          净退款
-        </span>
+        {mode === 'amount' && (
+          <span>
+            <i className="negative" />
+            净退款
+          </span>
+        )}
         <span>深框为昨日</span>
-        <span className="mh-intensity">
-          低{' '}
-          {[1, 2, 3, 4, 5].map((tier) => (
-            <i key={tier} style={{ background: `var(--mh-heat-${tier})` }} />
-          ))}{' '}
-          高
-        </span>
+        {mode === 'amount' ? (
+          <span className="mh-intensity">
+            金额低{' '}
+            {[1, 2, 3, 4, 5].map((tier) => (
+              <i
+                key={tier}
+                style={{ background: `var(--mh-heat-up-${tier})` }}
+              />
+            ))}{' '}
+            高
+          </span>
+        ) : (
+          <>
+            <span className="mh-intensity">
+              下跌{' '}
+              {[5, 4, 3, 2, 1].map((tier) => (
+                <i
+                  key={tier}
+                  style={{ background: `var(--mh-heat-down-${tier})` }}
+                />
+              ))}
+            </span>
+            <span className="mh-flat-key">持平</span>
+            <span className="mh-intensity">
+              {[1, 2, 3, 4, 5].map((tier) => (
+                <i
+                  key={tier}
+                  style={{ background: `var(--mh-heat-up-${tier})` }}
+                />
+              ))}{' '}
+              上涨
+            </span>
+          </>
+        )}
       </div>
       <p className="mh-heat-basis">
-        蓝色按本期正实收分位分档 · 同值同色 · 净退款单列
+        {mode === 'amount'
+          ? '金额：正实收按本期分位分5档红色，同值同色；净负实收单列绿色。'
+          : '日环比：仅比较前一自然日，前日须为正值；变动不足0.5%持平，强度按3%/10%/25%/50%分档。缺失、未授权或前日非正值均不可比。'}
       </p>
       <div className="mh-day-detail" aria-live="polite" id="home-day-detail">
         {selected.date} {selected.date === cutoff ? '· 昨日' : ''} ｜{' '}

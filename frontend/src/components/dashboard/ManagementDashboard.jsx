@@ -16,7 +16,7 @@ import {
   reportingPeriodKey,
   reportingPeriodLabel,
 } from '../../utils/reportingPeriod';
-import { paceTokenName } from '../../theme/tokens';
+import { kpiPresentation } from './heatPresentation';
 import {
   businessToday,
   businessYesterday,
@@ -36,7 +36,6 @@ import HomeHeatmap from './HomeHeatmap';
 import HomeProjectList from './HomeProjectList';
 export { HomeHeatmap } from './HomeHeatmap';
 import './managementHome.css';
-import './homePalette.css';
 
 function ScopeNotice({ resource, requested, children, retryLabel }) {
   const old = resource.snapshot,
@@ -67,35 +66,25 @@ function Metric({
   testId,
   children,
 }) {
-  const completion =
-    finite(target) > 0 && finite(value) !== null
-      ? (finite(rate) ?? (Number(value) / Number(target)) * 100)
-      : null;
-  const elapsed = finite(timeProgress);
-  const state =
-    completion === null
-      ? 'unknown'
-      : completion >= 100
-        ? 'complete'
-        : elapsed === null
-          ? 'unknown'
-          : { up: 'ahead', upSoft: 'close', down: 'behind', mute: 'unknown' }[
-              paceTokenName(completion, elapsed)
-            ] || 'unknown';
-  const gap =
-    completion === null || elapsed === null ? null : completion - elapsed;
-  const status =
-    state === 'complete'
-      ? '目标已达成'
-      : gap === null
-        ? '时间进度暂不可比'
+  const {
+    elapsed,
+    gap,
+    tone: pace,
+    achieved,
+  } = kpiPresentation(value, target, timeProgress, rate);
+  const status = achieved
+    ? '目标已达成'
+    : gap === null
+      ? '时间进度暂不可比'
+      : pace === 'upSoft'
+        ? `接近时间进度（落后 ${numberText(Math.abs(gap))} 个百分点）`
         : gap > 0
           ? `领先时间进度 ${numberText(gap)} 个百分点`
           : gap < 0
             ? `落后时间进度 ${numberText(Math.abs(gap))} 个百分点`
             : '与时间进度持平';
   return (
-    <div className={`mh-metric mh-metric-${tone}`}>
+    <div className={`mh-metric mh-metric-${tone} pace-${pace}`}>
       <div className="mh-label">
         {label}
         <span> / 万元</span>
@@ -126,7 +115,7 @@ function Metric({
           />
         )}
       </div>
-      <div className={`mh-pace-state ${state}`}>
+      <div className={`mh-pace-state pace-${pace}`}>
         <span>{status}</span>
         <span>
           {elapsed === null ? '时间进度未提供' : `时间 ${numberText(elapsed)}%`}
@@ -163,7 +152,7 @@ function Trend({ rows }) {
         <path
           d={path}
           fill="none"
-          stroke="var(--mh-blue)"
+          stroke="var(--up)"
           strokeWidth="1.6"
           vectorEffect="non-scaling-stroke"
         />

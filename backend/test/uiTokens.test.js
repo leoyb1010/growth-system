@@ -229,8 +229,7 @@ const ALL_SRC = walk(SRC);
 const rel = (p) => path.relative(SRC, p);
 
 test('全站不得残留硬编码十六进制色（令牌定义文件除外）', () => {
-  // 2026-11-13: user-authorized blue homepage palette is a scoped token definition, not a global theme change.
-  const allow = new Set(['theme/tokens.js', 'index.css', 'components/dashboard/homePalette.css']);
+  const allow = new Set(['theme/tokens.js', 'index.css']);
   const bad = [];
   for (const f of ALL_SRC) {
     if (allow.has(rel(f))) continue;
@@ -711,10 +710,4 @@ test('字号只允许字阶值（2026-08-23 设计标准审计后锁定）', () 
     }
   }
   assert.deepStrictEqual([...new Set(bad)], [], `字号出阶：\n${[...new Set(bad)].join('\n')}`);
-});
-
-test('homepage color tokens stay local and cannot redefine or style the global theme', () => {
-  const palette = require('../../frontend/node_modules/postcss').parse(read('components/dashboard/homePalette.css'));
-  palette.walkRules(rule => assert.ok(rule.selectors.every(selector => selector.includes('.mh-home') && !selector.includes(':root')), rule.selector));
-  palette.walkDecls(declaration => assert.ok(declaration.prop.startsWith('--mh-'), declaration.prop));
 });
