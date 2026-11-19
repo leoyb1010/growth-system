@@ -28,7 +28,7 @@ function filesIn(dir) {
   return fs.readdirSync(path.join(ROOT,dir),{withFileTypes:true}).flatMap(e=>e.isDirectory()?filesIn(`${dir}/${e.name}`):[`${dir}/${e.name}`]);
 }
 function collect() {
-  const files = ['frontend/src/App.js', ...PAGES.map(p=>`frontend/src/pages/${p}.js`), ...filesIn('frontend/src/components').filter(p=>/\.(jsx|js)$/.test(p) && !/\.test\.|PrivateRoute|[Aa]rchive/.test(p))];
+  const files = ['frontend/src/App.js', 'frontend/src/services/notificationApi.js', ...PAGES.map(p=>`frontend/src/pages/${p}.js`), ...filesIn('frontend/src/components').filter(p=>/\.(jsx|js)$/.test(p) && !/\.test\.|PrivateRoute|[Aa]rchive/.test(p))];
   const frontend = Object.fromEntries(files.map(f=>[f,sourceContract(fs.readFileSync(path.join(ROOT,f),'utf8'))]));
   const backendFiles = ['backend/src/controllers','backend/src/middleware','backend/src/routes','backend/src/models','backend/src/services','backend/config'].flatMap(filesIn)
     .filter(f=>f.endsWith('.js') && !/[Aa]rchive|[Pp]rivate|[Hh]ighIntent/.test(f) && !f.endsWith('/emailService.js'));

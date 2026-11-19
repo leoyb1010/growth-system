@@ -442,11 +442,10 @@
     "frontend/src/components/NotificationCenter.js": {
       "api": [
         "api.get('/me/notification-preference')",
-        "api.get('/notifications',{params:{unread_only:f==='unread'?1:0,limit:50}})",
+        "api.get('/notifications',{params:{unread_only:filter==='unread'?1:0,limit:50}})",
         "api.get('/notifications/unread-count')",
         "api.post('/notifications/read-all')",
         "api.post(`/notifications/${item.id}/feedback`,{kind})",
-        "api.post(`/notifications/${item.id}/read`)",
         "api.put('/me/notification-preference',values)"
       ],
       "fields": [
@@ -1161,6 +1160,23 @@
     "frontend/src/components/ui/useTickerData.js": {
       "api": [
         "api.get('/dashboard')"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/services/notificationApi.js": {
+      "api": [
+        "api.get('/me/notification-preference')",
+        "api.get('/notifications',{params})",
+        "api.get('/notifications/effectiveness',{params:{days}})",
+        "api.get('/notifications/unread-count')",
+        "api.post('/notifications/read-all')",
+        "api.post(`/notifications/${id}/archive`)",
+        "api.post(`/notifications/${id}/feedback`,{kind})",
+        "api.post(`/notifications/${id}/read`)",
+        "api.post(`/notifications/${id}/snooze`,body)",
+        "api.post(`/notifications/${id}/unarchive`)",
+        "api.put('/me/notification-preference',values)"
       ],
       "fields": [],
       "routes": []
