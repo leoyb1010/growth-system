@@ -36,7 +36,7 @@ vi.mock('./ui/PanelModal', () => ({
   default: ({ open, title, extra, children }) => (open ? <div role="dialog"><div>{title}</div>{extra}{children}</div> : null),
 }));
 vi.mock('./ui/SurfaceModal', () => ({
-  default: ({ open, title, children }) => (open ? <div role="dialog" aria-label="通知偏好弹窗"><div>{title}</div>{children}</div> : null),
+  default: ({ open, title, children, onOk, onCancel, okButtonProps }) => (open ? <div role="dialog" aria-label="通知偏好弹窗"><div>{title}</div>{children}<button onClick={onOk} {...okButtonProps}>保存</button><button onClick={onCancel}>关闭偏好</button></div> : null),
 }));
 vi.mock('./ui/MoreMenu', () => ({
   default: ({ items, label }) => (
@@ -208,4 +208,57 @@ test('④ 提醒成效表：低阅读率标风险文字档，连续低阅读率�
   expect(ok.textContent).not.toMatch(/建议/);
   expect(ok.querySelector('.dl-pct-warn')).toBeNull();
   expect(h.api.effectiveness).toHaveBeenCalledWith(30);
+});
+
+function pending() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+test('旧筛选迟到不能覆盖归档读取错误，重试当前筛选后才能显示空态', async () => {
+  const first = pending();
+  h.api.list.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ code: 0, data: { items: [] } });
+  render(<NotificationCenter />);
+  fireEvent.click(screen.getByLabelText('关注中心'));
+  fireEvent.click(screen.getByText('已归档'));
+  await screen.findByRole('alert');
+  await act(async () => first.resolve({ code: 0, data: { items: ITEMS } }));
+  expect(screen.queryByText('客诉红线越线')).toBeNull();
+  expect(screen.queryByText('没有已归档的通知')).toBeNull();
+  fireEvent.click(screen.getByText('重试'));
+  await screen.findByText('没有已归档的通知');
+  expect(h.api.list).toHaveBeenLastCalledWith({ archived_only: 1, limit: 50 });
+});
+
+test('未读列表的已读写入失败保留行，单条及全部已读成功移除对应行', async () => {
+  await openCenter();
+  h.api.list.mockResolvedValueOnce({ code: 0, data: { items: ITEMS.slice(0, 2) } });
+  await act(async () => fireEvent.click(screen.getByText('未读')));
+  h.api.markRead.mockResolvedValueOnce({ code: 1, message: '标记失败' });
+  await act(async () => fireEvent.click(screen.getByLabelText('未读：客诉红线越线')));
+  expect(screen.getByLabelText('未读：客诉红线越线')).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByLabelText('未读：客诉红线越线')));
+  expect(screen.queryByText('客诉红线越线')).toBeNull();
+  await act(async () => fireEvent.click(screen.getByLabelText('全部标为已读')));
+  expect(screen.getByText('没有未读通知')).toBeTruthy();
+});
+
+test('偏好读取失败锁定保存，关闭前发出的旧读取不覆盖重试结果', async () => {
+  await openCenter();
+  const old = pending();
+  h.api.getPreference.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ code: 1 });
+  fireEvent.click(screen.getByLabelText('通知偏好'));
+  expect(screen.getByText('保存').disabled).toBe(true);
+  fireEvent.click(screen.getByText('关闭偏好'));
+  fireEvent.click(screen.getByLabelText('通知偏好'));
+  await screen.findByRole('alert');
+  expect(screen.getByText('保存').disabled).toBe(true);
+  fireEvent.click(screen.getByText('保存'));
+  expect(h.api.updatePreference).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('重试'));
+  await screen.findByText(/账号未设邮箱/);
+  expect(screen.getByText('保存').disabled).toBe(false);
+  await act(async () => old.resolve({ code: 0, data: { effective_email: 'old@example.test' } }));
+  expect(screen.getByText(/账号未设邮箱/)).toBeTruthy();
 });

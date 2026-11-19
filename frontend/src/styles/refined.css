@@ -182,6 +182,7 @@
   :root .ui-table .ant-table-tbody > tr > td { font-size: var(--fs-5); }
   :root .ui-modal .ant-modal { max-width: calc(100vw - 16px); margin-inline: auto; padding-bottom: var(--sp-4); top: 16px; }
   :root .ui-modal .ant-modal-content { padding: var(--sp-4); }
+  :root .ui-modal .ai-modal .pm-body,
   :root .ui-modal .ant-modal-body { max-height: min(68dvh, calc(100dvh - 180px)); overflow-y: auto; overscroll-behavior: contain; }
   :root .ui-modal .ant-modal-footer { position: sticky; bottom: 0; background: var(--panel); margin-top: var(--sp-4); padding-top: var(--sp-3); }
   :root .ui-edit-columns { grid-template-columns: minmax(0, 1fr); }

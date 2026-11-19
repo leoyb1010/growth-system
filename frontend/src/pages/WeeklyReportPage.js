@@ -110,8 +110,8 @@ function WeeklyReportPage() {
   const screens = Grid.useBreakpoint();
   const isMobile = screens.md === false || (typeof window !== 'undefined' && window.innerWidth < 768);
 
-  const [historyModalVisible, setHistoryModalVisible] = useState(false);
-  const [historyReport, setHistoryReport] = useState(null);
+  const [historyDetail, setHistoryDetail] = useState(null);
+  const historyReport = historyDetail?.report;
 
   const [saving, setSaving] = useState(false);
   const [imagesDrawerOpen, setImagesDrawerOpen] = useState(false);
@@ -212,14 +212,15 @@ function WeeklyReportPage() {
   };
 
   const viewReport = async (id) => {
+    const pending = { id };
+    setHistoryDetail(pending);
     try {
       const res = await api.get(`/weekly-reports/${id}`);
-      if (res.code === 0) {
-        setHistoryReport(res.data);
-        setHistoryModalVisible(true);
-      }
+      if (res.code !== 0 || !res.data) throw new Error(res.message || '获取周报详情失败');
+      setHistoryDetail(current => current === pending ? { id, report: res.data } : current);
     } catch (err) {
-      notifyFetchError(err, '获取周报详情失败');
+      const error = err?.message || '获取周报详情失败';
+      setHistoryDetail(current => current === pending ? { id, error } : current);
     }
   };
 
@@ -384,8 +385,8 @@ function WeeklyReportPage() {
 
   // ===== 导出功能 =====
 
-  const handleExportPng = async () => {
-    if (!currentReport?.id) {
+  const handleExportPng = async (report) => {
+    if (!report?.id) {
       message.error('无周报数据，无法导出');
       return;
     }
@@ -396,7 +397,7 @@ function WeeklyReportPage() {
       const token = getAccessToken();
       const apiBase = import.meta.env.VITE_API_URL || '';
       // 加时间戳 + no-store：彻底绕过浏览器/中间层任何缓存，保证每次导出都是后端最新渲染
-      const res = await fetch(`${apiBase}/api/weekly-reports/${currentReport.id}/png?t=${Date.now()}`, {
+      const res = await fetch(`${apiBase}/api/weekly-reports/${report.id}/png?t=${Date.now()}`, {
         credentials: 'include',
         cache: 'no-store',
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
@@ -412,8 +413,7 @@ function WeeklyReportPage() {
       }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const c = currentReport?.content || currentReport;
-      link.download = `增长组周报_${c?.week_start || ''}_${c?.week_end || ''}.png`;
+      link.download = `增长组周报_${report.week_start || report.content?.week_start || ''}_${report.week_end || report.content?.week_end || ''}.png`;
       link.href = url;
       link.click();
       URL.revokeObjectURL(url);
@@ -1296,7 +1296,7 @@ function WeeklyReportPage() {
               onCustomize={startInlineEdit}
               onCustomizePanel={() => setEditorOpen(true)}
               onSections={openSections}
-              onPng={handleExportPng}
+              onPng={() => handleExportPng(currentReport)}
               onWord={() => handleExportDoc()}
               onMd={() => handleExportMarkdown()}
             />
@@ -1363,7 +1363,7 @@ function WeeklyReportPage() {
                     history={reports}
                     onOpenHistory={(h) => viewReport(h.id)}
                     actions={{
-                      png: currentReport?.id ? handleExportPng : null,
+                      png: currentReport?.id ? () => handleExportPng(currentReport) : null,
                       word: () => handleExportDoc(),
                       md: () => handleExportMarkdown(),
                       images: () => setImagesDrawerOpen(true),
@@ -1392,18 +1392,22 @@ function WeeklyReportPage() {
 
       <SurfaceModal
         title={historyReport ? `周报：${historyReport.week_start} 至 ${historyReport.week_end}` : '周报详情'}
-        open={historyModalVisible}
-        onCancel={() => { setHistoryModalVisible(false); setHistoryReport(null); }}
+        open={!!historyDetail}
+        onCancel={() => setHistoryDetail(null)}
         width={isMobile ? 'calc(100vw - 24px)' : 900}
         footer={[
-          <Button key="close" onClick={() => { setHistoryModalVisible(false); setHistoryReport(null); }} className="ui-control">关闭</Button>,
-          <Button key="png" icon={<LedgerIcon name="fileImage" />} onClick={() => { message.info('请在当前周报Tab中导出PNG'); }} className="ui-control">导出 PNG</Button>,
-          <Button key="word" icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc(historyReport?.content || historyReport)} className="ui-control">导出 Word</Button>,
-          <Button key="md" icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)} className="ui-control">导出 MD</Button>,
+          <Button key="close" onClick={() => setHistoryDetail(null)} className="ui-control">关闭</Button>,
+          <Button key="png" icon={<LedgerIcon name="fileImage" />} disabled={!historyReport || exportingPng} loading={exportingPng} onClick={() => handleExportPng(historyReport)} className="ui-control">导出 PNG</Button>,
+          <Button key="word" disabled={!historyReport} icon={<LedgerIcon name="fileDoc" />} onClick={() => handleExportDoc(historyReport?.content || historyReport)} className="ui-control">导出 Word</Button>,
+          <Button key="md" disabled={!historyReport} icon={<LedgerIcon name="fileMd" />} onClick={() => handleExportMarkdown(historyReport?.content || historyReport)} className="ui-control">导出 MD</Button>,
         ]}
       >
         <div style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 20, borderRadius: 0, maxHeight: isMobile ? '72vh' : '70vh', overflowY: 'auto' }}>
-          {renderReportContent(historyReport?.content || historyReport, true)}
+          {historyDetail?.error ? (
+            <EmptyState compact variant="error" title="周报详情加载失败" reason={historyDetail.error}
+              extra={<Button onClick={() => viewReport(historyDetail.id)}>重试</Button>} />
+          ) : historyReport ? renderReportContent(historyReport.content || historyReport, true)
+            : historyDetail && <div role="status"><Spin size="small" /> 正在加载周报…</div>}
         </div>
       </SurfaceModal>
 

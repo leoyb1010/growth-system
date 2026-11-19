@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Input, Tag } from 'antd';
+import { Button, Input } from 'antd';
 import LedgerIcon from '../ui/LedgerIcon';
 
 /**
@@ -10,7 +10,7 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
 
   const handleSend = () => {
     const query = input.trim();
-    if (!query) return;
+    if (loading || !query) return;
     onSend(query);
     setInput('');
   };
@@ -21,14 +21,13 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
       {suggestedFollowUps.length > 0 && (
         <div style={{ marginBottom: 8 }}>
           {suggestedFollowUps.map((q, i) => (
-            <Tag
+            <Button type="default" size="small" disabled={loading}
               key={i}
-              style={{ cursor: 'pointer', fontSize: 'var(--fs-5)', marginBottom: 4 }}
-              color="var(--graphite)"
+              style={{ fontSize: 'var(--fs-5)', margin: '0 6px 4px 0' }}
               onClick={() => onSend(q)}
             >
               {q}
-            </Tag>
+            </Button>
           ))}
         </div>
       )}
@@ -37,8 +36,9 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
         value={input}
         onChange={e => setInput(e.target.value)}
         onSearch={handleSend}
+        aria-label="业务问题"
         placeholder="问我任何关于业务数据的问题..."
-        enterButton={<LedgerIcon name="send" />}
+        enterButton={<Button type="primary" loading={loading} aria-label="发送问题" icon={<LedgerIcon name="send" />} />}
         loading={loading}
         size="small"
         style={{ borderRadius: 0 }}

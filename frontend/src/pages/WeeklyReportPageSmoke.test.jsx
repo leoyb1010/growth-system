@@ -43,6 +43,7 @@ vi.mock('../hooks/useAuth', () => {
 });
 vi.mock('../components/WeeklyReportCanvas', () => ({ default: ({ reportId, editing }) => <div data-testid="canvas">{`画布 #${reportId}${editing ? ' 编辑中' : ''}`}</div> }));
 import WeeklyReportPage from './WeeklyReportPage';
+import { api } from '../hooks/useAuth';
 
 beforeEach(() => {
   invalidateSharedRequests();   // 部门列表走共享缓存（15s），用例之间要清掉
@@ -74,4 +75,25 @@ test('主路径：进入就地编辑再取消（无改动不询问）；历史�
   expect(dialog.textContent).toContain('合成进展');
   expect(dialog.textContent).toContain('合成下周重点');
   expect(dialog.textContent).not.toContain('编辑中');
+}, 30000);
+
+test('历史周报加载时禁用导出，关闭再打开后旧响应不会覆盖最新错误，重试可恢复', async () => {
+  render(<MemoryRouter initialEntries={['/weekly-reports']}><WeeklyReportPage /></MemoryRouter>);
+  await screen.findByTestId('canvas');
+  fireEvent.click(screen.getByRole('tab', { name: '历史周报' }));
+  const view = await screen.findByRole('button', { name: /查\s*看/ });
+  let finish;
+  api.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(view);
+  await screen.findByText('正在加载周报…');
+  expect(screen.getByRole('button', { name: '导出 MD' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: /^关\s*闭$/ }));
+  api.get.mockRejectedValueOnce(new Error('离线测试'));
+  fireEvent.click(view);
+  await screen.findByText('周报详情加载失败');
+  await act(async () => finish({ code: 0, data: REPORT }));
+  expect(screen.getByText('周报详情加载失败')).toBeTruthy();
+  expect(screen.queryByText('周报：2026-10-05 至 2026-10-11')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
+  await screen.findByText('周报：2026-10-05 至 2026-10-11');
 }, 30000);

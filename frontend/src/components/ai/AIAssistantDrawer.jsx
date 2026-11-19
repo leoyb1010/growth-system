@@ -117,7 +117,8 @@ export default function AIAssistantDrawer({
   const [rawExpanded, setRawExpanded] = useState(false);
   const [actionResults, setActionResults] = useState([]);
   const { streamChat, content: streamContent, isStreaming, error: streamError } = useAIStream();
-  const chatEndRef = useRef(null);
+  const chatScrollRef = useRef(null);
+  const [followingChat, setFollowingChat] = useState(true);
   const lastQueryRef = useRef('');
 
   // 收尾改到 handleChat 里 await 流式结果后直接做（见下）。
@@ -126,10 +127,19 @@ export default function AIAssistantDrawer({
   // 永不回调 → 上层 loading 永久为 true，副驾驶输入框失能，关开抽屉也不复位
   // （2026-09-02 r7 审计 M-19）。
 
-  // 自动滚动到底部
+  // 仅跟随当前聊天容器。流式输出直接更新位置，避免每个分片重启平滑滚动。
+  useEffect(() => { setFollowingChat(true); }, [open, activeMode]);
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatHistory, streamContent, isStreaming]);
+    const box = chatScrollRef.current;
+    if (open && activeMode === 'free_ask' && followingChat && box) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [open, activeMode, followingChat, chatHistory, streamContent, isStreaming]);
+
+  const trackChatScroll = (event) => {
+    const box = event.currentTarget;
+    setFollowingChat(box.scrollHeight - box.clientHeight - box.scrollTop <= 32);
+  };
 
   // 打开时自动加载 —— 已有请求在途（「准备周会」「AI 简报」是先发分析、再开抽屉）就不再补发：
   // 面板类请求只认最后一次（useAIAssistant 的 panelSeq），这里补发会把那条分析当成过期丢掉（2026-09-23）
@@ -188,6 +198,7 @@ export default function AIAssistantDrawer({
   // 自由问答 — SSE 流式
   const handleChat = useCallback(async (query) => {
     if (isStreaming) return;
+    setFollowingChat(true);
     lastQueryRef.current = query;          // 失败后「重试」要用
     onChat?.(query, currentPage, currentObject, true);
     let result;
@@ -212,7 +223,6 @@ export default function AIAssistantDrawer({
 
   // 刷新
   const handleRefresh = useCallback(() => {
-    if (activeMode === 'free_ask') return;
     onLoadPanel?.(activeMode, currentPage, currentObject);
   }, [activeMode, currentPage, currentObject, onLoadPanel]);
 
@@ -244,7 +254,10 @@ export default function AIAssistantDrawer({
             </div>
           </div>
           <Space size={2}>
-            <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh} loading={loading} aria-label="刷新"  className="ui-control"/>
+            {activeMode !== 'free_ask' && (
+              <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh}
+                loading={loading} aria-label="刷新" className="ui-control" />
+            )}
             <Button type="text" size="small" icon={<LedgerIcon name="close" />} onClick={onClose} aria-label="关闭"  className="ui-control"/>
           </Space>
         </div>
@@ -262,8 +275,9 @@ export default function AIAssistantDrawer({
       </div>
 
       {/* 内容区 */}
-      <div style={{ flex: 1, overflow: 'auto', padding: '12px 14px' }}>
-        {loading && !data && <AIEmptyState type="loading" />}
+      <div ref={chatScrollRef} onScroll={activeMode === 'free_ask' ? trackChatScroll : undefined}
+        style={{ flex: 1, overflow: 'auto', padding: '12px 14px' }}>
+        {activeMode !== 'free_ask' && loading && !data && <AIEmptyState type="loading" />}
 
         {activeMode !== 'free_ask' && data && (
           <>
@@ -532,10 +546,14 @@ export default function AIAssistantDrawer({
                 AI 正在思考...
               </div>
             )}
-            <div ref={chatEndRef} />
           </div>
         )}
       </div>
+
+      {activeMode === 'free_ask' && !followingChat && (
+        <Button size="small" className="ui-control" style={{ alignSelf: 'center' }}
+          onClick={() => setFollowingChat(true)}>回到最新消息</Button>
+      )}
 
       {/* 底部输入框（自由问答模式） */}
       {activeMode === 'free_ask' && (

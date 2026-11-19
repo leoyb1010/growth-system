@@ -1,8 +1,9 @@
 import SurfaceModal from './ui/SurfaceModal';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, List, Tag, Segmented, Tooltip, Form, Input, Switch, Select, message, Empty, Spin } from 'antd';
 import PanelModal from './ui/PanelModal';
+import EmptyState from './EmptyState';
 
 import { api } from '../hooks/useAuth';
 import { notificationApi, tomorrowNineISO } from '../services/notificationApi';
@@ -91,29 +92,37 @@ function PreferenceModal({ open, onClose }) {
   const [saving, setSaving] = useState(false);
   const [effectiveEmail, setEffectiveEmail] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [tipDismissed, setTipDismissed] = useState(readTipDismissed);
 
   useEffect(() => {
     if (!open) return;
+    let active = true;
+    setLoaded(false);
+    setLoadError(false);
     setLoading(true);
     api.get('/me/notification-preference').then((res) => {
-      if (res.code === 0) {
-        form.setFieldsValue({
-          email: res.data.email || '',
-          daily_summary_opt_in: !!res.data.daily_summary_opt_in,
-          email_enabled: !!res.data.email_enabled,
-          popo_enabled: res.data.popo_enabled !== false,
-          push_enabled: !!res.data.push_enabled,
-          digest_enabled: !!res.data.digest_enabled,
-          min_level: res.data.min_level || 'info',
-        });
-        setEffectiveEmail(res.data.effective_email || '');
-        setLoaded(true);
-      }
-    }).catch((err) => notifyFetchError(err, '获取通知偏好失败')).finally(() => setLoading(false));
-  }, [open, form]);
+      if (!active) return;
+      if (res.code !== 0 || !res.data) throw new Error();
+      form.setFieldsValue({
+        email: res.data.email || '',
+        daily_summary_opt_in: !!res.data.daily_summary_opt_in,
+        email_enabled: !!res.data.email_enabled,
+        popo_enabled: res.data.popo_enabled !== false,
+        push_enabled: !!res.data.push_enabled,
+        digest_enabled: !!res.data.digest_enabled,
+        min_level: res.data.min_level || 'info',
+      });
+      setEffectiveEmail(res.data.effective_email || '');
+      setLoaded(true);
+    }).catch(() => { if (active) setLoadError(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [open, form, revision]);
 
   const handleSave = async (values) => {
+    if (!loaded || saving) return;
     setSaving(true);
     try {
       const res = await api.put('/me/notification-preference', values);
@@ -130,7 +139,7 @@ function PreferenceModal({ open, onClose }) {
 
   return (
     <SurfaceModal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />通知偏好</span>}
-      open={open} onCancel={onClose} onOk={() => form.submit()} confirmLoading={saving} okText="保存">
+      open={open} onCancel={() => { if (!saving) onClose(); }} okButtonProps={{ disabled: !loaded || saving }} onOk={() => { if (loaded && !saving) form.submit(); }} confirmLoading={saving} okText="保存">
       <Spin spinning={loading}>
         {loaded && !effectiveEmail && !tipDismissed && (
           <div className="alert-strip" role="note" style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -138,7 +147,9 @@ function PreferenceModal({ open, onClose }) {
             <button type="button" className="link-btn" onClick={() => { writeTipDismissed(); setTipDismissed(true); }}>知道了</button>
           </div>
         )}
-        <Form form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }} className="ui-form">
+        {loadError && <EmptyState compact variant="error" title="获取通知偏好失败"
+          extra={<Button onClick={() => setRevision((n) => n + 1)}>重试</Button>} />}
+        <Form disabled={!loaded || saving} form={form} layout="vertical" onFinish={handleSave} style={{ marginTop: 8 }} className="ui-form">
           <Form.Item name="daily_summary_opt_in" label="订阅工作日摘要" valuePropName="checked"
             extra="普通成员默认仅站内。订阅后工作日集中发送，POPO 每天最多一条（09:00–18:00）；外部渠道需单独授权。">
             <Switch checkedChildren="订阅" unCheckedChildren="不订阅" />
@@ -182,13 +193,15 @@ function NotificationCenter({ attention = [] }) {
   const attnTotal = unread + attnItems.reduce((n, a) => n + (Number(a.count) || 0), 0);
   const [open, setOpen] = useState(false);
   const [prefOpen, setPrefOpen] = useState(false);
-  const [items, setItems] = useState([]);
-  const [listLoading, setListLoading] = useState(false);
+  const [list, setList] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const unreadRequest = useRef(0);
   const [filter, setFilter] = useState('all');
 
   const refreshUnread = useCallback(() => {
+    const request = ++unreadRequest.current;
     api.get('/notifications/unread-count').then((res) => {
-      if (res.code === 0) setUnread(res.data.count || 0);
+      if (request === unreadRequest.current && res.code === 0) setUnread(res.data.count || 0);
     }).catch(() => { /* 静默 */ });
   }, []);
 
@@ -202,50 +215,73 @@ function NotificationCenter({ attention = [] }) {
     return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
   }, [refreshUnread]);
 
-  const loadList = useCallback(async (f) => {
-    setListLoading(true);
-    try {
-      // 已归档走新接口参数；全部 / 未读保持原调用（默认已排除稍后与归档）
-      const res = f === 'archived'
-        ? await notificationApi.list({ archived_only: 1, limit: 50 })
-        : await api.get('/notifications', { params: { unread_only: f === 'unread' ? 1 : 0, limit: 50 } });
-      if (res.code === 0) setItems(res.data.items || []);
-    } catch { /* 静默 */ }
-    setListLoading(false);
-  }, []);
+  const listLoading = !list || list.filter !== filter || list.revision !== revision;
+  const items = listLoading ? [] : list.items;
+  const retryList = () => setRevision((n) => n + 1);
 
-  useEffect(() => { if (open) loadList(filter); }, [open, filter, loadList]);
+  useEffect(() => {
+    if (!open) { setList(null); return; }
+    let active = true;
+    const fetchList = async () => {
+      try {
+        const res = filter === 'archived'
+          ? await notificationApi.list({ archived_only: 1, limit: 50 })
+          : await api.get('/notifications', { params: { unread_only: filter === 'unread' ? 1 : 0, limit: 50 } });
+        if (res.code !== 0 || !Array.isArray(res.data?.items)) throw new Error();
+        if (active) setList({ filter, revision, items: res.data.items });
+      } catch {
+        if (active) setList({ filter, revision, items: [], error: true });
+      }
+    };
+    fetchList();
+    return () => { active = false; };
+  }, [open, filter, revision]);
 
-  const handleClick = async (item) => {
-    if (!item.read_at) {
-      api.post(`/notifications/${item.id}/read`).then(() => refreshUnread()).catch(() => {});
-      setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, read_at: new Date().toISOString() } : x)));
+  // 切页期间写入成功时重新读取当前筛选，避免旧快照覆盖写入结果。
+  const currentView = useRef(null);
+  const view = useMemo(() => ({ open, filter, revision }), [open, filter, revision]);
+  useEffect(() => {
+    currentView.current = view;
+    return () => { currentView.current = null; };
+  }, [view]);
+  const updateItems = (change) => {
+    if (currentView.current !== view || listLoading) {
+      retryList();
+      return;
     }
+    setList((prev) => prev && { ...prev, items: change(prev.items) });
+  };
+
+  const applyRead = (id, patch = {}) => {
+    updateItems((prev) => filter === 'unread'
+      ? prev.filter((x) => x.id !== id)
+      : prev.map((x) => x.id === id ? { ...x, ...patch, read_at: x.read_at || new Date().toISOString() } : x));
+    refreshUnread();
+  };
+  const markRead = async (item) => {
+    try {
+      const res = await notificationApi.markRead(item.id);
+      if (res.code !== 0) throw res;
+      applyRead(item.id);
+    } catch (err) { notifyFetchError(err, '操作失败'); }
+  };
+
+  const handleClick = (item) => {
+    if (!item.read_at) markRead(item);
     if (item.link) {
       setOpen(false);
       navigate(item.link);
     }
   };
 
-  const handleFeedback = (id, kind) => {
-    setItems((prev) => prev.map((x) => (x.id === id ? { ...x, feedback: kind, read_at: x.read_at || new Date().toISOString() } : x)));
-    refreshUnread();
-  };
-
-  const markRead = async (item) => {
-    try {
-      await notificationApi.markRead(item.id);
-      setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, read_at: x.read_at || new Date().toISOString() } : x)));
-      refreshUnread();
-    } catch (err) { notifyFetchError(err, '操作失败'); }
-  };
+  const handleFeedback = (id, kind) => applyRead(id, { feedback: kind });
 
   // 稍后 / 归档 / 取消归档：成功后从当前列表移走（稍后到期会回到列表顶部，归档在「已归档」里）
   const moveOut = async (item, run, okText, failText) => {
     try {
       const res = await run();
       if (res && res.code === 0) {
-        setItems((prev) => prev.filter((x) => x.id !== item.id));
+        updateItems((prev) => prev.filter((x) => x.id !== item.id));
         refreshUnread();
         message.success(okText);
       } else message.error((res && res.message) || failText);
@@ -258,8 +294,10 @@ function NotificationCenter({ attention = [] }) {
 
   const handleReadAll = async () => {
     try {
-      await api.post('/notifications/read-all');
-      setItems((prev) => prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
+      const res = await api.post('/notifications/read-all');
+      if (res.code !== 0) throw res;
+      ++unreadRequest.current;
+      updateItems((prev) => filter === 'unread' ? [] : prev.map((x) => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
       setUnread(0);
     } catch (err) { notifyFetchError(err, '操作失败'); }
   };
@@ -269,7 +307,7 @@ function NotificationCenter({ attention = [] }) {
       {/* 关注中心：一个数字 = 未读通知 + 待处理（风险/到期/超期，看过即消后的）。
           以前铃铛 27、侧栏 10+6、副驾驶 2 三处各说各的，用户不知道该看哪个。 */}
       <Tooltip title="关注中心：未读通知与待处理">
-        <button type="button" className={`topbar-attn ${attnTotal > 0 ? 'topbar-attn-on' : ''}`} onClick={() => setOpen(true)} aria-label="关注中心">
+        <button type="button" className={`topbar-attn ${attnTotal > 0 ? 'topbar-attn-on' : ''}`} onClick={() => { if (!open) { retryList(); setOpen(true); } }} aria-label="关注中心">
           <LedgerIcon name="bell" />
           <span>关注</span>
           {attnTotal > 0 && <b>{attnTotal > 99 ? '99+' : attnTotal}</b>}
@@ -308,7 +346,10 @@ function NotificationCenter({ attention = [] }) {
           options={[{ label: '全部', value: 'all' }, { label: '未读', value: 'unread' }, { label: '已归档', value: 'archived' }]}
           style={{ marginBottom: 12 }}  className="ui-field"/>
         <Spin spinning={listLoading}>
-          {items.length === 0 ? (
+          {listLoading ? <div role="status">正在加载通知…</div> : list.error ? (
+            <EmptyState compact variant="error" title="获取通知列表失败"
+              extra={<Button onClick={retryList}>重试</Button>} />
+          ) : items.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : filter === 'archived' ? '没有已归档的通知' : '还没有通知：风险、预测告警和每日摘要到了会出现在这里'} style={{ marginTop: 48 }} />
           ) : (
             <List
@@ -369,7 +410,7 @@ function NotificationCenter({ attention = [] }) {
         </Spin>
       </PanelModal>
 
-      <PreferenceModal open={prefOpen} onClose={() => setPrefOpen(false)} />
+      {prefOpen && <PreferenceModal open onClose={() => setPrefOpen(false)} />}
     </>
   );
 }
