@@ -46,7 +46,7 @@ fi
 # AI 助手配置：如果未设置 API Key，AI 功能降级为 mock
 if [ -n "$AI_LLM_API_KEY" ]; then
   export AI_LLM_PROVIDER=${AI_LLM_PROVIDER:-openai-compatible}
-  export AI_LLM_MODEL=${AI_LLM_MODEL:-gemini-3.8-flash-high}
+  export AI_LLM_MODEL=${AI_LLM_MODEL:-gemini-4-hydrogen-xhigh}
   export AI_LLM_BASE_URL=${AI_LLM_BASE_URL:-http://127.0.0.1:8319/v1}
 else
   export AI_LLM_PROVIDER=mock

@@ -74,6 +74,40 @@ const FALLBACK_ENV = {
   AI_LLM_EXTERNAL_FALLBACK_BASE_URL: 'https://external.example.com/v1',
 };
 
+test('Gemini 4 accepts legacy none effort without a small thinking budget or sampling parameters', async () => {
+  const saved = { ...process.env };
+  const oldPost = axios.post;
+  const requests = [];
+  try {
+    delete process.env.AI_LLM_FALLBACK_MODELS;
+    delete process.env.AI_LLM_EXTERNAL_FALLBACK_API_KEY;
+    const provider = reloadProviderWithEnv({
+      AI_LLM_API_KEY: 'test-key', AI_LLM_MODEL: 'gemini-4-hydrogen-xhigh', AI_LLM_REASONING_EFFORT: 'none',
+    });
+    axios.post = async (_url, body, config) => {
+      requests.push({ body, timeout: config.timeout });
+      return { data: { choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] } };
+    };
+    assert.equal(await provider.call('system', 'user', { maxTokens: 32, temperature: 0.2, timeout: 15000 }), 'OK');
+    assert.equal(requests[0].body.reasoning_effort, 'low');
+    assert.equal(requests[0].body.max_tokens, 65536);
+    assert.equal('temperature' in requests[0].body, false);
+    assert.equal(requests[0].timeout, 90000);
+    await provider.call('system', 'user', { reasoningEffort: 'high' });
+    assert.equal(requests[1].body.reasoning_effort, 'high');
+    await provider.call('system', 'user', { model: 'other-model', maxTokens: 32, temperature: 0.2, timeout: 15000 });
+    assert.equal(requests[2].body.reasoning_effort, 'none');
+    assert.equal(requests[2].body.max_tokens, 32);
+    assert.equal(requests[2].body.temperature, 0.2);
+    assert.equal(requests[2].timeout, 15000);
+  } finally {
+    axios.post = oldPost;
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    delete require.cache[require.resolve(providerPath)];
+  }
+});
+
 async function withFallbackEnv(fn) {
   const saved = {};
   for (const k of Object.keys(FALLBACK_ENV)) saved[k] = process.env[k];

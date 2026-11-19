@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.111.2",
+  "latestVersion": "1.111.3",
   "releases": [
+    {
+      "version": "1.111.3",
+      "date": "2026-11-19",
+      "title": "AI 主模型升级至 Gemini 4 Hydrogen",
+      "changes": [
+        {
+          "type": "improve",
+          "module": "AI 助手",
+          "desc": "主模型升级至 Gemini 4 Hydrogen，适配思考档位和输出预算，保留既有备用通道与业务数据边界。"
+        }
+      ]
+    },
     {
       "version": "1.111.2",
       "date": "2026-11-13",

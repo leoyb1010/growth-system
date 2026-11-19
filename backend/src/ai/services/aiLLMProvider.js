@@ -1,6 +1,6 @@
 /**
  * LLM Provider 抽象层
- * OpenAI 兼容接口(当前:本机 ai-gateway → Gemini 3.8 Flash;历史:DeepSeek)
+ * OpenAI 兼容接口(当前:本机 ai-gateway → Gemini 4 Hydrogen;历史:DeepSeek)
  */
 
 const axios = require('axios');
@@ -13,19 +13,17 @@ const { groundStructured } = require('../utils/numberGrounding');
 const { notifyAdmin } = require('../../services/adminAlertService');
 
 // 2026-10-12:全站统一切到本机 ai-gateway(cli-proxy,launchd: com.leo.ai-gateway.cliproxy)
-// 暴露的 OpenAI 兼容接口,模型 gemini-3.8-flash-high。BASE_URL 带不带 /v1 都可以。
+// 暴露的 OpenAI 兼容接口,模型 gemini-4-hydrogen-xhigh。BASE_URL 带不带 /v1 都可以。
 const LLM_CONFIG = {
   provider: process.env.AI_LLM_PROVIDER || 'openai-compatible',
   apiKey: process.env.AI_LLM_API_KEY || '',
-  model: process.env.AI_LLM_MODEL || 'gemini-3.8-flash-high',
+  model: process.env.AI_LLM_MODEL || 'gemini-4-hydrogen-xhigh',
   baseUrl: (process.env.AI_LLM_BASE_URL || 'http://127.0.0.1:8319').replace(/\/+$/, '').replace(/\/v1$/, ''),
   // 推理模型的 reasoning token 可能计入 max_tokens,结构化 JSON 易截断,默认给 2048
   maxTokens: parseInt(process.env.AI_LLM_MAX_TOKENS) || 2048,
   temperature: parseFloat(process.env.AI_LLM_TEMPERATURE) || 0.5,
-  // 业务场景默认关闭思考(reasoning_effort='none'):2026-08 DeepSeek 曾因"思考螺旋"烧光
-  // max_tokens 正文为空;2026-10-12 实测 gemini-3.8-flash-high 关思考 ~11s、原生 high 档 ~22s,
-  // 而多处调用方超时只有 15~30s。需要深度推理时设 AI_LLM_REASONING_EFFORT=default/low/high,
-  // 或单次调用传 options.reasoningEffort。
+  // Gemini 4 不支持关闭思考；请求构建时将 none/minimal 映射为 low，
+  // 其他模型保留原有行为。需要深度推理时可设 default/medium/high 或单次覆盖。
   reasoningEffort: process.env.AI_LLM_REASONING_EFFORT || 'none',
 };
 
@@ -243,14 +241,18 @@ function buildMessages(systemPrompt, userPrompt) {
 }
 
 function buildRequestBody(target, messages, options, extra = {}) {
+  const model = (target.primary && options.model) || target.model;
+  const gemini4 = /(?:^|\/)gemini-4-/.test(model);
+  const requestedEffort = target.effort || options.reasoningEffort || LLM_CONFIG.reasoningEffort;
+  const effort = gemini4 && ['none', 'minimal'].includes(requestedEffort) ? 'low' : requestedEffort;
   const body = {
-    model: (target.primary && options.model) || target.model,
+    model,
     messages,
-    max_tokens: options.maxTokens || LLM_CONFIG.maxTokens,
-    temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature,
+    // Gemini 4 的预算同时包含思考与正文；沿用短 JSON 的小预算可能截断正文。
+    max_tokens: gemini4 ? 65536 : (options.maxTokens || LLM_CONFIG.maxTokens),
+    ...(!gemini4 ? { temperature: options.temperature !== undefined ? options.temperature : LLM_CONFIG.temperature } : {}),
     ...extra,
   };
-  const effort = target.effort || options.reasoningEffort || LLM_CONFIG.reasoningEffort;
   if (effort && effort !== 'default') body.reasoning_effort = effort;
   return { body, effort };
 }
