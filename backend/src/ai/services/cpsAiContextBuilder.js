@@ -132,7 +132,7 @@ async function buildDailyContext(statDate, params = {}) {
     channel_ids: params.channel_ids,
     product_ids: params.product_ids,
   };
-  const dashboard = await cpsDashboardService.getDashboard(query);
+  const dashboard = await cpsDashboardService.getDashboard({ ...query, __scoped: true });
   const product_breakdown = await getProductBreakdown(buildMetricWhere(query));
 
   return {
@@ -150,7 +150,7 @@ async function buildDailyContext(statDate, params = {}) {
 }
 
 async function buildPeriodContext(params = {}) {
-  const dashboard = await cpsDashboardService.getDashboard(params);
+  const dashboard = await cpsDashboardService.getDashboard({ ...params, __scoped: true });
   const product_breakdown = await getProductBreakdown(buildMetricWhere(params));
   return {
     params,

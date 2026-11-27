@@ -84,7 +84,7 @@ async function actualFor({ scope_type, scope_id, indicator, quarter, year }) {
   const where = { year };
   if (quarter) where.quarter = quarter;
   if (scope_type === 'dept') where.dept_id = scope_id;
-  const rows = await Kpi.findAll({ where, attributes: ['indicator_name', 'dept_id', 'quarter', 'actual'], raw: true });
+  const rows = await Kpi.findAll({ where, attributes: ['indicator_name', 'dept_id', 'quarter', 'actual'], raw: true, systemBypass: 'forecastAccuracyService：预测回测与准确率对账' });
   if (!quarter) return completeAnnualActual(rows, { scope_type, scope_id, indicator });
 
   if (scope_type === 'company' && indicator === 'GMV') {

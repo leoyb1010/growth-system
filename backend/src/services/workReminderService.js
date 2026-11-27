@@ -90,6 +90,7 @@ async function buildRemindersForUser(user) {
     attributes: ['id', 'name', 'dept_id', 'progress_pct', 'updated_at'],
     order: [['updated_at', 'ASC']],
     limit: 30,
+    systemBypass: 'workReminderService：按目标用户 scope 汇总风险项目',
   });
   const staleProjects = await Project.findAll({
     where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' }, updated_at: { [Op.lt]: staleDate } }, quarter, year),
@@ -97,6 +98,7 @@ async function buildRemindersForUser(user) {
     attributes: ['id', 'name', 'dept_id', 'updated_at'],
     order: [['updated_at', 'ASC']],
     limit: 30,
+    systemBypass: 'workReminderService：按目标用户 scope 汇总停滞项目',
   });
   const actionItems = await ActionItem.findAll({
     where: {
@@ -107,6 +109,7 @@ async function buildRemindersForUser(user) {
     attributes: ['id', 'title', 'due_date', 'priority'],
     order: [['due_date', 'ASC']],
     limit: 30,
+    systemBypass: 'workReminderService：按目标用户 owner_id 汇总行动项',
   });
 
   let cpsAlerts = [];
@@ -119,6 +122,7 @@ async function buildRemindersForUser(user) {
       include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
       attributes: ['id', 'title', 'level', 'channel_id', 'stat_date'],
       order: [['created_at', 'DESC']], limit: 30,
+      systemBypass: 'workReminderService：按绑定渠道汇总 CPS 预警',
     });
   } else if (canSeeAllCps) {
     cpsAlerts = await CpsAlertEvent.findAll({
@@ -126,6 +130,7 @@ async function buildRemindersForUser(user) {
       include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
       attributes: ['id', 'title', 'level', 'channel_id', 'stat_date'],
       order: [['created_at', 'DESC']], limit: 30,
+      systemBypass: 'workReminderService：内部角色汇总未处理 CPS 预警',
     });
   }
 

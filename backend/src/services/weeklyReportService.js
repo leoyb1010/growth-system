@@ -502,8 +502,8 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
     try {
       const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
       const [currentCps, compareCps] = await Promise.all([
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: weekStartStr, end_date: weekEndStr, granularity: 'day' }),
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: prevWeekStart, end_date: prevWeekEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: weekStartStr, end_date: weekEndStr, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: prevWeekStart, end_date: prevWeekEnd, granularity: 'day' }),
       ]);
       const current = normalizeCpsSummary(currentCps);
       const compare = normalizeCpsSummary(compareCps);
@@ -818,8 +818,8 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
     try {
       const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
       const [cur, prev] = await Promise.all([
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: mStart, end_date: mEnd, granularity: 'day' }),
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: pmStart, end_date: pmEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: mStart, end_date: mEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: pmStart, end_date: pmEnd, granularity: 'day' }),
       ]);
       const current = normalizeCpsSummary(cur);
       const compare = normalizeCpsSummary(prev);
@@ -970,8 +970,8 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
     try {
       const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
       const [cur, prev] = await Promise.all([
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: qInfo.start, end_date: qInfo.end, granularity: 'day' }),
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, start_date: qInfo.prevStart, end_date: qInfo.prevEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.start, end_date: qInfo.end, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.prevStart, end_date: qInfo.prevEnd, granularity: 'day' }),
       ]);
       const current = normalizeCpsSummary(cur);
       const compare = normalizeCpsSummary(prev);
@@ -1055,6 +1055,7 @@ async function resolveRecapMonthWithBackfill(weekEndStr) {
       where: { week_end: { [Op.gt]: since } },
       attributes: ['content_json'],
       order: [['week_end', 'DESC']],
+      systemBypass: 'weeklyReportService：检测漏周月度回顾的只读扫描',
     });
     const already = reports.some(r => r.content_json
       && r.content_json.monthly_recap

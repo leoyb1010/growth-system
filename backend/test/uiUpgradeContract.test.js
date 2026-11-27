@@ -24,6 +24,8 @@ test('Reviewed backend contract stays pinned after the documented October securi
   // 仅更新 dashboardController/cpsDashboardService 指纹，公式/写入/权限不变；dashboardHomeCps 与契约快照覆盖零值、scope 和金额脱敏。
   // 2026-11-27 R1-2: compassService 补齐 60s 成功/45s 失败缓存、800ms 硬超时、force 冷却与 checked_at 元数据，routes/index.js 单行节流日志；
   // API/鉴权不变，由 compassHealth.test.js 覆盖，定点更新 compassService.js 与 routes/index.js 指纹。
+  // 2026-11-27 R1-3: scopeGuard 三分类治理——已收窄用户路径仅加 markScoped，系统内部聚合显式标 systemBypass 并锁定白名单；
+  // scopeGuardEquivalence.test.js 证明 admin/dept_manager/dept_staff 在 off 与 enforce 下逐字节等价，定点更新所触文件指纹。
   const current=collect();assert.deepEqual(current.backend,baseline.backend);assert.deepEqual(current.emailLogic,baseline.emailLogic);
 });
 test('contract guard self-proof: a changed HTTP method or dropped field is detected',()=>{

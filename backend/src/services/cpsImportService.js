@@ -458,7 +458,7 @@ async function importFromExcel(filePath, opts = {}) {
       // rowDate 已在上方按行解析并校验，支持多日期导入
       const where = { stat_date: rowDate, channel_id: ch.id, product_id: pr.id };
       // paranoid:false：查找包含软删除行，避免唯一索引冲突
-      let row = await CpsDailyMetric.findOne({ where, paranoid: false });
+      let row = await CpsDailyMetric.findOne({ where, paranoid: false, systemBypass: 'cpsImportService：已校验渠道写权限后的唯一键查重' });
 
       if (row) {
         if (row.deleted_at) {

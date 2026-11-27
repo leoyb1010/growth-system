@@ -1,5 +1,6 @@
 const { MonthlyTask, Department, Project } = require('../models');
 const { success, error } = require('../utils/response');
+const { markScoped } = require('../utils/scopeWhere');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
@@ -52,7 +53,7 @@ async function getMonthlyTasks(req, res) {
     }
 
     const tasks = await MonthlyTask.findAll({
-      where,
+      where: markScoped(where),
       // 关联项目只带 id + 名称（列表「关联项目」列与详情顶部的回跳）；required:false 不影响无关联的行
       include: [
         { model: Department, attributes: ['id', 'name'] },

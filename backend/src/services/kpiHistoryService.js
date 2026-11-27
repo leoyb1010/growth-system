@@ -44,7 +44,7 @@ async function getKpiActualsAsOf(asOf, filter = {}) {
   if (filter.quarter) where.quarter = filter.quarter;
   if (filter.dept_id) where.dept_id = filter.dept_id;
 
-  const kpis = await Kpi.findAll({ where, attributes: ['id', 'actual'], raw: true });
+  const kpis = await Kpi.findAll({ where, attributes: ['id', 'actual'], raw: true, systemBypass: 'kpiHistoryService：按 KPI 历史回放只读查询' });
   const result = new Map();
   kpis.forEach(k => result.set(k.id, num(k.actual)));
   if (!kpis.length) return result;

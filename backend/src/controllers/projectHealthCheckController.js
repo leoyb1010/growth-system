@@ -12,6 +12,7 @@ const { success, error } = require('../utils/response');
 const { clientErrorMessage } = require('../utils/clientError');
 const { logAudit } = require('../services/auditLogService');
 const { scopeFromRequest, projectWhere } = require('../utils/projectAnalysisScope');
+const { markScoped } = require('../utils/scopeWhere');
 const svc = require('../services/projectHealthCheckService');
 
 const op = (req) => ({ id: req.user?.id, name: req.user?.name || req.user?.username });
@@ -19,7 +20,7 @@ const op = (req) => ({ id: req.user?.id, name: req.user?.name || req.user?.usern
 async function loadProject(req, res) {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) { error(res, '项目不存在或无权访问', 403, 403); return null; }
-  const p = await Project.findOne({ where: { [Op.and]: [{ id }, projectWhere(scopeFromRequest(req))] } });
+  const p = await Project.findOne({ where: markScoped({ [Op.and]: [{ id }, projectWhere(scopeFromRequest(req))] }) });
   if (!p) { error(res, '项目不存在或无权访问', 403, 403); return null; }
   return p;
 }

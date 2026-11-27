@@ -1,5 +1,6 @@
 const { Op, fn, col, literal } = require('sequelize');
 const { CpsChannel, CpsDailyMetric, CpsAlertEvent } = require('../models');
+const { markScoped } = require('../utils/scopeWhere');
 
 function parseIds(value) {
   if (!value) return [];
@@ -7,7 +8,7 @@ function parseIds(value) {
   return String(value).split(',').map(Number).filter(Boolean);
 }
 
-function dimWhere(channelIds, productIds) {
+function dimWhere(channelIds, productIds, scoped = false) {
   const where = { deleted_at: null };
   const channels = parseIds(channelIds);
   const products = parseIds(productIds);
@@ -15,7 +16,7 @@ function dimWhere(channelIds, productIds) {
   if (channels.length) where.channel_id = { [Op.in]: channels };
   if (products.length) where.product_id = { [Op.in]: products };
 
-  return where;
+  return scoped ? markScoped(where) : where;
 }
 
 function toDateString(date) {
@@ -248,7 +249,7 @@ function bucketTrend(rows, granularity, limit) {
 async function getDashboard(query = {}) {
   const { start_date, end_date, channel_ids, product_ids, granularity = 'day' } = query;
 
-  const baseDim = dimWhere(channel_ids, product_ids);
+  const baseDim = dimWhere(channel_ids, product_ids, Boolean(query.__scoped));
   const now = new Date();
   const year = now.getFullYear();
   const quarter = Math.ceil((now.getMonth() + 1) / 3);
@@ -321,7 +322,7 @@ async function getDashboard(query = {}) {
   }));
   const trend = bucketTrend(dailyTrend, granularity, null);
 
-  const alertWhere = { status: 'open' };
+  const alertWhere = query.__scoped ? markScoped({ status: 'open' }) : { status: 'open' };
   const channels = parseIds(channel_ids);
   const products = parseIds(product_ids);
   if (channels.length) alertWhere.channel_id = { [Op.in]: channels };

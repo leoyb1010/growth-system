@@ -1,3 +1,4 @@
+const { markScoped } = require('../../utils/scopeWhere');
 /**
  * AI 上下文组装服务
  * 根据当前页面+用户权限，自动拉取并组装上下文数据
@@ -102,9 +103,9 @@ async function fetchPageData(page, object, user) {
   const currentYear = now.getFullYear();
 
   const data = {};
-  const projectScopeWhere = buildScopeWhere(user, 'project');
-  const kpiScopeWhere = buildScopeWhere(user, 'kpi');
-  const performanceScopeWhere = buildScopeWhere(user, 'performance');
+  const projectScopeWhere = markScoped(buildScopeWhere(user, 'project'));
+  const kpiScopeWhere = markScoped(buildScopeWhere(user, 'kpi'));
+  const performanceScopeWhere = markScoped(buildScopeWhere(user, 'performance'));
 
   // 所有页面都需要项目数据
   data.projects = await Project.findAll({

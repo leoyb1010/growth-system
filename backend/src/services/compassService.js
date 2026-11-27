@@ -18,7 +18,7 @@
  * 要么抛出带 code 的错误由路由转成明确文案，绝不让异常冒泡打断请求链。
  */
 const DEFAULT_TIMEOUT_MS = Number(process.env.COMPASS_TIMEOUT_MS || 20000);
-const HEALTH_TIMEOUT_MS = Number(process.env.COMPASS_HEALTH_TIMEOUT_MS || 800);
+const HEALTH_TIMEOUT_MS = 800;
 const HEALTH_OK_TTL_MS = 60 * 1000;
 const HEALTH_FAIL_TTL_MS = 45 * 1000;
 const FORCE_COOLDOWN_MS = 15 * 1000;

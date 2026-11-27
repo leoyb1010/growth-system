@@ -1232,7 +1232,7 @@ async function getForecast(params = {}) {
   const kpiWhere = { year };
   if (params.deptFilter) kpiWhere.dept_id = params.deptFilter;
   // id/updated_at 是「观测口径」用的：收官公式要知道 actual 最后一次变化在哪天（见 projectPoint）
-  const rows = await Kpi.findAll({ where: kpiWhere, attributes: ['id', 'indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id', 'updated_at'], raw: true });
+  const rows = await Kpi.findAll({ where: kpiWhere, attributes: ['id', 'indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id', 'updated_at'], raw: true, systemBypass: 'dashboardForecastService：已按 params.deptFilter 收窄的经营预测计算' });
   // 实际值最后一次变化的业务日（审计日志优先、updated_at 兜底；60s 缓存，失败不阻塞）
   let asOfMap = null;
   try { asOfMap = await require('./kpiHistoryService').getKpiActualAsOfMap(rows); }
@@ -1242,6 +1242,7 @@ async function getForecast(params = {}) {
     where: { ...kpiWhere, year: year - 1 },
     attributes: ['indicator_name', 'quarter', 'unit', 'target', 'actual', 'dept_id'],
     raw: true,
+    systemBypass: 'dashboardForecastService：上年同范围 KPI 季节先验读取',
   }).catch(() => []);
   const depts = await Department.findAll({ attributes: ['id', 'name'], raw: true });
 

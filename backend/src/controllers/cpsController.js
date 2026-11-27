@@ -149,7 +149,7 @@ function validateStatDate(value) {
 
 async function getDashboard(req, res) {
   try {
-    const scopedQuery = applyScopeFilters(req, req.query);
+    const scopedQuery = { ...applyScopeFilters(req, req.query), __scoped: true };
     const data = await cpsDashboardService.getDashboard(scopedQuery);
     return success(res, maskCpsResponse(req, data));
   } catch (err) {

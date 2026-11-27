@@ -83,7 +83,7 @@ function round2(v) {
  */
 async function recomputeDeptGmvRollup(Kpi, { quarter, year }) {
   // 拉本季全部有效行，按指标名跨部门聚合（CPS 记在运营组但要计入拓展组）
-  const rows = await Kpi.findAll({ where: { quarter, year }, raw: true });
+  const rows = await Kpi.findAll({ systemBypass: 'gmvComposition：公司级 GMV 组成口径汇总', where: { quarter, year }, raw: true });
   const byIndicator = new Map();
   for (const r of rows) {
     const key = String(r.indicator_name);

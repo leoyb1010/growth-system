@@ -16,6 +16,7 @@ const { effectiveRate } = require('../utils/indicatorDirection');
 const { readableDiffs } = require('../utils/auditDiff');
 const { inProjectPeriod } = require('../utils/projectPeriod');
 const { resolveReportingPeriod } = require('../utils/reportingPeriod');
+const { markScoped } = require('../utils/scopeWhere');
 
 // raw:true 的查询拿到的是 SQLite 原样字符串 "2026-08-23 14:07:25.211 +00:00"，
 // 既不是 ISO 也不是 RFC2822：moment(串) 会退到 js Date() 并打一整段 deprecation 堆栈，
@@ -59,7 +60,7 @@ async function getDashboard(req, res) {
 
     // 数据范围过滤
     const scopeDeptId = req.deptFilter || null;
-    const deptFilter = scopeDeptId ? { dept_id: scopeDeptId } : {};
+    const deptFilter = markScoped(scopeDeptId ? { dept_id: scopeDeptId } : {});
 
     const period = resolveReportingPeriod(req.query, now);
     const mode = period.mode;
@@ -348,7 +349,7 @@ async function getDashboard(req, res) {
     // due_soon_projects 也有 limit 10（7 天窗口），同样不能当计数用。这里单独 count 一次，
     // 数据范围走共享 scopeWhere 的产物 req.dataScope.where（applyDataScope('dashboard') 注入，
     // 全范围为 {}、部门/本人范围为 { dept_id }），与本接口其余部分口径一致且不自写过滤。
-    const projectScopeWhere = req.dataScope?.where || deptFilter;
+    const projectScopeWhere = markScoped({ ...(req.dataScope?.where || deptFilter) });
     const dueTodayCount = await Project.count({
       where: {
         [Op.and]: [dueWhere(today)],
@@ -593,7 +594,7 @@ async function getWeekFocus(req, res) {
     const currentYear = now.getFullYear();
     const weekEnd = moment().endOf('isoWeek').format('YYYY-MM-DD');
     const staleDate = moment().subtract(3, 'days').toDate();
-    const deptFilter = req.deptFilter ? { dept_id: req.deptFilter } : {};
+    const deptFilter = markScoped(req.deptFilter ? { dept_id: req.deptFilter } : {});
 
     const focus = [];
 
@@ -687,7 +688,7 @@ async function getWeekSummary(req, res) {
     const currentYear = now.getFullYear();
     const weekStart = moment().startOf('isoWeek').toDate();
     const weekEnd = moment().endOf('isoWeek').toDate();
-    const deptFilter = req.deptFilter ? { dept_id: req.deptFilter } : {};
+    const deptFilter = markScoped(req.deptFilter ? { dept_id: req.deptFilter } : {});
 
     // 本周新增/更新项目数
     const updatedThisWeek = await Project.count({
@@ -832,7 +833,7 @@ async function getTop3Priorities(req, res) {
     const month = now.getMonth() + 1;
     const currentQuarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
     const currentYear = now.getFullYear();   // 同 getWeekSummary：季度名跨年重复，必须带年份
-    const deptFilter = req.deptFilter ? { dept_id: req.deptFilter } : {};
+    const deptFilter = markScoped(req.deptFilter ? { dept_id: req.deptFilter } : {});
     const today = moment().format('YYYY-MM-DD');
     const staleDate = moment().subtract(3, 'days').toDate();
 

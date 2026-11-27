@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 const { sequelize, Project, ProjectCycleGoal, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
 const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
@@ -31,12 +32,12 @@ function applyProjectRoleFilter(where, req) {
   const scopeType = req.dataScope?.type || req.access?.dataScopeType;
   const userId = req.dataScope?.userId || req.access?.userId || id;
 
-  if (scopeType === 'all') return where;
+  if (scopeType === 'all') return markScoped(where);
   if (scopeType === 'department') {
     // department: 已由 req.deptFilter 限制 dept_id
-    return where;
+    return markScoped(where);
   }
-  if (!scopeType && roleLevel <= 1) return where; // 兼容未注入 access 的旧调用
+  if (!scopeType && roleLevel <= 1) return markScoped(where); // 兼容未注入 access 的旧调用
 
   // self: 只能看自己负责或创建的项目
   // V4: 优先用 owner_user_id，过渡期兼容 owner_name
@@ -53,7 +54,7 @@ function applyProjectRoleFilter(where, req) {
     appendAndCondition(where, searchCondition);
   }
   appendAndCondition(where, roleCondition);
-  return where;
+  return markScoped(where);
 }
 
 /**
@@ -760,6 +761,7 @@ async function syncProjectData(project, opts = {}) {
       where: { project_id: project.id, ...achievementPeriod },
       order: [['created_at', 'DESC']],
       transaction,
+      systemBypass: 'sync_to_achievement：已鉴权项目的成果联动查重',
     });
     if (achievements.length === 0) {
       const newAch = await Achievement.create({
