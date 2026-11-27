@@ -17,6 +17,7 @@ function harness(envOverrides = {}) {
     static now() { return clock; }
   };
   const box = {
+    require,
     module: { exports: {} },
     process: { env },
     Date: FakeDate,
@@ -125,4 +126,18 @@ test("硬超时 800ms 中止并缓存失败；force=true 受 15 秒冷却保护�
   const r4 = await h.service.healthProbe();
   assert.equal(r4.cached, false);
   assert.equal(h.calls(), 3);
+});
+
+test("配置指纹已哈希脱敏且超时中止后 pending 必在 finally 清理", async () => {
+  const h = harness({ COMPASS_URL: "https://secret-compass.internal.local" });
+  h.setHang();
+  const p = h.service.healthProbe();
+  await Promise.resolve();
+  assert.equal(h.service._internal.getHealthState().pending, true);
+  h.fireTimers();
+  const r = await p;
+  assert.equal(r.error_code, "COMPASS_TIMEOUT");
+  const st = h.service._internal.getHealthState();
+  assert.equal(st.pending, false, "中止后 pending 必须释放");
+  assert.ok(st.key && !st.key.includes("secret-compass"), "缓存键不得包含原始 URL");
 });

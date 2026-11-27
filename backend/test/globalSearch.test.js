@@ -118,3 +118,22 @@ test('跨部门、无 CPS 权限、周报结论可见性隔离全部生效', asy
   assert.equal(r5.body.data.length, 1);
   assert.equal(r5.body.data[0].title, '阿尔法渠道');
 });
+
+test('ASCII 大小写不敏感：小写 svip_m / alpha_1 可命中大写编码产品与渠道', async () => {
+  const req = {
+    query: { q: 'svip_m' },
+    access: { dataScopeType: 'all', permissions: ['dashboard.read', 'cps.read'] },
+  };
+  const res = makeRes();
+  await globalSearch(req, res);
+  assert.equal(res.body.code, 0);
+  assert.ok(res.body.data.some((x) => x.type === 'cps_product' && x.title === '超级会员月卡'));
+
+  const req2 = {
+    query: { q: 'alpha_1' },
+    access: { dataScopeType: 'all', permissions: ['dashboard.read', 'cps.read'] },
+  };
+  const res2 = makeRes();
+  await globalSearch(req2, res2);
+  assert.ok(res2.body.data.some((x) => x.type === 'cps_channel' && x.title === '阿尔法渠道'));
+});

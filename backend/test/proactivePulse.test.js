@@ -216,3 +216,28 @@ test('数据滞后且无预警项时，overall_state 为 stale（绝不显示为
   assert.equal(res.overall_state, 'stale');
   assert.ok(res.stale_warnings.length > 0);
 });
+
+test('缓存键包含范围：同用户部门/角色变化后不会读到旧范围缓存，且备份信息不泄露路径文件名', async () => {
+  proactivePulseService.clearCache();
+  const baseReq = {
+    user: { id: fx.admin.id, name: fx.admin.name, role: 'admin', dept_id: fx.d1.id },
+    deptFilter: null,
+    dataScope: { type: 'all' },
+    access: { isAdmin: true, dataScopeType: 'all', userId: fx.admin.id, permissions: ['dashboard.read', 'project.read'] },
+  };
+  const rAll = await proactivePulseService.getProactivePulse(baseReq);
+  assert.equal(rAll.sections.projects.risk_count, 2);
+  assert.equal(rAll.freshness.system_health.backup.latest_file, undefined, '不得暴露备份文件名或路径');
+
+  // 同一个 user.id 切换为部门范围后必须命中新缓存键，不能沿用全量缓存
+  const rDept = await proactivePulseService.getProactivePulse({
+    ...baseReq,
+    user: { ...baseReq.user, role: 'dept_manager' },
+    deptFilter: fx.d1.id,
+    dataScope: { type: 'department', deptId: fx.d1.id },
+    access: { isAdmin: false, dataScopeType: 'department', deptId: fx.d1.id, userId: fx.admin.id, permissions: ['dashboard.read', 'project.read'] },
+  });
+  assert.equal(rDept.cached, false);
+  assert.equal(rDept.sections.projects.risk_count, 1, '范围缩小后绝不可返回旧缓存的 2 个项目');
+  assert.equal(rDept.freshness.system_health.status, 'forbidden');
+});

@@ -1246,7 +1246,7 @@
     "backend/src/services/auditLogService.js": "6cebf6fa76172968d8b6d131e414efc4938b575d22514babb5f45d54abcaf1e9",
     "backend/src/services/backupWorkerService.js": "4125389c6cb22452468d15a7d970d6dd3c7240281b9c920e6c0c01456edb90fe",
     "backend/src/services/businessOwnerService.js": "f2c0af9cd8d99840695eff5dbe20a0590176d102abbf74566f2f5f64aecf0ac2",
-    "backend/src/services/compassService.js": "4d83405ac3ba03d5b3b5b1a3c9e5d0a368a379c1506e2915963c9b602d6cfb6f",
+    "backend/src/services/compassService.js": "5fbffed1c257f76e5e00d822ec01c88a672ab07a8bc53803023c4b8e8cacde9d",
     "backend/src/services/cpsAlertService.js": "1b4c522f912fb09521b16629f5acd1a4aa8aed71a6bf556751634b9cb7be0acd",
     "backend/src/services/cpsCalcService.js": "866b257d6a860ea80d8d7b8021d19f327eec1d273461110f2153b322ebe87957",
     "backend/src/services/cpsCohortForecastService.js": "3e57ef29140a83eebdd1f373ee062faaae10c190a5f082589c984d1dbfb66233",
@@ -1297,7 +1297,7 @@
     "backend/src/services/weeklyReportService.js": "90a6d8b595aebac29f18da94afe61444849131948817809c85876b7bedbce28e",
     "backend/src/services/workReminderService.js": "6fc7539b8e0c381a05197b9cf6fa5e4ea6b7832859a617784483dc54bdcc3869",
     "backend/config/database.js": "343369706e1ebcd648d690c13e58a49797f1e5c7f29c82bb4cc43ab9aefe633a",
-    "backend/src/services/proactivePulseService.js": "1e18fa2bacb46ceca32274a0c332c1741f75f04617dba7fbce23aec911eab3b5"
+    "backend/src/services/proactivePulseService.js": "f8edc40bb87d4803a5fd1a6991b2f8fac7be91b558ff3db82f84da6f7f528b31"
   },
   "emailLogic": {
     "clawConfigured": "f43b42320c28bc8a31b6dad3caf73857d963c14c77530ca8bf884c3836715437",

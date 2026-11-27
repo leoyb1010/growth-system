@@ -89,7 +89,7 @@ function readLatestBackupInfo(deps = {}) {
   const fsMod = deps.fs || fs;
   const dir = deps.backupDir || process.env.BACKUP_LOCAL_DIR || path.resolve(__dirname, '../../backups');
   try {
-    if (!fsMod.existsSync(dir)) return { status: 'empty', latest_file: null, latest_at: null, age_hours: null };
+    if (!fsMod.existsSync(dir)) return { status: 'empty', latest_at: null, age_hours: null };
     const entries = fsMod.readdirSync(dir)
       .filter((name) => /^growth_system_.*\.sqlite$/.test(name))
       .map((name) => {
@@ -100,12 +100,12 @@ function readLatestBackupInfo(deps = {}) {
       })
       .filter(Boolean)
       .sort((a, b) => b.mtimeMs - a.mtimeMs);
-    if (!entries.length) return { status: 'empty', latest_file: null, latest_at: null, age_hours: null };
+    if (!entries.length) return { status: 'empty', latest_at: null, age_hours: null };
     const top = entries[0];
     const ageHours = Math.max(0, Math.round(((Date.now() - top.mtimeMs) / 3600000) * 10) / 10);
-    return { status: 'ok', latest_file: top.name, latest_at: new Date(top.mtimeMs).toISOString(), age_hours: ageHours };
+    return { status: 'ok', latest_at: new Date(top.mtimeMs).toISOString(), age_hours: ageHours };
   } catch (e) {
-    return { status: 'error', latest_file: null, latest_at: null, age_hours: null };
+    return { status: 'error', latest_at: null, age_hours: null };
   }
 }
 

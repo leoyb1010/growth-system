@@ -191,3 +191,15 @@ test('按角色快照等价性证明：off vs enforce 逐字节一致且无裸�
   assert.equal(enforceSnaps.dept_staff.proj.data.length, 1);
   assert.equal(enforceSnaps.dept_staff.proj.data[0].name, '一部重点');
 });
+
+test('负向隔离测试：部门一用户绝不可读到部门二的项目、月度工作或 KPI', async () => {
+  const reqMgr = buildReq('dept_manager');
+  const rProj = makeRes(); await projectController.getProjects(reqMgr, rProj);
+  assert.ok(!JSON.stringify(rProj.body).includes('二部重点'), '部门一经理不得看到二部项目');
+
+  const rMt = makeRes(); await monthlyTaskController.getMonthlyTasks(buildReq('dept_manager'), rMt);
+  assert.ok(!JSON.stringify(rMt.body).includes('二部任务'), '部门一经理不得看到二部月度任务');
+
+  const rDash = makeRes(); await dashboardController.getDashboard(buildReq('dept_manager'), rDash);
+  assert.equal(rDash.body.data.kpi_cards.total_gmv_actual, 60, '部门一 GMV 不得混入部门二的 90');
+});

@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 /**
  * 商机罗盘（opportunity-compass）接入
  * ------------------------------------------------------------------
@@ -31,7 +32,7 @@ function getConfig() {
     base,
     user,
     pass,
-    key: `${base}|${user ? 1 : 0}|${pass ? 1 : 0}`,
+    key: crypto.createHash('sha256').update(`${base}|${user ? 1 : 0}|${pass ? 1 : 0}`).digest('hex').slice(0, 16),
   };
 }
 
@@ -300,5 +301,5 @@ module.exports = {
   startScan,
   getTask,
   CompassError,
-  _internal: { login, resetHealthCache, HEALTH_OK_TTL_MS, HEALTH_FAIL_TTL_MS, HEALTH_TIMEOUT_MS, FORCE_COOLDOWN_MS },
+  _internal: { login, resetHealthCache, getHealthState: () => ({ key: healthCache?.key || null, pending: Boolean(healthPending) }), HEALTH_OK_TTL_MS, HEALTH_FAIL_TTL_MS, HEALTH_TIMEOUT_MS, FORCE_COOLDOWN_MS },
 };
