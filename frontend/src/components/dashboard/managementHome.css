@@ -1325,3 +1325,28 @@
 .mh-heat-legend .mh-intensity {
   margin-left: 0;
 }
+
+/* === 2026-11-25 首页热力格与指标卡跟手反馈 === */
+.mh-heat-mode button {
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.mh-heat-mode button:hover:not([aria-pressed='true']) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.mh-heat-mode button:active {
+  transform: scale(0.96);
+}
+.app-main .mh-home .mh-quarter-month button {
+  transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.app-main .mh-home .mh-quarter-month button:hover:not(:disabled) {
+  transform: scale(1.06);
+  z-index: 1;
+}
+.app-main .mh-home .mh-quarter-month button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.mh-metric {
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}

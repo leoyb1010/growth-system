@@ -1,6 +1,6 @@
 {
   "name": "growth-system-frontend",
-  "version": "1.111.4",
+  "version": "1.111.5",
   "engines": {
     "node": ">=20.0.0 <23.0.0"
   },

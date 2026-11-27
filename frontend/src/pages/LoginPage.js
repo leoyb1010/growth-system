@@ -62,7 +62,7 @@ function LoginPage() {
           flex: 1,
           background: 'var(--surface1)',
           /* 极淡的数据网格纹理：不是极光，是"坐标纸"，opacity 低到只在余光里存在 */
-          backgroundImage: 'none',
+          backgroundImage: 'linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px)',
           backgroundSize: '48px 48px',
           backgroundPosition: '-1px -1px',
           borderRight: '1px solid var(--line)',
@@ -92,9 +92,9 @@ function LoginPage() {
             </p>
 
             {/* 能力点 */}
-            <div style={{ marginTop: 40, display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ marginTop: 40, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {capabilities.map(item => (
-                <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div key={item.label} className="login-cap-item" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <div style={{
                     width: 34, height: 34,
                     background: 'var(--panel)', border: '1px solid var(--line)',
@@ -124,16 +124,24 @@ function LoginPage() {
         background: 'var(--panel)',
         flex: isMobile ? 1 : undefined,
       }}>
-        {/* 移动端顶部标题 */}
+        {/* 移动端顶部标题与核心能力条 */}
         {isMobile && (
-          <div style={{ textAlign: 'center', marginBottom: 32 }}>
-            <BrandMark size={48} style={{ margin: '0 auto 16px' }} />
+          <div style={{ textAlign: 'center', marginBottom: 28 }}>
+            <BrandMark size={44} style={{ margin: '0 auto 14px' }} />
             <h1 style={{ margin: 0, fontSize: 'var(--fs-2)', fontWeight: 700, color: 'var(--ink)' }}>
               增长业务管理系统
             </h1>
-            <p style={{ color: 'var(--dim)', fontSize: 'var(--fs-4)', marginTop: 8 }}>
-              为经营管理而生的数据工作台
+            <p style={{ color: 'var(--dim)', fontSize: 'var(--fs-5)', marginTop: 6 }}>
+              目标、进度、风险、预测 —— 一屏看清经营现状
             </p>
+            <div className="login-mobile-caps">
+              {capabilities.map(item => (
+                <span key={item.label} className="login-mobile-cap-pill">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
