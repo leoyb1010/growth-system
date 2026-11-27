@@ -9,6 +9,7 @@ import AskButton from '../ai/AskButton';
 import OpportunityPanel from './OpportunityPanel';
 import ProjectHealthCard, { useProjectHealthCheck } from './ProjectHealthCard';
 import { api } from '../../hooks/useAuth';
+import { probeCompassStatus } from '../../services/compassApi';
 import { fetchAIAnalyze } from '../../services/aiService';
 import { getStatusStyle, notifyFetchError, projectBarTone } from '../../utils/constants';
 import { isContinuous, goalPctOf, goalPeriodOf, operatingStatusOf, operatingToneOf, managementSummary } from '../../utils/projectManagement';
@@ -119,11 +120,22 @@ export default function ProjectDetailModal({
   };
   useEffect(() => stopScanPolling, []);
 
-  // 全局配置只读一次：罗盘地址与接通状态、商机雷达状态
+  // 全局配置延迟到首次打开详情时读一次（避免未打开弹层就在后台打外部探测）
+  const integrationsLoadedRef = useRef(false);
+  const [compassProbing, setCompassProbing] = useState(false);
   useEffect(() => {
+    if (!open || integrationsLoadedRef.current) return;
+    integrationsLoadedRef.current = true;
     api.get('/config/integrations').then((r) => { if (r.code === 0) setCompassUrl(r.data?.compass_url || null); }).catch(() => {});
     api.get('/compass/status').then((r) => { if (r.code === 0) setCompassStatus(r.data); }).catch(() => {});
-  }, []);
+  }, [open]);
+  const recheckCompass = async () => {
+    setCompassProbing(true);
+    try {
+      const r = await probeCompassStatus({ force: true });
+      if (r.code === 0) setCompassStatus(r.data);
+    } catch (e) { /* 静默 */ } finally { setCompassProbing(false); }
+  };
   useEffect(() => {
     if (!canUseAi) return;
     api.get('/opportunities/status').then((r) => { if (r.code === 0) setOppStatusInfo(r.data); }).catch(() => {});
@@ -529,7 +541,13 @@ export default function ProjectDetailModal({
           把这项工作的目标当作一句业务假设，交给<b>商机罗盘</b>去公开媒体、政策与公共数据、研究招聘与市场代理三类外部信息源做多源扫描，给出带出处的六维读数。
         </div>
         {compassStatus && !compassStatus.reachable && (
-          <div className="pd-ra-empty pd-ra-left pd-ra-down">连不上商机罗盘（{compassStatus.url || '未配置地址'}）：{compassStatus.error || '未知原因'}</div>
+          <div className="pd-ra-empty pd-ra-left pd-ra-down" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <span>
+              连不上商机罗盘（{compassStatus.url || '未配置地址'}）：{compassStatus.error || '未知原因'}
+              {compassStatus.checked_at ? ` · ${compassStatus.cached ? "缓存于 " : "探测于 "}${dayjs(compassStatus.checked_at).format("HH:mm:ss")}` : ""}
+            </span>
+            <Button size="small" loading={compassProbing} onClick={recheckCompass} className="ui-control">重新探测</Button>
+          </div>
         )}
         {compassStatus?.reachable && !compassStatus.has_credentials && (
           <div className="pd-ra-empty pd-ra-left">

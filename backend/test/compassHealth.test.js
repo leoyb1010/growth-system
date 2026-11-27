@@ -1,42 +1,128 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const vm = require('node:vm');
-const fs = require('node:fs');
-const path = require('node:path');
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+const path = require("node:path");
 
-function harness() {
-  let clock = 0, calls = 0, status = 200;
-  const timers = new Set();
+function harness(envOverrides = {}) {
+  let clock = 100000;
+  let calls = 0;
+  let status = 200;
+  let hang = false;
+  let lastTimeout = null;
+  const timers = new Map();
+  const env = { COMPASS_URL: "https://example.invalid", ...envOverrides };
+  const FakeDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [clock])); }
+    static now() { return clock; }
+  };
   const box = {
     module: { exports: {} },
-    process: { env: { COMPASS_URL: 'https://example.invalid' } },
-    Date: { now: () => clock }, AbortController,
-    setTimeout: () => { const id = {}; timers.add(id); return id; },
-    clearTimeout: id => timers.delete(id),
-    fetch: async () => { calls++; return { status, json: async () => ({ ok: true }), headers: { get: () => null } }; },
+    process: { env },
+    Date: FakeDate,
+    AbortController,
+    setTimeout: (fn, ms) => {
+      const id = {};
+      lastTimeout = ms;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+    fetch: async (_url, init) => {
+      calls++;
+      if (hang) {
+        return new Promise((_resolve, reject) => {
+          const onAbort = () => {
+            const e = new Error("aborted");
+            e.name = "AbortError";
+            reject(e);
+          };
+          if (init.signal.aborted) return onAbort();
+          init.signal.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+      return { status, json: async () => ({ ok: true, contractVersion: "1.0" }), headers: { get: () => null } };
+    },
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/services/compassService.js'), 'utf8'), box);
-  return { service: box.module.exports, timers, calls: () => calls, advance: n => { clock += n; }, fail: () => { status = 503; } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/services/compassService.js"), "utf8"), box);
+  return {
+    service: box.module.exports,
+    env,
+    timers,
+    calls: () => calls,
+    lastTimeout: () => lastTimeout,
+    advance: (n) => { clock += n; },
+    setStatus: (s) => { status = s; hang = false; },
+    setHang: () => { hang = true; },
+    fireTimers: () => { for (const [id, t] of [...timers.entries()]) { timers.delete(id); t.fn(); } },
+  };
 }
 
-test('公共健康检查合并并发请求，15 秒内复用，过期后重新查询并清理计时器', async () => {
+test("公共健康检查合并并发请求，60 秒内复用，硬超时 800ms，过期后重新查询并清理计时器", async () => {
   const h = harness();
   await Promise.all([h.service.health(), h.service.health(), h.service.health()]);
   assert.equal(h.calls(), 1);
-  await h.service.health();
+  assert.equal(h.lastTimeout(), 800);
+  const probe = await h.service.healthProbe();
+  assert.equal(probe.reachable, true);
+  assert.equal(probe.cached, true);
+  assert.ok(probe.checked_at);
   assert.equal(h.calls(), 1);
-  h.advance(15001);
+  h.advance(60001);
   await h.service.health();
   assert.equal(h.calls(), 2);
   assert.equal(h.timers.size, 0);
 });
 
-test('健康检查失败不伪装成旧成功，释放 pending 和计时器供后续重试', async () => {
+test("健康检查失败不伪装成旧成功，且失败结果缓存 45 秒阻断慢请求风暴", async () => {
   const h = harness();
   await h.service.health();
-  h.advance(15001); h.fail();
-  await assert.rejects(h.service.health(), { code: 'COMPASS_UNHEALTHY' });
-  await assert.rejects(h.service.health(), { code: 'COMPASS_UNHEALTHY' });
+  h.advance(60001);
+  h.setStatus(503);
+  await assert.rejects(h.service.health(), { code: "COMPASS_UNHEALTHY" });
+  assert.equal(h.calls(), 2);
+  // 45 秒内再次请求直接命中失败缓存，不再外联
+  await assert.rejects(h.service.health(), (e) => e.code === "COMPASS_UNHEALTHY" && e.cached === true);
+  assert.equal(h.calls(), 2);
+  // 超过 45 秒后重新探测
+  h.advance(45001);
+  h.setStatus(200);
+  const v = await h.service.health();
+  assert.equal(v.ok, true);
   assert.equal(h.calls(), 3);
   assert.equal(h.timers.size, 0);
+});
+
+test("硬超时 800ms 中止并缓存失败；force=true 受 15 秒冷却保护；配置变更立即失效缓存", async () => {
+  const h = harness();
+  h.setHang();
+  const p = h.service.healthProbe();
+  await Promise.resolve();
+  h.fireTimers();
+  const r1 = await p;
+  assert.equal(r1.reachable, false);
+  assert.equal(r1.error_code, "COMPASS_TIMEOUT");
+  assert.equal(r1.cached, false);
+  assert.equal(h.calls(), 1);
+
+  // 15 秒内 force=true 被限流返回缓存
+  const r2 = await h.service.healthProbe({ force: true });
+  assert.equal(r2.cached, true);
+  assert.equal(r2.rate_limited, true);
+  assert.equal(h.calls(), 1);
+
+  // 超过 15 秒允许 force=true 绕过 45 秒失败缓存
+  h.advance(15001);
+  h.setStatus(200);
+  const r3 = await h.service.healthProbe({ force: true });
+  assert.equal(r3.reachable, true);
+  assert.equal(r3.cached, false);
+  assert.equal(r3.rate_limited, false);
+  assert.equal(h.calls(), 2);
+
+  // URL 或凭证变化导致配置指纹变化，缓存立即失效
+  h.env.COMPASS_URL = "https://other.invalid";
+  const r4 = await h.service.healthProbe();
+  assert.equal(r4.cached, false);
+  assert.equal(h.calls(), 3);
 });

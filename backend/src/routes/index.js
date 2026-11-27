@@ -230,21 +230,31 @@ router.get('/config/integrations', ...auth, (req, res) => {
 //   · 罗盘     读外部公开信息源(公开媒体/政策与公共数据/研究招聘市场代理)，
 //     回答"这个方向的市场大盘值不值得进"。
 // 罗盘是外部依赖且要烧它的检索配额，所以：手动触发、结果落缓存、失败一律降级不影响主流程。
+const compassWarnAt = new Map();
 router.get('/compass/status', ...auth, requirePermission('dashboard.read'), async (req, res) => {
   const { success } = require('../utils/response');
   const compass = require('../services/compassService');
-  const out = { ...compass.configStatus(), reachable: false, capabilities: null, error: null };
-  try {
-    const h = await compass.health();
-    out.reachable = true;
-    out.capabilities = h.capabilities || null;
-    out.contract_version = h.contractVersion || null;
-  } catch (e) {
-    // 审计 M-14：这里原样回 e.message，前端就直接印出
-    // 「连不上商机罗盘：connect ECONNREFUSED 127.0.0.1:xxxx」——把内网地址和端口告诉了所有人。
-    // 原文留服务端日志，回给客户端的只有中文状态。
-    console.error('商机罗盘健康检查失败:', e);
-    out.error = clientErrorMessage(e, '商机罗盘暂时不可用');
+  const force = req.query?.force === '1' || req.query?.force === 'true';
+  const probe = await compass.healthProbe({ force });
+  const out = {
+    ...compass.configStatus(),
+    reachable: probe.reachable,
+    capabilities: probe.capabilities,
+    contract_version: probe.contract_version,
+    checked_at: probe.checked_at,
+    cached: probe.cached,
+    rate_limited: probe.rate_limited,
+    error: null,
+  };
+  if (!probe.reachable && probe.error) {
+    // 审计 M-14 + 2026-11 降噪：原文留服务端单行节流日志（5 分钟同错误码一条），客户端只拿中文状态
+    const code = probe.error_code || 'COMPASS_UNREACHABLE';
+    const now = Date.now();
+    if (!probe.cached && now - (compassWarnAt.get(code) || 0) >= 5 * 60 * 1000) {
+      compassWarnAt.set(code, now);
+      console.warn(`[商机罗盘] 健康检查失败(${code}): ${probe.error.message || "unknown"}`);
+    }
+    out.error = clientErrorMessage(probe.error, '商机罗盘暂时不可用');
   }
   return success(res, out);
 });
