@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
-import { calendarDays, numberText, yuanToWan } from './homeData';
+import { calendarDays, numberText, summarizeHeatmapStats, yuanToWan } from './homeData';
 import { amountPresentation, dayReceiptChange } from './heatPresentation';
 
-export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
+export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate }) {
   const days = useMemo(
     () => calendarDays(period, rows, cutoff),
     [period, rows, cutoff],
   );
   const [chosen, setChosen] = useState(cutoff);
   const [mode, setMode] = useState('amount');
+  const stats = useMemo(() => summarizeHeatmapStats(days), [days]);
   const scroll = useRef(null),
     year = period.mode === 'year',
     cell = year ? 10 : 20;
@@ -273,9 +274,26 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange }) {
           ? '金额：正实收按本期分位分5档红色，同值同色；净负实收单列绿色。'
           : '日环比：仅比较前一自然日，前日须为正值；变动不足0.5%持平，强度按3%/10%/25%/50%分档。缺失、未授权或前日非正值均不可比。'}
       </p>
+      <div className="mh-heat-stats" data-testid="home-heat-stats">
+        <span>已录入 <b>{stats.recordedDays}</b> 天</span>
+        <span>日均实收 <b>{stats.dailyAvg === null ? '—' : `${numberText(yuanToWan(stats.dailyAvg))} 万元`}</b></span>
+        <span>峰值日 <b>{stats.peakDay ? `${numberText(yuanToWan(stats.peakDay.value))} 万元（${stats.peakDay.date.slice(5)}）` : '—'}</b></span>
+        {stats.negativeDays > 0 && <span>净退款 <b>{stats.negativeDays}</b> 天</span>}
+      </div>
       <div className="mh-day-detail" aria-live="polite" id="home-day-detail">
-        {selected.date} {selected.date === cutoff ? '· 昨日' : ''} ｜{' '}
-        {describe(selected)}
+        <span>
+          {selected.date} {selected.date === cutoff ? '· 昨日' : ''} ｜{' '}
+          {describe(selected)}
+        </span>
+        {onOpenDate && selected.state !== 'future' && (
+          <button
+            type="button"
+            className="mh-day-jump"
+            onClick={() => onOpenDate(selected.date)}
+          >
+            查看当日明细 →
+          </button>
+        )}
       </div>
     </>
   );

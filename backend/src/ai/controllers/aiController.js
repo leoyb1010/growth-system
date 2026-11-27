@@ -419,7 +419,10 @@ async function streamChat(req, res) {
       // best-effort, ignore
     }
 
-    res.write(`data: ${JSON.stringify({ type: 'done', isMock: false, sources: extractedSources })}\n\n`);
+    const llmInfo = llmProvider.getStatus ? llmProvider.getStatus() : {};
+    const servedModel = llmInfo.lastServedBy || llmInfo.model || null;
+    const isFallback = Boolean(servedModel && llmInfo.model && servedModel !== llmInfo.model);
+    res.write(`data: ${JSON.stringify({ type: 'done', isMock: false, model: servedModel, isFallback, sources: extractedSources })}\n\n`);
     res.end();
   } catch (err) {
     console.error('AI Stream Chat 错误:', err);

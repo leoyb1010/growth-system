@@ -141,3 +141,104 @@ export function projectDetailHref(project, period) {
   }
   return '/projects?' + query;
 }
+
+/**
+ * 部门 KPI 剩余缺口与日均需完成节奏（2026-11 第一轮升级）
+ * - 剩余天数从最新数据日期 asOfDate（无则业务当日）起算至所选周期末日；
+ * - 无目标/缺实际 -> state:'no_target'，全部数值 null（前端一律显示「—」）；
+ * - 已达标/超额   -> state:'achieved'，不出现负节奏；
+ * - 剩余天数为 0  -> state:'ended'，绝不除零。
+ */
+export function kpiGapAndPace({ value, target, period, asOfDate } = {}) {
+  const v = finite(value);
+  const t = finite(target);
+  const range = period ? periodRange(period) : null;
+  const anchorRaw =
+    asOfDate && /^\d{4}-\d{2}-\d{2}/.test(String(asOfDate))
+      ? String(asOfDate).slice(0, 10)
+      : businessToday();
+  if (v === null || t === null || t <= 0 || !range) {
+    return {
+      state: 'no_target',
+      gap: null,
+      remainingDays: null,
+      dailyRequired: null,
+      anchorDate: anchorRaw,
+    };
+  }
+  const effectiveAnchor = anchorRaw < range.start ? range.start : anchorRaw;
+  const endMs = Date.parse(`${range.end}T00:00:00Z`);
+  const anchorMs = Date.parse(`${effectiveAnchor}T00:00:00Z`);
+  // 未来周期按整段自然日计；当期/已结束周期按「数据日之后到期末」的剩余自然日计
+  const rawDiff = Math.round((endMs - anchorMs) / 86400000);
+  const remainingDays =
+    anchorRaw < range.start
+      ? Math.max(1, rawDiff + 1)
+      : Math.max(0, rawDiff);
+
+  if (v >= t) {
+    return {
+      state: 'achieved',
+      gap: 0,
+      remainingDays,
+      dailyRequired: null,
+      anchorDate: anchorRaw,
+    };
+  }
+  const gap = t - v;
+  if (remainingDays <= 0) {
+    return {
+      state: 'ended',
+      gap,
+      remainingDays: 0,
+      dailyRequired: null,
+      anchorDate: anchorRaw,
+    };
+  }
+  return {
+    state: 'active',
+    gap,
+    remainingDays,
+    dailyRequired: gap / remainingDays,
+    anchorDate: anchorRaw,
+  };
+}
+
+/**
+ * 热力图周期统计：分母严格只算已录入日（区分「实收0」与「未录入/未来/未授权」）。
+ * 全未录入时 dailyAvg / peakDay / lowestDay 一律为 null，绝不捏造 0。
+ */
+export function summarizeHeatmapStats(days = []) {
+  let recordedDays = 0;
+  let zeroDays = 0;
+  let negativeDays = 0;
+  let missingDays = 0;
+  let sum = 0;
+  let peakDay = null;
+  let lowestDay = null;
+  for (const d of days) {
+    if (!d) continue;
+    if (d.state === 'missing') {
+      missingDays += 1;
+      continue;
+    }
+    if (!['value', 'zero'].includes(d.state)) continue;
+    const v = finite(d.value);
+    if (v === null) continue;
+    recordedDays += 1;
+    sum += v;
+    if (d.state === 'zero' || v === 0) zeroDays += 1;
+    if (v < 0) negativeDays += 1;
+    if (!peakDay || v > peakDay.value) peakDay = { date: d.date, value: v };
+    if (!lowestDay || v < lowestDay.value) lowestDay = { date: d.date, value: v };
+  }
+  return {
+    recordedDays,
+    zeroDays,
+    negativeDays,
+    missingDays,
+    dailyAvg: recordedDays > 0 ? sum / recordedDays : null,
+    peakDay,
+    lowestDay,
+  };
+}

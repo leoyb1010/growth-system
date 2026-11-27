@@ -1350,3 +1350,242 @@
 .mh-metric {
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
+
+/* ── 2026-11 第一轮升级：今日经营脉冲、缺口节奏、热力图统计、项目快更 ── */
+.mh-pulse {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  margin-bottom: 4px;
+}
+.mh-pulse-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mh-pulse-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mh-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--mute);
+}
+.mh-pulse-dot.tone-clear { background: var(--up); }
+.mh-pulse-dot.tone-attention { background: var(--down); }
+.mh-pulse-dot.tone-stale { background: var(--downSoft); }
+.mh-pulse-dot.tone-degraded { background: var(--down); }
+.mh-pulse-title {
+  font-size: var(--fs-5);
+  font-weight: 600;
+  color: var(--ink);
+}
+.mh-pulse-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mh-pulse-chip {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface1);
+  color: var(--ink);
+  font-size: var(--fs-6);
+  padding: 2px 8px;
+  border-radius: var(--r-ctl);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.mh-pulse-chip:hover { background: var(--hover); }
+.mh-pulse-chip:active { transform: scale(0.98); }
+.mh-pulse-chip.tone-down {
+  border-left: 2px solid var(--down);
+  background: var(--downWash);
+  color: var(--ink);
+}
+.mh-pulse-chip.tone-downSoft {
+  border-left: 2px solid var(--downSoft);
+}
+.mh-pulse-warn {
+  font-size: var(--fs-6);
+  color: var(--downSoftText);
+}
+.mh-pulse-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.mh-pulse-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 6px;
+  font-size: var(--fs-6);
+  color: var(--faint);
+}
+.mh-meta-stale { color: var(--downSoftText); font-weight: 500; }
+.mh-meta-sys { color: var(--dim); }
+.mh-pulse-drawer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.mh-pulse-headlines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: var(--surface1);
+  border-left: 2px solid var(--accent);
+  font-size: var(--fs-5);
+  color: var(--dim);
+}
+.mh-pulse-headlines b { color: var(--ink); font-weight: 600; }
+.mh-pulse-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--panel);
+}
+.mh-pulse-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+}
+.mh-pulse-item:first-child { border-top: 0; }
+.mh-pulse-prio {
+  flex: none;
+  font-size: var(--fs-6);
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  color: var(--ink);
+}
+.mh-pulse-prio.prio-critical,
+.mh-pulse-prio.prio-P0 {
+  background: var(--downWash);
+  color: var(--down);
+}
+.mh-pulse-prio.prio-high,
+.mh-pulse-prio.prio-P1 {
+  background: var(--downWash);
+  color: var(--downSoftText);
+}
+.mh-pulse-item-main { flex: 1; min-width: 0; }
+.mh-pulse-item-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--fs-5);
+  color: var(--ink);
+}
+.mh-pulse-item-title em {
+  font-style: normal;
+  font-size: var(--fs-6);
+  color: var(--faint);
+}
+.mh-pulse-item-title em.tone-down { color: var(--down); font-family: var(--font-mono); }
+.mh-pulse-item-title em.tone-up { color: var(--up); font-family: var(--font-mono); }
+.mh-pulse-item-desc {
+  margin-top: 2px;
+  font-size: var(--fs-6);
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mh-pulse-item-act {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.mh-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mh-gap-pace {
+  margin-top: 5px;
+  font-size: var(--fs-6);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.mh-heat-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: var(--surface1);
+  border: 1px solid var(--line);
+  font-size: var(--fs-6);
+  color: var(--dim);
+}
+.mh-heat-stats b {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.mh-day-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mh-day-jump {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent);
+  font-size: var(--fs-6);
+  cursor: pointer;
+}
+.mh-day-jump:hover { text-decoration: underline; }
+.mh-stale-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  background: var(--downWash);
+  color: var(--downSoftText);
+  font-size: var(--fs-6);
+}
+.mh-project-next {
+  margin-top: 3px;
+  font-size: var(--fs-6);
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .mh-pulse-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .mh-pulse-item-act {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Button, Select } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -27,6 +27,7 @@ import {
   numberText,
   parseDimensionIds,
   periodRange,
+  kpiGapAndPace,
   projectDetailHref,
   signingGmv,
   yuanToWan,
@@ -34,6 +35,11 @@ import {
 import useScopedRead from './useScopedRead';
 import HomeHeatmap from './HomeHeatmap';
 import HomeProjectList from './HomeProjectList';
+import HomeOperatingPulse from './HomeOperatingPulse';
+
+const AskModal = lazy(() => import('../ai/AskModal'));
+const ProjectDetailModal = lazy(() => import('../ui/ProjectDetailModal'));
+const TodayUpdateDrawer = lazy(() => import('../ui/TodayUpdateDrawer'));
 export { HomeHeatmap } from './HomeHeatmap';
 import './managementHome.css';
 
@@ -64,8 +70,20 @@ function Metric({
   timeProgress,
   tone,
   testId,
+  period,
+  asOfDate,
+  onAsk,
   children,
 }) {
+  const gapPace = kpiGapAndPace({ value, target, period, asOfDate });
+  const gapSummary =
+    gapPace.state === 'active'
+      ? `剩余缺口 ${numberText(gapPace.gap)} 万元 · 余 ${gapPace.remainingDays} 天，日均需 ${numberText(gapPace.dailyRequired)} 万元`
+      : gapPace.state === 'ended'
+        ? `本期已结束 · 缺口 ${numberText(gapPace.gap)} 万元`
+        : gapPace.state === 'achieved'
+          ? '本期目标已达成'
+          : '缺口节奏 —';
   const {
     elapsed,
     gap,
@@ -85,9 +103,21 @@ function Metric({
             : '与时间进度持平';
   return (
     <div className={`mh-metric mh-metric-${tone} pace-${pace}`}>
-      <div className="mh-label">
-        {label}
-        <span> / 万元</span>
+      <div className="mh-label-row">
+        <div className="mh-label">
+          {label}
+          <span> / 万元</span>
+        </div>
+        {onAsk && (
+          <button
+            type="button"
+            className="ask-btn"
+            aria-label={`就${label}问 AI`}
+            onClick={onAsk}
+          >
+            问一下
+          </button>
+        )}
       </div>
       <div className="mh-number" data-testid={testId}>
         {numberText(value)}
@@ -120,6 +150,9 @@ function Metric({
         <span>
           {elapsed === null ? '时间进度未提供' : `时间 ${numberText(elapsed)}%`}
         </span>
+      </div>
+      <div className="mh-gap-pace" data-testid={testId ? `${testId}-pace` : undefined}>
+        {gapSummary}
       </div>
       {children}
     </div>
@@ -197,6 +230,28 @@ export default function ManagementDashboard() {
     user?.cps_role,
     user?.aso_role,
   );
+  const allowQuickUpdate = can(
+    user?.role || 'dept_staff',
+    'project.quick_update',
+    user?.cps_role,
+    user?.aso_role,
+  );
+  const allowProjectUpdate = can(
+    user?.role || 'dept_staff',
+    'project.update',
+    user?.cps_role,
+    user?.aso_role,
+  );
+  const allowAi = can(
+    user?.role || 'dept_staff',
+    'ai.use',
+    user?.cps_role,
+    user?.aso_role,
+  );
+  const [pulseRefresh, setPulseRefresh] = useState(0);
+  const [askContext, setAskContext] = useState(null);
+  const [detailProject, setDetailProject] = useState(null);
+  const [quickProject, setQuickProject] = useState(null);
   const projects = useScopedRead(
     periodKey,
     period,
@@ -320,8 +375,38 @@ export default function ManagementDashboard() {
       {label} →
     </Button>
   );
+  const dataAsOfDate = data?.data_as_of
+    ? dayjs(data.data_as_of).format('YYYY-MM-DD')
+    : businessToday();
+  const isCurrentPeriod =
+    period.year === current.year &&
+    (period.mode === 'year' || period.quarter === current.quarter);
+  const handleQuickSaved = () => {
+    setQuickProject(null);
+    setDetailProject(null);
+    dashboard.retry();
+    projects.retry();
+    setPulseRefresh((n) => n + 1);
+  };
+  const openQuickById = (projectId) => {
+    const hit = allProjects.find((p) => Number(p.id) === Number(projectId));
+    if (hit && allowQuickUpdate) {
+      setQuickProject(hit);
+    } else {
+      navigate(`/projects?focus=${projectId}`);
+    }
+  };
   return (
     <div className="app-page ui-page-dashboard mh-home">
+      {isCurrentPeriod && (
+        <HomeOperatingPulse
+          refreshKey={pulseRefresh}
+          canUseAi={allowAi}
+          onAskAi={(ctx) => setAskContext(ctx)}
+          onNavigate={(url) => navigate(url)}
+          onQuickUpdateProject={openQuickById}
+        />
+      )}
       <PageHeader
         title="经营主控台"
         subtitle="期间经营简报 · 金额单位：万元"
@@ -371,6 +456,16 @@ export default function ManagementDashboard() {
             testId="home-dept-gmv"
             tone="gmv"
             timeProgress={data?.time_progress}
+            period={shownPeriod}
+            asOfDate={dataAsOfDate}
+            onAsk={
+              allowAi && cards
+                ? () =>
+                    setAskContext(
+                      `${reportingPeriodLabel(shownPeriod)} 部门 GMV 实际 ${numberText(cards.total_gmv_actual)} 万元 / 目标 ${numberText(cards.total_gmv_target)} 万元`,
+                    )
+                : null
+            }
           >
             <div className="mh-components">
               {(cards?.dept_cards || [])
@@ -397,6 +492,16 @@ export default function ManagementDashboard() {
             testId="home-dept-profit"
             tone="profit"
             timeProgress={data?.time_progress}
+            period={shownPeriod}
+            asOfDate={dataAsOfDate}
+            onAsk={
+              allowAi && cards
+                ? () =>
+                    setAskContext(
+                      `${reportingPeriodLabel(shownPeriod)} 部门利润 实际 ${numberText(cards.total_profit_actual)} 万元 / 目标 ${numberText(cards.total_profit_target)} 万元`,
+                    )
+                : null
+            }
           >
             <div className="mh-components">
               {(cards?.dept_cards || [])
@@ -787,6 +892,48 @@ export default function ManagementDashboard() {
           </>
         )}
       </SurfaceModal>
+      {askContext && (
+        <Suspense fallback={null}>
+          <AskModal
+            key={askContext}
+            open={Boolean(askContext)}
+            context={askContext}
+            onClose={() => setAskContext(null)}
+          />
+        </Suspense>
+      )}
+      {detailProject && (
+        <Suspense fallback={null}>
+          <ProjectDetailModal
+            open={Boolean(detailProject)}
+            record={detailProject}
+            onClose={() => setDetailProject(null)}
+            onEdit={(r) => {
+              setDetailProject(null);
+              navigate(`${projectDetailHref(r, projectPeriod)}&edit=1`);
+            }}
+            onToday={(r) => {
+              setDetailProject(null);
+              setQuickProject(r);
+            }}
+            canUpdate={allowProjectUpdate}
+            canDelete={false}
+            canQuickUpdate={allowQuickUpdate}
+            canUseAi={allowAi}
+            canAdoptOpp={false}
+          />
+        </Suspense>
+      )}
+      {quickProject && (
+        <Suspense fallback={null}>
+          <TodayUpdateDrawer
+            open={Boolean(quickProject)}
+            item={quickProject}
+            onClose={() => setQuickProject(null)}
+            onSaved={handleQuickSaved}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

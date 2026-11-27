@@ -17,6 +17,7 @@ export default function HomeProjectList({
 }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
+  const [attentionFilter, setAttentionFilter] = useState('all');
   const [scrollState, setScrollState] = useState({
     overflow: false,
     atEnd: false,
@@ -24,8 +25,17 @@ export default function HomeProjectList({
   const listRef = useRef(null);
   const visible = projects.filter((project) => {
     const matchingType = type === 'all' || project.management_mode === type;
+    const ongoing = isContinuous(project);
+    const dispStatus = ongoing ? operatingStatusOf(project) : project.status;
+    const needsAttn = ['风险', '阻塞中', '阻塞', '需关注', '关注'].includes(dispStatus);
+    const isStale = project.status !== '完成' && finite(project.days_since_update) !== null && Number(project.days_since_update) >= 3;
+    const matchingAttn =
+      attentionFilter === 'all' ||
+      (attentionFilter === 'attention' && needsAttn) ||
+      (attentionFilter === 'stale' && isStale);
     return (
       matchingType &&
+      matchingAttn &&
       `${project.name || ''} ${project.owner_name || ''} ${project.type || ''}`.includes(
         search.trim(),
       )
@@ -45,7 +55,7 @@ export default function HomeProjectList({
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(node);
     return () => observer?.disconnect();
-  }, [visible.length, search, type, period.year, period.quarter, period.mode]);
+  }, [visible.length, search, type, attentionFilter, period.year, period.quarter, period.mode]);
   const unavailable =
     availability === 'forbidden'
       ? '当前账号暂无项目查看权限'
@@ -71,6 +81,17 @@ export default function HomeProjectList({
               { value: 'all', label: '全部类型' },
               { value: 'delivery', label: '一次性交付' },
               { value: 'continuous', label: '持续运营' },
+            ]}
+            className="ui-field"
+          />
+          <Select
+            aria-label="关注筛选"
+            value={attentionFilter}
+            onChange={setAttentionFilter}
+            options={[
+              { value: 'all', label: '全部状态' },
+              { value: 'attention', label: '风险 / 需关注' },
+              { value: 'stale', label: '超3天未更新' },
             ]}
             className="ui-field"
           />
@@ -167,7 +188,19 @@ export default function HomeProjectList({
                       {!ongoing
                         ? ` · 截止 ${project.due_date || '未设置'}`
                         : ''}
+                      {project.status !== '完成' &&
+                      finite(project.days_since_update) !== null &&
+                      Number(project.days_since_update) >= 3 ? (
+                        <span className="mh-stale-tag">
+                          {Number(project.days_since_update)}天未更
+                        </span>
+                      ) : null}
                     </div>
+                    {project.next_action && (
+                      <div className="mh-project-next">
+                        下一步：{project.next_action}
+                      </div>
+                    )}
                     <div className="mh-project-goal">
                       {ongoing
                         ? `${project.cycle_goal?.metric_name ? project.cycle_goal.metric_name + ' · ' : ''}${projectMetricText(project)}`

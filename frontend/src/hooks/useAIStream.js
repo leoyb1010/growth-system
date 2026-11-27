@@ -34,12 +34,14 @@ function useAIStream() {
   const [content, setContent] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState(null);
+  const [meta, setStreamMeta] = useState(null);
   const abortControllerRef = useRef(null);
 
   const streamChat = useCallback(async (query, currentPage = 'dashboard') => {
     // 重置状态
     setContent('');
     setError(null);
+    setStreamMeta(null);
     setIsStreaming(true);
 
     const controller = new AbortController();
@@ -128,6 +130,9 @@ function useAIStream() {
                 console.warn('[AI Stream Warning]', event.message);
                 break;
               case 'done':
+                if (event.model || event.isMock) {
+                  setStreamMeta({ model: event.model || null, isFallback: Boolean(event.isFallback), isMock: Boolean(event.isMock) });
+                }
                 break;
               case 'error':
                 failure = event.message || 'AI 流式输出出错';
@@ -176,7 +181,7 @@ function useAIStream() {
     setIsStreaming(false);
   }, []);
 
-  return { streamChat, content, isStreaming, error, abort };
+  return { streamChat, content, isStreaming, error, meta, abort };
 }
 
 export default useAIStream;

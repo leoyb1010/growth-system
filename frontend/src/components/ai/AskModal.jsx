@@ -18,7 +18,7 @@ export default function AskModal({ open, onClose, context }) {
   const [q, setQ] = useState(prefix);
   const [asked, setAsked] = useState('');
   const [failure, setFailure] = useState(null);
-  const { streamChat, content, isStreaming, abort } = useAIStream();
+  const { streamChat, content, isStreaming, meta: streamMeta, abort } = useAIStream();
   const inputRef = useRef(null);
 
   // 关闭即中止在途的流：别让看不见的回答继续吃配额
@@ -50,7 +50,7 @@ export default function AskModal({ open, onClose, context }) {
       className="ask-modal"
       footer={(
         <div className="pm-foot">
-          <span className="pm-foot-note">回答由 AI 生成，数字以页面为准</span>
+          <span className="pm-foot-note">回答由 AI 生成，数字以页面为准{streamMeta?.isMock ? " · 规则降级" : streamMeta?.model ? ` · 模型 ${streamMeta.model}${streamMeta.isFallback ? "（兜底）" : ""}` : ""}</span>
           <Button type="primary" onClick={submit} disabled={!ready} loading={isStreaming}>发送</Button>
         </div>
       )}
