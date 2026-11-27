@@ -30,6 +30,8 @@ test('Reviewed backend contract stays pinned after the documented October securi
   // 由 proactivePulse.test.js 覆盖跨用户隔离、forbidden、故障隔离与滞后拦截，定点更新指纹。
   // 2026-11-27 R1-6: 全局搜索改为参数化字面量匹配(INSTR/STRPOS 防 %/_ 通配)、项目命中带自身 year/quarter 与 focus=id、
   // 增量覆盖按范围过滤的周报与 CPS 渠道/产品；由 globalSearch.test.js 覆盖，定点更新 searchController.js 指纹。
+  // 2026-11-27 R2-3: notificationService 导出单源类型注册表 NOTIFICATION_TYPES，notificationController.markAllRead 支持可选 type 按类批量已读
+  // 且排除已归档与未到期稍后记录，notificationApi 新增 readByType；由 notificationBatchRead.test.js 覆盖，定点更新指纹与契约。
   const current=collect();assert.deepEqual(current.backend,baseline.backend);assert.deepEqual(current.emailLogic,baseline.emailLogic);
 });
 test('contract guard self-proof: a changed HTTP method or dropped field is detected',()=>{

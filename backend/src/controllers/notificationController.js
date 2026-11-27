@@ -4,6 +4,7 @@
 const { Op } = require('sequelize');
 const { Notification, NotificationPreference, User } = require('../models');
 const { success, error } = require('../utils/response');
+const { NOTIFICATION_TYPES } = require('../services/notificationService');
 
 // authenticate 注入的 req.user 不含 email，回退邮箱需回表取
 async function accountEmail(userId) {
@@ -157,14 +158,25 @@ async function markRead(req, res) {
   }
 }
 
-/** POST /notifications/read-all 全部已读 */
+/** POST /notifications/read-all 全部已读（可选 body.type 按类批量已读；仅影响未归档且未处于稍后期的本人未读通知） */
 async function markAllRead(req, res) {
   try {
+    const rawType = req.body && req.body.type;
+    let type = null;
+    if (rawType !== undefined && rawType !== null && rawType !== '') {
+      if (typeof rawType !== 'string' || !NOTIFICATION_TYPES.includes(rawType)) {
+        return error(res, 'type 取值不合法', 400, 400);
+      }
+      type = rawType;
+    }
+    const now = new Date();
+    const and = [{ user_id: req.user.id, read_at: null, archived_at: null }, notSnoozed(now)];
+    if (type) and.push({ type });
     const [count] = await Notification.update(
-      { read_at: new Date() },
-      { where: { user_id: req.user.id, read_at: null } }
+      { read_at: now },
+      { where: { [Op.and]: and } }
     );
-    return success(res, { marked: count });
+    return success(res, { marked: count, type });
   } catch (err) {
     console.error('markAllRead error:', err);
     return error(res, '全部已读失败');

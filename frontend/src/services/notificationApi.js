@@ -9,6 +9,7 @@ export const notificationApi = {
   unreadCount: () => api.get('/notifications/unread-count'),
   markRead: (id) => api.post(`/notifications/${id}/read`),
   readAll: () => api.post('/notifications/read-all'),
+  readByType: (type) => api.post('/notifications/read-all', { type }),
   feedback: (id, kind) => api.post(`/notifications/${id}/feedback`, { kind }),
   /** body: { minutes } 或 { until: ISO }，上限 7 天 */
   snooze: (id, body) => api.post(`/notifications/${id}/snooze`, body),

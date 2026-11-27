@@ -41,6 +41,9 @@ const LEVEL_RANK = { info: 0, warning: 1, critical: 2 };
 // 「为什么是我」：负责人 / 协作人 / 部门负责人 / 阈值 / 到期 / 汇总 / 系统 / 提及
 const REASONS = ['owner', 'collaborator', 'manager', 'threshold', 'deadline', 'digest', 'system', 'mention'];
 
+// 站内通知 canonical 类型注册表（供通知中心分流与按类批量已读共用）
+const NOTIFICATION_TYPES = Object.freeze(['work_reminder', 'forecast_alert', 'cps_alert', 'digest', 'weekly_insight', 'system']);
+
 function digestWindowMs() {
   const min = Number(process.env.NOTIFY_DIGEST_WINDOW_MIN);
   return (Number.isFinite(min) && min > 0 ? min : 30) * 60 * 1000;
@@ -437,7 +440,7 @@ async function notifyRoles(roles, event) {
 }
 
 module.exports = {
-  notify, notifyRoles, REASONS,
+  notify, notifyRoles, REASONS, NOTIFICATION_TYPES,
   _internal: {
     levelPass, throttled, loadRecipients, workReminderPendingToday, emailCapReached,
     resolveCritical, inferReason, resolveReasons, reasonContext, mergeIntoDigest, digestWindowMs, throttle, digestOutbound,

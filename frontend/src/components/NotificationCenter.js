@@ -15,10 +15,14 @@ const TYPE_LABEL = {
   // 类型是分类不是好坏：一律默认灰标签（不给 color），黑块退役
   forecast_alert: { label: '预测告警' },
   cps_alert: { label: 'CPS' },
-  digest: { label: '周报' },
   work_reminder: { label: '工作提醒' },
+  digest: { label: '周报' },
+  weekly_insight: { label: '洞察' },
   system: { label: '系统' },
 };
+const TYPE_ORDER = ['forecast_alert', 'cps_alert', 'work_reminder', 'digest', 'weekly_insight', 'system'];
+const OTHER_TYPE_LABEL = { label: '其他' };
+const bucketOf = (type) => (TYPE_LABEL[type] ? type : 'other');
 // 通知级别：info 中性、warning 次级风险、critical 风险；不能把 critical 配成达成红
 const LEVEL_DOT = { info: 'var(--graphite)', warning: 'var(--downSoft)', critical: 'var(--down)' };
 
@@ -197,6 +201,8 @@ function NotificationCenter({ attention = [] }) {
   const [revision, setRevision] = useState(0);
   const unreadRequest = useRef(0);
   const [filter, setFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [markingType, setMarkingType] = useState(false);
 
   const refreshUnread = useCallback(() => {
     const request = ++unreadRequest.current;
@@ -216,7 +222,7 @@ function NotificationCenter({ attention = [] }) {
   }, [refreshUnread]);
 
   const listLoading = !list || list.filter !== filter || list.revision !== revision;
-  const items = listLoading ? [] : list.items;
+  const items = useMemo(() => (listLoading ? [] : list.items), [listLoading, list]);
   const retryList = () => setRevision((n) => n + 1);
 
   useEffect(() => {
@@ -302,6 +308,62 @@ function NotificationCenter({ attention = [] }) {
     } catch (err) { notifyFetchError(err, '操作失败'); }
   };
 
+  const typeStats = useMemo(() => {
+    const counts = new Map();
+    const unreads = new Map();
+    let totalUnread = 0;
+    for (const it of items) {
+      const b = bucketOf(it.type);
+      counts.set(b, (counts.get(b) || 0) + 1);
+      if (!it.read_at) {
+        totalUnread += 1;
+        unreads.set(b, (unreads.get(b) || 0) + 1);
+      }
+    }
+    const pills = [{ key: 'all', label: '全部分类', count: items.length, unread: totalUnread }];
+    for (const k of TYPE_ORDER) {
+      if (counts.get(k)) pills.push({ key: k, label: TYPE_LABEL[k].label, count: counts.get(k), unread: unreads.get(k) || 0 });
+    }
+    if (counts.get('other')) {
+      pills.push({ key: 'other', label: OTHER_TYPE_LABEL.label, count: counts.get('other'), unread: unreads.get('other') || 0 });
+    }
+    return { pills, counts, unreads };
+  }, [items]);
+
+  const effectiveTypeFilter = typeFilter === 'all' || typeStats.counts.get(typeFilter) ? typeFilter : 'all';
+  const displayedItems = useMemo(() => {
+    if (effectiveTypeFilter === 'all') return items;
+    return items.filter((it) => bucketOf(it.type) === effectiveTypeFilter);
+  }, [items, effectiveTypeFilter]);
+
+  const canMarkTypeRead = filter !== 'archived'
+    && effectiveTypeFilter !== 'all'
+    && effectiveTypeFilter !== 'other'
+    && (typeStats.unreads.get(effectiveTypeFilter) || 0) > 0;
+
+  const handleReadType = async () => {
+    if (!canMarkTypeRead || markingType) return;
+    const targetType = effectiveTypeFilter;
+    setMarkingType(true);
+    try {
+      const res = await notificationApi.readByType(targetType);
+      if (res.code !== 0) throw res;
+      const nowIso = new Date().toISOString();
+      updateItems((prev) => (filter === 'unread'
+        ? prev.filter((x) => x.type !== targetType)
+        : prev.map((x) => (x.type === targetType ? { ...x, read_at: x.read_at || nowIso } : x))));
+      refreshUnread();
+      const label = TYPE_LABEL[targetType]?.label || targetType;
+      const marked = Number(res.data?.marked);
+      message.success(Number.isFinite(marked) ? `已将 ${marked} 条${label}通知标为已读` : `已将${label}标为已读`);
+      if (filter === 'unread') setTypeFilter('all');
+    } catch (err) {
+      notifyFetchError(err, '按类标为已读失败');
+    } finally {
+      setMarkingType(false);
+    }
+  };
+
   return (
     <>
       {/* 关注中心：一个数字 = 未读通知 + 待处理（风险/到期/超期，看过即消后的）。
@@ -342,9 +404,39 @@ function NotificationCenter({ attention = [] }) {
             ))}
           </div>
         )}
-        <Segmented block size="small" value={filter} onChange={setFilter}
+        <Segmented block size="small" value={filter} onChange={(v) => { setFilter(v); setTypeFilter('all'); }}
           options={[{ label: '全部', value: 'all' }, { label: '未读', value: 'unread' }, { label: '已归档', value: 'archived' }]}
-          style={{ marginBottom: 12 }}  className="ui-field"/>
+          style={{ marginBottom: 10 }}  className="ui-field"/>
+        {!listLoading && !list?.error && items.length > 0 && typeStats.pills.length > 2 && (
+          <div className="nc-type-bar" role="group" aria-label="按类型筛选">
+            {typeStats.pills.map((p) => {
+              const active = effectiveTypeFilter === p.key;
+              return (
+                <button
+                  type="button"
+                  key={p.key}
+                  className={active ? 'nc-type-pill nc-type-pill-on' : 'nc-type-pill'}
+                  aria-pressed={active}
+                  onClick={() => setTypeFilter(p.key)}
+                >
+                  {p.label}
+                  {p.unread > 0 && filter !== 'archived' && <span className="nc-type-cnt">{p.unread}</span>}
+                </button>
+              );
+            })}
+            {canMarkTypeRead && (
+              <button
+                type="button"
+                className="nc-type-read"
+                disabled={markingType}
+                onClick={handleReadType}
+                aria-label={`将${TYPE_LABEL[effectiveTypeFilter]?.label || ''}标为已读`}
+              >
+                本类已读
+              </button>
+            )}
+          </div>
+        )}
         <Spin spinning={listLoading}>
           {listLoading ? <div role="status">正在加载通知…</div> : list.error ? (
             <EmptyState compact variant="error" title="获取通知列表失败"
@@ -353,9 +445,9 @@ function NotificationCenter({ attention = [] }) {
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filter === 'unread' ? '没有未读通知' : filter === 'archived' ? '没有已归档的通知' : '还没有通知：风险、预测告警和每日摘要到了会出现在这里'} style={{ marginTop: 48 }} />
           ) : (
             <List
-              dataSource={items}
+              dataSource={displayedItems}
               renderItem={(item) => {
-                const t = TYPE_LABEL[item.type] || TYPE_LABEL.system;
+                const t = TYPE_LABEL[item.type] || OTHER_TYPE_LABEL;
                 const reason = REASON_LABEL[item.reason];
                 const archived = !!item.archived_at;
                 const count = Number(item.digest_count) || 1;

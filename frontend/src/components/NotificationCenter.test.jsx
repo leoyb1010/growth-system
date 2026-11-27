@@ -89,6 +89,7 @@ function mockApi(overrides = {}) {
     list: vi.fn((params) => Promise.resolve({ code: 0, data: { items: params && params.archived_only ? [{ ...ITEMS[0], id: 9, title: '已归档的', archived_at: new Date().toISOString() }] : ITEMS } })),
     markRead: vi.fn(() => Promise.resolve({ code: 0 })),
     readAll: vi.fn(() => Promise.resolve({ code: 0 })),
+    readByType: vi.fn((type) => Promise.resolve({ code: 0, data: { marked: 1, type } })),
     feedback: vi.fn(() => Promise.resolve({ code: 0 })),
     snooze: vi.fn(() => Promise.resolve({ code: 0, data: {} })),
     archive: vi.fn(() => Promise.resolve({ code: 0, data: {} })),
@@ -261,4 +262,36 @@ test('偏好读取失败锁定保存，关闭前发出的旧读取不覆盖重�
   expect(screen.getByText('保存').disabled).toBe(false);
   await act(async () => old.resolve({ code: 0, data: { effective_email: 'old@example.test' } }));
   expect(screen.getByText(/账号未设邮箱/)).toBeTruthy();
+});
+
+test('⑤ 按类型分流筛选与「本类已读」，未识别类型归入「其他」不丢失', async () => {
+  const withCustom = [
+    ...ITEMS,
+    { id: 4, type: 'future_custom_type', level: 'info', title: '扩展类型通知', body: '', reason: null, critical: false, digest_count: 1, created_at: new Date().toISOString(), read_at: null, archived_at: null, snoozed_until: null },
+  ];
+  mockApi({
+    unreadCount: vi.fn(() => Promise.resolve({ code: 0, data: { count: 3 } })),
+    list: vi.fn(() => Promise.resolve({ code: 0, data: { items: withCustom } })),
+  });
+  await openCenter();
+  // 未识别类型归入「其他」可见，且在「全部分类」里可见
+  expect(screen.getByText('扩展类型通知')).toBeTruthy();
+  const bar = screen.getByRole('group', { name: '按类型筛选' });
+  const pill = (prefix) => [...bar.querySelectorAll('button')].find((b) => b.textContent.startsWith(prefix));
+  expect(pill('其他')).toBeTruthy();
+  expect(pill('CPS').textContent).toContain('1');
+
+  // 切到「其他」只看扩展类型，且不显示「本类已读」（避免向后端提交非法类型）
+  await act(async () => fireEvent.click(pill('其他')));
+  expect(screen.getByText('扩展类型通知')).toBeTruthy();
+  expect(screen.queryByText('客诉红线越线')).toBeNull();
+  expect(screen.queryByText('本类已读')).toBeNull();
+
+  // 切到「CPS」后点击「本类已读」
+  await act(async () => fireEvent.click(pill('CPS')));
+  expect(screen.getByText('客诉红线越线')).toBeTruthy();
+  expect(screen.queryByText('预测告警汇总')).toBeNull();
+  await act(async () => fireEvent.click(screen.getByText('本类已读')));
+  expect(h.api.readByType).toHaveBeenCalledWith('cps_alert');
+  expect(h.api.unreadCount).toHaveBeenCalledTimes(2);
 });

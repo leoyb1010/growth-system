@@ -1680,6 +1680,17 @@
 .nc-feedback button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nc-feedback button:disabled { opacity: .5; cursor: default; }
 .nc-feedback-done { margin-left: 0; color: var(--faint); }
+.nc-type-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.nc-type-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); background-color: var(--surface1); color: var(--dim); font-size: var(--fs-6); line-height: 1.5; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.nc-type-pill:hover { background-color: var(--hover); color: var(--ink); }
+.nc-type-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-type-pill-on { background-color: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.nc-type-pill-on:hover { background-color: var(--accent-hover); color: var(--accent-fg); }
+.nc-type-cnt { font-family: var(--font-mono); font-size: var(--fs-6); opacity: .85; }
+.nc-type-read { margin-left: auto; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); background-color: var(--panel); color: var(--ink); font-size: var(--fs-6); line-height: 1.5; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.nc-type-read:hover { background-color: var(--hover); }
+.nc-type-read:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-type-read:disabled { opacity: .5; cursor: default; }
 /* 侧栏：数字角标退役，只留 3px 圆点＝「有变化」 */
 .navitem-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; flex: 0 0 6px; background: var(--up); }
 /* 侧栏待处理点与关注中心、主控台同一个信号同一个颜色：风险 / 预测告警 = 落后绿，断更 = 浅绿（临期/待办）。
