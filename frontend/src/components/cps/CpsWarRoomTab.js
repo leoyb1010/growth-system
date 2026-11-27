@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Row, Col, Button, Tag, Tooltip, Slider, Table, Select, DatePicker, Input, Form, Space, Alert, message } from 'antd';
+import { Row, Col, Button, Tooltip, Slider, Table, Select, DatePicker, Input, Form, Space, Alert, message } from 'antd';
 import dayjs from 'dayjs';
 import SurfaceModal from '../ui/SurfaceModal';
 import MetricBand from '../ui/MetricBand';
@@ -9,6 +9,7 @@ import EmptyState from '../EmptyState';
 import { warRoomApi } from '../../services/cpsWarRoomService';
 import { notifyFetchError } from '../../utils/constants';
 import { fmtYuan, fmtSignedYuan, fmtCount, fmtPct, isMissing } from '../../utils/format';
+import '../../styles/warRoom.css';
 
 /**
  * 今日作战室（CPS 活系统一期，2026-11-06）
@@ -21,15 +22,10 @@ import { fmtYuan, fmtSignedYuan, fmtCount, fmtPct, isMissing } from '../../utils
  * 只对内部经营角色挂载（CpsPage 里判 cps.write）；接口层另有 403 兜底。
  */
 
-const DIM = { color: 'var(--dim)' };
-const FAINT = { color: 'var(--faint)' };
-const CARD = { background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 'var(--r-card)', padding: '12px 16px', marginBottom: 12 };
-const SMALL = { fontSize: 'var(--fs-5)' };
-
-const PRIORITY_TAG = {
-  P0: { color: 'var(--down)', label: 'P0' },
-  P1: { color: 'var(--downSoft)', label: 'P1' },
-  P2: { color: 'var(--graphite)', label: 'P2' },
+const PRIORITY_BADGE = {
+  P0: { cls: 'wr-prio-p0', label: 'P0' },
+  P1: { cls: 'wr-prio-p1', label: 'P1' },
+  P2: { cls: 'wr-prio-p2', label: 'P2' },
 };
 const ACTION_STATUS = [
   { value: 'open', label: '待处理' },
@@ -52,32 +48,33 @@ const wanNum = (v) => (isMissing(v) ? null : Number(v) / 10000);
 /* ------------------------------ 洞察条目 ------------------------------ */
 
 function InsightItem({ item, onConvert, onDismiss }) {
-  const p = PRIORITY_TAG[item.priority] || PRIORITY_TAG.P2;
+  const p = PRIORITY_BADGE[item.priority] || PRIORITY_BADGE.P2;
+  const cardCls = item.priority === 'P0' ? 'wr-insight wr-insight-p0' : 'wr-insight';
   return (
-    <div style={CARD} data-testid="wr-insight">
-      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <Tag color={p.color}>{p.label}</Tag>
-        <b style={{ flex: 1, minWidth: 0 }}>{item.title}</b>
-        {item.seen_days > 1 && <span style={{ ...FAINT, ...SMALL }}>已持续 {item.seen_days} 天</span>}
-        {item.source === 'rule' && <Tooltip title="规则候选（AI 未改写或未生成）"><span style={{ ...FAINT, ...SMALL }}>规则</span></Tooltip>}
+    <div className={cardCls} data-testid="wr-insight">
+      <div className="wr-insight-head">
+        <span className={`wr-badge ${p.cls}`}>{p.label}</span>
+        <b className="wr-insight-title">{item.title}</b>
+        {item.seen_days > 1 && <span className="wr-faint wr-small">已持续 {item.seen_days} 天</span>}
+        {item.source === 'rule' && <Tooltip title="规则候选（AI 未改写或未生成）"><span className="wr-faint wr-small">规则</span></Tooltip>}
       </div>
-      {item.evidence && <div style={{ ...DIM, ...SMALL, marginTop: 6 }}>{item.evidence}</div>}
-      <div style={{ ...SMALL, marginTop: 6 }}>
+      {item.evidence && <div className="wr-insight-evidence">{item.evidence}</div>}
+      <div className="wr-insight-impact">
         {isMissing(item.impact_amount) ? (
-          <span style={FAINT}>{item.impact_basis || '未量化'}</span>
+          <span className="wr-faint">{item.impact_basis || '未量化'}</span>
         ) : (
           <Tooltip title={item.impact_basis}>
-            <span>影响 <b style={{ color: toneOf(item.impact_amount), fontFamily: 'var(--font-mono)' }}>{fmtSignedYuan(item.impact_amount)}</b>
-              {item.impact_month ? <span style={DIM}>（{item.impact_month} 月实收）</span> : null}
-              <span style={{ ...FAINT, marginLeft: 4 }}>· 模型计算</span>
+            <span>影响 <b className="wr-mono" style={{ color: toneOf(item.impact_amount) }}>{fmtSignedYuan(item.impact_amount)}</b>
+              {item.impact_month ? <span className="wr-dim">（{item.impact_month} 月实收）</span> : null}
+              <span className="wr-faint"> · 模型计算</span>
             </span>
           </Tooltip>
         )}
       </div>
-      {item.suggested_action && <div style={{ ...SMALL, marginTop: 4 }}>下一步：{item.suggested_action}</div>}
-      <Space size={8} style={{ marginTop: 8 }} wrap>
+      {item.suggested_action && <div className="wr-insight-next">下一步：{item.suggested_action}</div>}
+      <Space size={8} className="wr-insight-actions" wrap>
         {item.status === 'converted'
-          ? <span style={{ ...FAINT, ...SMALL }}>已在事项台账</span>
+          ? <span className="wr-faint wr-small">已在事项台账</span>
           : <Button size="small" type="primary" className="ui-control" onClick={() => onConvert(item)}>转为事项</Button>}
         <Button size="small" className="ui-control" onClick={() => onDismiss(item)}>忽略</Button>
       </Space>
@@ -87,14 +84,14 @@ function InsightItem({ item, onConvert, onDismiss }) {
 
 function InsightColumn({ title, hint, items, onConvert, onDismiss, empty }) {
   return (
-    <div style={{ marginBottom: 16 }}>
-      <div className="section-title" style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+    <div className="wr-col-wrap">
+      <div className="section-title wr-sec-head">
         <span>{title}{items.length ? ` · ${items.length}` : ''}</span>
-        {hint ? <span style={{ ...FAINT, ...SMALL, fontWeight: 400 }}>{hint}</span> : null}
+        {hint ? <span className="wr-sec-hint">{hint}</span> : null}
       </div>
       {items.length
         ? items.map((it) => <InsightItem key={it.id} item={it} onConvert={onConvert} onDismiss={onDismiss} />)
-        : <div style={{ ...FAINT, ...SMALL, padding: '8px 0' }}>{empty}</div>}
+        : <div className="wr-empty-inline">{empty}</div>}
     </div>
   );
 }
@@ -135,60 +132,60 @@ function ScenarioWidget({ presets, unitEconomics }) {
     : presets.find((s) => s.ref === active);
 
   if (!base) {
-    return <div style={{ ...FAINT, ...SMALL }}>队列模型参数不全，情景暂不可用（缺什么见简报里的数据缺口）。</div>;
+    return <div className="wr-faint wr-small">队列模型参数不全，情景暂不可用（缺什么见简报里的数据缺口）。</div>;
   }
   return (
     <div>
-      <Space size={6} wrap style={{ marginBottom: 10 }}>
+      <Space size={6} wrap className="wr-scenario-presets">
         {presets.map((s) => (
           <Button key={s.ref} size="small" className="ui-control" type={active === s.ref ? 'primary' : 'default'} onClick={() => setActive(s.ref)}>{s.label}</Button>
         ))}
         <Button size="small" className="ui-control" type={active === 'custom' ? 'primary' : 'default'} onClick={() => { setActive('custom'); runCustom(daily); }}>自定义日均新签</Button>
       </Space>
       {active === 'custom' && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
-          <span style={{ ...DIM, ...SMALL }}>日均新签</span>
-          <Slider style={{ flex: 1, minWidth: 160 }} min={0} max={5000} step={50} value={daily}
+        <div className="wr-scenario-slider">
+          <span className="wr-dim wr-small">日均新签</span>
+          <Slider className="wr-scenario-slider-track" min={0} max={5000} step={50} value={daily}
             onChange={(v) => { setDaily(v); runCustom(v); }} aria-label="自定义日均新签" />
-          <span style={{ fontFamily: 'var(--font-mono)', minWidth: 72, textAlign: 'right' }}>{fmtCount(daily)} 单/日</span>
+          <span className="wr-scenario-slider-val">{fmtCount(daily)} 单/日</span>
         </div>
       )}
-      {err && <Alert type="warning" showIcon message={err} style={{ marginBottom: 8 }} />}
+      {err && <Alert type="warning" showIcon message={err} className="wr-scenario-alert" />}
       {shown && (
         <div data-testid="wr-scenario-result">
-          <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'baseline' }}>
+          <div className="wr-scenario-metrics">
             <div>
-              <div style={{ ...DIM, ...SMALL }}>{shown.target_month} 月实收（情景）</div>
-              <div style={{ fontSize: 22, fontWeight: 650, fontFamily: 'var(--font-mono)' }}>{loading ? '…' : fmtYuan(shown.value)}</div>
+              <div className="wr-dim wr-small">{shown.target_month} 月实收（情景）</div>
+              <div className="wr-scenario-primary">{loading ? '…' : fmtYuan(shown.value)}</div>
             </div>
             <div>
-              <div style={{ ...DIM, ...SMALL }}>较模型基线</div>
-              <div style={{ fontSize: 17, fontWeight: 600, color: toneOf(shown.delta), fontFamily: 'var(--font-mono)' }}>{loading ? '…' : fmtSignedYuan(shown.delta)}</div>
+              <div className="wr-dim wr-small">较模型基线</div>
+              <div className="wr-scenario-secondary" style={{ color: toneOf(shown.delta) }}>{loading ? '…' : fmtSignedYuan(shown.delta)}</div>
             </div>
             <div>
-              <div style={{ ...DIM, ...SMALL }}>基线</div>
-              <div style={{ fontSize: 17, fontFamily: 'var(--font-mono)' }}>{fmtYuan(shown.base)}</div>
+              <div className="wr-dim wr-small">基线</div>
+              <div className="wr-scenario-base">{fmtYuan(shown.base)}</div>
             </div>
           </div>
-          <div style={{ ...FAINT, ...SMALL, marginTop: 6 }}>{shown.basis}</div>
+          <div className="wr-scenario-basis">{shown.basis}</div>
         </div>
       )}
       {unitEconomics && unitEconomics.ok && (
-        <div style={{ ...CARD, marginTop: 12, marginBottom: 0 }}>
-          <div style={{ ...DIM, ...SMALL, marginBottom: 4 }}>单位经济（每个新签的生命周期价值）</div>
-          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-            <span>毛额 <b style={{ fontFamily: 'var(--font-mono)' }}>¥{unitEconomics.ltv_gross}</b></span>
-            <span>扣售后 <b style={{ fontFamily: 'var(--font-mono)' }}>{isMissing(unitEconomics.ltv_net) ? '—' : `¥${unitEconomics.ltv_net}`}</b></span>
+        <div className="wr-unit-card">
+          <div className="wr-unit-title">单位经济（每个新签的生命周期价值）</div>
+          <div className="wr-unit-metrics">
+            <span>毛额 <b className="wr-mono">¥{unitEconomics.ltv_gross}</b></span>
+            <span>扣售后 <b className="wr-mono">{isMissing(unitEconomics.ltv_net) ? '—' : `¥${unitEconomics.ltv_net}`}</b></span>
             {unitEconomics.share_masked
-              ? <span style={FAINT}>分成口径仅成本授权人可见</span>
+              ? <span className="wr-faint">分成口径仅成本授权人可见</span>
               : (
                 <>
-                  <span>渠道单客上限 <b style={{ fontFamily: 'var(--font-mono)' }}>¥{unitEconomics.channel_value}</b></span>
-                  <span>我方 <b style={{ fontFamily: 'var(--font-mono)' }}>¥{unitEconomics.our_value}</b></span>
+                  <span>渠道单客上限 <b className="wr-mono">¥{unitEconomics.channel_value}</b></span>
+                  <span>我方 <b className="wr-mono">¥{unitEconomics.our_value}</b></span>
                 </>
               )}
           </div>
-          <div style={{ ...FAINT, ...SMALL, marginTop: 4 }}>
+          <div className="wr-unit-formula">
             {unitEconomics.formula}{unitEconomics.share_note && !unitEconomics.share_masked ? ` · ${unitEconomics.share_note}` : ''}
             {unitEconomics.after_sale_source === 'missing' ? ' · 售后率缺失，净值未算' : ''}
           </div>
@@ -234,33 +231,33 @@ function FeedBox({ meta, onSaved }) {
     <div>
       <Input.TextArea className="ui-field" rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={20000}
         placeholder="粘贴聊天记录、渠道说法或政策原文。系统只整理，不会自动入库。" aria-label="投喂文字" />
-      <Input className="ui-field" style={{ marginTop: 8 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="或贴一个 http(s) 链接（只抓正文当材料）" aria-label="投喂链接" />
-      <Space style={{ marginTop: 8 }} wrap>
+      <Input className="ui-field wr-feed-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="或贴一个 http(s) 链接（只抓正文当材料）" aria-label="投喂链接" />
+      <Space className="wr-feed-bar" wrap>
         <Button type="primary" className="ui-control" loading={parsing} onClick={parse}>交给 AI 整理</Button>
-        <span style={{ ...FAINT, ...SMALL }}>时间、量级必须能在原文里找到，找不到就留空</span>
+        <span className="wr-faint wr-small">时间、量级必须能在原文里找到，找不到就留空</span>
       </Space>
       {draft && (
-        <div style={{ ...CARD, marginTop: 12 }} data-testid="wr-feed-draft">
-          <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 8 }}>
-            <Tag color="var(--graphite)">草稿</Tag>
-            <span style={{ ...FAINT, ...SMALL }}>{result.mode === 'ai' ? 'AI 整理' : `规则整理（AI 未生成：${result.ai_error || '不可用'}）`}</span>
-            {result.dropped_quotes?.length ? <span style={{ color: 'var(--down)', ...SMALL }}>已丢弃原文里找不到的：{result.dropped_quotes.map((k) => (k === 'time_quote' ? '时间' : '量级')).join('、')}</span> : null}
+        <div className="wr-feed-draft" data-testid="wr-feed-draft">
+          <div className="wr-feed-draft-head">
+            <span className="wr-badge wr-badge-ai">草稿</span>
+            <span className="wr-faint wr-small">{result.mode === 'ai' ? 'AI 整理' : `规则整理（AI 未生成：${result.ai_error || '不可用'}）`}</span>
+            {result.dropped_quotes?.length ? <span className="wr-feed-dropped">已丢弃原文里找不到的：{result.dropped_quotes.map((k) => (k === 'time_quote' ? '时间' : '量级')).join('、')}</span> : null}
           </div>
           <Row gutter={[8, 8]}>
             <Col xs={24} md={12}><Input className="ui-field" value={draft.title} onChange={(e) => set('title')(e.target.value)} addonBefore="标题" /></Col>
-            <Col xs={12} md={6}><Select className="ui-field" style={{ width: '100%' }} value={draft.intel_type} options={INTEL_TYPES} onChange={set('intel_type')} aria-label="类型" /></Col>
-            <Col xs={12} md={6}><Select className="ui-field" style={{ width: '100%' }} value={draft.impact_level} options={LEVELS} onChange={set('impact_level')} aria-label="影响" /></Col>
-            <Col xs={12} md={8}><Select className="ui-field" style={{ width: '100%' }} allowClear placeholder="渠道" value={draft.channel_id ?? undefined} options={opts(meta?.channels)} onChange={(v) => set('channel_id')(v ?? null)} /></Col>
-            <Col xs={12} md={8}><Select className="ui-field" style={{ width: '100%' }} allowClear placeholder="支付通道" value={draft.pay_channel_id ?? undefined} options={opts(meta?.pay_channels)} onChange={(v) => set('pay_channel_id')(v ?? null)} /></Col>
-            <Col xs={24} md={8}><DatePicker className="ui-field" style={{ width: '100%' }} placeholder="生效日（可空）" value={draft.effective_date ? dayjs(draft.effective_date) : null} onChange={(d) => set('effective_date')(d ? d.format('YYYY-MM-DD') : null)} /></Col>
+            <Col xs={12} md={6}><Select className="ui-field wr-full-width" value={draft.intel_type} options={INTEL_TYPES} onChange={set('intel_type')} aria-label="类型" /></Col>
+            <Col xs={12} md={6}><Select className="ui-field wr-full-width" value={draft.impact_level} options={LEVELS} onChange={set('impact_level')} aria-label="影响" /></Col>
+            <Col xs={12} md={8}><Select className="ui-field wr-full-width" allowClear placeholder="渠道" value={draft.channel_id ?? undefined} options={opts(meta?.channels)} onChange={(v) => set('channel_id')(v ?? null)} /></Col>
+            <Col xs={12} md={8}><Select className="ui-field wr-full-width" allowClear placeholder="支付通道" value={draft.pay_channel_id ?? undefined} options={opts(meta?.pay_channels)} onChange={(v) => set('pay_channel_id')(v ?? null)} /></Col>
+            <Col xs={24} md={8}><DatePicker className="ui-field wr-full-width" placeholder="生效日（可空）" value={draft.effective_date ? dayjs(draft.effective_date) : null} onChange={(d) => set('effective_date')(d ? d.format('YYYY-MM-DD') : null)} /></Col>
           </Row>
-          <div style={{ ...SMALL, marginTop: 8, display: 'grid', gridTemplateColumns: '72px 1fr', gap: '2px 10px' }}>
-            <span style={FAINT}>时间</span><span>{draft.time_quote || '—'}</span>
-            <span style={FAINT}>量级</span><span>{draft.magnitude ? `${draft.magnitude.text}（原文）` : '—'}</span>
-            <span style={FAINT}>产品</span><span>{(meta?.products || []).find((p) => p.id === draft.product_id)?.name || '—'}</span>
-            <span style={FAINT}>可信度</span><span>{CONF_LABEL[draft.confidence] || '—'}{draft.confidence_reason ? ` · ${draft.confidence_reason}` : ''}</span>
+          <div className="wr-feed-meta">
+            <span className="wr-faint">时间</span><span>{draft.time_quote || '—'}</span>
+            <span className="wr-faint">量级</span><span>{draft.magnitude ? `${draft.magnitude.text}（原文）` : '—'}</span>
+            <span className="wr-faint">产品</span><span>{(meta?.products || []).find((p) => p.id === draft.product_id)?.name || '—'}</span>
+            <span className="wr-faint">可信度</span><span>{CONF_LABEL[draft.confidence] || '—'}{draft.confidence_reason ? ` · ${draft.confidence_reason}` : ''}</span>
           </div>
-          <Space style={{ marginTop: 10 }}>
+          <Space className="wr-feed-actions">
             <Button type="primary" className="ui-control" loading={saving} onClick={confirm}>确认入库</Button>
             <Button className="ui-control" onClick={() => { setDraft(null); setResult(null); }}>放弃</Button>
           </Space>
@@ -348,14 +345,14 @@ function CpsWarRoomTab() {
   const brief = data?.brief;
   const zero = (data?.coverage || []).filter((c) => c.coverage_pct === 0);
   const actionColumns = [
-    { title: '事项', dataIndex: 'title', render: (t, r) => (<div><div>{t}</div>{r.expected_impact_note ? <div style={{ ...FAINT, ...SMALL }}>{r.expected_impact_note}</div> : null}</div>) },
+    { title: '事项', dataIndex: 'title', render: (t, r) => (<div><div>{t}</div>{r.expected_impact_note ? <div className="wr-faint wr-small">{r.expected_impact_note}</div> : null}</div>) },
     { title: '负责人', dataIndex: 'owner_name', width: 120, render: (v, r) => (
       <Input size="small" className="ui-field" defaultValue={v || ''} placeholder="待指派" onBlur={(e) => { if ((e.target.value || '') !== (v || '')) patchAction(r, { owner_name: e.target.value || null }); }} aria-label="负责人" />
     ) },
     { title: '状态', dataIndex: 'status', width: 116, render: (v, r) => (
-      <Select size="small" className="ui-field" style={{ width: '100%' }} value={v} options={ACTION_STATUS} onChange={(s) => patchAction(r, { status: s })} aria-label="状态" />
+      <Select size="small" className="ui-field wr-full-width" value={v} options={ACTION_STATUS} onChange={(s) => patchAction(r, { status: s })} aria-label="状态" />
     ) },
-    { title: '预期影响', dataIndex: 'expected_impact', width: 120, align: 'right', render: (v) => <span style={{ color: toneOf(v), fontFamily: 'var(--font-mono)' }}>{fmtSignedYuan(v)}</span> },
+    { title: '预期影响', dataIndex: 'expected_impact', width: 120, align: 'right', render: (v) => <span className="wr-mono" style={{ color: toneOf(v) }}>{fmtSignedYuan(v)}</span> },
     { title: '复盘日', dataIndex: 'review_date', width: 140, render: (v, r) => (
       <DatePicker size="small" className="ui-field" value={v ? dayjs(v) : null} onChange={(d) => patchAction(r, { review_date: d ? d.format('YYYY-MM-DD') : null })} />
     ) },
@@ -365,9 +362,9 @@ function CpsWarRoomTab() {
   ];
 
   return (
-    <div className="cps-war-room" style={{ padding: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-        <div style={{ ...DIM, ...SMALL }}>
+    <div className="cps-war-room">
+      <div className="wr-topbar">
+        <div className="wr-dim wr-small">
           {brief ? (
             <>
               数据日 {brief.brief_date} · {brief.mode === 'ai' ? 'AI 分析员已完成扫描' : 'AI 未生成，以下为规则版'}
@@ -386,20 +383,20 @@ function CpsWarRoomTab() {
         <EmptyState variant="data" title="今天的简报还没生成" reason="分析员每天 09:00 跑一遍；错过时启动补偿会补上。管理员可以点「立即生成」。" />
       ) : (
         <>
-          {kpiItems.length > 0 && <div style={{ marginBottom: 12 }}><MetricBand dense items={kpiItems} /></div>}
+          {kpiItems.length > 0 && <div className="wr-kpi-wrap"><MetricBand dense items={kpiItems} /></div>}
 
-          <div style={{ ...CARD, borderLeft: '3px solid var(--accent)' }} data-testid="wr-brief">
-            <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <div className="wr-card wr-brief" data-testid="wr-brief">
+            <div className="wr-brief-head">
               <b>今日简报</b>
               {brief.mode === 'ai'
-                ? <Tag color="var(--graphite)">AI 生成 · 数字已逐一核对</Tag>
-                : <Tooltip title={brief.ai_error}><Tag color="var(--downSoft)">AI 未生成 · 规则版</Tag></Tooltip>}
+                ? <span className="wr-badge wr-badge-ai">AI 生成 · 数字已逐一核对</span>
+                : <Tooltip title={brief.ai_error}><span className="wr-badge wr-badge-rule">AI 未生成 · 规则版</span></Tooltip>}
             </div>
-            {brief.headline && <div style={{ fontSize: 17, fontWeight: 600, marginTop: 6 }}>{brief.headline}</div>}
-            {brief.body && <div style={{ whiteSpace: 'pre-wrap', marginTop: 6, lineHeight: 1.7 }}>{brief.body}</div>}
+            {brief.headline && <div className="wr-brief-headline">{brief.headline}</div>}
+            {brief.body && <div className="wr-brief-body">{brief.body}</div>}
             {/* 简报里已有「系统看不见的」一段时不再重复列缺口 */}
             {zero.length > 0 && !String(brief.body || '').includes('系统看不见的') && (
-              <div style={{ ...FAINT, ...SMALL, marginTop: 8 }}>
+              <div className="wr-brief-gap">
                 数据缺口：{zero.map((c) => `${c.name} 0%`).join(' · ')}——{zero.map((c) => c.effect).join('；')}
               </div>
             )}
@@ -415,21 +412,30 @@ function CpsWarRoomTab() {
             </Col>
           </Row>
 
-          <div style={CARD}>
-            <div className="section-title" style={{ marginBottom: 8 }}>情景小工具 <span style={{ ...FAINT, ...SMALL, fontWeight: 400 }}>情景值 = 模型基线 × 情景/基线的队列递推比</span></div>
+          <div className="wr-card">
+            <div className="section-title wr-sec-head">
+              <span>情景小工具</span>
+              <span className="wr-sec-hint">情景值 = 模型基线 × 情景/基线的队列递推比</span>
+            </div>
             <ScenarioWidget presets={data.scenarios || []} unitEconomics={data.unit_economics} />
           </div>
         </>
       )}
 
-      <div style={CARD}>
-        <div className="section-title" style={{ marginBottom: 8 }}>事项台账 <span style={{ ...FAINT, ...SMALL, fontWeight: 400 }}>到复盘日会在「需要你判断的」里提醒；自动复盘在三期</span></div>
+      <div className="wr-card">
+        <div className="section-title wr-sec-head">
+          <span>事项台账</span>
+          <span className="wr-sec-hint">到复盘日会在「需要你判断的」里提醒；自动复盘在三期</span>
+        </div>
         <Table size="small" rowKey="id" columns={actionColumns} dataSource={data?.actions || []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 760 }}
           locale={{ emptyText: '还没有事项：在上面的问题或机会里点「转为事项」' }} />
       </div>
 
-      <div style={CARD}>
-        <div className="section-title" style={{ marginBottom: 8 }}>投喂情报 <span style={{ ...FAINT, ...SMALL, fontWeight: 400 }}>文字或链接 → 整理成草稿 → 你确认后入库；高影响录入即推送</span></div>
+      <div className="wr-card">
+        <div className="section-title wr-sec-head">
+          <span>投喂情报</span>
+          <span className="wr-sec-hint">文字或链接 → 整理成草稿 → 你确认后入库；高影响录入即推送</span>
+        </div>
         <FeedBox meta={meta} onSaved={load} />
       </div>
 
@@ -437,9 +443,9 @@ function CpsWarRoomTab() {
         <Form form={convertForm} layout="vertical">
           <Form.Item name="title" label="事项" rules={[{ required: true, min: 2, message: '写清楚要做什么' }]}><Input className="ui-field" maxLength={255} /></Form.Item>
           <Form.Item name="owner_name" label="负责人"><Input className="ui-field" maxLength={100} placeholder="待指派" /></Form.Item>
-          <Form.Item name="review_date" label="复盘日期"><DatePicker className="ui-field" style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="review_date" label="复盘日期"><DatePicker className="ui-field wr-full-width" /></Form.Item>
           {convertFor && !isMissing(convertFor.impact_amount) && (
-            <div style={{ ...DIM, ...SMALL }}>预期影响沿用模型计算：{fmtSignedYuan(convertFor.impact_amount)}{convertFor.impact_month ? `（${convertFor.impact_month}）` : ''}</div>
+            <div className="wr-dim wr-small">预期影响沿用模型计算：{fmtSignedYuan(convertFor.impact_amount)}{convertFor.impact_month ? `（${convertFor.impact_month}）` : ''}</div>
           )}
         </Form>
       </SurfaceModal>
@@ -448,7 +454,7 @@ function CpsWarRoomTab() {
         <Form form={reviewForm} layout="vertical">
           <Form.Item name="review_conclusion" label="复盘结论" rules={[{ required: true, message: '写一句实际影响与是否继续' }]}><Input.TextArea className="ui-field" rows={4} maxLength={4000} /></Form.Item>
           <Form.Item name="status" label="状态"><Select className="ui-field" options={ACTION_STATUS} /></Form.Item>
-          {reviewFor && <div style={{ ...DIM, ...SMALL }}>预期影响：{fmtSignedYuan(reviewFor.expected_impact)}{reviewFor.review_date ? ` · 复盘日 ${reviewFor.review_date}` : ''}</div>}
+          {reviewFor && <div className="wr-dim wr-small">预期影响：{fmtSignedYuan(reviewFor.expected_impact)}{reviewFor.review_date ? ` · 复盘日 ${reviewFor.review_date}` : ''}</div>}
         </Form>
       </SurfaceModal>
     </div>

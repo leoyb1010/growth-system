@@ -1,0 +1,339 @@
+/* 今日作战室（CPS 活系统）设计系统统一表
+ * ------------------------------------------------------------------
+ * 全量令牌化：零硬编码色值、零渐变、字号仅用 --fs-1..6、圆角仅用 --r-card/--r-ctl。
+ * 优先级/模式标签采用浅底 + 高对比墨/深语义字（Light & Dark 双主题 >= 4.5:1，由 warRoomContrast.test.js 锁定）。
+ */
+
+.cps-war-room {
+  padding: 16px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wr-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.wr-dim { color: var(--dim); }
+.wr-faint { color: var(--faint); }
+.wr-small { font-size: var(--fs-5); }
+.wr-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+.wr-kpi-wrap { margin-bottom: 12px; }
+
+.wr-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+
+.wr-brief {
+  border-left: 3px solid var(--accent);
+}
+
+.wr-brief-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.wr-brief-headline {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.4;
+  margin-top: 8px;
+}
+
+.wr-brief-body {
+  white-space: pre-wrap;
+  margin-top: 8px;
+  line-height: 1.72;
+  color: var(--ink);
+}
+
+.wr-brief-gap {
+  color: var(--faint);
+  font-size: var(--fs-5);
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+/* 浅底高对比徽标（杜绝 antd Tag 实心色块低对比与红涨语义冲突） */
+.wr-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-ctl);
+  font-size: var(--fs-6);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wr-prio-p0 {
+  background-color: var(--down-100);
+  color: var(--down-900);
+  border: 1px solid var(--down-300);
+}
+
+.wr-prio-p1 {
+  background-color: var(--downWash);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.wr-prio-p2 {
+  background-color: var(--sunk);
+  color: var(--dim);
+  border: 1px solid var(--line);
+}
+
+.wr-badge-ai {
+  background-color: var(--sel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-weight: 500;
+}
+
+.wr-badge-rule {
+  background-color: var(--down-100);
+  color: var(--down-900);
+  border: 1px solid var(--down-300);
+  font-weight: 500;
+}
+
+.wr-col-wrap {
+  margin-bottom: 16px;
+}
+
+.wr-sec-head {
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wr-sec-hint {
+  color: var(--faint);
+  font-size: var(--fs-5);
+  font-weight: 400;
+}
+
+.wr-empty-inline {
+  color: var(--faint);
+  font-size: var(--fs-5);
+  padding: 10px 0;
+}
+
+.wr-insight {
+  background-color: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.wr-insight:hover {
+  background-color: var(--surface1);
+}
+
+.wr-insight-p0 {
+  border-left: 3px solid var(--down);
+}
+
+.wr-insight-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.wr-insight-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.wr-insight-evidence {
+  color: var(--dim);
+  font-size: var(--fs-5);
+  margin-top: 6px;
+  line-height: 1.6;
+}
+
+.wr-insight-impact {
+  font-size: var(--fs-5);
+  margin-top: 6px;
+}
+
+.wr-insight-next {
+  font-size: var(--fs-5);
+  margin-top: 4px;
+  color: var(--ink);
+}
+
+.wr-insight-actions {
+  margin-top: 8px;
+}
+
+/* 情景小工具 */
+.wr-scenario-presets {
+  margin-bottom: 10px;
+}
+
+.wr-scenario-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.wr-scenario-slider-track {
+  flex: 1;
+  min-width: 160px;
+}
+
+.wr-scenario-slider-val {
+  font-family: var(--font-mono);
+  min-width: 78px;
+  text-align: right;
+  color: var(--ink);
+}
+
+.wr-scenario-alert {
+  margin-bottom: 8px;
+}
+
+.wr-scenario-metrics {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.wr-scenario-primary {
+  font-size: var(--fs-2);
+  font-weight: 650;
+  font-family: var(--font-mono);
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.wr-scenario-secondary {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  font-family: var(--font-mono);
+  line-height: 1.3;
+}
+
+.wr-scenario-base {
+  font-size: var(--fs-3);
+  font-family: var(--font-mono);
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.wr-scenario-basis {
+  color: var(--faint);
+  font-size: var(--fs-5);
+  margin-top: 6px;
+}
+
+.wr-unit-card {
+  background: var(--surface1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: 10px 14px;
+  margin-top: 12px;
+}
+
+.wr-unit-title {
+  color: var(--dim);
+  font-size: var(--fs-5);
+  margin-bottom: 6px;
+}
+
+.wr-unit-metrics {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.wr-unit-formula {
+  color: var(--faint);
+  font-size: var(--fs-5);
+  margin-top: 6px;
+}
+
+/* 投喂情报 */
+.wr-feed-url {
+  margin-top: 8px;
+}
+
+.wr-feed-bar {
+  margin-top: 8px;
+}
+
+.wr-feed-draft {
+  background: var(--surface1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: 12px 14px;
+  margin-top: 12px;
+}
+
+.wr-feed-draft-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.wr-feed-dropped {
+  color: var(--down);
+  font-size: var(--fs-5);
+}
+
+.wr-feed-meta {
+  font-size: var(--fs-5);
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 4px 10px;
+}
+
+.wr-feed-actions {
+  margin-top: 10px;
+}
+
+.wr-full-width {
+  width: 100%;
+}
+
+@media (max-width: 767px) {
+  .cps-war-room {
+    padding: 12px;
+  }
+  .wr-card {
+    padding: 12px;
+  }
+  .wr-scenario-metrics {
+    gap: 14px 20px;
+  }
+}

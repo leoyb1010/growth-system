@@ -19,7 +19,7 @@ import exceptions from './motion-exceptions.json';
  * 每一条都附了「旧写法会不会被抓到」的负样本自证。
  */
 const SRC = path.resolve(__dirname, '..');
-const SHEETS = ['index.css', 'styles/shell.css', 'styles/refined.css', 'styles/cockpit.css'];
+const SHEETS = ['index.css', 'styles/shell.css', 'styles/refined.css', 'styles/cockpit.css', 'styles/warRoom.css'];
 const TOKEN_TIME = /^var\(--(t-fast|t-base|t-slow|t-settle|t-undo)\)$/;
 const TOKEN_EASE = /^(var\(--ease\)|linear)$/;
 const LAYOUT_PROPS = /^(width|height|min-width|max-width|min-height|max-height|left|right|top|bottom|inset|margin.*|padding.*)$/;
