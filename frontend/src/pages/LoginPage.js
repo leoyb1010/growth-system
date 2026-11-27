@@ -61,10 +61,6 @@ function LoginPage() {
              改为浅底 + 一条红色纵线做品牌锚点，字用 ink/dim 正常层级。 */
           flex: 1,
           background: 'var(--surface1)',
-          /* 极淡的数据网格纹理：不是极光，是"坐标纸"，opacity 低到只在余光里存在 */
-          backgroundImage: 'linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to bottom, var(--line) 1px, transparent 1px)',
-          backgroundSize: '48px 48px',
-          backgroundPosition: '-1px -1px',
           borderRight: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',
@@ -74,6 +70,20 @@ function LoginPage() {
           position: 'relative',
           overflow: 'hidden',
         }}>
+          {/* 极淡的数据坐标纸网格：用 SVG pattern 线条实现，遵守零渐变契约且自动适配深浅主题 */}
+          <svg
+            aria-hidden="true"
+            width="100%"
+            height="100%"
+            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.72 }}
+          >
+            <defs>
+              <pattern id="login-coord-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+                <path d="M 48 0 L 0 0 0 48" fill="none" stroke="var(--line)" strokeWidth="1" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#login-coord-grid)" />
+          </svg>
           <div style={{ position: 'relative', zIndex: 1, textAlign: 'left', maxWidth: 380, paddingLeft: 22, borderLeft: '3px solid var(--up)' }}>
             {/* 品牌块：红底白字的 L，与顶栏 logo 同一语言 */}
             <BrandMark size={44} style={{ marginBottom: 28 }} />
