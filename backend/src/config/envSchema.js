@@ -64,6 +64,7 @@ const ENV_SCHEMA = [
   // ── Agent / 外部服务 ──
   { key: 'AGENT_FEATURE_ENABLED', group: 'agent', default: 'true', desc: '外部 Agent 输入助手开关' },
   { key: 'AGENT_DRAFT_TTL_MINUTES', group: 'agent', default: '30', desc: 'Agent 草稿有效期' },
+  { key: 'BACKUP_LOCAL_DIR', group: 'jobs', default: 'backend/backups', desc: 'SQLite 本地/外置主快照目录（供备份脚本与健康脉冲只读检查）' },
   { key: 'COMPASS_URL', group: 'external', default: '(空=市场验证未配置)', desc: '商机罗盘地址' },
   { key: 'COMPASS_USER', group: 'external', default: '(空)', desc: '罗盘服务账号' },
   { key: 'COMPASS_PASSWORD', group: 'external', default: '(空)', desc: '罗盘服务账号密码' },
