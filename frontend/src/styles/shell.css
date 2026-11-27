@@ -2793,6 +2793,7 @@ body { line-height: var(--lh-body); }
 .td-search { width: 212px; }
 .td-search:focus-within,
 .td-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.td-search .ant-input:focus, .td-search .ant-input:focus-visible { outline: none; box-shadow: none; }
 .td-active-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface1); font-size: var(--fs-6); color: var(--dim); }
 .td-active-bar b { font-family: var(--font-mono); color: var(--ink); font-weight: 600; }
 .td-clear-btn { padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); background-color: var(--panel); color: var(--ink); font-size: var(--fs-6); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
