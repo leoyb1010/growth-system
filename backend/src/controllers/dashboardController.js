@@ -11,6 +11,7 @@ const projectNeedsAttention = p => ['风险', '阻塞中'].includes(p.status) ||
 const { getQuarterTimeProgress, getProjectTimeProgress, getYearTimeProgress, getProgressStatus, getProgressColorKey } = require('../utils/timeProgress');
 const dashboardForecastService = require('../services/dashboardForecastService');
 const dashboardTrendService = require('../services/dashboardTrendService');
+const proactivePulseService = require('../services/proactivePulseService');
 const { sumExtraGmvIndicators, isDeptInGmvTotal } = require('../utils/gmvComposition');
 const { effectiveRate } = require('../utils/indicatorDirection');
 const { readableDiffs } = require('../utils/auditDiff');
@@ -778,7 +779,19 @@ const CHANGE_TABLES = ['projects', 'kpis', 'performances', 'monthly_tasks', 'ach
 // 取数上限：一天的审计流水远到不了这个数，只是防止极端情况下把整表拉进内存；截断在过滤之后做。
 const CHANGE_FETCH_CAP = 500;
 
+async function getProactivePulse(req, res) {
+  try {
+    const refresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+    const data = await proactivePulseService.getProactivePulse(req, { refresh });
+    return success(res, data);
+  } catch (err) {
+    console.error('proactive pulse error:', err);
+    return error(res, clientErrorMessage(err, '获取今日经营脉冲失败'));
+  }
+}
+
 module.exports = {
+  getProactivePulse,
   getDashboard, getForecast, getTodayChanges, getWeekFocus, getWeekSummary, getTop3Priorities, getTrend,
   __private: { filterChangesByDept, computeDaysUntil, CHANGE_FETCH_CAP },
 };

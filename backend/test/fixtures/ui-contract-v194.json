@@ -1198,7 +1198,7 @@
     "backend/src/controllers/cpsResearchDerivedController.js": "87bc284201f5352afbebea4e6cfc8f08ced2f3f48db74d9c1a2e24a04d438561",
     "backend/src/controllers/cpsSentinelController.js": "f8b384d04f9d880366a027ff7a4192b2068adea588c0ec5c019af332e5e04dc1",
     "backend/src/controllers/cpsWarRoomController.js": "113bd9864a052c8e9f5a4df4cb0d39b9e75b46d9616022ab113ff277d4756056",
-    "backend/src/controllers/dashboardController.js": "c47db700ca08e451a8991137ed7a9bc58f7774cd4a2886bcce5cb167480f14c2",
+    "backend/src/controllers/dashboardController.js": "fb81546bacc5f35c141216c4878650fc7216c9c61376cc71a30ed6d66f1a847c",
     "backend/src/controllers/departmentController.js": "297ddf58580f1a6b821a81ebc9e696b257bdc77293b28c3735ccede8b018158a",
     "backend/src/controllers/exportController.js": "da5821b425eb34378a8bd84fb373fb0d67a912d6e5ba8cde58099bf65c2f4e12",
     "backend/src/controllers/forecastAlertController.js": "a4d086f8818f1632b55fd4dfd6fd80cacd0bdb74bd34981278d31eb03ff8c354",
@@ -1226,7 +1226,7 @@
     "backend/src/middleware/validateAiRequest.js": "75fe1fe5191fba4ceb888de5cd7df446cad53d5384b39fa3e2e1c8f2f54a497c",
     "backend/src/routes/agentRoutes.js": "4651c8cdd4d41620ab2b1cc0cf2f1f86965f29371566925e035a54c3c60ccd5a",
     "backend/src/routes/fileRoutes.js": "ec25579a2eabf3fa48e36dc79967b7e1b40999d7b8774f33c9bd0d21d51e356d",
-    "backend/src/routes/index.js": "57d49c57cea01803418fb8b3cb44f84b91b20783ce1e9795bebc96eb022bd5e3",
+    "backend/src/routes/index.js": "1fdb7bf9d5641dd8e891527bcd20009115bcc0a8c91ba0ba1128319f1ce8c85b",
     "backend/src/models/index.js": "93ab4ffd67f06471de374fc0d53872b9fa12fbe0b4c2f7e863cd40c008d230c0",
     "backend/src/models/operational.js": "8c9b271522752ae4ed3a317fe48e7c0b7e28f222f3702d836c719003f8d541a4",
     "backend/src/services/adminAlertService.js": "6bb8fa1574e9175bb3b0adfa50c20c41ec2ee5ba95bc42347755d642182ee25d",
@@ -1296,7 +1296,8 @@
     "backend/src/services/weeklyInsightService.js": "79141c87c801f36ead0bfe65ce5ad594c47b145b496826f07545cc507e39c575",
     "backend/src/services/weeklyReportService.js": "90a6d8b595aebac29f18da94afe61444849131948817809c85876b7bedbce28e",
     "backend/src/services/workReminderService.js": "6fc7539b8e0c381a05197b9cf6fa5e4ea6b7832859a617784483dc54bdcc3869",
-    "backend/config/database.js": "343369706e1ebcd648d690c13e58a49797f1e5c7f29c82bb4cc43ab9aefe633a"
+    "backend/config/database.js": "343369706e1ebcd648d690c13e58a49797f1e5c7f29c82bb4cc43ab9aefe633a",
+    "backend/src/services/proactivePulseService.js": "1e18fa2bacb46ceca32274a0c332c1741f75f04617dba7fbce23aec911eab3b5"
   },
   "emailLogic": {
     "clawConfigured": "f43b42320c28bc8a31b6dad3caf73857d963c14c77530ca8bf884c3836715437",
