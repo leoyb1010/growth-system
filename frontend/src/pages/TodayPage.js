@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Select } from 'antd';
+import { Button, Input, Select } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { api, useAuth } from '../hooks/useAuth';
@@ -66,6 +66,9 @@ function TodayPage() {
   const [stat, setStat] = useState(null);          // null | 'pending' | 'due' | 'risk'
   const [deptFilter, setDeptFilter] = useState(undefined);
   const [ownerFilter, setOwnerFilter] = useState(undefined);
+  const [searchText, setSearchText] = useState('');
+  const [query, setQuery] = useState('');
+  const composingRef = useRef(false);
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [detailId, setDetailId] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -114,10 +117,23 @@ function TodayPage() {
   const isRisky = (p) => isContinuous(p) ? ['需关注', '阻塞中'].includes(operatingStatusOf(p)) : p.status === '风险' || p.status === '阻塞中' || p.is_risk;
 
   const owners = useMemo(() => [...new Set(projects.filter((p) => p.status !== '完成').map((p) => p.owner_name || '未指派'))], [projects]);
-  // 部门 / 负责人筛选先作用于全部未完成项目；三格的数字跟着筛选走
-  const scoped = useMemo(() => projects.filter((p) => p.status !== '完成'
-    && (deptFilter == null || p.dept_id === deptFilter)
-    && (ownerFilter == null || (p.owner_name || '未指派') === ownerFilter)), [projects, deptFilter, ownerFilter]);
+  const activeProjects = useMemo(() => projects.filter((p) => p.status !== '完成'), [projects]);
+  // 部门 / 负责人 / 关键词筛选先作用于全部未完成项目；三格的数字跟着筛选走
+  const scoped = useMemo(() => {
+    const kw = query.trim().toLowerCase();
+    return activeProjects.filter((p) => (deptFilter == null || p.dept_id === deptFilter)
+      && (ownerFilter == null || (p.owner_name || '未指派') === ownerFilter)
+      && (!kw || [p.name, p.owner_name, p.type, p.weekly_progress, p.next_action]
+        .some((v) => v != null && String(v).toLowerCase().includes(kw))));
+  }, [activeProjects, deptFilter, ownerFilter, query]);
+  const hasActiveFilter = !!(stat || deptFilter != null || ownerFilter != null || query.trim());
+  const clearAllFilters = () => {
+    setStat(null);
+    setDeptFilter(undefined);
+    setOwnerFilter(undefined);
+    setSearchText('');
+    setQuery('');
+  };
   const counts = {
     pending: scoped.filter((p) => !updatedToday(p)).length,
     due: scoped.filter(dueToday).length,
@@ -264,18 +280,45 @@ function TodayPage() {
           ))}
         </div>
         <div className="td-filters">
+          <Input
+            placeholder="搜索项目 / 负责人 / 进展"
+            value={searchText}
+            allowClear
+            className="ui-field td-search"
+            aria-label="搜索今日项目"
+            onCompositionStart={() => { composingRef.current = true; }}
+            onCompositionEnd={(e) => {
+              composingRef.current = false;
+              const v = e.target.value;
+              setSearchText(v);
+              setQuery(v);
+            }}
+            onChange={(e) => {
+              const v = e.target.value;
+              setSearchText(v);
+              if (!composingRef.current) setQuery(v);
+            }}
+          />
           <Select placeholder="部门" value={deptFilter} onChange={setDeptFilter} allowClear style={{ width: 120 }} className="ui-field" aria-label="部门"
             options={(departments || []).map((d) => ({ value: d.id, label: d.name }))} />
           <Select placeholder="负责人" value={ownerFilter} onChange={setOwnerFilter} allowClear showSearch style={{ width: 120 }} className="ui-field" aria-label="负责人"
             options={owners.map((o) => ({ value: o, label: o }))} />
         </div>
       </div>
+      {hasActiveFilter && !loadError && (
+        <div className="td-active-bar" role="status" aria-live="polite" data-testid="today-filter-bar">
+          <span>筛选命中 <b>{visible.length}</b> / {activeProjects.length} 项</span>
+          <button type="button" className="td-clear-btn" onClick={clearAllFilters}>清除筛选</button>
+        </div>
+      )}
 
       {groups.length === 0 ? (
         loadError
           ? <EmptyState compact boxed variant="error" title="项目列表没能加载出来" reason="不代表没有进行中的项目。点上方「重试」再读一次。" />
-          : scoped.length === 0
+          : activeProjects.length === 0
             ? <EmptyState compact boxed variant="projects" title="没有进行中的项目" reason="新增或恢复项目后，这里会按负责人列出今天该补的更新。" />
+            : scoped.length === 0
+              ? <EmptyState compact boxed variant="search" title="没有匹配的项目" reason="换个关键词或清除筛选条件试试。" extra={<Button size="small" className="ui-control" onClick={clearAllFilters}>清除筛选</Button>} />
             : stat === 'pending'
               ? <EmptyState compact boxed variant="inbox" title="今天都已更新" reason="当前筛选下的项目今天都写过进展了。" />
               : <EmptyState compact boxed variant="search" title="当前筛选下没有项目" reason="换个筛选条件看看。" />

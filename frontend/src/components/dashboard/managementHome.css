@@ -527,9 +527,21 @@
   outline: 1.5px solid var(--ink);
   outline-offset: 0;
 }
-.mh-day:hover {
-  outline: 1.5px solid var(--accent);
-  outline-offset: 1px;
+.mh-day {
+  position: relative;
+}
+.mh-day::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border: 1.5px solid var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.mh-day:hover::after,
+.mh-day.is-selected::after {
+  opacity: 1;
 }
 .mh-day:focus-visible,
 .mh-project-row:focus-visible,
@@ -829,10 +841,17 @@
     width: 100%;
   }
 }
+/* 减弱动效走时长归零（保留 animationend，避免 antd 弹层遮罩卡死） */
 @media (prefers-reduced-motion: reduce) {
-  .mh-home * {
-    animation: none !important;
-    transition: none !important;
+  .mh-pulse-drawer {
+    animation-duration: 0.01ms !important;
+  }
+  .mh-pulse-item,
+  .mh-day,
+  .mh-day::after,
+  .mh-project-row,
+  .mh-project-row::before {
+    transition-duration: 0s !important;
   }
 }
 .mh-forecast-context {
@@ -1640,4 +1659,74 @@
 }
 @media (max-width: 767px) {
   .mh-trend-wrap .mh-trend { height: 88px; }
+}
+
+
+/* ── R2-4 视觉层次、深浅表面分离与合成层微动效 ── */
+@keyframes mhPulseReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mh-pulse {
+  border-radius: var(--r-card);
+  background: var(--surface1);
+  border: 1px solid var(--line);
+}
+
+.mh-pulse-drawer {
+  animation: mhPulseReveal var(--t-base) var(--ease) both;
+}
+
+.mh-pulse-item {
+  border-radius: var(--r-ctl);
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.mh-pulse-item:hover {
+  background-color: var(--hover);
+}
+
+.mh-project-row {
+  position: relative;
+  padding-left: 10px;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.mh-project-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  background-color: var(--accent);
+  transform: scaleY(0);
+  transform-origin: center;
+  opacity: 0;
+  transition: transform var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+
+.mh-project-row:hover {
+  background-color: var(--surface1);
+}
+
+.mh-project-row:hover::before,
+.mh-project-row:focus-visible::before {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+.mh-project-scroll .mh-project-row {
+  padding: 14px 6px 14px 10px;
+}
+
+.mh-heat-stats {
+  border-radius: var(--r-ctl);
 }
