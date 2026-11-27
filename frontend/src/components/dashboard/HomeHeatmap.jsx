@@ -3,12 +3,14 @@ import dayjs from 'dayjs';
 import { calendarDays, numberText, summarizeHeatmapStats, yuanToWan } from './homeData';
 import { amountPresentation, dayReceiptChange } from './heatPresentation';
 
-export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate }) {
+export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate, selectedDate, onSelectDate }) {
   const days = useMemo(
     () => calendarDays(period, rows, cutoff),
     [period, rows, cutoff],
   );
-  const [chosen, setChosen] = useState(cutoff);
+  const [internalChosen, setInternalChosen] = useState(cutoff);
+  const isControlled = selectedDate !== undefined && typeof onSelectDate === "function";
+  const chosen = isControlled ? (selectedDate || cutoff) : internalChosen;
   const [mode, setMode] = useState('amount');
   const stats = useMemo(() => summarizeHeatmapStats(days), [days]);
   const scroll = useRef(null),
@@ -60,9 +62,13 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate }
       );
     }
   }, [days, cutoff, cell, leading, year]);
-  const focusDay = (date, focus = false) => {
+  const focusDay = (date, focus = false, toggle = false) => {
     if (!days.some((day) => day.date === date)) return;
-    setChosen(date);
+    if (isControlled) {
+      onSelectDate(toggle && selectedDate === date ? null : date);
+    } else {
+      setInternalChosen(date);
+    }
     if (focus)
       requestAnimationFrame(() =>
         scroll.current?.querySelector(`[data-date="${date}"]`)?.focus(),
@@ -79,11 +85,11 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate }
         type="button"
         key={day.date}
         data-date={day.date}
-        className={`mh-day ${day.state} ${painted ? `heat-${visual.tone}-${visual.tier}` : ''} ${mode === 'amount' && day.value < 0 && day.state === 'value' ? 'negative' : ''} ${mode === 'change' && visual.comparable && visual.tone === 'neutral' ? 'change-flat' : ''} ${day.date === cutoff ? 'yesterday' : ''}`}
+        className={`mh-day ${day.state} ${painted ? `heat-${visual.tone}-${visual.tier}` : ''} ${mode === 'amount' && day.value < 0 && day.state === 'value' ? 'negative' : ''} ${mode === 'change' && visual.comparable && visual.tone === 'neutral' ? 'change-flat' : ''} ${day.date === cutoff ? 'yesterday' : ''} ${isControlled && selectedDate === day.date ? 'is-selected' : ''}`}
         title={`${day.date}${day.date === cutoff ? ' 昨日' : ''} · ${describe(day)}`}
         aria-label={`${year ? '' : Number(day.date.slice(8)) + ' · '}${day.date}${day.date === cutoff ? ' 昨日' : ''} · ${describe(day)}`}
         tabIndex={day.date === selected.date ? 0 : -1}
-        onClick={() => focusDay(day.date)}
+        onClick={() => focusDay(day.date, false, true)}
         onKeyDown={(event) => {
           const n = (
             year

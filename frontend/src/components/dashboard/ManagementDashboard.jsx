@@ -36,6 +36,7 @@ import useScopedRead from './useScopedRead';
 import HomeHeatmap from './HomeHeatmap';
 import HomeProjectList from './HomeProjectList';
 import HomeOperatingPulse from './HomeOperatingPulse';
+import HomeCpsTrend from './HomeCpsTrend';
 
 const AskModal = lazy(() => import('../ai/AskModal'));
 const ProjectDetailModal = lazy(() => import('../ui/ProjectDetailModal'));
@@ -158,41 +159,6 @@ function Metric({
     </div>
   );
 }
-function Trend({ rows }) {
-  const values = rows.map(signingGmv),
-    max = Math.max(1, ...values.filter((v) => v !== null));
-  let path = '',
-    connected = false;
-  rows.forEach((row, i) => {
-    const v = values[i];
-    if (v === null) {
-      connected = false;
-      return;
-    }
-    if (i && dayjs(row.date).diff(dayjs(rows[i - 1].date), 'day') > 1)
-      connected = false;
-    path += `${connected ? 'L' : 'M'}${((i / Math.max(1, rows.length - 1)) * 360).toFixed(1)},${(49 - (v / max) * 43).toFixed(1)} `;
-    connected = true;
-  });
-  return (
-    <div
-      className="mh-trend"
-      role="img"
-      aria-label="当前筛选每日签约GMV趋势，缺失日断线"
-    >
-      <svg viewBox="0 0 360 55" preserveAspectRatio="none">
-        <line x1="0" x2="360" y1="50" y2="50" stroke="var(--line)" />
-        <path
-          d={path}
-          fill="none"
-          stroke="var(--up)"
-          strokeWidth="1.6"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-    </div>
-  );
-}
 export default function ManagementDashboard() {
   const { user } = useAuth(),
     navigate = useNavigate(),
@@ -252,6 +218,7 @@ export default function ManagementDashboard() {
   const [askContext, setAskContext] = useState(null);
   const [detailProject, setDetailProject] = useState(null);
   const [quickProject, setQuickProject] = useState(null);
+  const [selectedCpsDate, setSelectedCpsDate] = useState(null);
   const projects = useScopedRead(
     periodKey,
     period,
@@ -625,7 +592,13 @@ export default function ManagementDashboard() {
                   {numberText(recorded ? c.renewal : null, 0)} 笔
                 </span>
               </div>
-              <Trend rows={cpsData?.trend || []} />
+              <HomeCpsTrend
+                period={cpsPeriod}
+                rows={cpsData?.trend || []}
+                cutoff={cutoff}
+                selectedDate={selectedCpsDate}
+                onSelectDate={setSelectedCpsDate}
+              />
               <details className="mh-method">
                 <summary>签约 GMV = 新签金额 + 续费金额 · 查看口径</summary>
                 <div>
