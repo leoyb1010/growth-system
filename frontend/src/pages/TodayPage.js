@@ -281,7 +281,7 @@ function TodayPage() {
         </div>
         <div className="td-filters">
           <Input
-            placeholder="搜索项目 / 负责人 / 进展"
+            placeholder="搜索项目 / 负责人"
             value={searchText}
             allowClear
             className="ui-field td-search"

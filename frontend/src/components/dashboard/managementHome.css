@@ -989,9 +989,17 @@
 }
 .mh-project-tools {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 118px;
+  grid-template-columns: minmax(0, 1fr) 104px 104px;
   gap: 8px;
   margin-bottom: 9px;
+}
+@media (max-width: 1120px) {
+  .mh-project-tools {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mh-project-tools > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 .mh-project-tools .ant-input {
   min-width: 0;
