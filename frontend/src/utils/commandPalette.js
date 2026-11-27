@@ -25,6 +25,8 @@ export const PINYIN_ALIASES = {
   '/audit-logs': ['sjrz', 'shenjirizhi'],
   '/archives': ['gdgl', 'guidangguanli'],
   ai: ['wai', 'wenai', 'fjs', 'fujiashi'],
+  cps_warroom: ['zzs', 'zuozhanshi', 'jrizzs', 'warroom'],
+  ai_daily: ['jyzd', 'jingyingzhenduan', 'zhenduan', 'jb', 'jianbao'],
   theme: ['zt', 'zhuti', 'sjms', 'shensemoshi'],
   hotkeys: ['kjj', 'kuaijiejian'],
 };

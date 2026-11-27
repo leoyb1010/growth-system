@@ -47,7 +47,14 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const [snapshotVisible, setSnapshotVisible] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
   const [form] = Form.useForm();
-  const [filters, setFilters] = useState(channelId ? { channel_ids: String(channelId) } : {});
+  const [searchParams] = useSearchParams();
+  const routeLoc = useLocation();
+  const initialDate = routeLoc.pathname === '/cps' ? searchParams.get('date') : null;
+  const validInitialDate = initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : null;
+  const [filters, setFilters] = useState({
+    ...(channelId ? { channel_ids: String(channelId) } : {}),
+    ...(validInitialDate ? { start_date: validInitialDate, end_date: validInitialDate } : {}),
+  });
 
   // 渠道用户自动同步渠道过滤，且不允许前端切换
   useEffect(() => {

@@ -28,6 +28,8 @@ test('Reviewed backend contract stays pinned after the documented October securi
   // scopeGuardEquivalence.test.js 证明 admin/dept_manager/dept_staff 在 off 与 enforce 下逐字节等价，定点更新所触文件指纹。
   // 2026-11-27 R1-4: 新增只读接口 GET /api/dashboard/proactive-pulse（proactivePulseService），严格按用户/权限/范围隔离且带新鲜度可信门禁；
   // 由 proactivePulse.test.js 覆盖跨用户隔离、forbidden、故障隔离与滞后拦截，定点更新指纹。
+  // 2026-11-27 R1-6: 全局搜索改为参数化字面量匹配(INSTR/STRPOS 防 %/_ 通配)、项目命中带自身 year/quarter 与 focus=id、
+  // 增量覆盖按范围过滤的周报与 CPS 渠道/产品；由 globalSearch.test.js 覆盖，定点更新 searchController.js 指纹。
   const current=collect();assert.deepEqual(current.backend,baseline.backend);assert.deepEqual(current.emailLogic,baseline.emailLogic);
 });
 test('contract guard self-proof: a changed HTTP method or dropped field is detected',()=>{

@@ -615,6 +615,8 @@ function AppLayout() {
         commands={[
           ...navGroups.flatMap((g) => g.items.map((it) => ({ key: it.key, label: it.label, desc: it.desc, keywords: g.title, run: () => it.key }))),
           ...(hasAiAccess ? [{ key: 'ai', label: '问 AI', desc: '打开 AI 副驾驶：自由提问、简报、周会准备', keywords: 'ai copilot 助手 副驾驶', run: () => { aiAssistant.openDrawer('free_ask'); return null; } }] : []),
+          ...(hasAiAccess ? [{ key: 'ai_daily', label: 'AI 今日经营诊断', desc: '打开 AI 简报与会议准备视图', keywords: 'ai 简报 诊断 晨会 briefing', run: () => { aiAssistant.openDrawer('briefing_meeting'); return null; } }] : []),
+          ...(can(role, 'cps.write', cpsRole, asoRole) && !['cps_channel_user', 'cps_channel_viewer'].includes(role) ? [{ key: 'cps_warroom', label: 'CPS 今日作战室', desc: '直达每日分析员简报、P0/P1 洞察与情景模拟', keywords: 'cps 作战室 洞察 warroom', run: () => '/cps?tab=warroom' }] : []),
           { key: 'hotkeys', label: '快捷键', desc: '查看全部快捷键（?）', keywords: 'shortcut keyboard 键盘', run: () => { openHotkeyHelp(); return null; } },
           { key: 'theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, desc: '主题', keywords: 'theme dark light auto 深色 浅色 自动', run: () => { cycle(); return null; } },
         ]}

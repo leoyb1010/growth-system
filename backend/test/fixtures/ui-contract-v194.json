@@ -1216,7 +1216,7 @@
     "backend/src/controllers/reportAssetController.js": "28bf446c3c4b137bf6c84e65bce7003b7ef56a2bfe732bec013354671841f858",
     "backend/src/controllers/riskRegisterController.js": "41bbaca7d3f41c434f243cce889ffb93330ce4881bbc45dcf9c6731a3d695c0a",
     "backend/src/controllers/scheduledRunController.js": "49e39bd6476fe211e06e9ba22990d0e8d9930ad5863d31574722872d0f507fc4",
-    "backend/src/controllers/searchController.js": "cdcbf61e8715241e402160342cd3e3427655435e81318e8d90c88fb53b5edf8d",
+    "backend/src/controllers/searchController.js": "20acb2fecf9f84df4d3464e0380054b6718a51f7aee19e67a3cbc8f09e6e1454",
     "backend/src/controllers/systemController.js": "55e74b416bf732091b3917ae3c4d83533b8ad59ecf3663458944847c1855daed",
     "backend/src/controllers/userController.js": "b51cf317702d6d6c9d8ae0a353f925082b998295b49421bb653036fa5ed42513",
     "backend/src/controllers/weeklyReportController.js": "bb788d31852d3252b34bfe3b82a04fe98620ddf473b26def6f947d4ddd4ca747",
