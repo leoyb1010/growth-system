@@ -122,7 +122,7 @@ function paceOf(indicator, actual, target, rawRate, timeProgress) {
  * - 其它部门级指标(高意向客户/客诉率/新订单量/订单总量等)保留为次要。
  * - 周环比：与上一份周报的 kpi_summary 快照比（KPI 是季度累计，上周实际值只存在上份周报里）。
  */
-function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) {
+function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0, { companyView = true } = {}) {
   const rollup = (rows) => {
     const byDept = new Map();
     (rows || []).forEach((k) => {
@@ -189,13 +189,13 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0) 
 
   // 部门 GMV 合计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
   // 白名单外部门不进合计，但各部门明细 departments 仍完整展示。
-  const inTotal = departments.filter((d) => isDeptInGmvTotal(d.dept_id));
-  const extraCur = sumExtraGmvIndicators(kpiSummary);
-  const extraPrev = sumExtraGmvIndicators(prevKpiSummary);
+  const inTotal = companyView ? departments.filter((d) => isDeptInGmvTotal(d.dept_id)) : departments;
+  const extraCur = companyView ? sumExtraGmvIndicators(kpiSummary) : { target: 0, actual: 0 };
+  const extraPrev = companyView ? sumExtraGmvIndicators(prevKpiSummary) : { target: 0, actual: 0 };
   const totalActual = inTotal.reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0) + extraCur.actual;
   const totalTarget = inTotal.reduce((s, d) => s + (d.gmv ? d.gmv.target : 0), 0) + extraCur.target;
   const prevVals = [...prev.values()];
-  const prevTotalActual = prevVals.filter((d) => isDeptInGmvTotal(d.dept_id))
+  const prevTotalActual = (companyView ? prevVals.filter((d) => isDeptInGmvTotal(d.dept_id)) : prevVals)
     .reduce((s, d) => s + (d.gmv ? d.gmv.actual : 0), 0) + extraPrev.actual;
   const hasPrev = prevVals.some((d) => d.gmv) || extraPrev.actual > 0 || extraPrev.target > 0;
 
@@ -725,10 +725,11 @@ async function buildMonthlyKpiRecap(recapMonthMoment, scope) {
     for (const v of map.values()) if (DEPT_TOTAL_EXTRA_INDICATORS.includes(v.indicator)) s += v.inc;
     return s;
   };
-  const inTotalDepts = departments.filter(d => isDeptInGmvTotal(d.dept_id));
-  const totalInc = round(inTotalDepts.reduce((s, d) => s + (d.gmv_inc || 0), 0) + extraIncOf(thisMap), 1);
+  const monthlyCompanyView = !(scope && scope.deptFilter);
+  const inTotalDepts = monthlyCompanyView ? departments.filter(d => isDeptInGmvTotal(d.dept_id)) : departments;
+  const totalInc = round(inTotalDepts.reduce((s, d) => s + (d.gmv_inc || 0), 0) + (monthlyCompanyView ? extraIncOf(thisMap) : 0), 1);
   const totalIncMom = (lastDept && inTotalDepts.every(d => d.gmv_inc_mom != null))
-    ? round(inTotalDepts.reduce((s, d) => s + (d.gmv_inc_mom || 0), 0) + (extraIncOf(thisMap) - extraIncOf(lastMap)), 1)
+    ? round(inTotalDepts.reduce((s, d) => s + (d.gmv_inc_mom || 0), 0) + (monthlyCompanyView ? (extraIncOf(thisMap) - extraIncOf(lastMap)) : 0), 1)
     : null;
 
   // 分组明细：GMV 拆分行(私域/学习会员等)本月新增 + 环比
@@ -920,7 +921,7 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
     const curSummary = toSummary(curKpis);
     const prevSummary = toSummary(prevKpis);
     // 季末视角：时间进度=100，wow_* 实为 QoQ(本季−上季)
-    const deptSummary = buildDeptKpiSummary(curSummary, prevSummary, 100);
+    const deptSummary = buildDeptKpiSummary(curSummary, prevSummary, 100, { companyView: !(scope && scope.deptFilter) });
     // 分组明细：各组 GMV(汇总行 + 拆分行)完成率
     const groups = curSummary
       .filter(k => k.indicator === 'GMV' || isGmvSplitIndicator(k.indicator))
@@ -1150,8 +1151,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 计算部门汇总 GMV 和利润
   // 部门 GMV 总计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
   // 目标与实际同口径，Row2 各组明细仍完整展示；kpiSummary 已按数据范围过滤，不会越权计入。
-  const extraGmv = sumExtraGmvIndicators(kpiSummary);
-  const inTotalGmvKpis = gmvKpis.filter(k => isDeptInGmvTotal(k.dept_id));
+  const reportCompanyView = !deptFilter;
+  const extraGmv = reportCompanyView ? sumExtraGmvIndicators(kpiSummary) : { target: 0, actual: 0 };
+  const inTotalGmvKpis = reportCompanyView ? gmvKpis.filter(k => isDeptInGmvTotal(k.dept_id)) : gmvKpis;
   const totalGmvTarget = inTotalGmvKpis.reduce((s, k) => s + (k.target || 0), 0) + extraGmv.target;
   const totalGmvActual = inTotalGmvKpis.reduce((s, k) => s + (k.actual || 0), 0) + extraGmv.actual;
   const totalGmvRate = totalGmvTarget > 0 ? Math.round((totalGmvActual / totalGmvTarget) * 100) : 0;
@@ -1204,7 +1206,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   } catch (e) {
     console.warn('还原上周 KPI 值失败，本期无环比:', e.message);
   }
-  const kpiDeptSummary = buildDeptKpiSummary(kpiSummary, prevKpiSummary, reportTimeProgress);
+  const kpiDeptSummary = buildDeptKpiSummary(kpiSummary, prevKpiSummary, reportTimeProgress, { companyView: reportCompanyView });
 
   // 「上周增量」与「本月累计增量」同样从 KPI 修改历史还原（口径与本周增量完全一致）。
   // 四个时点：上上周初 / 上周初(=本周初) / 本月初 / 本周末。
@@ -1254,7 +1256,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     // 必须与合计本体同口径(isDeptInGmvTotal 白名单)，否则新团队一录 GMV 行就会出现
     // 「本季累计不含它、上周增量含它」的劈叉。
     const gmvRows = (kpiDeptSummary.departments || [])
-      .filter((d) => isDeptInGmvTotal(d.dept_id))
+      .filter((d) => !reportCompanyView || isDeptInGmvTotal(d.dept_id))
       .map((d) => d.gmv).filter(Boolean);
     const sumOrNull = (field) => {
       if (!gmvRows.length || gmvRows.some((g) => g[field] == null)) return null;

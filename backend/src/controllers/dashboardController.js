@@ -146,7 +146,7 @@ async function getDashboard(req, res) {
       return {
         dept_id: d.id,
         dept_name: d.name,
-        gmv_in_total: isDeptInGmvTotal(d.id),
+        gmv_in_total: scopeDeptId ? true : isDeptInGmvTotal(d.id),
         has_profit_data: !!profit,
         gmv_rate: gmvRate,
         gmv_target: gmv?.target || 0,
@@ -162,8 +162,11 @@ async function getDashboard(req, res) {
     // 部门 GMV 总计（2026-08-23 业务口径）= 拓展组 GMV + 私域组 GMV。
     // 只认 gmvComposition 的显式白名单；新增团队默认不计入，目标与实际始终保持同口径。
     // kpis 已按当前用户数据范围过滤，部门用户看不到其它部门的行 → 不会越权计入。
-    const extraGmv = sumExtraGmvIndicators(kpis);
-    const inTotalCards = deptKpiCards.filter(d => isDeptInGmvTotal(d.dept_id));
+    // 公司视角只认白名单部门(拓展组+私域组)；部门视角看本部门独立计算，不被白名单清零
+    const extraGmv = scopeDeptId ? { target: 0, actual: 0 } : sumExtraGmvIndicators(kpis);
+    const inTotalCards = scopeDeptId
+      ? deptKpiCards
+      : deptKpiCards.filter(d => isDeptInGmvTotal(d.dept_id));
     const totalGmvTarget = inTotalCards.reduce((s, d) => s + d.gmv_target, 0) + extraGmv.target;
     const totalGmvActual = inTotalCards.reduce((s, d) => s + d.gmv_actual, 0) + extraGmv.actual;
     const totalGmvRate = calcRate(totalGmvActual, totalGmvTarget);

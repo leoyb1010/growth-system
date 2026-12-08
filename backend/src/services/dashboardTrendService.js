@@ -88,11 +88,11 @@ async function getDashboardTrend({ weeks = 8, year, quarter, deptId = null, mode
     }));
 
     // 只认汇总行「GMV」，不能用 includes('GMV')——那会把「学习会员GMV」这类拆分行重复计入
-    const extra = sumExtraGmvIndicators(rows);
+    const extra = deptId ? { actual: 0 } : sumExtraGmvIndicators(rows);
     const deptGmv = rows
       .filter((r) => r.indicator_name === 'GMV'
         && teamIds.has(r.dept_id)
-        && isDeptInGmvTotal(r.dept_id))
+        && (deptId ? true : isDeptInGmvTotal(r.dept_id)))
       .reduce((s, r) => s + r.actual, 0);
     gmv.push(Math.round((deptGmv + (extra.actual || 0)) * 100) / 100);
 
