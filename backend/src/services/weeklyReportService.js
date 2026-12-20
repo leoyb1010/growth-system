@@ -537,8 +537,8 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
   if (options.includeAso) {
     try {
       const [currentAso, compareAso] = await Promise.all([
-        asoDashboardService.getDashboard({ start_date: weekStartStr, end_date: weekEndStr }),
-        asoDashboardService.getDashboard({ start_date: prevWeekStart, end_date: prevWeekEnd }),
+        asoDashboardService.getDashboard({ start_date: weekStartStr, end_date: weekEndStr, summary_only: true }),
+        asoDashboardService.getDashboard({ start_date: prevWeekStart, end_date: prevWeekEnd, summary_only: true }),
       ]);
       const currentHasData = hasAsoDashboardData(currentAso);
       const compareHasData = hasAsoDashboardData(compareAso);
@@ -580,8 +580,8 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
     try {
       const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
       const [currentCps, compareCps] = await Promise.all([
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: weekStartStr, end_date: weekEndStr, granularity: 'day' }),
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: prevWeekStart, end_date: prevWeekEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: weekStartStr, end_date: weekEndStr, granularity: 'day', summary_only: true }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: prevWeekStart, end_date: prevWeekEnd, granularity: 'day', summary_only: true }),
       ]);
       const currentHasData = hasCpsDashboardData(currentCps);
       const compareHasData = hasCpsDashboardData(compareCps);
@@ -871,8 +871,8 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
   if (options.includeAso) {
     try {
       const [cur, prev] = await Promise.all([
-        asoDashboardService.getDashboard({ start_date: mStart, end_date: mEnd }),
-        asoDashboardService.getDashboard({ start_date: pmStart, end_date: pmEnd }),
+        asoDashboardService.getDashboard({ start_date: mStart, end_date: mEnd, summary_only: true }),
+        asoDashboardService.getDashboard({ start_date: pmStart, end_date: pmEnd, summary_only: true }),
       ]);
       const currentHasData = hasAsoDashboardData(cur);
       const compareHasData = hasAsoDashboardData(prev);
@@ -904,8 +904,8 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
     try {
       const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
       const [cur, prev] = await Promise.all([
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: mStart, end_date: mEnd, granularity: 'day' }),
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: pmStart, end_date: pmEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: mStart, end_date: mEnd, granularity: 'day', summary_only: true }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: pmStart, end_date: pmEnd, granularity: 'day', summary_only: true }),
       ]);
       const currentHasData = hasCpsDashboardData(cur);
       const compareHasData = hasCpsDashboardData(prev);
@@ -1029,8 +1029,8 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
   if (options.includeAso) {
     try {
       const [cur, prev] = await Promise.all([
-        asoDashboardService.getDashboard({ start_date: qInfo.start, end_date: qInfo.end }),
-        asoDashboardService.getDashboard({ start_date: qInfo.prevStart, end_date: qInfo.prevEnd }),
+        asoDashboardService.getDashboard({ start_date: qInfo.start, end_date: qInfo.end, summary_only: true }),
+        asoDashboardService.getDashboard({ start_date: qInfo.prevStart, end_date: qInfo.prevEnd, summary_only: true }),
       ]);
       const currentHasData = hasAsoDashboardData(cur);
       const compareHasData = hasAsoDashboardData(prev);
@@ -1062,8 +1062,8 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
     try {
       const cpsBaseQuery = options.cpsChannelId ? { channel_ids: String(options.cpsChannelId) } : {};
       const [cur, prev] = await Promise.all([
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.start, end_date: qInfo.end, granularity: 'day' }),
-        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.prevStart, end_date: qInfo.prevEnd, granularity: 'day' }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.start, end_date: qInfo.end, granularity: 'day', summary_only: true }),
+        cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.prevStart, end_date: qInfo.prevEnd, granularity: 'day', summary_only: true }),
       ]);
       const currentHasData = hasCpsDashboardData(cur);
       const compareHasData = hasCpsDashboardData(prev);

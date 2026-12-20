@@ -251,6 +251,9 @@ function bucketTrend(rows, granularity, limit) {
 
 async function getDashboard(query = {}) {
   const { start_date, end_date, channel_ids, product_ids, granularity = 'day' } = query;
+  // summary_only（审计 R4 P1-13）：周报只需要 period / trend / top_channels / day_over_day / alert_count，
+  // 不需要与区间无关的年度、季度、昨日、累计聚合及渠道数。跳过这些附带查询（返回 null）。
+  const summaryOnly = query.summary_only === true;
 
   const baseDim = dimWhere(channel_ids, product_ids, Boolean(query.__scoped));
   const now = new Date();
@@ -281,10 +284,10 @@ async function getDashboard(query = {}) {
 
   const [period, yearly, quarterly, daily, total, topChannels, dayCurrent, dayCompare] = await Promise.all([
     aggregate(periodWhere),
-    aggregate({ ...baseDim, stat_date: { [Op.between]: [yearStart, yearEnd] } }),
-    aggregate({ ...baseDim, stat_date: { [Op.between]: [quarterStart, quarterEnd] } }),
-    aggregate({ ...baseDim, stat_date: yesterday }),
-    aggregate(baseDim),
+    summaryOnly ? null : aggregate({ ...baseDim, stat_date: { [Op.between]: [yearStart, yearEnd] } }),
+    summaryOnly ? null : aggregate({ ...baseDim, stat_date: { [Op.between]: [quarterStart, quarterEnd] } }),
+    summaryOnly ? null : aggregate({ ...baseDim, stat_date: yesterday }),
+    summaryOnly ? null : aggregate(baseDim),
     getTopChannels(periodWhere, compareWhere),
     aggregate({ ...baseDim, stat_date: currentDay }),
     aggregate({ ...baseDim, stat_date: compareDay }),
@@ -337,7 +340,7 @@ async function getDashboard(query = {}) {
 
   const [alertCount, channelCount] = await Promise.all([
     CpsAlertEvent.count({ where: alertWhere }),
-    CpsChannel.count({ where: { status: 'active' } }),
+    summaryOnly ? null : CpsChannel.count({ where: { status: 'active' } }),
   ]);
 
   return {

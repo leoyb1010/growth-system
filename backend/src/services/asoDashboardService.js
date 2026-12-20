@@ -234,14 +234,17 @@ async function getMonthlySummary(productWhere = {}) {
 
 async function getDashboard(query = {}) {
   const { date, compare_date, start_date, end_date, product_ids, product_id } = query;
+  // summary_only（审计 R4 P1-13）：周报只需要区间 summary / trend / keyword_changes，
+  // 不需要「当前自然月」月度块、基线表与排名分布。跳过这些附带查询，返回结构保持兼容（跳过项为 null）。
+  const summaryOnly = query.summary_only === true;
 
   const productWhere = {};
   // 兼容两种写法：历史前端传 product_ids（逗号分隔），新板块可能只传单个 product_id
   const prodIds = parseIds(product_ids !== undefined && product_ids !== null && product_ids !== '' ? product_ids : product_id);
   if (prodIds.length) productWhere.product_id = { [Op.in]: prodIds };
 
-  // 月度块与上面的日期参数无关，两种模式都要返回
-  const monthly = await getMonthlySummary(productWhere);
+  // 月度块与上面的日期参数无关，两种模式都要返回（summary_only 除外）
+  const monthly = summaryOnly ? null : await getMonthlySummary(productWhere);
 
   // 单日对比模式：今天 vs 昨天
   if (date && compare_date) {
@@ -328,7 +331,7 @@ async function getDashboard(query = {}) {
   if (start_date && end_date) {
     baselineWhere.stat_date = { [Op.between]: [start_date, end_date] };
   }
-  const baselines = await AsoProductBaselineMetric.findAll({
+  const baselines = summaryOnly ? [] : await AsoProductBaselineMetric.findAll({
     where: baselineWhere,
     order: [['stat_date', 'ASC']],
     raw: true,
@@ -371,7 +374,7 @@ async function getDashboard(query = {}) {
   const keywordChanges = await getKeywordChanges(start_date, end_date, productWhere);
 
   const lastDay = trendRows.length ? trendRows[trendRows.length - 1].stat_date : null;
-  const rankBuckets = await getRankBuckets(lastDay, metricWhere);
+  const rankBuckets = summaryOnly ? null : await getRankBuckets(lastDay, metricWhere);
 
   return {
     mode: 'range',
