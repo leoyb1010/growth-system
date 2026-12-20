@@ -185,6 +185,9 @@ struct ProbBar: View {
         .onAppear {
             if reduceMotion { filled = true } else { withAnimation(Motion.settle.delay(0.05)) { filled = true } }
         }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { Motion.withoutAnimation { filled = true } }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -278,6 +281,9 @@ struct SettleBandView: View {
             if reduceMotion { settled = true }
             else { withAnimation(Motion.settle.delay(0.06)) { settled = true } }
         }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { Motion.withoutAnimation { settled = true } }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -315,13 +321,13 @@ struct QuarterBandChart: View {
                         x: .value("季度", p.quarter ?? ""),
                         yStart: .value("下沿", p.p25 ?? 0),
                         yEnd: .value("上沿", p.p75 ?? 0))
-                        .foregroundStyle(Theme.primary.opacity(0.16))
+                        .foregroundStyle(Theme.upWash)
                         .interpolationMethod(.catmullRom)
                 }
                 // 实际段实线、预测段虚线：一眼分清哪些是已经发生的。
                 ForEach(actualPoints) { p in
                     LineMark(x: .value("季度", p.quarter ?? ""), y: .value("值", p.value), series: .value("类型", "实际"))
-                        .foregroundStyle(Theme.primary)
+                        .foregroundStyle(Theme.up)
                         .symbol(.circle)
                 }
                 ForEach(forecastPoints) { p in
@@ -357,11 +363,11 @@ struct QuarterBandChart: View {
 
     private var legend: some View {
         HStack(spacing: 12) {
-            legendItem(color: Theme.primary, text: "实际", dashed: false)
+            legendItem(color: Theme.up, text: "实际", dashed: false)
             legendItem(color: Theme.warning, text: "预测", dashed: true)
             if hasTarget { legendItem(color: Theme.textTertiary, text: "目标", dashed: true) }
             HStack(spacing: 3) {
-                RoundedRectangle(cornerRadius: 1).fill(Theme.primary.opacity(0.16)).frame(width: 14, height: 8)
+                RoundedRectangle(cornerRadius: 1).fill(Theme.upWash).frame(width: 14, height: 8)
                 Text("预测区间").font(.footnote).foregroundStyle(Theme.textTertiary)
             }
         }

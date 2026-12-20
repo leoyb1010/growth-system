@@ -7,11 +7,22 @@ struct FlexibleDouble: Decodable {
     init(wrappedValue: Double) { self.wrappedValue = wrappedValue }
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
-        if let d = try? c.decode(Double.self) { wrappedValue = d }
-        else if let s = try? c.decode(String.self), let d = Double(s) { wrappedValue = d }
+        if let d = try? c.decode(Double.self), d.isFinite { wrappedValue = d }
+        else if let s = try? c.decode(String.self), let d = Double(s), d.isFinite { wrappedValue = d }
         else if let i = try? c.decode(Int.self) { wrappedValue = Double(i) }
         else { wrappedValue = 0 }
     }
+}
+
+/// 安全 Double → Int 转换（拒绝 NaN / Inf / 超出 Int 范围导致的运行时陷阱）
+func safeInt(from d: Double) -> Int? {
+    guard d.isFinite, abs(d) <= 9_007_199_254_740_992 else { return nil }
+    return Int(exactly: d.rounded())
+}
+
+/// 安全 Double → 非可选 Int（用于已判有限或需要兜底整数的展示位）
+func safeIntValue(_ d: Double, fallback: Int = 0) -> Int {
+    safeInt(from: d) ?? fallback
 }
 
 /// 宽松整数
@@ -22,18 +33,48 @@ struct FlexibleInt: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let i = try? c.decode(Int.self) { wrappedValue = i }
-        else if let d = try? c.decode(Double.self) { wrappedValue = Int(d) }
+        else if let d = try? c.decode(Double.self), let i = safeInt(from: d) { wrappedValue = i }
         else if let s = try? c.decode(String.self), let i = Int(s) { wrappedValue = i }
+        else if let s = try? c.decode(String.self), let d = Double(s), let i = safeInt(from: d) { wrappedValue = i }
         else { wrappedValue = 0 }
     }
 }
 
 extension KeyedDecodingContainer {
+    /// 保留原先 Int(Double) 的向零取整语义。Int.max 转为 Double 后会向上舍入，必须用 exactly 校验。
+    func decodeBoundedIntOptional(forKey key: Key) -> Int? {
+        if let i = try? decode(Int.self, forKey: key) { return i }
+        if let s = try? decode(String.self, forKey: key) {
+            let text = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let i = Int(text) { return i }
+            guard text.contains(where: { ".eE".contains($0) }), let d = Double(text) else { return nil }
+            if d == Double(Int.min), let number = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")),
+               number < Decimal(Int.min) { return nil }
+            return Int(exactly: d.rounded(.towardZero))
+        }
+        guard let d = try? decode(Double.self, forKey: key) else { return nil }
+        // 比 Int.min 小一的整数也可能被 Double 舍入到下界。
+        if d == Double(Int.min), let number = try? decode(Decimal.self, forKey: key),
+           number < Decimal(Int.min) { return nil }
+        return Int(exactly: d.rounded(.towardZero))
+    }
+
     /// New observation contracts: invalid or absent data remains unknown, never synthetic zero.
     func decodeFiniteDoubleOptional(_ key: Key) -> Double? {
         guard contains(key), (try? decodeNil(forKey: key)) != true else { return nil }
         if let value = try? decode(Double.self, forKey: key), value.isFinite { return value }
         if let text = try? decode(String.self, forKey: key), let value = Double(text), value.isFinite { return value }
+        return nil
+    }
+    /// 安全可选整数解码：优先 Int，再兼容安全范围内的浮点或数字字符串；超界/NaN/Inf/缺失均返回 nil。
+    func decodeFlexIntOptional(_ key: Key) -> Int? {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return nil }
+        if let i = try? decode(Int.self, forKey: key) { return i }
+        if let d = try? decode(Double.self, forKey: key), let i = safeInt(from: d) { return i }
+        if let s = try? decode(String.self, forKey: key) {
+            if let i = Int(s) { return i }
+            if let d = Double(s), let i = safeInt(from: d) { return i }
+        }
         return nil
     }
     func decodeFlexDouble(_ key: Key) -> Double {
@@ -44,15 +85,8 @@ extension KeyedDecodingContainer {
     }
 
     /// 键缺失**或显式 null** → nil，都不是 0。
-    /// 两种真实来源都要覆盖：
-    ///   · 整键删除：CPS 金额对 cps_channel_viewer 走 maskAmounts 剥离；
-    ///   · 显式 null：已完成季度的 p25/p75、target<=0 时的 attainment_pct。
-    /// 必须先单独判 null —— FlexibleDouble 解不出数值时会兜 0，
-    /// 直接走它会把 `"p25": null` 变成 0，于是置信区间下沿被画到坐标轴上。
     func decodeFlexDoubleOptional(_ key: Key) -> Double? {
-        guard contains(key), (try? decodeNil(forKey: key)) != true else { return nil }
-        guard let v = try? decode(FlexibleDouble.self, forKey: key) else { return nil }
-        return v.wrappedValue
+        decodeFiniteDoubleOptional(key)
     }
 }
 

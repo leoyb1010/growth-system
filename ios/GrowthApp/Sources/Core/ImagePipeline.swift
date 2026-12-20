@@ -73,6 +73,7 @@ actor ImageCache {
 
     private init() {
         cache.countLimit = 120
+        cache.totalCostLimit = 80 * 1024 * 1024
     }
 
     func image(path: String, maxPixel: Int) async -> UIImage? {
@@ -87,7 +88,10 @@ actor ImageCache {
         inFlight[key as String] = task
         let img = await task.value
         inFlight[key as String] = nil
-        if let img { cache.setObject(img, forKey: key) }
+        if let img {
+            let cost = img.cgImage.map { $0.bytesPerRow * $0.height } ?? Int(img.size.width * img.scale * img.size.height * img.scale * 4)
+            cache.setObject(img, forKey: key, cost: max(1, cost))
+        }
         return img
     }
 }

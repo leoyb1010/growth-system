@@ -43,8 +43,8 @@ final class SessionManager {
             // 启动请求被取消（如冷启动途中切后台）：登录态未受影响，保持 .loading，
             // 下次 bootstrap 会重来。绝不能落到下面的 .loggedOut——那会把用户踢下线。
             return
-        } catch let e as APIError where e.isNetworkFailure {
-            // 断网/服务不可达：令牌仍然有效，不能把用户踢回登录页（否则一进电梯就要重登）。
+        } catch let e as APIError where e.isNetworkFailure || e.errorType == "transient_server" || (e.httpStatus ?? 0) >= 500 || e.httpStatus == 429 || e.httpStatus == 408 {
+            // 断网/服务瞬时异常/限流：令牌仍然有效，不能把用户踢回登录页。
             // 停在可重试的离线态，恢复网络后重试即可继续原会话。
             state = .offline
         } catch {
@@ -99,7 +99,26 @@ final class SessionManager {
     }
 
     func forceLogout() {
-        Task { await TokenStore.shared.clear() }
+        Task {
+            await PushManager.shared.unregister()
+            await TokenStore.shared.clear()
+        }
+        user = nil
+        state = .loggedOut
+    }
+
+    /// 切换服务器主机前：必须先在旧主机上注销设备与登出、清空 Keychain，再写入新 baseURL，避免将旧令牌发往新主机。
+    func switchServer(to newURL: String) async {
+        let previous = AppConfig.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard previous != newURL else { return }
+        if state == .loggedIn {
+            await PushManager.shared.unregister()
+            await API.logout()
+        } else {
+            await PushManager.shared.unregister()
+        }
+        await TokenStore.shared.clear()
+        AppConfig.baseURL = newURL
         user = nil
         state = .loggedOut
     }

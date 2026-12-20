@@ -68,7 +68,7 @@ struct UsersAdminView: View {
                         }
                     }
                     if filtered.isEmpty { EmptyHint(icon: "person.2", text: "没有用户") }
-                    Color.clear.frame(height: 40)
+                    Color.clear.frame(height: 84)
                 }.padding(16).contentColumn()
             }
         }
@@ -78,6 +78,7 @@ struct UsersAdminView: View {
         .searchable(text: $search, prompt: "搜索用户")
         .refreshable { await vm.load() }
         .task { if vm.users.isEmpty { await vm.load() } }
+        .onGrowthDismiss { vm.toast = nil }
         .alert("提示", isPresented: .constant(vm.toast != nil)) {
             Button("好") { vm.toast = nil }
         } message: { Text(vm.toast ?? "") }
@@ -113,6 +114,7 @@ struct DeptsAdminView: View {
                         }
                     }
                     if depts.isEmpty { EmptyHint(icon: "building.2", text: "没有部门") }
+                    Color.clear.frame(height: 84)
                 }.padding(16).contentColumn()
             }
         }
@@ -152,7 +154,7 @@ struct AuditLogView: View {
                         }
                     }
                     if logs.isEmpty { EmptyHint(icon: "doc.plaintext", text: "暂无审计记录") }
-                    Color.clear.frame(height: 40)
+                    Color.clear.frame(height: 84)
                 }.padding(16).contentColumn()
             }
         }
@@ -168,7 +170,7 @@ struct AuditLogView: View {
         loading = false
     }
     private func actionColor(_ a: String?) -> Color {
-        switch a { case "create": return Theme.success; case "delete": return Theme.danger; default: return Theme.primary }
+        switch a { case "create": return Theme.accent; case "delete": return Theme.graphite; default: return Theme.mute }
     }
     private func actionLabel(_ a: String?) -> String {
         switch a { case "create": return "新增"; case "update": return "修改"; case "delete": return "删除"; default: return a ?? "操作" }
@@ -180,4 +182,220 @@ struct AuditLogView: View {
         case "risk_register": return "风险"; case "report_assets": return "周报配图"; default: return t ?? "" }
     }
     private func fmtTime(_ s: String) -> String { String(s.prefix(19).replacingOccurrences(of: "T", with: " ")) }
+}
+
+// MARK: 季度归档管理（GET / POST / DELETE /archives）
+struct ArchivesAdminView: View {
+    @Environment(\.ability) private var ability
+    @State private var items: [ArchiveItem] = []
+    @State private var loading = false
+    @State private var error: String?
+    @State private var notice: String?
+    @State private var filterModule = "all"
+    @State private var showCreate = false
+    @State private var pendingDelete: ArchiveItem?
+
+    private static let modules: [(key: String, label: String)] = [
+        ("all", "全部模块"),
+        ("kpis", "核心指标"),
+        ("projects", "重点工作"),
+        ("monthly_tasks", "月度工作"),
+        ("achievements", "季度成果"),
+    ]
+
+    private var filtered: [ArchiveItem] {
+        guard filterModule != "all" else { return items }
+        return items.filter { $0.module == filterModule }
+    }
+
+    var body: some View {
+        ScrollView {
+            LoadStateView(isLoading: loading, error: error, retry: { Task { await load() } }, hasContent: !items.isEmpty) {
+                VStack(spacing: 12) {
+                    if let notice {
+                        InlineBanner(text: notice, tone: .info) { self.notice = nil }
+                    }
+                    PresetChipBar(values: Self.modules.map(\.key), selection: filterModule, title: { key in
+                        Self.modules.first { $0.key == key }?.label ?? key
+                    }) { filterModule = $0 }
+
+                    if filtered.isEmpty {
+                        EmptyHint(icon: "archivebox", text: "暂无归档记录")
+                    } else {
+                        ForEach(filtered) { item in
+                            CardView(refined: true, padding: 12) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 6) {
+                                            StatusTag(item.moduleLabel, color: Theme.accent)
+                                            Text("\(item.year) \(item.quarter)")
+                                                .font(.subheadline.weight(.bold)).monospacedDigit()
+                                        }
+                                        if let note = item.note, !note.isEmpty {
+                                            Text(note).font(.caption).foregroundStyle(Theme.textSecondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        if let at = item.archived_at, !at.isEmpty {
+                                            Text("归档于 \(String(at.prefix(16)).replacingOccurrences(of: "T", with: " "))")
+                                                .font(.caption2).foregroundStyle(Theme.textTertiary).monospacedDigit()
+                                        }
+                                    }
+                                    Spacer()
+                                    Gated([.archiveDelete]) {
+                                        Button("取消归档") { pendingDelete = item }
+                                            .font(.caption.weight(.medium))
+                                            .buttonStyle(.bordered).tint(Theme.accent)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Color.clear.frame(height: 84)
+                }
+                .padding(16)
+                .contentColumn()
+            }
+        }
+        .background(Theme.bgLayout)
+        .navigationTitle("季度归档")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Gated([.archiveCreate]) {
+                    Button { showCreate = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("新增季度归档")
+                }
+            }
+        }
+        .refreshable { await load() }
+        .task { if items.isEmpty { await load() } }
+        .onGrowthDismiss { showCreate = false; pendingDelete = nil }
+        .sheet(isPresented: $showCreate) {
+            CreateArchiveSheet {
+                notice = "已归档所选模块季度"
+                await load()
+            }
+        }
+        .confirmationDialog(
+            "确认取消归档？",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let item = pendingDelete {
+                Button("取消归档（恢复可编辑）", role: .destructive) {
+                    Task { await remove(item) }
+                }
+            }
+            Button("保留归档", role: .cancel) { pendingDelete = nil }
+        } message: {
+            if let item = pendingDelete {
+                Text("将解除「\(item.year) \(item.quarter) · \(item.moduleLabel)」的季度锁定。")
+            }
+        }
+        .refinedSurface()
+    }
+
+    private func load() async {
+        loading = items.isEmpty; error = nil
+        do { items = try await API.archives() } catch let err {
+            if err.invalidatesVisibleData { items = [] }
+            error = err.userFacingMessage
+        }
+        loading = false
+    }
+
+    private func remove(_ item: ArchiveItem) async {
+        pendingDelete = nil
+        do {
+            try await API.deleteArchive(item.id)
+            notice = "已取消 \(item.year) \(item.quarter) \(item.moduleLabel) 归档"
+            await load()
+        } catch let err {
+            error = err.userFacingMessage
+        }
+    }
+}
+
+private struct CreateArchiveSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let onSaved: () async -> Void
+    @State private var module = "kpis"
+    @State private var year = ReportingPeriod.current().year
+    @State private var quarter = ReportingPeriod.current().quarter
+    @State private var note = ""
+    @State private var saving = false
+    @State private var error: String?
+
+    private static let moduleOptions: [(key: String, label: String)] = [
+        ("kpis", "核心指标"),
+        ("projects", "重点工作"),
+        ("monthly_tasks", "月度工作"),
+        ("achievements", "季度成果"),
+    ]
+
+    @State private var initialDraft: [String]?
+    private var draftValues: [String] {
+        [module, String(year), quarter, note]
+    }
+    private var isDirty: Bool { initialDraft.map { $0 != draftValues } ?? false }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("归档范围") {
+                    Picker("模块", selection: $module) {
+                        ForEach(Self.moduleOptions, id: \.key) { m in
+                            Text(m.label).tag(m.key)
+                        }
+                    }
+                    Stepper("年份：\(year) 年", value: $year, in: 2024...2030)
+                    Picker("季度", selection: $quarter) {
+                        ForEach(["Q1", "Q2", "Q3", "Q4"], id: \.self) { Text($0).tag($0) }
+                    }.pickerStyle(.segmented)
+                }
+                Section("备注（可选）") {
+                    TextField("例如：季度复盘锁定", text: $note)
+                }
+                if let error {
+                    Section { Text(error).font(.caption).foregroundStyle(Theme.down) }
+                }
+            }
+            .onAppear {
+                guard initialDraft == nil else { return }
+                initialDraft = draftValues
+            }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving || isDirty)
+            .navigationTitle("新增季度归档")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "提交中…" : "确认归档") { Task { await save() } }
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(saving)
+                }
+            }
+        }
+        .refinedSurface()
+    }
+
+    private func save() async {
+        guard !saving else { return }
+        saving = true; error = nil
+        defer { saving = false }
+        do {
+            let body: [String: JSONValue] = [
+                "module": .string(module),
+                "quarter": .string(quarter),
+                "year": .int(year),
+                "note": .string(note.trimmingCharacters(in: .whitespacesAndNewlines)),
+            ]
+            _ = try await API.createArchive(body)
+            await onSaved()
+            dismiss()
+        } catch let err {
+            error = err.userFacingMessage
+        }
+    }
 }

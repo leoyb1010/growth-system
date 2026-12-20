@@ -103,12 +103,19 @@ final class PushManager: NSObject {
         }
     }
 
-    /// 登出时注销（best-effort）。
+    /// 登出时注销：成功才清除本地 lastToken；若网络/服务端失败则保留 lastToken 供下次登录前继续重试，避免设备绑死旧账号。
     func unregister() async {
         guard let t = lastToken else { return }
-        try? await API.unregisterDevice(token: t)
-        lastToken = nil
-        status = .unknown
+        do {
+            try await API.unregisterDevice(token: t)
+            lastToken = nil
+            status = .unknown
+        } catch {
+            // 保留 lastToken，下次登录或重登时可继续尝试注销/改绑
+            #if DEBUG
+            print("APNs 注销失败（保留本地 token 待重试）:", error)
+            #endif
+        }
     }
 }
 

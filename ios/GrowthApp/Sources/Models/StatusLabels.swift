@@ -3,6 +3,35 @@ import Foundation
 /// 后端枚举 → 中文标签的唯一出处（此前动作项状态在 ActionItemsView / ProjectDetailView 各写一份，
 /// 角色名在 AuthModels / AdminModels 各写一份且后者没走 RoleTable.canonical）。
 enum StatusLabels {
+    static func alertLevel(_ raw: String?) -> String {
+        switch raw {
+        case "critical": return "严重"
+        case "warning": return "预警"
+        case "info": return "提示"
+        default: return raw ?? "—"
+        }
+    }
+
+    static func activityStatus(_ raw: String?) -> String {
+        switch raw {
+        case "active": return "启用"
+        case "paused": return "暂停"
+        case "inactive": return "停用"
+        default: return raw ?? "—"
+        }
+    }
+
+    static func snapshotReason(_ raw: String?) -> String {
+        switch raw {
+        case "manual_update": return "手工修改"
+        case "excel_import": return "表格导入"
+        case "channel_entry": return "渠道录入"
+        case "create": return "新建"
+        case "delete": return "删除"
+        default: return raw ?? "—"
+        }
+    }
+
     static func actionItem(_ s: String) -> String {
         switch s { case "pending": return "待办"; case "in_progress": return "进行中"; case "done": return "完成"; case "cancelled": return "取消"; default: return s }
     }
@@ -22,6 +51,7 @@ enum StatusLabels {
         case "department_manager": return "部门负责人"
         case "department_member":  return "部门成员"
         case "cps_channel_user":   return "渠道账号"
+        case "cps_channel_viewer": return "渠道观察者"
         case "supervisor":         return "监督者"
         case "cps_admin":          return "CPS管理"
         case "cps_ops":            return "CPS运营"

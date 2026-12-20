@@ -17,6 +17,7 @@ struct GrowthSystemApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .trackAdaptiveTier()
                 .environment(session)
                 .environment(backend)
                 .environment(router)
@@ -34,7 +35,9 @@ struct GrowthSystemApp: App {
 
 struct RootView: View {
     @Environment(SessionManager.self) private var session
+    @State private var showWhatsNew = false
     var body: some View {
+        Group {
         switch session.state {
         case .loading:
             VStack(spacing: 16) {
@@ -49,6 +52,16 @@ struct RootView: View {
             ChangePasswordView(forced: true)
         case .loggedIn:
             MainTabView()
+                .task {
+                    if GrowthWhatsNew.shouldPresent() {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        showWhatsNew = true
+                    }
+                }
+        }
+        }
+        .sheet(isPresented: $showWhatsNew, onDismiss: { GrowthWhatsNew.markSeen() }) {
+            GrowthWhatsNewSheet(note: GrowthWhatsNew.current)
         }
     }
 }

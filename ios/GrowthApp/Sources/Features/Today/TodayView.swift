@@ -14,7 +14,7 @@ enum TodayQueue {
         var id: String { owner }
     }
 
-    /// 今天已更新 = 今日变更里 table_name=projects 的 record_id（只算还在列表里的项目）
+    /// 时间轴只提供详情与旧服务回退依据，每个在列项目保留最新一条。
     static func updatedIDs(_ changes: [TodayChange], liveIDs: Set<Int>) -> [Int: TodayChange] {
         var m: [Int: TodayChange] = [:]
         for c in changes where c.table_name == "projects" {
@@ -59,33 +59,79 @@ enum TodayQueue {
 @Observable
 final class TodayVM {
     var projects: [Project] = []
-    var changes: [TodayChange] = []
+    private(set) var updated: [Int: TodayChange] = [:]
+    private(set) var updatedProjectIDs: Set<Int> = []
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var calibration: Task<Void, Never>?
     var loading = false
     var error: String?
     var stat: TodayQueue.Stat?
     var ownerFilter: String?
+    var searchText = ""
+
+    var hasActiveFilters: Bool {
+        stat != nil || ownerFilter != nil || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func clearFilters() {
+        stat = nil; ownerFilter = nil; searchText = ""
+    }
 
     func load() async {
+        generation += 1
+        let request = generation
         loading = projects.isEmpty; error = nil
-        async let c = API.todayChanges()
+        async let c = API.todayChangesResult()
         async let p = API.projects(sort: "priority")
         do {
             let (cv, pv) = try await (c, p)
-            changes = cv; projects = pv
+            guard request == generation else { return }
+            apply(cv, projects: pv)
         } catch let err {
-            if err.invalidatesVisibleData { projects = []; changes = [] }
+            guard request == generation else { return }
+            if err.invalidatesVisibleData { projects = []; updated = [:]; updatedProjectIDs = [] }
             // 空列表会被读成「都已更新」这类肯定断言，所以失败必须常驻提示
             error = err.userFacingMessage
         }
         loading = false
     }
 
-    var updated: [Int: TodayChange] { TodayQueue.updatedIDs(changes, liveIDs: Set(projects.map(\.id))) }
-    func isUpdated(_ p: Project) -> Bool { updated[p.id] != nil }
+    func apply(_ result: TodayChangesResult, projects: [Project]) {
+        self.projects = projects
+        let liveIDs = Set(projects.map(\.id))
+        let timeline = TodayQueue.updatedIDs(result.changes, liveIDs: liveIDs)
+        updatedProjectIDs = result.updatedProjectIds.map { liveIDs.intersection($0) } ?? Set(timeline.keys)
+        updated = timeline.filter { updatedProjectIDs.contains($0.key) }
+    }
 
-    /// 部门/负责人筛选先作用于全部未完成项目；三格的数字跟着筛选走
+    func didSave(_ project: Project) {
+        generation += 1
+        updatedProjectIDs.insert(project.id)
+        updated[project.id] = nil
+        calibration?.cancel()
+        calibration = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            await self?.load()
+        }
+    }
+
+    func isUpdated(_ p: Project) -> Bool { updatedProjectIDs.contains(p.id) }
+
+    /// 部门/负责人/关键词筛选先作用于全部未完成项目；三格的数字跟着筛选走
     var scoped: [Project] {
-        projects.filter { $0.status != "完成" && (ownerFilter == nil || TodayQueue.ownerName($0) == ownerFilter) }
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return projects.filter { p in
+            guard p.status != "完成" else { return false }
+            if let ownerFilter, TodayQueue.ownerName(p) != ownerFilter { return false }
+            if !q.isEmpty {
+                let hit = p.name.localizedCaseInsensitiveContains(q)
+                    || (p.owner_name ?? "").localizedCaseInsensitiveContains(q)
+                    || p.deptName.localizedCaseInsensitiveContains(q)
+                    || (p.type ?? "").localizedCaseInsensitiveContains(q)
+                if !hit { return false }
+            }
+            return true
+        }
     }
     var owners: [String] {
         var seen = Set<String>(); var out: [String] = []
@@ -93,18 +139,16 @@ final class TodayVM {
         return out
     }
     func count(_ s: TodayQueue.Stat) -> Int {
-        let u = updated
         switch s {
-        case .pending: return scoped.filter { u[$0.id] == nil }.count
+        case .pending: return scoped.filter { !isUpdated($0) }.count
         case .due: return scoped.filter { TodayQueue.isDueToday($0) }.count
         case .risk: return scoped.filter(TodayQueue.isRisky).count
         }
     }
     var visible: [Project] {
-        let u = updated
         return scoped.filter { p in
             switch stat {
-            case .pending?: return u[p.id] == nil
+            case .pending?: return !isUpdated(p)
             case .due?: return TodayQueue.isDueToday(p)
             case .risk?: return TodayQueue.isRisky(p)
             case nil: return true
@@ -120,10 +164,13 @@ final class TodayVM {
 /// 今日更新（对齐 Web /today，v1.106）：把还没更新的项目一条条补上。
 /// 按负责人分组；行内「更新」只更新这一条，「开始补更新」进入队列（保存并下一条）。进度步长 1%。
 struct TodayView: View {
+    var showsClose = false
     @State private var vm = TodayVM()
     @Environment(\.ability) private var ability
     @Environment(\.dismiss) private var dismiss
     @State private var editing: [Project]?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var successTick = 0
     @State private var collapsed: Set<String> = []
 
     private var canUpdate: Bool { ability.can(.projectQuickUpdate) }
@@ -134,26 +181,31 @@ struct TodayView: View {
                 VStack(spacing: 14) {
                     header
                     statStrip
-                    if vm.owners.count > 1 { ownerMenu }
-                    if vm.groups.isEmpty {
+                    filterToolbar
+                    let groups = vm.groups
+                    if groups.isEmpty {
                         EmptyHint(icon: "checkmark.circle", text: vm.stat == .pending ? "今天的项目都已更新" : "没有符合条件的项目")
                     }
-                    ForEach(vm.groups) { g in group(g) }
-                    Color.clear.frame(height: 40)
+                    ForEach(groups) { g in group(g) }
+                    Color.clear.frame(height: 84)
                 }.padding(16).contentColumn()
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.bgLayout)
         .navigationTitle("今日更新")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+            if showsClose {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+            }
         }
         .refreshable { await vm.load() }
         .task { if vm.projects.isEmpty { await vm.load() } }
         .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in editing = nil }
+        .sensoryFeedback(.success, trigger: successTick)
         .sheet(item: Binding(get: { editing.map(EditBatch.init) }, set: { editing = $0?.projects })) { batch in
-            QuickUpdateSheet(projects: batch.projects) { _ in await vm.load() }
+            QuickUpdateSheet(projects: batch.projects) { vm.didSave($0); successTick += 1 }
         }
         .refinedSurface()
     }
@@ -164,27 +216,28 @@ struct TodayView: View {
     }
 
     private var header: some View {
-        CardView(refined: true) {
-            HStack(spacing: 14) {
+        let queue = vm.queue
+        return CardView(refined: true) {
+            AdaptiveRow(spacing: 12) {
                 DoneRing(done: vm.doneCount, total: vm.scoped.count)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(vm.doneCount) / \(vm.scoped.count)").font(.title3.weight(.bold)).monospacedDigit()
                     Text("今日已更新").font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
-                if canUpdate && !vm.queue.isEmpty {
-                    Button { editing = vm.queue } label: {
-                        Text("开始补更新 · \(vm.queue.count) 条").font(.subheadline.weight(.semibold))
+                if canUpdate && !queue.isEmpty {
+                    Button { editing = queue } label: {
+                        Text("开始补更新 · \(queue.count) 条").font(.subheadline.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent)
-                    .accessibilityLabel("开始补更新，共 \(vm.queue.count) 条")
+                    .buttonStyle(.borderedProminent).controlSize(.large).tint(Theme.accent)
+                    .accessibilityLabel("开始补更新，共 \(queue.count) 条")
                 }
             }
         }
     }
 
     private var statStrip: some View {
-        HStack(spacing: 8) {
+        AdaptiveRow {
             ForEach(TodayQueue.Stat.allCases) { s in
                 let active = vm.stat == s
                 Button { vm.stat = active ? nil : s } label: {
@@ -206,15 +259,51 @@ struct TodayView: View {
         }
     }
 
-    private var ownerMenu: some View {
-        HStack {
-            Menu {
-                Button("全部负责人") { vm.ownerFilter = nil }
-                ForEach(vm.owners, id: \.self) { o in Button(o) { vm.ownerFilter = o } }
-            } label: {
-                Label(vm.ownerFilter ?? "全部负责人", systemImage: "person.2").font(.footnote).frame(minHeight: 44)
+    private var filterToolbar: some View {
+        VStack(spacing: 8) {
+            AdaptiveRow {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(Theme.textTertiary)
+                    TextField("搜索项目、负责人或部门", text: $vm.searchText)
+                        .font(.footnote)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !vm.searchText.isEmpty {
+                        Button { vm.searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill").font(.body).foregroundStyle(Theme.textTertiary).touchTarget()
+                        }.buttonStyle(.plain).accessibilityLabel("清空搜索")
+                    }
+                }
+                .padding(.horizontal, 10).frame(minHeight: Theme.Spacing.touch)
+                .background(Theme.bgCard)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
+
+                if vm.owners.count > 1 {
+                    Menu {
+                        Button("全部负责人") { vm.ownerFilter = nil }
+                        ForEach(vm.owners, id: \.self) { o in Button(o) { vm.ownerFilter = o } }
+                    } label: {
+                        Label(vm.ownerFilter ?? "负责人", systemImage: "person.2")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10).touchTarget()
+                            .background(vm.ownerFilter != nil ? Theme.accent : Theme.bgCard)
+                            .foregroundStyle(vm.ownerFilter != nil ? Theme.accentFg : Theme.textPrimary)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(vm.ownerFilter != nil ? Theme.accent : Theme.border))
+                    }
+                }
             }
-            Spacer()
+            if vm.hasActiveFilters {
+                HStack {
+                    Text("当前筛选命中 \(vm.visible.count) 条")
+                        .font(.caption2).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                    Spacer()
+                    Button { vm.clearFilters(); successTick += 1 } label: {
+                        Text("清除筛选").font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent).touchTarget()
+                    }
+                }
+            }
         }
     }
 
@@ -224,13 +313,16 @@ struct TodayView: View {
         return CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    if isCollapsed { collapsed.remove(g.owner) } else { collapsed.insert(g.owner) }
+                    withAnimation(reduceMotion ? nil : Motion.springSnappy) {
+                        if isCollapsed { collapsed.remove(g.owner) } else { collapsed.insert(g.owner) }
+                    }
                 } label: {
                     HStack {
                         Text(g.owner).font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
                         Text(pending > 0 ? "待 \(pending)" : "已全部更新").font(.caption).foregroundStyle(Theme.textSecondary)
                         Spacer()
-                        Image(systemName: isCollapsed ? "chevron.down" : "chevron.up").font(.caption).foregroundStyle(Theme.textTertiary)
+                        Image(systemName: "chevron.down").font(.caption).foregroundStyle(Theme.textTertiary)
+                            .rotationEffect(.degrees(isCollapsed ? 0 : 180))
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -248,7 +340,7 @@ struct TodayView: View {
 
     private func row(_ p: Project) -> some View {
         let change = vm.updated[p.id]
-        let done = change != nil
+        let done = vm.isUpdated(p)
         let stale = ProjectStaleness.days(p)
         return HStack(alignment: .center, spacing: 10) {
             NavigationLink { ProjectDetailView(projectId: p.id) } label: {
@@ -261,8 +353,8 @@ struct TodayView: View {
                     HStack(spacing: 8) {
                         Text(p.progressText).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.textSecondary)
                         StatusTag(p.displayStatus)
-                        if done, let t = change?.created_at {
-                            Label(Self.hhmm(t), systemImage: "checkmark").font(.caption).foregroundStyle(Theme.up)
+                        if done {
+                            Label(change?.created_at.map(Self.hhmm) ?? "已更新", systemImage: "checkmark").font(.caption).foregroundStyle(Theme.feedbackSuccess)
                         } else if let stale, stale >= 3 {
                             Text("\(stale) 天未更新").font(.caption).foregroundStyle(Theme.downSoftText)
                         }
@@ -286,7 +378,7 @@ struct TodayView: View {
             }
         }
         .padding(.vertical, 2)
-        .background(done ? Theme.upWash.opacity(0.5) : Color.clear)
+        .background(done ? Theme.feedbackSuccess.opacity(0.05) : Color.clear)
     }
 
     private static let isoFracFmt: ISO8601DateFormatter = {
@@ -302,14 +394,16 @@ struct TodayView: View {
 }
 
 private struct DoneRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let done: Int
     let total: Int
     var body: some View {
         let frac = total > 0 ? min(1, Double(done) / Double(total)) : 0
         ZStack {
             Circle().stroke(Theme.border, lineWidth: 5)
-            Circle().trim(from: 0, to: frac).stroke(Theme.up, style: StrokeStyle(lineWidth: 5, lineCap: .butt)).rotationEffect(.degrees(-90))
+            Circle().trim(from: 0, to: frac).stroke(Theme.feedbackSuccess, style: StrokeStyle(lineWidth: 5, lineCap: .butt)).rotationEffect(.degrees(-90))
         }
+        .animation(reduceMotion ? nil : Motion.settle, value: frac)
         .frame(width: 40, height: 40)
         .accessibilityHidden(true)
     }

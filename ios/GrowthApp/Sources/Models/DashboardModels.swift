@@ -142,6 +142,8 @@ struct BusinessCard: Decodable, Identifiable {
 struct DeptCard: Decodable, Identifiable {
     let dept_id: Int
     let dept_name: String
+    let gmv_in_total: Bool?
+    let has_profit_data: Bool?
     @FlexibleDouble var gmv_rate: Double
     @FlexibleDouble var gmv_target: Double
     @FlexibleDouble var gmv_actual: Double
@@ -150,7 +152,10 @@ struct DeptCard: Decodable, Identifiable {
     @FlexibleDouble var profit_actual: Double
     /// none = 本部门不承担利润（后端此时给 0/0/0，不是「利润 0%」）
     let profit_status: String?
-    var hasProfit: Bool { profit_status != "none" && profit_target > 0 }
+    var hasProfit: Bool {
+        if let h = has_profit_data { return h }
+        return profit_status != "none" && profit_target > 0
+    }
     var id: Int { dept_id }
 }
 
@@ -203,7 +208,7 @@ struct TodayChange: Decodable, Identifiable {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(FlexibleInt.self, forKey: .id).wrappedValue
         table_name = try? c.decode(String.self, forKey: .table_name)
-        record_id = c.decodeFiniteDoubleOptional(.record_id).map { Int($0) }
+        record_id = c.decodeBoundedIntOptional(forKey: .record_id)
         record_name = try? c.decode(String.self, forKey: .record_name)
         action = try? c.decode(String.self, forKey: .action)
         operator_name = try? c.decode(String.self, forKey: .operator_name)
@@ -222,8 +227,8 @@ struct ChangeDiff: Decodable {
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         label = try? c.decode(String.self, forKey: .label)
-        from = (try? c.decode(String.self, forKey: .from)) ?? c.decodeFiniteDoubleOptional(.from).map { String(Int($0)) }
-        to = (try? c.decode(String.self, forKey: .to)) ?? c.decodeFiniteDoubleOptional(.to).map { String(Int($0)) }
+        from = (try? c.decode(String.self, forKey: .from)) ?? c.decodeBoundedIntOptional(forKey: .from).map(String.init) ?? c.decodeFiniteDoubleOptional(.from).map { String($0) }
+        to = (try? c.decode(String.self, forKey: .to)) ?? c.decodeBoundedIntOptional(forKey: .to).map(String.init) ?? c.decodeFiniteDoubleOptional(.to).map { String($0) }
         longText = try? c.decode(Bool.self, forKey: .longText)
     }
     var text: String? {

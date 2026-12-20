@@ -65,7 +65,7 @@ struct AppNotification: Decodable, Identifiable {
         else { critical = c.decodeFiniteDoubleOptional(.critical) == 1 }
         snoozedUntil = try? c.decode(String.self, forKey: .snoozedUntil)
         archivedAt = try? c.decode(String.self, forKey: .archivedAt)
-        digestCount = max(1, c.decodeFiniteDoubleOptional(.digestCount).map { Int($0) } ?? 1)
+        digestCount = max(1, c.decodeBoundedIntOptional(forKey: .digestCount) ?? 1)
         digestKey = try? c.decode(String.self, forKey: .digestKey)
         if let raw = try? c.decode(String.self, forKey: .dataJson), let data = raw.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

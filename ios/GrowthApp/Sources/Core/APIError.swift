@@ -6,15 +6,26 @@ struct APIError: Error, LocalizedError {
     let message: String
     let httpStatus: Int
     let errorType: String?
+    let existing: JSONValue?
+
+    init(code: Int, message: String, httpStatus: Int, errorType: String?, existing: JSONValue? = nil) {
+        self.code = code
+        self.message = message
+        self.httpStatus = httpStatus
+        self.errorType = errorType
+        self.existing = existing
+    }
+
+    var isConflict: Bool { httpStatus == 409 || code == 409 }
 
     var errorDescription: String? { message }
 
     var isUnauthorized: Bool { httpStatus == 401 }
+    var isRefreshAuthFailure: Bool { errorType == "refresh_auth_failed" }
     var requiresPasswordChange: Bool { errorType == "PASSWORD_CHANGE_REQUIRED" }
 
-    /// 传输层失败（断网 / 超时 / DNS / 服务不可达）：没拿到任何 HTTP 响应。
-    /// 与「服务端明确拒绝」区分开——前者不能当作登录失效。
-    var isNetworkFailure: Bool { code == Self.networkCode && httpStatus == -1 }
+    /// 传输层失败（断网 / 超时 / DNS / 服务不可达）或刷新期瞬时 5xx：不视作登录失效。
+    var isNetworkFailure: Bool { (code == Self.networkCode && httpStatus == -1) || errorType == "transient_server" }
 
     private static let networkCode = -1
 
@@ -69,4 +80,5 @@ struct APIEnvelope<T: Decodable>: Decodable {
     let data: T?
     let message: String?
     let error_type: String?
+    let existing: JSONValue?
 }

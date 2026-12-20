@@ -48,6 +48,7 @@ struct ReportImagesView: View {
     let projects: [ReportProject]
     @Environment(\.dismiss) var dismiss
     @State private var selectedScope: String = "cover" // "cover" 或 project id 字符串
+    @State private var showingPicker = false
     @State private var pickerItem: PhotosPickerItem?
 
     init(reportId: Int, projects: [ReportProject]) {
@@ -74,7 +75,7 @@ struct ReportImagesView: View {
                     ForEach(scopeOptions, id: \.0) { Text($0.1).tag($0.0) }
                 }.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
 
-                PhotosPicker(selection: $pickerItem, matching: .images) {
+                Button { showingPicker = true } label: {
                     HStack { Image(systemName: "plus"); Text("添加图片") }
                         .frame(maxWidth: .infinity).padding()
                         .background(Theme.primary.opacity(0.1)).foregroundStyle(Theme.primary)
@@ -82,7 +83,7 @@ struct ReportImagesView: View {
                 }.padding(.horizontal)
 
                 if vm.uploading { ProgressView("上传中…") }
-                if let err = vm.error { Text(err).font(.caption).foregroundStyle(Theme.danger) }
+                if let err = vm.error { Text(err).font(.caption).foregroundStyle(Theme.feedbackError) }
 
                 ScrollView {
                     if currentAssets.isEmpty {
@@ -101,6 +102,8 @@ struct ReportImagesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .task { if vm.assets.isEmpty { await vm.load() } }
+            .photosPicker(isPresented: $showingPicker, selection: $pickerItem, matching: .images)
+            .onGrowthDismiss { showingPicker = false; pickerItem = nil }
             .onChange(of: pickerItem) { _, newItem in
                 guard let newItem else { return }
                 Task {

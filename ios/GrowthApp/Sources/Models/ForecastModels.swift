@@ -10,8 +10,9 @@ struct CpsForecast: Decodable {
     let model: ForecastModel?
     let horizons: [ForecastHorizon]?
     let series_weekly: [ForecastWeek]?
+    let product_breakdown: [CpsProductBreakdown]?
 
-    enum CodingKeys: String, CodingKey { case as_of, insufficient_data, message, data_days, model, horizons, series_weekly }
+    enum CodingKeys: String, CodingKey { case as_of, insufficient_data, message, data_days, model, horizons, series_weekly, product_breakdown }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         as_of = try? c.decode(String.self, forKey: .as_of)
@@ -21,6 +22,27 @@ struct CpsForecast: Decodable {
         model = try? c.decode(ForecastModel.self, forKey: .model)
         horizons = try? c.decode([ForecastHorizon].self, forKey: .horizons)
         series_weekly = try? c.decode([ForecastWeek].self, forKey: .series_weekly)
+        product_breakdown = (try? c.decode(LossyArray<CpsProductBreakdown>.self, forKey: .product_breakdown))?.items
+    }
+}
+
+struct CpsProductBreakdown: Decodable, Identifiable {
+    let product_id: Int
+    let name: String
+    let newsign_daily: Double
+    let renewal_daily: Double
+    let total_daily: Double
+    let share_pct: Double
+    var id: Int { product_id }
+    enum CodingKeys: String, CodingKey { case product_id, name, newsign_daily, renewal_daily, total_daily, share_pct }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        product_id = c.decodeFlexInt(.product_id)
+        name = (try? c.decode(String.self, forKey: .name)) ?? "产品\(product_id)"
+        newsign_daily = c.decodeFlexDouble(.newsign_daily)
+        renewal_daily = c.decodeFlexDouble(.renewal_daily)
+        total_daily = c.decodeFlexDouble(.total_daily)
+        share_pct = c.decodeFlexDouble(.share_pct)
     }
 }
 
@@ -30,7 +52,15 @@ struct ForecastModel: Decodable {
     var renewal_share_pct: Double
     var daily_volatility: Double
     var trend_r2: Double
-    enum CodingKeys: String, CodingKey { case newsign_daily, renewal_daily, renewal_share_pct, daily_volatility, trend_r2 }
+    let trend_slope_per_day: Double?
+    let monthly_retention: Double?
+    let pool_inflow_ratio: Double?
+    let pool_need_monthly: Double?
+    let pool_supply_monthly: Double?
+    enum CodingKeys: String, CodingKey {
+        case newsign_daily, renewal_daily, renewal_share_pct, daily_volatility, trend_r2
+        case trend_slope_per_day, monthly_retention, pool_inflow_ratio, pool_need_monthly, pool_supply_monthly
+    }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         newsign_daily = c.decodeFlexDouble(.newsign_daily)
@@ -38,6 +68,11 @@ struct ForecastModel: Decodable {
         renewal_share_pct = c.decodeFlexDouble(.renewal_share_pct)
         daily_volatility = c.decodeFlexDouble(.daily_volatility)
         trend_r2 = c.decodeFlexDouble(.trend_r2)
+        trend_slope_per_day = c.decodeFiniteDoubleOptional(.trend_slope_per_day)
+        monthly_retention = c.decodeFiniteDoubleOptional(.monthly_retention)
+        pool_inflow_ratio = c.decodeFiniteDoubleOptional(.pool_inflow_ratio)
+        pool_need_monthly = c.decodeFiniteDoubleOptional(.pool_need_monthly)
+        pool_supply_monthly = c.decodeFiniteDoubleOptional(.pool_supply_monthly)
     }
 }
 

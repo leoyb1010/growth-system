@@ -17,7 +17,7 @@ import SwiftUI
 // ============================================================================
 
 enum Motion {
-    /// 全站唯一缓动：与 Web `--ease: cubic-bezier(.22, .61, .36, 1)` 逐字一致（2026-09-23 v1.101.0）。
+    /// 基础缓动：与 Web `--ease: cubic-bezier(.22, .61, .36, 1)` 逐字一致（2026-09-23 v1.101.0）。
     /// 此前 iOS 用系统 .easeOut，两端同一个动作的手感不一样；跨端测试还把 easeOut 钉死了。
     static func eased(_ duration: Double) -> Animation {
         Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: duration)
@@ -28,6 +28,9 @@ enum Motion {
     static let standard = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.20)
     /// 大块过渡（卡片进场、展开收起）：慢一点、幅度大一点。
     static let large = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.32)
+    /// 弹簧仅用于选中框、控件和面板。业务数值始终走 settle。
+    static let springSnappy = Animation.spring(response: 0.26, dampingFraction: 0.84)
+    static let springGentle = Animation.spring(response: 0.36, dampingFraction: 0.86)
     /// 数据到位：480ms 单调收敛，与 Web --t-settle 一致。
     static let settle = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.48)
     /// loading → 内容的交接帧。
@@ -54,30 +57,14 @@ enum Motion {
     }
 }
 
-// MARK: - 可插值数字容器
-//
-// SwiftUI 的 Animatable 会把 spring 插值出来的中间值（含超过目标的过冲段）回灌给 view，
-// 所以不需要手写 CADisplayLink / RAF 循环。
+// MARK: - 数据落定数字（使用系统逐位过渡，避免手动插值生成虚假中间值）
 
-struct AnimatableNumber<Content: View>: View, Animatable {
-    var value: Double
-    var content: (Double) -> Content
-
-    var animatableData: Double {
-        get { value }
-        set { value = newValue }
-    }
-
-    var body: some View { content(value) }
-}
-
-/// 数据落定数字。借鉴 leotexiao 087 的“测量后落定”叙事，但按经营系统合同移除过冲。
 struct SettleNumberText: View {
     let value: Double
     var format: (Double) -> String = { Fmt.pct($0) }
     var font: Font = .system(.title, design: .rounded, weight: .bold)
     var color: Color = Theme.textPrimary
-    /// 首次进场从 0 爬升；设为 false 则第一帧就落在目标上（只对后续变化做动画）。
+    /// 首次进场从 0 过渡；设为 false 则第一帧就落在目标上（只对后续变化做动画）。
     var animatesOnAppear = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -85,12 +72,11 @@ struct SettleNumberText: View {
     @State private var started = false
 
     var body: some View {
-        AnimatableNumber(value: shown) { v in
-            Text(format(v))
-                .font(font)
-                .foregroundStyle(color)
-                .monospacedDigit()
-        }
+        Text(format(shown))
+            .font(font)
+            .foregroundStyle(color)
+            .monospacedDigit()
+            .contentTransition(reduceMotion ? .identity : .numericText())
         .onAppear {
             guard !started else { return }
             started = true
@@ -142,8 +128,8 @@ struct StatusButton: View {
 
     private var background: Color {
         switch phase {
-        case .success: return Theme.success
-        case .failure: return Theme.danger
+        case .success: return Theme.feedbackSuccess
+        case .failure: return Theme.feedbackError
         default: return tint
         }
     }
@@ -198,9 +184,15 @@ struct StatusButton: View {
         running = Task {
             var ok = true
             do { try await action() }
-            catch is CancellationError { return }
+            catch is CancellationError {
+                phase = .idle; checkProgress = 0
+                return
+            }
             catch { ok = false }
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                phase = .idle; checkProgress = 0
+                return
+            }
             phase = ok ? .success : .failure
             if ok {
                 if reduceMotion { checkProgress = 1 }
@@ -284,7 +276,7 @@ struct StepProgress: View {
         let done = i < current
         let active = i == current
         return ZStack {
-            Circle().fill(done ? Theme.success : active ? Theme.primary : Theme.border)
+            Circle().fill(done ? Theme.feedbackSuccess : active ? Theme.primary : Theme.border)
             if done {
                 Image(systemName: "checkmark").font(.system(size: labelSize, weight: .bold)).foregroundStyle(Theme.semanticStrongFg)
             } else {
@@ -301,7 +293,7 @@ struct StepProgress: View {
         ZStack(alignment: .leading) {
             Capsule().fill(Theme.border)
             // scaleX 填充，不改布局宽度。
-            Capsule().fill(Theme.success)
+            Capsule().fill(Theme.feedbackSuccess)
                 .scaleEffect(x: done ? 1 : 0, y: 1, anchor: .leading)
         }
         .frame(height: 3)
@@ -508,7 +500,7 @@ extension View {
 // MARK: - 呼吸点（web .pulse-dot）
 
 struct PulseDot: View {
-    var color: Color = Theme.danger
+    var color: Color = Theme.feedbackError
     var size: CGFloat = 8
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -535,6 +527,33 @@ struct PulseDot: View {
             if !reduced { withAnimation(Motion.pulse) { expanded = true } }
         }
         .onDisappear { Motion.withoutAnimation { expanded = false } }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 坐标纸网格背景（对齐 Web v1.111.5 登录页建筑坐标纸质感）
+
+struct CoordinateGridBackground: View {
+    var spacing: CGFloat = 28
+    var body: some View {
+        Canvas { ctx, size in
+            var path = Path()
+            var x: CGFloat = 0
+            while x <= size.width {
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+                x += spacing
+            }
+            var y: CGFloat = 0
+            while y <= size.height {
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+                y += spacing
+            }
+            ctx.stroke(path, with: .color(Theme.border.opacity(0.65)), lineWidth: 0.6)
+        }
+        .background(Theme.bgLayout)
+        .ignoresSafeArea()
         .accessibilityHidden(true)
     }
 }

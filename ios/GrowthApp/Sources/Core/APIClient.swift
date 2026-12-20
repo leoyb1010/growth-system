@@ -50,9 +50,21 @@ final class APIClient: Sendable {
         longSession = URLSession(configuration: longCfg)
     }
 
-    /// /ai/* 与周报配图上传走长超时连接，其余走普通连接
+    /// /ai/*、周报配图上传、Excel 导入、CPS 作战室生成/情报解析、项目体检、CPS/ASO AI 洞察、周度洞察生成走长超时连接
     private func sessionFor(_ path: String) -> URLSession {
-        (path.hasPrefix("/ai/") || path.hasSuffix("/assets")) ? longSession : session
+        if path == "/ai/badge-summary" { return session }
+        if path.hasPrefix("/ai/")
+            || path.hasSuffix("/assets")
+            || path.hasPrefix("/cps/ai/")
+            || path.hasPrefix("/aso/ai/")
+            || path.contains("/import")
+            || path.hasSuffix("/health-check")
+            || path.contains("/war-room/run")
+            || path.contains("/war-room/feed/parse")
+            || path.contains("/insights/weekly/run") {
+            return longSession
+        }
+        return session
     }
 
     // MARK: - 请求构建
@@ -106,37 +118,59 @@ final class APIClient: Sendable {
         let http = resp as? HTTPURLResponse
         let status = http?.statusCode ?? -1
 
-        // 401 → 刷新后重放一次；仅当明确认证失效(401/403)时清理登录态，弱网超时或 5xx 保留会话
+        // 401 → 刷新后重放一次；仅当刷新明确鉴权失效（400/401/403）才登出，网络波动/5xx 保留会话
         if status == 401, retryOn401 {
             do {
                 try await refreshIfNeeded()
-            } catch let refreshErr as APIError where refreshErr.httpStatus == 401 || refreshErr.httpStatus == 403 {
+            } catch let err as APIError where err.isRefreshAuthFailure {
                 await handleUnauthorized()
-                throw decodeError(data: data, status: status)
+                throw Self.decodeError(data: data, status: status)
             } catch {
                 throw error
             }
             return try await request(path, method: method, query: query, body: body, as: type, retryOn401: false)
         }
 
-        let env: APIEnvelope<T>
-        do {
-            env = try JSONDecoder().decode(APIEnvelope<T>.self, from: data)
-        } catch {
-            // 非标准封装（极少数）→ 尝试直接解码 T
-            if let direct = try? JSONDecoder().decode(T.self, from: data) { return direct }
-            throw decodeError(data: data, status: status)
-        }
+        return try Self.decodeResponse(data: data, status: status, as: type)
+    }
 
-        if env.code == 0 {
-            guard let value = env.data else {
-                // data 为空但语义成功（如 EmptyResponse）
-                if let empty = EmptyResponse() as? T { return empty }
-                throw APIError.decoding
+    // 先校验 HTTP，再判断业务状态。空响应和宽松列表都能解出错误对象，不能用解码成功判断请求成功。
+    static func decodeResponse<T: Decodable>(data: Data, status: Int, as type: T.Type) throws -> T {
+        guard (200...299).contains(status) else { throw decodeError(data: data, status: status) }
+        if data.isEmpty, let empty = EmptyResponse() as? T { return empty }
+        let decoder = JSONDecoder()
+        let header = try? decoder.decode(ResponseHeader.self, from: data)
+        if let code = header?.code, code != 0 { throw decodeError(data: data, status: status) }
+        do {
+            // 少数接口在 data 同级提供聚合信息，需保留整个响应。
+            if header?.code == nil || type is WholeResponseDecodable.Type {
+                return try decoder.decode(type, from: data)
             }
-            return value
+            let env = try decoder.decode(APIEnvelope<T>.self, from: data)
+            if let value = env.data { return value }
+            if let empty = EmptyResponse() as? T { return empty }
+            throw APIError.decoding
+        } catch {
+            throw APIError.decoding
         }
-        throw APIError(code: env.code, message: env.message ?? "请求失败", httpStatus: status, errorType: env.error_type)
+    }
+
+    /// 不读取 data，避免错误回包的结构与成功模型不同而丢失服务端消息。
+    private struct ResponseHeader: Decodable {
+        let code: Int?
+        let message: String?
+        let error_type: String?
+        let existing: JSONValue?
+
+        private enum Keys: String, CodingKey { case code, message, error_type, existing }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            code = c.contains(.code) ? (c.decodeBoundedIntOptional(forKey: .code) ?? -2) : nil
+            message = try? c.decode(String.self, forKey: .message)
+            error_type = try? c.decode(String.self, forKey: .error_type)
+            existing = try? c.decodeIfPresent(JSONValue.self, forKey: .existing)
+        }
     }
 
     /// 无返回体的请求（DELETE / 某些 POST）
@@ -145,11 +179,80 @@ final class APIClient: Sendable {
         try await request(path, method: method, query: query, body: body, as: EmptyResponse.self)
     }
 
-    private func decodeError(data: Data, status: Int) -> APIError {
-        if let env = try? JSONDecoder().decode(APIEnvelope<EmptyResponse>.self, from: data) {
-            return APIError(code: env.code, message: env.message ?? "请求失败", httpStatus: status, errorType: env.error_type)
+    /// Multipart 文件上传（ASO/CPS Excel/CSV 日报预览与导入），含 401 自动刷新重试
+    func uploadMultipart<T: Decodable>(
+        _ path: String,
+        fileField: String = "file",
+        fileName: String,
+        mimeType: String,
+        fileData: Data,
+        fields: [String: String] = [:],
+        as type: T.Type = T.self,
+        retryOn401: Bool = true
+    ) async throws -> T {
+        guard let url = makeURL(path) else { throw APIError.decoding }
+        let boundary = "GrowthBoundary-\(UUID().uuidString)"
+        var payload = Data()
+        for (k, v) in fields.sorted(by: { $0.key < $1.key }) {
+            let safeKey = k.replacingOccurrences(of: "\"", with: "")
+                .replacingOccurrences(of: "\r", with: "")
+                .replacingOccurrences(of: "\n", with: "")
+            payload.append(Data("--\(boundary)\r\n".utf8))
+            payload.append(Data("Content-Disposition: form-data; name=\"\(safeKey)\"\r\n\r\n".utf8))
+            payload.append(Data("\(v)\r\n".utf8))
         }
-        return APIError(code: -1, message: "请求失败(\(status))", httpStatus: status, errorType: nil)
+        let safeField = fileField.replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+        let safeFileName = fileName.replacingOccurrences(of: "\"", with: "_")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+        let safeMime = mimeType.replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+        payload.append(Data("--\(boundary)\r\n".utf8))
+        payload.append(Data("Content-Disposition: form-data; name=\"\(safeField)\"; filename=\"\(safeFileName)\"\r\n".utf8))
+        payload.append(Data("Content-Type: \(safeMime)\r\n\r\n".utf8))
+        payload.append(fileData)
+        payload.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let token = await TokenStore.shared.accessToken() {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        req.httpBody = payload
+
+        let (data, resp): (Data, URLResponse)
+        do {
+            (data, resp) = try await longSession.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let e as URLError where e.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw APIError.network(error)
+        }
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        if status == 401, retryOn401 {
+            do {
+                try await refreshIfNeeded()
+            } catch let err as APIError where err.isRefreshAuthFailure {
+                await handleUnauthorized()
+                throw Self.decodeError(data: data, status: status)
+            } catch {
+                throw error
+            }
+            return try await uploadMultipart(path, fileField: fileField, fileName: fileName, mimeType: mimeType, fileData: fileData, fields: fields, as: type, retryOn401: false)
+        }
+        return try Self.decodeResponse(data: data, status: status, as: type)
+    }
+
+    private static func decodeError(data: Data, status: Int) -> APIError {
+        let header = try? JSONDecoder().decode(ResponseHeader.self, from: data)
+        let code = header?.code ?? status
+        return APIError(code: code == 0 ? status : code, message: header?.message ?? "请求失败(\(status))",
+                        httpStatus: status, errorType: header?.error_type, existing: header?.existing)
     }
 
     // MARK: - 刷新（单飞）
@@ -160,7 +263,7 @@ final class APIClient: Sendable {
 
     private func performRefresh() async throws {
         guard let refresh = await TokenStore.shared.refreshToken() else {
-            throw APIError(code: 401, message: "未登录", httpStatus: 401, errorType: nil)
+            throw APIError(code: 401, message: "未登录", httpStatus: 401, errorType: "refresh_auth_failed")
         }
         guard let url = makeURL("/auth/refresh") else { throw APIError.decoding }
         var req = URLRequest(url: url)
@@ -168,12 +271,31 @@ final class APIClient: Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(["refresh_token": refresh])
 
-        let (data, resp) = try await session.data(for: req)
+        let (data, resp): (Data, URLResponse)
+        do {
+            (data, resp) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let e as URLError where e.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            // 瞬时网络异常不视作会话失效，保留 Keychain 让上层进入离线可重试态
+            throw APIError.network(error)
+        }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        if status >= 500 || status == -1 || status == 429 || status == 408 || status == 404 {
+            throw APIError(code: status, message: "服务暂时不可用(\(status))", httpStatus: status, errorType: "transient_server")
+        }
+        if status == 400 || status == 401 || status == 403 {
+            if (try? JSONSerialization.jsonObject(with: data)) != nil {
+                throw APIError(code: 401, message: "登录状态已失效", httpStatus: status, errorType: "refresh_auth_failed")
+            }
+            throw APIError(code: status, message: "网关拦截或网络受限(\(status))", httpStatus: status, errorType: "transient_server")
+        }
         guard status == 200,
               let env = try? JSONDecoder().decode(APIEnvelope<RefreshResult>.self, from: data),
               env.code == 0, let result = env.data else {
-            throw APIError(code: 401, message: "刷新失败", httpStatus: status, errorType: nil)
+            throw APIError(code: status, message: "服务响应异常(\(status))", httpStatus: status, errorType: "transient_server")
         }
         await TokenStore.shared.updateAccess(result.token, refresh: result.refresh_token)
     }
@@ -223,10 +345,11 @@ final class APIClient: Sendable {
         if status == 401, retryOn401 {
             do {
                 try await refreshIfNeeded()
-            } catch {
-                // 与 request() 一致：刷新失败要清令牌并回登录页，否则会卡在一个永远下不动的界面
+            } catch let err as APIError where err.isRefreshAuthFailure {
                 await handleUnauthorized()
                 throw APIError(code: 401, message: "登录状态已失效", httpStatus: 401, errorType: nil)
+            } catch {
+                throw error
             }
             return try await downloadData(path, query: query, retryOn401: false)
         }
@@ -256,7 +379,12 @@ final class APIClient: Sendable {
                     var (bytes, resp) = try await longSession.bytes(for: req)
                     if (resp as? HTTPURLResponse)?.statusCode == 401 {
                         bytes.task.cancel()          // 放掉第一条没用的连接
-                        try await refreshIfNeeded()
+                        do {
+                            try await refreshIfNeeded()
+                        } catch let err as APIError where err.isRefreshAuthFailure {
+                            await handleUnauthorized()
+                            throw err
+                        }
                         req = await authorizedRequest(url, method: "POST", body: bodyData)
                         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                         (bytes, resp) = try await longSession.bytes(for: req)
@@ -265,6 +393,7 @@ final class APIClient: Sendable {
                     guard (200...299).contains(status) else {
                         throw APIError(code: -1, message: "AI 服务返回异常(\(status))", httpStatus: status, errorType: nil)
                     }
+                    var sawTerminal = false
                     for try await line in bytes.lines {
                         guard line.hasPrefix("data:") else { continue }
                         let json = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
@@ -272,9 +401,14 @@ final class APIClient: Sendable {
                               let event = try? JSONDecoder().decode(SSEEvent.self, from: d) else { continue }
                         continuation.yield(event)
                         if event.type == "done" || event.type == "error" {
+                            sawTerminal = true
                             continuation.finish()
                             return
                         }
+                    }
+                    if !sawTerminal {
+                        continuation.finish(throwing: APIError.local("连接提前中断"))
+                        return
                     }
                     continuation.finish()
                 } catch {
@@ -316,6 +450,9 @@ struct SSEEvent: Decodable {
     let text: String?
     let message: String?
 }
+
+/// 需要解码 data 同级字段的响应。
+protocol WholeResponseDecodable: Decodable {}
 
 /// 空响应占位
 struct EmptyResponse: Decodable { init() {} }

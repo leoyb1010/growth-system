@@ -5,7 +5,12 @@ import SwiftUI
 final class NotificationInboxVM {
     var items: [AppNotification] = []
     var loading = false
-    var filter: InboxFilter = .all
+    var filter: InboxFilter = .all { didSet { if oldValue != filter { resetPage() } } }
+    var selectedType: String? { didSet { if oldValue != selectedType { resetPage() } } }
+    private(set) var loadingMore = false
+    private var nextCursor: Int?
+    var hasMore: Bool { nextCursor != nil }
+    private let fetchPage: ((InboxFilter, String?, Int?) async throws -> NotificationList)?
     var errorText: String?
     /// 操作回执（如「1 小时后再提醒」），视图显示后自行清掉
     var notice: String?
@@ -18,38 +23,75 @@ final class NotificationInboxVM {
     }
     @ObservationIgnored private var generation = 0
     private let fetch: (InboxFilter) async throws -> [AppNotification]
+    private let fetchTyped: ((InboxFilter, String?) async throws -> [AppNotification])?
     private let markOne: (Int) async throws -> Void
     private let markAll: () async throws -> Void
+    private let markAllTyped: ((String?) async throws -> Void)?
     private let snoozeOne: (Int, SnoozeOption) async throws -> Void
     private let archiveOne: (Int, Bool) async throws -> Void
     private let sendFeedback: (Int, NotificationFeedback) async throws -> Void
     init(fetch: @escaping (InboxFilter) async throws -> [AppNotification] = { try await API.notifications(filter: $0).items },
+         fetchTyped: ((InboxFilter, String?) async throws -> [AppNotification])? = nil,
+         fetchPage: ((InboxFilter, String?, Int?) async throws -> NotificationList)? = nil,
          markOne: @escaping (Int) async throws -> Void = { try await API.markNotificationRead($0) },
          markAll: @escaping () async throws -> Void = { try await API.markAllNotificationsRead() },
+         markAllTyped: ((String?) async throws -> Void)? = nil,
          snoozeOne: @escaping (Int, SnoozeOption) async throws -> Void = { try await API.snoozeNotification($0, $1) },
          archiveOne: @escaping (Int, Bool) async throws -> Void = { try await API.setNotificationArchived($0, archived: $1) },
          sendFeedback: @escaping (Int, NotificationFeedback) async throws -> Void = { try await API.notificationFeedback($0, $1) }) {
-        self.fetch = fetch; self.markOne = markOne; self.markAll = markAll
+        self.fetchPage = fetchPage
+        self.fetch = fetch; self.fetchTyped = fetchTyped; self.markOne = markOne
+        self.markAll = markAll; self.markAllTyped = markAllTyped
         self.snoozeOne = snoozeOne; self.archiveOne = archiveOne; self.sendFeedback = sendFeedback
     }
-    func load() async {
-        generation += 1; let request = generation
-        loading = true; errorText = nil
+    private func resetPage() {
+        didWrite()
+        items = []
+        nextCursor = nil
+        errorText = nil
+    }
+
+    func load() async { await loadPage(before: nil) }
+
+    func loadMore() async {
+        guard let nextCursor, !loading, !loadingMore, !markingAll, markingIDs.isEmpty else { return }
+        await loadPage(before: nextCursor)
+    }
+
+    private func loadPage(before cursor: Int?) async {
+        generation += 1
+        let request = generation
+        loading = cursor == nil
+        loadingMore = cursor != nil
+        errorText = nil
+        defer {
+            if request == generation { loading = false; loadingMore = false }
+        }
         do {
-            let response = try await fetch(filter)
-            guard request == generation else { return }
-            items = response
-        } catch is CancellationError {
+            let page: NotificationList
+            if let fetchPage {
+                page = try await fetchPage(filter, selectedType, cursor)
+            } else if let fetchTyped {
+                page = NotificationList(items: try await fetchTyped(filter, selectedType))
+            } else {
+                page = NotificationList(items: try await fetch(filter))
+            }
+            guard request == generation, !Task.isCancelled else { return }
+            var seen = cursor == nil ? Set<Int>() : Set(items.map(\.id))
+            let unique = page.items.filter { seen.insert($0.id).inserted }
+            if cursor == nil { items = unique } else { items.append(contentsOf: unique) }
+            if page.has_more == true, let last = page.items.last?.id, last > 0, last < (cursor ?? Int.max) {
+                nextCursor = last
+            } else { nextCursor = nil }
         } catch {
             guard request == generation else { return }
-            if error.invalidatesVisibleData { items = [] }
-            errorText = error.userFacingMessage
+            failed(error)
         }
-        if request == generation { loading = false }
     }
-    private func didWrite() { generation += 1; loading = false }
+
+    private func didWrite() { generation += 1; loading = false; loadingMore = false }
     private func failed(_ error: Error) {
-        if error.invalidatesVisibleData { didWrite(); items = [] }
+        if error.invalidatesVisibleData { resetPage() }
         errorText = error.userFacingMessage
     }
     func markRead(_ item: AppNotification) async {
@@ -67,22 +109,50 @@ final class NotificationInboxVM {
         } catch { failed(error) }
     }
     func markAllRead() async {
-        guard !markingAll, markingIDs.isEmpty, items.contains(where: { $0.isUnread }) else { return }
+        guard filter != .archived, !markingAll, markingIDs.isEmpty, items.contains(where: { $0.isUnread }) else { return }
         let submittedFilter = filter
+        let submittedType = selectedType
         let submittedIDs = Set(items.filter { $0.isUnread }.map(\.id))
         markingAll = true; errorText = nil
         defer { markingAll = false }
+        var succeededIDs = Set<Int>()
         do {
-            try await markAll()
-            let reloadCurrentFilter = loading || submittedFilter != filter
-            didWrite()
-            if unreadOnly { items.removeAll { submittedIDs.contains($0.id) } }
-            else {
-                let now = ISO8601DateFormatter().string(from: Date())
-                for index in items.indices where submittedIDs.contains(items[index].id) { items[index].readAt = now }
+            if submittedType != nil {
+                // 后端 /notifications/read-all 忽略 type 会全量清空，按分类筛选时仅逐条标已读当前可见未读项
+                for id in submittedIDs {
+                    try await markOne(id)
+                    succeededIDs.insert(id)
+                }
+            } else if let markAllTyped {
+                try await markAllTyped(nil)
+                succeededIDs = submittedIDs
+            } else {
+                try await markAll()
+                succeededIDs = submittedIDs
             }
+            let reloadCurrentFilter = loading || submittedFilter != filter || submittedType != selectedType
+            didWrite()
+            applyMarkedRead(succeededIDs)
+            if submittedType == nil && unreadOnly { nextCursor = nil }
             if reloadCurrentFilter { await load() }
-        } catch { failed(error) }
+        } catch {
+            if !succeededIDs.isEmpty {
+                didWrite()
+                applyMarkedRead(succeededIDs)
+            }
+            failed(error)
+        }
+    }
+
+    private func applyMarkedRead(_ ids: Set<Int>) {
+        if unreadOnly {
+            items.removeAll { ids.contains($0.id) }
+        } else {
+            let now = ISO8601DateFormatter().string(from: Date())
+            for index in items.indices where ids.contains(items[index].id) {
+                items[index].readAt = now
+            }
+        }
     }
 
     /// 单条写操作的公共外壳：同一条不并发、与「全部已读」互斥；成功后从当前列表移走或就地更新。
@@ -129,32 +199,49 @@ final class NotificationInboxVM {
 /// 通知中心：站内通知列表（全部/未读/已归档）+ 全部已读 + 稍后 / 归档 / 反馈 + 按 link 跳转。
 /// 数据源为通知中枢（预测告警/CPS 预警/周报等多通道分发的"必达"落点）。
 struct NotificationInboxView: View {
-    @State private var vm = NotificationInboxVM()
+    @State private var vm = NotificationInboxVM(
+        fetchPage: { filter, type, cursor in try await API.notifications(filter: filter, type: type, beforeId: cursor) }
+    )
     @State private var showPrefs = false
     @Environment(AppRouter.self) private var router
+
+    private static let typeFilters: [(key: String?, label: String)] = [
+        (nil, "全部分类"),
+        ("forecast_alert", "预测告警"),
+        ("cps_alert", "CPS 预警"),
+        ("digest", "周报"),
+        ("work_reminder", "工作提醒"),
+        ("system", "系统"),
+    ]
 
     var body: some View {
         Group {
         List {
             Section {
-                Picker("筛选", selection: $vm.filter) {
-                    ForEach(InboxFilter.allCases) { Text($0.title).tag($0) }
+                VStack(spacing: 10) {
+                    Picker("筛选", selection: $vm.filter) {
+                        ForEach(InboxFilter.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+
+                    PresetChipBar(values: Self.typeFilters.map(\.key), selection: vm.selectedType, title: { key in
+                        Self.typeFilters.first { $0.key == key }?.label ?? "全部"
+                    }) { if vm.selectedType != $0 { vm.selectedType = $0 } }
                 }
-                .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
 
             if let notice = vm.notice {
-                Text(notice).font(.footnote).foregroundStyle(Theme.textSecondary)
+                Text(notice).font(.footnote).foregroundStyle(Theme.feedbackSuccess)
                     .listRowBackground(Color.clear)
                     .task { try? await Task.sleep(nanoseconds: 2_500_000_000); if vm.notice == notice { vm.notice = nil } }
             }
             if let errorText = vm.errorText {
-                Text(errorText).font(.caption).foregroundStyle(Theme.textSecondary)
+                Text(errorText).font(.caption).foregroundStyle(Theme.feedbackError)
                 Button("重试加载") { Task { await vm.load() } }
             }
-            if !vm.loading && vm.items.isEmpty && vm.errorText == nil {
+            if !vm.loading && vm.items.isEmpty && vm.errorText == nil && !vm.hasMore {
                 VStack(spacing: 8) {
                     Image(systemName: "bell.slash").font(.title2).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
                     Text(vm.filter.emptyText).font(.subheadline).foregroundStyle(Theme.textSecondary)
@@ -185,15 +272,28 @@ struct NotificationInboxView: View {
                     .accessibilityActions { menu(item) }
                 }
             }
+            if vm.hasMore && !vm.loading {
+                Button { Task { await vm.loadMore() } } label: {
+                    HStack {
+                        Spacer()
+                        if vm.loadingMore { ProgressView() } else { Text("加载更多") }
+                        Spacer()
+                    }
+                }
+                .disabled(vm.loadingMore || vm.markingAll || !vm.markingIDs.isEmpty)
+            }
         }
         .listStyle(.insetGrouped)
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 76) }
         .navigationTitle("通知中心")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { Task { await vm.markAllRead() } } label: { Image(systemName: "checkmark.circle") }
-                    .accessibilityLabel("全部标记已读")
-                    .disabled(vm.markingAll || !vm.markingIDs.isEmpty || !vm.items.contains(where: { $0.isUnread }))
+                if vm.filter != .archived {
+                    Button { Task { await vm.markAllRead() } } label: { Image(systemName: "checkmark.circle") }
+                        .accessibilityLabel(vm.selectedType == nil ? "全部标记已读" : "将当前分类已加载的通知标为已读")
+                        .disabled(vm.markingAll || !vm.markingIDs.isEmpty || !vm.items.contains(where: { $0.isUnread }))
+                }
                 Button { showPrefs = true } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("通知偏好")
             }
@@ -202,6 +302,7 @@ struct NotificationInboxView: View {
         .sheet(isPresented: $showPrefs) { NotificationPrefsView() }
         .task { await vm.load() }
         .onChange(of: vm.filter) { Task { await vm.load() } }
+        .onChange(of: vm.selectedType) { Task { await vm.load() } }
         .refreshable { await vm.load() }
         .overlay { if vm.loading && vm.items.isEmpty { ProgressView() } }
             }.refinedSurface()
@@ -264,8 +365,8 @@ private struct NotificationRow: View {
 
     private var levelColor: Color {
         switch item.level {
-        case "critical": return Theme.danger
-        case "warning": return Theme.downSoft
+        case "critical": return Theme.feedbackError
+        case "warning": return Theme.feedbackWarning
         default: return Theme.graphite
         }
     }
@@ -313,7 +414,7 @@ private struct NotificationRow: View {
         .padding(.vertical, 2)
         // critical：风险色细边条（图形色只做边条，不当文字色）
         .overlay(alignment: .leading) {
-            if item.critical { Rectangle().fill(Theme.down).frame(width: 2).padding(.vertical, -6).offset(x: -10) }
+            if item.critical { Rectangle().fill(Theme.feedbackError).frame(width: 2).padding(.vertical, -6).offset(x: -10) }
         }
     }
 
@@ -390,7 +491,7 @@ struct NotificationPrefsView: View {
                 }
 
                 if let errorText {
-                    Text(errorText).font(.caption).foregroundStyle(Theme.danger)
+                    Text(errorText).font(.caption).foregroundStyle(Theme.feedbackError)
                 }
             }
             .navigationTitle("通知偏好")

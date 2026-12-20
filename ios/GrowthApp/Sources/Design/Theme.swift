@@ -31,6 +31,12 @@ enum Theme {
     static let accent    = adaptive(light: 0x2A2E35, dark: 0xD5D9DE)
     static let accentFg  = adaptive(light: 0xFFFFFF, dark: 0x15171A)
 
+    // MARK: 操作反馈（独立于业务涨跌与达成率）
+    static let feedbackSuccess: Color = accent
+    static let feedbackError: Color = adaptive(light: 0xB5342B, dark: 0xE06B60)
+    static let destructive: Color = feedbackError
+    static let feedbackWarning: Color = graphite
+
     // MARK: 表面四层（深度是稀缺资源：同屏 L3 ≤ 1、L2 ≤ 3）
     static let bgLayout  = adaptive(light: 0xF2F3F4, dark: 0x0D0E10)   // L0 画布
     static let surface1  = adaptive(light: 0xF8F9FA, dark: 0x181B20)   // L1 表面（只用色阶）
@@ -38,6 +44,7 @@ enum Theme {
     static let bgElevated = adaptive(light: 0xFFFFFF, dark: 0x1C2027)
     static let sunk      = adaptive(light: 0xE9EAEC, dark: 0x1E2126)
     static let border    = adaptive(light: 0xE1E3E6, dark: 0x282C33)
+    static let borderSubtle = border.opacity(0.75)
     static let hover     = adaptive(light: 0xECEDEF, dark: 0x1A1E23)
     static let sel       = adaptive(light: 0xE7E9EB, dark: 0x1C2027)
 
@@ -55,6 +62,13 @@ enum Theme {
     /// 兼容旧调用点
     static let radiusSmall: CGFloat = 4
     static let radiusLarge: CGFloat = 8
+
+    enum Spacing {
+        static let control: CGFloat = 8
+        static let group: CGFloat = 12
+        static let page: CGFloat = 16
+        static let touch: CGFloat = 44
+    }
 
     // MARK: 字阶（与 Web 6 级一致；移动端下限 12.5）
     enum FS {
@@ -153,6 +167,30 @@ enum Theme {
         }
     }
 
+    // MARK: 热力图 5 档色阶（红涨绿跌，与 Web managementHome.css / tokens.js 逐档一致）
+    static func heatUp(_ tier: Int) -> Color {
+        switch tier {
+        case 1: return adaptive(light: 0xF6E1DD, dark: 0x3A1712)
+        case 2: return adaptive(light: 0xE8A79D, dark: 0x8A2E22)
+        case 3: return adaptive(light: 0xD2695A, dark: 0xDE4C3C)
+        case 4: return adaptive(light: 0xB32619, dark: 0xE27B6C)
+        default: return adaptive(light: 0x7A1A10, dark: 0xF0A196)
+        }
+    }
+
+    static func heatDown(_ tier: Int) -> Color {
+        switch tier {
+        case 1: return adaptive(light: 0xDDEEE5, dark: 0x132A20)
+        case 2: return adaptive(light: 0x9CCDB5, dark: 0x245C42)
+        case 3: return adaptive(light: 0x4E9E76, dark: 0x3E9C72)
+        case 4: return adaptive(light: 0x1B6F49, dark: 0x5DB48D)
+        default: return adaptive(light: 0x0F4A30, dark: 0x9FD9BC)
+        }
+    }
+
+    static let heatFlat = sel
+    static let heatMissingStripe = adaptive(light: 0xDDE0E4, dark: 0x2B3038)
+
     // 卡片阴影：一档环境阴影，只给 L2 抬升层
     static let cardShadow = adaptive(light: 0x15171A, dark: 0x000000, lightAlpha: 0.06, darkAlpha: 0.35)
     static let cardShadowStrong = adaptive(light: 0x15171A, dark: 0x000000, lightAlpha: 0.14, darkAlpha: 0.50)
@@ -184,18 +222,42 @@ extension Color {
 // 数字格式化
 enum Fmt {
     static func money(_ v: Double) -> String {
+        guard v.isFinite else { return "—" }
         let a = abs(v)
-        if a >= 100_000_000 { return String(format: "%.2f亿", v/100_000_000) }
-        if a >= 10_000 { return String(format: "%.1f万", v/10_000) }
-        return String(format: "%.0f", v)
+        if a >= 100_000_000 { return decimal(v / 100_000_000, digits: 2) + "亿" }
+        if a >= 10_000 { return decimal(v / 10_000, digits: 1) + "万" }
+        return decimal(v, digits: 0)
     }
     static func signedMoney(_ v: Double) -> String {
         (v > 0 ? "+" : v < 0 ? "-" : "") + "¥" + money(abs(v))
     }
-    static func pct(_ v: Double) -> String { "\(Int(v.rounded()))%" }
+    static func pct(_ v: Double) -> String {
+        guard let i = safeInt(from: v) else { return "—" }
+        return "\(i)%"
+    }
     /// 百分数（已是 0–100）的可空版本：nil 显示「—」。
     static func pct(_ v: Double?) -> String { v.map { pct($0) } ?? "—" }
     /// 比值（0–1）→ 百分数，见 Ratio.pctText。
     static func ratioPct(_ r: Double?, digits: Int = 1) -> String { Ratio.pctText(r, digits: digits) }
-    static func signed(_ v: Int) -> String { v > 0 ? "+\(v)" : "\(v)" }
+    static func integer(_ v: Int) -> String {
+        v.formatted(.number.locale(Locale(identifier: "zh_CN")).grouping(.automatic))
+    }
+    static func signed(_ v: Int) -> String { (v > 0 ? "+" : "") + integer(v) }
+
+    static func decimal(_ v: Double?, digits: Int = 1) -> String {
+        guard let v, v.isFinite else { return "—" }
+        return v.formatted(.number.locale(Locale(identifier: "zh_CN")).grouping(.automatic)
+            .precision(.fractionLength(max(0, digits))))
+    }
+
+    /// 元转万元（缺失返回 "—"）
+    static func wanFromYuan(_ yuan: Double?, digits: Int = 1) -> String {
+        guard let yuan, yuan.isFinite else { return "—" }
+        return decimal(yuan / 10_000.0, digits: digits)
+    }
+
+    static func signedYuan(_ yuan: Double?) -> String {
+        guard let yuan, yuan.isFinite else { return "—" }
+        return signedMoney(yuan)
+    }
 }

@@ -4,12 +4,13 @@ import SwiftUI
 
 struct CardView<Content: View>: View {
     var refined: Bool = false
-    var padding: CGFloat = 16
+    var padding: CGFloat = Theme.Spacing.page
+    var fillHeight: Bool = false
     @ViewBuilder var content: Content
     var body: some View {
         content
             .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
             .background(Theme.bgCard)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
@@ -83,21 +84,25 @@ struct HeroMetric: View {
 // MARK: - 小指标瓷砖
 
 struct StatTile: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let label: String
     let value: String
     var sub: String? = nil
     var color: Color = Theme.textPrimary
     var icon: String? = nil
+    var fillHeight: Bool = true
     @ScaledMetric(relativeTo: .title2) private var valueSize = Theme.FS.title
     @ScaledMetric(relativeTo: .caption) private var noteSize = Theme.FS.note
     var body: some View {
-        CardView(padding: 14) {
+        CardView(padding: 14, fillHeight: fillHeight) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     if let icon { Image(systemName: icon).font(.system(size: noteSize)).foregroundStyle(color).accessibilityHidden(true) }
                     Text(label).font(.system(size: noteSize)).foregroundStyle(Theme.textSecondary)
                 }
                 Text(value).font(.system(size: valueSize, weight: .bold, design: .rounded)).foregroundStyle(color).monospacedDigit()
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .animation(reduceMotion ? nil : Motion.quick, value: value)
                     .fixedSize(horizontal: false, vertical: true)
                 if let sub { Text(sub).font(.system(size: noteSize)).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
             }
@@ -118,7 +123,7 @@ struct RingProgress: View {
             Circle().trim(from: 0, to: min(rate,100)/100)
                 .stroke(Theme.rateColor(rate, timeProgress: timeProgress), style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Text("\(Int(rate))").font(.system(size: max(Theme.FS.note, size*0.28) * scale, weight: .bold, design: .rounded)).foregroundStyle(Theme.rateTextColor(rate, timeProgress: timeProgress))
+            Text(safeInt(from: rate).map(String.init) ?? "—").font(.system(size: max(Theme.FS.note, size*0.28) * scale, weight: .bold, design: .rounded)).foregroundStyle(Theme.rateTextColor(rate, timeProgress: timeProgress))
         }.frame(width: size * scale, height: size * scale)
     }
 }
@@ -138,11 +143,12 @@ struct StatusTag: View {
     init(_ text: String, color: Color? = nil) { self.text = text; self.color = color ?? Theme.statusColor(text) }
     var body: some View {
         Text(text).font(.system(size: noteSize, weight: .semibold))
+            .lineLimit(1)
             .padding(.horizontal, 9).padding(.vertical, 4)
             .background(color.opacity(0.12)).foregroundStyle(Theme.textPrimary)
             .overlay(alignment: .leading) { Rectangle().fill(stripeColor).frame(width: 2) }
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -151,13 +157,22 @@ struct SectionTitle: View {
     var action: (() -> Void)? = nil
     var actionLabel: String = "查看全部"
     var body: some View {
-        HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 2).fill(Theme.heroGradient).frame(width: 4, height: 16)
-            Text(text).font(.headline.weight(.bold)).foregroundStyle(Theme.textPrimary)
-            Spacer()
+        AdaptiveRow {
+            HStack(spacing: Theme.Spacing.control) {
+                RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 4, height: 16)
+                Text(text).font(.headline.weight(.bold)).foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let action {
-                Button(action: action) { HStack(spacing: 2) { Text(actionLabel); Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true) }.font(.subheadline).foregroundStyle(Theme.accent).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
-                    .accessibilityLabel("\(text)，\(actionLabel)")
+                Button(action: action) {
+                    HStack(spacing: 2) {
+                        Text(actionLabel)
+                        Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    }.font(.subheadline).foregroundStyle(Theme.accent).touchTarget()
+                }
+                .accessibilityLabel("\(text)，\(actionLabel)")
             }
         }
     }
@@ -177,7 +192,7 @@ struct LoadStateView<Content: View>: View {
     var body: some View {
         if hasContent {
             VStack(spacing: 12) {
-                if let error { StaleDataBanner(message: error, retry: retry) }
+                if let error { StaleDataBanner(message: error, retry: isLoading ? nil : retry).readableColumn() }
                 content.contentResolve()
             }
         } else if isLoading {
@@ -195,13 +210,21 @@ struct LoadStateView<Content: View>: View {
             // 加载完成那一瞬间内容会向内塌一截 —— 骨架屏本来就是为了让这一帧不跳。
             // 与页面上已有的 contentColumn 叠加是幂等的（两次上限相同）。
             .contentColumn()
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("加载中")
         } else if let error {
             VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
+                Image(systemName: "exclamationmark.icloud").font(.largeTitle).foregroundStyle(Theme.feedbackError).accessibilityHidden(true)
                 Text(error).font(.subheadline).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
-                if let retry { Button(action: retry) { Text("重试").font(.subheadline.weight(.semibold)) }.buttonStyle(.borderedProminent).tint(Theme.primary) }
-            }.frame(maxWidth: .infinity, minHeight: 220).padding()
+                if let retry {
+                    Button(action: retry) {
+                        Label("重试", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, Theme.Spacing.page).touchTarget()
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+                            .foregroundStyle(Theme.accentFg)
+                    }.buttonStyle(.plain)
+                }
+            }.frame(maxWidth: .infinity, minHeight: 220).padding(Theme.Spacing.page).readableColumn()
         } else { content.contentResolve() }
     }
 }
@@ -211,22 +234,30 @@ struct StaleDataBanner: View {
     let message: String
     var retry: (() -> Void)?
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.downSoftText).accessibilityHidden(true)
-            Text("\(message) · 仍显示上次成功加载的数据")
-                .font(.footnote).foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
+        AdaptiveRow {
+            Label {
+                Text("\(message) · 仍显示上次成功加载的数据")
+                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").font(.footnote)
+                    .foregroundStyle(Theme.feedbackError).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let retry {
-                Button("重试", action: retry).font(.footnote.weight(.semibold)).frame(minHeight: 44)
-                    .accessibilityLabel("刷新失败，重试")
+                Button(action: retry) {
+                    Label("重试", systemImage: "arrow.clockwise")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+                        .touchTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("刷新失败，重试")
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.downWash)
+        .padding(.horizontal, Theme.Spacing.group).padding(.vertical, retry == nil ? 12 : 6)
+        .background(Theme.feedbackError.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -242,7 +273,7 @@ struct TopNoticeBar: View {
         .foregroundStyle(Theme.textPrimary)
         .padding(.horizontal, 16).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.downWash)
+        .background(Theme.feedbackWarning.opacity(0.10))
         .accessibilityElement(children: .combine)
     }
 }
@@ -252,9 +283,13 @@ struct EmptyHint: View {
     let text: String
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.title).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
-            Text(text).font(.subheadline).foregroundStyle(Theme.textTertiary)
-        }.frame(maxWidth: .infinity, minHeight: 120)
+            Image(systemName: icon).font(.title)
+                .foregroundStyle(icon == "checkmark.circle" ? Theme.feedbackSuccess : Theme.textTertiary)
+                .accessibilityHidden(true)
+            Text(text).font(.subheadline).foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, Theme.Spacing.page)
+            .frame(maxWidth: .infinity, minHeight: 120).readableColumn()
     }
 }
 
@@ -277,8 +312,30 @@ struct Segmented: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        layout {
+        if dynamicTypeSize.isAccessibilitySize, items.indices.contains(selection) {
+            Menu {
+                Picker("切换栏目", selection: $selection) {
+                    ForEach(items.indices, id: \.self) { i in Text(items[i]).tag(i) }
+                }
+            } label: {
+                HStack {
+                    Text(items[selection]).font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                }
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, Theme.Spacing.group).padding(.vertical, Theme.Spacing.control)
+                .touchTarget()
+                .background(Theme.bgCard, in: RoundedRectangle(cornerRadius: Theme.radius))
+            }
+            .accessibilityHint("切换栏目")
+        } else {
+            segments
+        }
+    }
+
+    private var segments: some View {
+        HStack(spacing: 4) {
             ForEach(items.indices, id: \.self) { i in
                 let active = selection == i
                 Button {
@@ -297,5 +354,193 @@ struct Segmented: View {
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }.padding(4).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+}
+
+/// 首页、项目侧栏与指标共用同一期间选择语义。以标签的理想宽度决定是否折为菜单。
+struct ReportingPeriodBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var highlight
+    enum Scope { case all, quarters, annualSummary }
+    let period: ReportingPeriod
+    var scope: Scope = .all
+    var offersReset = false
+    let select: (ReportingPeriod) -> Void
+
+    private var choices: [String] {
+        (scope == .all ? ["全年"] : []) + ["Q1", "Q2", "Q3", "Q4"]
+    }
+    private var selected: String { period.isYear ? "全年" : period.quarter }
+
+    func choosing(_ title: String) -> ReportingPeriod {
+        var result = period
+        result.mode = title == "全年" ? "year" : "quarter"
+        if !result.isYear { result.quarter = title }
+        return result
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) {
+                yearMenu
+                if scope == .annualSummary {
+                    Text("全年 Q1–Q4 指标对照").font(.caption).foregroundStyle(Theme.textSecondary)
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(choices, id: \.self) { title in
+                            let active = selected == title
+                            Button { select(choosing(title)) } label: {
+                                Text(title).font(.subheadline.weight(active ? .bold : .medium))
+                                    .monospacedDigit().fixedSize()
+                                    .foregroundStyle(active ? Theme.accentFg : Theme.textSecondary)
+                                    .padding(.horizontal, 5)
+                                    .frame(minWidth: 44, minHeight: 32)
+                                    .background {
+                                        if active {
+                                            RoundedRectangle(cornerRadius: Theme.radiusControl)
+                                                .fill(Theme.accent).matchedGeometryEffect(id: "period", in: highlight)
+                                        }
+                                    }
+                                    .frame(minHeight: Theme.Spacing.touch).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                        }
+                    }
+                    .animation(reduceMotion ? nil : Motion.springSnappy, value: selected)
+                }
+                if offersReset && period != .current() {
+                    Button { select(.current()) } label: {
+                        Text("当期").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent).touchTarget()
+                    }.buttonStyle(.plain)
+                }
+            }.fixedSize(horizontal: true, vertical: false)
+
+            Menu {
+                years
+                if scope != .annualSummary {
+                    Section("期间") {
+                        ForEach(choices, id: \.self) { title in
+                            Button { select(choosing(title)) } label: {
+                                if title == selected { Label(title, systemImage: "checkmark") }
+                                else { Text(title) }
+                            }
+                        }
+                    }
+                    .animation(reduceMotion ? nil : Motion.springSnappy, value: selected)
+                }
+                if offersReset && period != .current() { Button("回到当期") { select(.current()) } }
+            } label: {
+                menuLabel(scope == .annualSummary ? "\(String(period.year)) 全年" : period.label)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sensoryFeedback(.selection, trigger: period)
+    }
+
+    private var yearMenu: some View {
+        Menu { years } label: { menuLabel(String(period.year)) }
+            .accessibilityLabel("年份，当前 \(String(period.year)) 年")
+    }
+
+    private var years: some View {
+        ForEach(ReportingPeriod.selectableYears(), id: \.self) { year in
+            Button {
+                var next = period
+                next.year = year
+                if scope != .all { next.mode = "quarter" }
+                select(next)
+            } label: {
+                if year == period.year { Label("\(String(year)) 年", systemImage: "checkmark") }
+                else { Text("\(String(year)) 年") }
+            }
+        }
+    }
+
+    private func menuLabel(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold)).monospacedDigit()
+            Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 5).touchTarget()
+        .background(Theme.bgCard, in: RoundedRectangle(cornerRadius: Theme.radiusControl))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
+    }
+}
+
+/// 同一组预设共用一个选中背景。视觉高度 32pt，外层按钮保留完整点击区域。
+struct PresetChipBar<Value: Hashable>: View {
+    let values: [Value]
+    let selection: Value
+    let title: (Value) -> String
+    let select: (Value) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var highlight
+    @State private var selectionTick = 0
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(values, id: \.self) { value in
+                    let active = selection == value
+                    Button {
+                        if !active { selectionTick += 1 }
+                        select(value)
+                    } label: {
+                        Text(title(value)).font(.footnote.weight(.semibold)).fixedSize()
+                            .foregroundStyle(active ? Theme.accentFg : Theme.textSecondary)
+                            .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 32)
+                            .background {
+                                if active {
+                                    Capsule().fill(Theme.accent).matchedGeometryEffect(id: "chip", in: highlight)
+                                }
+                            }
+                            .background(Theme.surface1, in: Capsule())
+                            .touchTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .animation(reduceMotion ? nil : Motion.springSnappy, value: selection)
+        }
+        .sensoryFeedback(.selection, trigger: selectionTick)
+    }
+}
+
+struct DictionaryRetry: View {
+    let message: String
+    let retry: () async -> Void
+    @State private var loading = false
+
+    var body: some View {
+        AdaptiveRow {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(Theme.feedbackError)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                loading = true
+                Task { await retry(); loading = false }
+            } label: {
+                Text(loading ? "加载中…" : "重试加载").font(.footnote.bold()).fixedSize().touchTarget()
+            }
+            .buttonStyle(.borderless).disabled(loading)
+        }
+    }
+}
+
+extension View {
+    func numericKeyboardDone() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
+    }
+
+    func onGrowthDismiss(_ action: @escaping () -> Void) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in action() }
     }
 }

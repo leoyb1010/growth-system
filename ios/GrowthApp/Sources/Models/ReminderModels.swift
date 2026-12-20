@@ -36,20 +36,35 @@ struct ReminderGroup: Decodable, Identifiable {
 
 struct ReminderItem: Decodable, Identifiable {
     let refId: Int?
+    let link: String?
     let name: String?
     let days: Int?
     let level: String?
     let overdue: Bool?
     let dept: String?
     var id: String { "\(refId ?? 0)-\(name ?? "")" }
-    enum CodingKeys: String, CodingKey { case refId = "id", name, days, level, overdue, dept }
+    enum CodingKeys: String, CodingKey { case refId = "id", link, name, days, level, overdue, dept }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        refId = try? c.decode(Int.self, forKey: .refId)
+        refId = c.decodeBoundedIntOptional(forKey: .refId)
+        link = try? c.decode(String.self, forKey: .link)
         name = try? c.decode(String.self, forKey: .name)
-        days = try? c.decode(Int.self, forKey: .days)
+        days = c.decodeBoundedIntOptional(forKey: .days)
         level = try? c.decode(String.self, forKey: .level)
         overdue = try? c.decode(Bool.self, forKey: .overdue)
         dept = try? c.decode(String.self, forKey: .dept)
+    }
+
+    func destination(group: String?) -> DeepLink? {
+        let parsed = DeepLink.parse(link)
+        switch group {
+        case "cps_alert": return .cps(tab: "alerts")
+        case "risk", "stale":
+            if case .project = parsed { return parsed }
+            if let refId, refId > 0 { return .project(id: refId) }
+            return parsed
+        case "action_due": return parsed ?? .actionItems
+        default: return parsed
+        }
     }
 }

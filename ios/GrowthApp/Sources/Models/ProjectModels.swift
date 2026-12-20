@@ -251,13 +251,19 @@ struct RelationCounts: Decodable {
 }
 
 struct ActionItem: Decodable, Identifiable {
+    struct OwnerRef: Decodable { let id: Int?; let name: String?; let username: String? }
     let id: Int
     let title: String
     let description: String?
     let status: String?
     let priority: String?
     let due_date: String?
-    enum CodingKeys: String, CodingKey { case id, title, description, status, priority, due_date }
+    let owner_id: Int?
+    let Owner: OwnerRef?
+    let source_type: String?
+    let source_id: Int?
+    var ownerName: String? { Owner?.name ?? Owner?.username }
+    enum CodingKeys: String, CodingKey { case id, title, description, status, priority, due_date, owner_id, Owner, source_type, source_id }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(FlexibleInt.self, forKey: .id).wrappedValue
@@ -266,15 +272,30 @@ struct ActionItem: Decodable, Identifiable {
         status = try? c.decode(String.self, forKey: .status)
         priority = try? c.decode(String.self, forKey: .priority)
         due_date = try? c.decode(String.self, forKey: .due_date)
+        owner_id = c.decodeFiniteDoubleOptional(.owner_id).map { Int($0) }
+        Owner = try? c.decode(OwnerRef.self, forKey: .Owner)
+        source_type = try? c.decode(String.self, forKey: .source_type)
+        source_id = c.decodeFiniteDoubleOptional(.source_id).map { Int($0) }
     }
 }
 struct RiskItem: Decodable, Identifiable {
+    struct OwnerRef: Decodable { let id: Int?; let name: String?; let username: String? }
+    struct ProjectRef: Decodable { let id: Int?; let name: String? }
     let id: Int
     let title: String
     let description: String?
     let risk_level: String?
     let status: String?
-    enum CodingKeys: String, CodingKey { case id, title, description, risk_level, status }
+    let mitigation_plan: String?
+    let owner_id: Int?
+    let project_id: Int?
+    let Owner: OwnerRef?
+    let Project: ProjectRef?
+    var ownerName: String? { Owner?.name ?? Owner?.username }
+    var projectName: String? { Project?.name }
+    enum CodingKeys: String, CodingKey {
+        case id, title, description, risk_level, status, mitigation_plan, owner_id, project_id, Owner, Project
+    }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(FlexibleInt.self, forKey: .id).wrappedValue
@@ -282,6 +303,11 @@ struct RiskItem: Decodable, Identifiable {
         description = try? c.decode(String.self, forKey: .description)
         risk_level = try? c.decode(String.self, forKey: .risk_level)
         status = try? c.decode(String.self, forKey: .status)
+        mitigation_plan = try? c.decode(String.self, forKey: .mitigation_plan)
+        owner_id = c.decodeFiniteDoubleOptional(.owner_id).map { Int($0) }
+        project_id = c.decodeFiniteDoubleOptional(.project_id).map { Int($0) }
+        Owner = try? c.decode(OwnerRef.self, forKey: .Owner)
+        Project = try? c.decode(ProjectRef.self, forKey: .Project)
     }
 }
 struct AchievementItem: Decodable, Identifiable {

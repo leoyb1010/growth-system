@@ -1,323 +1,762 @@
 import SwiftUI
 import Charts
 
+// ============================================================================
+// 经营主控台（对齐 Web v1.111.5 ManagementDashboard + 三档自适应 Bento）
+// ----------------------------------------------------------------------------
+// · 顶栏：全局搜索 + 站内通知（未读角标）+ 今日更新队列 + 整体业务预测
+// · 期间选择：年份 + 全年 / Q1–Q4 + 快捷「回当期」
+// · 部门经营双核心卡：GMV & 利润，带时间进度刻度线 + 精准超前/落后文案 + 部门构成标签
+// · CPS 业务简报区：渠道/产品多选筛选 + 实收单量/签约GMV/实收金额 + 每日签约GMV断线趋势图 + 昨日明细
+// · 下半区双栏 Bento：左「全部项目」（搜索 + 交付/运营筛选），右「日实收热力日历」（金额/日环比）
+// · 运营脉搏区：风险/待收口/久未更新状态条 + 经营预测速览 + 项目状态分布 + 本周关注 + 今日动态
+// ============================================================================
+
 @MainActor
 @Observable
 final class DashboardVM {
     var data: DashboardData?
+    var pulse: ProactivePulseData?
+    var pulseRefreshing = false
+    var pulseError: String?
     var badge: BadgeSummary?
     var forecast: DashForecast?
+    var projects: [Project] = []
+    var cps: CpsDashboard?
+    let dictionaries = CpsDictionaries()
+
+    var selectedChannelIds: Set<Int> = []
+    var selectedProductIds: Set<Int> = []
+
     var loading = false
+    var cpsLoading = false
+    var projectsLoading = false
     var error: String?
-    /// 期间（年 + 全年/Q1–Q4），与 Web 主控台同参数。默认当季。
+    var cpsError: String?
+
     var period = ReportingPeriod.current()
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var cpsGeneration = 0
+    @ObservationIgnored private var pulseGeneration = 0
 
-    func load() async {
-        generation += 1; let request = generation
+    var hasActiveCpsFilters: Bool { !selectedChannelIds.isEmpty || !selectedProductIds.isEmpty }
+
+    func load(allowCps: Bool, allowProjects: Bool) async {
+        generation += 1
+        let request = generation
         let requested = period
-        loading = (data == nil); error = nil
-        async let d = API.dashboard(period: requested)
-        async let b = try? API.badge()
-        // 速览卡是附加信息：失败就不显示，绝不能让它把整个驾驶舱拖进错误态。
-        async let f = try? API.dashboardForecast(.neutral)
+        loading = (data == nil)
+        error = nil
+
+        cpsGeneration += 1
+        pulseGeneration += 1
+        let cpsRequest = cpsGeneration
+        let pulseRequest = pulseGeneration
+        pulseRefreshing = false
+        pulseError = nil
+        projectsLoading = allowProjects && projects.isEmpty
+        if !allowProjects { projects = [] }
+        if !allowCps { cps = nil; cpsError = nil; cpsLoading = false }
+        defer {
+            if request == generation { loading = false; projectsLoading = false }
+        }
+
+        async let cpsTask: Void = loadPeriodCps(allowed: allowCps, request: cpsRequest, dashboard: request)
+        async let pulseTask = try? API.proactivePulse()
+        async let badgeTask = try? API.badge()
+        async let fcTask = try? API.dashboardForecast(.neutral)
+        async let projTask: [Project]? = allowProjects ? (try? await API.projects(period: requested, sort: "priority")) : nil
         do {
-            let value = try await d
-            guard request == generation else { return }   // 主数据返回即立刻渲染，不阻塞在附加卡片上
+            let value = try await API.dashboard(period: requested)
+            guard request == generation, !Task.isCancelled else { return }
             data = value
             loading = false
-            let badgeValue = await b
-            let forecastValue = await f
-            guard request == generation else { return }
-            badge = badgeValue; forecast = forecastValue
         } catch let err {
-            _ = await b; _ = await f
             guard request == generation else { return }
-            // 权限收窄 / 登录失效：不得继续展示旧数据
-            if err.invalidatesVisibleData { data = nil; badge = nil; forecast = nil }
+            if err.invalidatesVisibleData {
+                cpsGeneration += 1
+                pulseGeneration += 1
+                data = nil; pulse = nil; badge = nil; forecast = nil; projects = []
+                cps = nil; cpsLoading = false
+            }
             error = err.userFacingMessage
             loading = false
+            if err.invalidatesVisibleData { return }
+        }
+
+        let projectResult = await projTask
+        guard request == generation, !Task.isCancelled else { return }
+        if let projectResult { projects = projectResult }
+        projectsLoading = false
+        let (pulseResult, badgeResult, forecastResult) = await (pulseTask, badgeTask, fcTask)
+        guard request == generation, !Task.isCancelled else { return }
+        if pulseRequest == pulseGeneration { pulse = pulseResult }
+        badge = badgeResult
+        forecast = forecastResult
+        await cpsTask
+    }
+
+    private func loadPeriodCps(allowed: Bool, request: Int, dashboard: Int) async {
+        guard allowed, dashboard == generation else { return }
+        async let metrics: Void = loadCps(request: request)
+        await dictionaries.loadDicts()
+        await metrics
+    }
+
+    func loadCps() async {
+        cpsGeneration += 1
+        await loadCps(request: cpsGeneration)
+    }
+
+    private func loadCps(request req: Int) async {
+        guard req == cpsGeneration else { return }
+        defer { if req == cpsGeneration { cpsLoading = false } }
+        let range = HeatmapLogic.periodRange(for: period)
+        let cutoff = CpsDashboard.beijingYesterday()
+        if range.start > cutoff {
+            cps = nil; cpsError = nil; cpsLoading = false
+            return
+        }
+        let endDate = range.end < cutoff ? range.end : cutoff
+        cpsLoading = (cps == nil)
+        cpsError = nil
+        do {
+            let val = try await API.cpsDashboard(
+                startDate: range.start,
+                endDate: endDate,
+                channelIds: Array(selectedChannelIds).sorted(),
+                productIds: Array(selectedProductIds).sorted()
+            )
+            guard req == cpsGeneration, !Task.isCancelled else { return }
+            cps = val
+        } catch let err {
+            guard req == cpsGeneration else { return }
+            if err.invalidatesVisibleData { cps = nil }
+            cpsError = err.userFacingMessage
         }
     }
 
-    /// 切换期间：换期间后旧数据不再代表当前选择，清掉再拉（避免「Q3 的数字顶着 Q4 的标题」）
-    func select(_ next: ReportingPeriod) async {
+    func select(_ next: ReportingPeriod, allowCps: Bool, allowProjects: Bool) async {
         guard next != period else { return }
         period = next
+        projects = []
         data = nil
-        await load()
+        pulse = nil
+        forecast = nil
+        badge = nil
+        cpsGeneration += 1
+        cps = nil
+        cpsError = nil
+        cpsLoading = allowCps
+        await load(allowCps: allowCps, allowProjects: allowProjects)
+    }
+
+    func refreshPulse() async {
+        pulseGeneration += 1
+        let request = pulseGeneration
+        pulseRefreshing = true
+        pulseError = nil
+        defer { if request == pulseGeneration { pulseRefreshing = false } }
+        do {
+            let result = try await API.proactivePulse(refresh: true)
+            guard request == pulseGeneration, !Task.isCancelled else { return }
+            pulse = result
+        } catch {
+            guard request == pulseGeneration else { return }
+            if error.invalidatesVisibleData { pulse = nil }
+            pulseError = error.userFacingMessage
+        }
+    }
+
+    func applyCpsFilters(channels: Set<Int>, products: Set<Int>) async {
+        cps = nil
+        selectedChannelIds = channels
+        selectedProductIds = products
+        await loadCps()
     }
 }
 
 struct DashboardView: View {
-    @Environment(SessionManager.self) private var session
-    @State private var vm = DashboardVM()
+    @Environment(SessionManager.self) private var session: SessionManager?
+    @Environment(\.ability) private var ability
+    @Environment(AppRouter.self) private var router
+    @Environment(\.adaptiveTier) private var tier
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var vm: DashboardVM
+    private let autoRefresh: Bool
+    private let openChat: (() -> Void)?
+
+    init(vm: DashboardVM? = nil, autoRefresh: Bool = true, selectedCpsDate: String = "", openChat: (() -> Void)? = nil) {
+        self.openChat = openChat
+        _selectedCpsDate = State(initialValue: selectedCpsDate)
+        _vm = State(initialValue: vm ?? DashboardVM())
+        self.autoRefresh = autoRefresh
+    }
+
     @State private var detail: DashDetail?
     @State private var showForecast = false
+    @State private var badgeTick = 0
     @State private var showToday = false
+    @State private var showSearch = false
+    @State private var showNotifications = false
+    @State private var showCpsFilter = false
+    @State private var showMethodNote = false
+    @State private var expandYesterday = false
+    @State private var projectSearch = ""
+    @State private var projectModeFilter = "all"
+    @State private var selectedCpsDate = ""
+    @State private var expandAllProjects = false
+    @State private var quickUpdateProject: Project?
+
+    private var allowCps: Bool { ability.can(.cpsRead) }
+    private var allowProjects: Bool { ability.can(.projectRead) }
+    private var allowCpsWarRoom: Bool { ability.canAccessCpsWarRoom }
 
     var body: some View {
-        Group {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
-                    periodPicker.padding(.horizontal, 16).padding(.top, 8).contentColumn()
-                LoadStateView(isLoading: vm.loading, error: vm.error, retry: { Task { await vm.load() } }, hasContent: vm.data != nil) {
-                    if let d = vm.data {
-                        VStack(spacing: 18) {
-                            dataBasisLine(d)
-                            if d.has_period_data == false {
-                                EmptyHint(icon: "calendar.badge.exclamationmark", text: "\(vm.period.label) 还没有录入 KPI")
+                VStack(spacing: 16) {
+                    periodHeader.padding(.horizontal, 16).padding(.top, 8).contentColumn()
+
+                    LoadStateView(
+                        isLoading: vm.loading,
+                        error: vm.error,
+                        retry: { Task { await vm.load(allowCps: allowCps, allowProjects: allowProjects) } },
+                        hasContent: vm.data != nil
+                    ) {
+                        if let d = vm.data {
+                            VStack(spacing: 16) {
+                                dataBasisLine(d)
+                                if let pulse = vm.pulse {
+                                    HomeOperatingPulseView(
+                                        pulse: pulse,
+                                        projects: vm.projects,
+                                        onOpenUrl: { url in router.open(url) },
+                                        onRefresh: { Task { await vm.refreshPulse() } },
+                                        onQuickUpdate: ability.can(.projectQuickUpdate) ? { pid in
+                                            if let found = vm.projects.first(where: { $0.id == pid }) {
+                                                quickUpdateProject = found
+                                            } else {
+                                                router.open(.project(id: pid))
+                                            }
+                                        } : nil,
+                                        refreshing: vm.pulseRefreshing,
+                                        refreshError: vm.pulseError
+                                    )
+                                }
+                                if d.has_period_data == false {
+                                    EmptyHint(icon: "calendar.badge.exclamationmark", text: "\(vm.period.label) 暂无部门指标记录")
+                                }
+                                if let cards = d.kpi_cards {
+                                    departmentExecutiveSection(cards, data: d)
+                                }
+                                if let b = vm.badge {
+                                    badgeStrip(b)
+                                }
+                                if allowCps {
+                                    cpsBriefSection
+                                }
+                                // 按本地可用列宽排布项目与热力图。
+                                AdaptiveTwoColumn(minTier: .duoExpanded, spacing: 16, leadingRatio: 0.43) {
+                                    if allowProjects { allProjectsSection }
+                                } trailing: {
+                                    if allowCps { heatmapCardSection }
+                                }
+
+                                // 经营预测速览 + 重点业务指标 + 状态分布
+                                AdaptiveTwoColumn(minTier: .duoExpanded, spacing: 16) {
+                                    VStack(spacing: 16) {
+                                        if let inds = vm.forecast?.indicators, !inds.isEmpty {
+                                            ForecastGlanceCard(indicators: inds, onTap: { showForecast = true })
+                                        }
+                                        if let cards = d.kpi_cards, let biz = cards.business_cards, !biz.isEmpty {
+                                            businessSection(biz, timeProgress: d.time_progress)
+                                        }
+                                    }
+                                } trailing: {
+                                    VStack(spacing: 16) {
+                                        if let dist = d.project_status_distribution, !dist.isEmpty {
+                                            statusSection(dist)
+                                        }
+                                        if let focus = d.week_focus, !focus.isEmpty {
+                                            weekFocus(focus)
+                                        }
+                                    }
+                                }
+
+                                AdaptiveTwoColumn(minTier: .duoExpanded, spacing: 16) {
+                                    if let changes = d.today_changes, !changes.isEmpty {
+                                        todayChanges(changes)
+                                    }
+                                } trailing: {
+                                    if let due = d.due_soon_projects, !due.isEmpty {
+                                        dueSoon(due)
+                                    }
+                                }
+
+                                Color.clear.frame(height: 84)
                             }
-                            if let cards = d.kpi_cards, d.has_period_data != false { heroSection(cards, timeProgress: d.time_progress) }
-                            if let b = vm.badge { badgeStrip(b) }
-                            if let cards = d.kpi_cards, let biz = cards.business_cards, !biz.isEmpty {
-                                businessSection(biz, timeProgress: d.time_progress)
-                            }
-                            if let inds = vm.forecast?.indicators, !inds.isEmpty {
-                                ForecastGlanceCard(indicators: inds, onTap: { showForecast = true })
-                            }
-                            if let cards = d.kpi_cards, let depts = cards.dept_cards, !depts.isEmpty { deptSection(depts, timeProgress: d.time_progress) }
-                            if let dist = d.project_status_distribution, !dist.isEmpty { statusSection(dist) }
-                            if let focus = d.week_focus, !focus.isEmpty { weekFocus(focus) }
-                            if let changes = d.today_changes, !changes.isEmpty { todayChanges(changes) }
-                            if let due = d.due_soon_projects, !due.isEmpty { dueSoon(due) }
-                            Color.clear.frame(height: 80)
-                        }.padding(.horizontal, 16).padding(.bottom, 16).contentColumn()
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 16)
+                            .contentColumn()
+                        }
                     }
                 }
-                }
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.bgLayout)
-            .navigationTitle(session.user?.isSuperAdmin == true ? "经营驾驶舱" : "我的工作台")
+            .navigationTitle(session?.user?.isSuperAdmin == true ? "经营主控台" : "我的工作台")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Gated([.projectRead]) {
-                        Button { showToday = true } label: { Label("今日更新", systemImage: "checklist") }
-                            .accessibilityLabel("今日更新队列")
+                    if ability.can(.aiUse), let openChat {
+                        Button(action: openChat) { Label("AI 副驾", systemImage: "sparkles") }
+                            .accessibilityIdentifier("dashboard.ai")
                     }
-                    NavigationLink(destination: DashboardForecastView()) {
-                        Label("经营预测", systemImage: "chart.line.uptrend.xyaxis")
-                    }.accessibilityLabel("经营预测")
+                    Gated([.searchUse]) {
+                        Button { showSearch = true } label: {
+                            Image(systemName: "magnifyingglass")
+                        }
+                        .accessibilityLabel("全局搜索")
+                    }
+                    Button { showNotifications = true } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "bell")
+                            if router.unreadNotifications > 0 {
+                                Circle()
+                                    .fill(Theme.accent)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 3, y: -2)
+                            }
+                        }
+                    }
+                    .accessibilityLabel(router.unreadNotifications > 0 ? "通知中心，\(router.unreadNotifications) 条未读" : "通知中心")
+                    Menu {
+                        if allowProjects {
+                            Button { showToday = true } label: { Label("今日更新队列", systemImage: "checklist") }
+                        }
+                        Button { showForecast = true } label: {
+                            Label("整体业务预测", systemImage: "chart.line.uptrend.xyaxis")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("更多工作台操作")
                 }
             }
-            .refreshable { await vm.load() }
-            .task { if vm.data == nil { await vm.load() } }
-            .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in detail = nil; showToday = false }
-            .sheet(item: $detail) { kind in
-                DashDetailSheet(kind: kind, quarter: vm.period.isYear ? nil : vm.period.quarter, year: vm.period.year)
+            .onChange(of: vm.period) { selectedCpsDate = ""; expandYesterday = false; quickUpdateProject = nil }
+            .refreshable {
+                await vm.load(allowCps: allowCps, allowProjects: allowProjects)
+                await router.refreshUnreadCount()
             }
-            .sheet(isPresented: $showToday) { NavigationStack { TodayView() } }
+            .task {
+                guard autoRefresh else { return }
+                router.activePage = "dashboard"
+                if vm.data == nil {
+                    await vm.load(allowCps: allowCps, allowProjects: allowProjects)
+                }
+                await router.refreshUnreadCount()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in
+                detail = nil; showToday = false; showSearch = false; showForecast = false; showMethodNote = false
+                showNotifications = false; showCpsFilter = false; quickUpdateProject = nil
+            }
+            .sheet(item: $detail) { kind in
+                DashDetailSheet(kind: kind, quarter: vm.period.isYear ? nil : vm.period.quarter, year: vm.period.year).formSheet()
+            }
+            .sheet(isPresented: $showToday) { NavigationStack { TodayView(showsClose: true) }.pageSheet() }
+            .sheet(isPresented: $showSearch) { GlobalSearchView().formSheet() }
+            .sheet(isPresented: $showNotifications) {
+                NavigationStack {
+                    NotificationInboxView()
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("关闭") { showNotifications = false }
+                            }
+                        }
+                }
+                .formSheet()
+                .onDisappear { Task { await router.refreshUnreadCount() } }
+            }
+            .sheet(isPresented: $showCpsFilter) {
+                CpsDimensionFilterSheet(
+                    dictionaries: vm.dictionaries,
+                    selectedChannels: vm.selectedChannelIds,
+                    selectedProducts: vm.selectedProductIds
+                ) { ch, pr in
+                    Task { await vm.applyCpsFilters(channels: ch, products: pr) }
+                }
+            }
+            .sheet(item: $quickUpdateProject) { p in
+                QuickUpdateSheet(projects: [p]) { _ in
+                    await vm.load(allowCps: allowCps, allowProjects: allowProjects)
+                }
+            }
             .navigationDestination(isPresented: $showForecast) { DashboardForecastView() }
         }
-            }.refinedSurface()
+        .refinedSurface()
     }
 
-    /// 期间选择：年份菜单 + 全年 / Q1–Q4（与 Web 主控台 v1.105 同参数 mode/year/quarter）
-    private var periodPicker: some View {
-        HStack(spacing: 10) {
-            Menu {
-                ForEach(ReportingPeriod.selectableYears(), id: \.self) { y in
-                    Button { pick(year: y) } label: {
-                        if y == vm.period.year { Label("\(String(y)) 年", systemImage: "checkmark") } else { Text("\(String(y)) 年") }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text("\(String(vm.period.year))").font(.subheadline.weight(.semibold)).monospacedDigit()
-                    Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
-                }
-                .padding(.horizontal, 10).frame(minHeight: 44)
-                .background(Theme.bgCard)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
-            }
-            .accessibilityLabel("年份，当前 \(String(vm.period.year)) 年")
-            Picker("期间", selection: Binding(
-                get: { vm.period.isYear ? "year" : vm.period.quarter },
-                set: { pick(segment: $0) })) {
-                Text("全年").tag("year")
-                ForEach(["Q1", "Q2", "Q3", "Q4"], id: \.self) { Text($0).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityLabel("期间")
+    // MARK: - 期间选择器
+
+    private var periodHeader: some View {
+        ReportingPeriodBar(period: vm.period, offersReset: true) { next in
+            Task { await vm.select(next, allowCps: allowCps, allowProjects: allowProjects) }
         }
     }
 
-    private func pick(year: Int) {
-        var next = vm.period; next.year = year
-        Task { await vm.select(next) }
-    }
-    private func pick(segment: String) {
-        var next = vm.period
-        if segment == "year" { next.mode = "year" } else { next.mode = "quarter"; next.quarter = segment }
-        Task { await vm.select(next) }
-    }
-
-    /// 数据口径条：期间 + 数据更新至
-    @ViewBuilder private func dataBasisLine(_ d: DashboardData) -> some View {
-        HStack(spacing: 6) {
-            Text(vm.period.isYear ? vm.period.label + "累计" : vm.period.label)
+    private func dataBasisLine(_ d: DashboardData) -> some View {
+        AdaptiveRow(spacing: 6) {
+            Text(vm.period.isYear ? vm.period.label + "累计简报" : vm.period.label + " 经营简报")
                 .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-            if d.is_historical == true { Text("已结束").font(.caption).foregroundStyle(Theme.textTertiary) }
+            Text("· 金额单位：万元").font(.caption2).foregroundStyle(Theme.textTertiary)
+            if d.is_historical == true { StatusTag("历史归档", color: Theme.mute) }
             Spacer()
             if let asOf = d.data_as_of {
-                Text("数据更新至 \(Self.shortTime(asOf))").font(.caption).foregroundStyle(Theme.textTertiary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private static let isoFracFmt: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
-    }()
-    private static let isoFmt = ISO8601DateFormatter()
-    private static let shortFmt: DateFormatter = {
-        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"; return out
-    }()
-
-    private static func shortTime(_ iso: String) -> String {
-        guard let date = isoFracFmt.date(from: iso) ?? isoFmt.date(from: iso) else { return String(iso.prefix(16)) }
-        return shortFmt.string(from: date)
-    }
-
-    private func heroSection(_ c: KpiCards, timeProgress: Double) -> some View {
-        // 用带上限的自适应网格取代写死的两两 HStack：
-        // iPhone 仍是每行 2 张（170..360 的档位在 390pt 宽下只能排 2 列），
-        // iPad 横屏自动排 3 列且单卡不超过 360pt —— 否则两张卡各分 518pt，
-        // 配 130pt 高就是 4:1 的信箱条，34pt 的数字缩在左上角。
-        VStack(spacing: 12) {
-            LazyVGrid(columns: .heroTiles(), spacing: 12) {
-                HeroMetric(label: "GMV 完成率", rate: c.total_gmv_rate, actual: c.total_gmv_actual, target: c.total_gmv_target, timeProgress: timeProgress, icon: "dollarsign.circle")
-                HeroMetric(label: "利润完成率", rate: c.hasProfit ? c.total_profit_rate : nil, actual: c.total_profit_actual, target: c.total_profit_target, timeProgress: timeProgress, icon: "chart.pie")
-            }
-            LazyVGrid(columns: .heroTiles(), spacing: 12) {
-                Button { detail = .risks } label: {
-                    StatTile(label: "风险项目", value: "\(c.risk_project_count)", sub: c.risk_project_count > 0 ? "点击查看" : "一切正常", color: c.risk_project_count > 0 ? Theme.danger : Theme.success, icon: "exclamationmark.triangle.fill")
-                }.pressable()
-                Button { detail = .dueSoon } label: {
-                    StatTile(label: "本周待收口", value: "\(c.due_this_week_count)", sub: "点击查看", color: Theme.warning, icon: "clock.fill")
-                }.pressable()
+                Text("更新 \(Self.shortTime(asOf))").font(.caption2).foregroundStyle(Theme.textTertiary).monospacedDigit()
             }
         }
     }
+
+    // MARK: - 部门经营双核心卡（GMV + 利润，含时间进度线与构成分解）
+
+    private func departmentExecutiveSection(_ c: KpiCards, data: DashboardData) -> some View {
+        let gmvDepts = (c.dept_cards ?? []).filter { $0.gmv_in_total == true }
+        let profitDepts = (c.dept_cards ?? []).filter { $0.hasProfit }
+
+        return CardView(refined: true) {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionTitle(text: "部门经营", action: { showForecast = true }, actionLabel: "整体预测")
+                AdaptiveTwoColumn(minTier: .duoExpanded, spacing: 16) {
+                    ExecutiveMetricCard(
+                        title: "部门 GMV",
+                        unit: "万元",
+                        value: data.has_period_data == false ? nil : c.total_gmv_actual,
+                        target: c.total_gmv_target,
+                        rate: c.total_gmv_rate,
+                        timeProgress: data.time_progress,
+                        chips: gmvDepts.map { ($0.dept_name, Fmt.decimal(data.has_period_data == false ? nil : $0.gmv_actual)) },
+                        footnote: gmvDepts.isEmpty ? nil : "构成分解，不重复相加"
+                    )
+                } trailing: {
+                    ExecutiveMetricCard(
+                        title: "部门利润",
+                        unit: "万元",
+                        value: c.hasProfit ? c.total_profit_actual : nil,
+                        target: c.hasProfit ? c.total_profit_target : nil,
+                        rate: c.hasProfit ? c.total_profit_rate : nil,
+                        timeProgress: data.time_progress,
+                        chips: profitDepts.map { ($0.dept_name, Fmt.decimal($0.profit_actual)) },
+                        footnote: profitDepts.isEmpty ? "独立录入口径，未提供部门利润分解" : "独立录入口径，非对账"
+                    )
+                }
+            }
+        }
+    }
+
+    // MARK: - CPS 业务简报区（签约 GMV + 实收 + 昨日明细 + 筛选）
+
+    private var cpsBriefSection: some View {
+        let range = HeatmapLogic.periodRange(for: vm.period)
+        let cutoff = vm.cps?.cutoffDate ?? CpsDashboard.beijingYesterday()
+        let futurePeriod = range.start > cutoff
+        let inRange = cutoff >= range.start && cutoff <= range.end
+        let showYesterday = !futurePeriod && (inRange || expandYesterday)
+        let trend = vm.cps?.trend ?? []
+        let hasTrend = trend.lazy.filter {
+            $0.recorded_rows != 0 && $0.signingGmv?.isFinite == true && ($0.date?.count ?? 0) >= 10
+        }.prefix(2).count == 2
+
+        return CardView(refined: true, padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HomeCpsHeader(
+                    filtered: vm.hasActiveCpsFilters, allowWarRoom: allowCpsWarRoom,
+                    clear: { Task { await vm.applyCpsFilters(channels: [], products: []) } },
+                    filter: { showCpsFilter = true },
+                    openWarRoom: { router.open(.cps(tab: "war-room")) }
+                )
+
+                if let err = vm.cpsError {
+                    StaleDataBanner(message: err, retry: { Task { await vm.loadCps() } })
+                }
+
+                if vm.cpsLoading && vm.cps == nil {
+                    SkeletonView(lines: 3, showsHeader: false)
+                } else {
+                    Text("\(vm.period.label) · \(vm.selectedChannelIds.isEmpty ? "全部授权渠道" : "\(vm.selectedChannelIds.count) 个渠道") · \(vm.selectedProductIds.isEmpty ? "全部授权产品" : "\(vm.selectedProductIds.count) 个产品")")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                    HomeCpsTotals(period: vm.cps?.period)
+                    if hasTrend && showYesterday && vm.cps?.daily?.hasRecordedRows == true {
+                        AdaptiveTwoColumn(spacing: 12, leadingRatio: 0.54) {
+                            HomeCpsTrendChart(rows: trend, selectedDate: $selectedCpsDate)
+                        } trailing: {
+                            yesterdayDetails(cutoff: cutoff, inRange: inRange, columns: 2)
+                        }
+                    } else {
+                        if hasTrend {
+                            HomeCpsTrendChart(rows: trend, selectedDate: $selectedCpsDate)
+                        }
+                        if showYesterday {
+                            yesterdayDetails(cutoff: cutoff, inRange: inRange, columns: tier.isExpanded ? 4 : 2)
+                        } else if futurePeriod {
+                            Text("所选期间尚未开始，暂无昨日明细。")
+                                .font(.caption).foregroundStyle(Theme.textSecondary)
+                        } else {
+                            Button("昨日 \(cutoff) 在本期外 · 查看明细") { expandYesterday = true }
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+                        }
+                    }
+                    DisclosureGroup("签约 GMV 与实收口径", isExpanded: $showMethodNote) {
+                        Text("签约 GMV = 新签金额 + 续费金额，独立于实收金额，不参与部门 GMV 总计。实收单量 = 新签 + 续费 − 售后退款。未录入日不按 0 汇总，未授权金额显示「—」。")
+                            .padding(.top, 4)
+                    }
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+    }
+
+    private func yesterdayDetails(cutoff: String, inRange: Bool, columns: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("昨日明细").font(.subheadline.weight(.bold))
+                Text(cutoff).font(.caption).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                Spacer(minLength: 0)
+                if !inRange { Button("收起") { expandYesterday = false }.font(.caption) }
+            }
+            if let yesterday = vm.cps?.daily, yesterday.hasRecordedRows {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                    yesterdayCell("新签单量", Fmt.integer(yesterday.new_sign), "笔")
+                    yesterdayCell("续费单量", Fmt.integer(yesterday.renewal), "笔")
+                    yesterdayCell("新签金额", Fmt.wanFromYuan(yesterday.new_sign_amount), "万元")
+                    yesterdayCell("续费金额", Fmt.wanFromYuan(yesterday.renewal_amount), "万元")
+                }
+                Text("售后退款 −\(yesterday.after_sale_refund) 笔 · 随筛选联动")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            } else {
+                Text("昨日尚未录入，不按 0 展示。").font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(10)
+        .background(Theme.surface1)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+
+    private func yesterdayCell(_ label: String, _ value: String, _ unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("\(label) / \(unit)").font(.caption).foregroundStyle(Theme.textSecondary)
+            Text(value).font(.headline.weight(.bold)).monospacedDigit().foregroundStyle(Theme.textPrimary)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : Motion.quick, value: value)
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Theme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+    }
+
+    // MARK: - 全部项目速览（支持搜索 + 模式筛选）
+
+    private var filteredHomeProjects: [Project] {
+        let q = projectSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return vm.projects.filter { p in
+            let modeOk = projectModeFilter == "all"
+                || (projectModeFilter == "continuous" && p.isContinuous)
+                || (projectModeFilter == "delivery" && !p.isContinuous)
+            if !modeOk { return false }
+            if q.isEmpty { return true }
+            return p.name.localizedCaseInsensitiveContains(q)
+                || (p.owner_name ?? "").localizedCaseInsensitiveContains(q)
+                || (p.type ?? "").localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    private var allProjectsSection: some View {
+        CardView(refined: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(text: "全部项目（\(filteredHomeProjects.count)）", action: { detail = .allProjects }, actionLabel: "全部")
+                AdaptiveRow {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(Theme.textTertiary)
+                        TextField("筛选项目 / 负责人", text: $projectSearch)
+                            .font(.caption)
+                            .textInputAutocapitalization(.never)
+                    }
+                    .padding(.horizontal, Theme.Spacing.control).touchTarget()
+                    .background(Theme.surface1)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
+
+                    Menu {
+                        Button("全部类型") { projectModeFilter = "all" }
+                        Button("持续运营") { projectModeFilter = "continuous" }
+                        Button("一次性交付") { projectModeFilter = "delivery" }
+                    } label: {
+                        Text(projectModeFilter == "all" ? "全部类型" : projectModeFilter == "continuous" ? "持续运营" : "一次性交付")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, Theme.Spacing.control).touchTarget()
+                            .background(Theme.surface1)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
+                    }
+                }
+
+                if vm.projectsLoading {
+                    SkeletonView(lines: 3, showsHeader: false)
+                } else if filteredHomeProjects.isEmpty {
+                    EmptyHint(icon: "folder", text: vm.projects.isEmpty ? "\(vm.period.label) 暂无项目" : "没有匹配的项目")
+                } else {
+                    let displayed = expandAllProjects ? filteredHomeProjects : Array(filteredHomeProjects.prefix(8))
+                    VStack(spacing: 0) {
+                        ForEach(Array(displayed.enumerated()), id: \.element.id) { idx, p in
+                            HStack(alignment: .center, spacing: 8) {
+                                NavigationLink {
+                                    DashboardProjectDestination(project: p)
+                                } label: {
+                                    AdaptiveRow(spacing: 10) {
+                                        Text(String(format: "%02d", idx + 1))
+                                            .font(.caption2.monospacedDigit()).foregroundStyle(Theme.textTertiary)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 5) {
+                                                Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary).lineLimit(2)
+                                                Text(p.isContinuous ? "运营" : "交付")
+                                                    .font(.caption2.weight(.medium))
+                                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                                    .background(Theme.sunk).foregroundStyle(Theme.textSecondary)
+                                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                                            }
+                                            Text("\(p.owner_name ?? "未指派") · \(p.progressText)")
+                                                .font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
+                                        }
+                                        Spacer(minLength: 4)
+                                        StatusTag(p.displayStatus)
+                                    }
+                                    .padding(.vertical, 9)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if ability.can(.projectQuickUpdate) && p.status != "完成" {
+                                    Button { quickUpdateProject = p } label: {
+                                        Image(systemName: "square.and.pencil")
+                                            .font(.caption).foregroundStyle(Theme.accent)
+                                            .frame(width: 30, height: 30)
+                                            .background(Theme.surface1)
+                                            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("快速更新 \(p.name)")
+                                }
+                            }
+                            if idx < displayed.count - 1 { Divider() }
+                        }
+                    }
+                    if filteredHomeProjects.count > 8 {
+                        Button {
+                            withAnimation(reduceMotion ? nil : Motion.quick) { expandAllProjects.toggle() }
+                        } label: {
+                            Label(expandAllProjects ? "收起至前 8 项" : "展开全部 \(filteredHomeProjects.count) 个项目",
+                                  systemImage: expandAllProjects ? "chevron.up" : "chevron.down")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent).touchTarget()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 日实收热力图卡片
+
+    private var heatmapCardSection: some View {
+        let recorded = vm.cps?.period?.hasRecordedRows == true
+        let totalWan = recorded ? Fmt.wanFromYuan(vm.cps?.period?.actual_amount) : "—"
+        return CardView(refined: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                AdaptiveRow {
+                    SectionTitle(text: "日实收热力图")
+                    Text("合计 \(totalWan) 万元")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                }
+                if vm.cps != nil || HeatmapLogic.periodRange(for: vm.period).start > CpsDashboard.beijingYesterday() {
+                    HomeHeatmapView(
+                        period: vm.period,
+                        rows: vm.cps?.trend ?? [],
+                        cutoff: vm.cps?.cutoffDate ?? CpsDashboard.beijingYesterday(),
+                        externalSelectedDate: $selectedCpsDate
+                    ) { nextPeriod in
+                        Task { await vm.select(nextPeriod, allowCps: allowCps, allowProjects: allowProjects) }
+                    }
+                } else if vm.cpsLoading {
+                    SkeletonView(lines: 3, showsHeader: false)
+                } else {
+                    Text(vm.cpsError ?? "暂时无法获取日实收数据")
+                        .font(.caption).foregroundStyle(Theme.feedbackError)
+                    Button("重试") { Task { await vm.loadCps() } }
+                        .buttonStyle(.bordered).tint(Theme.accent)
+                }
+            }
+        }
+    }
+
+    // MARK: - 运营脉搏与次级区
 
     private func badgeStrip(_ b: BadgeSummary) -> some View {
-        HStack(spacing: 10) {
-            Button { detail = .risks } label: { badgePill("高风险", b.highRiskCount ?? 0, Theme.danger, "flame.fill") }.buttonStyle(.plain)
-            Button { detail = .dueSoon } label: { badgePill("待收口", b.urgentCount ?? b.unclosedCount ?? 0, Theme.warning, "tray.fill") }.buttonStyle(.plain)
-            Button { showToday = true } label: { badgePill("久未更新", b.staleCount ?? 0, Theme.textSecondary, "moon.zzz.fill") }.buttonStyle(.plain)
-                .accessibilityHint("打开今日更新队列")
+        AdaptiveRow(spacing: 6) {
+            Button { badgeTick += 1; detail = .risks } label: { badgePill("高风险", b.highRiskCount ?? 0, Theme.danger, "flame.fill") }.pressable()
+            Button { badgeTick += 1; detail = .dueSoon } label: { badgePill("待收口", b.urgentCount ?? b.unclosedCount ?? 0, Theme.warning, "tray.fill") }.pressable()
+            Button { badgeTick += 1; showToday = true } label: { badgePill("久未更新", b.staleCount ?? 0, Theme.textSecondary, "moon.zzz.fill") }.pressable()
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: badgeTick)
     }
+
     private func badgePill(_ label: String, _ n: Int, _ color: Color, _ icon: String) -> some View {
-        HStack(spacing: 6) {
-            // 只有真的有高风险项才呼吸。0 的时候安静，否则整条常年在动，警示就贬值了。
+        HStack(spacing: 4) {
             if n > 0 && color == Theme.danger {
                 PulseDot(color: color, size: 6)
             } else {
                 Image(systemName: icon).font(.caption).foregroundStyle(color)
             }
-            Text(label).font(.caption).foregroundStyle(Theme.textSecondary)
-            SettleNumberText(value: Double(n), format: { "\(Int($0))" },
-                             font: .subheadline.weight(.bold), color: color)
-        }.frame(maxWidth: .infinity).padding(.vertical, 10)
-        .background(Theme.bgCard).clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border))
+            Text(label).font(.caption.weight(.medium)).foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 1)
+            SettleNumberText(value: Double(n), format: { "\(Int($0))" }, font: .subheadline.weight(.bold), color: color)
+        }
+        .padding(.horizontal, 7).frame(maxWidth: .infinity, minHeight: Theme.Spacing.touch)
+        .background(Theme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border))
     }
 
-    /// 重点业务指标（CPS / 学习会员 / 私域）。与 Web DashboardPage 的次指标行同口径：
-    /// 参考指标(学习会员)不背目标 → 展示实际值，不展示完成率。
     private func businessSection(_ cards: [BusinessCard], timeProgress: Double) -> some View {
         CardView(refined: true) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "重点业务指标")
                 ForEach(cards) { b in
                     HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 10).fill(bizColor(b.key).opacity(0.14))
-                                .frame(width: 38, height: 38)
-                            Image(systemName: "chart.line.uptrend.xyaxis")
-                                .font(.subheadline.weight(.semibold))
-                                .accessibilityHidden(true)
-                                .foregroundStyle(bizColor(b.key))
-                        }
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(b.title).font(.subheadline.weight(.semibold))
-                                if b.isReference {
-                                    Text("参考").font(.caption2.weight(.medium))
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Theme.textTertiary.opacity(0.15))
-                                        .clipShape(Capsule())
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
+                                if b.isReference { StatusTag("参考", color: Theme.mute) }
                             }
-                            Text("目标 \(bizNum(b.target)) \(b.unitText)\(b.isReference ? "（参考）" : "") · 实际 \(bizNum(b.actual)) \(b.unitText) · 时间进度 \(Fmt.pct(timeProgress))")
-                                .font(.caption2).foregroundStyle(Theme.textTertiary)
+                            Text("目标 \(Fmt.decimal(b.target, digits: 0)) \(b.unitText) · 实际 \(Fmt.decimal(b.actual, digits: 0)) \(b.unitText)")
+                                .font(.caption2).foregroundStyle(Theme.textTertiary).monospacedDigit()
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
                             if let rate = b.rate, !b.isReference {
-                                Text(Fmt.pct(rate)).font(.headline.weight(.bold))
-                                    .foregroundStyle(Theme.rateColor(rate, timeProgress: timeProgress))
+                                Text(Fmt.pct(rate)).font(.headline.weight(.bold)).monospacedDigit()
+                                    .foregroundStyle(Theme.rateTextColor(rate, timeProgress: timeProgress))
                                 Text("完成率").font(.caption2).foregroundStyle(Theme.textTertiary)
                             } else {
-                                Text(bizNum(b.actual)).font(.headline.weight(.bold))
-                                    .foregroundStyle(Theme.textPrimary)
+                                Text(Fmt.decimal(b.actual, digits: 0)).font(.headline.weight(.bold)).monospacedDigit()
                                 Text(b.unitText).font(.caption2).foregroundStyle(Theme.textTertiary)
                             }
                         }
                     }
                     if b.id != cards.last?.id { Divider() }
-                }
-            }
-        }
-    }
-
-    /// 重点业务指标的数值本身单位就是「万元」，不能再走 Fmt.money 的万/亿换算
-    /// （否则 12000 万元会显示成「1.2万 万元」）。与 Web 一致：千分位 + 整数 + 单独带单位。
-    private func bizNum(_ v: Double) -> String {
-        Self.bizNumFormatter.string(from: NSNumber(value: v)) ?? String(Int(v))
-    }
-    private static let bizNumFormatter: NumberFormatter = {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.maximumFractionDigits = 0
-        return f
-    }()
-
-    private func bizColor(_ key: String) -> Color {
-        switch key {
-        case "cps": return Theme.purple
-        case "study_member": return Theme.teal
-        case "private": return Theme.pink
-        default: return Theme.primary
-        }
-    }
-
-    private func deptSection(_ depts: [DeptCard], timeProgress: Double) -> some View {
-        CardView(refined: true) {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionTitle(text: "各部门达成")
-                ForEach(depts) { d in
-                    HStack(spacing: 12) {
-                        RingProgress(rate: d.gmv_rate, timeProgress: timeProgress, size: 48)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(d.dept_name).font(.subheadline.weight(.semibold))
-                            HStack(spacing: 8) {
-                                Text("GMV \(Int(d.gmv_rate))%").font(.caption).foregroundStyle(Theme.rateColor(d.gmv_rate, timeProgress: timeProgress))
-                                if d.hasProfit {
-                                    Text("利润 \(Int(d.profit_rate))%").font(.caption).foregroundStyle(Theme.rateTextColor(d.profit_rate, timeProgress: timeProgress))
-                                } else {
-                                    Text("利润 —").font(.caption).foregroundStyle(Theme.textTertiary)
-                                }
-                            }
-                            Text("\(Fmt.money(d.gmv_actual)) / \(Fmt.money(d.gmv_target))").font(.caption2).foregroundStyle(Theme.textTertiary)
-                        }
-                        Spacer()
-                    }
-                    if d.id != depts.last?.id { Divider() }
                 }
             }
         }
@@ -330,14 +769,12 @@ struct DashboardView: View {
                 Chart(dist) { item in
                     BarMark(x: .value("数量", item.count), y: .value("状态", item.status))
                         .foregroundStyle(Theme.statusColor(item.status))
-                        .cornerRadius(5)
-                        .annotation(position: .trailing) { Text("\(item.count)").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary) }
+                        .cornerRadius(3)
+                        .annotation(position: .trailing) {
+                            Text("\(item.count)").font(.caption2.weight(.semibold)).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                        }
                 }
-                .frame(height: max(110, CGFloat(dist.count) * 38))
-                // 横条图不能跟着变宽：1080pt 的内容列会把单条拉成 1016×25pt 的丝带（40:1）。
-                // 限死绘图区宽度，条长回到能比长短的比例，右边空出来也不亏——
-                // 这张卡本来就有「查看全部」的钻取入口。
-                .chartPlotStyle { $0.frame(maxWidth: 520) }
+                .frame(height: max(108, CGFloat(dist.count) * 34))
                 .chartXAxis(.hidden)
             }
         }
@@ -345,11 +782,11 @@ struct DashboardView: View {
 
     private func weekFocus(_ items: [WeekFocusItem]) -> some View {
         CardView(refined: true) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "本周关注")
                 ForEach(items) { item in
                     HStack(alignment: .top, spacing: 10) {
-                        Circle().fill(focusColor(item.type)).frame(width: 8, height: 8).padding(.top, 6)
+                        Circle().fill(focusColor(item.type)).frame(width: 7, height: 7).padding(.top, 6)
                         Text(item.text ?? "").font(.subheadline).foregroundStyle(Theme.textPrimary)
                         Spacer()
                     }
@@ -360,13 +797,12 @@ struct DashboardView: View {
 
     private func todayChanges(_ changes: [TodayChange]) -> some View {
         CardView(refined: true) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "今日动态")
-                // 流水式进场：新条目从左滑入并逐条错开，读起来像"事件在发生"而不是一屏静态列表。
                 ForEach(Array(changes.prefix(8).enumerated()), id: \.element.id) { idx, c in
                     HStack(spacing: 8) {
-                        Circle().fill(Theme.primary.opacity(0.6)).frame(width: 6, height: 6)
-                        Text(c.operator_name ?? "某人").font(.caption.weight(.semibold))
+                        Circle().fill(Theme.graphite.opacity(0.6)).frame(width: 6, height: 6)
+                        Text(c.operator_name ?? "成员").font(.caption.weight(.semibold))
                         Text("\(actionLabel(c.action)) \(tableLabel(c.table_name))").font(.caption).foregroundStyle(Theme.textSecondary)
                         Spacer()
                     }
@@ -378,7 +814,7 @@ struct DashboardView: View {
 
     private func dueSoon(_ ps: [ProjectBrief]) -> some View {
         CardView(refined: true) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "即将到期", action: { detail = .dueSoon })
                 ForEach(ps.prefix(6)) { p in
                     HStack {
@@ -386,8 +822,8 @@ struct DashboardView: View {
                         Text(p.name ?? "—").font(.subheadline).lineLimit(1)
                         Spacer()
                         if let d = p.days_until {
-                            Text(d < 0 ? "逾期\(-d)天" : "剩\(d)天").font(.caption.weight(.semibold))
-                                .foregroundStyle(d < 0 ? Theme.danger : Theme.warning)
+                            Text(d < 0 ? "逾期\(-d)天" : "剩\(d)天").font(.caption.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(d < 0 ? Theme.danger : Theme.downSoftText)
                         }
                     }
                 }
@@ -395,15 +831,19 @@ struct DashboardView: View {
         }
     }
 
-    /// 后端实际只产出三种 type（dashboardController.js:314/319/327）：
-    /// due_soon(本周到期) / deviation(GMV 落后于时间进度) / stale(超 3 天未更新)。
-    /// 此前映射的 risk/progress 后端从未返回过——那张卡本身也从没渲染过，故一并纠正。
+    private static func shortTime(_ iso: String) -> String {
+        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = f1.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return String(iso.prefix(16)) }
+        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"
+        return out.string(from: date)
+    }
+
     private func focusColor(_ t: String?) -> Color {
         switch t {
         case "due_soon": return Theme.warning
         case "deviation": return Theme.danger
         case "stale": return Theme.textSecondary
-        default: return Theme.primary
+        default: return Theme.accent
         }
     }
     private func actionLabel(_ a: String?) -> String {
@@ -414,6 +854,255 @@ struct DashboardView: View {
         case "projects": return "项目"; case "kpis": return "指标"; case "achievements": return "成果"
         case "monthly_tasks": return "月度任务"; case "action_items": return "动作项"; case "risk_register": return "风险"
         default: return t ?? "" }
+    }
+}
+
+// MARK: - 部门经营核心指标卡（时间进度线 + 构成分解）
+
+struct ExecutiveMetricCard: View {
+    let title: String
+    let unit: String
+    let value: Double?
+    let target: Double?
+    let rate: Double?
+    let timeProgress: Double
+    let chips: [(String, String)]
+    let footnote: String?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var filled = false
+
+    private var completion: Double? {
+        guard let value, let target, target > 0 else { return nil }
+        return rate ?? (value / target) * 100.0
+    }
+    private var achieved: Bool { (completion ?? 0) >= 100 }
+    private var paceColor: Color {
+        guard let completion else { return Theme.textTertiary }
+        if achieved { return Theme.up }
+        return Theme.rateTextColor(completion, timeProgress: timeProgress > 0 ? timeProgress : nil)
+    }
+    private var paceText: String {
+        guard let completion else { return "本视角无此指标" }
+        if achieved { return "目标已达成" }
+        guard timeProgress > 0 else { return "时间进度未提供" }
+        let gap = completion - timeProgress
+        if abs(gap) < 0.05 { return "与时间进度持平" }
+        if gap > 0 { return "领先时间进度 \(Fmt.decimal(gap)) 个百分点" }
+        if gap >= -5 { return "接近时间进度（差 \(Fmt.decimal(abs(gap))) 个百分点）" }
+        return "落后时间进度 \(Fmt.decimal(abs(gap))) 个百分点"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                Text("/ \(unit)").font(.caption2).foregroundStyle(Theme.textTertiary)
+                Spacer()
+                if let completion {
+                    Text("达成 \(Fmt.decimal(completion))%")
+                        .font(.caption.weight(.bold)).monospacedDigit()
+                        .foregroundStyle(paceColor)
+                }
+            }
+            if let value {
+                SettleNumberText(
+                    value: value,
+                    format: { Fmt.decimal($0) },
+                    font: .system(size: 32, weight: .bold, design: .rounded),
+                    color: Theme.textPrimary
+                )
+            } else {
+                Text("—").font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(Theme.textTertiary)
+            }
+
+            HStack {
+                Text("目标 \(Fmt.decimal(target)) \(unit)").font(.caption2).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                if let val = value, let tgt = target, tgt > 0, val < tgt {
+                    Text("· 差额 \(Fmt.decimal(tgt - val))").font(.caption2).foregroundStyle(Theme.textTertiary).monospacedDigit()
+                }
+                Spacer()
+                if timeProgress > 0 {
+                    Text("时间 \(Fmt.decimal(timeProgress))%").font(.caption2).foregroundStyle(Theme.textTertiary).monospacedDigit()
+                }
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Theme.border).frame(height: 5)
+                    if let completion {
+                        let fill = achieved ? Theme.up : Theme.rateColor(completion, timeProgress: timeProgress > 0 ? timeProgress : nil)
+                        Rectangle().fill(fill)
+                            .frame(width: geo.size.width, height: 5)
+                            .scaleEffect(x: filled ? max(0, min(completion, 100)) / 100 : 0, y: 1, anchor: .leading)
+                    }
+                    if timeProgress > 0 {
+                        Rectangle().fill(Theme.textPrimary)
+                            .frame(width: 1.5, height: 11)
+                            .offset(x: max(0, min(geo.size.width - 1.5, geo.size.width * min(timeProgress, 100) / 100)))
+                    }
+                }
+            }
+            .frame(height: 11)
+
+            Text(paceText).font(.caption2.weight(.medium)).foregroundStyle(paceColor)
+
+            if !chips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(chips.enumerated()), id: \.offset) { idx, pair in
+                            HStack(spacing: 4) {
+                                Rectangle().fill(idx == 0 ? Theme.graphite : Theme.mute).frame(width: 6, height: 6)
+                                Text("\(pair.0) \(pair.1)").font(.caption2).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            }
+            if let footnote {
+                Text(footnote).font(.caption2).foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.surface1)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).strokeBorder(Theme.border))
+        .onAppear {
+            if reduceMotion { filled = true }
+            else { withAnimation(Motion.settle.delay(0.06)) { filled = true } }
+        }
+        .onChange(of: reduceMotion) { _, on in
+            if on { Motion.withoutAnimation { filled = true } }
+        }
+    }
+}
+
+struct HomeCpsTotals: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let period: CpsMetrics?
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.adaptiveTier) private var tier
+
+    var body: some View {
+        let value = period?.hasRecordedRows == true ? period : nil
+        let fullRow = tier.isExpanded && !size.isAccessibilitySize
+        let columns = size.isAccessibilitySize ? 1 : (fullRow ? 5 : 3)
+        VStack(alignment: .leading, spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                metric("实收单量 / 笔", value.map { Fmt.integer($0.actual_count) } ?? "—")
+                metric("签约 GMV / 万元", Fmt.wanFromYuan(value?.signingGmv))
+                metric("实收金额 / 万元", Fmt.wanFromYuan(value?.actual_amount))
+                if fullRow {
+                    metric("新签 / 笔", value.map { Fmt.integer($0.new_sign) } ?? "—")
+                    metric("续费 / 笔", value.map { Fmt.integer($0.renewal) } ?? "—")
+                }
+            }
+            if !fullRow {
+                Text("新签 \(value.map { Fmt.integer($0.new_sign) } ?? "—") 笔 · 续费 \(value.map { Fmt.integer($0.renewal) } ?? "—") 笔")
+                    .font(.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func metric(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name).font(.caption).foregroundStyle(Theme.textSecondary)
+            Text(value).font(.system(.title3, design: .rounded, weight: .bold))
+                .monospacedDigit().foregroundStyle(Theme.textPrimary)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : Motion.quick, value: value)
+        }
+        .lineLimit(1).minimumScaleFactor(0.68)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - CPS 渠道 / 产品多选筛选弹窗
+
+struct CpsDimensionFilterSheet: View {
+    let dictionaries: CpsDictionaries
+    private var channels: [CpsDictItem] { dictionaries.channels }
+    private var products: [CpsDictItem] { dictionaries.products }
+    @State var selectedChannels: Set<Int>
+    @State var selectedProducts: Set<Int>
+    var channelVisibility: Binding<Bool>? = nil
+    let onApply: (Set<Int>, Set<Int>) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if dictionaries.loadingDictionaries {
+                    ProgressView("正在加载筛选项")
+                } else if let error = dictionaries.dictionaryError {
+                    DictionaryRetry(message: error) { await dictionaries.loadDicts() }
+                }
+                Section("渠道（空为全部授权渠道）") {
+                    if let channelVisibility { CpsNameToggle(revealed: channelVisibility) }
+                    if channels.isEmpty {
+                        Text("暂无可选渠道").font(.caption).foregroundStyle(Theme.textTertiary)
+                    } else {
+                        ForEach(channels) { ch in
+                            let on = selectedChannels.contains(ch.id)
+                            Button {
+                                if on { selectedChannels.remove(ch.id) } else { selectedChannels.insert(ch.id) }
+                            } label: {
+                                HStack {
+                                    Text(CpsNameToggle.label(ch.name, id: ch.id, revealed: channelVisibility?.wrappedValue ?? true)).foregroundStyle(Theme.textPrimary)
+                                    Spacer()
+                                    if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("产品（空为全部授权产品）") {
+                    if products.isEmpty {
+                        Text("暂无可选产品").font(.caption).foregroundStyle(Theme.textTertiary)
+                    } else {
+                        ForEach(products) { pr in
+                            let on = selectedProducts.contains(pr.id)
+                            Button {
+                                if on { selectedProducts.remove(pr.id) } else { selectedProducts.insert(pr.id) }
+                            } label: {
+                                HStack {
+                                    Text(pr.name).foregroundStyle(Theme.textPrimary)
+                                    Spacer()
+                                    if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button("清除所有筛选") {
+                        selectedChannels.removeAll()
+                        selectedProducts.removeAll()
+                    }
+                    .foregroundStyle(Theme.accent)
+                }
+            }
+            .task {
+                if dictionaries.dictionaryError == nil { await dictionaries.loadDicts() }
+            }
+            .navigationTitle("CPS 维度筛选")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("应用") {
+                        onApply(selectedChannels, selectedProducts)
+                        dismiss()
+                    }
+                    .bold()
+                }
+            }
+        }
+        .formSheet()
+        .refinedSurface()
     }
 }
 
@@ -431,18 +1120,58 @@ struct DashDetailSheet: View {
     let kind: DashDetail
     var quarter: String? = nil
     var year: Int? = nil
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var hClass
     var body: some View {
-        Group {
         NavigationStack {
             FilteredProjectsView(kind: kind.filterKind, quarter: quarter, year: year)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") { dismiss() }
+                    }
+                }
         }
-        // iPad 上 sheet 是居中浮窗而不是从底部升起的半屏，系统会挑 .medium，
-        // 实测在 834pt 宽机型上只有约 575×370pt —— 20 条列表只露 5 行。
-        // 后果不只是难看：总览卡上写「风险项目 7」，点进去只看见 5 条，
-        // 会被当成数据不一致去找运维。regular 宽度下只给 .large。
         .presentationDetents(hClass == .regular ? [.large] : [.large, .medium])
         .presentationDragIndicator(.visible)
-            }.refinedSurface()
+        .refinedSurface()
+    }
+}
+
+/// 以卡片实际宽度决定是否换行，保留筛选态的三个完整操作。
+struct HomeCpsHeader: View {
+    let filtered: Bool
+    let allowWarRoom: Bool
+    let clear: () -> Void
+    let filter: () -> Void
+    let openWarRoom: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                Text("CPS 业务").font(.headline.bold()).fixedSize()
+                Spacer(minLength: 0)
+                actions.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("CPS 业务").font(.headline.bold())
+                actions
+            }
+        }
+    }
+
+    private var actions: some View {
+        FlowLayout(spacing: 6) {
+            if filtered {
+                Button(action: clear) { Text("清除").fixedSize().touchTarget() }
+            }
+            Button(action: filter) {
+                Label(filtered ? "已筛选" : "筛选", systemImage: "line.3.horizontal.decrease.circle")
+                    .fixedSize().touchTarget()
+            }
+            if allowWarRoom {
+                Button(action: openWarRoom) { Text("作战室").fixedSize().touchTarget() }
+            }
+        }
+        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
     }
 }

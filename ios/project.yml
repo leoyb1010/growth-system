@@ -20,10 +20,10 @@ settings:
   base:
     # D5（2026-10-17）：iOS 版本号与 Web 脱钩。MARKETING_VERSION 是 iOS 自己的版本，
     # 只在 iOS 能力变化时涨；与后端的关系改由下面的「最低后端版本」声明。
-    MARKETING_VERSION: "2.0.1"
+    MARKETING_VERSION: "2.7.0"
     # 本 App 依赖的最低后端版本（部署校验读这一行做兼容性检查；App 启动时读 /health 比对）。
     # 改它 = 声明「这个 iOS 版本需要后端至少到这个版本」。格式固定 "x.y.z"，别改键名。
-    GROWTH_MIN_BACKEND_VERSION: "1.107.0"
+    GROWTH_MIN_BACKEND_VERSION: "1.112.0"
     # build 号（CURRENT_PROJECT_VERSION）在 Config/Base.xcconfig：默认 19，
     # 构建前跑 tools/set-build-number.sh 按 git 提交数注入。
     SWIFT_VERSION: "5.9"
@@ -79,12 +79,9 @@ targets:
         # 只是此前朝向锁死竖屏，于是 iPad 用户拿到的是一个不能转、内容拉满屏宽的版本。
         #
         # 朝向按设备分开写：
-        #   · iPhone 仍只支持竖屏（横屏下这些数据页没有验证过，不在本次范围）；
-        #   · iPad 支持全部四个朝向 —— 管理层就是横屏看数据。
-        # 顺带消掉 Release 构建那条 "All interface orientations must be supported
-        # unless the app requires full screen" 警告：该警告只对 iPad-capable target 触发，
-        # 且我们不打算声明 UIRequiresFullScreen（要保留 Split View / Stage Manager）。
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+        #   · iPhone 支持竖屏与横屏（覆盖 iPhone Duo 展开态横置浏览，经三档自适应布局验证）；
+        #   · iPad 支持全部四个朝向 —— 管理层常横屏看数据，且保留 Split View / Stage Manager。
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: "增长系统"
         # 相机权限声明已删除：全仓没有任何拍照代码（零 UIImagePickerController / AVCapture），
@@ -101,6 +98,7 @@ targets:
         # 显式取 build setting：xcodegen 默认写死 1.0 / 1，虽会被覆盖但读起来误导人
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         # ATS：默认强制 HTTPS。线上走 Cloudflare（HTTPS），无需任何例外。
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false

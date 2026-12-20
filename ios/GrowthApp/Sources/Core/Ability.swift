@@ -193,20 +193,37 @@ struct Ability: Equatable {
     /// 客户端必须把"键缺失"渲染成「无权限」而不是 0 —— 否则 ¥0 会被读成"零收入"。
     /// 同时 /cps/forecast、快照、导出三个端点对它直接 403，入口要藏掉。
     let cpsCountOnly: Bool
+    /// 对应后端 insightController.js:27-29（仅 super_admin / department_manager 可看闭环洞察，supervisor 403）
+    let canViewInsights: Bool
+    /// 对应后端 cpsWarRoomController.js:30-40（非渠道侧且持有 cps.write，supervisor 仅 cps.read 会 403）
+    let canAccessCpsWarRoom: Bool
+    /// 对应后端 dataScope=self（department_member 建动作项只能指派给本人）
+    let isSelfScoped: Bool
 
-    init(permissions: Set<Perm>, cpsCountOnly: Bool = false) {
+    init(permissions: Set<Perm>, cpsCountOnly: Bool = false, canViewInsights: Bool = false, canAccessCpsWarRoom: Bool = false, isSelfScoped: Bool = false) {
         self.permissions = permissions
         self.cpsCountOnly = cpsCountOnly
+        self.canViewInsights = canViewInsights
+        self.canAccessCpsWarRoom = canAccessCpsWarRoom
+        self.isSelfScoped = isSelfScoped
     }
 
     /// 主角色权限 ∪ CPS 叠加 ∪ ASO 叠加。与 auth.js:97-120 injectAccessContext 同算法。
     init(user: CurrentUser?) {
-        guard let user else { permissions = []; cpsCountOnly = false; return }
-        var set = Set(RoleTable.base[RoleTable.canonical(user.role)] ?? [])
+        guard let user else {
+            permissions = []; cpsCountOnly = false; canViewInsights = false; canAccessCpsWarRoom = false; isSelfScoped = false
+            return
+        }
+        let canon = RoleTable.canonical(user.role)
+        var set = Set(RoleTable.base[canon] ?? [])
         if let r = user.cps_role, let extra = RoleTable.cpsOverlay[r] { set.formUnion(extra) }
         if let r = user.aso_role, let extra = RoleTable.asoOverlay[r] { set.formUnion(extra) }
         permissions = set
-        cpsCountOnly = RoleTable.canonical(user.role) == "cps_channel_viewer"
+        cpsCountOnly = canon == "cps_channel_viewer"
+        canViewInsights = (canon == "super_admin" || canon == "department_manager")
+        let channelSide = user.isCpsChannelUser || cpsCountOnly
+        canAccessCpsWarRoom = set.contains(.cpsWrite) && !channelSide
+        isSelfScoped = (canon == "department_member")
     }
 
     func can(_ p: Perm) -> Bool { permissions.contains(p) }

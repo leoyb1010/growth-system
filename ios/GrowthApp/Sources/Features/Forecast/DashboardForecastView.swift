@@ -20,118 +20,309 @@ final class DashForecastVM {
                     season_factor: season / 100, event_pct: event)
     }
 
+    @ObservationIgnored private var generation = 0
+
     func load() async {
+        reloadTask?.cancel()
+        generation += 1
+        await fetch(request: generation)
+    }
+
+    private func fetch(request: Int) async {
         loading = (forecast == nil); error = nil
-        do { forecast = try await API.dashboardForecast(factors()) }
-        catch let err { if err.invalidatesVisibleData { forecast = nil }; error = err.userFacingMessage }
-        loading = false
+        defer { if request == generation { loading = false } }
+        do {
+            let result = try await API.dashboardForecast(factors())
+            guard request == generation, !Task.isCancelled else { return }
+            forecast = result
+        } catch let err {
+            guard request == generation, !Task.isCancelled else { return }
+            if err.invalidatesVisibleData { forecast = nil }
+            error = err.userFacingMessage
+        }
     }
 
     /// 唯一重载入口。任一时刻只有一个在飞的请求，避免多个并发结果按网络延迟互相覆盖。
     /// 离散控件（分段选择）传 0；连续控件（滑块）传 350。
     func reload(debounceMs: UInt64 = 0) {
         reloadTask?.cancel()
+        generation += 1
+        let request = generation
         reloadTask = Task { [weak self] in
             if debounceMs > 0 {
                 try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
             }
             if Task.isCancelled { return }
-            await self?.load()
+            await self?.fetch(request: request)
         }
     }
 }
 
-struct DashboardForecastView: View {
-    @State private var vm = DashForecastVM()
+// 告警独立于情景试算，拖动滑块不会重新请求或覆盖知悉状态。
+struct ForecastAlertEvent: Decodable, Identifiable {
+    let id: Int
+    let title: String
+    let level: String
+    let snapshot_date: String?
+    let message: String
+    let suggestion: String?
+    let status: String
+
+    var levelLabel: String {
+        switch level {
+        case "critical": return "告急"
+        case "info": return "提示"
+        default: return "预警"
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class ForecastAlertsVM {
+    static let limit = 200
+    private(set) var items: [ForecastAlertEvent] = []
+    private(set) var loading = false
+    private(set) var confirming: Int?
+    private(set) var error: String?
+    private(set) var failedID: Int?
+
+    var summary: String {
+        if items.isEmpty && error != nil { return "加载失败 · 点击重试" }
+        return "\(items.count)\(items.count == Self.limit ? "+" : "") 条 · 点击查看"
+    }
+
+    func load(fetch: () async throws -> [ForecastAlertEvent] = {
+        try await APIClient.shared.request("/forecast/alerts",
+            query: ["status": "open", "limit": String(ForecastAlertsVM.limit)], as: [ForecastAlertEvent].self)
+    }) async {
+        guard confirming == nil, !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let result = try await fetch()
+            guard !Task.isCancelled else { return }
+            items = result.filter { $0.id > 0 && $0.status == "open" }
+            error = nil
+            failedID = nil
+        } catch {
+            if error.invalidatesVisibleData { items = [] }
+            failedID = nil
+            self.error = error.userFacingMessage
+        }
+    }
+
+    func acknowledge(_ id: Int, send: (Int) async throws -> ForecastAlertEvent = { id in
+        try await APIClient.shared.request("/forecast/alerts/\(id)/ack", method: "POST", as: ForecastAlertEvent.self)
+    }) async {
+        guard !loading, confirming == nil, items.contains(where: { $0.id == id }) else { return }
+        confirming = id
+        failedID = nil
+        error = nil
+        defer { confirming = nil }
+        do {
+            let response = try await send(id)
+            guard response.id == id, ["ack", "resolved"].contains(response.status) else {
+                throw APIError.local("未收到知悉回执，请刷新后重试。")
+            }
+            items.removeAll { $0.id == id }
+        } catch {
+            if error.invalidatesVisibleData { items = [] }
+            failedID = items.isEmpty ? nil : id
+            self.error = error.userFacingMessage
+        }
+    }
+}
+
+private struct ForecastAlertsSheet: View {
+    let vm: ForecastAlertsVM
 
     var body: some View {
-        Group {
-        ScrollView {
-            LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }, hasContent: vm.forecast != nil) {
-                content
+        CompactReportSheet(title: "预测告警") {
+            if let error = vm.error, vm.failedID == nil {
+                InlineBanner(text: error, tone: .warning)
+                Button { Task { await vm.load() } } label: {
+                    Label("重新加载", systemImage: "arrow.clockwise").touchTarget()
+                }.disabled(vm.loading)
+            } else if vm.items.isEmpty {
+                EmptyHint(icon: "checkmark.circle", text: "暂无待知悉告警")
             }
-            Color.clear.frame(height: 40)
+            LazyVStack(spacing: 10) {
+                ForEach(vm.items) { alert in
+                    CardView(refined: true, padding: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            AdaptiveRow {
+                                StatusTag(alert.levelLabel, color: alert.level == "critical" ? Theme.feedbackError : Theme.accent)
+                                if let date = alert.snapshot_date {
+                                    Text(date).font(.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
+                                }
+                                Spacer(minLength: 0)
+                                Button(vm.confirming == alert.id ? "提交中…" : "已知悉") {
+                                    Task {
+                                        let full = vm.items.count == ForecastAlertsVM.limit
+                                        await vm.acknowledge(alert.id)
+                                        if full && vm.error == nil { await vm.load() }
+                                    }
+                                }
+                                .font(.footnote.weight(.semibold)).buttonStyle(.bordered).controlSize(.large)
+                                .disabled(vm.confirming != nil || vm.loading)
+                                .accessibilityLabel("已知悉，\(alert.title)")
+                            }
+                            Text(alert.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                            Text(alert.message).font(.footnote).foregroundStyle(Theme.textSecondary)
+                            if let suggestion = alert.suggestion, !suggestion.isEmpty {
+                                Text("建议 · \(suggestion)").font(.footnote).foregroundStyle(Theme.textPrimary)
+                            }
+                            if let error = vm.error, vm.failedID == alert.id {
+                                InlineBanner(text: error, tone: .warning)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .refreshable { await vm.load() }
+    }
+}
+
+struct DashboardForecastView: View {
+    @Environment(AppRouter.self) private var router
+    @State private var priorPage: String?
+    @State private var vm = DashForecastVM()
+    @State private var alerts = ForecastAlertsVM()
+    @State private var showAlerts = false
+    @Environment(\.adaptiveTier) private var tier
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if !alerts.items.isEmpty || alerts.error != nil {
+                    CompactReportButton(
+                        title: "预测告警", summary: alerts.summary, icon: "bell.badge",
+                        tone: alerts.items.contains { $0.level == "critical" } || alerts.error != nil ? Theme.feedbackError : Theme.accent,
+                        refreshing: alerts.loading
+                    ) { showAlerts = true }
+                }
+                LoadStateView(isLoading: vm.loading, error: vm.error, retry: { vm.reload() }, hasContent: vm.forecast != nil) {
+                    content
+                }
+            }
+            .padding(16)
+            .contentColumn()
+            Color.clear.frame(height: 84)
         }
         .background(Theme.bgLayout)
         .navigationTitle("经营预测")
         .navigationBarTitleDisplayMode(.inline)
         .task { await vm.load() }
-        .refreshable { await vm.load() }
-            }.refinedSurface()
+        .task { await alerts.load() }
+        .refreshable {
+            async let refreshAlerts: Void = alerts.load()
+            await vm.load()
+            await refreshAlerts
+        }
+        .onAppear {
+            if router.activePage != "forecast" { priorPage = router.activePage }
+            router.activePage = "forecast"
+        }
+        .onDisappear {
+            if router.activePage == "forecast", let priorPage { router.activePage = priorPage }
+        }
+        .onGrowthDismiss { showAlerts = false }
+        .sheet(isPresented: $showAlerts) { ForecastAlertsSheet(vm: alerts) }
+        .refinedSurface()
     }
 
+    @ViewBuilder
     private var content: some View {
-        VStack(spacing: 14) {
-            factorCard
-            if let f = vm.forecast {
-                Text("50% / 80% 区间 · 推算、非对账数字")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let src = ForecastPresentation.intervalSourceText(f.model?.interval_source) {
-                    Text("\(src)\(f.model?.version.map { " · 模型 \($0)" } ?? "")")
-                        .font(.caption2).foregroundStyle(Theme.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let note = f.quarter_switch_note {
-                    Text(note).font(.caption2).foregroundStyle(Theme.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                HStack {
-                    Text("锚点 \(f.as_of ?? "—") · 本季 \(f.current_quarter ?? "")").font(.caption2).foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    Text("时间进度 \(Int(f.quarter_time_progress_pct))%").font(.caption2).foregroundStyle(Theme.textTertiary)
-                }
-                // 达成概率 Hero 提到最前：先回答"能不能达成"，再给过程数字。
-                // 用自适应网格而不是纵向堆叠：这几张卡内容很短（一个百分比 + 一行目标/缺口），
-                // 在 iPad 上各占一整行的话内容全挤在左侧、右边大片空白。
-                // 并排后还有个额外好处：多个指标的达成概率能同屏对比。
-                LazyVGrid(columns: .adaptiveTiles(minimum: 320), spacing: 14) {
-                    ForEach(Array(heroes(f).enumerated()), id: \.element.0.id) { idx, pair in
-                        AchieveHero(name: pair.0.name ?? "—", unit: pair.0.unit,
-                                    fullYear: pair.1, currentQuarter: pair.0.achievement?.current_quarter,
-                                    // full_year 那个 horizon 才是全年收官预测；按 key 找，不按下标——
-                                    // 下标 [3] 依赖后端永远返回四个 horizon，这个假设不该写进客户端。
-                                    yearHorizon: pair.0.horizon("full_year"),
-                                    quarterNote: ForecastPresentation.quarterNote(pair.0))
-                            .staggerIn(idx)
+        if let f = vm.forecast {
+            let headline = Self.headlineIndicators(f)
+            let count = tier.isExpanded && !textSize.isAccessibilitySize ? min(2, headline.count) : 1
+            if !headline.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: count), spacing: 12) {
+                    ForEach(headline) { indicator in
+                        if let band = indicator.achievement?.full_year, indicator.annual_outcome == nil {
+                            AchieveHero(name: indicator.name ?? "—", unit: indicator.unit,
+                                        fullYear: band, currentQuarter: indicator.achievement?.current_quarter,
+                                        yearHorizon: indicator.horizon("full_year"),
+                                        quarterNote: ForecastPresentation.quarterNote(indicator))
+                        } else {
+                            IndicatorCardView(ind: indicator)
+                        }
                     }
                 }
-                // 目标没覆盖全年的指标：Hero 里没有它们，必须在这儿点名说明为什么，
-                // 否则用户只会发现"少了几个指标"，以为系统漏了（后端 v5 口径）。
-                let partial = partialTargetNotes(f)
-                if !partial.isEmpty {
-                    CardView(refined: true) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("未列入全年对照").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-                            ForEach(partial, id: \.0) { name, note in
-                                Text("\(name) · 目标仅 \(note.target_quarters ?? 0) 季，不作全年达成判断")
-                                    .font(.caption).foregroundStyle(Theme.textSecondary)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-
-                // 达标路径(v1.37.0):只列有全年缺口的指标,"要达标需要什么"
-                let gapInds = (f.indicators ?? []).filter { ($0.path_to_target?.gap ?? 0) > 0 && $0.path_to_target?.locked != true }
-                if !gapInds.isEmpty { PathToTargetCard(indicators: gapInds) }
-
-                // AI 经营诊断(v1.37.0)
-                Gated([.aiUse]) { DiagnosisCard(vm: vm) }
-
-                ForEach(Array((f.indicators ?? []).enumerated()), id: \.element.id) { idx, ind in
-                    IndicatorCardView(ind: ind).staggerIn(idx)
-                }
-                if let groups = f.dept_groups, !groups.isEmpty { deptGroupsCard(groups) }
-                if let cps = f.cps_linkage { cpsLinkageCard(cps) }
-                Text("* KPI 为季度快照口径；所有预测均为推算、非对账数字，越靠后的季度越依赖外推与因素假设。")
-                    .font(.caption2).foregroundStyle(Theme.textTertiary).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.padding(16).contentColumn()
+        }
+        AdaptiveTwoColumn(minTier: .wide, spacing: 16, leadingRatio: 0.34) {
+            VStack(spacing: 14) {
+                factorCard
+                if let f = vm.forecast {
+                    CardView(refined: true, padding: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("50% / 80% 区间 · 推算、非对账数字")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.textSecondary)
+                            if let src = ForecastPresentation.intervalSourceText(f.model?.interval_source) {
+                                Text("\(src)\(f.model?.version.map { " · 模型 \($0)" } ?? "")")
+                                    .font(.caption2).foregroundStyle(Theme.textTertiary)
+                            }
+                            if let note = f.quarter_switch_note {
+                                Text(note).font(.caption2).foregroundStyle(Theme.textSecondary)
+                            }
+                            HStack {
+                                Text("锚点 \(f.as_of ?? "—") · 本季 \(f.current_quarter ?? "")").font(.caption2).foregroundStyle(Theme.textSecondary)
+                                Spacer()
+                                Text("时间进度 \(Int(f.quarter_time_progress_pct))%").font(.caption2).foregroundStyle(Theme.textTertiary)
+                            }
+                        }
+                    }
+                    Gated([.aiUse]) {
+                        DiagnosisCard(vm: vm)
+                            .id("\(vm.scenario)-\(vm.growth)-\(vm.season)-\(vm.event)")
+                    }
+                }
+            }
+        } trailing: {
+            VStack(spacing: 14) {
+                if let f = vm.forecast {
+                    let partial = partialTargetNotes(f)
+                    if !partial.isEmpty {
+                        CardView(refined: true) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("未列入全年对照").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                                ForEach(partial, id: \.0) { name, note in
+                                    Text("\(name) · 目标仅 \(note.target_quarters ?? 0) 季，不作全年达成判断")
+                                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+
+                    let gapInds = (f.indicators ?? []).filter { ($0.path_to_target?.gap ?? 0) > 0 && $0.path_to_target?.locked != true }
+                    if !gapInds.isEmpty { PathToTargetCard(indicators: gapInds) }
+
+                    // 没有全年概率的指标已经在顶部展示完整卡片。
+                    let shown = Self.headlineIndicators(f).filter { $0.achievement?.full_year == nil || $0.annual_outcome != nil }
+                    let remaining = (f.indicators ?? []).filter { ind in !shown.contains { $0.id == ind.id } }
+                    ForEach(Array(remaining.enumerated()), id: \.element.id) { idx, ind in
+                        IndicatorCardView(ind: ind).staggerIn(idx)
+                    }
+                    if let groups = f.dept_groups, !groups.isEmpty { deptGroupsCard(groups) }
+                    if let cps = f.cps_linkage { cpsLinkageCard(cps) }
+                    Text("* KPI 为季度快照口径；所有预测均为推算、非对账数字，越靠后的季度越依赖外推与因素假设。")
+                        .font(.caption2).foregroundStyle(Theme.textTertiary).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
     }
 
-    /// 只有后端算出全年概率的指标才做 Hero（目标没覆盖全年时 full_year 为 nil）。
-    private func heroes(_ f: DashForecast) -> [(DashIndicator, DashAchieveBand)] {
-        (f.indicators ?? []).compactMap { ind in ind.achievement?.full_year.map { (ind, $0) } }
+    static func headlineIndicators(_ forecast: DashForecast) -> [DashIndicator] {
+        let indicators = forecast.indicators ?? []
+        let core = indicators.filter { ["GMV", "净利润", "利润"].contains($0.name ?? "") }
+        let other = indicators.filter { ind in
+            ind.achievement?.full_year != nil && !core.contains { $0.id == ind.id }
+        }
+        return core.isEmpty && other.isEmpty ? Array(indicators.prefix(2)) : core + other
     }
 
     /// 被排除在全年对照之外的指标 + 原因。与 Web 端「未列入全年对照」一致。
@@ -167,7 +358,9 @@ struct DashboardForecastView: View {
                 Text(display?(value.wrappedValue) ?? "\(value.wrappedValue > 0 ? "+" : "")\(Int(value.wrappedValue))\(suffix)")
                     .font(.caption.weight(.semibold)).foregroundStyle(Theme.textPrimary)
             }
-            Slider(value: value, in: range, step: step) { editing in if !editing { vm.reload() } }.tint(Theme.primary)
+            Slider(value: value, in: range, step: step)
+                .tint(Theme.primary)
+                .onChange(of: value.wrappedValue) { vm.reload(debounceMs: 350) }
         }
     }
 
@@ -290,24 +483,25 @@ private struct DiagnosisCard: View {
     @State private var loading = false
     @State private var errorText: String?
 
+    @State private var showing = false
+
     var body: some View {
-        Group {
-        CardView(refined: true) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    SectionTitle(text: "AI 经营诊断")
-                    Spacer()
-                    Button {
-                        Task { await run() }
-                    } label: {
-                        if loading { ProgressView().controlSize(.small) }
-                        else { Text(diagnosis == nil ? "开始诊断" : "重新诊断").font(.caption.weight(.semibold)) }
-                    }
-                    .buttonStyle(.bordered).tint(Theme.primary)
-                    .disabled(loading)
+        CompactReportButton(title: "AI 经营诊断", summary: diagnosis == nil ? "开始诊断" : "查看诊断",
+                            icon: "sparkles", refreshing: loading) {
+            showing = true
+            if diagnosis == nil && !loading { Task { await run() } }
+        }
+        .onGrowthDismiss { showing = false }
+        .sheet(isPresented: $showing) {
+            CompactReportSheet(title: "AI 经营诊断") {
+                if loading {
+                    ProgressView("正在诊断").frame(maxWidth: .infinity)
+                } else {
+                    Button("重新诊断") { Task { await run() } }
+                        .font(.footnote.weight(.semibold)).buttonStyle(.bordered)
                 }
                 if let e = errorText {
-                    Text(e).font(.caption).foregroundStyle(Theme.danger)
+                    Text(e).font(.caption).foregroundStyle(Theme.feedbackError)
                 } else if let d = diagnosis {
                     if let c = d.conclusion {
                         Text(c).font(.footnote.weight(.semibold)).foregroundStyle(Theme.textPrimary)
@@ -337,16 +531,13 @@ private struct DiagnosisCard: View {
                     }
                     Text(d.generated_by == "ai" ? "AI 生成 · 已结合实时预测/告警/达标路径" : "规则诊断（AI 暂不可用）")
                         .font(.caption2).foregroundStyle(Theme.textTertiary)
-                } else {
-                    Text("点击「开始诊断」,AI 将结合预测、告警与达标路径给出行动建议")
-                        .font(.caption2).foregroundStyle(Theme.textTertiary)
                 }
             }
         }
-            }.refinedSurface()
     }
 
     private func run() async {
+        guard !loading else { return }
         loading = true; errorText = nil
         do { diagnosis = try await API.forecastDiagnosis(vm.factors()) }
         catch let err { errorText = err.userFacingMessage }
@@ -375,7 +566,7 @@ private struct IndicatorCardView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let outcome = ind.annual_outcome {
                     Text(ind.name ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
-                    Text(outcome.title).font(.headline).foregroundStyle(outcome.isKnown ? (outcome.status == "achieved" ? Theme.success : Theme.warning) : Theme.textSecondary)
+                    Text(outcome.title).font(.headline).foregroundStyle(BusinessInk.annual(outcome.isKnown ? outcome.status == "achieved" : nil))
                     if outcome.isKnown, let actual = outcome.actual, let target = outcome.target {
                         Text("已录入实际 \(money(actual, ind.unit)) / 目标 \(money(target, ind.unit))")
                             .font(.subheadline).foregroundStyle(Theme.textPrimary).fixedSize(horizontal: false, vertical: true)

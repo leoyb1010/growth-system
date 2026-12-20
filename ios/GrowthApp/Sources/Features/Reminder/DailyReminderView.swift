@@ -30,11 +30,12 @@ final class ReminderManager {
 struct DailyReminderView: View {
     let reminders: DailyReminders
     let onClose: () -> Void
+    let onNavigate: (DeepLink) -> Void
 
     private func color(_ type: String?) -> Color {
         switch type {
-        case "risk": return Theme.danger
-        case "stale": return Theme.warning
+        case "risk": return Theme.feedbackError
+        case "stale": return Theme.feedbackWarning
         case "action_due": return Theme.primary
         case "cps_alert": return Theme.purple
         default: return Theme.textSecondary
@@ -43,10 +44,10 @@ struct DailyReminderView: View {
 
     @ViewBuilder private func tag(_ type: String?, _ it: ReminderItem) -> some View {
         switch type {
-        case "stale": pill("\(it.days ?? 0)天未更新", Theme.warning)
-        case "action_due": pill(it.overdue == true ? "已逾期" : "临期", it.overdue == true ? Theme.danger : Theme.warning)
-        case "cps_alert": pill(it.level ?? "预警", Theme.purple)
-        case "risk": pill("风险", Theme.danger)
+        case "stale": pill("\(it.days ?? 0)天未更新", Theme.feedbackWarning)
+        case "action_due": pill(it.overdue == true ? "已逾期" : "临期", it.overdue == true ? Theme.feedbackError : Theme.feedbackWarning)
+        case "cps_alert": pill(StatusLabels.alertLevel(it.level ?? "warning"), it.level == "critical" ? Theme.feedbackError : Theme.feedbackWarning)
+        case "risk": pill("风险", Theme.feedbackError)
         default: EmptyView()
         }
     }
@@ -70,16 +71,31 @@ struct DailyReminderView: View {
                                 Text(g.title ?? "").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
                                 Text("\(g.count)").font(.caption).foregroundStyle(Theme.textTertiary)
                             }
-                            ForEach((g.items ?? []).prefix(8)) { it in
-                                HStack {
-                                    Text(it.name ?? "").font(.footnote).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                                    if let d = it.dept, !d.isEmpty { Text(d).font(.caption2).foregroundStyle(Theme.textTertiary) }
-                                    Spacer(minLength: 8)
-                                    tag(g.type, it)
+                            ForEach(g.items ?? []) { it in
+                                let target = it.destination(group: g.type)
+                                Button {
+                                    guard let target else { return }
+                                    onNavigate(target)
+                                    onClose()
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(it.name ?? "").font(.footnote).foregroundStyle(Theme.textPrimary).lineLimit(2)
+                                            if let d = it.dept, !d.isEmpty { Text(d).font(.caption2).foregroundStyle(Theme.textTertiary) }
+                                        }
+                                        Spacer(minLength: 8)
+                                        tag(g.type, it)
+                                        if target != nil {
+                                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Theme.textTertiary)
+                                        }
+                                    }
+                                    .multilineTextAlignment(.leading)
+                                    .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 44)
+                                    .background(Theme.bgCard).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                                 }
-                                .padding(10).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: 8))
+                                .buttonStyle(.plain)
+                                .disabled(target == nil)
                             }
-                            if g.count > 8 { Text("等 \(g.count) 项…").font(.caption2).foregroundStyle(Theme.textTertiary) }
                         }
                     }
                     Color.clear.frame(height: 20)

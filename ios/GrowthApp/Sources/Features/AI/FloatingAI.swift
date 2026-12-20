@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-// MARK: - 全局悬浮 AI 副驾
+// MARK: - 全局悬浮 AI 副驾（对齐 Web v1.111.4：页面感知 + Markdown 渲染 + 流式上翻保留 + 回到底部）
 
 struct BadgeSummary: Decodable {
     let highRiskCount: Int?
@@ -11,94 +12,115 @@ struct BadgeSummary: Decodable {
     let totalBadge: Int?
 }
 
-@MainActor
-@Observable
-final class FloatingAIVM {
-    var open = false
+/// 由当前可见详情页上报。离开详情时 SwiftUI 自动恢复空值，不把项目带到其他页面。
+struct ActiveAIObjectKey: PreferenceKey {
+    static let defaultValue: AIRequestObject? = nil
+    static func reduce(value: inout AIRequestObject?, nextValue: () -> AIRequestObject?) {
+        if let next = nextValue() { value = next }
+    }
 }
 
-/// 覆盖在整个 App 之上的悬浮球 + 展开聊天面板
 struct FloatingAIOverlay: View {
-    @State private var vm = FloatingAIVM()
-    @Environment(\.horizontalSizeClass) private var hClass
+    let chat: AIChatVM
+    var currentObject: AIRequestObject?
+    let hasBottomTabBar: Bool
+    let usesToolbar: Bool
+    @Binding var open: Bool
+    @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCompactHeight) private var short
     @State private var offset = CGSize.zero
     @State private var drag = CGSize.zero
 
     var body: some View {
-        Group {
         GeometryReader { geo in
+            let bounds = DockBounds(size: geo.size, insets: geo.safeAreaInsets,
+                                    hasBottomTabBar: hasBottomTabBar, short: short)
+            let position = bounds.clamp(CGSize(width: offset.width + drag.width, height: offset.height + drag.height))
             ZStack(alignment: .bottomTrailing) {
                 Color.clear
-                bubble
-                    .offset(x: offset.width + drag.width, y: offset.height + drag.height)
-                    .padding(.trailing, 18)
-                    .padding(.bottom, tabBarClearance)
-                    .gesture(
-                        DragGesture()
-                            .onChanged { drag = $0.translation }
-                            .onEnded { _ in
-                                // 必须夹住：偏移原来是无界累加，一把甩出去球就再也点不到了
-                                // （offset 是 @State，不持久化，只能杀进程重开）。
-                                offset = clamped(CGSize(width: offset.width + drag.width,
-                                                        height: offset.height + drag.height),
-                                                 in: geo.size)
-                                drag = .zero
-                            }
-                    )
+                if !usesToolbar {
+                    bubble
+                        .offset(position)
+                        .padding(.trailing, 18 + bounds.insets.trailing)
+                        .padding(.bottom, bounds.tabBarClearance)
+                        .gesture(
+                            DragGesture()
+                                .onChanged { drag = $0.translation }
+                                .onEnded { value in
+                                    let predictedX = offset.width + value.predictedEndTranslation.width
+                                    let y = offset.height + value.translation.height
+                                    withAnimation(reduceMotion ? nil : Motion.springGentle) {
+                                        offset = bounds.dock(predictedX: predictedX, y: y)
+                                        drag = .zero
+                                    }
+                                }
+                        )
+                }
             }
-            // 旋转/进出分屏会改变可用尺寸。原来不重新夹，横屏拖到右下角再转竖屏，
-            // 球就落到屏幕外了 —— iPad 解锁四个朝向之后这条路是走得通的。
-            .onChange(of: geo.size) { _, newSize in offset = clamped(offset, in: newSize) }
+            .onChange(of: usesToolbar) { drag = .zero }
+            .onChange(of: bounds) { _, next in
+                drag = .zero
+                offset = next.dock(predictedX: offset.width < 0 ? -next.size.width : 0, y: offset.height)
+            }
         }
         .ignoresSafeArea(.keyboard)
-        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in vm.open = false }
-        .sheet(isPresented: $vm.open) { AIChatPanel() }
-            }.refinedSurface()
+        .onChange(of: router.activePage, initial: true) { syncContext() }
+        .onChange(of: currentObject) { syncContext() }
+        .onDisappear { chat.clear() }
+        .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in open = false }
+        .sheet(isPresented: $open) { AIChatPanel(vm: chat) }
+        .refinedSurface()
     }
 
-    /// 底部要给 TabBar 留多少空间。
-    ///
-    /// ⚠️ 不能只看 size class：**iPadOS 16/17 的 iPad 仍然是底部 TabBar**，
-    /// 只有 iPadOS 18 起 TabView 才渲染成顶部悬浮 pill、底部空出来。
-    /// 只按 regular 就给 24pt 的话，老 iPadOS 上球会压住 TabBar。
-    /// deploymentTarget 是 16.0，所以这里必须是运行时 #available 而不是编译期判断。
-    private var tabBarClearance: CGFloat {
-        guard hClass == .regular else { return 96 }   // iPhone、以及 iPad 分屏后的窄窗口
-        if #available(iOS 18, *) { return 24 }        // 顶部悬浮 pill，底部无栏
-        return 96                                     // iPadOS 16/17：底部仍有 TabBar
+    struct DockBounds: Equatable {
+        let size: CGSize
+        let insets: EdgeInsets
+        let hasBottomTabBar: Bool
+        let short: Bool
+        var tabBarClearance: CGFloat { insets.bottom + (hasBottomTabBar ? (short ? 56 : 96) : 24) }
+        private var safeWidth: CGFloat { max(0, size.width - insets.leading - insets.trailing) }
+
+        func dock(predictedX: CGFloat, y: CGFloat) -> CGSize {
+            FloatingAIOverlay.docked(predictedX: predictedX, y: y,
+                                     in: CGSize(width: safeWidth, height: size.height),
+                                     clearance: tabBarClearance, topClearance: insets.top + 56)
+        }
+
+        func clamp(_ point: CGSize) -> CGSize {
+            let limit = dock(predictedX: -size.width, y: point.height)
+            return CGSize(width: min(0, max(limit.width, point.width)), height: limit.height)
+        }
     }
 
-    /// 球锚在右下角，正偏移会把它推出屏幕，所以有效范围是 [-(可用距离), 0]。
-    /// 留 8pt 余量，别让球贴死在边上。
-    private func clamped(_ o: CGSize, in size: CGSize) -> CGSize {
-        guard size.width > 0, size.height > 0 else { return o }
-        let bubble: CGFloat = 60
-        let maxLeft = max(0, size.width - bubble - 26)                 // 18 trailing + 8 余量
-        let maxUp = max(0, size.height - bubble - tabBarClearance - 8)
-        return CGSize(width: min(0, max(-maxLeft, o.width)),
-                      height: min(0, max(-maxUp, o.height)))
+    private func syncContext() {
+        chat.setContext(currentObject, fallback: router.activePage)
+    }
+
+    nonisolated static func docked(predictedX: CGFloat, y: CGFloat, in size: CGSize,
+                                   clearance: CGFloat, topClearance: CGFloat = 56) -> CGSize {
+        let bubble: CGFloat = 54
+        let travel = max(0, size.width - bubble - 2 * 18)
+        let maxUp = max(0, size.height - bubble - clearance - topClearance)
+        return CGSize(width: predictedX < -travel / 2 ? -travel : 0, height: min(0, max(-maxUp, y)))
     }
 
     private var bubble: some View {
-        Button { vm.open = true } label: {
-            ZStack(alignment: .topTrailing) {
-                ZStack {
-                    // 悬浮按钮用品牌标本体。原来是 AILogo 圆形裁切，那张图是换品牌
-                    // 之前的资源；圆形也不在圆角契约里（4/6/10/0）。
-                    BrandMark(size: 56)
-                        .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
-                }
-                // 已移除红色数字徽标（按用户要求，悬浮按钮不显示任何提醒数字）
-            }
+        Button { open = true } label: {
+            BrandMark(size: 54)
+                .shadow(color: Theme.cardShadowStrong, radius: 10, x: 0, y: 4)
         }
-        .buttonStyle(.plain)
+        .pressable()
+        .accessibilityLabel("打开 AI 副驾")
     }
 }
 
 // MARK: - 聊天面板
 
 struct ChatMessage: Identifiable {
-    let id = UUID(); let isUser: Bool; var text: String
+    let id = UUID()
+    let isUser: Bool
+    var text: String
 }
 
 @MainActor
@@ -107,129 +129,415 @@ final class AIChatVM {
     var messages: [ChatMessage] = []
     var input = ""
     var streaming = false
+    private(set) var sendTick = 0
     var page = "dashboard"
-    @ObservationIgnored private var task: Task<Void, Never>?
-    struct Body: Encodable { let query: String; let currentPage: String }
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    var currentObject: AIRequestObject?
+    struct Body: Encodable {
+        let query: String
+        let currentPage: String
+        let currentObject: AIRequestObject
 
-    let suggestions = ["本周哪些项目有风险？", "GMV 为什么落后？", "帮我总结本周重点", "哪些事项需要今天收口？"]
+        init(query: String, currentPage: String, currentObject: AIRequestObject) {
+            self.query = query
+            self.currentObject = currentObject
+            // 验证器只接受 Web 页面键。原生细分视角原样保留在 currentObject.page。
+            switch currentPage {
+            case "projects", "achievements", "week", "kpis", "weekly_reports", "monthly_tasks":
+                self.currentPage = currentPage
+            case "metrics": self.currentPage = "kpis"
+            case "today": self.currentPage = "week"
+            case "weekly-reports": self.currentPage = "weekly_reports"
+            case "monthly-tasks": self.currentPage = "monthly_tasks"
+            default: self.currentPage = "dashboard"
+            }
+        }
+    }
+
+    private let stream: (Body) -> AsyncThrowingStream<SSEEvent, Error>
+
+    init(stream: @escaping (Body) -> AsyncThrowingStream<SSEEvent, Error> = {
+        APIClient.shared.stream("/ai/chat-stream", body: $0)
+    }) {
+        self.stream = stream
+    }
+
+    deinit { task?.cancel() }
+
+    var suggestions: [String] {
+        if page.hasPrefix("aso") {
+            return ["哪些关键词排名下滑最明显？", "本周到榜率有什么变化？", "有哪些覆盖缺口值得优先优化？", "哪些产品的优化效果最好？"]
+        }
+        if page == "projects", currentObject?.projectId != nil {
+            let name = currentObject?.label.map { "「\($0)」" } ?? "这个项目"
+            return ["\(name)最近有哪些进展？", "\(name)还有哪些风险和阻塞？", "\(name)下一步最该推动什么？"]
+        }
+        if page.hasPrefix("cps") || page == "business" {
+            return ["昨日 CPS 异动主因是什么？", "哪些渠道近期新签下滑明显？", "帮我解读本季 CPS 预测缺口", "客诉红线目前有风险吗？"]
+        }
+        switch page {
+        case "projects":
+            return ["哪些项目高风险且超过 3 天未更新？", "总结本周需要决策的项目", "帮我梳理阻塞项目的下一步动作", "哪些承接项目进度落后？"]
+        case "metrics":
+            return ["GMV 和利润分别落后时间进度多少？", "哪个部门本季缺口最大？", "帮我分析全年达成概率", "重点业务指标有哪些异常？"]
+        default:
+            return ["本周哪些项目有风险？", "GMV 为什么落后？", "帮我总结本周经营重点", "哪些事项需要今天收口？"]
+        }
+    }
+
+    func setContext(_ object: AIRequestObject?, fallback: String) {
+        currentObject = object
+        page = object?.page ?? fallback
+    }
 
     func send(_ text: String? = nil) {
         let q = (text ?? input).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !streaming else { return }
+        sendTick += 1
         input = ""
         messages.append(ChatMessage(isUser: true, text: q))
-        let idx = messages.count
-        messages.append(ChatMessage(isUser: false, text: ""))
+        let reply = ChatMessage(isUser: false, text: "")
+        messages.append(reply)
+        generation += 1
+        let request = generation
+        let body = Body(query: q, currentPage: page, currentObject: currentObject ?? AIRequestObject(page: page))
         streaming = true
-        task = Task {
-            do {
-                for try await ev in APIClient.shared.stream("/ai/chat-stream", body: Body(query: q, currentPage: page)) {
-                    if ev.type == "content", let t = ev.text { messages[idx].text += t }
-                    else if ev.type == "error" { messages[idx].text += "\n" + (ev.message ?? "AI 暂时不可用") }
-                }
-            } catch {
-                if error is CancellationError || (error as? URLError)?.code == .cancelled {
-                    // 用户主动停止：保留已有内容，不加提示
-                } else if messages[idx].text.isEmpty {
-                    messages[idx].text = "连接失败：" + error.localizedDescription
-                } else {
-                    messages[idx].text += "\n\n（连接中断，回答可能不完整）"
-                }
+        let events = stream(body)
+        task = Task { [weak self] in
+            defer { self?.finish(request: request, replyID: reply.id) }
+            var pending = ""
+            var lastFlush = ContinuousClock.now
+            let flushPending: @MainActor () -> Void = { [weak self] in
+                guard !pending.isEmpty, let self, self.generation == request,
+                      let idx = self.messages.firstIndex(where: { $0.id == reply.id }) else { return }
+                self.messages[idx].text += pending
+                pending.removeAll(keepingCapacity: true)
+                lastFlush = ContinuousClock.now
             }
-            streaming = false
-        }
-    }
-    func stop() { task?.cancel(); streaming = false }
-}
-
-struct AIChatPanel: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var vm = AIChatVM()
-    @Environment(\.dismiss) var dismiss
-    @Environment(\.horizontalSizeClass) private var hClass
-
-    var body: some View {
-        Group {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if vm.messages.isEmpty { intro }
-                            ForEach(vm.messages) { Bubble(message: $0).id($0.id) }
-                        }.padding(16)
-                    }
-                    .onChange(of: vm.messages.count) {
-                        // 走动效令牌（2026-09-23）：裸 withAnimation 用的是系统默认曲线与时长；Reduce Motion 下直接到位
-                        if let last = vm.messages.last {
-                            if reduceMotion { proxy.scrollTo(last.id, anchor: .bottom) }
-                            else { withAnimation(Motion.standard) { proxy.scrollTo(last.id, anchor: .bottom) } }
+            do {
+                for try await event in events {
+                    guard !Task.isCancelled, let self, self.generation == request else { return }
+                    if event.type == "content", let text = event.text {
+                        pending += text
+                        if ContinuousClock.now - lastFlush >= .milliseconds(50) {
+                            flushPending()
+                        }
+                    } else if event.type == "error" {
+                        flushPending()
+                        if let idx = self.messages.firstIndex(where: { $0.id == reply.id }) {
+                            self.messages[idx].text += "\n" + (event.message ?? "AI 暂时不可用")
                         }
                     }
                 }
-                if vm.messages.isEmpty {
+                flushPending()
+            } catch {
+                flushPending()
+                guard !Task.isCancelled, let self, self.generation == request,
+                      let message = error.userFacingMessage,
+                      let index = self.messages.firstIndex(where: { $0.id == reply.id }) else { return }
+                let suffix = self.messages[index].text.isEmpty
+                    ? "连接失败，\(message)" : "\n\n（连接中断，回答可能不完整）"
+                self.messages[index].text += suffix
+            }
+        }
+    }
+
+    private func finish(request: Int, replyID: UUID) {
+        guard generation == request else { return }
+        if let index = messages.firstIndex(where: { $0.id == replyID }), messages[index].text.isEmpty {
+            messages[index].text = "未收到回答，请重试。"
+        }
+        streaming = false
+        task = nil
+    }
+
+    func stop() {
+        generation += 1
+        task?.cancel()
+        task = nil
+        if streaming, let last = messages.indices.last, messages[last].text.isEmpty {
+            messages[last].text = "已停止生成"
+        }
+        streaming = false
+    }
+    func clear() { stop(); messages.removeAll(); input = "" }
+}
+
+struct AIChatPanel: View {
+    var currentObject: AIRequestObject? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hClass
+    @Environment(AppRouter.self) private var router
+    @State private var vm: AIChatVM
+    @State private var stopTick = 0
+    private let shared: Bool
+
+    init(currentObject: AIRequestObject? = nil, vm: AIChatVM? = nil) {
+        self.currentObject = currentObject
+        self.shared = vm != nil
+        _vm = State(initialValue: vm ?? AIChatVM())
+    }
+
+    @State private var userScrolledUp = false
+    @State private var copiedId: UUID?
+    @FocusState private var editingQuestion: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ZStack(alignment: .bottomTrailing) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                contextBadge.frame(maxWidth: .infinity)
+                                if vm.messages.isEmpty { intro }
+                                ForEach(vm.messages) { msg in
+                                    Bubble(message: msg, copied: copiedId == msg.id) {
+                                        UIPasteboard.general.string = msg.text
+                                        copiedId = msg.id
+                                    }
+                                    .id(msg.id)
+                                }
+                                Color.clear.frame(height: 8).id("bottom-anchor")
+                            }
+                            .padding(16)
+                            .readableColumn()
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                        .onAppear {
+                            if !vm.messages.isEmpty { proxy.scrollTo("bottom-anchor", anchor: .bottom) }
+                        }
+                        .onChange(of: editingQuestion) { _, focused in
+                            if focused && !userScrolledUp && !vm.messages.isEmpty { scrollToBottom(proxy) }
+                        }
+                        .simultaneousGesture(
+                            DragGesture().onChanged { val in
+                                if val.translation.height > 12 { userScrolledUp = true }
+                            }
+                        )
+                        .onChange(of: vm.messages.count) { _, _ in
+                            userScrolledUp = false
+                            scrollToBottom(proxy)
+                        }
+                        .onChange(of: vm.messages.last?.text) { _, _ in
+                            if !userScrolledUp { scrollToBottom(proxy) }
+                        }
+
+                        if userScrolledUp && !vm.messages.isEmpty {
+                            Button {
+                                userScrolledUp = false
+                                scrollToBottom(proxy)
+                            } label: {
+                                Label("回到最新", systemImage: "arrow.down")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, Theme.Spacing.group).touchTarget()
+                                    .background(Theme.accent).foregroundStyle(Theme.accentFg)
+                                    .clipShape(Capsule())
+                                    .shadow(color: Theme.cardShadowStrong, radius: 6, y: 3)
+                            }
+                            .padding(14)
+                            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                        }
+                    }
+                }
+
+                if vm.messages.isEmpty && !editingQuestion {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(vm.suggestions, id: \.self) { s in
                                 Button { vm.send(s) } label: {
-                                    Text(s).font(.caption).padding(.horizontal, 12).padding(.vertical, 8)
-                                        .background(Theme.primary.opacity(0.08)).foregroundStyle(Theme.primary)
-                                        .clipShape(Capsule())
+                                    Text(s).font(.caption.weight(.medium))
+                                        .padding(.horizontal, Theme.Spacing.group).touchTarget()
+                                        .background(Theme.bgCard).foregroundStyle(Theme.textPrimary)
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
                                 }
+                                .pressable()
                             }
-                        }.padding(.horizontal, 16)
-                    }.padding(.bottom, 8)
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .readableColumn()
+                    .padding(.bottom, 10)
                 }
+
                 Divider()
                 HStack(spacing: 8) {
-                    TextField("问问 AI 副驾…", text: $vm.input, axis: .vertical)
-                        .lineLimit(1...4).padding(10).background(Theme.bgLayout).clipShape(RoundedRectangle(cornerRadius: 18))
+                    TextField("基于当前视角提问…", text: $vm.input, axis: .vertical)
+                        .focused($editingQuestion)
+                        .accessibilityLabel("向 AI 副驾提问")
+                        .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 4))
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .background(Theme.bgCard)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border))
+                        .submitLabel(.send)
+                        .onSubmit { vm.send() }
                     if vm.streaming {
-                        Button { vm.stop() } label: { Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(Theme.danger) }
+                        Button { vm.stop(); stopTick += 1 } label: {
+                            Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(Theme.accent)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel("停止生成")
                     } else {
-                        Button { vm.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                            .disabled(vm.input.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button { vm.send() } label: {
+                            Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(Theme.accent)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .disabled(vm.input.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityLabel("发送")
                     }
-                }.padding(12)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .readableColumn().background(Theme.surface1)
             }
             .background(Theme.bgLayout)
             .navigationTitle("AI 副驾")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !vm.messages.isEmpty {
+                        Button("清空") { vm.clear() }.font(.subheadline)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: vm.sendTick)
+            .sensoryFeedback(.impact(weight: .light), trigger: stopTick)
+            .onChange(of: router.activePage, initial: true) { syncPanelContext() }
+            .onChange(of: currentObject) { syncPanelContext() }
+            .onDisappear { if !shared { vm.stop() } }
         }
-        // 同 DashDetailSheet：iPad 上 sheet 是居中浮窗，系统会挑 .medium，
-        // 对话面板在那个尺寸下只剩几行可见。regular 宽度下只给 .large。
-        .presentationDetents(hClass == .regular ? [.large] : [.large, .medium])
+        .formSheet()
+        .presentationDetents(hClass == .regular || typeSize.isAccessibilitySize ? [.large] : [.large, .medium])
         .presentationDragIndicator(.visible)
-            }.refinedSurface()
+        .refinedSurface()
+    }
+
+    private func syncPanelContext() {
+        guard !shared else { return }
+        vm.page = currentObject?.page ?? router.activePage
+        vm.currentObject = currentObject
+    }
+
+    private var contextBadge: some View {
+        var scope = [pageLabel(vm.page)]
+        if let object = vm.currentObject {
+            if let name = object.label { scope.append(name) }
+            if let id = object.projectId { scope.append("项目 #\(id)") }
+            if let id = object.channelId { scope.append("渠道 #\(id)") }
+            if let id = object.productId { scope.append("产品 #\(id)") }
+            if let id = object.reportId { scope.append("周报 #\(id)") }
+            let period = [object.year.map(String.init), object.quarter].compactMap { $0 }.joined(separator: " ")
+            if !period.isEmpty { scope.append(period) }
+        }
+        let label = scope.joined(separator: " · ")
+        return Label(label, systemImage: "scope")
+            .font(.caption.weight(.medium)).foregroundStyle(Theme.textPrimary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 7)
+            .background(Theme.sel, in: Capsule())
+            .padding(.horizontal, 16).padding(.top, 6)
+            .accessibilityLabel("当前提问范围，\(label)")
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        if reduceMotion { proxy.scrollTo("bottom-anchor", anchor: .bottom) }
+        else { withAnimation(Motion.standard) { proxy.scrollTo("bottom-anchor", anchor: .bottom) } }
     }
 
     private var intro: some View {
         CardView(refined: true) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack { Image(systemName: "sparkles").foregroundStyle(Theme.primary); Text("AI 副驾").font(.headline) }
-                Text("基于你当前可见的业务数据回答。可以问风险、偏差归因、本周重点等。")
+                HStack(spacing: 8) {
+                    BrandMark(size: 24)
+                    Text("AI 经营副驾").font(.headline)
+                    Spacer()
+                }
+                Text("仅读取你当前账号数据范围内的经营事实。支持流式分析、风险归因与行动建议。")
                     .font(.subheadline).foregroundStyle(Theme.textSecondary)
             }
+        }
+    }
+
+    private func pageLabel(_ page: String) -> String {
+        if page.hasPrefix("cps:"), let tab = CpsSubTab(rawValue: String(page.dropFirst(4))) {
+            return "CPS · \(tab.title)"
+        }
+        if page.hasPrefix("aso:"), let tab = AsoSubTab(rawValue: String(page.dropFirst(4))) {
+            return "ASO · \(tab.title)"
+        }
+        if page.hasPrefix("cps") || page == "business" { return "CPS / 重点业务视角" }
+        if page.hasPrefix("aso") { return "ASO 优化视角" }
+        switch page {
+        case "weekly-reports", "weekly_reports": return "周报复盘"
+        case "today": return "今日更新"
+        case "monthly-tasks": return "月度工作与成果"
+        case "action-items": return "动作项"
+        case "risks": return "风险台账"
+        case "notifications": return "通知中心"
+        case "archives": return "季度归档"
+        case "insights": return "闭环洞察"
+        case "projects": return "项目推进视角"
+        case "metrics": return "指标与预测视角"
+        case "forecast": return "经营预测"
+        case "achievements": return "季度成果"
+        default: return "经营主控台视角"
         }
     }
 }
 
 struct Bubble: View {
     let message: ChatMessage
+    var copied: Bool = false
+    var onCopy: (() -> Void)? = nil
+
     var body: some View {
-        Group {
         HStack {
-            if message.isUser { Spacer(minLength: 40) }
-            Text(message.text.isEmpty && !message.isUser ? "思考中…" : message.text)
-                .font(.subheadline)
-                .foregroundStyle(message.isUser ? .white : Theme.textPrimary)
-                .padding(12)
-                .background(message.isUser ? AnyShapeStyle(Theme.heroGradient) : AnyShapeStyle(Theme.bgCard))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(message.isUser ? nil : RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border))
-            if !message.isUser { Spacer(minLength: 40) }
+            if message.isUser { Spacer(minLength: 36) }
+            VStack(alignment: .leading, spacing: 6) {
+                if message.text.isEmpty && !message.isUser {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("分析业务数据中…").font(.subheadline).foregroundStyle(Theme.textSecondary)
+                    }
+                } else if message.isUser {
+                    Text(message.text)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.accentFg)
+                } else {
+                    Text(markdownText(message.text))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textPrimary)
+                        .textSelection(.enabled)
+                }
+                if !message.isUser && !message.text.isEmpty, let onCopy {
+                    HStack {
+                        Spacer()
+                        Button(action: onCopy) {
+                            Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+                                .font(.footnote).foregroundStyle(copied ? Theme.feedbackSuccess : Theme.textSecondary).touchTarget()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(12)
+            .background(message.isUser ? Theme.accent : Theme.bgCard)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .overlay(message.isUser ? nil : RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border))
+            if !message.isUser { Spacer(minLength: 24) }
         }
-            }.refinedSurface()
+        .refinedSurface()
+    }
+
+    private func markdownText(_ raw: String) -> AttributedString {
+        if let attr = try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return attr
+        }
+        return AttributedString(raw)
     }
 }
