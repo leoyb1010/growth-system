@@ -27,6 +27,21 @@ const { closeBrowser } = require('./services/reportScreenshotService');
 const { dbWriteGuard, dbReadOnlyGuard, checkDbWritable, periodicCheck } = require('./middleware/dbHealthCheck');
 
 const app = express();
+if (process.env.NODE_ENV !== 'test') {
+  try {
+    const { monitorEventLoopDelay } = require('perf_hooks');
+    const elMonitor = monitorEventLoopDelay({ resolution: 20 });
+    elMonitor.enable();
+    const elTimer = setInterval(() => {
+      const maxMs = Math.round(elMonitor.max / 1e6);
+      if (maxMs >= 2000) {
+        console.warn(JSON.stringify({ type: 'event_loop_lag', ts: new Date().toISOString(), max_ms: maxMs, p99_ms: Math.round(elMonitor.percentile(99) / 1e6) }));
+      }
+      elMonitor.reset();
+    }, 30000);
+    elTimer.unref?.();
+  } catch (_) { /* perf_hooks unavailable */ }
+}
 const PORT = process.env.PORT || 58931;
 let httpServer = null; // shutdown() 需要它来 close()
 
@@ -43,7 +58,14 @@ try {
   console.warn('[perf] compression 未安装，跳过响应压缩（请在 backend 下执行 npm install）');
 }
 if (compression) {
-  app.use(compression());
+  app.use(compression({
+    filter(req, res) {
+      if (req.path && req.path.includes('stream')) return false;
+      const ctype = res.getHeader('Content-Type');
+      if (ctype && String(ctype).includes('text/event-stream')) return false;
+      return compression.filter(req, res);
+    },
+  }));
 }
 
 // 安全中间件
@@ -59,14 +81,14 @@ app.use(helmet({
     directives: {
       defaultSrc: ["'self'"],
       baseUri: ["'self'"],
-      fontSrc: ["'self'", 'https:', 'data:'],
+      fontSrc: ["'self'", 'data:'],
       formAction: ["'self'"],
       frameAncestors: ["'none'"],
       imgSrc: ["'self'", 'data:'],
       objectSrc: ["'none'"],
       scriptSrc: ["'self'"],
       scriptSrcAttr: ["'none'"],
-      styleSrc: ["'self'", 'https:', "'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
       upgradeInsecureRequests: [],
     }
   }
@@ -88,12 +110,24 @@ const limiter = rateLimit({
 // 否则同办公室多人经隧道同 IP 出口、频繁刷新时会误伤把 API 打成 429。
 app.use('/api', limiter);
 
-// 限流 - 登录接口：防暴力破解
-const loginLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1分钟
-  max: 5, // 最多5次登录尝试
+// 限流 - 登录接口：双层防线（按 IP+账号 5次/分 + 按纯 IP 30次/10分，成功登录不消耗共享出口配额，拒绝非字符串数组绕过）
+const loginPerAccountLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const u = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase().slice(0, 64) : '__invalid__';
+    return `${req.ip}:${u}`;
+  },
   message: { code: 429, data: null, message: '登录尝试过于频繁，请1分钟后再试' }
 });
+const loginPerIpLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 30,
+  skipSuccessfulRequests: true,
+  message: { code: 429, data: null, message: '当前网络登录失败次数过多，请稍后再试' }
+});
+const loginLimiter = (req, res, next) => loginPerIpLimiter(req, res, (err) => (err ? next(err) : loginPerAccountLimiter(req, res, next)));
 
 // 限流 - 注册接口：防批量注册滥用
 const registerLimiter = rateLimit({
@@ -164,12 +198,15 @@ app.use(cors({
 // 只对它放宽；其余接口 2MB 绰绰有余（周报正文、批量指标都在几十 KB 量级）。
 const LARGE_BODY_ROUTE = /^\/api\/weekly-reports\/[^/]+\/assets(?:\/[^/]+)?\/?$/;
 const jsonLarge = express.json({ limit: '10mb' });
+// 仅回调需要原始字节参与签名，且限制为小型事件。
+app.use('/api/popo/webhook', express.json({ limit: '128kb', verify(req, res, buf) { req.popoRawBody = buf.toString(); } }));
 const jsonDefault = express.json({ limit: '2mb' });
 app.use((req, res, next) => (LARGE_BODY_ROUTE.test(req.path) ? jsonLarge : jsonDefault)(req, res, next));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // DB 写入守卫：写操作前检查 SQLITE_READONLY 状态
 app.use(dbWriteGuard);
+app.use('/api/popo', require('./routes/popoRoutes'));
 
 // 静态文件（导出文件、周报文件）—— 已移除直接静态服务，改为 API 鉴权下载
 // 旧方式：app.use('/uploads', express.static(...)) — 任何人知道URL就能下载
@@ -627,6 +664,7 @@ async function startServer() {
     // 直接暴露给局域网（绕过 TLS / WAF / CF 日志）。需要对外时用 BIND_HOST 显式放开。
     const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
     httpServer = app.listen(PORT, BIND_HOST, () => {
+      require('./services/popoWsService').start();
       console.log(`增长组业务管理系统后端服务已启动，监听 ${BIND_HOST}:${PORT}`);
       console.log(`环境: ${process.env.NODE_ENV || 'development'}`);
     });
@@ -661,6 +699,7 @@ async function shutdown(signal) {
   try {
     // 先停 accept、等在途请求收尾（2026-09-11 审计：此前直接 process.exit，部署重启会截断进行中的写请求）。
     // 最多等 5 秒，超时也继续往下走——pm2 的 kill timeout 之内必须退出。
+    require('./services/popoWsService').stop();
     if (httpServer) {
       await Promise.race([
         new Promise((resolve) => httpServer.close(() => resolve())),

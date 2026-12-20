@@ -22,9 +22,10 @@ const readPaused = () => { try { return localStorage.getItem(PAUSE_KEY) === '1';
 const SPEED = 60; // px/s，设计稿指定的匀速
 const textTone = (tone) => ({ upSoft: 'upSoftText', downSoft: 'downSoftText', mute: 'faint' }[tone] || tone);
 
-function Item({ label, value, unit, tone }) {
+function Item({ label, value, unit, tone, repeated }) {
   return (
-    <span className="ticker-item">
+    // 循环副本会越过滚动窗口，只允许首份进入读屏顺序。
+    <span className="ticker-item" aria-hidden={repeated || undefined} data-bleed={repeated ? 'ticker-copy' : undefined}>
       <span className="ticker-label">{label}</span>
       <span className="ticker-value" style={{ color: tone ? `var(--${textTone(tone)})` : 'var(--ink)' }}>
         {value}
@@ -113,7 +114,7 @@ function Ticker({ items = [] }) {
           aria-live="off"
           style={reducedMotion ? { animation: 'none' } : { animationDuration: `${duration}s` }}
         >
-          {rendered.map((it, i) => <Item key={i} {...it} />)}
+          {rendered.map((it, i) => <Item key={i} {...it} repeated={i >= items.length} />)}
         </div>
       </div>
       {!reducedMotion && (

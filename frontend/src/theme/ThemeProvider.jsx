@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ConfigProvider } from 'antd';
 import AntdStaticProvider from '../utils/antdStatic';
 import zhCN from 'antd/locale/zh_CN';
 import { LIGHT, DARK, tokensToStyle } from './tokens';
 import { appTheme, appThemeDark } from './index';
+import { setActiveChartTheme } from './chartColor';
 
 /**
  * 主题上下文
@@ -32,13 +33,16 @@ const systemDark = () => {
 const resolve = (pref) => (pref === 'auto' ? (systemDark() ? 'dark' : 'light') : pref);
 
 function applyTokens(mode) {
-  const tokens = mode === 'dark' ? DARK : LIGHT;
+  const nextMode = mode === 'dark' ? 'dark' : 'light';
+  setActiveChartTheme(nextMode);
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  const tokens = nextMode === 'dark' ? DARK : LIGHT;
   const el = document.documentElement;
   const style = tokensToStyle(tokens);
   Object.entries(style).forEach(([k, v]) => el.style.setProperty(k, v));
-  // 供少数需要按主题分支的场景使用（如 ECharts 主题），不作为样式选择器
-  el.setAttribute('data-theme', mode);
-  el.style.colorScheme = mode;
+  // 供少数需要按主题分支的场景使用（如 ECharts 主题），并在 React 重绘前同步落定
+  el.setAttribute('data-theme', nextMode);
+  el.style.colorScheme = nextMode;
   // 根节点底色跟随（theme-boot.js 首帧引导只会预落深色令牌；auto 会话内切回浅色时要覆盖掉，
   // 否则橡皮筋过滚动区域会露出残留的深底）。
   // 注意：boot 写的每个变量都是 DARK 的键，这里 setProperty 会逐个覆盖，不会留残值。
@@ -77,21 +81,39 @@ const originOf = (evt) => (evt && Number.isFinite(evt.clientX) && (evt.clientX |
   ? { x: evt.clientX, y: evt.clientY } : null);
 
 export function ThemeProvider({ children }) {
-  const [pref, setPref] = useState(() => {
+  const [pref, setPrefState] = useState(() => {
     try {
       const v = localStorage.getItem(STORAGE_KEY);
       return PREFS.includes(v) ? v : 'light'; // 旧值 light/dark 原样兼容
     } catch (e) { return 'light'; }
   });
-  const [mode, setModeState] = useState(() => resolve(pref));
+  const [mode, setModeState] = useState(() => {
+    const initialMode = resolve(pref);
+    applyTokens(initialMode);
+    return initialMode;
+  });
+
+  const setPref = useCallback((nextPref) => {
+    const resolvedPref = typeof nextPref === 'function' ? nextPref(pref) : nextPref;
+    const nextMode = resolve(resolvedPref);
+    applyTokens(nextMode);
+    setPrefState(resolvedPref);
+    setModeState(nextMode);
+  }, [pref]);
 
   // 偏好变化：解析并应用；auto 档还要挂系统监听，系统切换时实时联动
   useEffect(() => {
-    setModeState(resolve(pref));
+    const nextMode = resolve(pref);
+    applyTokens(nextMode);
+    setModeState(nextMode);
     try { localStorage.setItem(STORAGE_KEY, pref); } catch (e) { /* 隐私模式下忽略 */ }
     if (pref !== 'auto' || typeof window.matchMedia !== 'function') return undefined;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const sync = () => setModeState(mq.matches ? 'dark' : 'light');
+    const sync = () => {
+      const sysMode = mq.matches ? 'dark' : 'light';
+      applyTokens(sysMode);
+      setModeState(sysMode);
+    };
     mq.addEventListener?.('change', sync);
     return () => mq.removeEventListener?.('change', sync);
   }, [pref]);
@@ -109,17 +131,26 @@ export function ThemeProvider({ children }) {
     // cycle / toggle 可接收点击事件：新主题从点击处铺开；不传则从右上角主题按钮处铺开
     cycle: (evt) => {
       const next = PREFS[(PREFS.indexOf(pref) + 1) % PREFS.length];
+      const nextMode = resolve(next);
       // 实际明暗不变（如 light → auto 且系统也是浅色）就没有可铺开的画面，直接切
-      if (resolve(next) === mode) { setPref(next); return; }
-      // 明暗在同一次提交里落定（mode 平时由 pref 的 effect 派生，这里同步给出，快照拍到的就是新主题）
-      runThemeTransition(() => { setPref(next); setModeState(resolve(next)); }, originOf(evt));
+      if (nextMode === mode) { setPrefState(next); return; }
+      // applyTokens(nextMode) 必须在 setModeState 之前同步执行：flushSync 重绘时 ECharts 直接拿到新主题令牌，无首帧黑底黑字残影
+      runThemeTransition(() => {
+        applyTokens(nextMode);
+        setPrefState(next);
+        setModeState(nextMode);
+      }, originOf(evt));
     },
     // 兼容旧签名：浅↔深互切（不经过 auto）
     toggle: (evt) => {
       const next = resolve(pref) === 'dark' ? 'light' : 'dark';
-      runThemeTransition(() => { setPref(next); setModeState(next); }, originOf(evt));
+      runThemeTransition(() => {
+        applyTokens(next);
+        setPrefState(next);
+        setModeState(next);
+      }, originOf(evt));
     },
-  }), [mode, pref]);
+  }), [mode, pref, setPref]);
 
   return (
     <ThemeCtx.Provider value={value}>

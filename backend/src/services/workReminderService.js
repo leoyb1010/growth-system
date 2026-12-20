@@ -281,10 +281,11 @@ async function buildRunContext() {
   ctx.deptName = new Map(ctx.depts.map((d) => [d.id, d.name]));
   // 显式配置的部门负责人（departments.manager_user_id）：userId → deptId，日报按部门经理视角出数
   ctx.managedDept = new Map(ctx.depts.filter((d) => d.manager_user_id && d.status !== 'deleted').map((d) => [Number(d.manager_user_id), d.id]));
-  ctx.kpis = await read('kpis', 'KPI', 'biz', Kpi.findAll({ where: { quarter, year }, raw: true }), []);
+  ctx.kpis = await read('kpis', 'KPI', 'biz', Kpi.findAll({ where: { quarter, year }, raw: true, systemBypass: '日报共享上下文：按接收人部门筛选季度 KPI' }), []);
   // CPS 预警事件没有自动关闭：不限窗口的话，几个月前没人 ack 的事件会天天挂在日报里。
   // 更早的 open 事件仍在 CPS 预警页可见，日报只提醒近 14 天的。
   ctx.openAlerts = await read('cps_alerts', 'CPS 预警', 'cps', CpsAlertEvent.findAll({
+    systemBypass: '日报共享上下文：按接收人权限筛选预警',
     where: { status: 'open', created_at: { [Op.gte]: moment().subtract(14, 'days').startOf('day').toDate() } },
     include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
     order: [['created_at', 'DESC']],
@@ -310,6 +311,7 @@ async function buildRunContext() {
   const yd = moment().subtract(1, 'day').format('YYYY-MM-DD');
   ctx.yd = yd;
   ctx.cpsYesterday = await read('cps_yesterday', 'CPS 昨日流水', 'cps', CpsDailyMetric.findAll({
+    systemBypass: '日报共享上下文：按接收人渠道和产品筛选昨日流水',
     where: { stat_date: yd, deleted_at: null },
     attributes: ['channel_id', 'product_id', 'actual_amount', 'new_sign_amount', 'renewal_amount',
       'new_sign_count', 'new_terminate_count', 'new_refund_count'],
@@ -318,6 +320,7 @@ async function buildRunContext() {
   ctx.cpsChannelName = new Map((await read('cps_names', 'CPS 渠道/产品名', 'cps', CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }), [])).map((c) => [c.id, c.name]));
   ctx.cpsProductName = new Map((await read('cps_names', 'CPS 渠道/产品名', 'cps', CpsProduct.findAll({ attributes: ['id', 'name'], raw: true }), [])).map((p) => [p.id, p.name]));
   ctx.cps7 = await read('cps_7d', 'CPS 近 7 日流水', 'cps', CpsDailyMetric.findAll({
+    systemBypass: '日报共享上下文：按接收人权限汇总近七日流水',
     where: { stat_date: { [Op.gte]: moment().subtract(7, 'day').format('YYYY-MM-DD'), [Op.lt]: moment().format('YYYY-MM-DD') }, deleted_at: null },
     attributes: ['channel_id', 'actual_amount'],
     raw: true,
@@ -588,6 +591,7 @@ async function forecastLine(u, ctx) {
 async function projectsBlock(u, ctx) {
   const scope = projectScope(u);
   const projs = await Project.findAll({
+    systemBypass: '日报按接收人的项目范围汇总未完成工作',
     where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' } }, ctx.quarter, ctx.year),
     attributes: ['id', 'name', 'management_mode', 'progress_pct', 'status', 'updated_at'],
     raw: true,
@@ -617,6 +621,7 @@ async function projectsBlock(u, ctx) {
 
 async function actionsBlock(u) {
   const acts = await ActionItem.findAll({
+    systemBypass: '日报仅汇总接收人本人的行动项',
     where: { owner_id: u.id, status: { [Op.in]: ['pending', 'in_progress'] } },
     attributes: ['title', 'due_date', 'priority'],
     order: [['due_date', 'ASC']],

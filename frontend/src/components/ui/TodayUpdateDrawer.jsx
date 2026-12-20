@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useLayoutEffect, useRef } from 'react';
 import { Input, InputNumber, Slider, DatePicker, message } from 'antd';
 import dayjs from 'dayjs';
 import PanelModal, { useGuardedClose } from './PanelModal';
@@ -58,6 +58,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   // 真正的锁必须是 ref：state 要等下一次渲染才更新，慢网下"等不及再点"会拿到同一个
   // 闭包（saving 都是 false）双双放行（2026-08-22 对抗审计 M4）。state 只驱动按钮 loading 态。
   const savingRef = useRef(false);
+  const session = useRef(0);
   const [conflict, setConflict] = useState(false);
   // 各条目的未保存草稿（切走时存、切回时取）；draftCount 只用来驱动重渲染与关弹层确认
   const draftsRef = useRef(new Map());
@@ -69,7 +70,11 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   const base = item ? { ...item, ...(savedRef.current.get(item.id) || {}) } : null;
 
   const continuous = isContinuous(base);
-  useEffect(() => {
+  // 相同项目的父组件重渲染不能重置正在写的草稿。关闭、切条或卸载使旧请求失效。
+  useLayoutEffect(() => {
+    session.current += 1;
+    savingRef.current = false;
+    setSaving(false);
     if (!open) { draftsRef.current.clear(); setDraftCount(0); savedRef.current.clear(); return; }
     if (!item) return;
     const d = draftsRef.current.get(item.id);
@@ -86,11 +91,12 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     setFileRisk(d ? d.fileRisk : false);
     setMoreOpen(d ? !!d.moreOpen : isContinuous(b));
     setConflict(false);
-    if (d) { draftsRef.current.delete(item.id); setDraftCount(draftsRef.current.size); }
+    setDraftCount(draftsRef.current.size - (d ? 1 : 0));
     // 光标直接放进「今天的进展」：写完 ⌘↵ 就到下一条
     const t = setTimeout(() => { try { noteRef.current?.focus({ preventScroll: true }); } catch (e) { /* 已卸载 */ } }, 90);
-    return () => clearTimeout(t);
-  }, [open, item]);
+    return () => { session.current += 1; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只按弹层与项目身份初始化
+  }, [open, item?.id]);
 
   const origProgress = base?.progress_pct ?? 0;
   const origStatus = base?.status || '';
@@ -99,24 +105,26 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
   const actualChanged = continuous && actual !== (base?.cycle_goal?.actual_value ?? null);
   const dueChanged = (actionDue ? actionDue.format('YYYY-MM-DD') : null) !== (base?.action_due_date || null);
   const dirty = !!((!continuous && progress !== origProgress) || actualChanged || dueChanged || status !== origStatus || stripToken(note) || risk.trim() || (continuous ? nextAction.trim() !== String(base?.next_action || '').trim() : nextAction.trim()));
-  const anyUnsaved = (dirty || draftCount > 0) && !saving;
-  const requestClose = useGuardedClose(anyUnsaved, onClose);
+  const anyUnsaved = dirty || draftCount > 0;
+  const closeWhenIdle = () => {
+    if (savingRef.current) { message.info('正在保存，请稍候'); return; }
+    onClose();
+  };
+  const requestClose = useGuardedClose(anyUnsaved, closeWhenIdle);
 
   // 只有调用方明确给了队列（「开始补更新」）才进入队列模式
   const inQueue = Array.isArray(queue) && queue.length > 1;
   const queueIdx = inQueue && item ? queue.findIndex((q) => q && q.id === item.id) : -1;
   const nextItem = queueIdx >= 0 ? (queue[queueIdx + 1] || null) : null;
   const prevItem = queueIdx > 0 ? (queue[queueIdx - 1] || null) : null;
-  const goNext = () => {
-    if (nextItem && onNext) onNext(nextItem);
-    else onClose();
-  };
   const switchTo = (target) => {
-    if (!target || !onNext || !item) return;
+    if (savingRef.current || !target || !onNext || !item) return;
     if (dirty) {
       draftsRef.current.set(item.id, { progress, actual, actionDue, status, note, risk, nextAction, syncMonthly, syncAchievement, fileRisk, moreOpen });
-      setDraftCount(draftsRef.current.size);
+    } else {
+      draftsRef.current.delete(item.id);
     }
+    setDraftCount(draftsRef.current.size);
     onNext(target);
   };
 
@@ -124,6 +132,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     if (!item || !dirty || savingRef.current) return;
     if (continuous && actualChanged && actual == null) { message.error('请填写实际值；暂未核实时保留原值'); return; }
     if (continuous && ['风险', '阻塞中'].includes(status) && !risk.trim() && !base?.risk_desc) { message.error('请说明当前卡点或风险'); return; }
+    const saveSession = session.current;
     savingRef.current = true;
     setSaving(true);
     setConflict(false);
@@ -141,6 +150,8 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       payload.sync_to_achievement = syncAchievement;
 
       const res = await api.put(`/projects/${item.id}/quick-update`, payload);
+      if (saveSession !== session.current) return;
+      if (res?.code !== 0) throw res;
       // 以服务器读回的那一行为准（版本号必须是服务器的，前端时间戳对不上乐观锁）
       const fresh = res && res.data && res.data.updated_at ? res.data : null;
       if (fresh) savedRef.current.set(item.id, fresh);
@@ -159,10 +170,12 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
             source_id: item.id,
           });
         } catch (e) {
+          if (saveSession !== session.current) return;
           message.warning('进展已保存，但风险登记失败：请在该项目详情的「风险与行动」里补登');
         }
       }
 
+      if (saveSession !== session.current) return;
       draftsRef.current.delete(item.id);
       setDraftCount(draftsRef.current.size);
       message.success(andNext && nextItem ? `已保存 · 下一条：${nextItem.name}` : '已保存');
@@ -174,16 +187,17 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       });
       // 别的条目里还存着草稿：不能随弹层一起关掉，切到第一条有草稿的，让人看见它
       const pendingDrafts = draftsRef.current.size;
-      if (andNext && nextItem) goNext();
+      if (andNext && nextItem && onNext) onNext(nextItem);
       else if (pendingDrafts > 0) {
         const firstId = draftsRef.current.keys().next().value;
         const target = Array.isArray(queue) ? queue.find((q) => q && q.id === firstId) : null;
         if (target && onNext) {
           message.info(`还有 ${pendingDrafts} 条草稿没保存，已切到「${target.name}」`);
           onNext(target);
-        } else onClose();
+        } else message.info('还有草稿未保存，请核对后再退出');
       } else onClose();
     } catch (err) {
+      if (saveSession !== session.current) return;
       // axios 响应拦截器 reject 的是 error.response.data 本身：读 err.code，不是 err.response.status
       const code = err?.code ?? err?.status ?? err?.__status ?? err?.response?.status;
       const msg = err?.message || '';
@@ -193,8 +207,10 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
         message.error(msg || '保存失败');
       }
     } finally {
-      setSaving(false);
-      savingRef.current = false;
+      if (saveSession === session.current) {
+        setSaving(false);
+        savingRef.current = false;
+      }
     }
   };
 
@@ -206,7 +222,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       if (dirty) save(!!nextItem);
-      else if (nextItem) goNext();
+      else if (nextItem) switchTo(nextItem);
       return;
     }
     if (!inQueue) return;
@@ -243,7 +259,10 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
       title={<span className="tu-title">{inQueue && <QueueRing index={queueIdx} total={queue.length} />}<span>今日更新</span></span>}
       subtitle={`${item.name} · ${continuous ? projectMetricText(base) : `上次 ${origProgress}%`}${lastDate ? `（${lastDate}）` : ''}${draftCount ? ` · 另有 ${draftCount} 条草稿未保存` : ''}`}
       open={open}
-      onClose={onClose}
+      onClose={closeWhenIdle}
+      keyboard={!saving}
+      closable={!saving}
+      maskClosable={!saving}
       dirty={anyUnsaved}
       width={480}
       className="tu-modal"
@@ -258,14 +277,14 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
             保存后进入本周周报
             {inQueue && <span className="tu-keys"><kbd>⌘↵</kbd> 保存并下一条 · <kbd>J</kbd>/<kbd>K</kbd> 切换 · <kbd>S</kbd> 跳过</span>}
           </div>
-          <button type="button" className="tu-btn" onClick={requestClose}>取消</button>
+          <button type="button" className="tu-btn" disabled={saving} onClick={requestClose}>取消</button>
           <button type="button" className={nextItem ? 'tu-btn' : 'tu-btn tu-btn-primary'}
             disabled={!dirty || saving} onClick={() => save(false)}>
             {saving ? '保存中…' : '保存'}
           </button>
           {nextItem && (
             <button type="button" className="tu-btn tu-btn-primary" disabled={saving}
-              onClick={() => (dirty ? save(true) : goNext())}
+              onClick={() => (dirty ? save(true) : switchTo(nextItem))}
               title={`下一条：${nextItem.name}`}>
               {dirty ? '保存并下一条' : '跳过，下一条'}
             </button>
@@ -273,7 +292,7 @@ export default function TodayUpdateDrawer({ open, item, onClose, onSaved, queue 
         </div>
       }
     >
-      <div className="tu-swap tu-v2" key={item.id}>
+      <div className="tu-swap tu-v2" key={item.id} inert={saving ? '' : undefined}>
         {continuous ? <div className="tu-field op-update-goal"><div className="tu-label">{goalPeriodOf(base).year} {goalPeriodOf(base).quarter} · 周期实际值</div>{base.cycle_goal ? <><p>{base.cycle_goal.metric_name} · 目标 {base.cycle_goal.target_value} {base.cycle_goal.unit}</p><InputNumber min={0} value={actual} onChange={setActual} aria-label="本季实际值" className="ui-field" /></> : <p>尚未设置周期目标。本次可记录进展，目标请在「编辑项目」中明确填写。</p>}<small>长期项目不填写总体完成百分比。目标实际值与进展记录一同保存。</small></div> : <div className="tu-field">
           <div className="tu-label" id={`tu-pg-${item.id}`}>
             进度

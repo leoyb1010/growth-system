@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd';
 import dayjs from 'dayjs';
+import BriefBar from '../ui/BriefBar';
 import { api } from '../../hooks/useAuth';
-import { numberText, yuanToWan } from './homeData';
+import { numberText, projectDetailHref, yuanToWan } from './homeData';
 
 const STATE_LABEL = {
   attention: '今日经营脉冲',
@@ -23,35 +24,47 @@ function isValidPulse(data) {
   return Boolean(data && data.sections && Array.isArray(data.items) && data.freshness);
 }
 
+function actionHref(item) {
+  if (item.source_type !== 'project' || !item.goal_period || item.management_mode === 'delivery') return item.action_url;
+  return projectDetailHref({ id: item.source_id }, { ...item.goal_period, mode: 'quarter' });
+}
+
 export default function HomeOperatingPulse({
   refreshKey = 0,
   onNavigate,
   onQuickUpdateProject,
+  quickUpdateLoading = false,
   onAskAi,
   canUseAi = false,
 }) {
   const [pulse, setPulse] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [suppressFocusReturn, setSuppressFocusReturn] = useState(false);
+  const triggerRef = useRef(null);
 
+  const requestSeq = useRef(0);
   const load = async (forceRefresh = false) => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     try {
       const res = await api.get(
         forceRefresh ? '/dashboard/proactive-pulse?refresh=1' : '/dashboard/proactive-pulse',
       );
+      if (seq !== requestSeq.current) return;
       if (res?.code === 0 && isValidPulse(res.data)) {
         setPulse(res.data);
       }
     } catch (e) {
       /* 不阻断首页主体，保持静默降级 */
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     load(refreshKey > 0);
+    return () => { requestSeq.current += 1; };
     // 仅挂载与显式刷新时读取，不随首页季度/年度切换重复请求
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
@@ -95,19 +108,53 @@ export default function HomeOperatingPulse({
     staleWarnings.length ? `数据新鲜度提示：${staleWarnings.join('；')}` : null,
   ].filter(Boolean).join('；');
 
+  const stale = overallState === 'stale' || staleWarnings.length > 0;
+  const degraded = anyError || overallState === 'degraded';
+  const status = degraded ? '部分信号异常' : stale ? '数据待补录'
+    : overallState === 'clear' ? '今日平稳' : '查看简报';
+  const freshDates = [['CPS', cpsFresh], ['ASO', asoFresh]]
+    .filter(([, src]) => src?.status === 'ok' && src.latest_date)
+    .map(([name, src]) => `${name} ${src.latest_date.slice(5)}`);
+  const notes = items.length && (stale || degraded) ? [status, ...freshDates] : freshDates;
+  const summary = notes.length ? (
+    <>
+      {notes[0]}
+      {notes.length > 1 && <span className="mh-pulse-extra"> · {notes.slice(1).join(' · ')}</span>}
+    </>
+  ) : null;
+  const navigate = (href) => {
+    setOpen(false);
+    onNavigate?.(href);
+  };
+
   return (
-    <section
-      className={`mh-pulse mh-pulse-${overallState}`}
-      aria-label="今日经营脉冲"
-      data-testid="home-operating-pulse"
-    >
-      <div className="mh-pulse-bar">
+    <section className="mh-pulse" aria-label="今日经营脉冲" data-testid="home-operating-pulse">
+      <BriefBar
+        icon="ticker"
+        label={`经营脉冲 · ${items.length ? `${items.length} 项待看` : status}`}
+        summary={summary}
+        title="今日经营脉冲"
+        open={open}
+        onOpenChange={(next) => { if (next) setSuppressFocusReturn(false); setOpen(next); }}
+        focusTriggerAfterClose={!suppressFocusReturn}
+        triggerRef={triggerRef}
+        actions={(
+          <>
+            {canUseAi && onAskAi && (
+              <button type="button" className="ask-btn" onClick={() => onAskAi(askContext)}>
+                问 AI
+              </button>
+            )}
+            <Button size="small" type="text" className="ui-control" loading={loading} onClick={() => load(true)}>
+              刷新
+            </Button>
+          </>
+        )}
+      >
         <div className="mh-pulse-left">
-          <i className={`mh-pulse-dot tone-${overallState}`} aria-hidden="true" />
-          <strong className="mh-pulse-title">
-            {STATE_LABEL[overallState] || '今日经营脉冲'}
-            {overallState === 'attention' ? ` · ${items.length} 项待看` : ''}
-          </strong>
+          {overallState !== 'attention' && (
+            <strong>{STATE_LABEL[degraded ? 'degraded' : stale ? 'stale' : overallState]}</strong>
+          )}
           {chips.length > 0 && (
             <div className="mh-pulse-chips">
               {chips.map((c) => (
@@ -115,7 +162,7 @@ export default function HomeOperatingPulse({
                   key={c.key}
                   type="button"
                   className={`mh-pulse-chip tone-${c.tone}`}
-                  onClick={() => onNavigate?.(c.to)}
+                  onClick={() => navigate(c.to)}
                 >
                   {c.label}
                 </button>
@@ -131,71 +178,37 @@ export default function HomeOperatingPulse({
             </span>
           )}
         </div>
-        <div className="mh-pulse-actions">
-          {canUseAi && onAskAi && (
-            <button
-              type="button"
-              className="ask-btn"
-              onClick={() => onAskAi(askContext)}
-            >
-              问 AI
-            </button>
+        {/* 数据新鲜度与系统自检微行 */}
+        <div className="mh-pulse-meta">
+          {cpsFresh && cpsFresh.status !== 'forbidden' && (
+            <span className={cpsFresh.stale ? 'mh-meta-stale' : ''}>
+              CPS 数据：{cpsFresh.status === 'error'
+                ? '读取失败'
+                : cpsFresh.latest_date
+                  ? `${cpsFresh.latest_date.slice(5)}${cpsFresh.lag_days > 0 ? `（滞后 ${cpsFresh.lag_days} 天）` : ' · 已同步'}`
+                  : '暂无记录'}
+            </span>
           )}
-          <Button
-            size="small"
-            className="ui-control"
-            loading={loading}
-            onClick={() => load(true)}
-          >
-            刷新
-          </Button>
-          {(items.length > 0 || cpsWr.headline || dig.summary) && (
-            <Button
-              size="small"
-              type="link"
-              className="mh-link ui-control"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((v) => !v)}
-            >
-              {expanded ? '收起简报' : `展开简报 (${items.length})`}
-            </Button>
+          {asoFresh && asoFresh.status !== 'forbidden' && (
+            <span className={asoFresh.stale ? 'mh-meta-stale' : ''}>
+              ASO 数据：{asoFresh.status === 'error'
+                ? '读取失败'
+                : asoFresh.latest_date
+                  ? `${asoFresh.latest_date.slice(5)}${asoFresh.lag_days > 0 ? `（滞后 ${asoFresh.lag_days} 天）` : ' · 已同步'}`
+                  : '暂无记录'}
+            </span>
+          )}
+          {freshness.data_as_of && (
+            <span>业务留痕：{dayjs(freshness.data_as_of).format('MM-DD HH:mm')}</span>
+          )}
+          {sysHealth && sysHealth.status === 'ok' && (
+            <span className="mh-meta-sys">
+              系统自检：任务7日失败 {sysHealth.scheduled_runs?.failed_7d ?? '—'}
+              {sysHealth.backup?.age_hours != null ? ` · 备份 ${sysHealth.backup.age_hours}h 前` : ''}
+              {sysHealth.llm_7d ? ` · AI兜底 ${sysHealth.llm_7d.fallback_count}/${sysHealth.llm_7d.total}` : ''}
+            </span>
           )}
         </div>
-      </div>
-
-      {/* 数据新鲜度与系统自检微行 */}
-      <div className="mh-pulse-meta">
-        {cpsFresh && cpsFresh.status !== 'forbidden' && (
-          <span className={cpsFresh.stale ? 'mh-meta-stale' : ''}>
-            CPS 数据：{cpsFresh.status === 'error'
-              ? '读取失败'
-              : cpsFresh.latest_date
-                ? `${cpsFresh.latest_date.slice(5)}${cpsFresh.lag_days > 0 ? `（滞后 ${cpsFresh.lag_days} 天）` : ' · 已同步'}`
-                : '暂无记录'}
-          </span>
-        )}
-        {asoFresh && asoFresh.status !== 'forbidden' && (
-          <span className={asoFresh.stale ? 'mh-meta-stale' : ''}>
-            ASO 数据：{asoFresh.status === 'error'
-              ? '读取失败'
-              : asoFresh.latest_date
-                ? `${asoFresh.latest_date.slice(5)}${asoFresh.lag_days > 0 ? `（滞后 ${asoFresh.lag_days} 天）` : ' · 已同步'}`
-                : '暂无记录'}
-          </span>
-        )}
-        {freshness.data_as_of && (
-          <span>业务留痕：{dayjs(freshness.data_as_of).format('MM-DD HH:mm')}</span>
-        )}
-        {sysHealth && sysHealth.status === 'ok' && (
-          <span className="mh-meta-sys">
-            系统自检：任务7日失败 {sysHealth.scheduled_runs?.failed_7d ?? '—'}
-            {sysHealth.backup?.age_hours != null ? ` · 备份 ${sysHealth.backup.age_hours}h 前` : ''}
-            {sysHealth.llm_7d ? ` · AI兜底 ${sysHealth.llm_7d.fallback_count}/${sysHealth.llm_7d.total}` : ''}
-          </span>
-        )}
-      </div>
-
-      {expanded && (
         <div className="mh-pulse-drawer">
           {(cpsWr.headline || dig.summary) && (
             <div className="mh-pulse-headlines">
@@ -238,7 +251,14 @@ export default function HomeOperatingPulse({
                         size="small"
                         type="primary"
                         className="ui-control"
-                        onClick={() => onQuickUpdateProject(item.source_id)}
+                        loading={quickUpdateLoading}
+                        disabled={loading || quickUpdateLoading}
+                        onClick={() => {
+                          setSuppressFocusReturn(true);
+                          triggerRef.current?.focus();
+                          setOpen(false);
+                          onQuickUpdateProject(item.source_id);
+                        }}
                       >
                         快速更新
                       </Button>
@@ -246,7 +266,7 @@ export default function HomeOperatingPulse({
                     <Button
                       size="small"
                       className="ui-control"
-                      onClick={() => onNavigate?.(item.action_url)}
+                      onClick={() => navigate(actionHref(item))}
                     >
                       {item.action_label || '查看'}
                     </Button>
@@ -256,7 +276,7 @@ export default function HomeOperatingPulse({
             </div>
           )}
         </div>
-      )}
+      </BriefBar>
     </section>
   );
 }

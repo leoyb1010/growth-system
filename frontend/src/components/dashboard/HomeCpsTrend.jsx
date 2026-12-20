@@ -1,14 +1,12 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { numberText, yuanToWan } from './homeData';
 import { buildLineSegments, buildTrendSeries, stepTrendDate } from './trendData';
 
-const W = 400;
-const H = 96;
+const H = 112;
 const PAD_L = 4;
 const PAD_R = 4;
 const PAD_T = 10;
-const PAD_B = 10;
-const PLOT_W = W - PAD_L - PAD_R;
+const PAD_B = 22;
 const PLOT_H = H - PAD_T - PAD_B;
 
 export default function HomeCpsTrend({
@@ -24,6 +22,19 @@ export default function HomeCpsTrend({
   );
   const [hoverDate, setHoverDate] = useState(null);
   const svgRef = useRef(null);
+  // 全宽绘图按容器实际宽度排点，避免准星和孤立日圆点横向拉伸。
+  const [width, setWidth] = useState(400);
+  const plotWidth = width - PAD_L - PAD_R;
+  const hasValues = points.some((point) => point.signingGmv !== null);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > PAD_L + PAD_R) setWidth(entry.contentRect.width);
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [hasValues]);
 
   const latestRecorded = useMemo(() => {
     for (let i = points.length - 1; i >= 0; i -= 1) {
@@ -47,8 +58,8 @@ export default function HomeCpsTrend({
   }, [points]);
 
   const xOf = (idx) => {
-    if (points.length <= 1) return PAD_L + PLOT_W / 2;
-    return PAD_L + (idx / (points.length - 1)) * PLOT_W;
+    if (points.length <= 1) return PAD_L + plotWidth / 2;
+    return PAD_L + (idx / (points.length - 1)) * plotWidth;
   };
   const yOf = (val) => PAD_T + PLOT_H - (Math.max(0, val) / maxVal) * PLOT_H;
 
@@ -67,7 +78,8 @@ export default function HomeCpsTrend({
     if (!el || !points.length) return null;
     const rect = el.getBoundingClientRect();
     if (!(rect.width > 0)) return null;
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const x = ((clientX - rect.left) / rect.width) * width;
+    const ratio = Math.max(0, Math.min(1, (x - PAD_L) / plotWidth));
     const idx = Math.round(ratio * Math.max(0, points.length - 1));
     return points[idx]?.date || null;
   };
@@ -101,6 +113,17 @@ export default function HomeCpsTrend({
     }
   };
 
+  if (!hasValues) {
+    return (
+      <div className="mh-trend-wrap" data-testid="home-cps-trend">
+        <span className="mh-trend-readout">暂无可绘制的每日签约 GMV 数据</span>
+      </div>
+    );
+  }
+  const intervals = Math.min(points.length - 1, width >= 640 ? 6 : 3);
+  const ticks = Array.from({ length: intervals + 1 }, (_, i) =>
+    intervals ? Math.round((i * (points.length - 1)) / intervals) : 0,
+  );
   const isLocked = Boolean(selectedDate && activeDate === selectedDate);
   const readoutText = !activePoint
     ? '暂无趋势数据'
@@ -129,22 +152,31 @@ export default function HomeCpsTrend({
         aria-label={`当前筛选每日签约GMV趋势，缺失日断线，支持左右方向键逐日查看与点击联动热力图。${readoutText}`}
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
+        onBlur={handlePointerExit}
         onPointerLeave={handlePointerExit}
         onPointerCancel={handlePointerExit}
         onKeyDown={handleKeyDown}
       >
-        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        <svg ref={svgRef} viewBox={`0 0 ${width} ${H}`} preserveAspectRatio="none">
           {/* Y=0 基线与顶部峰值参考线 */}
-          <line x1={PAD_L} x2={W - PAD_R} y1={yOf(0)} y2={yOf(0)} stroke="var(--line)" strokeWidth="1" />
+          <line x1={PAD_L} x2={width - PAD_R} y1={yOf(0)} y2={yOf(0)} stroke="var(--line)" strokeWidth="1" />
           <line
             x1={PAD_L}
-            x2={W - PAD_R}
+            x2={width - PAD_R}
             y1={PAD_T}
             y2={PAD_T}
             stroke="var(--line)"
             strokeWidth="1"
             strokeDasharray="3 3"
           />
+
+          {ticks.map((idx) => (
+            <text key={points[idx].date} x={xOf(idx)} y={H - 4} fill="var(--dim)"
+              className="mh-trend-date"
+              textAnchor={!intervals ? 'middle' : idx === 0 ? 'start' : idx === points.length - 1 ? 'end' : 'middle'}>
+              {points[idx].date.slice(5)}
+            </text>
+          ))}
 
           {/* 7 日移动均线（按已录入日，≥3 天有效录入才绘制） */}
           {ma7.segments.map((seg, i) => (

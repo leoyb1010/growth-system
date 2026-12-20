@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 /**
  * 项目体检 2.0（2026-10 主动能力 P1-7）
  * ------------------------------------------------------------------
@@ -74,7 +75,7 @@ async function candidateOwners(project, scope) {
 
 async function deptKpiContext(project, forecastCache, { includeForecast = true } = {}) {
   const { quarter, year } = periodAt(new Date());
-  const kpis = await Kpi.findAll({ where: { dept_id: project.dept_id, quarter, year }, attributes: ['indicator_name', 'target', 'actual', 'unit'], raw: true }).catch(() => []);
+  const kpis = await Kpi.findAll({ where: markScoped({ dept_id: project.dept_id, quarter, year }), attributes: ['indicator_name', 'target', 'actual', 'unit'], raw: true }).catch(() => []);
   const rows = kpis.filter((k) => Number(k.target) > 0 || Number(k.actual) > 0).slice(0, 6).map((k) => ({
     indicator: k.indicator_name, target: Number(k.target), actual: Number(k.actual), unit: k.unit,
     rate_pct: Number(k.target) > 0 ? Math.round((Number(k.actual) / Number(k.target)) * 100) : null,
@@ -231,7 +232,7 @@ async function isStale(row, project) {
 async function present(row, project) {
   if (!row) return null;
   const r = parseResult(row);
-  const actions = await ActionItem.findAll({ where: { source_type: 'health_check', source_id: row.id }, attributes: ['id', 'status', 'title'], raw: true }).catch(() => []);
+  const actions = await ActionItem.findAll({ where: markScoped({ source_type: 'health_check', source_id: row.id }), attributes: ['id', 'status', 'title'], raw: true }).catch(() => []);
   const adopted = r.adopted && typeof r.adopted === 'object' ? r.adopted : {};
   return {
     id: row.id,
@@ -314,7 +315,7 @@ async function adoptSuggestion(row, project, { index, req }) {
   if (!s) return { ok: false, status: 400, message: '建议不存在' };
   const adopted = r.adopted && typeof r.adopted === 'object' ? r.adopted : {};
   if (adopted[index]) {
-    const existing = await ActionItem.findByPk(adopted[index]);
+    const existing = await ActionItem.findOne({ where: markScoped({ id: adopted[index] }) });
     if (existing) return { ok: true, data: existing, existed: true };
   }
   const ownerId = Number(s.owner_user_id) || Number(project.owner_user_id) || req.user.id;
@@ -349,8 +350,10 @@ async function adoptSuggestion(row, project, { index, req }) {
 async function runWeeklyBatch({ now = new Date() } = {}) {
   const { quarter, year } = periodAt(now);
   const staleBefore = moment(now).subtract(STALE_DAYS, 'days').toDate();
+  const scope = { type: 'all' }; // 定时体检与下游分析共用系统范围
   const projects = await Project.findAll({
     where: inProjectPeriod({
+      ...projectWhere(scope),
       status: { [Op.ne]: '完成' },
       [Op.or]: [{ status: { [Op.in]: ['风险', '阻塞中'] } }, { updated_at: { [Op.lt]: staleBefore } }],
     }, quarter, year),
@@ -361,7 +364,7 @@ async function runWeeklyBatch({ now = new Date() } = {}) {
   for (const p of projects) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      const row = await runCheck(p, { scope: { type: 'all' }, userId: null, trigger: 'cron', forecastCache });
+      const row = await runCheck(p, { scope, userId: null, trigger: 'cron', forecastCache });
       stats.ok += 1;
       if (row.generated_by === 'ai') stats.ai += 1;
     } catch (e) {

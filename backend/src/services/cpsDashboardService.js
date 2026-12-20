@@ -116,6 +116,9 @@ function calcDeltaPct(current, compare) {
 function buildDayOverDay(currentDate, compareDate, current, compare) {
   const currentRefunds = countRefunds(current);
   const compareRefunds = countRefunds(compare);
+  const currentHasData = current?.recorded_rows === undefined ? true : Number(current.recorded_rows) > 0;
+  const compareHasData = compare?.recorded_rows === undefined ? true : Number(compare.recorded_rows) > 0;
+  const comparable = currentHasData && compareHasData;
 
   return {
     current_date: currentDate,
@@ -123,12 +126,12 @@ function buildDayOverDay(currentDate, compareDate, current, compare) {
     actual_amount: Number(current.actual_amount) || 0,
     actual_count: Number(current.actual_count) || 0,
     refund_count: currentRefunds,
-    actual_amount_delta: (Number(current.actual_amount) || 0) - (Number(compare.actual_amount) || 0),
-    actual_amount_delta_pct: calcDeltaPct(current.actual_amount, compare.actual_amount),
-    actual_count_delta: (Number(current.actual_count) || 0) - (Number(compare.actual_count) || 0),
-    actual_count_delta_pct: calcDeltaPct(current.actual_count, compare.actual_count),
-    refund_count_delta: currentRefunds - compareRefunds,
-    refund_count_delta_pct: calcDeltaPct(currentRefunds, compareRefunds),
+    actual_amount_delta: comparable ? (Number(current.actual_amount) || 0) - (Number(compare.actual_amount) || 0) : null,
+    actual_amount_delta_pct: comparable ? calcDeltaPct(current.actual_amount, compare.actual_amount) : null,
+    actual_count_delta: comparable ? (Number(current.actual_count) || 0) - (Number(compare.actual_count) || 0) : null,
+    actual_count_delta_pct: comparable ? calcDeltaPct(current.actual_count, compare.actual_count) : null,
+    refund_count_delta: comparable ? currentRefunds - compareRefunds : null,
+    refund_count_delta_pct: comparable ? calcDeltaPct(currentRefunds, compareRefunds) : null,
   };
 }
 

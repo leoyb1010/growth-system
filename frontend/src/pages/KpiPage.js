@@ -526,17 +526,17 @@ function KpiPage() {
       >
         <Form form={form} onFinish={guardedSubmit} layout="vertical" className="ui-form">
           <Row gutter={16}>
-            <Col span={8}>
+            <Col xs={24} sm={12} md={8}>
               <Form.Item name="dept_id" label="部门" rules={[{ required: true }]} initialValue={1}>
                 <DepartmentSelect />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={12} md={8}>
               <Form.Item name="quarter" label="季度" rules={[{ required: true }]} initialValue={currentQuarter}>
                 <Select className="ui-field"><Option value="Q1">Q1</Option><Option value="Q2">Q2</Option><Option value="Q3">Q3</Option><Option value="Q4">Q4</Option></Select>
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={12} md={8}>
               <Form.Item name="year" label="年份" initialValue={now.getFullYear()}>
                 <InputNumber min={2020} max={2030} style={{ width: '100%' }}  className="ui-field"/>
               </Form.Item>

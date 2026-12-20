@@ -2,6 +2,7 @@ const test = require('node:test'); const assert = require('node:assert/strict');
 const baseline = require('./fixtures/ui-contract-v194.json');
 const {collect,sourceContract} = require('../scripts/ui-contracts');
 test('UI upgrade preserves all existing API calls, form fields and route identities',()=>{
+  // 2026-12-12 多模型审计与体验升级：CPS 新增 create_only 防覆盖(409)、周报事务条件版本更新与读链路减负、今日变更独立返回 updated_project_ids、经营预测准确率批量查询消循环放大、全局搜索并行与周报深链、经营脉冲并发优化，并补齐前序 231b59b 遗漏的 3 个后端指纹；鉴权/安全/备份/存储不变，由 auditFixesCore/forecastAccuracyBatch/globalSearchParallel/aiStreamObject 等回归覆盖。
   const current=collect();
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });

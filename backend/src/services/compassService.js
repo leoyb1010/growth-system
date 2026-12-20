@@ -189,7 +189,10 @@ async function runHealthProbe({ force = false } = {}) {
       const ce = err instanceof CompassError
         ? err
         : new CompassError("COMPASS_UNREACHABLE", `连不上商机罗盘：${String(err && err.message || err).slice(0, 80)}`, 502);
-      const entry = { ok: false, value: null, error: ce, at: Date.now(), checked_at, key };
+      // 偶发超时立即反馈给调用方，仅连续两次真实探测超时才升为运维告警。
+      const repeatedTimeout = healthCache?.key === key && healthCache.error?.code === "COMPASS_TIMEOUT";
+      const entry = { ok: false, value: null, error: ce, at: Date.now(), checked_at, key,
+        transient: ce.code === "COMPASS_TIMEOUT" && !repeatedTimeout };
       healthCache = entry;
       return { ...entry, cached: false, rate_limited: false };
     }
@@ -238,6 +241,7 @@ async function healthProbe(opts = {}) {
     checked_at: res.checked_at,
     cached: res.cached,
     rate_limited: res.rate_limited,
+    transient: Boolean(res.transient),
     error: res.error,
     error_code: res.error?.code || "COMPASS_UNREACHABLE",
   };

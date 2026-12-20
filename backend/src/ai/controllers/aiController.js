@@ -110,6 +110,7 @@ async function getPanel(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     const result = await orchestrator.handlePanel({
@@ -141,6 +142,7 @@ async function analyze(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     const result = await orchestrator.handleAnalyze({
@@ -172,23 +174,26 @@ async function chat(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
-    const result = await orchestrator.handleChat({
-      query: query.trim(),
+    const aiContextService = require('../services/aiContextService');
+    const context = await aiContextService.assembleContext({
       currentPage: currentPage || 'dashboard',
       currentObject: currentObject || {},
       currentUser
     });
 
+    const result = await orchestrator.handleChat({
+      query: query.trim(),
+      currentPage: currentPage || 'dashboard',
+      currentObject: currentObject || {},
+      currentUser,
+      context
+    });
+
     // Best-effort: extract source references from answer text using context
     try {
-      const aiContextService = require('../services/aiContextService');
-      const context = await aiContextService.assembleContext({
-        currentPage: currentPage || 'dashboard',
-        currentObject: currentObject || {},
-        currentUser
-      });
       const extractedSources = extractSources(result.answer || '', context);
       if (extractedSources.length > 0) {
         // Merge: keep existing structured sources, add extracted ones not already present
@@ -225,6 +230,7 @@ async function generateBriefing(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     const result = await orchestrator.handleBriefing({
@@ -256,6 +262,7 @@ async function getBadgeSummary(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     const result = await orchestrator.handleBadgeSummary({
@@ -280,6 +287,7 @@ async function generateWeeklyOperatingBrief(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     const result = await orchestrator.handleWeeklyOperatingBrief({
@@ -302,6 +310,7 @@ async function getPersonalDigest(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     const result = await orchestrator.handlePersonalDigest({ currentUser });
@@ -329,6 +338,47 @@ async function markPersonalDigestRead(req, res) {
   }
 }
 
+// URL 选择只描述用户正在看的对象，不能改变 currentUser 或决定数据可见范围。
+function streamObject(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const object = {};
+  const isId = value => Number.isSafeInteger(value) && value > 0;
+  for (const key of ['id', 'projectId', 'channelId', 'productId', 'reportId']) {
+    if (isId(input[key])) object[key] = input[key];
+  }
+  for (const key of ['channelIds', 'productIds']) {
+    if (Array.isArray(input[key])) object[key] = input[key].filter(isId).slice(0, 50);
+  }
+  if (isId(input.year) && input.year >= 2000 && input.year <= 2199) object.year = input.year;
+  if (typeof input.quarter === 'string' && /^Q[1-4]$/.test(input.quarter)) object.quarter = input.quarter;
+  if (typeof input.weekRange === 'string' && /^\d{4}-\d\d-\d\d~\d{4}-\d\d-\d\d$/.test(input.weekRange)) object.weekRange = input.weekRange;
+  if (['cps', 'aso', 'forecast', 'insights', 'settings'].includes(input.page)) object.page = input.page;
+  return object;
+}
+
+function streamSummary(context, promptBuilder, object) {
+  // 通用摘要最多列出 15 个项目，优先展示当前对象，且仅在现有范围内查找。
+  const projects = context.pageData?.projects || [];
+  const selected = object.projectId && projects.find(p => Number(p.id) === object.projectId);
+  const focused = selected ? {
+    ...context,
+    pageData: { ...context.pageData, projects: [selected, ...projects.filter(p => p !== selected)] },
+  } : context;
+  // 接口的页面类别用于选择数据范围，摘要中的页面名应与用户看到的一致。
+  const summary = promptBuilder.formatDataSummary(object.page ? { ...focused, currentPage: object.page } : focused);
+  const selection = [
+    object.page && `页面 ${object.page}`, object.year, object.quarter,
+    object.channelId && `渠道 #${object.channelId}`, object.productId && `产品 #${object.productId}`,
+    object.channelIds?.length && `渠道 #${object.channelIds.join('、#')}`,
+    object.productIds?.length && `产品 #${object.productIds.join('、#')}`,
+    object.reportId && `周报 #${object.reportId}`,
+    selected && `项目 #${object.projectId} ${selected.name}`,
+    object.projectId && !selected && '当前项目不在已提供的数据中',
+  ].filter(Boolean);
+  if (!selection.length) return summary;
+  return `用户当前选择：${selection.join(' · ')}。以下为已有业务摘要，未提供所选对象或周期的数据时需明确说明，不能将其他范围的数据当作当前选择。\n${summary}`;
+}
+
 /**
  * 流式自由问答（SSE）
  * POST /api/ai/chat-stream
@@ -336,16 +386,27 @@ async function markPersonalDigestRead(req, res) {
  */
 async function streamChat(req, res) {
   const { query, currentPage } = req.body;
+  const currentObject = streamObject(req.body.currentObject);
 
   if (!query || typeof query !== 'string') {
     return error(res, '请输入问题');
   }
 
-  // 设置 SSE 响应头
+  // 设置 SSE 响应头（no-transform 禁止代理/压缩缓冲，立即 flushHeaders）
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+  const abortController = new AbortController();
+  let clientClosed = false;
+  let emittedAny = false;
+  res.on?.('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+      abortController.abort();
+    }
+  });
 
   // 复用 promptSecurity（与 chat 端点一致）
   const { sanitizeUserInput } = require('../utils/promptSecurity');
@@ -366,6 +427,7 @@ async function streamChat(req, res) {
       deptId: req.access?.deptId,
       dataScopeType: req.access?.dataScopeType,
       dataScopeValue: req.access?.dataScopeValue,
+      permissions: req.access?.permissions,
     };
 
     // 如果 LLM 不可用，降级为规则响应
@@ -373,7 +435,7 @@ async function streamChat(req, res) {
       const mockProvider = require('../services/aiMockProvider');
       const context = await aiContextService.assembleContext({
         currentPage: currentPage || 'dashboard',
-        currentObject: {},
+        currentObject,
         currentUser
       });
       const answer = mockProvider.mockChatAnswer(safeQuery, context);
@@ -388,11 +450,11 @@ async function streamChat(req, res) {
     // 组装上下文和 prompt（复用 promptBuilder，与 chat 端点一致）
     const context = await aiContextService.assembleContext({
       currentPage: currentPage || 'dashboard',
-      currentObject: {},
+      currentObject,
       currentUser
     });
 
-    const dataSummary = promptBuilder.formatDataSummary(context);
+    const dataSummary = streamSummary(context, promptBuilder, currentObject);
     const roleMap = require('../utils/roleMapper');
     const role = roleMap(currentUser.role);
 
@@ -406,10 +468,14 @@ async function streamChat(req, res) {
 
     // 流式调用 LLM，累积文本用于 source 提取
     let fullText = '';
-    await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id }, (chunk) => {
+    await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal }, (chunk) => {
+      if (clientClosed || res.writableEnded) return;
+      emittedAny = true;
       fullText += chunk;
       res.write(`data: ${JSON.stringify({ type: 'content', text: chunk })}\n\n`);
+      res.flush?.();
     });
+    if (clientClosed || res.writableEnded) return;
 
     // Best-effort: extract source references from accumulated text
     let extractedSources = [];
@@ -425,7 +491,17 @@ async function streamChat(req, res) {
     res.write(`data: ${JSON.stringify({ type: 'done', isMock: false, model: servedModel, isFallback, sources: extractedSources })}\n\n`);
     res.end();
   } catch (err) {
+    if (clientClosed || res.writableEnded || err?.name === 'AbortError' || abortController.signal.aborted) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
     console.error('AI Stream Chat 错误:', err);
+    // 首字已输出后再出错，绝不把规则答案拼接到半截模型回复后面（M20）
+    if (emittedAny) {
+      res.write(`data: ${JSON.stringify({ type: 'error', partial: true, message: '回答生成中途中断，以上为已接收部分内容，请重试' })}\n\n`);
+      res.end();
+      return;
+    }
     try {
       const mockProvider = require('../services/aiMockProvider');
       const aiContextService = require('../services/aiContextService');
@@ -438,7 +514,7 @@ async function streamChat(req, res) {
       };
       const context = await aiContextService.assembleContext({
         currentPage: currentPage || 'dashboard',
-        currentObject: {},
+        currentObject,
         currentUser
       });
       const answer = mockProvider.mockChatAnswer(safeQuery, context);

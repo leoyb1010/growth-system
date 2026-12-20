@@ -36,7 +36,7 @@ function renderedAxisColor(theme, optionTransform = x => x) {
 test('rendered canvas-equivalent axis names use readable text colors, never line colors',()=>{
   for(const [name,tokens] of [['light',LIGHT],['dark',DARK]]){
     const color=renderedAxisColor(name);
-    expect(color.toUpperCase()).toBe(tokens.faint.toUpperCase());
+    expect(color.toUpperCase()).toBe((name === 'dark' ? tokens.dim : tokens.faint).toUpperCase());
     expect(contrastLib.contrast(rgb(color),rgb(tokens.panel))).toBeGreaterThanOrEqual(4.5);
   }
 });

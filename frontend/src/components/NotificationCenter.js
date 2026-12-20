@@ -143,6 +143,7 @@ function PreferenceModal({ open, onClose }) {
 
   return (
     <SurfaceModal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />通知偏好</span>}
+      width="min(380px, calc(100vw - 16px))"
       open={open} onCancel={() => { if (!saving) onClose(); }} okButtonProps={{ disabled: !loaded || saving }} onOk={() => { if (loaded && !saving) form.submit(); }} confirmLoading={saving} okText="保存">
       <Spin spinning={loading}>
         {loaded && !effectiveEmail && !tipDismissed && (
@@ -378,7 +379,7 @@ function NotificationCenter({ attention = [] }) {
 
       <PanelModal
         title={<span><LedgerIcon name="bell" style={{ marginRight: 8 }} />通知中心{unread > 0 ? ` · ${unread} 条未读` : ''}</span>}
-        width={520}
+        width="min(380px, calc(100vw - 16px))"
         open={open}
         onClose={() => setOpen(false)}
         extra={

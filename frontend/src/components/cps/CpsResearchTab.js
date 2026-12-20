@@ -1,3 +1,4 @@
+import BriefBar from '../ui/BriefBar';
 import SurfaceModal from '../ui/SurfaceModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Table, Button, Modal, Form, Input, InputNumber, Select, DatePicker, Tabs, message, Tag, Space, Alert, Tooltip } from 'antd';
@@ -296,6 +297,111 @@ function SentinelSummary({ data, bad }) {
   );
 }
 
+function SentinelNotices({ data }) {
+  const upcoming = data.upcoming_intel || [];
+  const channels = data.redline?.channels || [];
+  const healthCount = (data.blank_fields || []).length + (data.stale_channels || []).length;
+  if (!upcoming.length && !channels.length && !healthCount) return null;
+  const summary = [
+    upcoming.length ? `生效倒计时 ${upcoming.length} 项` : null,
+    healthCount ? `数据异常 ${healthCount} 项` : null,
+    channels.length ? `客诉红线 ${channels.length} 个通道` : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <BriefBar className="sn-notices" icon="sentinel" label="哨兵提示" summary={summary} title={`哨兵提示 · ${data.date}`}>
+      {/* 生效倒计时：这个业务里唯一能提前知道的硬时间点，必须排在异动列表之前 —— */}
+      {/* 异动是「已经发生」，倒计时是「还来得及准备」，后者更急。 */}
+      {upcoming.length > 0 && (
+        <div style={{ ...CARD, borderLeft: '3px solid var(--accent)', marginBottom: 'var(--sp-4)' }}>
+          <div className="section-title" style={{ marginBottom: 'var(--sp-2)' }}>
+            <LedgerIcon name="intel" style={{ marginRight: 'var(--sp-2)' }} />生效倒计时
+          </div>
+          {upcoming.map((it) => (
+            <div key={it.id} style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap', paddingBlock: 'var(--sp-1)' }}>
+              <Tag color={it.impact_level === 'high' ? 'var(--down)' : undefined}>{it.type_label}</Tag>
+              <b style={{ flex: '1 1 12em', minWidth: 0 }}>{it.title}</b>
+              <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700,
+                color: it.days_left <= 3 ? 'var(--down)' : 'var(--ink)' }}>
+                {it.days_left <= 0 ? '今日生效' : `${it.days_left} 天`}
+              </span>
+              <span style={DIM}>{it.effective_date}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {healthCount > 0 && (
+        <div className="sn-health">
+          {(data.blank_fields || []).map((b) => (
+            <div key={b.metric}>
+              <span className="sn-dot is-warn" />
+              <b>{b.metric_label}近 {b.days} 天没有数据</b>
+              <span>
+                {b.metric === 'complaint_ledger'
+                  ? '红线距离与冲量成本都算不出来；到本页「客诉台账」录入（来自通道方通报或客服侧）。'
+                  : '依赖它的分析无法开展。'}
+              </span>
+            </div>
+          ))}
+          {(data.stale_channels || []).map((s) => (
+            <div key={s.channel}>
+              <span className="sn-dot is-warn" />
+              <b>{s.channel} 断供</b>
+              <span>最后回传 {s.last_date || '从未'}{s.days != null ? `，已 ${s.days} 天` : ''}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {channels.length > 0 && (
+        <div style={{ marginBottom: 'var(--sp-4)' }}>
+          <div className="section-title" style={{ marginBottom: 'var(--sp-2)' }}>
+            客诉红线 · {data.redline.rolling_days} 日滚动
+          </div>
+          {channels.map((c) => {
+            // 语义色：越线/临近/正在逼近都是风险(绿)，只有确认安全才是达成(红)。
+            // 注意倒计时不能跟随 status 取色 —— 后端只在持续恶化时才给倒计时，
+            // 它永远是风险信号，safe 状态下也必须是绿的，不能染成"好消息红"。
+            const riskTone = 'var(--down)';
+            const tone = c.status === 'over' || c.status === 'near' ? riskTone
+              : c.status === 'safe' ? 'var(--up)' : 'var(--faint)';
+            const label = {
+              over: '已触线', near: '临近', safe: '安全',
+              unknown: '数据不足', no_redline: '未配红线',
+            }[c.status] || c.status;
+            return (
+              <div key={c.pay_channel_id} style={CARD}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
+                  <b>{c.pay_channel}</b>
+                  <span style={{ color: tone, fontWeight: 600 }}>{label}</span>
+                  <span style={DIM}>
+                    {c.rolling_rate_bp == null ? '客诉率未知' : `${c.rolling_rate_bp}‱`}
+                    {c.redline_bp != null ? ` / 红线 ${c.redline_bp}‱` : ' / 未设红线'}
+                  </span>
+                  {c.days_to_redline != null && (
+                    <span style={{ color: riskTone, fontWeight: 600 }}>
+                      {c.days_to_redline === 0 ? '已在线上' : `按当前趋势约 ${c.days_to_redline} 天后触线`}
+                    </span>
+                  )}
+                </div>
+                <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 'var(--sp-1)' }}>
+                  {c.basis_note}
+                  {c.window_complaints ? ` · 窗口内 ${fmtAmount(c.window_complaints, { digits: 3 })} 件` : ''}
+                  {c.top_contributors?.length
+                    ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
+                </div>
+                {c.redline_action && (
+                  <div style={{ ...FAINT, fontSize: 'var(--fs-5)', marginTop: 2 }}>触线处置：{c.redline_action}</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </BriefBar>
+  );
+}
+
 function SentinelPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -338,101 +444,13 @@ function SentinelPanel() {
 
       {data && !data.no_data && <SentinelSummary data={data} bad={bad} />}
 
-      {!!((data?.blank_fields || []).length || (data?.stale_channels || []).length) && (
-        <div className="sn-health">
-          {(data.blank_fields || []).map((b) => (
-            <div key={b.metric}>
-              <span className="sn-dot is-warn" />
-              <b>{b.metric_label}近 {b.days} 天没有数据</b>
-              <span>
-                {b.metric === 'complaint_ledger'
-                  ? '红线距离与冲量成本都算不出来；到本页「客诉台账」录入（来自通道方通报或客服侧）。'
-                  : '依赖它的分析无法开展。'}
-              </span>
-            </div>
-          ))}
-          {(data.stale_channels || []).map((s) => (
-            <div key={s.channel}>
-              <span className="sn-dot is-warn" />
-              <b>{s.channel} 断供</b>
-              <span>最后回传 {s.last_date || '从未'}{s.days != null ? `，已 ${s.days} 天` : ''}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {!!(data?.redline?.channels || []).length && (
-        <div style={{ marginBottom: 16 }}>
-          <div className="section-title" style={{ marginBottom: 8 }}>
-            客诉红线 · {data.redline.rolling_days} 日滚动
-          </div>
-          {data.redline.channels.map((c) => {
-            // 语义色：越线/临近/正在逼近都是风险(绿)，只有确认安全才是达成(红)。
-            // 注意倒计时不能跟随 status 取色 —— 后端只在持续恶化时才给倒计时，
-            // 它永远是风险信号，safe 状态下也必须是绿的，不能染成"好消息红"。
-            const riskTone = 'var(--down)';
-            const tone = c.status === 'over' || c.status === 'near' ? riskTone
-              : c.status === 'safe' ? 'var(--up)' : 'var(--faint)';
-            const label = {
-              over: '已触线', near: '临近', safe: '安全',
-              unknown: '数据不足', no_redline: '未配红线',
-            }[c.status] || c.status;
-            return (
-              <div key={c.pay_channel_id} style={CARD}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                  <b>{c.pay_channel}</b>
-                  <span style={{ color: tone, fontWeight: 600 }}>{label}</span>
-                  <span style={DIM}>
-                    {c.rolling_rate_bp == null ? '客诉率未知' : `${c.rolling_rate_bp}‱`}
-                    {c.redline_bp != null ? ` / 红线 ${c.redline_bp}‱` : ' / 未设红线'}
-                  </span>
-                  {c.days_to_redline != null && (
-                    <span style={{ color: riskTone, fontWeight: 600 }}>
-                      {c.days_to_redline === 0 ? '已在线上' : `按当前趋势约 ${c.days_to_redline} 天后触线`}
-                    </span>
-                  )}
-                </div>
-                <div style={{ ...DIM, fontSize: 'var(--fs-5)', marginTop: 4 }}>
-                  {c.basis_note}
-                  {c.window_complaints ? ` · 窗口内 ${fmtAmount(c.window_complaints, { digits: 3 })} 件` : ''}
-                  {c.top_contributors?.length
-                    ? ` · 主要来源：${c.top_contributors.map((t) => `${t.name} ${t.complaints}`).join('、')}` : ''}
-                </div>
-                {c.redline_action && (
-                  <div style={{ ...FAINT, fontSize: 'var(--fs-5)', marginTop: 2 }}>触线处置：{c.redline_action}</div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       {data?.no_data && (
         <Alert type="warning" showIcon style={{ marginBottom: 16 }}
           message={`${data.date} 全渠道零回传`}
           description={`无任何数据可检测。最后有数据的日期：${data.last_data_date || '无'}。若尚未到当日回传时点属正常，否则请核查上报链路。`} />
       )}
 
-      {/* 生效倒计时：这个业务里唯一能提前知道的硬时间点，必须排在异动列表之前 —— */}
-      {/* 异动是「已经发生」，倒计时是「还来得及准备」，后者更急。 */}
-      {!!(data?.upcoming_intel || []).length && (
-        <div style={{ ...CARD, borderLeft: '3px solid var(--accent)', marginBottom: 16 }}>
-          <div className="section-title" style={{ marginBottom: 8 }}>
-            <LedgerIcon name="intel" style={{ marginRight: 6 }} />生效倒计时
-          </div>
-          {data.upcoming_intel.map((it) => (
-            <div key={it.id} style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '4px 0' }}>
-              <Tag color={it.impact_level === 'high' ? 'var(--down)' : undefined}>{it.type_label}</Tag>
-              <b style={{ flex: 1, minWidth: 0 }}>{it.title}</b>
-              <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700,
-                color: it.days_left <= 3 ? 'var(--down)' : 'var(--ink)' }}>
-                {it.days_left <= 0 ? '今日生效' : `${it.days_left} 天`}
-              </span>
-              <span style={DIM}>{it.effective_date}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {data && <SentinelNotices data={data} />}
 
       {loadError && (
         <Alert type="error" showIcon style={{ marginBottom: 16 }}
@@ -984,7 +1002,7 @@ export default function CpsResearchTab() {
           action={<Button size="small" onClick={loadMeta} className="ui-control">重试</Button>} />
       )}
       <ShareBrief canSee={!!meta?.can_see_sensitive} />
-      <Tabs items={items} defaultActiveKey="sentinel"  className="ui-tabs"/>
+      <Tabs items={items} defaultActiveKey="sentinel" className="ui-tabs research-tabs"/>
     </>
   );
 }

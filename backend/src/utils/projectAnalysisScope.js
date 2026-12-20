@@ -1,4 +1,4 @@
-const { buildScopeWhere } = require('./scopeWhere');
+const { scopedWhere } = require('./scopeWhere');
 
 // Consume resolved authorization metadata, never infer wider access from a role.
 function scopeFromRequest(req) {
@@ -14,7 +14,7 @@ function scopeFromRequest(req) {
 }
 
 function projectWhere(scope) {
-  return buildScopeWhere('project', scope);
+  return scopedWhere('project', scope);
 }
 
 module.exports = { scopeFromRequest, projectWhere };

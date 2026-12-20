@@ -43,6 +43,21 @@ const projectDraftKeyOf = (userId) => `${userId || 'anon'}:growth_project_draft`
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
 const SORTS = [{ value: 'priority', label: '管理优先级' }, { value: 'time', label: '最近更新' }];
 
+const FORM_GROUP_FIELDS = {
+  basic: ['management_mode', 'dept_id', 'quarter', 'type', 'is_next_week', 'name', 'owner_user_id', 'owner_name', 'priority', 'due_date', 'member_user_ids'],
+  progress: ['progress_pct', 'status', 'cycle_goal', 'goal', 'weekly_progress', 'next_week_focus', 'risk_desc', 'next_action'],
+  loop: ['decision_needed', 'action_due_date', 'sync_to_monthly', 'sync_to_achievement'],
+};
+
+function linkedPeriod(params) {
+  const year = Number(params.get('year'));
+  const quarter = params.get('quarter');
+  return {
+    ...(Number.isInteger(year) && year >= 2000 && year <= 2199 ? { year } : {}),
+    ...(QUARTERS.includes(quarter) ? { quarter } : {}),
+  };
+}
+
 function ProjectPage() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);   // 首屏默认加载中：false 会让空列表先被渲染成「没有项目」
@@ -58,6 +73,32 @@ function ProjectPage() {
   const entryLocation = useLocation();
   const entryHandled = useRef(false);
   const [form] = Form.useForm();
+  const errorScroll = useRef(null);
+  useEffect(() => () => cancelAnimationFrame(errorScroll.current), [modalVisible]);
+
+  const revealFirstError = ({ errorFields }) => {
+    cancelAnimationFrame(errorScroll.current);
+    if (!errorFields?.length) return;
+    const groups = Object.keys(FORM_GROUP_FIELDS).filter((group) =>
+      errorFields.some(({ name }) => FORM_GROUP_FIELDS[group].includes(name[0])));
+    const opening = groups.filter((group) => !formGroups.includes(group));
+    if (opening.length) setFormGroups((current) => [...new Set([...current, ...opening])]);
+    // 减弱动效下折叠组也可能跨帧展开。等字段有布局且组已展开，再按完整 NamePath 定位。
+    const first = errorFields[0].name;
+    const deadline = performance.now() + 1000;
+    const reveal = () => {
+      const field = form.getFieldInstance(first)?.nativeElement || document.getElementById(first.join('_'));
+      if (!field) return;
+      const group = field.closest('.ant-collapse-content');
+      if (group && (!group.offsetHeight || !field.getClientRects().length || group.classList.contains('ant-motion-collapse'))) {
+        if (performance.now() < deadline) errorScroll.current = requestAnimationFrame(reveal);
+        return;
+      }
+      form.scrollToField(first, { block: 'center' });
+    };
+    errorScroll.current = requestAnimationFrame(reveal);
+  };
+
   useEffect(() => {
     // 先确认地址栏就是本页（r7 M-17）：切页那一帧旧页还在屏幕上，useSearchParams 却已经读到新 URL
     if (entryLocation.pathname !== '/projects') return;
@@ -69,8 +110,8 @@ function ProjectPage() {
     entryHandled.current = true;
     setEditingRecord(null);
     setModalVisible(true);
-    // 必须先挂载弹窗内的 Form 再重置，否则触发 useForm 未连接告警
-    setTimeout(() => { try { form.resetFields(); } catch (e) { /* 忽略 */ } }, 0);
+    // 与普通新增一样先重置，弹窗挂载后统一恢复草稿。
+    form.resetFields();
     const next = new URLSearchParams(entryParams);
     next.delete('entry');
     setEntryParams(next, { replace: true });
@@ -130,19 +171,13 @@ function ProjectPage() {
   const now = new Date();
   const currentQuarter = QUARTERS[Math.floor(now.getMonth() / 3)];
   // ?year=&quarter= 配合 ?focus= 使用：月度重点等页面跳回往季项目时，先切到它的季度
-  const [filters, setFilters] = useState(() => {
-    const init = { quarter: currentQuarter, year: now.getFullYear() };
-    try {
-      const sp = new URLSearchParams(window.location.search);
-      const y = Number(sp.get('year'));
-      const q = sp.get('quarter');
-      if (Number.isInteger(y) && y >= 2000 && y <= 2199) init.year = y;
-      if (QUARTERS.includes(q)) init.quarter = q;
-    } catch (e) { /* 忽略 */ }
-    return init;
-  });
+  const [filters, setFilters] = useState(() => ({
+    quarter: currentQuarter, year: now.getFullYear(), ...linkedPeriod(entryParams),
+  }));
+  const [loadedKey, setLoadedKey] = useState(null);
   const [searchText, setSearchText] = useState('');
   const { departments } = useDepartments();
+  const listKey = JSON.stringify([filters.year, filters.quarter, filters.dept_id, sortMode, searchText]);
 
   const getNextWeekRange = () => {
     const today = dayjs();
@@ -156,7 +191,8 @@ function ProjectPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchData 每次渲染新建，依赖它会每次渲染都重拉；它读的状态就是这里列出的依赖
   useEffect(() => { fetchData(); }, [filters, sortMode, searchText]);
 
-  const [searchParams, setSearchParams] = useSearchParams();
+  const searchParams = entryParams;
+  const setSearchParams = setEntryParams;
   // 写回地址栏：replace，不堆浏览历史；默认值不写；只在本页时写
   useEffect(() => {
     if (window.location.pathname !== '/projects') return;
@@ -174,20 +210,43 @@ function ProjectPage() {
     if (want !== lens) setLens(want);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+  // 仅在 URL 中的周期或定位目标改变时同步，不能把用户手动选择的季度切回去。
+  const { year: linkYear, quarter: linkQuarter } = linkedPeriod(searchParams);
+  const focusId = searchParams.get('focus');
+  useEffect(() => {
+    if (entryLocation.pathname !== '/projects') return;
+    setFilters((prev) => {
+      const year = linkYear ?? prev.year;
+      const quarter = linkQuarter ?? prev.quarter;
+      const dept_id = focusId ? undefined : prev.dept_id;
+      if (year === prev.year && quarter === prev.quarter && dept_id === prev.dept_id) return prev;
+      return { ...prev, year, quarter, dept_id };
+    });
+    if (focusId) {
+      setSearchText('');
+      setDetailOpen(false);
+    }
+  }, [linkYear, linkQuarter, focusId, entryLocation.pathname]);
+
   // ?focus=<项目id> 直达详情：只在数据到位后触发一次，命中后把参数清掉
   useEffect(() => {
-    const focusId = searchParams.get('focus');
-    if (!focusId || !data.length) return;
+    if (entryLocation.pathname !== '/projects') return;
+    if (!focusId || filters.dept_id != null || searchText) return;
+    if ((linkYear && linkYear !== filters.year) || (linkQuarter && linkQuarter !== filters.quarter)) return;
+    // 持续运营项目可能跨季同 ID。只有目标条件成功返回，才能消费深链（含空列表）。
+    if (loading || listError || loadedKey !== listKey) return;
     const hit = data.find((p) => String(p.id) === String(focusId));
     const next = new URLSearchParams(searchParams);
-    // &edit=1：从今日更新等页面的详情点「编辑」过来，直接打开编辑表单
-    if (hit && searchParams.get('edit') === '1' && canUpdateProject) handleEdit(hit);
-    else if (hit) showDetail(hit);
-    else message.info('这个项目不在当前季度的台账里，可切换季度后再找');
     next.delete('focus'); next.delete('year'); next.delete('quarter'); next.delete('edit');
+    if (hit && !(searchParams.get('edit') === '1' && canUpdateProject)) {
+      showDetail(hit, next);
+      return;
+    }
+    if (hit) handleEdit(hit);
+    else message.info('这个项目不在当前季度的台账里，可切换季度后再找');
     setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, searchParams]);
+  }, [data, searchParams, entryLocation.pathname, focusId, linkYear, linkQuarter, listKey, loadedKey, loading, listError]);
 
   // 负责人筛选（客户端）：候选来自当前季度的台账
   // 负责人/协作人下拉：候选账号 + 正在编辑的项目现有负责人/协作人（跨部门或已不在候选里时也能正常显示）
@@ -244,7 +303,10 @@ function ProjectPage() {
       if (sortMode === 'priority') params.sort = 'priority';
       const res = await api.get('/projects', { params });
       if (seq !== dataSeq.current) return;
-      if (res.code === 0) { setData(withoutPending(Array.isArray(res.data) ? res.data : [], 'project')); setListError(null); }
+      if (res.code !== 0) throw new Error(res.message || '获取数据失败');
+      setData(withoutPending(Array.isArray(res.data) ? res.data : [], 'project'));
+      setLoadedKey(listKey);
+      setListError(null);
     } catch (err) {
       if (seq !== dataSeq.current) return;
       setData([]);
@@ -279,7 +341,6 @@ function ProjectPage() {
       if (values.management_mode === 'continuous') delete payload.progress_pct;
       const cycle = values.cycle_goal;
       if (values.management_mode === 'continuous' && cycle && (cycle.metric_name || cycle.target_value != null)) {
-        if (!cycle.metric_name?.trim() || !(Number(cycle.target_value) > 0)) { message.error('请完整填写周期目标指标和大于 0 的目标值'); return; }
         payload.cycle_goal = { ...cycle, year: filters.year, quarter: editingRecord ? filters.quarter : values.quarter || filters.quarter, checkpoint_date: cycle.checkpoint_date ? cycle.checkpoint_date.format('YYYY-MM-DD') : null };
       } else delete payload.cycle_goal;
       payload.goal_period = { year: filters.year, quarter: editingRecord ? filters.quarter : values.quarter || filters.quarter };
@@ -288,13 +349,14 @@ function ProjectPage() {
         await api.put(`/projects/${editingRecord.id}`, payload);
         message.success('已更新');
       } else {
-        await api.post('/projects', payload);
+        const res = await api.post('/projects', payload);
+        if (res.code !== 0) throw new Error(res.message || '项目创建失败');
+        removeStored(PROJECT_DRAFT_KEY);
         message.success('项目创建成功');
       }
       setModalVisible(false);
       setEditingRecord(null);
       form.resetFields();
-      removeStored(PROJECT_DRAFT_KEY);
       // 承接项目仍保留立项季度；普通编辑不能把当前工作视图切回旧季度
       if (values.quarter && values.quarter !== filters.quarter && (!editingRecord || values.quarter !== editingRecord.quarter)) {
         message.info(`该项目属于 ${values.quarter}，已为你切换到 ${values.quarter} 查看`);
@@ -355,7 +417,12 @@ function ProjectPage() {
 
   const openCreate = () => {
     setEditingRecord(null);
+    setModalVisible(true);
     form.resetFields();
+  };
+
+  useEffect(() => {
+    if (!modalVisible || editingRecord) return;
     try {
       const saved = localStorage.getItem(PROJECT_DRAFT_KEY);
       if (saved) {
@@ -365,8 +432,7 @@ function ProjectPage() {
       }
     } catch (e) { /* 草稿损坏则忽略 */ }
     if (!form.getFieldValue('owner_user_id') && user?.id) form.setFieldsValue({ owner_user_id: user.id });
-    setModalVisible(true);
-  };
+  }, [modalVisible, editingRecord, form, PROJECT_DRAFT_KEY, user?.id]);
 
   // 删除：确认后 8 秒内可撤销（2026-09-23 用户拍板）—— 先从列表拿掉，窗口结束才真正调接口
   const handleDelete = (id) => {
@@ -391,12 +457,21 @@ function ProjectPage() {
     }
   };
 
-  const showDetail = (record) => {
+  // 消费 focus 后，详情仍然是副驾驶当前对象；只放在本次路由状态，不生成二次跳转。
+  const showDetail = (record, params = searchParams) => {
+    const aiProject = { projectId: record.id, year: filters.year, quarter: filters.quarter };
+    setSearchParams(params, { replace: true, state: { ...entryLocation.state, aiProject } });
     setDetailId(record.id);
     setDetailSnap(record);
     setDetailOpen(true);
   };
-  const closeDetail = () => { setDetailOpen(false); setDetailId(null); setDetailSnap(null); };
+  const closeDetail = () => {
+    setDetailOpen(false); setDetailId(null); setDetailSnap(null);
+    if (entryLocation.state?.aiProject && entryLocation.pathname === '/projects') {
+      const { aiProject: _closedProject, ...state } = entryLocation.state;
+      setSearchParams(searchParams, { replace: true, state });
+    }
+  };
 
   // 今日更新：从行内打开 → 单条「保存」；从详情打开 → 先收起详情，保存或取消后回到详情
   const openTodayUpdate = (item, { fromDetail = false } = {}) => {
@@ -442,20 +517,20 @@ function ProjectPage() {
       {data.some(isContinuous) && <div className="op-scope-note"><b>运营管理口径</b><span>目标达成与季度时间分别记录；按约定检查点、风险和具体动作评估。本季结束后保留结果，项目继续运营。</span></div>}
       {/* 筛选行（粘顶）：左视角，右 部门 / 负责人 / 搜索 / 排序 / 视图 */}
       <ProjectFilterBar lens={lens} onLens={setLens} counts={lensCounts} view={viewMode} onView={setViewMode} panelId="project-ledger">
-        {managementMode !== 'delivery' && <Select aria-label="运营状态" placeholder="运营状态" value={operatingFilter} onChange={setOperatingFilter} allowClear style={{ width: 112 }} options={['正常运营', '需关注', '阻塞中', '待评估', '已结束'].map((v) => ({ value: v, label: v }))} />}
+        {managementMode !== 'delivery' && <Select aria-label="运营状态" placeholder="运营状态" value={operatingFilter} onChange={setOperatingFilter} allowClear options={['正常运营', '需关注', '阻塞中', '待评估', '已结束'].map((v) => ({ value: v, label: v }))} />}
         <Select placeholder="部门" value={filters.dept_id} onChange={(v) => setFilters({ ...filters, dept_id: v })}
-          style={{ width: 104 }} allowClear className="ui-field" aria-label="部门">
+          allowClear className="ui-field" aria-label="部门">
           {(departments || []).map(d => <Option key={d.id} value={d.id}>{d.name}</Option>)}
         </Select>
         <Select placeholder="负责人" value={ownerFilter} onChange={setOwnerFilter} allowClear showSearch
-          style={{ width: 104 }} className="ui-field" aria-label="负责人"
+          className="ui-field" aria-label="负责人"
           options={owners.map((o) => ({ value: o, label: o }))} />
-        <SearchField placeholder="搜索项目" onSearch={setSearchText} width={140} />
-        <Select value={sortMode} onChange={setSortMode} style={{ width: 120 }} className="ui-field" aria-label="排序" options={SORTS} />
+        <SearchField key={searchParams.get('focus') || 'ledger'} placeholder="搜索项目" onSearch={setSearchText} width="100%" />
+        <Select value={sortMode} onChange={setSortMode} className="ui-field" aria-label="排序" options={SORTS} />
       </ProjectFilterBar>
 
       {/* 列表与看板互斥渲染：换视图时整块 120ms 淡入；换视角不重挂 —— 列表保持挂载（FLIP） */}
-      <div className="dl-fade" key={viewMode} role="tabpanel" aria-labelledby={`project-ledger-tab-${lens}`}>
+      <div className="dl-fade" style={{ fontVariantNumeric: 'tabular-nums' }} key={viewMode} role="tabpanel" aria-labelledby={`project-ledger-tab-${lens}`}>
         {viewMode === 'kanban' ? (
           <ProjectKanban id="project-ledger" items={lensed} onSelect={showDetail} onToday={canQuickUpdate ? openTodayUpdate : undefined} />
         ) : (
@@ -494,7 +569,7 @@ function ProjectPage() {
         open={detailOpen}
         record={detailRecord}
         onClose={closeDetail}
-        onEdit={(r) => { setDetailOpen(false); handleEdit(r); }}
+        onEdit={(r) => { closeDetail(); handleEdit(r); }}
         onToday={(r) => openTodayUpdate(r, { fromDetail: true })}
         onDelete={(r) => { closeDetail(); handleDelete(r.id); }}
         canUpdate={canUpdateProject}
@@ -506,6 +581,7 @@ function ProjectPage() {
 
       {/* 编辑弹窗：三组 —— 基本 / 进展 / 闭环与同步 */}
       <SurfaceModal
+        className="project-editor"
         title={editingRecord ? '编辑项目' : '新增项目'}
         open={modalVisible}
         onOk={() => form.submit()}
@@ -545,12 +621,7 @@ function ProjectPage() {
         dirty={false}
         width={680}
       >
-        <Form form={form} onFinish={handleSubmit} layout="vertical"
-          onFinishFailed={({ errorFields }) => {
-            const BASIC = ['dept_id', 'quarter', 'type', 'name', 'owner_user_id', 'member_user_ids', 'priority', 'due_date', 'is_next_week'];
-            const want = (errorFields || []).map((f) => (BASIC.includes(f.name?.[0]) ? 'basic' : 'progress'));
-            if (want.length) setFormGroups((g) => [...new Set([...g, ...want])]);
-          }}
+        <Form form={form} onFinish={handleSubmit} layout="vertical" onFinishFailed={revealFirstError}
           onValuesChange={(_, allValues) => {
             if (editingRecord) setEditDirty(true);
             // 新增模式下自动保存草稿
@@ -568,7 +639,10 @@ function ProjectPage() {
           <Collapse
             className="pf-groups"
             activeKey={formGroups}
-            onChange={(k) => setFormGroups(Array.isArray(k) ? k : [k])}
+            onChange={(k) => {
+              cancelAnimationFrame(errorScroll.current);
+              setFormGroups(Array.isArray(k) ? k : [k]);
+            }}
             bordered={false}
             items={[
               {

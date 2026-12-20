@@ -12,8 +12,8 @@ import useAIContext from '../../hooks/useAIContext';
  */
 export const askPrefix = (context) => `关于【${context}】：`;
 
-export default function AskModal({ open, onClose, context }) {
-  const { currentPage } = useAIContext();
+export default function AskModal({ open, onClose, context, currentObject }) {
+  const { currentPage, currentObject: routeObject } = useAIContext();
   const prefix = askPrefix(context);
   const [q, setQ] = useState(prefix);
   const [asked, setAsked] = useState('');
@@ -30,7 +30,12 @@ export default function AskModal({ open, onClose, context }) {
     if (!ready || isStreaming) return;
     setAsked(query);
     setFailure(null);
-    const r = await streamChat(query, currentPage);
+    const mergedObject = (routeObject || currentObject)
+      ? { ...(routeObject || {}), ...(currentObject || {}) }
+      : null;
+    const r = mergedObject && Object.keys(mergedObject).length > 0
+      ? await streamChat(query, currentPage, mergedObject)
+      : await streamChat(query, currentPage);
     if (r && r.error && !r.aborted) setFailure(r.error);
   };
 

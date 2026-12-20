@@ -1,6 +1,6 @@
 /**
  * LLM Provider 抽象层
- * OpenAI 兼容接口(当前:本机 ai-gateway → Gemini 4 Hydrogen;历史:DeepSeek)
+ * OpenAI 兼容接口（本机 ai-gateway 的 cn/ 模型）
  */
 
 const axios = require('axios');
@@ -13,11 +13,11 @@ const { groundStructured } = require('../utils/numberGrounding');
 const { notifyAdmin } = require('../../services/adminAlertService');
 
 // 2026-10-12:全站统一切到本机 ai-gateway(cli-proxy,launchd: com.leo.ai-gateway.cliproxy)
-// 暴露的 OpenAI 兼容接口,模型 gemini-4-hydrogen-xhigh。BASE_URL 带不带 /v1 都可以。
+// 暴露的 OpenAI 兼容接口。BASE_URL 带不带 /v1 都可以。
 const LLM_CONFIG = {
   provider: process.env.AI_LLM_PROVIDER || 'openai-compatible',
   apiKey: process.env.AI_LLM_API_KEY || '',
-  model: process.env.AI_LLM_MODEL || 'gemini-4-hydrogen-xhigh',
+  model: process.env.AI_LLM_MODEL || 'cn/deepseek-v4.1-flash',
   baseUrl: (process.env.AI_LLM_BASE_URL || 'http://127.0.0.1:8319').replace(/\/+$/, '').replace(/\/v1$/, ''),
   // 推理模型的 reasoning token 可能计入 max_tokens,结构化 JSON 易截断,默认给 2048
   maxTokens: parseInt(process.env.AI_LLM_MAX_TOKENS) || 2048,
@@ -622,6 +622,7 @@ async function streamOnce(target, messages, options, onChunk) {
       },
       timeout: resolveTimeout(null, streamEffort, 60000), // 流式调用 timeout 更长
       responseType: 'stream',
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
     markSuccess(target);
 
@@ -634,12 +635,34 @@ async function streamOnce(target, messages, options, onChunk) {
       const IDLE_MS = 45000;
       let idleTimer = null;
       let settled = false;
-      const clearIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } };
-      const resetIdle = () => {
+      const signal = options?.signal;
+      const clearTimer = () => {
+        if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+      };
+      let onAbort = null;
+      const clearIdle = () => {
+        clearTimer();
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      };
+      onAbort = () => {
+        if (settled) return;
+        settled = true;
         clearIdle();
+        try { stream.destroy(); } catch (_) { /* ignore */ }
+        const abortErr = new Error('客户端已断开，中止上游流式生成');
+        abortErr.name = 'AbortError';
+        reject(abortErr);
+      };
+      if (signal) {
+        if (signal.aborted) { onAbort(); return; }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      const resetIdle = () => {
+        clearTimer();
         idleTimer = setTimeout(() => {
           if (settled) return;
           settled = true;
+          clearIdle();
           try { stream.destroy(); } catch (_) { /* ignore */ }
           reject(new Error('LLM 流式响应空闲超时（上游中途停滞）'));
         }, IDLE_MS);

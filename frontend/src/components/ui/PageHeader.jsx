@@ -21,17 +21,9 @@ const PageHeader = ({ title, subtitle, extra, help }) => {
 
   return (
     <div className="page-header-block">
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          gap: 16,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ minWidth: 0 }}>
-          <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div className="page-header-row">
+        <div className="page-header-copy">
+          <h1 className="page-title">
             <span>{title}</span>
             {doc && (
               <Popover

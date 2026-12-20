@@ -106,13 +106,15 @@ final class APIClient: Sendable {
         let http = resp as? HTTPURLResponse
         let status = http?.statusCode ?? -1
 
-        // 401 → 刷新后重放一次
+        // 401 → 刷新后重放一次；仅当明确认证失效(401/403)时清理登录态，弱网超时或 5xx 保留会话
         if status == 401, retryOn401 {
             do {
                 try await refreshIfNeeded()
-            } catch {
+            } catch let refreshErr as APIError where refreshErr.httpStatus == 401 || refreshErr.httpStatus == 403 {
                 await handleUnauthorized()
                 throw decodeError(data: data, status: status)
+            } catch {
+                throw error
             }
             return try await request(path, method: method, query: query, body: body, as: type, retryOn401: false)
         }

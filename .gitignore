@@ -65,3 +65,6 @@ frontend/build.prev/
 
 # Raw isolated audit logs/screenshots are CI artifacts; reviewed evidence metadata lives in docs/audits.
 audit-evidence/
+
+# MacMini backup connection topology (contains private paths/archive chain)
+/BACKUP_CONNECTION.json

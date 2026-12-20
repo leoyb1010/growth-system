@@ -471,8 +471,8 @@ jobs:
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           if [ -z "$JWT_SECRET" ]; then echo "❌ backend/.env 缺少 JWT_SECRET，中止部署"; exit 1; fi
           "$PM2" delete "$PM2_APP" 2>/dev/null || true
-          # --max-memory-restart 500M：内存泄漏/异常膨胀时自动重启兜底
-          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
+          # --max-memory-restart 500M --time --kill-timeout 8000：内存泄漏/异常膨胀时自动重启兜底
+          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M --time --kill-timeout 8000
 
       # ------------------------------------------------------------------
       # 6.5) 重启步自身失败的回滚（2026-09-02 第七轮审计 M-28）。
@@ -501,7 +501,7 @@ jobs:
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           "$PM2" delete "$PM2_APP" 2>/dev/null || true
-          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
+          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M --time --kill-timeout 8000
           "$PM2" save
           for i in 1 2 3 4 5 6; do
             sleep 3
@@ -571,7 +571,7 @@ jobs:
           export NODE_ENV="${NODE_ENV:-production}"
           export DB_DIALECT="${DB_DIALECT:-sqlite}"
           "$PM2" delete "$PM2_APP" 2>/dev/null || true
-          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M
+          "$PM2" start backend/src/app.js --name "$PM2_APP" --update-env --max-memory-restart 500M --time --kill-timeout 8000
           "$PM2" save
 
           # 复检也给足预算：旧的 sleep 5 单次复检对冷启动太苛刻，

@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Table, Button, Space, Tag, DatePicker, Select, Modal, Form, Input, InputNumber, Popconfirm, message, Row, Col } from 'antd';
 
 import { cpsApi, cpsBus } from '../../services/cpsService';
+import { useGuardedClose } from '../ui/PanelModal';
+import useSubmitGuard from '../../hooks/useSubmitGuard';
 import { useAuth } from '../../hooks/useAuth';
 import { can, isCpsChannelUser } from '../../permissions/ability';
 import { fmtAmount, fmtInt, fmtRatioPct } from '../../utils/format';
@@ -38,12 +40,16 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
 
   const [loading, setLoading] = useState(false);
   const [errorState, setErrorState] = useState(null); // null | 'forbidden' | 'error'
-  const [data, setData] = useState([]);
+  const [loaded, setLoaded] = useState(null);
+  const [duplicate, setDuplicate] = useState(null);
+  const duplicateRef = useRef(null);
+  const [dirty, setDirty] = useState(false);
   const [pagination, setPagination] = useState({ page: 1, pageSize: 20, total: 0 });
   const [channels, setChannels] = useState([]);
   const [products, setProducts] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
+  const cancelCreate = useGuardedClose(dirty, () => setModalVisible(false));
   const [snapshotVisible, setSnapshotVisible] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
   const [form] = Form.useForm();
@@ -59,7 +65,7 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   // 渠道用户自动同步渠道过滤，且不允许前端切换
   useEffect(() => {
     if (isChannelUser && channelId) {
-      setFilters(f => ({ ...f, channel_ids: String(channelId) }));
+      setFilters(f => f.channel_ids === String(channelId) ? f : { ...f, channel_ids: String(channelId) });
     }
   }, [isChannelUser, channelId]);
   const [importResultModal, setImportResultModal] = useState(null);
@@ -76,17 +82,25 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   // 2026-08-29 审计 FE-N1：筛选/翻页连点时旧响应可能后到，只认最后一次请求
   const fetchSeq = useRef(0);
 
+  const params = { ...filters, page: pagination.page, pageSize: pagination.pageSize };
+  const scope = JSON.stringify(params);
+  // 筛选一变就撤下旧行和总数，失败时不让旧行的编辑或删除入口重新出现。
+  const currentRows = loaded?.scope === scope && !errorState ? loaded.rows : [];
   const fetchData = () => {
     const my = ++fetchSeq.current;
     setLoading(true);
     setErrorState(null);
-    cpsApi.getMetrics({ ...filters, page: pagination.page, pageSize: pagination.pageSize })
-      .then(res => { if (my !== fetchSeq.current) return; if (res.code === 0) { setData(res.data.rows || []); setPagination(p => ({ ...p, total: res.data.total || 0 })); } })
+    cpsApi.getMetrics(params)
+      .then(res => {
+        if (my !== fetchSeq.current) return;
+        if (res.code !== 0) throw res;
+        setLoaded({ scope, rows: res.data.rows || [] });
+        setPagination(p => ({ ...p, total: res.data.total || 0 }));
+      })
       .catch(err => {
         if (my !== fetchSeq.current) return;
-        // 同上：403 要从响应体的 code 判断，err.response 在这里永远是 undefined
-        if (Number(err?.code) === 403) { setErrorState('forbidden'); }
-        else { setErrorState('error'); message.error('加载数据失败，请刷新重试'); }
+        setLoaded(null);
+        setErrorState(Number(err?.code) === 403 ? 'forbidden' : 'error');
       })
       .finally(() => { if (my === fetchSeq.current) setLoading(false); });
   };
@@ -101,7 +115,9 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   const fetchRef = useRef(null);
   useEffect(() => { fetchRef.current = fetchData; });
   useEffect(() => {
-    const off = cpsBus.on((event) => {
+    const off = cpsBus.on((event, result, source) => {
+      // 本页导入会自动切换至导入范围，只拉新范围。其他写入统一由总线刷新。
+      if (source === fetchRef && result?.success && result.affected_dates?.length) return;
       if (event === 'metrics:changed' && fetchRef.current) fetchRef.current();
     });
     return off;
@@ -154,28 +170,61 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
 
   const handleEdit = (record) => {
     setEditingRecord(record);
+    setDuplicate(null);
+    setDirty(false);
+    form.resetFields();
     form.setFieldsValue({ ...record, stat_date: record.stat_date ? dayjs(record.stat_date) : null });
     setModalVisible(true);
   };
 
-  const handleAdd = () => { setEditingRecord(null); form.resetFields(); form.setFieldsValue({ stat_date: dayjs(), channel_id: channelId || undefined }); setModalVisible(true); };
+  const handleAdd = () => {
+    setEditingRecord(null);
+    setDuplicate(null);
+    setDirty(false);
+    form.resetFields();
+    form.setFieldsValue({ stat_date: dayjs(), channel_id: channelId || undefined });
+    setModalVisible(true);
+  };
 
-  const handleSave = async () => {
+  const { submit: handleSave, isSubmitting: saving } = useSubmitGuard(async (keepOpen = false) => {
     try {
       const vals = await form.validateFields();
-      const payload = { ...vals, stat_date: vals.stat_date.format('YYYY-MM-DD'), channel_id: vals.channel_id, product_id: vals.product_id, ...(editingRecord ? { version: editingRecord.version } : {}) };
+      const payload = {
+        ...vals, stat_date: vals.stat_date.format('YYYY-MM-DD'),
+        ...(editingRecord ? { version: editingRecord.version } : { create_only: true }),
+      };
       const res = editingRecord ? await cpsApi.updateMetric(editingRecord.id, payload) : await cpsApi.upsertMetric(payload);
-      if (res.code === 0) { message.success(editingRecord ? '已更新' : '已创建'); setModalVisible(false); fetchData(); }
-      else message.error(res.message);
-    } catch (e) { if (!e?.errorFields) notifyFetchError(e, '保存失败'); }
-  };
+      if (res.code !== 0) throw res;
+      message.success(editingRecord ? '已更新' : '已创建');
+      setDirty(false);
+      setDuplicate(null);
+      if (keepOpen && !editingRecord) {
+        form.resetFields();
+        form.setFieldsValue({ stat_date: vals.stat_date, channel_id: vals.channel_id });
+      } else {
+        setModalVisible(false);
+      }
+    } catch (e) {
+      if (e?.errorFields) return;
+      if (!editingRecord && (Number(e?.code) === 409 || e?.__status === 409)) {
+        setDuplicate(e);
+        return;
+      }
+      notifyFetchError(e, '保存失败');
+    }
+  });
+
+  // 手机上提交时表单顶部可能已经滚出视口。
+  useEffect(() => {
+    if (duplicate && !saving) duplicateRef.current?.focus();
+  }, [duplicate, saving]);
 
   // 删除必须自己接住：403/409/500 时不接，用户点了没反应，还会留一条未处理 rejection
   const handleDelete = async (id) => {
     try {
-      await cpsApi.deleteMetric(id);
+      const res = await cpsApi.deleteMetric(id);
+      if (res.code !== 0) throw res;
       message.success('已删除');
-      fetchData();
     } catch (e) {
       notifyFetchError(e, '删除失败');
     }
@@ -219,22 +268,33 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
       fd.append('forced_channel_id', importChannelId);
       if (importDefaultProductId) fd.append('default_product_id', importDefaultProductId);
       try {
-        const res = await cpsApi.importMetrics(fd);
+        const res = await cpsApi.importMetrics(fd, fetchRef);
         if (res.code !== 0) { message.error(res.message || '导入失败'); return; }
 
         const result = res.data || {};
-        let preview = [];
-        if (result.affected_dates?.length) {
-          const previewRes = await cpsApi.getMetrics({
+        if (result.success && result.affected_dates?.length) {
+          updateFilters({
             start_date: result.affected_dates[0],
             end_date: result.affected_dates[result.affected_dates.length - 1],
             channel_ids: String(importChannelId),
-            source: 'excel_import',
-            pageSize: 200,
-            page: 1,
+            product_ids: undefined,
           });
-          if (previewRes.code === 0) {
+        }
+        let preview = [];
+        if (result.affected_dates?.length) {
+          try {
+            const previewRes = await cpsApi.getMetrics({
+              start_date: result.affected_dates[0],
+              end_date: result.affected_dates[result.affected_dates.length - 1],
+              channel_ids: String(importChannelId),
+              source: 'excel_import',
+              pageSize: 200,
+              page: 1,
+            });
+            if (previewRes.code !== 0) throw previewRes;
             preview = previewRes.data.rows || [];
+          } catch (e) {
+            notifyFetchError(e, '导入结果预览加载失败，请在明细中核对');
           }
         }
 
@@ -264,16 +324,6 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           return;
         }
         message.success(`导入完成：成功 ${fmtInt(result.success)} 条，跳过 ${fmtInt(result.skip)} 条`);
-
-        if (result.affected_dates?.length) {
-          updateFilters({
-            start_date: result.affected_dates[0],
-            end_date: result.affected_dates[result.affected_dates.length - 1],
-            channel_ids: String(importChannelId),
-          });
-        } else {
-          fetchData();
-        }
       } catch (e) { notifyFetchError(e, '导入失败'); }   // 同上：catch 必须带 (e)
     };
     input.click();
@@ -287,12 +337,12 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
   return (
     <div className="ui-page-cpsmetricstab">
       <Row gutter={8} style={{ marginBottom: 16 }}>
-        <Col><DatePicker.RangePicker onChange={(dates) => {
+        <Col><DatePicker.RangePicker value={filters.start_date && filters.end_date ? [dayjs(filters.start_date), dayjs(filters.end_date)] : null} onChange={(dates) => {
           if (!dates) return updateFilters({ start_date: undefined, end_date: undefined });
           updateFilters({ start_date: dates[0].format('YYYY-MM-DD'), end_date: dates[1].format('YYYY-MM-DD') });
         }}  className="ui-field"/></Col>
-        {!isChannelUser && <Col><Select placeholder="渠道" allowClear onChange={v => updateFilters({ channel_ids: v })} style={{ width: 150 }} className="ui-field">{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Col>}
-        <Col><Select placeholder="产品" allowClear onChange={v => updateFilters({ product_ids: v })} style={{ width: 150 }} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
+        {!isChannelUser && <Col><Select placeholder="渠道" value={filters.channel_ids ? Number(filters.channel_ids) : undefined} allowClear onChange={v => updateFilters({ channel_ids: v })} style={{ width: 150 }} className="ui-field">{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Col>}
+        <Col><Select placeholder="产品" value={filters.product_ids ? Number(filters.product_ids) : undefined} allowClear onChange={v => updateFilters({ product_ids: v })} style={{ width: 150 }} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Col>
         {canWrite && (
           <Col><Space>
             <Button type="primary" icon={<LedgerIcon name="plus" />} onClick={handleAdd} className="ui-control">新增</Button>
@@ -301,19 +351,38 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           </Space></Col>
         )}
       </Row>
-      {errorState === 'forbidden' && (
-        <div className="alert-strip alert-strip-warn"><span className="alert-strip-txt">当前账号无权查看该数据范围，请联系管理员</span></div>
+      {errorState && (
+        <div role="alert" className="alert-strip alert-strip-warn">
+          <span className="alert-strip-txt">{errorState === 'forbidden' ? '当前账号无权查看该数据范围，请联系管理员' : '当前筛选范围的数据加载失败'}</span>
+          <Button type="link" size="small" onClick={fetchData} className="ui-control">重试</Button>
+        </div>
       )}
-      {errorState === 'error' && (
-        <div className="alert-strip"><span className="alert-strip-txt">数据加载失败</span><Button type="link" size="small" onClick={fetchData} className="ui-control">重试</Button></div>
-      )}
-      <Table columns={columns} dataSource={data} rowKey="id" loading={loading} scroll={{ x: 1300 }}
+      <Table columns={columns} dataSource={currentRows} rowKey="id" loading={loading} scroll={{ x: 1300 }}
         // 超阈值行整行底纹（方案 §4.7）
         rowClassName={(r) => (Number(r.new_refund_rate) * 100 >= 25 ? 'row-over-threshold' : '')}
-        pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: pagination.total, onChange: p => setPagination(prev => ({ ...prev, page: p })) }} size="small"  className="ui-table"/>
+        pagination={{ current: pagination.page, pageSize: pagination.pageSize, total: loaded?.scope === scope ? pagination.total : 0, onChange: (page, pageSize) => setPagination(prev => ({ ...prev, page, pageSize })) }} size="small"  className="ui-table"/>
 
-      <SurfaceModal forceRender title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible} onOk={handleSave} onCancel={() => setModalVisible(false)} width={editingRecord ? 880 : 600}>
-        <Form form={form} layout="vertical" className="ui-form">
+      <SurfaceModal forceRender title={editingRecord ? '编辑数据' : '新增数据'} open={modalVisible}
+        onOk={() => handleSave()} okText="保存" confirmLoading={saving} dirty={dirty}
+        onCancel={() => { if (!saving) setModalVisible(false); }} width={editingRecord ? 880 : 600}
+        closable={!saving} maskClosable={!saving} keyboard={!saving} cancelButtonProps={{ disabled: saving }}
+        footer={editingRecord ? undefined : (
+          <Space wrap>
+            <Button disabled={saving} onClick={cancelCreate} className="ui-control">取消</Button>
+            <Button disabled={saving} onClick={() => handleSave(true)} className="ui-control">保存并继续</Button>
+            <Button type="primary" loading={saving} onClick={() => handleSave()} className="ui-control">保存</Button>
+          </Space>
+        )}>
+        {duplicate && (
+          <div ref={duplicateRef} role="alert" tabIndex={-1} className="alert-strip alert-strip-warn" style={{ flexWrap: 'wrap' }}>
+            <span className="alert-strip-txt">{duplicate.message || '该日期、渠道和产品已有日报，本次未覆盖原记录。'}</span>
+            {duplicate.existing?.id && (
+              <Button size="small" disabled={saving} onClick={() => handleEdit(duplicate.existing)} className="ui-control">查看并编辑已有记录</Button>
+            )}
+          </div>
+        )}
+        <Form form={form} layout="vertical" disabled={saving} className="ui-form"
+          onValuesChange={() => { setDirty(true); setDuplicate(null); }}>
           {editingRecord && <dl className="ui-readonly-identity" aria-label="当前记录（只读）">
             <div><dt>日期</dt><dd>{editingRecord.stat_date}</dd></div>
             <div><dt>渠道</dt><dd>{editingRecord.channel?.name || channels.find(c => c.id === editingRecord.channel_id)?.name || '—'}</dd></div>
@@ -323,26 +392,18 @@ function CpsMetricsTab({ channelId, readOnly = false, countOnly = false }) {
           <div>
           {editingRecord && <h3 className="ui-edit-group">业务数量</h3>}
           <Row gutter={16}>
-            <Col span={12} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker disabled={!!editingRecord} style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            {!isChannelUser && <Col span={12} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="channel_id" label="渠道" rules={[{ required: true }]}><Select disabled={!!editingRecord} className="ui-field">{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Form.Item></Col>}
-          </Row>
-          <Row gutter={16}>
-            <Col span={12} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="product_id" label="产品" rules={[{ required: true }]}><Select disabled={!!editingRecord} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
-            <Col span={12}><Form.Item name="unit_price" label="单价"><MoneyInput /></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={8}><Form.Item name="new_sign_count" label="新签数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            <Col span={8}><Form.Item name="new_terminate_count" label="解约数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            <Col span={8}><Form.Item name="new_refund_count" label="新签退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={8}><Form.Item name="renewal_count" label="续费数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            <Col span={8}><Form.Item name="renewal_refund_count" label="续费退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            <Col span={8}><Form.Item name="after_sale_refund_count" label="售后退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={12}><Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
-            <Col span={12}><Form.Item name="remark" label="备注"><Input  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="stat_date" label="日期" rules={[{ required: true }]}><DatePicker disabled={!!editingRecord} style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            {!isChannelUser && <Col xs={24} sm={12} md={8} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="channel_id" label="渠道" rules={[{ required: true }]}><Select disabled={!!editingRecord} className="ui-field">{channels.map(c => <Select.Option key={c.id} value={c.id}>{c.name}</Select.Option>)}</Select></Form.Item></Col>}
+            <Col xs={24} sm={12} md={8} style={editingRecord ? {display:'none'} : undefined}><Form.Item hidden={!!editingRecord} name="product_id" label="产品" rules={[{ required: true }]}><Select disabled={!!editingRecord} className="ui-field">{products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}</Select></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="unit_price" label="单价"><MoneyInput /></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="new_sign_count" label="新签数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="new_terminate_count" label="解约数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="new_refund_count" label="新签退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="renewal_count" label="续费数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="renewal_refund_count" label="续费退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="after_sale_refund_count" label="售后退款"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: '100%' }}  className="ui-field"/></Form.Item></Col>
+            <Col xs={24} sm={12} md={8}><Form.Item name="remark" label="备注"><Input  className="ui-field"/></Form.Item></Col>
           </Row>
           {editingRecord && <p className="ui-edit-hint">日期、渠道和产品保持不变；修改数量或单价时才按现有规则重新计算金额。</p>}
           </div>

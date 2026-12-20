@@ -9,7 +9,7 @@ import exceptions from './motion-exceptions.json';
  * ------------------------------------------------------------------
  * 旧守卫只校验名字以 refined 开头的动画、只扫 .ui-refined 子树、只拍一帧 ——
  * ck- / dl- / pm- 开头的动画、所有 transition、antd 自带动画都不查，驾驶舱的动画靠改名就绕过了。
- * 这里扫全部四个样式表的每一条 transition / animation / @keyframes：
+ * 这里扫全部样式表的每一条 transition / animation / @keyframes：
  *   ① 时长只能是令牌（--t-fast/base/slow/settle）；字面量时长必须在 motion-exceptions.json 登记；
  *   ② 缓动只能是 --ease（或 linear）；循环动画的 ease-in-out / step-end 必须登记；
  *   ③ 无限循环必须登记（正常态不许常驻动效）；
@@ -19,7 +19,18 @@ import exceptions from './motion-exceptions.json';
  * 每一条都附了「旧写法会不会被抓到」的负样本自证。
  */
 const SRC = path.resolve(__dirname, '..');
-const SHEETS = ['index.css', 'styles/shell.css', 'styles/refined.css', 'styles/cockpit.css', 'styles/warRoom.css', 'components/dashboard/managementHome.css'];
+const SHEETS = [
+  'index.css',
+  'styles/shell.css',
+  'styles/refined.css',
+  'styles/cockpit.css',
+  'styles/warRoom.css',
+  'styles/insights.css',
+  'components/dashboard/managementHome.css',
+  'components/ui/briefBar.css',
+  'components/forecastBrief.css',
+  'components/weeklyReportPresentation.css',
+];
 const TOKEN_TIME = /^var\(--(t-fast|t-base|t-slow|t-settle|t-undo)\)$/;
 const TOKEN_EASE = /^(var\(--ease\)|linear)$/;
 const LAYOUT_PROPS = /^(width|height|min-width|max-width|min-height|max-height|left|right|top|bottom|inset|margin.*|padding.*)$/;
@@ -29,7 +40,7 @@ const TIME_RE = /^-?\d*\.?\d+(ms|s)$/;
 
 function inIgnoredAtRule(node) {
   for (let p = node.parent; p; p = p.parent) {
-    if (p.type === 'atrule' && (/prefers-reduced-motion/.test(p.params) || p.name === 'keyframes' || /^print$/.test(p.params))) return true;
+    if (p.type === 'atrule' && (/prefers-reduced-motion\s*:\s*reduce/.test(p.params) || p.name === 'keyframes' || /^print$/.test(p.params))) return true;
   }
   return false;
 }
@@ -136,7 +147,7 @@ function walkJs(dir, out = []) {
 }
 
 describe('动效契约（全部样式表）', () => {
-  it('四个样式表零违规', () => {
+  it('全部样式表零违规', () => {
     expect(auditCss(readSheets())).toEqual([]);
   });
 

@@ -36,13 +36,16 @@ export function projectPresentationTone(status, rate) {
     return 'up';
   return 'neutral';
 }
+const _sortedPositivesCache = new WeakMap();
 export function amountPresentation(value, positiveValues) {
   if (finite(value) === null || Number(value) === 0)
     return { tone: 'neutral', tier: 0 };
   if (Number(value) < 0) return { tone: 'down', tier: 0 };
-  const sorted = positiveValues
-    .filter((item) => item > 0)
-    .sort((a, b) => a - b);
+  let sorted = Array.isArray(positiveValues) ? _sortedPositivesCache.get(positiveValues) : null;
+  if (!sorted) {
+    sorted = positiveValues.filter((item) => item > 0).sort((a, b) => a - b);
+    if (Array.isArray(positiveValues)) _sortedPositivesCache.set(positiveValues, sorted);
+  }
   const rank =
     ((sorted.indexOf(value) + sorted.lastIndexOf(value)) / 2 + 0.5) /
     sorted.length;

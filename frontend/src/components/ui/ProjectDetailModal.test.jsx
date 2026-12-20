@@ -1,4 +1,6 @@
 import React from 'react';
+import { Modal } from 'antd';
+import ProjectDetailModal from './ProjectDetailModal';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
@@ -19,7 +21,10 @@ beforeAll(() => {
   window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   if (!window.ResizeObserver) window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
-afterEach(cleanup);
+afterEach(() => {
+  Modal.destroyAll();
+  cleanup();
+});
 
 const LOGS = [
   { id: 1, update_date: '2026-10-12', created_at: '2026-10-12T02:24:00Z', status: '风险', progress_pct: 35, progress_content: '[10/12] 法务约了周三\n[10/08] 卡在法务' },
@@ -38,15 +43,14 @@ const RECORD = {
   weekly_progress: '两家头部渠道合同卡在法务', type: '渠道合作', priority: '高', year: 2026, quarter: 'Q4',
 };
 
-async function renderModal(props = {}) {
-  const { default: ProjectDetailModal } = await import('./ProjectDetailModal');
+function renderModal(props = {}) {
   const handlers = { onEdit: vi.fn(), onToday: vi.fn(), onDelete: vi.fn(), onClose: vi.fn() };
   render(<MemoryRouter><ProjectDetailModal open record={RECORD} canUpdate canDelete canQuickUpdate canUseAi canAdoptOpp {...handlers} {...props} /></MemoryRouter>);
   return handlers;
 }
 
 test('tabs, KPI row and footer follow demo B', async () => {
-  const hd = await renderModal();
+  const hd = renderModal();
   const dialog = await screen.findByRole('dialog');
   ['概览', '风险与行动', '商机'].forEach((t) => expect(within(dialog).getByRole('tab', { name: new RegExp(`^${t}`) })).toBeTruthy());
   await waitFor(() => expect(within(dialog).getByRole('tab', { name: /^更新记录 2/ })).toBeTruthy());
@@ -65,7 +69,7 @@ test('tabs, KPI row and footer follow demo B', async () => {
 });
 
 test('更多菜单：体检接口不在时退回 AI 诊断；删除排最后', async () => {
-  await renderModal();
+  renderModal();
   const dialog = await screen.findByRole('dialog');
   await waitFor(() => expect(h.get).toHaveBeenCalledWith('/projects/9/health-check/latest'));
   fireEvent.click(within(dialog).getByRole('button', { name: '更多操作' }));
@@ -78,7 +82,7 @@ test('更多菜单：体检接口不在时退回 AI 诊断；删除排最后', a
 });
 
 test('更新记录：按天分组，只摘当天那一段', async () => {
-  await renderModal();
+  renderModal();
   const dialog = await screen.findByRole('dialog');
   await waitFor(() => expect(within(dialog).getByRole('tab', { name: /^更新记录 2/ })).toBeTruthy());
   fireEvent.click(within(dialog).getByRole('tab', { name: /^更新记录/ }));
@@ -89,7 +93,7 @@ test('更新记录：按天分组，只摘当天那一段', async () => {
 
 test('持续运营详情以当前周期目标为主，历史目标单独保留，无目标时不推断完成率', async () => {
   h.get.mockImplementationOnce(() => Promise.resolve({ code: 0, data: [] }));
-  await renderModal({ record: { ...RECORD, management_mode: 'continuous', operating_status: '待评估', operating_status_reason: '本季尚未设定可验证的检查点', cycle_goal: null, goal_period: { year: 2027, quarter: 'Q1' } } });
+  renderModal({ record: { ...RECORD, management_mode: 'continuous', operating_status: '待评估', operating_status_reason: '本季尚未设定可验证的检查点', cycle_goal: null, goal_period: { year: 2027, quarter: 'Q1' } } });
   const dialog = await screen.findByRole('dialog');
   expect(dialog.textContent).toContain('2027 Q1 · 本季目标');
   expect(dialog.textContent).toContain('本季尚未设定可验证的检查点');

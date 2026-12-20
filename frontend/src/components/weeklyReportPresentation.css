@@ -1,0 +1,203 @@
+.weekly-tools, .weekly-field-label, .weekly-sections > div, .weekly-restore-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+  font-size: var(--fs-4);
+}
+.weekly-tools {
+  min-height: 36px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.weekly-report-page .ant-tabs-content-holder:has(.weekly-tools.is-editing) { overflow: visible; }
+.weekly-tools.is-editing {
+  position: sticky;
+  top: 56px;
+  z-index: 30;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+}
+.weekly-tools .weekly-actions { display: flex; margin-left: auto; gap: 6px; }
+.weekly-tools.is-editing::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 auto;
+  height: 8px;
+  background: var(--sunk);
+  pointer-events: none;
+}
+.weekly-report-page:has(.weekly-tools.is-editing) .rsr-block:first-child .rsr-row:nth-of-type(-n+3):disabled {
+  opacity: 1;
+}
+.weekly-report-page:has(.weekly-tools.is-editing) .rsr-block:first-child .rsr-row:nth-of-type(-n+3) .rsr-row-l {
+  color: var(--faint);
+}
+.weekly-report-page:has(.weekly-tools.is-editing) .rsr-block:first-child .rsr-row:nth-of-type(-n+3) .rsr-row-h {
+  display: none;
+}
+.weekly-report-page:has(.weekly-tools.is-editing) .rsr-block:first-child .rsr-row:nth-of-type(-n+3)::after {
+  content: "保存后导出";
+  font-size: var(--fs-5);
+  color: var(--dim);
+}
+.weekly-tool-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* 配图抽屉沿用旧版导出开关。本页打开时另有常驻说明，避免空态承诺主图会自动嵌图。 */
+.weekly-attachments .es .es-reason { display: none; }
+.weekly-field-label { margin-bottom: 6px; }
+.weekly-field-label > button { margin-left: auto; }
+.weekly-panel-note { font-size: var(--fs-4); color: var(--dim); margin-bottom: 14px; }
+.weekly-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+}
+.weekly-sections > div, .weekly-restore-row {
+  color: var(--ink);
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.weekly-sections button { flex-shrink: 0; }
+
+.weekly-projection {
+  --curtain: var(--ink);
+  --control-bg: var(--graphite);
+  --control-ink: var(--panel);
+  --control-rule: color-mix(in srgb, var(--control-ink) 20%, transparent);
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  background: var(--curtain);
+  color: var(--control-ink);
+  padding: clamp(8px, 1.6vh, 24px) clamp(8px, 1.6vw, 40px) 76px;
+  box-sizing: border-box;
+  outline: none;
+  overscroll-behavior: contain;
+}
+:root[data-theme="dark"] .weekly-projection {
+  --curtain: var(--bg);
+  --control-bg: var(--sunk);
+  --control-ink: var(--ink);
+}
+.weekly-empty {
+  margin: auto;
+  font-size: var(--fs-3);
+  text-align: center;
+}
+.weekly-more {
+  position: absolute;
+  bottom: 28px;
+  right: 24px;
+  font-size: var(--fs-5);
+  pointer-events: none;
+}
+.weekly-screen {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-rule) transparent;
+}
+.weekly-sheet {
+  flex: none;
+  margin: auto;
+  overflow: clip;
+  background: var(--control-ink);
+}
+.weekly-sheet iframe {
+  border: 0;
+  display: block;
+  pointer-events: none;
+  transform-origin: top left;
+  max-width: none;
+}
+.weekly-controls {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  padding: 3px;
+  border: 1px solid var(--control-rule);
+  border-radius: 9999px;
+  background: var(--control-bg);
+  font-size: var(--fs-4);
+  white-space: nowrap;
+}
+.weekly-controls[data-shown="false"] { opacity: 0; pointer-events: none; }
+.weekly-controls button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.weekly-controls button:hover:not(:disabled) { background: var(--control-rule); }
+.weekly-controls button:active:not(:disabled) { background: color-mix(in srgb, var(--control-ink) 28%, transparent); }
+.weekly-controls button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.weekly-controls button:disabled { opacity: .35; cursor: default; }
+.weekly-dots { display: flex; }
+.weekly-dots button { padding: 0; min-width: 24px; }
+.weekly-dots button::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.weekly-dots button[aria-current]::after { background: currentColor; }
+.weekly-chapter {
+  min-width: 14em;
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .weekly-controls { transition: opacity var(--t-base) var(--ease); }
+  .weekly-controls button { transition: background-color var(--t-fast) var(--ease); }
+}
+@media (max-width: 1080px) {
+  .weekly-projection { padding-bottom: 98px; }
+  .weekly-more { bottom: 72px; text-align: center; right: 0; left: 0; }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  .weekly-sheet { margin-block: 0 auto; }
+}
+@media (max-width: 740px) {
+  .weekly-dots { display: none; }
+  .weekly-chapter { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .weekly-controls button { padding-inline: 8px; flex-shrink: 0; }
+  .weekly-tools { gap: 6px; }
+  .weekly-tools.is-editing { padding: 6px; }
+  .weekly-tools.is-editing .ant-btn { min-height: 32px; padding-inline: 6px; }
+  .weekly-tool-status { flex-basis: 100%; }
+}
+@media (max-width: 540px) {
+  .weekly-report-page .page-header-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .weekly-report-page .page-header-actions .ant-btn { width: 100%; padding-inline: 4px; }
+  .weekly-sections { grid-template-columns: 1fr; }
+}

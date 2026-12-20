@@ -46,7 +46,7 @@ const ENV_SCHEMA = [
   // ── AI ──
   { key: 'AI_LLM_PROVIDER', group: 'ai', default: 'openai-compatible', desc: '日志里的主通道标签' },
   { key: 'AI_LLM_API_KEY', group: 'ai', default: '(空=AI 关闭，走规则版)', desc: '主模型网关 key', critical: true },
-  { key: 'AI_LLM_MODEL', group: 'ai', default: 'gemini-4-hydrogen-xhigh', desc: '主模型' },
+  { key: 'AI_LLM_MODEL', group: 'ai', default: 'cn/deepseek-v4.1-flash', desc: '主模型' },
   { key: 'AI_LLM_BASE_URL', group: 'ai', default: 'http://127.0.0.1:8319', desc: '本机 ai-gateway（带不带 /v1 均可）' },
   { key: 'AI_LLM_MAX_TOKENS', group: 'ai', default: '2048', desc: '默认 max_tokens' },
   { key: 'AI_LLM_TEMPERATURE', group: 'ai', default: '0.5', desc: '默认温度（结构化调用另设 0.2）' },

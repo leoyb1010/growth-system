@@ -1,3 +1,4 @@
+const { markScoped } = require('../../utils/scopeWhere');
 /**
  * AI 个人提醒（驾驶舱卡片）
  * ------------------------------------------------------------------
@@ -208,11 +209,11 @@ async function buildRuleItems(context, currentUser) {
 
   const dueLimit = moment().add(3, 'days').format('YYYY-MM-DD');
   const actions = await ActionItem.findAll({
-    where: {
+    where: markScoped({
       owner_id: currentUser.id,
       status: { [Op.in]: ['pending', 'in_progress'] },
       due_date: { [Op.lte]: dueLimit },
-    },
+    }),
     raw: true,
     limit: 10,
   });

@@ -1,6 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fmtCount, fmtRatioPct } from '../../utils/format';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { fmtCount, fmtRatioPct, isMissing } from '../../utils/format';
 import { Row, Col, Card, DatePicker, Select, Spin, Button, message } from 'antd';
 import EmptyState from '../EmptyState';
 
@@ -11,7 +11,8 @@ import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 import { asoApi, asoBus } from '../../services/asoService';
 import dayjs from 'dayjs';
-import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
+import { lazyPalette, outlinedBar, resolveChartColors } from '../../theme/chartColor';
+import { useTheme } from '../../theme/ThemeProvider';
 import MetricBand from '../ui/MetricBand';
 import RankBuckets from '../ui/RankBuckets';
 import LedgerIcon from '../ui/LedgerIcon';
@@ -25,21 +26,21 @@ const COLORS = lazyPalette({
   success: 'up',
   warning: 'downSoft',
   error: 'down',
-  cyan: 'graphite',
+  keywords: 'graphite',
   purple: 'graphite',
   muted: 'faint',
 });
 
 // 后端可能还没吐这几个新字段（率是 0~1 小数或 null）。
 // 有值才算，拿不到一律给 null —— MetricBand 会画「—」，别把「没算出来」写成 0%。
-const hasNum = (v) => v != null && Number.isFinite(Number(v));
+const hasNum = (v) => !isMissing(v);
 const toPct = (v) => (hasNum(v) ? Number(v) * 100 : null);
 // 比率（0–1）→ 百分数走 fmtRatioPct；计数走 fmtCount（≥1 万进「万」）。原本地 fmtPct 把参数当比率、
 // 与 utils/format 的 fmtPct（参数已是百分数）同名反义，2026-10-17 删掉本地版，消除同名不同义。
 
 // 走势序列：整列缺数就返回空数组。画一条平线等于编造「持平」，宁可留白。
 const seriesOf = (rows, key) => {
-  const pts = (rows || []).map((r) => Number(r?.[key])).filter((n) => Number.isFinite(n));
+  const pts = (rows || []).filter((r) => r?.has_keyword_data !== false && hasNum(r?.[key])).map((r) => Number(r[key]));
   return pts.length >= 2 ? pts : [];
 };
 
@@ -74,17 +75,41 @@ function KeywordChangeBlock({ changes }) {
   );
 }
 
+export function buildAsoTrendOption(rangeTrend, mode) {
+  if (!rangeTrend.length) return null;
+  // 暗色画布的细轴字提高一级对比度，切换主题时同步重新取色。
+  const axisText = mode === 'dark' ? 'var(--dim)' : COLORS.muted;
+  const keywords = outlinedBar(COLORS.keywords, 0.24);
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { bottom: 0, data: [{ name: 'T3 到榜', icon: 'rect', itemStyle: keywords }, '总量级'], textStyle: { color: 'var(--dim)' } },
+    color: [COLORS.keywords, COLORS.primary],
+    grid: { left: 40, right: 64, top: 32, bottom: 48 },
+    xAxis: { type: 'category', data: rangeTrend.map(item => String(item.date).slice(5)), axisLabel: { color: axisText } },
+    yAxis: [
+      { type: 'value', name: '词数', position: 'left', minInterval: 1, nameTextStyle: { color: axisText }, axisLabel: { color: axisText },
+        splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } } },
+      { type: 'value', name: '总量级', position: 'right', nameTextStyle: { color: axisText }, axisLabel: { color: axisText }, splitLine: { show: false } },
+    ],
+    series: [
+      { name: 'T3 到榜', type: 'bar', yAxisIndex: 0, data: rangeTrend.map(item => item.t3_keywords), barMaxWidth: 16, itemStyle: keywords },
+      { name: '总量级', type: 'line', yAxisIndex: 1, data: rangeTrend.map(item => item.total_volume), smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4, color: COLORS.primary },
+        itemStyle: { color: COLORS.primary, borderColor: 'var(--panel)', borderWidth: 1.5 } },
+    ],
+  };
+}
+
 function AsoDashboardTab() {
-  const [loading, setLoading] = useState(false);
-  const [data, setData] = useState(null);
+  const { mode } = useTheme();
+  const [result, setResult] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((n) => n + 1), []);
   const [selectedDate, setSelectedDate] = useState(dayjs());
   const [products, setProducts] = useState([]);
   const [selProducts, setSelProducts] = useState(undefined);
-  const [trendData, setTrendData] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiInsight, setAiInsight] = useState(null);
   const [aiVisible, setAiVisible] = useState(false);
-  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     const loadProducts = () => asoApi.getProducts().then(res => { if (res.code === 0) setProducts(res.data || []); })
@@ -94,58 +119,38 @@ function AsoDashboardTab() {
     return off;
   }, []);
 
-  // 2026-08-29 审计 FE-N1：快速切日期/产品时旧响应可能后到，只认最后一次请求
-  const reqSeq = useRef(0);
-
-  const fetchDashboard = useCallback(async () => {
-    const seq = ++reqSeq.current;
-    setLoading(true);
-    setLoadError('');
-    try {
-      const params = {
-        date: selectedDate.format('YYYY-MM-DD'),
-        compare_date: selectedDate.subtract(1, 'day').format('YYYY-MM-DD'),
-      };
-      if (selProducts) params.product_ids = selProducts;
-      const res = await asoApi.getDashboard(params);
-      if (seq !== reqSeq.current) return;
-      if (res.code === 0) setData(res.data);
-    } catch (error) {
-      if (seq !== reqSeq.current) return;
-      setData(null);
-      setLoadError(notifyFetchError(error, '加载 ASO 看板失败'));
-    } finally {
-      if (seq === reqSeq.current) setLoading(false);
-    }
-  }, [selectedDate, selProducts]);
-
-  useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
-  useEffect(() => { const off = asoBus.on(() => { fetchDashboard(); }); return off; }, [fetchDashboard]);
-  // 卸载即作废在途请求，防卸载后 setState
-  useEffect(() => () => { reqSeq.current += 1; }, []);
+  // 导入会同时发出日报、产品两个事件。同一轮事件只更新版本，统一由 effect 请求整组数据。
+  useEffect(() => asoBus.on(refresh), [refresh]);
+  const scope = useMemo(() => ({
+    date: selectedDate.format('YYYY-MM-DD'),
+    product: selProducts,
+    revision,
+  }), [selectedDate, selProducts, revision]);
+  const loading = result?.scope !== scope;
+  const { data, trendData, loadError, trendError } = loading ? {} : result;
 
   useEffect(() => {
-    // 2026-08-29 审计 FE-N1：切日期/产品或卸载后，旧的趋势响应不许再写入
-    let alive = true;
-    async function fetchTrend() {
-      try {
-        const params = {
-          start_date: selectedDate.subtract(6, 'day').format('YYYY-MM-DD'),
-          end_date: selectedDate.format('YYYY-MM-DD'),
-        };
-        if (selProducts) params.product_ids = selProducts;
-        const res = await asoApi.getDashboard(params);
-        if (!alive) return;
-        if (res.code === 0) setTrendData(res.data);
-      } catch (error) {
-        if (!alive) return;
-        setTrendData(null);
-        notifyFetchError(error, '加载 ASO 趋势失败');
-      }
-    }
-    fetchTrend();
-    return () => { alive = false; };
-  }, [selectedDate, selProducts]);
+    const controller = new AbortController();
+    const { date, product } = scope;
+    const productParams = product == null ? {} : { product_ids: product };
+    const load = async (params) => {
+      const res = await asoApi.getDashboard({ ...params, ...productParams }, controller.signal);
+      if (res.code !== 0 || !res.data) throw new Error(res.message || '数据不可用');
+      return res.data;
+    };
+    Promise.allSettled([
+      load({ date, compare_date: dayjs(date).subtract(1, 'day').format('YYYY-MM-DD') }),
+      load({ start_date: dayjs(date).subtract(6, 'day').format('YYYY-MM-DD'), end_date: date }),
+    ]).then(([day, trend]) => {
+      if (controller.signal.aborted) return;
+      setResult({
+        scope, data: day.value, trendData: trend.value,
+        loadError: day.status === 'rejected' && notifyFetchError(day.reason, '加载 ASO 看板失败'),
+        trendError: trend.status === 'rejected' && notifyFetchError(trend.reason, '加载 ASO 趋势失败'),
+      });
+    });
+    return () => controller.abort();
+  }, [scope]);
 
   const current = data?.current || {};
   const delta = data?.delta || {};
@@ -179,30 +184,15 @@ function AsoDashboardTab() {
     // 必须等看板与趋势两份数据都到齐再判断，否则首帧 rangeTrend 还是空的就把 autoJumped 置真了
     if (autoJumped || loading || data?.selected_date !== selectedDate.format('YYYY-MM-DD') || trendData?.end_date !== selectedDate.format('YYYY-MM-DD')) return;
     if (!noDataToday) { setAutoJumped(true); return; }
-    const withData = [...rangeTrend].reverse().find((x) => x.has_keyword_data || (x.optimized_keywords || 0) > 0);
+    const withData = [...rangeTrend].reverse().find((x) => x.has_keyword_data ?? (x.optimized_keywords > 0));
     if (withData && withData.date && dayjs(withData.date).isBefore(selectedDate, 'day')) {
       setJumpedFrom(selectedDate.format('MM-DD'));
       setSelectedDate(dayjs(withData.date));
     }
     setAutoJumped(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, noDataToday, rangeTrend, data, trendData]);
+  }, [loading, noDataToday, rangeTrend, data, trendData, autoJumped, selectedDate]);
 
-  const trendOption = useMemo(() => {
-    if (!rangeTrend.length) return null;
-    return {
-      tooltip: { trigger: 'axis' },
-      legend: { bottom: 0, data: ['T3 到榜', '总量级'], textStyle: { color: 'var(--dim)' } },
-      color: [COLORS.success, COLORS.primary],
-      grid: { left: 52, right: 40, top: 20, bottom: 48 },
-      xAxis: { type: 'category', data: rangeTrend.map(item => String(item.date).slice(5)), axisLabel: { fontSize: 11.5, color: COLORS.muted } },
-      yAxis: { type: 'value', name: '词数/量级', splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } }, axisLabel: { color: COLORS.muted } },
-      series: [
-        { name: 'T3 到榜', type: 'bar', data: rangeTrend.map(item => item.t3_keywords), barWidth: 16, itemStyle: { color: COLORS.success } },
-        { name: '总量级', type: 'line', data: rangeTrend.map(item => item.total_volume), smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4, color: COLORS.primary } },
-      ],
-    };
-  }, [rangeTrend]);
+  const trendOption = useMemo(() => buildAsoTrendOption(rangeTrend, mode), [rangeTrend, mode]);
 
   const openAiInsight = async () => {
     setAiLoading(true);
@@ -228,20 +218,23 @@ function AsoDashboardTab() {
 
   return (
     <Spin spinning={loading}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--line)' }}>
+      <div className="dashboard-filters aso-filters">
         <DatePicker value={selectedDate} onChange={v => { setAutoJumped(true); setJumpedFrom(null); setSelectedDate(v || dayjs()); }} allowClear={false} size="small"  className="ui-field"/>
         <span style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>vs {selectedDate.subtract(1, 'day').format('YYYY-MM-DD')}</span>
         {jumpedFrom && <span style={{ fontSize: 'var(--fs-5)', color: 'var(--downSoftText)' }}>{jumpedFrom} 尚无日报，已切到最近有数据的 {selectedDate.format('MM-DD')}</span>}
-        <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 180 }} className="ui-field">
+        <Select placeholder="产品" allowClear value={selProducts} onChange={setSelProducts} className="ui-field">
           {products.map(p => <Select.Option key={p.id} value={p.id}>{p.name}</Select.Option>)}
         </Select>
         <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight} className="ui-control">AI ASO洞察</Button>
       </div>
 
-      {loadError && !loading ? (
+      {trendError && !loadError && <div role="alert" style={{ marginBottom: 12 }}>
+        {trendError} <Button size="small" onClick={refresh} className="ui-control">重试</Button>
+      </div>}
+      {loading ? <div role="status">加载看板和趋势…</div> : loadError ? (
         <EmptyState variant="error" title="ASO 看板没能加载出来" reason={`${loadError}。这不是“没有数据”，请重试。`}
-          extra={<Button onClick={fetchDashboard} className="ui-control">重新加载</Button>} />
-      ) : noDataToday && !loading ? (
+          extra={<Button onClick={refresh} className="ui-control">重新加载</Button>} />
+      ) : noDataToday ? (
         <EmptyState variant="data" title={`${selectedDate.format('YYYY-MM-DD')} 暂无日报数据`} reason="前往「日报导入」页签上传当日 ASO 关键词数据。" />
       ) : (
         <>
@@ -249,12 +242,12 @@ function AsoDashboardTab() {
               dense 网格按 auto-fit 自适应换行，格数变多也不横向溢出。
               排名类（总榜/分类榜）是"越小越好"，不放进带完成率语义的指标带，单独在下方给出。 */}
           <MetricBand dense items={[
-            { key: 'kw', label: '优化关键词', value: current.optimized_keywords || 0, unit: '词',
+            { key: 'kw', label: '优化关键词', value: current.optimized_keywords ?? null, unit: '词',
               delta: delta.optimized_keywords ?? null, deltaUnit: '词', tone: 'upSoft',
-              series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
-            { key: 't3', label: '到榜 T3', value: current.t3_keywords || 0, unit: '词',
+              series: seriesOf(rangeTrend, 'optimized_keywords'), hint: '较前一日' },
+            { key: 't3', label: '到榜 T3', value: current.t3_keywords ?? null, unit: '词',
               delta: delta.t3_keywords ?? null, deltaUnit: '词', tone: 'up',
-              series: rangeTrend.map((x) => x.t3_keywords), hint: '较前一日' },
+              series: seriesOf(rangeTrend, 't3_keywords'), hint: '较前一日' },
             { key: 't3r', label: '到榜 T3 率', value: toPct(current.t3_rate), unit: hasNum(current.t3_rate) ? '%' : '',
               delta: toPct(delta.t3_rate), deltaUnit: '%', tone: 'up',
               series: seriesOf(rangeTrend, 't3_rate').map((v) => v * 100),
@@ -268,7 +261,7 @@ function AsoDashboardTab() {
               hint: hasNum(delta.t1_rate) ? '较前一日' : '' },
             { key: 'vol', label: '总量级', value: current.total_volume ?? null, unit: '',
               delta: delta.total_volume ?? null, tone: 'upSoft',
-              series: rangeTrend.map((x) => x.total_volume), hint: '较前一日' },
+              series: seriesOf(rangeTrend, 'total_volume'), hint: '较前一日' },
             { key: 'cost', label: '消耗金额', value: current.total_cost != null ? current.total_cost : null, unit: '元',
               delta: delta.total_cost ?? null, deltaUnit: '元', tone: 'upSoft', hint: '较前一日' },
           ]} />

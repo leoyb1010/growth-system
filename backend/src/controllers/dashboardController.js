@@ -17,7 +17,7 @@ const { effectiveRate } = require('../utils/indicatorDirection');
 const { readableDiffs } = require('../utils/auditDiff');
 const { inProjectPeriod } = require('../utils/projectPeriod');
 const { resolveReportingPeriod } = require('../utils/reportingPeriod');
-const { markScoped } = require('../utils/scopeWhere');
+const { buildScopeWhere, markScoped, requestScope } = require('../utils/scopeWhere');
 
 // raw:true 的查询拿到的是 SQLite 原样字符串 "2026-08-23 14:07:25.211 +00:00"，
 // 既不是 ISO 也不是 RFC2822：moment(串) 会退到 js Date() 并打一整段 deprecation 堆栈，
@@ -523,13 +523,24 @@ async function getTodayChanges(req, res) {
       table_name: { [Op.in]: CHANGE_TABLES }
     };
 
-    // 先过滤再截断（2026-09-04 L3，与 getDashboard 同款）
-    const fetched = await AuditLog.findAll({
-      where: changesWhere,
-      order: [['created_at', 'DESC']],
-      limit: CHANGE_FETCH_CAP
-    });
-    let changes = (await filterChangesByDept(fetched, deptFilter)).slice(0, 50);
+    // 时间轴只展示最近 50 条。待更新队列另按项目去重，不受时间轴或混合流水上限影响。
+    const [fetched, projectChanges] = await Promise.all([
+      AuditLog.findAll({ where: changesWhere, order: [['created_at', 'DESC']], limit: CHANGE_FETCH_CAP }),
+      AuditLog.findAll({
+        where: { created_at: changesWhere.created_at, table_name: 'projects' },
+        attributes: ['record_id'], group: ['record_id'], raw: true,
+      }),
+    ]);
+    const ids = projectChanges.map(row => row.record_id);
+    const scope = req.dataScope?.type ? buildScopeWhere('project', requestScope(req)) : {};
+    const [scopedChanges, updatedProjects] = await Promise.all([
+      filterChangesByDept(fetched, deptFilter),
+      ids.length ? Project.findAll({
+        where: markScoped({ [Op.and]: [scope, deptFilter ? { dept_id: deptFilter } : {}, { id: { [Op.in]: ids } }] }),
+        attributes: ['id'], raw: true,
+      }) : [],
+    ]);
+    const changes = scopedChanges.slice(0, 50);
 
     // 记录名：时间轴上要说清"改的是哪个项目/哪条指标"，不能只给 id
     const nameModels = {
@@ -556,7 +567,7 @@ async function getTodayChanges(req, res) {
       try {
         // eslint-disable-next-line no-await-in-loop
         const rows = await nameModels[table].findAll({
-          where: { id: { [Op.in]: ids } },
+          where: markScoped({ id: { [Op.in]: ids }, ...(deptFilter ? { dept_id: deptFilter } : {}) }),
           attributes: ['id', nameFields[table]],
           raw: true,
         });
@@ -568,7 +579,7 @@ async function getTodayChanges(req, res) {
       }
     }
 
-    success(res, changes.map(c => ({
+    const data = changes.map(c => ({
       id: c.id,
       table_name: c.table_name,
       record_id: c.record_id,
@@ -579,7 +590,9 @@ async function getTodayChanges(req, res) {
       // 可读的「旧值 → 新值」，白名单字段、最多 3 条；长文本只报"已更新"
       diffs: readableDiffs(c.changed_fields),
       created_at: c.created_at
-    })));
+    }));
+    // 保持 data 为数组，兼容本周管理、驾驶舱和侧栏现有调用方。
+    res.json({ code: 0, message: '操作成功', data, updated_project_ids: updatedProjects.map(p => p.id) });
   } catch (err) {
     console.error('获取今日变更失败:', err);
     error(res, '获取今日变更失败', 1, 500);
@@ -739,7 +752,7 @@ async function getWeekSummary(req, res) {
         try {
           // eslint-disable-next-line no-await-in-loop
           // paranoid:false 同上：周节奏条不能把「删除」那天的计数吞掉（DT-N3）
-          const rows = await models[table].findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'dept_id'], raw: true, paranoid: false });
+          const rows = await models[table].findAll({ where: markScoped({ id: { [Op.in]: ids }, dept_id: req.deptFilter }), attributes: ['id', 'dept_id'], raw: true, paranoid: false });
           rows.forEach((r) => { deptMap[`${table}_${r.id}`] = r.dept_id; });
         } catch (e) { /* 该表无 dept_id 时跳过 */ }
       }
@@ -820,7 +833,7 @@ async function filterChangesByDept(changes, scopeDeptId) {
       // paranoid:false：删除类审计对应的行已软删，不带它查不到 dept_id，
       // 「今日删除」会被静默过滤——同一个数两个出口两个值（DT-N3）
       const records = await modelMap[table].findAll({
-        where: { id: { [Op.in]: ids } },
+        where: markScoped({ id: { [Op.in]: ids }, dept_id: scopeDeptId }),
         attributes: ['id', 'dept_id'],
         paranoid: false,
       });

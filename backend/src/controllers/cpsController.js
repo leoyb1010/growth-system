@@ -396,8 +396,20 @@ function pickFlowDims(req, payload) {
   return out;
 }
 
+// 冲突时只回传编辑表单需要的字段，沿用明细的可见性规则。
+function duplicateMetric(req, res, row) {
+  const fields = ['id', 'version', 'stat_date', 'channel_id', 'product_id', 'unit_price', 'actual_amount',
+    'new_sign_count', 'new_terminate_count', 'new_refund_count', 'renewal_count',
+    'renewal_refund_count', 'after_sale_refund_count', 'complaint_count', 'remark'];
+  const existing = row && maskCpsResponse(req, Object.fromEntries(fields.map(key => [key, row[key]])));
+  return res.status(409).json({
+    code: 409, message: '该日期、渠道和产品已有日报，本次未覆盖原记录。', existing,
+  });
+}
+
 async function upsertMetric(req, res) {
   const payload = { ...(req.body || {}) };
+  const createOnly = payload.create_only === true;
   // 渠道账号强制改写channel_id，无法伪造
   if (isCpsChannelScope(req)) {
     payload.channel_id = req.dataScope.value;
@@ -452,6 +464,10 @@ async function upsertMetric(req, res) {
   try {
     row = await CpsDailyMetric.findOne({ where, transaction: t, paranoid: false });
 
+    if (createOnly && row && !row.deleted_at) {
+      await t.rollback();
+      return duplicateMetric(req, res, row);
+    }
     if (row) {
       if (row.deleted_at) {
         // 管理员已删除的错误数据：快照留痕 → 硬删除 → 新建（避免 restore 复活旧数据）
@@ -482,7 +498,12 @@ async function upsertMetric(req, res) {
     await t.commit();
     return success(res, maskCpsResponse(req, cpsCalc.attachRates(row.toJSON())));
   } catch (err) {
-    await t.rollback();
+    if (!t.finished) await t.rollback();
+    // 另一事务抢先插入后，必须先回滚失败的事务再读取胜出的有效行。
+    if (createOnly && err.name === 'SequelizeUniqueConstraintError') {
+      const existing = await CpsDailyMetric.findOne({ where }).catch(() => null);
+      return duplicateMetric(req, res, existing);
+    }
     console.error('CPS upsertMetric error:', err);
     return error(res, '保存CPS数据失败');
   }

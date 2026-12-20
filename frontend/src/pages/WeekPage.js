@@ -274,25 +274,31 @@ function WeekPage() {
 
         {/* 右栏：两份真正的清单。两份都空时不占一栏（契约：空面板不独占一栏），改在决策区下写一行 */}
         {!asideEmpty && <aside style={{ minWidth: 0 }}>
-          <div className="section-title" style={{ marginTop: 0 }}>
-            其余待更新
-            <span className="section-title-sub">超 3 天未更新 · {notUpdatedShow.length} 项</span>
-          </div>
-          <div className="wk-open">
-            {staleInActionCount > 0 && <div className="wk-open-empty">其中 {staleInActionCount} 项已列入「本周必须解决」</div>}
-            {notUpdatedShow.length === 0 ? (
-              <div className="wk-open-empty">{staleProjects.length === 0 ? '所有项目近期都有更新' : '待更新项目已列入「本周必须解决」'}</div>
-            ) : notUpdatedShow.slice(0, 10).map((p) => (
-              <button type="button" className="wk-open-row" key={p.id}
-                onClick={() => (canQuickUpdate ? openEdit(p, notUpdatedShow) : navigate(`/projects?focus=${p.id}`))}>
-                <span className="wk-open-n">{p.name}</span>
-                <span className="wk-open-d">{p.days_since_update} 天</span>
-              </button>
-            ))}
-            {notUpdatedShow.length > 10 && (
-              <div className="wk-open-empty">还有 {notUpdatedShow.length - 10} 项，见今日更新页</div>
-            )}
-          </div>
+          {notUpdatedShow.length === 0 ? (
+            <div className="sec-inline" style={{ margin: 0 }}>
+              其余待更新 · {staleProjects.length === 0 ? '所有项目近期都有更新' : '待更新项目已列入「本周必须解决」'}
+            </div>
+          ) : (
+            <>
+              <div className="section-title" style={{ marginTop: 0 }}>
+                其余待更新
+                <span className="section-title-sub">超 3 天未更新 · {notUpdatedShow.length} 项</span>
+              </div>
+              <div className="wk-open">
+                {staleInActionCount > 0 && <div className="wk-open-empty">其中 {staleInActionCount} 项已列入「本周必须解决」</div>}
+                {notUpdatedShow.slice(0, 10).map((p) => (
+                  <button type="button" className="wk-open-row" key={p.id}
+                    onClick={() => (canQuickUpdate ? openEdit(p, notUpdatedShow) : navigate(`/projects?focus=${p.id}`))}>
+                    <span className="wk-open-n">{p.name}</span>
+                    <span className="wk-open-d">{p.days_since_update} 天</span>
+                  </button>
+                ))}
+                {notUpdatedShow.length > 10 && (
+                  <div className="wk-open-empty">还有 {notUpdatedShow.length - 10} 项，见今日更新页</div>
+                )}
+              </div>
+            </>
+          )}
 
           <div className="section-title">
             未来 7 天到期

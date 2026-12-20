@@ -228,4 +228,21 @@ async function getKpiActualAsOfMap(kpiRows = []) {
   return out;
 }
 
-module.exports = { getKpiActualsAsOf, getKpiWeeklyDeltas, getKpiActualAsOfMap, _internal: { toBusinessDate, asOfCache } };
+// 仅供离线回测使用的全量历史。用户查询仍通过部门过滤后的预测引擎取结果。
+async function loadForecastHistory() {
+  const kpis = await Kpi.findAll({
+    systemBypass: '经营预测历史回放：重建公司及部门残差模型，含已删除的 KPI 行',
+    paranoid: false,
+    attributes: ['id', 'dept_id', 'quarter', 'year', 'indicator_name', 'unit', 'target', 'actual', 'created_at', 'deleted_at'],
+    raw: true,
+  });
+  const logs = await AuditLog.findAll({
+    where: { table_name: 'kpis' },
+    attributes: ['id', 'record_id', 'action', 'old_values', 'new_values', 'created_at'],
+    order: [['created_at', 'ASC'], ['id', 'ASC']],
+    raw: true,
+  });
+  return { kpis, logs };
+}
+
+module.exports = { loadForecastHistory, getKpiActualsAsOf, getKpiWeeklyDeltas, getKpiActualAsOfMap, _internal: { toBusinessDate, asOfCache } };

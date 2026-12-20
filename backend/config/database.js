@@ -65,6 +65,14 @@ if (dialect === 'sqlite') {
     if (connection && typeof connection === 'object' && !tuned.has(connection)) {
       tuned.add(connection);
       try { connection.configure('busyTimeout', SQLITE_BUSY_TIMEOUT_MS); } catch (_) { /* 老驱动无此项：保留默认 1000ms */ }
+      if (typeof connection.exec === 'function') {
+        await new Promise((resolve) => {
+          connection.exec(
+            'PRAGMA synchronous=NORMAL; PRAGMA cache_size=-16000; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=67108864;',
+            () => resolve()
+          );
+        });
+      }
     }
     return connection;
   };

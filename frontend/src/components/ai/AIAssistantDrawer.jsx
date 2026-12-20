@@ -15,6 +15,12 @@ import useAIStream from '../../hooks/useAIStream';
 import { api } from '../../hooks/useAuth';
 import LedgerIcon from '../ui/LedgerIcon';
 
+const CONTEXT_QUICK_PROMPTS = [
+  { label: '解释变化', build: (ctx) => `关于【${ctx}】：请解释近期核心指标或进度的变化原因` },
+  { label: '下一步动作', build: (ctx) => `关于【${ctx}】：请给出接下来最优先的可执行下一步动作` },
+  { label: '整理周报文案', build: (ctx) => `关于【${ctx}】：请按结论先行整理一段可直接放入周报的精炼文案` },
+];
+
 /**
  * AI 可操作 Action 卡片
  * 每个可执行操作都有确认按钮 + 二次确认 Modal
@@ -74,7 +80,7 @@ function AIActionCard({ action, onExecute }) {
           loading={executing}
           onClick={handleExecute}
           style={{ flexShrink: 0 }}
-         className="ui-control">
+          className="ui-control">
           执行
         </Button>
       </div>
@@ -107,12 +113,18 @@ export default function AIAssistantDrawer({
   loading,
   data,
   chatHistory,
+  context: contextProp,
   onModeChange,
   onAction,
   onChat,
+  onSendMessage,
   onLoadPanel,
 }) {
-  const { currentPage, currentObject } = useAIContext();
+  const aiContext = useAIContext() || {};
+  const context = contextProp || aiContext;
+  const currentPage = context?.currentPage || aiContext.currentPage;
+  const currentObject = context?.currentObject || aiContext.currentObject;
+  const contextLabel = context?.contextLabel || currentObject?.contextLabel || '';
   const navigate = useNavigate();
   const [rawExpanded, setRawExpanded] = useState(false);
   const [actionResults, setActionResults] = useState([]);
@@ -120,12 +132,6 @@ export default function AIAssistantDrawer({
   const chatScrollRef = useRef(null);
   const [followingChat, setFollowingChat] = useState(true);
   const lastQueryRef = useRef('');
-
-  // 收尾改到 handleChat 里 await 流式结果后直接做（见下）。
-  // 原先靠「isStreaming 落回 false 且 streamContent 非空」的 effect 推送，
-  // 失败且一个字都没吐出来时（401 / 500 / 超时 / 首包前断流）条件恒不成立 →
-  // 永不回调 → 上层 loading 永久为 true，副驾驶输入框失能，关开抽屉也不复位
-  // （2026-09-02 r7 审计 M-19）。
 
   // 仅跟随当前聊天容器。流式输出直接更新位置，避免每个分片重启平滑滚动。
   useEffect(() => { setFollowingChat(true); }, [open, activeMode]);
@@ -147,10 +153,10 @@ export default function AIAssistantDrawer({
     if (open && !data && !loading && activeMode !== 'free_ask') {
       onLoadPanel?.(activeMode, currentPage, currentObject);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开的那一刻补拉一次；切模式由 onModeChange 自己拉
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在打开的那一刻补拉一次；切模式由 handleModeChange 统一拉一次
   }, [open]);
 
-  // 模式切换时加载
+  // 模式切换时统一由 Drawer 触发一次 onLoadPanel（Layout 侧 onModeChange 仅切状态，避免重复请求）
   const handleModeChange = useCallback((mode) => {
     onModeChange?.(mode);
     if (mode !== 'free_ask') {
@@ -178,9 +184,6 @@ export default function AIAssistantDrawer({
         setActionResults(prev => [...prev, { action, result, time: new Date() }]);
         if (result.type === 'navigate') {
           message.success(`正在跳转: ${result.path}`);
-          // 延迟跳转让用户看到反馈
-          // 使用 react-router 的 navigate；本应用是 BrowserRouter，
-          // 直接改 window.location.hash 不会触发路由跳转。
           setTimeout(() => {
             navigate(result.path);
           }, 500);
@@ -195,22 +198,29 @@ export default function AIAssistantDrawer({
     }
   }, [navigate]);
 
-  // 自由问答 — SSE 流式
+  // 自由问答 — SSE 流式（透传第 3 参 currentObject）
+  const sendChatCallback = onChat || onSendMessage;
   const handleChat = useCallback(async (query) => {
-    if (isStreaming) return;
+    if (isStreaming || !query) return;
     setFollowingChat(true);
-    lastQueryRef.current = query;          // 失败后「重试」要用
-    onChat?.(query, currentPage, currentObject, true);
+    lastQueryRef.current = query;
+    sendChatCallback?.(query, currentPage, currentObject, true);
     let result;
     try {
-      result = await streamChat(query, currentPage);
+      result = await streamChat(query, currentPage, currentObject);
     } catch (e) {
-      // streamChat 自己会兜住所有异常，这里只是最后一道保险：
-      // 无论如何都要把结果回调出去，上层 loading 才有人清
       result = { content: '', error: e?.message || 'AI 请求失败，请重试' };
     }
-    onChat?.(null, currentPage, currentObject, false, result);
-  }, [currentPage, currentObject, isStreaming, streamChat, onChat]);
+    sendChatCallback?.(null, currentPage, currentObject, false, result);
+  }, [currentPage, currentObject, isStreaming, streamChat, sendChatCallback]);
+
+  const handleQuickContextPrompt = useCallback((item) => {
+    if (isStreaming || !contextLabel) return;
+    if (activeMode !== 'free_ask') {
+      onModeChange?.('free_ask');
+    }
+    handleChat(item.build(contextLabel));
+  }, [activeMode, contextLabel, handleChat, isStreaming, onModeChange]);
 
   // 复制内容
   const handleCopy = useCallback((text) => {
@@ -231,6 +241,7 @@ export default function AIAssistantDrawer({
     dashboard: '经营主控台', week: '本周管理', kpis: '指标与目标',
     projects: '项目推进', weekly_reports: '周报复盘',
     monthly_tasks: '月度任务', achievements: '季度成果',
+    forecast: '经营预测', cps: '连包投流', aso: 'ASO 优化', insights: '经营闭环',
   };
 
   return (
@@ -242,8 +253,7 @@ export default function AIAssistantDrawer({
       closable={false}
       className="ai-modal"
     >
-      {/* 头部：白底、墨字、一条发丝线。以前是整块达成红打底 + 白字 + 半透明"玻璃"卡——
-          方案 A 之后红只做数据，副驾驶头部不该是一块红。 */}
+      {/* 头部：白底、墨字、一条发丝线 */}
       <div className="ai-head">
         <div className="ai-head-row">
           <div className="ai-head-id">
@@ -258,9 +268,60 @@ export default function AIAssistantDrawer({
               <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh}
                 loading={loading} aria-label="刷新" className="ui-control" />
             )}
-            <Button type="text" size="small" icon={<LedgerIcon name="close" />} onClick={onClose} aria-label="关闭"  className="ui-control"/>
+            <Button type="text" size="small" icon={<LedgerIcon name="close" />} onClick={onClose} aria-label="关闭" className="ui-control" />
           </Space>
         </div>
+
+        {contextLabel && (
+          <div style={{
+            marginTop: 10,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+          }}>
+            <span style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '2px 8px',
+              background: 'var(--surface1)',
+              border: '1px solid var(--line)',
+              borderRadius: 'var(--r-ctl)',
+              fontSize: 'var(--fs-6)',
+              color: 'var(--dim)',
+              maxWidth: '100%',
+            }}>
+              <span>当前上下文：</span>
+              <strong style={{ color: 'var(--ink)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {contextLabel}
+              </strong>
+            </span>
+            {CONTEXT_QUICK_PROMPTS.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                disabled={isStreaming}
+                onClick={() => handleQuickContextPrompt(item)}
+                style={{
+                  appearance: 'none',
+                  padding: '2px 8px',
+                  background: 'var(--surface1)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 'var(--r-ctl)',
+                  fontSize: 'var(--fs-6)',
+                  color: 'var(--dim)',
+                  fontFamily: 'inherit',
+                  cursor: isStreaming ? 'not-allowed' : 'pointer',
+                  opacity: isStreaming ? 0.55 : 1,
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {data?.headline && (
           <div className="ai-headline">
             {data.headline}
@@ -302,7 +363,7 @@ export default function AIAssistantDrawer({
                 )}
                 {data.sections?.map((section, i) => (
                   <div key={i} style={{ marginBottom: 10 }}>
-                    <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--up)', marginBottom: 4 }}>
+                    <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)', marginBottom: 4 }}>
                       {section.title}
                     </div>
                     <div style={{
@@ -327,16 +388,21 @@ export default function AIAssistantDrawer({
                       icon={<LedgerIcon name="copy" />}
                       onClick={() => handleCopy(data.content)}
                       style={{ position: 'absolute', top: 4, right: 4, fontSize: 'var(--fs-5)' }}
-                     className="ui-control"/>
+                      className="ui-control" />
                     <AIMarkdownContent content={data.content} />
                   </div>
                 )}
               </div>
             )}
 
-            {/* 置信度 */}
+            {/* 置信度：墨色阶次保证双主题 AA 对比度 + 等宽数字 */}
             {typeof data.confidence === 'number' && (
-              <div style={{ marginTop: 8, fontSize: 'var(--fs-6)', color: data.confidence >= 0.7 ? 'var(--down)' : data.confidence >= 0.4 ? 'var(--downSoft)' : 'var(--up)' }}>
+              <div style={{
+                marginTop: 8,
+                fontSize: 'var(--fs-6)',
+                fontVariantNumeric: 'tabular-nums',
+                color: data.confidence >= 0.7 ? 'var(--ink)' : data.confidence >= 0.4 ? 'var(--dim)' : 'var(--faint)',
+              }}>
                 置信度 {Math.round(data.confidence * 100)}%
               </div>
             )}
@@ -346,7 +412,7 @@ export default function AIAssistantDrawer({
               <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginRight: 4 }}>引用：</span>
                 {data.sources.map((s, i) => (
-                  <Tag key={i} color="var(--graphite)" style={{ cursor: s.id ? 'pointer' : 'var(--mute)', fontSize: 'var(--fs-6)' }}
+                  <Tag key={i} color="var(--graphite)" style={{ cursor: s.id ? 'pointer' : 'default', fontSize: 'var(--fs-6)' }}
                     onClick={() => s.id && s.type === 'project' && navigate(`/projects?projectId=${s.id}`)}>
                     {s.title}
                   </Tag>
@@ -409,30 +475,30 @@ export default function AIAssistantDrawer({
                       icon={<LedgerIcon name="copy" />}
                       onClick={() => handleCopy(data.rawAnalysis)}
                       style={{ position: 'absolute', top: 4, right: 4, fontSize: 'var(--fs-6)' }}
-                     className="ui-control"/>
+                      className="ui-control" />
                     <AIMarkdownContent content={data.rawAnalysis} style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }} />
                   </div>
                 )}
               </>
             )}
 
-            {/* 操作结果反馈 */}
+            {/* 操作结果反馈：中性表面 + 边框，去除绿色普通成功态 */}
             {actionResults.length > 0 && (
               <>
-                <Divider style={{ margin: '8px 0', fontSize: 'var(--fs-5)', color: 'var(--down)' }}>
+                <Divider style={{ margin: '8px 0', fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>
                   <LedgerIcon name="checkCircle" style={{ marginRight: 4 }} />已执行操作
                 </Divider>
                 {actionResults.slice(-3).map((ar, i) => (
                   <div key={i} style={{
                     padding: '6px 10px',
                     marginBottom: 4,
-                    background: 'var(--downWash)',
-                    borderRadius: 0,
+                    background: 'var(--surface1)',
+                    borderRadius: 'var(--r-ctl)',
                     fontSize: 'var(--fs-5)',
-                    color: 'var(--down)',
-                    border: '1px solid var(--downSoft)',
+                    color: 'var(--ink)',
+                    border: '1px solid var(--line)',
                   }}>
-                    ✓ {ar.action.label} — {ar.result.type === 'navigate' ? '已跳转' : '已执行'}
+                    ✓ {ar.action.label} <span style={{ color: 'var(--dim)' }}>— {ar.result.type === 'navigate' ? '已跳转' : '已执行'}</span>
                   </div>
                 ))}
               </>
@@ -468,7 +534,6 @@ export default function AIAssistantDrawer({
               }}>
                 <div style={{
                   maxWidth: '85%',
-                  // 用户气泡=墨（交互色），AI 气泡=表面色，错误=风险绿洗底；红块退出对话区
                   background: msg.role === 'user' ? 'var(--accent)' : msg.isError ? 'var(--downWash)' : 'var(--surface1)',
                   color: msg.role === 'user' ? 'var(--accent-fg)' : 'var(--ink)',
                   padding: '8px 12px',
@@ -532,7 +597,6 @@ export default function AIAssistantDrawer({
                   gap: 8,
                 }}>
                   <span>{streamError}</span>
-                  {/* 明确的重试入口：失败后不该只留一句红字，让用户自己猜要不要刷新整页 */}
                   {lastQueryRef.current && !isStreaming && (
                     <Button size="small" type="link" style={{ padding: 0, height: 'auto' }}
                       onClick={() => handleChat(lastQueryRef.current)} className="ui-control">重试</Button>
@@ -555,20 +619,19 @@ export default function AIAssistantDrawer({
           onClick={() => setFollowingChat(true)}>回到最新消息</Button>
       )}
 
-      {/* 底部输入框（自由问答模式） */}
+      {/* 底部输入框（自由问答模式）：手机端补足底部安全区留白 */}
       {activeMode === 'free_ask' && (
-        // 输入框禁用只认本地 isStreaming：它由 useAIStream 的 finally 保证一定会落回 false。
-        // 外部 loading 挂在 Layout 层的 hook 上，任何一条没清干净的失败路径都会让输入框
-        // 永久失能、且关开抽屉都不复位（r7 审计 M-19）——不接它，从根上断掉这类卡死。
-        <AIChatInput
-          onSend={handleChat}
-          loading={isStreaming}
-          suggestedFollowUps={
-            chatHistory.length === 0
-              ? (data?.actions?.filter(a => a.type === 'action').map(a => a.label) || ['当前有哪些风险项目？', '本周指标达成情况如何？', '下周应该优先做什么？'])
-              : (chatHistory[chatHistory.length - 1]?.suggestedFollowUps || [])
-          }
-        />
+        <div className="ai-chat-dock" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)', background: 'var(--sunk)', flexShrink: 0 }}>
+          <AIChatInput
+            onSend={handleChat}
+            loading={isStreaming}
+            suggestedFollowUps={
+              chatHistory.length === 0
+                ? (data?.actions?.filter(a => a.type === 'action').map(a => a.label) || ['当前有哪些风险项目？', '本周指标达成情况如何？', '下周应该优先做什么？'])
+                : (chatHistory[chatHistory.length - 1]?.suggestedFollowUps || [])
+            }
+          />
+        </div>
       )}
     </PanelModal>
   );

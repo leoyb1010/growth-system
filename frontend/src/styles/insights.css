@@ -5,7 +5,26 @@
   grid-template-columns: 96px minmax(220px, 1fr) 72px 56px 72px;
 }
 .dl-insight .dl-row { min-height: 44px; }
-.lp-week { text-align: left; }
+.dl-insight .lp-week { text-align: left; }
+.dl-insight .dl-act button { border-color: var(--line); color: var(--ink); }
+.ui-page-insights .lp-chainbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.lp-chainbar .stat-cell {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-2) var(--sp-1);
+  align-items: baseline;
+}
+.lp-chainbar .stat-label { grid-column: 1 / -1; }
+.lp-chainbar .stat-hint { color: var(--dim); }
+.lp-detail { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .ui-page-insights .lp-chainbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lp-chainbar .stat-cell:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .ui-page-insights .dl-insight .dl-name { overflow-wrap: anywhere; }
+  .lp-detail .lp-chain li { grid-template-columns: minmax(0, 1fr); }
+  .lp-detail .lp-chain-ev { grid-column: 1; }
+  .lp-foot-btns { flex-wrap: wrap; justify-content: flex-end; }
+}
 
 /* 提醒效果：类型 / 送达 / 已读 / 反馈 / 采纳 */
 .dl-remind .dl-head, .dl-remind .dl-row {
@@ -24,7 +43,7 @@
 .dl-loop .dl-row { min-height: 44px; }
 .dl-loop .dl-sub { grid-column: 1 / -1; }
 
-.lp-sec { display: flex; align-items: center; gap: 8px; }
+.lp-sec { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lp-sec .section-title-sub { margin-left: 0; }
 .lp-sec-btn { margin-left: auto; }
 
@@ -47,15 +66,124 @@
 .lp-followup { margin-top: 8px; font-size: var(--fs-6); color: var(--dim); }
 .lp-foot-btns { display: flex; gap: 8px; }
 
+/* 平板端（768px–1080px）：显式接管网格并恢复表头，禁止掉入 refined.css 通用 .dl-row 的 grid-template-areas 造成 4 列叠印 */
+@media (min-width: 768px) and (max-width: 1080px) {
+  :root .dl-insight .dl-head,
+  :root .dl-remind .dl-head,
+  :root .dl-loop .dl-head {
+    display: grid;
+  }
+  :root .dl-insight .dl-row,
+  :root .dl-remind .dl-row,
+  :root .dl-loop .dl-row {
+    grid-template-areas: none;
+  }
+  :root .dl-insight .dl-head,
+  :root .dl-insight .dl-row {
+    grid-template-columns: 100px minmax(0, 1fr) 68px 52px 68px;
+    column-gap: 12px;
+  }
+  :root .dl-remind .dl-head,
+  :root .dl-remind .dl-row {
+    grid-template-columns: minmax(120px, 1fr) 64px 64px 64px 64px;
+    column-gap: 12px;
+  }
+  :root .dl-loop .dl-head,
+  :root .dl-loop .dl-row {
+    grid-template-columns: minmax(160px, 1fr) 76px 76px 60px 60px;
+    column-gap: 12px;
+  }
+  :root .dl-insight .dl-name,
+  :root .dl-remind .dl-name,
+  :root .dl-loop .dl-name,
+  :root .dl-insight .dl-status,
+  :root .dl-loop .dl-status,
+  :root .dl-remind .dl-pct,
+  :root .dl-loop .dl-owner,
+  :root .dl-loop .dl-due,
+  :root .dl-insight .dl-owner,
+  :root .dl-insight .dl-due,
+  :root .dl-insight .dl-act {
+    grid-area: auto;
+    margin-right: 0;
+    justify-self: auto;
+  }
+  :root .dl-insight .dl-status,
+  :root .dl-loop .dl-status {
+    display: flex;
+  }
+  :root .dl-insight .dl-name,
+  :root .dl-remind .dl-name,
+  :root .dl-loop .dl-name {
+    white-space: nowrap;
+  }
+  :root .dl-loop .dl-sub {
+    grid-area: auto;
+    grid-column: 1 / -1;
+  }
+}
+
+/* 手机端（≤767px）：清除 grid-template-areas 并为提醒效果 4 项指标渲染 data-label 字段前缀，消除裸数字 */
 @media screen and (max-width: 767px) {
-  .dl-insight .dl-row, .dl-remind .dl-row, .dl-loop .dl-row {
-    grid-template-areas: none; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px;
+  :root .dl-insight .dl-head,
+  :root .dl-remind .dl-head,
+  :root .dl-loop .dl-head {
+    display: none;
   }
-  .dl-insight .dl-name, .dl-remind .dl-name, .dl-loop .dl-name,
-  .dl-insight .dl-status, .dl-loop .dl-status,
-  .dl-remind .dl-pct, .dl-loop .dl-owner, .dl-loop .dl-due, .dl-insight .dl-owner, .dl-insight .dl-due, .dl-insight .dl-act {
-    grid-area: auto; margin-right: 0; justify-self: auto;
+  :root .dl-insight .dl-row,
+  :root .dl-loop .dl-row {
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 6px 10px;
   }
-  .dl-insight .dl-name, .dl-loop .dl-name { grid-column: 1 / -1; }
-  .dl-loop .dl-sub { grid-column: 1 / -1; }
+  :root .dl-remind .dl-row {
+    grid-template-areas: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  :root .dl-insight .dl-name,
+  :root .dl-remind .dl-name,
+  :root .dl-loop .dl-name,
+  :root .dl-insight .dl-status,
+  :root .dl-loop .dl-status,
+  :root .dl-remind .dl-pct,
+  :root .dl-loop .dl-owner,
+  :root .dl-loop .dl-due,
+  :root .dl-insight .dl-owner,
+  :root .dl-insight .dl-due,
+  :root .dl-insight .dl-act {
+    grid-area: auto;
+    margin-right: 0;
+    justify-self: auto;
+  }
+  :root .dl-insight .dl-status,
+  :root .dl-loop .dl-status {
+    display: flex;
+  }
+  :root .dl-insight .dl-name {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  :root .dl-remind .dl-name,
+  :root .dl-loop .dl-name {
+    grid-column: 1 / -1;
+  }
+  :root .dl-loop .dl-sub {
+    grid-area: auto;
+    grid-column: 1 / -1;
+  }
+  :root .dl-remind .dl-pct {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 2px;
+  }
+  :root .dl-remind .dl-pct[data-label]::before {
+    content: attr(data-label);
+    font-family: var(--font-text);
+    font-size: var(--fs-6);
+    font-weight: 400;
+    color: var(--faint);
+  }
 }

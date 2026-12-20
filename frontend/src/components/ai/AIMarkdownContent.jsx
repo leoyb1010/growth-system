@@ -98,7 +98,7 @@ const components = {
  * @param {object} style - 额外样式覆盖
  * @param {boolean} compact - 紧凑模式（用于聊天气泡）
  */
-export default function AIMarkdownContent({ content, style = {}, compact = false }) {
+function AIMarkdownContent({ content, style = {}, compact = false }) {
   if (!content) return null;
 
   // 纯文本检测：如果没有 Markdown 语法标记，直接渲染
@@ -127,3 +127,5 @@ export default function AIMarkdownContent({ content, style = {}, compact = false
     </div>
   );
 }
+
+export default React.memo(AIMarkdownContent);

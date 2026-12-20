@@ -40,6 +40,7 @@ const CHANGE_TABLES = ['kpis', 'projects', 'performances', 'monthly_tasks', 'ach
 const PRIORITY_WEIGHT = { critical: 0, P0: 0, high: 1, P1: 1, medium: 2, warning: 2, P2: 3, low: 3, info: 4 };
 
 const cache = new Map();
+let pulseSequence = 0;
 
 function dayDiff(laterYmd, earlierYmd) {
   if (!laterYmd || !earlierYmd) return null;
@@ -88,6 +89,21 @@ function cacheKeyOf(req) {
 function readLatestBackupInfo(deps = {}) {
   const fsMod = deps.fs || fs;
   const dir = deps.backupDir || process.env.BACKUP_LOCAL_DIR || path.resolve(__dirname, '../../backups');
+  // 外部挂载卷绝不在 Node 主进程 libuv 线程池里直接 readdir/stat（外置盘挂起会耗尽 4 个 libuv 线程并卡死 sqlite3）。
+  // 改为读取内置盘上的状态文件 .last-backup-info.json，并在读取时实时重算 age_hours。
+  if (!deps.fs && !deps.backupDir && dir.startsWith('/Volumes/')) {
+    try {
+      const stampPath = path.resolve(__dirname, '../../backups/.last-backup-info.json');
+      if (!fsMod.existsSync(stampPath)) return { status: 'unknown', latest_at: null, age_hours: null };
+      const data = JSON.parse(fsMod.readFileSync(stampPath, 'utf8'));
+      const ts = data?.latest_at ? Date.parse(data.latest_at) : NaN;
+      if (!Number.isFinite(ts)) return { status: 'unknown', latest_at: null, age_hours: null };
+      const ageHours = Math.max(0, Math.round(((Date.now() - ts) / 3600000) * 10) / 10);
+      return { status: 'ok', latest_at: new Date(ts).toISOString(), age_hours: ageHours };
+    } catch (_) {
+      return { status: 'unknown', latest_at: null, age_hours: null };
+    }
+  }
   try {
     if (!fsMod.existsSync(dir)) return { status: 'empty', latest_at: null, age_hours: null };
     const entries = fsMod.readdirSync(dir)
@@ -168,6 +184,7 @@ async function loadProjectsSection(req, { today, models }) {
         reasons.push(`${staleDays} 天未更新`);
       }
 
+      const linkPeriod = continuous ? (p.goal_period || cur) : p;
       candidates.push({
         id: `project:${p.id}`,
         source_type: 'project',
@@ -182,7 +199,7 @@ async function loadProjectsSection(req, { today, models }) {
         due_date: dueDate || null,
         can_quick_update: hasPerm(req, 'project.quick_update'),
         action_label: '更新进展',
-        action_url: `/projects?focus=${p.id}&year=${p.year || cur.year}&quarter=${p.quarter || cur.quarter}`,
+        action_url: `/projects?focus=${p.id}&year=${linkPeriod.year || cur.year}&quarter=${linkPeriod.quarter || cur.quarter}`,
       });
     }
 
@@ -370,8 +387,7 @@ async function loadPersonalDigestSection(req, { today, models }) {
   }
 }
 
-async function loadFreshnessAndHealth(req, { yesterday, models, deps }) {
-  let dataAsOf = null;
+async function loadLastChange(models) {
   try {
     const lastChange = await models.AuditLog.findOne({
       where: { table_name: { [Op.in]: CHANGE_TABLES } },
@@ -379,57 +395,36 @@ async function loadFreshnessAndHealth(req, { yesterday, models, deps }) {
       attributes: ['created_at'],
       raw: true,
     });
-    dataAsOf = lastChange?.created_at ? new Date(lastChange.created_at).toISOString() : null;
-  } catch (e) { /* 留空 null */ }
+    return lastChange?.created_at ? new Date(lastChange.created_at).toISOString() : null;
+  } catch (e) { return null; }
+}
 
-  let cps = { status: 'forbidden', latest_date: null, lag_days: null, stale: null };
-  if (hasPerm(req, 'cps.read')) {
-    try {
-      const ds = req.dataScope || {};
-      const where = { deleted_at: null };
-      if (isChannelSide(req) && ds.value) {
-        where.channel_id = ds.value;
-        if (Array.isArray(ds.productIds) && ds.productIds.length) where.product_id = { [Op.in]: ds.productIds };
-      }
-      const row = await models.CpsDailyMetric.findOne({
-        where: markScoped(where),
-        attributes: [[fn('MAX', col('stat_date')), 'latest']],
-        raw: true,
-      });
-      const latest = row?.latest ? String(row.latest).slice(0, 10) : null;
-      const lag = latest ? Math.max(0, dayDiff(yesterday, latest)) : null;
-      cps = {
-        status: latest ? 'ok' : 'empty',
-        latest_date: latest,
-        lag_days: lag,
-        stale: latest ? lag > 0 : true,
-      };
-    } catch (e) {
-      cps = { status: 'error', latest_date: null, lag_days: null, stale: null };
+async function loadFreshness(req, { yesterday, models }, source) {
+  const missing = { latest_date: null, lag_days: null, stale: null };
+  if (!hasPerm(req, `${source}.read`)) return { status: 'forbidden', ...missing };
+  try {
+    const cps = source === 'cps';
+    const model = cps ? models.CpsDailyMetric : models.AsoDailyKeywordMetric;
+    const ds = req.dataScope || {};
+    const where = { deleted_at: null };
+    if (cps && isChannelSide(req) && ds.value) {
+      where.channel_id = ds.value;
+      if (Array.isArray(ds.productIds) && ds.productIds.length) where.product_id = { [Op.in]: ds.productIds };
     }
+    const row = await model.findOne({
+      where: cps ? markScoped(where) : where,
+      attributes: [[fn('MAX', col('stat_date')), 'latest']],
+      raw: true,
+    });
+    const latest = row?.latest ? String(row.latest).slice(0, 10) : null;
+    const lag = latest ? Math.max(0, dayDiff(yesterday, latest)) : null;
+    return { status: latest ? 'ok' : 'empty', latest_date: latest, lag_days: lag, stale: latest ? lag > 0 : true };
+  } catch (e) {
+    return { status: 'error', ...missing };
   }
+}
 
-  let aso = { status: 'forbidden', latest_date: null, lag_days: null, stale: null };
-  if (hasPerm(req, 'aso.read')) {
-    try {
-      const row = await models.AsoDailyKeywordMetric.findOne({
-        where: { deleted_at: null },
-        attributes: [[fn('MAX', col('stat_date')), 'latest']],
-        raw: true,
-      });
-      const latest = row?.latest ? String(row.latest).slice(0, 10) : null;
-      const lag = latest ? Math.max(0, dayDiff(yesterday, latest)) : null;
-      aso = {
-        status: latest ? 'ok' : 'empty',
-        latest_date: latest,
-        lag_days: lag,
-        stale: latest ? lag > 0 : true,
-      };
-    } catch (e) {
-      aso = { status: 'error', latest_date: null, lag_days: null, stale: null };
-    }
-  }
-
+async function loadSystemHealth(req, { models, deps }) {
   let systemHealth = { status: 'forbidden', scheduled_runs: null, llm_7d: null, backup: null };
   if (isAdminUser(req)) {
     try {
@@ -466,7 +461,7 @@ async function loadFreshnessAndHealth(req, { yesterday, models, deps }) {
     }
   }
 
-  return { data_as_of: dataAsOf, cps, aso, system_health: systemHealth };
+  return systemHealth;
 }
 
 function mergeAndDedupeCandidates(lists) {
@@ -515,14 +510,21 @@ async function getProactivePulse(req, opts = {}) {
   const today = opts.today || todayString();
   const yesterday = opts.yesterday || yesterdayString();
 
-  const freshness = await loadFreshnessAndHealth(req, { yesterday, models, deps: opts });
-  const [projects, forecastAlerts, cpsWarRoom, weeklyInsights, personalDigest] = await Promise.all([
+  // 作战室只依赖 CPS 新鲜度，其他区块无需等待审计流水、ASO 或系统自检。
+  const sequence = ++pulseSequence;
+  const cpsRead = loadFreshness(req, { yesterday, models }, 'cps');
+  const [projects, forecastAlerts, cpsWarRoom, weeklyInsights, personalDigest, dataAsOf, cps, aso, systemHealth] = await Promise.all([
     loadProjectsSection(req, { today, models }),
     loadForecastAlertsSection(req, { models }),
-    loadCpsWarRoomSection(req, { models, cpsFreshness: freshness.cps }),
+    cpsRead.then(cpsFreshness => loadCpsWarRoomSection(req, { models, cpsFreshness })),
     loadWeeklyInsightsSection(req, { models }),
     loadPersonalDigestSection(req, { today, models }),
+    loadLastChange(models),
+    cpsRead,
+    loadFreshness(req, { yesterday, models }, 'aso'),
+    loadSystemHealth(req, { models, deps: opts }),
   ]);
+  const freshness = { data_as_of: dataAsOf, cps, aso, system_health: systemHealth };
 
   const items = mergeAndDedupeCandidates([
     projects.candidates,
@@ -592,8 +594,8 @@ async function getProactivePulse(req, opts = {}) {
     freshness,
   };
 
-  if (!opts.bypassCache) {
-    cache.set(key, { at: now, value: result });
+  if (!opts.bypassCache && !(cache.get(key)?.sequence > sequence)) {
+    cache.set(key, { at: now, sequence, value: result });
     if (cache.size > 100) {
       const oldest = cache.keys().next().value;
       cache.delete(oldest);

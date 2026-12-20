@@ -19,7 +19,8 @@ import { lazyPalette } from '../theme/chartColor';
 import QuarterBars from '../components/ui/QuarterBars';
 import BulletTable from '../components/ui/BulletTable';
 import LedgerIcon from '../components/ui/LedgerIcon';
-import { paceTokenName } from '../theme/tokens';
+import { useTheme } from '../theme/ThemeProvider';
+import { DARK, LIGHT, paceTokenName } from '../theme/tokens';
 import { fmtInt, fmtYuan, fmtSignedPct } from '../utils/format';
 
 
@@ -35,15 +36,7 @@ const COLORS = lazyPalette({
   muted: 'faint',
   ink: 'ink',
 });
-// color 用取值器：COLORS 是惰性调色板，若在模块加载时取值会把浅色主题的色定死。
-const CONF = {
-  // 置信是序数量表不是风险信号:中置信绝不能用风险绿(warning=downSoft)。
-  // 三档使用中性明度，置信高不等于业务达成；不能给高风险的高置信结论染达成红。
-  // 2026-08-29 用户拍板：「置信」保留（把握 XX 显得低档），区间不进正文只进悬停
-  high:   { label: '高置信',      get color() { return COLORS.ink; } },
-  medium: { label: '中置信',      get color() { return COLORS.cyan; } },
-  low:    { label: '低置信·参考', get color() { return COLORS.muted; } },
-};
+const CONF = { high: '高置信', medium: '中置信', low: '低置信·参考' };
 const SCENARIOS = [{ label: '保守', value: 'conservative' }, { label: '中性', value: 'neutral' }, { label: '乐观', value: 'optimistic' }];
 const PRIMARY = ['GMV', '净利润'];
 
@@ -52,7 +45,7 @@ const PRIMARY = ['GMV', '净利润'];
 // 同一个数在主控台与全年收官对照表里都是 10,352。缺失显示「—」（原本地 fmt 把缺失写成 0，2026-10-17 统一到 utils/format）。
 // CPS 联动块的值是「元」，走 fmtYuan：≥1 万写「X 万元」，否则「N 元」，不加「¥」。
 
-const probColor = (p) => (p >= 70 ? COLORS.success : p >= 40 ? COLORS.warning : COLORS.error);
+const probColor = (p) => (p >= 70 ? 'var(--up)' : p >= 40 ? 'var(--upSoftText)' : 'var(--down)');
 
 // v10：每张预测卡标出「这个数是怎么来的」与「现在处于什么状态」，文案短，解释收进悬停
 const METHOD_TEXT = { target: '目标节奏', pace: '流速', prior: '先验混合', manual: '手工', actual: '实际' };
@@ -163,15 +156,18 @@ export function QuarterHero({ ind }) {
 }
 
 export function ConfBadge({ level }) {
-  const c = CONF[level] || CONF.low;
-  // 底色用语义色的 10% 淡染、文字用墨色 —— 与全站浅底标签同一约定。
-  // 原来文字也用语义色，与同色系淡底只差 4.0:1（低置信档），11.5px 下读着费劲。
+  const { mode } = useTheme();
+  // 高置信的墨色短线只表示置信等级，不使用达成/风险语义色。
+  const label = CONF[level] || CONF.low;
   return (
     <span style={{
-      fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--ink)',
-      background: `${c.color}1A`, borderLeft: `2px solid ${c.color}`,
-      padding: '2px 8px', borderRadius: 0,
-    }}>{c.label}</span>
+      fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--dim)',
+      background: 'var(--sunk)', border: '1px solid var(--line)', padding: '2px 8px',
+    }}>
+      {level === 'high' ? <span style={{
+        color: 'var(--ink)', borderLeft: `2px solid ${(mode === 'dark' ? DARK : LIGHT).ink}`, paddingLeft: 6,
+      }}>{label}</span> : label}
+    </span>
   );
 }
 
@@ -509,16 +505,22 @@ export function IndicatorCard({ ind, index = 0, wow, base }) {
   );
 }
 
+const neutralFactors = (f) => f.scenario === 'neutral' && f.global_growth == null && f.season_factor === 1 && f.event_pct === 0;
+const describeFactors = (f) => [
+  SCENARIOS.find((x) => x.value === f.scenario)?.label,
+  f.global_growth == null ? '历史环比' : `环比 ${fmtSignedPct(f.global_growth)}`,
+  `季节 ${f.season_factor.toFixed(2)}×`, `事件 ${fmtSignedPct(f.event_pct)}`,
+].join(' · ');
+
 function LiveForecastPage() {
-  const [data, setData] = useState(null);
+  const { mode } = useTheme();
+  const [result, setResult] = useState(null);
+  const data = result?.data;
   const [loading, setLoading] = useState(true);
-  const [scenario, setScenario] = useState('neutral');
-  const [growth, setGrowth] = useState(0);
-  const [season, setSeason] = useState(100);
-  const [event, setEvent] = useState(0);
+  const [settings, setSettings] = useState({ scenario: 'neutral', growth: 0, season: 100, event: 0 });
+  const { scenario, growth, season, event } = settings;
   // 影响因素默认收成一行参数条（2026-09-23）：此前四根滑杆整块占首屏，达成概率要往下翻才看得到
   const [factorsOpen, setFactorsOpen] = useState(false);
-  const firstLoad = useRef(true);
   const [loadError, setLoadError] = useState(null);
   const reqSeq = useRef(0);   // 因子请求序号：只接受最后一次的响应
   const { user } = useAuth();
@@ -599,52 +601,55 @@ function LiveForecastPage() {
     : '上年各季实际尚未入库，自动季节比未启用（按 1.00× 处理），补齐上年数据后自动生效';
   const seasonAutoText = seasonOn ? '（另有自动季节比）' : '（无自动季节比：上年数据未入库）';
 
-  const buildFactors = useCallback(() => ({ scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event }), [scenario, growth, season, event]);
+  const factors = useMemo(() => ({
+    scenario, global_growth: growth === 0 ? null : growth, season_factor: season / 100, event_pct: event,
+  }), [scenario, growth, season, event]);
+  const changeFactor = (key) => (value) => {
+    if (settings[key] === value) return;
+    // 先作废旧响应，再进入防抖窗口。此时旧请求即使完成，也不能覆盖结果或关闭加载提示。
+    ++reqSeq.current;
+    setLoading(true);
+    setLoadError(null);
+    setSettings((prev) => ({ ...prev, [key]: value }));
+  };
 
-  // 中性基线：因素一动，每个数字旁都要能回答"较中性变了多少"，否则滑杆拨来拨去看不出差别
-  // 首屏本身就是中性：那次请求的结果直接当基线（服务端 normalizeFactors 把 {} 与中性因子解析成同一组参数），
-  // 不再为同一份数字多打一次预测（2026-09-23 v1.101.0）。只有「首屏还没回来就调了因素」时才单独补取基线。
+  // 首屏中性结果兼作基线；仅首屏未完成就调参时另取一份。
   const [baseline, setBaseline] = useState(null);
-  const isNeutral = scenario === 'neutral' && growth === 0 && season === 100 && event === 0;
-  const baselineReq = useRef(false);
+  const isNeutral = neutralFactors(factors);
   useEffect(() => {
-    if (isNeutral || baseline || baselineReq.current) return;
-    baselineReq.current = true;
+    if (isNeutral || baseline) return undefined;
+    let active = true;
     api.post('/dashboard/forecast', { factors: {} })
-      .then((res) => { if (res.code === 0) setBaseline(res.data); else baselineReq.current = false; })
-      .catch(() => { baselineReq.current = false; });
+      .then((res) => { if (active && res.code === 0) setBaseline(res.data); })
+      .catch(() => { /* 基线暂缺时隐藏比较值 */ });
+    return () => { active = false; };
   }, [isNeutral, baseline]);
 
   const fetchForecast = useCallback(async () => {
-    // 预测走 120s 长任务超时（见 useAuth 的 LONG_TIMEOUT_PATTERNS），慢响应是常态：
-    // 拖滑杆连发两次时旧响应后到会把新情景的数字覆盖回上一档，而公式行按当前 state 实时算，
-    // 页面会出现「公式是这一档、主体数字是上一档」的错位，用户据此做经营判断。只认最后一次请求。
     const seq = ++reqSeq.current;
-    // 首屏用 Spin；因子调整时保留旧数据平滑过渡，避免整页闪烁
-    if (firstLoad.current) setLoading(true);
-    const factors = buildFactors();
-    const neutralReq = factors.scenario === 'neutral' && factors.global_growth == null && factors.season_factor === 1 && !factors.event_pct;
+    setLoading(true);
+    setLoadError(null);
     try {
       const res = await api.post('/dashboard/forecast', { factors });
       if (seq !== reqSeq.current) return;
-      if (res.code === 0) { setData(res.data); setLoadError(null); if (neutralReq) setBaseline(res.data); }
+      if (res.code !== 0) throw new Error(res.message || '预测服务未返回结果');
+      setResult({ data: res.data, factors });
+      if (neutralFactors(factors)) setBaseline(res.data);
     } catch (err) {
-      if (seq !== reqSeq.current) return;
-      // 不记错误的话，data 保持 null 会落进下面那个「请先录入本季数据」空态 ——
-      // 服务端 500 被渲染成一条具体但完全错误的诊断和行动指引，而且没有重试入口。
-      setLoadError(notifyFetchError(err, '获取经营预测失败'));   // 它自己会弹，外面再包一层就是两条
+      if (seq === reqSeq.current) setLoadError(notifyFetchError(err, '获取经营预测失败'));
     } finally {
-      if (seq === reqSeq.current) {
-        setLoading(false);
-        firstLoad.current = false;
-      }
+      if (seq === reqSeq.current) setLoading(false);
     }
-  }, [buildFactors]);
+  }, [factors]);
 
-  useEffect(() => { const t = setTimeout(() => fetchForecast(), 350); return () => clearTimeout(t); }, [fetchForecast]);
+  useEffect(() => {
+    const t = setTimeout(fetchForecast, 350);
+    return () => { clearTimeout(t); reqSeq.current += 1; };
+  }, [fetchForecast]);
 
-  const baseOf = useCallback((name) => (isNeutral || !baseline) ? null
-    : (baseline.indicators || []).find((i) => i.name === name) || null, [baseline, isNeutral]);
+  const showingNeutral = !result || neutralFactors(result.factors);
+  const baseOf = useCallback((name) => (showingNeutral || !baseline) ? null
+    : (baseline.indicators || []).find((i) => i.name === name) || null, [baseline, showingNeutral]);
 
   const primary = useMemo(() => (data?.indicators || []).filter(i => PRIMARY.includes(i.name)), [data]);
   const others = useMemo(() => (data?.indicators || []).filter(i => !PRIMARY.includes(i.name)), [data]);
@@ -677,7 +682,7 @@ function LiveForecastPage() {
     .map((i) => ({ name: i.name, ...i.achievement.full_year_target_note })), [data]);
 
   return (
-    <div className={["app-page", 'ui-page-forecast'].filter(Boolean).join(' ')}>
+    <div data-forecast-theme={mode} className={["app-page", 'ui-page-forecast'].filter(Boolean).join(' ')}>
       <PageHeader help="forecast" title="经营预测" subtitle="推算、非对账数字 · 本季度流速 + 历史环比 + 可调因素" />
 
       {/* 主动预测告警横幅（每日 18:30 自动检测;admin 可管理规则/立即检测） */}
@@ -691,7 +696,7 @@ function LiveForecastPage() {
         <span className="fc-param-v">季节 <b>{(season / 100).toFixed(2)}×</b></span>
         <span className="fc-param-v">事件 <b>{event > 0 ? '+' : ''}{event}%</b></span>
         <span className="fc-param-sum">合计增速 <b>{fmtSignedPct(appliedGrowth)}</b></span>
-        {(scenario !== 'neutral' || growth !== 0 || season !== 100 || event !== 0) && <span className="fc-param-flag">已调整</span>}
+        {!isNeutral && <span className="fc-param-flag">已调整</span>}
         <button type="button" className="link-btn fc-param-btn" aria-expanded={factorsOpen} aria-controls="fc-factors"
           onClick={() => setFactorsOpen((v) => !v)}>{factorsOpen ? '收起' : '调整因素'}</button>
       </div>
@@ -700,8 +705,8 @@ function LiveForecastPage() {
         title={<span><LedgerIcon name="bolt" style={{ color: 'var(--graphite)', marginRight: 6 }} />影响因素
           <Tooltip title="预测基准 = 本季度收官 + 历史季度环比。本季收官 = 已录入实际 + 剩余时间按「实际流速与目标节奏的混合」补齐；流速取自最后一次录入那天的进度，季初偏目标、季末偏流速。下面的因素叠加在基准之上，实时重算。"><LedgerIcon name="info" style={{ color: 'var(--faint)', marginLeft: 6 }} /></Tooltip>
         </span>} className="ui-card">
-        <Row gutter={[20, 12]} align="middle">
-          <Col xs={24} md={6}>
+        <Row gutter={[20, 24]} align="top">
+          <Col xs={24} sm={12} xl={6}>
             <div className="fc-flabel">情景
               <FactorHelp title="情景"
                 formula="直接给「合计季度环比增速」加减 10 个百分点：乐观 +10、中性 0、保守 −10。它与下面的增速、事件是相加关系，不是相乘。"
@@ -709,10 +714,10 @@ function LiveForecastPage() {
                 range="乐观 / 中性 / 保守三档，粒度固定 ±10 个百分点；要更细的调整用旁边的增速滑杆。"
                 effect="全部指标、全部未来季度的预测值与达成概率，以及首页速览里的预测收官。" />
             </div>
-            <Segmented options={SCENARIOS} value={scenario} onChange={setScenario} block  className="ui-field"/>
+            <Segmented options={SCENARIOS} value={scenario} onChange={changeFactor('scenario')} block  className="ui-field"/>
             <div className="fc-fhint">乐观 / 保守 = 增速 ±10 个百分点</div>
           </Col>
-          <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
+          <Col xs={24} sm={12} xl={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
             <div className="fc-flabel">季度环比增速：<b>{growth === 0 ? '未调整' : `${growth > 0 ? '+' : ''}${growth}%`}</b>
               <FactorHelp title="季度环比增速"
                 formula="未来第 n 季 = 本季收官值 × (1 + 合计增速)ⁿ × 季节系数。这里设的值会「替换掉」系统自己算的历史环比。"
@@ -720,9 +725,9 @@ function LiveForecastPage() {
                 range="−50% 到 +100%，步长 5%。负值表示预期逐季下滑。"
                 effect="越靠后的季度被放大得越厉害（指数），Q4 的敏感度远高于 Q3。" />
             </div>
-            <Slider min={-50} max={100} step={5} value={growth} onChange={setGrowth} marks={{ '-50': '-50%', 0: '未调整', 100: '+100%' }} />
+            <Slider min={-50} max={100} step={5} value={growth} onChange={changeFactor('growth')} marks={{ '-50': '-50%', 0: '未调整', 100: '+100%' }} />
           </Col>
-          <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
+          <Col xs={24} sm={12} xl={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
             <div className="fc-flabel">季节系数：<b>{(season / 100).toFixed(2)}×</b>
               <FactorHelp title="季节系数"
                 formula="乘在预测值上（不是加进增速）：预测 = … × 自动季节比 × 本系数。"
@@ -730,9 +735,9 @@ function LiveForecastPage() {
                 range="0.50×–1.50×，步长 0.05。1.20× 表示比常规季节水平再高两成。"
                 effect="只影响未来季度的预测值，不改变已结季度的实际值，也不改变本季至今。" />
             </div>
-            <Slider min={50} max={150} step={5} value={season} onChange={setSeason} marks={{ 50: '0.5', 100: '1.0', 150: '1.5' }} />
+            <Slider min={50} max={150} step={5} value={season} onChange={changeFactor('season')} marks={{ 50: '0.5', 100: '1.0', 150: '1.5' }} />
           </Col>
-          <Col xs={24} md={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
+          <Col xs={24} sm={12} xl={6} style={{ paddingLeft: 20, paddingRight: 20 }}>
             <div className="fc-flabel">事件加成：<b>{event > 0 ? '+' : ''}{event}%</b>
               <FactorHelp title="事件加成"
                 formula="与情景、增速一起相加成「合计增速」，再按季数复利。"
@@ -740,7 +745,7 @@ function LiveForecastPage() {
                 range="−50% 到 +50%，步长 5%。已知的大促、政策变化、新渠道上线放正值；砍投放、渠道关停放负值。"
                 effect="和增速同一条路径，因此同样是越靠后的季度影响越大；如果这个事件只影响一个季度，用它会偏高，建议改用单指标增速覆盖。" />
             </div>
-            <Slider min={-50} max={50} step={5} value={event} onChange={setEvent} marks={{ '-50': '-50%', 0: '0', 50: '+50%' }} />
+            <Slider min={-50} max={50} step={5} value={event} onChange={changeFactor('event')} marks={{ '-50': '-50%', 0: '0', 50: '+50%' }} />
           </Col>
         </Row>
         {/* 把「这个增速到底是怎么来的」当场算给用户看，而不是让他们对着四个滑杆猜 */}
@@ -754,7 +759,17 @@ function LiveForecastPage() {
         </div>
       </Card>}
 
-      <Spin spinning={loading}>
+      {data && (loading || loadError) && (
+        <div role={loadError ? 'alert' : 'status'} style={{
+          display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12,
+          color: 'var(--dim)', fontSize: 'var(--fs-5)', fontVariantNumeric: 'tabular-nums',
+        }}>
+          <strong>{loading ? '正在重新计算…' : loadError}</strong>
+          <span>当前显示上次结果（{describeFactors(result.factors)}）</span>
+          {loadError && <Button size="small" className="ui-control" onClick={fetchForecast}>重试</Button>}
+        </div>
+      )}
+      <Spin spinning={!data && loading}>
         {!data && loadError ? (
           <EmptyState variant="error" title="经营预测没能加载出来" reason={loadError}
             extra={<Button onClick={fetchForecast} className="ui-control">重试</Button>} />
@@ -797,7 +812,7 @@ function LiveForecastPage() {
 
             {/* 达标路径(反解) + AI 诊断 */}
             <PathToTargetPanel indicators={data.indicators} />
-            <AiDiagnosisCard factors={buildFactors()} />
+            <AiDiagnosisCard factors={result.factors} />
 
             {/* 历史准确率（回测）：这套预测过去准不准，是读上面所有数字的前提 */}
             <AccuracyCard indicators={data.indicators} isAdmin={isAdmin} />
@@ -811,7 +826,7 @@ function LiveForecastPage() {
                   <span className="section-title" style={{ margin: 0 }}>
                     全年收官对照
                     <span className="section-title-sub">把所有有全年目标的指标放在同一把尺上比「离目标多远」，不比金额大小 · {bulletRows.length} 项
-                      {isNeutral ? ' · 中性情景' : ` · 当前情景（${SCENARIOS.find((x) => x.value === scenario)?.label || scenario}${growth ? ` · 增速 ${growth > 0 ? '+' : ''}${growth}%` : ''}${season !== 100 ? ` · 季节 ${(season / 100).toFixed(2)}×` : ''}${event ? ` · 事件 ${event > 0 ? '+' : ''}${event}%` : ''}）`}
+                      {showingNeutral ? ' · 中性情景' : ` · 当前情景（${describeFactors(result.factors)}）`}
                     </span>
                   </span>
                 ),

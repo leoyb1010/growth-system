@@ -3,6 +3,7 @@
  */
 import { useState, useCallback, useRef } from 'react';
 import { markSeen, shouldShow } from '../utils/seenBadges';
+import { aiRequestContext } from './useAIContext';
 import { useAuth } from './useAuth';
 import { canUser } from '../permissions/ability';
 import { fetchAIPanel, fetchAIAnalyze, fetchAIChat, fetchAIBriefing, fetchBadgeSummary } from '../services/aiService';
@@ -27,6 +28,7 @@ export function useAIAssistant() {
   const [activeMode, setActiveMode] = useState('free_ask');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
+  const [context, setContext] = useState(null);
   const [chatHistory, setChatHistory] = useState([]);
   const [badgeData, setBadgeData] = useState({ highRiskCount: 0, unclosedCount: 0, staleCount: 0, totalBadge: 0 });
 
@@ -35,15 +37,21 @@ export function useAIAssistant() {
   // 它的 finally 也会提前关掉新请求的加载态。三者共用一个序号，过期的响应一律丢弃。
   const panelSeq = useRef(0);
 
+  const pendingPanel = useRef(null);
   const loadPanel = useCallback(async (mode, currentPage, currentObject) => {
+    // 兼容旧版外壳与抽屉同时请求同一面板。不同对象或切换模式后必须重新加载。
+    const params = { mode, ...aiRequestContext(currentPage, currentObject) };
+    const key = JSON.stringify(params);
+    if (pendingPanel.current?.seq === panelSeq.current && pendingPanel.current.key === key) return;
     const seq = ++panelSeq.current;
+    pendingPanel.current = { seq, key };
+    setActiveMode(mode);
     setLoading(true);
     try {
-      const res = await fetchAIPanel({ mode, currentPage, currentObject });
+      const res = await fetchAIPanel(params);
       if (seq !== panelSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
-        setActiveMode(mode);
       } else {
         setData({ headline: res.message || '加载失败，请重试', cards: [], actions: [], mode: 'error' });
       }
@@ -52,6 +60,7 @@ export function useAIAssistant() {
       console.error('AI Panel 加载失败:', err);
       setData({ headline: '网络请求失败，请重试', cards: [], actions: [], mode: 'error' });
     } finally {
+      if (pendingPanel.current?.seq === seq) pendingPanel.current = null;
       if (seq === panelSeq.current) setLoading(false);
     }
   }, []);
@@ -60,7 +69,7 @@ export function useAIAssistant() {
     const seq = ++panelSeq.current;
     setLoading(true);
     try {
-      const res = await fetchAIAnalyze({ actionKey, currentPage, currentObject });
+      const res = await fetchAIAnalyze({ actionKey, ...aiRequestContext(currentPage, currentObject) });
       if (seq !== panelSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
@@ -102,15 +111,13 @@ export function useAIAssistant() {
         // 一个字都没吐出来：给明确的错误气泡，别留空白让人以为自己没点上
         setChatHistory(prev => [...prev, { role: 'assistant', content: failure || 'AI 没有返回内容，请重试', isError: true }]);
       }
-      setLoading(false);
       return;
     }
 
-    // 仅添加用户消息（SSE 模式由 Drawer 的 handleChat 发起）
+    // 仅添加用户消息（SSE 模式由 Drawer 的 handleChat 发起，流式加载态由 isStreaming 独立表达）
     if (userOnly) {
       const userMsg = { role: 'user', content: query };
       setChatHistory(prev => [...prev, userMsg]);
-      setLoading(true);
       return;
     }
 
@@ -119,7 +126,7 @@ export function useAIAssistant() {
     const userMsg = { role: 'user', content: query };
     setChatHistory(prev => [...prev, userMsg]);
     try {
-      const res = await fetchAIChat({ query, currentPage, currentObject });
+      const res = await fetchAIChat({ query, ...aiRequestContext(currentPage, currentObject) });
       if (res.code === 0) {
         const assistantMsg = { role: 'assistant', content: res.data.answer, sources: res.data.sources, suggestedFollowUps: res.data.suggestedFollowUps, isMock: res.data.isMock };
         setChatHistory(prev => [...prev, assistantMsg]);
@@ -139,7 +146,7 @@ export function useAIAssistant() {
     const seq = ++panelSeq.current;
     setLoading(true);
     try {
-      const res = await fetchAIBriefing({ type, currentPage, currentObject });
+      const res = await fetchAIBriefing({ type, ...aiRequestContext(currentPage, currentObject) });
       if (seq !== panelSeq.current) return;
       if (res.code === 0) {
         setData(res.data);
@@ -167,24 +174,27 @@ export function useAIAssistant() {
     }
   }, [hasAiAccess]);
 
-  const openDrawer = useCallback((mode) => {
+  // 只切换状态并作废旧面板。由调用方按需触发一次 loadPanel。
+  const setMode = useCallback((mode) => {
+    ++panelSeq.current;
+    setActiveMode(mode);
+    setLoading(false);
+    setData(null);
+  }, []);
+
+  const openDrawer = useCallback((mode, nextContext = null) => {
     if (!hasAiAccess) return;
+    setContext(nextContext || null);
     setOpen(true);
-    if (mode) setActiveMode(mode);
+    if (mode) setMode(mode);
     // 打开即视为看过：数字不变就不再挂在按钮上闪（按账号记，见 AI_BADGE_KEY 注释）
     markSeen(userId, AI_BADGE_KEY, badgeData.totalBadge);
     setBadgeData((b) => ({ ...b, seen: true }));
-  }, [badgeData.totalBadge, userId, hasAiAccess]);
+  }, [badgeData.totalBadge, userId, hasAiAccess, setMode]);
 
   const closeDrawer = useCallback(() => {
     setOpen(false);
-  }, []);
-
-  // 切标签页：切到「自由问答」时作废在途的面板请求 —— 否则它回来时 setActiveMode 会把标签页切回去；
-  // 作废后它的 finally 不再复位加载态，这里顺手复位，免得问答输入框一直处于「加载中」
-  const selectMode = useCallback((mode) => {
-    if (mode === 'free_ask') { panelSeq.current += 1; setLoading(false); }
-    setActiveMode(mode);
+    setContext(null);
   }, []);
 
   const visibleBadge = shouldShow(userId, AI_BADGE_KEY, badgeData.totalBadge) ? badgeData.totalBadge : 0;
@@ -193,6 +203,7 @@ export function useAIAssistant() {
     activeMode,
     loading,
     data,
+    context,
     chatHistory,
     badgeData: { ...badgeData, totalBadge: visibleBadge },
     MODES,
@@ -203,7 +214,8 @@ export function useAIAssistant() {
     refreshBadge,
     openDrawer,
     closeDrawer,
-    setActiveMode: selectMode,
+    setMode,
+    setActiveMode: setMode,
   };
 }
 

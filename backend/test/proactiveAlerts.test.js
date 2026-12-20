@@ -45,7 +45,10 @@ test('节假日日历：法定假日不上班，调休日上班，无日历年�
   assert.equal(holidays.isWorkday('2025-10-08'), false, '2025 国庆中秋第八天');
   assert.equal(holidays.previousWorkday('2026-10-08'), '2026-09-30');
   assert.equal(holidays.previousWorkday('2026-10-12'), '2026-10-10');
-  assert.equal(holidays.hasCalendar(2027), false);
+  assert.equal(holidays.hasCalendar(2027), true);
+  assert.equal(holidays.hasCalendar(2028), false);
+  assert.equal(holidays.isWorkday('2028-03-03'), true);
+  assert.equal(holidays.isWorkday('2028-03-04'), false);
   assert.equal(holidays.isWorkday('2027-03-03'), true);
   assert.equal(holidays.isWorkday('2027-03-06'), false);
   assert.throws(() => holidays.isWorkday('2026/10/08'));

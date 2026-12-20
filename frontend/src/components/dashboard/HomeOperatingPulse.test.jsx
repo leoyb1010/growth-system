@@ -1,22 +1,25 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 
 const mockGet = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/useAuth', () => ({ api: { get: mockGet } }));
-vi.mock('antd', () => ({
-  Button: ({ children, onClick, ...props }) => (
-    <button type="button" onClick={onClick} aria-expanded={props['aria-expanded']}>{children}</button>
-  ),
-}));
 import HomeOperatingPulse from './HomeOperatingPulse';
 
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', (q) => ({
+    matches: q.includes('prefers-reduced-motion'), addEventListener() {}, removeEventListener() {},
+  }));
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   mockGet.mockReset();
 });
 
-test('renders proactive pulse chips, stale trust warning, system health, and inline quick update', async () => {
+test('renders proactive pulse chips, stale trust warning, system health, and quick update in a dialog', async () => {
   mockGet.mockResolvedValue({
     code: 0,
     data: {
@@ -60,20 +63,36 @@ test('renders proactive pulse chips, stale trust warning, system health, and inl
 
   const onQuick = vi.fn();
   const onAsk = vi.fn();
-  render(<HomeOperatingPulse canUseAi onQuickUpdateProject={onQuick} onAskAi={onAsk} onNavigate={vi.fn()} />);
+  render(<MemoryRouter><HomeOperatingPulse canUseAi onQuickUpdateProject={onQuick} onAskAi={onAsk} onNavigate={vi.fn()} /></MemoryRouter>);
 
   await screen.findByTestId('home-operating-pulse');
+  const trigger = screen.getByRole('button', { name: /经营脉冲 · 1 项待看/ });
+  expect(trigger.textContent).toContain('CPS 11-25');
+  expect(trigger.textContent).toContain('数据待补录');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('核心渠道攻坚')).toBeNull();
+  expect(screen.queryByText(/风险\/需关注 1/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '问 AI' }));
+  expect(onAsk).toHaveBeenCalledWith(expect.stringContaining('今日经营脉冲'));
+  expect(onAsk).toHaveBeenCalledWith(expect.stringContaining('渠道退款抬升'));
+  fireEvent.click(trigger);
+  expect(await screen.findByRole('dialog', { name: '今日经营脉冲' })).toBeTruthy();
   expect(screen.getByTestId('pulse-stale-warning').textContent).toContain('无预警不代表无异常');
   expect(screen.getByText(/风险\/需关注 1/)).toBeTruthy();
   expect(screen.getByText(/备份 3.5h 前/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: /展开简报/ }));
+  expect(screen.getByText('超3天未更 2')).toBeTruthy();
+  expect(screen.getByText('预测告警 1')).toBeTruthy();
+  expect(screen.getByText('CPS 作战室 1')).toBeTruthy();
+  expect(screen.getByText('今日优先处理核心渠道')).toBeTruthy();
+  expect(screen.queryByText(/ASO 数据/)).toBeNull();
   await screen.findByText('核心渠道攻坚');
   fireEvent.click(screen.getByRole('button', { name: '快速更新' }));
   expect(onQuick).toHaveBeenCalledWith(7);
 
-  fireEvent.click(screen.getByRole('button', { name: '问 AI' }));
-  expect(onAsk).toHaveBeenCalledWith(expect.stringContaining('核心') ? expect.any(String) : expect.stringContaining('今日经营脉冲'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: /刷\s*新/ }));
+  expect(mockGet).toHaveBeenLastCalledWith('/dashboard/proactive-pulse?refresh=1');
 });
 
 test('never displays all-clear when data is stale', async () => {
@@ -98,7 +117,7 @@ test('never displays all-clear when data is stale', async () => {
       },
     },
   });
-  render(<HomeOperatingPulse />);
+  render(<MemoryRouter><HomeOperatingPulse /></MemoryRouter>);
   await screen.findByText(/数据待补录/);
   expect(screen.queryByText(/今日经营节奏平稳/)).toBeNull();
 });

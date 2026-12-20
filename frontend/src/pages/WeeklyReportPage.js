@@ -1,14 +1,18 @@
 import { weeklyProjectProgress, weeklyProjectStatus } from '../utils/weeklyProjectProgress';
 import SurfaceModal from '../components/ui/SurfaceModal';
-import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Button, Card, Table, Tag, message, Tabs, Space, Row, Col, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
+import { Button, Card, ConfigProvider, Table, Tag, message, Tabs, Space, Row, Col, Tooltip, Progress, Spin, Grid, Dropdown, Switch, Popconfirm } from 'antd';
 import { notifyFetchError } from '../utils/constants';
 
 import { api, getAccessToken, useAuth } from '../hooks/useAuth';
 import { can } from '../permissions/ability';
 import ReportImagesDrawer from '../components/ReportImagesDrawer';
 import WeeklyReportCanvas from '../components/WeeklyReportCanvas';
-import WeeklyReportEditor from '../components/WeeklyReportEditor';
+import WeeklyReportEditor, { savedReportContent } from '../components/WeeklyReportEditor';
+import WeeklyReportProjectionModal from '../components/WeeklyReportProjectionModal';
+import { applyDraft, countChanges, hiddenItems, keyedOverrides, mergeDraft, sectionDefinitions, writeField } from '../components/weeklyReportDraft';
+import { useHotkeys } from '../utils/hotkeys';
+import '../components/weeklyReportPresentation.css';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
 import PanelCard from '../components/ui/PanelCard';
@@ -26,6 +30,12 @@ import useUnsavedGuard from '../hooks/useUnsavedGuard';
 import { confirmDiscard } from '../utils/unsavedGuard';
 import { paceColor, addRowSpan, getConclusion, getBusinessSummary, generateMarkdown, generateDocHtml } from '../utils/weeklyReportExport';
 
+
+const washOf = (color) => {
+  if (['var(--up)', 'var(--upSoft)', 'var(--upSoftText)'].includes(color)) return 'var(--upWash)';
+  if (['var(--down)', 'var(--downSoft)', 'var(--downSoftText)'].includes(color)) return 'var(--downWash)';
+  return 'var(--sunk)';
+};
 
 const renderTextLines = (text) => {
   if (!text) return '-';
@@ -45,7 +55,7 @@ const TextCell = ({ value, cellStyle }) => <span style={cellStyle}>{renderTextLi
 // 导出入口提到模块级（2026-10-17）：定义在组件体内时每次渲染都是新类型，
 // 父组件一重渲染 Dropdown 就被卸载重建，展开中的菜单自己关掉。
 function ExportButtons({
-  isMobile, currentReport, canEditReport, exportingPng,
+  isMobile, currentReport, canEditReport, exportingPng, editDisabled, panelDisabled, editing,
   onImages, onCustomize, onCustomizePanel, onSections, onPng, onWord, onMd,
 }) {
   return (
@@ -55,15 +65,15 @@ function ExportButtons({
         menu={{
           // 编辑类入口按 canEditReport 过滤：只读角色在手机上点进去也没有保存按钮可点
           items: [
-            { key: 'images', icon: <LedgerIcon name="image" />, label: '配图', disabled: !currentReport?.id },
+            { key: 'images', icon: <LedgerIcon name="image" />, label: '配图', disabled: !currentReport?.id || editDisabled },
             ...(canEditReport ? [
-              { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容' },
-              { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）' },
-              { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块' },
+              { key: 'customize', icon: <LedgerIcon name="edit" />, label: '编辑内容', disabled: editDisabled },
+              { key: 'customize_panel', icon: <LedgerIcon name="layout" />, label: '批量编辑（面板）', disabled: panelDisabled },
+              { key: 'sections', icon: <LedgerIcon name="layout" />, label: '导出区块', disabled: editDisabled },
             ] : []),
-            { key: 'png', icon: <LedgerIcon name="fileImage" />, label: exportingPng ? '导出中…' : '导出 PNG', disabled: !currentReport?.id || exportingPng },
-            { key: 'word', icon: <LedgerIcon name="fileDoc" />, label: '导出 Word' },
-            { key: 'md', icon: <LedgerIcon name="fileMd" />, label: '导出 MD' },
+            { key: 'png', icon: <LedgerIcon name="fileImage" />, label: exportingPng ? '导出中…' : editing ? 'PNG · 保存后导出' : '导出 PNG', disabled: !currentReport?.id || exportingPng || editDisabled },
+            { key: 'word', icon: <LedgerIcon name="fileDoc" />, label: editing ? 'Word · 保存后导出' : '导出 Word', disabled: editDisabled },
+            { key: 'md', icon: <LedgerIcon name="fileMd" />, label: editing ? 'Markdown · 保存后导出' : '导出 MD', disabled: editDisabled },
           ],
           onClick: ({ key }) => {
             if (key === 'images') onImages();
@@ -102,7 +112,10 @@ function WeeklyReportPage() {
   const { isAdmin, role } = useAuth();
   const [reports, setReports] = useState([]);
   const [currentReport, setCurrentReport] = useState(null);
+  const [latestState, setLatestState] = useState('loading');
   const [latestError, setLatestError] = useState(null);
+  const latestSeq = useRef(0);
+  const writing = useRef(false);
   const [generating, setGenerating] = useState(false);
   const [genStep, setGenStep] = useState(0);
   const [exportingPng, setExportingPng] = useState(false);
@@ -119,16 +132,20 @@ function WeeklyReportPage() {
   // 新版预览 / 内容自定义
   const [previewKey, setPreviewKey] = useState(0);      // 保存后 +1 触发预览重取
   const [inlineEditing, setInlineEditing] = useState(false);  // 就地编辑开关
-  const [inlineDraft, setInlineDraft] = useState({});          // 就地编辑收集的改动(路径 → 文案)
-  const [hiddenDraft, setHiddenDraft] = useState({});          // 条目隐藏(定位键 → 是否隐藏)
-  const [sectionDraft, setSectionDraft] = useState({});        // 栏目隐藏(区块 key → 是否隐藏)
-  const [renderedData, setRenderedData] = useState(null); // 当前生效的渲染数据（供编辑面板回显）
+  const [edits, setEdits] = useState([]);
+  const [pendingText, setPendingText] = useState(false);
+  const [preview, setPreview] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
-
-  // 导出图区块显隐（与后端 reportDataAdapter.SECTION_KEYS 保持一致）
+  const canvasRef = useRef(null);
+  const draftRef = useRef(null);
+  const [projecting, setProjecting] = useState(null);
+  const [conflict, setConflict] = useState(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const rebase = useRef(null);
+  const [actualSize, setActualSize] = useState(false);
+  const [activeTab, setActiveTab] = useState('current');
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const [sectionsDraft, setSectionsDraft] = useState(null);
-  const [savingSections, setSavingSections] = useState(false);
 
   // 写周报的准入只有这一个表达式：进入就地编辑、保存/取消按钮、移动端「更多」里的
   // 编辑类菜单项、右栏的编辑与区块入口都必须读它。
@@ -136,6 +153,10 @@ function WeeklyReportPage() {
   // 保存/取消根本不渲染 —— 人被困在可编辑画布里，只能刷新页面，改动全丢。
   const canEditReport = isAdmin && !!currentReport?.id;
   const canGenerateReport = can(role, 'weekly_report.generate');
+  const busy = generating || saving;
+  const editing = inlineEditing || editorOpen || sectionsOpen || imagesDrawerOpen;
+  const canStartEdit = canEditReport && latestState === 'ready' && !busy && !editing;
+  const canGenerate = canGenerateReport && ['ready', 'empty'].includes(latestState) && !busy && !editing;
 
   // 表格单元格样式
   const cellStyle = { whiteSpace: 'pre-wrap', wordBreak: 'break-word' };
@@ -152,6 +173,7 @@ function WeeklyReportPage() {
   useEffect(() => {
     fetchReports();
     fetchLatestReport();
+    return () => { latestSeq.current += 1; };
   }, []);
 
   const fetchReports = async () => {
@@ -165,25 +187,37 @@ function WeeklyReportPage() {
     }
   };
 
-  const fetchLatestReport = async () => {
+  const fetchLatestReport = async ({ recovering = false } = {}) => {
+    const seq = ++latestSeq.current;
+    if (!recovering) setLatestState('loading');
+    setLatestError(null);
     try {
       const res = await api.get('/weekly-reports/latest');
-      if (res.code === 0) {
-        setCurrentReport(res.data);
-        setLatestError(null);
-      }
+      if (seq !== latestSeq.current) return;
+      if (res.code !== 0 || !res.data?.id) throw res;
+      if (recovering) return res.data;
+      setCurrentReport(res.data);
+      setLatestState('ready');
     } catch (err) {
-      // 后端这三种响应的 body 长得一样（都是 code:1），只有 HTTP 状态能区分：
-      //   400「暂无周报数据」/ 404「暂无可见周报数据」 = 真的没有，渲染空态；
-      //   500「获取最新周报失败」/ 403 / 网络失败(__status=0) = 故障，必须显式报错。
-      // 靠 code===1 判空态会把 500 也当成「还没有周报」——把故障说成没数据。
-      const status = err?.__status;
-      if (status === 400 || status === 404) { setLatestError(null); return; }
+      if (seq !== latestSeq.current) return;
+      if (recovering) {
+        notifyFetchError(err, '拉取失败，已保留本地草稿，请重试');
+        return;
+      }
+      // 只有接口明确表示暂无可见周报时，才允许跳过覆盖确认。
+      if ([400, 404].includes(err?.__status) && /^暂无(可见)?周报数据/.test(err?.message || '')) {
+        setCurrentReport(null);
+        setLatestState('empty');
+        return;
+      }
+      setLatestState('error');
       setLatestError(notifyFetchError(err, '获取最新周报失败'));
     }
   };
 
   const handleGenerate = async () => {
+    if (!canGenerate || writing.current) return;
+    writing.current = true;
     setGenerating(true);
     setGenStep(0);
     // 生成是单请求，无法拿到真实阶段——按典型耗时驱动步骤指示(仅视觉节奏，完成时立即置满)
@@ -198,6 +232,9 @@ function WeeklyReportPage() {
           message.success('周报生成成功');
         }
         setCurrentReport(res.data);
+        setPreview(null);
+        setLatestState('ready');
+        setPreviewKey(k => k + 1);
         fetchReports();
       } else {
         message.error(res.message || '生成周报失败');
@@ -207,6 +244,7 @@ function WeeklyReportPage() {
       message.error(typeof err === 'string' ? err : '生成周报失败，请稍后重试');
     } finally {
       stepTimers.forEach(clearTimeout);
+      writing.current = false;
       setGenerating(false);
     }
   };
@@ -227,161 +265,199 @@ function WeeklyReportPage() {
   // ===== 编辑模式 =====
   const getContent = () => currentReport?.content || currentReport;
 
-  // ===== 导出图区块显隐 =====
-  // 与后端 src/services/reportDataAdapter.js 的 SECTION_KEYS/SECTION_LABELS 对应，改动需同步两处。
-  const PNG_SECTIONS = [
-    { key: 'headline', label: '顶部季度概览', hint: '季度累计、完成率、本周新增' },
-    { key: 'summary', label: '本周经营摘要', hint: '一段结论 + 4 个完成率' },
-    { key: 'primary', label: '主要指标', hint: '部门 GMV、部门预估利润大卡' },
-    { key: 'secondary', label: '其他业务指标', hint: '各组 GMV、学习会员、CPS GMV 等明细表' },
-    { key: 'highlights', label: '本周业务表现', hint: '总量 / 结构 / 业务三条' },
-    { key: 'cps', label: 'CPS 业务速览', hint: '实收、客单价、Top 渠道' },
-    { key: 'works', label: '重点工作汇报', hint: '默认 4 项，本周进展与下周安排' },
-    { key: 'nextFocus', label: '下周汇报重点', hint: '页脚一行' },
-  ];
+  const base = getContent();
+  const editorPreview = inlineEditing && preview?.editSource ? preview.editSource : preview;
+  const renderedData = editorPreview?.data;
+  const sectionDefs = useMemo(() => sectionDefinitions(preview?.sectionDefs), [preview]);
+  const saved = useMemo(() => ({
+    overrides: keyedOverrides(editorPreview?.overrides ?? base?.png_overrides, renderedData),
+    sections: base?.png_sections || {},
+    hidden: {},
+  }), [base, renderedData, editorPreview]);
+  const draft = edits.at(-1) || saved;
+  draftRef.current = draft;
+  const hiddenRows = useMemo(() => hiddenItems(base), [base]);
+  const sections = sectionDefs.map(s => ({ ...s, hidden: draft.sections[s.key] === false }));
+  const hiddenCount = sections.filter(s => s.hidden).length;
+  const inlineChangeCount = countChanges(saved, draft);
+  const canProject = !!preview?.html && !busy && !editing && !historyDetail && activeTab === 'current';
+  useHotkeys([{
+    group: '周报', keys: 'P', desc: '投屏汇报',
+    match: e => e.key.toLowerCase() === 'p' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing,
+    handler: e => { e.preventDefault(); setProjecting({ html: preview.html, sections: saved.sections }); },
+  }], canProject && !projecting);
+  useUnsavedGuard(inlineEditing && (pendingText || inlineChangeCount > 0 || !!rebase.current), '周报有修改还没保存，离开会全部丢掉。');
 
-  const openSections = () => {
-    if (!canEditReport) return;   // 区块配置最终写回 content_json，与编辑同一道门
-    const saved = (currentReport?.content || currentReport)?.png_sections || {};
-    const draft = {};
-    PNG_SECTIONS.forEach(s => { draft[s.key] = saved[s.key] !== false; });
-    setSectionsDraft(draft);
-    setSectionsOpen(true);
+  // 跨 iframe 的 blur 和宿主 click 可能在同一批 React 更新里。提交时直接交回新草稿。
+  const pushEdit = change => {
+    const previous = draftRef.current;
+    const next = change(previous);
+    if (!countChanges(previous, next)) return previous;
+    draftRef.current = next;
+    setEdits(history => [...history.slice(-99), next]);
+    return next;
   };
-
-  // 区块开关改过没保存：交给 SurfaceModal 的未保存保护（这里不是 antd Form，外壳自动判断不到）
-  const sectionsDirty = !!sectionsDraft && PNG_SECTIONS.some((sec) => {
-    const saved = (currentReport?.content || currentReport)?.png_sections || {};
-    return (sectionsDraft[sec.key] !== false) !== (saved[sec.key] !== false);
+  const commitActive = () => canvasRef.current?.commitActive() ?? draftRef.current;
+  const openEditor = () => {
+    commitActive();
+    setEditorOpen(true);
+  };
+  const projectDraft = () => {
+    const current = commitActive();
+    const html = canvasRef.current?.snapshot();
+    if (!html) { message.info('画布正在加载，请稍后重试'); return; }
+    setProjecting({ html, sections: current.sections });
+  };
+  const undo = () => {
+    if (pendingText) canvasRef.current?.discardActive();
+    else setEdits(prev => prev.slice(0, -1));
+  };
+  const handleInlineEdit = (path, text) => pushEdit(prev => ({
+    ...prev, overrides: writeField(prev.overrides, renderedData, path.split('.'), text, saved.overrides, editorPreview?.baseData),
+  }));
+  const handleInlineHide = (key, hide) => pushEdit(prev => {
+    const hidden = { ...prev.hidden };
+    if (hide === hiddenRows.some(row => row.key === key)) delete hidden[key];
+    else hidden[key] = hide;
+    return { ...prev, hidden };
   });
-
-  const handleSaveSections = async () => {
-    if (!currentReport?.id || !sectionsDraft) return;
-    setSavingSections(true);
-    try {
-      const base = currentReport.content || currentReport;
-      const nextContent = { ...base, png_sections: sectionsDraft };
-      // base_rev：并发编辑乐观锁，版本不符后端回 409（两端先后编辑不再互抹）
-      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent, base_rev: Number(base?.content_rev) || 0 });
-      if (res.code === 0) {
-        nextContent.content_rev = res.data?.content_rev ?? nextContent.content_rev;
-        message.success('导出区块已保存，下次导出 PNG 生效');
-        setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
-        setPreviewKey(k => k + 1);
-        setSectionsOpen(false);
-      } else {
-        message.error(res.message || '保存失败');
-      }
-    } catch (err) {
-      notifyFetchError(err, '保存失败');
-    } finally {
-      setSavingSections(false);
-    }
+  const handleInlineHideSection = (key, hide) => pushEdit(prev => {
+    const next = { ...prev.sections, [key]: !hide };
+    if (!hide && saved.sections[key] == null) delete next[key];
+    return { ...prev, sections: next };
+  });
+  const resetOverrides = () => {
+    if (writing.current) return;
+    canvasRef.current?.pauseActive(true);
+    setResetOpen(true);
   };
-
-  // 就地编辑：画布回传「数据路径 → 新文案」，按路径写进 png_overrides
-  const handleInlineEdit = useCallback((path, text) => {
-    setInlineDraft(prev => (prev[path] === text ? prev : { ...prev, [path]: text }));
-  }, []);
-
-  // 隐藏/恢复某一条：定位键形如 project_progress#12 或 key_changes@3
-  const handleInlineHide = useCallback((key, hidden) => {
-    setHiddenDraft(prev => ({ ...prev, [key]: hidden }));
-  }, []);
-
-  // 整栏隐藏/显示
-  const handleInlineHideSection = useCallback((key, hidden) => {
-    setSectionDraft(prev => ({ ...prev, [key]: hidden }));
-  }, []);
-
+  const confirmReset = () => {
+    canvasRef.current?.discardActive();
+    pushEdit(prev => ({ ...prev, overrides: {} }));
+    setResetOpen(false);
+  };
   const startInlineEdit = () => {
-    if (!canEditReport) return;   // 与保存/取消按钮同一个条件，杜绝"进得去出不来"
-    setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(true);
+    if (!canStartEdit || writing.current) return;
+    if (isMobile) setActualSize(true);
+    setInlineEditing(true);
   };
-  // 就地编辑的改动数：保存按钮上的「（N 处）」与离开/取消前的确认都读它
-  const inlineChangeCount = Object.keys(inlineDraft).length + Object.keys(hiddenDraft).length + Object.keys(sectionDraft).length;
-  // 有改动时切页、关标签页先确认（2026-09-23 v1.101.0）
-  useUnsavedGuard(inlineEditing && inlineChangeCount > 0, `周报有 ${inlineChangeCount} 处修改还没保存，离开会全部丢掉。`);
-  // 「取消」紧挨着「保存（N 处）」：有改动时先问一句，别让一次误点清空一整轮编辑
+  const finishEditing = () => {
+    rebase.current = null;
+    setActualSize(false);
+    setEdits([]);
+    setPendingText(false);
+    setInlineEditing(false);
+  };
   const cancelInlineEdit = async () => {
-    if (inlineChangeCount > 0 && !(await confirmDiscard({
+    if (writing.current) return;
+    if ((inlineChangeCount || pendingText || rebase.current) && !(await confirmDiscard({
       title: '放弃这次的周报修改？',
-      content: `有 ${inlineChangeCount} 处修改还没保存，取消会全部丢掉。`,
+      content: '本次未保存的编辑和显隐调整将全部丢失。',
       okText: '放弃修改',
     }))) return;
-    setInlineDraft({}); setHiddenDraft({}); setSectionDraft({}); setInlineEditing(false); setPreviewKey(k => k + 1);
+    finishEditing();
   };
 
-  const saveInlineEdit = async () => {
-    if (!currentReport?.id) return;
-    const paths = Object.keys(inlineDraft);
-    const hideKeys = Object.keys(hiddenDraft);
-    const secKeys = Object.keys(sectionDraft);
-    if (!paths.length && !hideKeys.length && !secKeys.length) { setInlineEditing(false); message.info('没有改动'); return; }
+  // 所有编辑入口共用一把写锁。冲突时保留草稿和旧版本，绝不按最新版本静默重试。
+  const saveContent = async (next) => {
+    if (!canEditReport || writing.current) return;
+    writing.current = true;
     setSaving(true);
     try {
-      const base = currentReport.content || currentReport;
-      // 把扁平路径(如 works.2.now)展开成嵌套结构，合并进已有的 png_overrides
-      const ov = JSON.parse(JSON.stringify(base.png_overrides || {}));
-      paths.forEach(path => {
-        const keys = path.split('.');
-        let cur = ov;
-        keys.forEach((k, i) => {
-          if (i === keys.length - 1) { cur[k] = inlineDraft[path]; return; }
-          const nextIsIndex = /^\d+$/.test(keys[i + 1]);
-          if (cur[k] == null || typeof cur[k] !== 'object') cur[k] = nextIsIndex ? [] : {};
-          cur = cur[k];
-        });
+      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, {
+        content_json: applyDraft(base, next), base_rev: Number(base.content_rev ?? currentReport.content_rev) || 0,
       });
-      // 栏目隐藏：写回 png_sections（false = 该栏不进报告）
-      const sections = { ...(base.png_sections || {}) };
-      secKeys.forEach(k => { sections[k] = !sectionDraft[k]; });
-      // 条目隐藏：写回源数组元素的 _hidden（沿用系统原有约定，导出与预览都会跳过）
-      const nextContent = { ...base, png_overrides: ov, png_sections: sections };
-      hideKeys.forEach(key => {
-        const m = key.match(/^([\w.]+)([#@])(.+)$/);
-        if (!m) return;
-        const [, listPath, kind, ref] = m;
-        // 支持 risk_and_warnings.risk_projects 这类嵌套路径
-        const segs = listPath.split('.');
-        let parent = nextContent;
-        for (let i = 0; i < segs.length - 1; i++) {
-          parent[segs[i]] = Array.isArray(parent[segs[i]]) ? [...parent[segs[i]]] : { ...(parent[segs[i]] || {}) };
-          parent = parent[segs[i]];
-        }
-        const last = segs[segs.length - 1];
-        const list = parent[last];
-        if (!Array.isArray(list)) return;
-        const copy = list.map(x => ({ ...x }));
-        const idx = kind === '#'
-          ? copy.findIndex(x => String(x.id) === String(ref))
-          : Number(ref);
-        if (idx >= 0 && copy[idx]) copy[idx]._hidden = hiddenDraft[key];
-        parent[last] = copy;
-      });
-      const res = await api.put(`/weekly-reports/${currentReport.id}/content`, { content_json: nextContent, base_rev: Number(base?.content_rev) || 0 });
-      if (res.code === 0) {
-        nextContent.content_rev = res.data?.content_rev ?? nextContent.content_rev;
-        const parts = [];
-        if (paths.length) parts.push(`${paths.length} 处文案`);
-        if (hideKeys.length) parts.push(`${hideKeys.length} 条显隐`);
-        if (secKeys.length) parts.push(`${secKeys.length} 栏显隐`);
-        message.success(`已保存 ${parts.join(' + ')}，导出 PNG 同步生效`);
-        setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
-        setInlineDraft({});
-        setHiddenDraft({});
-        setSectionDraft({});
-        setInlineEditing(false);
-        setPreviewKey(k => k + 1);
-      } else {
-        message.error(res.message || '保存失败');
-      }
-    } catch (e) {
-      notifyFetchError(e, '保存失败');
+      if (res.code !== 0) { message.error(res.message || '保存失败'); return; }
+      const content = savedReportContent(res.data);
+      setCurrentReport(prev => ({ ...prev, content, content_rev: content.content_rev }));
+      setPreview(null);
+      setPreviewKey(k => k + 1);
+      finishEditing();
+      setSectionsOpen(false);
+      setEditorOpen(false);
+      message.success('已保存，预览、投屏和 PNG 同步更新');
+    } catch (error) {
+      if (error?.__status === 409 || error?.code === 409) setConflict(next);
+      else notifyFetchError(error, '保存失败');
     } finally {
+      writing.current = false;
       setSaving(false);
     }
   };
+  const recoverConflict = async merge => {
+    if (!conflict || writing.current) return;
+    writing.current = true;
+    setSaving(true);
+    try {
+      const latest = await fetchLatestReport({ recovering: true });
+      if (!latest) return;
+      if (merge && String(latest.id) !== String(currentReport.id)) {
+        message.error('最新周报已切换到另一周期，无法跨周合并。已保留本地草稿。');
+        return;
+      }
+      finishEditing();
+      if (merge) {
+        rebase.current = { before: saved, local: conflict, latest: latest.content || latest };
+        if (isMobile) setActualSize(true);
+        setInlineEditing(true);
+      }
+      setCurrentReport(latest);
+      setConflict(null);
+      setEditorOpen(false);
+      setSectionsOpen(false);
+      setPreview(null);
+      setPreviewKey(k => k + 1);
+    } finally {
+      writing.current = false;
+      setSaving(false);
+    }
+  };
+  const previewLoaded = (data, payload) => {
+    setPreview(payload);
+    if (!rebase.current) return;
+    const { before, local, latest } = rebase.current;
+    const overrides = keyedOverrides(payload.editSource?.overrides ?? latest.png_overrides, payload.editSource?.data ?? data);
+    const fresh = { overrides, sections: latest.png_sections || {}, hidden: {} };
+    const merged = mergeDraft(before, local, fresh);
+    rebase.current = null;
+    setEdits(countChanges(fresh, merged) ? [merged] : []);
+    message.info('已合并到最新周报，请核对后保存');
+  };
+  const saveInlineEdit = () => {
+    if (!inlineEditing || writing.current) return;
+    const next = commitActive();
+    if (!countChanges(saved, next)) { finishEditing(); message.info('没有改动'); return; }
+    return saveContent(next);
+  };
+  const applyPanel = (next, close) => {
+    if (writing.current || !canEditReport) return;
+    if (!inlineEditing) return saveContent(next);
+    pushEdit(() => next);
+    close(false);
+  };
+  const canAdjust = canEditReport && !rebase.current && !busy && !editorOpen && !sectionsOpen && !imagesDrawerOpen;
+  const openSections = () => {
+    if (!canAdjust || writing.current) return;
+    setSectionsDraft(commitActive());
+    setSectionsOpen(true);
+  };
+  const sectionsDirty = sectionsOpen && !!sectionsDraft && countChanges(draft, sectionsDraft) > 0;
+  const toggleSection = (key, visible) => {
+    setSectionsDraft(prev => {
+      const next = { ...prev.sections, [key]: visible };
+      if (visible && saved.sections[key] == null) delete next[key];
+      return { ...prev, sections: next };
+    });
+  };
+  useEffect(() => {
+    if (!imagesDrawerOpen) return undefined;
+    message.info({
+      key: 'weekly-attachments', duration: 0,
+      content: '配图单独保存在周报中。「进导出」仅适用于旧版模板，当前 PNG 和投屏不含配图。',
+    });
+    return () => message.destroy('weekly-attachments');
+  }, [imagesDrawerOpen]);
+  const openImages = () => setImagesDrawerOpen(true);
 
   // ===== 导出功能 =====
 
@@ -606,7 +682,7 @@ function WeeklyReportPage() {
               <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(t.rate, t.progress_status) }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>部门 GMV 合计 <span style={{ fontWeight: 400, color: 'var(--faint)' }}>· {qLabel} 季度累计</span></div>
-                <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(t.rate, t.progress_status)}14`, color: rateColor(t.rate, t.progress_status), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="dashboard" /></div>
+                <div style={{ width: 34, height: 34, borderRadius: 0, background: washOf(rateColor(t.rate, t.progress_status)), color: rateColor(t.rate, t.progress_status), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="dashboard" /></div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(t.rate, t.progress_status) }}>{tRateDisplay}</span>
@@ -626,7 +702,7 @@ function WeeklyReportPage() {
                 <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: rateColor(profitRate) }} />
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                   <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>预估利润 <span style={{ fontWeight: 400, color: 'var(--faint)' }}>· {qLabel} 季度累计 · 推算</span></div>
-                  <div style={{ width: 34, height: 34, borderRadius: 0, background: `${rateColor(profitRate)}14`, color: rateColor(profitRate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="money" /></div>
+                  <div style={{ width: 34, height: 34, borderRadius: 0, background: washOf(rateColor(profitRate)), color: rateColor(profitRate), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><LedgerIcon name="money" /></div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 8 }}>
                   <span style={{ fontSize: compact ? 26 : 36, lineHeight: 1, fontWeight: 700, color: rateColor(profitRate) }}>{profitRate}</span>
@@ -735,7 +811,7 @@ function WeeklyReportPage() {
                   <div style={{ position: 'absolute', top: 0, right: 0, width: 64, height: 4, background: card.color }} />
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                     <div style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)', fontWeight: 600 }}>{card.label}</div>
-                    <div style={{ width: 34, height: 34, borderRadius: 0, background: `${card.color}14`, color: card.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: 34, height: 34, borderRadius: 0, background: washOf(card.color), color: card.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {card.icon}
                     </div>
                   </div>
@@ -1237,9 +1313,11 @@ function WeeklyReportPage() {
     <div className={["app-page weekly-report-page", 'ui-page-weeklyreport'].filter(Boolean).join(' ')}>
       <PageHeader help="weeklyReport"
         title="周报复盘"
-        subtitle="结果输出页 · 周报内容自动生成，补充结论和复盘即可"
+        subtitle={inlineEditing
+          ? (isMobile ? '点虚线框编辑，完成后保存' : '单行回车提交，多行回车换行 · ⌘ / Ctrl + 回车提交 · Esc 取消输入')
+          : '周报自动汇总，保存后可投屏汇报或导出'}
         extra={[
-          <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')} className="ui-control">AI 简报</Button>,
+          !inlineEditing && <Button key="ai_brief" icon={<LedgerIcon name="agent" />} onClick={() => window.__aiAssistant?.generateBriefing('brief', 'weekly_reports')} className="ui-control">AI 简报</Button>,
           canGenerateReport && (
             // 生成会对同周已有记录整体替换 content_json —— 手工改过的结论、隐藏区块、
             // PNG 区块设置会被一次误点全部抹掉，且没有版本、没有撤销。
@@ -1253,36 +1331,33 @@ function WeeklyReportPage() {
                 : '将按最新数据生成上一完整自然周的周报。'}
               okText="确认生成"
               cancelText="取消"
-              disabled={!currentReport?.id}
+              disabled={!canGenerate || !currentReport?.id}
               onConfirm={handleGenerate}
             >
               <Button
-                type="primary"
+                type={currentReport?.id ? 'default' : 'primary'}
                 icon={<LedgerIcon name="report" />}
                 loading={generating}
-                disabled={!!latestError}
+                disabled={!canGenerate}
                 onClick={currentReport?.id ? undefined : handleGenerate}
                className="ui-control">
                 生成周报
               </Button>
             </Popconfirm>
           ),
-          canEditReport && !inlineEditing && (
-            <Tooltip key="edit" title="在报告上直接点文字修改">
-              <Button icon={<LedgerIcon name="edit" />} onClick={startInlineEdit} className="ui-control">编辑内容</Button>
-            </Tooltip>
-          ),
-          canEditReport && inlineEditing && (
-            <Button key="save" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit} loading={saving} className="ui-control">
-              保存{inlineChangeCount ? `（${inlineChangeCount} 处）` : ''}
+          currentReport?.id && activeTab === 'current' && !inlineEditing && (
+            <Button key="present" type="primary" icon={<LedgerIcon name="play" />} disabled={!canProject}
+              title="投屏汇报（P）" aria-keyshortcuts="P" onClick={() => setProjecting({ html: preview.html, sections: saved.sections })} className="ui-control">
+              投屏汇报
             </Button>
           ),
-          // 退出编辑态的出口不挂任何前置条件：只要人在编辑态就必须能出来。
-          // 保存按钮依赖 canEditReport（含 currentReport?.id），一旦编辑期间报告被换成
-          // 无 id 的形态（部门口径是不落库的预览），保存和取消会一起消失，
-          // 人被困在可编辑画布里只能刷新、改动全丢——这正是本次要杜绝的那种死胡同。
-          inlineEditing && (
-            <Button key="cancel" icon={<LedgerIcon name="close" />} onClick={cancelInlineEdit} className="ui-control">取消</Button>
+          canEditReport && activeTab === 'current' && !inlineEditing && (
+            <Tooltip key="edit" title="在报告上直接点文字修改">
+              <Button icon={<LedgerIcon name="edit" />} disabled={!canStartEdit} onClick={startInlineEdit} className="ui-control">编辑内容</Button>
+            </Tooltip>
+          ),
+          inlineEditing && !currentReport?.id && (
+            <Button key="cancel" disabled={saving} onClick={cancelInlineEdit} className="ui-control">取消</Button>
           ),
           // 桌面端导出入口已收进右栏「导出与分发」；移动端仍用下拉
           currentReport && isMobile && (
@@ -1291,10 +1366,13 @@ function WeeklyReportPage() {
               isMobile={isMobile}
               currentReport={currentReport}
               canEditReport={canEditReport}
+              editing={inlineEditing}
+              editDisabled={busy || editing}
+              panelDisabled={!canStartEdit || !renderedData}
               exportingPng={exportingPng}
-              onImages={() => setImagesDrawerOpen(true)}
+              onImages={openImages}
               onCustomize={startInlineEdit}
-              onCustomizePanel={() => setEditorOpen(true)}
+              onCustomizePanel={() => { if (canStartEdit && renderedData) openEditor(); }}
               onSections={openSections}
               onPng={() => handleExportPng(currentReport)}
               onWord={() => handleExportDoc()}
@@ -1305,7 +1383,8 @@ function WeeklyReportPage() {
       />
 
       <Tabs
-        defaultActiveKey="current"
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'current',
@@ -1314,7 +1393,9 @@ function WeeklyReportPage() {
               <>
               <div className="report-split">
                 <div style={{ minWidth: 0 }}>
-          {generating ? (
+          {latestState === 'loading' ? (
+            <div role="status" style={{ textAlign: 'center', padding: 36 }}><Spin /> 正在读取最新周报…</div>
+          ) : generating ? (
             <div style={{ textAlign: 'center', padding: isMobile ? 36 : 80 }}>
               <Spin size="large" />
               <div style={{ marginTop: 16, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>正在生成周报...</div>
@@ -1324,16 +1405,62 @@ function WeeklyReportPage() {
             /* 预览与导出 PNG 用同一模板+同一份数据渲染，所见即所得 */
             currentReport.id ? (
               <div className="content-resolve" style={{ background: 'var(--sunk)', padding: isMobile ? 8 : 24, borderRadius: 0 }}>
-                {inlineEditing && (
-                  <div style={{ marginBottom: 14, padding: '10px 16px', background: 'var(--upWash)', border: '1px solid var(--upWash)', borderRadius: 0, fontSize: 'var(--fs-4)', color: 'var(--upSoftText)' }}>
-                    编辑中：点带虚线框的文字可直接修改；鼠标移到某一条上出现「隐藏」可去掉该条，移到整栏上出现「隐藏本栏」可去掉整个栏目。改完点右上角「保存」。指标数值由核心指标自动计算，不在此处修改。
+                {(canEditReport || inlineEditing || isMobile) && (
+                  <div className={inlineEditing ? 'weekly-tools is-editing' : 'weekly-tools'}
+                    onMouseDown={e => { if (inlineEditing && e.target.closest('button')) e.preventDefault(); }}>
+                    <div className="weekly-tool-status">
+                      {inlineEditing
+                        ? <span role="status">已修改 {inlineChangeCount} 处{pendingText && ' · 输入中'}</span>
+                        : <span>{base.week_start} 至 {base.week_end}</span>}
+                      {isMobile && (
+                        <Button size="small" aria-pressed={actualSize} onClick={() => setActualSize(prev => !prev)}>
+                          {actualSize ? '适应宽度' : '原尺寸'}
+                        </Button>
+                      )}
+                    </div>
+                    {inlineEditing && (
+                      <>
+                        <Button size="small" icon={<LedgerIcon name="rollback" />} disabled={saving || (!edits.length && !pendingText)}
+                          onClick={undo}>撤销</Button>
+                        <Button size="small" disabled={saving || (!pendingText && !countChanges({}, draft.overrides))}
+                          onClick={resetOverrides}>{isMobile ? '重置改写' : '重置全部改写'}</Button>
+                      </>
+                    )}
+                    {canEditReport && (
+                      <Button size="small" disabled={!canAdjust} onClick={openSections}>
+                        {hiddenCount ? (isMobile ? `隐藏 ${hiddenCount} 栏` : `已隐藏 ${hiddenCount} 个栏目 · 管理/恢复`) : '区块'}
+                      </Button>
+                    )}
+                    {canEditReport && (
+                      <Button size="small" disabled={!canAdjust || !renderedData} onClick={openEditor}>批量编辑</Button>
+                    )}
+                    {inlineEditing && (
+                      <>
+                        <Button size="small" disabled={!canAdjust || !renderedData} onClick={projectDraft}>投屏预览（草稿）</Button>
+                        <div className="weekly-actions">
+                          <Button size="small" disabled={saving} onClick={cancelInlineEdit}>取消</Button>
+                          {canEditReport && (
+                            <Button size="small" type="primary" icon={<LedgerIcon name="save" />} onClick={saveInlineEdit}
+                              disabled={!!rebase.current} loading={saving}>保存</Button>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
                 <WeeklyReportCanvas
+                  ref={canvasRef}
+                  key={previewKey}
+                  saving={saving}
                   reportId={currentReport.id}
+                  scale={isMobile && actualSize ? 'actual' : 'fit'}
                   refreshKey={previewKey}
                   editing={inlineEditing}
-                  onLoaded={setRenderedData}
+                  onLoaded={previewLoaded}
+                  draft={draft}
+                  saved={saved.overrides}
+                  hiddenRows={hiddenRows}
+                  onPending={setPendingText}
                   onEdit={handleInlineEdit}
                   onHide={handleInlineHide}
                   onHideSection={handleInlineHideSection}
@@ -1346,7 +1473,7 @@ function WeeklyReportPage() {
                 {renderReportContent(currentReport.content || currentReport)}
               </div>
             )
-          ) : latestError ? (
+          ) : latestState === 'error' ? (
             <EmptyState variant="error" title="周报没能加载出来" reason={latestError}
               extra={<Button onClick={fetchLatestReport} className="ui-control">重试</Button>} />
           ) : (
@@ -1358,17 +1485,17 @@ function WeeklyReportPage() {
                     report={currentReport}
                     exporting={exportingPng}
                     editing={inlineEditing}
-                    hiddenCount={Object.keys(hiddenDraft).length}
-                    sectionsOff={Object.values(sectionDraft).filter(Boolean).length}
+                    hiddenCount={hiddenRows.length + Object.values(draft.hidden).reduce((n, hide) => n + (hide ? 1 : -1), 0)}
+                    sectionsOff={hiddenCount}
                     history={reports}
                     onOpenHistory={(h) => viewReport(h.id)}
                     actions={{
-                      png: currentReport?.id ? () => handleExportPng(currentReport) : null,
-                      word: () => handleExportDoc(),
-                      md: () => handleExportMarkdown(),
-                      images: () => setImagesDrawerOpen(true),
-                      sections: canEditReport ? openSections : null,
-                      edit: canEditReport ? startInlineEdit : null,
+                      png: currentReport?.id && !editing && !busy ? () => handleExportPng(currentReport) : null,
+                      word: busy || editing ? null : () => handleExportDoc(),
+                      md: busy || editing ? null : () => handleExportMarkdown(),
+                      images: busy || editing ? null : openImages,
+                      sections: canAdjust ? openSections : null,
+                      edit: canStartEdit ? startInlineEdit : null,
                     }}
                   />
                 )}
@@ -1378,7 +1505,7 @@ function WeeklyReportPage() {
           },
           {
             key: 'history',
-            label: '历史周报',
+            label: '历史周报', disabled: inlineEditing,
             children: (
               <>
           <PanelCard className="surface-card ui-card">
@@ -1411,55 +1538,102 @@ function WeeklyReportPage() {
         </div>
       </SurfaceModal>
 
-      <ReportImagesDrawer
-        open={imagesDrawerOpen}
-        onClose={() => setImagesDrawerOpen(false)}
-        reportId={currentReport?.id}
-        projects={(getContent()?.project_progress) || []}
-      />
+      <ConfigProvider modal={{ className: 'weekly-attachments' }}>
+        <ReportImagesDrawer
+          open={imagesDrawerOpen}
+          onClose={() => setImagesDrawerOpen(false)}
+          reportId={currentReport?.id}
+          projects={base?.project_progress || []}
+        />
+      </ConfigProvider>
 
-      <WeeklyReportEditor
-        open={editorOpen}
-        onClose={() => setEditorOpen(false)}
-        reportId={currentReport?.id}
-        rendered={renderedData}
-        content={currentReport?.content || currentReport}
-        onSaved={(nextContent) => {
-          setCurrentReport(prev => ({ ...prev, content: nextContent, ...nextContent }));
-          setPreviewKey(k => k + 1);
-        }}
-      />
+      {projecting && (
+        <WeeklyReportProjectionModal {...projecting} onClose={() => setProjecting(null)} />
+      )}
+      {editorOpen && (
+        <WeeklyReportEditor
+          onClose={() => setEditorOpen(false)}
+          rendered={renderedData}
+          baseData={editorPreview?.baseData}
+          initial={draft.overrides}
+          saved={saved.overrides}
+          sections={sections}
+          inline={inlineEditing}
+          saving={saving}
+          onApply={overrides => applyPanel({ ...draft, overrides }, setEditorOpen)}
+        />
+      )}
 
-      {/* 导出图区块显隐配置：勾掉的区块不进 PNG，版式自动收缩 */}
       <SurfaceModal
-        title="导出区块"
-        open={sectionsOpen}
-        onCancel={() => setSectionsOpen(false)}
-        onOk={handleSaveSections}
-        okText="保存"
-        cancelText="取消"
-        confirmLoading={savingSections}
-        dirty={sectionsOpen && sectionsDirty && !savingSections}
-        width={520}
+        title="重置全部手动改写？"
+        open={resetOpen}
+        onCancel={() => setResetOpen(false)}
+        onOk={confirmReset} okText="重置全部" cancelText="继续编辑"
+        okButtonProps={{ danger: true }} focusTriggerAfterClose={false}
+        afterClose={() => canvasRef.current?.pauseActive(false)}
       >
-        <div style={{ fontSize: 'var(--fs-4)', color: 'var(--faint)', marginBottom: 14 }}>
-          选择导出 PNG 时要显示的区块。关掉的区块整块不出现，排版会自动收紧，不会留空白。
+        将恢复自动生成的原文，隐藏设置保持不变。当前输入也会重置。
+      </SurfaceModal>
+
+      <SurfaceModal
+        title="周报已被他人修改"
+        open={!!conflict}
+        onCancel={() => { if (!saving) setConflict(null); }}
+        maskClosable={false} keyboard={!saving} closable={!saving}
+        footer={[
+          <Button key="discard" danger disabled={saving} onClick={() => recoverConflict(false)}>放弃本地草稿并刷新</Button>,
+          <Button key="merge" type="primary" loading={saving} onClick={() => recoverConflict(true)}>拉取最新周报并合并我的改写</Button>,
+        ]}
+      >
+        其他人的修改已保存。合并时，同一字段以你的改写为准，其他字段保留最新内容。核对后再保存。
+      </SurfaceModal>
+
+      <SurfaceModal
+        title="周报区块"
+        open={sectionsOpen}
+        onCancel={() => { if (!saving) setSectionsOpen(false); }}
+        keyboard={!saving} closable={!saving} maskClosable={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        okButtonProps={{ disabled: !sectionsDirty }}
+        onOk={() => applyPanel(sectionsDraft, setSectionsOpen)}
+        okText={inlineEditing ? '应用到画布' : '保存'}
+        cancelText="取消"
+        confirmLoading={saving}
+        dirty={sectionsDirty}
+        width={560}
+      >
+        <div className="weekly-panel-note">
+          预览、投屏和 PNG 共用这些设置。没有数据的栏目会自动跳过。
         </div>
-        {PNG_SECTIONS.map(s => (
-          <div
-            key={s.key}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 0', borderBottom: '1px solid var(--line)' }}
-          >
-            <div style={{ paddingRight: 16 }}>
-              <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)' }}>{s.label}</div>
-              <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', marginTop: 2 }}>{s.hint}</div>
+        <div className="weekly-sections">
+          {sectionDefs.map(({ key, label }) => (
+            <div key={key}>
+              <span>{label}</span>
+              <Switch
+                aria-label={label}
+                disabled={saving}
+                checked={sectionsDraft?.sections[key] !== false}
+                onChange={visible => toggleSection(key, visible)}
+              />
             </div>
-            <Switch
-              checked={sectionsDraft ? sectionsDraft[s.key] !== false : true}
-              onChange={(v) => setSectionsDraft(prev => ({ ...(prev || {}), [s.key]: v }))}
-            />
-          </div>
-        ))}
+          ))}
+        </div>
+        {hiddenRows.length > 0 && (
+          <>
+            <h4>已隐藏的条目</h4>
+            {hiddenRows.map(({ key, label }) => (
+              <div key={key} className="weekly-restore-row">
+                <span>{label}</span>
+                <Button size="small" disabled={saving} onClick={() => setSectionsDraft(prev => {
+                  const hidden = { ...prev.hidden };
+                  if (hidden[key] === false) delete hidden[key];
+                  else hidden[key] = false;
+                  return { ...prev, hidden };
+                })}>{sectionsDraft?.hidden[key] === false ? '撤销恢复' : '恢复'}</Button>
+              </div>
+            ))}
+          </>
+        )}
       </SurfaceModal>
     </div>
   );

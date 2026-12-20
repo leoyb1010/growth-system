@@ -23,18 +23,21 @@ final class DashboardVM {
         async let f = try? API.dashboardForecast(.neutral)
         do {
             let value = try await d
+            guard request == generation else { return }   // 主数据返回即立刻渲染，不阻塞在附加卡片上
+            data = value
+            loading = false
             let badgeValue = await b
             let forecastValue = await f
-            guard request == generation else { return }   // 连续切期间：只认最后一次
-            data = value; badge = badgeValue; forecast = forecastValue
+            guard request == generation else { return }
+            badge = badgeValue; forecast = forecastValue
         } catch let err {
             _ = await b; _ = await f
             guard request == generation else { return }
             // 权限收窄 / 登录失效：不得继续展示旧数据
             if err.invalidatesVisibleData { data = nil; badge = nil; forecast = nil }
             error = err.userFacingMessage
+            loading = false
         }
-        loading = false
     }
 
     /// 切换期间：换期间后旧数据不再代表当前选择，清掉再拉（避免「Q3 的数字顶着 Q4 的标题」）
@@ -165,11 +168,17 @@ struct DashboardView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private static let isoFracFmt: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let isoFmt = ISO8601DateFormatter()
+    private static let shortFmt: DateFormatter = {
+        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"; return out
+    }()
+
     private static func shortTime(_ iso: String) -> String {
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = f1.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return String(iso.prefix(16)) }
-        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"
-        return out.string(from: date)
+        guard let date = isoFracFmt.date(from: iso) ?? isoFmt.date(from: iso) else { return String(iso.prefix(16)) }
+        return shortFmt.string(from: date)
     }
 
     private func heroSection(_ c: KpiCards, timeProgress: Double) -> some View {

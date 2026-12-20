@@ -159,10 +159,6 @@ video {
 
 /* ===== 公共页面结构 ===== */
 
-.app-page {
-  padding: 24px;
-}
-
 .page-header-block {
   margin-bottom: 20px;
 }
@@ -216,8 +212,8 @@ video {
 }
 
 /* 交互焦点环的浅色（墨色压淡），深色主题下是浅灰压淡；不进令牌表（Web 专用、iOS 用系统焦点） */
-:root { --accent-ring: rgba(42, 46, 53, .18); }
-:root[data-theme="dark"] { --accent-ring: rgba(213, 217, 222, .26); }
+:root { --accent-ring: rgba(42, 46, 53, .18); --lineStrong: color-mix(in srgb, var(--line) 55%, var(--mute)); }
+:root[data-theme="dark"] { --accent-ring: rgba(213, 217, 222, .26); --lineStrong: var(--mute); }
 
 /* ===== 辅助样式 ===== */
 
@@ -672,18 +668,11 @@ video {
 
 /* ===== 移动端适配 ===== */
 @media (max-width: 767px) {
-  .app-page {
-    padding: 12px !important;
-  }
-
   .page-header-block {
     margin-bottom: 14px;
   }
 
-  .page-header-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
+  .page-header-actions { justify-content: flex-start; }
 
   .page-header-actions .ant-space-item {
     display: flex;
@@ -750,7 +739,7 @@ video {
     max-width: 92vw;
   }
 
-  .ant-form .ant-row > .ant-col {
+  .ant-form .ant-row > .ant-col:not([class*="ant-col-xs-"]) {
     flex: 0 0 100%;
     max-width: 100%;
   }

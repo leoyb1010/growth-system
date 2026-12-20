@@ -28,10 +28,15 @@ enum TodayQueue {
         return o.isEmpty ? "未指派" : o
     }
 
+    private static let dayFmt: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     static func isDueToday(_ p: Project, now: Date = Date(), calendar: Calendar = .current) -> Bool {
         guard p.status != "完成", let due = p.actionDueDate else { return false }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; f.timeZone = calendar.timeZone
-        guard let d = f.date(from: String(due.prefix(10))) else { return false }
+        dayFmt.timeZone = calendar.timeZone
+        guard let d = dayFmt.date(from: String(due.prefix(10))) else { return false }
         return calendar.isDate(d, inSameDayAs: now)
     }
 
@@ -284,11 +289,15 @@ struct TodayView: View {
         .background(done ? Theme.upWash.opacity(0.5) : Color.clear)
     }
 
+    private static let isoFracFmt: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let isoFmt = ISO8601DateFormatter()
+    private static let hhmmFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+
     private static func hhmm(_ iso: String) -> String {
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let d = f1.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return "已更新" }
-        let f = DateFormatter(); f.dateFormat = "HH:mm"
-        return f.string(from: d)
+        guard let d = isoFracFmt.date(from: iso) ?? isoFmt.date(from: iso) else { return "已更新" }
+        return hhmmFmt.string(from: d)
     }
 }
 

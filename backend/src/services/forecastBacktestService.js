@@ -22,7 +22,7 @@
  *    与今天的唯一约束一致；回放评的是模型，不是当年的重复行。
  *  - 已归档指标不参与（computeForecast 内统一剔除）。
  */
-const { Kpi, AuditLog, Department } = require('../models');
+const { Department } = require('../models');
 const { formatDateInTimeZone, todayString } = require('../utils/businessDate');
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
@@ -76,17 +76,7 @@ const asc = (a, b) => a - b;
 /* ───────────────────────── 输入还原 ───────────────────────── */
 
 async function loadReplayInputs() {
-  const kpis = await Kpi.findAll({
-    paranoid: false,
-    attributes: ['id', 'dept_id', 'quarter', 'year', 'indicator_name', 'unit', 'target', 'actual', 'created_at', 'deleted_at'],
-    raw: true,
-  });
-  const logs = await AuditLog.findAll({
-    where: { table_name: 'kpis' },
-    attributes: ['id', 'record_id', 'action', 'old_values', 'new_values', 'created_at'],
-    order: [['created_at', 'ASC'], ['id', 'ASC']],
-    raw: true,
-  });
+  const { kpis, logs } = await require('./kpiHistoryService').loadForecastHistory();
   const depts = await Department.findAll({ attributes: ['id', 'name'], raw: true });
   return { kpis, logs, depts };
 }

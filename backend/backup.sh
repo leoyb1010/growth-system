@@ -352,4 +352,25 @@ fi
 
 # 输出本次备份文件路径到 stdout 末行，便于部署脚本捕获用于回滚
 echo "[${TIMESTAMP}] ✅ 备份完成（本地及已配置的必需外盘验证通过）"
+# 写入本机 SSD 状态邮戳（避免 Node proactivePulseService 探测外置 /Volumes 阻塞 libuv）
+STAMP_DIR="${SCRIPT_DIR}/backups"
+mkdir -p "${STAMP_DIR}" 2>/dev/null || true
+if [ -f "${BACKUP_FILE}" ]; then
+  /usr/bin/python3 - "${BACKUP_FILE}" "${STAMP_DIR}/.last-backup-info.json" "${MODE}" << "PYSTAMP" || true
+import json, os, sys, time
+src, dst, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+st = os.stat(src)
+tmp = dst + ".tmp"
+payload = {
+    "file": os.path.basename(src),
+    "mtime_ms": int(st.st_mtime * 1000),
+    "size_bytes": int(st.st_size),
+    "mode": mode,
+    "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(payload, f, ensure_ascii=False)
+os.replace(tmp, dst)
+PYSTAMP
+fi
 echo "BACKUP_PATH=${BACKUP_FILE}"

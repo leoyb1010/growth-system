@@ -32,6 +32,24 @@
         "path:\"weekly-reports\""
       ]
     },
+    "frontend/src/services/notificationApi.js": {
+      "api": [
+        "api.get('/me/notification-preference')",
+        "api.get('/notifications',{params})",
+        "api.get('/notifications/effectiveness',{params:{days}})",
+        "api.get('/notifications/unread-count')",
+        "api.post('/notifications/read-all')",
+        "api.post('/notifications/read-all',{type})",
+        "api.post(`/notifications/${id}/archive`)",
+        "api.post(`/notifications/${id}/feedback`,{kind})",
+        "api.post(`/notifications/${id}/read`)",
+        "api.post(`/notifications/${id}/snooze`,body)",
+        "api.post(`/notifications/${id}/unarchive`)",
+        "api.put('/me/notification-preference',values)"
+      ],
+      "fields": [],
+      "routes": []
+    },
     "frontend/src/pages/DashboardPage.js": {
       "api": [
         "api.get('/dashboard/today-changes')",
@@ -198,8 +216,7 @@
         "api.get('/weekly-reports/latest')",
         "api.get(`/weekly-reports/${id}`)",
         "api.post('/weekly-reports/generate',{})",
-        "api.put(`/weekly-reports/${currentReport.id}/content`,{content_json:nextContent,base_rev:Number(base?.content_rev)||0})",
-        "api.put(`/weekly-reports/${currentReport.id}/content`,{content_json:nextContent,base_rev:Number(base?.content_rev)||0})"
+        "api.put(`/weekly-reports/${currentReport.id}/content`,{content_json:applyDraft(base,next),base_rev:Number(base.content_rev??currentReport.content_rev)||0})"
       ],
       "fields": [],
       "routes": []
@@ -393,11 +410,10 @@
       "api": [
         "api.delete(`/forecast/alert-rules/${id}`)",
         "api.get('/forecast/alert-rules')",
-        "api.get('/forecast/alerts',{params:{status:'open',limit:20}})",
+        "api.get('/forecast/alerts',{params:{status:'open',limit:ALERT_LIMIT}})",
         "api.post('/forecast/alert-rules',{...values,id:editRule?.id})",
         "api.post('/forecast/alerts/check-now')",
-        "api.post(`/forecast/alerts/${a.id}/ack`)",
-        "api.post(`/forecast/alerts/${id}/ack`)"
+        "api.post(`/forecast/alerts/${alert.id}/ack`)"
       ],
       "fields": [
         "\"code\"",
@@ -477,9 +493,12 @@
       "routes": []
     },
     "frontend/src/components/WeeklyReportEditor.js": {
-      "api": [
-        "api.put(`/weekly-reports/${reportId}/content`,{content_json:nextContent,base_rev:Number(content?.content_rev)||0})"
-      ],
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/WeeklyReportProjectionModal.jsx": {
+      "api": [],
       "fields": [],
       "routes": []
     },
@@ -551,8 +570,7 @@
     "frontend/src/components/aso/AsoDashboardTab.js": {
       "api": [
         "asoApi.dailyInsight(payload)",
-        "asoApi.getDashboard(params)",
-        "asoApi.getDashboard(params)",
+        "asoApi.getDashboard({...params,...productParams},controller.signal)",
         "asoApi.getProducts()"
       ],
       "fields": [],
@@ -662,7 +680,7 @@
     },
     "frontend/src/components/cps/CpsChannelEntryTab.js": {
       "api": [
-        "cpsApi.channelEntry({stat_date:vals.stat_date.format('YYYY-MM-DD'),channel_id:channelId,product_id:vals.product_id,unit_price:vals.unit_price||undefined,new_sign_count:vals.new_sign_count||0,new_terminate_count:vals.new_terminate_count||0,new_refund_count:vals.new_refund_count||0,renewal_count:vals.renewal_count||0,renewal_refund_count:vals.renewal_refund_count||0,after_sale_refund_count:vals.after_sale_refund_count||0,complaint_count:vals.complaint_count||0,source:'channel_entry'})",
+        "cpsApi.channelEntry({stat_date:vals.stat_date.format('YYYY-MM-DD'),channel_id:channelId,product_id:vals.product_id,unit_price:vals.unit_price||undefined,new_sign_count:vals.new_sign_count||0,new_terminate_count:vals.new_terminate_count||0,new_refund_count:vals.new_refund_count||0,renewal_count:vals.renewal_count||0,renewal_refund_count:vals.renewal_refund_count||0,after_sale_refund_count:vals.after_sale_refund_count||0,complaint_count:vals.complaint_count||0,source:'channel_entry',create_only:true})",
         "cpsApi.channelImportMetrics(formData)",
         "cpsApi.getProducts()",
         "cpsApi.getProducts()"
@@ -708,11 +726,11 @@
         "cpsApi.deleteMetric(id)",
         "cpsApi.exportMetrics(filters)",
         "cpsApi.getChannels()",
-        "cpsApi.getMetrics({...filters,page:pagination.page,pageSize:pagination.pageSize})",
+        "cpsApi.getMetrics(params)",
         "cpsApi.getMetrics({start_date:result.affected_dates[0],end_date:result.affected_dates[result.affected_dates.length-1],channel_ids:String(importChannelId),source:'excel_import',pageSize:200,page:1})",
         "cpsApi.getProducts()",
         "cpsApi.getSnapshots(id)",
-        "cpsApi.importMetrics(fd)",
+        "cpsApi.importMetrics(fd,fetchRef)",
         "cpsApi.updateMetric(editingRecord.id,payload)",
         "cpsApi.upsertMetric(payload)"
       ],
@@ -780,12 +798,84 @@
       ],
       "routes": []
     },
+    "frontend/src/components/cps/CpsWarRoomTab.js": {
+      "api": [],
+      "fields": [
+        "\"owner_name\"",
+        "\"review_conclusion\"",
+        "\"review_date\"",
+        "\"status\"",
+        "\"title\""
+      ],
+      "routes": []
+    },
     "frontend/src/components/cps/MoneyInput.js": {
       "api": [],
       "fields": [],
       "routes": []
     },
     "frontend/src/components/cps/PercentInput.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/ForecastPeriodBoundary.jsx": {
+      "api": [
+        "api.get(`/dashboard?mode=${period.mode}&year=${period.year}&quarter=${period.quarter}`)",
+        "cpsApi.getDashboard(cpsQuery(period,filters))"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/HomeCpsTrend.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/HomeHeatmap.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/HomeOperatingPulse.jsx": {
+      "api": [
+        "api.get(forceRefresh?'/dashboard/proactive-pulse?refresh=1':'/dashboard/proactive-pulse')"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/HomeProjectList.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/ManagementDashboard.jsx": {
+      "api": [
+        "api.get('/projects',{params:{year:period.year,...(period.mode==='quarter'?{quarter:period.quarter}:{}),sort:'priority'}})",
+        "api.get(`/dashboard?mode=${period.mode}&year=${period.year}&quarter=${period.quarter}`)",
+        "cpsApi.getChannels()",
+        "cpsApi.getDashboard(requestedCpsQuery)",
+        "cpsApi.getProducts()"
+      ],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/heatPresentation.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/homeData.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/trendData.js": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/dashboard/useScopedRead.js": {
       "api": [],
       "fields": [],
       "routes": []
@@ -801,6 +891,11 @@
       "routes": []
     },
     "frontend/src/components/ui/BrandMark.jsx": {
+      "api": [],
+      "fields": [],
+      "routes": []
+    },
+    "frontend/src/components/ui/BriefBar.jsx": {
       "api": [],
       "fields": [],
       "routes": []
@@ -837,7 +932,7 @@
     },
     "frontend/src/components/ui/CommandPalette.jsx": {
       "api": [
-        "api.get('/search',{params:{q:v}})"
+        "api.get('/search',{params:{q:query},signal:controller.signal})"
       ],
       "fields": [],
       "routes": []
@@ -853,9 +948,9 @@
         "{['cycle_goal','actual_value']}",
         "{['cycle_goal','checkpoint_date']}",
         "{['cycle_goal','checkpoint_value']}",
-        "{['cycle_goal','metric_name']}",
-        "{['cycle_goal','target_value']}",
-        "{['cycle_goal','unit']}"
+        "{['cycle_goal','unit']}",
+        "{metric}",
+        "{target}"
       ],
       "routes": []
     },
@@ -1164,52 +1259,40 @@
       "fields": [],
       "routes": []
     },
-    "frontend/src/services/notificationApi.js": {
-      "api": [
-        "api.get('/me/notification-preference')",
-        "api.get('/notifications',{params})",
-        "api.get('/notifications/effectiveness',{params:{days}})",
-        "api.get('/notifications/unread-count')",
-        "api.post('/notifications/read-all')",
-        "api.post('/notifications/read-all',{type})",
-        "api.post(`/notifications/${id}/archive`)",
-        "api.post(`/notifications/${id}/feedback`,{kind})",
-        "api.post(`/notifications/${id}/read`)",
-        "api.post(`/notifications/${id}/snooze`,body)",
-        "api.post(`/notifications/${id}/unarchive`)",
-        "api.put('/me/notification-preference',values)"
-      ],
+    "frontend/src/components/weeklyReportDraft.js": {
+      "api": [],
       "fields": [],
       "routes": []
     }
   },
   "backend": {
-    "backend/src/controllers/achievementController.js": "4a9c9716e30c5867a968279048bf5abb0ec08a99e91d10ad899b0dcfd4fc4c31",
+    "backend/src/controllers/achievementController.js": "94e84c1e74a8d902c6e0032a73eb298334b53d19454a3bea2d024224266de375",
     "backend/src/controllers/actionItemController.js": "628f1d5c4fca81e697f2697fc987d2d9bc6f6f0701cc79f42a5afb4b35d98b83",
     "backend/src/controllers/agentController.js": "18caa7b14ecc29e0ed375c1e0d6aba25f63e3c6114aa3e8935321400c011f6d2",
     "backend/src/controllers/asoAdminController.js": "9749c6bdfce1d41e01d206107322745fcd711eb5a6368cd8108719a345d10b69",
-    "backend/src/controllers/asoController.js": "be5ede7da3368d02ea3cbb41901b82c06d35902e0814fd16f94b18de14751180",
+    "backend/src/controllers/asoController.js": "b47689dafc68d384d0c623eed8950456700c1a59bfcee060c4ee741edde2a18e",
     "backend/src/controllers/auditLogController.js": "d3b5db8682ec283f36c3d23bf2695e54779132afe867714173e080af3081f53e",
-    "backend/src/controllers/authController.js": "fd2f73ab7ae9970550457046b733b94094f95d4019bf78c21d122008ab2e87f7",
+    "backend/src/controllers/authController.js": "3e75f08389f5515f9532129f5ad96bb268f55da766170c8ed9232e2dac83b8f6",
     "backend/src/controllers/clientErrorController.js": "332ad3095a83cf528c25bbb73fe1c9d9203a7dcfc55501236f6678b47fc273e2",
     "backend/src/controllers/cpsAdminController.js": "0c37d445cd3defd30eb171bedc40ba5dce40a7b33eac757756009d8651ef94da",
-    "backend/src/controllers/cpsController.js": "5c8deb99927231832279ea56344b8ccd8b96a153871df329c06971623317ed31",
+    "backend/src/controllers/cpsController.js": "61ff019536e0d1b353803c4fac892b940fdd4c51253bf3da84c8875d3d20223b",
     "backend/src/controllers/cpsRedlineController.js": "72cb541de20cd4f075016d3f41482299250537e09ab596d0df5c403348223cc0",
     "backend/src/controllers/cpsResearchController.js": "3cc111bda37ba4b9e2adb0eb86e541e4c61bfe8621ab74ff9352a7c92416efa4",
     "backend/src/controllers/cpsResearchDerivedController.js": "87bc284201f5352afbebea4e6cfc8f08ced2f3f48db74d9c1a2e24a04d438561",
     "backend/src/controllers/cpsSentinelController.js": "f8b384d04f9d880366a027ff7a4192b2068adea588c0ec5c019af332e5e04dc1",
     "backend/src/controllers/cpsWarRoomController.js": "113bd9864a052c8e9f5a4df4cb0d39b9e75b46d9616022ab113ff277d4756056",
-    "backend/src/controllers/dashboardController.js": "fb81546bacc5f35c141216c4878650fc7216c9c61376cc71a30ed6d66f1a847c",
+    "backend/src/controllers/dashboardController.js": "485bf55468e53ed43d9e7f12e643a9bc5e3a77ffaa39617f05583255c04563aa",
     "backend/src/controllers/departmentController.js": "297ddf58580f1a6b821a81ebc9e696b257bdc77293b28c3735ccede8b018158a",
     "backend/src/controllers/exportController.js": "da5821b425eb34378a8bd84fb373fb0d67a912d6e5ba8cde58099bf65c2f4e12",
     "backend/src/controllers/forecastAlertController.js": "a4d086f8818f1632b55fd4dfd6fd80cacd0bdb74bd34981278d31eb03ff8c354",
     "backend/src/controllers/importController.js": "4c1dc3f5447c6bf7ea79bd1f64392f10739998e501fe22b9dd63547ee9b4af84",
-    "backend/src/controllers/insightController.js": "143a0011dbff27b94c35134d352ffcc41a06c7151c1d940f0d44c28b8f408989",
-    "backend/src/controllers/kpiController.js": "75fe8614a8c230236c8654ac683e54164123096de4e21aabeeda02627d844970",
+    "backend/src/controllers/insightController.js": "297ef9bbb35aad7be9c61ddaab07104047a91e884b01345b7609a8fe6fb8ff56",
+    "backend/src/controllers/kpiController.js": "17923925db9b2587a5ad73ab44f49e3a9cc74194b383abcfb1b11c282030cdba",
     "backend/src/controllers/monthlyTaskController.js": "a3b8de65edc75e111e49f2834219312fefa1ab426d548e0cf2afd780eaddf489",
     "backend/src/controllers/notificationController.js": "d29ab96feefa5655ea47424091ddcf98259937a94f03026dcb0295ac339be7f0",
-    "backend/src/controllers/performanceController.js": "3b3412af9dbf74c400cd1a79491b97bdcc61c72a8835a31df9001eaf1471f181",
-    "backend/src/controllers/projectController.js": "9790f6722fee760b641bfc74c9b567eb41099ed6eb37f3515ff4fb6ef6ce9b60",
+    "backend/src/controllers/performanceController.js": "5cfe23f93b1a692240d80c3fb045a393da57257643947cb13904f724e118bc51",
+    "backend/src/controllers/popoBotController.js": "4edf12e8d3de1c014cd200e44568065071b665e22288512746d92f6a14a5820f",
+    "backend/src/controllers/projectController.js": "006378d350e657046db1f68eaac9f6db8811f512e2a11e54f208f2a80a9bea2f",
     "backend/src/controllers/projectHealthCheckController.js": "2f8b33ac2af705e898ebe766fb1e30a6035387bb6911c517bf252bce4f06208d",
     "backend/src/controllers/projectOpportunityController.js": "e435b0b65cdce2bcb92309cf2eba48fd12c2038e954c197ce0c150b84de5359c",
     "backend/src/controllers/pushController.js": "14a38691586ad49bc32f9a651d92a959ef8cc20f5cf6705f10ada0bf03523ba3",
@@ -1217,17 +1300,18 @@
     "backend/src/controllers/reportAssetController.js": "28bf446c3c4b137bf6c84e65bce7003b7ef56a2bfe732bec013354671841f858",
     "backend/src/controllers/riskRegisterController.js": "41bbaca7d3f41c434f243cce889ffb93330ce4881bbc45dcf9c6731a3d695c0a",
     "backend/src/controllers/scheduledRunController.js": "49e39bd6476fe211e06e9ba22990d0e8d9930ad5863d31574722872d0f507fc4",
-    "backend/src/controllers/searchController.js": "20acb2fecf9f84df4d3464e0380054b6718a51f7aee19e67a3cbc8f09e6e1454",
+    "backend/src/controllers/searchController.js": "29b43fe9f89c4237ad9f75e3e2a6d4f16262687f9635da05546d6b61fc797048",
     "backend/src/controllers/systemController.js": "55e74b416bf732091b3917ae3c4d83533b8ad59ecf3663458944847c1855daed",
     "backend/src/controllers/userController.js": "b51cf317702d6d6c9d8ae0a353f925082b998295b49421bb653036fa5ed42513",
-    "backend/src/controllers/weeklyReportController.js": "bb788d31852d3252b34bfe3b82a04fe98620ddf473b26def6f947d4ddd4ca747",
+    "backend/src/controllers/weeklyReportController.js": "9f86b6008060870757796e5592d6c449969caa6b04aa2105b9969130305ebf96",
     "backend/src/middleware/auth.js": "0d4d80e4d466f7caebf33f73aeabab76bab49d0a6348cf9c41a40147e1ca869d",
     "backend/src/middleware/dbHealthCheck.js": "29a051140795caf20b290b87e3b7d2d0c203eb89df9d5959d3fee9e513ffbadc",
     "backend/src/middleware/slowRequestLog.js": "1c2f7aa59e4cd43a611f54dfdfe58f0dd33e2bc62fee26f9ef465e99a287956b",
     "backend/src/middleware/validateAiRequest.js": "75fe1fe5191fba4ceb888de5cd7df446cad53d5384b39fa3e2e1c8f2f54a497c",
     "backend/src/routes/agentRoutes.js": "4651c8cdd4d41620ab2b1cc0cf2f1f86965f29371566925e035a54c3c60ccd5a",
     "backend/src/routes/fileRoutes.js": "ec25579a2eabf3fa48e36dc79967b7e1b40999d7b8774f33c9bd0d21d51e356d",
-    "backend/src/routes/index.js": "1fdb7bf9d5641dd8e891527bcd20009115bcc0a8c91ba0ba1128319f1ce8c85b",
+    "backend/src/routes/index.js": "447210f5568f2de3ed4d73aa87769046dd7bac853473d6804bf909822d0e5d7e",
+    "backend/src/routes/popoRoutes.js": "c87a3bccf8f4f5667990a18a7ff04145a3a8b2ecdfeb178bd1371a8c6f17c38c",
     "backend/src/models/index.js": "93ab4ffd67f06471de374fc0d53872b9fa12fbe0b4c2f7e863cd40c008d230c0",
     "backend/src/models/operational.js": "8c9b271522752ae4ed3a317fe48e7c0b7e28f222f3702d836c719003f8d541a4",
     "backend/src/services/adminAlertService.js": "6bb8fa1574e9175bb3b0adfa50c20c41ec2ee5ba95bc42347755d642182ee25d",
@@ -1242,21 +1326,21 @@
     "backend/src/services/apnsService.js": "273070af7ecb7c68a68b03668127f0bdd023212483e2743a5bdca27b630f6020",
     "backend/src/services/asoAnalysisService.js": "af9a3f2a24f7c666006c57d648b7d6d11dfd25f393da3676599f6cf047177b81",
     "backend/src/services/asoCalcService.js": "1ca7616bb3db27e3b61fa13ffe03e41162c05c8d5e76b18e44b55c733e47f03b",
-    "backend/src/services/asoDashboardService.js": "935092ad957b6ea0f6c3d1ffb00f94bb12b093e5fdb58630713ac0dcf86a6e77",
-    "backend/src/services/asoImportService.js": "1291495ab2546a34dc7570df9511f433554f02cfcd39c301e3cbee91389da19f",
+    "backend/src/services/asoDashboardService.js": "56b6f52e99a05933dd407355abb789fd6d85c370229015a2bb7687a1dfeda7cd",
+    "backend/src/services/asoImportService.js": "5ce72209ba901cf7327eb18bacc12b7f017810e58f0ad36b68e62dbd7935602d",
     "backend/src/services/auditLogService.js": "6cebf6fa76172968d8b6d131e414efc4938b575d22514babb5f45d54abcaf1e9",
     "backend/src/services/backupWorkerService.js": "4125389c6cb22452468d15a7d970d6dd3c7240281b9c920e6c0c01456edb90fe",
     "backend/src/services/businessOwnerService.js": "f2c0af9cd8d99840695eff5dbe20a0590176d102abbf74566f2f5f64aecf0ac2",
-    "backend/src/services/compassService.js": "5fbffed1c257f76e5e00d822ec01c88a672ab07a8bc53803023c4b8e8cacde9d",
+    "backend/src/services/compassService.js": "1dfb474a85b6ce6c498f11e800b65f833a00604d4bcdced5cd49678b410c2fd5",
     "backend/src/services/cpsAlertService.js": "1b4c522f912fb09521b16629f5acd1a4aa8aed71a6bf556751634b9cb7be0acd",
     "backend/src/services/cpsCalcService.js": "866b257d6a860ea80d8d7b8021d19f327eec1d273461110f2153b322ebe87957",
     "backend/src/services/cpsCohortForecastService.js": "3e57ef29140a83eebdd1f373ee062faaae10c190a5f082589c984d1dbfb66233",
     "backend/src/services/cpsCronService.js": "28d67b37bebb113c39fa21230b199748ea5c2e374dea554f82e1eaed543bd011",
-    "backend/src/services/cpsDashboardService.js": "0886685a4a6f4c8e433a3c1d1226a9d042e18ef05bf2fcbaf8edb38f38dc6633",
+    "backend/src/services/cpsDashboardService.js": "cefb5f7a09f57e755d4b8c0ffc1ff95edc6151eaf8e2a63cf6c5a0153575df2d",
     "backend/src/services/cpsExportService.js": "b19a61ea8abe14c5013955a3bdd59501c02b15d73afb9e1391cf7676a0bb3544",
-    "backend/src/services/cpsForecastService.js": "08798d4e2dd1a21bf5516c0ade1e3a9bdd999d8c7c096887e7c9977bdb4a8530",
+    "backend/src/services/cpsForecastService.js": "dcbf72becfb139d01f817bdac31e08ec8a3b488861847afbe0bc2281e8757af8",
     "backend/src/services/cpsImpactCalculator.js": "a0402b15fc4ed91bb690ae99e5bd1965ff3c71decf2022a9a295dad3f3003a7f",
-    "backend/src/services/cpsImportService.js": "4f64e67998ed847bc2d922e01e2a9883ed83ac82fe9c01dcc0c6a56760910e59",
+    "backend/src/services/cpsImportService.js": "7a89d750e09a399383bd8f9239b8cc889c0d7bc1fade0d4faa3f64cdaa541f92",
     "backend/src/services/cpsInsightService.js": "94894e0012c8e0e7e5611b4b1d160c7f1441a070b4200f3167a81e5ecf215ddd",
     "backend/src/services/cpsIntelFeedService.js": "0effb31043815c12bc557c859029f390052ca819117676077b9b3727f8366942",
     "backend/src/services/cpsRedlineService.js": "9daf41100273e447e4410db55b8ba68453ded14fc6f70d1a5af4c40fa2aec33c",
@@ -1265,40 +1349,44 @@
     "backend/src/services/cpsSentinelService.js": "4e32f0f5299a51d7422e1bfe52ce402647623811c1ff210c1c0dabfe70d85bda",
     "backend/src/services/cronService.js": "2e268c93f451321e6a5e6546aef158434f4d9de99181dd2c6221597be9938730",
     "backend/src/services/dashboardForecastService.js": "3484088e6086c426e940d41eaa5efd513c2cba9c1195b52f1baa1ac78900baec",
-    "backend/src/services/dashboardTrendService.js": "5addb1a1097788e8adf2d7d2133c036f3a5e77af9a842d4c088d09eb060d7392",
+    "backend/src/services/dashboardTrendService.js": "33013db1d5bbc33773b60cd9f1eb5465a704d65b54d7ec57b67b218c3fa1f89d",
     "backend/src/services/feishuService.js": "fab564f899e44d4d170fa7d02c5b5335a3087f540fad82646f3812c2564e17a8",
-    "backend/src/services/forecastAccuracyService.js": "7b2f8b8af8613b978c032a235949fdd79c8b8c113719b95b8102689b6b241544",
+    "backend/src/services/forecastAccuracyService.js": "bfce53ba6d8c9bea1e2423c971456deaeb1dc6bdc54894d4cfc7fb6737f5d77a",
     "backend/src/services/forecastAlertService.js": "9b00b859ae3ef7aabc86d3be16de58f8e6553691faa204c55033a6f5d7beb272",
-    "backend/src/services/forecastBacktestService.js": "33bd101c452d4a7669a1a90c58e21753a6a1878d2b992a05e2dfad33f5d978e7",
+    "backend/src/services/forecastBacktestService.js": "b5295c4db67d9bea909fcfa2d4734b099b9789f77b87c0a605a11b380f514210",
     "backend/src/services/forecastCronService.js": "9b6fbd5577ea627440b0940e06ac3750fe20b7276f34aa1cecc950e57efaf390",
     "backend/src/services/forecastDigestService.js": "ec8e004f8b74a5e6c75869e7452c15040123e6b7687dd92759e64abecedcb377",
     "backend/src/services/forecastSnapshotService.js": "eb576f446a439aea3334c5c507f16a7134b8cae6c2ed0821402194ba20493751",
-    "backend/src/services/kpiHistoryService.js": "85b783a743b04a2ee7e33fba791750c7d7cc3acc7865aec2e8c5db5e1e43cd2d",
+    "backend/src/services/kpiHistoryService.js": "a1c79d3159f108b3b1eaffe5609a92fb3e2a2434569e79e0605a3ba72023247e",
     "backend/src/services/notificationService.js": "84ee3dbfe37b95cdd8ed04b23e6999e05a8238de34301558e0d4b84ec130522c",
     "backend/src/services/notificationThrottle.js": "a9830a56e7841d5e39996fcde47fdb84b2f0a34770c1993b268983cc60ee378e",
-    "backend/src/services/opportunitySearchService.js": "b26850ec997ee7f3849957816d514a17de351dccdaab51aa5efa32962028e140",
-    "backend/src/services/popoDeliveryService.js": "b38a48e386f7b2ed9661d90a879610b0695452ce03c7378bf98d068d14d59999",
-    "backend/src/services/popoService.js": "aaa0bb738475b815c0912b72f3d29691c08f4f99d19e565f50fa99de3aff4a6e",
+    "backend/src/services/opportunitySearchService.js": "1e1dc722acd2da3ec047a68aa4e1ada776fcbf23e0ea7ccae3cd64aabd3383da",
+    "backend/src/services/popoBotQueries.js": "434882ba1d060263ac314b42df20ce3f3d48acac11b642ec4376d1b6363792b1",
+    "backend/src/services/popoBotService.js": "9f8ef020079d7ac49107fa31bd83c1d3708454e1da5e1bf163338b774241946e",
+    "backend/src/services/popoDeliveryService.js": "6d7af234617f8b957950820481ed194c8a3cceb0f56d103f598c1795a66a3a1a",
+    "backend/src/services/popoIncoming.js": "bf5140b32f35cd515e7354cc68b3d4d2dcf05c8dba68470f486194da143d7d0b",
+    "backend/src/services/popoService.js": "a2b9bd21b0da5dfbbc07fa46d89f9d4b4d8c93cf6751a4a2d82463bab7034530",
+    "backend/src/services/popoWsService.js": "df99ab332e8e4785c6fee36152ba0cb494ccc7a4d382d879a22db0bb5181dc45",
     "backend/src/services/proactiveCronService.js": "fbf1df4bb43f8a1ca9dd9e32c5dce20c890b4c612761914f0790acc1a311e96e",
-    "backend/src/services/proactiveDigestBlocks.js": "a1412587caec591c2f8eff1fd462f5195560dff28745cafa8d8bff0c9b224bb5",
+    "backend/src/services/proactiveDigestBlocks.js": "dfa8ffe65609b5bec7e101aad1ae8213f0ebc0842b0f761b6b42f877953ad476",
+    "backend/src/services/proactivePulseService.js": "8739b51cde40da7347a5a0b7338cbd435bd07dba9a1258ea03eb1175aec741ea",
     "backend/src/services/projectCompletionService.js": "54f253d974bec3e746a6b1b7e729ae5fd9be8317c0c861deee03a5e45dac9857",
     "backend/src/services/projectCycleService.js": "617005a3f4bd618d9ddfc2f702909d36c8b40c1bedd2a5712ebb9af4a843e379",
-    "backend/src/services/projectHealthCheckService.js": "8ab4298d7af43ffa4dd7694c1c460379b69fabe356a7112578adb01b6f98bc4f",
+    "backend/src/services/projectHealthCheckService.js": "45e4231438ad293491c8de9d79c7d9355626fc2b4f1409e87302a90b5ef6d8a7",
     "backend/src/services/projectUpdateLogService.js": "a53ed7620939dba8bf2af7728894fe1595653ae0abe9d1ce1fd3039d6b7a413a",
     "backend/src/services/pushService.js": "d94ba9cdc67526be4644fb05508fef5673e5c29af24026aee127366659d34790",
     "backend/src/services/pushTargetService.js": "79b8fc8fd474336c56aa936475964a683586b11b8a8b9106c444c1567ca04bd7",
     "backend/src/services/refreshTokenService.js": "8a0a34d43a3329bad55056a4ee6222147452657bd13d4c595da8050461fd9271",
-    "backend/src/services/reminderEffectivenessService.js": "e362a95d3e9818295c5fa4f78519e5feb57985ace38a7a2e33e95449daab949a",
-    "backend/src/services/reportDataAdapter.js": "3982df49e969a690a2ee3a733db374c0d73e411ebe2f31bef4de466a1e475007",
-    "backend/src/services/reportScreenshotService.js": "e645fddebd7cd32d0b5f99775dcee29223fda338efb07182b875c8832a34b4eb",
+    "backend/src/services/reminderEffectivenessService.js": "726b9c825cc641ca93b9b8268a2b33b22bdcc240972586b61b60dfdeec6df9fe",
+    "backend/src/services/reportDataAdapter.js": "c975b4f68d062227d353ec8b7be8f8ff141be85dba0710aa738c45a038fa327e",
+    "backend/src/services/reportScreenshotService.js": "3dab1d3a93ab2c92c4d93966b2a8f358429be4fbd0ee4ededd14cfe92c3218dc",
     "backend/src/services/safeCron.js": "46a258dd393f0c7b3c42b96e58e544250d65a0aee534b3b28a21c86eaddda356",
     "backend/src/services/search/webSearchAdapter.js": "dc9812fae5cfb3e43ca84da939d5af8c92bf58b7a14a2a9b63ccf900dced79f5",
     "backend/src/services/weeklyCommitmentService.js": "44970e2e67673ee231b75638e16f278ced45bab6d2dfe7d919bf481a60dbb780",
     "backend/src/services/weeklyInsightService.js": "79141c87c801f36ead0bfe65ce5ad594c47b145b496826f07545cc507e39c575",
-    "backend/src/services/weeklyReportService.js": "90a6d8b595aebac29f18da94afe61444849131948817809c85876b7bedbce28e",
-    "backend/src/services/workReminderService.js": "6fc7539b8e0c381a05197b9cf6fa5e4ea6b7832859a617784483dc54bdcc3869",
-    "backend/config/database.js": "343369706e1ebcd648d690c13e58a49797f1e5c7f29c82bb4cc43ab9aefe633a",
-    "backend/src/services/proactivePulseService.js": "f8edc40bb87d4803a5fd1a6991b2f8fac7be91b558ff3db82f84da6f7f528b31"
+    "backend/src/services/weeklyReportService.js": "0360b6fef3129f5888d0954a50edfc48362bd54c9c1524f1e06131e5c43d4bae",
+    "backend/src/services/workReminderService.js": "d5142245bd32e619784572c88abf5f29ff1cfa3740456d938bd6a8f016bee240",
+    "backend/config/database.js": "a8c1a510f2c9b1169dcbe9b904f0e0d523cae9a8c707355e76d24decce45ea87"
   },
   "emailLogic": {
     "clawConfigured": "f43b42320c28bc8a31b6dad3caf73857d963c14c77530ca8bf884c3836715437",

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
+import useReducedMotion from '../../hooks/useReducedMotion';
 import { calendarDays, numberText, summarizeHeatmapStats, yuanToWan } from './homeData';
 import { amountPresentation, dayReceiptChange } from './heatPresentation';
 
@@ -11,6 +12,7 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate, 
   const [internalChosen, setInternalChosen] = useState(cutoff);
   const isControlled = selectedDate !== undefined && typeof onSelectDate === "function";
   const chosen = isControlled ? (selectedDate || cutoff) : internalChosen;
+  const reducedMotion = useReducedMotion();
   const [mode, setMode] = useState('amount');
   const stats = useMemo(() => summarizeHeatmapStats(days), [days]);
   const scroll = useRef(null),
@@ -53,15 +55,27 @@ export function HomeHeatmap({ period, rows, cutoff, onPeriodChange, onOpenDate, 
       ? `日环比 ${change.pct > 0 ? '+' : ''}${numberText(change.pct)}%${change.reason ? ' · ' + change.reason : ''} · ${amount}`
       : `日环比不可比 · ${change.reason} · ${amount}`;
   };
+  const cutoffIndex = days.findIndex((day) => day.date === cutoff);
   useEffect(() => {
     if (year && window.innerWidth <= 600 && scroll.current) {
-      const index = days.findIndex((day) => day.date === cutoff);
       scroll.current.scrollLeft = Math.max(
         0,
-        (Math.floor((index + leading) / 7) - 4) * (cell + 3),
+        (Math.floor((cutoffIndex + leading) / 7) - 4) * (cell + 3),
       );
     }
-  }, [days, cutoff, cell, leading, year]);
+  }, [cutoffIndex, cell, leading, year]);
+  useEffect(() => {
+    const viewport = scroll.current;
+    if (!year || !isControlled || !selectedDate || !viewport || viewport.scrollWidth <= viewport.clientWidth) return;
+    const target = viewport.querySelector('.mh-day.is-selected');
+    if (!target) return;
+    // 只移动日历横轴，给放大后的选中框留出边距，保持上方趋势图的位置。
+    const box = viewport.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    const shift = rect.left < box.left + 6 ? rect.left - box.left - 6
+      : rect.right > box.right - 6 ? rect.right - box.right + 6 : 0;
+    if (shift) viewport.scrollBy({ left: shift, behavior: reducedMotion ? 'instant' : 'smooth' });
+  }, [year, period.year, cutoffIndex, isControlled, selectedDate, reducedMotion]);
   const focusDay = (date, focus = false, toggle = false) => {
     if (!days.some((day) => day.date === date)) return;
     if (isControlled) {

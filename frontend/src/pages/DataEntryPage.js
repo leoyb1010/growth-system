@@ -1,5 +1,5 @@
 import CycleGoalFields from '../components/ui/CycleGoalFields';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PageHeader from '../components/ui/PageHeader';
 import {
@@ -10,6 +10,8 @@ import { api, useAuth } from '../hooks/useAuth';
 import { canUser, homeRouteFor } from '../permissions/ability';
 import { Navigate } from 'react-router-dom';
 import useSubmitGuard from '../hooks/useSubmitGuard';
+import useUnsavedGuard from '../hooks/useUnsavedGuard';
+import { confirmDiscard } from '../utils/unsavedGuard';
 import DepartmentSelect from '../components/DepartmentSelect';
 import dayjs from 'dayjs';
 import LedgerIcon from '../components/ui/LedgerIcon';
@@ -26,6 +28,66 @@ const ENTRY_CARDS = [
   { key: 'monthly-task', perm: 'monthly_task.create', title: '月度工作', status: '按月录入', desc: '季度目标的月度拆解层，指标管数字、这里管要做的事', freq: '月初立项，月中更新', role: '部门负责人' },
   { key: 'achievement', perm: 'achievement.create', title: '季度成果', status: '沉淀', desc: '可复用的方法 / 工具 / 流程；周报「新增成果」直接取自这里', freq: '随时沉淀，季末归档', role: '全员' },
 ];
+
+// 每张表独立提交、单独上锁。连续录入仅沿用范围字段，数值与文本恢复表单默认值。
+const SCOPE_FIELDS = ['dept_id', 'quarter', 'month', 'unit', 'management_mode', 'due_date', 'completed_at'];
+function EntryForm({ tabKey, active, markDirty, endpoint, form, firstField, children }) {
+  const continueRef = useRef(false);
+  const [focusNext, setFocusNext] = useState(false);
+  const { submit, isSubmitting } = useSubmitGuard(async (values) => {
+    const keepScope = continueRef.current;
+    continueRef.current = false;
+    try {
+      let payload = { ...values };
+      // 月份字段：DatePicker 返回 dayjs 对象，转为 YYYY-MM 字符串
+      if (payload.month && dayjs.isDayjs(payload.month)) {
+        payload.month = payload.month.format('YYYY-MM');
+      }
+      if (endpoint === '/projects' && payload.management_mode === 'continuous') {
+        delete payload.progress_pct;
+        if (payload.cycle_goal && (payload.cycle_goal.metric_name || payload.cycle_goal.target_value != null)) {
+          payload.cycle_goal = { ...payload.cycle_goal, year: dayjs().year(), quarter: payload.quarter, checkpoint_date: payload.cycle_goal.checkpoint_date?.format('YYYY-MM-DD') || null };
+        } else delete payload.cycle_goal;
+      }
+      if (endpoint === '/projects') payload.due_date = values.due_date?.format('YYYY-MM-DD') || null;
+      if (endpoint === '/achievements') payload.completed_at = values.completed_at?.format('YYYY-MM-DD') || null;
+      const res = await api.post(endpoint, payload);
+      if (res.code !== 0) throw new Error(res.message || '录入失败');
+      message.success('录入成功');
+      form.resetFields();
+      if (keepScope) {
+        const scope = Object.fromEntries(SCOPE_FIELDS.filter(k => values[k] !== undefined).map(k => [k, values[k]]));
+        form.setFieldsValue(scope);
+        setFocusNext(true);
+      }
+      markDirty(tabKey, false);
+    } catch (err) {
+      notifyFetchError(err, '录入失败');
+    }
+  });
+
+  useEffect(() => {
+    if (!focusNext || isSubmitting) return;
+    if (active) form.getFieldInstance(firstField)?.focus?.();
+    setFocusNext(false);
+  }, [focusNext, isSubmitting, active, form, firstField]);
+
+  return (
+    <Form name={tabKey} form={form} disabled={isSubmitting} layout="vertical" className="ui-form"
+      onValuesChange={() => markDirty(tabKey, true)} onFinish={submit}
+      onFinishFailed={() => { continueRef.current = false; }}>
+      {children}
+      <Form.Item>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting}
+            onClick={() => { continueRef.current = false; }} className="ui-control">提交录入</Button>
+          <Button htmlType="button" disabled={isSubmitting} className="ui-control"
+            onClick={() => { continueRef.current = true; form.submit(); }}>保存并继续</Button>
+        </div>
+      </Form.Item>
+    </Form>
+  );
+}
 
 function DataEntryPage() {
   const navigate = useNavigate();
@@ -58,35 +120,20 @@ function DataEntryPage() {
   const defaultQuarter = quarterMap[currentQuarter] || 'Q2';
   const currentMonth = dayjs().format('YYYY-MM');
 
-  // 录入是「创建」不是「更新」：/projects /performances /monthly-tasks /achievements
-  // 服务端都没有去重，双击就会多出一条。提交期间上锁 + 按钮 loading，把重复挡在源头。
-  const { submit: guardedSubmit, isSubmitting } = useSubmitGuard(
-    async (endpoint, form, values, extraTransform = null) => {
-    try {
-      let payload = { ...values };
-      // 月份字段：DatePicker 返回 dayjs 对象，转为 YYYY-MM 字符串
-      if (payload.month && dayjs.isDayjs(payload.month)) {
-        payload.month = payload.month.format('YYYY-MM');
-      }
-      if (endpoint === '/projects' && payload.management_mode === 'continuous') {
-        delete payload.progress_pct;
-        if (payload.cycle_goal && (payload.cycle_goal.metric_name || payload.cycle_goal.target_value != null)) {
-          if (!payload.cycle_goal.metric_name?.trim() || !(Number(payload.cycle_goal.target_value) > 0)) { message.error('请完整填写周期目标指标和大于 0 的目标值'); return; }
-          payload.cycle_goal = { ...payload.cycle_goal, year: dayjs().year(), quarter: payload.quarter, checkpoint_date: payload.cycle_goal.checkpoint_date?.format('YYYY-MM-DD') || null };
-        } else delete payload.cycle_goal;
-      }
-      if (extraTransform) {
-        payload = extraTransform(payload);
-      }
-      await api.post(endpoint, payload);
-      message.success('录入成功');
-      form.resetFields();
-    } catch (err) {
-      notifyFetchError(err, '录入失败');
-    }
-  });
-  const handleSubmit = (endpoint, form, values, extraTransform = null) =>
-    guardedSubmit(endpoint, form, values, extraTransform);
+  // 页签保留已挂载的表单。一个模块保存成功时，只解除它自己的离开保护。
+  const [dirty, setDirty] = useState({});
+  const markDirty = (key, value) => setDirty((prev) => prev[key] === value ? prev : { ...prev, [key]: value });
+  const pending = visibleCards.filter((card) => dirty[card.key]).map((card) => card.title);
+  useUnsavedGuard(pending.length > 0, `${pending.join('、')}尚未提交，离开录入台后会丢失。`);
+  const changeTab = async (next) => {
+    if (next === activeTab) return;
+    if (dirty[activeTab] && !await confirmDiscard({
+      title: '切换录入模块？', content: '当前内容尚未提交，切换后会保留在此模块。离开录入台前请记得保存。',
+      okText: '切换模块', cancelText: '继续填写',
+    })) return;
+    setActiveTab(next);
+  };
+  const entryProps = (tabKey) => ({ tabKey, active: activeTab === tabKey, markDirty });
 
   const deptSelect = <DepartmentSelect placeholder="请选择部门" />;
 
@@ -131,7 +178,7 @@ function DataEntryPage() {
       <PageHeader
         help="dataEntry"
         title="数据录入"
-        subtitle="按模块逐项填写数据，提交后自动清空可继续录入"
+        subtitle="按模块填写数据，选择「保存并继续」可沿用部门、周期等信息"
       />
 
       {/* 录入台（2026-08-19 品牌化重设计）：左侧模块导轨 + 右侧文档式表单。
@@ -140,7 +187,7 @@ function DataEntryPage() {
           表单字段、校验、提交链路一个都没动。 */}
       <div className="entry-layout">
         <div className="entry-mobile-nav" aria-label="选择录入模块">
-          <Select value={activeTab} onChange={setActiveTab} aria-label="当前录入模块"
+          <Select value={activeTab} onChange={changeTab} aria-label="当前录入模块"
             options={visibleCards.map((card) => ({ value: card.key, label: `${card.title} · ${card.status}` }))}  className="ui-field"/>
           <Button onClick={() => navigate('/cps')} icon={<LedgerIcon name="rise" />} className="ui-control">专项录入</Button>
         </div>
@@ -148,7 +195,7 @@ function DataEntryPage() {
           {visibleCards.map((c) => (
             <button type="button" key={c.key}
               className={activeTab === c.key ? 'entry-nav entry-nav-on' : 'entry-nav'}
-              onClick={() => setActiveTab(c.key)}>
+              aria-pressed={activeTab === c.key} onClick={() => changeTab(c.key)}>
               <span className="entry-nav-h"><b>{c.title}</b><em>{c.status}</em></span>
               <span className="entry-nav-meta">{c.freq} · {c.role}</span>
             </button>
@@ -172,7 +219,7 @@ function DataEntryPage() {
           ); })()}
       <Tabs
         activeKey={activeTab}
-        onChange={setActiveTab}
+        onChange={changeTab}
         renderTabBar={() => null}
         animated={false}
         // 表单本体同样按权限过滤：只藏导航不藏表单等于没藏（activeTab 可被 URL/状态带到越权页签）
@@ -183,11 +230,7 @@ function DataEntryPage() {
             children: (
               <>
               <div className="entry-form">
-                <Form
-                  form={kpiForm}
-                  layout="vertical"
-                  onFinish={(values) => handleSubmit('/kpis', kpiForm, values)}
-                 className="ui-form">
+                <EntryForm {...entryProps('kpi')} form={kpiForm} endpoint="/kpis" firstField="indicator_name">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -218,12 +261,7 @@ function DataEntryPage() {
                   <Form.Item name="unit" label="单位" initialValue="万元">
                     <Input placeholder="如：万元、个、%"  className="ui-field"/>
                   </Form.Item>
-                  <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
-                      提交录入
-                    </Button>
-                  </Form.Item>
-                </Form>
+                </EntryForm>
               </div>
               </>
             ),
@@ -234,14 +272,7 @@ function DataEntryPage() {
             children: (
               <>
               <div className="entry-form">
-                <Form
-                  form={projectForm}
-                  layout="vertical"
-                  onFinish={(values) => handleSubmit('/projects', projectForm, values, (p) => ({
-                    ...p,
-                    due_date: p.due_date ? p.due_date.format('YYYY-MM-DD') : null
-                  }))}
-                 className="ui-form">
+                <EntryForm {...entryProps('project')} form={projectForm} endpoint="/projects" firstField={projectMode === 'continuous' ? ['cycle_goal', 'metric_name'] : 'type'}>
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -289,12 +320,7 @@ function DataEntryPage() {
                   {projectMode !== 'continuous' && <Form.Item name="due_date" label="预计完成时间">
                     <DatePicker style={{ width: '100%' }}  className="ui-field"/>
                   </Form.Item>}
-                  <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
-                      提交录入
-                    </Button>
-                  </Form.Item>
-                </Form>
+                </EntryForm>
               </div>
               </>
             ),
@@ -305,11 +331,7 @@ function DataEntryPage() {
             children: (
               <>
               <div className="entry-form">
-                <Form
-                  form={performanceForm}
-                  layout="vertical"
-                  onFinish={(values) => handleSubmit('/performances', performanceForm, values)}
-                 className="ui-form">
+                <EntryForm {...entryProps('performance')} form={performanceForm} endpoint="/performances" firstField="business_type">
                   <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
                     {deptSelect}
                   </Form.Item>
@@ -376,12 +398,7 @@ function DataEntryPage() {
                       </Form.Item>
                     </Col>
                   </Row>
-                  <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
-                      提交录入
-                    </Button>
-                  </Form.Item>
-                </Form>
+                </EntryForm>
               </div>
               </>
             ),
@@ -392,11 +409,7 @@ function DataEntryPage() {
             children: (
               <>
               <div className="entry-form">
-                <Form
-                  form={taskForm}
-                  layout="vertical"
-                  onFinish={(values) => handleSubmit('/monthly-tasks', taskForm, values)}
-                 className="ui-form">
+                <EntryForm {...entryProps('monthly-task')} form={taskForm} endpoint="/monthly-tasks" firstField="owner_name">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -440,17 +453,17 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="具体成果或产出物" />
                   </Form.Item>
                   <Row gutter={16}>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item name="completion_rate" label="完成度" rules={[{ required: true }]} initialValue={0}>
                         <InputNumber min={0} max={100} style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item name="status" label="状态" rules={[{ required: true }]} initialValue="未启动">
                         {statusSelect}
                       </Form.Item>
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item name="quarter" label="所属季度" rules={[{ required: true }]} initialValue={defaultQuarter}>
                         {quarterSelect}
                       </Form.Item>
@@ -462,12 +475,7 @@ function DataEntryPage() {
                   <Form.Item name="next_month_plan" label="下月跟进">
                     <TextArea rows={4} placeholder="下月计划或跟进事项" />
                   </Form.Item>
-                  <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
-                      提交录入
-                    </Button>
-                  </Form.Item>
-                </Form>
+                </EntryForm>
               </div>
               </>
             ),
@@ -478,14 +486,7 @@ function DataEntryPage() {
             children: (
               <>
               <div className="entry-form">
-                <Form
-                  form={achievementForm}
-                  layout="vertical"
-                  onFinish={(values) => handleSubmit('/achievements', achievementForm, values, (p) => ({
-                    ...p,
-                    completed_at: p.completed_at ? p.completed_at.format('YYYY-MM-DD') : null
-                  }))}
-                 className="ui-form">
+                <EntryForm {...entryProps('achievement')} form={achievementForm} endpoint="/achievements" firstField="owner_name">
                   <Row gutter={16}>
                     <Col span={12}>
                       <Form.Item name="dept_id" label="部门" rules={[{ required: true }]}>
@@ -532,17 +533,17 @@ function DataEntryPage() {
                     <TextArea rows={4} placeholder="可沉淀或可复用的内容" />
                   </Form.Item>
                   <Row gutter={16}>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item name="priority" label="优先级" rules={[{ required: true }]} initialValue="中">
                         {prioritySelect}
                       </Form.Item>
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item name="completed_at" label="完成时间">
                         <DatePicker style={{ width: '100%' }}  className="ui-field"/>
                       </Form.Item>
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <Form.Item name="archive_owner" label="沉淀负责人">
                         <Input  className="ui-field"/>
                       </Form.Item>
@@ -551,12 +552,7 @@ function DataEntryPage() {
                   <Form.Item name="include_next_quarter" valuePropName="checked" initialValue={false}>
                     <Checkbox>纳入下季计划</Checkbox>
                   </Form.Item>
-                  <Form.Item>
-                    <Button type="primary" icon={<LedgerIcon name="save" />} htmlType="submit" loading={isSubmitting} className="ui-control">
-                      提交录入
-                    </Button>
-                  </Form.Item>
-                </Form>
+                </EntryForm>
               </div>
               </>
             ),

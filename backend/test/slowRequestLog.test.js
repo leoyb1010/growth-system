@@ -126,5 +126,5 @@ test('app.js 最先挂载慢请求日志', () => {
   const src = fs.readFileSync(path.join(__dirname, '../src/app.js'), 'utf8');
   const mount = src.indexOf("require('./middleware/slowRequestLog').createSlowRequestLogger()");
   assert.ok(mount > 0);
-  assert.ok(mount < src.indexOf('app.use(compression())'), '必须在其他中间件之前');
+  assert.ok(mount < src.indexOf('app.use(compression('), '必须在其他中间件之前');
 });

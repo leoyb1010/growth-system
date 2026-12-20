@@ -5,6 +5,7 @@ const fs = require('fs');
 
 const { authenticate, injectAccessContext, requirePermission, applyDataScope, requireAdmin } = require('../middleware/auth');
 const { error } = require('../utils/response');
+const { projectWhere, scopeFromRequest } = require('../utils/projectAnalysisScope');
 // 面向客户端的错误文案收敛：中文业务提示原样回传，英文技术串（ECONNREFUSED、堆栈、路径）只进日志
 const { clientErrorMessage } = require('../utils/clientError');
 
@@ -248,10 +249,11 @@ router.get('/compass/status', ...auth, requirePermission('dashboard.read'), asyn
     error: null,
   };
   if (!probe.reachable && probe.error) {
-    // 审计 M-14 + 2026-11 降噪：原文留服务端单行节流日志（5 分钟同错误码一条），客户端只拿中文状态
+    // 审计 M-14 + 2026-11 降噪：原文留服务端单行节流日志（持续超时每 30 分钟一条，其他故障每 5 分钟一条），客户端只拿中文状态
     const code = probe.error_code || 'COMPASS_UNREACHABLE';
     const now = Date.now();
-    if (!probe.cached && now - (compassWarnAt.get(code) || 0) >= 5 * 60 * 1000) {
+    const quietMinutes = code === 'COMPASS_TIMEOUT' ? 30 : 5;
+    if (!probe.cached && !probe.transient && now - (compassWarnAt.get(code) || 0) >= quietMinutes * 60 * 1000) {
       compassWarnAt.set(code, now);
       console.warn(`[商机罗盘] 健康检查失败(${code}): ${probe.error.message || "unknown"}`);
     }
@@ -270,7 +272,7 @@ router.post('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), a
     // self 范围收窄到本人项目（2026-08-29 产品决策）：与 /projects 列表同口径，
     // dept_staff 不能对同事的项目发起商机验证。canReadProject 对 all/department/self 分别判。
     const { canReadProject } = require('../controllers/projectController');
-    const p = await Project.findByPk(Number(req.params.id));
+    const p = await Project.findOne({ where: { id: Number(req.params.id), ...projectWhere(scopeFromRequest(req)) } });
     if (!p || !canReadProject(p, req)) return error(res, '项目不存在或无权访问', 403, 403);
 
     const task = await compass.startScan({
@@ -308,7 +310,7 @@ router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), ap
     // 只把 id 当缓存键而不校验归属，等于任何持 ai.use 的人都能读别的部门项目的商机验证结果。
     // 与 POST 同款：self 范围收窄到本人项目（2026-08-29 产品决策）
     const { canReadProject } = require('../controllers/projectController');
-    const project = await Project.findByPk(projectId);
+    const project = await Project.findOne({ where: { id: projectId, ...projectWhere(scopeFromRequest(req)) } });
     if (!project || !canReadProject(project, req)) return error(res, '项目不存在或无权访问', 403, 403);
 
     const last = await getCached(createCacheKey('compass_task', { projectId }));
@@ -346,10 +348,9 @@ router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'),
     // self 范围收窄到本人项目，与 market-scan 同口径（2026-08-29 产品决策）
     const { canReadProject } = require('../controllers/projectController');
     const { Project } = require('../models');
-    const proj = await Project.findByPk(Number(req.params.id));
+    const proj = await Project.findOne({ where: { id: Number(req.params.id), ...projectWhere(scopeFromRequest(req)) } });
     if (!proj || !canReadProject(proj, req)) return error(res, '项目不存在或无权访问', 403, 403);
     const svc = require('../ai/services/aiOpportunityService');
-    const { scopeFromRequest } = require('../utils/projectAnalysisScope');
     const r = await svc.suggestOpportunities(Number(req.params.id), scopeFromRequest(req));
     if (!r.ok) return error(res, r.message || '分析失败', r.status || 1, r.status || 500);
     return success(res, r);

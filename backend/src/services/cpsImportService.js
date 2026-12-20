@@ -5,6 +5,7 @@ const {
   CpsPayChannel, CpsRenewalCohort,
 } = require('../models');
 const cpsCalc = require('./cpsCalcService');
+const { writeTx } = require('../utils/writeTx');
 const { uniqueCode, isUniqueConstraintError } = require('../utils/cpsCode');
 
 // 并发防护：两个同时含相同新维度的上传可能都探测到同一空闲 code(TOCTOU)，
@@ -403,15 +404,26 @@ async function importFromExcel(filePath, opts = {}) {
         skip++; continue;
       }
 
+      const parseStrictCount = (keys, colLabel) => {
+        const v = getCell(raw, keys);
+        if (v === '' || v === null || v === undefined) return 0;
+        const cleaned = typeof v === 'string' ? v.trim().replace(/,/g, '') : v;
+        if (cleaned === '') return 0;
+        const n = Number(cleaned);
+        if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+          throw new Error(`列「${colLabel}」含非法计数值(${String(v).slice(0, 20)})`);
+        }
+        return n;
+      };
       const payload = {
         // 计数列也走 getCell：表头带括号/反引号/星号时精确匹配会静默落成 0（复审 R2 实证）
-        new_sign_count: Number(getCell(raw, ['new_sign_count', '新签数', '新签约数']) || 0),
-        new_terminate_count: Number(getCell(raw, ['new_terminate_count', '解约数', '新签解约数']) || 0),
-        new_refund_count: Number(getCell(raw, ['new_refund_count', '新签退款数']) || 0),
-        renewal_count: Number(getCell(raw, ['renewal_count', '续费数', '续费订单']) || 0),
-        renewal_refund_count: Number(getCell(raw, ['renewal_refund_count', '续费退款数', '续费退款']) || 0),
-        after_sale_refund_count: Number(getCell(raw, ['after_sale_refund_count', '售后退款数']) || 0),
-        complaint_count: Number(getCell(raw, ['complaint_count', '客诉数']) || 0),
+        new_sign_count: parseStrictCount(['new_sign_count', '新签数', '新签约数'], '新签数'),
+        new_terminate_count: parseStrictCount(['new_terminate_count', '解约数', '新签解约数'], '解约数'),
+        new_refund_count: parseStrictCount(['new_refund_count', '新签退款数'], '新签退款数'),
+        renewal_count: parseStrictCount(['renewal_count', '续费数', '续费订单'], '续费数'),
+        renewal_refund_count: parseStrictCount(['renewal_refund_count', '续费退款数', '续费退款'], '续费退款数'),
+        after_sale_refund_count: parseStrictCount(['after_sale_refund_count', '售后退款数'], '售后退款数'),
+        complaint_count: parseStrictCount(['complaint_count', '客诉数'], '客诉数'),
       };
 
       const importSource = opts.source || 'admin_excel_import';
@@ -436,15 +448,17 @@ async function importFromExcel(filePath, opts = {}) {
       const excelRenewalAmount = numCell(raw, ['renewal_amount', '续费金额']);
       const excelRenewalRefundAmount = numCell(raw, ['renewal_refund_amount', '续费退款金额']);
 
-      // 如果 Excel 中有原始值（含0和负数），优先覆盖派生计算；否则保留派生值
-      if (excelActualCount !== null && Number.isFinite(excelActualCount)) { derived.actual_count = excelActualCount; }
-      if (excelActualAmount !== null && Number.isFinite(excelActualAmount)) { derived.actual_amount = excelActualAmount; }
-      if (excelEffectiveCount !== null && Number.isFinite(excelEffectiveCount)) { derived.effective_count = excelEffectiveCount; }
-      if (excelEffectiveAmount !== null && Number.isFinite(excelEffectiveAmount)) { derived.effective_amount = excelEffectiveAmount; }
-      if (excelNewSignAmount !== null && Number.isFinite(excelNewSignAmount)) { derived.new_sign_amount = excelNewSignAmount; }
-      if (excelNewRefundAmount !== null && Number.isFinite(excelNewRefundAmount)) { derived.new_refund_amount = excelNewRefundAmount; }
-      if (excelRenewalAmount !== null && Number.isFinite(excelRenewalAmount)) { derived.renewal_amount = excelRenewalAmount; }
-      if (excelRenewalRefundAmount !== null && Number.isFinite(excelRenewalRefundAmount)) { derived.renewal_refund_amount = excelRenewalRefundAmount; }
+      // B03 安全边界：仅管理员(canManageDim)允许用 Excel 原始金额/实际有效数覆盖派生口径，与手工录入(cpsController)保持一致；渠道用户一律走单价×计数的派生公式
+      if (canManageDim) {
+        if (excelActualCount !== null && Number.isFinite(excelActualCount)) { derived.actual_count = excelActualCount; }
+        if (excelActualAmount !== null && Number.isFinite(excelActualAmount)) { derived.actual_amount = excelActualAmount; }
+        if (excelEffectiveCount !== null && Number.isFinite(excelEffectiveCount)) { derived.effective_count = excelEffectiveCount; }
+        if (excelEffectiveAmount !== null && Number.isFinite(excelEffectiveAmount)) { derived.effective_amount = excelEffectiveAmount; }
+        if (excelNewSignAmount !== null && Number.isFinite(excelNewSignAmount)) { derived.new_sign_amount = excelNewSignAmount; }
+        if (excelNewRefundAmount !== null && Number.isFinite(excelNewRefundAmount)) { derived.new_refund_amount = excelNewRefundAmount; }
+        if (excelRenewalAmount !== null && Number.isFinite(excelRenewalAmount)) { derived.renewal_amount = excelRenewalAmount; }
+        if (excelRenewalRefundAmount !== null && Number.isFinite(excelRenewalRefundAmount)) { derived.renewal_refund_amount = excelRenewalRefundAmount; }
+      }
       // 支付通道列（2026-09-03 一期）：cps_daily_metrics.pay_channel_id 生产全 NULL，
       // 于是 8 月「支付通道风控」这个根因维度在系统里根本不存在。补上导入通路。
       // 只有 cps.admin 能写：红线按支付通道算，分母维度不能由上报方自报（同 pickFlowDims）。
@@ -457,30 +471,33 @@ async function importFromExcel(filePath, opts = {}) {
 
       // rowDate 已在上方按行解析并校验，支持多日期导入
       const where = { stat_date: rowDate, channel_id: ch.id, product_id: pr.id };
-      // paranoid:false：查找包含软删除行，避免唯一索引冲突
-      let row = await CpsDailyMetric.findOne({ where, paranoid: false, systemBypass: 'cpsImportService：已校验渠道写权限后的唯一键查重' });
-
-      if (row) {
-        if (row.deleted_at) {
-          // 管理员已删除的错误数据：快照留痕 → 硬删除 → 新建（避免 restore 复活旧数据）
-          await CpsDailyMetricSnapshot.create({
-            metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id, product_id: row.product_id,
-            version: row.version, payload_json: JSON.stringify(row.toJSON()),
-            changed_by: opts.uploader_id, changed_by_name: opts.uploader_name, change_reason: 'hard_delete_before_reimport',
-          });
-          await row.destroy({ force: true });
-          row = await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 });
+      const tx = await writeTx();
+      try {
+        let row = await CpsDailyMetric.findOne({ where, paranoid: false, transaction: tx, systemBypass: 'cpsImportService：已校验渠道写权限后的唯一键查重' });
+        if (row) {
+          if (row.deleted_at) {
+            await CpsDailyMetricSnapshot.create({
+              metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id, product_id: row.product_id,
+              version: row.version, payload_json: JSON.stringify(row.toJSON()),
+              changed_by: opts.uploader_id, changed_by_name: opts.uploader_name, change_reason: 'hard_delete_before_reimport',
+            }, { transaction: tx });
+            await row.destroy({ force: true, transaction: tx });
+            row = await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 }, { transaction: tx });
+          } else {
+            await CpsDailyMetricSnapshot.create({
+              metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id, product_id: row.product_id,
+              version: row.version, payload_json: JSON.stringify(row.toJSON()),
+              changed_by: opts.uploader_id, changed_by_name: opts.uploader_name, change_reason: importSource,
+            }, { transaction: tx });
+            await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: row.version + 1 }, { transaction: tx });
+          }
         } else {
-          // 正常数据：快照 → 更新
-          await CpsDailyMetricSnapshot.create({
-            metric_id: row.id, stat_date: row.stat_date, channel_id: row.channel_id, product_id: row.product_id,
-            version: row.version, payload_json: JSON.stringify(row.toJSON()),
-            changed_by: opts.uploader_id, changed_by_name: opts.uploader_name, change_reason: importSource,
-          });
-          await row.update({ ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: row.version + 1 });
+          await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 }, { transaction: tx });
         }
-      } else {
-        await CpsDailyMetric.create({ ...where, ...input, ...derived, ...flowDims, unit_price: unitPrice, source: importSource, uploader_id: opts.uploader_id, uploader_name: opts.uploader_name, version: 1 });
+        await tx.commit();
+      } catch (txErr) {
+        await tx.rollback();
+        throw txErr;
       }
       affectedDates.add(where.stat_date);
       affectedChannelIds.add(ch.id);

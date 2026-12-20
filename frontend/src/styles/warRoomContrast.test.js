@@ -76,6 +76,15 @@ const BADGE_SELECTORS = ['.wr-prio-p0', '.wr-prio-p1', '.wr-prio-p2', '.wr-badge
 
 describe('CpsWarRoomTab 浅底标签双主题 WCAG AA 对比度（>= 4.5:1）', () => {
   for (const [themeName, tokens] of [['LIGHT', LIGHT], ['DARK', DARK]]) {
+    for (const state of ['.wr-entry', '.wr-entry:hover']) {
+      it(`${themeName} ${state} 入口标题和预览 >= 4.5:1`, () => {
+        const bg = parseColor(tokens[getRuleTokens(state).bg]);
+        for (const selector of ['.wr-entry', '.wr-entry-preview']) {
+          const fg = parseColor(tokens[getRuleTokens(selector).fg]);
+          expect(contrastRatio(compositeOver(fg, bg), bg)).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+    }
     for (const surfaceKey of ['panel', 'surface1']) {
       for (const sel of BADGE_SELECTORS) {
         it(`${themeName} on --${surfaceKey}: ${sel} >= 4.5:1`, () => {

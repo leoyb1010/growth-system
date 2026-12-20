@@ -13,6 +13,10 @@ function businessClock(now) {
 const inWorkingHours = (clock) => clock.workday && clock.hour >= 9 && clock.hour < 18;
 function canDeliver(receiver, policy = {}, now = new Date()) {
   if (process.env.AUDIT_MODE === '1') return false;
+  // 仅允许对已校验的原会话逐条回复，不消耗主动提醒配额，仍经过审计开关和送达账本。
+  if (policy.kind === 'interactive_reply') {
+    return !!receiver && !!policy.key && typeof policy.target === 'string' && policy.target.toLowerCase() === receiver.toLowerCase();
+  }
   const admin = String(process.env.POPO_ADMIN_RECEIVER || '').trim().toLowerCase();
   // POPO_ADMIN_RECEIVER 可以是管理员邮箱，也可以是群 sessionId（见 popoService），两者都放行。
   if (policy.kind === 'critical_system') return !!admin && receiver.toLowerCase() === admin;
@@ -54,7 +58,8 @@ async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
   if (!canDeliver(receiver, policy, now)) return { skipped: true, reason: 'notification_policy' };
   const clock = businessClock(now);
   // 关键业务按「同一告警键 × 自然日」去重：同一件事当天只外发一次，不受 30 分钟窗口影响。
-  const period = policy.kind === 'daily_summary' ? clock.day
+  const period = policy.kind === 'interactive_reply' ? policy.key
+    : policy.kind === 'daily_summary' ? clock.day
     : policy.kind === 'critical_business' ? `${clock.day}:${policy.key || 'business'}`
       : `${Math.floor(now.getTime() / 1800000)}:${policy.key || 'system'}`;
   const receiverHash = hash(receiver);
@@ -81,10 +86,16 @@ async function deliver({ receiver, policy = {}, transport, now = new Date() }) {
   }
   try {
     const result = await transport();
-    await row.update({ status: 'sent', message_id: result.messageId || null });
+    await NotificationDelivery.update(
+      { status: 'sent', message_id: result.messageId || null, error_code: null },
+      { where: { key, status: 'pending' } },
+    );
     return result;
   } catch (err) {
-    await row.update({ status: err.popoCode ? 'failed' : 'unknown', error_code: String(err.popoCode || err.code || 'transport_error') });
+    await NotificationDelivery.update(
+      { status: err.popoCode ? 'failed' : 'unknown', error_code: String(err.popoCode || err.code || 'transport_error') },
+      { where: { key, status: 'pending' } },
+    );
     throw err;
   }
 }

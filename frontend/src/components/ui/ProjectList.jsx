@@ -41,6 +41,7 @@ export default function ProjectList({
     return <EmptyState compact boxed variant="projects" id={id} title={emptyText || '当前视角下没有项目'} reason={emptyText ? undefined : '换个视角、部门或季度看看。'} />;
   }
   const hasContinuous = items.some(isContinuous);
+  const mixed = hasContinuous && items.some((item) => !isContinuous(item));
   const openRow = (e, p) => {
     // 点到行内按钮 / 链接：交给它们自己处理
     if (e.target.closest && e.target.closest('button, a, input, label')) return;
@@ -54,7 +55,7 @@ export default function ProjectList({
         <span>{hasContinuous ? '运营状态' : '状态'}</span>
         <span>{hasContinuous ? '本季目标 / 实际' : '交付进度'}</span>
         <span className="dl-r">达成</span>
-        <span>{hasContinuous ? '下一步' : '到期'}</span>
+        <span>{mixed ? '下一步 / 到期' : hasContinuous ? '下一步' : '到期'}</span>
         <span>更新于</span>
       </div>
       {items.map((p) => {
@@ -87,7 +88,7 @@ export default function ProjectList({
             <div className="dl-st" title={p.operating_status_reason}><i style={{ background: continuous ? `var(--${operatingToneOf(p)})` : st.dot || 'var(--mute)' }} />{operatingStatusOf(p)}</div>
             {continuous ? <div className="op-goal-cell"><b>{projectMetricText(p)}</b><small>{p.cycle_goal?.metric_name || '设置目标后按检查点评估'}</small><span className="op-goal-track"><i style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: `var(--${operatingToneOf(p)})` }} /></span></div> : <div className="dl-bar" title={tp != null ? `进度 ${pct}% · 时间进度 ${Math.round(tp)}%` : `进度 ${pct}%`}><b style={{ width: `${pct}%`, background: `var(--${projectBarTone(p)})` }} />{showTick(p) ? <u style={{ left: `${tp}%` }} /> : null}</div>}
             <div className={staleDone && !continuous ? 'dl-pct dl-pct-warn' : 'dl-pct'}>{pct == null ? '—' : `${Math.round(pct)}%`}</div>
-            {continuous ? <div className="op-next-cell" title={p.next_action || '尚未填写下一步'}><span>{p.next_action || '待补充动作'}</span><small>{p.action_due_date ? `${dueShort(p.action_due_date)} 截止` : '未设动作日期'}</small></div> : <Tooltip title={dueTip(p)} mouseEnterDelay={0.15}><div className={isOverdue(p) ? 'dl-due2 dl-due-over' : 'dl-due2'}>{dueShort(p.due_date)}</div></Tooltip>}
+            {continuous ? <div className="op-next-cell" title={p.next_action || '尚未填写下一步'}><span>{p.next_action || '待补充动作'}</span><small>{p.action_due_date ? `${dueShort(p.action_due_date)} 截止` : '未设动作日期'}</small></div> : <Tooltip title={dueTip(p)} mouseEnterDelay={0.15}><div className={isOverdue(p) ? 'dl-due2 dl-due-over' : 'dl-due2'}>{mixed && p.due_date ? '到期 ' : ''}{dueShort(p.due_date)}</div></Tooltip>}
             <div className={stale ? 'dl-fresh dl-fresh-stale' : 'dl-fresh'}>
               <span>{freshText(p.updated_at)}</span>
               {onToday && p.status !== '完成' ? (

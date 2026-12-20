@@ -1,5 +1,6 @@
 import SurfaceModal from '../ui/SurfaceModal';
-import { Link } from 'react-router-dom';
+import { parseDimensionIds } from '../dashboard/homeData';
+import { Link, useSearchParams } from 'react-router-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, DatePicker, Select, Spin, Segmented, Tag, Tooltip, Button, message } from 'antd';
 import EmptyState from '../EmptyState';
@@ -11,7 +12,9 @@ import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent } f
 import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi, cpsBus } from '../../services/cpsService';
 import dayjs from 'dayjs';
-import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
+import { lazyPalette, outlinedBar, resolveChartColors, stackedBarEdge } from '../../theme/chartColor';
+import { useTheme } from '../../theme/ThemeProvider';
+import useMediaQuery from '../../hooks/useMediaQuery';
 import MetricBand from '../ui/MetricBand';
 import LedgerIcon from '../ui/LedgerIcon';
 import PageSkeleton from '../ui/PageSkeleton';
@@ -24,6 +27,7 @@ echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, LegendCompone
 const COLORS = lazyPalette({
   // 按语义取色（不是按原来的色相）：达成=红、风险=绿、临期=浅绿、中性=石墨
   primary: 'up',
+  revenue: 'up-900',
   success: 'up',
   warning: 'downSoft',
   error: 'down',
@@ -45,21 +49,27 @@ const QUICK_RANGES = [
 const money = (value) => fmtYuan(value, { yi: true });
 const orders = (value) => fmtCount(value, { unit: '笔' });
 
-function TopChannelsCard({ channels }) {
+function channelLabel(id, name, revealed) {
+  if (revealed && name) return name;
+  return id == null ? '渠道未标注' : `渠道 #${id}`;
+}
+
+function TopChannelsCard({ channels, revealed, toggle }) {
   if (!channels?.length) return null;
   const maxAmount = Math.max(...channels.map((ch) => Number(ch.amount) || 0), 1);
   const shown = Math.min(channels.length, 5);
   return (
     <div className="rank">
       {/* 标题按实际条数写：只有 3 个渠道时写「前 5」会让人以为漏了两行（2026-09-23） */}
-      <div className="rank-title">{channels.length > 5 ? `渠道前 ${shown}` : `全部 ${shown} 个渠道`} · 本期实收<em>单位：万元</em></div>
+      <div className="rank-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}><span>{channels.length > 5 ? `渠道前 ${shown}` : `全部 ${shown} 个渠道`} · 本期实收<em>单位：万元</em></span>{toggle}</div>
       {channels.slice(0, 5).map((ch, idx) => {
         const pct = Math.min((num0(ch.amount) / maxAmount) * 100, 100);
+        const label = channelLabel(ch.channel_id, ch.channel_name, revealed);
         const d = ch.amount_delta_pct;
         return (
           <div className="rank-row" key={ch.channel_id || idx}>
             <span className="rank-idx">{idx + 1}</span>
-            <span className="rank-name" title={ch.channel_name}>{ch.channel_name}</span>
+            <span className="rank-name" title={label}>{label}</span>
             <span className="rank-track"><i style={{ width: `${pct}%`, background: idx === 0 ? 'var(--up)' : idx === 1 ? 'var(--upSoft)' : 'var(--mute)' }} /></span>
             <span className="rank-val">{fmtAmount(isMissing(ch.amount) ? null : Number(ch.amount) / 10000, { digits: 1 })}</span>
             <span className="rank-delta" style={{ color: d == null ? 'var(--faint)' : d >= 0 ? 'var(--up)' : 'var(--down)' }}>
@@ -72,7 +82,94 @@ function TopChannelsCard({ channels }) {
   );
 }
 
-function CpsDashboardTab({ channelId }) {
+export function buildCpsTrendOption(trend, granularity, mode, narrowChart) {
+  if (!trend.length) return null;
+  // 暗色画布的细轴字提高一级对比度，切换主题时同步重新取色。
+  const axisText = mode === 'dark' ? 'var(--dim)' : COLORS.muted;
+  const dates = trend.map(item => granularity === 'day' ? String(item.date).slice(5) : item.date);
+  const bars = [
+    { name: '新签（笔）', stack: 'cnt', barMaxWidth: 22, data: trend.map(item => item.new_sign), itemStyle: outlinedBar(COLORS.primary, 0.32) },
+    { name: '续费（笔）', stack: 'cnt', barMaxWidth: 22, data: trend.map(item => item.renewal), itemStyle: outlinedBar(COLORS.soft, 0.16, stackedBarEdge(mode)) },
+    { name: '退款（笔·不含售后）', barMaxWidth: 10, barGap: '30%', data: trend.map(item => item.refund), itemStyle: outlinedBar(COLORS.error, 0.26) },
+  ];
+  return {
+    // tooltip 必须与轴同量纲:数据是元、轴标签 /10000 显示万,默认 tooltip 会吐出
+    // 「实际收入(万元) 256,821.63」这种数量级错位(2026-08-22 设计审计 Top5)。
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'cross', label: { show: false } },
+      formatter: (params) => {
+        const lines = [params[0]?.axisValueLabel || ''];
+        for (const it of params) {
+          const v = it.seriesName.includes('万元') ? money(it.value) : orders(it.value);
+          const style = bars.find((bar) => bar.name === it.seriesName)?.itemStyle;
+          const marker = style
+            ? `<span style="display:inline-block;width:10px;height:10px;box-sizing:border-box;margin-right:5px;background:${style.color};border:1px solid ${style.borderColor}"></span>`
+            : it.marker;
+          lines.push(`${marker}${it.seriesName.replace(/（.*?）/, '')}  ${v}`);
+        }
+        return lines.join('<br/>');
+      },
+    },
+    // 图例颜色必须跟折线一致，否则 ECharts 会给图例套默认调色板（蓝/绿/黄/红）
+    legend: {
+      bottom: 0, textStyle: { color: 'var(--dim)' },
+      data: ['实际收入（万元）', ...bars.map(({ name, itemStyle }) => ({ name, itemStyle, icon: 'rect' }))],
+    },
+    color: [COLORS.revenue, COLORS.primary, COLORS.soft, COLORS.error],
+    // 手机上图例折成两行，长区间的倾斜日期还要多留一行。
+    grid: { left: 58, right: 58, top: 36, bottom: narrowChart ? (dates.length > 15 ? 92 : 76) : 50 },
+    xAxis: { type: 'category', data: dates, axisLabel: { color: axisText, rotate: dates.length > 15 ? 30 : 0 } },
+    yAxis: [
+      {
+        type: 'value',
+        name: '金额 / 万元',
+        nameTextStyle: { color: axisText },
+        axisLabel: { color: axisText, formatter: value => (value / 10000).toFixed(0) },
+        splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } },
+      },
+      { type: 'value', name: '笔数 / 笔', nameTextStyle: { color: axisText }, axisLabel: { color: axisText }, splitLine: { show: false } },
+    ],
+    series: [
+      {
+        name: '实际收入（万元）', z: 10,
+        type: 'line',
+        yAxisIndex: 0,
+        data: trend.map(item => item.amount),
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        lineStyle: { width: 2.5, color: COLORS.revenue },
+        itemStyle: { color: COLORS.revenue, borderColor: 'var(--panel)', borderWidth: 1.5 },
+        // 不再铺面积：下面有笔数柱，面积一铺就糊成一片，线本身已经够看
+      },
+      ...bars.map((bar) => ({ ...bar, type: 'bar', yAxisIndex: 1 })),
+    ],
+  };
+}
+
+function CpsDashboardTab({ channelId, active = true }) {
+  const [visible, setVisible] = useState(false);
+  const revealed = active && visible;
+  useEffect(() => {
+    setVisible(false);
+    const hide = () => setVisible(false);
+    const onVisibility = () => { if (document.hidden) hide(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', hide);
+    };
+  }, [active, channelId]);
+  const toggle = (
+    <Button size="small" icon={<LedgerIcon name={revealed ? 'eyeOff' : 'eye'} />}
+      onClick={() => setVisible(!revealed)} className="ui-control">
+      {revealed ? '隐藏渠道名' : '显示渠道名'}
+    </Button>
+  );
+  const { mode } = useTheme();
+  const narrowChart = useMediaQuery('(max-width: 600px)');
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -97,8 +194,22 @@ function CpsDashboardTab({ channelId }) {
   const [granularity, setGranularity] = useState('day');
   const [channels, setChannels] = useState([]);
   const [products, setProducts] = useState([]);
-  const [selChannels, setSelChannels] = useState(channelId ? [channelId] : []);
-  const [selProducts, setSelProducts] = useState([]);
+  const [params, setParams] = useSearchParams();
+  const channelQuery = params.get('channel_ids') || params.get('channel_id');
+  const productQuery = params.get('product_ids') || params.get('product_id');
+  const selChannels = useMemo(() => channelId ? [channelId] : parseDimensionIds(channelQuery), [channelId, channelQuery]);
+  const selProducts = useMemo(() => parseDimensionIds(productQuery), [productQuery]);
+  const changeScope = (channelIds, productIds) => {
+    const next = new URLSearchParams(params);
+    next.delete('channel_id');
+    next.delete('product_id');
+    if (!channelId && channelIds.length) next.set('channel_ids', channelIds.join(','));
+    else next.delete('channel_ids');
+    if (productIds.length) next.set('product_ids', productIds.join(','));
+    else next.delete('product_ids');
+    setParams(next, { replace: true });
+  };
+  const scopeLabels = (ids, options) => ids.map(id => options.find(o => o.id === id)?.name || `#${id}`).join('、');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiInsight, setAiInsight] = useState(null);
   const [aiVisible, setAiVisible] = useState(false);
@@ -178,58 +289,7 @@ function CpsDashboardTab({ channelId }) {
   const daily = data?.daily || {};
   const trend = useMemo(() => data?.trend || [], [data]);
 
-  const trendOption = useMemo(() => {
-    if (!trend.length) return null;
-    const dates = trend.map(item => granularity === 'day' ? String(item.date).slice(5) : item.date);
-    return {
-      // tooltip 必须与轴同量纲:数据是元、轴标签 /10000 显示万,默认 tooltip 会吐出
-      // 「实际收入(万元) 256,821.63」这种数量级错位(2026-08-22 设计审计 Top5)。
-      tooltip: {
-        trigger: 'axis',
-        axisPointer: { type: 'cross', label: { show: false } },
-        formatter: (params) => {
-          const lines = [params[0]?.axisValueLabel || ''];
-          for (const it of params) {
-            const v = it.seriesName.includes('万元') ? money(it.value) : orders(it.value);
-            lines.push(`${it.marker}${it.seriesName.replace(/（.*?）/, '')}  ${v}`);
-          }
-          return lines.join('<br/>');
-        },
-      },
-      // 图例颜色必须跟折线一致，否则 ECharts 会给图例套默认调色板（蓝/绿/黄/红）
-      legend: { bottom: 0, data: ['实际收入（万元）', '新签（笔）', '续费（笔）', '退款（笔·不含售后）'], textStyle: { color: 'var(--dim)' } },
-      color: [COLORS.primary, COLORS.primary, COLORS.soft, COLORS.error],
-      grid: { left: 58, right: 58, top: 36, bottom: 50 },
-      xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11.5, color: COLORS.muted, rotate: dates.length > 15 ? 30 : 0 } },
-      yAxis: [
-        {
-          type: 'value',
-          name: '金额 / 万元',
-          axisLabel: { color: COLORS.muted, formatter: value => (value / 10000).toFixed(0) },
-          splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } },
-        },
-        { type: 'value', name: '笔数 / 笔', axisLabel: { color: COLORS.muted }, splitLine: { show: false } },
-      ],
-      series: [
-        {
-          name: '实际收入（万元）', z: 10,
-          type: 'line',
-          yAxisIndex: 0,
-          data: trend.map(item => item.amount),
-          smooth: true,
-          symbol: 'circle',
-          symbolSize: 6,
-          lineStyle: { width: 2.5, color: COLORS.primary },
-          // 不再铺面积：下面有笔数柱，面积一铺就糊成一片，线本身已经够看
-        },
-        // 笔数用堆叠柱、金额用线：靠"形状"区分系列，不再靠三种深浅红加一根黑线。
-        // 新签深红实心、续费浅红，同一根柱一眼看出新签/续费占比；退款单独一根细柱（风险绿）
-        { name: '新签（笔）', type: 'bar', yAxisIndex: 1, stack: 'cnt', barMaxWidth: 22, data: trend.map(item => item.new_sign), itemStyle: { color: COLORS.primary } },
-        { name: '续费（笔）', type: 'bar', yAxisIndex: 1, stack: 'cnt', barMaxWidth: 22, data: trend.map(item => item.renewal), itemStyle: { color: COLORS.soft } },
-        { name: '退款（笔·不含售后）', type: 'bar', yAxisIndex: 1, barMaxWidth: 10, barGap: '30%', data: trend.map(item => item.refund), itemStyle: { color: COLORS.error } },
-      ],
-    };
-  }, [trend, granularity]);
+  const trendOption = useMemo(() => buildCpsTrendOption(trend, granularity, mode, narrowChart), [trend, granularity, mode, narrowChart]);
 
   if (!data && loading) return <PageSkeleton variant="dashboard" />;
   if (!data && loadError) return <EmptyState variant="error" title="CPS 看板没能加载出来" reason={`${loadError}。这不是“没有数据”，请重试。`} extra={<Button onClick={fetchDashboard} className="ui-control">重新加载</Button>} />;
@@ -242,7 +302,18 @@ function CpsDashboardTab({ channelId }) {
 
   return (
     <Spin spinning={loading}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingBottom: 12, marginBottom: 16, borderBottom: '1px solid var(--line)' }}>
+      {((!channelId && selChannels.length > 0) || selProducts.length > 0) && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8,
+          background: 'var(--sunk)', padding: '8px 12px', marginBottom: 12 }}>
+          <span className="alert-strip-txt">
+            链接筛选
+            {selChannels.length > 0 && ` · ${selChannels.map(id => channelLabel(id, channels.find(c => c.id === id)?.name, revealed)).join('、')}`}
+            {selProducts.length > 0 && ` · 产品 ${scopeLabels(selProducts, products)}`}
+          </span>
+          <Button size="small" type="link" onClick={() => changeScope([], [])} className="ui-control">清除筛选</Button>
+        </div>
+      )}
+      <div className="dashboard-filters cps-filters">
         <Segmented options={QUICK_RANGES.map(item => ({ label: item.label, value: item.value }))} value={activeRange} onChange={handleQuickRange}  className="ui-field"/>
         <DatePicker.RangePicker
           value={range}
@@ -252,13 +323,14 @@ function CpsDashboardTab({ channelId }) {
           size="small"
          className="ui-field"/>
         {!channelId && (
-          <Select mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={setSelChannels} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
-            {channels.map(channel => <Select.Option key={channel.id} value={channel.id}>{channel.name}</Select.Option>)}
+          <Select key={String(revealed)} mode="multiple" placeholder="渠道(全部)" allowClear value={selChannels} onChange={ids => changeScope(ids, selProducts)} maxTagCount={2} className="ui-field">
+            {channels.map(channel => <Select.Option key={channel.id} value={channel.id}>{channelLabel(channel.id, channel.name, revealed)}</Select.Option>)}
           </Select>
         )}
-        <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={setSelProducts} style={{ minWidth: 170 }} maxTagCount={2} className="ui-field">
+        <Select mode="multiple" placeholder="产品(全部)" allowClear value={selProducts} onChange={ids => changeScope(selChannels, ids)} maxTagCount={2} className="ui-field">
           {products.map(product => <Select.Option key={product.id} value={product.id}>{product.name}</Select.Option>)}
         </Select>
+        {toggle}
         <Button size="small" icon={<LedgerIcon name="agent" />} loading={aiLoading} onClick={openAiInsight} className="ui-control">AI 经营分析</Button>
       </div>
 
@@ -267,9 +339,9 @@ function CpsDashboardTab({ channelId }) {
           标签变成「08-29 ~ 08-29」而数字一字不动，正下方的卡片却是 0，
           两处相差几十倍且垂直只隔 12px，会被直接读成「这一天成交 6,518 万」。
           区间行只说区间的事；全量累计另起一行并写明它是全量。 */}
-      <div style={{ marginBottom: 12, color: 'var(--dim)', fontSize: 'var(--fs-4)' }}>
+      <div className="cps-period-total">
         <Tag>{data?.period_range ? `${data.period_range.start} ~ ${data.period_range.end}` : '全部数据'}</Tag>
-        本期 {orders(data?.period?.actual_count)} · {money(data?.period?.actual_amount)}
+        <span>本期 {orders(data?.period?.actual_count)} · {money(data?.period?.actual_amount)}</span>
       </div>
       <div style={{ marginBottom: 12, color: 'var(--faint)', fontSize: 'var(--fs-6)' }}>
         建库以来累计 {orders(data?.total?.actual_count)} · {money(data?.total?.actual_amount)}（不随上方日期筛选变化）
@@ -314,9 +386,9 @@ function CpsDashboardTab({ channelId }) {
         </Card>
       )}
 
-      <Row gutter={[12, 12]}>
+      <Row className="cps-comparison" gutter={[0, 12]}>
         <Col xs={24} lg={12}>
-          <TopChannelsCard channels={data?.top_channels || []} />
+          <TopChannelsCard revealed={revealed} toggle={toggle} channels={data?.top_channels || []} />
           {/* 开放预警块（方案 §4.7）：左 3px 落后色 */}
           <div className="alert-block" style={{ marginTop: 12 }}>
             <div className="alert-block-title">开放预警 {openAlerts.length}</div>
@@ -333,8 +405,8 @@ function CpsDashboardTab({ channelId }) {
                   <>
                     {fresh.slice(0, 6).map((al) => (
                       <div className="alert-block-row" key={al.id}>
-                        <span>{al.title || al.message || al.rule_name || `预警 #${al.id}`}</span>
-                        <em>{al.channel_name || ''}{al.created_at ? ` · ${String(al.created_at).slice(5, 10)}` : ''}</em>
+                        <span>{(revealed && (al.title || al.message || al.rule_name)) || `预警 #${al.id}`}</span>
+                        <em>{al.channel_name || al.channel_id != null ? channelLabel(al.channel_id, al.channel_name, revealed) : ''}{al.created_at ? ` · ${String(al.created_at).slice(5, 10)}` : ''}</em>
                       </div>
                     ))}
                     {fresh.length === 0 && <div className="alert-block-none">近 30 天没有新触发的预警</div>}
@@ -374,6 +446,7 @@ function CpsDashboardTab({ channelId }) {
       </Row>
 
       <SurfaceModal title="CPS AI 经营分析" open={aiVisible} onCancel={() => setAiVisible(false)} footer={<Button type="primary" onClick={() => setAiVisible(false)} className="ui-control">关闭</Button>} width={760}>
+        {!revealed ? <div>分析内容可能包含渠道名称。显示后，看板也会同步显示渠道名。 {toggle}</div> : <>
         <div style={{ fontWeight: 700, fontSize: 'var(--fs-3)', marginBottom: 8 }}>{aiInsight?.headline || '暂无结论'}</div>
         {aiInsight?.performance && <p style={{ color: 'var(--dim)' }}>{aiInsight.performance}</p>}
         {aiInsight?.summary && <p style={{ color: 'var(--dim)' }}>{aiInsight.summary}</p>}
@@ -383,6 +456,7 @@ function CpsDashboardTab({ channelId }) {
         {(aiInsight?.risk_focus || aiInsight?.risks || []).length > 0 && <Card size="small" title="风险关注" style={{ marginBottom: 12 }} className="ui-card">{(aiInsight.risk_focus || aiInsight.risks || []).map((r, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {r.scope || r.level || ''} {r.risk || r.reason}：{r.evidence ? `${r.evidence}，` : ''}{r.suggestion}</div>)}</Card>}
         {(aiInsight?.next_period_actions || aiInsight?.actions || []).length > 0 && <Card size="small" title="建议动作" style={{ marginBottom: 12 }} className="ui-card">{(aiInsight.next_period_actions || aiInsight.actions || []).map((a, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {a.owner || ''} {a.action} {a.priority ? `（${a.priority}）` : ''}{a.check_metric ? `｜复盘指标：${a.check_metric}` : ''}</div>)}</Card>}
         {(aiInsight?.meeting_questions || []).length > 0 && <Card size="small" title="会上追问" className="ui-card">{aiInsight.meeting_questions.map((q, idx) => <div key={idx} style={{ marginBottom: 8 }}>- {q}</div>)}</Card>}
+        </>}
       </SurfaceModal>
     </Spin>
   );

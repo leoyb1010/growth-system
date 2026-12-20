@@ -27,8 +27,8 @@ const invalidating = (fn) => async (...args) => {
 const listeners = new Set();
 
 export const cpsBus = {
-  emit(event, payload) {
-    listeners.forEach(fn => { try { fn(event, payload); } catch (e) {} });
+  emit(event, payload, source) {
+    listeners.forEach(fn => { try { fn(event, payload, source); } catch (e) {} });
   },
   on(fn) {
     listeners.add(fn);
@@ -58,9 +58,9 @@ export const cpsApi = {
   },
   getSnapshots: (id) => api.get(`/cps/metrics/${id}/snapshots`),
   // 导入导出
-  importMetrics: async (formData) => {
+  importMetrics: async (formData, source) => {
     const res = await api.post('/cps/import', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
-    if (res.code === 0) cpsBus.emit('metrics:changed', res.data);
+    if (res.code === 0) cpsBus.emit('metrics:changed', res.data, source);
     return res;
   },
   exportMetrics: (params) => api.get('/cps/export', { params, responseType: 'blob' }),

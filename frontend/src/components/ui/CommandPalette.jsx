@@ -24,8 +24,12 @@ import { orderCommands, pushRecent, readRecent } from '../../utils/commandPalett
 export default function CommandPalette({ open, onClose, commands = [] }) {
   const reduce = useReducedMotion();
   const [q, setQ] = useState('');
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const query = q.trim();
+  const resultsQuery = search?.query;
+  const loading = !!query && resultsQuery !== query;
+  const failed = !!query && resultsQuery === query && search.failed;
   const [idx, setIdx] = useState(0);
   const [recent, setRecent] = useState(() => readRecent());
   // 挂载与退场：open 变假后再留 120ms 播收起动画
@@ -33,7 +37,8 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   const [leaving, setLeaving] = useState(false);
   const inputRef = useRef(null);
   const listRef = useRef(null);
-  const timerRef = useRef(0);
+  const composing = useRef(false);
+  const retryRef = useRef(null);
   const seqRef = useRef(0);
   const returnFocusRef = useRef(null);
   // 选中的是「跳页」：面板直接收掉、不播退场 —— 切页过渡会接管画面，两段动画叠在一起反而发虚
@@ -47,7 +52,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
       const t = setTimeout(() => inputRef.current?.focus(), 30);
       return () => clearTimeout(t);
     }
-    setQ(''); setResults([]); setIdx(0); setLoading(false);
+    setQ(''); setSearch(null); setIdx(0); composing.current = false;
     seqRef.current += 1;   // 作废在途请求
     if (!mounted) return undefined;
     const back = returnFocusRef.current;
@@ -64,33 +69,49 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
 
   // 输入防抖 180ms 再搜，避免每个字都打接口；只认最新一次请求的结果
   useEffect(() => {
-    if (!open) return undefined;
-    clearTimeout(timerRef.current);
-    const v = q.trim();
+    if (!open || !query) return undefined;
     const seq = ++seqRef.current;
-    if (!v) { setResults([]); setLoading(false); return undefined; }
-    setLoading(true);
-    timerRef.current = setTimeout(async () => {
-      let next = [];
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
       try {
-        const res = await api.get('/search', { params: { q: v } });
-        next = res.code === 0 && Array.isArray(res.data) ? res.data : [];
-      } catch (e) { next = []; }
-      if (seq !== seqRef.current) return;
-      setResults(next);
-      setLoading(false);
+        const res = await api.get('/search', { params: { q: query }, signal: controller.signal });
+        if (seq !== seqRef.current) return;
+        if (res.code !== 0 || !Array.isArray(res.data)) throw new Error('搜索失败');
+        setSearch({ query, results: res.data });
+      } catch {
+        if (seq === seqRef.current && !controller.signal.aborted) setSearch({ query, failed: true, results: [] });
+      }
     }, 180);
-    return () => clearTimeout(timerRef.current);
-  }, [q, open]);
+    return () => {
+      ++seqRef.current;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, open, attempt]);
+
+  const changeQuery = (value) => {
+    if (value.trim() !== query) {
+      ++seqRef.current;
+      setSearch(null);
+      setIdx(0);
+    }
+    setQ(value);
+  };
+  const retry = () => {
+    setSearch(null);
+    setAttempt((n) => n + 1);
+    inputRef.current?.focus();
+  };
 
   // 命令按输入过滤；无输入时全部命令；有输入时命令在前、搜索结果在后
   const items = useMemo(() => {
-    const v = q.trim().toLowerCase();
+    const v = query.toLowerCase();
+    const results = query && resultsQuery === query ? search.results : [];
     const cmds = orderCommands(commands, v, recent)
       .map((c) => ({ kind: 'cmd', key: `cmd:${c.key}`, cmdKey: c.key, recent: !!c.recent, label: c.label, sub: c.desc || '', run: c.run }));
     const hits = results.map((r, i) => ({ kind: 'hit', key: `hit:${r.type}:${r.id || i}`, label: r.title, sub: [r.typeLabel, r.subtitle, r.meta].filter(Boolean).join(' · '), run: () => r.url }));
     return [...cmds.slice(0, v ? 6 : 12), ...hits];
-  }, [q, commands, results, recent]);
+  }, [query, commands, search, resultsQuery, recent]);
 
   useEffect(() => { setIdx(0); }, [items.length, q]);
 
@@ -102,7 +123,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   }, [idx, open]);
 
   const runItem = (it) => {
-    if (!it) return;
+    if (!open || !it || composing.current) return;
     if (it.kind === 'cmd') pushRecent(it.cmdKey);
     const r = it.run && it.run();
     if (typeof r === 'string') skipExitRef.current = true;
@@ -110,14 +131,12 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   };
 
   const onKey = (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(items.length - 1, i + 1)); }
+    if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.max(0, Math.min(items.length - 1, i + 1))); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Home' && !q) { e.preventDefault(); setIdx(0); }
     else if (e.key === 'End' && !q) { e.preventDefault(); setIdx(Math.max(0, items.length - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); runItem(items[idx]); }
-    else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-    // 面板里唯一可聚焦的是输入框：Tab 留在面板内，不跳到底下被遮住的页面
-    else if (e.key === 'Tab') { e.preventDefault(); }
   };
 
   // ESC 只挂在 input 上时，输入框一失焦（点面板空白处就会）ESC 就关不掉面板了，
@@ -125,8 +144,13 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   useEffect(() => {
     if (!open) return undefined;
     const onDocKey = (e) => {
+      if (composing.current || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-      else if (e.key === 'Tab') { e.preventDefault(); inputRef.current?.focus(); }
+      else if (e.key === 'Tab') {
+        e.preventDefault();
+        const next = document.activeElement === inputRef.current && retryRef.current ? retryRef.current : inputRef.current;
+        next?.focus();
+      }
     };
     document.addEventListener('keydown', onDocKey, true);
     return () => document.removeEventListener('keydown', onDocKey, true);
@@ -140,15 +164,17 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
       <div className="cp l3" role="dialog" aria-modal="true" aria-label="命令面板">
         <div className="cp-input">
           <LedgerIcon name="search" />
-          <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
+          <input ref={inputRef} value={q} onChange={(e) => changeQuery(e.target.value)} onKeyDown={onKey}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
             placeholder="搜项目 / 指标 / 月度重点 / 季度成果，或输入页面名（支持拼音首字母）跳转" aria-label="搜索或命令"
             role="combobox" aria-expanded="true" aria-controls="cp-listbox" aria-autocomplete="list"
             aria-activedescendant={activeId} readOnly={leaving} />
           <kbd>Esc</kbd>
         </div>
         <div className="cp-list" role="listbox" id="cp-listbox" ref={listRef} aria-label="命令与搜索结果">
-          {items.length === 0 && (
-            <div className="cp-empty" role="status">{loading ? '搜索中…' : (q.trim() ? '没有匹配的结果' : '输入关键词，或从下面选一个页面')}</div>
+          {!failed && !loading && items.length === 0 && (
+            <div className="cp-empty" role="status">{query ? '没有匹配的结果' : '输入关键词，或从下面选一个页面'}</div>
           )}
           {items.map((it, i) => (
             <div key={it.key} id={`cp-opt-${i}`} data-cp-index={i} role="option" aria-selected={i === idx}
@@ -161,6 +187,10 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
             </div>
           ))}
         </div>
+        {loading && <div className="cp-empty" role="status">搜索中…</div>}
+        {failed && <div className="cp-empty" role="alert">
+          搜索失败，仍可使用本地命令。 <button ref={retryRef} type="button" className="link-btn" onClick={retry}>重试</button>
+        </div>}
         <div className="cp-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>⌘K 随时唤起</span><span>? 快捷键</span></div>
       </div>
     </div>

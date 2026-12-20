@@ -52,6 +52,7 @@ final class ChannelEntryVM {
             "after_sale_refund_count": JSONValue(afterSaleRefund),
             "complaint_count": JSONValue(complaint),
             "source": .string("channel_entry"),
+            "create_only": .bool(true),
         ]
         defer { saving = false }
         do {

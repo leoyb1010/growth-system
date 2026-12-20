@@ -1,26 +1,48 @@
 import { LIGHT, DARK } from './tokens';
 
+export const TOKENS = { light: LIGHT, dark: DARK };
+
+let activeThemeMode = null;
+
+export function setActiveChartTheme(mode) {
+  activeThemeMode = mode === 'dark' || mode === 'light' ? mode : null;
+}
+
+export function getActiveChartTheme() {
+  try {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      const domMode = document.documentElement.getAttribute('data-theme');
+      if (domMode === 'dark' || domMode === 'light') return domMode;
+    }
+  } catch (e) { /* 非浏览器环境 */ }
+  return activeThemeMode === 'dark' ? 'dark' : 'light';
+}
+
 /**
  * canvas 图表取色
  * ------------------------------------------------------------------
  * ECharts 画在 canvas 上，不解析 CSS 变量：传 'var(--up)' 进去轻则渲染成默认色，
  * 重则在渐变里抛 `addColorStop ... could not be parsed as a color`。
- * 这里在调用时刻从根节点读出实际值——ThemeProvider 把令牌挂在 <html> 的 inline style 上，
- * 所以读到的永远是当前主题的色。
- *
- * 配合 useChartTokens()：把它的返回值放进图表 useMemo 的依赖里，
- * 切主题时图表才会重算。只读值不放依赖会停在旧配色上。
+ * 优先直接从 TOKENS[activeMode] 内存表解析（ThemeProvider 切换时 applyTokens 同步提前落定），
+ * 不依赖滞后的 DOM getComputedStyle，根治切主题首帧黑底黑字残影；非调色板变量再回退读取根节点样式。
  */
 function readToken(name) {
+  try {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      const inlineVal = document.documentElement.style.getPropertyValue(`--${name}`).trim();
+      if (inlineVal) return inlineVal;
+    }
+  } catch (e) { /* 非浏览器环境 */ }
+  const activeMode = getActiveChartTheme();
+  const palette = TOKENS[activeMode] || LIGHT;
+  if (Object.prototype.hasOwnProperty.call(palette, name)) {
+    return palette[name];
+  }
   try {
     const v = getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
     if (v) return v;
   } catch (e) { /* 非浏览器环境 */ }
-  try {
-    return (document.documentElement.getAttribute('data-theme') === 'dark' ? DARK : LIGHT)[name] || '#000';
-  } catch (e) {
-    return LIGHT[name] || '#000';
-  }
+  return LIGHT[name] || '#000';
 }
 
 /**
@@ -33,6 +55,20 @@ export function lazyPalette(tokenMap) {
     Object.defineProperty(obj, key, { get: () => readToken(token), enumerable: true });
   });
   return obj;
+}
+
+// 仅稀释柱腹。整项 opacity 会连同边框和图例一起淡化。
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+export function outlinedBar(fill, alpha, borderColor = fill) {
+  return { color: `rgba(${channels(fill).join(',')},${alpha})`, borderWidth: 1, borderColor };
+}
+
+// 相邻柱的两道实边直接接触。原始墨色与新签红仅 2.50 / 2.89，按主题增强墨色明暗，
+// 保留续费柱腹的浅红语义，不插入会改变笔数或堆叠高度的占位数据。
+export function stackedBarEdge(mode) {
+  const limit = mode === 'dark' ? 255 : 0;
+  const edge = channels(readToken('ink')).map((c) => Math.round(c * 0.2 + limit * 0.8));
+  return `rgb(${edge.join(',')})`;
 }
 
 /**
@@ -87,13 +123,14 @@ function applyChartSkin(opt) {
   const axisSkin = (ax) => {
     if (!ax || typeof ax !== 'object') return ax;
     if (Array.isArray(ax)) return ax.map(axisSkin);
+    const axisText = ax.axisLabel?.color ?? (getActiveChartTheme() === 'dark' ? 'var(--dim)' : 'var(--faint)');
     return {
       ...ax,
       axisLine: { lineStyle: { color: 'var(--line)' }, ...(ax.axisLine || {}) },
       axisTick: { show: false, ...(ax.axisTick || {}) },
-      axisLabel: { color: 'var(--faint)', fontSize: 13, ...(ax.axisLabel || {}) },
+      axisLabel: { color: axisText, fontSize: 13, ...(ax.axisLabel || {}) },
       // ECharts otherwise inherits the pale axis-line color for this meaningful text.
-      nameTextStyle: { color: 'var(--faint)', fontSize: 13, ...(ax.nameTextStyle || {}) },
+      nameTextStyle: { color: axisText, fontSize: 13, ...(ax.nameTextStyle || {}) },
       splitLine: ax.splitLine === undefined ? { lineStyle: { color: 'var(--line)', type: 'dashed' } } : ax.splitLine,
     };
   };
@@ -110,9 +147,7 @@ function applyChartSkin(opt) {
 // CPS 预测页拖滑杆时每帧都在做。输入对象不变且主题没换，就直接复用上一份结果（也让 echarts 的深比较更快命中）。
 const resolvedCache = new WeakMap();
 function cacheKey() {
-  let theme = 'light';
-  try { theme = document.documentElement.getAttribute('data-theme') || 'light'; } catch (e) { /* 非浏览器 */ }
-  return `${theme}|${prefersReducedMotion() ? 'r' : 'm'}`;
+  return `${getActiveChartTheme()}|${prefersReducedMotion() ? 'r' : 'm'}`;
 }
 
 export function resolveChartColors(node, _top = true) {

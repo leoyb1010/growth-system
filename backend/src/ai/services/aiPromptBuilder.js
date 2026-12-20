@@ -211,6 +211,22 @@ function formatDataSummary(context) {
     });
   }
 
+  if (pageData.cpsSummary) {
+    lines.push('');
+    lines.push('=== 当前页面 CPS 连包投流摘要 ===');
+    lines.push(JSON.stringify(pageData.cpsSummary).slice(0, 1400));
+  }
+  if (pageData.asoSummary) {
+    lines.push('');
+    lines.push('=== 当前页面 ASO 看板摘要 ===');
+    lines.push(JSON.stringify(pageData.asoSummary).slice(0, 1200));
+  }
+  if (pageData.forecastSummary) {
+    lines.push('');
+    lines.push('=== 当前页面经营预测摘要 ===');
+    lines.push(JSON.stringify(pageData.forecastSummary).slice(0, 1200));
+  }
+
   return lines.join('\n');
 }
 

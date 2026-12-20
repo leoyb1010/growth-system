@@ -21,9 +21,9 @@ import { can, canSeeMenu } from '../permissions/ability';
 import NotificationCenter from './NotificationCenter';
 import CommandPalette from './ui/CommandPalette';
 import HotkeyHelp, { openHotkeyHelp } from './ui/HotkeyHelp';
-import { useHotkeys } from '../utils/hotkeys';
+import { useHotkeys, useHotkeyScope } from '../utils/hotkeys';
 import useAIAssistant from '../hooks/useAIAssistant';
-import useAIContext from '../hooks/useAIContext';
+import useAIContext, { formatAIContextLabel } from '../hooks/useAIContext';
 // 具名导入只把 version 打进包；默认导入会把整份 package.json（脚本、依赖版本）带进入口分包
 import { version as appVersion } from '../../package.json';
 import LedgerIcon from './ui/LedgerIcon';
@@ -49,6 +49,26 @@ const AIAssistantDrawer = lazy(() => loadAIDrawer().catch(() => ({ default: AIDr
 // 本机记住的外壳偏好（隐私模式下读写都可能抛，一律兜住）
 // 角标 → 看过即消的页面
 const BADGE_ROUTE = { stale: '/today', alerts: '/forecast', risk: '/projects' };
+
+// CPS 风险复用今日提醒的两档风险标签，信息级别保持中性。
+const CPS_REMINDER_LEVEL = {
+  critical: { label: '严重', className: 'rm-tag rm-tag-strong' },
+  warning: { label: '预警', className: 'rm-tag' },
+  info: { label: '提示', className: 'rm-tag-info' },
+};
+
+function resolveReminderTarget(groupType, item) {
+  if (groupType === 'stale' && item?.id != null) {
+    return (!item.link || item.link === '/week') ? `/projects?focus=${item.id}` : item.link;
+  }
+  if (groupType === 'cps_alert') {
+    return (!item?.link || item.link === '/cps') ? '/cps?tab=alerts' : item.link;
+  }
+  if (groupType === 'risk' && item?.id != null) {
+    return item.link || `/projects?focus=${item.id}`;
+  }
+  return item?.link || '/';
+}
 
 // 存储读写一律走 browserStorage（隐私模式 / 存储被禁时会抛，外壳不能因此崩到顶层）
 const readPref = (key, fallback) => { const v = readStored(key); return v == null ? fallback : v === '1'; };
@@ -86,12 +106,27 @@ const THEME_PREF_META = {
   auto: { label: '自动（跟随系统）', next: '浅色', Glyph: AutoGlyph },
 };
 
+function NavigationLegend() {
+  return (
+    <div className="siderail-legend">
+      <div className="legend-row"><i style={{ background: 'var(--up)' }} />达成 / 增长</div>
+      <div className="legend-row"><i style={{ background: 'var(--down)' }} />落后 / 下滑</div>
+      <div className="legend-note">深浅表示强度</div>
+    </div>
+  );
+}
+
 function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchVisible, setSearchVisible] = useState(false);
   const [changePwdForm] = Form.useForm();
   const screens = useBreakpoint();
-  const isMobile = !screens.md;          // < 768px 视为移动端
+  const isMobile = !screens.md;
+  // 平板保留顶栏快捷操作，导航移入抽屉，避免常驻侧栏挤占台账宽度。
+  const drawerNav = !screens.lg;
+  useEffect(() => {
+    if (!drawerNav) setMobileMenuOpen(false);
+  }, [drawerNav]);
   // 侧栏可收起（2026-09-23，9/3 方案，用户同意本轮做）：收起后只留图标（56px），数据面多出 150px；⌘\ 切换
   const [railCollapsed, setRailCollapsed] = useState(() => readPref('leobms_rail_collapsed', false));
   const toggleRail = () => setRailCollapsed((v) => { writePref('leobms_rail_collapsed', !v); return !v; });
@@ -115,6 +150,7 @@ function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  useEffect(() => { setMobileMenuOpen(false); }, [location.pathname, location.search]);
   const role = user?.role || 'dept_staff';
   const cpsRole = user?.cps_role;
   const asoRole = user?.aso_role;
@@ -258,67 +294,79 @@ function AppLayout() {
     const timer = setTimeout(() => { idleId = idle(() => { loadAIDrawer().catch(() => {}); }, { timeout: 5000 }); }, 3000);
     return () => { clearTimeout(timer); if (idleId != null) cancelIdle(idleId); };
   }, [hasAiAccess]);
-  // AI 未读角标轮询已随顶栏胶囊一起撤掉（D7，2026-10）：角标只显示在胶囊上，胶囊没了还每 3 分钟打一次接口是白耗。
 
-  // 处理 AI 动作
+  // 处理 AI 动作（透传第 3 参 currentObject）
   const handleAIAction = (actionKey, currentPage, currentObject) => {
-    aiAssistant.runAction(actionKey, currentPage || aiContext.currentPage, currentObject || aiContext.currentObject);
+    aiAssistant.runAction(
+      actionKey,
+      currentPage || aiContext.currentPage,
+      currentObject || aiAssistant.context?.currentObject || aiContext.currentObject,
+    );
   };
 
-  // 暴露 AI 助手到 window，供页面内按钮调用
+  // 暴露 AI 助手到 window，供页面内按钮调用（同步透传第 3 参 currentObject 并重建 contextLabel）
   useEffect(() => {
+    const buildOverrideContext = (page, obj) => {
+      const targetPage = page || aiContext.currentPage;
+      const mergedObject = obj ? { ...aiContext.currentObject, ...obj } : aiContext.currentObject;
+      return {
+        ...aiContext,
+        currentPage: targetPage,
+        currentObject: mergedObject,
+        contextLabel: formatAIContextLabel(targetPage, mergedObject),
+      };
+    };
     window.__aiAssistant = {
-      openDrawer: (mode) => {
-        aiAssistant.openDrawer(mode || 'free_ask');
+      openDrawer: (mode, currentObject) => {
+        const nextCtx = buildOverrideContext(aiContext.currentPage, currentObject);
+        aiAssistant.openDrawer(mode || 'free_ask', nextCtx);
         if (mode && mode !== 'free_ask') {
-          aiAssistant.loadPanel(mode, aiContext.currentPage, aiContext.currentObject);
+          aiAssistant.loadPanel(mode, nextCtx.currentPage, nextCtx.currentObject);
         }
       },
       runAction: (actionKey, currentPage, currentObject) => {
-        aiAssistant.openDrawer('briefing_meeting');
-        aiAssistant.runAction(actionKey, currentPage || aiContext.currentPage, currentObject || aiContext.currentObject);
+        const nextCtx = buildOverrideContext(currentPage, currentObject);
+        aiAssistant.openDrawer('briefing_meeting', nextCtx);
+        aiAssistant.runAction(actionKey, nextCtx.currentPage, nextCtx.currentObject);
       },
       generateBriefing: (type, currentPage, currentObject) => {
-        aiAssistant.openDrawer('briefing_meeting');
-        aiAssistant.generateBriefing(type, currentPage || aiContext.currentPage, currentObject || aiContext.currentObject);
+        const nextCtx = buildOverrideContext(currentPage, currentObject);
+        aiAssistant.openDrawer('briefing_meeting', nextCtx);
+        aiAssistant.generateBriefing(type, nextCtx.currentPage, nextCtx.currentObject);
       },
     };
     return () => { delete window.__aiAssistant; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上：aiAssistant 每次渲染新建；方法内部读的是它自己的最新状态
-  }, [aiContext.currentPage, aiContext.currentObject]);
+  }, [aiContext]);
 
   // ⌘K / Ctrl+K 唤起命令面板（全局，输入框里也认）；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）。
-  // 走 utils/hotkeys 作用域栈：弹层 / 抽屉开着时 ⌘\ 与 ⌥W 自动停用，不再穿透到弹层底下；? 键面板列出全部快捷键。
+  // 导航抽屉独占侧栏开关，其他页面级快捷键仍受弹层作用域保护。
+  useHotkeyScope('nav-drawer', drawerNav && mobileMenuOpen);
   useHotkeys([
     { keys: '⌘K', desc: '命令面板：搜索、跳页、问 AI', global: true, allowInInput: true,
       match: (e) => (e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K'),
       handler: (e) => { e.preventDefault(); setSearchVisible((v) => !v); } },
     { keys: '⌘\\', desc: '收起 / 展开侧栏', allowInInput: true,
-      match: (e) => (e.metaKey || e.ctrlKey) && e.key === '\\',
-      handler: (e) => { e.preventDefault(); toggleRail(); } },
+      scope: drawerNav && mobileMenuOpen ? 'nav-drawer' : 'page',
+      match: (e) => !searchVisible && (e.metaKey || e.ctrlKey) && e.key === '\\',
+      handler: (e) => {
+        e.preventDefault();
+        if (drawerNav) setMobileMenuOpen((open) => !open);
+        else toggleRail();
+      } },
     { keys: '⌥W', desc: '开关盯盘栏',
       match: (e) => e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyW',
       handler: (e) => { e.preventDefault(); toggleWatch(); } },
   ]);
 
-  // ========== 主导航 / 系统管理菜单（已删除）==========
-  // 2026-09-02 r7 S-5：这里原本算出 businessMenuItems / systemMenuItems / menuItems 三个变量，
-  // 全文没有任何地方渲染它们——真正的侧栏与 ⌘K 面板走的都是下面的 navGroups（NAV_GROUPS
-  // 经 canSeeMenu 过滤）。那段死代码里写着「系统管理组只对 admin 显示」，于是复查时以为
-  // 已经收好了，实际督导侧栏照样列着部门/用户/审计/归档四页。删掉，别再留一份骗人的注释；
-  // 系统管理组的真实门槛现在写在 permissions/ability.js 的 MENU_PERMISSIONS + ADMIN_ONLY_MENUS。
-
   // 数据录入快捷下拉项：逐项按各自的创建权限过滤。
-  // 此前整块只由外面的 can(role,'project.create') 一个条件控制，于是
-  // 部门成员（有 monthly_task.create / achievement.create、没有 project.create）
-  // 连「录入」按钮都看不到；而看得到的人里又混着点了必 403 的条目。
   const dataEntryItems = [
     { key: '/projects?entry=new', label: '录入项目', icon: <LedgerIcon name="project" />, perm: 'project.create' },
     { key: '/kpis?entry=new', label: '录入指标', icon: <LedgerIcon name="dashboard" />, perm: 'kpi.create' },
     { key: '/monthly-tasks?entry=new', label: '录入月度重点', icon: <LedgerIcon name="form" />, perm: 'monthly_task.create' },
     { key: '/achievements?entry=new', label: '录入季度成果', icon: <LedgerIcon name="star" />, perm: 'achievement.create' },
   ].filter((item) => can(role, item.perm, cpsRole, asoRole))
-    .map(({ perm, ...item }) => item);   // perm 只用于过滤，不能透给 antd Dropdown
+    .map(({ perm, ...item }) => item);
   const canEnterData = dataEntryItems.length > 0;
 
   // 修改密码弹窗
@@ -360,8 +408,6 @@ function AppLayout() {
     }
   };
 
-  // 头像下拉菜单
-
   // ========== 骨架状态：主题 / 数据条 / 导航角标 ==========
   const { pref, cycle } = useTheme();
   const themeMeta = THEME_PREF_META[pref] || THEME_PREF_META.light;
@@ -369,9 +415,6 @@ function AppLayout() {
   const userMenuItems = [
     { key: 'profile', label: user?.name || '用户', icon: <LedgerIcon name="user" />, disabled: true },
     { type: 'divider' },
-    // 手机顶栏放不下「录入」与主题切换，收进这里；桌面它们在顶栏，这里就不重复。
-    // 准入必须与桌面顶栏同一个条件（canEnterData），两边分叉就会出现
-    // 「手机能录、桌面看不到」这类只在某一端复现的怪 bug。
     ...(isMobile && canEnterData
       ? [{ key: 'entry-mobile', label: '数据录入', icon: <LedgerIcon name="form" /> }] : []),
     ...(isMobile ? [{ key: 'toggle-theme', label: `主题：${themeMeta.label} → ${themeMeta.next}`, icon: <LedgerIcon name="settings" /> }] : []),
@@ -390,27 +433,31 @@ function AppLayout() {
   const [navCounts, setNavCounts] = useState({});
   useEffect(() => {
     let alive = true;
-    Promise.allSettled([
-      can(role, 'dashboard.read') ? sharedRequest(`${user?.id}:/dashboard`, () => api.get('/dashboard')) : Promise.resolve(null),
-      can(role, 'dashboard.read') ? sharedRequest(`${user?.id}:/forecast/alerts`, () => api.get('/forecast/alerts?status=open')) : Promise.resolve(null),
-    ]).then(([dashRes, alertRes]) => {
-      if (!alive) return;
-      const next = {};
-      const d = dashRes.status === 'fulfilled' && dashRes.value?.code === 0 ? dashRes.value.data : null;
-      if (d) {
-        next.risk = d.kpi_cards?.risk_project_count || 0;
-        // 今日到期：与主控台同一口径（后端全量统计），供盯盘栏使用
-        next.due = d.due_today_count != null ? Number(d.due_today_count) || 0 : null;
-        const stale = (d.week_focus || []).find((f) => f.type === 'stale');
-        next.stale = stale?.count || 0;
-      }
-      const a = alertRes.status === 'fulfilled' && alertRes.value?.code === 0 ? alertRes.value.data : null;
-      if (a) next.alerts = (Array.isArray(a) ? a : a.rows || a.list || []).length;
-      setNavCounts(next);
-    });
-    return () => { alive = false; };
-    // 路由一变就重拉：在今日更新页补完进展回到主控台，角标得跟着降
-  }, [role, location.pathname, user?.id]);
+    const fetchCounts = () => {
+      Promise.allSettled([
+        can(role, 'dashboard.read') ? sharedRequest(`${user?.id}:/dashboard`, () => api.get('/dashboard')) : Promise.resolve(null),
+        can(role, 'dashboard.read') ? sharedRequest(`${user?.id}:/forecast/alerts`, () => api.get('/forecast/alerts?status=open')) : Promise.resolve(null),
+      ]).then(([dashRes, alertRes]) => {
+        if (!alive) return;
+        const next = {};
+        const d = dashRes.status === 'fulfilled' && dashRes.value?.code === 0 ? dashRes.value.data : null;
+        if (d) {
+          next.risk = d.kpi_cards?.risk_project_count || 0;
+          next.due = d.due_today_count != null ? Number(d.due_today_count) || 0 : null;
+          const stale = (d.week_focus || []).find((f) => f.type === 'stale');
+          next.stale = stale?.count || 0;
+        }
+        const a = alertRes.status === 'fulfilled' && alertRes.value?.code === 0 ? alertRes.value.data : null;
+        if (a) next.alerts = (Array.isArray(a) ? a : a.rows || a.list || []).length;
+        setNavCounts(next);
+      });
+    };
+    fetchCounts();
+    const timer = setInterval(fetchCounts, 90000);
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchCounts(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, [role, user?.id]);
 
   // 「看过即消」：进到对应页面就把当前数记为已读；数没变不再显示，数变了才重新亮（BADGE_ROUTE 在模块顶部）
   const [seenTick, setSeenTick] = useState(0);
@@ -424,7 +471,6 @@ function AppLayout() {
   const badgeOf = (key) => {
     if (!key) return 0;
     const n = navCounts[key];
-    // seenTick 只是为了让 markSeen 之后重新渲染
     if (!shouldShow(user?.id, key, n) || seenTick < 0) return 0;
     return n > 0 ? (n > 99 ? '99+' : n) : 0;
   };
@@ -436,8 +482,6 @@ function AppLayout() {
     } else if (key === 'toggle-theme') {
       cycle();
     } else if (key === 'entry-mobile') {
-      // 录入总台自身的门槛是 project.create。部门成员只有月度/成果的创建权，
-      // 直接丢到总台会看到一页点不动的卡片——把他送到第一个真正能用的录入入口。
       if (canSeeMenu(role, '/data-entry', cpsRole, asoRole)) {
         navigate('/data-entry');
       } else if (dataEntryItems[0]) {
@@ -451,14 +495,17 @@ function AppLayout() {
       const [path, search] = key.split('?');
       navigate(path + (search ? `?${search}` : ''));
     }
-    // 移动端关闭 Drawer
-    if (isMobile) setMobileMenuOpen(false);
+    if (drawerNav) setMobileMenuOpen(false);
   };
 
   return (
-    <div className={`app-shell${isRefinedRoute(location.pathname) ? ' ui-refined' : ''}${railCollapsed && !isMobile ? ' rail-collapsed' : ''}`}>
-      {/* ═══════════ 顶栏 42px ═══════════ */}
+    <div className={`app-shell${isRefinedRoute(location.pathname) ? ' ui-refined' : ''}${railCollapsed && !drawerNav ? ' rail-collapsed' : ''}`}>
+      {/* ═══════════ 顶栏 48px ═══════════ */}
       <header className="topbar">
+        {drawerNav && (
+          <button type="button" className="topbar-btn" aria-label="打开导航" aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen(true)}><LedgerIcon name="menu" /></button>
+        )}
         <div className="topbar-brand" onClick={() => navigate('/')} role="button" tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/'); } }}>
           <BrandMark size={22} className="topbar-mark" />
@@ -470,10 +517,6 @@ function AppLayout() {
         {!isMobile && <Ticker items={tickerItems} />}
 
         <div className="topbar-right">
-          {isMobile && (
-            <button type="button" className="topbar-btn" aria-label="打开导航"
-              onClick={() => setMobileMenuOpen(true)}><LedgerIcon name="menu" /></button>
-          )}
           <Heartbeat />
           {!isMobile && <Clock />}
           <Tooltip title="全局搜索">
@@ -485,9 +528,6 @@ function AppLayout() {
             { key: 'alerts', label: '预测告警', count: badgeOf('alerts') || 0, tone: 'down', hint: '全年缺口 / 概率变化', onGo: () => navigate('/forecast') },
             { key: 'stale', label: '超 3 天未更新', count: badgeOf('stale') || 0, tone: 'downSoft', hint: '进度已断更', onGo: () => navigate('/today') },
           ]} />
-          {/* AI 副驾驶常驻入口已降级（D7，2026-10）：顶栏胶囊撤掉，完整副驾驶收进 ⌘K「问 AI」；
-              日常提问走指标卡 / 预测卡 / 项目详情上的「问一下」（components/ai/AskButton，居中弹层）。 */}
-          {/* 手机顶栏只留 菜单/搜索/关注/头像 四个（AI 在搜索打开的命令面板里）；主题与录入收进头像菜单 */}
           {!isMobile && (
             <Tooltip title={`主题：${themeMeta.label} · 点击切到${themeMeta.next}`}>
               <button type="button" className="topbar-btn" aria-label={`主题：${themeMeta.label}，点击切到${themeMeta.next}`} onClick={cycle}>
@@ -495,7 +535,6 @@ function AppLayout() {
               </button>
             </Tooltip>
           )}
-          {/* 一条也录不了才隐藏整个入口；能录哪几样由 dataEntryItems 自己过滤 */}
           {canEnterData && !isMobile && (
             <Dropdown menu={{ items: dataEntryItems, onClick: handleMenuClick }} placement="bottomRight">
               <button type="button" className="topbar-cta">录入</button>
@@ -503,7 +542,6 @@ function AppLayout() {
           )}
           <Dropdown menu={{ items: userMenuItems, onClick: handleMenuClick }} placement="bottomRight">
             <div className="topbar-user" role="button" tabIndex={0}>
-              {/* antd 按 size 给图标头像写内联 font-size: 11px；手机上与字阶地板对齐（原先靠内联样式文本兜底放大） */}
               <Avatar icon={<LedgerIcon name="user" />} size={22} style={isMobile ? { fontSize: 'var(--fs-6)' } : undefined} />
               {!isMobile && <span className="topbar-username">{user?.name}</span>}
             </div>
@@ -513,7 +551,7 @@ function AppLayout() {
 
       <div className="app-body">
         {/* ═══════════ 侧栏 186px ═══════════ */}
-        {!isMobile && (
+        {!drawerNav && (
           <nav className="siderail" aria-label="主导航">
             <div className="siderail-scroll">
               {navGroups.map((g) => (
@@ -549,23 +587,19 @@ function AppLayout() {
               <span className="rail-toggle-l">{railCollapsed ? '展开' : '收起导航'}</span>
             </button>
             {/* 底部固定图例：全站语义色的唯一解释处 */}
-            <div className="siderail-legend">
-              <div className="legend-row"><i style={{ background: 'var(--up)' }} />达成 / 增长</div>
-              <div className="legend-row"><i style={{ background: 'var(--down)' }} />落后 / 下滑</div>
-              <div className="legend-note">深浅表示强度</div>
-            </div>
+            <NavigationLegend />
           </nav>
         )}
 
         {/* ═══════════ 移动端导航抽屉 ═══════════ */}
-        {isMobile && (
+        {drawerNav && (
           <Drawer
-            rootClassName={isRefinedRoute(location.pathname) ? 'ui-refined ui-nav-drawer' : undefined}
+            rootClassName="ui-refined ui-nav-drawer"
             title={`LeoBMS v${appVersion}`}
             placement="left"
             onClose={() => setMobileMenuOpen(false)}
             open={mobileMenuOpen}
-            width={228}
+            width="min(82vw, 288px)"
             styles={{ body: { padding: 0 } }}
           >
             <nav className="siderail siderail-drawer" aria-label="主导航">
@@ -580,6 +614,7 @@ function AppLayout() {
                         <button type="button" key={it.key}
                           className={on ? 'navitem navitem-on' : 'navitem'}
                           title={it.desc || it.label}
+                          aria-current={on ? 'page' : undefined}
                           onClick={() => { navigate(it.key); setMobileMenuOpen(false); }}>
                           <span className="navitem-icon">{it.icon}</span>
                           <span className="navitem-label">{it.label}</span>
@@ -590,6 +625,7 @@ function AppLayout() {
                   </div>
                 ))}
               </div>
+              <NavigationLegend />
             </nav>
           </Drawer>
         )}
@@ -636,19 +672,18 @@ function AppLayout() {
         okText="确认修改"
         closable={!user?.must_change_password}
         maskClosable={!user?.must_change_password}
-        // 强制改密时关不掉，不必再问「放弃修改」；平时交给外壳的未保存保护
         dirty={user?.must_change_password ? false : undefined}
         cancelButtonProps={user?.must_change_password ? { style: { display: 'none' } } : undefined}
       >
         <Form form={changePwdForm} onFinish={handleChangePassword} layout="vertical" className="ui-form">
           <Form.Item name="old_password" label="当前密码" rules={[{ required: true, message: '请输入当前密码' }]}>
-            <Input.Password placeholder="输入当前密码"  className="ui-field"/>
+            <Input.Password placeholder="输入当前密码" className="ui-field" />
           </Form.Item>
           <Form.Item name="new_password" label="新密码" rules={[
             { required: true, min: 8, message: '新密码不少于8位' },
             { pattern: /^(?=.*[A-Za-z])(?=.*\d).+$/, message: '密码必须同时包含字母和数字' }
           ]}>
-            <Input.Password placeholder="输入新密码（不少于8位，包含字母和数字）"  className="ui-field"/>
+            <Input.Password placeholder="输入新密码（不少于8位，包含字母和数字）" className="ui-field" />
           </Form.Item>
           <Form.Item
             name="confirm_password"
@@ -663,12 +698,12 @@ function AppLayout() {
               }),
             ]}
           >
-            <Input.Password placeholder="再次输入新密码"  className="ui-field"/>
+            <Input.Password placeholder="再次输入新密码" className="ui-field" />
           </Form.Item>
         </Form>
       </SurfaceModal>
 
-      {/* ===== AI 助手：入口已移到顶栏胶囊，此处只保留弹层（按需加载，见文件头） ===== */}
+      {/* ===== AI 助手弹层（按需加载）：onModeChange 仅切换模式状态，不重复触发 loadPanel ===== */}
       {(aiMounted || aiAssistant.open) && (
         <Suspense fallback={null}>
           <AIAssistantDrawer
@@ -678,15 +713,27 @@ function AppLayout() {
             loading={aiAssistant.loading}
             data={aiAssistant.data}
             chatHistory={aiAssistant.chatHistory}
+            context={aiAssistant.context || aiContext}
             onModeChange={(mode) => {
-              aiAssistant.setActiveMode(mode);
-              if (mode !== 'free_ask') {
-                aiAssistant.loadPanel(mode, aiContext.currentPage, aiContext.currentObject);
-              }
+              (aiAssistant.setMode || aiAssistant.setActiveMode)?.(mode);
             }}
             onAction={handleAIAction}
-            onChat={aiAssistant.sendChat}
-            onLoadPanel={aiAssistant.loadPanel}
+            onChat={(query, currentPage, currentObject, userOnly, streamResult) =>
+              aiAssistant.sendChat(
+                query,
+                currentPage || aiContext.currentPage,
+                currentObject || aiAssistant.context?.currentObject || aiContext.currentObject,
+                userOnly,
+                streamResult,
+              )
+            }
+            onLoadPanel={(mode, currentPage, currentObject) =>
+              aiAssistant.loadPanel(
+                mode,
+                currentPage || aiContext.currentPage,
+                currentObject || aiAssistant.context?.currentObject || aiContext.currentObject,
+              )
+            }
           />
         </Suspense>
       )}
@@ -710,7 +757,6 @@ function AppLayout() {
         footer={null}
         width={560}
         centered
-        styles={{ body: { maxHeight: '62vh', overflowY: 'auto' } }}
       >
         {(changelogShowAll ? (changelogData?.releases || []) : (changelogData?.releases || []).slice(0, CHANGELOG_PREVIEW_COUNT)).map((release, idx) => (
           <div key={release.version} style={{
@@ -726,7 +772,6 @@ function AppLayout() {
             <div style={{ paddingLeft: 4 }}>
               {release.changes?.map((change, cidx) => {
                 const typeConfig = {
-                  // 三类靠同色深浅与中性灰区分，不引入第三种色相
                   feature: { color: 'var(--up)', label: '新增' },
                   improve: { color: 'var(--graphite)', label: '优化' },
                   fix:     { color: 'var(--upSoft)', label: '修复' },
@@ -761,7 +806,6 @@ function AppLayout() {
         title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />设置通知邮箱</span>}
         open={onboardVisible}
         onCancel={() => dismissOnboarding(setOnboardVisible)}
-        // 用默认页脚：「稍后」走 onCancel，填了一半时同样先确认（未保存保护）
         onOk={() => onboardForm.submit()}
         confirmLoading={onboardSaving}
         okText="保存邮箱"
@@ -780,7 +824,7 @@ function AppLayout() {
             { required: true, message: '请输入邮箱' },
             { type: 'email', message: '邮箱格式不正确' },
           ]}>
-            <Input placeholder="name@corp.netease.com" autoFocus  className="ui-field"/>
+            <Input placeholder="name@corp.netease.com" autoFocus className="ui-field" />
           </Form.Item>
         </Form>
         <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)' }}>
@@ -790,7 +834,7 @@ function AppLayout() {
       </SurfaceModal>
 
       <SurfaceModal
-        title={<span><LedgerIcon name="bell" style={{ color: 'var(--downSoftText)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
+        title={<span><LedgerIcon name="bell" style={{ color: 'var(--graphite)', marginRight: 8 }} />今日提醒{reminderData?.count ? ` · ${reminderData.count} 项需关注` : ''}</span>}
         open={reminderVisible}
         onCancel={dismissReminder}
         maskClosable={false}
@@ -802,7 +846,7 @@ function AppLayout() {
       >
         <div style={{ fontSize: 'var(--fs-5)', color: 'var(--faint)', marginBottom: 12 }}>仅展示与你相关的待关注项 · 每日首次打开提醒一次</div>
         {(reminderData?.groups || []).map((g) => {
-          const color = { risk: 'var(--down)', stale: 'var(--downSoft)', action_due: 'var(--downSoft)', cps_alert: 'var(--down)' }[g.type] || 'var(--dim)';
+          const color = { risk: 'var(--down)', stale: 'var(--graphite)', action_due: 'var(--down)', cps_alert: 'var(--down)' }[g.type] || 'var(--dim)';
           return (
             <div key={g.type} style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600, marginBottom: 6, color: 'var(--ink)' }}>
@@ -810,19 +854,49 @@ function AppLayout() {
                 {g.title} <span style={{ color: 'var(--faint)', fontWeight: 400 }}>{g.count}</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {g.items.slice(0, 6).map((it) => (
-                  // 用 button：原来的 <div onClick> 键盘点不进去（Tab 到不了、回车无效）
-                  <button type="button" key={`${g.type}-${it.id}`} onClick={() => { dismissReminder(); navigate(it.link || '/'); }}
-                    style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderRadius: 0, background: 'var(--sunk)', border: 0, width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit' }}>
-                    <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
-                    {/* 标签走浅底 + 文字安全色（.rm-tag）：以前 color="var(--downSoft)" 是图形色底 + 白字，浅色 3.2:1 不达 AA */}
-                    {g.type === 'stale' && <Tag bordered={false} className="rm-tag">{it.days} 天未更新</Tag>}
-                    {g.type === 'action_due' && <Tag bordered={false} className={it.overdue ? 'rm-tag rm-tag-strong' : 'rm-tag'}>{it.overdue ? '已逾期' : '临期'}</Tag>}
-                    {g.type === 'cps_alert' && <Tag bordered={false} className="rm-tag rm-tag-strong">{it.level}</Tag>}
-                    {g.type === 'risk' && <Tag bordered={false} className="rm-tag rm-tag-strong">风险</Tag>}
-                    {it.dept && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{it.dept}</span>}
-                  </button>
-                ))}
+                {g.items.slice(0, 6).map((it) => {
+                  const normLevel = String(it.level || 'warning').toLowerCase();
+                  const cpsMeta = CPS_REMINDER_LEVEL[normLevel === 'error' ? 'critical' : normLevel] || CPS_REMINDER_LEVEL.warning;
+                  return (
+                    <button
+                      type="button"
+                      key={`${g.type}-${it.id}`}
+                      onClick={() => {
+                        dismissReminder();
+                        navigate(resolveReminderTarget(g.type, it));
+                      }}
+                      style={{
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 10px',
+                        borderRadius: 'var(--r-ctl)',
+                        background: 'var(--sunk)',
+                        border: 0,
+                        width: '100%',
+                        textAlign: 'left',
+                        font: 'inherit',
+                        color: 'inherit',
+                      }}
+                    >
+                      <span style={{ fontSize: 'var(--fs-4)', color: 'var(--ink)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
+                      {g.type === 'stale' && (
+                        <Tag bordered={false} style={{ margin: 0, fontSize: 'var(--fs-6)', background: 'var(--surface1)', color: 'var(--dim)', border: '1px solid var(--line)' }}>
+                          {it.days} 天未更新
+                        </Tag>
+                      )}
+                      {g.type === 'action_due' && <Tag bordered={false} className={it.overdue ? 'rm-tag rm-tag-strong' : 'rm-tag'}>{it.overdue ? '已逾期' : '临期'}</Tag>}
+                      {g.type === 'cps_alert' && (
+                        <Tag bordered={false} className={cpsMeta.className}>
+                          {cpsMeta.label}
+                        </Tag>
+                      )}
+                      {g.type === 'risk' && <Tag bordered={false} className="rm-tag rm-tag-strong">风险</Tag>}
+                      {it.dept && <span style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{it.dept}</span>}
+                    </button>
+                  );
+                })}
                 {g.count > 6 && <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', paddingLeft: 10 }}>等 {g.count} 项…</div>}
               </div>
             </div>

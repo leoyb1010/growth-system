@@ -57,6 +57,18 @@ function applyProjectRoleFilter(where, req) {
   return markScoped(where);
 }
 
+// 按 ID 读取也走列表的部门与成员过滤。调用方继续执行具体操作的二次校验。
+function scopedProject(req, id, include) {
+  const where = req.deptFilter ? { id, dept_id: req.deptFilter } : { id };
+  return Project.findOne({ where: applyProjectRoleFilter(where, req), include });
+}
+
+function missingProject(req, res, status = 400) {
+  return req.deptFilter
+    ? error(res, '项目不存在或无权访问', 403, 403)
+    : error(res, '项目不存在', 1, status);
+}
+
 /**
  * 校验项目操作权限
  * admin: 任意
@@ -293,11 +305,9 @@ async function createProject(req, res) {
 async function updateProject(req, res) {
   try {
     const { id } = req.params;
-    const project = await Project.findByPk(id);
+    const project = await scopedProject(req, id);
 
-    if (!project) {
-      return error(res, '项目不存在');
-    }
+    if (!project) return missingProject(req, res);
 
     if (req.deptFilter && req.deptFilter !== project.dept_id) {
       return error(res, '无权修改其他部门数据', 403, 403);
@@ -353,7 +363,7 @@ async function updateProject(req, res) {
       }
       await assertProjectWritable(project, req.body, t);
       // 刷新实例以获取更新后的值
-      await project.reload({ transaction: t });
+      await project.reload({ transaction: t, systemBypass: '事务内刷新刚通过项目鉴权及乐观锁更新的记录' });
       await saveCycleGoal(project, req.body.cycle_goal, { transaction: t, operator: getOperator(req) });
       await logAudit('projects', project.id, 'update', getOperator(req), oldValues, project.toJSON(), { transaction: t });
       // 编辑保存同样记进展日志（2026-10：此前只有快速更新写，9/11 后的历史断档）；内容字段没变不记
@@ -393,11 +403,9 @@ async function updateProject(req, res) {
 async function deleteProject(req, res) {
   try {
     const { id } = req.params;
-    const project = await Project.findByPk(id);
+    const project = await scopedProject(req, id);
 
-    if (!project) {
-      return error(res, '项目不存在');
-    }
+    if (!project) return missingProject(req, res);
 
     if (req.deptFilter && req.deptFilter !== project.dept_id) {
       return error(res, '无权删除其他部门数据', 403, 403);
@@ -512,11 +520,9 @@ async function getStaleProjects(req, res) {
 async function quickUpdateProject(req, res) {
   try {
     const { id } = req.params;
-    const project = await Project.findByPk(id);
+    const project = await scopedProject(req, id);
 
-    if (!project) {
-      return error(res, '项目不存在');
-    }
+    if (!project) return missingProject(req, res);
 
     if (req.deptFilter && req.deptFilter !== project.dept_id) {
       return error(res, '无权修改其他部门数据', 403, 403);
@@ -569,7 +575,7 @@ async function quickUpdateProject(req, res) {
         await t.rollback();
         return error(res, '数据已被他人修改，请刷新页面后重试', 409, 409);
       }
-      await project.reload({ transaction: t });
+      await project.reload({ transaction: t, systemBypass: '事务内刷新刚通过项目鉴权及乐观锁更新的记录' });
       await saveCycleGoal(project, req.body.cycle_goal, { transaction: t, operator: getOperator(req) });
 
       // 写入项目每日更新日志（内容更新，非操作审计）
@@ -619,8 +625,8 @@ async function quickUpdateProject(req, res) {
 async function getProjectUpdateLogs(req, res) {
   try {
     const { id } = req.params;
-    const project = await Project.findByPk(id);
-    if (!project) return error(res, '项目不存在');
+    const project = await scopedProject(req, id);
+    if (!project) return missingProject(req, res);
 
     if (req.deptFilter && req.deptFilter !== project.dept_id) {
       return error(res, '无权查看其他部门数据', 403, 403);
@@ -645,8 +651,8 @@ async function getProjectUpdateLogs(req, res) {
 /** Read all cycles without changing project identity or old update records. */
 async function getProjectCycleGoals(req, res) {
   try {
-    const project = await Project.findByPk(req.params.id);
-    if (!project) return error(res, '项目不存在', 1, 404);
+    const project = await scopedProject(req, req.params.id);
+    if (!project) return missingProject(req, res, 404);
     if ((req.deptFilter && req.deptFilter !== project.dept_id) || !canReadProject(project, req)) return error(res, '无权查看此项目目标', 403, 403);
     const goals = await ProjectCycleGoal.findAll({ where: { project_id: project.id }, order: [['year', 'DESC'], ['quarter', 'DESC']], raw: true });
     success(res, goals);
@@ -662,10 +668,8 @@ async function getProjectCycleGoals(req, res) {
 async function getProjectRelations(req, res) {
   try {
     const { id } = req.params;
-    const project = await Project.findByPk(id, {
-      include: [{ model: Department, attributes: ['id', 'name'] }],
-    });
-    if (!project) return error(res, '项目不存在');
+    const project = await scopedProject(req, id, [{ model: Department, attributes: ['id', 'name'] }]);
+    if (!project) return missingProject(req, res);
 
     if (req.deptFilter && req.deptFilter !== project.dept_id) {
       return error(res, '无权查看其他部门数据', 403, 403);
@@ -676,10 +680,10 @@ async function getProjectRelations(req, res) {
 
     const [actionItems, risks, achievements, monthlyTasks, updateLogs] = await Promise.all([
       // ActionItem 通过 source_type='project' + source_id 关联项目（无 project_id 列）
-      ActionItem.findAll({ where: { source_type: 'project', source_id: id }, order: [['created_at', 'DESC']] }),
-      RiskRegister.findAll({ where: { project_id: id }, order: [['created_at', 'DESC']] }),
-      Achievement.findAll({ where: { project_id: id }, order: [['created_at', 'DESC']] }),
-      MonthlyTask.findAll({ where: { project_id: id }, order: [['month', 'DESC']] }),
+      ActionItem.findAll({ where: markScoped({ source_type: 'project', source_id: id }), order: [['created_at', 'DESC']] }),
+      RiskRegister.findAll({ where: markScoped({ project_id: id }), order: [['created_at', 'DESC']] }),
+      Achievement.findAll({ where: markScoped({ project_id: id }), order: [['created_at', 'DESC']] }),
+      MonthlyTask.findAll({ where: markScoped({ project_id: id }), order: [['month', 'DESC']] }),
       ProjectUpdateLog.findAll({ where: { project_id: id }, order: [['update_date', 'DESC'], ['created_at', 'DESC']], limit: 50 }),
     ]);
 
@@ -721,7 +725,7 @@ async function syncProjectData(project, opts = {}) {
       throw Object.assign(new Error('本月工作所属季度已归档，不可同步'), { status: 400 });
     }
     let monthlyTask = await MonthlyTask.findOne({
-      where: { project_id: project.id, month: currentMonth },
+      where: markScoped({ project_id: project.id, month: currentMonth }),
       order: [['created_at', 'DESC']],
       transaction,
     });

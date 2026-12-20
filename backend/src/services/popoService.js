@@ -85,6 +85,21 @@ async function getAccessToken() {
   return refreshPromise;
 }
 
+// Mercury 只使用一次性令牌，不将长期凭证或 accessToken 放进连接 URL。
+async function getOnceToken(retry = true) {
+  if (!isConfigured()) throw new Error('POPO 未配置');
+  const accessToken = await getAccessToken();
+  const { data } = await axios.post(`${API()}/im/onceToken/get`, {}, {
+    headers: { 'Open-Access-Token': accessToken }, timeout: 10000,
+  });
+  if (retry && [TOKEN_EXPIRED, TOKEN_INVALID].includes(data?.errcode)) {
+    tokenCache = null;
+    return getOnceToken(false);
+  }
+  if (data?.errcode !== 0 || !data.data?.onceToken) throw new Error('POPO 一次性令牌不可用');
+  return { onceToken: data.data.onceToken, robotUid: data.data.robotUid || '' };
+}
+
 /**
  * 发送文本消息（抛错版）。receiver：私聊传邮箱，群聊传 sessionId。
  * @returns {Promise<{errcode:number, messageId:string|null}>}
@@ -201,7 +216,7 @@ async function sendCardSafe(args) {
 }
 
 module.exports = {
-  isConfigured,
+  isConfigured, getOnceToken,
   sendText,
   sendTextSafe,
   sendCard,

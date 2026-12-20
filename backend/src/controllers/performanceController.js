@@ -1,7 +1,12 @@
+const { markScoped } = require('../utils/scopeWhere');
 const { Performance, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { logAudit } = require('../services/auditLogService');
 const { getYearTimeProgress, getWarningStatus } = require('../utils/timeProgress');
+
+function byDept(req, id) {
+  return markScoped(req.deptFilter ? { id, dept_id: req.deptFilter } : { id });
+}
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -24,7 +29,7 @@ async function getPerformances(req, res) {
     else if (dept_id) where.dept_id = parseInt(dept_id);
 
     const performances = await Performance.findAll({
-      where,
+      where: markScoped(where),
       include: [{ model: Department, attributes: ['id', 'name'] }],
       order: [['dept_id', 'ASC'], ['business_type', 'ASC']]
     });
@@ -91,7 +96,7 @@ async function createPerformance(req, res) {
 async function updatePerformance(req, res) {
   try {
     const { id } = req.params;
-    const performance = await Performance.findByPk(id);
+    const performance = await Performance.findOne({ where: byDept(req, id) });
 
     if (!performance) {
       return error(res, '业绩记录不存在');
@@ -129,7 +134,7 @@ async function updatePerformance(req, res) {
 async function deletePerformance(req, res) {
   try {
     const { id } = req.params;
-    const performance = await Performance.findByPk(id);
+    const performance = await Performance.findOne({ where: byDept(req, id) });
 
     if (!performance) {
       return error(res, '业绩记录不存在');
@@ -158,7 +163,7 @@ async function getPerformanceStats(req, res) {
     const where = {};
     if (req.deptFilter) where.dept_id = req.deptFilter;
 
-    const performances = await Performance.findAll({ where });
+    const performances = await Performance.findAll({ where: markScoped(where) });
 
     const currentYear = new Date().getFullYear();
     const yearTimeProgress = getYearTimeProgress(currentYear);

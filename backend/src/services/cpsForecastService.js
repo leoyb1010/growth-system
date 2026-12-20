@@ -355,6 +355,9 @@ function poolRatioMeta(model, factor = 1) {
     // 测得的零：池子没有补水，按留存一路衰减。keep/ARPU 缺不缺都不影响「0 × 任何数 = 0」
     return { ratio: 0, need_monthly: needMonthly, supply_monthly: 0, source: 'monthly_units' };
   }
+  if (keep != null && Number.isFinite(Number(keep)) && Number(keep) <= 0) {
+    return { ratio: 0, need_monthly: needMonthly, supply_monthly: 0, source: 'monthly_units' };
+  }
   if (!(keep > 0 && arpuRen > 0)) {
     return { ratio: 1, need_monthly: needMonthly, supply_monthly: null, source: 'missing' };
   }
@@ -413,8 +416,9 @@ function projectDay(k, dateStr, model, scenario) {
   // 因子只作用于目标份额：scenario = base × (1 - 目标份额 × (1-因子))
   const newsignScenario = newsignBase * (1 - nShare * (1 - dayFactor));
 
-  // 情景续费：新签因子改变补水量 → 稳态改变 → 续费路径随之分叉（这是新签停止的主要影响所在）
-  const scenarioInflowRatio = poolInflowRatio(model, dayFactor);
+  // 情景续费：仅按目标产品线的新签份额缩放全池补水量（停投0份额产品不得拖垮全局续费池）
+  const effectiveInflowFactor = 1 - nShare * (1 - dayFactor);
+  const scenarioInflowRatio = poolInflowRatio(model, effectiveInflowFactor);
   const renewalScenarioBase = model.renewal_daily * wf * renewalDecay(scenarioInflowRatio);
 
   // 额外的手动续费衰减：作为压力测试叠加在上面（与新签无关，只作用于目标份额）

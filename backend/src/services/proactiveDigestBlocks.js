@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 /**
  * 工作日报的「主动能力」板块（2026-10）：
  *   🩺 本周体检       —— 本周（周一 08:30 批量 / 手动）体检过的项目，一行索引
@@ -27,7 +28,7 @@ function weekStart(now = new Date()) {
 
 async function scopedProjects(scope, ctx) {
   return Project.findAll({
-    where: inProjectPeriod({ ...scope, status: { [Op.ne]: '完成' } }, ctx.quarter, ctx.year),
+    where: inProjectPeriod(markScoped({ ...scope, status: { [Op.ne]: '完成' } }), ctx.quarter, ctx.year),
     attributes: ['id', 'name', 'owner_user_id', 'member_user_ids', 'dept_id'],
     raw: true,
   });
@@ -111,7 +112,8 @@ async function untouchedOpportunityBlock(u, projects, now) {
  * @param {{projectScope: object, now?: Date, today?: string}} opts
  */
 async function buildBlocks(u, ctx, { projectScope, now = new Date(), today = todayString() } = {}) {
-  const projects = await scopedProjects(projectScope || {}, ctx);
+  if (!projectScope) return [];
+  const projects = await scopedProjects(projectScope, ctx);
   const out = [];
   const hb = await healthBlock(projects, now); if (hb) out.push(hb);
   const nb = await newOpportunityBlock(projects, now); if (nb) out.push(nb);

@@ -50,6 +50,7 @@ function CpsChannelEntryTab() {
         after_sale_refund_count: vals.after_sale_refund_count || 0,
         complaint_count: vals.complaint_count || 0,
         source: 'channel_entry',
+        create_only: true,
       });
       if (res.code === 0) {
         message.success(`数据已提交！有效签约 ${fmtCount(res.data?.effective_count)}，有效收入 ${res.data?.effective_amount == null ? '—' : `${fmtAmount(res.data.effective_amount, { fixed: true })} 元`}`);
@@ -115,18 +116,14 @@ function CpsChannelEntryTab() {
           </Select>
         </Form.Item>
         <Form.Item name="unit_price" label="产品金额" extra="留空按字典单价；字典单价为 0 时才用这里填的"><MoneyInput /></Form.Item>
-        <Space style={{ width: '100%' }} direction="vertical">
-          <Space wrap style={{ width: '100%' }}>
-            <Form.Item name="new_sign_count" label="新签数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
-            <Form.Item name="new_terminate_count" label="解约数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
-            <Form.Item name="new_refund_count" label="退款数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
-          </Space>
-          <Space wrap style={{ width: '100%' }}>
-            <Form.Item name="renewal_count" label="续费数" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
-            <Form.Item name="renewal_refund_count" label="续费退款" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
-            <Form.Item name="after_sale_refund_count" label="售后" style={{ width: 110 }}><InputNumber  className="ui-field"/></Form.Item>
-          </Space>
-        </Space>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', columnGap: 8 }}>
+          <Form.Item name="new_sign_count" label="新签数"><InputNumber style={{ width: '100%' }} className="ui-field"/></Form.Item>
+          <Form.Item name="new_terminate_count" label="解约数"><InputNumber style={{ width: '100%' }} className="ui-field"/></Form.Item>
+          <Form.Item name="new_refund_count" label="退款数"><InputNumber style={{ width: '100%' }} className="ui-field"/></Form.Item>
+          <Form.Item name="renewal_count" label="续费数"><InputNumber style={{ width: '100%' }} className="ui-field"/></Form.Item>
+          <Form.Item name="renewal_refund_count" label="续费退款"><InputNumber style={{ width: '100%' }} className="ui-field"/></Form.Item>
+          <Form.Item name="after_sale_refund_count" label="售后"><InputNumber style={{ width: '100%' }} className="ui-field"/></Form.Item>
+        </div>
         <Form.Item name="complaint_count" label="客诉数"><InputNumber style={{ width: 120 }}  className="ui-field"/></Form.Item>
         <Space direction="vertical" style={{ width: '100%' }}>
           <Button type="primary" icon={<LedgerIcon name="save" />} onClick={handleSubmit} loading={saving} size="large" block className="ui-control">

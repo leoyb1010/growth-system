@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 /**
  * 提醒效果度量（2026-10 主动能力 P0-6）
  * ------------------------------------------------------------------
@@ -68,7 +69,8 @@ async function stats({ since, until = new Date(Date.now() + 1000), userIds = nul
     const checks = await ProjectHealthCheck.findAll({ where: { created_at: window }, attributes: ['id', 'feedback'], raw: true });
     if (checks.length) {
       const acted = await ActionItem.findAll({
-        where: { source_type: 'health_check', source_id: { [Op.in]: checks.map((c) => c.id) } },
+        // 仅全量统计路径，限制在本次体检窗口命中的记录。
+        where: markScoped({ source_type: 'health_check', source_id: { [Op.in]: checks.map((c) => c.id) } }),
         attributes: ['source_id'], raw: true,
       });
       const actedIds = new Set(acted.map((a) => a.source_id));

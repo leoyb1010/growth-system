@@ -1,9 +1,14 @@
+const { markScoped } = require('../utils/scopeWhere');
 const { Achievement, Department, sequelize } = require('../models');
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
 const { logAudit } = require('../services/auditLogService');
 const { checkArchived } = require('../services/archiveCheckService');
 const { reportingYear } = require('../utils/reportingPeriod');
+
+function byDept(req, id) {
+  return markScoped(req.deptFilter ? { id, dept_id: req.deptFilter } : { id });
+}
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -64,7 +69,7 @@ async function getAchievements(req, res) {
     }
 
     const achievements = await Achievement.findAll({
-      where,
+      where: markScoped(where),
       include: [{ model: Department, attributes: ['id', 'name'] }],
       order: [
         ['quarter', 'DESC'],
@@ -127,7 +132,7 @@ async function createAchievement(req, res) {
 async function updateAchievement(req, res) {
   try {
     const { id } = req.params;
-    const achievement = await Achievement.findByPk(id);
+    let achievement = await Achievement.findOne({ where: byDept(req, id) });
 
     if (!achievement) {
       return error(res, '成果不存在');
@@ -177,7 +182,7 @@ async function updateAchievement(req, res) {
     if (affectedRows === 0) {
       return error(res, '这条成果已被他人修改，请刷新页面后重试', 409, 409);
     }
-    await achievement.reload();
+    achievement = await Achievement.findOne({ where: byDept(req, id) });
     await logAudit('achievements', achievement.id, 'update', getOperator(req), oldValues, achievement.toJSON());
     success(res, achievement, '成果更新成功');
   } catch (err) {
@@ -193,7 +198,7 @@ async function updateAchievement(req, res) {
 async function deleteAchievement(req, res) {
   try {
     const { id } = req.params;
-    const achievement = await Achievement.findByPk(id);
+    const achievement = await Achievement.findOne({ where: byDept(req, id) });
 
     if (!achievement) {
       return error(res, '成果不存在');

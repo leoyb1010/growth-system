@@ -2,6 +2,8 @@ import React, { lazy, Suspense, useState } from 'react';
 import { Button, Select } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
+import { isContinuous } from '../../utils/projectManagement';
+import useMediaQuery from '../../hooks/useMediaQuery';
 import { api, useAuth } from '../../hooks/useAuth';
 import {
   can,
@@ -160,6 +162,7 @@ function Metric({
   );
 }
 export default function ManagementDashboard() {
+  const compactPeriod = useMediaQuery('(max-width: 900px)');
   const { user } = useAuth(),
     navigate = useNavigate(),
     [params, setParams] = useSearchParams();
@@ -218,7 +221,7 @@ export default function ManagementDashboard() {
   const [askContext, setAskContext] = useState(null);
   const [detailProject, setDetailProject] = useState(null);
   const [quickProject, setQuickProject] = useState(null);
-  const [selectedCpsDate, setSelectedCpsDate] = useState(null);
+  const [selection, setSelection] = useState(null);
   const projects = useScopedRead(
     periodKey,
     period,
@@ -278,6 +281,9 @@ export default function ManagementDashboard() {
   const cutoff = cpsData?.fixed_ranges?.daily?.date || businessYesterday(),
     cpsRange = periodRange(cpsPeriod),
     c = cpsData?.period;
+  // 两处日期选择随当前展示的快照联动。请求期间继续使用旧读数，新快照落地后解除旧选择。
+  const selectedCpsDate = selection?.snapshot === cps.snapshot ? selection?.date : null;
+  const selectCpsDate = (date) => setSelection(date ? { snapshot: cps.snapshot, date } : null);
   const [filterOpen, setFilterOpen] = useState(false),
     [filterDraft, setFilterDraft] = useState(null),
     [dayOpen, setDayOpen] = useState(false);
@@ -305,8 +311,10 @@ export default function ManagementDashboard() {
   const applyFilters = () => {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      for (const key of ['mode', 'year', 'quarter'])
-        next.set(key, String(filterDraft[key]));
+      if (compactPeriod) {
+        for (const key of ['mode', 'year', 'quarter'])
+          next.set(key, String(filterDraft[key]));
+      }
       for (const [key, values] of [
         ['channel_ids', filterDraft.channels],
         ['product_ids', filterDraft.products],
@@ -355,45 +363,53 @@ export default function ManagementDashboard() {
     projects.retry();
     setPulseRefresh((n) => n + 1);
   };
+  // 脉冲只针对当前经营季。列表切期时保留上一份快照展示，但不能用它发起写操作。
+  const snapshotReady = projects.snapshot?.key === periodKey && !projects.loading && !projects.error;
   const openQuickById = (projectId) => {
-    const hit = allProjects.find((p) => Number(p.id) === Number(projectId));
-    if (hit && allowQuickUpdate) {
+    if (!isCurrentPeriod || projects.loading) return;
+    const target = readReportingPeriod(new URLSearchParams());
+    const hit = snapshotReady && allProjects.find((p) => Number(p.id) === Number(projectId));
+    const matchesTarget = (goal) => Number(goal?.year) === target.year && goal?.quarter === target.quarter;
+    // 抽屉优先使用 cycle_goal。即使 goal_period 正确，也不能放行冲突的实际目标。
+    const currentGoal = !isContinuous(hit) ||
+      (matchesTarget(hit.goal_period || hit.cycle_goal) && (!hit.cycle_goal || matchesTarget(hit.cycle_goal)));
+    if (hit && allowQuickUpdate && currentGoal) {
       setQuickProject(hit);
     } else {
-      navigate(`/projects?focus=${projectId}`);
+      navigate(projectDetailHref({ id: projectId }, target));
     }
   };
   return (
     <div className="app-page ui-page-dashboard mh-home">
-      {isCurrentPeriod && (
-        <HomeOperatingPulse
-          refreshKey={pulseRefresh}
-          canUseAi={allowAi}
-          onAskAi={(ctx) => setAskContext(ctx)}
-          onNavigate={(url) => navigate(url)}
-          onQuickUpdateProject={openQuickById}
-        />
-      )}
       <PageHeader
+        help="dashboard"
         title="经营主控台"
         subtitle="期间经营简报 · 金额单位：万元"
-        extra={[
-          <div key="desktop" className="mh-desktop-period">
+        extra={compactPeriod ? (
+          <Button className="ui-control mh-mobile-period" onClick={openFilters}>
+            周期 / 筛选
+          </Button>
+        ) : (
+          <div className="mh-desktop-period">
             <ReportingPeriodPicker
               {...period}
               onChange={setPeriod}
               onCurrent={() => setPeriod(current)}
             />
-          </div>,
-          <Button
-            key="mobile"
-            className="ui-control mh-mobile-period"
-            onClick={openFilters}
-          >
-            周期 / 筛选
-          </Button>,
-        ]}
+          </div>
+        )}
       />
+      {isCurrentPeriod && (
+        <HomeOperatingPulse
+          key={owner}
+          quickUpdateLoading={allowProjects && !snapshotReady && !projects.error}
+          refreshKey={pulseRefresh}
+          canUseAi={allowAi}
+          onAskAi={(ctx) => setAskContext(ctx)}
+          onNavigate={(url) => navigate(url)}
+          onQuickUpdateProject={allowQuickUpdate ? openQuickById : undefined}
+        />
+      )}
       <ScopeNotice
         resource={dashboard}
         requested={selectedPeriodLabel}
@@ -555,17 +571,18 @@ export default function ManagementDashboard() {
               ? '筛选标记为所选条件，当前读数以已加载范围为准。'
               : ''}
           </ScopeNotice>
-          <div className="mh-cps-grid">
+          <div className={`mh-cps-grid${futurePeriod || !showYesterday ? ' mh-cps-single' : ''}`}>
             <div className="mh-cps-period">
               <div className="mh-inline-scope">
-                {reportingPeriodLabel(cpsPeriod)} ·{' '}
-                {shownFilters.channels.length
-                  ? `${shownFilters.channels.length}个渠道`
-                  : '全部授权渠道'}{' '}
-                ·{' '}
-                {shownFilters.products.length
-                  ? `${shownFilters.products.length}个产品`
-                  : '全部授权产品'}
+                <h3>{reportingPeriodLabel(cpsPeriod)}</h3>
+                <span>
+                  {shownFilters.channels.length
+                    ? `${shownFilters.channels.length}个渠道`
+                    : '全部授权渠道'} ·{' '}
+                  {shownFilters.products.length
+                    ? `${shownFilters.products.length}个产品`
+                    : '全部授权产品'}
+                </span>
               </div>
               <div className="mh-cps-numbers">
                 <div>
@@ -580,44 +597,17 @@ export default function ManagementDashboard() {
                     {numberText(recorded ? yuanToWan(signingGmv(c)) : null)}
                   </strong>
                 </div>
+                <div>
+                  <div className="mh-label">实收金额 / 万元</div>
+                  <strong data-testid="home-cps-revenue">
+                    {numberText(recorded ? yuanToWan(c.actual_amount) : null)}
+                  </strong>
+                </div>
               </div>
               <div className="mh-cps-detail">
-                实收金额{' '}
-                <b data-testid="home-cps-revenue">
-                  {numberText(recorded ? yuanToWan(c.actual_amount) : null)}
-                </b>{' '}
-                万元
-                <span>
-                  新签 {numberText(recorded ? c.new_sign : null, 0)} / 续费{' '}
-                  {numberText(recorded ? c.renewal : null, 0)} 笔
-                </span>
+                新签 {numberText(recorded ? c.new_sign : null, 0)} 笔 · 续费{' '}
+                {numberText(recorded ? c.renewal : null, 0)} 笔
               </div>
-              <HomeCpsTrend
-                period={cpsPeriod}
-                rows={cpsData?.trend || []}
-                cutoff={cutoff}
-                selectedDate={selectedCpsDate}
-                onSelectDate={setSelectedCpsDate}
-              />
-              <details className="mh-method">
-                <summary>签约 GMV = 新签金额 + 续费金额 · 查看口径</summary>
-                <div>
-                  签约 GMV
-                  直接汇总已存的新签金额和续费金额，独立于实收金额，不参与部门
-                  GMV 总计。实收金额沿用业务记录，不在首页按价格重算。实收单量 =
-                  新签 + 续费 −
-                  售后退款；售后退款未区分订单类型，因此不提供类型实收筛选。未录入日不按0汇总。金额缺失或未授权显示“—”。
-                </div>
-              </details>
-              {(cpsData || futurePeriod) && !recorded && (
-                <p className="mh-inline-note">
-                  {futurePeriod
-                    ? periodNotStarted
-                      ? '所选期间尚未开始。'
-                      : '所选期间截至昨日尚无可汇总日期。'
-                    : '该期间没有已录入记录。'}
-                </p>
-              )}
             </div>
             <div className="mh-yesterday">
               {futurePeriod ? (
@@ -695,6 +685,34 @@ export default function ManagementDashboard() {
               )}
             </div>
           </div>
+          {(recorded || cpsData?.trend?.length > 0) && (
+            <HomeCpsTrend
+              period={cpsPeriod}
+              rows={cpsData?.trend || []}
+              cutoff={cutoff}
+              selectedDate={selectedCpsDate && selectedCpsDate <= cutoff ? selectedCpsDate : null}
+              onSelectDate={selectCpsDate}
+            />
+          )}
+          <details className="mh-method">
+            <summary>签约 GMV = 新签金额 + 续费金额 · 查看口径</summary>
+            <div>
+              签约 GMV
+              直接汇总已存的新签金额和续费金额，独立于实收金额，不参与部门
+              GMV 总计。实收金额沿用业务记录，不在首页按价格重算。实收单量 =
+              新签 + 续费 −
+              售后退款；售后退款未区分订单类型，因此不提供类型实收筛选。未录入日不按0汇总。金额缺失或未授权显示“—”。
+            </div>
+          </details>
+          {(cpsData || futurePeriod) && !recorded && (
+            <p className="mh-inline-note">
+              {futurePeriod
+                ? periodNotStarted
+                  ? '所选期间尚未开始。'
+                  : '所选期间截至昨日尚无可汇总日期。'
+                : '该期间没有已录入记录。'}
+            </p>
+          )}
         </section>
       )}
       <div className={`mh-lower ${allowCps ? '' : 'mh-solo'}`}>
@@ -751,6 +769,8 @@ export default function ManagementDashboard() {
                 rows={cpsData?.trend || []}
                 cutoff={cutoff}
                 onPeriodChange={setPeriod}
+                selectedDate={selectedCpsDate}
+                onSelectDate={selectCpsDate}
               />
             ) : (
               <div className="mh-empty">
@@ -776,7 +796,7 @@ export default function ManagementDashboard() {
         </span>
       </footer>
       <SurfaceModal
-        title="周期与 CPS 筛选"
+        title={compactPeriod ? '周期与 CPS 筛选' : 'CPS 筛选'}
         open={filterOpen}
         onCancel={() => setFilterOpen(false)}
         onOk={applyFilters}
@@ -785,8 +805,8 @@ export default function ManagementDashboard() {
         width={420}
         rootClassName="mh-filter-modal"
       >
-        <div className="mh-filter-period">
-          {filterDraft && (
+        {compactPeriod && filterDraft && (
+          <div className="mh-filter-period">
             <ReportingPeriodPicker
               year={filterDraft.year}
               quarter={filterDraft.quarter}
@@ -798,8 +818,8 @@ export default function ManagementDashboard() {
                 setFilterDraft((previous) => ({ ...previous, ...current }))
               }
             />
-          )}
-        </div>
+          </div>
+        )}
         {allowCps && filterDraft && (
           <>
             <label className="mh-field-label" htmlFor="home-channel-select">

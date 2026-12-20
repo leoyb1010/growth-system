@@ -104,7 +104,7 @@ async function handleAnalyze(params) {
 async function handleChat(params) {
   const { query, currentPage = 'dashboard', currentObject = {}, currentUser = {} } = params;
 
-  const context = await aiContextService.assembleContext({ currentPage, currentObject, currentUser });
+  const context = params.context || await aiContextService.assembleContext({ currentPage, currentObject, currentUser });
 
   if (!llmProvider.isAvailable()) {
     const answer = mockProvider.mockChatAnswer(query, context);

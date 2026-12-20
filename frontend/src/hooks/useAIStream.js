@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
+import { aiRequestContext, resolveAIContext } from './useAIContext';
 import { getAccessToken, refreshAccessToken } from './useAuth';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
@@ -37,7 +38,13 @@ function useAIStream() {
   const [meta, setStreamMeta] = useState(null);
   const abortControllerRef = useRef(null);
 
-  const streamChat = useCallback(async (query, currentPage = 'dashboard') => {
+  const streamChat = useCallback(async (query, currentPage = 'dashboard', currentObject) => {
+    // 旧版「问一下」只传两参。取发问当时的地址，重试期间即使切页也使用同一份快照。
+    const locationContext = currentObject == null && typeof window !== 'undefined'
+      ? resolveAIContext({ pathname: window.location.pathname, search: window.location.search, state: window.history.state?.usr })
+      : null;
+    const object = currentObject ?? (locationContext?.currentPage === currentPage ? locationContext.currentObject : {});
+    const context = aiRequestContext(currentPage, object);
     // 重置状态
     setContent('');
     setError(null);
@@ -65,7 +72,7 @@ function useAIStream() {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ query, currentPage }),
+      body: JSON.stringify({ query, ...context }),
       signal: controller.signal,
     });
 
@@ -101,6 +108,16 @@ function useAIStream() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let sawDone = false;
+      let rafId = null;
+      const flushContent = () => { rafId = null; setContent(acc); };
+      const scheduleContent = () => {
+        if (typeof requestAnimationFrame === 'function') {
+          if (rafId == null) rafId = requestAnimationFrame(flushContent);
+        } else {
+          setContent(acc);
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -124,12 +141,13 @@ function useAIStream() {
             switch (event.type) {
               case 'content':
                 acc += event.text;
-                setContent(acc);
+                scheduleContent();
                 break;
               case 'warning':
                 console.warn('[AI Stream Warning]', event.message);
                 break;
               case 'done':
+                sawDone = true;
                 if (event.model || event.isMock) {
                   setStreamMeta({ model: event.model || null, isFallback: Boolean(event.isFallback), isMock: Boolean(event.isMock) });
                 }
@@ -144,6 +162,11 @@ function useAIStream() {
             // 忽略 JSON 解析错误
           }
         }
+      }
+      if (rafId != null && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(rafId); rafId = null; }
+      if (acc) setContent(acc);
+      if (!sawDone && !failure) {
+        failure = 'AI 输出流提前中断，内容可能不完整，请重试';
       }
     } catch (err) {
       if (err?.name === 'AbortError') {

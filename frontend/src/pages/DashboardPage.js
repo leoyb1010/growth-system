@@ -584,7 +584,7 @@ function MemberDashboardPage() {
                 <Card className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 20 } }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
                     <div className="metric-label">{card.title}</div>
-                    <div style={{ width: 36, height: 36, borderRadius: 0, background: 'var(--sunk)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: 36, height: 36, borderRadius: 'var(--r-ctl)', background: 'var(--sunk)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {card.icon}
                     </div>
                   </div>
@@ -613,7 +613,7 @@ function MemberDashboardPage() {
                 return myProjects.map(p => (
                   /* 风险行底必须是 --downWash：红=达成、绿=风险是本项目刻意的语义，
                      用 --upWash 等于把「有风险」画成「已达成」（r7 M-20） */
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--downWash)' : 'var(--sunk)', borderRadius: 0 }}>
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: p.status === '风险' ? 'var(--downWash)' : 'var(--sunk)', borderRadius: 'var(--r-ctl)' }}>
                     {p.status === '风险' && <Tag color="var(--down)" style={{ margin: 0, fontSize: 'var(--fs-6)' }}>风险</Tag>}
                     {p.is_due_soon && <Tag color="var(--downSoft)" style={{ margin: 0, fontSize: 'var(--fs-6)' }}>临期</Tag>}
                     <span style={{ flex: 1, fontSize: 'var(--fs-4)', color: 'var(--ink)', fontWeight: 500 }}>{p.name}</span>
@@ -646,7 +646,7 @@ function MemberDashboardPage() {
                   /* 同屏此前自相矛盾：risk 用达成红底 --upWash、due 用风险绿底 --downWash。
                      两者都是负面待办，统一 --downWash；靠左侧竖条区分严重度
                      （风险=实心 --down，临期=较浅的图形色 --downSoft，边框是图形不是文字，可用）。 */
-                  <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'stale' ? 'var(--sunk)' : 'var(--downWash)', borderLeft: `3px solid ${t.type === 'risk' ? 'var(--down)' : t.type === 'due' ? 'var(--downSoft)' : 'var(--line)'}`, borderRadius: 0, fontSize: 'var(--fs-4)' }}>
+                  <div key={idx} style={{ padding: '8px 12px', marginBottom: 6, background: t.type === 'stale' ? 'var(--sunk)' : 'var(--downWash)', borderLeft: `3px solid ${t.type === 'risk' ? 'var(--down)' : t.type === 'due' ? 'var(--downSoft)' : 'var(--line)'}`, borderRadius: 'var(--r-ctl)', fontSize: 'var(--fs-4)' }}>
                     {t.text}
                   </div>
                 ));
@@ -659,19 +659,26 @@ function MemberDashboardPage() {
         <Row gutter={[16, 16]}>
           <Col span={24}>
             <PanelCard title="快捷入口" subtitle="常用功能快速到达" className="surface-card ui-card">
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
+              <Row gutter={[12, 12]}>
                 {[
-                  { label: '项目推进', icon: <LedgerIcon name="rocket" />, path: '/projects', color: 'var(--graphite)' },
-                  { label: '月度任务', icon: <LedgerIcon name="profile" />, path: '/monthly-tasks', color: 'var(--graphite)' },
-                  { label: '季度成果', icon: <LedgerIcon name="star" />, path: '/achievements', color: 'var(--graphite)' },
-                  { label: '周报复盘', icon: <LedgerIcon name="dashboard" />, path: '/weekly-reports', color: 'var(--up)' },
+                  { label: '项目推进', icon: <LedgerIcon name="rocket" />, path: '/projects' },
+                  { label: '月度任务', icon: <LedgerIcon name="profile" />, path: '/monthly-tasks' },
+                  { label: '季度成果', icon: <LedgerIcon name="star" />, path: '/achievements' },
+                  { label: '周报复盘', icon: <LedgerIcon name="dashboard" />, path: '/weekly-reports' },
                 ].map(item => (
-                  <Card key={item.label} className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }} onClick={() => navigate(item.path)}>
-                    <div style={{ fontSize: 'var(--fs-1)', marginBottom: 6 }}>{item.icon}</div>
-                    <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: item.color }}>{item.label}</div>
-                  </Card>
+                  <Col xs={24} sm={8} key={item.label}>
+                    <Card
+                      className={["surface-card hover-lift", 'ui-card'].filter(Boolean).join(' ')}
+                      style={{ borderRadius: 'var(--r-card)', background: 'var(--surface1)', border: '1px solid var(--line)' }}
+                      styles={{ body: { padding: 16, cursor: 'pointer', textAlign: 'center' } }}
+                      onClick={() => navigate(item.path)}
+                    >
+                      <div style={{ fontSize: 'var(--fs-1)', marginBottom: 6, color: 'var(--graphite)' }}>{item.icon}</div>
+                      <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)' }}>{item.label}</div>
+                    </Card>
+                  </Col>
                 ))}
-              </div>
+              </Row>
             </PanelCard>
           </Col>
         </Row>
@@ -686,19 +693,19 @@ function MemberDashboardPage() {
         >
           {/* 今日摘要卡片 */}
           <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">风险项目</div>
                 <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: todayColor('projects', todayProjects.filter(p => p.is_risk && isMyProject(p, user)).length > 0 ? 'var(--down)' : 'var(--dim)') }}>{todayNum('projects', todayProjects.filter(p => p.is_risk && isMyProject(p, user)).length)}</div>
               </Card>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">待更新</div>
                 <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: todayColor('stale', todayStale.filter(p => isMyProject(p, user)).length > 0 ? 'var(--downSoftText)' : 'var(--dim)') }}>{todayNum('stale', todayStale.filter(p => isMyProject(p, user)).length)}</div>
               </Card>
             </Col>
-            <Col span={8}>
+            <Col xs={24} sm={8}>
               <Card className={["surface-card", 'ui-card'].filter(Boolean).join(' ')} styles={{ body: { padding: 14 } }}>
                 <div className="metric-label">今日变更</div>
                 <div className="metric-value" style={{ fontSize: 'var(--fs-2)', color: 'var(--faint)' }}>{todayNum('changes', todayChanges.length)}</div>
@@ -714,13 +721,13 @@ function MemberDashboardPage() {
             </div>
             {(() => {
               if (todayLoading) return todayPending;
-              if (todayErrors.stale) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>这份清单没能加载，暂时看不到是否有未更新项目</div>;
+              if (todayErrors.stale) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 'var(--r-card)' }}>这份清单没能加载，暂时看不到是否有未更新项目</div>;
               const myStale = todayStale.filter(p => isMyProject(p, user));
-              if (myStale.length === 0) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 0 }}>所有项目均近期更新 </div>;
+              if (myStale.length === 0) return <div style={{ textAlign: 'center', padding: 24, color: 'var(--faint)', background: 'var(--sunk)', borderRadius: 'var(--r-card)' }}>所有项目均近期更新 </div>;
               return myStale.map(p => {
                 const sl = getStaleLevel(p.days_since_update);
                 return (
-                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: sl.bg, borderRadius: 0 }}>
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, background: sl.bg, borderRadius: 'var(--r-ctl)' }}>
                     <span style={{ fontSize: 'var(--fs-4)' }}></span>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 'var(--fs-4)', fontWeight: 500, color: 'var(--ink)' }}>{p.name}</div>
@@ -733,14 +740,28 @@ function MemberDashboardPage() {
             })()}
           </div>
 
-          {/* 快捷入口 */}
-          <div style={{ background: 'var(--upWash)', borderRadius: 0, padding: 16 }}>
-            <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--up)', marginBottom: 8 }}>快捷入口</div>
-            <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', lineHeight: 2 }}>
-              <div><strong>项目推进</strong>：维护项目进度、状态、风险 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往 →</Button></div>
-              <div><strong>月度任务</strong>：更新月度工作进展 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/monthly-tasks'); }} className="ui-control">前往 →</Button></div>
-              <div><strong>季度成果</strong>：录入和更新成果 — <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/achievements'); }} className="ui-control">前往 →</Button></div>
-            </div>
+          {/* 快捷入口：中性表面 + 统一圆角 + 响应式折行 */}
+          <div style={{ background: 'var(--surface1)', border: '1px solid var(--line)', borderRadius: 'var(--r-card)', padding: 16 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)', marginBottom: 10 }}>快捷入口</div>
+            <Row gutter={[12, 12]}>
+              {[
+                { title: '项目推进', desc: '维护项目进度、状态、风险', path: '/projects' },
+                { title: '月度任务', desc: '更新月度工作进展', path: '/monthly-tasks' },
+                { title: '季度成果', desc: '录入和更新成果', path: '/achievements' },
+              ].map((entry) => (
+                <Col xs={24} sm={8} key={entry.path}>
+                  <div style={{ padding: '10px 12px', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 'var(--r-card)', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 6 }}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 'var(--fs-5)', color: 'var(--ink)' }}>{entry.title}</div>
+                      <div style={{ fontSize: 'var(--fs-6)', color: 'var(--dim)', marginTop: 2 }}>{entry.desc}</div>
+                    </div>
+                    <div>
+                      <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => { setTodayDrawerVisible(false); navigate(entry.path); }} className="ui-control">前往 →</Button>
+                    </div>
+                  </div>
+                </Col>
+              ))}
+            </Row>
           </div>
         </PanelModal>
       </div>
@@ -944,8 +965,8 @@ function MemberDashboardPage() {
         </div>
 
         {/* 快捷录入入口 */}
-        <div style={{ background: 'var(--upWash)', borderRadius: 0, padding: 16 }}>
-          <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--up)', marginBottom: 8 }}>快捷录入</div>
+        <div style={{ background: 'var(--surface1)', border: '1px solid var(--line)', borderRadius: 'var(--r-card)', padding: 16 }}>
+          <div style={{ fontWeight: 600, fontSize: 'var(--fs-4)', color: 'var(--ink)', marginBottom: 8 }}>快捷录入</div>
           <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', lineHeight: 2 }}>
             <div><strong>项目推进</strong>：维护项目进度、状态、风险（唯一填写入口） — 
               <Button type="link" size="small" onClick={() => { setTodayDrawerVisible(false); navigate('/projects'); }} className="ui-control">前往 →</Button>

@@ -270,6 +270,8 @@ async function importDailyMetrics(filePath, opts = {}) {
   try {
   let success = 0, skip = 0, ignored = 0;
   const errors = [];
+  const productList = await AsoProduct.findAll({ raw: true, transaction });
+  const productById = new Map(productList.map((p) => [p.id, p]));
 
   for (const raw of rows) {
     try {
@@ -279,11 +281,23 @@ async function importDailyMetrics(filePath, opts = {}) {
         skip++;
         continue;
       }
-      const products = await AsoProduct.findAll({ raw: true, transaction });
-      const planned = resolveDailyProduct(raw, products, opts.default_product_id);
-      const product = !planned ? null : planned.id
-        ? await AsoProduct.findByPk(planned.id, { transaction })
-        : await ensureProduct(planned.name, planned.code, transaction);
+      const planned = resolveDailyProduct(raw, productList, opts.default_product_id);
+      let product = null;
+      if (planned) {
+        if (planned.id && productById.has(planned.id)) {
+          product = productById.get(planned.id);
+        } else if (planned.id) {
+          product = await AsoProduct.findByPk(planned.id, { transaction });
+          if (product) productById.set(product.id, product);
+        } else {
+          product = await ensureProduct(planned.name, planned.code, transaction);
+          if (product && !productById.has(product.id)) {
+            const plain = product.get ? product.get({ plain: true }) : product;
+            productList.push(plain);
+            productById.set(plain.id, product);
+          }
+        }
+      }
       if (!product) {
         errors.push(`行 ${success + skip + 1}: 无法识别产品，请填写产品名称/编码或选择默认产品`);
         skip++; continue;

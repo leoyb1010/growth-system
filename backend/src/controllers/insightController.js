@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 /**
  * 闭环页接口（2026-10 主动能力 P2-13）
  *  GET  /insights/loop?days=30            洞察 → 行动项 → 完成 → 指标变化（管理员全量；部门经理本部门）
@@ -36,7 +37,8 @@ function windowDays(req, dflt = 30) {
 /** 行动项范围：all 不限；department = 本部门成员负责/创建；self = 本人（同 actionItemController 口径） */
 async function actionScopeWhere(req) {
   const s = req.dataScope;
-  if (!s || s.type === 'all') return {};
+  if (!s) return { id: -1 };
+  if (s.type === 'all') return {};
   if (s.type === 'department') {
     const ids = (await User.findAll({ where: { dept_id: s.deptId }, attributes: ['id'], raw: true })).map((u) => u.id);
     if (!ids.length) return { id: -1 };
@@ -61,7 +63,7 @@ async function loop(req, res) {
     const insights = isAll ? await WeeklyInsight.findAll({ where: { created_at: { [Op.gte]: since } }, attributes: ['id', 'status'], raw: true }) : [];
 
     const actions = await ActionItem.findAll({
-      where: { [Op.and]: [{ source_type: { [Op.in]: AI_SOURCES }, created_at: { [Op.gte]: since } }, await actionScopeWhere(req)] },
+      where: { [Op.and]: [{ source_type: { [Op.in]: AI_SOURCES }, created_at: { [Op.gte]: since } }, markScoped(await actionScopeWhere(req))] },
       attributes: ['id', 'title', 'status', 'source_type', 'source_id', 'due_date', 'owner_id', 'created_at', 'completed_at'],
       order: [['created_at', 'DESC']], raw: true,
     });

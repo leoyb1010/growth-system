@@ -14,7 +14,7 @@ export const asoBus = {
 
 export const asoApi = {
   // 看板
-  getDashboard: (params) => api.get('/aso/dashboard', { params }),
+  getDashboard: (params, signal) => api.get('/aso/dashboard', { params, signal }),
   // 日报明细
   getDailyMetrics: (params) => api.get('/aso/daily-metrics', { params }),
   upsertDailyMetric: async (data) => {

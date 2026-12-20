@@ -1,6 +1,28 @@
 {
-  "latestVersion": "1.112.0",
+  "latestVersion": "1.113.0",
   "releases": [
+    {
+      "version": "1.113.0",
+      "date": "2026-12-19",
+      "title": "全站三轮性能与流畅度升级、AI 副驾驶补全业务上下文与 WorkBuddy 直连提速",
+      "changes": [
+        {
+          "type": "feature",
+          "module": "AI 副驾驶与模型加速",
+          "desc": "补齐 CPS、ASO 与经营预测页面专属实时摘要上下文；本机 CLIProxy 切换 fill-first 热缓存与腾讯机房直连，副驾驶与洞察流式响应 60fps 帧合批渲染、首字秒回。"
+        },
+        {
+          "type": "improve",
+          "module": "速度与内存优化",
+          "desc": "取消切页后台重复拉取全量驾驶舱；ASO 关键词聚合 4 合 1 单次查询；首页热力图百倍提速；SQLite 全连接启用 NORMAL/16MB 缓存/64MB 内存映射；exceljs 与 puppeteer 改为按需懒加载，目录体积瘦身 67%。"
+        },
+        {
+          "type": "fix",
+          "module": "数据防覆盖与口径修正",
+          "desc": "CPS 渠道录入默认开启防静默覆盖（create_only），缺失日报日返回空环比不伪造 -100%，修正 keep=0 续费补水比与 ASO 导出筛选，外置盘备份检测改为本机 SSD 状态邮戳消除卡顿风险。"
+        }
+      ]
+    },
     {
       "version": "1.112.0",
       "date": "2026-11-27",

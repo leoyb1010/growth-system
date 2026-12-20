@@ -1,5 +1,7 @@
-const { WeeklyReport } = require('../models');
-const { Department } = require('../models');
+const { markScoped } = require('../utils/scopeWhere');
+const { WeeklyReport, Department, sequelize } = require('../models');
+const { Op } = require('sequelize');
+const { writeTx } = require('../utils/writeTx');
 // summarizeGmvRollup 是「整体完成率」的唯一口径出处（GMV 聚合铁律），
 // 与周报正文/PNG/驾驶舱共用同一份实现，禁止在本文件另写一套模糊匹配（审计 M-2）
 const { generateWeeklyReportData, summarizeGmvRollup } = require('../services/weeklyReportService');
@@ -58,7 +60,7 @@ async function generateReport(req, res) {
     // 旧实现每次生成都 insert，导致单周堆积几十份重复；原地更新还能保持 report id 稳定，
     // 让 report_assets / png_url / pdf_url 继续绑定到有效的报告，不会指向失效的旧 id。
     let report = await WeeklyReport.findOne({
-      where: { week_start: reportData.week_start, week_end: reportData.week_end },
+      where: markScoped({ week_start: reportData.week_start, week_end: reportData.week_end }),
       order: [['generated_at', 'DESC']],
     });
     if (report) {
@@ -101,16 +103,25 @@ async function generateReport(req, res) {
  */
 const REPORT_LIST_LIMIT = 20;
 
+// 周报是跨部门共享的 JSON 快照，无 dept_id 列。范围校验在读取后由
+// deptHasData / filterReportContentForDept 或写入前的管理员检查执行。
+function reportById(id, transaction) {
+  return WeeklyReport.findOne({ where: markScoped({ id }), transaction });
+}
+
 async function getReports(req, res) {
   try {
     // 部门过滤：admin 看全部，其他只看本部门相关内容
     const deptFilter = req.deptFilter || null;
     const reports = await WeeklyReport.findAll({
+      where: markScoped({}),
       // 按周排序而非生成时间：重生成历史周报会刷新 generated_at，
       // 按 generated_at 排会把 7 月的周报顶成「最新」（2026-08-29 审计 DT-N2）
       order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
       // 部门视角先过滤再截断（2026-09-04 L3）：先 limit 再按部门过滤，本部门没参与的周多时
       // 列表就只剩几条甚至为空。周报表体量小（一周一行），部门视角全量取回再筛。
+      attributes: deptFilter ? ['id', 'week_start', 'week_end', 'generated_at', 'content_json']
+        : ['id', 'week_start', 'week_end', 'generated_at', 'png_url', 'pdf_url'],
       limit: deptFilter ? undefined : REPORT_LIST_LIMIT,
     });
     // 部门名请求级只查一次，传给循环内的过滤函数，避免每份报告都 findByPk 同一个部门（N+1）。
@@ -144,45 +155,52 @@ async function getReports(req, res) {
   }
 }
 
+// 页面与 POPO 查询共享同一个可见快照，禁止从全量周报直接截取部门摘要。
+async function latestVisibleReport(req) {
+  const reports = await WeeklyReport.findAll({
+    where: markScoped({}),
+    // 同 getReports：锚定周本体，防重生成历史周报顶位（DT-N2）
+    order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
+    limit: req.deptFilter ? 50 : 1,
+  });
+
+  if (!reports.length) return null;
+
+  // 部门过滤内容
+  const deptFilter = req.deptFilter || null;
+  let report = reports[0];
+  let visibleContent = report.content_json;
+
+  if (deptFilter) {
+    // 部门名只查一次传入，避免循环里对同一部门重复 findByPk（N+1）
+    const dept = await Department.findByPk(deptFilter);
+    const deptNameHint = dept ? dept.name : '';
+    report = null;
+    // 先用轻量 deptHasData 找到「本部门有数据」的第一份(最多 50 次廉价判定)，
+    // 只对命中的那一份做一次全量过滤取 content——原实现最坏要跑 50 次全量深过滤。
+    for (const candidate of reports) {
+      if (deptHasData(candidate.content_json, deptFilter, deptNameHint)) {
+        report = candidate;
+        const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint, deptViewOpts(req));
+        visibleContent = filtered.content;
+        break;
+      }
+    }
+    if (!report) return { report: null };
+  }
+  return { report, visibleContent };
+}
+
 /**
  * 获取最新周报
  * GET /api/weekly-reports/latest
  */
 async function getLatestReport(req, res) {
   try {
-    const reports = await WeeklyReport.findAll({
-      // 同 getReports：锚定周本体，防重生成历史周报顶位（DT-N2）
-      order: [['week_end', 'DESC'], ['generated_at', 'DESC']],
-      limit: 50
-    });
-
-    if (!reports.length) {
-      return error(res, '暂无周报数据');
-    }
-
-    // 部门过滤内容
-    const deptFilter = req.deptFilter || null;
-    let report = reports[0];
-    let visibleContent = report.content_json;
-
-    if (deptFilter) {
-      // 部门名只查一次传入，避免循环里对同一部门重复 findByPk（N+1）
-      const dept = await Department.findByPk(deptFilter);
-      const deptNameHint = dept ? dept.name : '';
-      report = null;
-      // 先用轻量 deptHasData 找到「本部门有数据」的第一份(最多 50 次廉价判定)，
-      // 只对命中的那一份做一次全量过滤取 content——原实现最坏要跑 50 次全量深过滤。
-      for (const candidate of reports) {
-        if (deptHasData(candidate.content_json, deptFilter, deptNameHint)) {
-          report = candidate;
-          const filtered = await filterReportContentForDept(candidate.content_json, deptFilter, deptNameHint, deptViewOpts(req));
-          visibleContent = filtered.content;
-          break;
-        }
-      }
-      if (!report) return error(res, '暂无可见周报数据', 1, 404);
-    }
-
+    const visible = await latestVisibleReport(req);
+    if (!visible) return error(res, '暂无周报数据');
+    const { report, visibleContent } = visible;
+    if (!report) return error(res, '暂无可见周报数据', 1, 404);
     success(res, {
       id: report.id,
       week_start: report.week_start,
@@ -205,7 +223,7 @@ async function getLatestReport(req, res) {
 async function getReportById(req, res) {
   try {
     const { id } = req.params;
-    const report = await WeeklyReport.findByPk(id);
+    const report = await reportById(id);
 
     if (!report) {
       return error(res, '周报不存在');
@@ -244,89 +262,102 @@ async function getReportById(req, res) {
  */
 const ROW_COLUMNS_NOT_CONTENT = ['id', 'content_json', 'html_content', 'png_url', 'pdf_url', 'base_rev'];
 
+// content_rev 在 JSON 内。SQLite 与 PostgreSQL 都按整数比较，旧报告没有版本时视为 0。
+const revisionColumn = sequelize.literal(`COALESCE(CAST("content_json" ->> 'content_rev' AS INTEGER), 0)`);
+
 async function saveReportContent(req, res) {
   try {
     const { id } = req.params;
     const { content_json } = req.body;
+    if (!content_json) return error(res, '缺少 content_json 参数');
 
-    if (!content_json) {
-      return error(res, '缺少 content_json 参数');
-    }
-
-    const report = await WeeklyReport.findByPk(id);
-    if (!report) {
-      return error(res, '周报不存在');
-    }
-
-    const deptFilter = req.deptFilter || null;
-    if (deptFilter) {
-      const dept = await Department.findByPk(deptFilter);
-      const deptName = dept ? dept.name : '';
-      // 检查旧报告是否对当前用户可见
-      const visible = await filterReportContentForDept(report.content_json, deptFilter, undefined, deptViewOpts(req));
-      if (!visible.hasData) {
-        return error(res, '无权修改该周报', 403, 403);
+    // 事务提交后才回应，校验不通过时尚未执行任何写操作。
+    const reject = (message, code = 1, status = 400) => ({ message, code, status });
+    const result = await writeTx(async transaction => {
+      const report = await reportById(id, transaction);
+      if (!report) {
+        return reject('周报不存在');
       }
-      const currentScope = getOutOfScopeDeptData(report.content_json, deptFilter, deptName);
-      if (currentScope.length) {
-        return error(res, '无权修改包含其他部门数据的周报', 403, 403);
-      }
-      // 检查新内容：必须对当前部门可见，防止写入其他部门数据
-      const newVisible = await filterReportContentForDept(content_json, deptFilter, undefined, deptViewOpts(req));
-      if (!newVisible.hasData && content_json && Object.keys(content_json).length > 0) {
-        return error(res, '无权写入不包含本部门数据的周报内容', 403, 403);
-      }
-      const incomingScope = getOutOfScopeDeptData(content_json, deptFilter, deptName);
-      if (incomingScope.length) {
-        return error(res, '无权写入包含其他部门数据的周报', 403, 403);
-      }
-      // 2026-09-02 审计（低危）：逐条 dept_id 判不出「整段被本地重算过」的键。
-      // 部门视角读到的 week_conclusion / 月度季度回顾结论 / kpi_dept_summary.total_gmv /
-      // kpi_summary_grouped.row1 都是 filterReportContentForDept 按本部门就地重算的结果，
-      // 原样 PUT 回去等于用部门口径覆盖掉共享行里的公司级汇总。这些键对部门账号一律只读。
-      const derivedKeys = getDeptReadOnlyDerivedKeys(content_json);
-      if (derivedKeys.length) {
-        return error(res, `以下内容按部门口径实时重算，不能由部门账号写回：${derivedKeys.join('、')}`, 403, 403);
-      }
-    }
 
-    // 乐观锁（2026-08-29 审计 M-3）：整份 content_json 是覆盖写，两个会话（或电脑+手机）
-    // 先后编辑时，后写方会把先写方静默抹掉且双方都提示成功。前端把读到的 content_rev
-    // 原样回传（老内容没有 rev 时按 0），不一致即 409。base_rev 缺省不拒绝——
-    // 周报编辑入口多（含移动端），灰度期先兼容旧面板，前端全部带上后再收紧。
-    const currentRev = Number(report.content_json?.content_rev) || 0;
-    if (req.body.base_rev !== undefined && Number(req.body.base_rev) !== currentRev) {
-      return error(res, '这份周报已被他人修改，请刷新页面后再编辑', 409, 409);
-    }
+      const deptFilter = req.deptFilter || null;
+      let deptName;
+      let seen = report.content_json;
+      if (deptFilter) {
+        const dept = await Department.findByPk(deptFilter, { transaction });
+        deptName = dept ? dept.name : '';
+        // 检查旧报告是否对当前用户可见
+        const visible = await filterReportContentForDept(report.content_json, deptFilter, deptName, deptViewOpts(req));
+        seen = visible.content;
+        if (!visible.hasData) {
+          return reject('无权修改该周报', 403, 403);
+        }
+        const currentScope = getOutOfScopeDeptData(report.content_json, deptFilter, deptName);
+        if (currentScope.length) {
+          return reject('无权修改包含其他部门数据的周报', 403, 403);
+        }
+        // 检查新内容：必须对当前部门可见，防止写入其他部门数据
+        const newVisible = await filterReportContentForDept(content_json, deptFilter, deptName, deptViewOpts(req));
+        if (!newVisible.hasData && content_json && Object.keys(content_json).length > 0) {
+          return reject('无权写入不包含本部门数据的周报内容', 403, 403);
+        }
+        const incomingScope = getOutOfScopeDeptData(content_json, deptFilter, deptName);
+        if (incomingScope.length) {
+          return reject('无权写入包含其他部门数据的周报', 403, 403);
+        }
+        // 2026-09-02 审计（低危）：逐条 dept_id 判不出「整段被本地重算过」的键。
+        // 部门视角读到的 week_conclusion / 月度季度回顾结论 / kpi_dept_summary.total_gmv /
+        // kpi_summary_grouped.row1 都是 filterReportContentForDept 按本部门就地重算的结果，
+        // 原样 PUT 回去等于用部门口径覆盖掉共享行里的公司级汇总。这些键对部门账号一律只读。
+        const derivedKeys = getDeptReadOnlyDerivedKeys(content_json);
+        if (derivedKeys.length) {
+          return reject(`以下内容按部门口径实时重算，不能由部门账号写回：${derivedKeys.join('、')}`, 403, 403);
+        }
+      }
 
-    // 列表改写换成条目稳定键（见 reportDataAdapter.keyListOverrides）：下标按「用户正看着的那一版」解释，
-    // 即库里现存内容（部门视角按部门过滤后）的渲染结果；区块全开，避免被关掉的区块取不到条目
-    // 前端在 content 缺失时会把整行（含 id、html_content 等列）回传；这些是表字段不是周报内容，
-    // 混进 content_json 后部门视角每次都要告警丢弃（#114/#116/#135 已有）
-    let incoming = { ...content_json };
-    ROW_COLUMNS_NOT_CONTENT.forEach((k) => { delete incoming[k]; });
-    if (content_json.png_overrides && typeof content_json.png_overrides === 'object') {
-      const { buildReportData, keyListOverrides } = require('../services/reportDataAdapter');
-      const seen = deptFilter
-        ? (await filterReportContentForDept(report.content_json, deptFilter, undefined, deptViewOpts(req))).content
-        : report.content_json;
-      const view = buildReportData({ ...(seen || {}), png_sections: {} }, { reportId: report.id });
-      incoming.png_overrides = keyListOverrides(content_json.png_overrides, view);
-    }
+      // 乐观锁（2026-08-29 审计 M-3）：整份 content_json 是覆盖写，两个会话（或电脑+手机）
+      // 先后编辑时，后写方会把先写方静默抹掉且双方都提示成功。前端把读到的 content_rev
+      // 原样回传（老内容没有 rev 时按 0），不一致即 409。base_rev 缺省不拒绝——
+      // 周报编辑入口多（含移动端），灰度期先兼容旧面板，前端全部带上后再收紧。
+      const currentRev = Number(report.content_json?.content_rev) || 0;
+      if (req.body.base_rev !== undefined && Number(req.body.base_rev) !== currentRev) {
+        return reject('这份周报已被他人修改，请刷新页面后再编辑', 409, 409);
+      }
 
-    // 合并更新：保留原始数据，用编辑后的字段覆盖
-    const merged = { ...report.content_json, ...incoming };
-    ROW_COLUMNS_NOT_CONTENT.forEach((k) => { delete merged[k]; });
-    merged.content_rev = currentRev + 1;
-    // 记下手工编辑过的顶层 key：周五 cron 原地重生成时要保留这些 key，
-    // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）。
-    // 只记「与库中现值不同」的键（2026-09-04 M7）：前端是整份 content_json 回写，
-    // 旧写法 Object.keys(content_json) 会把全部键都记成手工编辑 → cron 重生成时一个字段都不刷新。
-    merged.manual_edited_keys = computeManualEditedKeys(
-      report.content_json, incoming, report.content_json?.manual_edited_keys,
-    );
-    await report.update({ content_json: merged });
-    success(res, { id: report.id, ...merged }, '周报内容保存成功');
+      // 列表改写换成条目稳定键（见 reportDataAdapter.keyListOverrides）：下标按「用户正看着的那一版」解释，
+      // 即库里现存内容（部门视角按部门过滤后）的渲染结果；区块全开，避免被关掉的区块取不到条目
+      // 前端在 content 缺失时会把整行（含 id、html_content 等列）回传；这些是表字段不是周报内容，
+      // 混进 content_json 后部门视角每次都要告警丢弃（#114/#116/#135 已有）
+      let incoming = { ...content_json };
+      ROW_COLUMNS_NOT_CONTENT.forEach((k) => { delete incoming[k]; });
+      if (content_json.png_overrides && typeof content_json.png_overrides === 'object') {
+        const { buildReportData, keyListOverrides } = require('../services/reportDataAdapter');
+        const view = buildReportData({ ...(seen || {}), png_sections: {} }, { reportId: report.id });
+        incoming.png_overrides = keyListOverrides(content_json.png_overrides, view);
+      }
+
+      // 合并更新：保留原始数据，用编辑后的字段覆盖
+      const merged = { ...report.content_json, ...incoming };
+      ROW_COLUMNS_NOT_CONTENT.forEach((k) => { delete merged[k]; });
+      merged.content_rev = currentRev + 1;
+      // 记下手工编辑过的顶层 key：周五 cron 原地重生成时要保留这些 key，
+      // 否则管理员改过的结论/文案会被自动生成整体覆盖（2026-08-29 审计，8.3 遗留）。
+      // 只记「与库中现值不同」的键（2026-09-04 M7）：前端是整份 content_json 回写，
+      // 旧写法 Object.keys(content_json) 会把全部键都记成手工编辑 → cron 重生成时一个字段都不刷新。
+      merged.manual_edited_keys = computeManualEditedKeys(
+        report.content_json, incoming, report.content_json?.manual_edited_keys,
+      );
+      const [updated] = await WeeklyReport.update({ content_json: merged }, {
+        where: { id: report.id, [Op.and]: sequelize.where(revisionColumn, currentRev) },
+        transaction,
+      });
+      if (!updated) return reject('这份周报已被他人修改，请刷新页面后再编辑', 409, 409);
+      const saved = deptFilter
+        ? (await filterReportContentForDept(merged, deptFilter, deptName, deptViewOpts(req))).content
+        : merged;
+      return { id: report.id, content_json: saved, content_rev: merged.content_rev };
+    });
+    if (result.status) return error(res, result.message, result.code, result.status);
+    return success(res, result, '周报内容保存成功');
   } catch (err) {
     console.error('保存周报内容失败:', err);
     if (err.original && err.original.code === 'SQLITE_READONLY') {
@@ -346,7 +377,7 @@ async function saveReportHtml(req, res) {
     const { id } = req.params;
     const { html_content } = req.body;
 
-    const report = await WeeklyReport.findByPk(id);
+    const report = await reportById(id);
     if (!report) {
       return error(res, '周报不存在');
     }
@@ -372,7 +403,7 @@ async function saveReportFiles(req, res) {
     const { id } = req.params;
     const { png_url, pdf_url } = req.body;
 
-    const report = await WeeklyReport.findByPk(id);
+    const report = await reportById(id);
     if (!report) {
       return error(res, '周报不存在');
     }
@@ -405,7 +436,7 @@ async function saveReportFiles(req, res) {
  */
 /**
  * 周报预览：返回与导出 PNG 完全相同的渲染结果
- * GET /api/weekly-reports/:id/preview  →  { html, data }
+ * GET /api/weekly-reports/:id/preview  →  { html, data, baseData, sectionDefs }
  *
  * 页面用它做「所见即所得」预览（前端塞进 iframe srcdoc），PNG 用同一个模板+同一份数据渲染，
  * 因此页面看到的和导出的图永远一致，不存在两套版式各自漂移的问题。
@@ -414,7 +445,7 @@ async function saveReportFiles(req, res) {
 async function previewReport(req, res) {
   try {
     const { id } = req.params;
-    const report = await WeeklyReport.findByPk(id);
+    const report = await reportById(id);
     if (!report) return error(res, '周报不存在');
 
     let content = report.content_json;
@@ -428,11 +459,38 @@ async function previewReport(req, res) {
     }
 
     const { renderTemplateStatic } = require('../services/reportScreenshotService');
-    const { buildReportData } = require('../services/reportDataAdapter');
+    const { buildReportData, keyListOverrides, SECTION_KEYS, SECTION_LABELS } = require('../services/reportDataAdapter');
     const opts = { reportId: report.id };
+    const render = source => ({
+      html: renderTemplateStatic(source, opts),
+      data: buildReportData(source, opts),
+      baseData: buildReportData({ ...source, png_overrides: undefined }, opts),
+    });
+    const preview = render(content);
+    // 已隐藏的栏和行不在印刷 DOM 中。仅公司管理员需要在保存前恢复、改写、试投屏。
+    // 旧下标先按隐藏前的可见列表转成稳定键，避免恢复首行后改写串到另一项目。
+    if (!deptFilter && req.user?.roleLevel === 0) {
+      const source = { ...content, png_sections: {} };
+      let expanded = SECTION_KEYS.some(key => content.png_sections?.[key] === false);
+      const restore = list => {
+        if (!Array.isArray(list) || !list.some(row => row?._hidden)) return list;
+        expanded = true;
+        return list.map(row => row?._hidden ? { ...row, _hidden: false } : row);
+      };
+      for (const key of ['project_progress', 'key_changes', 'new_achievements', 'week_attention', 'next_week_key_work']) {
+        source[key] = restore(content[key]);
+      }
+      const risk = content.risk_and_warnings;
+      if (risk) source.risk_and_warnings = { ...risk, risk_projects: restore(risk.risk_projects), severe_warnings: restore(risk.severe_warnings) };
+      if (expanded) {
+        const view = buildReportData({ ...content, png_sections: {} }, opts);
+        source.png_overrides = keyListOverrides(content.png_overrides, view);
+        preview.editSource = { ...render(source), overrides: source.png_overrides };
+      }
+    }
     return success(res, {
-      html: renderTemplateStatic(content, opts),   // 静态 HTML：不含脚本，可安全放进受 CSP 约束的 iframe
-      data: buildReportData(content, opts),  // 供编辑面板回显当前生效值
+      ...preview,
+      sectionDefs: SECTION_KEYS.map(key => ({ key, label: SECTION_LABELS[key] })),
     });
   } catch (err) {
     console.error('周报预览失败:', err);
@@ -443,7 +501,7 @@ async function previewReport(req, res) {
 async function exportReportPng(req, res) {
   try {
     const { id } = req.params;
-    const report = await WeeklyReport.findByPk(id);
+    const report = await reportById(id);
 
     if (!report) {
       return error(res, '周报不存在');
@@ -503,7 +561,7 @@ module.exports = {
   previewReport,
   generateReport,
   getReports,
-  getLatestReport,
+  getLatestReport, latestVisibleReport,
   getReportById,
   saveReportContent,
   saveReportHtml,

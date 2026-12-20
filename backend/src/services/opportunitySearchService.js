@@ -249,15 +249,16 @@ async function searchForProject({ project, user, scope }) {
 async function patrolInProgressProjects({ now = new Date() } = {}) {
   const { periodAt, inProjectPeriod } = require('../utils/projectPeriod');
   const { quarter, year } = periodAt(now);
+  const scope = { type: 'all', value: null, deptId: -1, userId: -1, userName: null };
   const projects = await Project.findAll({
-    where: inProjectPeriod({ status: { [Op.in]: ['进行中', '合作中'] }, goal: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } }, quarter, year),
+    where: inProjectPeriod({ ...projectWhere(scope), status: { [Op.in]: ['进行中', '合作中'] }, goal: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } }, quarter, year),
     order: [['id', 'ASC']],
   });
   const stats = { projects: projects.length, created: 0, skipped: 0, failed: 0 };
   for (const project of projects) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      const r = await searchForProject({ project, user: null, scope: { type: 'all', value: null, deptId: -1, userId: -1, userName: null } });
+      const r = await searchForProject({ project, user: null, scope });
       stats.created += r.created; stats.skipped += r.skipped;
     } catch (e) {
       stats.failed += 1;

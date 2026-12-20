@@ -103,28 +103,33 @@ async function fetchPageData(page, object, user) {
   const currentYear = now.getFullYear();
 
   const data = {};
+  const perms = Array.isArray(user?.permissions) ? new Set(user.permissions) : null;
+  const canRead = (perm) => !perms || perms.has('*') || perms.has(perm);
   const projectScopeWhere = markScoped(buildScopeWhere(user, 'project'));
   const kpiScopeWhere = markScoped(buildScopeWhere(user, 'kpi'));
   const performanceScopeWhere = markScoped(buildScopeWhere(user, 'performance'));
 
-  // 所有页面都需要项目数据
-  data.projects = await Project.findAll({
-    where: inProjectPeriod(projectScopeWhere, currentQuarter, currentYear),
-    include: [{ model: Department, attributes: ['id', 'name'] }],
-    order: [['updated_at', 'DESC']],
-    raw: true,
-    nest: true
-  });
+  // 按模块读权限拉取项目数据
+  if (canRead('project.read')) {
+    data.projects = await Project.findAll({
+      where: inProjectPeriod(projectScopeWhere, currentQuarter, currentYear),
+      include: [{ model: Department, attributes: ['id', 'name'] }],
+      order: [['updated_at', 'DESC']],
+      raw: true,
+      nest: true
+    });
+    data.projects = await withProjectCycles(data.projects, { quarter: currentQuarter, year: currentYear, now });
+  } else {
+    data.projects = [];
+  }
 
-  data.projects = await withProjectCycles(data.projects, { quarter: currentQuarter, year: currentYear, now });
-
-  // 所有页面都需要KPI数据
-  data.kpis = await Kpi.findAll({
+  // 按模块读权限拉取KPI数据
+  data.kpis = canRead('kpi.read') ? await Kpi.findAll({
     where: { quarter: currentQuarter, year: currentYear, ...kpiScopeWhere },
     include: [{ model: Department, attributes: ['id', 'name'] }],
     raw: true,
     nest: true
-  });
+  }) : [];
 
   // 拉取项目的更新日志（最近7天）
   const projectIds = data.projects.map(p => p.id);
@@ -144,13 +149,48 @@ async function fetchPageData(page, object, user) {
 
   // 页面特有数据
   switch (page) {
-    case 'dashboard':
-      // Dashboard 需要业绩数据
-      data.performances = await Performance.findAll({
+    case 'dashboard': {
+      // Dashboard 需要业绩数据（按权限隔离）
+      data.performances = canRead('performance.read') ? await Performance.findAll({
         where: { ...performanceScopeWhere },
         raw: true
-      });
+      }) : [];
+      const subPage = object?.page;
+      if (subPage === 'cps' && canRead('cps.read')) {
+        try {
+          const cpsDashboardService = require('../../services/cpsDashboardService');
+          const cpsDash = await cpsDashboardService.getDashboard({ period: 'month' });
+          data.cpsSummary = {
+            period: cpsDash?.period || 'month',
+            summary: cpsDash?.summary || null,
+            day_over_day: cpsDash?.day_over_day || null,
+            top_channels: (cpsDash?.channels || []).slice(0, 8).map(c => ({
+              name: c.channel_name || c.name, actual_amount: c.actual_amount, effective_count: c.effective_count, refund_rate: c.refund_rate
+            })),
+          };
+        } catch (_) { /* best-effort */ }
+      } else if (subPage === 'aso' && canRead('aso.read')) {
+        try {
+          const asoDashboardService = require('../../services/asoDashboardService');
+          const asoDash = await asoDashboardService.getDashboard({});
+          data.asoSummary = {
+            summary: asoDash?.summary || null,
+            monthly: asoDash?.monthly_summary || null,
+          };
+        } catch (_) { /* best-effort */ }
+      } else if (subPage === 'forecast' && (canRead('kpi.read') || canRead('cps.read'))) {
+        try {
+          const dashboardForecastService = require('../../services/dashboardForecastService');
+          const fc = await dashboardForecastService.getDashboardForecast({ scenario: 'neutral' });
+          data.forecastSummary = {
+            as_of: fc?.as_of || null,
+            quarter: fc?.quarter || null,
+            annual: fc?.annual || null,
+          };
+        } catch (_) { /* best-effort */ }
+      }
       break;
+    }
 
     case 'week':
       // 本周页面需要下周重点
@@ -181,12 +221,16 @@ async function fetchPageData(page, object, user) {
       break;
 
     case 'weekly_reports':
-      // 周报页面需要最新周报
-      const latestReport = await WeeklyReport.findOne({
-        order: [['generated_at', 'DESC']],
-        raw: true
-      });
-      data.latestReport = latestReport;
+      // 周报页面需要最新周报（仅具备周报读权限且非单人范围时提供全局周报）
+      if (canRead('weekly_report.read') && user?.dataScopeType === 'all') {
+        const latestReport = await WeeklyReport.findOne({
+          order: [['generated_at', 'DESC']],
+          raw: true
+        });
+        data.latestReport = latestReport;
+      } else {
+        data.latestReport = null;
+      }
       break;
   }
 

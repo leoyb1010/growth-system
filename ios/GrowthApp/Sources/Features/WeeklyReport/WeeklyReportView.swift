@@ -46,7 +46,7 @@ final class WeeklyReportVM {
 
     func exportPng() async {
         guard let id = content?.id else { return }
-        exporting = true; error = nil
+        shareImage = nil; exporting = true; error = nil
         do {
             // 后端未对 PNG 设 no-store，重复导出会命中 URLSession 缓存拿到旧图。
             // 与 Web(WeeklyReportPage 的 ?t=Date.now()) 同样加时间戳打散缓存。
@@ -64,6 +64,7 @@ struct WeeklyReportView: View {
     @Environment(\.ability) private var ability
     @State private var showShare = false
     @State private var showImages = false
+    @State private var showRegenerateConfirm = false
 
     var body: some View {
         Group {
@@ -106,6 +107,7 @@ struct WeeklyReportView: View {
                 }
             }
         }
+        .refreshable { await vm.loadLatest() }
         .background(Theme.bgLayout)
         .overlay(alignment: .center) { if vm.generating { generatingOverlay } }
         .animation(Motion.standard, value: vm.generating)
@@ -119,15 +121,26 @@ struct WeeklyReportView: View {
                         if vm.exporting { ProgressView() } else { Image(systemName: "square.and.arrow.up") }
                     }.disabled(vm.exporting)
                 }
-                // department_member 没有 weekly_report.generate，此前点了必然 403。
-                Button { Task { try? await vm.generate() } } label: {
-                    if vm.generating { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                // 刷新只读取最新周报，绝不静默覆盖手工编辑内容
+                Button { Task { await vm.loadLatest() } } label: {
+                    if vm.loading { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                }
+                .disabled(vm.loading || vm.generating)
+                // 重新生成需显式二次确认（防误覆盖手工结论）
+                Button { showRegenerateConfirm = true } label: {
+                    if vm.generating { ProgressView() } else { Image(systemName: "sparkles") }
                 }
                 .disabled(vm.generating)
                 .gatedAction(.weeklyReportGenerate, ability)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .growthDismissSheets)) { _ in showShare = false; showImages = false }
+        .confirmationDialog("重新生成本周周报？", isPresented: $showRegenerateConfirm, titleVisibility: .visible) {
+            Button("重新生成并覆盖", role: .destructive) { Task { try? await vm.generate() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将根据最新业务数据重新汇总生成周报，可能覆盖此前手工修改的结论。")
+        }
         .sheet(isPresented: $showShare) {
             if let img = vm.shareImage { ShareSheet(items: [img]) }
         }

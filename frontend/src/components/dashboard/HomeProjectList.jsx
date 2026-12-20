@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Select } from 'antd';
 import {
   goalPctOf,
@@ -23,7 +23,15 @@ export default function HomeProjectList({
     atEnd: false,
   });
   const listRef = useRef(null);
-  const visible = projects.filter((project) => {
+  const previousScroll = useRef(scrollState);
+  const measureScroll = useCallback((node) => {
+    const overflow = node.scrollHeight > node.clientHeight + 2;
+    const atEnd = node.scrollTop + node.clientHeight >= node.scrollHeight - 2;
+    if (previousScroll.current.overflow === overflow && previousScroll.current.atEnd === atEnd) return;
+    previousScroll.current = { overflow, atEnd };
+    setScrollState(previousScroll.current);
+  }, []);
+  const visible = useMemo(() => projects.filter((project) => {
     const matchingType = type === 'all' || project.management_mode === type;
     const ongoing = isContinuous(project);
     const dispStatus = ongoing ? operatingStatusOf(project) : project.status;
@@ -40,22 +48,18 @@ export default function HomeProjectList({
         search.trim(),
       )
     );
-  });
+  }), [projects, type, attentionFilter, search]);
   useEffect(() => {
     const node = listRef.current;
     if (!node) return undefined;
-    const update = () =>
-      setScrollState({
-        overflow: node.scrollHeight > node.clientHeight + 2,
-        atEnd: node.scrollTop + node.clientHeight >= node.scrollHeight - 2,
-      });
+    const update = () => measureScroll(node);
     node.scrollTop = 0;
     update();
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(node);
     return () => observer?.disconnect();
-  }, [visible.length, search, type, attentionFilter, period.year, period.quarter, period.mode]);
+  }, [visible.length, search, type, attentionFilter, period.year, period.quarter, period.mode, availability, measureScroll]);
   const unavailable =
     availability === 'forbidden'
       ? '当前账号暂无项目查看权限'
@@ -109,13 +113,7 @@ export default function HomeProjectList({
         role="region"
         aria-label="项目列表"
         tabIndex={0}
-        onScroll={(event) => {
-          const node = event.currentTarget;
-          setScrollState({
-            overflow: node.scrollHeight > node.clientHeight + 2,
-            atEnd: node.scrollTop + node.clientHeight >= node.scrollHeight - 2,
-          });
-        }}
+        onScroll={(event) => measureScroll(event.currentTarget)}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           const node = event.currentTarget,

@@ -1,7 +1,8 @@
 const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
-const ExcelJS = require('exceljs');
+let _ExcelJS = null;
+function getExcelJS() { if (!_ExcelJS) _ExcelJS = require('exceljs'); return _ExcelJS; }
 
 const dangerousKeys = new Set(['__proto__', 'prototype', 'constructor']);
 
@@ -137,7 +138,7 @@ async function readWorkbook(filePath) {
     const header = fs.readFileSync(filePath, { encoding: null, flag: 'r' }).subarray(0, 2).toString('utf8');
     ext = header === 'PK' ? '.xlsx' : '.csv';
   }
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new (getExcelJS()).Workbook();
 
   if (ext === '.csv') {
     const worksheet = await workbook.csv.readFile(filePath);
@@ -236,7 +237,7 @@ function book_append_sheet(workbook, sheet, name) {
 }
 
 function toExcelWorkbook(workbook) {
-  const excelWorkbook = new ExcelJS.Workbook();
+  const excelWorkbook = new (getExcelJS()).Workbook();
   (workbook.__sheets || []).forEach(sheet => {
     const worksheet = excelWorkbook.addWorksheet(sheet.name || 'Sheet1');
     (sheet.rows || []).forEach(row => worksheet.addRow((row || []).map(sanitizeCellForWrite)));

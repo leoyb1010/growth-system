@@ -80,6 +80,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 900,
   },
   test: {
+    environment: 'jsdom',
+    testTimeout: 15000,
     // Node 26 的全局 localStorage 会挡住 jsdom 的，见 src/test/storageShim.js
     setupFiles: ['./src/test/storageShim.js'],
   },

@@ -78,13 +78,32 @@ function recentQuarters(year, count = LOOKBACK_QUARTERS) {
   return out.slice(0, count + 4);
 }
 
-/** 某季度该 scope+indicator 的最终实际（与快照聚合口径一致） */
-async function actualFor({ scope_type, scope_id, indicator, quarter, year }) {
-  if (scope_type === 'cps') return null; // CPS 实收不在 Kpi 表
-  const where = { year };
-  if (quarter) where.quarter = quarter;
-  if (scope_type === 'dept') where.dept_id = scope_id;
-  const rows = await Kpi.findAll({ where, attributes: ['indicator_name', 'dept_id', 'quarter', 'actual'], raw: true, systemBypass: 'forecastAccuracyService：预测回测与准确率对账' });
+// 单次取齐本次回测需要的 KPI，保留年度完整性检查所需的全部季度（含缺失值）。
+async function readKpis({ scope_type, scope_id, indicator }, years) {
+  if (!years.length) return [];
+  const names = scope_type === 'company' && indicator === 'GMV'
+    ? [indicator, ...DEPT_TOTAL_EXTRA_INDICATORS] : [indicator];
+  const find = (year) => Kpi.findAll({
+    where: { year, ...(scope_type === 'dept' ? { dept_id: scope_id } : {}), indicator_name: names },
+    attributes: ['year', 'indicator_name', 'dept_id', 'quarter', 'actual'],
+    raw: true, systemBypass: 'forecastAccuracyService：预测回测与准确率对账',
+  });
+  // 兼容只接受单年份等值条件的旧适配器；Sequelize 下始终只有一次查询。
+  if (!Op.in || years.length === 1) {
+    const batches = await Promise.all(years.map(async year => (await find(year)).map(row => ({ ...row, year }))));
+    return batches.flat();
+  }
+  return find({ [Op.in]: years });
+}
+
+// 保留单期对账入口，批量回测和单期对账共用完全相同的汇总逻辑。
+async function actualFor(params) {
+  if (params.scope_type === 'cps') return null;
+  const rows = await readKpis(params, [params.year]);
+  return aggregateActual(params.quarter ? rows.filter(row => row.quarter === params.quarter) : rows, params);
+}
+
+function aggregateActual(rows, { scope_type, scope_id, indicator, quarter }) {
   if (!quarter) return completeAnnualActual(rows, { scope_type, scope_id, indicator });
 
   if (scope_type === 'company' && indicator === 'GMV') {
@@ -145,6 +164,45 @@ async function currentModelVersion({ scope_type, scope_id, indicator }) {
   return row ? row.model_version || null : null;
 }
 
+// 年度窗口可以比最近六个季度更长；下季预测还需向前多取一个自然季度。
+async function loadHistory(scope, targets) {
+  const years = [...new Set(targets.map(q => q.year))];
+  const kpis = new Map();
+  const snapshots = new Map();
+  if (targets.length) {
+    const oldest = targets[Math.min(targets.length, LOOKBACK_QUARTERS) - 1];
+    const prev = prevQuarterOf(oldest.quarter, oldest.year);
+    const prevStart = quarterRange(prev.quarter, prev.year).start;
+    const yearStart = `${years[years.length - 1]}-01-01`;
+    const from = prevStart < yearStart ? prevStart : yearStart;
+    const to = quarterRange(targets[0].quarter, targets[0].year).end;
+    const [rows, snaps] = await Promise.all([
+      readKpis(scope, years),
+      ForecastSnapshot.findAll({
+        where: { ...scope, snapshot_date: { [Op.between]: [from, to] } },
+        attributes: ['snapshot_date', 'p50_quarter', 'p50_year', 'horizons_json', 'model_version'],
+        raw: true,
+      }),
+    ]);
+    const index = (map, year, quarter, row) => {
+      for (const key of [String(year), `${year}:${quarter}`]) {
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(row);
+      }
+    };
+    for (const row of rows) index(kpis, row.year, row.quarter, row);
+    for (const snap of snaps) {
+      const date = String(snap.snapshot_date);
+      const quarter = QUARTERS[Math.floor((Number(date.slice(5, 7)) - 1) / 3)];
+      index(snapshots, date.slice(0, 4), quarter, snap);
+    }
+  }
+  return {
+    actual: (year, quarter) => aggregateActual(kpis.get(quarter ? `${year}:${quarter}` : String(year)) || [], { ...scope, quarter }),
+    snaps: (year, quarter) => snapshots.get(quarter ? `${year}:${quarter}` : String(year)) || [],
+  };
+}
+
 function bucketOf(days) {
   return BUCKETS.find((b) => days >= b.min && days <= b.max) || BUCKETS[BUCKETS.length - 1];
 }
@@ -197,37 +255,32 @@ async function getAccuracy({ scope_type = 'company', scope_id = 0, indicator, ye
   if (!version) return out;              // 该 scope+指标压根没有快照 → 早退，别做十几次空查询
 
   const targets = recentQuarters(y).filter((q) => isQuarterCompleted(q.quarter, q.year));
+  const history = await loadHistory({ scope_type, scope_id, indicator }, targets);
   const perHorizon = Object.fromEntries(HORIZONS.map((h) => [h, []]));
   const quarterRows = [];
 
   for (const { quarter, year: qy } of targets.slice(0, LOOKBACK_QUARTERS)) {
-    const actual = await actualFor({ scope_type, scope_id, indicator, quarter, year: qy });
+    const actual = history.actual(qy, quarter);
     if (!(actual > 0)) continue;
-    const { start, end } = quarterRange(quarter, qy);
+    const { end } = quarterRange(quarter, qy);
     const prevQ = prevQuarterOf(quarter, qy);
-    const prevRange = quarterRange(prevQ.quarter, prevQ.year);
 
     // 本季视界：该季度内的快照；下季视界：上一季度内的快照（跨年照取）
     const windows = [
-      { horizon: 'current_quarter', from: start, to: end },
-      { horizon: 'next_quarter', from: prevRange.start, to: prevRange.end },
+      { horizon: 'current_quarter', snaps: history.snaps(qy, quarter) },
+      { horizon: 'next_quarter', snaps: history.snaps(prevQ.year, prevQ.quarter) },
     ];
     const perQuarterSamples = [];
-    for (const w of windows) {
-      const snaps = await ForecastSnapshot.findAll({
-        where: { scope_type, scope_id, indicator, snapshot_date: { [Op.between]: [w.from, w.to] } },
-        attributes: ['snapshot_date', 'p50_quarter', 'p50_year', 'horizons_json', 'model_version'],
-        raw: true,
-      });
+    for (const { horizon, snaps } of windows) {
       const usable = compat.length ? snaps.filter((s) => compat.includes(s.model_version)) : snaps;
-      if (w.horizon === 'current_quarter') out.excluded_samples += snaps.length - usable.length;
+      if (horizon === 'current_quarter') out.excluded_samples += snaps.length - usable.length;
       for (const s of usable) {
-        const p50 = forecastValueOf(s, w.horizon);
+        const p50 = forecastValueOf(s, horizon);
         if (p50 == null) continue;
         const daysToEnd = Math.max(0, daysBetween(s.snapshot_date, end));
         const sample = { ape: Math.abs(p50 - actual) / actual, bucket: bucketOf(daysToEnd).key, days: daysToEnd };
-        perHorizon[w.horizon].push(sample);
-        if (w.horizon === 'current_quarter') perQuarterSamples.push(sample);
+        perHorizon[horizon].push(sample);
+        if (horizon === 'current_quarter') perQuarterSamples.push(sample);
       }
     }
     if (perQuarterSamples.length) {
@@ -240,13 +293,9 @@ async function getAccuracy({ scope_type = 'company', scope_id = 0, indicator, ye
   const yearsToCheck = [...new Set(targets.map((q) => q.year))];
   for (const yy of yearsToCheck) {
     if (!QUARTERS.every((q) => isQuarterCompleted(q, yy))) continue;
-    const actual = await actualFor({ scope_type, scope_id, indicator, quarter: null, year: yy });
+    const actual = history.actual(yy);
     if (!(actual > 0)) continue;
-    const snaps = await ForecastSnapshot.findAll({
-      where: { scope_type, scope_id, indicator, snapshot_date: { [Op.between]: [`${yy}-01-01`, `${yy}-12-31`] } },
-      attributes: ['snapshot_date', 'p50_year', 'model_version'],
-      raw: true,
-    });
+    const snaps = history.snaps(yy);
     const usable = compat.length ? snaps.filter((s) => compat.includes(s.model_version)) : snaps;
     for (const s of usable) {
       if (s.p50_year == null) continue;

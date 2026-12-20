@@ -30,6 +30,12 @@
 :root .page-header-block { margin-bottom: var(--sp-5); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line); }
 :root .page-subtitle { margin-top: var(--sp-2); font-size: var(--fs-5); color: var(--dim); max-width: 780px; line-height: var(--lh-body); }
 :root .page-header-actions { row-gap: var(--sp-2); }
+:root .page-header-block:has(+ .ui-tabs),
+:root :is(.ui-page-cps, .ui-page-aso) > .page-header-block {
+  margin-bottom: 0;
+  border-bottom: 0;
+  padding-bottom: var(--sp-2);
+}
 :root .ui-card { box-shadow: none; border-color: var(--line); background: var(--panel); }
 :root .ui-card > .ant-card-head { min-height: 48px; font-size: var(--fs-3); font-weight: 600; border-bottom-color: var(--line); }
 :root .ui-tabs > .ant-tabs-nav { margin-bottom: var(--sp-5); }
@@ -73,6 +79,12 @@
 :root .ui-table .ant-table-container { border-radius: var(--r-data); }
 :root .ui-table .ant-pagination { margin-block: var(--sp-4); }
 :root .ui-table .ant-table-cell-fix-left, :root .ui-table .ant-table-cell-fix-right { background: var(--panel); }
+:root .ui-table .ant-table-tbody > tr:hover > .ant-table-cell-fix-left,
+:root .ui-table .ant-table-tbody > tr:hover > .ant-table-cell-fix-right,
+:root .ant-table-tbody > tr:hover > .ant-table-cell-fix-left,
+:root .ant-table-tbody > tr:hover > .ant-table-cell-fix-right,
+:root .ant-table-tbody > tr > .ant-table-cell-row-hover.ant-table-cell-fix-left,
+:root .ant-table-tbody > tr > .ant-table-cell-row-hover.ant-table-cell-fix-right { background: var(--hover) !important; }
 :root .settle-lab[data-edge="start"] { transform: none; }
 :root .settle-lab[data-edge="end"] { transform: translateX(-100%); }
 :root .pfb { border: 0; border-bottom: 1px solid var(--line); padding: 0; margin-bottom: var(--sp-4); background: var(--panel); top: 48px; }
@@ -81,6 +93,31 @@
 :root .pfb-right { gap: var(--sp-2); }
 :root .pfb-view { border-radius: var(--r-ctl); flex-shrink: 0; white-space: nowrap; }
 :root .pfb-view button { height: 32px; }
+/* 状态视角与字段分行；排序、列表/看板切换和搜索始终在同一网格。 */
+:root .ui-page-project .pfb { gap: var(--sp-1); }
+:root .ui-page-project .pfb-right {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  align-items: center;
+  width: 100%;
+  padding: var(--sp-2) 0 var(--sp-3);
+  overflow: visible;
+}
+:root .ui-page-project .pfb-filters { display: contents; }
+:root .ui-page-project .pfb-filters > * { min-width: 0; width: 100%; }
+:root .ui-page-project .pfb-view button { flex: 1; padding-inline: var(--sp-2); }
+@media screen and (max-width: 767px) {
+  :root .ui-page-project .pfb { padding-bottom: 0; }
+  :root .ui-page-project .pfb-lenses {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 0;
+  }
+  :root .ui-page-project .pfb-lens { justify-content: center; padding-inline: var(--sp-1); gap: var(--sp-1); min-width: 0; flex-wrap: wrap; height: auto; }
+  :root .ui-page-project .pfb-right { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root .ui-page-project .pfb-view { min-width: 0; }
+  :root .ui-page-project .pfb-right:has(.pfb-filters > :nth-child(4):last-child) .pfb-search { grid-column: 1 / -1; }
+}
 :root .dl, :root .kt, :root .bt { border-inline: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: var(--r-data); background: var(--panel); }
 :root .dl-head, :root .kt-head, :root .bt-head { background: var(--surface1); color: var(--dim); min-height: 44px; }
 :root .dl-row { padding-block: var(--sp-3); min-height: 68px; background: var(--panel); }
@@ -110,13 +147,39 @@
 /* PanelModal 自带头尾分隔与 16px 内边距：下面几条只管普通对话框，排除 .panel-modal，
    否则两套内边距叠成 40px、页脚两道分隔线（2026-09-23）。动效见 shell.css「对话框动效（全站统一）」。 */
 :root .ui-modal .ant-modal-content { background: var(--panel); box-shadow: var(--shadow-float); border: 1px solid var(--line); }
-:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-content { padding: var(--sp-5); }
-:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-header { background: transparent; margin-bottom: var(--sp-5); }
+/* 普通长表单只滚动正文，标题和操作区始终在视口内。 */
+:root .ui-modal .ant-modal-wrap:not(.ant-modal-centered) .ant-modal:not(.panel-modal) { top: var(--sp-6); padding-bottom: 0; }
+:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100dvh - 2 * var(--sp-6) - env(safe-area-inset-bottom));
+  padding: var(--sp-5);
+}
+:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-header { flex: none; background: transparent; margin-bottom: var(--sp-5); }
+:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 :root .ui-modal .ant-modal-title { font-size: var(--fs-3); line-height: var(--lh-title); }
-:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-footer { border-top: 1px solid var(--line); margin-top: var(--sp-5); padding-top: var(--sp-4); }
+:root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-footer { flex: none; border-top: 1px solid var(--line); margin-top: var(--sp-5); padding-top: var(--sp-4); }
 :root .ui-modal .ant-modal-close { top: var(--sp-4); right: var(--sp-4); width: 32px; height: 32px; color: var(--dim); }
 :root .ui-modal .ant-modal-body { line-height: var(--lh-body); }
 :root .ui-modal .ant-modal-body > .ui-form { margin-top: 0; }
+/* 长项目表单只有正文滚动，校验错误和最后一项均能滚到操作区上方。 */
+:root .ui-modal .project-editor .pf-form { padding-inline: var(--sp-2); }
+:root .ui-modal .project-editor .ant-form-item { scroll-margin-block: var(--sp-4); }
+@media (min-width: 768px) {
+  :root .ui-modal .project-editor .ant-modal-body { scrollbar-gutter: stable; }
+  :root .ui-modal .project-editor:not(.panel-modal) .ant-modal-header {
+    padding-bottom: var(--sp-4);
+    margin-bottom: var(--sp-2);
+    border-bottom: 1px solid var(--line);
+  }
+  :root .ui-modal .project-editor:not(.panel-modal) .ant-modal-footer { margin-top: var(--sp-2); }
+}
 :root .ui-modal .ant-descriptions-bordered .ant-descriptions-view { border-radius: var(--r-data); }
 :root .ui-control, :root .ui-field, :root .navitem { transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 :root :is(.ant-btn, .ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker) { transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
@@ -136,13 +199,52 @@
 :root .ui-auth { box-shadow: none; }
 :root .rhythm2 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 :root .rhythm2-note { grid-column: 1 / -1; padding: var(--sp-2) var(--sp-3); border-left: 0; border-top: 1px solid var(--line); white-space: normal; }
-:root .siderail-drawer { width: 100%; height: auto; position: static; border: 0; }
+:root .ui-nav-drawer .ant-drawer-content,
+:root .ui-nav-drawer .ant-drawer-header { background: var(--surface1); border-bottom-color: var(--line); }
+:root .siderail.siderail-drawer { width: 100%; min-height: 100%; height: 100%; position: static; border: 0; }
 :root .siderail-drawer .navitem { min-height: 44px; }
+:root .siderail-drawer .siderail-scroll { mask-image: none; padding-bottom: max(var(--sp-5), env(safe-area-inset-bottom)); }
+/* 表单校验及破坏性操作的原有样式；Alert 的风险边条与图标由 shell.css 统一管理。 */
+:root .ant-form-item-explain-error,
+:root .ant-form-item-feedback-icon-error { color: var(--up); }
+:root :is(.ant-input-status-error, .ant-input-affix-wrapper-status-error, .ant-input-number-status-error, .ant-picker-status-error):not([class*="-disabled"]):not([disabled]),
+:root .ant-select-status-error:not(.ant-select-disabled) .ant-select-selector { border-color: var(--up) !important; }
+:root :is(.ant-input-status-error, .ant-input-affix-wrapper-status-error, .ant-input-number-status-error, .ant-picker-status-error):not([class*="-disabled"]):not([disabled]):focus-within,
+:root .ant-select-status-error.ant-select-focused:not(.ant-select-disabled) .ant-select-selector { border-color: var(--up) !important; box-shadow: 0 0 0 2px var(--upWash) !important; }
+:root .ant-btn.ant-btn-dangerous:not(.ant-btn-primary):not(.ant-btn-text):not(.ant-btn-link):not(:disabled) { color: var(--up); border-color: var(--up); }
+:root .ant-btn.ant-btn-dangerous:not(.ant-btn-primary):not(.ant-btn-text):not(.ant-btn-link):not(:disabled):hover { color: var(--up); border-color: var(--up); background: var(--upWash); }
+:root .ant-btn.ant-btn-dangerous:is(.ant-btn-text, .ant-btn-link):not(:disabled) { color: var(--up); }
+:root .ant-btn.ant-btn-dangerous:is(.ant-btn-text, .ant-btn-link):not(:disabled):hover { color: var(--up); background: var(--upWash); }
+:root .ant-btn-primary.ant-btn-dangerous:not(:disabled) { background: var(--up); border-color: var(--up); color: var(--accent-fg); }
+:root .ant-btn-primary.ant-btn-dangerous:not(:disabled):hover { background: var(--up-700); border-color: var(--up-700); color: var(--accent-fg); }
+:root .ant-message .ant-message-success > .anticon,
+:root .ant-message .ant-message-custom-content.ant-message-success > .anticon,
+:root .ant-message .ant-message-success svg { color: var(--ink); }
+/* 暗黑模式表面明度归序：画布与侧栏/盯盘栏走 L0 --bg，预测主角卡走 --surface1 + --lineStrong */
+:root[data-theme="dark"] .app-shell,
+:root[data-theme="dark"] .app-main,
+:root[data-theme="dark"] .ui-nav-drawer .ant-drawer-content,
+:root[data-theme="dark"] .ui-nav-drawer .ant-drawer-header,
+:root[data-theme="dark"] .siderail,
+:root[data-theme="dark"] .siderail-legend,
+:root[data-theme="dark"] .watchrail { background: var(--bg); }
+:root[data-theme="dark"] .fc-hero { background: var(--surface1); border-color: var(--lineStrong); }
 @keyframes refinedReveal { from { opacity: .6; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
 @media (min-width: 1280px) { :root .topbar-brand { min-width: 176px; } }
 @media (max-width: 1279px) {
   :root .siderail { width: 186px; flex-basis: 186px; }
   :root .app-main { padding: var(--sp-5) var(--sp-5) var(--sp-7); }
+}
+@media (min-width: 768px) and (max-width: 1100px) {
+  :root .topbar { gap: var(--sp-2); }
+  :root .topbar-right { gap: var(--sp-2); }
+  :root .topbar-clock, :root .topbar-ver, :root .topbar-username { display: none; }
+  :root .ticker { padding-inline: var(--sp-3); mask-image: none; }
+  :root .ticker-period { padding-inline: var(--sp-1); white-space: nowrap; }
+  :root .ticker-toggle, :root .topbar-cta { min-width: 40px; height: 40px; }
+  :root .topbar-btn, :root .topbar-user { min-width: 40px; min-height: 40px; justify-content: center; }
+  :root .topbar-attn { min-width: 40px; min-height: 40px; justify-content: center; padding: 0; }
+  :root .topbar-attn span { display: none; }
 }
 @media (max-width: 1100px) {
   :root .week-split { grid-template-columns: minmax(0, 1fr); }
@@ -154,7 +256,18 @@
   :root .topbar-right { gap: var(--sp-1); }
   :root .topbar-btn, :root .topbar-attn, :root .topbar-user { min-height: 44px; min-width: 44px; }
   :root .app-main { padding: var(--sp-4) var(--sp-3) var(--sp-7); }
-  :root .page-header-block { margin-bottom: var(--sp-4); }
+  :root .page-header-block { margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); }
+  :root .ui-tabs > .ant-tabs-nav { margin-bottom: var(--sp-4); }
+  :root .ui-tabs > .ant-tabs-nav .ant-tabs-tab { min-height: 44px; padding-block: var(--sp-2); }
+  :root .ui-tabs > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab { margin-left: var(--sp-4); }
+  :root .ui-tabs > .ant-tabs-nav .ant-tabs-tab-btn > span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+  :root .ui-tabs > .ant-tabs-nav .ant-tabs-nav-more { padding: 0 var(--sp-2); }
+  :root .app-main .ant-segmented-item-label { min-height: 40px; display: grid; align-items: center; }
+  :root .ui-page-project .reporting-period-picker :is(.ant-input, .ant-select) { width: 76px !important; }
+  :root .ui-page-project .page-header-actions { width: 100%; }
+  :root .ui-page-project .page-header-actions > .ant-space-item:last-child { margin-inline-start: auto; }
+  :root .ui-page-today .page-header-actions { width: 100%; }
+  :root .ui-page-today .page-header-actions > .ant-space-item:first-child { margin-inline-end: auto; }
   :root .ui-control.ant-btn, :root .ant-btn.ant-btn { min-height: 44px; }
   :root .ui-field.ant-input, :root .ui-field.ant-input-affix-wrapper, :root .ui-field.ant-input-number, :root .ui-field.ant-select, :root .ui-field.ant-picker, :root .ant-select.ant-select, :root .ant-picker.ant-picker { min-height: 44px; font-size: var(--fs-4); }
   :root .ant-input:not(.ant-input-affix-wrapper > *, .ant-input-group > *), :root .ant-input-affix-wrapper:not(.ant-input-group > *), :root .ant-input-number:not(.ant-input-number-affix-wrapper > *, .ant-input-number-group > *) { min-height: 44px; font-size: var(--fs-4); }
@@ -169,7 +282,7 @@
   :root .ui-form .ui-field.ant-picker input, :root .ui-form .ui-field.ant-input-affix-wrapper input, :root .ui-form .ant-picker.ant-picker input { font-size: 16px; }
   :root .ui-form .ant-input-affix-wrapper:not(.ant-input-group > *) input { font-size: 16px; }
   :root .dl-row { min-height: 80px; }
-  :root .pfb { flex-direction: column; align-items: stretch; padding-bottom: var(--sp-3); }
+  :root .pfb { position: static; flex-direction: column; align-items: stretch; padding-bottom: var(--sp-3); }
   :root .pfb-right { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; }
   :root .pfb-filters { width: 100%; min-width: 0; flex-wrap: wrap; }
   :root .pfb-filters > * { flex: 1 1 140px; max-width: 100%; min-width: 0; }
@@ -180,11 +293,31 @@
   :root .rhythm2-wd em { margin-left: 0; }
   :root .dl-act button { min-height: 44px; }
   :root .ui-table .ant-table-tbody > tr > td { font-size: var(--fs-5); }
-  :root .ui-modal .ant-modal { max-width: calc(100vw - 16px); margin-inline: auto; padding-bottom: var(--sp-4); top: 16px; }
-  :root .ui-modal .ant-modal-content { padding: var(--sp-4); }
-  :root .ui-modal .ai-modal .pm-body,
-  :root .ui-modal .ant-modal-body { max-height: min(68dvh, calc(100dvh - 180px)); overflow-y: auto; overscroll-behavior: contain; }
-  :root .ui-modal .ant-modal-footer { position: sticky; bottom: 0; background: var(--panel); margin-top: var(--sp-4); padding-top: var(--sp-3); }
+  :root .ui-modal .ant-modal { max-width: calc(100vw - 16px); margin-inline: auto; }
+  :root .ui-modal .ant-modal.panel-modal { padding-bottom: var(--sp-4); top: 16px; }
+  :root .ui-modal .ant-modal-wrap:not(.ant-modal-centered) .ant-modal:not(.panel-modal) { top: 16px; }
+  :root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-content {
+    max-height: calc(100dvh - 32px - env(safe-area-inset-bottom));
+    padding: var(--sp-4);
+  }
+  :root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-header {
+    margin-bottom: var(--sp-3);
+    padding-inline-end: var(--sp-7);
+    overflow-wrap: anywhere;
+  }
+  :root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-close { top: var(--sp-1); right: var(--sp-1); }
+  :root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-body {
+    padding-inline: var(--sp-1);
+    margin-inline: calc(-1 * var(--sp-1));
+    scroll-padding-block: var(--sp-3);
+  }
+  :root .ui-modal .ant-modal:not(.panel-modal) .ant-modal-footer {
+    margin-top: var(--sp-3);
+    padding-top: var(--sp-3);
+    gap: var(--sp-2);
+  }
+  :root .ui-modal .ant-modal-footer > .ant-btn + .ant-btn { margin-inline-start: 0; }
+  :root .ui-modal .ai-modal .pm-body { max-height: min(68dvh, calc(100dvh - 168px)); overflow-y: auto; overscroll-behavior: contain; }
   :root .ui-edit-columns { grid-template-columns: minmax(0, 1fr); }
   :root .ui-edit-summary { border-left: 0; border-top: 1px solid var(--line); padding: var(--sp-4) 0 0; }
 }
@@ -201,15 +334,17 @@
 }
 @media (max-width: 359px) {
   :root .topbar { height: auto; min-height: 88px; flex-basis: auto; flex-wrap: wrap; padding-block: var(--sp-1); row-gap: var(--sp-1); }
-  :root .topbar-brand { width: 100%; height: 32px; }
+  :root .topbar-brand { flex: 1 1 auto; height: 32px; }
   :root .topbar-right { width: 100%; justify-content: space-between; gap: 0; }
-  :root .pfb { top: 88px; }
+  :root .pfb { position: static; }
 }
 @media (prefers-reduced-motion: reduce) {
   /* 2026-10-17 审计：这里原是 `.ui-refined *`（只管外壳与 SurfaceModal 内部），收编时变成了 `:root *`，
      连挂在 body 下的 Modal.confirm / Select / Dropdown / message 也被 animation:none —— antd 靠 animationend
      收尾，事件永远不来，关闭后透明遮罩一直盖在页面上、整页点不动。全局减弱动效由 index.css 统一负责
      （animation-duration:0.01ms 保留结束事件），这里不再写全局 none。守卫：reducedMotionNoGlobalNone.test.js */
+  :root .ticker-item:last-child::after { display: none; }
+  :root .ticker { overflow-x: auto; scrollbar-width: none; mask-image: none; }
   :root * { scroll-behavior: auto !important; }
   :root .ui-control.ant-btn:not(:disabled):active, :root .ant-btn.ant-btn:not(:disabled):active { transform: none; }
   :root .ant-collapse .ant-collapse-arrow, :root .ant-collapse .ant-collapse-content,

@@ -3,7 +3,7 @@ import { notifyFetchError } from '../utils/constants';
 import { Button, Tag, Tooltip, message, Spin } from 'antd';
 
 import { api } from '../hooks/useAuth';
-import PanelCard from './ui/PanelCard';
+import BriefBar, { briefPreview } from './ui/BriefBar';
 import LedgerIcon from './ui/LedgerIcon';
 import { fmtWan, fmtYuan } from '../utils/format';
 
@@ -17,21 +17,20 @@ export function PathToTargetPanel({ indicators }) {
   );
   if (!rows.length) return null;
   return (
-    <PanelCard
-      title={<span><LedgerIcon name="target" style={{ color: 'var(--graphite)', marginRight: 6 }} />达标路径 · 要达标需要什么</span>}
-      subtitle="按当前预测反解:全年目标 − 预计收官 = 缺口,以及补上缺口所需的力度"
-      style={{ marginBottom: 12 }}
-     className="surface-card ui-card">
+    <BriefBar icon="target" label={`达标路径 · ${rows.length} 项有缺口`}
+      summary={briefPreview(rows.map((ind) => `${ind.name} 缺口 ${fmtWan(ind.path_to_target.gap)}`).join(' · '))}
+      title="达标路径 · 要达标需要什么">
+      <p>按当前预测反解，全年目标 − 预计收官 = 缺口。</p>
       {rows.map((ind) => {
         const p = ind.path_to_target;
         return (
-          <div key={ind.name} className="surface-card-secondary" style={{ padding: '12px 16px', marginBottom: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div key={ind.name} className="surface-card-secondary" style={{ padding: 'var(--sp-3) var(--sp-4)', marginBottom: 'var(--sp-2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
               <span style={{ fontSize: 'var(--fs-4)', fontWeight: 700 }}>{ind.name}</span>
               <Tag color="var(--down)">全年缺口 {fmtWan(p.gap)}</Tag>
               <span style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)' }}>目标 {fmtWan(p.year_target)} / 预计 {fmtWan(p.projected_total)}</span>
             </div>
-            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 'var(--fs-4)' }}>
+            <div style={{ marginTop: 'var(--sp-2)', display: 'flex', flexDirection: 'column', gap: 'var(--sp-1)', fontSize: 'var(--fs-4)' }}>
               {p.required_qoq_pct != null && (
                 <div>
                   剩余季度环比需达 <b style={{ color: 'var(--up)' }}>{p.required_qoq_pct}%</b>
@@ -64,17 +63,19 @@ export function PathToTargetPanel({ indicators }) {
           </div>
         );
       })}
-    </PanelCard>
+    </BriefBar>
   );
 }
 
 /** AI 诊断卡:结论+归因+行动建议,行动可一键生成行动项 */
 export function AiDiagnosisCard({ factors }) {
   const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [materializing, setMaterializing] = useState(false);
 
   const run = async () => {
+    setOpen(true);
     setLoading(true);
     try {
       const res = await api.post('/ai/forecast-diagnosis', { factors });
@@ -101,47 +102,50 @@ export function AiDiagnosisCard({ factors }) {
     setMaterializing(false);
   };
 
+  const runButton = (
+    <Button size="small" type="text" icon={<LedgerIcon name="bulb" />} loading={loading}
+      onClick={run} className="ui-control">{data ? '重新诊断' : '开始诊断'}</Button>
+  );
   return (
-    <PanelCard
-      title={<span><LedgerIcon name="agent" style={{ color: 'var(--graphite)', marginRight: 6 }} />AI 经营诊断</span>}
-      subtitle="结论 → 归因 → 可落地行动;AI 不可用时自动回退规则诊断"
-      extra={<Button size="small" type="primary" ghost icon={<LedgerIcon name="bulb" />} loading={loading} onClick={run} className="ui-control">{data ? '重新诊断' : '开始诊断'}</Button>}
-      style={{ marginBottom: 12 }}
-     className="surface-card ui-card">
-      {loading && !data ? <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
-        : !data ? <div className="fc-ai-empty">还没诊断过：点右上角「开始诊断」，AI 会结合预测、告警与达标路径给出结论、归因和可落地的行动。</div>
-          : (
-            <Spin spinning={loading}>
-              <div style={{ fontSize: 'var(--fs-4)', lineHeight: 1.8, color: 'var(--ink)', fontWeight: 600 }}>{data.conclusion}</div>
-              {data.causes?.length > 0 && (
-                <div style={{ marginTop: 10 }}>
-                  <div style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: 'var(--dim)', marginBottom: 4 }}>归因</div>
-                  {data.causes.map((c, i) => <div key={i} style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', padding: '2px 0' }}>· {c}</div>)}
-                </div>
-              )}
-              {data.actions?.length > 0 && (
-                <div style={{ marginTop: 10 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <span style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: 'var(--dim)' }}>行动建议</span>
-                    <Button size="small" icon={<LedgerIcon name="checkCircle" />} loading={materializing} onClick={materialize} className="ui-control">一键生成行动项</Button>
-                  </div>
-                  {data.actions.map((a, i) => (
-                    <div key={i} style={{ padding: '6px 10px', background: 'var(--sunk)', borderRadius: 0, marginBottom: 6 }}>
-                      <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600 }}>
-                        <Tag color={a.priority === 'high' ? 'var(--down)' : a.priority === 'medium' ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginRight: 6 }}>{a.priority}</Tag>
-                        {a.title}
-                      </div>
-                      {a.description && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 2 }}>{a.description}</div>}
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 6 }}>
-                来源:{data.generated_by === 'ai' ? 'AI 生成(已结合实时预测数据)' : '规则诊断(AI 暂不可用)'}{data.cached ? ' · 5 分钟缓存' : ''}
-              </div>
-            </Spin>
+    <BriefBar icon="agent" label="AI 经营诊断" open={open} onOpenChange={setOpen} actions={runButton}
+      summary={briefPreview(data?.conclusion) || '结合预测、告警与达标路径，分析原因并给出行动建议'}>
+      {loading && !data ? <Spin /> : !data ? (
+        <div>
+          <p>AI 会结合预测、告警与达标路径给出结论、归因和可落地的行动。AI 不可用时自动回退规则诊断。</p>
+          {runButton}
+        </div>
+      ) : (
+        <Spin spinning={loading}>
+          <div style={{ fontSize: 'var(--fs-4)', lineHeight: 1.8, color: 'var(--ink)', fontWeight: 600 }}>{data.conclusion}</div>
+          {data.causes?.length > 0 && (
+            <div style={{ marginTop: 'var(--sp-3)' }}>
+              <div style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: 'var(--dim)', marginBottom: 'var(--sp-1)' }}>归因</div>
+              {data.causes.map((c, i) => <div key={i} style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', padding: '2px 0' }}>· {c}</div>)}
+            </div>
           )}
-    </PanelCard>
+          {data.actions?.length > 0 && (
+            <div style={{ marginTop: 'var(--sp-3)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--sp-1)' }}>
+                <span style={{ fontSize: 'var(--fs-5)', fontWeight: 700, color: 'var(--dim)' }}>行动建议</span>
+                <Button size="small" icon={<LedgerIcon name="checkCircle" />} loading={materializing} onClick={materialize} className="ui-control">一键生成行动项</Button>
+              </div>
+              {data.actions.map((a, i) => (
+                <div key={i} style={{ padding: 'var(--sp-2) var(--sp-3)', background: 'var(--sunk)', borderRadius: 'var(--r-ctl)', marginBottom: 'var(--sp-2)' }}>
+                  <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600 }}>
+                    <Tag color={a.priority === 'high' ? 'var(--down)' : a.priority === 'medium' ? 'var(--downSoft)' : 'var(--mute)'} style={{ marginRight: 'var(--sp-1)' }}>{a.priority}</Tag>
+                    {a.title}
+                  </div>
+                  {a.description && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 'var(--sp-1)' }}>{a.description}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+          <div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)', marginTop: 'var(--sp-2)' }}>
+            来源:{data.generated_by === 'ai' ? 'AI 生成(已结合实时预测数据)' : '规则诊断(AI 暂不可用)'}{data.cached ? ' · 5 分钟缓存' : ''}
+          </div>
+        </Spin>
+      )}
+    </BriefBar>
   );
 }
 

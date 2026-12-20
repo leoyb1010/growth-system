@@ -1,8 +1,10 @@
 import SurfaceModal from './ui/SurfaceModal';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Tag, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
+import { Button, Tag, Table, Form, Input, InputNumber, Select, Switch, Space, message, Tooltip, Popconfirm } from 'antd';
 
 import { api } from '../hooks/useAuth';
+import BriefBar from './ui/BriefBar';
+import './forecastBrief.css';
 import LedgerIcon from './ui/LedgerIcon';
 import { notifyFetchError } from '../utils/constants';
 import useSubmitGuard from '../hooks/useSubmitGuard';
@@ -24,11 +26,10 @@ const SCOPE_OPTIONS = [
 ];
 
 /** 告警规则管理弹窗（admin）：表格 + 编辑 + 立即检测 */
-function RulesModal({ open, onClose, onChecked }) {
+function RulesModal({ open, onClose, onCheck, checking, acking }) {
   const [rules, setRules] = useState([]);
   const [loading, setLoading] = useState(false);
   const [editRule, setEditRule] = useState(null); // null=关闭, {}=新建, {...}=编辑
-  const [checking, setChecking] = useState(false);
   const [form] = Form.useForm();
 
   const load = useCallback(async () => {
@@ -68,18 +69,6 @@ function RulesModal({ open, onClose, onChecked }) {
     } catch (err) { notifyFetchError(err, '删除失败'); }
   };
 
-  const handleCheckNow = async () => {
-    setChecking(true);
-    try {
-      const res = await api.post('/forecast/alerts/check-now');
-      if (res.code === 0) {
-        message.success(`检测完成：快照 ${res.data.snapshots_saved} 行，新告警 ${res.data.new_alerts} 条`);
-        onChecked && onChecked();
-      } else message.error(res.message || '检测失败');
-    } catch (err) { notifyFetchError(err, '检测失败'); }
-    setChecking(false);
-  };
-
   const columns = [
     { title: '规则', dataIndex: 'name', render: (v, r) => <span>{v}<div style={{ fontSize: 'var(--fs-6)', color: 'var(--faint)' }}>{r.code}</div></span> },
     { title: '条件', render: (r) => <span style={{ fontSize: 'var(--fs-5)' }}>{(METRIC_OPTIONS.find((m) => m.value === r.metric)?.label) || r.metric} {r.operator} {Number(r.threshold_value)}</span> },
@@ -101,11 +90,11 @@ function RulesModal({ open, onClose, onChecked }) {
 
   return (
     <SurfaceModal title={<span><LedgerIcon name="settings" style={{ marginRight: 8 }} />预测告警规则</span>}
-      open={open} onCancel={onClose} footer={null} width={760}>
+      open={open} centered onCancel={onClose} footer={null} width={760}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
         <Button size="small" onClick={() => openEditor(null)} className="ui-control">新建规则</Button>
         <Tooltip title="立即生成今日快照并评估全部规则（冷却期内不会重复告警）">
-          <Button size="small" type="primary" ghost icon={<LedgerIcon name="play" />} loading={checking} onClick={handleCheckNow} className="ui-control">立即检测</Button>
+          <Button size="small" type="primary" ghost icon={<LedgerIcon name="play" />} loading={checking} onClick={onCheck} disabled={acking} className="ui-control">立即检测</Button>
         </Tooltip>
       </div>
       <Table rowKey="id" size="small" loading={loading} columns={columns} dataSource={rules} pagination={false} scroll={{ x: 'max-content' }} className="ui-table"/>
@@ -155,113 +144,107 @@ function RulesModal({ open, onClose, onChecked }) {
   );
 }
 
-/**
- * 预测页顶部告警横幅：开放告警列表（可确认）+ admin 规则入口。
- * 无告警时渲染 null，不占空间。
- */
-const COLLAPSE_KEY = 'leobms_fc_alerts_collapsed';
+// 和告警接口单次上限一致。达到上限时只确认本批，重新拉取剩余告警。
+const ALERT_LIMIT = 200;
 
 function ForecastAlertBanner({ isAdmin }) {
   const [alerts, setAlerts] = useState([]);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  // 折叠态本机记住（2026-09-06 用户反馈：横幅占了主要位置、收不起来、也消不掉）
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch (e) { return false; } });
-  const [acking, setAcking] = useState(false);
-  const toggleCollapsed = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch (e) { /* 隐私模式 */ } return n; });
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get('/forecast/alerts', { params: { status: 'open', limit: 20 } });
+      const res = await api.get('/forecast/alerts', { params: { status: 'open', limit: ALERT_LIMIT } });
       if (res.code === 0) setAlerts(res.data || []);
     } catch { /* 静默 */ }
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  const handleAck = async (id) => {
+  const { submit: handleCheckNow, isSubmitting: checking } = useSubmitGuard(async () => {
     try {
-      const res = await api.post(`/forecast/alerts/${id}/ack`);
-      if (res.code === 0) { setAlerts((prev) => prev.filter((a) => a.id !== id)); }
-      else message.error(res.message || '确认失败');
-    } catch (err) { notifyFetchError(err, '确认失败'); }
-  };
-  // 全部已知悉：逐条确认（后端只有单条 ack），失败的留在横幅上并如实计数
-  const handleAckAll = async () => {
-    if (acking) return;
-    setAcking(true);
+      const res = await api.post('/forecast/alerts/check-now');
+      if (res.code === 0) {
+        message.success(`检测完成：快照 ${res.data.snapshots_saved} 行，新告警 ${res.data.new_alerts} 条`);
+        await load();
+      } else message.error(res.message || '检测失败');
+    } catch (err) { notifyFetchError(err, '检测失败'); }
+  });
+
+  const atLimit = alerts.length === ALERT_LIMIT;
+  const { submit: acknowledge, isSubmitting: acking } = useSubmitGuard(async (batch) => {
     let failed = 0;
-    for (const a of alerts) {
+    for (const alert of batch) {
       try {
-        const res = await api.post(`/forecast/alerts/${a.id}/ack`);
-        if (res.code === 0) setAlerts((prev) => prev.filter((x) => x.id !== a.id)); else failed += 1;
-      } catch (e) { failed += 1; }
+        const res = await api.post(`/forecast/alerts/${alert.id}/ack`);
+        if (res.code === 0) {
+          setAlerts((prev) => prev.filter((a) => a.id !== alert.id));
+        } else {
+          failed += 1;
+          if (batch.length === 1) message.error(res.message || '确认失败');
+        }
+      } catch (err) {
+        failed += 1;
+        if (batch.length === 1) notifyFetchError(err, '确认失败');
+      }
     }
-    setAcking(false);
-    if (failed) message.warning(`${failed} 条没能确认，仍留在横幅上`); else message.success('全部已知悉');
-  };
-
-  const adminExtra = isAdmin && (
-    <Button size="small" type="text" icon={<LedgerIcon name="settings" />} onClick={() => setRulesOpen(true)} className="ui-control">规则</Button>
-  );
-
-  if (!alerts.length) {
-    // 无告警也给 admin 一个规则入口（低调放右上）
-    return isAdmin ? (
-      <>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>{adminExtra}</div>
-        <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} onChecked={load} />
-      </>
-    ) : null;
-  }
+    if (atLimit) await load();
+    if (batch.length > 1) {
+      if (failed) message.warning(`${failed} 条没能确认，仍保留在告警列表`);
+      else message.success(atLimit ? '本批已知悉' : '全部已知悉');
+    }
+  });
 
   const hasCritical = alerts.some((a) => a.level === 'critical');
-  const shown = expanded ? alerts : alerts.slice(0, 3);
-  const headActions = (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <Button size="small" type="text" onClick={handleAckAll} loading={acking} className="ui-control">全部已知悉</Button>
-      <Button size="small" type="text" onClick={toggleCollapsed} aria-expanded={!collapsed} className="ui-control">{collapsed ? '展开' : '收起'}</Button>
-      {adminExtra}
-    </span>
+  const count = `预测告警 ${alerts.length}${atLimit ? '+' : ''} 条`;
+  const label = hasCritical ? (
+    <>{count}<span className="fc-critical-note"><span>（</span>含告急<span>）</span></span></>
+  ) : count;
+  const ackLabel = atLimit ? '本批已知悉' : '全部已知悉';
+  const adminActions = isAdmin && (
+    <>
+      <Button size="small" type="text" icon={<LedgerIcon name="settings" />} aria-label="规则" title="规则"
+        onClick={() => setRulesOpen(true)} className="ui-control"><span className="brief-action-text">规则</span></Button>
+      <Button size="small" type="text" icon={<LedgerIcon name="play" />} aria-label="立即检测" title="立即检测"
+        loading={checking} disabled={acking} onClick={handleCheckNow} className="ui-control">
+        <span className="brief-action-text">立即检测</span>
+      </Button>
+    </>
   );
 
+  if (!alerts.length && !isAdmin) return null;
   return (
     <>
-      <Alert
-        type={hasCritical ? 'error' : 'warning'}
-        showIcon
-        icon={<LedgerIcon name="alert" />}
-        style={{ marginBottom: 12 }}
-        message={
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontWeight: 700 }}>预测告警 {alerts.length} 条{hasCritical ? '（含告急）' : ''}{collapsed ? ` · ${alerts[0]?.title || ''}${alerts.length > 1 ? ' 等' : ''}` : ''}</span>
-            {headActions}
-          </div>
-        }
-        description={collapsed ? null : (
-          <div>
-            {shown.map((a) => (
-              <div key={a.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '6px 0', borderTop: '1px dashed var(--line)' }}>
-                <Tag color={LEVEL_TAG[a.level]?.color} style={{ margin: 0, flexShrink: 0 }}>{LEVEL_TAG[a.level]?.label || a.level}</Tag>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 'var(--fs-4)', fontWeight: 600 }}>{a.title}</div>
-                  <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 2 }}>{a.message}</div>
-                  {a.suggestion && <div style={{ fontSize: 'var(--fs-5)', color: 'var(--dim)', marginTop: 2 }}>建议：{a.suggestion}</div>}
-                </div>
-                <Tooltip title="已知悉：从横幅移除，不再提醒">
-                  <Button size="small" type="text" icon={<LedgerIcon name="check" />} onClick={() => handleAck(a.id)} className="ui-control">已知悉</Button>
-                </Tooltip>
-              </div>
-            ))}
-            {alerts.length > 3 && (
-              <Button size="small" type="link" onClick={() => setExpanded(!expanded)} style={{ paddingLeft: 0 }} className="ui-control">
-                {expanded ? '收起' : `展开全部 ${alerts.length} 条`}
+      {alerts.length ? (
+        <BriefBar icon="alert" label={label} title={hasCritical ? `${count}（含告急）` : count}
+          className={hasCritical ? 'fc-alert-bar fc-critical' : 'fc-alert-bar'}
+          actions={(
+            <>
+              <Button size="small" type="text" icon={<LedgerIcon name="checkCircle" />} aria-label={ackLabel}
+                title={ackLabel} onClick={() => acknowledge(alerts)} loading={acking} disabled={checking} className="ui-control fc-ack-all">
+                <span className="brief-action-text">{ackLabel}</span>
               </Button>
-            )}
+              {adminActions}
+            </>
+          )}
+        >
+          <div className="fc-alert-list">
+            {alerts.map((a) => (
+              <article key={a.id} className={`fc-alert-item${a.level === 'critical' ? ' is-critical' : ''}`}>
+                <span className="fc-alert-level">{LEVEL_TAG[a.level]?.label || a.level}</span>
+                <strong>{a.title}</strong>
+                <Button size="small" icon={<LedgerIcon name="check" />} onClick={() => acknowledge([a])}
+                  disabled={acking || checking} className="ui-control">已知悉</Button>
+                <div className="fc-alert-detail">
+                  {a.message}
+                  {a.suggestion && <div>建议：{a.suggestion}</div>}
+                </div>
+              </article>
+            ))}
           </div>
-        )}
-      />
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} onChecked={load} />
+        </BriefBar>
+      ) : <div className="fc-alert-admin">{adminActions}</div>}
+      {isAdmin && <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)}
+        onCheck={handleCheckNow} checking={checking} acking={acking} />}
     </>
   );
 }

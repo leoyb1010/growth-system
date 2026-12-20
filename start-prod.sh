@@ -46,7 +46,7 @@ fi
 # AI 助手配置：如果未设置 API Key，AI 功能降级为 mock
 if [ -n "$AI_LLM_API_KEY" ]; then
   export AI_LLM_PROVIDER=${AI_LLM_PROVIDER:-openai-compatible}
-  export AI_LLM_MODEL=${AI_LLM_MODEL:-gemini-4-hydrogen-xhigh}
+  export AI_LLM_MODEL=${AI_LLM_MODEL:-cn/deepseek-v4.1-flash}
   export AI_LLM_BASE_URL=${AI_LLM_BASE_URL:-http://127.0.0.1:8319/v1}
 else
   export AI_LLM_PROVIDER=mock
@@ -114,7 +114,7 @@ if command -v pm2 &> /dev/null; then
   # 启动参数必须与 auto-deploy.yml 的 Restart 步逐字一致（含仓库根为 cwd 的脚本路径）：
   # 两边不一致时，本脚本的 pm2 save 会把另一种形态的进程存进 dump，
   # 之后 pm2 resurrect 恢复出来的就不是线上那一个（曾丢过 --max-memory-restart 护栏）。
-  if ! pm2 start backend/src/app.js --name growth-system --update-env --max-memory-restart 500M; then
+  if ! pm2 start backend/src/app.js --name growth-system --update-env --max-memory-restart 500M --time --kill-timeout 8000; then
     echo "❌ pm2 启动失败，未执行 pm2 save（避免把空进程列表写进 dump，导致开机 resurrect 起不来）"
     exit 1
   fi

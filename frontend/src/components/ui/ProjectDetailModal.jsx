@@ -1,3 +1,4 @@
+import { fmtAmount } from '../../utils/format';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Card, Modal, Tabs, Tag, Tooltip, message } from 'antd';
 import dayjs from 'dayjs';
@@ -36,7 +37,7 @@ function LogGoal({ log }) {
   let snapshot;
   try { snapshot = typeof log.cycle_goal_snapshot === 'string' ? JSON.parse(log.cycle_goal_snapshot) : log.cycle_goal_snapshot; } catch (e) { return null; }
   const g = snapshot?.goal;
-  return g ? <span className="pd-tl-pct">{snapshot.year} {snapshot.quarter} · {g.metric_name} {g.actual_value ?? '—'} / {g.target_value} {g.unit}</span> : null;
+  return g ? <span className="pd-tl-pct" style={{ fontVariantNumeric: 'tabular-nums' }}>{snapshot.year} {snapshot.quarter} · {g.metric_name} {fmtAmount(g.actual_value)} / {fmtAmount(g.target_value)} {g.unit}</span> : null;
 }
 
 function LogTimeline({ logs }) {
@@ -65,7 +66,7 @@ function LogTimeline({ logs }) {
                 <div className="pd-tl-meta">
                   <span className="pd-tl-time">{log.created_at ? dayjs(log.created_at).format('HH:mm') : ''}</span>
                   {log.status && <span className="pd-status-sm"><i style={{ background: getStatusStyle(log.status).dot }} />{log.status}</span>}
-                  {log.progress_pct != null && log.management_mode !== 'continuous' && <span className="pd-tl-pct">历史进度 {log.progress_pct}%</span>}
+                  {log.progress_pct != null && log.management_mode !== 'continuous' && <span className="pd-tl-pct" style={{ fontVariantNumeric: 'tabular-nums' }}>历史进度 {log.progress_pct}%</span>}
                   <LogGoal log={log} />
                 </div>
                 {log.progress_content && <div className="pd-tl-body">{daySegment(log.progress_content, log.update_date || d.day)}</div>}
@@ -375,7 +376,11 @@ export default function ProjectDetailModal({
     <span className="pd-title">
       <span className="pd-title-n">{r.name}</span>
       <span className="pd-status-sm"><i style={{ background: continuous ? `var(--${operatingToneOf(r)})` : getStatusStyle(r.status).dot }} />{operatingStatusOf(r)}</span>
-      <AskButton className="ask-btn-head" context={`项目「${r.name}」，${managementSummary(r)}${!continuous && tp != null && !done ? `，时间进度 ${Math.round(tp)}%` : ''}${!continuous && r.due_date ? `，到期 ${dueShort(r.due_date)}` : ''}`} />
+      <AskButton
+        className="ask-btn-head"
+        currentObject={r?.id ? { projectId: Number(r.id) } : undefined}
+        context={`项目「${r.name}」，${managementSummary(r)}${!continuous && tp != null && !done ? `，时间进度 ${Math.round(tp)}%` : ''}${!continuous && r.due_date ? `，到期 ${dueShort(r.due_date)}` : ''}`}
+      />
     </span>
   ) : '项目详情';
 
@@ -383,9 +388,9 @@ export default function ProjectDetailModal({
     <div className="pd-ov">
       {continuous ? <section className="op-detail-goal">
         <div className="op-goal-head"><h4>{period.year} {period.quarter} · 本季目标</h4><span>{operatingStatusOf(r)}</span></div>
-        {goal ? <><p>{goal.metric_name}</p><div className="op-goal-value"><b>{goal.actual_value ?? '—'}</b><span>/ {goal.target_value} {goal.unit}</span><em>{pct == null ? '—' : `${Math.round(pct)}%`}</em></div><div className="op-goal-track"><i style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: `var(--${operatingToneOf(r)})` }} /></div><p className="op-checkpoint">{goal.checkpoint_value != null && goal.checkpoint_date ? `${dueShort(goal.checkpoint_date)} 检查点计划 ${goal.checkpoint_value} ${goal.unit || ''}` : '尚未设定阶段检查点，待明确评估标准'}</p></> : <p className="pd-none">尚未设置本季目标。请在编辑项目中明确业务指标或可验收的阶段任务。</p>}
+        {goal ? <><p>{goal.metric_name}</p><div className="op-goal-value" style={{ fontVariantNumeric: 'tabular-nums' }}><b>{fmtAmount(goal.actual_value)}</b><span>/ {fmtAmount(goal.target_value)} {goal.unit}</span><em>{pct == null ? '—' : `${Math.round(pct)}%`}</em></div><div className="op-goal-track"><i style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: `var(--${operatingToneOf(r)})` }} /></div><p className="op-checkpoint">{goal.checkpoint_value != null && goal.checkpoint_date ? `${dueShort(goal.checkpoint_date)} 检查点计划 ${fmtAmount(goal.checkpoint_value)} ${goal.unit || ''}` : '尚未设定阶段检查点，待明确评估标准'}</p></> : <p className="pd-none">尚未设置本季目标。请在编辑项目中明确业务指标或可验收的阶段任务。</p>}
         <details className="op-basis" open><summary>运营状态的判断依据</summary><p>{r.operating_status_reason || '缺少可验证的目标或检查点，暂不能认定为正常运营。'}</p><small>季度时间仅作周期参考；项目总体历史进度不参与此项判断。</small></details>
-        <details className="op-history"><summary>历史周期目标 · {cycleGoals.length} 期</summary>{goalsError ? <p role="status">历史目标读取失败。<button type="button" className="link-btn" onClick={() => loadGoals(pid)}>重试</button></p> : cycleGoals.length ? cycleGoals.map((g) => <div className="op-history-row" key={g.id || `${g.year}${g.quarter}`}><b>{g.year} {g.quarter}</b><span>{g.metric_name}</span><span>{g.actual_value ?? '—'} / {g.target_value} {g.unit}</span></div>) : <p>暂无历史周期目标。季度结束后结果保留，新周期另建目标。</p>}</details>
+        <details className="op-history"><summary>历史周期目标 · {cycleGoals.length} 期</summary>{goalsError ? <p role="status">历史目标读取失败。<button type="button" className="link-btn" onClick={() => loadGoals(pid)}>重试</button></p> : cycleGoals.length ? cycleGoals.map((g) => <div className="op-history-row" style={{ fontVariantNumeric: 'tabular-nums' }} key={g.id || `${g.year}${g.quarter}`}><b>{g.year} {g.quarter}</b><span>{g.metric_name}</span><span>{fmtAmount(g.actual_value)} / {fmtAmount(g.target_value)} {g.unit}</span></div>) : <p>暂无历史周期目标。季度结束后结果保留，新周期另建目标。</p>}</details>
         {r.progress_pct != null && <small className="op-historical-pct">历史总体进度 {r.progress_pct}% · 原记录保留，仅供追溯</small>}
       </section> : <><div className="pd-kv">
         <div><div className="pd-k">进度</div><div className="pd-v">{pct}%</div></div>

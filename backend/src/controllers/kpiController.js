@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 const { sequelize, Kpi, Department } = require('../models');
 const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
@@ -10,6 +11,10 @@ const { effectiveRate } = require('../utils/indicatorDirection');
 const { recomputeDeptGmvRollup, isDerivedGmvRow, summarizeQuarterGmvRows } = require('../utils/gmvComposition');
 const { getKpiWeeklyDeltas } = require('../services/kpiHistoryService');
 const moment = require('moment');
+
+function byDept(req, id) {
+  return markScoped(req.deptFilter ? { id, dept_id: req.deptFilter } : { id });
+}
 
 function getOperator(req) {
   return { id: req.user.id, name: req.user.name || req.user.username };
@@ -50,7 +55,7 @@ async function getKpis(req, res) {
     if (req.deptFilter) where.dept_id = req.deptFilter;
 
     const kpis = await Kpi.findAll({
-      where,
+      where: markScoped(where),
       include: [{ model: Department, attributes: ['id', 'name'] }],
       order: [['dept_id', 'ASC'], ['indicator_name', 'ASC']]
     });
@@ -98,7 +103,7 @@ async function getQuarterGmvSummary(req, res) {
     const where = { year };
     if (req.deptFilter) where.dept_id = req.deptFilter;
     const rows = await Kpi.findAll({
-      where,
+      where: markScoped(where),
       attributes: ['quarter', 'dept_id', 'indicator_name', 'target', 'actual'],
       raw: true,
     });
@@ -167,7 +172,7 @@ async function createKpi(req, res) {
     if (createBlocked) return;
 
     // 去重：同 部门+季度+年+指标 已存在则禁止重复创建（防止重复录入导致目标总计虚高、完成度错乱）
-    const dup = await Kpi.findOne({ where: { dept_id, quarter, year: effectiveYear, indicator_name } });
+    const dup = await Kpi.findOne({ where: markScoped({ dept_id, quarter, year: effectiveYear, indicator_name }) });
     if (dup) {
       return error(res, `该部门 ${quarter} 的「${indicator_name}」指标已存在（目标 ${dup.target}），请直接编辑该指标，不要重复创建`);
     }
@@ -258,7 +263,7 @@ async function createAnnualKpis(req, res) {
     }
 
     const duplicate = await Kpi.findOne({
-      where: { dept_id, year: effectiveYear, indicator_name, quarter: { [Op.in]: quarters } },
+      where: markScoped({ dept_id, year: effectiveYear, indicator_name, quarter: { [Op.in]: quarters } }),
       transaction: t,
     });
     if (duplicate) {
@@ -299,7 +304,7 @@ async function createAnnualKpis(req, res) {
 async function updateKpi(req, res) {
   try {
     const { id } = req.params;
-    const kpi = await Kpi.findByPk(id, { include: [Department] });
+    let kpi = await Kpi.findOne({ where: byDept(req, id), include: [Department] });
 
     if (!kpi) {
       return error(res, 'KPI 不存在');
@@ -342,7 +347,7 @@ async function updateKpi(req, res) {
     if (affectedRows === 0) {
       return error(res, '这条指标已被他人修改，请刷新页面后重试', 409, 409);
     }
-    await kpi.reload();
+    kpi = await Kpi.findOne({ where: byDept(req, id), include: [Department] });
     await logAudit('kpis', kpi.id, 'update', getOperator(req), oldValues, kpi.toJSON());
     // 编辑的是构成指标 → 重算派生 GMV 汇总；管理员直接编辑 GMV 行 → 保留其手工值(不自我覆盖)
     if (!editingDerivedGmv) await syncGmvRollup(kpi.quarter, kpi.year);
@@ -361,7 +366,7 @@ async function updateKpi(req, res) {
 async function deleteKpi(req, res) {
   try {
     const { id } = req.params;
-    const kpi = await Kpi.findByPk(id);
+    const kpi = await Kpi.findOne({ where: byDept(req, id) });
 
     if (!kpi) {
       return error(res, 'KPI 不存在');
@@ -403,7 +408,7 @@ async function getDashboardKpis(req, res) {
     const deptFilter = req.deptFilter ? { dept_id: req.deptFilter } : {};
 
     const kpis = await Kpi.findAll({
-      where: { quarter: currentQuarter, year: currentYear, ...deptFilter },
+      where: markScoped({ quarter: currentQuarter, year: currentYear, ...deptFilter }),
       include: [{ model: Department, attributes: ['id', 'name'] }]
     });
 

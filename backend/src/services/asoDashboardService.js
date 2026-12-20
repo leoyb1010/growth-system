@@ -292,6 +292,9 @@ async function getDashboard(query = {}) {
     where: metricWhere,
     attributes: [
       [fn('COUNT', fn('DISTINCT', col('keyword_id'))), 'optimized_keywords'],
+      [fn('COUNT', literal("DISTINCT CASE WHEN is_t3 THEN keyword_id END")), 't3_keywords'],
+      [fn('COUNT', literal("DISTINCT CASE WHEN is_t1 THEN keyword_id END")), 't1_keywords'],
+      [fn('COUNT', literal("DISTINCT CASE WHEN current_rank >= 1 AND current_rank <= 2 THEN keyword_id END")), 't1_2_keywords'],
       [fn('SUM', literal("CASE WHEN is_t3 THEN 1 ELSE 0 END")), 't3_rows'],
       [fn('SUM', literal("CASE WHEN is_t1 THEN 1 ELSE 0 END")), 't1_rows'],
       [fn('COALESCE', fn('SUM', col('today_volume')), 0), 'total_volume'],
@@ -304,25 +307,9 @@ async function getDashboard(query = {}) {
   const optimizedKeywords = Number(agg.optimized_keywords) || 0;
   const t3Rows = Number(agg.t3_rows) || 0;
   const t1Rows = Number(agg.t1_rows) || 0;
-
-  const t3KeywordCount = await AsoDailyKeywordMetric.count({
-    where: { ...metricWhere, is_t3: true },
-    distinct: true,
-    col: 'keyword_id',
-  });
-
-  // 到榜 T1 词数：区间内曾经进过 T1 的去重词数，与 t3_keywords 同口径（都是 distinct keyword_id）
-  const t1KeywordCount = await AsoDailyKeywordMetric.count({
-    where: { ...metricWhere, is_t1: true },
-    distinct: true,
-    col: 'keyword_id',
-  });
-
-  const t1_2KeywordCount = await AsoDailyKeywordMetric.count({
-    where: { ...metricWhere, current_rank: { [Op.gte]: 1, [Op.lte]: 2 } },
-    distinct: true,
-    col: 'keyword_id',
-  });
+  const t3KeywordCount = Number(agg.t3_keywords) || 0;
+  const t1KeywordCount = Number(agg.t1_keywords) || 0;
+  const t1_2KeywordCount = Number(agg.t1_2_keywords) || 0;
 
   const summary = {
     optimized_keywords: optimizedKeywords,

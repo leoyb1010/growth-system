@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import fs from 'fs';
 import path from 'path';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { render, fireEvent, act, cleanup, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import HotkeyHelp, { openHotkeyHelp } from '../components/ui/HotkeyHelp';
@@ -106,6 +106,7 @@ describe('快捷键作用域栈', () => {
 });
 
 describe('? 键帮助面板', () => {
+  beforeAll(async () => { await import('../components/ui/HotkeyHelpPanel'); });
   beforeEach(() => { cleanup(); __private.reset(); });
   it('按 ? 打开居中面板，列出此刻已注册的快捷键；输入框里按 ? 不打开', async () => {
     window.matchMedia = window.matchMedia || ((q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));

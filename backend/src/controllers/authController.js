@@ -55,9 +55,9 @@ function getRoleLevel(role) {
  */
 async function login(req, res) {
   try {
-    const { username, password } = req.body;
+    const { username, password } = req.body || {};
 
-    if (!username || !password) {
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
       return error(res, '用户名和密码不能为空');
     }
 

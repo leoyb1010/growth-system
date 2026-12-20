@@ -231,3 +231,34 @@ test('net-refund amount legend is shown only in amount mode, while daily-change 
     '实收0',
   );
 });
+
+test.each([false, true])('年度日历只在选中格进入两侧 6px 安全区时横滚，减弱动效 %s', (reduce) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: reduce }));
+  try {
+    const props = { period: { mode: 'year', year: 2026 }, rows: [], cutoff: '2026-12-31', onSelectDate: vi.fn() };
+    const { container, rerender } = render(<HomeHeatmap {...props} selectedDate={null} />);
+    const viewport = container.querySelector('.mh-heat-scroll');
+    Object.defineProperties(viewport, { scrollWidth: { value: 700 }, clientWidth: { value: 300 } });
+    viewport.getBoundingClientRect = () => ({ left: 20, right: 320 });
+    viewport.scrollBy = vi.fn();
+    const select = (date, left) => {
+      container.querySelector('[data-date="' + date + '"]').getBoundingClientRect = () => ({ left, right: left + 10 });
+      rerender(<HomeHeatmap {...props} selectedDate={date} />);
+    };
+    select('2026-05-04', 120);
+    select('2026-05-05', 26);
+    select('2026-05-06', 304);
+    expect(viewport.scrollBy).not.toHaveBeenCalled();
+    select('2026-05-07', 24);
+    select('2026-05-08', 306);
+    select('2026-11-01', 480);
+    select('2026-01-01', -80);
+    const behavior = reduce ? 'instant' : 'smooth';
+    expect(viewport.scrollBy.mock.calls).toEqual([
+      [{ left: -2, behavior }], [{ left: 2, behavior }],
+      [{ left: 176, behavior }], [{ left: -106, behavior }],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

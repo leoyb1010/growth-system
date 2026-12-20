@@ -1,3 +1,4 @@
+const { markScoped } = require('../utils/scopeWhere');
 const { Kpi, Project, Performance, MonthlyTask, Achievement, WeeklyReport, Department, ProjectUpdateLog } = require('../models');
 const moment = require('moment');
 const { projectProgressText } = require('../utils/projectManagement');
@@ -403,12 +404,16 @@ function deltaRate(current, compare) {
 
 function normalizeAsoSummary(dashboard) {
   const s = dashboard?.summary || {};
+  const hasT1 = s.t1_keywords !== undefined && s.t1_keywords !== null;
+  const hasT1Rate = s.t1_rate !== undefined && s.t1_rate !== null;
   return {
     optimized_keywords: Number(s.optimized_keywords) || 0,
-    t1_keywords: Number(s.t1_2_keywords) || 0,
+    t1_keywords: Number(hasT1 ? s.t1_keywords : s.t1_2_keywords) || 0,
+    t1_2_keywords: Number(s.t1_2_keywords) || 0,
     t3_keywords: Number(s.t3_keywords) || 0,
     t3_rate: Number(s.t3_rate) || 0,
-    t1_rate: Number(s.t1_2_rate) || 0,
+    t1_rate: Number(hasT1Rate ? s.t1_rate : s.t1_2_rate) || 0,
+    t1_2_rate: Number(s.t1_2_rate) || 0,
     total_volume: Number(s.total_volume) || 0,
     total_cost: round(s.total_cost, 2),
   };
@@ -592,6 +597,7 @@ async function loadReportKpiSnapshot(cutoffDateStr, inclusive, scopePred) {
   try {
     const where = { week_end: inclusive ? { [Op.lte]: cutoffDateStr } : { [Op.lt]: cutoffDateStr } };
     const reps = await WeeklyReport.findAll({
+      systemBypass: '周报月度回顾：按 scopePred 筛选共享快照内的 KPI 行',
       where, order: [['week_end', 'DESC'], ['generated_at', 'DESC']], limit: SNAPSHOT_CANDIDATES,
     });
     for (const rep of reps) {
@@ -903,7 +909,7 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
       where.dept_id = { [Op.notIn]: scope.excludeDeptIds };
       prevWhere.dept_id = { [Op.notIn]: scope.excludeDeptIds };
     }
-    const [curKpisRaw, prevKpisRaw] = await Promise.all([Kpi.findAll({ where }), Kpi.findAll({ where: prevWhere })]);
+    const [curKpisRaw, prevKpisRaw] = await Promise.all([Kpi.findAll({ where: markScoped(where) }), Kpi.findAll({ where: markScoped(prevWhere) })]);
     // 与周报主体同口径剔除已归档指标：否则 10 月首份周报的季度回顾会突然冒出
     // 「私域（语培）GMV 1/120（1%）」这类周度主体从未展示过的死指标（审计 DT-N1）
     const { excludeArchived } = require('../utils/indicatorLifecycle');
@@ -1097,7 +1103,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   if (deptFilter) kpiWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) kpiWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const currentKpis = await Kpi.findAll({
-    where: kpiWhere
+    where: markScoped(kpiWhere)
   });
 
   // 时间进度必须锚到 week_end，不能落回 new Date()：季度本身就是按 week_end 判的（见上方注释），
@@ -1352,7 +1358,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const loggedProjectIds = Array.from(projectProgressById.keys());
   if (loggedProjectIds.length) fallbackWhere.id = { [Op.notIn]: loggedProjectIds };
   const fallbackProjects = await Project.findAll({
-    where: fallbackWhere,
+    where: markScoped(fallbackWhere),
     include: [{ model: Department, attributes: ['name'] }],
     order: [['updated_at', 'DESC']]
   });
@@ -1417,7 +1423,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   if (deptFilter) riskWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) riskWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const riskProjects = await Project.findAll({
-    where: riskWhere,
+    where: markScoped(riskWhere),
     include: [{ model: Department, attributes: ['name'] }]
   });
 
@@ -1472,7 +1478,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     if (deptFilter) perfWhere.dept_id = deptFilter;
     else if (excludeDeptIds.length) perfWhere.dept_id = { [Op.notIn]: excludeDeptIds };
     const performances = await Performance.findAll({
-      where: perfWhere,
+      where: markScoped(perfWhere),
       include: [{ model: Department, attributes: ['name'] }]
     });
     performances.forEach(p => {
@@ -1504,7 +1510,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   if (deptFilter) focusWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) focusWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const focusProjects = await Project.findAll({
-    where: focusWhere,
+    where: markScoped(focusWhere),
     include: [{ model: Department, attributes: ['name'] }],
     order: [['updated_at', 'DESC']]
   });
@@ -1523,7 +1529,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   if (deptFilter) attentionWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) attentionWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const attentionProjects = await Project.findAll({
-    where: attentionWhere,
+    where: markScoped(attentionWhere),
     include: [{ model: Department, attributes: ['name'] }],
     order: [['updated_at', 'DESC']]
   });
@@ -1568,7 +1574,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   if (deptFilter) taskWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) taskWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const followUpTasks = await MonthlyTask.findAll({
-    where: taskWhere,
+    where: markScoped(taskWhere),
     include: [{ model: Department, attributes: ['name'] }]
   });
 
@@ -1588,7 +1594,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   if (deptFilter) achievementWhere.dept_id = deptFilter;
   else if (excludeDeptIds.length) achievementWhere.dept_id = { [Op.notIn]: excludeDeptIds };
   const newAchievements = await Achievement.findAll({
-    where: achievementWhere,
+    where: markScoped(achievementWhere),
     include: [{ model: Department, attributes: ['name'] }],
     order: [['created_at', 'DESC']]
   });

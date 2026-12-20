@@ -26,7 +26,7 @@ function AskUnavailable({ open, onClose }) {
 const AskModal = lazy(() => loadAskModal().catch(() => ({ default: AskUnavailable })));
 const prefetch = () => { loadAskModal().catch(() => {}); };
 
-export default function AskButton({ context, className = '', label = '问一下' }) {
+export default function AskButton({ context, currentObject, className = '', label = '问一下' }) {
   const auth = useAuth();
   const user = auth && auth.user;
   const [open, setOpen] = useState(false);
@@ -48,7 +48,7 @@ export default function AskButton({ context, className = '', label = '问一下'
       {mounted && (
         <Suspense fallback={null}>
           {/* key=context：切换季度 / 部门后卡片数字变了，弹层整体重建，问题框预填新数字、旧回答清掉（2026-10-17 审计） */}
-          <AskModal key={context} open={open} onClose={() => setOpen(false)} context={context} />
+          <AskModal key={context} open={open} onClose={() => setOpen(false)} context={context} currentObject={currentObject} />
         </Suspense>
       )}
     </>

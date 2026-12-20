@@ -16,6 +16,9 @@
 const { projectProgressText } = require('../utils/projectManagement');
 const reportProjectProgress = p => p.management_mode === 'continuous' ? (p.project_progress_text || projectProgressText(p)) : (p.progress_pct == null ? '—' : `${Math.round(Number(p.progress_pct) || 0)}%`);
 const { isProfitIndicator } = require('../utils/gmvComposition');
+const { createHash } = require('node:crypto');
+
+const { effectiveRate, directionOf } = require('../utils/indicatorDirection');
 
 const NEAR_BAND = 7;
 
@@ -27,11 +30,17 @@ function toneOf(rate, timeProgress) {
   return 'behind';
 }
 
+// 原来的达标判据包括相等。展示时把持平与真正领先分开。
+function paceTone(rate, timeProgress) {
+  return rate != null && rate === timeProgress ? 'ink' : toneOf(rate, timeProgress);
+}
+
 /** 主要指标用完整表述（领先时间进度 12%），次要指标用短表述（落后 8%） */
 function gapText(rate, timeProgress, { full = false } = {}) {
   if (!Number.isFinite(rate) || !Number.isFinite(timeProgress)) return '独立口径';
-  const d = Math.round(rate - timeProgress);
-  if (d >= 0) return full ? `领先时间进度 ${d}%` : `领先 ${d}%`;
+  const d = Number((rate - timeProgress).toFixed(2));
+  if (d === 0) return '持平';
+  if (d > 0) return full ? `领先时间进度 ${d}%` : `领先 ${d}%`;
   return full ? `落后时间进度 ${-d}%` : `落后 ${-d}%`;
 }
 
@@ -52,7 +61,7 @@ function completionRate(target, actual, rate) {
 function group(v) {
   const n = num(v);
   if (n === null) return DASH;
-  return Math.round(n).toLocaleString('en-US');
+  return (Math.round(n) || 0).toLocaleString('en-US').replace(/^-/, '−');
 }
 
 /** 金额（万元单位的原值）→ "1,357万" */
@@ -66,50 +75,59 @@ function wan(v, unit = '万') {
 function signedWan(v, unit = '万') {
   const n = num(v);
   if (n === null) return DASH;
-  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
-  return `${sign}${group(Math.abs(n))}${unit}`;
+  const rounded = Math.round(Math.abs(n));
+  const sign = !rounded ? '' : n > 0 ? '+' : '−';
+  return `${sign}${group(rounded)}${unit}`;
 }
 
 /** 元 → 万元，保留 1 位，如 1825053 → "182.5万" */
 function yuanToWan(v, digits = 1) {
   const n = num(v);
   if (n === null) return DASH;
-  return `${(n / 10000).toFixed(digits)}万`;
+  return decimal(n / 10000, digits) + '万';
+}
+
+function decimal(n, digits) {
+  const s = n.toFixed(digits);
+  return Number(s) === 0 ? (0).toFixed(digits) : s.replace(/^-/, '−');
 }
 
 function pct(v) {
   const n = num(v);
-  return n === null ? DASH : `${Math.round(n)}%`;
+  return n === null ? DASH : String(Math.round(n)).replace(/^-/, '−') + '%';
 }
 
 function signedPct(v, digits = 1) {
   const n = num(v);
   if (n === null) return DASH;
-  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
-  return `${sign}${Math.abs(n).toFixed(digits)}%`;
+  const r = Number(n.toFixed(digits));
+  const sign = r > 0 ? '+' : r < 0 ? '−' : '';
+  return `${sign}${Math.abs(r).toFixed(digits)}%`;
 }
 
 /** 数量类指标按其单位输出，如 6.94 万单 */
 function withUnit(v, unit) {
   const n = num(v);
   if (n === null) return DASH;
-  const s = Math.abs(n) >= 100 ? group(n) : String(Number(n.toFixed(2)));
+  const s = Math.abs(n) >= 100 ? group(n) : String(Number(n.toFixed(2))).replace(/^-/, '−');
   return `${s}${unit || ''}`;
 }
 
 function signedWithUnit(v, unit) {
   const n = num(v);
   if (n === null) return DASH;
-  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
-  const a = Math.abs(n);
-  return `${sign}${a >= 100 ? group(a) : Number(a.toFixed(2))}${unit || ''}`;
+  const a = Number(Math.abs(n).toFixed(2));
+  const sign = !a ? '' : n > 0 ? '+' : '−';
+  return `${sign}${a >= 100 ? group(a) : a}${unit || ''}`;
 }
 
 // ---------- 周期辅助 ----------
 function quarterOf(dateStr) {
-  const d = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return null;
-  return { quarter: `Q${Math.floor(d.getMonth() / 3) + 1}`, year: d.getFullYear() };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const utc = Date.UTC(year, month - 1, day);
+  if (new Date(utc).toISOString().slice(0, 10) !== dateStr) return null;
+  return { quarter: 'Q' + Math.ceil(month / 3), year, utc };
 }
 
 /** 该周属于本季度第几周（按周结束日归属季度，与周报季度锚定口径一致） */
@@ -117,23 +135,15 @@ function weekIndexInQuarter(weekEnd) {
   const q = quarterOf(weekEnd);
   if (!q) return null;
   const qStartMonth = (Number(q.quarter.slice(1)) - 1) * 3;
-  const qStart = new Date(q.year, qStartMonth, 1);
-  const end = new Date(`${weekEnd}T00:00:00`);
-  const days = Math.floor((end - qStart) / 86400000);
-  return Math.max(1, Math.floor(days / 7) + 1);
+  const days = (q.utc - Date.UTC(q.year, qStartMonth, 1)) / 86400000;
+  return Math.min(13, Math.floor(days / 7) + 1);
 }
 
-/** 渠道名 → 首字母简称：山东谷本 → SDGB */
-const PINYIN_INITIAL = {
-  山: 'S', 东: 'D', 谷: 'G', 本: 'B', 深: 'S', 圳: 'Z', 指: 'Z', 尖: 'J',
-  杭: 'H', 州: 'Z', 普: 'P', 推: 'T', 中: 'Z', 文: 'W', 测: 'C', 试: 'S',
-  渠: 'Q', 道: 'D', 科: 'K', 大: 'D', 讯: 'X', 飞: 'F',
-};
 /** 客单价 = 实收金额 / 签约单数（元） */
 function avgPrice(amount, count) {
   const a = num(amount), n = num(count);
   if (a === null || !n) return DASH;
-  return `${(a / n).toFixed(1)}元`;
+  return decimal(a / n, 1) + '元';
 }
 
 /** 日均实收：优先按 trend_7d 的有效天数摊，退化为按 7 天 */
@@ -151,14 +161,63 @@ function firstLastAmount(trend) {
   return `${yuanToWan(list[0].amount)} / ${yuanToWan(list[list.length - 1].amount)}`;
 }
 
-function channelAbbr(name) {
-  const s = String(name || '').trim();
-  if (!s) return DASH;
-  if (/^[A-Za-z0-9\s]+$/.test(s)) return s.toUpperCase().replace(/\s+/g, '').slice(0, 6);
-  const letters = Array.from(s).map(ch => PINYIN_INITIAL[ch]).filter(Boolean).join('');
-  return letters || s.slice(0, 4);
+// ICU 拼音排序的 23 个声母区间，不把未登记的汉字回显到周报。
+const pinyin = new Intl.Collator('zh-CN-u-co-pinyin');
+const initials = 'ABCDEFGHJKLMNOPQRSTWXYZ';
+const boundaries = '吖丷嚓咑妸发旮哈丌咔垃呣拏喔妑七呥仨他屲夕丫帀';
+const businessReadings = { 重: 'C', 长: 'C', 長: 'C', 行: 'H', 厦: 'X', 乐: 'L', 樂: 'L' };
+function hanInitial(ch) {
+  if (businessReadings[ch]) return businessReadings[ch];
+  let lo = 0, hi = boundaries.length;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pinyin.compare(ch, boundaries[mid]) < 0) hi = mid;
+    else lo = mid;
+  }
+  return initials[lo];
 }
 
+function channelAbbr(name) {
+  const parts = String(name || '').normalize('NFKC').match(/[A-Za-z]+|\d+|\p{Script=Han}/gu) || [];
+  const code = parts.map(part => {
+    if (/^\d/.test(part)) return part.slice(-2);
+    if (!/^[A-Za-z]/.test(part)) return hanInitial(part);
+    const word = part.toUpperCase();
+    if (parts.length > 1) return word[0];
+    if (word.length <= 2) return word;
+    return word[0] + (word.slice(1).match(/[^AEIOU]/)?.[0] || word.at(-1));
+  }).join('');
+  if (/^\d+$/.test(code)) return 'C' + code.slice(-5);
+  return code.length > 6 ? code.slice(0, 3) + code.slice(-2) : code || 'CH';
+}
+
+// 不按本周排名或碰撞组编号。即便本周只剩一个同名渠道也保留身份后缀。
+function channelLabel(ch, index = 0) {
+  const name = String(ch.channel_name || ch.channel_code || '').trim();
+  const id = String(ch.channel_id ?? '').trim();
+  if (!id && !name) return 'CH-N' + (index + 1);
+  const suffix = /^\d+$/.test(id) ? BigInt(id).toString()
+    : createHash('sha256').update(id || name).digest('hex').slice(0, 5).toUpperCase();
+  return channelAbbr(name) + '-' + suffix;
+}
+
+// 同主站顶卡，季度实绩先累加再取整。增量按部门逐列补齐，缺一个部门就保留未知。
+function aggregateProfit(rows, deltas, otherWow) {
+  const profits = rows.filter(k => isProfitIndicator(k.indicator));
+  if (!profits.length) return null;
+  const sum = field => profits.reduce((s, row) => s + (num(row[field]) ?? 0), 0);
+  if (profits.length === 1 && !('target' in profits[0]) && !('actual' in profits[0])) return profits[0];
+  const target = profits.some(row => num(row.target) !== null) ? sum('target') : null;
+  const actual = profits.some(row => num(row.actual) !== null) ? Math.round(sum('actual')) : null;
+  const result = { target, actual, completion_rate: target > 0 && actual !== null ? Math.round(actual / target * 100) : null };
+  for (const field of ['wow_actual_delta', 'last_week_delta', 'month_to_date_delta']) {
+    const values = profits.map(row => num(row[field])
+      ?? num(otherWow.get(`${row.dept_id}::${row.indicator}`)?.[field])
+      ?? num(deltas?.[`${row.dept_id}|${row.indicator}`]?.[field]));
+    result[field] = values.includes(null) ? null : values.reduce((a, b) => a + b, 0);
+  }
+  return result;
+}
 
 /**
  * 源条目定位键：把渲染行映射回 content_json 里的源数组元素，用于「隐藏这一条」。
@@ -166,6 +225,16 @@ function channelAbbr(name) {
  */
 function srcKey(list, item, index) {
   return item && item.id != null ? `${list}#${item.id}` : `${list}@${index}`;
+}
+
+function highlightTone(tag) {
+  // “超标完成”指超额交付，单独的“超标”指越过上限。混合表述优先提示风险。
+  if (/风险|预警|阻塞|落后|回落|下降|下跌|未达|(?<!完成|达成)超标(?!完成|达成)/.test(tag)) return 'behind';
+  return /领先|达成|超额|回升|增长|高位|新高|达标|超标完成|完成超标/.test(tag) ? 'ahead' : 'ink';
+}
+
+function attentionTone(tag) {
+  return /风险|预警|阻塞|落后|回落|下降|下跌|超标/.test(tag) ? 'behind' : 'ink';
 }
 
 // ---------- 主转换 ----------
@@ -179,13 +248,16 @@ function buildReportData(content, opts = {}) {
   const grouped = c.kpi_summary_grouped || {};
   const progress = num(grouped.time_progress);
   const TP = progress !== null && progress >= 0 && progress <= 100 ? progress : null;
-  const progressNote = (rate, full = false) => rate === null ? '资料不足，暂不作达成判断'
-    : TP === null ? '时间进度未知，暂不作进度判断' : gapText(rate, TP, { full });
+  const progressNote = (rate, full = false) => rate === null ? '资料不足，暂不判断'
+    : TP === null ? '时间进度未知，暂不比较' : gapText(rate, TP, { full });
   const deptSummary = c.kpi_dept_summary || {};
   const totalGmv = deptSummary.total_gmv || {};
-  const cps = c.cps_summary || (c.business_summary && c.business_summary.cps) || {};
+  const cpsSource = c.cps_summary || c.business_summary?.cps || {};
+  const cps = cpsSource.has_data === false ? {} : cpsSource;
   const kpiRows = Array.isArray(c.kpi_summary) ? c.kpi_summary : [];
   const q = quarterOf(c.week_end || c.week_start) || { quarter: 'Q?' };
+  const quarterMonth = Number(q.quarter.slice(1)) * 3;
+  const quarterDays = q.year ? (Date.UTC(q.year, quarterMonth, 1) - Date.UTC(q.year, quarterMonth - 3, 1)) / 86400000 : null;
   const issueNo = opts.reportId != null ? `第 ${opts.reportId} 期` : '';
 
   const findKpi = (predicate) => kpiRows.find(predicate) || null;
@@ -194,14 +266,15 @@ function buildReportData(content, opts = {}) {
   // ===== meta =====
   const meta = {
     title: opts.title || 'X 增长业务周报',
-    range: `${c.week_start || ''} – ${c.week_end || ''}`,
+    range: [c.week_start, c.week_end].filter(Boolean).join(' – '),
+    quarterDays,
     issue: issueNo,
-    quarterWeek: `${q.quarter} 第 ${weekIndexInQuarter(c.week_end) || '-'} 周`,
+    quarterWeek: q.year ? [q.quarter, c.week_end && `第 ${weekIndexInQuarter(c.week_end)} 周`].filter(Boolean).join(' ') : '',
     generatedAt: c.generated_at || '',
     asOf: c.week_end || '',   // 检查点是否已过，按周报截止日判断
     // Preserve unknown metadata for the renderer; an absent progress must not become a fake 0% line.
     timeProgress: TP === null ? null : Math.round(TP),
-    footnoteLeft: `数据来源：growth-system 周报${opts.reportId != null ? ` #${opts.reportId}` : ''}　·　生成时间 ${c.generated_at || ''}`,
+    footnoteLeft: `数据来源：growth-system 周报${opts.reportId != null ? ` #${opts.reportId}` : ''}${c.generated_at ? `　·　生成时间 ${c.generated_at}` : ''}`,
     // 口径说明必须与 gmvComposition.js 的现行口径一致：部门 GMV 总计 = 拓展组 GMV + 私域组 GMV，
     // 学习会员/CPS GMV 等为独立业务指标，不计入总计。
     footnoteRight: '部门 GMV 总计 = 拓展组 GMV + 私域组 GMV　·　学习会员 / CPS GMV 等为独立指标不计入　·　ASO 默认不在周报展示',
@@ -212,92 +285,89 @@ function buildReportData(content, opts = {}) {
   const cpsCur = cps.current || {};
   const cpsCmp = cps.compare || {};
   const cpsDelta = cps.delta || {};
-  const cpsWowPct = num(cpsCmp.actual_amount)
+  const cpsWowPct = num(cpsCmp.actual_amount) > 0 && num(cpsDelta.actual_amount) !== null
     ? (num(cpsDelta.actual_amount) / num(cpsCmp.actual_amount)) * 100
     : null;
 
+  const roundedWow = cpsWowPct === null ? null : Number(cpsWowPct.toFixed(1));
+  const cpsWowTone = roundedWow === null ? 'muted' : roundedWow === 0 ? 'ink' : roundedWow > 0 ? 'ahead' : 'behind';
   const headline = {
-    quarterLabel: `${q.quarter} 部门 GMV 累计`,
+    quarterLabel: `${q.year ? q.quarter : '本季'} 部门 GMV 累计`,
     quarterValue: group(totalGmv.actual),
     quarterUnit: '万',
     quarterGoal: `/ 目标 ${wan(totalGmv.target)}`,
     completion: pct(gmvRate),
     completionValue: Math.round(num(gmvRate) ?? 0),
     gapText: progressNote(gmvRate, true),
-    gapTone: toneOf(gmvRate, TP),
+    gapTone: paceTone(gmvRate, TP),
     kpis: [
       {
         label: '本周 GMV 新增',
         value: signedWan(totalGmv.wow_actual_delta),
-        // content_json 未提供「上周增量」口径，不编造
-        sub: '本季累计 ' + wan(totalGmv.actual),
+        sub: '上周新增 ' + signedWan(totalGmv.last_week_delta),
         subTone: 'muted',
       },
-      {
+      ...(cpsSource.has_data === false ? [] : [{
         label: 'CPS 本周实收',
         value: yuanToWan(cpsCur.actual_amount),
-        sub: cpsWowPct === null ? '环比 —' : `环比 ${signedPct(cpsWowPct)}`,
-        subTone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
-      },
+        sub: roundedWow === null ? '环比 —' : `环比 ${signedPct(roundedWow)}`,
+        subTone: cpsWowTone,
+      }]),
     ],
   };
 
   // ===== summary =====
-  const profitKpi = findKpi(k => isProfitIndicator(k.indicator));
+  const deptWow = new Map();
+  const otherWow = new Map();
+  for (const dept of deptSummary.departments || []) {
+    if (dept?.dept_id == null) continue;
+    if (dept.gmv) deptWow.set(dept.dept_id, dept.gmv);
+    for (const row of dept.others || []) {
+      if (row?.indicator) otherWow.set(`${dept.dept_id}::${row.indicator}`, row);
+    }
+  }
+  const profitKpi = aggregateProfit(kpiRows, c.kpi_deltas, otherWow);
+  // 只有百分比的旧快照仍可展示。显式缺失实绩或无有效目标的行不能冒充 0%。
+  const rowRate = row => ('target' in row || 'actual' in row)
+    ? completionRate(row.target, row.actual, row.completion_rate) : num(row.completion_rate);
   const pickRate = (indicator) => {
     const row = findKpi(k => k.indicator === indicator);
-    return row ? num(row.completion_rate) : null;
+    return row ? rowRate(row) : null;
   };
   const opsGmvRow = rowsOf('row2').find(r => r.dept_id === 2) || null;
 
   const statCandidates = [
-    profitKpi && { label: '预估利润完成率', rate: num(profitKpi.completion_rate) },
+    profitKpi && { label: '预估利润完成率', rate: rowRate(profitKpi) },
     { label: 'CPS GMV 完成率', rate: pickRate('CPS GMV') },
     { label: '新订单量完成率', rate: pickRate('新订单量') },
-    opsGmvRow && { label: '运营组 GMV 完成率', rate: num(opsGmvRow.completion_rate) },
+    opsGmvRow && { label: `${opsGmvRow.dept_name || '私域组'} GMV 完成率`, rate: rowRate(opsGmvRow) },
   ].filter(x => x && x.rate !== null);
 
   const summary = {
+    editable: true,
     // week_conclusion 由既有规则/AI 生成，此处只取首段作为摘要，不改写其内容
     text: String(c.week_conclusion || '').split(/\n\s*\n/)[0].trim(),
     stats: statCandidates.slice(0, 4).map(s => ({
       label: s.label,
       value: pct(s.rate),
-      note: gapText(s.rate, TP),
-      tone: toneOf(s.rate, TP),
+      note: TP === null ? '时间进度未知' : gapText(s.rate, TP),
+      tone: paceTone(s.rate, TP),
     })),
   };
 
   // ===== primary（固定 2 项：部门 GMV / 部门预估利润）=====
   const mkPrimary = (name, target, actual, inputRate, deltas, unit = '万') => {
     const rate = completionRate(target, actual, inputRate);
-    return ({
-    name,
-    goal: wan(target, unit),
-    pct: pct(rate),
-    value: Math.round(num(rate) ?? 0),
-    gap: progressNote(rate, true),
-    tone: toneOf(rate, TP),
-    // 三个增量全部来自 KPI 修改历史还原（见 kpiHistoryService），还原不出才留「—」
-    wk: (deltas && deltas.wow_actual_delta) == null ? DASH : signedWan(deltas.wow_actual_delta, unit),
-    last: (deltas && deltas.last_week_delta) == null ? DASH : signedWan(deltas.last_week_delta, unit),
-    month: (deltas && deltas.month_to_date_delta) == null ? DASH : signedWan(deltas.month_to_date_delta, unit),
-    quarter: wan(actual, unit),
-    });
+    return {
+      name, goal: wan(target, unit), pct: pct(rate), value: Math.round(rate ?? 0),
+      gap: progressNote(rate, true), tone: paceTone(rate, TP),
+      // 三个增量全部来自 KPI 修改历史还原（见 kpiHistoryService），还原不出才留「—」
+      wk: signedWan(deltas?.wow_actual_delta, unit),
+      last: signedWan(deltas?.last_week_delta, unit),
+      month: signedWan(deltas?.month_to_date_delta, unit),
+      quarter: wan(actual, unit),
+    };
   };
-
-  // 各行的三个增量(本周/上周/本月累计)索引，供主要指标与其他指标共用
-  const deptWow = new Map();      // dept_id -> {三个增量}
-  const otherWow = new Map();     // `${dept_id}::${indicator}` -> {三个增量}
-  let profitDeltas = null;
-  (deptSummary.departments || []).forEach(d => {
-    if (!d || d.dept_id == null) return;
-    if (d.gmv) deptWow.set(d.dept_id, d.gmv);
-    (d.others || []).forEach(o => {
-      if (o && o.indicator) otherWow.set(`${d.dept_id}::${o.indicator}`, o);
-      if (o && isProfitIndicator(o.indicator)) profitDeltas = o;
-    });
-  });
 
   const primary = [];
   const gmvRow1 = rowsOf('row1').find(r => r.indicator === 'GMV');
@@ -306,23 +376,32 @@ function buildReportData(content, opts = {}) {
       totalGmv.actual ?? gmvRow1?.actual, gmvRate ?? gmvRow1?.rate, totalGmv));
   }
   if (profitKpi) {
-    // 净利润常挂在管理部门(不在 departments 列表里)，此时用 kpi_deltas 兜底取该行增量
-    const pd = profitDeltas || (c.kpi_deltas && c.kpi_deltas[`${profitKpi.dept_id}|${profitKpi.indicator}`]) || null;
-    primary.push(mkPrimary('部门预估利润', profitKpi.target, profitKpi.actual, num(profitKpi.completion_rate), pd));
+    primary.push(mkPrimary('部门预估利润', profitKpi.target, profitKpi.actual, profitKpi.completion_rate, profitKpi));
   }
 
   // ===== secondary（其他业务指标）=====
   const secondary = [];
   const pushSecondary = (row, deltas) => {
-    const rate = num(row.completion_rate);
+    const rate = rowRate(row);
+    const inverse = row.inverse === true || row.direction === 'lower_better' || directionOf(row.indicator) === 'lower_better';
     const unit = row.unit === '万元' ? '万' : (row.unit || '');
+    const actual = num(row.actual), target = num(row.target);
+    const canJudge = inverse && actual !== null && target !== null && target >= 0;
+    const diff = canJudge ? actual - target : null;
+    const status = !canJudge ? DASH : diff <= 0 ? '达标' : '超标';
+    const diffText = !canJudge ? DASH : signedWithUnit(diff, unit === '%' ? 'pt' : unit);
+    const judged = rate === null || !inverse ? rate
+      : num(row.effective_rate) ?? effectiveRate(row.indicator, row.actual, row.target, rate);
     const d = deltas || {};
     secondary.push({
       name: row.label || `${row.dept_name || ''} ${row.indicator}`.trim(),
-      value: Math.round(rate ?? 0),
-      pct: pct(rate),
-      gap: gapText(rate, TP),
-      tone: toneOf(rate, TP),
+      // 保留旧调用方读取的有效值，反向行不展示完成率，按实绩与上限的差值判定状态。
+      value: Math.round(judged ?? 0),
+      inverse,
+      pct: inverse ? DASH : pct(rate),
+      ...(inverse ? { status } : {}),
+      gap: inverse ? diffText : rate === null ? DASH : TP === null ? '未知' : gapText(rate, TP),
+      tone: inverse ? (!canJudge ? 'muted' : diff <= 0 ? 'ahead' : 'behind') : paceTone(rate, TP),
       wk: d.wow_actual_delta == null ? DASH : signedWithUnit(d.wow_actual_delta, unit),
       last: d.last_week_delta == null ? DASH : signedWithUnit(d.last_week_delta, unit),
       month: d.month_to_date_delta == null ? DASH : signedWithUnit(d.month_to_date_delta, unit),
@@ -352,56 +431,57 @@ function buildReportData(content, opts = {}) {
   // ===== highlights（本周业务表现）=====
   const changes = Array.isArray(c.key_changes) ? c.key_changes : [];
   const firstText = (type) => {
-    const hit = changes.find(k => k.type === type);
+    const hit = changes.find(k => !k._hidden && k.type === type);
     return hit ? String(hit.text) : null;
   };
   const highlights = [];
   highlights.push({
-    kind: '总量表现',
-    tag: progressNote(gmvRate),
-    tone: toneOf(gmvRate, TP),
+    _key: 'highlights#gmv', kind: '总量表现',
+    tag: progressNote(gmvRate).replace(/^(领先|落后) (\d+(?:\.\d+)?)%$/, '$1 $2 个百分点'),
+    tone: paceTone(gmvRate, TP),
     title: gmvRate === null ? 'GMV 季度资料不足' : `GMV 季度完成率 ${pct(gmvRate)}`,
     desc: `季度累计 ${wan(totalGmv.actual)}，本周新增 ${signedWan(totalGmv.wow_actual_delta)}。`,
   });
   const structureDesc = rowsOf('row2')
-    .map(r => `${r.dept_name} GMV 完成率 ${pct(r.completion_rate)}`).join('，');
+    .map(r => `${r.dept_name} GMV 完成率 ${pct(rowRate(r))}`).join('，');
   if (structureDesc) {
     highlights.push({
-      kind: '结构表现',
-      tag: TP === null ? '时间进度未知' : opsGmvRow && num(opsGmvRow.completion_rate) !== null && num(opsGmvRow.completion_rate) >= TP ? '贡献高位' : '结构分化',
-      tone: TP === null ? 'muted' : opsGmvRow && num(opsGmvRow.completion_rate) !== null && num(opsGmvRow.completion_rate) >= TP ? 'ahead' : 'near',
+      _key: 'highlights#structure', kind: '结构表现',
+      tag: TP === null ? '时间进度未知' : opsGmvRow && rowRate(opsGmvRow) !== null && rowRate(opsGmvRow) > TP ? '贡献高位' : '结构分化',
+      tone: TP === null ? 'muted' : opsGmvRow && rowRate(opsGmvRow) !== null && rowRate(opsGmvRow) > TP ? 'ahead' : 'ink',
       title: '各组贡献结构',
       desc: `${structureDesc}。`,
     });
   }
   if (cps.has_data) {
     highlights.push({
-      kind: '业务表现',
-      tag: cpsWowPct === null ? '独立口径' : (cpsWowPct >= 0 ? '环比回升' : '环比回落'),
-      tone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
-      title: `CPS 实收环比 ${cpsWowPct === null ? DASH : signedPct(cpsWowPct)}`,
+      _key: 'highlights#cps', kind: '业务表现',
+      tag: roundedWow === null ? '暂无对比' : roundedWow === 0 ? '环比持平' : (roundedWow > 0 ? '环比回升' : '环比回落'),
+      tone: cpsWowTone,
+      title: `CPS 实收环比 ${roundedWow === null ? DASH : signedPct(roundedWow)}`,
       // 同样不提客诉/退款率（口径不可靠，见 stats2 处说明）
       desc: `本周实收 ${yuanToWan(cpsCur.actual_amount)}，签约 ${group(cpsCur.actual_count)} 单，`
         + `客单价 ${avgPrice(cpsCur.actual_amount, cpsCur.actual_count)}，`
         + `上周实收 ${yuanToWan(cpsCmp.actual_amount)}。`,
     });
   } else if (firstText('deviation')) {
-    highlights.push({ kind: '业务表现', tag: '关注', tone: 'behind', title: '需关注项', desc: firstText('deviation') });
+    highlights.push({ _key: 'highlights#deviation', kind: '业务表现', tag: '关注', tone: 'behind', title: '需关注项', desc: firstText('deviation') });
   }
 
   // ===== CPS 速览 =====
-  const channels = Array.isArray(cps.top_channels) ? cps.top_channels : [];
-  const maxAmount = channels.reduce((m, ch) => Math.max(m, num(ch.amount) || 0), 0);
-  const totalAmount = channels.reduce((s, ch) => s + (num(ch.amount) || 0), 0);
+  const channels = (Array.isArray(cps.top_channels) ? cps.top_channels : [])
+    .filter(Boolean).sort((a, b) => (num(b.amount) ?? -Infinity) - (num(a.amount) ?? -Infinity)
+      || (num(a.channel_id) ?? Infinity) - (num(b.channel_id) ?? Infinity));
+  const totalAmount = channels.reduce((sum, ch) => sum + Math.max(num(ch.amount) ?? 0, 0), 0);
   const cpsBlock = {
-    range: `${(cps.period && cps.period.start) || c.week_start || ''} – ${(cps.period && cps.period.end) || c.week_end || ''}`,
+    range: [cps.period?.start || c.week_start, cps.period?.end || c.week_end].filter(Boolean).join(' – '),
     stats1: [
       { label: '本周实收', value: yuanToWan(cpsCur.actual_amount) },
       { label: '上周实收', value: yuanToWan(cpsCmp.actual_amount), tone: 'muted' },
       {
         label: '环比变化',
-        value: cpsWowPct === null ? DASH : signedPct(cpsWowPct),
-        tone: cpsWowPct === null ? 'muted' : (cpsWowPct >= 0 ? 'ahead' : 'behind'),
+        value: roundedWow === null ? DASH : signedPct(roundedWow),
+        tone: cpsWowTone,
       },
       { label: '本周签约金额', value: yuanToWan(cpsCur.effective_amount) },
     ],
@@ -415,32 +495,30 @@ function buildReportData(content, opts = {}) {
       { label: '日均实收', value: dailyAvg(cps.trend_7d, cpsCur.actual_amount) },
       { label: '首日 / 末日实收', value: firstLastAmount(cps.trend_7d) },
     ],
-    channels: channels.map(ch => ({
-      name: channelAbbr(ch.channel_name),
-      v: yuanToWan(ch.amount),
-      w: maxAmount ? Math.round(((num(ch.amount) || 0) / maxAmount) * 100) : 0,
-      share: totalAmount ? `${Math.round(((num(ch.amount) || 0) / totalAmount) * 100)}%` : DASH,
-    })),
+    channels: channels.map((ch, index) => {
+      // 只拿到 Top 渠道，分母为本表已列非负渠道的合计，条长与数字使用同一口径。
+      const amount = num(ch.amount);
+      const share = totalAmount > 0 && amount !== null && amount >= 0 ? amount / totalAmount * 100 : null;
+      return { name: channelLabel(ch, index), v: yuanToWan(amount), w: share ?? 0, share: pct(share) };
+    }),
   };
 
   // ===== works（重点工作）=====
-  // 尊重周报页编辑态的「隐藏」标记(_hidden)：用户在页面上隐掉的条目不进导出图
-  const progressList = (Array.isArray(c.project_progress) ? c.project_progress : []).filter(p => !p._hidden);
-  const nextList = (Array.isArray(c.next_week_key_work) ? c.next_week_key_work : []).filter(p => !p._hidden);
+  // 在过滤之前固定源下标，保证无 id 条目的隐藏、改写仍指向原始数组。
+  const visible = (list, items) => (Array.isArray(items) ? items : [])
+    .map((item, i) => item && !item._hidden ? { ...item, _key: srcKey(list, item, i) } : null)
+    .filter(Boolean);
+  const progressList = visible('project_progress', c.project_progress);
+  const nextList = visible('next_week_key_work', c.next_week_key_work);
   const nextById = new Map();
   nextList.forEach(p => {
-    if (p.id != null) nextById.set(String(p.id), p.next_week_focus);
-    if (p.name) nextById.set(`n:${p.name}`, p.next_week_focus);
+    if (p.id != null) nextById.set(String(p.id), p);
+    if (p.name) nextById.set(`n:${p.name}`, p);
   });
-  const oneLine = (s, max = 60) => {
-    const t = String(s || '').replace(/\s*\n+\s*/g, ' ').replace(/^\d+[、.]\s*/, '').trim();
-    if (!t) return DASH;
-    return t.length > max ? `${t.slice(0, max)}…` : t;
-  };
   // 正文类字段（本周进展 / 下周安排）全文输出：保留换行与「1. 2.」编号，不截断。
   // 此前用 oneLine 压成单行并截到 60/80 字加「…」，长图和编辑面板都看不到后半段（2026-10-26）。
   const fullText = (s) => {
-    const t = String(s || '').replace(/\r\n?/g, '\n').split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const t = String(s ?? '').replace(/\r\n?/g, '\n').split('\n').map(l => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
     return t || DASH;
   };
   // 运营项目的本期目标原样透出，由模板画目标条（完成率 / 检查点 / 实际与目标）
@@ -449,34 +527,30 @@ function buildReportData(content, opts = {}) {
     unit: p.cycle_goal.unit || '', checkpoint_value: p.cycle_goal.checkpoint_value, checkpoint_date: p.cycle_goal.checkpoint_date,
     quarter: p.cycle_goal.quarter || '',
   } : null);
-  const nextOf = (p) => nextById.get(String(p.id)) ?? nextById.get(`n:${p.name}`);
-  // 版式固定 4 行：优先「本周有进展 且 有下周安排」的项目，避免整行「—」占位；
-  // 不足 4 项再用其余项目补齐，保持顺序稳定。
-  const scored = progressList.map((p, i) => ({
-    p, i,
-    score: (nextOf(p) ? 2 : 0) + (String(p.weekly_progress || '').trim() ? 1 : 0),
+  const nextOf = p => {
+    const match = nextById.get(String(p.id)) ?? nextById.get(`n:${p.name}`);
+    if (match?.id != null && p.id != null && String(p.id) !== String(match.id)) return null;
+    return match;
+  };
+  const works = progressList.map(p => ({
+    _key: p._key,
+    name: fullText(p.name),
+    stage: p.operating_status || p.status || '进行中',
+    managementMode: p.management_mode,
+    progressValue: p.management_mode === 'continuous' || num(p.progress_pct) === null
+      ? null : Math.max(0, Math.min(100, Number(p.progress_pct))),
+    owner: p.owner_name || DASH,
+    progress: reportProjectProgress(p),
+    now: fullText(p.weekly_progress),
+    next: fullText(nextOf(p)?.next_week_focus),
+    dept: p.dept_name || '',
+    goal: goalOf(p),
   }));
-  // 全量展示本周有进展的项目，不再截断（此前固定 4 条会把真实项目挡在报告外）
-  const works = scored
-    .sort((a, b) => a.i - b.i)
-    .map(({ p, i }) => ({
-      _key: srcKey('project_progress', p, i),
-      name: oneLine(p.name, 22),
-      stage: p.operating_status || p.status || '进行中',
-      managementMode: p.management_mode,
-      progressValue: p.management_mode === 'continuous' ? null : Math.max(0, Math.min(100, Number(p.progress_pct) || 0)),
-      owner: p.owner_name || DASH,
-      progress: reportProjectProgress(p),
-      now: fullText(p.weekly_progress),
-      next: fullText(nextOf(p)),
-      dept: p.dept_name || '',
-      goal: goalOf(p),
-    }));
 
   // ===== 下周重点工作（完整列表，此前整块缺失）=====
-  const nextWeekItems = nextList.map((p, i) => ({
-    _key: srcKey('next_week_key_work', p, i),
-    name: oneLine(p.name, 26),
+  const nextWeekItems = nextList.map(p => ({
+    _key: p._key,
+    name: fullText(p.name),
     owner: p.owner_name || DASH,
     dept: p.dept_name || '',
     progress: reportProjectProgress(p),
@@ -484,53 +558,68 @@ function buildReportData(content, opts = {}) {
   }));
 
   // ===== 本周关注（需要决策/风险/临期）=====
-  const attentionItems = (Array.isArray(c.week_attention) ? c.week_attention : [])
-    .filter(p => !p._hidden)
-    .map((p, i) => ({
-      _key: srcKey('week_attention', p, i),
-      name: oneLine(p.name, 26),
-      owner: p.owner_name || DASH,
-      status: p.status || '',
-      tag: p.decision_needed ? '待决策' : (p.status === '风险' ? '风险' : (p.priority || '关注')),
-      tone: p.decision_needed || p.status === '风险' ? 'behind' : 'near',
-      desc: oneLine(p.risk_desc || p.next_action, 70),
-    }));
-
-  // ===== 风险与预警 =====
+  const attentionRow = (p, fallback) => {
+    const blocked = /阻塞/.test(p.status) || /阻塞/.test(p.operating_status);
+    const tag = p.decision_needed ? '待决策' : blocked ? '阻塞'
+      : p.status === '风险' ? '风险' : p.status === '严重预警' ? '严重预警' : fallback;
+    return {
+      _key: p._key, name: fullText(p.name), owner: p.owner_name || DASH,
+      status: p.status || '', tag, tone: attentionTone(tag),
+      desc: fullText(p.risk_desc || p.block_reason || p.next_action),
+    };
+  };
+  // 同一项目优先沿用关注栏的编辑键。先合并再过滤，隐藏该条时不会从风险栏复现。
   const rw = c.risk_and_warnings || {};
-  const riskItems = []
-    .concat((rw.risk_projects || []).filter(p => !p._hidden).map((p, i) => ({ _key: srcKey('risk_and_warnings.risk_projects', p, i), name: oneLine(p.name, 26), owner: p.owner_name || DASH, tag: '风险', tone: 'behind', desc: oneLine(p.risk_desc || p.next_action, 70) })))
-    .concat((rw.severe_warnings || []).filter(p => !p._hidden).map((p, i) => ({ _key: srcKey('risk_and_warnings.severe_warnings', p, i), name: oneLine(p.indicator || p.name, 26), owner: p.dept_name || DASH, tag: '严重预警', tone: 'behind', desc: oneLine(p.text || p.desc, 70) })));
+  const projectItems = new Map();
+  for (const [source, items] of [['week_attention', c.week_attention], ['risk_and_warnings.risk_projects', rw.risk_projects]]) {
+    if (!Array.isArray(items)) continue;
+    items.forEach((p, i) => {
+      if (!p) return;
+      const key = srcKey(source, p, i);
+      const id = p.id == null ? key : String(p.id);
+      const existing = projectItems.get(id);
+      if (!existing) {
+        projectItems.set(id, { ...p, _key: key, inRisk: source !== 'week_attention' });
+      } else if (!p._hidden) {
+        existing.inRisk ||= source !== 'week_attention';
+        existing.risk_desc ||= p.risk_desc || p.block_reason;
+        existing.owner_name ||= p.owner_name;
+        existing.decision_needed ||= p.decision_needed;
+        if (/阻塞|严重预警/.test(p.status)) existing.status = p.status;
+      }
+    });
+  }
+  const attentionItems = [...projectItems.values()].filter(p => !p._hidden)
+    .map(p => attentionRow(p, p.inRisk ? '风险' : p.priority || '关注'));
+  // 严重预警是指标，不能按项目 id 合并。
+  const riskItems = visible('risk_and_warnings.severe_warnings', rw.severe_warnings).map(p => ({
+    _key: p._key, name: fullText(p.indicator || p.name), owner: p.dept_name || DASH,
+    tag: '严重预警', tone: 'behind',
+    desc: fullText(p.text || p.desc || (num(p.completion_rate) !== null ? `完成率 ${pct(p.completion_rate)}` : DASH)),
+  }));
 
-  // ===== 新增成果 =====
-  const achievementItems = (Array.isArray(c.new_achievements) ? c.new_achievements : [])
-    .filter(a => !a._hidden)
-    .map((a, i) => ({
-      _key: srcKey('new_achievements', a, i),
-      name: oneLine(a.project_name || a.name, 26),
-      owner: a.owner_name || DASH,
-      type: a.achievement_type || '',
-      desc: oneLine(a.quantified_result, 70),
-    }));
+  const achievementItems = visible('new_achievements', c.new_achievements).map(a => ({
+    _key: a._key,
+    name: fullText(a.project_name || a.name),
+    owner: a.owner_name || DASH,
+    type: a.achievement_type || '',
+    desc: fullText(a.quantified_result),
+  }));
 
-  // ===== 关键变化 =====
-  const CHANGE_TONE = { achieved: 'ahead', progress: 'near', deviation: 'behind' };
-  const keyChanges = (Array.isArray(c.key_changes) ? c.key_changes : [])
-    .map((k, i) => ({ ...k, _idx: i }))
-    .filter(k => !k._hidden)
-    .map(k => ({
-      _key: srcKey('key_changes', k, k._idx),
-      tone: CHANGE_TONE[k.type] || 'muted',
-      text: oneLine(k.text, 90),
-    }));
+  const CHANGE_TONE = { achieved: 'ahead', progress: 'ink', deviation: 'behind' };
+  const keyChanges = visible('key_changes', changes).map(k => ({
+    _key: k._key,
+    tone: CHANGE_TONE[k.type] || 'muted',
+    text: fullText(k.text),
+  }));
 
   // ===== nextFocus =====
   // 在「重点工作」里被隐藏的项目也不进页脚：否则用户藏掉的项目会从这一行冒出来
   const hiddenProjects = new Set((Array.isArray(c.project_progress) ? c.project_progress : [])
     .filter(p => p && p._hidden && p.id != null).map(p => String(p.id)));
   const focusItems = nextList.filter(p => p.id == null || !hiddenProjects.has(String(p.id)))
-    .slice(0, 4).map(p => oneLine(p.name, 16)).filter(x => x !== DASH);
-  const nextFocus = focusItems.length ? focusItems.join('　·　') : DASH;
+    .slice(0, 4).map(p => fullText(p.name)).filter(x => x !== DASH);
+  const nextFocus = focusItems.length ? focusItems.join('　·　') : '';
 
   // ===== 模块显隐 =====
   // 用户在周报页勾掉的区块不给数据 → 模板整块跳过，版式自然收缩。
@@ -543,7 +632,7 @@ function buildReportData(content, opts = {}) {
     primary: sections.primary ? primary : [],
     secondary: sections.secondary ? secondary : [],
     highlights: sections.highlights ? highlights : [],
-    cps: sections.cps ? cpsBlock : { range: '', stats1: [], stats2: [], channels: [] },
+    cps: sections.cps && (cps.has_data || channels.length || (cps.has_data == null && num(cpsCur.actual_amount) !== null)) ? cpsBlock : { range: '', stats1: [], stats2: [], channels: [] },
     works: sections.works ? works : [],
     nextWeekItems: sections.nextWeekItems ? nextWeekItems : [],
     attentionItems: sections.attentionItems ? attentionItems.concat(riskItems) : [],
@@ -555,7 +644,26 @@ function buildReportData(content, opts = {}) {
   if (!out.headline) out.headline = { quarterLabel: '', quarterValue: DASH, quarterUnit: '', quarterGoal: '', completion: DASH, completionValue: 0, gapText: '', gapTone: 'muted', kpis: [] };
 
   // 用户在周报页做的自定义改写叠加在派生结果之上（数值仍由 KPI 派生，改写只覆盖被显式指定的字段）
-  return applyOverrides(out, c.png_overrides);
+  const edited = applyOverrides(out, c.png_overrides);
+  // 对象和字符串改写也必须服从整栏隐藏，恢复时仍可使用原改写。
+  for (const key of SECTION_KEYS) {
+    if (!sections[key]) edited[key] = out[key];
+  }
+  // 改写后的标签与说明才是最终展示依据，不能复用原来的风险色或去重结果。
+  for (const a of edited.attentionItems) a.tone = attentionTone(a.tag);
+  edited.highlights.forEach((h, i) => {
+    if (h.tag !== highlights[i]?.tag) h.tone = highlightTone(h.tag);
+  });
+  const shown = new Map();
+  edited.works.forEach((work, i) => {
+    const plan = nextOf(progressList[i]);
+    if (plan && work.next && work.next !== DASH) shown.set(plan._key, { i, text: work.next });
+  });
+  for (const item of edited.nextWeekItems) {
+    const work = shown.get(item._key);
+    if (work && work.text === item.focus) item.repeatOf = `works.${work.i}.next`;
+  }
+  return edited;
 }
 
 /**
@@ -603,6 +711,9 @@ function keyListOverrides(ov, view) {
     const src = out[list];
     const items = view[list];
     if (!src || typeof src !== 'object' || !Array.isArray(items) || !items.some(x => x && x._key != null)) return;
+    // 总量表现固定在首位，只有它时兼容旧面板的单元素数组。可选项及新面板对象都转为稳定键。
+    if (list === 'highlights' && Array.isArray(src) && items.length === 1 && src.length === 1
+        && items[0]._key === 'highlights#gmv') return;
     // 对象里整数键会被 JS 排在最前；先放已有键、后放新下标，保证「新写的覆盖旧的」
     const isIdx = ([k]) => /^\d+$/.test(k);
     const raw = Array.isArray(src) ? src.map((v, i) => [String(i), v]) : Object.entries(src);
@@ -623,11 +734,11 @@ function keyListOverrides(ov, view) {
 }
 
 /** 可切换的区块清单（顺序即渲染顺序，供前端生成勾选项） */
-const SECTION_KEYS = ['headline', 'summary', 'primary', 'secondary', 'highlights', 'cps', 'keyChanges', 'works', 'nextWeekItems', 'attentionItems', 'achievementItems', 'nextFocus'];
+const SECTION_KEYS = ['headline', 'summary', 'primary', 'secondary', 'highlights', 'cps', 'keyChanges', 'works', 'achievementItems', 'attentionItems', 'nextWeekItems', 'nextFocus'];
 const SECTION_LABELS = {
   headline: '顶部季度概览',
   summary: '本周经营摘要',
-  primary: '主要指标',
+  primary: '核心业务指标',
   secondary: '其他业务指标',
   highlights: '本周业务表现',
   cps: 'CPS 业务速览',
@@ -650,8 +761,8 @@ function normalizeSections(raw) {
 }
 
 module.exports = {
-  buildReportData, applyOverrides, keyListOverrides,
+  buildReportData, applyOverrides, keyListOverrides, channelLabel, paceTone,
   SECTION_KEYS, SECTION_LABELS, normalizeSections,
   // 导出内部工具便于单测
-  _internal: { toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan, avgPrice, dailyAvg },
+  _internal: { signedPct, toneOf, gapText, channelAbbr, weekIndexInQuarter, yuanToWan, signedWan, avgPrice, dailyAvg },
 };

@@ -1,3 +1,5 @@
+import { fmtAmount } from './format';
+
 /** 持续运营的指标只来自明确录入的周期目标；旧进度保留作历史，不参与运营判断。 */
 export const isContinuous = (p) => p?.management_mode === 'continuous';
 export const goalPctOf = (p) => {
@@ -9,7 +11,7 @@ export const goalPctOf = (p) => {
 export const projectMetricText = (p) => {
   if (!isContinuous(p)) return `${Math.round(goalPctOf(p))}%`;
   const g = p?.cycle_goal;
-  return g ? `${g.actual_value ?? '—'} / ${g.target_value} ${g.unit || ''}`.trim() : '尚未设置周期目标';
+  return g ? `${fmtAmount(g.actual_value)} / ${fmtAmount(g.target_value)} ${g.unit || ''}`.trim() : '尚未设置周期目标';
 };
 export const operatingStatusOf = (p) => {
   if (!isContinuous(p)) return p?.status || '未启动';

@@ -2,7 +2,7 @@ import SurfaceModal from '../ui/SurfaceModal';
 import ForecastPeriodBoundary from '../dashboard/ForecastPeriodBoundary';
 import { parseDimensionIds } from '../dashboard/homeData';
 import { useSearchParams } from 'react-router-dom';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Row, Col, Card, Select, Segmented, Slider, Switch, InputNumber, Button, Spin, Tag, Tooltip, Space, Table, Alert, message } from 'antd';
 import EmptyState from '../EmptyState';
 import PageSkeleton from '../ui/PageSkeleton';
@@ -14,6 +14,7 @@ import { GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, Ma
 import { CanvasRenderer } from 'echarts/renderers';
 import { cpsApi } from '../../services/cpsService';
 import SectionHeader from '../ui/SectionHeader';
+import { useTheme } from '../../theme/ThemeProvider';
 import { lazyPalette, resolveChartColors } from '../../theme/chartColor';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
@@ -33,15 +34,7 @@ const COLORS = lazyPalette({
   muted: 'faint',
 });
 
-// color 用取值器：COLORS 是惰性调色板，模块加载时取值会把浅色主题的色定死。
-// 置信是序数量表不是风险信号：高=达成红、中=石墨、低=静默灰（与 ForecastPage CONF 同口径）。
-// 旧版把中置信配成 warning(浅红字) + downWash(绿底)——语义打架且深色只有 2.65:1。
-const CONFIDENCE = {
-  // 2026-08-29 用户拍板：「置信」保留，区间不进正文只进悬停
-  high:   { label: '高置信',      get color() { return COLORS.success; } },
-  medium: { label: '中置信',      get color() { return COLORS.cyan; } },
-  low:    { label: '低置信·参考', get color() { return COLORS.muted; } },
-};
+const CONFIDENCE = { high: '高置信', medium: '中置信', low: '低置信·参考' };
 
 const FACTOR_PRESETS = [
   { label: '停投', value: 0 },
@@ -54,14 +47,11 @@ const FACTOR_PRESETS = [
 const money = (value) => fmtYuan(value, { yi: true });
 
 function ConfidenceBadge({ level }) {
-  const c = CONFIDENCE[level] || CONFIDENCE.low;
-  // 底色用语义色 10% 淡染、文字用墨色、左侧 2px 色条载语义 —— 与全站浅底标签同一约定
   return (
     <span style={{
-      fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--ink)',
-      background: `${c.color}1A`, borderLeft: `2px solid ${c.color}`,
-      padding: '2px 8px', borderRadius: 0,
-    }}>{c.label}</span>
+      fontSize: 'var(--fs-6)', fontWeight: 600, color: 'var(--dim)',
+      background: 'var(--sunk)', border: '1px solid var(--line)', padding: '2px 8px',
+    }}>{CONFIDENCE[level] || CONFIDENCE.low}</span>
   );
 }
 
@@ -133,7 +123,7 @@ const OVERRIDE_FIELDS = [
   { key: 'retention', label: '月留存 r', step: 0.01, min: 0.3, max: 0.99, hint: '第 k 期存活比例按 r^k 衰减（几何长尾，不是 3 个月断崖）。默认用池递推口径实测值。' },
 ];
 
-function CohortSection({ data, loading, error, onRetry, overrides, onOverride, onResetOverrides }) {
+function CohortSection({ chartMode, data, loading, error, onRetry, overrides, onOverride, onResetOverrides }) {
   const monthly = useMemo(() => data?.monthly || [], [data]);
   const params = data?.params || {};
   const gap = data?.cohort_gap;
@@ -176,7 +166,8 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
         data: rows.map((r) => ({ value: r.total_gmv, itemStyle: { color: barColor(r), opacity: r.is_actual ? 1 : 0.85 } })),
       }],
     };
-  }, [monthly]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- COLORS 在读取时解析根节点当前主题的令牌
+  }, [monthly, chartMode]);
 
   const columns = [
     { title: '月份', dataIndex: 'month', width: 92, render: (v, r) => (<span style={{ fontWeight: r.is_actual ? 400 : 600 }}>{v}{r.is_partial ? ' ·未完' : ''}</span>) },
@@ -305,6 +296,10 @@ function CohortSection({ data, loading, error, onRetry, overrides, onOverride, o
 }
 
 function LiveCpsForecastTab({ channelId }) {
+  // ThemeProvider 在 layout effect 写入根节点令牌。提交后再读一次，避免 canvas 沿用上一套色值。
+  const { mode } = useTheme();
+  const [chartMode, setChartMode] = useState(mode);
+  useLayoutEffect(() => { setChartMode(mode); }, [mode]);
   const [scopeParams, setScopeParams] = useSearchParams();
   const [channels, setChannels] = useState([]);
   const [products, setProducts] = useState([]);
@@ -484,7 +479,8 @@ function LiveCpsForecastTab({ channelId }) {
       yAxis: { type: 'value', name: '周实收(万)', axisLabel: { color: COLORS.muted, formatter: v => (v / 10000).toFixed(0) }, splitLine: { lineStyle: { type: 'dashed', color: 'var(--line)' } } },
       series: seriesArr,
     };
-  }, [series, scenarioActive]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 主题提交后重新读取惰性调色板
+  }, [series, scenarioActive, chartMode]);
 
   // 取数失败必须明说并给重试入口——「暂无预测数据」只留给真正的空结果
   if (!data && loadError) return <EmptyState variant="error" title="CPS 预测没能加载出来" reason={`${loadError}。这不是“没有数据”，请重试。`} extra={<Button onClick={fetchForecast} className="ui-control">重新加载</Button>} />;
@@ -659,7 +655,7 @@ function LiveCpsForecastTab({ channelId }) {
               </div>
             )} className="ui-card">
             {cohortOpen && (
-              <CohortSection
+              <CohortSection chartMode={chartMode}
                 data={cohort} loading={cohortLoading} error={cohortError}
                 onRetry={fetchCohort} overrides={overrides}
                 onOverride={handleOverride} onResetOverrides={resetOverrides}

@@ -178,8 +178,18 @@ test('real signing/receipt amounts stay separate; local filters never change dep
   await screen.findByText('100.0');
   expect(screen.getByTestId('home-cps-gmv').textContent).toBe('3.5');
   expect(screen.getByTestId('home-cps-revenue').textContent).toBe('3.0');
+  expect(screen.getByTestId('home-cps-count').textContent).toBe('6');
+  expect(screen.getByTestId('yesterday-新签单量').textContent).toBe('3笔');
+  expect(screen.getByTestId('yesterday-续费金额').textContent).toBe('2.3万元');
+  expect(screen.getByText(/售后退款 −1 笔/)).toBeTruthy();
+  const band = screen.getByTestId('home-cps-count').closest('.mh-cps-grid');
+  expect(band.contains(screen.getByTestId('home-cps-revenue'))).toBe(true);
+  expect(band.contains(screen.getByTestId('yesterday-新签金额'))).toBe(true);
+  expect(band.nextElementSibling).toBe(screen.getByTestId('home-cps-trend'));
   const before = state.get.mock.calls.length;
   fireEvent.click(screen.getByRole('button', { name: /CPS 筛选/ }));
+  expect(screen.getByRole('heading', { name: 'CPS 筛选' })).toBeTruthy();
+  expect(screen.getByRole('dialog').querySelector('.mh-filter-period')).toBeNull();
   fireEvent.change(screen.getByLabelText('渠道'), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: '应用' }));
   await waitFor(() =>
@@ -188,6 +198,7 @@ test('real signing/receipt amounts stay separate; local filters never change dep
     ),
   );
   expect(state.get.mock.calls.length).toBe(before);
+  expect(screen.getByTestId('location').textContent).toBe('/?year=2026&quarter=Q4&channel_ids=1');
   expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
 });
 test('no CPS permission means no CPS request, no heatmap or CPS prediction entry', async () => {
@@ -387,4 +398,22 @@ test('on Shanghai quarter-start the homepage defaults to the new quarter without
   expect(state.cps).not.toHaveBeenCalled();
   expect(screen.getByText('所选期间截至昨日尚无可汇总日期。')).toBeTruthy();
   expect(screen.getByTestId('home-cps-gmv').textContent).toBe('—');
+});
+
+test('趋势图与热力图双向选择同一自然日，未录入日不补零', async () => {
+  state.cps.mockResolvedValue({ code: 0, data: {
+    ...cpsData, trend: [{ ...cpsData.trend[0], new_sign_amount: 12000, renewal_amount: 23000 }],
+  } });
+  mount();
+  const chart = await screen.findByRole('img', { name: /每日签约GMV趋势/ });
+  fireEvent.click(document.querySelector('[data-date="2026-11-09"]'));
+  const readout = screen.getByTestId('home-cps-trend-readout');
+  expect(readout.textContent).toContain('2026-11-09 · 未录入（不按0计）');
+  fireEvent.keyDown(chart, { key: 'ArrowRight' });
+  fireEvent.keyDown(chart, { key: 'Enter' });
+  expect(document.querySelector('.mh-day.is-selected').dataset.date).toBe('2026-11-10');
+  expect(document.getElementById('home-day-detail').textContent).toContain('2026-11-10');
+  fireEvent.keyDown(chart, { key: 'Escape' });
+  expect(document.querySelector('.mh-day.is-selected')).toBeNull();
+  expect(readout.textContent).toContain('签约GMV 3.5 万元');
 });

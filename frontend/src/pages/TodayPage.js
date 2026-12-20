@@ -58,6 +58,8 @@ function TodayPage() {
   // 首屏之后的刷新一律静默（2026-09-23 P0）：整页换回骨架会让补更新弹层卸载重挂、焦点丢失
   const [loaded, setLoaded] = useState(false);
   const [todayChanges, setTodayChanges] = useState([]);
+  const [updatedIds, setUpdatedIds] = useState(null);
+  const fetchSeq = useRef(0);
   const [projects, setProjects] = useState([]);
   const [editItem, setEditItem] = useState(null);
   const [editQueue, setEditQueue] = useState(null);
@@ -74,45 +76,53 @@ function TodayPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const returnToDetailRef = useRef(false);
 
-  useEffect(() => { fetchAllData(); }, []);
+  useEffect(() => { fetchAllData(); return () => { fetchSeq.current += 1; }; }, []);
   useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
 
   const fetchAllData = async () => {
+    const seq = ++fetchSeq.current;
     try {
       const [changesRes, projectsRes] = await Promise.all([
         api.get('/dashboard/today-changes'),
         api.get('/projects', { params: { sort: 'priority', quarter: `Q${Math.floor(new Date().getMonth() / 3) + 1}`, year: new Date().getFullYear() } }),
       ]);
-      if (changesRes.code === 0) setTodayChanges(Array.isArray(changesRes.data) ? changesRes.data : []);
-      if (projectsRes.code === 0) setProjects(Array.isArray(projectsRes.data) ? projectsRes.data : []);
+      if (seq !== fetchSeq.current) return false;
+      if (changesRes.code !== 0 || !Array.isArray(changesRes.data)) throw changesRes;
+      if (projectsRes.code !== 0 || !Array.isArray(projectsRes.data)) throw projectsRes;
+      setTodayChanges(changesRes.data);
+      setUpdatedIds(Array.isArray(changesRes.updated_project_ids) ? new Set(changesRes.updated_project_ids.map(Number)) : null);
+      setProjects(projectsRes.data);
       setLoadError(null);
+      return true;
     } catch (err) {
-      // 空数组会被渲染成「都已更新」这类肯定断言，故障必须常驻页面
-      setLoadError(notifyFetchError(err, '加载今日数据失败'));
+      if (seq === fetchSeq.current) setLoadError(notifyFetchError(err, '加载今日数据失败') || '加载今日数据失败');
+      return false;
     } finally {
-      setLoading(false);
-      setLoaded(true);
+      if (seq === fetchSeq.current) {
+        setLoading(false);
+        setLoaded(true);
+      }
     }
   };
 
   // 保存回执：先就地改好这一行，静默重拉，数据到了再让那一行淡出一层达成红
   const handleSaved = async (item, patch) => {
     if (item && patch) setProjects((prev) => prev.map((p) => (p.id === item.id ? { ...p, ...patch } : p)));
-    await fetchAllData();
-    if (!item) return;
+    const refreshed = await fetchAllData();
+    if (!refreshed || !item) return;
     setSettledId(item.id);
     if (settleTimer.current) clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => setSettledId(null), 900);
   };
 
-  // 今天更没更 = 今日变更里 table_name=projects 的 record_id 集合（只算当前还在列表里的项目）
+  // 时间轴用于展示操作细节；仅旧接口未返回独立 ID 集合时用它推断更新状态。
   const liveIds = useMemo(() => new Set(projects.map((p) => p.id)), [projects]);
   const changeByProject = useMemo(() => {
     const m = new Map();
     (todayChanges || []).forEach((c) => { if (c.table_name === 'projects' && liveIds.has(c.record_id) && !m.has(c.record_id)) m.set(c.record_id, c); });
     return m;
   }, [todayChanges, liveIds]);
-  const updatedToday = (p) => changeByProject.has(p.id);
+  const updatedToday = (p) => updatedIds ? updatedIds.has(Number(p.id)) : changeByProject.has(p.id);
   const dueToday = (p) => { const date = isContinuous(p) ? p.action_due_date : p.due_date; return !!date && p.status !== '完成' && dayjs(date).isSame(dayjs(), 'day'); };
   const isRisky = (p) => isContinuous(p) ? ['需关注', '阻塞中'].includes(operatingStatusOf(p)) : p.status === '风险' || p.status === '阻塞中' || p.is_risk;
 
@@ -164,7 +174,7 @@ function TodayPage() {
     setEditItem(p);
   };
   const startQueue = () => {
-    if (!queue.length) return;
+    if (loadError || !queue.length) return;
     returnToDetailRef.current = false;
     setEditQueue(queue);
     setEditItem(queue[0]);
@@ -247,7 +257,7 @@ function TodayPage() {
     <div className={["app-page", 'ui-page-today'].filter(Boolean).join(' ')}>
       {loadError && (
         <div className="alert-strip" style={{ marginBottom: 12 }}>
-          今日数据没能加载出来：{loadError}。下方的「都已更新」等结论此刻不可信。
+          今日数据没能加载出来，更新状态待确认。{loadError}
           <button type="button" className="link-btn" onClick={fetchAllData} style={{ marginLeft: 8 }}>重试</button>
         </div>
       )}
@@ -257,7 +267,7 @@ function TodayPage() {
         extra={[
           !loadError && <DoneRing key="ring" done={doneCount} total={scoped.length} />,
           <MoreMenu key="more" items={[{ key: 'refresh', label: '刷新', onClick: fetchAllData }]} />,
-          canQuickUpdate && (
+          canQuickUpdate && !loadError && (
             <Button key="run" type="primary" disabled={!queue.length} onClick={startQueue} className="ui-control">
               {queue.length ? `开始补更新 · ${queue.length} 条` : '今天都已更新'}
             </Button>
@@ -330,7 +340,7 @@ function TodayPage() {
           <section className={closed ? 'td-grp td-grp-closed' : 'td-grp'} key={g.owner}>
             <button type="button" className="td-gh" aria-expanded={!closed} aria-controls={gid} onClick={() => toggleGroup(g.owner)}>
               <b>{g.owner}</b>
-              <span>{pending ? `· 待 ${pending}` : '· 已全部更新'}</span>
+              <span>{loadError ? '· 状态待确认' : pending ? `· 待 ${pending}` : '· 已全部更新'}</span>
               <em>{g.items.length} 项</em>
               <i className="td-car" aria-hidden="true">▾</i>
             </button>

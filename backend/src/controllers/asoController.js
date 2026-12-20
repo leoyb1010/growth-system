@@ -425,11 +425,17 @@ async function exportDailyMetrics(req, res) {
     if (req.query.start_date && req.query.end_date) {
       where.stat_date = { [Op.between]: [req.query.start_date, req.query.end_date] };
     }
+    const prodIds = parseIds(req.query.product_ids || req.query.product_id);
+    if (prodIds.length) where.product_id = { [Op.in]: prodIds };
+    if (req.query.keyword_id) where.keyword_id = Number(req.query.keyword_id);
+    if (req.query.source) where.source = String(req.query.source);
+    const kwWhere = {};
+    if (req.query.keyword_type) kwWhere.keyword_type = String(req.query.keyword_type);
     const rows = await AsoDailyKeywordMetric.findAll({
       where,
       include: [
         { model: AsoProduct, as: 'product', attributes: ['name'] },
-        { model: AsoKeyword, as: 'keyword', attributes: ['keyword', 'keyword_type'] },
+        { model: AsoKeyword, as: 'keyword', attributes: ['keyword', 'keyword_type'], ...(Object.keys(kwWhere).length ? { where: kwWhere } : {}) },
       ],
       order: [['stat_date', 'DESC']],
       raw: false,
@@ -449,7 +455,7 @@ async function exportDailyMetrics(req, res) {
       lines.push([
         r.stat_date, r.product?.name || '', r.keyword?.keyword || '', r.keyword?.keyword_type || '',
         r.search_index || '', r.popularity || '', r.initial_rank || '', r.yesterday_rank || '',
-        r.current_rank || '', r.rank_delta || '', r.today_volume, r.cost_amount, r.keyword_status || '',
+        r.current_rank ?? '', r.rank_delta ?? '', r.today_volume, r.cost_amount, r.keyword_status || '',
       ].map(v => `"${sanitizeCsvCell(v).replace(/"/g, '""')}"`).join(','));
     }
     const csv = '﻿' + lines.join('\n');

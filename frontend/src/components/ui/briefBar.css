@@ -1,0 +1,80 @@
+/* 数据摘要始终只有一行。窄屏先让出预览文字，保留数量、告急标记和操作。 */
+.brief-bar {
+  container-type: inline-size;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  margin-bottom: var(--sp-3);
+  background: var(--surface1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.brief-bar:has(.brief-trigger:hover) { border-color: var(--graphite); }
+.brief-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  background: transparent;
+  border-radius: var(--r-card);
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-5);
+  line-height: 1.6;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brief-trigger:active { transform: translateY(1px); }
+  .brief-trigger > svg:last-child { transition: transform var(--t-fast) var(--ease); }
+  .brief-trigger:is(:hover, :focus-visible) > svg:last-child { transform: translateX(2px); }
+}
+.brief-trigger:has(+ .brief-actions) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.brief-trigger:hover { background: var(--hover); }
+.brief-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.brief-trigger strong { font-weight: 600; }
+.brief-summary,
+.brief-hint {
+  color: var(--dim);
+  font-size: var(--fs-6);
+}
+.brief-summary {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.brief-hint { margin-left: auto; }
+.brief-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-inline: var(--sp-2);
+  border-left: 1px solid var(--line);
+}
+.brief-dialog .ant-modal-body {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 767px) {
+  .brief-trigger { min-height: 44px; }
+}
+@container (max-width: 520px) {
+  .brief-trigger { gap: var(--sp-1); padding-inline: var(--sp-2); }
+  .brief-actions { padding-inline: var(--sp-1); gap: 0; }
+  .brief-hint { display: none; }
+  .brief-trigger > svg:last-child { margin-left: auto; }
+  .brief-actions .brief-action-text { display: none; }
+  .brief-actions .ant-btn:has(.brief-action-text) { min-width: 44px; gap: 0; }
+}

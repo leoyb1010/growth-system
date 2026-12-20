@@ -141,3 +141,23 @@ test("配置指纹已哈希脱敏且超时中止后 pending 必在 finally 清�
   assert.equal(st.pending, false, "中止后 pending 必须释放");
   assert.ok(st.key && !st.key.includes("secret-compass"), "缓存键不得包含原始 URL");
 });
+
+test("偶发超时保持不可达，只有真实探测连续超时才告警，恢复后重新计数", async () => {
+  const h = harness();
+  async function timeout() {
+    h.setHang();
+    const pending = h.service.healthProbe();
+    await Promise.resolve();
+    h.fireTimers();
+    return pending;
+  }
+  assert.equal((await timeout()).transient, true);
+  assert.equal((await h.service.healthProbe()).cached, true);
+  h.advance(45001);
+  assert.equal((await timeout()).transient, false);
+  h.advance(45001);
+  h.setStatus(200);
+  assert.equal((await h.service.healthProbe()).reachable, true);
+  h.advance(60001);
+  assert.equal((await timeout()).transient, true);
+});

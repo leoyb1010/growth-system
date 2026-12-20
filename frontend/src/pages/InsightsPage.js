@@ -31,10 +31,10 @@ const LEVEL_LABEL = { company: '公司', department: '部门', channel: '渠道'
 // 后端已保留 1 位小数：去掉末尾 0（12.0 →「12%」），缺失「—」
 const pctText = (v) => fmtPct(v, 1, { trim: true });
 
-function RateCell({ value, count, total }) {
+function RateCell({ value, count, total, label }) {
   return (
     <Tooltip title={total ? `${count} / ${total}` : '没有送达，无从统计'}>
-      <span className="dl-pct lp-rate">{pctText(value)}</span>
+      <span className="dl-pct lp-rate" data-label={label}>{pctText(value)}</span>
     </Tooltip>
   );
 }
@@ -224,10 +224,10 @@ function InsightsPage() {
         {rows.length === 0 ? <EmptyState compact variant="inbox" title="这段时间没有提醒" /> : rows.map((r) => (
           <div className="dl-row dl-row-1" key={r.type}>
             <span className="dl-name">{r.label}</span>
-            <span className="dl-pct">{r.sent}</span>
-            <RateCell value={r.read_rate} count={r.read} total={r.sent} />
-            <RateCell value={r.feedback_rate} count={r.feedback} total={r.sent} />
-            <RateCell value={r.adoption_rate} count={r.adopted} total={r.sent} />
+            <span className="dl-pct" data-label="送达">{r.sent}</span>
+            <RateCell label="已读" value={r.read_rate} count={r.read} total={r.sent} />
+            <RateCell label="反馈" value={r.feedback_rate} count={r.feedback} total={r.sent} />
+            <RateCell label="采纳" value={r.adoption_rate} count={r.adopted} total={r.sent} />
           </div>
         ))}
       </div>

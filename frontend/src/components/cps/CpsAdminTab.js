@@ -10,6 +10,13 @@ import MoneyInput from './MoneyInput';
 import LedgerIcon from '../ui/LedgerIcon';
 import { notifyFetchError } from '../../utils/constants';
 
+const numericStyle = { fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' };
+const renderStatus = status => (
+  <Tag style={{ color: status === 'active' ? 'var(--ink)' : 'var(--faint)', background: 'var(--sunk)' }}>
+    {status === 'active' ? '启用' : status === 'inactive' ? '停用' : '—'}
+  </Tag>
+);
+
 const METRIC_LABELS = {
   new_refund_rate: '新签退款率', renewal_refund_rate: '续费退款率',
   after_sale_refund_rate: '售后退款率', new_terminate_rate: '解约率',
@@ -96,8 +103,8 @@ function CpsAdminTab() {
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '联系人', dataIndex: 'contact_name', width: 100 },
         { title: '联系信息', dataIndex: 'contact_info', width: 160, ellipsis: true },
-        { title: '佣金率', dataIndex: 'commission_rate', width: 80, render: v => v ? (Number(v) * 100).toFixed(2) + '%' : '-' },
-        { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
+        { title: '佣金率', dataIndex: 'commission_rate', width: 80, render: v => <span style={numericStyle}>{v == null ? '-' : (Number(v) * 100).toFixed(2) + '%'}</span> },
+        { title: '状态', dataIndex: 'status', width: 80, render: renderStatus },
         { title: '创建时间', dataIndex: 'created_at', width: 110, render: v => v ? String(v).slice(0, 10) : '-' },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Space size="small">
@@ -112,8 +119,8 @@ function CpsAdminTab() {
       <Table dataSource={products} rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} columns={[
         { title: '名称', dataIndex: 'name', width: 120 },
         { title: '类型', dataIndex: 'product_type', width: 80 },
-        { title: '单价', dataIndex: 'unit_price', width: 80, render: v => Number(v).toFixed(2) },
-        { title: '状态', dataIndex: 'status', width: 80, render: v => <Tag color={v === 'active' ? 'var(--up)' : 'var(--mute)'}>{v}</Tag> },
+        { title: '单价', dataIndex: 'unit_price', width: 80, render: v => <span style={numericStyle}>{v == null ? '-' : Number(v).toFixed(2)}</span> },
+        { title: '状态', dataIndex: 'status', width: 80, render: renderStatus },
         { title: '操作', key: 'actions', width: 100, render: (_, r) => (
           <Button size="small" aria-label={`编辑产品 ${r.name || ''}`} title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => { setEditPr(r); prForm.setFieldsValue(r); setPrModal(true); }}  className="ui-control"/>
         ) }
@@ -127,7 +134,7 @@ function CpsAdminTab() {
         { title: '指标', dataIndex: 'metric', width: 110, render: v => METRIC_LABELS[v] || v },
         { title: '条件', key: 'cond', width: 100, render: (_, r) => `${r.operator} ${fmtThreshold(r.metric, r.threshold_value)}` },
         { title: '级别', dataIndex: 'level', width: 80, render: v => <Tag color={v==='critical'?'var(--down)':'var(--downSoft)'}>{v}</Tag> },
-        { title: '启用', dataIndex: 'enabled', width: 60, render: v => (v ? '' : '停用') },
+        { title: '启用', dataIndex: 'enabled', width: 60, render: v => (v ? '启用' : '停用') },
         { title: '操作', key: 'actions', width: 120, render: (_, r) => (
           <Space size="small">
             <Button size="small" aria-label="编辑预警规则" title="编辑" icon={<LedgerIcon name="edit" />} onClick={() => { setEditRule(r); ruleForm.setFieldsValue(r); setRuleModal(true); }}  className="ui-control"/>
@@ -143,7 +150,7 @@ function CpsAdminTab() {
           <Form.Item name="contact_name" label="联系人"><Input  className="ui-field"/></Form.Item>
           <Form.Item name="contact_info" label="联系信息"><Input  className="ui-field"/></Form.Item>
           <Form.Item name="commission_rate" label="佣金率"><PercentInput /></Form.Item>
-          <Form.Item name="status" label="状态"><Select className="ui-field"><Select.Option value="active">活跃</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
+          <Form.Item name="status" label="状态"><Select className="ui-field"><Select.Option value="active">启用</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
         </Form>
       </SurfaceModal>
 
@@ -153,7 +160,7 @@ function CpsAdminTab() {
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input  className="ui-field"/></Form.Item>
           <Form.Item name="product_type" label="类型"><Input  className="ui-field"/></Form.Item>
           <Form.Item name="unit_price" label="单价"><MoneyInput /></Form.Item>
-          <Form.Item name="status" label="状态"><Select className="ui-field"><Select.Option value="active">活跃</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
+          <Form.Item name="status" label="状态"><Select className="ui-field"><Select.Option value="active">启用</Select.Option><Select.Option value="inactive">停用</Select.Option></Select></Form.Item>
         </Form>
       </SurfaceModal>
 

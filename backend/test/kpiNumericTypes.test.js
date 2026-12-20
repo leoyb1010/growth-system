@@ -5,7 +5,7 @@ const Department=sequelize.define('Department',{name:DataTypes.STRING});
 const Kpi=sequelize.define('Kpi',{dept_id:DataTypes.INTEGER,quarter:DataTypes.STRING,year:DataTypes.INTEGER,indicator_name:DataTypes.STRING,target:DataTypes.FLOAT,actual:DataTypes.FLOAT,unit:DataTypes.STRING},{createdAt:'created_at',updatedAt:'updated_at'});
 Kpi.belongsTo(Department,{foreignKey:'dept_id'});
 const root=path.resolve(__dirname,'../..');
-const mocks={ '../models':{sequelize,Kpi,Department},sequelize:{Op},'../utils/response':require('../src/utils/response'),
+const mocks={ '../utils/scopeWhere':require('../src/utils/scopeWhere'), '../models':{sequelize,Kpi,Department},sequelize:{Op},'../utils/response':require('../src/utils/response'),
  '../services/auditLogService':{logAudit:async()=>{}},'../services/archiveCheckService':{checkArchived:async()=>false,isArchived:async()=>false},
  '../utils/timeProgress':require('../src/utils/timeProgress'),'../utils/indicatorDirection':require('../src/utils/indicatorDirection'),
  '../utils/gmvComposition':require('../src/utils/gmvComposition'),'../services/kpiHistoryService':{getKpiWeeklyDeltas:async()=>new Map()},
