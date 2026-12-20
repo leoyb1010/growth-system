@@ -63,11 +63,26 @@ async function generateReport(req, res) {
       where: markScoped({ week_start: reportData.week_start, week_end: reportData.week_end }),
       order: [['generated_at', 'DESC']],
     });
+    let savedContent = reportData;
     if (report) {
-      // 重生成是显式的整体替换（前端有二次确认），但版本号要延续递增：
-      // 正在编辑的人保存时会撞 409 而不是把编辑内容盖回重生成前的底版
-      reportData.content_rev = (Number(report.content_json?.content_rev) || 0) + 1;
-      await report.update({ content_json: reportData, generated_at: new Date() });
+      // 原地重生成沿用 cron 的合并口径（2026-08-29 审计 8.3 / 审计 R4 P0-1 残留）：
+      // 数据面用新生成的，但管理员手工编辑过的顶层键（manual_edited_keys）与 PNG 设置
+      // （png_overrides 改写 / png_sections 区块显隐）原样保留——此前只有周五 cron 继承，
+      // 手动 POST /generate 会整体覆盖，一次重生成就把编辑内容抹掉。
+      const oldContent = report.content_json || {};
+      const editedKeys = Array.isArray(oldContent.manual_edited_keys) ? oldContent.manual_edited_keys : [];
+      const preserved = {};
+      for (const k of [...editedKeys, 'png_overrides', 'png_sections']) {
+        if (oldContent[k] !== undefined) preserved[k] = oldContent[k];
+      }
+      if (editedKeys.length) preserved.manual_edited_keys = editedKeys;
+      // 版本号延续递增：正在编辑的人保存时会撞 409 而不是把编辑内容盖回重生成前的底版
+      savedContent = {
+        ...reportData,
+        ...preserved,
+        content_rev: (Number(oldContent.content_rev) || 0) + 1,
+      };
+      await report.update({ content_json: savedContent, generated_at: new Date() });
     } else {
       report = await WeeklyReport.create({
         week_start: reportData.week_start,
@@ -82,7 +97,7 @@ async function generateReport(req, res) {
       console.error('飞书推送异常:', err);
     });
 
-    success(res, { id: report.id, ...reportData }, '周报生成成功');
+    success(res, { id: report.id, ...savedContent }, '周报生成成功');
   } catch (err) {
     console.error('生成周报失败:', err);
     // 检测 SQLITE_READONLY 错误，给出明确提示
