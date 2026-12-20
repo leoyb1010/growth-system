@@ -50,7 +50,7 @@ struct FloatingAIOverlay: View {
                                 .onEnded { value in
                                     let predictedX = offset.width + value.predictedEndTranslation.width
                                     let y = offset.height + value.translation.height
-                                    withAnimation(reduceMotion ? nil : Motion.springGentle) {
+                                    withAnimation(reduceMotion ? nil : Motion.controlGentle) {
                                         offset = bounds.dock(predictedX: predictedX, y: y)
                                         drag = .zero
                                     }

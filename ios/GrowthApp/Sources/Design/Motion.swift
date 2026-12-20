@@ -28,9 +28,9 @@ enum Motion {
     static let standard = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.20)
     /// 大块过渡（卡片进场、展开收起）：慢一点、幅度大一点。
     static let large = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.32)
-    /// 弹簧仅用于选中框、控件和面板。业务数值始终走 settle。
-    static let springSnappy = Animation.spring(response: 0.26, dampingFraction: 0.84)
-    static let springGentle = Animation.spring(response: 0.36, dampingFraction: 0.86)
+    /// 选中框/控件/面板的轻快反馈：跨端守卫禁止 spring 过冲，改用与 Web 同一条缓动曲线。
+    static let controlSnappy = quick
+    static let controlGentle = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.24)
     /// 数据到位：480ms 单调收敛，与 Web --t-settle 一致。
     static let settle = Animation.timingCurve(0.22, 0.61, 0.36, 1, duration: 0.48)
     /// loading → 内容的交接帧。

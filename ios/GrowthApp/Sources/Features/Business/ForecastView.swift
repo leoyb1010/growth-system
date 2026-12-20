@@ -885,7 +885,7 @@ private struct HorizonCard: View {
                 HStack {
                     Text(h.label ?? "—").font(.subheadline.weight(.bold)).foregroundStyle(Theme.textPrimary)
                     Spacer()
-                    Text(confLabel).font(.system(size: 12, weight: .semibold))
+                    Text(confLabel).font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .foregroundStyle(Theme.textPrimary)
                         .background(confColor.opacity(0.10))

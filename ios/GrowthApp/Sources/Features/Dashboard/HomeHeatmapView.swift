@@ -280,7 +280,7 @@ struct HomeHeatmapView: View {
     private func selectDay(_ date: String) {
         guard date != effectiveSelectedDate else { return }
         selectionTick += 1
-        withAnimation(reduceMotion ? nil : Motion.springSnappy) { updateSelectedDate(date) }
+        withAnimation(reduceMotion ? nil : Motion.controlSnappy) { updateSelectedDate(date) }
     }
 
     private struct MonthBucket: Identifiable {
@@ -383,7 +383,7 @@ struct HomeHeatmapView: View {
                 HStack(spacing: 4) {
                     ForEach(HeatmapMode.allCases) { item in
                         let active = item == mode
-                        Button { withAnimation(reduceMotion ? nil : Motion.springSnappy) { mode = item } } label: {
+                        Button { withAnimation(reduceMotion ? nil : Motion.controlSnappy) { mode = item } } label: {
                             Text(item.title).font(.subheadline.weight(active ? .bold : .medium))
                                 .foregroundStyle(active ? Theme.accent : Theme.textSecondary)
                                 .padding(.horizontal, Theme.Spacing.control)

@@ -272,7 +272,7 @@ struct ProjectsView: View {
                 Text("\(n)").font(.system(size: chipSize, weight: .bold))
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .touchTarget()
+            .frame(minWidth: 44, minHeight: 44)
             .background(active ? Theme.accent : color.opacity(0.10))
             .foregroundStyle(active ? Theme.accentFg : Theme.textPrimary)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))

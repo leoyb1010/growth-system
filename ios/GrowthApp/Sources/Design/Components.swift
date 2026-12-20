@@ -406,7 +406,7 @@ struct ReportingPeriodBar: View {
                             .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
                         }
                     }
-                    .animation(reduceMotion ? nil : Motion.springSnappy, value: selected)
+                    .animation(reduceMotion ? nil : Motion.controlSnappy, value: selected)
                 }
                 if offersReset && period != .current() {
                     Button { select(.current()) } label: {
@@ -426,7 +426,7 @@ struct ReportingPeriodBar: View {
                             }
                         }
                     }
-                    .animation(reduceMotion ? nil : Motion.springSnappy, value: selected)
+                    .animation(reduceMotion ? nil : Motion.controlSnappy, value: selected)
                 }
                 if offersReset && period != .current() { Button("回到当期") { select(.current()) } }
             } label: {
@@ -501,7 +501,7 @@ struct PresetChipBar<Value: Hashable>: View {
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .animation(reduceMotion ? nil : Motion.springSnappy, value: selection)
+            .animation(reduceMotion ? nil : Motion.controlSnappy, value: selection)
         }
         .sensoryFeedback(.selection, trigger: selectionTick)
     }

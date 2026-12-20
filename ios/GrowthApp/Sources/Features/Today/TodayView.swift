@@ -313,7 +313,7 @@ struct TodayView: View {
         return CardView(refined: true) {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    withAnimation(reduceMotion ? nil : Motion.springSnappy) {
+                    withAnimation(reduceMotion ? nil : Motion.controlSnappy) {
                         if isCollapsed { collapsed.remove(g.owner) } else { collapsed.insert(g.owner) }
                     }
                 } label: {
