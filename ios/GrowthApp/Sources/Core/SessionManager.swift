@@ -43,7 +43,7 @@ final class SessionManager {
             // 启动请求被取消（如冷启动途中切后台）：登录态未受影响，保持 .loading，
             // 下次 bootstrap 会重来。绝不能落到下面的 .loggedOut——那会把用户踢下线。
             return
-        } catch let e as APIError where e.isNetworkFailure || e.errorType == "transient_server" || (e.httpStatus ?? 0) >= 500 || e.httpStatus == 429 || e.httpStatus == 408 {
+        } catch let e as APIError where e.isNetworkFailure || e.errorType == "transient_server" || e.httpStatus >= 500 || e.httpStatus == 429 || e.httpStatus == 408 {
             // 断网/服务瞬时异常/限流：令牌仍然有效，不能把用户踢回登录页。
             // 停在可重试的离线态，恢复网络后重试即可继续原会话。
             state = .offline

@@ -518,6 +518,15 @@ struct HomeCpsTrendChart: View {
         var id: String { date }
     }
 
+    /// `prepare` 在 body 每次求值时调用；只读复用格式化器（iOS 7+ 只读线程安全）。
+    private static let ymdFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = CpsDatePreset.beijingCalendar.timeZone
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
     /// 计算有效日与 7 日移动均线（仅用已录入日计算，遇缺日自然分段断线）
     static func prepare(_ rows: [CpsTrendPoint]) -> [ChartItem] {
         let sorted = rows
@@ -528,10 +537,7 @@ struct HomeCpsTrendChart: View {
         var segId = 0
         var previousDay: Int?
         let calendar = CpsDatePreset.beijingCalendar
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let formatter = ymdFmt
 
         for (idx, pt) in sorted.enumerated() {
             guard let dtRaw = pt.date else { continue }

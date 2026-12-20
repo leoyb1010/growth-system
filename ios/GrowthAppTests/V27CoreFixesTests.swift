@@ -150,6 +150,33 @@ final class V27CoreFixesTests: XCTestCase {
     }
 
     @MainActor
+    func testAIStreamingFlagDrivesPlainTextUntilFinishedOrStopped() async throws {
+        var streams: [AsyncThrowingStream<SSEEvent, Error>.Continuation] = []
+        let vm = AIChatVM { _ in
+            let pair = AsyncThrowingStream<SSEEvent, Error>.makeStream()
+            streams.append(pair.continuation)
+            return pair.stream
+        }
+        vm.send("总结一下")
+        let reply = try XCTUnwrap(vm.messages.last)
+        XCTAssertFalse(reply.isUser)
+        XCTAssertTrue(reply.isStreaming)   // 流式期间气泡走纯文本
+        streams[0].yield(SSEEvent(type: "content", text: "**重点**", message: nil))
+        streams[0].yield(SSEEvent(type: "done", text: nil, message: nil))
+        streams[0].finish()
+        await vm.task?.value
+        XCTAssertEqual(vm.messages.last?.text, "**重点**")
+        XCTAssertEqual(vm.messages.last?.isStreaming, false)   // 结束后才解析 Markdown
+
+        // 用户点停止：generation 递增会绕过 finish，流式标记仍须收口
+        vm.send("再问一次")
+        XCTAssertEqual(vm.messages.last?.isStreaming, true)
+        vm.stop()
+        XCTAssertEqual(vm.messages.last?.isStreaming, false)
+        XCTAssertFalse(vm.streaming)
+    }
+
+    @MainActor
     func testArchivedNeverMarksInboxAndCursorDeduplicates() async throws {
         let rows = try decode([AppNotification].self, #"[{"id":3},{"id":2},{"id":1}]"#)
         var cursors: [Int?] = []

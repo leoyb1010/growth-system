@@ -3,6 +3,8 @@ import SwiftUI
 @MainActor
 @Observable
 final class NotificationInboxVM {
+    /// 写操作回填 readAt 时复用，避免每次新建 ISO8601DateFormatter。
+    private static let isoFmt = ISO8601DateFormatter()
     var items: [AppNotification] = []
     var loading = false
     var filter: InboxFilter = .all { didSet { if oldValue != filter { resetPage() } } }
@@ -104,7 +106,7 @@ final class NotificationInboxVM {
             let reloadCurrentFilter = loading || submittedFilter != filter
             didWrite()
             if unreadOnly { items.removeAll { $0.id == item.id } }
-            else if let index = items.firstIndex(where: { $0.id == item.id }) { items[index].readAt = ISO8601DateFormatter().string(from: Date()) }
+            else if let index = items.firstIndex(where: { $0.id == item.id }) { items[index].readAt = Self.isoFmt.string(from: Date()) }
             if reloadCurrentFilter { await load() }
         } catch { failed(error) }
     }
@@ -148,7 +150,7 @@ final class NotificationInboxVM {
         if unreadOnly {
             items.removeAll { ids.contains($0.id) }
         } else {
-            let now = ISO8601DateFormatter().string(from: Date())
+            let now = Self.isoFmt.string(from: Date())
             for index in items.indices where ids.contains(items[index].id) {
                 items[index].readAt = now
             }
@@ -190,7 +192,7 @@ final class NotificationInboxVM {
             items[index].feedback = kind.rawValue
             if items[index].readAt == nil {
                 if unreadOnly { items.remove(at: index); notice = NotificationFeedback.doneLabel[kind.rawValue]; return }
-                items[index].readAt = ISO8601DateFormatter().string(from: Date())
+                items[index].readAt = Self.isoFmt.string(from: Date())
             }
         }
     }
@@ -427,11 +429,15 @@ private struct NotificationRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
     }
 
+    /// 每行 body 都会调用，只读复用格式化器（iOS 7+ 只读线程安全）。
+    private static let isoFracFmt: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let isoFmt = ISO8601DateFormatter()
+
     static func timeAgo(_ iso: String?) -> String {
         guard let iso else { return "" }
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let f2 = ISO8601DateFormatter()
-        guard let date = f1.date(from: iso) ?? f2.date(from: iso) else { return String(iso.prefix(10)) }
+        guard let date = isoFracFmt.date(from: iso) ?? isoFmt.date(from: iso) else { return String(iso.prefix(10)) }
         let mins = Int(Date().timeIntervalSince(date) / 60)
         if mins < 1 { return "刚刚" }
         if mins < 60 { return "\(mins) 分钟前" }

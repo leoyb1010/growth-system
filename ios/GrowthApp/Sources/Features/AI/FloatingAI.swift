@@ -121,6 +121,8 @@ struct ChatMessage: Identifiable {
     let id = UUID()
     let isUser: Bool
     var text: String
+    /// 流式生成中：气泡以纯文本显示，结束后再一次性解析 Markdown，避免每 50ms 对整条回答重解析 AttributedString。
+    var isStreaming = false
 }
 
 @MainActor
@@ -197,7 +199,7 @@ final class AIChatVM {
         sendTick += 1
         input = ""
         messages.append(ChatMessage(isUser: true, text: q))
-        let reply = ChatMessage(isUser: false, text: "")
+        let reply = ChatMessage(isUser: false, text: "", isStreaming: true)
         messages.append(reply)
         generation += 1
         let request = generation
@@ -245,8 +247,9 @@ final class AIChatVM {
 
     private func finish(request: Int, replyID: UUID) {
         guard generation == request else { return }
-        if let index = messages.firstIndex(where: { $0.id == replyID }), messages[index].text.isEmpty {
-            messages[index].text = "未收到回答，请重试。"
+        if let index = messages.firstIndex(where: { $0.id == replyID }) {
+            if messages[index].text.isEmpty { messages[index].text = "未收到回答，请重试。" }
+            messages[index].isStreaming = false   // 结束后一次性解析 Markdown
         }
         streaming = false
         task = nil
@@ -259,6 +262,8 @@ final class AIChatVM {
         if streaming, let last = messages.indices.last, messages[last].text.isEmpty {
             messages[last].text = "已停止生成"
         }
+        // generation 已递增，delayed 的 finish 会直接返回，这里负责把流式标记收口。
+        for index in messages.indices where messages[index].isStreaming { messages[index].isStreaming = false }
         streaming = false
     }
     func clear() { stop(); messages.removeAll(); input = "" }
@@ -508,6 +513,12 @@ struct Bubble: View {
                     Text(message.text)
                         .font(.subheadline)
                         .foregroundStyle(Theme.accentFg)
+                } else if message.isStreaming {
+                    // 流式期间尾部用纯文本，避免每帧对整条回答重解析 AttributedString(markdown:)。
+                    Text(message.text)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textPrimary)
+                        .textSelection(.enabled)
                 } else {
                     Text(markdownText(message.text))
                         .font(.subheadline)

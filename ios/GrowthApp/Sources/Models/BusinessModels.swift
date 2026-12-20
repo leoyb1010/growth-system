@@ -138,15 +138,23 @@ struct CpsDashboard: Decodable {
         return Self.beijingYesterday()
     }
 
-    static func beijingYesterday(now: Date = Date()) -> String {
+    /// cutoffDate 会在 DashboardView body 里反复求值；只读复用日历与格式化器（本文件也被契约测试单独编译，不依赖 CpsDatePreset）。
+    private static let beijingCal: Calendar = {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
-        let yest = cal.date(byAdding: .day, value: -1, to: now) ?? now
+        return cal
+    }()
+    private static let beijingYmd: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = cal.timeZone
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
         f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: yest)
+        return f
+    }()
+
+    static func beijingYesterday(now: Date = Date()) -> String {
+        let yest = beijingCal.date(byAdding: .day, value: -1, to: now) ?? now
+        return beijingYmd.string(from: yest)
     }
 }
 extension CpsDashboard {

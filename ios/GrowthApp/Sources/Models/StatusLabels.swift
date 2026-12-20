@@ -65,11 +65,16 @@ enum StatusLabels {
 
 /// 项目断更天数：列表接口给 days_since_update；详情接口没有，按 updated_at 现算。nil = 从未更新/无法解析。
 enum ProjectStaleness {
+    /// 列表每行 body 都会调用，只读复用格式化器（iOS 7+ 只读线程安全）。
+    private static let isoFracFmt: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let isoFmt = ISO8601DateFormatter()
+
     static func days(_ p: Project, now: Date = Date()) -> Int? {
         if let d = p.days_since_update { return max(0, d) }
         guard let s = p.updated_at else { return nil }
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = f1.date(from: s) ?? ISO8601DateFormatter().date(from: s) else { return nil }
+        guard let date = isoFracFmt.date(from: s) ?? isoFmt.date(from: s) else { return nil }
         return max(0, Calendar.current.dateComponents([.day], from: date, to: now).day ?? 0)
     }
 }

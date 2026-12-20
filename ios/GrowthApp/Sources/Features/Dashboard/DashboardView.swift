@@ -831,11 +831,17 @@ struct DashboardView: View {
         }
     }
 
+    private static let isoFracFmt: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let isoFmt = ISO8601DateFormatter()
+    private static let shortTimeFmt: DateFormatter = {
+        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"; return out
+    }()
+
     private static func shortTime(_ iso: String) -> String {
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = f1.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return String(iso.prefix(16)) }
-        let out = DateFormatter(); out.locale = Locale(identifier: "zh_CN"); out.dateFormat = "M/d HH:mm"
-        return out.string(from: date)
+        guard let date = isoFracFmt.date(from: iso) ?? isoFmt.date(from: iso) else { return String(iso.prefix(16)) }
+        return shortTimeFmt.string(from: date)
     }
 
     private func focusColor(_ t: String?) -> Color {

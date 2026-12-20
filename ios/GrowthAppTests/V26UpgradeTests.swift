@@ -55,6 +55,29 @@ final class V26UpgradeTests: XCTestCase {
         XCTAssertEqual(y.end, "2026-12-31")
     }
 
+    // MARK: - 2b. 静态复用格式化器后的日期换算语义不变（R4 新发现 #5）
+
+    func testCpsDatePresetDateFormattingHelpers() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        // 北京 2026-12-31 23:30 = UTC 15:30，必须按北京时间落到 12-31 而不是 UTC 的 12-31 也一致；
+        // 用 UTC 跨日时刻验证时区没有丢。
+        let lateNight = cal.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23, minute: 30))!
+        XCTAssertEqual(CpsDatePreset.ymdString(lateNight), "2026-12-31")
+        let parsed = try XCTUnwrap(CpsDatePreset.date(from: "2026-12-31T00:00:00"))
+        XCTAssertEqual(CpsDatePreset.ymdString(parsed), "2026-12-31")
+        XCTAssertNil(CpsDatePreset.date(from: "not-a-date"))
+
+        // 连续调用复用同一格式化器，结果必须稳定（含跨月、跨年、闰年）
+        XCTAssertEqual(CpsDatePreset.addDays("2026-12-31", 1), "2027-01-01")
+        XCTAssertEqual(CpsDatePreset.addDays("2026-03-01", -1), "2026-02-28")
+        XCTAssertEqual(CpsDatePreset.addDays("2028-03-01", -1), "2028-02-29")
+        XCTAssertEqual(CpsDatePreset.addDays("2026-01-15", 0), "2026-01-15")
+        for _ in 0..<20 { XCTAssertEqual(CpsDatePreset.addDays("2026-11-30", 1), "2026-12-01") }
+        // 上游传入带时间的字符串仍按前 10 位解析
+        XCTAssertEqual(CpsDatePreset.addDays("2026-11-30 08:00:00", 1), "2026-12-01")
+    }
+
     // MARK: - 3. ASO 6 页签契约解码
 
     func testAsoFullModelsDecoding() throws {

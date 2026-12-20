@@ -393,7 +393,8 @@ final class APIClient: Sendable {
                     guard (200...299).contains(status) else {
                         throw APIError(code: -1, message: "AI 服务返回异常(\(status))", httpStatus: status, errorType: nil)
                     }
-                    var sawTerminal = false
+                    // 只有收到终态事件（done/error）才算正常结束；流提前断开一律判为「连接提前中断」，
+                    // 不能把断流当成功（否则用户会看到一条没有错误的半截回答）。
                     for try await line in bytes.lines {
                         guard line.hasPrefix("data:") else { continue }
                         let json = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
@@ -401,16 +402,12 @@ final class APIClient: Sendable {
                               let event = try? JSONDecoder().decode(SSEEvent.self, from: d) else { continue }
                         continuation.yield(event)
                         if event.type == "done" || event.type == "error" {
-                            sawTerminal = true
                             continuation.finish()
                             return
                         }
                     }
-                    if !sawTerminal {
-                        continuation.finish(throwing: APIError.local("连接提前中断"))
-                        return
-                    }
-                    continuation.finish()
+                    continuation.finish(throwing: APIError.local("连接提前中断"))
+                    return
                 } catch {
                     continuation.finish(throwing: error)
                 }
