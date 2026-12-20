@@ -12,6 +12,28 @@ import { notifyFetchError } from '../../utils/constants';
 
 const { Title } = Typography;
 
+// 成功提交后清空的「数量」字段：换到新日期再提交时，上一条的数字不会原样带进新日期
+// （审计 R4 新发现 #7 / P0-3 残留）。日期、产品、单价保留，方便同产品连续录入。
+const QUANTITY_FIELDS = [
+  'new_sign_count', 'new_terminate_count', 'new_refund_count',
+  'renewal_count', 'renewal_refund_count', 'after_sale_refund_count', 'complaint_count',
+];
+
+function duplicateSummary(existing) {
+  if (!existing) return '';
+  const parts = [
+    ['新签', existing.new_sign_count],
+    ['解约', existing.new_terminate_count],
+    ['退款', existing.new_refund_count],
+    ['续费', existing.renewal_count],
+    ['续费退款', existing.renewal_refund_count],
+    ['售后', existing.after_sale_refund_count],
+    ['客诉', existing.complaint_count],
+  ].filter(([, v]) => v !== undefined && v !== null)
+    .map(([label, v]) => `${label} ${fmtCount(v)}`);
+  return parts.join(' · ');
+}
+
 function CpsChannelEntryTab() {
   const { user } = useAuth();
   const [products, setProducts] = useState([]);
@@ -19,6 +41,7 @@ function CpsChannelEntryTab() {
   const savingRef = useRef(false);   // 真锁：同一 tick 双击只放行一次（见 handleSubmit 注释）
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
+  const [duplicate, setDuplicate] = useState(null);   // 409：该日期已有日报，展示原记录（不覆盖）
   const [form] = Form.useForm();
   const channelId = user?.cps_channel_id;
 
@@ -54,13 +77,22 @@ function CpsChannelEntryTab() {
       });
       if (res.code === 0) {
         message.success(`数据已提交！有效签约 ${fmtCount(res.data?.effective_count)}，有效收入 ${res.data?.effective_amount == null ? '—' : `${fmtAmount(res.data.effective_amount, { fixed: true })} 元`}`);
+        setDuplicate(null);
+        // 清空数量字段（保留日期/产品/单价）：避免「改个日期点提交」把上一条的数字写进新日期
+        form.resetFields(QUANTITY_FIELDS);
         form.setFieldValue('stat_date', dayjs().subtract(1, 'day'));
-        // 不重置字段，方便连续录入（只更新日期）
       } else {
         message.error(res.message || '提交失败');
       }
     } catch (e) {
-      if (!e?.errorFields) notifyFetchError(e, '提交失败');
+      if (e?.errorFields) return;
+      // 409 create_only：该日期、渠道、产品已有日报。展示服务端回传的原记录，不覆盖；
+      // 渠道账号没有编辑权限，需联系管理员在原数据上修改。
+      if (Number(e?.code) === 409 || e?.__status === 409) {
+        setDuplicate(e);
+        return;
+      }
+      notifyFetchError(e, '提交失败');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -106,7 +138,16 @@ function CpsChannelEntryTab() {
     <Card style={{ maxWidth: 600 }} className="ui-card">
       <Title level={5}>渠道日报录入</Title>
       <ImportReview result={importResult} onClose={() => setImportResult(null)} />
-      <Form form={form} layout="vertical" initialValues={{ stat_date: dayjs().subtract(1, 'day') }} className="ui-form">
+      {duplicate && (
+        <div role="alert" className="alert-strip alert-strip-warn" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+          <span className="alert-strip-txt">
+            {duplicate.message || '该日期、渠道和产品已有日报，本次未覆盖原记录。'}
+            {duplicate.existing ? ` 原记录${duplicate.existing.stat_date ? `（${duplicate.existing.stat_date}）` : ''}：${duplicateSummary(duplicate.existing) || '—'}` : ''}
+            {' '}如需修改请联系管理员在原记录上编辑。
+          </span>
+        </div>
+      )}
+      <Form form={form} layout="vertical" initialValues={{ stat_date: dayjs().subtract(1, 'day') }} className="ui-form" onValuesChange={() => { if (duplicate) setDuplicate(null); }}>
         <Form.Item name="stat_date" label="数据日期" rules={[{ required: true }]}>
           <DatePicker style={{ width: '100%' }}  className="ui-field"/>
         </Form.Item>
