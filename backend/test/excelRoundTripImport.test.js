@@ -41,7 +41,9 @@ function takeExport(res) {
   assert.equal(res.body?.code, 0, `导出失败: ${JSON.stringify(res.body)}`);
   const src = path.join(EXPORT_DIR, res.body.data.file_name);
   const dst = path.join(TMP_DIR, res.body.data.file_name);
-  fs.renameSync(src, dst);
+  // CI 的 verify worktree 在外置盘，/tmp 在内置盘：跨设备 rename 会 EXDEV，改为复制后删除。
+  fs.copyFileSync(src, dst);
+  fs.unlinkSync(src);
   return dst;
 }
 
