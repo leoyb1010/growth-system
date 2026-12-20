@@ -990,7 +990,16 @@ function annualCompleteness(rows, name, companyView) {
     for (const extra of DEPT_TOTAL_EXTRA_INDICATORS) if (!selected.some(r => r.indicator_name === extra)) valid = false;
   }
   const complete = valid && units.size === 1 && !units.has('') && [...subjects.values()].every(qs => qs.size === 4);
-  return { complete, actual: complete ? actual : null, target: complete ? target : null };
+  // 比率类指标（客诉率等，「率/%/百分比」）的季度值不可相加：全年取各季度（主体×季度行）的均值。
+  // 例如每季上限 5%、实际 2%，全年结果应是 2%/5%，而不是 8%/20%（审计 R4 P1-6）。
+  // 金额/单量类仍按全年累计求和。
+  const unitLabel = units.size === 1 ? [...units][0] : '';
+  const divisor = isRatioLike(name, unitLabel) && selected.length ? selected.length : 1;
+  return {
+    complete,
+    actual: complete ? actual / divisor : null,
+    target: complete ? target / divisor : null,
+  };
 }
 
 function applyAnnualOutcome(proj, coverage) {

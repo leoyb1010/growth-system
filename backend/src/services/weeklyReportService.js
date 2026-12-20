@@ -29,9 +29,23 @@ const PROJECT_HIGH_PROGRESS_PCT = 80;    // 进度达80%视为高进度
  */
 function fmtNum(value, unit) {
   const n = parseFloat(value) || 0;
-  const intUnits = ['万元', '元', '百分比', '%', '个', '人', '次', '万'];
+  // 百分比不能取整：小数目标（如 0.05%）会被四舍五入成 0，完成率随之失真（审计 R4 P1-6）
+  const intUnits = ['万元', '元', '个', '人', '次', '万'];
   if (intUnits.includes(unit)) return Math.round(n);
   return parseFloat(n.toFixed(2));
+}
+
+/**
+ * 完成率（百分比，原始口径）：默认取整；但极小的正值完成率（<0.5%）不能四舍五入成 0
+ * （小数目标如 0.05% 口径下，0% 会误导成「毫无进展」）——此时保留两位小数（审计 R4 P1-6）。
+ */
+function percentRate(actual, target) {
+  const a = Number(actual);
+  const t = Number(target);
+  if (!(t > 0) || !Number.isFinite(a)) return 0;
+  const pct = (a / t) * 100;
+  const rounded = Math.round(pct);
+  return rounded === 0 && pct > 0 ? Math.round(pct * 100) / 100 : rounded;
 }
 
 /**
@@ -90,7 +104,7 @@ function summarizeGmvRollup(kpiRows, { companyView = true } = {}) {
   return {
     target: round(target, 2),
     actual: round(actual, 2),
-    rate: target > 0 ? Math.round((actual / target) * 100) : 0,
+    rate: percentRate(actual, target),
     // 有没有可用的 GMV 行：调用方据此决定「不报整体完成率」还是「报 0%」
     has_data: rows.length > 0 || extra.target > 0 || extra.actual > 0,
   };
@@ -144,7 +158,7 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0, 
       if (gmvRows.length) {
         const actual = gmvRows.reduce((s, k) => s + (Number(k.actual) || 0), 0);
         const target = gmvRows.reduce((s, k) => s + (Number(k.target) || 0), 0);
-        gmv = { actual, target, rate: target > 0 ? Math.round((actual / target) * 100) : 0, unit: '万元' };
+        gmv = { actual, target, rate: percentRate(actual, target), unit: '万元' };
       }
       result.set(id, {
         dept_id: id, dept_name: d.dept_name, gmv,
@@ -154,7 +168,7 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0, 
         others: d.others.map((k) => {
           const actual = Number(k.actual) || 0;
           const target = Number(k.target) || 0;
-          const rate = target > 0 ? Math.round((actual / target) * 100) : (Number(k.completion_rate) || 0);
+          const rate = target > 0 ? percentRate(actual, target) : (Number(k.completion_rate) || 0);
           return { indicator: k.indicator, actual, target, rate, unit: k.unit };
         }),
       });
@@ -213,7 +227,7 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0, 
     departments,
     total_gmv: {
       actual: round(totalActual, 0), target: round(totalTarget, 0),
-      rate: totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0,
+      rate: percentRate(totalActual, totalTarget),
       wow_actual_delta: hasPrev ? round(totalActual - prevTotalActual, 0) : null,
       // 合计行同样透出 progress_status/progress_label：前端合计卡此前自己用原始 rate 判色（M-4）
       ...paceOf('GMV', totalActual, totalTarget,
@@ -929,7 +943,7 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
       indicator: kpi.indicator_name,
       target: fmtNum(kpi.target, kpi.unit),
       actual: fmtNum(kpi.actual, kpi.unit),
-      completion_rate: kpi.target > 0 ? Math.round((kpi.actual / kpi.target) * 100) : 0,
+      completion_rate: percentRate(kpi.actual, kpi.target),
       unit: displayUnit(kpi.unit),
     }));
     const curSummary = toSummary(curKpis);
@@ -1131,8 +1145,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const { excludeArchived: excludeArchivedKpis } = require('../utils/indicatorLifecycle');
   // 已归档指标不进周报（历史数据在核心指标页仍可查看编辑）
   const kpiSummary = excludeArchivedKpis(currentKpis).map(kpi => {
-    // 与环比 / 回顾段同一取整（Math.round）：toFixed 对负数（如净利润为负）进位方向不同，同一指标会差 1
-    const rate = kpi.target > 0 ? Math.round((kpi.actual / kpi.target) * 100) : 0;
+    // 与环比 / 回顾段同一取整（percentRate）：toFixed 对负数（如净利润为负）进位方向不同，同一指标会差 1；
+    // 极小正值完成率保留两位小数而不取整成 0（审计 R4 P1-6）。
+    const rate = percentRate(kpi.actual, kpi.target);
     const dUnit = displayUnit(kpi.unit);
     return {
       kpi_id: kpi.id,               // 供环比按行还原历史值（不参与展示）
@@ -1170,11 +1185,11 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const inTotalGmvKpis = reportCompanyView ? gmvKpis.filter(k => isDeptInGmvTotal(k.dept_id)) : gmvKpis;
   const totalGmvTarget = inTotalGmvKpis.reduce((s, k) => s + (k.target || 0), 0) + extraGmv.target;
   const totalGmvActual = inTotalGmvKpis.reduce((s, k) => s + (k.actual || 0), 0) + extraGmv.actual;
-  const totalGmvRate = totalGmvTarget > 0 ? Math.round((totalGmvActual / totalGmvTarget) * 100) : 0;
+  const totalGmvRate = percentRate(totalGmvActual, totalGmvTarget);
 
   const totalProfitTarget = profitKpis.reduce((s, k) => s + (k.target || 0), 0);
   const totalProfitActual = profitKpis.reduce((s, k) => s + (k.actual || 0), 0);
-  const totalProfitRate = totalProfitTarget > 0 ? Math.round((totalProfitActual / totalProfitTarget) * 100) : 0;
+  const totalProfitRate = percentRate(totalProfitActual, totalProfitTarget);
 
   // 时间进度必须锚到 week_end，不能落回 new Date()：季度本身就是按 week_end 判的（见上方注释），
   // 而 cron 周五 18:00 生成上一完整周，恒偏后 5 天≈5.4 个百分点。实测 id=126 存了 64%（生成时刻的
@@ -1222,7 +1237,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
         return {
           ...k,
           actual: prevActual,
-          completion_rate: target > 0 ? Math.round((Number(prevActual) / target) * 100) : 0,
+          completion_rate: percentRate(prevActual, target),
         };
       });
   } catch (e) {

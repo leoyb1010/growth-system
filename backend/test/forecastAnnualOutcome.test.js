@@ -28,13 +28,29 @@ async function result(rows) {
 for (const [name,a,t,status] of [['synthetic',100,100,'achieved'],['synthetic',90,100,'not_achieved'],['synthetic',0,0,'achieved'],['客诉率',1,2,'achieved'],['客诉率',2,2,'achieved'],['客诉率',3,2,'not_achieved']]) {
   test(`completed annual ${name} ${a}/${t} is ${status}, without probability`,async()=>{
     const r=await result(rowsFor(name,a,t));
+    // 比率类（客诉率）季度值不可相加：全年结果是四个季度的均值（审计 R4 P1-6）；
+    // 金额/单量类（synthetic，万元）仍按全年累计求和。
+    const isRatio = /率|%|百分比/.test(name);
+    const expected = isRatio ? a : a*4;
     assert.equal(r.achievement.full_year,null);
     assert.equal(r.annual_outcome.status,status);
-    assert.equal(r.annual_outcome.actual,a*4);
+    assert.equal(r.annual_outcome.actual,expected);
+    assert.equal(r.annual_outcome.target,isRatio ? t : t*4);
     const h=r.horizons.find(h=>h.key==='full_year');
-    assert.equal(h.p50,a*4);assert.equal(h.p25,a*4);assert.equal(h.p75,a*4);
+    assert.equal(h.p50,expected);assert.equal(h.p25,expected);assert.equal(h.p75,expected);
   });
 }
+test('ratio annual outcome averages quarters instead of summing them; totals still sum',async()=>{
+  const ratioRows=['Q1','Q2','Q3','Q4'].map((quarter,id)=>({id,indicator_name:'客诉率',actual:id+1,target:2,dept_id:900,quarter,unit:'百分比'}));
+  const ratio=await result(ratioRows);
+  assert.equal(ratio.annual_outcome.actual,2.5,'(1+2+3+4)/4 = 2.5%，不是 10%');
+  assert.equal(ratio.annual_outcome.target,2);
+  assert.equal(ratio.annual_outcome.status,'not_achieved');
+  const amountRows=['Q1','Q2','Q3','Q4'].map((quarter,id)=>({id,indicator_name:'synthetic',actual:id+1,target:2,dept_id:900,quarter,unit:'万元'}));
+  const amount=await result(amountRows);
+  assert.equal(amount.annual_outcome.actual,10,'金额类仍为全年累计求和');
+  assert.equal(amount.annual_outcome.target,8);
+});
 test('missing, invalid, bool, duplicate and mixed units never become annual outcome',async()=>{
   const cases=[rowsFor().slice(1),[...rowsFor(),rowsFor()[0]],rowsFor().map((r,i)=>i===2?{...r,unit:'元'}:r)];
   for(const field of ['actual','target']) for(const value of [null,undefined,NaN,Infinity,'',false,true]) cases.push(rowsFor().map((r,i)=>i===2?{...r,[field]:value}:r));
