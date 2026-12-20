@@ -1128,6 +1128,17 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     where: markScoped(kpiWhere)
   });
 
+  // 累计值锚到 week_end（审计 R4 P1-5）：kpis.actual 是「生成时刻」的值，补生成/重生成历史周时
+  // 会把今天的数据当成那周的累计值，与已经锚到周末的「本周增量」不同源。用 audit_logs 回放到
+  // week_end 23:59:59；回放不出来（日志缺失/当时行还不存在 → null）才回落到当前值。
+  let weekEndActuals = null;
+  try {
+    const { getKpiActualsAsOf } = require('./kpiHistoryService');
+    weekEndActuals = await getKpiActualsAsOf(new Date(`${weekEndStr}T23:59:59`), { year: currentYear, quarter: quarterLabel });
+  } catch (e) {
+    console.warn('还原周末 KPI 累计值失败，沿用当前值:', e.message);
+  }
+
   // 时间进度必须锚到 week_end，不能落回 new Date()：季度本身就是按 week_end 判的（见上方注释），
   // 而 cron 周五 18:00 生成上一完整周，恒偏后 5 天≈5.4 个百分点。实测 id=126 存了 64%（生成时刻的
   // Q3 进度），按 week_end 应为 59%——这 5 个点会把「完成率 44%」的指标推过严重预警线，
@@ -1145,9 +1156,12 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   const { excludeArchived: excludeArchivedKpis } = require('../utils/indicatorLifecycle');
   // 已归档指标不进周报（历史数据在核心指标页仍可查看编辑）
   const kpiSummary = excludeArchivedKpis(currentKpis).map(kpi => {
+    // 累计值取周末回放值（P1-5）；回放为 null（当时不存在/日志缺失）回落当前值
+    const replayed = weekEndActuals ? weekEndActuals.get(kpi.id) : undefined;
+    const actualValue = (replayed === null || replayed === undefined) ? kpi.actual : replayed;
     // 与环比 / 回顾段同一取整（percentRate）：toFixed 对负数（如净利润为负）进位方向不同，同一指标会差 1；
     // 极小正值完成率保留两位小数而不取整成 0（审计 R4 P1-6）。
-    const rate = percentRate(kpi.actual, kpi.target);
+    const rate = percentRate(actualValue, kpi.target);
     const dUnit = displayUnit(kpi.unit);
     return {
       kpi_id: kpi.id,               // 供环比按行还原历史值（不参与展示）
@@ -1155,7 +1169,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       dept_name: deptMap[kpi.dept_id] || '未知部门',
       indicator: kpi.indicator_name,
       target: fmtNum(kpi.target, kpi.unit),
-      actual: fmtNum(kpi.actual, kpi.unit),
+      actual: fmtNum(actualValue, kpi.unit),
       completion_rate: rate,
       unit: dUnit,
       // 方向感知的状态：反向指标（客诉率等）不能用原始完成率判好坏。
@@ -1261,7 +1275,7 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
       getKpiActualsAsOf(atPrevWeekStart, scope),
       getKpiActualsAsOf(atWeekStart, scope),
       getKpiActualsAsOf(atMonthStart, scope),
-      getKpiActualsAsOf(atWeekEnd, scope),
+      weekEndActuals ? Promise.resolve(weekEndActuals) : getKpiActualsAsOf(atWeekEnd, scope),
     ]);
     const diff = (a, b) => (a == null || b == null ? null : Math.round((a - b) * 100) / 100);
 
