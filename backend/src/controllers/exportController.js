@@ -89,7 +89,9 @@ async function exportModule(req, res) {
 
       case 'projects':
         sheetName = '重点工作';
-        headers = ['部门', '项目类型', '项目名称', '负责人', '工作目标', '本周进展', '历史进度%（运营不作判断）/交付进度%', '状态', '风险与问题', '历史预计完成时间/交付截止', '建立季度', '管理模式', '本期目标结果', '运营状态'];
+        // 末尾附「年份」：导入端按年份+建立季度去重/落库，导出不带年份会让跨年项目回导时落进当年、
+        // 与已有行配不上去重键（审计 R4 P0-2）。旧版不带年份列的导出件仍按季度推算年份回导。
+        headers = ['部门', '项目类型', '项目名称', '负责人', '工作目标', '本周进展', '历史进度%（运营不作判断）/交付进度%', '状态', '风险与问题', '历史预计完成时间/交付截止', '建立季度', '管理模式', '本期目标结果', '运营状态', '年份'];
         const projects = await Project.findAll({
           where: quarter ? inProjectPeriod(where, quarter, year) : where,
           include: [{ model: Department, attributes: ['name'] }]
@@ -109,6 +111,7 @@ async function exportModule(req, res) {
           p.management_mode === 'continuous' ? '持续运营' : '一次性交付',
           p.project_progress_text,
           p.operating_status,
+          p.year,
         ]);
         break;
 
@@ -167,7 +170,8 @@ async function exportModule(req, res) {
 
       case 'achievements':
         sheetName = '季度成果';
-        headers = ['部门', '季度', '负责人', '成果类型', '项目/工作名称', '成果描述', '量化结果', '业务价值', '沉淀/可复用内容', '纳入下季计划', '沉淀负责人', '完成时间', '优先级'];
+        // 末尾附「年份」：completed_at 为空的历史成果导入时推不出原年份，带上即可无损回导/去重
+        headers = ['部门', '季度', '负责人', '成果类型', '项目/工作名称', '成果描述', '量化结果', '业务价值', '沉淀/可复用内容', '纳入下季计划', '沉淀负责人', '完成时间', '优先级', '年份'];
         const achievements = await Achievement.findAll({
           where,
           include: [{ model: Department, attributes: ['name'] }]
@@ -185,7 +189,8 @@ async function exportModule(req, res) {
           a.include_next_quarter ? '是' : '否',
           a.archive_owner,
           a.completed_at,
-          a.priority
+          a.priority,
+          a.year,
         ]);
         break;
 
