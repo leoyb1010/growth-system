@@ -1,6 +1,23 @@
 {
-  "latestVersion": "1.114.0",
+  "latestVersion": "1.114.1",
   "releases": [
+    {
+      "version": "1.114.1",
+      "date": "2026-12-21",
+      "title": "iOS 2.7.0 上线：业务全量页面与 R4 性能/体验修复",
+      "changes": [
+        {
+          "type": "feature",
+          "module": "iOS 客户端",
+          "desc": "iOS 2.7.0 合并 CPS/ASO 研究台、作战室、全局搜索、运营脉搏等业务页面，并带入 12-19 线上补丁（会话保留、create_only、只读刷新）。"
+        },
+        {
+          "type": "improve",
+          "module": "iOS 性能",
+          "desc": "日期格式化器只读复用、流式 AI 回答结束再解析 Markdown、SSE 缺终态按提前中断处理。"
+        }
+      ]
+    },
     {
       "version": "1.114.0",
       "date": "2026-12-21",
