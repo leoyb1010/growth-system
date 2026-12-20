@@ -416,15 +416,62 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
   return items.slice(0, 8).map((i) => ({ type: i.type, text: i.text }));
 }
 
+// —— 审计 R4 P1-10：缺失的对照周期（上周/上月/上季没有 ASO/CPS 数据）保留 null ——
+// 以前一律 Number(x)||0 转成 0，delta 就成了「本周 − 0」的假增量，周报会写「较上周增加 X」。
+// 有数据时维持原有数值口径；无数据时整组为 null，delta* 返回 null（前端显示「—」）。
+function hasAsoDashboardData(dashboard) {
+  if (!dashboard) return false;
+  const s = dashboard.summary || {};
+  return (Array.isArray(dashboard.trend) && dashboard.trend.length > 0)
+    || Number(s.optimized_keywords) > 0 || Number(s.total_volume) > 0 || Number(s.total_cost) > 0;
+}
+
+function hasCpsDashboardData(dashboard) {
+  if (!dashboard) return false;
+  const p = dashboard.period || {};
+  if (p.recorded_rows !== undefined) return Number(p.recorded_rows) > 0;
+  return Number(p.actual_amount) > 0 || Number(p.actual_count) > 0 || Number(p.effective_amount) > 0
+    || (Array.isArray(dashboard.trend) && dashboard.trend.length > 0);
+}
+
+function numberOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function roundOrNull(value, digits = 0) {
+  const n = numberOrNull(value);
+  return n === null ? null : round(n, digits);
+}
+
 function deltaValue(current, compare, digits = 0) {
-  return round(Number(current || 0) - Number(compare || 0), digits);
+  // 任一侧缺失 → 不算增量（null），绝不能把缺失当 0 相减
+  const a = numberOrNull(current);
+  const b = numberOrNull(compare);
+  if (a === null || b === null) return null;
+  return round(a - b, digits);
 }
 
 function deltaRate(current, compare) {
-  return round((Number(current || 0) - Number(compare || 0)) * 100, 2);
+  const a = numberOrNull(current);
+  const b = numberOrNull(compare);
+  if (a === null || b === null) return null;
+  return round((a - b) * 100, 2);
 }
 
-function normalizeAsoSummary(dashboard) {
+const NULL_ASO_SUMMARY = {
+  optimized_keywords: null, t1_keywords: null, t1_2_keywords: null, t3_keywords: null,
+  t3_rate: null, t1_rate: null, t1_2_rate: null, total_volume: null, total_cost: null,
+};
+const NULL_CPS_SUMMARY = {
+  actual_amount: null, actual_count: null, effective_amount: null, effective_count: null,
+  new_sign: null, renewal: null, refund_count: null, after_sale_refund: null,
+  refund_rate: null, complaint_rate: null, complaints: null, alert_count: null,
+};
+
+function normalizeAsoSummary(dashboard, hasData = hasAsoDashboardData(dashboard)) {
+  if (!hasData) return { ...NULL_ASO_SUMMARY };
   const s = dashboard?.summary || {};
   const hasT1 = s.t1_keywords !== undefined && s.t1_keywords !== null;
   const hasT1Rate = s.t1_rate !== undefined && s.t1_rate !== null;
@@ -441,7 +488,8 @@ function normalizeAsoSummary(dashboard) {
   };
 }
 
-function normalizeCpsSummary(dashboard) {
+function normalizeCpsSummary(dashboard, hasData = hasCpsDashboardData(dashboard)) {
+  if (!hasData) return { ...NULL_CPS_SUMMARY };
   const p = dashboard?.period || {};
   return {
     actual_amount: round(p.actual_amount, 2),
@@ -465,14 +513,14 @@ function normalizeCpsDayOverDay(dashboard) {
   return {
     current_date: d.current_date || null,
     compare_date: d.compare_date || null,
-    actual_amount: round(d.actual_amount, 2),
-    actual_count: Number(d.actual_count) || 0,
-    refund_count: Number(d.refund_count) || 0,
-    actual_amount_delta: round(d.actual_amount_delta, 2),
+    actual_amount: roundOrNull(d.actual_amount, 2),
+    actual_count: numberOrNull(d.actual_count),
+    refund_count: numberOrNull(d.refund_count),
+    actual_amount_delta: roundOrNull(d.actual_amount_delta, 2),
     actual_amount_delta_pct: toPct(d.actual_amount_delta_pct),
-    actual_count_delta: Number(d.actual_count_delta) || 0,
+    actual_count_delta: numberOrNull(d.actual_count_delta),
     actual_count_delta_pct: toPct(d.actual_count_delta_pct),
-    refund_count_delta: Number(d.refund_count_delta) || 0,
+    refund_count_delta: numberOrNull(d.refund_count_delta),
     refund_count_delta_pct: toPct(d.refund_count_delta_pct),
   };
 }
@@ -492,13 +540,16 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
         asoDashboardService.getDashboard({ start_date: weekStartStr, end_date: weekEndStr }),
         asoDashboardService.getDashboard({ start_date: prevWeekStart, end_date: prevWeekEnd }),
       ]);
-      const current = normalizeAsoSummary(currentAso);
-      const compare = normalizeAsoSummary(compareAso);
+      const currentHasData = hasAsoDashboardData(currentAso);
+      const compareHasData = hasAsoDashboardData(compareAso);
+      const current = normalizeAsoSummary(currentAso, currentHasData);
+      const compare = normalizeAsoSummary(compareAso, compareHasData);
       const trend = Array.isArray(currentAso?.trend) ? currentAso.trend : [];
       businessSummary.aso = {
         enabled: true,
         period: { start: weekStartStr, end: weekEndStr },
-        has_data: trend.length > 0 || current.optimized_keywords > 0 || current.total_volume > 0,
+        has_data: currentHasData,
+        compare_available: compareHasData,
         current,
         compare,
         delta: {
@@ -532,13 +583,16 @@ async function buildBusinessSummary(weekStartStr, weekEndStr, options = {}) {
         cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: weekStartStr, end_date: weekEndStr, granularity: 'day' }),
         cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: prevWeekStart, end_date: prevWeekEnd, granularity: 'day' }),
       ]);
-      const current = normalizeCpsSummary(currentCps);
-      const compare = normalizeCpsSummary(compareCps);
+      const currentHasData = hasCpsDashboardData(currentCps);
+      const compareHasData = hasCpsDashboardData(compareCps);
+      const current = normalizeCpsSummary(currentCps, currentHasData);
+      const compare = normalizeCpsSummary(compareCps, compareHasData);
       const trend = Array.isArray(currentCps?.trend) ? currentCps.trend : [];
       businessSummary.cps = {
         enabled: true,
         period: { start: weekStartStr, end: weekEndStr },
-        has_data: trend.length > 0 || current.actual_amount > 0 || current.actual_count > 0,
+        has_data: currentHasData,
+        compare_available: compareHasData,
         current,
         compare,
         delta: {
@@ -820,11 +874,14 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
         asoDashboardService.getDashboard({ start_date: mStart, end_date: mEnd }),
         asoDashboardService.getDashboard({ start_date: pmStart, end_date: pmEnd }),
       ]);
-      const current = normalizeAsoSummary(cur);
-      const compare = normalizeAsoSummary(prev);
+      const currentHasData = hasAsoDashboardData(cur);
+      const compareHasData = hasAsoDashboardData(prev);
+      const current = normalizeAsoSummary(cur, currentHasData);
+      const compare = normalizeAsoSummary(prev, compareHasData);
       recap.aso = {
         enabled: true,
-        has_data: current.optimized_keywords > 0 || current.total_volume > 0 || (Array.isArray(cur?.trend) && cur.trend.length > 0),
+        has_data: currentHasData,
+        compare_available: compareHasData,
         current, compare,
         delta: {
           optimized_keywords: deltaValue(current.optimized_keywords, compare.optimized_keywords),
@@ -850,11 +907,14 @@ async function buildMonthlyRecap(recapMonthMoment, options = {}, scope = null) {
         cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: mStart, end_date: mEnd, granularity: 'day' }),
         cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: pmStart, end_date: pmEnd, granularity: 'day' }),
       ]);
-      const current = normalizeCpsSummary(cur);
-      const compare = normalizeCpsSummary(prev);
+      const currentHasData = hasCpsDashboardData(cur);
+      const compareHasData = hasCpsDashboardData(prev);
+      const current = normalizeCpsSummary(cur, currentHasData);
+      const compare = normalizeCpsSummary(prev, compareHasData);
       recap.cps = {
         enabled: true,
-        has_data: current.actual_amount > 0 || current.actual_count > 0,
+        has_data: currentHasData,
+        compare_available: compareHasData,
         current, compare,
         delta: {
           actual_amount: deltaValue(current.actual_amount, compare.actual_amount, 2),
@@ -972,11 +1032,14 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
         asoDashboardService.getDashboard({ start_date: qInfo.start, end_date: qInfo.end }),
         asoDashboardService.getDashboard({ start_date: qInfo.prevStart, end_date: qInfo.prevEnd }),
       ]);
-      const current = normalizeAsoSummary(cur);
-      const compare = normalizeAsoSummary(prev);
+      const currentHasData = hasAsoDashboardData(cur);
+      const compareHasData = hasAsoDashboardData(prev);
+      const current = normalizeAsoSummary(cur, currentHasData);
+      const compare = normalizeAsoSummary(prev, compareHasData);
       recap.aso = {
         enabled: true,
-        has_data: current.optimized_keywords > 0 || current.total_volume > 0 || (Array.isArray(cur?.trend) && cur.trend.length > 0),
+        has_data: currentHasData,
+        compare_available: compareHasData,
         current, compare,
         delta: {
           optimized_keywords: deltaValue(current.optimized_keywords, compare.optimized_keywords),
@@ -1002,11 +1065,14 @@ async function buildQuarterlyRecap(qInfo, options = {}, scope = null) {
         cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.start, end_date: qInfo.end, granularity: 'day' }),
         cpsDashboardService.getDashboard({ ...cpsBaseQuery, __scoped: true, start_date: qInfo.prevStart, end_date: qInfo.prevEnd, granularity: 'day' }),
       ]);
-      const current = normalizeCpsSummary(cur);
-      const compare = normalizeCpsSummary(prev);
+      const currentHasData = hasCpsDashboardData(cur);
+      const compareHasData = hasCpsDashboardData(prev);
+      const current = normalizeCpsSummary(cur, currentHasData);
+      const compare = normalizeCpsSummary(prev, compareHasData);
       recap.cps = {
         enabled: true,
-        has_data: current.actual_amount > 0 || current.actual_count > 0,
+        has_data: currentHasData,
+        compare_available: compareHasData,
         current, compare,
         delta: {
           actual_amount: deltaValue(current.actual_amount, compare.actual_amount, 2),
@@ -1741,6 +1807,8 @@ module.exports = {
     generateAIConclusion, formatCommitmentContext, FORBIDDEN_CONCLUSION_RE,
     buildDeptKpiSummary, buildKeyChanges, generateDeptRuleConclusion,
     buildMonthlyKpiRecap, loadReportKpiSnapshot,
+    normalizeAsoSummary, normalizeCpsSummary, normalizeCpsDayOverDay, deltaValue, deltaRate,
+    hasAsoDashboardData, hasCpsDashboardData, percentRate,
     SNAPSHOT_STALE_MAX_DAYS, MONTH_START_SNAPSHOT_MAX_LAG_DAYS, MONTH_END_SNAPSHOT_MAX_LAG_DAYS,
   },
 };
