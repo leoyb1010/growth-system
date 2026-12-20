@@ -33,6 +33,10 @@ test('Reviewed backend contract stays pinned after the documented October securi
   // 增量覆盖按范围过滤的周报与 CPS 渠道/产品；由 globalSearch.test.js 覆盖，定点更新 searchController.js 指纹。
   // 2026-11-27 R2-3: notificationService 导出单源类型注册表 NOTIFICATION_TYPES，notificationController.markAllRead 支持可选 type 按类批量已读
   // 且排除已归档与未到期稍后记录，notificationApi 新增 readByType；由 notificationBatchRead.test.js 覆盖，定点更新指纹与契约。
+  // 2026-12-20 R4 审计修复：首页项目查询合并（P1-11）、KPI 历史批量回放（P1-12）、
+  // 周报占比精度/缺对照保留（P1-6/10）、Excel 回导严格校验（P0-2）、ASO 导入预检/批量预取（P0-4/新3）、
+  // CPS 队列与日模型期间修正（P1-7/8/9）、周报 summary_only（P1-13）、AI 流终态（P1-14）。
+  // 路由/鉴权/写入契约不变，行为由各回归测试覆盖；前端仅 ManagementDashboard 增加默认期间共享请求 /dashboard。
   const current=collect();assert.deepEqual(current.backend,baseline.backend);assert.deepEqual(current.emailLogic,baseline.emailLogic);
 });
 test('contract guard self-proof: a changed HTTP method or dropped field is detected',()=>{

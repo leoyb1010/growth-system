@@ -296,7 +296,10 @@ async function getDashboard(req, res) {
     // ========== 4. 重点工作状态分布 ==========
     const statusCounts = new Map();
     periodDecorated.forEach((p) => statusCounts.set(p.status, (statusCounts.get(p.status) || 0) + 1));
-    const projectStatusStats = [...statusCounts.entries()].map(([status, count]) => ({ status, count }));
+    // 按状态名码点序输出，与原先 SQL GROUP BY status 的顺序一致（契约快照/前端均按稳定顺序消费）
+    const projectStatusStats = [...statusCounts.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([status, count]) => ({ status, count }));
 
     // ========== 6. 最近更新项目 Top 10 ==========
     const timeMs = (v) => (v instanceof Date ? v.getTime() : (Date.parse(v) || 0));
