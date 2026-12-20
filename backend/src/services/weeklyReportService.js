@@ -1197,12 +1197,24 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 累计值锚到 week_end（审计 R4 P1-5）：kpis.actual 是「生成时刻」的值，补生成/重生成历史周时
   // 会把今天的数据当成那周的累计值，与已经锚到周末的「本周增量」不同源。用 audit_logs 回放到
   // week_end 23:59:59；回放不出来（日志缺失/当时行还不存在 → null）才回落到当前值。
+  //
+  // 四个时点一次批量回放（审计 R4 P1-12）：上上周初 / 上周初(=本周初) / 本月初 / 本周末。
+  // 原来同一份 kpis + audit_logs 被查了 5 遍（含周初重复一次），现在 Kpi 1 条 + AuditLog 1 条。
+  const kpiReplayScope = { year: currentYear, quarter: quarterLabel };
+  const atWeekStart = new Date(`${weekStartStr}T00:00:00`);
+  const atPrevWeekStart = new Date(atWeekStart.getTime() - 7 * 86400000);
+  const atWeekEnd = new Date(`${weekEndStr}T23:59:59`);
+  const atMonthStart = new Date(`${weekEndStr.slice(0, 7)}-01T00:00:00`);
   let weekEndActuals = null;
+  let weekStartActuals = null;
+  let prevWeekStartActuals = null;
+  let monthStartActuals = null;
   try {
-    const { getKpiActualsAsOf } = require('./kpiHistoryService');
-    weekEndActuals = await getKpiActualsAsOf(new Date(`${weekEndStr}T23:59:59`), { year: currentYear, quarter: quarterLabel });
+    const { getKpiActualsAtMany } = require('./kpiHistoryService');
+    [weekEndActuals, weekStartActuals, prevWeekStartActuals, monthStartActuals] =
+      await getKpiActualsAtMany([atWeekEnd, atWeekStart, atPrevWeekStart, atMonthStart], kpiReplayScope);
   } catch (e) {
-    console.warn('还原周末 KPI 累计值失败，沿用当前值:', e.message);
+    console.warn('还原 KPI 历史累计值失败，沿用当前值:', e.message);
   }
 
   // 时间进度必须锚到 week_end，不能落回 new Date()：季度本身就是按 week_end 判的（见上方注释），
@@ -1304,9 +1316,9 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   // 还原不出来的指标(如该季度中途才新建)→ 无环比，显示「—」，绝不拿别的数顶替。
   let prevKpiSummary = [];
   try {
-    const { getKpiActualsAsOf } = require('./kpiHistoryService');
-    const prevAt = new Date(`${weekStartStr}T00:00:00`);
-    const prevActuals = await getKpiActualsAsOf(prevAt, { year: currentYear, quarter: quarterLabel });
+    // 上周同一周边界（本周 week_start 前一刻）的累计值 = 上方批量回放的 atWeekStart
+    const prevActuals = weekStartActuals;
+    if (!prevActuals) throw new Error('周初 KPI 历史回放失败');
     // 构造与 kpi_summary 同形的「上周快照」：把 actual 换成历史值，并按同一个 target 重算
     // completion_rate（否则完成率仍是当期值，wow_rate_delta 恒为 0——审计 R4 新发现 #1）。
     prevKpiSummary = kpiSummary
@@ -1330,19 +1342,13 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
   //   本周增量 = 本周末 − 本周初；上周增量 = 本周初 − 上周初；本月累计 = 本周末 − 本月初。
   // 任一端还原不出来 → 该项留空显示「—」，不编造。
   try {
-    const { getKpiActualsAsOf } = require('./kpiHistoryService');
-    const scope = { year: currentYear, quarter: quarterLabel };
-    const atWeekStart = new Date(`${weekStartStr}T00:00:00`);
-    const atPrevWeekStart = new Date(atWeekStart.getTime() - 7 * 86400000);
-    const atWeekEnd = new Date(`${weekEndStr}T23:59:59`);
-    const atMonthStart = new Date(`${weekEndStr.slice(0, 7)}-01T00:00:00`);
-
-    const [vPrevWeekStart, vWeekStart, vMonthStart, vWeekEnd] = await Promise.all([
-      getKpiActualsAsOf(atPrevWeekStart, scope),
-      getKpiActualsAsOf(atWeekStart, scope),
-      getKpiActualsAsOf(atMonthStart, scope),
-      weekEndActuals ? Promise.resolve(weekEndActuals) : getKpiActualsAsOf(atWeekEnd, scope),
-    ]);
+    const vPrevWeekStart = prevWeekStartActuals;
+    const vWeekStart = weekStartActuals;
+    const vMonthStart = monthStartActuals;
+    const vWeekEnd = weekEndActuals;
+    if (!vPrevWeekStart || !vWeekStart || !vMonthStart || !vWeekEnd) {
+      throw new Error('KPI 历史回放失败');
+    }
     const diff = (a, b) => (a == null || b == null ? null : Math.round((a - b) * 100) / 100);
 
     // 按 (dept_id, indicator) 建索引，回填到 kpi_dept_summary 的对应行

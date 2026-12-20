@@ -116,6 +116,7 @@ vi.mock('../components/ui/PageHeader', () => ({
 vi.mock('../components/ui/PanelModal', () => ({ default: () => null }));
 vi.mock('../components/ui/LedgerIcon', () => ({ default: () => null }));
 import DashboardPage from './DashboardPage';
+import { invalidateSharedRequests } from '../utils/sharedRequest';
 const dashboard = (actual) => ({
   has_period_data: true,
   kpi_cards: {
@@ -151,6 +152,7 @@ async function initial() {
   expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
 }
 beforeEach(() => {
+  invalidateSharedRequests(); // 默认期间 /dashboard 走共享缓存，用例之间清掉
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-09-20T04:00:00Z'));
   state.requests.length = 0;
@@ -161,11 +163,12 @@ beforeEach(() => {
     if (url === '/projects') return Promise.resolve({ code: 0, data: [] });
     const p = new URL(url, 'http://synthetic');
     if (p.pathname !== '/dashboard') throw new Error('Unexpected API: ' + url);
+    // 默认期间（当前季度）首页与侧栏共享无参 /dashboard；非默认期间才带显式 mode/year/quarter
     const req = {
       ...deferred(),
-      mode: p.searchParams.get('mode'),
-      year: p.searchParams.get('year'),
-      quarter: p.searchParams.get('quarter'),
+      mode: p.searchParams.get('mode') || 'quarter',
+      year: p.searchParams.get('year') || '2026',
+      quarter: p.searchParams.get('quarter') || 'Q3',
     };
     state.requests.push(req);
     return req.promise;
@@ -199,13 +202,15 @@ test('failed switch retains successful scope and supports retry', async () => {
 });
 test('rapid quarter-year-quarter ignores late previous replies', async () => {
   await initial();
+  const quarterCallsBefore = state.requests.filter((r) => r.mode === 'quarter').length;
   fireEvent.click(screen.getByRole('button', { name: '全年累计' }));
   await waitFor(() => expect(request('year')).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: '季度' }));
-  await waitFor(() => expect(request('quarter', 1)).toBeTruthy());
-  await succeed(request('quarter', 1), 120);
+  // 回到默认期间复用已成功的共享结果（15s 内不重复请求），不重新发 quarter 请求
+  await waitFor(() => expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0'));
+  expect(state.requests.filter((r) => r.mode === 'quarter')).toHaveLength(quarterCallsBefore);
   await succeed(request('year'), 500);
-  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('120.0');
+  expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
 });
 test('historical year is queried and opens same-period review', async () => {
   await initial();

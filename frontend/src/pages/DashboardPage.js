@@ -366,9 +366,14 @@ function MemberDashboardPage() {
     : null;
   const staleCount = (data.week_focus || []).find((f) => f.type === 'stale')?.count ?? null;
 
-  const lastDelta = (arr) => (Array.isArray(arr) && arr.length >= 2
-    ? Math.round((arr[arr.length - 1] - arr[arr.length - 2]) * 10) / 10
-    : null);
+  // 缺失点（null）不按 0 相减：走势任一端历史不可恢复时不显示「较上周」涨幅
+  const lastDelta = (arr) => {
+    if (!Array.isArray(arr) || arr.length < 2) return null;
+    const prev = arr[arr.length - 2];
+    const last = arr[arr.length - 1];
+    if (prev == null || last == null) return null;
+    return Math.round((last - prev) * 10) / 10;
+  };
 
   const bandItems = [
     {

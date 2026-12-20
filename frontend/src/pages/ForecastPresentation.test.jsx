@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { LIGHT } from '../theme/tokens';
 import { MemoryRouter } from 'react-router-dom';
 import HeroBand from '../components/ui/HeroBand';
+import CockpitBand from '../components/ui/CockpitBand';
 
 const api = vi.hoisted(() => ({ get: vi.fn(() => { throw new Error('Unexpected network'); }), post: vi.fn(() => { throw new Error('Unexpected network'); }) }));
 vi.mock('../hooks/useAuth', () => ({ api, useAuth: () => ({ user: { id: 1, role: 'admin' } }) }));
@@ -247,4 +248,27 @@ test('dashboard keeps the annual forecast and describes achievement as a status'
   expect(container.textContent).toContain('全年目标已达成 · 预测继续更新');
   expect(container.querySelector('.ck-hero-settle')).not.toBeNull();
   expect(container.textContent).not.toContain('不再显示概率');
+});
+
+test('missing historical trend points are treated as missing, not zero, in delta pills', () => {
+  // 倒数第二点缺失（null）：旧实现 map(Number) 把 null 变 0 → 20 ⬇ 100%；现在应不给环比
+  const heroMissing = render(<MemoryRouter><HeroBand timeProgress={80} gmv={{
+    label: 'GMV', value: 100, rate: 50, unit: '万元', series: [20, null], delta: null,
+  }} /></MemoryRouter>);
+  expect(heroMissing.container.querySelector('.ck-pill')).toBeNull();
+  cleanup();
+  const heroComplete = render(<MemoryRouter><HeroBand timeProgress={80} gmv={{
+    label: 'GMV', value: 100, rate: 50, unit: '万元', series: [20, 100], delta: null,
+  }} /></MemoryRouter>);
+  expect(heroComplete.container.querySelector('.ck-pill')).not.toBeNull();
+  cleanup();
+  const bandMissing = render(<MemoryRouter><CockpitBand items={[
+    { key: 'cps', label: 'CPS', value: 100, unit: '万元', series: [20, null] },
+  ]} /></MemoryRouter>);
+  expect(bandMissing.container.querySelector('.ck-delta')).toBeNull();
+  cleanup();
+  const bandComplete = render(<MemoryRouter><CockpitBand items={[
+    { key: 'cps', label: 'CPS', value: 100, unit: '万元', series: [20, 100] },
+  ]} /></MemoryRouter>);
+  expect(bandComplete.container.querySelector('.ck-delta')).not.toBeNull();
 });

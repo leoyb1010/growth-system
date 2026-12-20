@@ -15,10 +15,11 @@ import AskButton from '../ai/AskButton';
  */
 
 function Delta({ series }) {
-  const s = Array.isArray(series) ? series.map(Number).filter(Number.isFinite) : [];
-  if (s.length < 2) return null;
-  const prev = s[s.length - 2], last = s[s.length - 1];
-  if (prev === 0) return null;
+  // 缺失点（null / ''）不按 0 参与相减：任一端缺失就不给百分比（审计 R4 P1-12）
+  const toNum = (v) => (v == null || v === '' ? NaN : Number(v));
+  if (!Array.isArray(series) || series.length < 2) return null;
+  const prev = toNum(series[series.length - 2]), last = toNum(series[series.length - 1]);
+  if (!Number.isFinite(prev) || !Number.isFinite(last) || prev === 0) return null;
   const pct = ((last - prev) / Math.abs(prev)) * 100;
   const dir = Math.sign(Math.round(pct * 10));
   if (dir === 0) return <span className="ck-delta ck-delta-flat">持平</span>;

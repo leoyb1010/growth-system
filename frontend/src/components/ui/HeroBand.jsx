@@ -24,13 +24,16 @@ import AskButton from '../ai/AskButton';
 
 /** 环比胶囊：优先用周序列算百分比（设计稿 ↑6.4%），前值为 0 时退回绝对增量 */
 function DeltaPill({ series, delta, unit }) {
-  const s = Array.isArray(series) ? series.map(Number).filter(Number.isFinite) : [];
+  // 只看序列最后两点：缺失点（null / ''）不按 0 处理，任一端缺失就不给「较上周」百分比（审计 R4 P1-12）
+  const toNum = (v) => (v == null || v === '' ? NaN : Number(v));
+  const prev = Array.isArray(series) && series.length >= 2 ? toNum(series[series.length - 2]) : NaN;
+  const last = Array.isArray(series) && series.length >= 2 ? toNum(series[series.length - 1]) : NaN;
   let text = null; let dir = 0; let title = '';
-  if (s.length >= 2 && s[s.length - 2] !== 0) {
-    const pct = ((s[s.length - 1] - s[s.length - 2]) / Math.abs(s[s.length - 2])) * 100;
+  if (Number.isFinite(prev) && Number.isFinite(last) && prev !== 0) {
+    const pct = ((last - prev) / Math.abs(prev)) * 100;
     dir = Math.sign(Math.round(pct * 10));
     text = dir === 0 ? '持平' : `${dir > 0 ? '↑' : '↓'}${Math.abs(pct).toFixed(1)}%`;
-    title = `较上周 ${dir >= 0 ? '+' : '−'}${fmtNum(Math.abs(s[s.length - 1] - s[s.length - 2]))}${unit || ''}`;
+    title = `较上周 ${dir >= 0 ? '+' : '−'}${fmtNum(Math.abs(last - prev))}${unit || ''}`;
   } else if (delta != null && Number.isFinite(Number(delta))) {
     const v = Number(delta);
     dir = Math.sign(v);

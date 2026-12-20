@@ -30,50 +30,23 @@ function parseValues(raw) {
   try { return JSON.parse(raw); } catch (e) { return null; }
 }
 
-/**
- * 还原指定时刻各 KPI 的 actual。
- * 做法：取当前值 → 把「该时刻之后」发生的修改按时间倒序逐条回退（用 old_values 覆盖）。
- *
- * @param {Date} asOf      时间点（该时刻及之前的修改都算已发生）
- * @param {object} filter  { year, quarter } 可选，缩小范围
- * @returns {Promise<Map<number, number|null>>} kpi_id → 该时刻的 actual（null = 当时不存在/无法判定）
- */
-async function getKpiActualsAsOf(asOf, filter = {}) {
-  const where = { };
-  if (filter.year) where.year = filter.year;
-  if (filter.quarter) where.quarter = filter.quarter;
-  if (filter.dept_id) where.dept_id = filter.dept_id;
+// audit_logs.created_at 的 raw 形态：SQLite 是 'YYYY-MM-DD HH:MM:SS.SSS +00:00' 字符串，PG 可能是 Date。
+function rawLogTime(v) {
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'number') return v;
+  if (!v) return NaN;
+  const s = String(v).trim().replace(' +00:00', 'Z').replace(' +00', 'Z').replace(' ', 'T');
+  return new Date(s).getTime();
+}
 
-  const kpis = await Kpi.findAll({ where, attributes: ['id', 'actual'], raw: true, systemBypass: 'kpiHistoryService：按 KPI 历史回放只读查询' });
+// 单点回放：kpis 现值 + 该时刻之后的日志（按 created_at DESC, id DESC 已排好）。
+function replayKpiActuals(kpis, logs, asOf, horizon) {
   const result = new Map();
   kpis.forEach(k => result.set(k.id, num(k.actual)));
-  if (!kpis.length) return result;
-
-  // 回放窗口守卫：audit_logs 只保留 365 天（cronService 每日清理）。asOf 落在
-  // 保留窗之外时，(asOf, now-365d] 之间的修改可能已被裁掉——回放会跳过被裁段、
-  // 把较新的 old_values 当成当时值，静默给出错数。按本文件「还原不出来一律 null」
-  // 的承诺，这种时点全部返回 null（审计遗留 19，2027-04 后会实际触发）。
-  const RETENTION_DAYS = 365;
-  const horizon = new Date(Date.now() - (RETENTION_DAYS - 1) * 86400000);
   if (asOf < horizon) {
-    const out = new Map();
-    kpis.forEach(k => out.set(k.id, null));
-    return out;
+    kpis.forEach(k => result.set(k.id, null));
+    return result;
   }
-
-  const ids = kpis.map(k => k.id);
-  // 该时刻之后的全部变更，按时间倒序回放
-  const logs = await AuditLog.findAll({
-    where: {
-      table_name: 'kpis',
-      record_id: { [Op.in]: ids },
-      created_at: { [Op.gt]: asOf },
-    },
-    order: [['created_at', 'DESC'], ['id', 'DESC']],
-    attributes: ['record_id', 'action', 'old_values', 'new_values'],
-    raw: true,
-  });
-
   // 链条连续性校验（2026-09-04 S2）：回放每一步之前，「当前推算值」必须等于这条日志
   // 记录的 new_values.actual —— 否则说明这条日志与现值之间还夹着一次**没记审计**的写入
   // （gmvComposition 曾直接 Kpi.update 不落 logAudit），继续回退只会得到一个系统性偏低的数
@@ -103,6 +76,91 @@ async function getKpiActualsAsOf(asOf, filter = {}) {
   return result;
 }
 
+// 审计日志只保留 365 天（cronService 每日清理）。asOf 落在保留窗之外时，
+// (asOf, now-365d] 之间的修改可能已被裁掉——回放会跳过被裁段、把较新的 old_values
+// 当成当时值，静默给出错数。按本文件「还原不出来一律 null」的承诺，这种时点全部返回 null。
+const RETENTION_DAYS = 365;
+const retentionHorizon = () => new Date(Date.now() - (RETENTION_DAYS - 1) * 86400000);
+
+/**
+ * 一次取多个时点各 KPI 的 actual（审计 R4 P1-12）。
+ * 走势 8 个点 / 周报 4 个时点原来逐点调 getKpiActualsAsOf，每点重复查一次 kpis + audit_logs；
+ * 这里 kpis 只查 1 次、audit_logs 只按最早时点查 1 次，再在内存里按各时点切日志回放。
+ * 语义与逐点调用完全一致（保留窗、链条校验、create 视为当时不存在）。
+ *
+ * @param {Date[]} asOfList
+ * @param {object} filter { year, quarter, dept_id }
+ * @returns {Promise<Array<Map<number, number|null>>>} 与 asOfList 一一对应的 Map
+ */
+async function getKpiActualsAtMany(asOfList, filter = {}) {
+  const dates = (asOfList || []).map(d => (d instanceof Date ? d : new Date(d)));
+  if (!dates.length) return [];
+
+  const where = {};
+  if (filter.year) where.year = filter.year;
+  if (filter.quarter) where.quarter = filter.quarter;
+  if (filter.dept_id) where.dept_id = filter.dept_id;
+
+  const kpis = await Kpi.findAll({ where, attributes: ['id', 'actual'], raw: true, systemBypass: 'kpiHistoryService：按 KPI 历史回放只读查询' });
+  const out = dates.map(() => new Map());
+  if (!kpis.length) return out;
+
+  const horizon = retentionHorizon();
+  const validIdx = [];
+  dates.forEach((d, i) => {
+    if (Number.isNaN(d.getTime()) || d < horizon) {
+      kpis.forEach(k => out[i].set(k.id, null));
+    } else {
+      validIdx.push(i);
+    }
+  });
+  if (!validIdx.length) return out;
+
+  const minTime = Math.min(...validIdx.map(i => dates[i].getTime()));
+  const ids = kpis.map(k => k.id);
+  // 该最早时点之后的全部变更，按时间倒序回放
+  const logs = await AuditLog.findAll({
+    where: {
+      table_name: 'kpis',
+      record_id: { [Op.in]: ids },
+      created_at: { [Op.gt]: new Date(minTime) },
+    },
+    order: [['created_at', 'DESC'], ['id', 'DESC']],
+    attributes: ['record_id', 'action', 'old_values', 'new_values', 'created_at'],
+    raw: true,
+  });
+  const parsedLogs = logs
+    .map(log => ({ log, at: rawLogTime(log.created_at) }))
+    .filter(item => Number.isFinite(item.at));
+
+  const cache = new Map();
+  validIdx.forEach((i) => {
+    const t = dates[i].getTime();
+    let replayed = cache.get(t);
+    if (!replayed) {
+      const applicable = parsedLogs.filter(item => item.at > t).map(item => item.log);
+      replayed = replayKpiActuals(kpis, applicable, dates[i], horizon);
+      cache.set(t, replayed);
+    }
+    out[i] = new Map(replayed);
+  });
+  return out;
+}
+
+/**
+ * 还原指定时刻各 KPI 的 actual。
+ * 做法：取当前值 → 把「该时刻之后」发生的修改按时间倒序逐条回退（用 old_values 覆盖）。
+ *
+ * @param {Date} asOf      时间点（该时刻及之前的修改都算已发生）
+ * @param {object} filter  { year, quarter } 可选，缩小范围
+ * @returns {Promise<Map<number, number|null>>} kpi_id → 该时刻的 actual（null = 当时不存在/无法判定）
+ */
+async function getKpiActualsAsOf(asOf, filter = {}) {
+  const at = asOf instanceof Date ? asOf : new Date(asOf);
+  const [result] = await getKpiActualsAtMany([at], filter);
+  return result;
+}
+
 // 回放链条校验容差：actual 为 DECIMAL(15,2)，两位小数之内的浮点尾巴不算断链。
 const CHAIN_TOLERANCE = 0.005;
 
@@ -120,10 +178,7 @@ async function getKpiWeeklyDeltas(weekStart, weekEnd, filter = {}) {
   const startAt = new Date(`${weekStart}T00:00:00`);
   const endAt = new Date(`${weekEnd}T23:59:59`);
 
-  const [atStart, atEnd] = await Promise.all([
-    getKpiActualsAsOf(startAt, filter),
-    getKpiActualsAsOf(endAt, filter),
-  ]);
+  const [atStart, atEnd] = await getKpiActualsAtMany([startAt, endAt], filter);
 
   const out = new Map();
   for (const [id, endVal] of atEnd) {
@@ -245,4 +300,4 @@ async function loadForecastHistory() {
   return { kpis, logs };
 }
 
-module.exports = { loadForecastHistory, getKpiActualsAsOf, getKpiWeeklyDeltas, getKpiActualAsOfMap, _internal: { toBusinessDate, asOfCache } };
+module.exports = { loadForecastHistory, getKpiActualsAsOf, getKpiActualsAtMany, getKpiWeeklyDeltas, getKpiActualAsOfMap, _internal: { toBusinessDate, asOfCache, rawLogTime } };
