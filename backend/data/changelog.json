@@ -1,6 +1,33 @@
 {
-  "latestVersion": "1.113.0",
+  "latestVersion": "1.114.0",
   "releases": [
+    {
+      "version": "1.114.0",
+      "date": "2026-12-21",
+      "title": "R4 审计修复：Excel 回导/ASO 校验、周报与预测口径、首页查询与流式终态",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "数据导入",
+          "desc": "Excel 导出回导改为表头驱动映射并幂等 upsert，失败行不再误报成功；ASO 日报预检与提交共用严格数值/日期/重复行校验。"
+        },
+        {
+          "type": "fix",
+          "module": "周报与预测",
+          "desc": "修复非 GMV 指标周环比完成率恒 0、累计值与周增量截止时点不一致、缺失对照按 0 计算，以及 CPS 跨期视界与零续费队列。"
+        },
+        {
+          "type": "improve",
+          "module": "性能",
+          "desc": "首页 dashboard 查询与周期目标合并（SQL 18→9），周报仅取 ASO/CPS 摘要，ASO 导入批量化，KPI 历史批量回放。"
+        },
+        {
+          "type": "fix",
+          "module": "AI 与渠道录入",
+          "desc": "AI 流式回答必须收到上游终态才算完成；渠道日报提交成功后清空数量字段并展示 409 已有记录。"
+        }
+      ]
+    },
     {
       "version": "1.113.0",
       "date": "2026-12-19",
