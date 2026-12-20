@@ -223,29 +223,15 @@ async function getDashboard(req, res) {
       };
     }).filter(Boolean);
 
-    // ========== 2. 风险项目数 ==========
-    const riskProjects = (await withProjectCycles(await Project.findAll({
-      where: inProjectPeriod({ status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear)
-    }))).filter(projectNeedsAttention).length;
-
-    // ========== 3. 本周待收口事项数 ==========
-    // weekEnd 供后面「本周关注/待收口」复用；待收口计数直接用下方 dueThisWeek(findAll) 的 length，
-    // 不再单独发一条 count 查询（原来是同条件的重复查询）。
+    // ========== 项目相关查询（审计 R4 P1-11：合并查询 + 周期目标一次并集） ==========
+    // 原来这里对 projects 发 9 条查询、对 project_cycle_goals 发 5 条（每次 withProjectCycles 一遍）。
+    // 现在：本期口径的 6 张卡片共用一次 findAll（内存派生风险数/状态分布/最近更新/重点环廊/本周到期/长期未更新），
+    // 甘特与 7 天内到期各自单查；所有周期目标最后只批量查一次。
     const weekEnd = moment().endOf('isoWeek').format('YYYY-MM-DD');
 
-    // ========== 4. 重点工作状态分布 ==========
-    const projectStatusStats = await Project.findAll({
-      where: inProjectPeriod({ ...deptFilter }, currentQuarter, currentYear),
-      attributes: ['status', [sequelize.fn('COUNT', sequelize.col('id')), 'count']],
-      group: ['status']
-    });
-
-    // ========== 6. 最近更新项目 Top 10 ==========
-    const recentProjects = await Project.findAll({
+    const periodProjects = await Project.findAll({
       where: inProjectPeriod({ ...deptFilter }, currentQuarter, currentYear),
       include: [{ model: Department, attributes: ['name'] }],
-      order: [['updated_at', 'DESC']],
-      limit: 10
     });
 
     // ========== 7b. 到期甘特 ==========
@@ -275,27 +261,67 @@ async function getDashboard(req, res) {
       });
     }
 
+    // ========== 7. 即将到期项目（7天内）==========
+    const nextWeek = moment().add(7, 'days').format('YYYY-MM-DD');
+    const today = moment().format('YYYY-MM-DD');
+    const dueSoonProjects = await Project.findAll({
+      where: {
+        [Op.and]: [dueWhere({ [Op.between]: [today, nextWeek] })],
+        status: { [Op.ne]: '完成' },
+        ...deptFilter
+      },
+      include: [{ model: Department, attributes: ['name'] }],
+      order: [[projectDue, 'ASC']],
+      limit: 10
+    });
+
+    // 周期目标一次批量取（并集）：withProjectCycles 一条 Op.in 查询覆盖三组项目，
+    // 装饰口径仍走 projectManagement 单一事实源（与原来分 5 次调用完全一致）。
+    const [periodDecorated, ganttDecorated, dueSoonDecorated] = await (async () => {
+      const batches = [
+        periodProjects.map((p) => (p.toJSON ? p.toJSON() : p)),
+        ganttProjects.map((p) => (p.toJSON ? p.toJSON() : p)),
+        dueSoonProjects.map((p) => (p.toJSON ? p.toJSON() : p)),
+      ];
+      const flat = [];
+      const offsets = batches.map((arr) => arr.map((item) => { flat.push(item); return flat.length - 1; }));
+      const decorated = await withProjectCycles(flat);
+      return offsets.map((idxs) => idxs.map((idx) => decorated[idx]));
+    })();
+
+    // ========== 2. 风险项目数 ==========
+    const riskProjects = periodDecorated
+      .filter((p) => p.status !== '完成' && projectNeedsAttention(p)).length;
+
+    // ========== 4. 重点工作状态分布 ==========
+    const statusCounts = new Map();
+    periodDecorated.forEach((p) => statusCounts.set(p.status, (statusCounts.get(p.status) || 0) + 1));
+    const projectStatusStats = [...statusCounts.entries()].map(([status, count]) => ({ status, count }));
+
+    // ========== 6. 最近更新项目 Top 10 ==========
+    const timeMs = (v) => (v instanceof Date ? v.getTime() : (Date.parse(v) || 0));
+    const recentProjects = periodDecorated
+      .slice()
+      .sort((a, b) => timeMs(b.updated_at) - timeMs(a.updated_at))
+      .slice(0, 10);
+
     // ========== 7c. 重点项目档案（驾驶舱环廊，2026-09-05）==========
     // 环廊要的是「值得盯的重点项目」，不是「临期项目」：gantt_projects 只含逾期 + 14 天内到期，
     // 季度中段大多数时候只有一两条。这里单独取：未完成/未启动之外的活跃项目，
     // 风险 → 阻塞 → 其它，同档内高优先级在前，再按到期日近者优先；最多 9 张（设计稿槽位数）。
     // 数据范围沿用本接口的 deptFilter（部门账号只见本部门），不自写过滤。
     const FOCUS_LIMIT = 9;
-    const focusRows = await Project.findAll({
-      where: inProjectPeriod({ status: { [Op.in]: ['风险', '阻塞中', '进行中', '合作中'] }, ...deptFilter }, currentQuarter, currentYear),
-      include: [{ model: Department, attributes: ['name'] }],
-      order: [
-        // 必须带表别名：departments 也有 status 列，JOIN 之后裸写 status 是 ambiguous column。
-        // 双引号标识符 SQLite 与 Postgres 都认，不用方言相关的反引号。
-        [sequelize.literal("CASE \"Project\".\"status\" WHEN '风险' THEN 0 WHEN '阻塞中' THEN 1 ELSE 2 END"), 'ASC'],
-        [sequelize.literal("CASE \"Project\".\"priority\" WHEN '高' THEN 0 WHEN '中' THEN 1 ELSE 2 END"), 'ASC'],
-        [sequelize.literal('"Project"."due_date" IS NULL'), 'ASC'],
-        ['due_date', 'ASC'],
-        ['updated_at', 'DESC'],
-      ],
-      limit: FOCUS_LIMIT,
-    });
-    const focusProjects = (await withProjectCycles(focusRows)).map(p => {
+    const focusStatusRank = (st) => (st === '风险' ? 0 : st === '阻塞中' ? 1 : 2);
+    const focusPriorityRank = (pr) => (pr === '高' ? 0 : pr === '中' ? 1 : 2);
+    const focusRows = periodDecorated
+      .filter((p) => ['风险', '阻塞中', '进行中', '合作中'].includes(p.status))
+      .sort((a, b) => (focusStatusRank(a.status) - focusStatusRank(b.status))
+        || (focusPriorityRank(a.priority) - focusPriorityRank(b.priority))
+        || ((a.due_date == null ? 1 : 0) - (b.due_date == null ? 1 : 0))
+        || (String(a.due_date || '') < String(b.due_date || '') ? -1 : String(a.due_date || '') > String(b.due_date || '') ? 1 : 0)
+        || (timeMs(b.updated_at) - timeMs(a.updated_at)))
+      .slice(0, FOCUS_LIMIT);
+    const focusProjects = focusRows.map(p => {
       const due = isContinuous(p) ? p.action_due_date : p.due_date;
       const projectTimeProgress = p.time_progress;
       const progressStatus = p.progress_status;
@@ -333,20 +359,6 @@ async function getDashboard(req, res) {
     });
     const dataAsOf = lastChange?.created_at ? toMoment(lastChange.created_at).toISOString() : null;
 
-    // ========== 7. 即将到期项目（7天内）==========
-    const nextWeek = moment().add(7, 'days').format('YYYY-MM-DD');
-    const today = moment().format('YYYY-MM-DD');
-    const dueSoonProjects = await Project.findAll({
-      where: {
-        [Op.and]: [dueWhere({ [Op.between]: [today, nextWeek] })],
-        status: { [Op.ne]: '完成' },
-        ...deptFilter
-      },
-      include: [{ model: Department, attributes: ['name'] }],
-      order: [[projectDue, 'ASC']],
-      limit: 10
-    });
-
     // 「今日到期」的全量计数（2026-09-02 审计 M-5）。
     // 首页 Hero 此前是从 recent_projects（最近更新 Top10）里数今日到期的条数，
     // 项目超过 10 个之后只要有别的项目被更新过，今天真正到期的就会被挤出那 10 条 → 少报。
@@ -379,11 +391,10 @@ async function getDashboard(req, res) {
 
     // ========== 10. 本周关注（规则驱动）==========
     const weekFocus = [];
-    // 本周需收口
-    const dueThisWeek = await Project.findAll({
-      where: inProjectPeriod({ [Op.and]: [dueWhere({ [Op.lte]: weekEnd })], status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear),
-      include: [{ model: Department, attributes: ['name'] }]
-    });
+    // 本周需收口（从本期项目派生：未完成且截止日 <= 本周日；与 dueWhere 同一口径）
+    const dueOf = (p) => (isContinuous(p) ? p.action_due_date : p.due_date);
+    const dueThisWeek = periodDecorated.filter((p) => p.status !== '完成'
+      && dueOf(p) != null && String(dueOf(p)).slice(0, 10) <= weekEnd);
     if (dueThisWeek.length > 0) {
       weekFocus.push({ type: 'due_soon', text: `${dueThisWeek.length}个项目本周到期`, count: dueThisWeek.length });
     }
@@ -393,11 +404,9 @@ async function getDashboard(req, res) {
       const status = getProgressStatus(d.gmv_rate, activeTimeProgress);
       if (status === 'behind') weekFocus.push({ type: 'deviation', text: `${d.dept_name}GMV完成率落后于时间进度`, count: 1 });
     });
-    // 长期未更新（>3天）
-    const staleDate = moment().subtract(3, 'days').toDate();
-    const staleProjects = await Project.count({
-      where: inProjectPeriod({ updated_at: { [Op.lt]: staleDate }, status: { [Op.ne]: '完成' }, ...deptFilter }, currentQuarter, currentYear)
-    });
+    // 长期未更新（>3天）：从本期项目派生（未完成且 updated_at 早于 3 天前）
+    const staleBefore = moment().subtract(3, 'days').valueOf();
+    const staleProjects = periodDecorated.filter((p) => p.status !== '完成' && timeMs(p.updated_at) < staleBefore).length;
     if (staleProjects > 0) {
       weekFocus.push({ type: 'stale', text: `${staleProjects}项重点工作超过3天未更新`, count: staleProjects });
     }
@@ -433,12 +442,12 @@ async function getDashboard(req, res) {
       },
       project_status_distribution: projectStatusStats.map(s => ({
         status: s.status,
-        count: parseInt(s.get('count'))
+        count: Number(s.count)
       })),
-      recent_projects: await withProjectCycles(recentProjects),
+      recent_projects: recentProjects,
       gantt_window: ganttWindow,          // near = 已逾期+未来14天；upcoming = 无临期项，退为最近到期
       gantt_near_days: GANTT_NEAR_DAYS,
-      gantt_projects: (await withProjectCycles(ganttProjects)).map(p => ({
+      gantt_projects: ganttDecorated.map(p => ({
         ...p,
         id: p.id,
         name: p.name,
@@ -452,7 +461,7 @@ async function getDashboard(req, res) {
         days_running: p.created_at ? moment().startOf('day').diff(moment(p.created_at).startOf('day'), 'days') : null,
         days_since_update: p.updated_at ? moment().startOf('day').diff(moment(p.updated_at).startOf('day'), 'days') : null,
       })),
-      due_soon_projects: (await withProjectCycles(dueSoonProjects)).map(p => ({
+      due_soon_projects: dueSoonDecorated.map(p => ({
         ...p,
         // 与 gantt_projects 同款按自然日算（2026-09-04 L4）：moment().diff 按 24 小时截断，
         // 下午看「明天到期」会显示 0 天

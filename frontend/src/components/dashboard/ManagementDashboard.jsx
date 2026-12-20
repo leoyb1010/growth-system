@@ -35,6 +35,7 @@ import {
   yuanToWan,
 } from './homeData';
 import useScopedRead from './useScopedRead';
+import { sharedRequest } from '../../utils/sharedRequest';
 import HomeHeatmap from './HomeHeatmap';
 import HomeProjectList from './HomeProjectList';
 import HomeOperatingPulse from './HomeOperatingPulse';
@@ -183,13 +184,18 @@ export default function ManagementDashboard() {
     ),
     allowCpsForecast =
       allowCps && !isCpsChannelViewer(user) && !isCpsChannelUser(user);
+  // 侧栏 Layout 取角标时已按 `${user?.id}:/dashboard` 共享过默认期间（当前季度）的首页数据；
+  // 首页正是默认期间时复用同一个共享键，避免同一次进入页面发两份 /dashboard（审计 R4 P1-11 / 新#6）。
+  const isDefaultPeriod = periodKey === reportingPeriodKey(current);
   const dashboard = useScopedRead(
     periodKey,
     period,
     () =>
-      api.get(
-        `/dashboard?mode=${period.mode}&year=${period.year}&quarter=${period.quarter}`,
-      ),
+      isDefaultPeriod
+        ? sharedRequest(`${user?.id}:/dashboard`, () => api.get('/dashboard'))
+        : api.get(
+            `/dashboard?mode=${period.mode}&year=${period.year}&quarter=${period.quarter}`,
+          ),
     true,
     owner,
   );

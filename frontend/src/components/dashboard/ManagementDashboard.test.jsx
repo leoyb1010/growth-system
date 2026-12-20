@@ -98,6 +98,7 @@ vi.mock('../ui/ReportingPeriodPicker', () => ({
 }));
 import ManagementDashboard from './ManagementDashboard';
 import ForecastPeriodBoundary from './ForecastPeriodBoundary';
+import { invalidateSharedRequests } from '../../utils/sharedRequest';
 const dept = (gmv) => ({
   has_period_data: true,
   kpi_cards: {
@@ -144,6 +145,7 @@ const mount = () =>
     </MemoryRouter>,
   );
 beforeEach(() => {
+  invalidateSharedRequests(); // 默认期间 /dashboard 走 15s 共享缓存，用例之间清掉
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-13T04:00:00Z'));
   state.canCps = true;
@@ -200,6 +202,31 @@ test('real signing/receipt amounts stay separate; local filters never change dep
   expect(state.get.mock.calls.length).toBe(before);
   expect(screen.getByTestId('location').textContent).toBe('/?year=2026&quarter=Q4&channel_ids=1');
   expect(screen.getByTestId('home-dept-gmv').textContent).toBe('100.0');
+});
+test('默认期间首页与侧栏共享一次 /dashboard 请求；切换非默认期间仍单独按期间取数', async () => {
+  const first = mount();
+  const second = mount();
+  await screen.findAllByText('100.0');
+  const dashboardCalls = () =>
+    state.get.mock.calls.filter(
+      ([url]) => url === '/dashboard' || url.startsWith('/dashboard?'),
+    );
+  expect(dashboardCalls()).toEqual([['/dashboard']]);
+  first.unmount();
+  second.unmount();
+  cleanup();
+
+  invalidateSharedRequests();
+  state.get.mockClear();
+  render(
+    <MemoryRouter initialEntries={['/?year=2025&quarter=Q4']}>
+      <ManagementDashboard />
+    </MemoryRouter>,
+  );
+  await screen.findAllByText('100.0');
+  expect(dashboardCalls()).toEqual([
+    ['/dashboard?mode=quarter&year=2025&quarter=Q4'],
+  ]);
 });
 test('no CPS permission means no CPS request, no heatmap or CPS prediction entry', async () => {
   state.canCps = false;
@@ -392,9 +419,14 @@ test('on Shanghai quarter-start the homepage defaults to the new quarter without
     </MemoryRouter>,
   );
   await screen.findByText('100.0');
-  expect(state.get).toHaveBeenCalledWith(
-    '/dashboard?mode=quarter&year=2026&quarter=Q2',
-  );
+  // 默认期间走与侧栏共享的 /dashboard（后端 TZ 固定 Asia/Shanghai，默认期间即上海新季度 Q2），
+  // 不再带显式期间参数；CPS 仍按前端上海业务日判定为未来季度，不发请求。
+  expect(state.get).toHaveBeenCalledWith('/dashboard');
+  expect(
+    state.get.mock.calls.some(
+      ([url]) => url.startsWith('/dashboard?') && url.includes('quarter=Q1'),
+    ),
+  ).toBe(false);
   expect(state.cps).not.toHaveBeenCalled();
   expect(screen.getByText('所选期间截至昨日尚无可汇总日期。')).toBeTruthy();
   expect(screen.getByTestId('home-cps-gmv').textContent).toBe('—');
