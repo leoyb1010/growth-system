@@ -71,6 +71,101 @@ const DAILY_METRIC_VALUE_KEYS = [
   'category_rank', '分类榜排名',
 ];
 
+// —— 审计 R4 P0-4：预检与提交共用的严格数值/日期/重复校验 ——
+// 以前 toInt/money 把非数字（bad/q/1,234）静默变 0，2026-02-30 通过「YYYY-MM-DD」正则后在
+// Sequelize DATEONLY 里落成 'Invalid date'，同文件重复行一条新增一条更新却被记成功 2 条。
+const DAILY_VALUE_FIELDS = [
+  { key: 'search_index', label: '搜索指数', aliases: ['search_index', '搜索指数', '热度'], kind: 'int' },
+  { key: 'popularity', label: '流行度', aliases: ['popularity', '流行度'], kind: 'int' },
+  { key: 'yesterday_volume', label: '昨日量级', aliases: ['yesterday_volume', '昨日量级'], kind: 'int' },
+  { key: 'today_volume', label: '今日量级', aliases: ['today_volume', '今日量级', '量级', '实际完成量级'], kind: 'int' },
+  { key: 'cost_amount', label: '消耗金额', aliases: ['cost_amount', '消耗金额', '消耗'], kind: 'money' },
+];
+const DAILY_RANK_FIELDS = [
+  { key: 'initial_rank', label: '初始排名', aliases: ['initial_rank', '初始排名'] },
+  { key: 'yesterday_rank', label: '昨日排名', aliases: ['yesterday_rank', '昨日排名'] },
+  { key: 'current_rank', label: '今日排名', aliases: ['current_rank', '今日排名', '当前排名'] },
+  { key: 'best_rank', label: '优化后最高', aliases: ['best_rank', '优化后最高', '最高排名'] },
+];
+const NON_NUMERIC_RANK_MARKERS = new Set(['未覆盖', '无', '-', '--', 'N/A', 'n/a', 'NA', 'null']);
+
+/** 真实日历日期：格式 YYYY-MM-DD 且年月日真实存在（拒 2026-02-30 / 2026-13-01 / 2026-00-10）。 */
+function isRealYmd(statDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(statDate || ''))) return false;
+  const [y, m, d] = statDate.split('-').map(Number);
+  if (y < 2000 || y > 2199) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/**
+ * 严格数字解析。返回 { ok, value, reason }：
+ *  - 空值 → ok, null（列缺省）；数字/纯数字串 → ok, number；
+ *  - 千分位逗号（1,234）、非数字（bad/q）、负数 → 不 ok，带原因供中文报错。
+ */
+function parseStrictNumber(rawValue) {
+  if (rawValue === undefined || rawValue === null) return { ok: true, value: null };
+  if (typeof rawValue === 'number') {
+    if (!Number.isFinite(rawValue)) return { ok: false, reason: 'not_number' };
+    if (rawValue < 0) return { ok: false, reason: 'negative' };
+    return { ok: true, value: rawValue };
+  }
+  if (typeof rawValue === 'boolean') return { ok: false, reason: 'not_number' };
+  const s = String(rawValue).trim();
+  if (s === '') return { ok: true, value: null };
+  if (/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) return { ok: false, reason: 'comma' };
+  if (!/^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(s)) return { ok: false, reason: 'not_number' };
+  const n = Number(s);
+  if (!Number.isFinite(n)) return { ok: false, reason: 'not_number' };
+  if (n < 0) return { ok: false, reason: 'negative' };
+  return { ok: true, value: n };
+}
+
+function numberErrorMessage(label, raw, reason) {
+  const shown = String(raw).slice(0, 20);
+  if (reason === 'comma') return `${label}含千分位逗号（「${shown}」），请改为纯数字`;
+  if (reason === 'negative') return `${label}不能为负数（「${shown}」）`;
+  return `${label}不是有效数字（「${shown}」）`;
+}
+
+/**
+ * 逐行校验指标数值。返回 { errors: string[], payload }。
+ * payload 与提交时写入的 sanitized 字段一一对应（无效值已被拒绝，不会再静默变 0）。
+ */
+function validateDailyMetricValues(raw) {
+  const errors = [];
+  const payload = {};
+  for (const f of DAILY_VALUE_FIELDS) {
+    const rawValue = getCell(raw, f.aliases);
+    const parsed = parseStrictNumber(rawValue);
+    if (!parsed.ok) {
+      errors.push(numberErrorMessage(f.label, rawValue, parsed.reason));
+      payload[f.key] = 0;
+      continue;
+    }
+    if (f.kind === 'int') {
+      payload[f.key] = parsed.value === null ? 0 : Math.max(0, Math.round(parsed.value));
+    } else {
+      payload[f.key] = parsed.value === null ? 0 : Number(parsed.value.toFixed(2));
+    }
+  }
+  for (const f of DAILY_RANK_FIELDS) {
+    const rawValue = getCell(raw, f.aliases);
+    if (rawValue === undefined || rawValue === null) { payload[f.key] = null; continue; }
+    const s = String(rawValue).trim();
+    if (s === '' || NON_NUMERIC_RANK_MARKERS.has(s)) { payload[f.key] = null; continue; }
+    const parsed = parseStrictNumber(rawValue);
+    if (!parsed.ok) {
+      errors.push(numberErrorMessage(f.label, rawValue, parsed.reason));
+      payload[f.key] = null;
+      continue;
+    }
+    // 排名为 0 视作未上榜（与既有 parseRank 一致）；正数取整
+    payload[f.key] = parsed.value > 0 ? Math.round(parsed.value) : null;
+  }
+  return { errors, payload };
+}
+
 const STRUCTURE_MARKER_RE = /^(?:总计|合计|汇总|小计|subtotal|total)$/i;
 const HEADER_MARKER_RE = /^(?:日期|统计日期|stat_date|产品|产品名称|product_name|关键词|关键字|keyword|今日排名|当前排名|实际完成量级|消耗金额)$/i;
 
@@ -196,6 +291,7 @@ async function previewDailyMetrics(filePath, opts = {}) {
   const ignoredRows = [];
   const newProducts = new Set();
   const newKeywords = new Set();
+  const seenRowKeys = new Map();   // 同文件重复行：key → 首次出现的行号（审计 R4 P0-4）
   for (let index = 0; index < rows.length; index++) {
     const raw = rows[index];
     const rowNumber = raw.__rowNum__ || index + 2;
@@ -212,19 +308,40 @@ async function previewDailyMetrics(filePath, opts = {}) {
     const statDate = resolveRowDate(raw, opts);
     if (!plannedProduct) { errors.push(`第 ${rowNumber} 行：无法识别产品`); continue; }
     if (!keywordText) { errors.push(`第 ${rowNumber} 行：缺少关键词`); continue; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
-      // 分清两种失败：表头没认出来（整列都取不到）与这一行的日期本身写错了。
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate) || !isRealYmd(statDate)) {
+      // 分清三种失败：表头没认出来（整列都取不到）、格式识别不了、以及格式对但日历上不存在（2026-02-30）
       // 前者是模板问题、一改全好；后者只是个别行。提示必须让人看得出是哪一种。
       const rawCell = getCell(raw, DATE_KEYS);
-      errors.push(rawCell === ''
-        ? `第 ${rowNumber} 行：没找到日期列（表头需含「日期」；当前表头：${Object.keys(raw).slice(0, 8).join('、') || '空'}）`
-        : `第 ${rowNumber} 行：日期无法识别（${String(rawCell).slice(0, 20)}）`);
+      if (rawCell === '') {
+        errors.push(`第 ${rowNumber} 行：没找到日期列（表头需含「日期」；当前表头：${Object.keys(raw).slice(0, 8).join('、') || '空'}）`);
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
+        errors.push(`第 ${rowNumber} 行：日期不存在（${statDate}，请核对年月日）`);
+      } else {
+        errors.push(`第 ${rowNumber} 行：日期无法识别（${String(rawCell).slice(0, 20)}）`);
+      }
       continue;
     }
 
     if (!product) newProducts.add(plannedProduct.name);
     const keyword = product ? byKeyword.get(`${product.id}|${keywordText}`) : null;
     if (!keyword) newKeywords.add(`${plannedProduct.name}|${keywordText}`);
+
+    // 同文件重复行：同一 (日期, 产品, 关键词) 出现两次 → 阻断提交，
+    // 否则提交时两条会互相覆盖，成功计数与实际落库行数不一致。
+    const rowKey = `${statDate}|${product ? `id:${product.id}` : `name:${norm(plannedProduct.name)}`}|${keyword ? `kid:${keyword.id}` : `kw:${keywordText}`}`;
+    if (seenRowKeys.has(rowKey)) {
+      errors.push(`第 ${rowNumber} 行：与第 ${seenRowKeys.get(rowKey)} 行重复（同日期、同产品、同关键词）`);
+      continue;
+    }
+    seenRowKeys.set(rowKey, rowNumber);
+
+    // 数值格式严格校验（1,234 / bad / q / 负数不再是静默 0）
+    const values = validateDailyMetricValues(raw);
+    if (values.errors.length) {
+      errors.push(`第 ${rowNumber} 行：${values.errors.join('；')}`);
+      continue;
+    }
+
     parsed.push({ index, rowNumber, statDate, product: plannedProduct, keywordText, keyword });
   }
 
@@ -270,10 +387,13 @@ async function importDailyMetrics(filePath, opts = {}) {
   try {
   let success = 0, skip = 0, ignored = 0;
   const errors = [];
+  const seenRowKeys = new Map();   // 同文件重复行：key → 首次出现的行号（审计 R4 P0-4）
   const productList = await AsoProduct.findAll({ raw: true, transaction });
   const productById = new Map(productList.map((p) => [p.id, p]));
 
-  for (const raw of rows) {
+  for (let index = 0; index < rows.length; index++) {
+    const raw = rows[index];
+    const rowNumber = raw.__rowNum__ || index + 2;
     try {
       const structure = classifyDailyMetricRow(raw);
       if (structure.ignored) {
@@ -299,65 +419,55 @@ async function importDailyMetrics(filePath, opts = {}) {
         }
       }
       if (!product) {
-        errors.push(`行 ${success + skip + 1}: 无法识别产品，请填写产品名称/编码或选择默认产品`);
+        errors.push(`行 ${rowNumber}: 无法识别产品，请填写产品名称/编码或选择默认产品`);
         skip++; continue;
       }
 
       const keywordStr = String(getCell(raw, ['keyword', '关键词'])).trim();
-      if (!keywordStr) { errors.push(`行 ${success + skip + 1}: 缺少关键词`); skip++; continue; }
-
-      const keywordType = getCell(raw, ['keyword_type', '关键词类型', '分类']);
-      const keyword = await ensureKeyword(product.id, keywordStr, keywordType, transaction);
+      if (!keywordStr) { errors.push(`行 ${rowNumber}: 缺少关键词`); skip++; continue; }
 
       const statDate = resolveRowDate(raw, opts);
       // 校验日期合法：parseBusinessDate 对「总计/汇总」等非日期行会返回 'Invalid date'，
       // 不拦截会写入 stat_date='Invalid date' 脏行并占用唯一索引槽(历史上已产生 5 行脏数据)。
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
+      // 此外必须是真实日历日期：2026-02-30 能过 YYYY-MM-DD 正则，但 DATEONLY 会落成 'Invalid date'。
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate) || !isRealYmd(statDate)) {
         const rawCell = getCell(raw, DATE_KEYS) || (opts && opts.stat_date) || '';
-        errors.push(rawCell === ''
-          ? `行 ${success + skip + 1}: 没找到日期列（表头需含「日期」），已跳过`
-          : `行 ${success + skip + 1}: 日期无法识别(${String(rawCell).slice(0, 20)})，已跳过`);
+        if (rawCell === '') {
+          errors.push(`行 ${rowNumber}: 没找到日期列（表头需含「日期」），已跳过`);
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(statDate)) {
+          errors.push(`行 ${rowNumber}: 日期不存在（${statDate}），已跳过`);
+        } else {
+          errors.push(`行 ${rowNumber}: 日期无法识别(${String(rawCell).slice(0, 20)})，已跳过`);
+        }
         skip++; continue;
       }
       // 移除日期晚于今天的限制（系统调整 3.0）
       // if (statDate > todayString()) { errors.push(`${keywordStr}: 日期不能晚于今天`); skip++; continue; }
 
-      const payload = {
-        keyword_status: getCell(raw, ['keyword_status', '关键词状态', '状态']) || null,
-        search_index: getCell(raw, ['search_index', '搜索指数', '热度']),
-        popularity: getCell(raw, ['popularity', '流行度']),
-        initial_rank: getCell(raw, ['initial_rank', '初始排名']),
-        yesterday_rank: getCell(raw, ['yesterday_rank', '昨日排名']),
-        current_rank: getCell(raw, ['current_rank', '今日排名', '当前排名']),
-        best_rank: getCell(raw, ['best_rank', '优化后最高', '最高排名']),
-        yesterday_volume: getCell(raw, ['yesterday_volume', '昨日量级']) || 0,
-        today_volume: getCell(raw, ['today_volume', '今日量级', '量级', '实际完成量级']) || 0,
-        cost_amount: getCell(raw, ['cost_amount', '消耗金额', '消耗']) || 0,
-      };
+      // 同文件重复行：同一 (日期, 产品, 关键词) 出现两次 → 阻断提交。
+      // 否则第二条会覆盖第一条，返回的 success 数量大于实际落库行数（审计 R4 P0-4）。
+      const rowKey = `${statDate}|${product.id}|${keywordStr}`;
+      if (seenRowKeys.has(rowKey)) {
+        errors.push(`行 ${rowNumber}: 与第 ${seenRowKeys.get(rowKey)} 行重复（同日期、同产品、同关键词），已跳过`);
+        skip++; continue;
+      }
+      seenRowKeys.set(rowKey, rowNumber);
 
-      // 处理"未覆盖"等非数字排名
-      const parseRank = (v) => {
-        if (v === undefined || v === null || v === '') return null;
-        const s = String(v).trim();
-        if (s === '未覆盖' || s === '无' || s === '-' || s === 'N/A') return null;
-        const n = Number(s);
-        return Number.isFinite(n) && n > 0 ? n : null;
-      };
+      // 数值严格校验（1,234 / bad / q / 负数不再被静默写成 0）
+      const values = validateDailyMetricValues(raw);
+      if (values.errors.length) {
+        errors.push(`行 ${rowNumber}: ${values.errors.join('；')}`);
+        skip++; continue;
+      }
+
+      const keywordType = getCell(raw, ['keyword_type', '关键词类型', '分类']);
+      const keyword = await ensureKeyword(product.id, keywordStr, keywordType, transaction);
 
       const sanitized = {
-        keyword_status: payload.keyword_status || null,
-        search_index: payload.search_index ? asoCalc.toInt(payload.search_index) : null,
-        popularity: payload.popularity ? asoCalc.toInt(payload.popularity) : null,
-        initial_rank: parseRank(payload.initial_rank),
-        yesterday_rank: parseRank(payload.yesterday_rank),
-        current_rank: parseRank(payload.current_rank),
-        best_rank: parseRank(payload.best_rank),
-        yesterday_volume: asoCalc.toInt(payload.yesterday_volume),
-        today_volume: asoCalc.toInt(payload.today_volume),
-        cost_amount: asoCalc.money(payload.cost_amount),
+        keyword_status: getCell(raw, ['keyword_status', '关键词状态', '状态']) || null,
+        ...values.payload,
       };
       const derived = asoCalc.buildDerivedDailyFields(sanitized);
-
       const where = { stat_date: statDate, product_id: product.id, keyword_id: keyword.id };
       // paranoid:false：把软删除行也查出来，否则命中软删行时会误判为「不存在」→ create 撞唯一索引
       // (stat_date,product_id,keyword_id) → 该键位永久无法重导(历史上 62 个键位受影响)。
@@ -414,7 +524,7 @@ async function importDailyMetrics(filePath, opts = {}) {
   }
 
   if (errors.length) {
-    const validationError = new Error(`预检后数据发生变化，导入已取消：${errors[0]}`);
+    const validationError = new Error(`导入已取消：${errors[0]}`);
     validationError.importErrors = errors;
     throw validationError;
   }
@@ -547,6 +657,6 @@ async function importBaselineMetrics(filePath, opts = {}) {
 
 module.exports = {
   previewDailyMetrics, importDailyMetrics, importKeywords, importBaselineMetrics,
-  // 供单测直接验「表头识别 / 日期解析」这两件最容易静默出错的事
-  __private: { normalizeHeaderKey, getCell, resolveRowDate, DATE_KEYS },
+  // 供单测直接验「表头识别 / 日期解析 / 数值与日期严格校验」这几件最容易静默出错的事
+  __private: { normalizeHeaderKey, getCell, resolveRowDate, DATE_KEYS, isRealYmd, parseStrictNumber, validateDailyMetricValues },
 };
