@@ -628,6 +628,13 @@ async function streamOnce(target, messages, options, onChunk) {
 
     return new Promise((resolve, reject) => {
       let fullContent = '';
+      // 终态信号（审计 R4 P1-14）：上游必须给出 data: [DONE] 或某个 chunk 的 finish_reason，
+      // 否则视为流被中断（网关掐断/上游崩溃时流会直接 end）。此前 'end' 无条件 resolve，
+      // 控制器随后照样发 done，半截回答被当成完整成功。
+      let sawDone = false;
+      let finishReason = null;
+      let upstreamError = null;
+      let sseEventName = '';
       const stream = response.data;
 
       // chunk 级空闲超时：axios 的 timeout 只覆盖「建立响应」，不管建立后 SSE 中途停滞。
@@ -680,14 +687,31 @@ async function streamOnce(target, messages, options, onChunk) {
 
       const handleSseLine = (rawLine) => {
         const line = rawLine.replace(/\r$/, '');
+        if (line.startsWith('event:')) { sseEventName = line.slice(6).trim(); return; }
+        if (line === '') { sseEventName = ''; return; }
         if (!line.startsWith('data: ')) return;
         const data = line.slice(6).trim();
-        if (!data || data === '[DONE]') return;
+        const eventName = sseEventName;
+        sseEventName = '';
+        if (!data) return;
+        if (data === '[DONE]') { sawDone = true; return; }
         try {
           const parsed = JSON.parse(data);
           // 最后一个 chunk 可能只带 usage、choices 为空（include_usage）；带了就记下来供落库
           if (parsed.usage && options && typeof options === 'object') options.__usage = parsed.usage;
-          const delta = parsed.choices?.[0]?.delta?.content || '';
+          // 上游在 SSE 里报错：OpenAI 兼容写法 {"error":{...}} 或 event: error
+          if (parsed && parsed.error) {
+            const e = parsed.error;
+            upstreamError = typeof e === 'string' ? e : (e.message || e.msg || JSON.stringify(e));
+            return;
+          }
+          if (eventName === 'error') {
+            upstreamError = parsed?.message || data.slice(0, 200);
+            return;
+          }
+          const choice = parsed.choices?.[0];
+          if (choice && choice.finish_reason) finishReason = choice.finish_reason;
+          const delta = choice?.delta?.content || '';
           if (delta) {
             fullContent += delta;
             if (onChunk) onChunk(delta);
@@ -714,6 +738,14 @@ async function streamOnce(target, messages, options, onChunk) {
         // 冲掉解码器与缓冲里的残留：末尾事件常常没有结尾换行，不 flush 就整条丢掉
         sseBuffer += decoder.end();
         if (sseBuffer) { handleSseLine(sseBuffer); sseBuffer = ''; }
+        if (upstreamError) {
+          reject(new Error(`LLM 流式返回错误：${String(upstreamError).slice(0, 200)}`));
+          return;
+        }
+        if (!sawDone && !finishReason) {
+          reject(new Error('LLM 流式响应提前中断（未收到 [DONE] 或 finish_reason）'));
+          return;
+        }
         resolve(fullContent);
       });
 
