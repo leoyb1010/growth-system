@@ -391,6 +391,18 @@ async function importDailyMetrics(filePath, opts = {}) {
   const productList = await AsoProduct.findAll({ raw: true, transaction });
   const productById = new Map(productList.map((p) => [p.id, p]));
 
+  // 事务内批量预取关键词（审计 R4 新#3）：原实现每行 AsoKeyword.findOrCreate，
+  // 1000 行导入实测 5 SQL/行（约 5000 条）。这里一次取回现有词表，缺的新词才 create。
+  const keywordCache = new Map();
+  const existingKeywords = await AsoKeyword.findAll({
+    attributes: ['id', 'product_id', 'keyword'], raw: true, transaction,
+  });
+  for (const k of existingKeywords) {
+    keywordCache.set(`${k.product_id}|${String(k.keyword).trim()}`, { id: k.id, product_id: k.product_id });
+  }
+
+  // 第一遍：逐行校验并收集待写项（与旧实现同一套错误文案/顺序；校验失败的行不进入写入阶段）。
+  const prepared = [];
   for (let index = 0; index < rows.length; index++) {
     const raw = rows[index];
     const rowNumber = raw.__rowNum__ || index + 2;
@@ -461,17 +473,62 @@ async function importDailyMetrics(filePath, opts = {}) {
       }
 
       const keywordType = getCell(raw, ['keyword_type', '关键词类型', '分类']);
-      const keyword = await ensureKeyword(product.id, keywordStr, keywordType, transaction);
+      const kwKey = `${product.id}|${keywordStr}`;
+      let keyword = keywordCache.get(kwKey);
+      if (!keyword) {
+        // 新词：与原 ensureKeyword 的 findOrCreate 默认值一致（keyword_type 为空时 null，status active）
+        const created = await AsoKeyword.create({
+          product_id: product.id, keyword: keywordStr, keyword_type: keywordType || null, status: 'active',
+        }, { transaction });
+        keyword = { id: created.id, product_id: product.id };
+        keywordCache.set(kwKey, keyword);
+      }
 
       const sanitized = {
         keyword_status: getCell(raw, ['keyword_status', '关键词状态', '状态']) || null,
         ...values.payload,
       };
       const derived = asoCalc.buildDerivedDailyFields(sanitized);
-      const where = { stat_date: statDate, product_id: product.id, keyword_id: keyword.id };
-      // paranoid:false：把软删除行也查出来，否则命中软删行时会误判为「不存在」→ create 撞唯一索引
-      // (stat_date,product_id,keyword_id) → 该键位永久无法重导(历史上 62 个键位受影响)。
-      let row = await AsoDailyKeywordMetric.findOne({ where, paranoid: false, transaction });
+      prepared.push({ statDate, product, keywordId: keyword.id, sanitized, derived });
+    } catch (e) {
+      errors.push(`行: ${e.message}`);
+      skip++;
+    }
+  }
+
+  // 事务内一次（按关键词分块）预取已存在的日报行（含软删）：原来是每行 findOne + create/update。
+  const existingRowByKey = new Map();
+  if (prepared.length) {
+    const statDates = [...new Set(prepared.map((item) => item.statDate))];
+    const productIds = [...new Set(prepared.map((item) => item.product.id))];
+    const keywordIds = [...new Set(prepared.map((item) => item.keywordId))];
+    const neededKeys = new Set(prepared.map((item) => `${item.statDate}|${item.product.id}|${item.keywordId}`));
+    const CHUNK = 400; // 控制 SQLite 绑定变量个数
+    for (let offset = 0; offset < keywordIds.length; offset += CHUNK) {
+      const chunk = keywordIds.slice(offset, offset + CHUNK);
+      // eslint-disable-next-line no-await-in-loop
+      const found = await AsoDailyKeywordMetric.findAll({
+        where: {
+          stat_date: { [Op.in]: statDates },
+          product_id: { [Op.in]: productIds },
+          keyword_id: { [Op.in]: chunk },
+        },
+        paranoid: false, transaction,
+      });
+      for (const r of found) {
+        const key = `${r.stat_date}|${r.product_id}|${r.keyword_id}`;
+        if (neededKeys.has(key)) existingRowByKey.set(key, r);
+      }
+    }
+  }
+
+  // 第二遍：按原顺序写入（软删行先快照硬删再重建；已有行先快照再 update 版本 +1；其余 create）。
+  for (const item of prepared) {
+    const { statDate, product, keywordId, sanitized, derived } = item;
+    try {
+      const where = { stat_date: statDate, product_id: product.id, keyword_id: keywordId };
+      const rowKey = `${statDate}|${product.id}|${keywordId}`;
+      let row = existingRowByKey.get(rowKey) || null;
 
       if (row && row.deleted_at) {
         // 管理员已删除的错误数据：快照留痕 → 硬删除 → 重建（避免 restore 复活旧数据）
@@ -507,7 +564,7 @@ async function importDailyMetrics(filePath, opts = {}) {
           version: row.version + 1,
         }, { transaction });
       } else {
-        await AsoDailyKeywordMetric.create({
+        const created = await AsoDailyKeywordMetric.create({
           ...where, ...sanitized, ...derived,
           source: 'excel_import',
           status: 'confirmed',
@@ -515,6 +572,7 @@ async function importDailyMetrics(filePath, opts = {}) {
           uploader_name: opts.uploader_name,
           version: 1,
         }, { transaction });
+        existingRowByKey.set(rowKey, created);
       }
       success++;
     } catch (e) {
