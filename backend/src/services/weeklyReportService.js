@@ -148,7 +148,15 @@ function buildDeptKpiSummary(kpiSummary, prevKpiSummary = [], timeProgress = 0, 
       }
       result.set(id, {
         dept_id: id, dept_name: d.dept_name, gmv,
-        others: d.others.map((k) => ({ indicator: k.indicator, actual: Number(k.actual) || 0, target: Number(k.target) || 0, rate: k.completion_rate, unit: k.unit })),
+        // 展示用原始完成率一律由 actual/target 现算（与 GMV 行同一口径），不复用调用方的 completion_rate：
+        // 「上周快照」只换 actual，若 rate 仍沿用当期 completion_rate，wow_rate_delta 恒为 0，
+        // 落后指标会被写成「连续两周未动」（审计 R4 新发现 #1）。目标<=0 时无从计算才回落到传入值。
+        others: d.others.map((k) => {
+          const actual = Number(k.actual) || 0;
+          const target = Number(k.target) || 0;
+          const rate = target > 0 ? Math.round((actual / target) * 100) : (Number(k.completion_rate) || 0);
+          return { indicator: k.indicator, actual, target, rate, unit: k.unit };
+        }),
       });
     }
     return result;
@@ -1204,11 +1212,19 @@ async function generateWeeklyReportData(weekStart, weekEnd, deptFilter = null, i
     const { getKpiActualsAsOf } = require('./kpiHistoryService');
     const prevAt = new Date(`${weekStartStr}T00:00:00`);
     const prevActuals = await getKpiActualsAsOf(prevAt, { year: currentYear, quarter: quarterLabel });
-    // 构造与 kpi_summary 同形的「上周快照」：仅把 actual 换成历史值，其余字段沿用当期，
-    // 这样 buildDeptKpiSummary 的分组/匹配逻辑完全不用改。
+    // 构造与 kpi_summary 同形的「上周快照」：把 actual 换成历史值，并按同一个 target 重算
+    // completion_rate（否则完成率仍是当期值，wow_rate_delta 恒为 0——审计 R4 新发现 #1）。
     prevKpiSummary = kpiSummary
       .filter((k) => prevActuals.get(k.kpi_id ?? k.id) != null)
-      .map((k) => ({ ...k, actual: prevActuals.get(k.kpi_id ?? k.id) }));
+      .map((k) => {
+        const prevActual = prevActuals.get(k.kpi_id ?? k.id);
+        const target = Number(k.target) || 0;
+        return {
+          ...k,
+          actual: prevActual,
+          completion_rate: target > 0 ? Math.round((Number(prevActual) / target) * 100) : 0,
+        };
+      });
   } catch (e) {
     console.warn('还原上周 KPI 值失败，本期无环比:', e.message);
   }
