@@ -345,8 +345,13 @@ function buildCohortCurves(rows, cohortSizeOf) {
     if (!MONTH_RE.test(m)) continue;
     const k = Number(row.period_no);
     if (!Number.isInteger(k) || k < 1 || k > MAX_PERIODS) continue;
-    const paid = num(row.paid_count);
-    if (!(paid > 0)) continue;
+    // paid_count = 0 是有效观测（该期真实零续费），必须留在曲线里；
+    // 旧实现 `!(paid > 0)` 把它当缺失丢弃，survivalAt 会回退成几何 r^k，把已观测到的零续费洗成正常留存。
+    // 只有 paid_count 缺失/非法（null / 空 / 非数字 / 负数）才跳过（不能走 num()，它把 null 变 0）。
+    const rawPaid = row.paid_count;
+    if (rawPaid === null || rawPaid === undefined || rawPaid === '') continue;
+    const paid = Number(rawPaid);
+    if (!Number.isFinite(paid) || paid < 0) continue;
     const acc = byMonth.get(m) || new Map();
     acc.set(k, (acc.get(k) || 0) + paid);
     byMonth.set(m, acc);
@@ -787,7 +792,27 @@ async function loadPayChannelParams(filters, start, end) {
   return out;
 }
 
-async function loadCohortRows(filters) {
+// 队列行对应的「扣费事件月」= cohort_month + period_no 个月（period_no=1 即签约后第 1 个月扣费）。
+// 表的唯一键是 (cohort_month, channel, product, pay_channel, period_no)，没有事件日期列；
+// 以 as_of 为观察截止日时，只能把「事件月已完整过去（月末 <= as_of）」的行视为已观测，
+// 否则会把 as_of 之后才发生的续费结果（未来数据）喂进队列曲线（审计 R4 P1-8）。
+function cohortEventMonth(row) {
+  const m = String(row.cohort_month || '').slice(0, 7);
+  const k = Number(row.period_no);
+  if (!MONTH_RE.test(m) || !Number.isInteger(k) || k < 1 || k > MAX_PERIODS) return null;
+  return addMonths(m, k);
+}
+
+function filterCohortRowsForAsOf(rows, asOf) {
+  if (!asOf) return rows;
+  const cutoff = String(asOf).slice(0, 10);
+  return (rows || []).filter((row) => {
+    const eventMonth = cohortEventMonth(row);
+    return !!eventMonth && monthEnd(eventMonth) <= cutoff;
+  });
+}
+
+async function loadCohortRows(filters, asOf) {
   if (!CpsRenewalCohort) return [];
   const where = {};
   const ch = parseIds(filters.channel_ids);
@@ -796,7 +821,8 @@ async function loadCohortRows(filters) {
   if (ch.length) where.channel_id = { [Op.in]: ch };
   if (pr.length) where.product_id = { [Op.in]: pr };
   if (pay.length) where.pay_channel_id = { [Op.in]: pay };
-  return CpsRenewalCohort.findAll({ where, raw: true });
+  const rows = await CpsRenewalCohort.findAll({ where, raw: true });
+  return filterCohortRowsForAsOf(rows, asOf);
 }
 
 /* =============================== 主入口 =============================== */
@@ -886,7 +912,7 @@ async function getCohortForecast(params = {}) {
   // 近 7 日均值只作展示对照：2026-08 的 14 日窗口里有 7 天是风控停摆的 0，
   // 用 14 日均补齐当月会明显偏保守。两个都摆出来，让人自己判断要不要人工覆盖。
   const newsignTail7 = await loadNewSignTail(filters, asOf, 7);
-  const cohortRows = await loadCohortRows(filters).catch(() => []);
+  const cohortRows = await loadCohortRows(filters, asOf).catch(() => []);
   const sizeOf = (m) => {
     const row = allMonths.find((x) => x.month === m);
     if (!row || !(row.new_sign_count > 0)) return 0;
@@ -1060,6 +1086,6 @@ module.exports = {
     monthOf, addMonths, monthDiff, daysInMonth, monthEnd, parseIds, standardError,
     retentionFromPoolRecursion, calibrateParams, projectMonthly, attachSensitivityBand,
     survivalAt, buildCohortCurves, evaluateCohortGap, normalizeScenario, scenarioFactor,
-    rollupQuarters, DEFAULTS, MAX_PERIODS, TAIL_CUTOFF,
+    rollupQuarters, cohortEventMonth, filterCohortRowsForAsOf, DEFAULTS, MAX_PERIODS, TAIL_CUTOFF,
   },
 };
