@@ -125,6 +125,17 @@ function downgradeReason(snap, day) {
 function parseHorizons(row) {
   try { return JSON.parse(row?.horizons_json || '{}'); } catch (e) { return {}; }
 }
+// 快照所属期间键：公司/部门口径带 basis.current_quarter；CPS 快照没有 basis，
+// 用快照行的 year + snapshot_date 所在季度（与 forecastSnapshotService 写 row.year 的口径一致）。
+function snapshotPeriodKey(row, parsed) {
+  const basis = parsed?.basis || {};
+  const day = String(row?.snapshot_date || '');
+  const match = /^(\d{4})-(\d{2})-/.exec(day);
+  const year = row?.year || (match ? match[1] : null);
+  if (basis.current_quarter) return `${year || ''}:${basis.current_quarter}`;
+  if (!match) return null;
+  return `${year || match[1]}:Q${Math.ceil(Number(match[2]) / 3)}`;
+}
 /** 两份快照之间**可比**的修订判据字段（老快照没有这些列 → 该字段不参与判定） */
 function revisionFields(snap, prev) {
   if (!prev) return [];
@@ -184,8 +195,8 @@ function computeMetric(metric, snap, prev) {
   // 10/1–10/7 只要录一笔 Q4 实际，p50_year_drop 10% / gap_widen 15% 立刻假报（xq.js 复现）。
   // 返回 null 即进 unevaluableKeys：既不新建，也不把旧告警误关成「已恢复」。
   if (prev && TREND_METRICS.includes(metric)) {
-    const prevQ = parseHorizons(prev).basis?.current_quarter;
-    const curQ = parsed.basis?.current_quarter;
+    const prevQ = snapshotPeriodKey(prev, parseHorizons(prev));
+    const curQ = snapshotPeriodKey(snap, parsed);
     if (prevQ && curQ && prevQ !== curQ) return null;
   }
   // 数据不足（零实际的指标，见 dashboardForecastService 的 insufficient_data）：

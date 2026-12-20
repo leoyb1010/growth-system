@@ -179,8 +179,10 @@ async function takeDailySnapshotsOnce(date) {
   }
 
   // 3) CPS 全量口径（日流速模型；model 存进 horizons_json 供续费流速对比告警）
+  // horizon_as_of = 快照日：跨季/跨年时最新数据日可能还在上一期间，不能让 horizons 按数据日
+  // 生成后把上一季/上一年的 p50 记到今天的 snapshot_date 名下（审计 R4 P1-7）。
   try {
-    const cf = await cpsForecastService.getForecast({});
+    const cf = await cpsForecastService.getForecast({ horizon_as_of: day });
     if (!cf.insufficient_data) {
       const hQ = (cf.horizons || []).find((h) => h.key === 'current_quarter') || {};
       const hY = (cf.horizons || []).find((h) => h.key === 'full_year') || {};

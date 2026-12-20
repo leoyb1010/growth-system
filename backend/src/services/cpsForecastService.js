@@ -446,6 +446,20 @@ function gradeConfidence({ actualShare, projectedDays, dataDays, r2 }) {
   return 'medium';
 }
 
+/**
+ * 只保留截至末尾的「连续自然日」序列（审计 R4 P1-9）。
+ * loadDailySeries 只返回有记录的日子——7 行可以横跨两个月。原实现把它们当连续 7 天：
+ * `series.length < 7` 放行离散点、`dataDays = modelSeries.length` 虚报连续天数、
+ * `.slice(-14)` 取的是 14 行而不是 14 天、斜率按行算却按自然日投影。
+ * 从末尾向前遇到断日即截断，只让真正连续的那一段进入模型；不足 7 天按数据不足处理。
+ */
+function trailingContiguousDays(series) {
+  if (!Array.isArray(series) || series.length <= 1) return Array.isArray(series) ? series : [];
+  let start = series.length - 1;
+  while (start > 0 && daysBetween(series[start - 1].date, series[start].date) === 1) start -= 1;
+  return series.slice(start);
+}
+
 /* =============================== 主入口 =============================== */
 async function getForecast(params = {}) {
   const filters = { channel_ids: params.channel_ids, product_ids: params.product_ids };
@@ -461,8 +475,16 @@ async function getForecast(params = {}) {
   });
   const asOf = params.as_of ? String(params.as_of).slice(0, 10) : (normalizeDate(latestRow?.d) || yesterday);
 
+  // 视界锚点（审计 R4 P1-7）：默认与数据锚点 asOf 同日；快照/跨期调用可显式传 horizon_as_of
+  // （如快照日）。跨季/跨年时最新数据日可能还落在上一季/上一年，horizons 若按 asOf 生成，
+  // 快照行会带着上一期间的 p50_quarter / p50_year 被记到今天的 snapshot_date 名下。
+  // 模型输入（asOf、窗口、actualToDate）仍锚在真实数据日，只让「本季/本年度」按调用方日历期。
+  const horizonAsOf = /^\d{4}-\d{2}-\d{2}$/.test(String(params.horizon_as_of || '').slice(0, 10))
+    ? String(params.horizon_as_of).slice(0, 10)
+    : asOf;
+
   const windowStart = addDays(asOf, -LOOKBACK_DAYS + 1);
-  const series = await loadDailySeries(filters, windowStart, asOf);
+  const series = trailingContiguousDays(await loadDailySeries(filters, windowStart, asOf));
 
   const scenario = normalizeScenario(params.scenario, asOf);
 
@@ -531,7 +553,7 @@ async function getForecast(params = {}) {
     renewal_target_share: totalRen > 0 ? clamp(tgtRen / totalRen, 0, 1) : (targetIds.length ? 0 : 1),
   };
 
-  const horizonsDef = buildHorizons(asOf);
+  const horizonsDef = buildHorizons(horizonAsOf);
 
   // 各周期"已发生"实收：统计全部历史（含 1-4 月整月汇总），与模型窗口解耦
   const actualToDateList = await Promise.all(
@@ -667,5 +689,5 @@ module.exports = {
   getForecast,
   CPS_MODEL_VERSION,
   // 导出纯函数便于单测
-  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors, poolInflowRatio, poolRatioMeta },
+  _internal: { trimmedMean, stdDev, linearFit, buildHorizons, projectDay, normalizeScenario, gradeConfidence, weekdayFactors, poolInflowRatio, poolRatioMeta, trailingContiguousDays },
 };
