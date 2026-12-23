@@ -98,7 +98,7 @@ async function collectWeb(project, user, out) {
     let rows = [];
     try {
       // eslint-disable-next-line no-await-in-loop
-      rows = await webSearch.search(qy.q, { days: SEARCH_DAYS, maxResults: 5 });
+      rows = await webSearch.search(qy.q, { days: SEARCH_DAYS, maxResults: 5, timeoutMs: 8000, budgetMs: 15000 });
     } catch (e) {
       out.errors.push(`web(${qy.label})：${e.message || e.code || '失败'}`);
       continue;

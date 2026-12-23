@@ -280,7 +280,7 @@ test('项目体检：LLM 不可用走规则版；契约字段齐全；转行动�
   } finally { llm.isAvailable = origAvail; }
 });
 
-test('项目体检：LLM 输出按 schema 收窄（编造负责人置空、过去日期置空），推理档 low', async () => {
+test('项目体检：LLM 输出按 schema 收窄（编造负责人置空、过去日期置空），思考模型 + 中档思考', async () => {
   const svc = require('../src/services/projectHealthCheckService');
   const origAvail = llm.isAvailable; const origJSON = llm.chatJSON;
   let opts = null;
@@ -288,7 +288,8 @@ test('项目体检：LLM 输出按 schema 收窄（编造负责人置空、过�
   llm.chatJSON = async (o) => { opts = o; return o.normalize({ root_cause: '法务审批卡住合同', suggestions: [{ title: '约法务', owner_user_id: mgr1.id, due_date: '2020-01-01' }, { title: '编造的人', owner_user_id: 424242 }], confidence: '中' }); };
   try {
     const row = await svc.runCheck(await Project.findByPk(project.id), { scope: { type: 'all' }, userId: target.id, trigger: 'manual' });
-    assert.equal(opts.reasoningEffort, 'low');
+    assert.equal(opts.model, 'cn/kimi-k3.1-pro-highspeed');
+    assert.equal(opts.reasoningEffort, 'medium');
     assert.equal(opts.taskType, 'project_health_check');
     const payload = JSON.parse(opts.prompt);
     assert.ok(payload.candidate_owners.some((c) => c.id === mgr1.id), '候选负责人带 ID');

@@ -9,10 +9,11 @@ const { markScoped } = require('../utils/scopeWhere');
  *   · 所属部门本季 KPI（GMV 精确匹配 'GMV'）+ 部门全年预测缺口/达成概率
  *   · 同范围的相似项目（同类型或同部门，按调用人的数据范围收窄）
  *   · 候选负责人（带 ID，按调用人能指派的范围收窄）——建议的 owner_user_id 只能从这里选
- * 推理档 'low'（用户拍板：体检开思考）。输出按 aiSchemas.normalizeHealthCheck 白名单化。
+ * 推理：与 AI 助理同一套思考模型（AI_ASSISTANT_MODEL），思考档 AI_PROACTIVE_REASONING_EFFORT（默认 medium）。输出按 aiSchemas.normalizeHealthCheck 白名单化。
  * LLM 不可用/失败/不合格 → 规则版体检（置信「低」），照样落库、照样能转行动项。
  *
- * 触发：手动（POST /projects/:id/health-check）、Agent「诊断项目」、每周一 08:30 对风险/停滞项目批量。
+ * 触发：手动（POST /projects/:id/health-check）、Agent「诊断项目」、每周一 08:30 批量
+ * （风险/阻塞/7 天未更新的项目必检；进行中/合作中且 14 天内没体检过的补检，总数不超过 HEALTH_CHECK_BATCH_MAX）。
  */
 const crypto = require('crypto');
 const { withProjectCycles } = require('./projectCycleService');
@@ -29,6 +30,8 @@ const { periodAt, inProjectPeriod } = require('../utils/projectPeriod');
 
 const DAILY_LIMIT = Math.max(1, Number(process.env.HEALTH_CHECK_DAILY_LIMIT_PER_USER || 10));
 const STALE_DAYS = 7;
+const REFRESH_DAYS = 14;                                 // 14 天内体检过的不重复体检
+const BATCH_MAX = Math.max(1, Number(process.env.HEALTH_CHECK_BATCH_MAX || 15)); // 周一批量上限
 const inFlight = new Set();
 
 const SYSTEM_PROMPT = `你是网易有道增长团队的项目体检助手。我会给你一个重点项目的全部字段、最近的更新日志、所属部门的季度指标与全年预测缺口、相似项目，以及候选负责人名单（带 ID）。
@@ -177,6 +180,8 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
   let model = 'rule';
   if (llm.isAvailable()) {
     try {
+      // 与 AI 助理同一套思考模型（网关默认主模型不思考）；JSON 任务用中档思考，避免推理吃光 max_tokens
+      const thinkingModel = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
       const callOpts = {
         systemPrompt: SYSTEM_PROMPT,
         prompt: JSON.stringify(inputs.payload),
@@ -184,12 +189,13 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
         userId,
         fallback: null,
         normalize: (out) => normalizeHealthCheck(out, { candidateOwners: inputs.owners, lastNextAction: inputs.lastNextAction }),
-        reasoningEffort: 'low',
-        maxTokens: 3000,
+        model: thinkingModel,
+        reasoningEffort: process.env.AI_PROACTIVE_REASONING_EFFORT || 'medium',
+        maxTokens: 4096,
         temperature: 0.3,
       };
       result = await llm.chatJSON(callOpts);
-      if (result) model = llm.LLM_CONFIG?.model || 'llm';
+      if (result) model = thinkingModel;
     } catch (e) {
       console.error(`[项目体检] 项目 ${project.id} LLM 失败，降级规则版:`, e.message);
       result = null;
@@ -346,21 +352,35 @@ async function adoptSuggestion(row, project, { index, req }) {
   return { ok: true, data: item };
 }
 
-/** 周一 08:30 批量：当期未完成项目里的风险/阻塞/停滞（7 天未更新）项目 */
-async function runWeeklyBatch({ now = new Date() } = {}) {
+/**
+ * 周一 08:30 批量：当期未完成项目里的风险/阻塞/停滞（7 天未更新）项目必检；
+ * 其余进行中/合作中、且 14 天内没体检过的项目补检，总数不超过 BATCH_MAX。
+ */
+async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
   const { quarter, year } = periodAt(now);
   const staleBefore = moment(now).subtract(STALE_DAYS, 'days').toDate();
   const scope = { type: 'all' }; // 定时体检与下游分析共用系统范围
-  const projects = await Project.findAll({
-    where: inProjectPeriod({
-      ...projectWhere(scope),
-      status: { [Op.ne]: '完成' },
-      [Op.or]: [{ status: { [Op.in]: ['风险', '阻塞中'] } }, { updated_at: { [Op.lt]: staleBefore } }],
-    }, quarter, year),
+  const base = inProjectPeriod({ ...projectWhere(scope), status: { [Op.ne]: '完成' } }, quarter, year);
+  const risky = await Project.findAll({
+    where: { ...base, [Op.or]: [{ status: { [Op.in]: ['风险', '阻塞中'] } }, { updated_at: { [Op.lt]: staleBefore } }] },
     order: [['id', 'ASC']],
   });
+  const projects = risky.slice(0, max);
+  if (projects.length < max) {
+    const recent = await ProjectHealthCheck.findAll({
+      where: { created_at: { [Op.gte]: moment(now).subtract(REFRESH_DAYS, 'days').toDate() } },
+      attributes: ['project_id'], group: ['project_id'], raw: true,
+    });
+    const checked = recent.map((r) => Number(r.project_id)).concat(projects.map((p) => p.id), [-1]);
+    const rest = await Project.findAll({
+      where: { ...base, status: { [Op.in]: ['进行中', '合作中'] }, id: { [Op.notIn]: checked } },
+      order: [['updated_at', 'ASC']],
+      limit: max - projects.length,
+    });
+    projects.push(...rest);
+  }
   const forecastCache = new Map();
-  const stats = { total: projects.length, ok: 0, ai: 0, failed: 0 };
+  const stats = { total: projects.length, risky: Math.min(risky.length, max), ok: 0, ai: 0, failed: 0 };
   for (const p of projects) {
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -372,7 +392,7 @@ async function runWeeklyBatch({ now = new Date() } = {}) {
       console.error(`[项目体检] 批量 项目 ${p.id} 失败:`, e.message);
     }
   }
-  console.log(`[项目体检] 周一批量完成：${stats.ok}/${stats.total}（AI ${stats.ai}，失败 ${stats.failed}）`);
+  console.log(`[项目体检] 周一批量完成：${stats.ok}/${stats.total}（风险/停滞 ${stats.risky}，AI ${stats.ai}，失败 ${stats.failed}）`);
   return stats;
 }
 

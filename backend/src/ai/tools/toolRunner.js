@@ -55,6 +55,8 @@ function finalize(result) {
     data: result.data === undefined ? null : result.data,
     sources: Array.isArray(result.sources) ? result.sources.slice(0, 12) : [],
     truncated: !!result.truncated,
+    // 外部来源（联网检索）：数字落地校验时与内部数据分开处理
+    ...(result.external === true ? { external: true } : {}),
   };
   try {
     let json = JSON.stringify(out.data);
@@ -105,8 +107,9 @@ async function runTool(name, rawArgs, req) {
   }
   try {
     let timer;
+    const timeoutMs = Number(def.timeoutMs) > 0 ? Number(def.timeoutMs) : TOOL_TIMEOUT_MS;
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('tool_timeout')), TOOL_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error('tool_timeout')), timeoutMs);
       if (timer.unref) timer.unref();
     });
     const result = await Promise.race([

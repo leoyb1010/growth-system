@@ -5,7 +5,7 @@
  *   · 指标变化按 公司 → 部门 → 渠道 → 项目 拆解（预测快照 7 日对比、CPS 分渠道周环比、项目状态/进展）
  *   · 带上上周的周报结论、未关闭行动项、上一份洞察的行动
  *   · 输出：归因链 + 3 条建议行动（负责人只能从候选名单选 ID）
- * 推理档 'medium'（用户拍板）。管理员在「闭环」页确认后才分发：给每条行动建行动项，
+ * 推理：与 AI 助理同一套思考模型（AI_ASSISTANT_MODEL），思考档 AI_PROACTIVE_REASONING_EFFORT（默认 medium）。管理员在「闭环」页确认后才分发：给每条行动建行动项，
  * 并给对应负责人发站内通知；驳回则不分发。LLM 不可用 → 规则版草稿，同样走确认。
  * 口径：GMV 精确匹配 'GMV'；学习会员 / CPS 是独立指标，不并入总计；净利润不进洞察（推算值）。
  */
@@ -198,6 +198,8 @@ async function generate({ force = false } = {}) {
   let out = null; let model = 'rule';
   if (llm.isAvailable()) {
     try {
+      // 与 AI 助理同一套思考模型（网关默认主模型不思考）；JSON 任务用中档思考，避免推理吃光 max_tokens
+      const thinkingModel = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
       out = await llm.chatJSON({
         systemPrompt: SYSTEM_PROMPT,
         prompt: JSON.stringify(payload),
@@ -206,12 +208,13 @@ async function generate({ force = false } = {}) {
         normalize: (o) => normalizeWeeklyInsight(o, { candidateOwners: candidates }),
         // 数字落地校验（§5.4 b）：输入 payload 里找不到的数字所在句删除，必填字段删光则标「未核实」
         groundNumbers: true,
-        reasoningEffort: 'medium',
-        maxTokens: 4000,
+        model: thinkingModel,
+        reasoningEffort: process.env.AI_PROACTIVE_REASONING_EFFORT || 'medium',
+        maxTokens: 4096,
         temperature: 0.3,
       });
       if (out && PROFIT_RE.test(JSON.stringify(out))) { console.warn('[周度洞察] 模型输出提及利润，降级规则版'); out = null; }
-      if (out) model = llm.LLM_CONFIG?.model || 'llm';
+      if (out) model = thinkingModel;
     } catch (e) {
       console.error('[周度洞察] LLM 失败，降级规则版:', e.message);
       out = null;

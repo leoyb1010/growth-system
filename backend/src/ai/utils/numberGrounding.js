@@ -16,6 +16,8 @@
 
 const SKIP_KEYS = new Set(['type', 'source_type', 'source_id', 'priority', 'level', 'due_date', 'confidence', 'owner_name', 'owner_user_id', 'risk_level', 'intent', 'ref']);
 const UNVERIFIED = '（未核实）';
+// 句子里带这些标记才算「已标明来自外部」，才允许用外部来源的数字核验
+const EXTERNAL_MARK = /外部|联网|搜索|检索|公开报道|来源[:：]|https?:\/\//;
 
 /** 输入上下文里的全部数字 */
 function contextNumbers(text) {
@@ -105,15 +107,22 @@ function splitSentences(text) {
 }
 
 /**
+ * @param {string} text
+ * @param {number[]} ctx 内部数据里的数字（系统可信来源）
+ * @param {number[]|null} extCtx 外部来源（联网检索）里的数字：只对**标明来自外部**的句子放行，
+ *        内部事实仍必须落在 ctx 里——防止外部网页里的数字被当成系统数据复述。
  * @returns {{ text: string, removed: number, flagged: number, unverified: string[] }}
  */
-function groundText(text, ctx) {
+function groundText(text, ctx, extCtx = null) {
   const sentences = splitSentences(text);
   const kept = [];
   const unverified = [];
   let removed = 0;
   for (const s of sentences) {
-    const bad = factNumbers(s).filter((n) => !groundNumber(n, ctx));
+    let bad = factNumbers(s).filter((n) => !groundNumber(n, ctx));
+    if (bad.length && extCtx && extCtx.length && EXTERNAL_MARK.test(s)) {
+      bad = bad.filter((n) => !groundNumber(n, extCtx));
+    }
     if (bad.length) { removed += 1; unverified.push(...bad.map((b) => b.raw)); } else kept.push(s);
   }
   if (!removed) return { text, removed: 0, flagged: 0, unverified };

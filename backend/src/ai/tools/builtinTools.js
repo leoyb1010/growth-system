@@ -10,10 +10,14 @@
 const { Op } = require('sequelize');
 const {
   Kpi, Project, ProjectUpdateLog, ActionItem, RiskRegister, WeeklyReport, Department,
+  ProjectOpportunity, ProjectHealthCheck, WeeklyInsight, ForecastAlertEvent, CpsAlertEvent,
+  CpsInsight, CpsDailyBrief, CpsChannel, MonthlyTask, Achievement,
+  AsoKeyword, AsoDailyKeywordMetric, AsoProduct,
 } = require('../../models');
 const { scopedWhere, markScoped } = require('../../utils/scopeWhere');
 const { inProjectPeriod } = require('../../utils/projectPeriod');
 const { getQuarterTimeProgress } = require('../../utils/timeProgress');
+const webSearch = require('../../services/search/webSearchAdapter');
 
 const PROJECT_STATUS = ['未启动', '进行中', '合作中', '阻塞中', '风险', '完成'];
 const ACTION_STATUS = ['pending', 'in_progress', 'done', 'cancelled'];
@@ -488,6 +492,369 @@ async function queryActionsRisks(args, ctx) {
   };
 }
 
+// ---------- 9. 联网检索（外部来源） ----------
+
+function hasPerm(access, perm) {
+  const perms = Array.isArray(access && access.permissions) ? access.permissions : [];
+  if (perms.includes('*')) return true;
+  return perms.includes(perm);
+}
+function parseIdList(raw) {
+  return String(raw || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+}
+async function deptNames(ids) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return new Map();
+  const rows = await Department.findAll({ where: { id: { [Op.in]: uniq } }, attributes: ['id', 'name'], raw: true });
+  return new Map(rows.map((d) => [d.id, d.name]));
+}
+function fmtDateTime(d) {
+  if (!d) return null;
+  const dt = new Date(d);
+  return Number.isNaN(dt.getTime()) ? null : fmtDate(dt);
+}
+async function scopedProjectNames(ctx) {
+  const rows = await Project.findAll({ where: scopedWhere('project', ctx.scope), attributes: ['id', 'name'], raw: true });
+  return new Map(rows.map((p) => [p.id, p.name]));
+}
+
+/** 查询词里是否带内部项目名 / 负责人姓名（防止把内部信息发到外部检索服务） */
+async function findInternalLeak(q, ctx) {
+  const rows = await Project.findAll({ where: scopedWhere('project', ctx.scope), attributes: ['name', 'owner_name'], raw: true }).catch(() => []);
+  for (const p of rows) {
+    const name = String(p.name || '').trim();
+    if (name.length >= 4 && q.includes(name)) return name;
+    const owner = String(p.owner_name || '').trim();
+    if (owner.length >= 2 && q.includes(owner)) return owner;
+  }
+  return null;
+}
+
+async function webSearchTool(args, ctx) {
+  const q = likeText(args.query || '').slice(0, 200);
+  if (q.length < 2) return { ok: false, summary: '缺少查询词', data: null, sources: [] };
+  if (!webSearch.isConfigured()) return { ok: false, summary: '联网检索未配置', data: { error: 'search_not_configured' }, sources: [] };
+  if (/\d{5,}/.test(q)) {
+    return { ok: false, denied: true, summary: '查询词含 5 位以上数字（可能是内部金额或编号），已拒绝外发', data: { denied: true, reason: 'digits_in_query' }, sources: [] };
+  }
+  const leak = await findInternalLeak(q, ctx);
+  if (leak) {
+    return { ok: false, denied: true, summary: `查询词含内部名称「${clip(leak, 30)}」，已拒绝外发，请改用公开信息描述`, data: { denied: true, reason: 'internal_name_in_query' }, sources: [] };
+  }
+  const days = intArg(args.days, 0, 0, 365) || undefined;
+  const maxResults = intArg(args.maxResults, 5, 1, 10);
+  let rows;
+  try {
+    rows = await webSearch.search(q, { days, maxResults, timeoutMs: 12000, budgetMs: 22000 });
+  } catch (e) {
+    return { ok: false, summary: `联网检索失败：${clip(e.message, 80)}`, data: { error: e.code || 'search_failed' }, sources: [] };
+  }
+  return {
+    external: true,
+    summary: `联网检索「${clip(q, 24)}」：${rows.length} 条外部结果`,
+    data: { query: q, results: rows.map((r) => ({ title: clip(r.title, 80), url: r.url, published: r.published || null, snippet: clip(r.snippet, 320) })) },
+    sources: rows.map((r) => ({ type: 'web', id: r.url, title: clip(r.title, 60), url: r.url })),
+  };
+}
+
+// ---------- 10. 商机台账 ----------
+async function queryOpportunities(args, ctx) {
+  const limit = intArg(args.limit, 8, 1, 15);
+  const days = intArg(args.days, 90, 1, 365);
+  const names = await scopedProjectNames(ctx);
+  if (!names.size) return { ok: true, summary: '范围内没有项目', data: { total: 0, items: [] }, sources: [] };
+  const projectId = intArg(args.projectId, null, 1, Number.MAX_SAFE_INTEGER);
+  if (projectId && !names.has(projectId)) return { ok: false, denied: true, summary: '项目不存在或无权访问', data: { denied: true }, sources: [] };
+  const where = {
+    project_id: projectId ? projectId : { [Op.in]: [...names.keys()] },
+    found_at: { [Op.gte]: new Date(Date.now() - days * 86400000) },
+  };
+  const status = typeof args.status === 'string' ? args.status.trim() : '';
+  if (['new', 'seen', 'adopted', 'ignored'].includes(status)) where.status = status;
+  const sourceType = typeof args.sourceType === 'string' ? args.sourceType.trim() : '';
+  if (['web', 'compass', 'internal', 'intel'].includes(sourceType)) where.source_type = sourceType;
+  const { count, rows } = await ProjectOpportunity.findAndCountAll({ where, order: [['found_at', 'DESC']], limit, raw: true });
+  const items = rows.map((r) => ({
+    id: r.id,
+    project: names.get(r.project_id) || `#${r.project_id}`,
+    type: r.opportunity_type,
+    source: r.source_type,
+    confidence: r.confidence,
+    status: r.status,
+    title: clip(r.title, 120),
+    summary: clip(r.summary, 160),
+    action: clip(r.action, 120),
+    source_url: r.source_url || null,
+    found_at: fmtDateTime(r.found_at),
+  }));
+  return {
+    summary: `近 ${days} 天 ${count} 条商机${count > items.length ? `，返回前 ${items.length} 条` : ''}`,
+    data: { total: count, items },
+    sources: rows.map((r) => ({ type: 'project', id: r.project_id, title: names.get(r.project_id) || `项目 #${r.project_id}` })),
+    truncated: count > items.length,
+  };
+}
+
+// ---------- 11. 项目体检 ----------
+async function queryHealthChecks(args, ctx) {
+  const limit = intArg(args.limit, 5, 1, 10);
+  const names = await scopedProjectNames(ctx);
+  if (!names.size) return { ok: true, summary: '范围内没有项目', data: { items: [] }, sources: [] };
+  const projectId = intArg(args.projectId, null, 1, Number.MAX_SAFE_INTEGER);
+  if (projectId && !names.has(projectId)) return { ok: false, denied: true, summary: '项目不存在或无权访问', data: { denied: true }, sources: [] };
+  const where = { project_id: projectId ? projectId : { [Op.in]: [...names.keys()] } };
+  const rows = await ProjectHealthCheck.findAll({ where, order: [['created_at', 'DESC'], ['id', 'DESC']], limit: limit * 5, raw: true });
+  const latest = [];
+  const seen = new Set();
+  for (const r of rows) {
+    if (seen.has(r.project_id)) continue;
+    seen.add(r.project_id);
+    latest.push(r);
+    if (latest.length >= limit) break;
+  }
+  const items = latest.map((r) => {
+    let res = {};
+    try { res = JSON.parse(r.result_json) || {}; } catch (_) { res = {}; }
+    const ft = res.followthrough || {};
+    return {
+      id: r.id,
+      project: names.get(r.project_id) || `#${r.project_id}`,
+      created_at: fmtDateTime(r.created_at),
+      model: r.model,
+      confidence: r.confidence,
+      root_cause: clip(res.root_cause, 160),
+      followthrough: { last_next_action: clip(ft.last_next_action, 100), fulfilled: ft.fulfilled === true || ft.fulfilled === false ? ft.fulfilled : null, note: clip(ft.note, 160) },
+      next_steps: (res.extension?.next_steps || []).slice(0, 4).map((s) => clip(s, 100)),
+      risks: (res.extension?.risks || []).slice(0, 3).map((s) => clip(s, 100)),
+      suggestions: (res.suggestions || []).slice(0, 4).map((s) => clip(s.title, 80)),
+      adopted: Object.keys(res.adopted || {}).length,
+    };
+  });
+  return {
+    summary: `${items.length} 个项目的最新体检`,
+    data: { items },
+    sources: latest.map((r) => ({ type: 'project', id: r.project_id, title: names.get(r.project_id) || `项目 #${r.project_id}` })),
+    truncated: rows.length >= limit * 5 && items.length >= limit,
+  };
+}
+
+// ---------- 12. 周度经营洞察（仅超级管理员，与洞察页同权限） ----------
+async function queryWeeklyInsight(args, ctx) {
+  if (!(ctx.access && ctx.access.role === 'super_admin')) {
+    return { ok: false, denied: true, summary: '周度经营洞察仅超级管理员可读', data: { denied: true }, sources: [] };
+  }
+  const limit = intArg(args.limit, 2, 1, 6);
+  const rows = await WeeklyInsight.findAll({ order: [['week_start', 'DESC']], limit, raw: true });
+  if (!rows.length) return { ok: true, summary: '暂无周度洞察', data: { items: [] }, sources: [] };
+  const items = rows.map((r) => {
+    let res = {};
+    try { res = JSON.parse(r.result_json) || {}; } catch (_) { res = {}; }
+    return {
+      id: r.id,
+      week_start: r.week_start,
+      week_end: r.week_end,
+      status: r.status,
+      model: r.model,
+      headline: clip(res.headline, 120),
+      attribution_chain: (res.attribution_chain || []).slice(0, 6).map((c) => ({ level: c.level, subject: clip(c.subject, 40), finding: clip(c.finding, 200), evidence: clip(c.evidence, 160) })),
+      actions: (res.actions || []).map((a) => ({ title: clip(a.title, 100), why: clip(a.why, 120), priority: a.priority, due_date: a.due_date || null })),
+      last_week_followup: clip(res.last_week_followup, 160),
+      distributed_count: r.distributed_count,
+    };
+  });
+  return {
+    summary: `${items.length} 期周度洞察（最新 ${rows[0].week_start}，${rows[0].status}）`,
+    data: { items },
+    sources: [{ type: 'weekly_insight', id: rows[0].id, title: `周度洞察 ${rows[0].week_start}` }],
+  };
+}
+
+// ---------- 13. 预警（预测 + CPS） ----------
+async function queryAlerts(args, ctx) {
+  const domain = ['forecast', 'cps'].includes(args.domain) ? args.domain : 'all';
+  const status = typeof args.status === 'string' && args.status.trim() ? args.status.trim() : 'open';
+  const limit = intArg(args.limit, 8, 1, 15);
+  const out = { forecast: [], cps: [] };
+  const parts = [];
+
+  if (domain !== 'cps') {
+    if (!hasPerm(ctx.access, 'dashboard.read')) {
+      if (domain === 'forecast') return { ok: false, denied: true, summary: '无权限查看预测预警', data: { denied: true }, sources: [] };
+    } else if (ctx.scope.type === 'department') {
+      out.forecast = await forecastAlerts({ status, scope_type: 'dept', scope_id: ctx.scope.deptId }, limit);
+      parts.push(`预测 ${out.forecast.length} 条`);
+    } else if (ctx.scope.type === 'all') {
+      out.forecast = await forecastAlerts({ status }, limit);
+      parts.push(`预测 ${out.forecast.length} 条`);
+    } else if (domain === 'forecast') {
+      return { ok: false, denied: true, summary: '当前账号的数据范围不支持查看预测预警', data: { denied: true }, sources: [] };
+    }
+  }
+
+  if (domain !== 'forecast' && hasPerm(ctx.access, 'cps.read')) {
+    const { resolveCpsScope, maskCpsAiResponse } = require('../controllers/cpsAiController').__private;
+    const fakeReq = buildCpsFakeReq(ctx, {});
+    resolveCpsScope(fakeReq); // 触发渠道未绑定 / 产品范围损坏的失败关闭
+    // 预警表只有渠道 / 产品维度：只对全公司范围与渠道账号生效；部门 / 本人范围没有渠道映射，如实给空
+    if (['all', 'cps_channel'].includes(ctx.scope.type)) {
+      const where = scopedWhere('cps_alert', ctx.scope);
+      if (status !== 'all') where.status = status;
+      const rows = await CpsAlertEvent.findAll({ where, order: [['created_at', 'DESC']], limit, raw: true });
+      const names = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((c) => [c.id, c.name]));
+      const masked = maskCpsAiResponse(fakeReq, {
+        items: rows.map((r) => ({
+          id: r.id, level: r.level, stat_date: r.stat_date, channel: r.channel_id ? (names.get(r.channel_id) || `#${r.channel_id}`) : null,
+          metric: r.metric, title: clip(r.title, 120), message: clip(r.message, 160), suggestion: clip(r.suggestion, 120), status: r.status,
+        })),
+      });
+      out.cps = masked.items || [];
+      parts.push(`CPS ${out.cps.length} 条`);
+    } else {
+      parts.push('CPS 预警：当前数据范围不适用');
+    }
+  }
+
+  const sources = [];
+  if (out.forecast.length) sources.push({ type: 'forecast', id: null, title: '预测预警' });
+  if (out.cps.length) sources.push({ type: 'cps', id: null, title: 'CPS 预警' });
+  return {
+    summary: parts.length ? parts.join('，') : '没有可查看的预警',
+    data: { status: status === 'all' ? 'all' : status, ...out },
+    sources,
+  };
+}
+
+async function forecastAlerts(where, limit) {
+  const rows = await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], limit, raw: true });
+  return rows.map((r) => ({
+    id: r.id, level: r.level, indicator: r.indicator, title: clip(r.title, 120), message: clip(r.message, 160),
+    suggestion: clip(r.suggestion, 120), snapshot_date: r.snapshot_date, status: r.status,
+  }));
+}
+
+// ---------- 14. ASO 关键词明细 ----------
+async function queryAsoKeywords(args, ctx) {
+  const limit = intArg(args.limit, 10, 1, 20);
+  const productIds = Array.isArray(args.productIds) ? args.productIds.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  const start = dateArg(args.startDate);
+  const end = dateArg(args.endDate);
+  const where = productIds.length ? { product_id: { [Op.in]: productIds } } : {};
+  if (start && end) where.stat_date = { [Op.between]: [start, end] };
+  const last = await AsoDailyKeywordMetric.max('stat_date', { where });
+  if (!last) return { ok: true, summary: 'ASO 无关键词数据', data: { items: [] }, sources: [{ type: 'aso', id: null, title: 'ASO 看板' }] };
+  if (typeof args.keyword === 'string' && args.keyword.trim()) {
+    const kws = await AsoKeyword.findAll({ where: { keyword: { [Op.like]: `%${likeText(args.keyword).slice(0, 40)}%` } }, attributes: ['id'], raw: true });
+    where.keyword_id = { [Op.in]: kws.map((k) => k.id).concat([-1]) };
+  }
+  if (args.onlyT1 === true) where.is_t1 = true;
+  if (args.onlyT3 === true) where.is_t3 = true;
+  where.stat_date = last;
+  const sort = args.sort === 'cost' ? 'cost' : args.sort === 'rank' ? 'rank' : 'volume';
+  if (sort === 'rank') where.current_rank = { [Op.gt]: 0 };
+  const order = sort === 'cost' ? [['cost_amount', 'DESC']] : sort === 'rank' ? [['current_rank', 'ASC']] : [['today_volume', 'DESC']];
+  const { count, rows } = await AsoDailyKeywordMetric.findAndCountAll({
+    where, order, limit, raw: true, nest: true,
+    include: [{ model: AsoKeyword, as: 'keyword', attributes: ['keyword', 'keyword_group', 'popularity', 'search_index'] }],
+  });
+  const productNames = new Map((await AsoProduct.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((p) => [p.id, p.name]));
+  const items = rows.map((r) => ({
+    keyword: r.keyword?.keyword || `#${r.keyword_id}`,
+    product: productNames.get(r.product_id) || `#${r.product_id}`,
+    rank: r.current_rank,
+    yesterday_rank: r.yesterday_rank,
+    best_rank: r.best_rank,
+    volume: num(r.today_volume),
+    cost: num(r.cost_amount),
+    t1: !!r.is_t1,
+    t3: !!r.is_t3,
+    popularity: r.keyword?.popularity ?? r.popularity ?? null,
+    search_index: r.keyword?.search_index ?? r.search_index ?? null,
+  }));
+  return {
+    summary: `ASO ${last} 共 ${count} 个词${count > items.length ? `，返回前 ${items.length} 个` : ''}`,
+    data: { as_of: last, sort, total: count, items },
+    sources: [{ type: 'aso', id: null, title: 'ASO 看板' }],
+    truncated: count > items.length,
+  };
+}
+
+// ---------- 15. CPS 洞察与日报 ----------
+async function queryCpsInsights(args, ctx) {
+  const limit = intArg(args.limit, 8, 1, 15);
+  const { resolveCpsScope, maskCpsAiResponse } = require('../controllers/cpsAiController').__private;
+  const fakeReq = buildCpsFakeReq(ctx, {});
+  const { filters } = resolveCpsScope(fakeReq);
+  const where = {};
+  const status = typeof args.status === 'string' && args.status.trim() ? args.status.trim() : 'open';
+  if (status !== 'all') where.status = status;
+  if (filters.channel_ids) where.channel_id = { [Op.in]: parseIdList(filters.channel_ids) };
+  if (filters.product_ids) where.product_id = { [Op.in]: parseIdList(filters.product_ids) };
+  const rows = await CpsInsight.findAll({ where, order: [['last_seen_date', 'DESC'], ['priority', 'ASC']], limit, raw: true });
+  const names = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((c) => [c.id, c.name]));
+  const brief = await CpsDailyBrief.findOne({ order: [['brief_date', 'DESC']], raw: true }).catch(() => null);
+  const data = maskCpsAiResponse(fakeReq, {
+    insights: rows.map((r) => ({
+      id: r.id, type: r.insight_type, priority: r.priority, title: clip(r.title, 120),
+      evidence: clip(r.evidence, 160), impact_amount: r.impact_amount, impact_basis: clip(r.impact_basis, 100),
+      suggested_action: clip(r.suggested_action, 120), seen_days: r.seen_days, last_seen_date: r.last_seen_date,
+      channel: r.channel_id ? (names.get(r.channel_id) || `#${r.channel_id}`) : null, status: r.status, source: r.source,
+    })),
+    daily_brief: brief ? { date: brief.brief_date, mode: brief.mode, headline: clip(brief.headline, 160), body: clip(brief.body, 500) } : null,
+  });
+  return {
+    summary: `CPS ${status === 'all' ? '全部' : status} 洞察 ${rows.length} 条${brief ? `，日报 ${brief.brief_date}` : ''}`,
+    data,
+    sources: [{ type: 'cps', id: null, title: 'CPS 看板' }],
+    truncated: rows.length >= limit,
+  };
+}
+
+// ---------- 16. 月度工作与成果 ----------
+async function queryMonthlyWork(args, ctx) {
+  const limit = intArg(args.limit, 10, 1, 15);
+  const now = new Date();
+  const period = currentPeriod(now);
+  const depts = await deptNames([ctx.scope.deptId]);
+  if (args.type === 'achievement') {
+    const year = intArg(args.year, period.year, 2000, 2199);
+    const quarter = qArg(args.quarter) || period.quarter;
+    const where = { year, quarter, ...scopedWhere('achievement', ctx.scope) };
+    const rows = await Achievement.findAll({ where, order: [['completed_at', 'DESC'], ['id', 'DESC']], limit, raw: true });
+    const names = await deptNames(rows.map((r) => r.dept_id));
+    return {
+      summary: `${year} ${quarter} 共 ${rows.length} 条成果`,
+      data: {
+        year, quarter,
+        items: rows.map((r) => ({
+          id: r.id, dept: names.get(r.dept_id) || depts.get(r.dept_id) || '', owner: r.owner_name, type: r.achievement_type,
+          project_name: clip(r.project_name, 100), description: clip(r.description, 120), quantified_result: clip(r.quantified_result, 120),
+          business_value: clip(r.business_value, 120), completed_at: r.completed_at, priority: r.priority, status: r.achievement_status,
+        })),
+      },
+      sources: rows.map((r) => ({ type: 'achievement', id: r.id, title: clip(r.project_name, 40) })),
+      truncated: rows.length >= limit,
+    };
+  }
+  const month = typeof args.month === 'string' && /^\d{4}-\d{2}$/.test(args.month) ? args.month : `${period.year}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const where = { month, ...scopedWhere('monthly_task', ctx.scope) };
+  if (typeof args.status === 'string' && ['未启动', '进行中', '风险', '完成'].includes(args.status.trim())) where.status = args.status.trim();
+  const rows = await MonthlyTask.findAll({ where, order: [['completion_rate', 'ASC'], ['id', 'ASC']], limit, raw: true });
+  const names = await deptNames(rows.map((r) => r.dept_id));
+  return {
+    summary: `${month} 共 ${rows.length} 条月度工作`,
+    data: {
+      month,
+      items: rows.map((r) => ({
+        id: r.id, dept: names.get(r.dept_id) || depts.get(r.dept_id) || '', owner: r.owner_name, category: r.category,
+        task: clip(r.task, 120), goal: clip(r.goal, 100), actual_result: clip(r.actual_result, 120),
+        completion_rate: num(r.completion_rate), status: r.status, highlights: clip(r.highlights, 100), next_month_plan: clip(r.next_month_plan, 100),
+      })),
+    },
+    sources: rows.map((r) => ({ type: 'monthly_task', id: r.id, title: clip(r.task, 40) })),
+    truncated: rows.length >= limit,
+  };
+}
+
 const HANDLERS = {
   get_kpi_overview: getKpiOverview,
   search_projects: searchProjects,
@@ -497,6 +864,14 @@ const HANDLERS = {
   query_forecast: queryForecast,
   query_weekly_report: queryWeeklyReport,
   query_actions_risks: queryActionsRisks,
+  web_search: webSearchTool,
+  query_opportunities: queryOpportunities,
+  query_health_checks: queryHealthChecks,
+  query_weekly_insight: queryWeeklyInsight,
+  query_alerts: queryAlerts,
+  query_aso_keywords: queryAsoKeywords,
+  query_cps_insights: queryCpsInsights,
+  query_monthly_work: queryMonthlyWork,
 };
 
 module.exports = { HANDLERS, _internal: { likeText, currentPeriod, resolveDeptFilter, buildCpsFakeReq, formatNextFocus } };

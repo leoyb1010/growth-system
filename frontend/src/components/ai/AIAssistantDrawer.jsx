@@ -133,6 +133,7 @@ function ThinkingBlock({ text, open = false }) {
 const sourceRoutes = new Map([
   ['kpi', '/kpis'], ['cps', '/cps'], ['aso', '/aso'],
   ['forecast', '/forecast'], ['weekly_report', '/weekly-reports'],
+  ['weekly_insight', '/insights'], ['monthly_task', '/monthly-tasks'], ['achievement', '/achievements'],
 ]);
 
 function AnswerDetails({ msg, onNavigate, onAsk }) {
@@ -148,6 +149,10 @@ function AnswerDetails({ msg, onNavigate, onAsk }) {
         <div className="ai-msg-sources">
           <span>来源</span>
           {msg.sources.map(({ type, id, title }, i) => {
+            // 联网检索来源：外部链接，新窗口打开
+            if (type === 'web' && typeof id === 'string' && /^https?:\/\//.test(id)) {
+              return <a key={i} className="ai-cite" href={id} target="_blank" rel="noopener noreferrer">{title} ↗</a>;
+            }
             const path = type === 'project' && id != null
               ? `/projects?projectId=${encodeURIComponent(id)}` : sourceRoutes.get(type);
             return path
