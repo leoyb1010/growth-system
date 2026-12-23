@@ -47,7 +47,7 @@ function trimData(data) {
   return { ...data, [bestKey]: data[bestKey].slice(0, Math.max(1, Math.floor(data[bestKey].length / 2))) };
 }
 
-function finalize(result) {
+function finalize(result, maxChars = MAX_DATA_CHARS) {
   const out = {
     ok: result.ok !== false,
     denied: !!result.denied,
@@ -57,11 +57,14 @@ function finalize(result) {
     truncated: !!result.truncated,
     // 外部来源（联网检索）：数字落地校验时与内部数据分开处理
     ...(result.external === true ? { external: true } : {}),
+    // 混合结果：调用方指定哪些文本进内部 / 外部核验集合
+    ...(typeof result.groundingText === 'string' ? { groundingText: result.groundingText } : {}),
+    ...(typeof result.externalText === 'string' && result.externalText ? { externalText: result.externalText } : {}),
   };
   try {
     let json = JSON.stringify(out.data);
     let guard = 0;
-    while (json && json.length > MAX_DATA_CHARS && guard < 6) {
+    while (json && json.length > maxChars && guard < 6) {
       const next = trimData(out.data);
       if (next === out.data) break;
       out.data = next;
@@ -69,7 +72,7 @@ function finalize(result) {
       json = JSON.stringify(out.data);
       guard += 1;
     }
-    if (json && json.length > MAX_DATA_CHARS) {
+    if (json && json.length > maxChars) {
       out.data = { truncated: true, note: '结果过大已截断，请缩小查询范围' };
       out.truncated = true;
     }
@@ -117,7 +120,8 @@ async function runTool(name, rawArgs, req) {
       timeout,
     ]);
     clearTimeout(timer);
-    return finalize(result);
+    // 工具可声明自己的输出上限（记录较长的工具需要），默认 4000 字符
+    return finalize(result, Number(def.maxDataChars) > 0 ? Number(def.maxDataChars) : MAX_DATA_CHARS);
   } catch (err) {
     if (err && err.scopeError) {
       return { ok: false, denied: true, summary: '无权访问该范围', data: { denied: true }, sources: [], truncated: false };

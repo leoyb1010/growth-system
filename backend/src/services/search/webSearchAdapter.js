@@ -7,7 +7,7 @@
  * 畅通保障：
  *  · 多供应商轮转：先每家各试一次，全部失败再进入下一轮重试（默认共 1 + 1 轮），
  *    不会让第一个供应商的超时把预算吃光；
- *  · 单次超时 = min(SEARCH_API_TIMEOUT_MS, 调用方上限, 预算/供应商数)；整次调用总预算
+ *  · 单次超时 = min(SEARCH_API_TIMEOUT_MS, 调用方上限, 预算/供应商数，至少 1s)；整次调用总预算
  *    SEARCH_API_BUDGET_MS（默认 25s），预算用尽立即停止；
  *  · 供应商返回的 4xx（除 429）、非 JSON、业务错误码都不重试，直接换下一家；
  *  · 全部供应商都没正常应答才抛 SEARCH_UNAVAILABLE 并给管理员发一条节流告警；
@@ -82,7 +82,10 @@ const PROVIDERS = {
     if (!r.json) throw badJson();
     // 博查用 HTTP 200 + 业务码表示余额不足 / 鉴权失败 / 限流：必须当错误处理，否则会被当成「没有结果」
     if (r.json.code != null && Number(r.json.code) !== 200) throw httpError(Number(r.json.code) >= 400 ? Number(r.json.code) : 502);
-    return requireArray(r.json?.data?.webPages?.value, 'bocha.webPages').map((x) => ({ title: clean(x.name, 255), url: x.url, snippet: clean(x.summary || x.snippet, 800), published: x.datePublished || null }));
+    // 业务码 200 但没有 webPages：正常「查无结果」
+    const pages = r.json?.data?.webPages?.value;
+    if (pages == null && r.json?.data && typeof r.json.data === 'object') return [];
+    return requireArray(pages, 'bocha.webPages').map((x) => ({ title: clean(x.name, 255), url: x.url, snippet: clean(x.summary || x.snippet, 800), published: x.datePublished || null }));
   },
   // https://serper.dev  POST /search
   serper: async (query, opt = {}, key) => {
@@ -90,7 +93,10 @@ const PROVIDERS = {
     const r = await postJson('https://google.serper.dev/search', { q: query, num: opt.maxResults, gl: 'cn', hl: 'zh-cn', ...(tbs ? { tbs } : {}) }, { 'X-API-KEY': key }, opt.timeoutMs);
     if (r.status !== 200) throw httpError(r.status);
     if (!r.json) throw badJson();
-    return requireArray(r.json.organic, 'serper.organic').map((x) => ({ title: clean(x.title, 255), url: x.link, snippet: clean(x.snippet, 800), published: x.date || null }));
+    // 有 searchParameters 而没有 organic：正常「查无结果」；其余缺字段仍算结构异常
+    const organic = r.json.organic;
+    if (organic == null && r.json.searchParameters && !r.json.error) return [];
+    return requireArray(organic, 'serper.organic').map((x) => ({ title: clean(x.title, 255), url: x.link, snippet: clean(x.snippet, 800), published: x.date || null }));
   },
   // https://exa.ai/docs/reference/search  POST /search（语义检索，摘要取页面正文）
   exa: async (query, opt = {}, key) => {
@@ -181,11 +187,20 @@ async function search(query, opt = {}) {
   if (!chain.length) throw new SearchError('SEARCH_NOT_CONFIGURED', '联网检索未配置', 503);
   const q = clean(query, 200);
   if (q.length < 2) return [];
+  // 出网前最后一道防泄漏：命中内部名称或金额 / 编号类数字就拒绝外发；词表读不到也拒绝（失败关闭）
+  const guard = require('./sensitiveTerms');
+  let blocked = null;
+  try {
+    if (guard.hasSensitiveNumbers(q)) blocked = '查询词含金额或编号类数字';
+    else if (await guard.findInternalLeak(q)) blocked = '查询词疑似包含内部名称';
+  } catch (e) { blocked = '内部名称词表暂时读不到'; }
+  if (blocked) throw new SearchError('SEARCH_BLOCKED', `${blocked}，已拒绝外发，请改用公开信息描述`, 403);
   const max = Math.min(maxResults(), Math.max(1, Number(opt.maxResults) || maxResults()));
   const baseTimeout = Math.min(timeoutMs(), Number(opt.timeoutMs) > 0 ? Number(opt.timeoutMs) : Infinity);
   const total = Math.min(budgetMs(), Number(opt.budgetMs) > 0 ? Number(opt.budgetMs) : Infinity);
   // 多供应商时单次尝试不超过「预算 / 供应商数」（下限 3s），保证后面的供应商都有机会
-  const perAttempt = chain.length > 1 ? Math.max(3000, Math.floor(total / chain.length)) : baseTimeout;
+  // 多供应商时单次尝试不超过「预算 / 供应商数」，保证每家至少有一次机会（预算很小时按预算封顶）
+  const perAttempt = chain.length > 1 ? Math.min(Math.floor(total / chain.length), Math.max(1000, baseTimeout)) : baseTimeout;
   const deadline = Date.now() + total;
   const reasons = [];
   const done = new Set(); // 不再尝试的供应商（4xx / 空结果）

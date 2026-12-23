@@ -166,7 +166,7 @@ async function fetchPageData(page, object, user) {
           const cpsDashboardService = require('../../services/cpsDashboardService');
           const { resolveCpsScope, maskCpsAiResponse } = require('../controllers/cpsAiController').__private;
           const cpsType = user.cpsDataScopeType || user.dataScopeType;
-          const cpsValue = user.cpsDataScopeValue ?? user.dataScopeValue;
+          const cpsValue = user.cpsDataScopeType ? user.cpsDataScopeValue : user.dataScopeValue;
           // 只允许全公司或已绑定渠道的账号；产品白名单由 resolveCpsScope 强制收窄，出口再脱敏
           if (!user.cpsProductScopeInvalid && (cpsType === 'all' || (cpsType === 'cps_channel' && cpsValue))) {
             const fakeReq = {

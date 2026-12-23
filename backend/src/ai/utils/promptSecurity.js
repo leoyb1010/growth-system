@@ -81,7 +81,7 @@ function sanitizeUserInput(input) {
   if (detectedPatterns.length > 0) {
     // 注入尝试：移除匹配的指令，保留剩余文本
     for (const pattern of INJECTION_PATTERNS) {
-      safe = safe.replace(pattern, '[已过滤]');
+      safe = safe.replace(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`), '[已过滤]');
     }
     warnings.push(`检测到疑似Prompt注入，已过滤${detectedPatterns.length}处`);
   }

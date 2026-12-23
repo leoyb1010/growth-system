@@ -513,6 +513,7 @@ async function streamChat(req, res) {
         userId,
         signal: abortController.signal,
         send,
+        trustedHistory: !!conv,
       });
     } catch (agentErr) {
       if (clientClosed || res.writableEnded || abortController.signal.aborted || agentErr?.name === 'AbortError') {

@@ -342,7 +342,7 @@ router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), ap
 });
 
 // 项目延展机会（手动触发；沿用项目的数据范围，跨部门关联仅对无部门限制者开放）
-router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
+router.post('/projects/:id/opportunities', ...auth, requirePermission('project.read'), requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
   const { success, error } = require('../utils/response');
   try {
     // self 范围收窄到本人项目，与 market-scan 同口径（2026-08-29 产品决策）
@@ -365,17 +365,19 @@ router.post('/projects/:id/opportunities', ...auth, requirePermission('ai.use'),
 // 读写都挂 ai.use + 项目数据范围；控制器内每条再过 canReadProject，采纳还要 action_item.create。
 // /opportunities/status 必须排在 /opportunities/:id 前面，否则 "status" 会被当成 id。
 router.get('/opportunities/status', ...auth, requirePermission('ai.use'), projectOpportunityController.status);
-router.get('/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.listAll);
-router.patch('/opportunities/:id', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.update);
-router.post('/projects/:id/opportunities/search', aiLimiter || [], ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.search);
-router.get('/projects/:id/opportunities', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.listForProject);
+// 读商机要 project.read（只有 ai.use 的专项账号——如 aso_viewer / cps_ops——不能借这些接口读全公司商机）；
+// 改状态另需 action_item.create（控制器内校验）。
+router.get('/opportunities', ...auth, requirePermission('project.read'), applyDataScope('project'), projectOpportunityController.listAll);
+router.patch('/opportunities/:id', ...auth, requirePermission('project.read'), applyDataScope('project'), projectOpportunityController.update);
+router.post('/projects/:id/opportunities/search', aiLimiter || [], ...auth, requirePermission('project.read'), requirePermission('ai.use'), applyDataScope('project'), projectOpportunityController.search);
+router.get('/projects/:id/opportunities', ...auth, requirePermission('project.read'), applyDataScope('project'), projectOpportunityController.listForProject);
 
 // 项目体检 2.0（2026-10 主动能力）：读要 project.read；跑与反馈要 ai.use；转行动项要 action_item.create。
 // 控制器内每条再按共享 projectWhere 收窄（失败关闭）。
 router.get('/projects/:id/health-check/latest', ...auth, requirePermission('project.read'), applyDataScope('project'), projectHealthCheckController.latest);
-router.post('/projects/:id/health-check', aiLimiter || [], ...auth, requirePermission('ai.use'), applyDataScope('project'), projectHealthCheckController.run);
-router.post('/projects/:id/health-check/:checkId/feedback', ...auth, requirePermission('ai.use'), applyDataScope('project'), projectHealthCheckController.feedback);
-router.post('/projects/:id/health-check/:checkId/actions', ...auth, requirePermission('ai.use'), requirePermission('action_item.create'), applyDataScope('project'), projectHealthCheckController.adopt);
+router.post('/projects/:id/health-check', aiLimiter || [], ...auth, requirePermission('project.read'), requirePermission('ai.use'), applyDataScope('project'), projectHealthCheckController.run);
+router.post('/projects/:id/health-check/:checkId/feedback', ...auth, requirePermission('project.read'), requirePermission('ai.use'), applyDataScope('project'), projectHealthCheckController.feedback);
+router.post('/projects/:id/health-check/:checkId/actions', ...auth, requirePermission('project.read'), requirePermission('ai.use'), requirePermission('action_item.create'), applyDataScope('project'), projectHealthCheckController.adopt);
 
 // 闭环页（2026-10）：洞察 → 行动项 → 完成 → 指标变化；提醒效果；周度洞察待确认。
 // 读：管理员 + 部门经理（经理只看本部门口径，控制器内按 dataScope 收窄）；确认/驳回/手动生成：仅管理员。

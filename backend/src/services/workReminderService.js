@@ -120,7 +120,7 @@ async function buildRemindersForUser(user) {
     cpsAlerts = await CpsAlertEvent.findAll({
       where: { status: 'open', channel_id: user.cps_channel_id },
       include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
-      attributes: ['id', 'title', 'level', 'channel_id', 'stat_date'],
+      attributes: ['id', 'title', 'level', 'channel_id', 'product_id', 'stat_date'],
       order: [['created_at', 'DESC']], limit: 30,
       systemBypass: 'workReminderService：按绑定渠道汇总 CPS 预警',
     });
@@ -128,7 +128,7 @@ async function buildRemindersForUser(user) {
     cpsAlerts = await CpsAlertEvent.findAll({
       where: { status: 'open' },
       include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
-      attributes: ['id', 'title', 'level', 'channel_id', 'stat_date'],
+      attributes: ['id', 'title', 'level', 'channel_id', 'product_id', 'stat_date'],
       order: [['created_at', 'DESC']], limit: 30,
       systemBypass: 'workReminderService：内部角色汇总未处理 CPS 预警',
     });
@@ -173,6 +173,25 @@ function isMgr(u) { return ['dept_manager', 'dept'].includes(u.role) && u.dept_i
 function hasAso(u) { return !!u.aso_role; }
 function hasCpsOps(u) { return ['cps_admin', 'cps_ops', 'admin', 'ops'].includes(u.cps_role || ''); }
 function isChannel(u) { return u.role === 'cps_channel_user' || u.cps_role === 'channel_user'; }
+
+/**
+ * 渠道账号的 CPS 范围：{ channelId, productIds }；不是渠道账号返回 null（内部角色看全部）。
+ * 渠道账号没绑渠道、或产品白名单配置损坏 → 返回 false（不给任何 CPS 内容，失败关闭）。
+ */
+function channelCpsScope(u) {
+  if (!isChannel(u)) return null;
+  if (!u.cps_channel_id) return false;
+  let productIds = null;
+  if (u.cps_product_ids) {
+    try {
+      const parsed = JSON.parse(u.cps_product_ids);
+      if (!Array.isArray(parsed) || parsed.some((v) => !Number.isInteger(Number(v)) || Number(v) <= 0)) return false;
+      productIds = parsed.map(Number);
+    } catch (e) { return false; }
+  }
+  return { channelId: Number(u.cps_channel_id), productIds };
+}
+const inCpsScope = (scope, row) => Number(row.channel_id) === scope.channelId && (!scope.productIds || scope.productIds.includes(Number(row.product_id)));
 
 function roleBadge(u, deptName) {
   const parts = [];
@@ -322,7 +341,7 @@ async function buildRunContext() {
   ctx.cps7 = await read('cps_7d', 'CPS 近 7 日流水', 'cps', CpsDailyMetric.findAll({
     systemBypass: '日报共享上下文：按接收人权限汇总近七日流水',
     where: { stat_date: { [Op.gte]: moment().subtract(7, 'day').format('YYYY-MM-DD'), [Op.lt]: moment().format('YYYY-MM-DD') }, deleted_at: null },
-    attributes: ['channel_id', 'actual_amount'],
+    attributes: ['channel_id', 'product_id', 'actual_amount'],
     raw: true,
   }), []);
 
@@ -491,9 +510,11 @@ function cpsOpsKpiBlock(u, ctx) {
  * 新签解约率与新签退款率,任一 ≥25% 预警并进结论。
  */
 function cpsNewSignQualityBlock(u, ctx) {
-  const channelScoped = isChannel(u) && u.cps_channel_id;
+  const scope = channelCpsScope(u);
+  if (scope === false) return null;
+  const channelScoped = !!scope;
   let rows = ctx.cpsYesterday.filter((r) => Number(r.new_sign_count) > 0);
-  if (channelScoped) rows = rows.filter((r) => r.channel_id === u.cps_channel_id);
+  if (scope) rows = rows.filter((r) => inCpsScope(scope, r));
   if (!rows.length) return null;
 
   const lines = [];
@@ -530,9 +551,11 @@ function cpsFlowLines(rows, rows7, label = '') {
 }
 
 function cpsBlock(u, ctx) {
-  const channelScoped = isChannel(u) && u.cps_channel_id;
-  const rows = channelScoped ? ctx.cpsYesterday.filter((r) => r.channel_id === u.cps_channel_id) : ctx.cpsYesterday;
-  const rows7 = channelScoped ? ctx.cps7.filter((r) => r.channel_id === u.cps_channel_id) : ctx.cps7;
+  const scope = channelCpsScope(u);
+  if (scope === false) return null;
+  const channelScoped = !!scope;
+  const rows = scope ? ctx.cpsYesterday.filter((r) => inCpsScope(scope, r)) : ctx.cpsYesterday;
+  const rows7 = scope ? ctx.cps7.filter((r) => inCpsScope(scope, r)) : ctx.cps7;
   const { lines, signals, hasData } = cpsFlowLines(rows, rows7);
   if (!hasData) return null;
   return { icon: '💵', heading: channelScoped ? 'CPS 业务(本渠道)' : 'CPS 业务(你负责的重点)', lines, signals };
@@ -640,14 +663,16 @@ async function actionsBlock(u) {
 
 function alertsBlock(u, ctx, muted = new Set()) {
   let alerts = [];
-  if (isChannel(u) && u.cps_channel_id) alerts = ctx.openAlerts.filter((a) => a.channel_id === u.cps_channel_id);
+  const scope = channelCpsScope(u);
+  if (scope === false) return null;
+  if (scope) alerts = ctx.openAlerts.filter((a) => inCpsScope(scope, a));
   else if (isAdminRole(u) || hasCpsOps(u)) alerts = ctx.openAlerts;
   if (muted.size) alerts = alerts.filter((a) => !muted.has(require('./cpsAlertService').__private.alertKey(a)));
   if (!alerts.length) return null;
   // 阈值是内部报警口径，不能给渠道侧看（2026-09-03 审计 S3）。
   // cpsAlertService 已在推送出口按内部组/渠道组分别脱敏，日报这条出口当时漏了：
   // 渠道账号每天都能从日报里读到「实际 X%（阈值 Y%）」。
-  const showNumbers = !isChannel(u);
+  const showNumbers = !scope;
   const lines = alerts.slice(0, 4).map((c, i) => {
     const mv = Number(c.metric_value); const th = Number(c.threshold_value);
     const nums = showNumbers && Number.isFinite(mv) && Number.isFinite(th)
@@ -959,7 +984,7 @@ async function pushDailyWorkRemindersOnce() {
   const stats = { pushed: 0, skipped: 0, filtered: 0, popo: 0, emailed: 0 };
   const users = await User.findAll({
     where: { status: 'active', role: { [Op.notIn]: EXCLUDED_ROLES } },
-    attributes: ['id', 'username', 'name', 'role', 'dept_id', 'cps_role', 'cps_channel_id', 'aso_role'],
+    attributes: ['id', 'username', 'name', 'role', 'dept_id', 'cps_role', 'cps_channel_id', 'cps_product_ids', 'aso_role'],
     raw: true,
   });
   const dayStart = moment().startOf('day').toDate();

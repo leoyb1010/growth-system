@@ -57,9 +57,19 @@ async function loop(req, res) {
     const pmap = new Map(projects.map((p) => [p.id, p]));
     const pids = projects.map((p) => p.id).concat([-1]);
 
-    const checks = await ProjectHealthCheck.findAll({ where: { project_id: { [Op.in]: pids }, created_at: { [Op.gte]: since } }, attributes: ['id', 'project_id', 'result_json', 'created_at'], raw: true });
-    const opps = await ProjectOpportunity.findAll({ where: { project_id: { [Op.in]: pids }, found_at: { [Op.gte]: since } }, attributes: ['id', 'status'], raw: true });
     const isAll = req.dataScope?.type === 'all';
+    const { contextVisibleIn } = require('../services/projectHealthCheckService');
+    const oppVis = require('../services/opportunityVisibility');
+    const allowedIds = new Set(projects.map((p) => Number(p.id)));
+    const allChecks = await ProjectHealthCheck.findAll({ where: { project_id: { [Op.in]: pids }, created_at: { [Op.gte]: since } }, attributes: ['id', 'project_id', 'result_json', 'generated_by', 'created_at'], raw: true });
+    // 计数只算调用人看得见的记录：与体检详情、商机台账同一口径
+    const checks = isAll ? allChecks : allChecks.filter((c) => {
+      let res = {};
+      try { res = JSON.parse(c.result_json) || {}; } catch (e) { res = {}; }
+      return contextVisibleIn(res, allowedIds, c.generated_by);
+    });
+    const allOpps = await ProjectOpportunity.findAll({ where: { project_id: { [Op.in]: pids }, found_at: { [Op.gte]: since } }, attributes: ['id', 'status', 'project_id', 'source_type', 'context_project_ids'], raw: true });
+    const opps = oppVis.filterVisible(allOpps, { allScope: isAll, allowedIds, cpsInternal: oppVis.isCpsInternal(req.access) });
     const insights = isAll ? await WeeklyInsight.findAll({ where: { created_at: { [Op.gte]: since } }, attributes: ['id', 'status'], raw: true }) : [];
 
     const actions = await ActionItem.findAll({

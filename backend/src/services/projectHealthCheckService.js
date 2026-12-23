@@ -203,6 +203,8 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
         reasoningEffort: process.env.AI_PROACTIVE_REASONING_EFFORT || 'medium',
         maxTokens: 4096,
         temperature: 0.3,
+        // 数字落地校验：输入里找不到的数字所在句删除，模型自己算的金额不会落库成「系统事实」
+        groundNumbers: true,
       };
       let servedModel = null;
       callOpts.onServed = (m) => { servedModel = m; };
@@ -255,11 +257,27 @@ async function isStale(row, project) {
  * 契约输出（/projects/:id/health-check/latest；字段只增不改名，前端卡片据此渲染）
  * scope 非全范围时：推理用到的项目必须全部在范围内，否则整条不可见（返回 null）。
  */
+/** 调用人范围内可见的行动项 id；null = 全范围不过滤 */
+async function visibleActionIds(scope) {
+  if (!scope || scope.type === 'all') return null;
+  const { scopedWhere, requestScope } = require('../utils/scopeWhere');
+  const s = requestScope({ dataScope: scope, user: { id: scope.userId, name: scope.userName } });
+  if (s.type === 'department') {
+    const users = await User.findAll({ where: { dept_id: s.deptId }, attributes: ['id'], raw: true });
+    s.deptUserIds = users.map((u) => u.id);
+  }
+  const rows = await ActionItem.findAll({ where: scopedWhere('action_item', s), attributes: ['id'], raw: true });
+  return new Set(rows.map((x) => Number(x.id)));
+}
+
 async function present(row, project, scope = null) {
   if (!row) return null;
-  if (scope && scope.type !== 'all' && !await contextVisible(parseResult(row), scope)) return null;
+  if (scope && scope.type !== 'all' && !await contextVisible(parseResult(row), scope, row.generated_by)) return null;
   const r = parseResult(row);
-  const actions = await ActionItem.findAll({ where: markScoped({ source_type: 'health_check', source_id: row.id }), attributes: ['id', 'status', 'title'], raw: true }).catch(() => []);
+  const allActions = await ActionItem.findAll({ where: markScoped({ source_type: 'health_check', source_id: row.id }), attributes: ['id', 'status', 'title'], raw: true }).catch(() => []);
+  // 关联行动项按调用人自己的范围过滤：看得到体检不代表看得到派给别人的行动项
+  const visibleIds = await visibleActionIds(scope);
+  const actions = visibleIds ? allActions.filter((a) => visibleIds.has(Number(a.id))) : allActions;
   const adopted = r.adopted && typeof r.adopted === 'object' ? r.adopted : {};
   return {
     id: row.id,
@@ -290,7 +308,7 @@ async function present(row, project, scope = null) {
       owner_user_id: s.owner_user_id ?? null,
       owner_name: s.owner_name ?? null,
       due_date: s.due_date ?? null,
-      action_item_id: adopted[i] || null,
+      action_item_id: adopted[i] && (!visibleIds || visibleIds.has(Number(adopted[i]))) ? adopted[i] : null,
     })),
     feedback: row.feedback === 'useful' || row.feedback === 'not_useful' ? row.feedback : null,
     stale: await isStale(row, project),
@@ -305,23 +323,25 @@ async function allowedProjectIdSet(scope) {
   return new Set(rows.map((p) => Number(p.id)));
 }
 
-/** 体检推理用到的项目是否全部在 allowed 集合里。老记录没记来源：保持原行为 */
-function contextVisibleIn(result, allowed) {
+/**
+ * 体检推理用到的项目是否全部在 allowed 集合里。
+ * 没记来源的旧 AI 体检可能引用了别人的项目（当时喂了全公司相似项目）：对受限账号一律不给。
+ * 规则版体检不喂相似项目，没有跨项目内容，老记录照常可读。
+ */
+function contextVisibleIn(result, allowed, generatedBy = 'ai') {
   const ids = result.context_project_ids;
-  if (!Array.isArray(ids) || !ids.length) return true;
+  if (!Array.isArray(ids) || !ids.length) return generatedBy !== 'ai';
   return ids.every((id) => allowed.has(Number(id)));
 }
 
 /** 这条体检记录对某个范围是否可读（推理用到的项目是否全部在范围内） */
 async function readable(row, scope) {
   if (!scope || scope.type === 'all') return true;
-  return contextVisible(parseResult(row), scope);
+  return contextVisible(parseResult(row), scope, row.generated_by);
 }
 
-async function contextVisible(result, scope) {
-  const ids = result.context_project_ids;
-  if (!Array.isArray(ids) || !ids.length) return true; // 没记来源的老记录不必查库
-  return contextVisibleIn(result, await allowedProjectIdSet(scope));
+async function contextVisible(result, scope, generatedBy = 'ai') {
+  return contextVisibleIn(result, await allowedProjectIdSet(scope), generatedBy);
 }
 
 /** 最近一次体检：最新那条若引用了范围外项目，退回到更早一条可见的 */
@@ -329,7 +349,7 @@ async function latestFor(project, scope = null) {
   const rows = await ProjectHealthCheck.findAll({ where: { project_id: project.id }, order: [['created_at', 'DESC'], ['id', 'DESC']], limit: 20 });
   const allowed = scope && scope.type !== 'all' ? await allowedProjectIdSet(scope) : null;
   for (const row of rows) {
-    if (allowed && !contextVisibleIn(parseResult(row), allowed)) continue;
+    if (allowed && !contextVisibleIn(parseResult(row), allowed, row.generated_by)) continue;
     return present(row, project);
   }
   return null;
@@ -346,10 +366,11 @@ async function usedToday(userId) {
  */
 async function runForUser(project, { scope, user, trigger = 'manual' }) {
   if (inFlight.has(project.id)) return { ok: false, status: 409, message: '这个项目正在体检，稍等片刻再看结果' };
-  const used = await usedToday(user.id);
-  if (used >= DAILY_LIMIT) return { ok: false, status: 429, message: `今天的体检次数已用完（每人每日 ${DAILY_LIMIT} 次），明天再试` };
+  // 先占锁再查额度：否则两个并发请求都会通过检查，各自跑一次模型
   inFlight.add(project.id);
   try {
+    const used = await usedToday(user.id);
+    if (used >= DAILY_LIMIT) return { ok: false, status: 429, message: `今天的体检次数已用完（每人每日 ${DAILY_LIMIT} 次），明天再试` };
     const row = await runCheck(project, { scope, userId: user.id, trigger });
     return { ok: true, data: await present(row, project) };
   } finally {
@@ -375,8 +396,17 @@ async function adoptSuggestion(row, project, { index, req }) {
   const adopted = r.adopted && typeof r.adopted === 'object' ? r.adopted : {};
   if (adopted[index]) {
     const existing = await ActionItem.findOne({ where: markScoped({ id: adopted[index] }) });
-    if (existing) return { ok: true, data: existing, existed: true };
+    if (!existing) return { ok: false, status: 404, message: '行动项不存在' };
+    const visible = await visibleActionIds(req.dataScope || null);
+    if (visible && !visible.has(Number(existing.id))) return { ok: false, status: 403, message: '无权查看该行动项' };
+    return { ok: true, data: existing, existed: true };
   }
+  // 原子占位：并发采纳同一条建议时只有一个成功，其余返回 409，不重复创建行动项
+  const [claimed] = await ProjectHealthCheck.update(
+    { result_json: JSON.stringify({ ...r, adopting: index }) },
+    { where: { id: row.id, result_json: row.result_json } },
+  );
+  if (claimed !== 1) return { ok: false, status: 409, message: '这条建议正在处理，请稍后再试' };
   const ownerId = Number(s.owner_user_id) || Number(project.owner_user_id) || req.user.id;
   let owner = await User.findByPk(ownerId, { attributes: ['id', 'dept_id', 'status'] });
   const scopeType = req.dataScope?.type || req.access?.dataScopeType;
@@ -401,7 +431,7 @@ async function adoptSuggestion(row, project, { index, req }) {
     updated_by: req.user.id,
   });
   adopted[index] = item.id;
-  await row.update({ result_json: JSON.stringify({ ...r, adopted }) });
+  await row.update({ result_json: JSON.stringify({ ...r, adopted }) }); // r 不含 adopting 占位字段
   return { ok: true, data: item };
 }
 
@@ -422,21 +452,30 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
     where: { ...base, status: { [Op.notIn]: ['风险', '阻塞中'] }, updated_at: { [Op.lt]: staleBefore } },
     order: [['updated_at', 'ASC'], ['id', 'ASC']],
   });
-  // 上次体检之后项目与日志都没变过的，不重复体检（输入一样，结论不会变）
+  const deadline = Date.now() + BATCH_DEADLINE_MS;
+  const candidates = [...riskBlocked, ...stale];
+  // 近 7 天内的批量 AI 体检之后项目与日志都没变过的，本周不重复体检（输入一样，结论不会变）。
+  // 只看近 7 天的定时 AI 记录：更早的已过期要刷新；规则版与手动体检（含相似项目）不算。
+  const candidateIds = candidates.map((p) => Number(p.id)).concat([-1]);
   const logRows = await ProjectUpdateLog.findAll({
-    attributes: ['project_id', [ProjectUpdateLog.sequelize.fn('MAX', ProjectUpdateLog.sequelize.col('id')), 'id']], group: ['project_id'], raw: true,
+    where: { project_id: { [Op.in]: candidateIds } }, attributes: ['project_id', 'update_date', 'id'], order: [['update_date', 'DESC'], ['id', 'DESC']], raw: true,
   });
-  const lastLog = new Map(logRows.map((r) => [Number(r.project_id), Number(r.id)]));
-  const checkRows = await ProjectHealthCheck.findAll({ attributes: ['project_id', 'input_fingerprint'], order: [['id', 'DESC']], raw: true });
+  const lastLog = new Map();
+  for (const r of logRows) if (!lastLog.has(Number(r.project_id))) lastLog.set(Number(r.project_id), Number(r.id));
+  const checkRows = await ProjectHealthCheck.findAll({
+    where: { project_id: { [Op.in]: candidateIds }, trigger: 'cron', generated_by: 'ai', created_at: { [Op.gte]: moment(now).subtract(STALE_DAYS, 'days').toDate() } },
+    attributes: ['project_id', 'input_fingerprint'], order: [['created_at', 'DESC'], ['id', 'DESC']], raw: true,
+  });
   const lastFp = new Map();
   for (const r of checkRows) if (!lastFp.has(Number(r.project_id))) lastFp.set(Number(r.project_id), r.input_fingerprint);
   const unchanged = (p) => lastFp.has(Number(p.id)) && lastFp.get(Number(p.id)) === fingerprintOf(p, lastLog.get(Number(p.id)) || 0);
 
   const projects = [];
+  const skippedUnchanged = [];
   let unchangedSkipped = 0;
-  for (const p of [...riskBlocked, ...stale]) {
+  for (const p of candidates) {
     if (projects.length >= max) break;
-    if (unchanged(p)) { unchangedSkipped += 1; continue; }
+    if (unchanged(p)) { unchangedSkipped += 1; skippedUnchanged.push(Number(p.id)); continue; }
     projects.push(p);
   }
   const riskyCount = projects.length;
@@ -445,7 +484,7 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
       where: { created_at: { [Op.gte]: moment(now).subtract(REFRESH_DAYS, 'days').toDate() } },
       attributes: ['project_id'], group: ['project_id'], raw: true,
     });
-    const checked = recent.map((r) => Number(r.project_id)).concat(projects.map((p) => p.id), [-1]);
+    const checked = recent.map((r) => Number(r.project_id)).concat(projects.map((p) => p.id), skippedUnchanged, [-1]);
     const rest = await Project.findAll({
       where: { ...base, status: { [Op.in]: ['进行中', '合作中'] }, id: { [Op.notIn]: checked } },
       order: [['updated_at', 'ASC']],
@@ -455,12 +494,11 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
   }
   const forecastCache = new Map();
   const stats = { total: projects.length, risky: riskyCount, ok: 0, ai: 0, failed: 0, skipped: 0, unchanged_skipped: unchangedSkipped };
-  const deadline = Date.now() + BATCH_DEADLINE_MS;
   let consecutiveFails = 0;
   for (let i = 0; i < projects.length; i += 1) {
     const p = projects[i];
     if (Date.now() > deadline) {
-      stats.skipped = projects.length - i;
+      stats.skipped += projects.length - i;
       console.warn(`[项目体检] 批量超过 ${BATCH_DEADLINE_MS / 60000} 分钟，剩余 ${stats.skipped} 个项目留待下次`);
       break;
     }

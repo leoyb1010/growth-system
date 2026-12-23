@@ -335,7 +335,11 @@ function applyDataScope(resourceType) {
       return error(res, 'CPS 产品范围配置损坏，请联系管理员修复', 403, 403);
     }
     const effectiveType = isCpsResource ? (cpsDataScopeType || dataScopeType) : dataScopeType;
-    const effectiveValue = isCpsResource ? (cpsDataScopeValue ?? dataScopeValue) : dataScopeValue;
+    // 渠道范围必须有自己的渠道 id：不能回退到部门 id / 用户 id（否则会读到同编号渠道的数据）
+    if (isCpsResource && effectiveType === 'cps_channel' && !cpsDataScopeValue) {
+      return error(res, 'CPS 渠道账号未绑定渠道，禁止访问渠道数据', 403, 403);
+    }
+    const effectiveValue = isCpsResource ? (cpsDataScopeType ? cpsDataScopeValue : dataScopeValue) : dataScopeValue;
     const scope = { type: effectiveType, value: effectiveValue, deptId, userId, productIds: cpsProductIds };
 
     // 统一从单一事实源 buildScopeWhere 构造 where：

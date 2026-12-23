@@ -134,8 +134,13 @@ async function ask(req, text, message = {}) {
   let out = result.text.trim();
   const brief = thinking.replace(/\s+/g, ' ').trim();
   if (brief) out += `\n\n思考：${brief.length > 200 ? `${brief.slice(0, 199)}…` : brief}`;
-  const titles = (result.sources || []).map((s) => s && s.title).filter(Boolean).slice(0, 3);
-  if (titles.length) out += `\n\n来源：${titles.join('、')}`;
+  // 外部来源附链接（POPO 侧会把 Markdown 链接压成纯文本，所以直接写「标题 (url)」）
+  const refs = (result.sources || []).map((s) => {
+    if (!s || !s.title) return '';
+    const url = s.type === 'web' && /^https?:\/\//.test(String(s.url || s.id || '')) ? String(s.url || s.id) : '';
+    return url ? `${s.title} (${url})` : s.title;
+  }).filter(Boolean).slice(0, 3);
+  if (refs.length) out += `\n\n来源：${refs.join('、')}`;
   return out;
 }
 

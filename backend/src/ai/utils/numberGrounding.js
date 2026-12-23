@@ -34,7 +34,7 @@ function contextNumbers(text) {
 
 // 先抹掉不算事实数字的片段（保留占位，避免把前后数字拼在一起）
 const NON_FACT_PATTERNS = [
-  /https?:\/\/[^\s)）\]】>]+/g, // 链接里的 id / 参数不是事实数字
+  /https?:\/\/[^\s)）\]】>，。；、]+/g, // 链接里的 id / 参数不是事实数字（到中文标点为止）
   /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g,
   /\d{4}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g,
   /\d{1,2}\s*月\s*\d{1,2}\s*[日号]?/g,
@@ -121,16 +121,20 @@ const SENTENCE_BREAK = /[。；;！!？\n]|\?(?=\s|$)/;
  *        内部事实仍必须落在 ctx 里——防止外部网页里的数字被当成系统数据复述。
  * @returns {{ text: string, removed: number, flagged: number, unverified: string[] }}
  */
+const LIST_ITEM = /^\s*(?:[-*·]|\d+[.)、])\s/;
+const LEAD_IN = /[:：]\s*\n?\s*$/; // 「外部检索显示：」这样的引导句
+
 function groundText(text, ctx, extCtx = null) {
   const sentences = splitSentences(text);
   const kept = [];
   const unverified = [];
   let removed = 0;
+  let extCarry = false; // 上一句是外部引导句 → 紧随的列表项沿用外部来源
   for (const s of sentences) {
+    const marked = extCtx && extCtx.length && !INTERNAL_CLAIM.test(s) && (EXTERNAL_MARK.test(s) || (extCarry && LIST_ITEM.test(s)));
     let bad = factNumbers(s).filter((n) => !groundNumber(n, ctx));
-    if (bad.length && extCtx && extCtx.length && EXTERNAL_MARK.test(s) && !INTERNAL_CLAIM.test(s)) {
-      bad = bad.filter((n) => !groundNumber(n, extCtx));
-    }
+    if (bad.length && marked) bad = bad.filter((n) => !groundNumber(n, extCtx));
+    extCarry = EXTERNAL_MARK.test(s) && LEAD_IN.test(s) && !INTERNAL_CLAIM.test(s);
     if (bad.length) { removed += 1; unverified.push(...bad.map((b) => b.raw)); } else kept.push(s);
   }
   if (!removed) return { text, removed: 0, flagged: 0, unverified };

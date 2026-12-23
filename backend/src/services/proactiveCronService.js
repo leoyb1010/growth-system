@@ -26,9 +26,10 @@ async function guarded(label, fn) {
   try {
     return await fn();
   } catch (err) {
+    // 告警运维后继续抛出：让 safeCron 记 failed、按 5/10/20 分钟重试，重试耗尽才进死信
     console.error(`[主动能力] ${label}失败:`, err.message);
     require('./adminAlertService').notifyAdmin(`proactive_${label}`, `${label}失败`, String(err.message || err)).catch(() => {});
-    return null;
+    throw err;
   }
 }
 
@@ -54,12 +55,13 @@ async function remindPending() {
   if (untouched) lines.push(`商机 ${untouched} 条超过 ${UNTOUCHED_OPP_DAYS} 天未处理：请到商机台账采纳或忽略`);
   const sent = await require('./adminAlertService').notifyAdmin('proactive_pending', '主动分析待处理', lines.join('\n'));
   if (!sent && process.env.AUDIT_MODE !== '1') {
-    // 没发出去就不算提醒过：缩短窗口，5 分钟后可重试（固定键，跨天补跑也共享同一窗口）
+    // 没发出去就不算提醒过：缩短窗口并抛错，交给 safeCron 的 5/10/20 分钟自动重试
     await remindThrottle.setWindow('pending', REMIND_RETRY_MS, 'failed').catch(() => {});
-    console.warn('[主动能力] 闭环提醒发送失败，5 分钟后可重试');
+    console.warn('[主动能力] 闭环提醒发送失败，交给调度器重试');
+    throw new Error('闭环提醒发送失败');
   }
-  console.log(`[主动能力] 闭环提醒${sent ? '已发' : '未发出'}：洞察待确认 ${pending.length} 期，商机未处理 ${untouched} 条`);
-  return { pending: pending.length, untouched, pending_weeks: pending.map((r) => r.week_start), sent: !!sent };
+  console.log(`[主动能力] 闭环提醒已发：洞察待确认 ${pending.length} 期，商机未处理 ${untouched} 条`);
+  return { pending: pending.length, untouched, pending_weeks: pending.map((r) => r.week_start), sent: true };
 }
 
 /** 周五洞察要等 18:30 的预测评估跑完：当天没有评估记录就先补跑一次（共用 18:30 的锁） */

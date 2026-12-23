@@ -149,9 +149,12 @@ function friendlyReason(reason, status) {
   }
 }
 
-function markFailure(err, target = LLM_TARGETS[0]) {
+function markFailure(err, target = LLM_TARGETS[0], options = null) {
   const failure = classifyError(err);
-  if (target && !failure.available) target.disabledUntil = Date.now() + AUTH_FAILURE_COOLDOWN_MS;
+  // 调用方临时指定的模型（options.model）与默认主模型不是一回事：它的失败不能把全站默认主模型熔断
+  const override = !!(target && target.primary && options && options.model && options.model !== target.model);
+  if (target && !failure.available && !override) target.disabledUntil = Date.now() + AUTH_FAILURE_COOLDOWN_MS;
+  if (override) { lastStatus.lastCheckedAt = new Date().toISOString(); return failure; }
   if (!target || target.primary) {
     const now = Date.now();
     primaryFailureTimes = primaryFailureTimes.filter(at => now - at <= PRIMARY_FAILURE_WINDOW_MS);
@@ -181,8 +184,8 @@ function markFailure(err, target = LLM_TARGETS[0]) {
   return failure;
 }
 
-function toLLMError(err, prefix, target) {
-  const failure = markFailure(err, target);
+function toLLMError(err, prefix, target, options = null) {
+  const failure = markFailure(err, target, options);
   const wrapped = new Error(`${prefix}: ${friendlyReason(failure.reason, failure.status)}`);
   wrapped.cause = err;
   wrapped.llmReason = failure.reason;
@@ -358,9 +361,9 @@ async function callOnce(target, messages, options) {
     if (err.llmReason) throw err;
     if (err.response) {
       console.error(`LLM API 错误 [${target.model}]:`, err.response.status, err.response.data);
-      throw toLLMError(err, 'LLM API 错误', target);
+      throw toLLMError(err, 'LLM API 错误', target, options);
     }
-    throw toLLMError(err, 'LLM 请求失败', target);
+    throw toLLMError(err, 'LLM 请求失败', target, options);
   }
 }
 
@@ -409,7 +412,7 @@ async function callOnceMessage(target, messages, options) {
       throw abortErr;
     }
     if (err.llmReason) throw err;
-    const wrapped = toLLMError(err, err.response ? 'LLM API 错误' : 'LLM 请求失败', target);
+    const wrapped = toLLMError(err, err.response ? 'LLM API 错误' : 'LLM 请求失败', target, options);
     if (options && options.toolsProbe === true && Array.isArray(options.tools) && options.tools.length && err.response && [400, 404, 422].includes(err.response.status)) {
       let bodyText = '';
       try { bodyText = JSON.stringify(err.response.data || ''); } catch (_) { /* ignore */ }
@@ -435,7 +438,10 @@ async function callMessages(messages, options = {}) {
         continue;
       }
       if (!target.primary) noteFallbackServed(target, primaryErr);
-      if (options && typeof options === 'object') options.__servedBy = target.label;
+      if (options && typeof options === 'object') {
+        options.__servedBy = target.label;
+        options.__servedModel = (target.primary && options.model) || target.model;
+      }
       return result;
     } catch (err) {
       if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
@@ -497,7 +503,10 @@ async function callStreamMessages(messages, options = {}, onChunk = null) {
         continue;
       }
       if (!target.primary) noteFallbackServed(target, primaryErr);
-      if (options && typeof options === 'object') options.__servedBy = target.label;
+      if (options && typeof options === 'object') {
+        options.__servedBy = target.label;
+        options.__servedModel = (target.primary && options.model) || target.model;
+      }
       return full;
     } catch (err) {
       if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
@@ -701,7 +710,8 @@ async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user 
   const repairPrompt = `${basePrompt}\n\n【你上一次的输出未通过格式校验】\n${first.issues.map((i) => `- ${i}`).join('\n')}\n请按原要求只输出修正后的完整 JSON，不要解释。`;
   const repairOpts = {
     ...firstOpts,
-    reasoningEffort: 'none',
+    // 调用方明确要思考的模型不接受 none：修复轮用最低档
+    reasoningEffort: options.reasoningEffort && options.reasoningEffort !== 'none' ? 'low' : 'none',
     timeout: Math.min(Number(options.timeout) || 30000, 30000),
     __logId: null,
   };
@@ -972,9 +982,9 @@ async function streamOnce(target, messages, options, onChunk) {
     }
     if (err.response) {
       console.error(`LLM Stream API 错误 [${target.model}]:`, err.response.status);
-      throw toLLMError(err, 'LLM Stream API 错误', target);
+      throw toLLMError(err, 'LLM Stream API 错误', target, options);
     }
-    throw toLLMError(err, 'LLM Stream 请求失败', target);
+    throw toLLMError(err, 'LLM Stream 请求失败', target, options);
   }
 }
 

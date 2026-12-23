@@ -301,11 +301,23 @@ test('商机 / 体检 / 预警 / 洞察：按数据范围与角色隔离', async
   await ProjectOpportunity.create({ project_id: p2.id, dept_id: d2.id, opportunity_type: 'partner', source_type: 'internal', title: '跨部门线索', confidence: 'low', status: 'new', dedupe_hash: 'h3', context_project_ids: [p2.id, p1.id] });
   // 来源不明的旧内部记录：非全范围账号不可见
   await ProjectOpportunity.create({ project_id: p2.id, dept_id: d2.id, opportunity_type: 'partner', source_type: 'internal', title: '来源不明线索', confidence: 'low', status: 'new', dedupe_hash: 'h4' });
+  // 升级前没记来源的旧 AI 体检：受限账号看不到，全范围账号看得到
+  const legacy = await ProjectHealthCheck.create({
+    project_id: p1.id, trigger: 'cron', generated_by: 'ai', confidence: '中',
+    result_json: JSON.stringify({ root_cause: '旧记录没记来源' }),
+  });
+  const hcSvc = require('../src/services/projectHealthCheckService');
+  assert.equal(await hcSvc.readable(legacy, { type: 'department', deptId: d1.id, userId: 2 }), false);
+  assert.equal(await hcSvc.readable(legacy, { type: 'all' }), true);
+  // 旧规则版体检不喂相似项目，没有跨项目内容：照常可读
+  const legacyRule = await ProjectHealthCheck.create({ project_id: p1.id, trigger: 'cron', generated_by: 'rule', confidence: '低', result_json: JSON.stringify({ root_cause: '规则版结论' }) });
+  assert.equal(await hcSvc.readable(legacyRule, { type: 'department', deptId: d1.id, userId: 2 }), true);
   await ProjectHealthCheck.create({
     project_id: p1.id, trigger: 'cron', generated_by: 'ai', confidence: '中',
     result_json: JSON.stringify({
       root_cause: '法务阻塞', followthrough: { fulfilled: false, note: '未上升' },
       extension: { next_steps: ['上升求助'], risks: ['长期阻塞'] }, suggestions: [{ title: '提交模式说明' }],
+      context_project_ids: [p1.id],
     }),
   });
   const deptReq = (deptId) => ({
@@ -337,7 +349,7 @@ test('商机 / 体检 / 预警 / 洞察：按数据范围与角色隔离', async
   });
   const d1After = await runTool('query_health_checks', {}, deptReq(d1.id));
   assert.equal(d1After.data.items.length, 1);
-  assert.equal(d1After.data.items[0].root_cause, '法务阻塞', '看不到最新那条，退回上一条可见的');
+  assert.equal(d1After.data.items[0].root_cause, '法务阻塞', '看不到最新那条（跨范围），退回最近一条可见的');
   const allAfter = await runTool('query_health_checks', {}, allReq());
   assert.equal(allAfter.data.items.length, 1, '每个项目只给最新一条');
   assert.equal(allAfter.data.items[0].root_cause, '依赖范围二的项目');
@@ -422,8 +434,8 @@ test('Agent 循环：纯联网问答也做数字核验；拿到外部结果后�
     const before = { searches: searches.length, bodies: requestBodies.length };
     const c = await run('近期教育硬件市场规模怎么样');
     assert.equal(searches.length, before.searches + 1, '只出网一次，第二次联网请求被拦下');
-    assert.ok(requestBodies[before.bodies].tools.some((t) => t.function.name === 'web_search'), '第一轮有 web_search');
-    assert.ok(!requestBodies[before.bodies + 1].tools.some((t) => t.function.name === 'web_search'), '第二轮工具列表不含 web_search');
+    // 工具声明保持不变（历史里有 web_search 的 tool_calls，删声明会让严格网关报 400），靠执行层拦截
+    assert.ok(requestBodies[before.bodies + 1].tools.some((t) => t.function.name === 'web_search'), '第二轮仍声明 web_search');
     const blocked = c.events.find((e) => e.type === 'tool_result' && e.id === 'c4');
     assert.equal(blocked.ok, false);
     assert.match(blocked.summary, /不再联网/);

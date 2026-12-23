@@ -19,6 +19,12 @@ delete process.env.AUDIT_MODE;
 
 const { sequelize, Department, Project, ProjectHealthCheck, ProjectOpportunity, WeeklyInsight } = require('../src/models');
 const webSearch = require('../src/services/search/webSearchAdapter');
+// 出网防泄漏词表要查库：适配层单测里打桩（词表本身另有用例），默认放行
+const sensitiveTerms = require('../src/services/search/sensitiveTerms');
+const realLeak = sensitiveTerms.findInternalLeak;
+const realNumbers = sensitiveTerms.hasSensitiveNumbers;
+sensitiveTerms.findInternalLeak = async () => false;
+sensitiveTerms.hasSensitiveNumbers = () => false;
 
 function jsonResponse(status, body) {
   return { status, ok: status >= 200 && status < 300, text: async () => JSON.stringify(body) };
@@ -284,7 +290,10 @@ test('项目体检批量：风险 / 阻塞优先于停滞；没变化的项目�
   await sequelize.sync({ force: true });
   const llm = require('../src/ai/services/aiLLMProvider');
   const origAvail = llm.isAvailable;
-  llm.isAvailable = () => false;
+  const origChat = llm.chatJSON;
+  // 走 AI 版：只有 AI 版的定时体检才计入「无变更跳过」（规则版下周会重跑，模型恢复后能补上 AI 体检）
+  llm.isAvailable = () => true;
+  llm.chatJSON = async () => ({ root_cause: '法务审批卡住合同', confidence: '中', suggestions: [] });
   try {
     const svc = require('../src/services/projectHealthCheckService');
     const { quarter, year } = periodAt(new Date());
@@ -312,7 +321,14 @@ test('项目体检批量：风险 / 阻塞优先于停滞；没变化的项目�
     const all = (await ProjectHealthCheck.findAll({ where: { trigger: 'cron' }, attributes: ['project_id'], raw: true })).map((r) => r.project_id);
     assert.equal(all.length, 4);
     assert.deepEqual(all.sort((a, b) => a - b), [risk.id, ...staleIds].sort((a, b) => a - b));
-  } finally { llm.isAvailable = origAvail; }
+
+    // 规则版体检（模型不可用）不计入跳过：下周模型恢复，同一个没变的项目会补上 AI 体检
+    await ProjectHealthCheck.destroy({ where: { trigger: 'cron' } });
+    llm.isAvailable = () => false;
+    const ruleRun = await svc.runWeeklyBatch({ max: 10 });
+    assert.equal(ruleRun.total, 4);
+    assert.equal(ruleRun.unchanged_skipped, 0);
+  } finally { llm.isAvailable = origAvail; llm.chatJSON = origChat; }
 });
 
 test('闭环提醒：洞察待确认 / 商机未处理时告警管理员，节流窗口内不重复', async () => {
@@ -365,14 +381,70 @@ test('闭环提醒：洞察待确认 / 商机未处理时告警管理员，节�
     assert.equal(await _internal.remindPending(), null, '节流窗口内不重复告警');
     assert.equal(sent.length, 1);
 
-    // 发送失败：不算提醒过，窗口缩短到 5 分钟后可重试
+    // 发送失败：不算提醒过，窗口缩短到 5 分钟并抛错，让 safeCron 记 failed 并自动重试
     await _internal.remindThrottle.setWindow('pending', 1, 'failed');
     alerts.notifyAdmin = async () => false;
-    const failed = await _internal.remindPending();
-    assert.equal(failed.sent, false);
+    await assert.rejects(() => _internal.remindPending(), /发送失败/);
     assert.equal(sent.length, 1, '发送失败时不重复外发');
     assert.equal(await _internal.remindPending(), null, '失败后进入 5 分钟退避，不刷屏');
   } finally { alerts.notifyAdmin = origNotify; }
 });
 
-test.after(async () => { await sequelize.close(); });
+test('联网检索：适配层出网前自己也会过一遍防泄漏（命中内部名称 / 金额 / 词表读不到都拒绝出网）', async () => {
+  await withSearchEnv({ SEARCH_API_PROVIDER: 'tavily', SEARCH_API_KEY: 'k' }, async () => {
+    const f = stubFetch([jsonResponse(200, { results: [tavilyRow(1)] }), jsonResponse(200, { results: [tavilyRow(2)] })]);
+    try {
+      sensitiveTerms.findInternalLeak = async () => true;
+      await assert.rejects(() => webSearch.search('某内部项目'), (e) => e.code === 'SEARCH_BLOCKED' && /内部名称/.test(e.message));
+      sensitiveTerms.findInternalLeak = async () => false;
+      sensitiveTerms.hasSensitiveNumbers = () => true;
+      await assert.rejects(() => webSearch.search('GMV 3500万'), (e) => e.code === 'SEARCH_BLOCKED' && /金额/.test(e.message));
+      sensitiveTerms.hasSensitiveNumbers = () => false;
+      sensitiveTerms.findInternalLeak = async () => { throw new Error('db down'); };
+      await assert.rejects(() => webSearch.search('行业动态'), (e) => e.code === 'SEARCH_BLOCKED' && /词表/.test(e.message));
+      assert.equal(f.calls.length, 0, '被拦的查询一次也不得出网');
+    } finally {
+      sensitiveTerms.findInternalLeak = realLeak;
+      sensitiveTerms.hasSensitiveNumbers = realNumbers;
+      f.restore();
+    }
+  });
+});
+
+test('出网防泄漏词表：全库名称、英文整词、金额与编号、失败关闭', async () => {
+  await sequelize.sync({ force: true });
+  sensitiveTerms.resetCache();
+  const dept = await Department.create({ name: '词表部门' });
+  await Project.create({ dept_id: dept.id, type: '渠道', name: '【二期】星云渠道拓展计划', owner_name: '张三/李四', quarter: 'Q4', year: 2026, status: '进行中' });
+  await Project.create({ dept_id: dept.id, type: '渠道', name: 'Echo', owner_name: 'Alice', quarter: 'Q4', year: 2026, status: '进行中' });
+  const { User } = require('../src/models');
+  await User.create({ username: 'kevin.chen', name: '陈凯文', role: 'dept_staff', password_hash: 'x', status: 'active' });
+  const leak = (q) => sensitiveTerms.findInternalLeak(q);
+  try {
+    for (const q of ['星云渠道拓展计划 进展', '星云渠道拓展计划（二期）', '星云 渠道拓展计划', '星云渠道拓展', '张三', '李四 负责', 'Echo Q4', 'echo, market', 'Alice 2026', 'kevin.chen', '陈凯文']) {
+      assert.equal(await leak(q), true, q);
+    }
+    for (const q of ['leopard 生态', 'algorithm 教育', '教育硬件 市场规模 2026', 'Q4 行业报告']) {
+      assert.equal(await leak(q), false, q);
+    }
+    for (const q of ['GMV 3500万', '实收 12,345 元', '订单 20261223', '单价 1,999', '退款 350.5万', '¥850', '350w', '预算 350k']) {
+      assert.equal(sensitiveTerms.hasSensitiveNumbers(q), true, q);
+    }
+    for (const q of ['2026 年教育硬件市场', 'iPhone 17 销量', 'Q4 行业报告', '增长 20%']) {
+      assert.equal(sensitiveTerms.hasSensitiveNumbers(q), false, q);
+    }
+    // 词表读不到 → 抛错，由调用方拒绝出网
+    const { Project: P } = require('../src/models');
+    const orig = P.findAll;
+    P.findAll = async () => { throw new Error('db down'); };
+    sensitiveTerms.resetCache();
+    await assert.rejects(() => leak('任何词'));
+    P.findAll = orig;
+  } finally { sensitiveTerms.resetCache(); }
+});
+
+test.after(async () => {
+  sensitiveTerms.findInternalLeak = realLeak;
+  sensitiveTerms.hasSensitiveNumbers = realNumbers;
+  await sequelize.close();
+});

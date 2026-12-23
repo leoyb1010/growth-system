@@ -72,7 +72,7 @@ test.before(async () => {
     impact_amount: -12000, status: 'open', fingerprint: 'fp-1',
   });
 
-  await WeeklyInsight.create({ week_start: addDays(today, -6), week_end: today, status: 'draft', generated_by: 'ai', result_json: '{}' });
+  await WeeklyInsight.create({ week_start: addDays(today, -6), week_end: today, status: 'pending', generated_by: 'ai', result_json: '{}' });
 
   // 跨用户摘要隔离测试：admin 和 staff 各自有一份今日摘要
   const digAdmin = await AiUserDigest.create({ user_id: admin.id, digest_date: today, summary: '超管专属摘要', generated_by: 'ai' });

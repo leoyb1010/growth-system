@@ -134,7 +134,12 @@ async function updateUser(req, res) {
       return error(res, '用户不存在');
     }
 
-    const cpsValidationError = validateCpsUserPayload(req.body);
+    // 渠道绑定校验按「合并后的账号」判：只传部分字段时不能绕过（例如只清空渠道、不传 cps_role）
+    const cpsValidationError = validateCpsUserPayload({
+      role: role !== undefined ? role : user.role,
+      cps_role: cps_role !== undefined ? cps_role : user.cps_role,
+      cps_channel_id: cps_channel_id !== undefined ? cps_channel_id : user.cps_channel_id,
+    });
     if (cpsValidationError) return error(res, cpsValidationError, 400, 400);
 
     // 主管理员账号保护（2026-09-02 审计 L-5）：deleteUser / disableUser 早就堵了这条，

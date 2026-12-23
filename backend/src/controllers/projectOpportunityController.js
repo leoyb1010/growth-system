@@ -46,14 +46,11 @@ async function visibleRows(rows, req) {
   const scope = scopeFromRequest(req);
   const projects = await Project.findAll({ where: projectWhere(scope), attributes: ['id'], raw: true });
   const allowed = new Set(projects.map(p => Number(p.id)));
+  const vis = require('../services/opportunityVisibility');
+  const ctx = { allScope: scope.type === 'all', allowedIds: allowed, cpsInternal: vis.isCpsInternal(req.access) };
   return rows.flatMap(row => {
     const data = row.toJSON ? row.toJSON() : { ...row };
-    if (!allowed.has(Number(data.project_id))) return [];
-    if (data.source_type === 'internal' && scope.type !== 'all') {
-      const ids = data.context_project_ids;
-      if (!Array.isArray(ids) || !ids.length || !ids.includes(Number(data.project_id))
-          || !ids.every(id => Number.isInteger(id) && id > 0 && allowed.has(id))) return [];
-    }
+    if (!vis.isVisible(data, ctx)) return [];
     if (data.related_project_id && !allowed.has(Number(data.related_project_id))) {
       data.related_project_id = null;
       data.RelatedProject = null;
@@ -84,12 +81,13 @@ async function search(req, res) {
     if (!project) return;
     const lim = svc.checkDailyLimit(req.user.id);
     if (!lim.ok) return error(res, `今天的商机搜索次数已用完（每人每日 ${svc.DAILY_LIMIT} 次），明天再试`, 429, 429);
-    const r = await svc.searchForProject({ project, user: req.user, scope: scopeFromRequest(req) });
+    const r = await svc.searchForProject({ project, user: req.user, scope: scopeFromRequest(req), access: req.access });
     // 审计枚举只有 create/update/delete 且 record_id 非空：一次搜索按「为该项目创建了一次搜索记录」入账
     await logAudit('project_opportunity_searches', project.id, 'create', op(req), null, { project_id: project.id, run_id: r.run_id, created: r.created, skipped: r.skipped, dropped: r.dropped, sources: r.sources, errors: r.errors });
     const rows = await ProjectOpportunity.findAll({ where: { project_id: project.id }, order: [['status', 'ASC'], ['found_at', 'DESC'], ['id', 'DESC']] });
     return success(res, { ...r, remaining: lim.remaining, rows: await visibleRows(rows, req) });
   } catch (e) {
+    if (e.busy) return error(res, e.message, 409, 409);
     if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('商机搜索失败:', e);
     return error(res, clientErrorMessage(e, '商机搜索失败，请稍后重试'), 1, 500);

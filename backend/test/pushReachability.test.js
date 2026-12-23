@@ -55,7 +55,7 @@ test('S3 渠道账号在任何出口都不得看到内部阈值', () => {
   assert.doesNotMatch(chanSeg, /threshold_value|metric_value/, '渠道版正文不得含阈值或数值');
   // 日报出口：这条是审计时漏掉的第二个出口
   const wr = read('services/workReminderService.js');
-  assert.match(wr, /const showNumbers = !isChannel\(u\)/, '日报的预警块必须按角色决定是否显示数值与阈值');
+  assert.match(wr, /const showNumbers = !scope/, '日报的预警块必须按角色决定是否显示数值与阈值（scope 只有渠道账号才有）');
 });
 
 test('S4 预测周报的收件面必须覆盖有邮箱的管理员，而不是只发一人', () => {

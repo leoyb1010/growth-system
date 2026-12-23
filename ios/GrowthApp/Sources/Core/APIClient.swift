@@ -462,8 +462,13 @@ struct SSESource: Decodable, Hashable {
             id = n
             url = urlField ?? nil
         } else if let s = try? c.decodeIfPresent(String.self, forKey: .id) {
-            id = Int(s)
-            url = urlField ?? s
+            if let n = Int(s) {
+                id = n
+                url = urlField ?? nil
+            } else {
+                id = nil
+                url = urlField ?? s
+            }
         } else {
             id = nil
             url = urlField ?? nil

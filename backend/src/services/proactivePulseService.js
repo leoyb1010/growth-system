@@ -316,7 +316,7 @@ async function loadWeeklyInsightsSection(req, { models }) {
   }
   try {
     const drafts = await models.WeeklyInsight.findAll({
-      where: { status: 'draft' },
+      where: { status: 'pending' }, // 与 weeklyInsightService.generate 写入的状态一致
       order: [['week_start', 'DESC']],
       limit: 5,
       raw: true,

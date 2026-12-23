@@ -155,7 +155,7 @@ const TOOL_DEFS = [
       properties: {
         query: { type: 'string', description: '公开信息检索词，2–200 字' },
         days: { type: 'integer', minimum: 1, maximum: 365, description: '只要近 N 天的结果（可选）' },
-        maxResults: { type: 'integer', minimum: 1, maximum: 10, description: '返回条数，默认 5' },
+        maxResults: { type: 'integer', minimum: 1, maximum: 6, description: '返回条数，默认 5，最多 6' },
       },
       required: ['query'],
       additionalProperties: false,
@@ -164,6 +164,7 @@ const TOOL_DEFS = [
   {
     name: 'query_opportunities',
     label: '查询商机',
+    maxDataChars: 6000, // 单条记录较长：多条时默认 4000 上限会把整包替换成「已截断」
     description: '查询商机雷达台账：某个项目近 N 天发现的商机线索（来源、类型、置信度、处理状态、依据链接）。默认近 90 天。',
     requiredPerm: 'project.read',
     scopeResource: 'project',
@@ -182,6 +183,7 @@ const TOOL_DEFS = [
   {
     name: 'query_health_checks',
     label: '查询项目体检',
+    maxDataChars: 6000,
     description: '查询项目体检结论：每个项目的最新根因、上周下一步是否兑现、后续步骤、风险与建议（主动体检的产出）。',
     requiredPerm: 'project.read',
     scopeResource: 'project',
@@ -197,6 +199,7 @@ const TOOL_DEFS = [
   {
     name: 'query_weekly_insight',
     label: '读取周度洞察',
+    maxDataChars: 6000,
     description: '读取周度经营洞察：本周归因链（公司→部门→渠道→项目）、三条建议行动、上周跟进。仅超级管理员可用。',
     requiredPerm: 'agent.admin', // 仅 super_admin 持有：非超管不向模型暴露这个工具
     scopeResource: 'dashboard',
@@ -227,6 +230,7 @@ const TOOL_DEFS = [
   {
     name: 'query_aso_keywords',
     label: '查询 ASO 关键词',
+    maxDataChars: 6000,
     description: '查询 ASO 关键词明细：最新一天的排名、昨日排名、最佳排名、量级、花费、是否 T1/T3。可按产品、关键词筛选，按量级 / 花费 / 排名排序。',
     requiredPerm: 'aso.read',
     scopeResource: 'aso',
@@ -248,6 +252,7 @@ const TOOL_DEFS = [
   {
     name: 'query_cps_insights',
     label: '查询 CPS 洞察',
+    maxDataChars: 6000,
     description: '查询 CPS 经营洞察（问题 / 机会 / 待判断）与最新一期 CPS 日报，含影响金额、依据与建议动作。默认只看未关闭的。仅内部经营角色可用。',
     requiredPerm: 'cps.write', // 与作战室同一道门：渠道账号与只读观察者不可读
     scopeResource: 'cps',

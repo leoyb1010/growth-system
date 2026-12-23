@@ -81,6 +81,10 @@ const components = {
   ),
   // 图片不渲染：AI 回答里的图片链接可以把数据拼在 URL 上外带
   img: () => null,
+  // 链接：新窗口打开、不带 Referer；非 http(s) 协议（javascript: 等）降级为纯文本
+  a: ({ href, children }) => (/^https?:\/\//i.test(String(href || ''))
+    ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
+    : <span>{children}</span>),
   // 引用
   blockquote: ({ children }) => (
     <blockquote style={{

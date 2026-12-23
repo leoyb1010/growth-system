@@ -10,12 +10,18 @@ const { markScoped } = require('../utils/scopeWhere');
 const moment = require('moment');
 const { Op } = require('sequelize');
 const { Project, ProjectHealthCheck, ProjectOpportunity } = require('../models');
+const oppVis = require('./opportunityVisibility');
 const { inProjectPeriod } = require('../utils/projectPeriod');
 const { todayString } = require('../utils/businessDate');
 const { isWorkday, previousWorkday } = require('../utils/cnHolidays');
 const owners = require('./businessOwnerService');
 
 const UNTOUCHED_DAYS = 7;
+
+// 日报对象是否渠道侧 / 是否有 CPS 内部经营权限（与 workReminderService 同一口径）
+const isChannel = (u) => u.role === 'cps_channel_user' || u.cps_role === 'channel_user';
+const isAdminRole = (u) => ['admin', 'super_admin'].includes(u.role);
+const hasCpsOps = (u) => ['cps_admin', 'cps_ops', 'admin', 'ops'].includes(u.cps_role || '');
 
 function isFirstWorkdayOfWeek(today = todayString()) {
   if (!isWorkday(today)) return false;
@@ -39,7 +45,7 @@ async function healthBlock(projects, now) {
   const rows = await ProjectHealthCheck.findAll({
     where: { project_id: { [Op.in]: projects.map((p) => p.id) }, created_at: { [Op.gte]: weekStart(now) } },
     order: [['created_at', 'DESC']],
-    attributes: ['project_id', 'confidence', 'result_json'],
+    attributes: ['project_id', 'confidence', 'result_json', 'generated_by'],
     raw: true,
   });
   if (!rows.length) return null;
@@ -48,9 +54,11 @@ async function healthBlock(projects, now) {
   const latest = new Map();
   for (const r of rows) {
     if (latest.has(r.project_id)) continue;
-    let ids = null;
-    try { ids = JSON.parse(r.result_json).context_project_ids; } catch (e) { ids = null; }
-    if (Array.isArray(ids) && ids.length && !ids.every((id) => allowed.has(Number(id)))) continue;
+    let res = {};
+    try { res = JSON.parse(r.result_json) || {}; } catch (e) { res = {}; }
+    const ids = res.context_project_ids;
+    // 没记来源的旧 AI 体检可能引用了别人的项目：受限收件人不展示（规则版不喂相似项目，照常展示）
+    if (ids === undefined ? r.generated_by === 'ai' : !(Array.isArray(ids) && ids.length && ids.every((id) => allowed.has(Number(id))))) continue;
     latest.set(r.project_id, r);
   }
   if (!latest.size) return null;
@@ -68,14 +76,14 @@ async function healthBlock(projects, now) {
   };
 }
 
-async function newOpportunityBlock(projects, now) {
+async function newOpportunityBlock(projects, now, visCtx) {
   if (!projects.length) return null;
-  const rows = await ProjectOpportunity.findAll({
+  const rows = oppVis.filterVisible(await ProjectOpportunity.findAll({
     where: { project_id: { [Op.in]: projects.map((p) => p.id) }, found_at: { [Op.gte]: weekStart(now) }, status: { [Op.in]: ['new', 'seen'] } },
     order: [['confidence', 'ASC'], ['found_at', 'DESC']],
-    attributes: ['project_id', 'title', 'confidence'],
+    attributes: ['project_id', 'title', 'confidence', 'source_type', 'context_project_ids'],
     raw: true,
-  });
+  }), visCtx);
   if (!rows.length) return null;
   const name = new Map(projects.map((p) => [p.id, p.name]));
   // confidence 是字符串枚举，按 high > medium > low 排
@@ -86,7 +94,7 @@ async function newOpportunityBlock(projects, now) {
   return { icon: '🧲', heading: `本周新商机(${rows.length})`, lines, signals: [] };
 }
 
-async function untouchedOpportunityBlock(u, projects, now) {
+async function untouchedOpportunityBlock(u, projects, now, visCtx) {
   if (!projects.length) return null;
   const mine = [];
   for (const p of projects) {
@@ -96,11 +104,12 @@ async function untouchedOpportunityBlock(u, projects, now) {
   }
   if (!mine.length) return null;
   const cutoff = moment(now).subtract(UNTOUCHED_DAYS, 'days').toDate();
-  const rows = await ProjectOpportunity.findAll({
+  // 只催办本人看得见的商机：台账里看不到的记录没法处理，催了也是死循环
+  const rows = oppVis.filterVisible(await ProjectOpportunity.findAll({
     where: { project_id: { [Op.in]: mine.map((p) => p.id) }, status: 'new', found_at: { [Op.lte]: cutoff } },
-    attributes: ['project_id', 'title'],
+    attributes: ['project_id', 'title', 'source_type', 'context_project_ids'],
     raw: true,
-  });
+  }), { ...visCtx, allowedIds: new Set(mine.map((p) => Number(p.id))) });
   if (!rows.length) return null;
   const byProject = new Map();
   for (const r of rows) byProject.set(r.project_id, (byProject.get(r.project_id) || 0) + 1);
@@ -124,10 +133,16 @@ async function buildBlocks(u, ctx, { projectScope, now = new Date(), today = tod
   if (!projectScope) return [];
   const projects = await scopedProjects(projectScope, ctx);
   const out = [];
+  // 日报收件人的可见性：全范围（空 where）看全部；其余按可见项目集合复核内部来源；intel 要内部经营角色
+  const visCtx = {
+    allScope: Object.keys(projectScope || {}).length === 0,
+    allowedIds: new Set(projects.map((p) => Number(p.id))),
+    cpsInternal: !isChannel(u) && (isAdminRole(u) || hasCpsOps(u) || ['cps_admin', 'cps_ops'].includes(u.role)),
+  };
   const hb = await healthBlock(projects, now); if (hb) out.push(hb);
-  const nb = await newOpportunityBlock(projects, now); if (nb) out.push(nb);
+  const nb = await newOpportunityBlock(projects, now, visCtx); if (nb) out.push(nb);
   if (isFirstWorkdayOfWeek(today)) {
-    const ub = await untouchedOpportunityBlock(u, projects, now); if (ub) out.push(ub);
+    const ub = await untouchedOpportunityBlock(u, projects, now, visCtx); if (ub) out.push(ub);
   }
   return out;
 }

@@ -61,7 +61,8 @@ test('首轮不通过 → 回喂 issues 修复一次 → repaired；两行同一
   assert.ok(out && out.suggestion.length >= 20);
   assert.equal(bodies.length, 2);
   assert.match(bodies[1].messages[1].content, /^CTX\n\n【你上一次的输出未通过格式校验】\n- suggestion: /, '修复轮把精简 issues 回喂');
-  assert.equal(bodies[1].reasoning_effort, 'none', '修复轮关思考');
+  // 调用方明确要思考的模型不接受 none：修复轮降到最低档 low；没指定思考档的仍是 none
+  assert.equal(bodies[1].reasoning_effort, 'low', '修复轮降到最低思考档');
   const r = await rows();
   assert.deepEqual(r.map((x) => x.structured_status), ['invalid', 'repaired']);
   assert.equal(r[0].trace_id, r[1].trace_id);

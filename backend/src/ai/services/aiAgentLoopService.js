@@ -13,7 +13,7 @@ const { GLOSSARY } = require('../knowledge/metricGlossary');
 
 const MAX_TOOL_ROUNDS = 3;
 const MAX_HISTORY = 8;
-const MAX_TOOL_CONTENT = 6000;
+const MAX_TOOL_CONTENT = 6600; // 工具结果上限 6000 + 摘要与来源；再大就会把 JSON 从中间截断
 // 助理专用思考模型：网关默认主模型（deepseek-v4.1-flash）不支持思考，这里单独指定支持
 // reasoning_content 的模型并开高思考档；可用环境变量覆盖。
 const ASSISTANT_MODEL = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
@@ -142,7 +142,9 @@ function createSentenceGate(ctx, emit, extCtx = null) {
     push(delta) {
       buf += delta;
       let m;
+      // 分片末尾的 ? 不算句末（可能正卡在链接里）：只认后面跟着空白的 ?
       while ((m = SENTENCE_BREAK.exec(buf)) !== null) {
+        if (m[0] === '?' && m.index + 1 === buf.length) break;
         const end = m.index + m[0].length;
         const sentence = buf.slice(0, end);
         buf = buf.slice(end);
@@ -166,7 +168,7 @@ function createSentenceGate(ctx, emit, extCtx = null) {
  */
 async function runAgent({
   query, history = [], currentPage = 'dashboard', currentObject = {},
-  currentUser = {}, access, req, userId, signal, send, onPartial,
+  currentUser = {}, access, req, userId, signal, send, onPartial, trustedHistory = true,
 }) {
   const tools = buildTools(access);
   const system = buildSystemPrompt({ currentPage, currentObject, currentUser });
@@ -184,6 +186,7 @@ async function runAgent({
   let finalText = '';
   let directAnswer = false;
   let servedModel = null;
+  let servedModelName = null;
   // 思考过程以 thinking 事件透传给前端（仅展示用，不参与数字核验与落库）
   let thinkingChars = 0;
   const emitThinking = (text) => {
@@ -199,7 +202,8 @@ async function runAgent({
   const internalHist = [];
   const externalHist = [];
   for (const m of normalizeHistory(history)) {
-    if (m.role !== 'assistant') { internalHist.push(m.content); continue; }
+    // 客户端自己回传的历史（未落库）不可信：只用于理解指代，里面的数字不能当内部事实证据
+    if (m.role !== 'assistant') { if (trustedHistory) internalHist.push(m.content); continue; }
     for (const s of splitSentences(m.content)) (EXTERNAL_MARK.test(s) ? externalHist : internalHist).push(s);
   }
   let ctxText = [query, ...internalHist, JSON.stringify(currentObject || {})].join('\n');
@@ -217,7 +221,7 @@ async function runAgent({
     for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
       if (signal && signal.aborted) break;
       const stepOptions = {
-        tools: gotExternal ? tools.filter((t) => t.function.name !== 'web_search') : tools,
+        tools, // 声明保持不变（历史里有 web_search 的 tool_calls，删掉声明会让严格网关报 400）；不再联网由执行层拦截
         toolChoice: 'auto',
         toolsProbe: round === 0,
         taskType: 'agent_tool_step',
@@ -231,6 +235,7 @@ async function runAgent({
       };
       const result = await llmProvider.callMessagesWithLog(messages, stepOptions);
       if (stepOptions.__servedBy) servedModel = stepOptions.__servedBy;
+      if (stepOptions.__servedModel) servedModelName = stepOptions.__servedModel;
       emitThinking(result.reasoning);
 
       if (!result.toolCalls || !result.toolCalls.length) {
@@ -252,22 +257,25 @@ async function runAgent({
       const seenCalls = new Set();
       const toRun = [];
       const results = new Array(labeled.length).fill(null);
+      // 入队时就占名额：同轮并行的多个联网请求也要受 WEB_CALL_LIMIT 约束
+      const stableKey = (v) => {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return JSON.stringify(v);
+        return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableKey(v[k])}`).join(',')}}`;
+      };
       labeled.forEach((c, i) => {
-        const sig = `${c.name}:${JSON.stringify(c.arguments || {})}`;
+        const sig = `${c.name}:${stableKey(c.arguments || {})}`;
         if (seenCalls.has(sig)) {
           results[i] = { ok: false, summary: '与本轮另一个调用重复，已跳过', data: null, sources: [] };
         } else if (c.name === 'web_search' && (gotExternal || webCalls >= WEB_CALL_LIMIT)) {
           results[i] = { ok: false, summary: gotExternal ? '已取得外部检索结果，本次回答不再联网，请基于已有结果回答' : `本次回答联网检索已达上限（${WEB_CALL_LIMIT} 次）`, data: null, sources: [] };
         } else {
+          if (c.name === 'web_search') webCalls += 1;
           toRun.push({ c, i });
         }
         seenCalls.add(sig);
       });
       const ran = await runTools(toRun.map((x) => x.c), req || { access, user: currentUser });
-      toRun.forEach((x, k) => {
-        results[x.i] = ran[k];
-        if (x.c.name === 'web_search') webCalls += 1;
-      });
+      toRun.forEach((x, k) => { results[x.i] = ran[k]; });
       for (let i = 0; i < labeled.length; i += 1) {
         const c = labeled[i];
         const r = results[i] || { ok: false, summary: '查询失败', data: null, sources: [] };
@@ -282,7 +290,9 @@ async function runAgent({
             const list = Array.isArray(r.data && r.data.results) ? r.data.results : [];
             for (const x of list) extText += `\n${x.title || ''} ${x.snippet || ''}`;
           } else {
-            ctxText += '\n' + JSON.stringify(r.data ?? null) + '\n' + (r.summary || '');
+            ctxText += '\n' + (typeof r.groundingText === 'string' ? r.groundingText : JSON.stringify(r.data ?? null)) + '\n' + (r.summary || '');
+            // 工具标出的外部内容（如联网来源的商机）：进外部集合，读过之后不再联网
+            if (r.externalText) { extText += `\n${r.externalText}`; gotExternal = true; }
           }
         } catch (_) { /* ignore */ }
       }
@@ -299,7 +309,8 @@ async function runAgent({
       for (let i = 0; i < labeled.length; i += 1) {
         const c = labeled[i];
         let payload;
-        try { payload = JSON.stringify(results[i] || {}); } catch (_) { payload = '{"ok":false}'; }
+        // sources 只给界面渲染，回喂模型时去掉（外部来源的标题在这里再过一遍注入清洗）
+        try { payload = JSON.stringify({ ...(results[i] || {}), sources: undefined }); } catch (_) { payload = '{"ok":false}'; }
         messages.push({
           role: 'tool',
           tool_call_id: c.id,
@@ -319,8 +330,8 @@ async function runAgent({
   if (signal && signal.aborted) return abortedResult();
 
   const FALLBACK_TEXT = '回答中的数字无法在系统数据中核实，已隐藏未核实内容。请换个问法或到对应页面查看原始数据。';
-  // 只要本轮取过数据（内部或外部）就核验：纯联网问答、内部上下文没有数字时也必须过数字核验
-  const verify = ctx.length > 0 || !!(extCtx && extCtx.length) || usedTools.length > 0;
+  // 恒做核验：没调工具却写出业务数字的回答也必须过数字核验（纯文字回答不含事实数字，自然通过）
+  const verify = true;
 
   if (directAnswer) {
     if (verify) {
@@ -355,6 +366,7 @@ async function runAgent({
       if (onPartial) onPartial(chunk);
     });
     if (streamOptions.__servedBy) servedModel = streamOptions.__servedBy;
+    if (streamOptions.__servedModel) servedModelName = streamOptions.__servedModel;
     const g = gate.finish();
     grounding.removed = g.removed;
     grounding.flagged = g.flagged;
@@ -368,7 +380,7 @@ async function runAgent({
 
   const status = llmProvider.getStatus ? llmProvider.getStatus() : {};
   const model = servedModel || status.model || null;
-  const isFallback = Boolean(model && status.model && model !== status.model);
+  const isFallback = Boolean(servedModel && status.model && servedModel !== status.model);
 
   return {
     text: finalText,
@@ -376,7 +388,7 @@ async function runAgent({
     suggestedFollowUps: buildFollowUps(usedTools, effectivePage),
     grounding,
     toolCalls: toolTrace,
-    model,
+    model: servedModelName || servedModel,
     isFallback,
     aborted: !!(signal && signal.aborted),
   };

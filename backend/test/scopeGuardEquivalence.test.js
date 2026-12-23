@@ -13,9 +13,9 @@ const cpsController = require('../src/controllers/cpsController');
 const { setMode, reset } = scopeGuard._internal;
 
 const ALLOWED_BYPASS_FILES = new Set([
-  // 2026-12-24：AI 助理联网检索的出网防泄漏词表要读全库项目名 / 负责人 / 员工姓名。
+  // 2026-12-24：联网检索的出网防泄漏词表要读全库项目名 / 负责人 / 员工姓名 / 登录名。
   // 按调用人范围收窄会让「别的部门项目名 / 同事姓名」直接漏给外部检索服务，所以显式声明系统级只读。
-  'backend/src/ai/tools/builtinTools.js',
+  'backend/src/services/search/sensitiveTerms.js',
   'backend/src/controllers/cpsWarRoomController.js',
   'backend/src/controllers/projectController.js',
   'backend/src/controllers/riskRegisterController.js',

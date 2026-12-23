@@ -257,6 +257,12 @@ async function confirmAndDistribute(row, { adminUser, actionIndexes = null } = {
   try { r = JSON.parse(row.result_json) || {}; } catch (e) { r = {}; }
   const all = Array.isArray(r.actions) ? r.actions : [];
   const picked = Array.isArray(actionIndexes) ? all.filter((_, i) => actionIndexes.includes(i)) : all;
+  // 先原子认领（pending → distributing）：并发确认只有一个成功，其余按 409 处理，不会重复建行动项
+  const [claimed] = await WeeklyInsight.update(
+    { status: 'distributing' },
+    { where: { id: row.id, status: 'pending' } },
+  );
+  if (claimed !== 1) { const e = new Error('这份洞察已处理'); e.statusCode = 409; throw e; }
   const companyIds = await owners.companyOwnerIds();
   const created = [];
   const byOwner = new Map();
