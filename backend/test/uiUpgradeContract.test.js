@@ -7,6 +7,8 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
+  // 2026-12-23 v1.116.0 POPO 机器人接入 AI 助理 2.0：popoBotService.ask 优先走工具循环，失败回落旧链路；
+  // 权限/范围/限流/快捷指令不变，由 popoBotInteractive / popoAiAgent 覆盖，定点更新该文件指纹。
   // 2026-12-23 v1.115.0 AI 助理 2.0：新增只读工具层/多轮会话/SSE 新事件；validateAiRequest 扩展页面白名单与 messages/conversationId 校验，
   // models 新增 AiConversation/AiMessage（纯新增表）。接口与鉴权不变，由 aiAgentTools/aiStreamTerminal 覆盖，定点更新这两处指纹。
   // 2026-11-06 feat/cps-living-system（CPS 活系统一期）：新增作战室接口 /cps/war-room/*（cpsWarRoomController，内部角色专用、渠道账号 403）、

@@ -105,7 +105,7 @@ async function identity(email) {
   return matches[0];
 }
 
-async function ask(req, text) {
+async function ask(req, text, message = {}) {
   const { userId, role, deptId, dataScopeType, dataScopeValue, permissions } = req.access;
   const has = permission => permissions.includes(permission);
   const { validateAiRequest } = require('../middleware/validateAiRequest');
@@ -113,6 +113,11 @@ async function ask(req, text) {
   if (has('ai.use') && !claimAiRequest(userId)) return '问答请求过于频繁，请一分钟后再试。快捷查询仍可使用。';
   // 通用 AI 会加载项目、KPI 和业绩。单独授权 CPS / ASO 的账号即使有 ai.use 也不得进入该上下文。
   if (['ai.use', 'dashboard.read', 'project.read', 'kpi.read', 'performance.read'].every(has)) {
+    // 优先走 AI 助理 2.0（只读工具 + 多轮会话）；不可用或失败再回落旧单轮链路
+    try {
+      const reply = await require('../ai/services/aiPopoChatService').ask(req, text, message);
+      if (reply) return reply;
+    } catch (_) { /* 回落旧链路 */ }
     try {
       const result = await require('../ai/services/aiOrchestrator').handleChat({
         query: text, currentPage: 'dashboard', currentObject: {},
@@ -160,7 +165,7 @@ async function answer(message, cfg) {
   if (user.must_change_password) return '请先登录系统修改初始密码，再使用机器人查询。';
   const req = { user, path: '/popo/interactive' };
   if (!await allowed(req, injectAccessContext)) return permissionDenied;
-  return intent.name === 'ask' ? ask(req, message.text) : query(req, intent);
+  return intent.name === 'ask' ? ask(req, message.text, message) : query(req, intent);
 }
 
 async function handleIncomingMessage({ senderEmail, receiver, chatType = 'private', text, messageId, _parsed = false }) {

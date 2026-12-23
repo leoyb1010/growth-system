@@ -1,6 +1,23 @@
 {
-  "latestVersion": "1.115.0",
+  "latestVersion": "1.116.0",
   "releases": [
+    {
+      "version": "1.116.0",
+      "date": "2026-12-23",
+      "title": "POPO 机器人接入 AI 助理 2.0",
+      "changes": [
+        {
+          "type": "feature",
+          "module": "POPO 机器人",
+          "desc": "私聊/已授权群里的自由提问改走 AI 助理 2.0：只读工具实时取数、按账号权限与数据范围隔离、回答附来源；支持 30 分钟多轮会话（按发送者隔离并落库）。"
+        },
+        {
+          "type": "improve",
+          "module": "POPO 机器人",
+          "desc": "AI 2.0 不可用或失败时自动回落原有单轮问答与快捷摘要；仅 CPS/ASO 权限账号仍只返回脱敏摘要。"
+        }
+      ]
+    },
     {
       "version": "1.115.0",
       "date": "2026-12-23",
