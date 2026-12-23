@@ -450,7 +450,7 @@ struct SSESource: Decodable, Hashable {
 
 /// SSE 单个事件
 struct SSEEvent: Decodable {
-    let type: String          // content / tool_call / tool_result / grounding / done / error / warning
+    let type: String          // content / thinking / tool_call / tool_result / grounding / done / error / warning
     let text: String?
     let message: String?
     let id: String?

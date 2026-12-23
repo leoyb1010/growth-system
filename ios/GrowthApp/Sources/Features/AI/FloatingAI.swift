@@ -123,6 +123,8 @@ struct ChatMessage: Identifiable {
     var text: String
     /// 流式生成中：气泡以纯文本显示，结束后再一次性解析 Markdown，避免每 50ms 对整条回答重解析 AttributedString。
     var isStreaming = false
+    /// 思考模型的推理过程（thinking 事件），仅展示用，不参与多轮历史。
+    var thinking: String = ""
     var toolLabels: [String] = []
     var sources: [SSESource] = []
     var followUps: [String] = []
@@ -230,12 +232,15 @@ final class AIChatVM {
         task = Task { [weak self] in
             defer { self?.finish(request: request, replyID: reply.id) }
             var pending = ""
+            var pendingThinking = ""
             var lastFlush = ContinuousClock.now
             let flushPending: @MainActor () -> Void = { [weak self] in
-                guard !pending.isEmpty, let self, self.generation == request,
+                guard (!pending.isEmpty || !pendingThinking.isEmpty), let self, self.generation == request,
                       let idx = self.messages.firstIndex(where: { $0.id == reply.id }) else { return }
                 self.messages[idx].text += pending
+                self.messages[idx].thinking += pendingThinking
                 pending.removeAll(keepingCapacity: true)
+                pendingThinking.removeAll(keepingCapacity: true)
                 lastFlush = ContinuousClock.now
             }
             do {
@@ -243,6 +248,11 @@ final class AIChatVM {
                     guard !Task.isCancelled, let self, self.generation == request else { return }
                     if event.type == "content", let text = event.text {
                         pending += text
+                        if ContinuousClock.now - lastFlush >= .milliseconds(50) {
+                            flushPending()
+                        }
+                    } else if event.type == "thinking", let text = event.text {
+                        pendingThinking += text
                         if ContinuousClock.now - lastFlush >= .milliseconds(50) {
                             flushPending()
                         }
@@ -559,11 +569,35 @@ struct Bubble: View {
     let message: ChatMessage
     var copied: Bool = false
     var onCopy: (() -> Void)? = nil
+    /// 思考过程：正文开始前展开以便看到推理，正文一到就收起；结束后由用户自行点开。
+    @State private var thinkingOpen = false
 
     var body: some View {
         HStack {
             if message.isUser { Spacer(minLength: 36) }
             VStack(alignment: .leading, spacing: 6) {
+                if !message.isUser && !message.thinking.isEmpty {
+                    DisclosureGroup(isExpanded: $thinkingOpen) {
+                        ScrollView {
+                            // 流式期间只渲染末尾 800 字，避免长推理每 50ms 整段重排；结束后给全文。
+                            Text(message.isStreaming ? String(message.thinking.suffix(800)) : message.thinking)
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(maxHeight: 180)
+                    } label: {
+                        Text("思考过程").font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                    .onAppear { thinkingOpen = message.isStreaming && message.text.isEmpty }
+                    .onChange(of: message.text.isEmpty) { _, isEmpty in
+                        if message.isStreaming { thinkingOpen = isEmpty }
+                    }
+                    .onChange(of: message.isStreaming) { _, streaming in
+                        thinkingOpen = streaming && message.text.isEmpty
+                    }
+                }
                 if message.text.isEmpty && !message.isUser {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
