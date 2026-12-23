@@ -266,6 +266,11 @@ async function confirmAndDistribute(row, { adminUser, actionIndexes = null } = {
   const companyIds = await owners.companyOwnerIds();
   const created = [];
   const byOwner = new Map();
+  const finalize = (count) => row.update({
+    status: 'distributed', confirmed_by: adminUser.id, confirmed_at: new Date(), distributed_count: count,
+    result_json: JSON.stringify({ ...r, action_item_ids: created.map((c) => c.id) }),
+  });
+  try {
   for (const a of picked) {
     let ownerId = Number(a.owner_user_id) || companyIds[0] || adminUser.id;
     // eslint-disable-next-line no-await-in-loop
@@ -287,21 +292,27 @@ async function confirmAndDistribute(row, { adminUser, actionIndexes = null } = {
     if (!byOwner.has(ownerId)) byOwner.set(ownerId, []);
     byOwner.get(ownerId).push(item.title);
   }
+  // 通知是尽力而为：发不出去不影响已建好的行动项
   for (const [uid, titles] of byOwner) {
-    // eslint-disable-next-line no-await-in-loop
-    await notificationService.notify([uid], {
-      type: 'weekly_insight', channels: ['inapp'], level: 'info',
-      title: `本周经营洞察：${String(r.headline || '').slice(0, 60)}`,
-      body: `分给你的行动：\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
-      link: '/',  // 行动项在主控台与项目详情里看；/action-items 已重定向且部分负责人无闭环页权限
-      data: { weekly_insight_id: row.id },
-    });
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await notificationService.notify([uid], {
+        type: 'weekly_insight', channels: ['inapp'], level: 'info',
+        title: `本周经营洞察：${String(r.headline || '').slice(0, 60)}`,
+        body: `分给你的行动：\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
+        link: '/',  // 行动项在主控台与项目详情里看；/action-items 已重定向且部分负责人无闭环页权限
+        data: { weekly_insight_id: row.id },
+      });
+    } catch (e) { console.error('[周度洞察] 通知负责人失败(不影响分发):', e.message); }
   }
-  await row.update({
-    status: 'distributed', confirmed_by: adminUser.id, confirmed_at: new Date(), distributed_count: byOwner.size,
-    result_json: JSON.stringify({ ...r, action_item_ids: created.map((c) => c.id) }),
-  });
+  await finalize(byOwner.size);
   return { row, created };
+  } catch (err) {
+    // 不能把记录卡在 distributing：一条行动项都没建成就退回 pending（可重新确认）；已建了一部分就按已分发收尾
+    if (created.length) await finalize(byOwner.size).catch(() => {});
+    else await row.update({ status: 'pending' }).catch(() => {});
+    throw err;
+  }
 }
 
 async function dismiss(row, { adminUser }) {

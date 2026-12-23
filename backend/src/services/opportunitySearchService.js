@@ -53,11 +53,6 @@ function dedupeHash(row) {
 }
 
 /** 项目 → 检索词：名称 + 类型 + 目标里的关键片段（去掉纯数字与标点，最多 120 字） */
-function buildQuery(project) {
-  const goal = String(project.goal || '').replace(/[\d%.,，。；;:：()（）【】\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-  return [project.name, project.type && project.type !== '其他' ? project.type : '', goal].filter(Boolean).join(' ').slice(0, 120);
-}
-
 /**
  * 商机雷达二期：按类别分别检索（合作方 / 渠道 / 政策 / 竞品），不再把名称+类型+目标拼成一条长查询——
  * 长查询在检索引擎里等于「全都要」，返回的多是泛泛的行业稿。每类一条短查询，结果带类别标签再合并去重。
@@ -212,15 +207,15 @@ const PATROL_MAX = 20;               // 周一巡查每轮最多 20 个项目（
 const PATROL_DEADLINE_MS = 15 * 60 * 1000; // 15 分钟内收口，赶在 09:40 日报之前
 
 async function searchForProject({ project, user, scope, access = null, skipWeb = false }) {
+  // 锁要在第一个 await 之前占住：否则两个并发请求都会通过检查
   if (inFlight.has(project.id)) { const e = new Error('这个项目正在搜商机，稍等片刻再试'); e.busy = true; throw e; }
-  const authorized = projectWhere(scope);
-  const current = await Project.findOne({ where: { [Op.and]: [authorized, { id: project.id }] } });
-  if (!current) { const err = new Error('项目不存在或无权分析'); err.scopeError = true; throw err; }
-  project = current;
   inFlight.add(project.id);
-  const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
   try {
-    return await runSearch(project, user, scope, access, skipWeb, out);
+    const authorized = projectWhere(scope);
+    const current = await Project.findOne({ where: { [Op.and]: [authorized, { id: project.id }] } });
+    if (!current) { const err = new Error('项目不存在或无权分析'); err.scopeError = true; throw err; }
+    const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
+    return await runSearch(current, user, scope, access, skipWeb, out);
   } finally {
     inFlight.delete(project.id);
   }
@@ -297,4 +292,4 @@ async function patrolInProgressProjects({ now = new Date(), max = PATROL_MAX, de
   return stats;
 }
 
-module.exports = { searchForProject, patrolInProgressProjects, checkDailyLimit, buildQuery, buildQueries, dedupeHash, DAILY_LIMIT, _internal: { collectWeb, collectCompass, collectInternal, collectIntel, SYSTEM_PROMPT, norm } };
+module.exports = { searchForProject, patrolInProgressProjects, checkDailyLimit, buildQueries, dedupeHash, DAILY_LIMIT, _internal: { collectWeb, collectCompass, collectInternal, collectIntel, SYSTEM_PROMPT, norm } };

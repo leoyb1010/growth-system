@@ -131,8 +131,12 @@ test('每日次数上限', () => {
   assert.equal(svc.checkDailyLimit(uid).ok, false);
 });
 
-test('检索词由名称 + 类型 + 目标片段组成，去掉数字与标点', () => {
-  const q = svc.buildQuery({ name: '新增支付通道', type: '渠道合作', goal: '落地新增至少 1 个支付通道，满足 CPS 的支付需求（100%）' });
-  assert.ok(q.startsWith('新增支付通道 渠道合作'));
-  assert.ok(!/[0-9%（）]/.test(q));
+test('检索词只由公开的项目类别构成，不含项目名、目标与数字', () => {
+  const qs = svc.buildQueries({ name: '新增支付通道', type: '渠道合作', goal: '落地新增至少 1 个支付通道，满足 CPS 的支付需求（100%）' });
+  assert.equal(qs.length, 4);
+  const all = qs.map((x) => x.q).join(' ');
+  assert.ok(!all.includes('新增支付通道'), '项目名不进检索词');
+  assert.ok(!/[0-9%（）]/.test(all), '目标里的数字与括号不进检索词');
+  assert.deepEqual(svc.buildQueries({ name: '某项目', type: '其他', goal: 'x' }), [], '类别为「其他」时不做联网检索');
+  assert.deepEqual(svc.buildQueries({ name: '某项目', type: '', goal: 'x' }), []);
 });

@@ -397,7 +397,8 @@ async function adoptSuggestion(row, project, { index, req }) {
   if (adopted[index]) {
     const existing = await ActionItem.findOne({ where: markScoped({ id: adopted[index] }) });
     if (!existing) return { ok: false, status: 404, message: '行动项不存在' };
-    const visible = await visibleActionIds(req.dataScope || null);
+    if (!req.dataScope || !req.dataScope.type) return { ok: false, status: 403, message: '数据范围未初始化' };
+    const visible = await visibleActionIds(req.dataScope);
     if (visible && !visible.has(Number(existing.id))) return { ok: false, status: 403, message: '无权查看该行动项' };
     return { ok: true, data: existing, existed: true };
   }

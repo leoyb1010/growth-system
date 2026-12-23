@@ -310,7 +310,8 @@ async function runAgent({
         const c = labeled[i];
         let payload;
         // sources 只给界面渲染，回喂模型时去掉（外部来源的标题在这里再过一遍注入清洗）
-        try { payload = JSON.stringify({ ...(results[i] || {}), sources: undefined }); } catch (_) { payload = '{"ok":false}'; }
+        // groundingText / externalText 只给数字核验用，不重复喂给模型
+        try { payload = JSON.stringify({ ...(results[i] || {}), sources: undefined, groundingText: undefined, externalText: undefined }); } catch (_) { payload = '{"ok":false}'; }
         messages.push({
           role: 'tool',
           tool_call_id: c.id,

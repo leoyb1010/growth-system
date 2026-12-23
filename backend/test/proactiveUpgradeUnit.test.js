@@ -177,7 +177,7 @@ test('商机雷达二期：按类别拆检索词；时间档按天数向上取',
   const qs = buildQueries({ name: '玄鸟广告（鸿蒙校园）', type: '新客拓展', goal: '拿到鸿蒙校园推广预算 30 万' });
   assert.deepEqual(qs.map((q) => q.category), ['partner', 'channel', 'policy', 'rival']);
   assert.ok(qs.every((q) => q.q.length <= 80));
-  assert.ok(!qs[0].q.includes('（'), '括号备注不进检索词');
+  assert.ok(qs.every((q) => !q.q.includes('玄鸟广告') && !q.q.includes('鸿蒙校园') && !/\d/.test(q.q)), '项目名与目标数字不进检索词');
   const { _internal } = require('../src/services/search/webSearchAdapter');
   assert.equal(_internal.timeRangeOf(1), 'day');
   assert.equal(_internal.timeRangeOf(7), 'week');
