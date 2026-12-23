@@ -51,6 +51,8 @@ const ENV_SCHEMA = [
   { key: 'AI_LLM_MAX_TOKENS', group: 'ai', default: '2048', desc: '默认 max_tokens' },
   { key: 'AI_LLM_TEMPERATURE', group: 'ai', default: '0.5', desc: '默认温度（结构化调用另设 0.2）' },
   { key: 'AI_LLM_REASONING_EFFORT', group: 'ai', default: 'none', desc: '思考档；开启后超时下限 90s' },
+  { key: 'AI_ASSISTANT_MODEL', group: 'ai', default: 'cn/kimi-k3.1-pro-highspeed', desc: 'AI 助理（工具循环）专用思考模型' },
+  { key: 'AI_ASSISTANT_REASONING_EFFORT', group: 'ai', default: 'high', desc: 'AI 助理思考档' },
   { key: 'AI_LLM_FALLBACK_MODELS', group: 'ai', default: '(空)', desc: '同网关兜底模型，逗号分隔，@effort 指定思考档' },
   { key: 'AI_LLM_EXTERNAL_FALLBACK_BASE_URL', group: 'ai', default: 'https://api.deepseek.com', desc: '网关整体挂掉时的直连兜底' },
   { key: 'AI_LLM_EXTERNAL_FALLBACK_API_KEY', group: 'ai', default: '(空=不启用)', desc: '直连兜底 key' },
