@@ -94,6 +94,23 @@ describe('useAIStream 的收尾契约', () => {
     expect(result.current.isStreaming).toBe(false);
   });
 
+  it('thinking 事件累积为思考过程，不混入正文，并随结果返回', async () => {
+    global.fetch = vi.fn(async () => sseResponse([
+      evt({ type: 'thinking', text: '先查指标，' }),
+      evt({ type: 'thinking', text: '再下结论。' }),
+      evt({ type: 'content', text: '本周达成 92%' }),
+      evt({ type: 'done' }),
+    ]));
+
+    const { result } = renderHook(() => useAIStream());
+    let out;
+    await act(async () => { out = await result.current.streamChat('本周怎么样', 'dashboard'); });
+
+    expect(out).toMatchObject({ content: '本周达成 92%', thinking: '先查指标，再下结论。' });
+    expect(result.current.thinking).toBe('先查指标，再下结论。');
+    expect(result.current.isStreaming).toBe(false);
+  });
+
   it('服务端在流里报错时，已收到的内容与错误一起交回去', async () => {
     global.fetch = vi.fn(async () => sseResponse([
       evt({ type: 'content', text: '正在分析…' }),

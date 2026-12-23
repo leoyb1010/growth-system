@@ -22,12 +22,14 @@ const agent = require('../src/ai/services/aiAgentLoopService');
 
 const origPost = axios.post;
 let replies = [];
+let requestBodies = [];
 
 test.before(async () => {
   await sequelize.sync({ force: true });
   await User.create({ username: 'agent_u1', name: 'A', role: 'admin', password_hash: 'x', status: 'active' });
   await User.create({ username: 'agent_u2', name: 'B', role: 'dept_staff', password_hash: 'x', status: 'active' });
-  axios.post = async () => {
+  axios.post = async (_url, body) => {
+    requestBodies.push(body);
     const next = replies.shift();
     if (next instanceof Error) throw next;
     return { data: typeof next === 'function' ? next() : next };
@@ -36,6 +38,7 @@ test.before(async () => {
 test.after(async () => { axios.post = origPost; await sequelize.close(); });
 test.beforeEach(async () => {
   replies = [];
+  requestBodies = [];
   await AiMessage.destroy({ where: {} });
   await AiConversation.destroy({ where: {} });
 });
@@ -143,6 +146,37 @@ test('Agent 循环：决策轮调用工具 → 执行 → 终答，事件顺序�
   assert.equal(res.text, 'Q1 暂无 KPI 数据。');
   assert.ok(Array.isArray(res.suggestedFollowUps));
   assert.ok(res.toolCalls.some((t) => t.name === 'get_kpi_overview'));
+});
+
+test('Agent 循环：助理走思考模型 + 高思考档，推理过程以 thinking 事件透传', async () => {
+  replies = [
+    {
+      choices: [{
+        message: {
+          content: '', reasoning_content: '先查一下 Q1 KPI。',
+          tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_kpi_overview', arguments: '{"quarter":"Q1"}' } }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+    },
+    { choices: [{ message: { content: 'Q1 暂无 KPI 数据。', reasoning_content: '工具没数据，如实回答。' }, finish_reason: 'stop' }] },
+  ];
+  const events = [];
+  const res = await agent.runAgent({
+    query: 'Q1 指标怎么样？', history: [], currentPage: 'kpis', currentObject: { year: 2026, quarter: 'Q1' },
+    currentUser: { id: 1, role: 'admin' }, access: { userId: 1, permissions: ['*'] }, req: allReq(), userId: 1,
+    send: (e) => events.push(e),
+  });
+  assert.equal(res.text, 'Q1 暂无 KPI 数据。');
+  assert.equal(requestBodies.length, 2);
+  for (const body of requestBodies) {
+    assert.equal(body.model, 'cn/kimi-k3.1-pro-highspeed');
+    assert.equal(body.reasoning_effort, 'high');
+    assert.equal(body.max_tokens, 4096);
+  }
+  const thinking = events.filter((e) => e.type === 'thinking').map((e) => e.text).join('');
+  assert.equal(thinking, '先查一下 Q1 KPI。工具没数据，如实回答。');
+  assert.ok(events.findIndex((e) => e.type === 'thinking') < events.findIndex((e) => e.type === 'content'));
 });
 
 test('Agent 循环：网关不支持 tools → 抛 toolsUnsupported 供 controller 兜底', async () => {

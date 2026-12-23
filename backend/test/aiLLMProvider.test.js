@@ -42,6 +42,34 @@ test('LLM provider records auth failures without leaking API keys', async () => 
   }
 });
 
+test('LLM provider 透传单次调用的思考模型与思考档，并回传 reasoning_content', async () => {
+  const oldKey = process.env.AI_LLM_API_KEY;
+  const oldEffort = process.env.AI_LLM_REASONING_EFFORT;
+  const oldPost = axios.post;
+  let capturedBody = null;
+
+  axios.post = async (_url, body) => {
+    capturedBody = body;
+    return { data: { choices: [{ message: { content: '答', reasoning_content: '想' }, finish_reason: 'stop' }] } };
+  };
+
+  try {
+    const provider = reloadProviderWithEnv({ AI_LLM_API_KEY: 'secret-test-key', AI_LLM_REASONING_EFFORT: 'default' });
+    const result = await provider.callMessages([{ role: 'user', content: '问' }], { model: 'cn/kimi-k3.1-pro-highspeed', reasoningEffort: 'high' });
+    assert.equal(capturedBody.model, 'cn/kimi-k3.1-pro-highspeed');
+    assert.equal(capturedBody.reasoning_effort, 'high');
+    assert.equal(result.content, '答');
+    assert.equal(result.reasoning, '想');
+  } finally {
+    axios.post = oldPost;
+    if (oldKey === undefined) delete process.env.AI_LLM_API_KEY;
+    else process.env.AI_LLM_API_KEY = oldKey;
+    if (oldEffort === undefined) delete process.env.AI_LLM_REASONING_EFFORT;
+    else process.env.AI_LLM_REASONING_EFFORT = oldEffort;
+    delete require.cache[require.resolve(providerPath)];
+  }
+});
+
 test('LLM provider allows disabling response_format for JSON prompts', async () => {
   const oldKey = process.env.AI_LLM_API_KEY;
   const oldPost = axios.post;

@@ -120,6 +120,16 @@ function ToolSteps({ steps, streaming = false }) {
   );
 }
 
+function ThinkingBlock({ text, open = false }) {
+  if (!text) return null;
+  return (
+    <details className="ai-tool-steps ai-thinking" open={open}>
+      <summary>思考过程</summary>
+      <div>{text}</div>
+    </details>
+  );
+}
+
 const sourceRoutes = new Map([
   ['kpi', '/kpis'], ['cps', '/cps'], ['aso', '/aso'],
   ['forecast', '/forecast'], ['weekly_report', '/weekly-reports'],
@@ -233,7 +243,7 @@ export default function AIAssistantDrawer({
   const navigate = useNavigate();
   const [rawExpanded, setRawExpanded] = useState(false);
   const [actionResults, setActionResults] = useState([]);
-  const { streamChat, content: streamContent, isStreaming, toolSteps, abort } = useAIStream();
+  const { streamChat, content: streamContent, isStreaming, toolSteps, thinking: streamThinking, abort } = useAIStream();
   const [showHistory, setShowHistory] = useState(false);
   const [wide, setWide] = useState(() => {
     try { return localStorage.getItem('ai_wide') === '1'; } catch { return false; }
@@ -681,6 +691,7 @@ export default function AIAssistantDrawer({
                   borderRadius: 'var(--r-ctl)',
                 }}>
                   <ToolSteps steps={msg.toolSteps} />
+                  {msg.role !== 'user' && <ThinkingBlock text={msg.thinking} />}
                   {msg.role === 'user' ? (
                     <span style={{ fontSize: 'var(--fs-4)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{msg.content}</span>
                   ) : (
@@ -715,6 +726,7 @@ export default function AIAssistantDrawer({
                   borderRadius: 'var(--r-ctl)',
                 }}>
                   <ToolSteps steps={toolSteps} streaming />
+                  <ThinkingBlock text={streamThinking} open={!streamContent} />
                   {streamContent ? (
                     <AIMarkdownContent content={streamContent} compact />
                   ) : (

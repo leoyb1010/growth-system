@@ -13,6 +13,11 @@ const { groundText, contextNumbers, UNVERIFIED } = require('../utils/numberGroun
 const MAX_TOOL_ROUNDS = 3;
 const MAX_HISTORY = 8;
 const MAX_TOOL_CONTENT = 6000;
+// 助理专用思考模型：网关默认主模型（deepseek-v4.1-flash）不支持思考，这里单独指定支持
+// reasoning_content 的模型并开高思考档；可用环境变量覆盖。
+const ASSISTANT_MODEL = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
+const ASSISTANT_REASONING_EFFORT = process.env.AI_ASSISTANT_REASONING_EFFORT || 'high';
+const MAX_THINKING_CHARS = 12000;
 
 function hasPerm(access, perm) {
   const perms = Array.isArray(access && access.permissions) ? access.permissions : [];
@@ -167,6 +172,15 @@ async function runAgent({
   let finalText = '';
   let directAnswer = false;
   let servedModel = null;
+  // 思考过程以 thinking 事件透传给前端（仅展示用，不参与数字核验与落库）
+  let thinkingChars = 0;
+  const emitThinking = (text) => {
+    if (!text || thinkingChars >= MAX_THINKING_CHARS) return;
+    const room = MAX_THINKING_CHARS - thinkingChars;
+    const chunk = text.length > room ? text.slice(0, room) : text;
+    thinkingChars += chunk.length;
+    send({ type: 'thinking', text: chunk });
+  };
   // 数字核验的参照集合：用户问题、历史对话、当前对象锚点 + 本轮工具结果
   let ctxText = [query, ...normalizeHistory(history).map((m) => m.content), JSON.stringify(currentObject || {})].join('\n');
 
@@ -185,13 +199,16 @@ async function runAgent({
         toolsProbe: round === 0,
         taskType: 'agent_tool_step',
         userId,
+        model: ASSISTANT_MODEL,
+        reasoningEffort: ASSISTANT_REASONING_EFFORT,
         temperature: 0.1,
-        maxTokens: 2048,
+        maxTokens: 4096,
         timeout: 30000,
         signal,
       };
       const result = await llmProvider.callMessagesWithLog(messages, stepOptions);
       if (stepOptions.__servedBy) servedModel = stepOptions.__servedBy;
+      emitThinking(result.reasoning);
 
       if (!result.toolCalls || !result.toolCalls.length) {
         if (result.content && result.content.trim()) {
@@ -271,6 +288,9 @@ async function runAgent({
       taskType: 'agent_stream',
       userId,
       signal,
+      model: ASSISTANT_MODEL,
+      reasoningEffort: ASSISTANT_REASONING_EFFORT,
+      onReasoning: emitThinking,
       maxTokens: 4096,
       timeout: 60000,
       ...(usedTools.length ? { tools, toolChoice: 'none' } : {}),

@@ -10,7 +10,7 @@ const API_BASE = import.meta.env.VITE_API_URL || '';
 const STREAM_IDLE_MS = 45000;
 
 const emptyDetails = () => ({
-  toolSteps: [], sources: [], followUps: [], grounding: null, conversationId: null, isMock: false,
+  toolSteps: [], thinking: '', sources: [], followUps: [], grounding: null, conversationId: null, isMock: false,
 });
 
 /** HTTP 状态 → 一句话中文错误态（短，说清是哪一类，用户知道下一步做什么） */
@@ -135,12 +135,13 @@ function useAIStream() {
       const decoder = new TextDecoder();
       let buffer = '';
       let sawDone = false;
-      const flushContent = () => { rafId = null; if (current()) setContent(acc); };
+      const flushContent = () => { rafId = null; if (current()) { setContent(acc); setDetails(next); } };
       const scheduleContent = () => {
         if (typeof requestAnimationFrame === 'function') {
           if (rafId == null) rafId = requestAnimationFrame(flushContent);
         } else {
           setContent(acc);
+          setDetails(next);
         }
       };
 
@@ -177,6 +178,10 @@ function useAIStream() {
                 break;
               case 'grounding':
                 updateDetails({ grounding: { removed: event.removed, flagged: event.flagged } });
+                break;
+              case 'thinking':
+                next = { ...next, thinking: next.thinking + (event.text || '') };
+                scheduleContent();
                 break;
               case 'content':
                 acc += event.text;

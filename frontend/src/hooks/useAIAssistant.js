@@ -201,6 +201,7 @@ export function useAIAssistant() {
         sources: result.sources,
         suggestedFollowUps: result.followUps ?? result.suggestedFollowUps,
         toolSteps: result.toolSteps,
+        thinking: result.thinking || '',
         grounding: result.grounding,
         isMock: result.isMock,
       }, result.conversationId);

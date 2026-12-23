@@ -393,10 +393,12 @@ async function callOnceMessage(target, messages, options) {
     if (!choice) throw new Error('LLM 返回空结果');
     const message = choice.message || {};
     const content = message.content || '';
+    // 思考模型的推理过程（reasoning_content）只回传给需要展示的调用方，不参与结构化解析
+    const reasoning = message.reasoning_content || '';
     const toolCalls = parseToolCalls(message);
     if (options && typeof options === 'object') options.__usage = (response.data && response.data.usage) || null;
     markSuccess(target);
-    return { content, toolCalls, finishReason: choice.finish_reason || null };
+    return { content, reasoning, toolCalls, finishReason: choice.finish_reason || null };
   } catch (err) {
     if (options && (options.signal?.aborted || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED')) {
       const abortErr = new Error('客户端已断开，中止上游请求');
@@ -822,6 +824,7 @@ async function streamOnce(target, messages, options, onChunk) {
 
     return new Promise((resolve, reject) => {
       let fullContent = '';
+      let fullReasoning = '';
       // 终态信号（审计 R4 P1-14）：上游必须给出 data: [DONE] 或某个 chunk 的 finish_reason，
       // 否则视为流被中断（网关掐断/上游崩溃时流会直接 end）。此前 'end' 无条件 resolve，
       // 控制器随后照样发 done，半截回答被当成完整成功。
@@ -905,6 +908,11 @@ async function streamOnce(target, messages, options, onChunk) {
           }
           const choice = parsed.choices?.[0];
           if (choice && choice.finish_reason) finishReason = choice.finish_reason;
+          const reasoningDelta = choice?.delta?.reasoning_content || '';
+          if (reasoningDelta) {
+            fullReasoning += reasoningDelta;
+            if (options && typeof options.onReasoning === 'function') options.onReasoning(reasoningDelta);
+          }
           const delta = choice?.delta?.content || '';
           if (delta) {
             fullContent += delta;

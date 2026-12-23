@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.116.1",
+  "latestVersion": "1.116.2",
   "releases": [
+    {
+      "version": "1.116.2",
+      "date": "2026-12-23",
+      "title": "AI 助理接入思考模型，展示思考过程",
+      "changes": [
+        {
+          "type": "feat",
+          "module": "AI 助理",
+          "desc": "AI 助理改用支持思考的模型（kimi-k3.1-pro-highspeed）并开启高思考档（reasoning_effort=high），工具决策与最终回答都会先推理；推理过程以 thinking 事件实时推送到副驾驶抽屉的「思考过程」折叠区，POPO 机器人同样走思考模型（回复只含正文）。"
+        }
+      ]
+    },
     {
       "version": "1.116.1",
       "date": "2026-12-23",

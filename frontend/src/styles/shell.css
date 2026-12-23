@@ -3301,6 +3301,7 @@ body { line-height: var(--lh-body); }
 .ai-tool-steps { margin-bottom: 6px; }
 .ai-tool-steps summary { cursor: pointer; }
 .ai-tool-steps > div { padding-left: 12px; }
+.ai-thinking > div { max-height: 180px; overflow-y: auto; white-space: pre-wrap; }
 .ai-grounding { margin-top: 6px; border-left: 2px solid var(--line); padding-left: 8px; }
 .ai-msg-sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .ai-cite {

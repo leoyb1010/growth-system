@@ -49,6 +49,21 @@ test('收到 [DONE] 才算正常结束，返回完整内容', async () => {
   assert.equal(log.success, 1);
 });
 
+test('思考模型的 reasoning_content 增量单独回调，不混入正文', async () => {
+  replies = [sse([
+    'data: {"choices":[{"delta":{"content":"","reasoning_content":"先算一下，"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"","reasoning_content":"再回答。"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"9.9 更大"}}]}\n\n',
+    'data: [DONE]\n\n',
+  ])];
+  const reasoning = [];
+  const full = await provider.callStreamWithLog('S', 'U', {
+    taskType: 'agent_stream', userId: null, onReasoning: (d) => reasoning.push(d),
+  });
+  assert.equal(full, '9.9 更大');
+  assert.deepEqual(reasoning, ['先算一下，', '再回答。']);
+});
+
 test('只有 finish_reason（没有 [DONE]）也算正常终态', async () => {
   replies = [sse([
     'data: {"choices":[{"delta":{"content":"好"}}]}\n\n',
