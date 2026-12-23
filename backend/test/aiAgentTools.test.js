@@ -225,11 +225,11 @@ test('系统提示词包含锚点与角色；追问生成去重且 ≤3 条', ()
   assert.equal(new Set(fu).size, fu.length);
 });
 
-test('web_search：外部结果标 external 且带链接来源；内部名称与金额编号拒绝外发', async () => {
+test('web_search：外部结果标 external 且带链接来源；内部名称与金额编号拒绝外发且不回显名称', async () => {
   const webSearch = require('../src/services/search/webSearchAdapter');
   const { Department, Project } = require('../src/models');
-  const dept = await Department.create({ name: '检索测试部门' });
-  await Project.create({ dept_id: dept.id, type: '渠道', name: '星云渠道拓展计划', owner_name: '张三', quarter: 'Q4', year: 2026, status: '进行中' });
+  const [dept, other] = await Department.bulkCreate([{ name: '检索测试部门' }, { name: '别的部门' }]);
+  await Project.create({ dept_id: dept.id, type: '渠道', name: '星云渠道拓展计划（二期）', owner_name: '张三/李四', quarter: 'Q4', year: 2026, status: '进行中' });
 
   const origSearch = webSearch.search;
   const origCfg = webSearch.isConfigured;
@@ -239,8 +239,14 @@ test('web_search：外部结果标 external 且带链接来源；内部名称与
     calls.push({ q, opt });
     return [{ title: '行业报告', url: 'https://example.com/a', snippet: '市场规模 500 亿元', published: '2026-12-01' }];
   };
+  // 别的部门的账号：词表是全库的，不按调用人范围收窄
+  const otherDeptReq = () => ({
+    access: { userId: 9, permissions: ['*'], role: 'department_manager' },
+    user: { id: 9, name: ' outsider ' },
+    dataScope: { type: 'department', deptId: other.id, userId: 9 },
+  });
   try {
-    const ok = await runTool('web_search', { query: '教育硬件 市场规模' }, allReq());
+    const ok = await runTool('web_search', { query: '教育硬件 市场规模 2026' }, allReq());
     assert.equal(ok.ok, true);
     assert.equal(ok.external, true);
     assert.equal(ok.data.results[0].url, 'https://example.com/a');
@@ -249,12 +255,26 @@ test('web_search：外部结果标 external 且带链接来源；内部名称与
     assert.equal(calls.length, 1);
     assert.equal(calls[0].opt.budgetMs, 22000);
 
-    for (const q of ['星云渠道拓展计划 进展', '张三 负责什么', '订单 20261223 情况']) {
-      const r = await runTool('web_search', { query: q }, allReq());
-      assert.equal(r.ok, false, q);
-      assert.equal(r.denied, true, q);
+    // 内部名称（完整名 / 去括号主干 / 插空格 / 别的部门账号）与金额编号一律不出网
+    const blocked = [
+      '星云渠道拓展计划（二期） 进展', '星云渠道拓展计划 进展', '星云 渠道拓展计划', '张三 负责什么', '李四',
+      '订单 20261223 情况', 'GMV 3500万', '实收 12,345 元', '退款 350.5万',
+    ];
+    for (const q of blocked) {
+      for (const req of [allReq(), otherDeptReq()]) {
+        const r = await runTool('web_search', { query: q }, req);
+        assert.equal(r.ok, false, q);
+        assert.equal(r.denied, true, q);
+        assert.doesNotMatch(r.summary, /星云|张三|李四/, '拒绝提示不能回显命中的内部名称');
+      }
     }
     assert.equal(calls.length, 1, '被拒的查询不得出网');
+
+    // 年份与公开数字不受影响
+    for (const q of ['2026 年教育硬件市场', 'iPhone 17 销量', 'Q4 行业报告']) {
+      assert.equal((await runTool('web_search', { query: q }, allReq())).ok, true, q);
+    }
+    assert.equal(calls.length, 4);
   } finally {
     webSearch.search = origSearch;
     webSearch.isConfigured = origCfg;
@@ -276,7 +296,11 @@ test('商机 / 体检 / 预警 / 洞察：按数据范围与角色隔离', async
   const p1 = await Project.create({ dept_id: d1.id, type: '渠道', name: '范围一项目', owner_name: '甲', quarter: 'Q4', year: 2026, status: '进行中' });
   const p2 = await Project.create({ dept_id: d2.id, type: '渠道', name: '范围二项目', owner_name: '乙', quarter: 'Q4', year: 2026, status: '进行中' });
   await ProjectOpportunity.create({ project_id: p1.id, dept_id: d1.id, opportunity_type: 'partner', source_type: 'web', title: '线索一', confidence: 'high', status: 'new', source_url: 'https://example.com/x', dedupe_hash: 'h1' });
-  await ProjectOpportunity.create({ project_id: p2.id, dept_id: d2.id, opportunity_type: 'partner', source_type: 'internal', title: '线索二', confidence: 'low', status: 'new', dedupe_hash: 'h2' });
+  await ProjectOpportunity.create({ project_id: p2.id, dept_id: d2.id, opportunity_type: 'partner', source_type: 'internal', title: '线索二', confidence: 'low', status: 'new', dedupe_hash: 'h2', context_project_ids: [p2.id] });
+  // 推理用到了范围一项目的内部商机：范围二账号不可见
+  await ProjectOpportunity.create({ project_id: p2.id, dept_id: d2.id, opportunity_type: 'partner', source_type: 'internal', title: '跨部门线索', confidence: 'low', status: 'new', dedupe_hash: 'h3', context_project_ids: [p2.id, p1.id] });
+  // 来源不明的旧内部记录：非全范围账号不可见
+  await ProjectOpportunity.create({ project_id: p2.id, dept_id: d2.id, opportunity_type: 'partner', source_type: 'internal', title: '来源不明线索', confidence: 'low', status: 'new', dedupe_hash: 'h4' });
   await ProjectHealthCheck.create({
     project_id: p1.id, trigger: 'cron', generated_by: 'ai', confidence: '中',
     result_json: JSON.stringify({
@@ -295,15 +319,28 @@ test('商机 / 体检 / 预警 / 洞察：按数据范围与角色隔离', async
   assert.deepEqual(a.data.items.map((i) => i.title), ['线索一']);
   assert.equal(a.data.items[0].source_url, 'https://example.com/x');
   const b = await runTool('query_opportunities', {}, deptReq(d2.id));
-  assert.deepEqual(b.data.items.map((i) => i.title), ['线索二']);
+  assert.deepEqual(b.data.items.map((i) => i.title), ['线索二'], '跨部门与来源不明的内部商机不可见');
   const cross = await runTool('query_opportunities', { projectId: p2.id }, deptReq(d1.id));
   assert.equal(cross.denied, true);
+  const all = await runTool('query_opportunities', {}, allReq());
+  assert.equal(all.data.total, 4, '全范围账号看得到全部');
 
   const h1 = await runTool('query_health_checks', {}, deptReq(d1.id));
   assert.equal(h1.data.items[0].root_cause, '法务阻塞');
   assert.equal(h1.data.items[0].followthrough.fulfilled, false);
   const h2 = await runTool('query_health_checks', {}, deptReq(d2.id));
   assert.equal(h2.data.items.length, 0);
+  // 体检时喂入了范围二项目：范围一账号看不到这条，退回到更早那条可见的；全范围账号看到最新的
+  await ProjectHealthCheck.create({
+    project_id: p1.id, trigger: 'cron', generated_by: 'ai', confidence: '中',
+    result_json: JSON.stringify({ root_cause: '依赖范围二的项目', context_project_ids: [p1.id, p2.id] }),
+  });
+  const d1After = await runTool('query_health_checks', {}, deptReq(d1.id));
+  assert.equal(d1After.data.items.length, 1);
+  assert.equal(d1After.data.items[0].root_cause, '法务阻塞', '看不到最新那条，退回上一条可见的');
+  const allAfter = await runTool('query_health_checks', {}, allReq());
+  assert.equal(allAfter.data.items.length, 1, '每个项目只给最新一条');
+  assert.equal(allAfter.data.items[0].root_cause, '依赖范围二的项目');
 
   await WeeklyInsight.create({
     week_start: '2026-12-14', week_end: '2026-12-20', status: 'pending', generated_by: 'ai',
@@ -325,20 +362,81 @@ test('商机 / 体检 / 预警 / 洞察：按数据范围与角色隔离', async
   assert.equal(fSelf.denied, true);
 });
 
-test('数字核验：标明来自外部的句子可用外部数字，未标明的与内部数据仍被剔除', () => {
-  const { contextNumbers, groundText } = require('../src/ai/utils/numberGrounding');
+test('数字核验：只有明确标明来自外部、且不含内部断言的句子才能用外部数字', () => {
+  const { contextNumbers, groundText, splitSentences } = require('../src/ai/utils/numberGrounding');
   const ctx = contextNumbers('目标 1000，实际 800');
-  const ext = contextNumbers('2026 年市场规模 500 亿元');
-  assert.equal(groundText('外部检索显示市场规模 500 亿元。', ctx, ext).removed, 0);
-  // 未标明来源：整句只有未核实数字 → 标「未核实」而不是放行
-  assert.equal(groundText('市场规模 500 亿元。', ctx, ext).flagged, 1);
-  // 外部数字不能顶替内部数据（77% 无法由 800/1000 推出）
-  assert.equal(groundText('完成率 77%。', ctx, ext).flagged, 1);
-  // 内部句保留、未标明的外部句被删
+  const ext = contextNumbers('市场规模 500 亿元');
+  const pass = (s) => { const r = groundText(s, ctx, ext); assert.equal(r.removed, 0, s); assert.equal(r.flagged, 0, s); assert.equal(r.text, s, s); assert.deepEqual(r.unverified, [], s); };
+  const block = (s) => { const r = groundText(s, ctx, ext); assert.equal(r.removed + r.flagged, 1, s); };
+
+  pass('外部检索显示市场规模 500 亿元。');
+  pass('公开报道显示竞品营收 500 亿元。');
+  // 带参数的链接不能把句子劈开，链接里的数字也不算事实数字
+  pass('外部检索显示（https://news.example.com/article?id=1），市场规模达 500 亿元。');
+  pass('外部检索显示，市场规模达 500 亿元（[报告](https://news.example.com/article?aid=88481)）。');
+  assert.equal(splitSentences('外部检索显示（https://x.com/a?id=1），市场 500 亿元。').length, 1);
+
+  block('市场规模 500 亿元。');                     // 未标明来源
+  block('完成率 77%。');                           // 外部数字不能顶替内部数据
+  block('外部检索显示，我司本季实收 500 万元。');   // 同一句有内部断言
+  block('App Store 搜索花费 500 万元。');           // 泛词「搜索」不算外部引用
+  block('核心词当前搜索指数 500，实际收入 500 万元（来源：KPI 看板）。');
   const mixed = groundText('实际 800。市场规模 500 亿元。', ctx, ext);
   assert.equal(mixed.removed, 1);
   assert.equal(mixed.text, '实际 800。');
   assert.equal(groundText('实际 800。', ctx, null).removed, 0);
+});
+
+test('Agent 循环：纯联网问答也做数字核验；拿到外部结果后不再联网；历史里的外部数字不算内部数据', async () => {
+  const webSearch = require('../src/services/search/webSearchAdapter');
+  const origSearch = webSearch.search;
+  const origCfg = webSearch.isConfigured;
+  const searches = [];
+  webSearch.isConfigured = () => true;
+  webSearch.search = async (q) => { searches.push(q); return [{ title: '行业报告', url: 'https://example.com/a', snippet: '2026 年市场规模 500 亿元', published: null }]; };
+  const run = (query, history = []) => {
+    const events = [];
+    return agent.runAgent({
+      query, history, currentPage: 'dashboard', currentObject: {},
+      currentUser: { id: 1, role: 'admin' }, access: { userId: 1, permissions: ['*'] }, req: allReq(), userId: 1,
+      send: (e) => events.push(e),
+    }).then((res) => ({ res, events }));
+  };
+  const webCall = (id, q) => ({ choices: [{ message: { content: '', tool_calls: [{ id, type: 'function', function: { name: 'web_search', arguments: JSON.stringify({ query: q }) } }] }, finish_reason: 'tool_calls' }] });
+  const answer = (content) => ({ choices: [{ message: { content }, finish_reason: 'stop' }] });
+  try {
+    // 1) 内部上下文没有数字：外部引用句放行
+    replies = [webCall('c1', '教育硬件 市场规模'), answer('外部检索显示市场规模 500 亿元。')];
+    const a = await run('近期教育硬件市场规模怎么样');
+    assert.equal(a.res.text, '外部检索显示市场规模 500 亿元。');
+    assert.equal(searches.length, 1);
+
+    // 2) 编造的内部数字：整段无法核实 → 兜底文案，而不是原样输出
+    replies = [webCall('c2', '教育硬件 市场规模'), answer('我司 GMV 9800 万元。')];
+    const b = await run('近期教育硬件市场规模怎么样，我们公司 GMV 多少');
+    assert.match(b.res.text, /无法在系统数据中核实/);
+    assert.doesNotMatch(b.res.text, /9800/);
+
+    // 3) 拿到外部结果后，后续轮次不再提供联网工具，也不真的出网
+    replies = [webCall('c3', '教育硬件 市场规模'), webCall('c4', '教育硬件 竞品'), answer('外部检索显示市场规模 500 亿元。')];
+    const before = { searches: searches.length, bodies: requestBodies.length };
+    const c = await run('近期教育硬件市场规模怎么样');
+    assert.equal(searches.length, before.searches + 1, '只出网一次，第二次联网请求被拦下');
+    assert.ok(requestBodies[before.bodies].tools.some((t) => t.function.name === 'web_search'), '第一轮有 web_search');
+    assert.ok(!requestBodies[before.bodies + 1].tools.some((t) => t.function.name === 'web_search'), '第二轮工具列表不含 web_search');
+    const blocked = c.events.find((e) => e.type === 'tool_result' && e.id === 'c4');
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.summary, /不再联网/);
+    assert.equal(c.res.text, '外部检索显示市场规模 500 亿元。');
+
+    // 4) 上一轮引用的外部数字，下一轮不能当内部数据用
+    replies = [answer('本部门今年 GMV 为 500 亿元。')];
+    const d = await run('我们部门今年 GMV 是多少', [{ role: 'user', content: '市场规模多少' }, { role: 'assistant', content: '外部检索显示市场规模 500 亿元。' }]);
+    assert.match(d.res.text, /无法在系统数据中核实/);
+  } finally {
+    webSearch.search = origSearch;
+    webSearch.isConfigured = origCfg;
+  }
 });
 
 test('新增工具冒烟：空库与有数据时都能返回，不抛错；ASO 关键词明细带排名与花费', async () => {

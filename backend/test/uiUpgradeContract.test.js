@@ -8,7 +8,7 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
   // 2026-12-23 v1.117.0 AI 助理扩到 16 个只读工具（联网检索 + 主动分析产出）、联网检索多供应商切换、项目体检扩面与思考模型、闭环提醒：
-  // 路由/鉴权/写入契约不变，只定点更新 proactiveCronService / projectHealthCheckService / webSearchAdapter / weeklyInsightService / opportunitySearchService 五个文件指纹。
+  // 路由/鉴权/写入契约不变，只定点更新 proactiveCronService / projectHealthCheckService / webSearchAdapter / weeklyInsightService / opportunitySearchService / safeCron / proactiveDigestBlocks / projectHealthCheckController 的指纹（体检读取按调用人范围复核、无变更项目不重复体检、闭环提醒按固定键节流）。
   // 2026-12-23 v1.116.0 POPO 机器人接入 AI 助理 2.0：popoBotService.ask 优先走工具循环，失败回落旧链路；
   // 权限/范围/限流/快捷指令不变，由 popoBotInteractive / popoAiAgent 覆盖，定点更新该文件指纹。
   // 2026-12-23 v1.115.0 AI 助理 2.0：新增只读工具层/多轮会话/SSE 新事件；validateAiRequest 扩展页面白名单与 messages/conversationId 校验，

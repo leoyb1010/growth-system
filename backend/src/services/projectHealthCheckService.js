@@ -32,6 +32,8 @@ const DAILY_LIMIT = Math.max(1, Number(process.env.HEALTH_CHECK_DAILY_LIMIT_PER_
 const STALE_DAYS = 7;
 const REFRESH_DAYS = 14;                                 // 14 天内体检过的不重复体检
 const BATCH_MAX = Math.max(1, Number(process.env.HEALTH_CHECK_BATCH_MAX || 15)); // 周一批量上限
+const BATCH_DEADLINE_MS = 20 * 60 * 1000;                     // 批量总时限：思考模型串行调用，20 分钟内收口（09:20 商机巡查前结束）
+const CIRCUIT_BREAKER_FAILS = 2;                            // 连续 2 个项目 LLM 失败后，余下项目直接走规则版
 const inFlight = new Set();
 
 const SYSTEM_PROMPT = `你是网易有道增长团队的项目体检助手。我会给你一个重点项目的全部字段、最近的更新日志、所属部门的季度指标与全年预测缺口、相似项目，以及候选负责人名单（带 ID）。
@@ -107,7 +109,10 @@ async function similarProjects(project, scope) {
     limit: 5,
     raw: true,
   });
-  return (await withProjectCycles(rows)).map((p) => ({ name: p.name, type: p.type, status: p.status, ...projectReportFields(p), progress_pct: p.management_mode === 'continuous' ? null : p.progress_pct, goal: clip(p.goal, 80), next_action: clip(p.next_action, 60) }));
+  return {
+    ids: rows.map((r) => Number(r.id)),
+    list: (await withProjectCycles(rows)).map((p) => ({ name: p.name, type: p.type, status: p.status, ...projectReportFields(p), progress_pct: p.management_mode === 'continuous' ? null : p.progress_pct, goal: clip(p.goal, 80), next_action: clip(p.next_action, 60) })),
+  };
 }
 
 async function buildInputs(project, scope, opts = {}) {
@@ -116,10 +121,15 @@ async function buildInputs(project, scope, opts = {}) {
   logs.reverse(); // 时间正序
   const dept = await Department.findByPk(project.dept_id, { attributes: ['name'], raw: true }).catch(() => null);
   const owners = await candidateOwners(project, scope);
-  const [kpi, similar] = await Promise.all([deptKpiContext(project, opts.forecastCache, { includeForecast: ['all', 'department'].includes(scope?.type) }), similarProjects(project, scope)]);
+  // 定时批量（系统范围）体检的读者是「能看见这个项目的人」，可能只是项目负责人本人：
+  // 不喂相似项目，结论里就不会出现别人项目的内容，读的时候也不用再按范围筛掉
+  const [kpi, similar] = await Promise.all([
+    deptKpiContext(project, opts.forecastCache, { includeForecast: ['all', 'department'].includes(scope?.type) }),
+    opts.noSimilar ? { ids: [], list: [] } : similarProjects(project, scope),
+  ]);
   const lastNextAction = lastNextActionOf(logs, project);
   return {
-    logs, owners, lastNextAction,
+    logs, owners, lastNextAction, contextIds: [Number(project.id), ...similar.ids],
     payload: {
       today: todayString(),
       project: {
@@ -134,7 +144,7 @@ async function buildInputs(project, scope, opts = {}) {
       last_next_action: lastNextAction,
       update_logs: logs.map((l) => ({ date: l.update_date, status: l.status, ...projectLogReportFields(project, l), progress_pct: project.management_mode === 'continuous' ? null : l.progress_pct, progress: clip(l.progress_content, 200), next_action: clip(l.next_action, 120), risk: clip(l.risk_desc, 120) })),
       dept_kpi: kpi,
-      similar_projects: similar,
+      similar_projects: similar.list,
       candidate_owners: owners.map((o) => ({ id: o.id, name: o.name })),
     },
   };
@@ -173,12 +183,12 @@ function ruleCheck(project, inputs) {
  * @param {object} project Project 实例或行
  * @param {{scope: object, userId?: number|null, trigger?: string, forecastCache?: Map}} opts
  */
-async function runCheck(project, { scope, userId = null, trigger = 'manual', forecastCache = null } = {}) {
-  const inputs = await buildInputs(project, scope, { forecastCache });
+async function runCheck(project, { scope, userId = null, trigger = 'manual', forecastCache = null, forceRule = false } = {}) {
+  const inputs = await buildInputs(project, scope, { forecastCache, noSimilar: trigger === 'cron' });
   const llm = require('../ai/services/aiLLMProvider');
   let result = null;
   let model = 'rule';
-  if (llm.isAvailable()) {
+  if (llm.isAvailable() && !forceRule) {
     try {
       // 与 AI 助理同一套思考模型（网关默认主模型不思考）；JSON 任务用中档思考，避免推理吃光 max_tokens
       const thinkingModel = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
@@ -194,8 +204,10 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
         maxTokens: 4096,
         temperature: 0.3,
       };
+      let servedModel = null;
+      callOpts.onServed = (m) => { servedModel = m; };
       result = await llm.chatJSON(callOpts);
-      if (result) model = thinkingModel;
+      if (result) model = servedModel || thinkingModel;
     } catch (e) {
       console.error(`[项目体检] 项目 ${project.id} LLM 失败，降级规则版:`, e.message);
       result = null;
@@ -216,7 +228,12 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
     generated_by: result ? 'ai' : 'rule',
     confidence: final.confidence,
     // project_snapshot：体检时的进度/状态，闭环页据此对照「行动完成后指标有没有动」
-    result_json: JSON.stringify({ ...final, adopted: {}, project_snapshot: { ...inputs.payload.project, progress_pct: project.management_mode === 'continuous' ? null : project.progress_pct, status: project.status } }),
+    result_json: JSON.stringify({
+      ...final, adopted: {},
+      // 推理时喂进去的相似项目：读的时候按调用人范围复核，避免全范围体检把别的部门项目的内容带给受限账号
+      context_project_ids: inputs.contextIds,
+      project_snapshot: { ...inputs.payload.project, progress_pct: project.management_mode === 'continuous' ? null : project.progress_pct, status: project.status },
+    }),
     input_fingerprint: fingerprintOf(project, latestLogId),
   });
   return row;
@@ -234,9 +251,13 @@ async function isStale(row, project) {
   return row.input_fingerprint !== fingerprintOf(project, latest ? latest.id : 0);
 }
 
-/** 契约输出（/projects/:id/health-check/latest；字段只增不改名，前端卡片据此渲染） */
-async function present(row, project) {
+/**
+ * 契约输出（/projects/:id/health-check/latest；字段只增不改名，前端卡片据此渲染）
+ * scope 非全范围时：推理用到的项目必须全部在范围内，否则整条不可见（返回 null）。
+ */
+async function present(row, project, scope = null) {
   if (!row) return null;
+  if (scope && scope.type !== 'all' && !await contextVisible(parseResult(row), scope)) return null;
   const r = parseResult(row);
   const actions = await ActionItem.findAll({ where: markScoped({ source_type: 'health_check', source_id: row.id }), attributes: ['id', 'status', 'title'], raw: true }).catch(() => []);
   const adopted = r.adopted && typeof r.adopted === 'object' ? r.adopted : {};
@@ -277,9 +298,41 @@ async function present(row, project) {
   };
 }
 
-async function latestFor(project) {
-  const row = await ProjectHealthCheck.findOne({ where: { project_id: project.id }, order: [['created_at', 'DESC'], ['id', 'DESC']] });
-  return present(row, project);
+/** 调用人范围内可见的项目 id 集合 */
+async function allowedProjectIdSet(scope) {
+  const { scopedWhere } = require('../utils/scopeWhere');
+  const rows = await Project.findAll({ where: scopedWhere('project', scope), attributes: ['id'], raw: true });
+  return new Set(rows.map((p) => Number(p.id)));
+}
+
+/** 体检推理用到的项目是否全部在 allowed 集合里。老记录没记来源：保持原行为 */
+function contextVisibleIn(result, allowed) {
+  const ids = result.context_project_ids;
+  if (!Array.isArray(ids) || !ids.length) return true;
+  return ids.every((id) => allowed.has(Number(id)));
+}
+
+/** 这条体检记录对某个范围是否可读（推理用到的项目是否全部在范围内） */
+async function readable(row, scope) {
+  if (!scope || scope.type === 'all') return true;
+  return contextVisible(parseResult(row), scope);
+}
+
+async function contextVisible(result, scope) {
+  const ids = result.context_project_ids;
+  if (!Array.isArray(ids) || !ids.length) return true; // 没记来源的老记录不必查库
+  return contextVisibleIn(result, await allowedProjectIdSet(scope));
+}
+
+/** 最近一次体检：最新那条若引用了范围外项目，退回到更早一条可见的 */
+async function latestFor(project, scope = null) {
+  const rows = await ProjectHealthCheck.findAll({ where: { project_id: project.id }, order: [['created_at', 'DESC'], ['id', 'DESC']], limit: 20 });
+  const allowed = scope && scope.type !== 'all' ? await allowedProjectIdSet(scope) : null;
+  for (const row of rows) {
+    if (allowed && !contextVisibleIn(parseResult(row), allowed)) continue;
+    return present(row, project);
+  }
+  return null;
 }
 
 async function usedToday(userId) {
@@ -360,12 +413,33 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
   const { quarter, year } = periodAt(now);
   const staleBefore = moment(now).subtract(STALE_DAYS, 'days').toDate();
   const scope = { type: 'all' }; // 定时体检与下游分析共用系统范围
-  const base = inProjectPeriod({ ...projectWhere(scope), status: { [Op.ne]: '完成' } }, quarter, year);
-  const risky = await Project.findAll({
-    where: { ...base, [Op.or]: [{ status: { [Op.in]: ['风险', '阻塞中'] } }, { updated_at: { [Op.lt]: staleBefore } }] },
-    order: [['id', 'ASC']],
+  const base = inProjectPeriod({ ...projectWhere(scope), status: { [Op.ne]: '完成' } }, quarter, year, now);
+  // 风险 / 阻塞优先，其次是停滞项目；都按「最久没更新」排，不再按 id 固定截断（低 id 的老项目不会长期饿死新风险项目）
+  const riskBlocked = await Project.findAll({
+    where: { ...base, status: { [Op.in]: ['风险', '阻塞中'] } }, order: [['updated_at', 'ASC'], ['id', 'ASC']],
   });
-  const projects = risky.slice(0, max);
+  const stale = await Project.findAll({
+    where: { ...base, status: { [Op.notIn]: ['风险', '阻塞中'] }, updated_at: { [Op.lt]: staleBefore } },
+    order: [['updated_at', 'ASC'], ['id', 'ASC']],
+  });
+  // 上次体检之后项目与日志都没变过的，不重复体检（输入一样，结论不会变）
+  const logRows = await ProjectUpdateLog.findAll({
+    attributes: ['project_id', [ProjectUpdateLog.sequelize.fn('MAX', ProjectUpdateLog.sequelize.col('id')), 'id']], group: ['project_id'], raw: true,
+  });
+  const lastLog = new Map(logRows.map((r) => [Number(r.project_id), Number(r.id)]));
+  const checkRows = await ProjectHealthCheck.findAll({ attributes: ['project_id', 'input_fingerprint'], order: [['id', 'DESC']], raw: true });
+  const lastFp = new Map();
+  for (const r of checkRows) if (!lastFp.has(Number(r.project_id))) lastFp.set(Number(r.project_id), r.input_fingerprint);
+  const unchanged = (p) => lastFp.has(Number(p.id)) && lastFp.get(Number(p.id)) === fingerprintOf(p, lastLog.get(Number(p.id)) || 0);
+
+  const projects = [];
+  let unchangedSkipped = 0;
+  for (const p of [...riskBlocked, ...stale]) {
+    if (projects.length >= max) break;
+    if (unchanged(p)) { unchangedSkipped += 1; continue; }
+    projects.push(p);
+  }
+  const riskyCount = projects.length;
   if (projects.length < max) {
     const recent = await ProjectHealthCheck.findAll({
       where: { created_at: { [Op.gte]: moment(now).subtract(REFRESH_DAYS, 'days').toDate() } },
@@ -380,24 +454,42 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
     projects.push(...rest);
   }
   const forecastCache = new Map();
-  const stats = { total: projects.length, risky: Math.min(risky.length, max), ok: 0, ai: 0, failed: 0 };
-  for (const p of projects) {
+  const stats = { total: projects.length, risky: riskyCount, ok: 0, ai: 0, failed: 0, skipped: 0, unchanged_skipped: unchangedSkipped };
+  const deadline = Date.now() + BATCH_DEADLINE_MS;
+  let consecutiveFails = 0;
+  for (let i = 0; i < projects.length; i += 1) {
+    const p = projects[i];
+    if (Date.now() > deadline) {
+      stats.skipped = projects.length - i;
+      console.warn(`[项目体检] 批量超过 ${BATCH_DEADLINE_MS / 60000} 分钟，剩余 ${stats.skipped} 个项目留待下次`);
+      break;
+    }
+    if (inFlight.has(p.id)) { stats.skipped += 1; continue; } // 手动体检正在进行，不重复跑
+    inFlight.add(p.id);
     try {
+      // 连续失败熔断：网关 / 模型出问题时，余下项目直接走规则版，不让整批卡住
       // eslint-disable-next-line no-await-in-loop
-      const row = await runCheck(p, { scope, userId: null, trigger: 'cron', forecastCache });
+      const row = await runCheck(p, { scope, userId: null, trigger: 'cron', forecastCache, forceRule: consecutiveFails >= CIRCUIT_BREAKER_FAILS });
       stats.ok += 1;
-      if (row.generated_by === 'ai') stats.ai += 1;
+      if (row.generated_by === 'ai') { stats.ai += 1; consecutiveFails = 0; } else if (llmAvailable()) consecutiveFails += 1;
     } catch (e) {
       stats.failed += 1;
+      consecutiveFails += 1;
       console.error(`[项目体检] 批量 项目 ${p.id} 失败:`, e.message);
+    } finally {
+      inFlight.delete(p.id);
     }
   }
-  console.log(`[项目体检] 周一批量完成：${stats.ok}/${stats.total}（风险/停滞 ${stats.risky}，AI ${stats.ai}，失败 ${stats.failed}）`);
+  console.log(`[项目体检] 周一批量完成：${stats.ok}/${stats.total}（风险/停滞 ${stats.risky}，AI ${stats.ai}，失败 ${stats.failed}，未跳过 ${stats.skipped}，无变更跳过 ${stats.unchanged_skipped}）`);
   return stats;
 }
 
+function llmAvailable() {
+  try { return require('../ai/services/aiLLMProvider').isAvailable(); } catch (_) { return false; }
+}
+
 module.exports = {
-  runCheck, runForUser, latestFor, present, recordFeedback, adoptSuggestion, runWeeklyBatch,
+  runCheck, runForUser, latestFor, present, recordFeedback, adoptSuggestion, runWeeklyBatch, contextVisible, readable, allowedProjectIdSet, contextVisibleIn,
   DAILY_LIMIT,
   deptKpiContext,
   _internal: { ruleCheck, lastNextActionOf, candidateOwners, buildInputs, fingerprintOf, isStale, SYSTEM_PROMPT, inFlight },

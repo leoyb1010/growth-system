@@ -446,8 +446,10 @@ struct SSESource: Decodable, Hashable {
     let type: String?
     let id: Int?
     let title: String?
+    /// 联网检索来源的链接（id 不是整数时用 id 里的字符串兜底），保证同标题的不同来源不相等
+    let url: String?
 
-    private enum CodingKeys: String, CodingKey { case type, id, title }
+    private enum CodingKeys: String, CodingKey { case type, id, title, url }
 
     /// id 可能是整数（项目 / 指标）或字符串（联网检索的 URL）：两种都收，解析不了就置空，
     /// 不能因为一条来源解析失败而丢掉整个 done 事件。
@@ -455,12 +457,16 @@ struct SSESource: Decodable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         type = try c.decodeIfPresent(String.self, forKey: .type)
         title = try c.decodeIfPresent(String.self, forKey: .title)
+        let urlField = try? c.decodeIfPresent(String.self, forKey: .url)
         if let n = try? c.decodeIfPresent(Int.self, forKey: .id) {
             id = n
-        } else if let s = try? c.decodeIfPresent(String.self, forKey: .id), let n = Int(s) {
-            id = n
+            url = urlField ?? nil
+        } else if let s = try? c.decodeIfPresent(String.self, forKey: .id) {
+            id = Int(s)
+            url = urlField ?? s
         } else {
             id = nil
+            url = urlField ?? nil
         }
     }
 }

@@ -16,8 +16,11 @@
 
 const SKIP_KEYS = new Set(['type', 'source_type', 'source_id', 'priority', 'level', 'due_date', 'confidence', 'owner_name', 'owner_user_id', 'risk_level', 'intent', 'ref']);
 const UNVERIFIED = '（未核实）';
-// 句子里带这些标记才算「已标明来自外部」，才允许用外部来源的数字核验
-const EXTERNAL_MARK = /外部|联网|搜索|检索|公开报道|来源[:：]|https?:\/\//;
+// 句子里带这些明确的外部引用说法，才允许用外部来源的数字核验（泛词「搜索」「来源」不算）
+const EXTERNAL_MARK = /外部(?:检索|公开|来源|数据|报道|信息|网页)|联网(?:检索|搜索)|公开(?:报道|资料|数据|信息)|据(?:外部|公开|联网)/;
+// 同一句里出现内部经营断言时，即使带了外部标记也不放行——外部数字不能顶替内部数据。
+// 只留第一人称与系统专有口径；「预测」「指标」这类词外部报道里也常见，不算内部断言
+const INTERNAL_CLAIM = /我司|本公司|我方|本部门|我们(?:公司|部门|团队)|实收|完成率|达成率|达成概率|缺口|台账|看板|系统(?:里|内)/;
 
 /** 输入上下文里的全部数字 */
 function contextNumbers(text) {
@@ -31,6 +34,7 @@ function contextNumbers(text) {
 
 // 先抹掉不算事实数字的片段（保留占位，避免把前后数字拼在一起）
 const NON_FACT_PATTERNS = [
+  /https?:\/\/[^\s)）\]】>]+/g, // 链接里的 id / 参数不是事实数字
   /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g,
   /\d{4}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g,
   /\d{1,2}\s*月\s*\d{1,2}\s*[日号]?/g,
@@ -102,9 +106,13 @@ function groundNumber(fact, ctx) {
   return matchAny(fact, derivedCandidates(fact, ctx));
 }
 
+// 英文问号只在后面是空白或结尾时才算句末：链接里的 ?id=1 不能把句子劈开
+const SENTENCE_END = /(?<=[。；;！!？\n])|(?<=[?])(?=\s|$)/;
 function splitSentences(text) {
-  return String(text).split(/(?<=[。；;！!？?\n])/).filter((x) => x !== '');
+  return String(text).split(SENTENCE_END).filter((x) => x !== '');
 }
+// 流式门控用同一个规则：匹配到就切
+const SENTENCE_BREAK = /[。；;！!？\n]|\?(?=\s|$)/;
 
 /**
  * @param {string} text
@@ -120,7 +128,7 @@ function groundText(text, ctx, extCtx = null) {
   let removed = 0;
   for (const s of sentences) {
     let bad = factNumbers(s).filter((n) => !groundNumber(n, ctx));
-    if (bad.length && extCtx && extCtx.length && EXTERNAL_MARK.test(s)) {
+    if (bad.length && extCtx && extCtx.length && EXTERNAL_MARK.test(s) && !INTERNAL_CLAIM.test(s)) {
       bad = bad.filter((n) => !groundNumber(n, extCtx));
     }
     if (bad.length) { removed += 1; unverified.push(...bad.map((b) => b.raw)); } else kept.push(s);
@@ -157,4 +165,4 @@ function groundStructured(value, contextText) {
   return { value: out, ...stats };
 }
 
-module.exports = { groundStructured, groundText, contextNumbers, factNumbers, groundNumber, UNVERIFIED };
+module.exports = { groundStructured, groundText, contextNumbers, factNumbers, groundNumber, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED };

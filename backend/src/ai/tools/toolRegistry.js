@@ -198,7 +198,7 @@ const TOOL_DEFS = [
     name: 'query_weekly_insight',
     label: '读取周度洞察',
     description: '读取周度经营洞察：本周归因链（公司→部门→渠道→项目）、三条建议行动、上周跟进。仅超级管理员可用。',
-    requiredPerm: 'dashboard.read',
+    requiredPerm: 'agent.admin', // 仅 super_admin 持有：非超管不向模型暴露这个工具
     scopeResource: 'dashboard',
     parameters: {
       type: 'object',
@@ -218,7 +218,7 @@ const TOOL_DEFS = [
       type: 'object',
       properties: {
         domain: { type: 'string', enum: ['all', 'forecast', 'cps'], description: '预警域，默认 all' },
-        status: { type: 'string', description: 'open（默认）/ ack / resolved / all' },
+        status: { type: 'string', description: 'open（默认）/ ack / resolved（含 CPS 的 closed）/ all' },
         limit: { type: 'integer', minimum: 1, maximum: 15 },
       },
       additionalProperties: false,
@@ -248,8 +248,8 @@ const TOOL_DEFS = [
   {
     name: 'query_cps_insights',
     label: '查询 CPS 洞察',
-    description: '查询 CPS 经营洞察（问题 / 机会 / 待判断）与最新一期 CPS 日报，含影响金额、依据与建议动作。默认只看未关闭的。',
-    requiredPerm: 'cps.read',
+    description: '查询 CPS 经营洞察（问题 / 机会 / 待判断）与最新一期 CPS 日报，含影响金额、依据与建议动作。默认只看未关闭的。仅内部经营角色可用。',
+    requiredPerm: 'cps.write', // 与作战室同一道门：渠道账号与只读观察者不可读
     scopeResource: 'cps',
     parameters: {
       type: 'object',
@@ -286,6 +286,9 @@ const EXTRA_PERMS = {
   query_actions_risks: (args) => (args && args.type === 'risk' ? ['risk_register.read'] : []),
   // 基础任一即可进入，按 domain 强制对应权限：CPS 预测要 cps.read，整体预测要 dashboard.read
   query_forecast: (args) => [args && args.domain === 'cps' ? 'cps.read' : 'dashboard.read'],
+  // 预警：只查预测要 dashboard.read，只查 CPS 要 cps.read（基础权限是「任一」，这里按域收紧）
+  query_alerts: (args) => (args && args.domain === 'forecast' ? ['dashboard.read'] : args && args.domain === 'cps' ? ['cps.read'] : []),
+  query_monthly_work: (args) => [args && args.type === 'achievement' ? 'achievement.read' : 'monthly_task.read'],
 };
 
 const BY_NAME = new Map(TOOL_DEFS.map((d) => [d.name, d]));

@@ -288,7 +288,10 @@ async function call(systemPrompt, userPrompt, options = {}) {
         continue;
       }
       if (!target.primary) noteFallbackServed(target, primaryErr);
-      if (options && typeof options === 'object') options.__servedBy = target.label;
+      if (options && typeof options === 'object') {
+        options.__servedBy = target.label;
+        options.__servedModel = (target.primary && options.model) || target.model;
+      }
       return content;
     } catch (err) {
       if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
@@ -677,6 +680,8 @@ async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user 
     promptVersion,
   };
   const output = await callWithLog(jsonSystemPrompt, basePrompt, firstOpts);
+  // 实际服务模型（兜底时与请求的不同）回传给调用方，供落库记录
+  if (typeof options.onServed === 'function') options.onServed(firstOpts.__servedModel || null, firstOpts.__servedBy || null);
   const finish = (value) => (groundNumbers && value !== fallback ? applyGrounding(value, taskType, basePrompt) : value);
 
   const first = evaluateStructured(output, zSchema, normalize, fallback);
@@ -703,6 +708,7 @@ async function chatJSON({ systemPrompt = '', prompt = '', userPrompt = '', user 
   let second;
   try {
     const out2 = await callWithLog(jsonSystemPrompt, repairPrompt, repairOpts);
+    if (typeof options.onServed === 'function') options.onServed(repairOpts.__servedModel || null, repairOpts.__servedBy || null);
     second = evaluateStructured(out2, zSchema, normalize, fallback);
   } catch (err) {
     console.warn(`[AI 结构化] ${taskType} 修复轮失败，走规则兜底：${err.message}`);

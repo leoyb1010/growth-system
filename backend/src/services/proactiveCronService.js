@@ -11,9 +11,11 @@ const cron = require('./safeCron');
 const { todayString } = require('../utils/businessDate');
 const { isWorkday } = require('../utils/cnHolidays');
 
-const PENDING_INSIGHT_DAYS = 3;      // 洞察生成 3 天后仍未确认
+const PENDING_INSIGHT_HOURS = 48;    // 洞察生成 48 小时后仍未确认（周五 18:45 生成 → 周一 10:00 正好 63 小时，能被检出）
 const UNTOUCHED_OPP_DAYS = 14;       // 商机发现 14 天后仍未处理
 const REMIND_WINDOW_MS = 6 * 24 * 3600 * 1000;
+const REMIND_RETRY_MS = 5 * 60 * 1000;
+const remindThrottle = require('./notificationThrottle').createThrottle('proactive');
 
 function enabled() {
   return String(process.env.PROACTIVE_CRON_ENABLED || '').toLowerCase() !== 'false';
@@ -34,23 +36,30 @@ async function guarded(label, fn) {
 async function remindPending() {
   const moment = require('moment');
   const { Op } = require('sequelize');
-  const { WeeklyInsight, ProjectOpportunity } = require('../models');
+  const { WeeklyInsight, ProjectOpportunity, Project } = require('../models');
+  const { markScoped } = require('../utils/scopeWhere');
   const pending = await WeeklyInsight.findAll({
-    where: { status: 'pending', created_at: { [Op.lte]: moment().subtract(PENDING_INSIGHT_DAYS, 'days').toDate() } },
-    order: [['week_start', 'ASC']], limit: 5, raw: true,
+    where: { status: 'pending', created_at: { [Op.lte]: moment().subtract(PENDING_INSIGHT_HOURS, 'hours').toDate() } },
+    order: [['week_start', 'ASC']], raw: true,
   });
+  // 只数还能处理的商机：项目已软删或已完成的，台账里看不到，不该一直告警
   const untouched = await ProjectOpportunity.count({
     where: { status: 'new', found_at: { [Op.lte]: moment().subtract(UNTOUCHED_OPP_DAYS, 'days').toDate() } },
+    include: [{ model: Project, required: true, attributes: [], where: markScoped({ status: { [Op.ne]: '完成' } }) }],
   });
   if (!pending.length && !untouched) return null;
-  const throttle = require('./notificationThrottle').createThrottle('proactive');
-  if (!(await throttle.claim(`pending_${todayString()}`, REMIND_WINDOW_MS))) return null;
+  if (!(await remindThrottle.claim('pending', REMIND_WINDOW_MS))) return null;
   const lines = [];
   if (pending.length) lines.push(`周度经营洞察 ${pending.length} 期待确认（最早 ${pending[0].week_start} 周）：到「闭环」页确认后才会变成行动项`);
   if (untouched) lines.push(`商机 ${untouched} 条超过 ${UNTOUCHED_OPP_DAYS} 天未处理：请到商机台账采纳或忽略`);
-  await require('./adminAlertService').notifyAdmin('proactive_pending', '主动分析待处理', lines.join('\n'));
-  console.log(`[主动能力] 闭环提醒已发：洞察待确认 ${pending.length} 期，商机未处理 ${untouched} 条`);
-  return { pending: pending.length, untouched };
+  const sent = await require('./adminAlertService').notifyAdmin('proactive_pending', '主动分析待处理', lines.join('\n'));
+  if (!sent && process.env.AUDIT_MODE !== '1') {
+    // 没发出去就不算提醒过：缩短窗口，5 分钟后可重试（固定键，跨天补跑也共享同一窗口）
+    await remindThrottle.setWindow('pending', REMIND_RETRY_MS, 'failed').catch(() => {});
+    console.warn('[主动能力] 闭环提醒发送失败，5 分钟后可重试');
+  }
+  console.log(`[主动能力] 闭环提醒${sent ? '已发' : '未发出'}：洞察待确认 ${pending.length} 期，商机未处理 ${untouched} 条`);
+  return { pending: pending.length, untouched, pending_weeks: pending.map((r) => r.week_start), sent: !!sent };
 }
 
 /** 周五洞察要等 18:30 的预测评估跑完：当天没有评估记录就先补跑一次（共用 18:30 的锁） */
@@ -82,4 +91,4 @@ function initProactiveCron() {
   console.log('[主动能力] 定时任务已注册（周一 08:30 项目体检 + 09:20 商机巡查 + 10:00 闭环提醒，周五 18:45 周度洞察）');
 }
 
-module.exports = { initProactiveCron, _internal: { guarded, enabled, ensureForecastEvaluated, remindPending } };
+module.exports = { initProactiveCron, _internal: { guarded, enabled, ensureForecastEvaluated, remindPending, remindThrottle } };

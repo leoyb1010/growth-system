@@ -79,6 +79,8 @@ const components = {
   hr: () => (
     <hr style={{ border: 'none', borderTop: '1px solid var(--line)', margin: '8px 0' }} />
   ),
+  // 图片不渲染：AI 回答里的图片链接可以把数据拼在 URL 上外带
+  img: () => null,
   // 引用
   blockquote: ({ children }) => (
     <blockquote style={{

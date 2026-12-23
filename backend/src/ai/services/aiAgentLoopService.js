@@ -8,7 +8,7 @@
 const llmProvider = require('./aiLLMProvider');
 const { listToolDefs, getTool } = require('../tools/toolRegistry');
 const { runTools } = require('../tools/toolRunner');
-const { groundText, contextNumbers, UNVERIFIED } = require('../utils/numberGrounding');
+const { groundText, contextNumbers, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, UNVERIFIED } = require('../utils/numberGrounding');
 const { GLOSSARY } = require('../knowledge/metricGlossary');
 
 const MAX_TOOL_ROUNDS = 3;
@@ -19,6 +19,7 @@ const MAX_TOOL_CONTENT = 6000;
 const ASSISTANT_MODEL = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
 const ASSISTANT_REASONING_EFFORT = process.env.AI_ASSISTANT_REASONING_EFFORT || 'high';
 const MAX_THINKING_CHARS = 12000;
+const WEB_CALL_LIMIT = 3; // 一次回答最多联网检索 3 次
 
 function hasPerm(access, perm) {
   const perms = Array.isArray(access && access.permissions) ? access.permissions : [];
@@ -62,7 +63,7 @@ function buildSystemPrompt({ currentPage, currentObject, currentUser, now = new 
 5. 多轮对话时结合上文理解指代（“它”“这个项目”）。
 6. 数据不足或工具失败时明确说明，不要猜测。
 7. 系统里已有的分析产出（项目体检、商机线索、周度洞察、预警、CPS 洞察）要优先用对应工具读取，不要自己重新推断。
-8. 联网检索（web_search）只在需要外部信息时用：行业动态、竞品、政策、市场数据。查询词只能写公开信息，不得包含内部项目名、人名、金额或编号。引用外部信息时，句子里必须写明「外部检索显示」并附来源链接；外部数字不得与系统内部数字混在一起下结论。检索失败就如实说检索不可用，不要用内部数据冒充外部信息。
+8. 联网检索（web_search）只在需要外部信息时用：行业动态、竞品、政策、市场数据。查询词只能写公开信息，不得包含内部项目名、人名、金额或编号。一次回答最多检索 3 次，拿到外部结果后不能再检索。引用外部信息时，句子里必须写明「外部检索显示」并附来源链接；外部数字不得与系统内部数字混在一起下结论，同一句里既讲内部数据又讲外部数字时，外部数字不会被放行。检索失败就如实说检索不可用，不要用内部数据冒充外部信息。
 
 ${GLOSSARY}
 
@@ -98,17 +99,18 @@ function buildFollowUps(usedTools, effectivePage) {
 }
 
 function mergeSources(all) {
-  const out = [];
+  const web = [];
+  const internal = [];
   const seen = new Set();
   for (const s of all) {
     if (!s) continue;
     const key = `${s.type || ''}:${s.id ?? s.title ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(s);
-    if (out.length >= 8) break;
+    (s.type === 'web' ? web : internal).push(s);
   }
-  return out;
+  // 外部链接单独留名额：内部来源多时不能把回答里引用的网页挤掉
+  return [...web.slice(0, 4), ...internal].slice(0, 8);
 }
 
 /**
@@ -139,10 +141,11 @@ function createSentenceGate(ctx, emit, extCtx = null) {
   return {
     push(delta) {
       buf += delta;
-      let idx;
-      while ((idx = buf.search(/[。；;！!？?\n]/)) !== -1) {
-        const sentence = buf.slice(0, idx + 1);
-        buf = buf.slice(idx + 1);
+      let m;
+      while ((m = SENTENCE_BREAK.exec(buf)) !== null) {
+        const end = m.index + m[0].length;
+        const sentence = buf.slice(0, end);
+        buf = buf.slice(end);
         flushSentence(sentence);
       }
     },
@@ -176,6 +179,7 @@ async function runAgent({
 
   const sources = [];
   const usedTools = [];
+  let gotExternal = false;
   const toolTrace = [];
   let finalText = '';
   let directAnswer = false;
@@ -189,10 +193,19 @@ async function runAgent({
     thinkingChars += chunk.length;
     send({ type: 'thinking', text: chunk });
   };
-  // 数字核验的参照集合：用户问题、历史对话、当前对象锚点 + 本轮工具结果
-  let ctxText = [query, ...normalizeHistory(history).map((m) => m.content), JSON.stringify(currentObject || {})].join('\n');
+  // 数字核验的参照集合：用户问题、历史对话、当前对象锚点 + 本轮工具结果。
+  // 历史里的助手回复：带外部引用说法的句子归入外部集合，其余才进内部集合——
+  // 上一轮引用的外部数字不能在下一轮变成「系统内部数据」。
+  const internalHist = [];
+  const externalHist = [];
+  for (const m of normalizeHistory(history)) {
+    if (m.role !== 'assistant') { internalHist.push(m.content); continue; }
+    for (const s of splitSentences(m.content)) (EXTERNAL_MARK.test(s) ? externalHist : internalHist).push(s);
+  }
+  let ctxText = [query, ...internalHist, JSON.stringify(currentObject || {})].join('\n');
   // 外部来源（联网检索）单独成集：只给标明「来自外部」的句子核验，不混进内部数据
-  let extText = '';
+  let extText = externalHist.join('\n');
+  let webCalls = 0;
 
   if (!tools.length) {
     // 没有任何可用工具（无权限）：交回 controller 走带页面摘要的旧链路
@@ -204,7 +217,7 @@ async function runAgent({
     for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
       if (signal && signal.aborted) break;
       const stepOptions = {
-        tools,
+        tools: gotExternal ? tools.filter((t) => t.function.name !== 'web_search') : tools,
         toolChoice: 'auto',
         toolsProbe: round === 0,
         taskType: 'agent_tool_step',
@@ -234,7 +247,27 @@ async function runAgent({
       });
       for (const c of labeled) send({ type: 'tool_call', id: c.id, name: c.name, label: c.label });
 
-      const results = await runTools(labeled, req || { access, user: currentUser });
+      // 联网检索：一次回答最多 WEB_CALL_LIMIT 次，同一轮里相同的调用只跑一次；
+      // 拿到外部内容后，后续轮次不再提供联网工具（切断「读外部网页 → 取内部数 → 再出网」的链条）
+      const seenCalls = new Set();
+      const toRun = [];
+      const results = new Array(labeled.length).fill(null);
+      labeled.forEach((c, i) => {
+        const sig = `${c.name}:${JSON.stringify(c.arguments || {})}`;
+        if (seenCalls.has(sig)) {
+          results[i] = { ok: false, summary: '与本轮另一个调用重复，已跳过', data: null, sources: [] };
+        } else if (c.name === 'web_search' && (gotExternal || webCalls >= WEB_CALL_LIMIT)) {
+          results[i] = { ok: false, summary: gotExternal ? '已取得外部检索结果，本次回答不再联网，请基于已有结果回答' : `本次回答联网检索已达上限（${WEB_CALL_LIMIT} 次）`, data: null, sources: [] };
+        } else {
+          toRun.push({ c, i });
+        }
+        seenCalls.add(sig);
+      });
+      const ran = await runTools(toRun.map((x) => x.c), req || { access, user: currentUser });
+      toRun.forEach((x, k) => {
+        results[x.i] = ran[k];
+        if (x.c.name === 'web_search') webCalls += 1;
+      });
       for (let i = 0; i < labeled.length; i += 1) {
         const c = labeled[i];
         const r = results[i] || { ok: false, summary: '查询失败', data: null, sources: [] };
@@ -243,8 +276,14 @@ async function runAgent({
         usedTools.push({ name: c.name, ok: !!r.ok && !r.denied });
         toolTrace.push({ name: c.name, ok: !!r.ok && !r.denied, summary: r.summary || '' });
         try {
-          if (r.external) extText += '\n' + JSON.stringify(r.data ?? null) + '\n' + (r.summary || '');
-          else ctxText += '\n' + JSON.stringify(r.data ?? null) + '\n' + (r.summary || '');
+          if (r.external) {
+            gotExternal = true;
+            // 只取网页标题与正文摘要里的数字：查询词、链接、日期、条数都不算外部事实
+            const list = Array.isArray(r.data && r.data.results) ? r.data.results : [];
+            for (const x of list) extText += `\n${x.title || ''} ${x.snippet || ''}`;
+          } else {
+            ctxText += '\n' + JSON.stringify(r.data ?? null) + '\n' + (r.summary || '');
+          }
         } catch (_) { /* ignore */ }
       }
 
@@ -280,7 +319,8 @@ async function runAgent({
   if (signal && signal.aborted) return abortedResult();
 
   const FALLBACK_TEXT = '回答中的数字无法在系统数据中核实，已隐藏未核实内容。请换个问法或到对应页面查看原始数据。';
-  const verify = ctx.length > 0;
+  // 只要本轮取过数据（内部或外部）就核验：纯联网问答、内部上下文没有数字时也必须过数字核验
+  const verify = ctx.length > 0 || !!(extCtx && extCtx.length) || usedTools.length > 0;
 
   if (directAnswer) {
     if (verify) {

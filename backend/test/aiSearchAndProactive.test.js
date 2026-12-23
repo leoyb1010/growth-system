@@ -40,7 +40,7 @@ function stubFetch(plan) {
 }
 
 function withSearchEnv(env, fn) {
-  const keys = ['SEARCH_API_PROVIDER', 'SEARCH_API_KEY', 'SEARCH_API_KEY_EXA', 'SEARCH_API_KEY_TAVILY', 'SEARCH_API_KEY_BOCHA'];
+  const keys = ['SEARCH_API_PROVIDER', 'SEARCH_API_KEY', 'SEARCH_API_KEY_EXA', 'SEARCH_API_KEY_TAVILY', 'SEARCH_API_KEY_BOCHA', 'SEARCH_API_KEY_SERPER', 'SEARCH_API_RETRIES', 'SEARCH_API_TIMEOUT_MS', 'SEARCH_API_MAX_RESULTS'];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   for (const k of keys) delete process.env[k];
   Object.assign(process.env, env);
@@ -52,51 +52,101 @@ function withSearchEnv(env, fn) {
 const tavilyRow = (n) => ({ title: `T${n}`, url: `https://tavily.example/${n}`, content: `摘要 ${n}`, published_date: null });
 const exaRow = (n) => ({ title: `E${n}`, url: `https://exa.example/${n}`, text: `正文 ${n}`, publishedDate: '2026-12-01' });
 
-test('联网检索：前一个供应商 5xx → 重试一次 → 换下一个供应商成功', async () => {
+test('联网检索：先每家各试一次，全部失败再重试；前一家 5xx 不影响后一家', async () => {
   await withSearchEnv({ SEARCH_API_PROVIDER: 'tavily,exa', SEARCH_API_KEY: 'k-tavily', SEARCH_API_KEY_EXA: 'k-exa' }, async () => {
     assert.deepEqual(webSearch.configStatus(), { provider: 'tavily', providers: ['tavily', 'exa'], configured: true });
     const f = stubFetch([
-      jsonResponse(500, {}),               // tavily 第 1 次
-      jsonResponse(503, {}),               // tavily 重试
-      jsonResponse(200, { results: [exaRow(1), exaRow(2)] }), // exa
+      jsonResponse(500, {}),               // 第 1 轮 tavily
+      jsonResponse(200, { results: [exaRow(1), exaRow(2)] }), // 第 1 轮 exa
     ]);
     try {
       const rows = await webSearch.search('教育硬件 市场规模', { maxResults: 5 });
       assert.deepEqual(rows.map((r) => r.url), ['https://exa.example/1', 'https://exa.example/2']);
       assert.equal(rows[0].snippet, '正文 1');
-      assert.equal(f.calls.length, 3);
-      assert.deepEqual(f.calls.map((c) => c.host), ['api.tavily.com', 'api.tavily.com', 'api.exa.ai']);
-      assert.equal(f.calls[2].body.numResults, 5);
-      assert.equal(f.calls[2].body.contents.text.maxCharacters, 800);
+      assert.deepEqual(f.calls.map((c) => c.host), ['api.tavily.com', 'api.exa.ai'], 'tavily 失败后立刻换 exa，而不是先重试 tavily');
+      assert.equal(f.calls[1].body.numResults, 5);
+      assert.equal(f.calls[1].body.contents.text.maxCharacters, 800);
     } finally { f.restore(); }
-  });
-});
 
-test('联网检索：4xx（key / 参数问题）不重试，直接换下一个；空结果也换下一个；全部正常但无结果返回空数组', async () => {
-  await withSearchEnv({
-    SEARCH_API_PROVIDER: 'tavily,exa,bocha', SEARCH_API_KEY: 'k-tavily', SEARCH_API_KEY_EXA: 'k-exa', SEARCH_API_KEY_BOCHA: 'k-bocha',
-  }, async () => {
-    const f = stubFetch([
-      jsonResponse(401, { error: 'bad key' }),
-      jsonResponse(200, { results: [] }),
-      jsonResponse(200, { data: { webPages: { value: [{ name: 'B1', url: 'https://bocha.example/1', summary: '摘要 B1', datePublished: null }] } } }),
+    // 两家都失败 → 第 2 轮各重试一次
+    const f2 = stubFetch([
+      jsonResponse(500, {}), jsonResponse(503, {}),
+      jsonResponse(500, {}), jsonResponse(200, { results: [exaRow(3)] }),
     ]);
     try {
-      const rows = await webSearch.search('行业动态', { maxResults: 3 });
-      assert.deepEqual(rows.map((r) => r.title), ['B1']);
-      assert.deepEqual(f.calls.map((c) => c.host), ['api.tavily.com', 'api.exa.ai', 'api.bochaai.com']);
-    } finally { f.restore(); }
-  });
-  // 供应商正常应答但确实没有结果：返回空数组，不算「不可用」
-  await withSearchEnv({ SEARCH_API_PROVIDER: 'tavily', SEARCH_API_KEY: 'k' }, async () => {
-    const f = stubFetch([jsonResponse(200, { results: [] })]);
-    try {
-      assert.deepEqual(await webSearch.search('冷门词'), []);
-    } finally { f.restore(); }
+      const rows = await webSearch.search('教育硬件 市场规模', { maxResults: 5 });
+      assert.deepEqual(rows.map((r) => r.url), ['https://exa.example/3']);
+      assert.deepEqual(f2.calls.map((c) => c.host), ['api.tavily.com', 'api.exa.ai', 'api.tavily.com', 'api.exa.ai']);
+    } finally { f2.restore(); }
   });
 });
 
-test('联网检索：超时按重试处理；全部失败抛 SEARCH_UNAVAILABLE；未配置抛 SEARCH_NOT_CONFIGURED', async () => {
+test('联网检索：超时不会让第一家吃光预算，后面的供应商仍有机会', async () => {
+  await withSearchEnv({
+    SEARCH_API_PROVIDER: 'tavily,exa,bocha', SEARCH_API_KEY: 'k-tavily', SEARCH_API_KEY_EXA: 'k-exa', SEARCH_API_KEY_BOCHA: 'k-bocha',
+    SEARCH_API_TIMEOUT_MS: '5000', SEARCH_API_BUDGET_MS: '9000',
+  }, async () => {
+    const started = [];
+    const orig = global.fetch;
+    global.fetch = async (url, init) => {
+      const host = new URL(url).host;
+      const signal = init.signal;
+      started.push(host);
+      if (host === 'api.tavily.com') {
+        // 模拟挂起：等适配层的 AbortController 掐掉（不响应信号的话会一直挂到预算用尽）
+        await new Promise((_, reject) => {
+          const timer = setTimeout(() => { const e = new Error('aborted'); e.name = 'AbortError'; reject(e); }, 30000);
+          signal.addEventListener('abort', () => { clearTimeout(timer); const e = new Error('aborted'); e.name = 'AbortError'; reject(e); });
+        });
+      }
+      if (host === 'api.exa.ai') return jsonResponse(200, { results: [] });
+      return jsonResponse(200, { data: { webPages: { value: [{ name: 'B', url: 'https://bocha.example/1', summary: '摘要', datePublished: null }] } } });
+    };
+    try {
+      const t = Date.now();
+      const rows = await webSearch.search('竞品动态', { maxResults: 3, timeoutMs: 5000, budgetMs: 9000 });
+      assert.deepEqual(rows.map((r) => r.url), ['https://bocha.example/1']);
+      assert.ok(started.includes('api.exa.ai') && started.includes('api.bochaai.com'), '后两家都被尝试过');
+      assert.ok(Date.now() - t < 9000, '总耗时受预算约束');
+    } finally { global.fetch = orig; }
+  });
+});
+
+test('联网检索：4xx 不重试；空结果换下一家；HTTP 200 的业务错误 / 非 JSON / 缺结果字段都算失败', async () => {
+  await withSearchEnv({
+    SEARCH_API_PROVIDER: 'tavily,exa,bocha,serper', SEARCH_API_KEY: 'k-tavily', SEARCH_API_KEY_EXA: 'k-exa', SEARCH_API_KEY_BOCHA: 'k-bocha', SEARCH_API_KEY_SERPER: 'k-serper',
+  }, async () => {
+    const f = stubFetch([
+      jsonResponse(401, { error: 'bad key' }),                          // tavily：4xx，不再尝试
+      jsonResponse(200, { results: [] }),                               // exa：正常空结果，不再尝试
+      jsonResponse(200, { code: 403, msg: '余额不足', data: null }),    // bocha：HTTP 200 的业务错误
+      { status: 200, ok: true, text: async () => '<html>502</html>' }, // serper：非 JSON
+    ]);
+    try {
+      // exa 正常应答过（没有结果）→ 算「查不到」，不算「不可用」
+      assert.deepEqual(await webSearch.search('行业动态', { maxResults: 3 }), []);
+      assert.deepEqual(f.calls.map((c) => c.host), ['api.tavily.com', 'api.exa.ai', 'api.bochaai.com', 'google.serper.dev', 'google.serper.dev'],
+        '4xx（含 HTTP 200 的业务错误）与空结果不重试；非 JSON 再试一次');
+    } finally { f.restore(); }
+
+    // 四家全部失败 → 不可用
+    const f2 = stubFetch([
+      jsonResponse(401, {}),                                            // tavily 4xx
+      { status: 200, ok: true, text: async () => '<html>502</html>' }, // exa 非 JSON
+      jsonResponse(200, { code: 429, msg: '限流', data: null }),        // bocha 业务限流
+      jsonResponse(200, { message: 'quota exceeded' }),                 // serper 缺结果字段
+      { status: 200, ok: true, text: async () => '<html>502</html>' },
+      jsonResponse(200, { code: 429, msg: '限流', data: null }),
+      jsonResponse(200, { message: 'quota exceeded' }),
+    ]);
+    try {
+      await assert.rejects(() => webSearch.search('行业动态', { maxResults: 3 }), (e) => e.code === 'SEARCH_UNAVAILABLE');
+      assert.equal(f2.calls.length, 7, '4xx 一次；其余三家各 2 次');
+    } finally { f2.restore(); }
+  });
+});
+
+test('联网检索：超时 / 网络错误按重试处理；全部失败抛 SEARCH_UNAVAILABLE；key 只归配置里的第一家', async () => {
   await withSearchEnv({ SEARCH_API_PROVIDER: 'tavily,exa', SEARCH_API_KEY: 'k-tavily', SEARCH_API_KEY_EXA: 'k-exa' }, async () => {
     const abort = () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; };
     const f = stubFetch([abort, abort, abort, abort]);
@@ -116,6 +166,19 @@ test('联网检索：超时按重试处理；全部失败抛 SEARCH_UNAVAILABLE�
   // 只有第二个供应商配了 key：链里只剩它
   await withSearchEnv({ SEARCH_API_PROVIDER: 'tavily,exa', SEARCH_API_KEY_EXA: 'k-exa' }, async () => {
     assert.deepEqual(webSearch.configStatus().providers, ['exa']);
+  });
+  // 第一家名字拼错：通用 key 不会错发给第二家
+  await withSearchEnv({ SEARCH_API_PROVIDER: 'tavliy,exa', SEARCH_API_KEY: 'k-tavily' }, async () => {
+    assert.deepEqual(webSearch.configStatus().providers, []);
+    assert.equal(webSearch.isConfigured(), false);
+  });
+  // 配置为空 / 非数字：回退默认值，不产生 NaN
+  await withSearchEnv({ SEARCH_API_PROVIDER: 'tavily', SEARCH_API_KEY: 'k', SEARCH_API_RETRIES: '', SEARCH_API_TIMEOUT_MS: 'abc', SEARCH_API_MAX_RESULTS: 'x' }, async () => {
+    const f = stubFetch([jsonResponse(200, { results: [tavilyRow(1)] })]);
+    try {
+      const rows = await webSearch.search('行业动态');
+      assert.equal(rows.length, 1);
+    } finally { f.restore(); }
   });
 });
 
@@ -190,6 +253,68 @@ test('项目体检 / 周度洞察：走思考模型 + 中档思考', async () =>
   } finally { llm.isAvailable = origAvail; llm.chatJSON = origChat; }
 });
 
+test('项目体检 / 周度洞察：落库的是实际服务模型（兜底时不是请求的模型）', async () => {
+  await sequelize.sync({ force: true });
+  const llm = require('../src/ai/services/aiLLMProvider');
+  const origAvail = llm.isAvailable;
+  const origChat = llm.chatJSON;
+  llm.isAvailable = () => true;
+  llm.chatJSON = async (opts) => {
+    opts.onServed('cn/fallback-model');
+    if (opts.taskType === 'project_health_check') return { root_cause: '法务审批卡住合同', confidence: '中', suggestions: [] };
+    return { headline: '本周预测小幅上调', attribution_chain: [], actions: [], last_week_followup: '无上周行动' };
+  };
+  try {
+    const p = await seedProjects();
+    const svc = require('../src/services/projectHealthCheckService');
+    const row = await svc.runCheck(p.risky, { scope: { type: 'all' }, trigger: 'manual' });
+    assert.equal(row.generated_by, 'ai');
+    assert.equal(row.model, 'cn/fallback-model');
+    // 定时批量体检不喂相似项目：结论里没有别的项目，部门 / 本人账号都看得到
+    const cronRow = await svc.runCheck(p.risky, { scope: { type: 'all' }, trigger: 'cron' });
+    assert.deepEqual(JSON.parse(cronRow.result_json).context_project_ids, [p.risky.id]);
+    assert.deepEqual(JSON.parse(row.result_json).context_project_ids.slice().sort((x, y) => x - y), [p.risky.id, p.stale.id, p.fresh.id, p.unchecked.id, p.done.id].sort((x, y) => x - y), '手动体检记录推理用到的全部项目');
+    const insight = await require('../src/services/weeklyInsightService').generate();
+    assert.equal(insight.generated_by, 'ai');
+    assert.equal(insight.model, 'cn/fallback-model');
+  } finally { llm.isAvailable = origAvail; llm.chatJSON = origChat; }
+});
+
+test('项目体检批量：风险 / 阻塞优先于停滞；没变化的项目不重复体检', async () => {
+  await sequelize.sync({ force: true });
+  const llm = require('../src/ai/services/aiLLMProvider');
+  const origAvail = llm.isAvailable;
+  llm.isAvailable = () => false;
+  try {
+    const svc = require('../src/services/projectHealthCheckService');
+    const { quarter, year } = periodAt(new Date());
+    const dept = await Department.create({ name: '优先级测试部门' });
+    const mk = (name, status) => Project.create({ dept_id: dept.id, type: '渠道', name, owner_name: '负责人', quarter, year, status });
+    const staleIds = [];
+    for (const n of ['停滞甲', '停滞乙', '停滞丙']) {
+      const p = await mk(n, '进行中');
+      await sequelize.query('UPDATE projects SET updated_at = ? WHERE id = ?', { replacements: [new Date(Date.now() - 40 * 86400000), p.id] });
+      staleIds.push(p.id);
+    }
+    const risk = await mk('高编号风险项目', '风险'); // id 最大：按 id 截断会被饿死
+    const first = await svc.runWeeklyBatch({ max: 2 });
+    const checked = (await ProjectHealthCheck.findAll({ where: { trigger: 'cron' }, attributes: ['project_id'], raw: true })).map((r) => r.project_id);
+    assert.equal(first.total, 2);
+    assert.equal(first.risky, 2);
+    assert.ok(checked.includes(risk.id), '风险项目优先于更早的停滞项目');
+    assert.equal(checked.filter((id) => staleIds.includes(id)).length, 1);
+
+    // 再跑一次：已体检的风险 / 停滞项目输入没变，不重复体检；剩下两个没体检过的补上
+    const second = await svc.runWeeklyBatch({ max: 10 });
+    assert.equal(second.total, 2);
+    assert.equal(second.risky, 2, '补上的两个都是停滞项目');
+    assert.equal(second.unchanged_skipped, 2);
+    const all = (await ProjectHealthCheck.findAll({ where: { trigger: 'cron' }, attributes: ['project_id'], raw: true })).map((r) => r.project_id);
+    assert.equal(all.length, 4);
+    assert.deepEqual(all.sort((a, b) => a - b), [risk.id, ...staleIds].sort((a, b) => a - b));
+  } finally { llm.isAvailable = origAvail; }
+});
+
 test('闭环提醒：洞察待确认 / 商机未处理时告警管理员，节流窗口内不重复', async () => {
   await sequelize.sync({ force: true });
   const { _internal } = require('../src/services/proactiveCronService');
@@ -217,14 +342,36 @@ test('闭环提醒：洞察待确认 / 商机未处理时告警管理员，节�
       confidence: 'medium', status: 'new', dedupe_hash: 'remind-2', found_at: new Date(),
     });
 
+    // 周五 18:45 生成 → 周一 10:00 只有 63 小时：必须能检出
+    await WeeklyInsight.create({
+      week_start: '2026-12-21', week_end: '2026-12-27', status: 'pending', generated_by: 'ai', result_json: '{"headline":"y"}',
+      created_at: new Date(Date.now() - 63 * 3600 * 1000),
+    });
+    // 已完成项目的商机：台账里处理不了，不该一直告警
+    const doneProject = await Project.create({ dept_id: dept.id, type: '渠道', name: '已完成项目', owner_name: '乙', quarter: 'Q4', year: 2026, status: '完成' });
+    await ProjectOpportunity.create({
+      project_id: doneProject.id, dept_id: dept.id, opportunity_type: 'partner', source_type: 'web', title: '完结项目的老线索',
+      confidence: 'medium', status: 'new', dedupe_hash: 'remind-3', found_at: new Date(Date.now() - 30 * 86400000),
+    });
+
     const r = await _internal.remindPending();
-    assert.deepEqual(r, { pending: 1, untouched: 1 });
+    assert.equal(r.pending, 2);
+    assert.equal(r.untouched, 1, '已完成项目的商机不计入');
+    assert.equal(r.sent, true);
     assert.equal(sent.length, 1);
-    assert.match(sent[0].detail, /周度经营洞察 1 期待确认/);
+    assert.match(sent[0].detail, /周度经营洞察 2 期待确认/);
     assert.match(sent[0].detail, /商机 1 条超过 14 天未处理/);
 
     assert.equal(await _internal.remindPending(), null, '节流窗口内不重复告警');
     assert.equal(sent.length, 1);
+
+    // 发送失败：不算提醒过，窗口缩短到 5 分钟后可重试
+    await _internal.remindThrottle.setWindow('pending', 1, 'failed');
+    alerts.notifyAdmin = async () => false;
+    const failed = await _internal.remindPending();
+    assert.equal(failed.sent, false);
+    assert.equal(sent.length, 1, '发送失败时不重复外发');
+    assert.equal(await _internal.remindPending(), null, '失败后进入 5 分钟退避，不刷屏');
   } finally { alerts.notifyAdmin = origNotify; }
 });
 

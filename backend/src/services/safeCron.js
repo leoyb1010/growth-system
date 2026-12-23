@@ -33,6 +33,7 @@ const JOB_INFO = {
   '0 9 * * 1': { slug: 'forecast-weekly-digest', label: '经营预测周报' },
   '30 8 * * 1': { slug: 'project-health-batch', label: '项目体检批量' },
   '20 9 * * 1': { slug: 'opportunity-patrol', label: '商机巡查' },
+  '0 10 * * 1': { slug: 'proactive-remind', label: '主动分析闭环提醒' },
   '45 18 * * 5': { slug: 'weekly-insight', label: '周度经营洞察' },
   '40 9 * * *': { slug: 'work-reminder', label: '工作日报' },
   '10 12,15 * * *': { slug: 'work-reminder-retry', label: '工作日报补发' },

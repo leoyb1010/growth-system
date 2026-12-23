@@ -43,8 +43,17 @@ async function healthBlock(projects, now) {
     raw: true,
   });
   if (!rows.length) return null;
+  // 全范围体检会喂入相似项目：推理用到的项目必须全部在日报对象可见的项目里，否则这条不展示
+  const allowed = new Set(projects.map((p) => Number(p.id)));
   const latest = new Map();
-  for (const r of rows) if (!latest.has(r.project_id)) latest.set(r.project_id, r);
+  for (const r of rows) {
+    if (latest.has(r.project_id)) continue;
+    let ids = null;
+    try { ids = JSON.parse(r.result_json).context_project_ids; } catch (e) { ids = null; }
+    if (Array.isArray(ids) && ids.length && !ids.every((id) => allowed.has(Number(id)))) continue;
+    latest.set(r.project_id, r);
+  }
+  if (!latest.size) return null;
   const name = new Map(projects.map((p) => [p.id, p.name]));
   const parts = [...latest.values()].slice(0, 3).map((r) => {
     let cause = '';

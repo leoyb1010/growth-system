@@ -200,7 +200,9 @@ async function generate({ force = false } = {}) {
     try {
       // 与 AI 助理同一套思考模型（网关默认主模型不思考）；JSON 任务用中档思考，避免推理吃光 max_tokens
       const thinkingModel = process.env.AI_ASSISTANT_MODEL || 'cn/kimi-k3.1-pro-highspeed';
+      let servedModel = null;
       out = await llm.chatJSON({
+        onServed: (m) => { servedModel = m; },
         systemPrompt: SYSTEM_PROMPT,
         prompt: JSON.stringify(payload),
         taskType: 'weekly_business_insight',
@@ -214,7 +216,7 @@ async function generate({ force = false } = {}) {
         temperature: 0.3,
       });
       if (out && PROFIT_RE.test(JSON.stringify(out))) { console.warn('[周度洞察] 模型输出提及利润，降级规则版'); out = null; }
-      if (out) model = thinkingModel;
+      if (out) model = servedModel || thinkingModel;
     } catch (e) {
       console.error('[周度洞察] LLM 失败，降级规则版:', e.message);
       out = null;

@@ -29,6 +29,8 @@ async function loadCheck(req, res, project) {
   const id = Number(req.params.checkId);
   const row = Number.isInteger(id) && id > 0 ? await ProjectHealthCheck.findOne({ where: { id, project_id: project.id } }) : null;
   if (!row) { error(res, '体检记录不存在', 404, 404); return null; }
+  // 体检推理用到的项目必须都在调用人范围内，否则按「不存在」处理（不能靠 id 读到范围外的内容）
+  if (!(await svc.readable(row, scopeFromRequest(req)))) { error(res, '体检记录不存在', 404, 404); return null; }
   return row;
 }
 
@@ -37,7 +39,7 @@ const scopeFail = (res, e) => (e && e.scopeError ? error(res, '数据范围配�
 async function latest(req, res) {
   try {
     const project = await loadProject(req, res); if (!project) return;
-    return success(res, await svc.latestFor(project));
+    return success(res, await svc.latestFor(project, scopeFromRequest(req)));
   } catch (e) {
     if (scopeFail(res, e)) return;
     console.error('读取项目体检失败:', e);
@@ -65,7 +67,7 @@ async function feedback(req, res) {
     const row = await loadCheck(req, res, project); if (!row) return;
     if (typeof req.body?.useful !== 'boolean') return error(res, 'useful 必须是 true/false', 400, 400);
     await svc.recordFeedback(row, { userId: req.user.id, useful: req.body.useful });
-    return success(res, await svc.present(row, project));
+    return success(res, await svc.present(row, project, scopeFromRequest(req)));
   } catch (e) {
     if (scopeFail(res, e)) return;
     console.error('体检反馈失败:', e);
