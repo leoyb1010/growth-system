@@ -123,6 +123,10 @@ struct ChatMessage: Identifiable {
     var text: String
     /// 流式生成中：气泡以纯文本显示，结束后再一次性解析 Markdown，避免每 50ms 对整条回答重解析 AttributedString。
     var isStreaming = false
+    var toolLabels: [String] = []
+    var sources: [SSESource] = []
+    var followUps: [String] = []
+    var groundingNote: String?
 }
 
 @MainActor
@@ -133,17 +137,27 @@ final class AIChatVM {
     var streaming = false
     private(set) var sendTick = 0
     var page = "dashboard"
+    var conversationId: Int?
     @ObservationIgnored private(set) var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     var currentObject: AIRequestObject?
     struct Body: Encodable {
+        struct HistoryMessage: Encodable {
+            let role: String
+            let content: String
+        }
         let query: String
         let currentPage: String
         let currentObject: AIRequestObject
+        let messages: [HistoryMessage]?
+        let conversationId: Int?
 
-        init(query: String, currentPage: String, currentObject: AIRequestObject) {
+        init(query: String, currentPage: String, currentObject: AIRequestObject,
+             messages: [HistoryMessage]? = nil, conversationId: Int? = nil) {
             self.query = query
             self.currentObject = currentObject
+            self.messages = messages
+            self.conversationId = conversationId
             // 验证器只接受 Web 页面键。原生细分视角原样保留在 currentObject.page。
             switch currentPage {
             case "projects", "achievements", "week", "kpis", "weekly_reports", "monthly_tasks":
@@ -198,12 +212,19 @@ final class AIChatVM {
         guard !q.isEmpty, !streaming else { return }
         sendTick += 1
         input = ""
+        // 有界多轮：最近 6 条已完成消息作为历史（服务端按 conversationId 优先取库内历史）
+        let history = messages.suffix(6).compactMap { msg -> Body.HistoryMessage? in
+            let t = msg.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, !msg.isStreaming else { return nil }
+            return Body.HistoryMessage(role: msg.isUser ? "user" : "assistant", content: t)
+        }
         messages.append(ChatMessage(isUser: true, text: q))
         let reply = ChatMessage(isUser: false, text: "", isStreaming: true)
         messages.append(reply)
         generation += 1
         let request = generation
-        let body = Body(query: q, currentPage: page, currentObject: currentObject ?? AIRequestObject(page: page))
+        let body = Body(query: q, currentPage: page, currentObject: currentObject ?? AIRequestObject(page: page),
+                        messages: history.isEmpty ? nil : history, conversationId: conversationId)
         streaming = true
         let events = stream(body)
         task = Task { [weak self] in
@@ -224,6 +245,25 @@ final class AIChatVM {
                         pending += text
                         if ContinuousClock.now - lastFlush >= .milliseconds(50) {
                             flushPending()
+                        }
+                    } else if event.type == "tool_call" {
+                        if let idx = self.messages.firstIndex(where: { $0.id == reply.id }) {
+                            let label = event.label ?? event.name ?? "查询数据"
+                            if !self.messages[idx].toolLabels.contains(label) {
+                                self.messages[idx].toolLabels.append(label)
+                            }
+                        }
+                    } else if event.type == "grounding" {
+                        if ((event.removed ?? 0) + (event.flagged ?? 0)) > 0,
+                           let idx = self.messages.firstIndex(where: { $0.id == reply.id }) {
+                            self.messages[idx].groundingNote = "部分数字未在系统中核实，已过滤"
+                        }
+                    } else if event.type == "done" {
+                        if let cid = event.conversationId { self.conversationId = cid }
+                        if let idx = self.messages.firstIndex(where: { $0.id == reply.id }) {
+                            self.messages[idx].sources = event.sources ?? []
+                            self.messages[idx].followUps = event.suggestedFollowUps ?? []
+                            if event.isMock == true { self.messages[idx].groundingNote = "当前为规则降级回答" }
                         }
                     } else if event.type == "error" {
                         flushPending()
@@ -266,7 +306,7 @@ final class AIChatVM {
         for index in messages.indices where messages[index].isStreaming { messages[index].isStreaming = false }
         streaming = false
     }
-    func clear() { stop(); messages.removeAll(); input = "" }
+    func clear() { stop(); messages.removeAll(); input = ""; conversationId = nil }
 }
 
 struct AIChatPanel: View {
@@ -305,6 +345,9 @@ struct AIChatPanel: View {
                                         copiedId = msg.id
                                     }
                                     .id(msg.id)
+                                    if msg.id == vm.messages.last?.id, !vm.streaming, !msg.isUser, !msg.followUps.isEmpty {
+                                        followUpChips(msg.followUps)
+                                    }
                                 }
                                 Color.clear.frame(height: 8).id("bottom-anchor")
                             }
@@ -449,6 +492,23 @@ struct AIChatPanel: View {
             .accessibilityLabel("当前提问范围，\(label)")
     }
 
+    private func followUpChips(_ items: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items, id: \.self) { s in
+                    Button { vm.send(s) } label: {
+                        Text(s).font(.caption.weight(.medium))
+                            .padding(.horizontal, Theme.Spacing.group).touchTarget()
+                            .background(Theme.bgCard).foregroundStyle(Theme.textPrimary)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusControl))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.radiusControl).strokeBorder(Theme.border))
+                    }
+                    .pressable()
+                }
+            }
+        }
+    }
+
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         if reduceMotion { proxy.scrollTo("bottom-anchor", anchor: .bottom) }
         else { withAnimation(Motion.standard) { proxy.scrollTo("bottom-anchor", anchor: .bottom) } }
@@ -524,6 +584,20 @@ struct Bubble: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.textPrimary)
                         .textSelection(.enabled)
+                }
+                if !message.isUser && !message.toolLabels.isEmpty {
+                    Text("已查询：" + message.toolLabels.joined(separator: "、"))
+                        .font(.caption2).foregroundStyle(Theme.textSecondary)
+                }
+                if !message.isUser && !message.sources.isEmpty {
+                    let names = message.sources.compactMap { $0.title }.prefix(4).joined(separator: " · ")
+                    if !names.isEmpty {
+                        Text("来源：" + names)
+                            .font(.caption2).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                if !message.isUser, let note = message.groundingNote {
+                    Text(note).font(.caption2).foregroundStyle(Theme.textSecondary)
                 }
                 if !message.isUser && !message.text.isEmpty, let onCopy {
                     HStack {

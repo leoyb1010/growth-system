@@ -66,3 +66,15 @@ export async function fetchBadgeSummary({ currentPage = 'dashboard' } = {}) {
   const res = await api.get('/ai/badge-summary', { params: { currentPage } });
   return res;
 }
+
+export function fetchConversations() {
+  return api.get('/ai/conversations');
+}
+
+export function fetchConversationMessages(id) {
+  return api.get(`/ai/conversations/${encodeURIComponent(id)}/messages`);
+}
+
+export function deleteConversation(id) {
+  return api.delete(`/ai/conversations/${encodeURIComponent(id)}`);
+}

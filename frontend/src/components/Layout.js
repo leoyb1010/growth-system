@@ -317,6 +317,10 @@ function AppLayout() {
       };
     };
     window.__aiAssistant = {
+      continueChat: (query, answer, conversationId) => {
+        aiAssistant.openDrawer('free_ask');
+        aiAssistant.seedChat?.(query, answer, conversationId ?? null);
+      },
       openDrawer: (mode, currentObject) => {
         const nextCtx = buildOverrideContext(aiContext.currentPage, currentObject);
         aiAssistant.openDrawer(mode || 'free_ask', nextCtx);
@@ -337,7 +341,7 @@ function AppLayout() {
     };
     return () => { delete window.__aiAssistant; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上：aiAssistant 每次渲染新建；方法内部读的是它自己的最新状态
-  }, [aiContext]);
+  }, [aiContext, aiAssistant.seedChat, aiAssistant.openDrawer]);
 
   // ⌘K / Ctrl+K 唤起命令面板（全局，输入框里也认）；⌘\ 收起/展开侧栏；⌥W 开关盯盘栏（Mac 上 ⌥W 输出「∑」，所以按物理键判）。
   // 导航抽屉独占侧栏开关，其他页面级快捷键仍受弹层作用域保护。
@@ -707,7 +711,15 @@ function AppLayout() {
       {(aiMounted || aiAssistant.open) && (
         <Suspense fallback={null}>
           <AIAssistantDrawer
+            key={user?.id}
             open={aiAssistant.open}
+            chatVersion={aiAssistant.chatVersion}
+            conversationId={aiAssistant.conversationId}
+            conversations={aiAssistant.conversations}
+            onNewConversation={aiAssistant.newConversation}
+            onLoadConversation={aiAssistant.loadConversation}
+            onDeleteConversation={aiAssistant.deleteConversation}
+            onRefreshConversations={aiAssistant.refreshConversations}
             onClose={aiAssistant.closeDrawer}
             activeMode={aiAssistant.activeMode}
             loading={aiAssistant.loading}

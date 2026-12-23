@@ -94,6 +94,12 @@ test('控制器：流中断且已吐字 → 发 error(partial) 而不是 done', 
   const res = { setHeader() {}, flushHeaders() {}, write: (s) => chunks.push(s), end() {}, on() {} };
   t.mock.method(context, 'assembleContext', async (options) => ({ ...options, pageData: {}, derivedSignals: {} }));
   t.mock.method(provider, 'isAvailable', () => true);
+  // 新链路：决策轮探测到网关不支持 tools → 回落旧链路
+  t.mock.method(provider, 'callMessagesWithLog', async () => {
+    const err = new Error('tools unsupported');
+    err.toolsUnsupported = true;
+    throw err;
+  });
   t.mock.method(provider, 'callStreamWithLog', async (_s, _u, _o, write) => {
     write('前半段内容');
     throw new Error('LLM 流式响应提前中断（未收到 [DONE] 或 finish_reason）');

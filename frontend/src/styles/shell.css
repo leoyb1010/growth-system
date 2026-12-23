@@ -3293,3 +3293,30 @@ body { line-height: var(--lh-body); }
 .login-mobile-cap-pill svg {
   color: var(--up);
 }
+
+/* 副驾驶 · 查询过程、引用与历史对话 */
+.ai-tool-steps, .ai-grounding, .ai-msg-sources, .ai-history {
+  font-size: var(--fs-5); line-height: 1.6; color: var(--dim); overflow-wrap: anywhere;
+}
+.ai-tool-steps { margin-bottom: 6px; }
+.ai-tool-steps summary { cursor: pointer; }
+.ai-tool-steps > div { padding-left: 12px; }
+.ai-grounding { margin-top: 6px; border-left: 2px solid var(--line); padding-left: 8px; }
+.ai-msg-sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.ai-cite {
+  font: inherit; text-align: left; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--sunk); color: var(--dim); overflow-wrap: anywhere;
+}
+.ai-cite.ai-follow { background: var(--panel); }
+button.ai-cite, .ai-history-title { color: var(--ink); cursor: pointer; }
+button.ai-cite:hover, .ai-history-title:hover, .ai-history-title[aria-current="true"] { color: var(--accent); text-decoration: underline; }
+.ai-history { flex: none; max-height: 24vh; overflow: auto; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.ai-history > div { display: flex; gap: 6px; align-items: center; }
+.ai-history-title { flex: 1; min-width: 0; font: inherit; text-align: left; background: none; border: none; padding: 6px 0; }
+@media (max-width: 767px) {
+  .ai-modal.ai-modal-wide.ant-modal { width: 96vw !important; }
+  .ai-modal .ai-width-toggle { display: none; }
+  .ai-modal .ai-chat-dock .ant-input-search .ant-input { min-height: 44px; }
+  .ai-modal .ai-head-row { flex-wrap: wrap; }
+  .ai-modal .ai-head-row > .ant-space { margin-left: auto; }
+}

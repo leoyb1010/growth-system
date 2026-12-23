@@ -1,0 +1,131 @@
+/**
+ * AI 工具执行器
+ * ------------------------------------------------------------------
+ * 职责：权限校验（permissions + 工具级额外权限）→ 数据范围（scopeWhere.requestScope + 形态 B 补齐）
+ *      → 超时（8s）→ 输出裁剪（data JSON 超过上限就丢弃并标 truncated）→ 统一返回结构。
+ * 任何错误都不向外抛：权限不足返回 denied:true，查询失败返回 ok:false（由模型如实说明）。
+ */
+const { requestScope, scopedWhere } = require('../../utils/scopeWhere');
+const { getTool, getHandler, EXTRA_PERMS } = require('./toolRegistry');
+
+const TOOL_TIMEOUT_MS = 8000;
+const MAX_DATA_CHARS = 4000;
+
+function hasPerm(access, perm) {
+  const perms = Array.isArray(access && access.permissions) ? access.permissions : [];
+  if (perms.includes('*')) return true;
+  const need = Array.isArray(perm) ? perm : [perm];
+  return need.some((p) => perms.includes(p));
+}
+
+async function enrichScope(req, resourceType) {
+  const scope = requestScope(req);
+  if (scope.type === 'department' && (resourceType === 'action_item' || resourceType === 'risk_register')) {
+    const { User, Project } = require('../../models');
+    const users = await User.findAll({ where: { dept_id: scope.deptId }, attributes: ['id'], raw: true });
+    scope.deptUserIds = users.map((u) => u.id);
+    if (resourceType === 'risk_register') {
+      const projects = await Project.findAll({
+        where: scopedWhere('project', scope), attributes: ['id'], raw: true,
+      });
+      scope.deptProjectIds = projects.map((p) => p.id);
+    }
+  }
+  return scope;
+}
+
+function trimData(data) {
+  // 优先裁剪最长的数组（items/logs 等），保留对象里的汇总字段，而不是整包丢弃
+  if (Array.isArray(data)) return data.length > 1 ? data.slice(0, Math.max(1, Math.floor(data.length / 2))) : data;
+  if (!data || typeof data !== 'object') return data;
+  let bestKey = null;
+  let bestLen = 1;
+  for (const [k, v] of Object.entries(data)) {
+    if (Array.isArray(v) && v.length > bestLen) { bestLen = v.length; bestKey = k; }
+  }
+  if (!bestKey) return data;
+  return { ...data, [bestKey]: data[bestKey].slice(0, Math.max(1, Math.floor(data[bestKey].length / 2))) };
+}
+
+function finalize(result) {
+  const out = {
+    ok: result.ok !== false,
+    denied: !!result.denied,
+    summary: String(result.summary || '').slice(0, 120),
+    data: result.data === undefined ? null : result.data,
+    sources: Array.isArray(result.sources) ? result.sources.slice(0, 12) : [],
+    truncated: !!result.truncated,
+  };
+  try {
+    let json = JSON.stringify(out.data);
+    let guard = 0;
+    while (json && json.length > MAX_DATA_CHARS && guard < 6) {
+      const next = trimData(out.data);
+      if (next === out.data) break;
+      out.data = next;
+      out.truncated = true;
+      json = JSON.stringify(out.data);
+      guard += 1;
+    }
+    if (json && json.length > MAX_DATA_CHARS) {
+      out.data = { truncated: true, note: '结果过大已截断，请缩小查询范围' };
+      out.truncated = true;
+    }
+  } catch (_) {
+    out.data = null;
+  }
+  return out;
+}
+
+async function runTool(name, rawArgs, req) {
+  const def = getTool(name);
+  const handler = getHandler(name);
+  if (!def || !handler) {
+    return { ok: false, denied: false, summary: '未知工具', data: { error: 'unknown_tool' }, sources: [], truncated: false };
+  }
+  if (!hasPerm(req && req.access, def.requiredPerm)) {
+    return { ok: false, denied: true, summary: '当前账号无权限', data: { denied: true }, sources: [], truncated: false };
+  }
+  const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
+  if (args.__invalidJson) {
+    return { ok: false, denied: false, summary: '工具参数格式错误', data: { error: 'invalid_arguments' }, sources: [], truncated: false };
+  }
+  const extra = EXTRA_PERMS[name] ? EXTRA_PERMS[name](args) : [];
+  for (const p of extra) {
+    if (!hasPerm(req && req.access, p)) {
+      return { ok: false, denied: true, summary: '当前账号无权限', data: { denied: true }, sources: [], truncated: false };
+    }
+  }
+  let scope;
+  try {
+    const resourceType = typeof def.scopeResource === 'function' ? def.scopeResource(args) : def.scopeResource;
+    scope = await enrichScope(req, resourceType);
+  } catch (err) {
+    return { ok: false, denied: true, summary: '数据范围受限', data: { denied: true }, sources: [], truncated: false };
+  }
+  try {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('tool_timeout')), TOOL_TIMEOUT_MS);
+      if (timer.unref) timer.unref();
+    });
+    const result = await Promise.race([
+      handler(args, { req, access: req && req.access, user: req && req.user, scope }),
+      timeout,
+    ]);
+    clearTimeout(timer);
+    return finalize(result);
+  } catch (err) {
+    if (err && err.scopeError) {
+      return { ok: false, denied: true, summary: '无权访问该范围', data: { denied: true }, sources: [], truncated: false };
+    }
+    console.error(`[AI工具] ${name} 失败:`, err && err.message);
+    return { ok: false, denied: false, summary: '查询失败', data: { error: 'query_failed' }, sources: [], truncated: false };
+  }
+}
+
+async function runTools(calls, req) {
+  return Promise.all((calls || []).map((c) => runTool(c.name, c.arguments, req)));
+}
+
+module.exports = { runTool, runTools, _internal: { hasPerm, finalize } };

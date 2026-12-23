@@ -7,6 +7,8 @@ test('UI upgrade preserves all existing API calls, form fields and route identit
   for(const [file,expected] of Object.entries(baseline.frontend)) assert.deepEqual(current.frontend[file],expected,file);
 });
 test('Reviewed backend contract stays pinned after the documented October security fixes',()=>{
+  // 2026-12-23 v1.115.0 AI 助理 2.0：新增只读工具层/多轮会话/SSE 新事件；validateAiRequest 扩展页面白名单与 messages/conversationId 校验，
+  // models 新增 AiConversation/AiMessage（纯新增表）。接口与鉴权不变，由 aiAgentTools/aiStreamTerminal 覆盖，定点更新这两处指纹。
   // 2026-11-06 feat/cps-living-system（CPS 活系统一期）：新增作战室接口 /cps/war-room/*（cpsWarRoomController，内部角色专用、渠道账号 403）、
   // 三张新表模型（cps_insights / cps_daily_briefs / cps_actions）、cron 第四段每日分析员、研究台导出 notifyHighImpactIntel 供复用；
   // 既有接口与鉴权不变，由 cpsWarRoomAccess / cpsInsights / cpsIntelFeed / cpsLivingMigration029 覆盖，定点更新以上文件指纹。

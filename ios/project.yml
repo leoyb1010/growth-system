@@ -20,10 +20,10 @@ settings:
   base:
     # D5（2026-10-17）：iOS 版本号与 Web 脱钩。MARKETING_VERSION 是 iOS 自己的版本，
     # 只在 iOS 能力变化时涨；与后端的关系改由下面的「最低后端版本」声明。
-    MARKETING_VERSION: "2.7.0"
+    MARKETING_VERSION: "2.8.0"
     # 本 App 依赖的最低后端版本（部署校验读这一行做兼容性检查；App 启动时读 /health 比对）。
     # 改它 = 声明「这个 iOS 版本需要后端至少到这个版本」。格式固定 "x.y.z"，别改键名。
-    GROWTH_MIN_BACKEND_VERSION: "1.112.0"
+    GROWTH_MIN_BACKEND_VERSION: "1.115.0"
     # build 号（CURRENT_PROJECT_VERSION）在 Config/Base.xcconfig：默认 19，
     # 构建前跑 tools/set-build-number.sh 按 git 提交数注入。
     SWIFT_VERSION: "5.9"

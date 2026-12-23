@@ -101,6 +101,11 @@ async function fetchPageData(page, object, user) {
   const month = now.getMonth() + 1;
   const currentQuarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
   const currentYear = now.getFullYear();
+  // 用户当前选择的年份/季度优先（仅接受合法值），否则用当前周期
+  const validYear = Number.isInteger(object?.year) && object.year >= 2000 && object.year <= 2199;
+  const validQuarter = typeof object?.quarter === 'string' && /^Q[1-4]$/.test(object.quarter);
+  const targetYear = validYear ? object.year : currentYear;
+  const targetQuarter = validQuarter ? object.quarter : currentQuarter;
 
   const data = {};
   const perms = Array.isArray(user?.permissions) ? new Set(user.permissions) : null;
@@ -112,20 +117,20 @@ async function fetchPageData(page, object, user) {
   // 按模块读权限拉取项目数据
   if (canRead('project.read')) {
     data.projects = await Project.findAll({
-      where: inProjectPeriod(projectScopeWhere, currentQuarter, currentYear),
+      where: inProjectPeriod(projectScopeWhere, targetQuarter, targetYear),
       include: [{ model: Department, attributes: ['id', 'name'] }],
       order: [['updated_at', 'DESC']],
       raw: true,
       nest: true
     });
-    data.projects = await withProjectCycles(data.projects, { quarter: currentQuarter, year: currentYear, now });
+    data.projects = await withProjectCycles(data.projects, { quarter: targetQuarter, year: targetYear, now });
   } else {
     data.projects = [];
   }
 
   // 按模块读权限拉取KPI数据
   data.kpis = canRead('kpi.read') ? await Kpi.findAll({
-    where: { quarter: currentQuarter, year: currentYear, ...kpiScopeWhere },
+    where: { quarter: targetQuarter, year: targetYear, ...kpiScopeWhere },
     include: [{ model: Department, attributes: ['id', 'name'] }],
     raw: true,
     nest: true
@@ -159,16 +164,29 @@ async function fetchPageData(page, object, user) {
       if (subPage === 'cps' && canRead('cps.read')) {
         try {
           const cpsDashboardService = require('../../services/cpsDashboardService');
-          const cpsDash = await cpsDashboardService.getDashboard({ period: 'month' });
-          data.cpsSummary = {
-            period: cpsDash?.period || 'month',
-            summary: cpsDash?.summary || null,
-            day_over_day: cpsDash?.day_over_day || null,
-            top_channels: (cpsDash?.channels || []).slice(0, 8).map(c => ({
-              name: c.channel_name || c.name, actual_amount: c.actual_amount, effective_count: c.effective_count, refund_rate: c.refund_rate
-            })),
-          };
-        } catch (_) { /* best-effort */ }
+          const { resolveCpsScope, maskCpsAiResponse } = require('../controllers/cpsAiController').__private;
+          const cpsType = user.cpsDataScopeType || user.dataScopeType;
+          const cpsValue = user.cpsDataScopeValue ?? user.dataScopeValue;
+          // 只允许全公司或已绑定渠道的账号；产品白名单由 resolveCpsScope 强制收窄，出口再脱敏
+          if (!user.cpsProductScopeInvalid && (cpsType === 'all' || (cpsType === 'cps_channel' && cpsValue))) {
+            const fakeReq = {
+              body: {},
+              access: user,
+              dataScope: { type: cpsType, value: cpsValue, productIds: user.cpsProductIds, countOnly: user.cpsCountOnly },
+            };
+            const { filters } = resolveCpsScope(fakeReq);
+            const raw = await cpsDashboardService.getDashboard({ ...filters, __scoped: true });
+            const cpsDash = maskCpsAiResponse(fakeReq, raw);
+            data.cpsSummary = {
+              period: cpsDash?.period || {},
+              day_over_day: cpsDash?.day_over_day || null,
+              alert_count: cpsDash?.alert_count ?? null,
+              top_channels: (cpsDash?.top_channels || []).slice(0, 8).map(c => ({
+                name: c.channel_name || c.name, amount: c.amount, count: c.count, refund_rate: c.refund_rate
+              })),
+            };
+          }
+        } catch (_) { /* best-effort：范围异常时不注入 CPS 数据 */ }
       } else if (subPage === 'aso' && canRead('aso.read')) {
         try {
           const asoDashboardService = require('../../services/asoDashboardService');
@@ -178,15 +196,25 @@ async function fetchPageData(page, object, user) {
             monthly: asoDash?.monthly_summary || null,
           };
         } catch (_) { /* best-effort */ }
-      } else if (subPage === 'forecast' && (canRead('kpi.read') || canRead('cps.read'))) {
+      } else if (subPage === 'forecast' && (canRead('dashboard.read') || canRead('kpi.read'))) {
         try {
-          const dashboardForecastService = require('../../services/dashboardForecastService');
-          const fc = await dashboardForecastService.getDashboardForecast({ scenario: 'neutral' });
-          data.forecastSummary = {
-            as_of: fc?.as_of || null,
-            quarter: fc?.quarter || null,
-            annual: fc?.annual || null,
-          };
+          // 部门/本人范围必须显式收窄；缺 deptId 时失败关闭，绝不拉全公司口径
+          const forecastDept = user.dataScopeType === 'all'
+            ? null
+            : (user.dataScopeType === 'department' && user.deptId ? user.deptId : undefined);
+          if (forecastDept !== undefined) {
+            const dashboardForecastService = require('../../services/dashboardForecastService');
+            const fc = await dashboardForecastService.getForecast({ year: targetYear, factors: { scenario: 'neutral' }, deptFilter: forecastDept });
+            data.forecastSummary = {
+              as_of: fc?.as_of || null,
+              year: fc?.year || null,
+              current_quarter: fc?.current_quarter || null,
+              quarter_time_progress_pct: fc?.quarter_time_progress_pct ?? null,
+              indicators: Array.isArray(fc?.indicators) ? fc.indicators.slice(0, 12).map(i => ({
+                name: i.name, unit: i.unit, basis: i.basis, quarter_projection: i.quarter_projection, horizons: i.horizons
+              })) : [],
+            };
+          }
         } catch (_) { /* best-effort */ }
       }
       break;

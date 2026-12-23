@@ -48,6 +48,11 @@ router.get('/badge-summary', ...auth, aiPermission, aiController.getBadgeSummary
 // POST /api/ai/chat-stream - 流式自由问答（SSE）
 router.post('/chat-stream', ...auth, aiPermission, validateAiRequest('chat-stream'), aiController.streamChat);
 
+// 多轮会话（仅本人可见）
+router.get('/conversations', ...auth, aiPermission, aiController.listConversations);
+router.get('/conversations/:id/messages', ...auth, aiPermission, aiController.getConversationMessages);
+router.delete('/conversations/:id', ...auth, aiPermission, aiController.deleteConversation);
+
 // POST /api/ai/action - AI 可操作输出（白名单+审计）
 router.post('/action', ...auth, aiPermission, validateAiRequest('action'), aiController.executeAction);
 

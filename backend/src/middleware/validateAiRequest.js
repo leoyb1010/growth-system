@@ -30,6 +30,7 @@ const VALID_AI_ACTIONS = [
 const VALID_PAGES = [
   'dashboard', 'week', 'kpis', 'projects',
   'weekly_reports', 'monthly_tasks', 'achievements',
+  'cps', 'aso', 'forecast', 'insights', 'project_detail', 'settings',
 ];
 
 /**
@@ -70,11 +71,24 @@ const validators = {
   },
 
   'chat-stream': (body) => {
-    const { query, currentPage } = body;
+    const { query, currentPage, messages, conversationId } = body;
     if (!query || typeof query !== 'string') return '请输入问题';
     if (query.length > 2000) return '问题过长，请控制在2000字以内';
     if (currentPage && !VALID_PAGES.includes(currentPage)) {
       return `无效的 currentPage: ${currentPage}`;
+    }
+    if (conversationId !== undefined && conversationId !== null) {
+      const cid = Number(conversationId);
+      if (!Number.isSafeInteger(cid) || cid <= 0) return '无效的 conversationId';
+    }
+    if (messages !== undefined && messages !== null) {
+      if (!Array.isArray(messages)) return 'messages 必须为数组';
+      if (messages.length > 20) return 'messages 最多 20 条';
+      for (const m of messages) {
+        if (!m || (m.role !== 'user' && m.role !== 'assistant')) return 'messages 角色只能为 user 或 assistant';
+        if (typeof m.content !== 'string') return 'messages 内容必须为字符串';
+        if (m.content.length > 4000) return '单条历史消息过长';
+      }
     }
     return null;
   },

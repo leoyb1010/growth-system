@@ -385,7 +385,7 @@ function streamSummary(context, promptBuilder, object) {
  * 安全对齐：复用 orchestrator 的 promptSecurity + outputParser
  */
 async function streamChat(req, res) {
-  const { query, currentPage } = req.body;
+  const { query, currentPage, conversationId: rawConversationId, messages: rawMessages } = req.body;
   const currentObject = streamObject(req.body.currentObject);
 
   if (!query || typeof query !== 'string') {
@@ -402,33 +402,57 @@ async function streamChat(req, res) {
   let clientClosed = false;
   let emittedAny = false;
   res.on?.('close', () => {
+    clearInterval(heartbeat);
     if (!res.writableEnded) {
       clientClosed = true;
       abortController.abort();
     }
   });
 
+  const send = (evt) => {
+    if (clientClosed || res.writableEnded) return;
+    if (evt && evt.type === 'content') emittedAny = true;
+    res.write(`data: ${JSON.stringify(evt)}\n\n`);
+    res.flush?.();
+  };
+  // 工具决策轮是非流式的，可能几十秒没有字节输出；每 15s 写 SSE 注释心跳，避免前端 45s 空闲超时
+  const heartbeat = setInterval(() => {
+    if (clientClosed || res.writableEnded) return;
+    try { res.write(': ping\n\n'); res.flush?.(); } catch (_) { /* ignore */ }
+  }, 15000);
+  if (heartbeat.unref) heartbeat.unref();
+  const finishResponse = () => {
+    clearInterval(heartbeat);
+    if (!res.writableEnded) res.end();
+  };
+
   // 复用 promptSecurity（与 chat 端点一致）
   const { sanitizeUserInput } = require('../utils/promptSecurity');
   const { safe: safeQuery, isSuspicious } = sanitizeUserInput(query);
 
   if (isSuspicious) {
-    res.write(`data: ${JSON.stringify({ type: 'warning', message: '检测到疑似指令注入，已自动过滤' })}\n\n`);
+    send({ type: 'warning', message: '检测到疑似指令注入，已自动过滤' });
   }
+
+  const currentUser = {
+    id: req.access?.userId || req.user?.id,
+    role: req.access?.role,
+    deptId: req.access?.deptId,
+    dataScopeType: req.access?.dataScopeType,
+    dataScopeValue: req.access?.dataScopeValue,
+    permissions: req.access?.permissions,
+    cpsDataScopeType: req.access?.cpsDataScopeType,
+    cpsDataScopeValue: req.access?.cpsDataScopeValue,
+    cpsProductIds: req.access?.cpsProductIds,
+    cpsCountOnly: req.access?.cpsCountOnly,
+    cpsProductScopeInvalid: req.access?.cpsProductScopeInvalid,
+  };
+  const userId = currentUser.id || null;
 
   try {
     const llmProvider = require('../services/aiLLMProvider');
     const aiContextService = require('../services/aiContextService');
     const promptBuilder = require('../services/aiPromptBuilder');
-
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
 
     // 如果 LLM 不可用，降级为规则响应
     if (!llmProvider.isAvailable()) {
@@ -441,13 +465,110 @@ async function streamChat(req, res) {
       const answer = mockProvider.mockChatAnswer(safeQuery, context);
       const text = typeof answer === 'string' ? answer : (answer.answer || answer.content || '');
       const meta = typeof answer === 'object' ? { confidence: answer.confidence, sources: answer.sources } : {};
-      res.write(`data: ${JSON.stringify({ type: 'content', text })}\n\n`);
-      res.write(`data: ${JSON.stringify({ type: 'done', isMock: true, ...meta })}\n\n`);
-      res.end();
+      send({ type: 'content', text });
+      send({ type: 'done', isMock: true, conversationId: null, ...meta });
+      finishResponse();
       return;
     }
 
-    // 组装上下文和 prompt（复用 promptBuilder，与 chat 端点一致）
+    const aiAgentLoop = require('../services/aiAgentLoopService');
+    const aiConversationService = require('../services/aiConversationService');
+
+    // 解析会话与历史（多轮）。只认当前用户拥有的会话；新建推迟到拿到回答后再落库，避免残留空会话。
+    let conv = null;
+    let history = [];
+    try {
+      const cid = Number(rawConversationId);
+      if (userId && Number.isSafeInteger(cid) && cid > 0) {
+        const stored = await aiConversationService.getConversationMessages(cid, userId, { limit: 20 });
+        if (stored) {
+          conv = stored.conversation;
+          history = (stored.messages || []).map((m) => ({ role: m.role, content: m.content }));
+        }
+      }
+      if (!history.length && Array.isArray(rawMessages)) {
+        // 客户端回传的历史同样不可信：逐条过 promptSecurity 清洗，再截最近 8 条
+        history = rawMessages
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+          .slice(-8)
+          .map((m) => ({ role: m.role, content: sanitizeUserInput(m.content).safe }));
+        const last = history[history.length - 1];
+        if (last && last.role === 'user' && last.content.trim() === safeQuery.trim()) history.pop();
+      }
+    } catch (histErr) {
+      console.error('[AI] 读取会话历史失败:', histErr && histErr.message);
+    }
+
+    // 新链路：工具循环 + 数字核验 + 流式终答
+    let agentResult = null;
+    try {
+      agentResult = await aiAgentLoop.runAgent({
+        query: safeQuery,
+        history,
+        currentPage: currentPage || 'dashboard',
+        currentObject,
+        currentUser,
+        access: req.access,
+        req,
+        userId,
+        signal: abortController.signal,
+        send,
+      });
+    } catch (agentErr) {
+      if (clientClosed || res.writableEnded || abortController.signal.aborted || agentErr?.name === 'AbortError') {
+        if (!res.writableEnded) finishResponse();
+        return;
+      }
+      if (emittedAny) {
+        send({ type: 'error', partial: true, message: '回答生成中途中断，以上为已接收部分内容，请重试' });
+        finishResponse();
+        return;
+      }
+      if (!agentErr?.toolsUnsupported) throw agentErr;
+      agentResult = null; // 网关不支持 tools：走旧链路
+    }
+
+    if (agentResult) {
+      if (clientClosed || res.writableEnded) return;
+      if (agentResult.aborted) { finishResponse(); return; }
+      const g = agentResult.grounding || { removed: 0, flagged: 0 };
+      if (g.removed || g.flagged) send({ type: 'grounding', removed: g.removed, flagged: g.flagged });
+      let savedId = conv?.id || null;
+      if (userId) {
+        try {
+          const target = await aiConversationService.ensureConversation(userId, savedId, safeQuery);
+          if (target) {
+            conv = target;
+            savedId = target.id;
+            await aiConversationService.appendTurn({
+              conversationId: target.id,
+              userId,
+              userContent: safeQuery,
+              assistantContent: agentResult.text || '',
+              sources: agentResult.sources,
+              followUps: agentResult.suggestedFollowUps,
+              toolCalls: agentResult.toolCalls,
+            });
+          }
+        } catch (saveErr) {
+          console.error('[AI] 会话落库失败（不影响本次回答）:', saveErr && saveErr.message);
+        }
+      }
+      send({
+        type: 'done',
+        isMock: false,
+        model: agentResult.model,
+        isFallback: agentResult.isFallback,
+        conversationId: savedId,
+        sources: agentResult.sources || [],
+        suggestedFollowUps: agentResult.suggestedFollowUps || [],
+        grounding: g,
+      });
+      finishResponse();
+      return;
+    }
+
+    // 旧链路兜底（网关不支持 tools）：上下文摘要 + 流式回答
     const context = await aiContextService.assembleContext({
       currentPage: currentPage || 'dashboard',
       currentObject,
@@ -466,15 +587,24 @@ async function streamChat(req, res) {
       userQuery: safeQuery
     });
 
-    // 流式调用 LLM，累积文本用于 source 提取
+    // 流式调用 LLM，累积文本用于 source 提取。有历史时走多轮 messages，避免兜底链路每轮失忆
     let fullText = '';
-    await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal }, (chunk) => {
+    const onChunk = (chunk) => {
       if (clientClosed || res.writableEnded) return;
       emittedAny = true;
       fullText += chunk;
       res.write(`data: ${JSON.stringify({ type: 'content', text: chunk })}\n\n`);
       res.flush?.();
-    });
+    };
+    if (history.length) {
+      await llmProvider.streamMessagesWithLog(
+        [{ role: 'system', content: systemPrompt }, ...history, { role: 'user', content: userPrompt }],
+        { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal, maxTokens: 4096, timeout: 60000 },
+        onChunk,
+      );
+    } else {
+      await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal }, onChunk);
+    }
     if (clientClosed || res.writableEnded) return;
 
     // Best-effort: extract source references from accumulated text
@@ -488,30 +618,53 @@ async function streamChat(req, res) {
     const llmInfo = llmProvider.getStatus ? llmProvider.getStatus() : {};
     const servedModel = llmInfo.lastServedBy || llmInfo.model || null;
     const isFallback = Boolean(servedModel && llmInfo.model && servedModel !== llmInfo.model);
-    res.write(`data: ${JSON.stringify({ type: 'done', isMock: false, model: servedModel, isFallback, sources: extractedSources })}\n\n`);
-    res.end();
+    let savedId = conv?.id || null;
+    if (userId) {
+      try {
+        const target = await aiConversationService.ensureConversation(userId, savedId, safeQuery);
+        if (target) {
+          conv = target;
+          savedId = target.id;
+          await aiConversationService.appendTurn({
+            conversationId: target.id,
+            userId,
+            userContent: safeQuery,
+            assistantContent: fullText,
+            sources: extractedSources,
+            followUps: [],
+            toolCalls: [],
+          });
+        }
+      } catch (saveErr) {
+        console.error('[AI] 会话落库失败（不影响本次回答）:', saveErr && saveErr.message);
+      }
+    }
+    send({
+      type: 'done',
+      isMock: false,
+      model: servedModel,
+      isFallback,
+      conversationId: savedId,
+      sources: extractedSources,
+      suggestedFollowUps: [],
+      grounding: { removed: 0, flagged: 0 },
+    });
+    finishResponse();
   } catch (err) {
     if (clientClosed || res.writableEnded || err?.name === 'AbortError' || abortController.signal.aborted) {
-      if (!res.writableEnded) res.end();
+      if (!res.writableEnded) finishResponse();
       return;
     }
     console.error('AI Stream Chat 错误:', err);
     // 首字已输出后再出错，绝不把规则答案拼接到半截模型回复后面（M20）
     if (emittedAny) {
-      res.write(`data: ${JSON.stringify({ type: 'error', partial: true, message: '回答生成中途中断，以上为已接收部分内容，请重试' })}\n\n`);
-      res.end();
+      send({ type: 'error', partial: true, message: '回答生成中途中断，以上为已接收部分内容，请重试' });
+      finishResponse();
       return;
     }
     try {
       const mockProvider = require('../services/aiMockProvider');
       const aiContextService = require('../services/aiContextService');
-      const currentUser = {
-        id: req.access?.userId,
-        role: req.access?.role,
-        deptId: req.access?.deptId,
-        dataScopeType: req.access?.dataScopeType,
-        dataScopeValue: req.access?.dataScopeValue,
-      };
       const context = await aiContextService.assembleContext({
         currentPage: currentPage || 'dashboard',
         currentObject,
@@ -520,13 +673,64 @@ async function streamChat(req, res) {
       const answer = mockProvider.mockChatAnswer(safeQuery, context);
       const text = typeof answer === 'string' ? answer : (answer.answer || answer.content || '');
       const meta = typeof answer === 'object' ? { confidence: answer.confidence, sources: answer.sources } : {};
-      res.write(`data: ${JSON.stringify({ type: 'content', text: `${text}\n\n（LLM 不可用，以上为规则分析结果）` })}\n\n`);
-      res.write(`data: ${JSON.stringify({ type: 'done', isMock: true, llmReason: err.llmReason || 'unavailable', ...meta })}\n\n`);
+      send({ type: 'content', text: `${text}\n\n（LLM 不可用，以上为规则分析结果）` });
+      send({ type: 'done', isMock: true, conversationId: null, llmReason: err.llmReason || 'unavailable', ...meta });
     } catch (fallbackErr) {
       console.error('AI Stream fallback 错误:', fallbackErr);
-      res.write(`data: ${JSON.stringify({ type: 'error', message: 'AI 服务暂时不可用' })}\n\n`);
+      send({ type: 'error', message: 'AI 服务暂时不可用' });
     }
-    res.end();
+    finishResponse();
+  }
+}
+
+/**
+ * GET /api/ai/conversations
+ */
+async function listConversations(req, res) {
+  try {
+    const userId = req.access?.userId || req.user?.id;
+    const svc = require('../services/aiConversationService');
+    const items = await svc.listConversations(userId, { limit: req.query?.limit });
+    return success(res, { conversations: items });
+  } catch (err) {
+    console.error('AI 会话列表失败:', err);
+    return error(res, '获取会话列表失败', 1, 500);
+  }
+}
+
+/**
+ * GET /api/ai/conversations/:id/messages
+ */
+async function getConversationMessages(req, res) {
+  try {
+    const userId = req.access?.userId || req.user?.id;
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return error(res, '无效的会话 ID', 1, 400);
+    const svc = require('../services/aiConversationService');
+    const data = await svc.getConversationMessages(id, userId);
+    if (!data) return error(res, '会话不存在', 1, 404);
+    return success(res, data);
+  } catch (err) {
+    console.error('AI 会话消息失败:', err);
+    return error(res, '获取会话消息失败', 1, 500);
+  }
+}
+
+/**
+ * DELETE /api/ai/conversations/:id
+ */
+async function deleteConversation(req, res) {
+  try {
+    const userId = req.access?.userId || req.user?.id;
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return error(res, '无效的会话 ID', 1, 400);
+    const svc = require('../services/aiConversationService');
+    const ok = await svc.deleteConversation(id, userId);
+    if (!ok) return error(res, '会话不存在', 1, 404);
+    return success(res, { deleted: true });
+  } catch (err) {
+    console.error('AI 会话删除失败:', err);
+    return error(res, '删除会话失败', 1, 500);
   }
 }
 
@@ -726,6 +930,9 @@ module.exports = {
   getPersonalDigest,
   markPersonalDigestRead,
   streamChat,
+  listConversations,
+  getConversationMessages,
+  deleteConversation,
   executeAction,
   materializeActions,
   materializeRisks

@@ -18,6 +18,7 @@ export default function AskModal({ open, onClose, context, currentObject }) {
   const [q, setQ] = useState(prefix);
   const [asked, setAsked] = useState('');
   const [failure, setFailure] = useState(null);
+  const [conversationId, setConversationId] = useState(null);
   const { streamChat, content, isStreaming, meta: streamMeta, abort } = useAIStream();
   const inputRef = useRef(null);
 
@@ -36,6 +37,7 @@ export default function AskModal({ open, onClose, context, currentObject }) {
     const r = mergedObject && Object.keys(mergedObject).length > 0
       ? await streamChat(query, currentPage, mergedObject)
       : await streamChat(query, currentPage);
+    if (r && r.conversationId) setConversationId(r.conversationId);
     if (r && r.error && !r.aborted) setFailure(r.error);
   };
 
@@ -77,6 +79,13 @@ export default function AskModal({ open, onClose, context, currentObject }) {
           {content
             ? <AIMarkdownContent content={content} />
             : isStreaming ? <div className="ask-wait">正在分析…</div> : null}
+          {content && !isStreaming && (
+            <Button type="link" onClick={() => {
+              if (conversationId) window.__aiAssistant?.continueChat?.(asked, content, conversationId);
+              else window.__aiAssistant?.continueChat?.(asked, content);
+              onClose();
+            }}>在副驾驶继续追问</Button>
+          )}
           {failure && (
             <div className="ask-err" role="alert">
               <span>{failure}</span>

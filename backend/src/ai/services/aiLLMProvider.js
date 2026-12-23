@@ -254,6 +254,11 @@ function buildRequestBody(target, messages, options, extra = {}) {
     ...extra,
   };
   if (effort && effort !== 'default') body.reasoning_effort = effort;
+  // 工具调用：OpenAI 兼容协议透传 tools / tool_choice（网关不支持时由上层降级）
+  if (Array.isArray(options.tools) && options.tools.length) {
+    body.tools = options.tools;
+    if (options.toolChoice) body.tool_choice = options.toolChoice;
+  }
   return { body, effort };
 }
 
@@ -286,6 +291,13 @@ async function call(systemPrompt, userPrompt, options = {}) {
       if (options && typeof options === 'object') options.__servedBy = target.label;
       return content;
     } catch (err) {
+      if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        const abortErr = new Error('客户端已断开，中止上游请求');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      // 首轮探测网关不支持 tools：不切兜底、不发全挂告警，直接交上层走旧链路
+      if (err && err.toolsUnsupported) throw err;
       primaryErr = primaryErr || err;
       if (isLast) {
         if (options && typeof options === 'object') options.__servedBy = target.label;
@@ -346,6 +358,183 @@ async function callOnce(target, messages, options) {
       throw toLLMError(err, 'LLM API 错误', target);
     }
     throw toLLMError(err, 'LLM 请求失败', target);
+  }
+}
+
+function parseToolCalls(message) {
+  const raw = Array.isArray(message && message.tool_calls) ? message.tool_calls : [];
+  return raw.map((tc) => {
+    const fn = tc.function || {};
+    let args = {};
+    if (typeof fn.arguments === 'string' && fn.arguments.trim()) {
+      try { args = JSON.parse(fn.arguments); } catch (_) { args = { __invalidJson: true }; }
+    } else if (fn.arguments && typeof fn.arguments === 'object') {
+      args = fn.arguments;
+    }
+    return {
+      id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
+      name: fn.name || tc.name || '',
+      arguments: args && typeof args === 'object' && !Array.isArray(args) ? args : {},
+    };
+  }).filter((t) => t.name);
+}
+
+async function callOnceMessage(target, messages, options) {
+  const { body: requestBody, effort } = buildRequestBody(target, messages, options);
+  if (options && typeof options === 'object') { delete options.__truncated; options.__usage = null; }
+  const url = `${target.baseUrl}/v1/chat/completions`;
+  try {
+    const response = await axios.post(url, requestBody, {
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${target.apiKey}` },
+      timeout: resolveTimeout(options.timeout, effort, 30000),
+      ...(options && options.signal ? { signal: options.signal } : {}),
+    });
+    const choice = response.data && response.data.choices && response.data.choices[0];
+    if (!choice) throw new Error('LLM 返回空结果');
+    const message = choice.message || {};
+    const content = message.content || '';
+    const toolCalls = parseToolCalls(message);
+    if (options && typeof options === 'object') options.__usage = (response.data && response.data.usage) || null;
+    markSuccess(target);
+    return { content, toolCalls, finishReason: choice.finish_reason || null };
+  } catch (err) {
+    if (options && (options.signal?.aborted || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED')) {
+      const abortErr = new Error('客户端已断开，中止上游请求');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (err.llmReason) throw err;
+    const wrapped = toLLMError(err, err.response ? 'LLM API 错误' : 'LLM 请求失败', target);
+    if (options && options.toolsProbe === true && Array.isArray(options.tools) && options.tools.length && err.response && [400, 404, 422].includes(err.response.status)) {
+      let bodyText = '';
+      try { bodyText = JSON.stringify(err.response.data || ''); } catch (_) { /* ignore */ }
+      // 只有首轮探测且错误明确指向 tool/function 才判为网关不支持工具（避免把参数/长度超限误判成降级）
+      if (err.response.status !== 400 || /tool|function/i.test(bodyText)) wrapped.toolsUnsupported = true;
+    }
+    throw wrapped;
+  }
+}
+
+async function callMessages(messages, options = {}) {
+  const targets = usableTargets();
+  if (!targets.length) throw new Error('LLM API Key 未配置');
+  let primaryErr = null;
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i];
+    const isLast = i === targets.length - 1;
+    try {
+      const result = await callOnceMessage(target, messages, options);
+      const hasOutput = !!(result.content || (result.toolCalls && result.toolCalls.length));
+      if (!hasOutput && !isLast) {
+        primaryErr = primaryErr || new Error(`${target.model} 返回空内容`);
+        continue;
+      }
+      if (!target.primary) noteFallbackServed(target, primaryErr);
+      if (options && typeof options === 'object') options.__servedBy = target.label;
+      return result;
+    } catch (err) {
+      if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        const abortErr = new Error('客户端已断开，中止上游请求');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      // 首轮探测网关不支持 tools：不切兜底、不发全挂告警，直接交上层走旧链路
+      if (err && err.toolsUnsupported) throw err;
+      primaryErr = primaryErr || err;
+      if (isLast) {
+        if (options && typeof options === 'object') options.__servedBy = target.label;
+        noteAllTargetsFailed(err, options);
+        throw err;
+      }
+      console.warn(`[LLM] ${target.model} 失败(${err.message})，切换下一个兜底`);
+    }
+  }
+  throw primaryErr;
+}
+
+async function callMessagesWithLog(messages, options = {}) {
+  const startedAt = Date.now();
+  const taskType = options.taskType || 'agent_tool_step';
+  const systemText = (messages.find((m) => m.role === 'system') || {}).content || '';
+  const requestHash = createRequestHash(taskType, systemText, JSON.stringify(messages.filter((m) => m.role !== 'system')));
+  const traceId = options.traceId || newTraceId();
+  const promptVersion = options.promptVersion || promptVersionOf(systemText);
+  try {
+    const result = await callMessages(messages, options);
+    await logAICall({
+      userId: options.userId, taskType, provider: options.__servedBy || LLM_CONFIG.provider,
+      success: !!(result.content || (result.toolCalls && result.toolCalls.length)),
+      latencyMs: Date.now() - startedAt, usage: options.__usage, requestHash, traceId, promptVersion,
+    });
+    return result;
+  } catch (err) {
+    await logAICall({
+      userId: options.userId, taskType, provider: options.__servedBy || LLM_CONFIG.provider,
+      success: false, latencyMs: Date.now() - startedAt, usage: options.__usage,
+      errorMessage: err.message, requestHash, traceId, promptVersion,
+    });
+    throw err;
+  }
+}
+
+async function callStreamMessages(messages, options = {}, onChunk = null) {
+  const targets = usableTargets();
+  if (!targets.length) throw new Error('LLM API Key 未配置');
+  let primaryErr = null;
+  for (let i = 0; i < targets.length; i += 1) {
+    const target = targets[i];
+    let emitted = false;
+    const relay = (delta) => { emitted = true; if (onChunk) onChunk(delta); };
+    try {
+      const full = await streamOnce(target, messages, options, relay);
+      if (!full && !emitted && i < targets.length - 1) {
+        primaryErr = primaryErr || new Error(`${target.model} 流式返回空内容`);
+        continue;
+      }
+      if (!target.primary) noteFallbackServed(target, primaryErr);
+      if (options && typeof options === 'object') options.__servedBy = target.label;
+      return full;
+    } catch (err) {
+      if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        const abortErr = new Error('客户端已断开，中止上游流式生成');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      primaryErr = primaryErr || err;
+      if (emitted || i === targets.length - 1) {
+        if (options && typeof options === 'object') options.__servedBy = target.label;
+        if (!emitted) noteAllTargetsFailed(err, options);
+        throw err;
+      }
+      console.warn(`[LLM流式] ${target.model} 失败(${err.message})，切换下一个兜底`);
+    }
+  }
+  throw primaryErr;
+}
+
+async function streamMessagesWithLog(messages, options = {}, onChunk = null) {
+  const startedAt = Date.now();
+  const taskType = options.taskType || 'agent_stream';
+  const systemText = (messages.find((m) => m.role === 'system') || {}).content || '';
+  const requestHash = createRequestHash(taskType, systemText, JSON.stringify(messages.filter((m) => m.role !== 'system')));
+  const traceId = options.traceId || newTraceId();
+  const promptVersion = options.promptVersion || promptVersionOf(systemText);
+  options.__usage = null;
+  try {
+    const full = await callStreamMessages(messages, options, onChunk);
+    await logAICall({
+      userId: options.userId, taskType, provider: options.__servedBy || LLM_CONFIG.provider,
+      success: !!full, latencyMs: Date.now() - startedAt, usage: options.__usage,
+      errorMessage: full ? undefined : '流式返回空内容', requestHash, traceId, promptVersion,
+    });
+    return full;
+  } catch (err) {
+    await logAICall({
+      userId: options.userId, taskType, provider: options.__servedBy || LLM_CONFIG.provider,
+      success: false, latencyMs: Date.now() - startedAt, usage: options.__usage, errorMessage: err.message, requestHash,
+      traceId, promptVersion,
+    });
+    throw err;
   }
 }
 
@@ -565,6 +754,11 @@ async function callStream(systemPrompt, userPrompt, options = {}, onChunk = null
       if (options && typeof options === 'object') options.__servedBy = target.label;
       return full;
     } catch (err) {
+      if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+        const abortErr = new Error('客户端已断开，中止上游流式生成');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       primaryErr = primaryErr || err;
       if (emitted || i === targets.length - 1) {
         if (options && typeof options === 'object') options.__servedBy = target.label;
@@ -757,6 +951,11 @@ async function streamOnce(target, messages, options, onChunk) {
       });
     });
   } catch (err) {
+    if ((options && options.signal?.aborted) || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED') {
+      const abortErr = new Error('客户端已断开，中止上游流式生成');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     if (err.response) {
       console.error(`LLM Stream API 错误 [${target.model}]:`, err.response.status);
       throw toLLMError(err, 'LLM Stream API 错误', target);
@@ -770,6 +969,10 @@ module.exports = {
   getStatus,
   call,
   callWithLog,
+  callMessages,
+  callMessagesWithLog,
+  callStreamMessages,
+  streamMessagesWithLog,
   chatText,
   chatJSON,
   chat,

@@ -609,6 +609,37 @@ const AiFeedback = sequelize.define('AiFeedback', {
   createdAt: 'created_at'
 });
 
+// AI 会话（多轮对话）表：按用户隔离，服务端只存最近若干轮，写入发生在回合结束（SQLite 单次写）
+const AiConversation = sequelize.define('AiConversation', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
+  title: { type: DataTypes.STRING(200), allowNull: false, defaultValue: '' },
+  last_message_at: { type: DataTypes.DATE, allowNull: true }
+}, {
+  tableName: 'ai_conversations',
+  timestamps: true,
+  updatedAt: 'updated_at',
+  createdAt: 'created_at',
+  indexes: [{ fields: ['user_id', 'last_message_at'], name: 'ai_conversations_user_last' }]
+});
+
+const AiMessage = sequelize.define('AiMessage', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  conversation_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: AiConversation, key: 'id' } },
+  user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
+  role: { type: DataTypes.STRING(16), allowNull: false },
+  content: { type: DataTypes.TEXT, allowNull: false },
+  sources_json: { type: DataTypes.TEXT, allowNull: true },
+  follow_ups_json: { type: DataTypes.TEXT, allowNull: true },
+  tool_calls_json: { type: DataTypes.TEXT, allowNull: true }
+}, {
+  tableName: 'ai_messages',
+  timestamps: true,
+  updatedAt: false,
+  createdAt: 'created_at',
+  indexes: [{ fields: ['conversation_id', 'id'], name: 'ai_messages_conversation_id' }]
+});
+
 // Refresh Token 表
 const RefreshToken = sequelize.define('RefreshToken', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
@@ -1202,6 +1233,10 @@ AiUserDigest.hasMany(AiUserDigestItem, { foreignKey: 'digest_id', as: 'items' })
 AiUserDigestItem.belongsTo(AiUserDigest, { foreignKey: 'digest_id' });
 AiUserDigestItem.belongsTo(User, { foreignKey: 'user_id' });
 AiFeedback.belongsTo(User, { foreignKey: 'user_id' });
+AiConversation.belongsTo(User, { foreignKey: 'user_id' });
+AiConversation.hasMany(AiMessage, { foreignKey: 'conversation_id', as: 'messages' });
+AiMessage.belongsTo(AiConversation, { foreignKey: 'conversation_id' });
+AiMessage.belongsTo(User, { foreignKey: 'user_id' });
 RefreshToken.belongsTo(User, { foreignKey: 'user_id' });
 AgentIdentity.belongsTo(User, { foreignKey: 'user_id' });
 User.hasMany(AgentIdentity, { foreignKey: 'user_id', as: 'AgentIdentities' });
@@ -1488,6 +1523,8 @@ module.exports = {
   AiUserDigest,
   AiUserDigestItem,
   AiFeedback,
+  AiConversation,
+  AiMessage,
   RefreshToken,
   DeviceToken,
   CpsChannel,

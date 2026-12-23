@@ -818,5 +818,37 @@ module.exports = [
       return undefined;
     },
   },
-
+  {
+    id: '030_ai_conversations',
+    description: 'AI 助理多轮会话：新建 ai_conversations / ai_messages（纯新增，仅本人可见）',
+    async up(sequelize, h) {
+      // 独立迁移器不会加载 src/models；用显式 DDL（幂等），并在 users 尚未建表时跳过等下次启动
+      if (!(await h.tableExists(sequelize, 'users'))) return false;
+      const sqlite = h.getDialect(sequelize) === 'sqlite';
+      const ts = sqlite ? 'DATETIME' : 'TIMESTAMP WITH TIME ZONE';
+      const pk = sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'SERIAL PRIMARY KEY';
+      await sequelize.query(`CREATE TABLE IF NOT EXISTS ai_conversations (
+        id ${pk},
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        title VARCHAR(200) NOT NULL DEFAULT '',
+        last_message_at ${ts},
+        created_at ${ts},
+        updated_at ${ts}
+      )`);
+      await sequelize.query('CREATE INDEX IF NOT EXISTS ai_conversations_user_last ON ai_conversations (user_id, last_message_at)');
+      await sequelize.query(`CREATE TABLE IF NOT EXISTS ai_messages (
+        id ${pk},
+        conversation_id INTEGER NOT NULL REFERENCES ai_conversations(id),
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        role VARCHAR(16) NOT NULL,
+        content TEXT NOT NULL,
+        sources_json TEXT,
+        follow_ups_json TEXT,
+        tool_calls_json TEXT,
+        created_at ${ts}
+      )`);
+      await sequelize.query('CREATE INDEX IF NOT EXISTS ai_messages_conversation_id ON ai_messages (conversation_id, id)');
+      return undefined;
+    },
+  },
 ];

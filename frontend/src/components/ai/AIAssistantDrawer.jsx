@@ -102,6 +102,104 @@ function AIActionCard({ action, onExecute }) {
   );
 }
 
+function ToolSteps({ steps, streaming = false }) {
+  if (!steps?.length) return null;
+  return (
+    <details className="ai-tool-steps" open={streaming}>
+      <summary>数据查询 · {steps.length} 项</summary>
+      {steps.map(step => (
+        <div key={step.id}>
+          {step.status === 'running'
+            ? streaming ? `正在查询：${step.label}…` : `已中止 · ${step.label}`
+            : step.status === 'denied' ? `无权限 · ${step.summary || step.label}`
+              : step.status === 'error' ? `查询失败 · ${step.summary || step.label}`
+                : `✓ ${step.label}${step.summary ? ' · ' + step.summary : ''}`}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+const sourceRoutes = new Map([
+  ['kpi', '/kpis'], ['cps', '/cps'], ['aso', '/aso'],
+  ['forecast', '/forecast'], ['weekly_report', '/weekly-reports'],
+]);
+
+function AnswerDetails({ msg, onNavigate, onAsk }) {
+  const { flagged = 0, removed = 0 } = msg.grounding || {};
+  return (
+    <>
+      {(flagged > 0 || removed > 0) && (
+        <div className="ai-grounding">
+          {[flagged > 0 && `${flagged} 处数字未在数据中核对`, removed > 0 && `已移除 ${removed} 句未核实内容`].filter(Boolean).join('，')}
+        </div>
+      )}
+      {msg.sources?.length > 0 && (
+        <div className="ai-msg-sources">
+          <span>来源</span>
+          {msg.sources.map(({ type, id, title }, i) => {
+            const path = type === 'project' && id != null
+              ? `/projects?projectId=${encodeURIComponent(id)}` : sourceRoutes.get(type);
+            return path
+              ? <button key={i} type="button" className="ai-cite" onClick={() => onNavigate(path)}>{title}</button>
+              : <span key={i} className="ai-cite">{title}</span>;
+          })}
+        </div>
+      )}
+      {onAsk && msg.suggestedFollowUps?.length > 0 && (
+        <div className="ai-msg-sources">
+          {msg.suggestedFollowUps.map((q, i) => (
+            <button key={i} type="button" className="ai-cite ai-follow" onClick={() => onAsk(q)}>
+              {q} <LedgerIcon name="arrowRight" />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ConversationList({ items, activeId, onRefresh, onLoad, onDelete }) {
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [confirmId, setConfirmId] = useState(null);
+  const run = async (action) => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      setConfirmId(null);
+    } catch {
+      setError('操作失败，请重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => { run(onRefresh); }, [onRefresh]);
+  return (
+    <div className="ai-history" aria-busy={busy}>
+      {busy && <div role="status">正在加载…</div>}
+      {error && <div role="alert">{error} <Button type="link" size="small" onClick={() => run(onRefresh)}>刷新</Button></div>}
+      {!busy && !error && !items.length && '暂无历史对话'}
+      {items.map(item => (
+        <div key={item.id}>
+          <button type="button" className="ai-history-title" disabled={busy} aria-current={item.id === activeId}
+            onClick={() => run(() => onLoad(item.id))}>{item.title || '未命名对话'}</button>
+          {confirmId === item.id ? (
+            <>
+              <Button size="small" danger disabled={busy} onClick={() => run(() => onDelete(item.id))}>确认删除</Button>
+              <Button size="small" type="text" disabled={busy} onClick={() => setConfirmId(null)}>取消</Button>
+            </>
+          ) : (
+            <Button size="small" type="text" aria-label={`删除对话：${item.title}`} icon={<LedgerIcon name="trash" />}
+              disabled={busy} onClick={() => setConfirmId(item.id)} />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * AI 助手侧边栏
  * V7: 增强存在感 + 可操作输出 + 上下文感知
@@ -112,7 +210,14 @@ export default function AIAssistantDrawer({
   activeMode,
   loading,
   data,
-  chatHistory,
+  chatHistory = [],
+  chatVersion,
+  conversationId,
+  conversations = [],
+  onNewConversation,
+  onLoadConversation,
+  onDeleteConversation,
+  onRefreshConversations,
   context: contextProp,
   onModeChange,
   onAction,
@@ -128,10 +233,25 @@ export default function AIAssistantDrawer({
   const navigate = useNavigate();
   const [rawExpanded, setRawExpanded] = useState(false);
   const [actionResults, setActionResults] = useState([]);
-  const { streamChat, content: streamContent, isStreaming, error: streamError } = useAIStream();
+  const { streamChat, content: streamContent, isStreaming, toolSteps, abort } = useAIStream();
+  const [showHistory, setShowHistory] = useState(false);
+  const [wide, setWide] = useState(() => {
+    try { return localStorage.getItem('ai_wide') === '1'; } catch { return false; }
+  });
+  const toggleWide = () => {
+    setWide(!wide);
+    try { localStorage.setItem('ai_wide', wide ? '0' : '1'); } catch { /* 本地偏好不可写 */ }
+  };
   const chatScrollRef = useRef(null);
   const [followingChat, setFollowingChat] = useState(true);
-  const lastQueryRef = useRef('');
+  const previousVersion = useRef(chatVersion);
+  useEffect(() => {
+    if (previousVersion.current === chatVersion) return;
+    previousVersion.current = chatVersion;
+    abort?.();
+    setShowHistory(false);
+    setFollowingChat(true);
+  }, [chatVersion, abort]);
 
   // 仅跟随当前聊天容器。流式输出直接更新位置，避免每个分片重启平滑滚动。
   useEffect(() => { setFollowingChat(true); }, [open, activeMode]);
@@ -140,7 +260,7 @@ export default function AIAssistantDrawer({
     if (open && activeMode === 'free_ask' && followingChat && box) {
       box.scrollTop = box.scrollHeight;
     }
-  }, [open, activeMode, followingChat, chatHistory, streamContent, isStreaming]);
+  }, [open, activeMode, followingChat, chatHistory, streamContent, isStreaming, toolSteps]);
 
   const trackChatScroll = (event) => {
     const box = event.currentTarget;
@@ -203,16 +323,18 @@ export default function AIAssistantDrawer({
   const handleChat = useCallback(async (query) => {
     if (isStreaming || !query) return;
     setFollowingChat(true);
-    lastQueryRef.current = query;
+    setShowHistory(false);
+    const messages = chatHistory.filter(m => !m.isError && !m.error).slice(-6)
+      .map(({ role, content }) => ({ role, content }));
     sendChatCallback?.(query, currentPage, currentObject, true);
     let result;
     try {
-      result = await streamChat(query, currentPage, currentObject);
+      result = await streamChat(query, currentPage, currentObject, { messages, conversationId });
     } catch (e) {
       result = { content: '', error: e?.message || 'AI 请求失败，请重试' };
     }
     sendChatCallback?.(null, currentPage, currentObject, false, result);
-  }, [currentPage, currentObject, isStreaming, streamChat, sendChatCallback]);
+  }, [currentPage, currentObject, isStreaming, streamChat, sendChatCallback, chatHistory, conversationId]);
 
   const handleQuickContextPrompt = useCallback((item) => {
     if (isStreaming || !contextLabel) return;
@@ -249,9 +371,10 @@ export default function AIAssistantDrawer({
       title={null}
       onClose={onClose}
       open={open}
-      width={560}
+      width={wide ? 960 : 560}
+      destroyOnClose={false}
       closable={false}
-      className="ai-modal"
+      className={wide ? 'ai-modal ai-modal-wide' : 'ai-modal'}
     >
       {/* 头部：白底、墨字、一条发丝线 */}
       <div className="ai-head">
@@ -264,6 +387,18 @@ export default function AIAssistantDrawer({
             </div>
           </div>
           <Space size={2}>
+            {activeMode === 'free_ask' && onRefreshConversations && (
+              <Button type="text" size="small" disabled={isStreaming} aria-label="历史对话" title="历史对话"
+                aria-expanded={showHistory} icon={<LedgerIcon name="history" />} onClick={() => setShowHistory(!showHistory)} />
+            )}
+            {activeMode === 'free_ask' && (
+              <Button type="text" size="small" onClick={() => {
+                setShowHistory(false);
+                onNewConversation?.();
+              }}>新对话</Button>
+            )}
+            <Button type="text" size="small" className="ai-width-toggle" aria-pressed={wide}
+              onClick={toggleWide}>{wide ? '收窄' : '宽屏'}</Button>
             {activeMode !== 'free_ask' && (
               <Button type="text" size="small" icon={<LedgerIcon name="refresh" />} onClick={handleRefresh}
                 loading={loading} aria-label="刷新" className="ui-control" />
@@ -334,6 +469,12 @@ export default function AIAssistantDrawer({
       <div style={{ borderBottom: '1px solid var(--line)' }}>
         <AITabHeader activeMode={activeMode} onModeChange={handleModeChange} />
       </div>
+
+      {open && activeMode === 'free_ask' && showHistory && (
+        <ConversationList items={conversations} activeId={conversationId} onRefresh={onRefreshConversations}
+          onLoad={async id => { await onLoadConversation(id); setShowHistory(false); }}
+          onDelete={onDeleteConversation} />
+      )}
 
       {/* 内容区 */}
       <div ref={chatScrollRef} onScroll={activeMode === 'free_ask' ? trackChatScroll : undefined}
@@ -527,7 +668,7 @@ export default function AIAssistantDrawer({
               </div>
             )}
             {chatHistory.map((msg, i) => (
-              <div key={i} style={{
+              <div key={`${chatVersion}-${i}`} style={{
                 marginBottom: 10,
                 display: 'flex',
                 justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
@@ -539,19 +680,21 @@ export default function AIAssistantDrawer({
                   padding: '8px 12px',
                   borderRadius: 'var(--r-ctl)',
                 }}>
+                  <ToolSteps steps={msg.toolSteps} />
                   {msg.role === 'user' ? (
                     <span style={{ fontSize: 'var(--fs-4)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{msg.content}</span>
                   ) : (
                     <AIMarkdownContent content={msg.content} compact />
                   )}
                   {msg.isMock && <Tag style={{ marginLeft: 4, fontSize: 'var(--fs-6)', fontWeight: 600 }}>规则分析（非AI）</Tag>}
-                  {msg.suggestedFollowUps && !isStreaming && (
-                    <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                      {msg.suggestedFollowUps.map((q, j) => (
-                        <Tag key={j} color="var(--graphite)" style={{ cursor: 'pointer', fontSize: 'var(--fs-6)' }} onClick={() => handleChat(q)}>
-                          {q}
-                        </Tag>
-                      ))}
+                  <AnswerDetails msg={msg} onNavigate={path => { onClose?.(); navigate(path); }}
+                    onAsk={!isStreaming && i === chatHistory.length - 1 ? handleChat : null} />
+                  {msg.isError && (
+                    <div role="alert">
+                      {msg.error !== msg.content && msg.error}
+                      {!isStreaming && i === chatHistory.length - 1 && chatHistory[i - 1]?.role === 'user' && (
+                        <Button size="small" type="link" onClick={() => handleChat(chatHistory[i - 1].content)}>重试</Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -571,35 +714,11 @@ export default function AIAssistantDrawer({
                   padding: '8px 12px',
                   borderRadius: 'var(--r-ctl)',
                 }}>
+                  <ToolSteps steps={toolSteps} streaming />
                   {streamContent ? (
                     <AIMarkdownContent content={streamContent} compact />
                   ) : (
                     <span style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)' }}>AI 正在思考<span className="streaming-cursor">▍</span></span>
-                  )}
-                </div>
-              </div>
-            )}
-            {streamError && (
-              <div style={{
-                marginBottom: 10,
-                display: 'flex',
-                justifyContent: 'flex-start',
-              }}>
-                <div style={{
-                  maxWidth: '85%',
-                  background: 'var(--downWash)',
-                  color: 'var(--down)',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--r-ctl)',
-                  fontSize: 'var(--fs-4)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}>
-                  <span>{streamError}</span>
-                  {lastQueryRef.current && !isStreaming && (
-                    <Button size="small" type="link" style={{ padding: 0, height: 'auto' }}
-                      onClick={() => handleChat(lastQueryRef.current)} className="ui-control">重试</Button>
                   )}
                 </div>
               </div>
@@ -623,12 +742,14 @@ export default function AIAssistantDrawer({
       {activeMode === 'free_ask' && (
         <div className="ai-chat-dock" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)', background: 'var(--sunk)', flexShrink: 0 }}>
           <AIChatInput
+            key={chatVersion}
             onSend={handleChat}
+            onStop={abort}
             loading={isStreaming}
             suggestedFollowUps={
               chatHistory.length === 0
                 ? (data?.actions?.filter(a => a.type === 'action').map(a => a.label) || ['当前有哪些风险项目？', '本周指标达成情况如何？', '下周应该优先做什么？'])
-                : (chatHistory[chatHistory.length - 1]?.suggestedFollowUps || [])
+                : []
             }
           />
         </div>

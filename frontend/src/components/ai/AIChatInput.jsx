@@ -5,9 +5,10 @@ import LedgerIcon from '../ui/LedgerIcon';
 /**
  * AI 聊天输入框
  */
-export default function AIChatInput({ onSend, suggestedFollowUps = [], loading = false }) {
+export default function AIChatInput({ onSend, onStop, suggestedFollowUps = [], loading = false }) {
   const [input, setInput] = useState('');
 
+  const canStop = loading && Boolean(onStop);
   const handleSend = () => {
     const query = input.trim();
     if (loading || !query) return;
@@ -38,8 +39,10 @@ export default function AIChatInput({ onSend, suggestedFollowUps = [], loading =
         onSearch={handleSend}
         aria-label="业务问题"
         placeholder="问我任何关于业务数据的问题..."
-        enterButton={<Button type="primary" loading={loading} aria-label="发送问题" icon={<LedgerIcon name="send" />} />}
-        loading={loading}
+        enterButton={canStop
+          ? <Button onClick={onStop} aria-label="停止">停止</Button>
+          : <Button type="primary" loading={loading} aria-label="发送问题" icon={<LedgerIcon name="send" />} />}
+        loading={loading && !canStop}
         size="small"
         style={{ borderRadius: 0 }}
       />

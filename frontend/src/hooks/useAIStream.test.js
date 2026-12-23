@@ -54,7 +54,7 @@ describe('useAIStream 的收尾契约', () => {
 
     expect(refreshAccessToken).toHaveBeenCalledTimes(1);
     expect(calls).toEqual(['Bearer stale-token', 'Bearer fresh-token']);
-    expect(out).toEqual({ content: '本周达成 92%', error: null, aborted: false });
+    expect(out).toMatchObject({ content: '本周达成 92%', error: null, aborted: false });
     expect(result.current.isStreaming).toBe(false);
   });
 
@@ -107,5 +107,57 @@ describe('useAIStream 的收尾契约', () => {
     expect(out.content).toBe('正在分析…');
     expect(out.error).toBe('AI 模型返回超时');
     expect(result.current.isStreaming).toBe(false);
+  });
+});
+
+describe('多轮问答与查询过程', () => {
+  afterEach(() => { delete global.fetch; vi.useRealTimers(); });
+
+  it('按 id 匹配乱序结果，保留引用、追问、核验提示和会话编号', async () => {
+    const sources = [{ type: 'project', id: 3, title: '投放' }];
+    const messages = Array.from({ length: 8 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: String(i) }));
+    const events = [
+      { type: 'tool_call', id: 'a', name: 'kpi', label: '查询 KPI' },
+      { type: 'tool_call', id: 'b', name: 'project', label: '检索项目' },
+      { type: 'tool_result', id: 'b', ok: true, summary: '1 个项目' },
+      { type: 'tool_result', id: 'a', ok: false, denied: true, summary: '无权限' },
+      { type: 'content', text: '结果' },
+      { type: 'grounding', removed: 0, flagged: 2 },
+      { type: 'done', conversationId: 12, sources, suggestedFollowUps: ['为什么？'], isMock: true },
+    ].map(evt).join('');
+    global.fetch = vi.fn(async () => sseResponse([events.slice(0, 15), events.slice(15)]));
+    const { result } = renderHook(() => useAIStream());
+    let out;
+    await act(async () => { out = await result.current.streamChat('追问', 'dashboard', {}, { conversationId: 12, messages }); });
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ messages: messages.slice(-6), conversationId: 12 });
+    const details = {
+      sources, conversationId: 12, isMock: true, followUps: ['为什么？'], grounding: { removed: 0, flagged: 2 },
+      toolSteps: [{ id: 'a', status: 'denied', summary: '无权限' }, { id: 'b', status: 'done', summary: '1 个项目' }],
+    };
+    expect(out).toMatchObject(details);
+    expect(result.current).toMatchObject(details);
+    global.fetch.mockResolvedValueOnce(sseResponse([evt({ type: 'done', grounding: { flagged: 1 } })]));
+    await act(async () => { await result.current.streamChat('新问题', 'dashboard', {}, { messages: [], conversationId: null }); });
+    const body = JSON.parse(global.fetch.mock.calls[1][1].body);
+    expect(body).not.toHaveProperty('messages');
+    expect(body).not.toHaveProperty('conversationId');
+    expect(result.current).toMatchObject({ sources: [], followUps: [], toolSteps: [], conversationId: null, grounding: { flagged: 1 } });
+  });
+
+  it.each([true, false])('空闲超时和主动停止分别收尾，主动停止=%s', async (stop) => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn((url, { signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new DOMException('Abort', 'AbortError')));
+    }));
+    const { result } = renderHook(() => useAIStream());
+    let out;
+    await act(async () => {
+      const request = result.current.streamChat('问题');
+      if (stop) result.current.abort();
+      else await vi.advanceTimersByTimeAsync(45000);
+      out = await request;
+    });
+    expect(result.current.isStreaming).toBe(false);
+    expect(out).toMatchObject({ aborted: stop, error: stop ? null : 'AI 响应超时，请重试' });
   });
 });

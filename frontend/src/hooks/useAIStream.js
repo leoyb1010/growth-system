@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { aiRequestContext, resolveAIContext } from './useAIContext';
 import { getAccessToken, refreshAccessToken } from './useAuth';
 
@@ -8,6 +8,10 @@ const API_BASE = import.meta.env.VITE_API_URL || '';
 // reader.read() 会一直挂着，isStreaming 永远为 true，输入框永久失能（r7 审计 M-19）。
 // 45s：推理模型首包最慢约 25s，留够余量又不至于让用户干等两分钟。
 const STREAM_IDLE_MS = 45000;
+
+const emptyDetails = () => ({
+  toolSteps: [], sources: [], followUps: [], grounding: null, conversationId: null, isMock: false,
+});
 
 /** HTTP 状态 → 一句话中文错误态（短，说清是哪一类，用户知道下一步做什么） */
 function httpErrorText(status) {
@@ -36,15 +40,18 @@ function useAIStream() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState(null);
   const [meta, setStreamMeta] = useState(null);
+  const [details, setDetails] = useState(emptyDetails);
   const abortControllerRef = useRef(null);
 
-  const streamChat = useCallback(async (query, currentPage = 'dashboard', currentObject) => {
-    // 旧版「问一下」只传两参。取发问当时的地址，重试期间即使切页也使用同一份快照。
-    const locationContext = currentObject == null && typeof window !== 'undefined'
-      ? resolveAIContext({ pathname: window.location.pathname, search: window.location.search, state: window.history.state?.usr })
-      : null;
-    const object = currentObject ?? (locationContext?.currentPage === currentPage ? locationContext.currentObject : {});
-    const context = aiRequestContext(currentPage, object);
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  }, []);
+
+  const streamChat = useCallback(async (query, currentPage = 'dashboard', currentObject, options = {}) => {
+    abortControllerRef.current?.abort();
+    let next = emptyDetails();
+    setDetails(next);
     // 重置状态
     setContent('');
     setError(null);
@@ -64,19 +71,38 @@ function useAIStream() {
     // 累计一份本地副本：setContent 是异步的，读不回来；返回值必须给调用方确切内容
     let acc = '';
     let failure = null;
-
-    const doFetch = (token) => fetch(`${API_BASE}/api/ai/chat-stream`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ query, ...context }),
-      signal: controller.signal,
-    });
+    let aborted = false;
+    let rafId = null;
+    const current = () => abortControllerRef.current === controller;
+    const updateDetails = (patch) => {
+      next = { ...next, ...patch };
+      if (current()) setDetails(next);
+    };
 
     try {
+      // 旧版「问一下」只传两参。取发问当时的地址，重试期间即使切页也使用同一份快照。
+      const locationContext = currentObject == null && typeof window !== 'undefined'
+        ? resolveAIContext({ pathname: window.location.pathname, search: window.location.search, state: window.history.state?.usr })
+        : null;
+      const object = currentObject ?? (locationContext?.currentPage === currentPage ? locationContext.currentObject : {});
+      const context = aiRequestContext(currentPage, object);
+      const body = JSON.stringify({
+        query, ...context,
+        ...(options?.messages?.length ? { messages: options.messages.slice(-6) } : {}),
+        ...(options?.conversationId ? { conversationId: options.conversationId } : {}),
+      });
+
+      const doFetch = (token) => fetch(`${API_BASE}/api/ai/chat-stream`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body,
+        signal: controller.signal,
+      });
+
       armIdleTimer();
       let token = getAccessToken();
       if (!token) {
@@ -109,8 +135,7 @@ function useAIStream() {
       const decoder = new TextDecoder();
       let buffer = '';
       let sawDone = false;
-      let rafId = null;
-      const flushContent = () => { rafId = null; setContent(acc); };
+      const flushContent = () => { rafId = null; if (current()) setContent(acc); };
       const scheduleContent = () => {
         if (typeof requestAnimationFrame === 'function') {
           if (rafId == null) rafId = requestAnimationFrame(flushContent);
@@ -121,6 +146,7 @@ function useAIStream() {
 
       while (true) {
         const { done, value } = await reader.read();
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         if (done) break;
         armIdleTimer();   // 有数据就续命，只有真正停摆才超时
 
@@ -139,6 +165,19 @@ function useAIStream() {
             const event = JSON.parse(data);
 
             switch (event.type) {
+              case 'tool_call':
+                updateDetails({ toolSteps: [...next.toolSteps, {
+                  id: event.id, name: event.name, label: event.label, status: 'running', summary: '',
+                }] });
+                break;
+              case 'tool_result':
+                updateDetails({ toolSteps: next.toolSteps.map(step => step.id === event.id
+                  ? { ...step, status: event.denied ? 'denied' : (event.ok === false ? 'error' : 'done'), summary: event.summary || '' }
+                  : step) });
+                break;
+              case 'grounding':
+                updateDetails({ grounding: { removed: event.removed, flagged: event.flagged } });
+                break;
               case 'content':
                 acc += event.text;
                 scheduleContent();
@@ -148,6 +187,13 @@ function useAIStream() {
                 break;
               case 'done':
                 sawDone = true;
+                updateDetails({
+                  sources: event.sources || [],
+                  followUps: event.suggestedFollowUps || [],
+                  conversationId: event.conversationId ?? null,
+                  grounding: event.grounding ?? next.grounding,
+                  isMock: Boolean(event.isMock),
+                });
                 if (event.model || event.isMock) {
                   setStreamMeta({ model: event.model || null, isFallback: Boolean(event.isFallback), isMock: Boolean(event.isMock) });
                 }
@@ -163,21 +209,13 @@ function useAIStream() {
           }
         }
       }
-      if (rafId != null && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(rafId); rafId = null; }
-      if (acc) setContent(acc);
       if (!sawDone && !failure) {
         failure = 'AI 输出流提前中断，内容可能不完整，请重试';
       }
     } catch (err) {
-      if (err?.name === 'AbortError') {
+      if (controller.signal.aborted || err?.name === 'AbortError') {
         if (timedOut) failure = 'AI 响应超时，请重试';
-        else {
-          // 用户主动取消：不算错误，把已收到的内容原样交回去
-          if (idleTimer) clearTimeout(idleTimer);
-          abortControllerRef.current = null;
-          setIsStreaming(false);
-          return { content: acc, error: null, aborted: true };
-        }
+        else aborted = true;
       } else if (err?.__classified) {
         failure = err.message;
       } else if (/Failed to fetch|NetworkError|ERR_NETWORK/i.test(String(err?.message || ''))) {
@@ -188,23 +226,24 @@ function useAIStream() {
     } finally {
       // 必须在 finally：任何路径都要把流式状态落回去，否则输入框永久失能
       if (idleTimer) clearTimeout(idleTimer);
-      abortControllerRef.current = null;
-      setIsStreaming(false);
+      if (rafId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+      if (current()) {
+        abortControllerRef.current = null;
+        setContent(acc);
+        setError(failure);
+        setIsStreaming(false);
+      }
     }
 
-    if (failure) setError(failure);
-    return { content: acc, error: failure, aborted: false };
+    return { content: acc, error: failure, aborted, ...next };
   }, []);
 
   const abort = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
+    abortControllerRef.current?.abort();
     setIsStreaming(false);
   }, []);
 
-  return { streamChat, content, isStreaming, error, meta, abort };
+  return { streamChat, content, isStreaming, error, meta, abort, ...details };
 }
 
 export default useAIStream;

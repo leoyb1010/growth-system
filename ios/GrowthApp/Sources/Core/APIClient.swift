@@ -441,11 +441,29 @@ struct RefreshResult: Decodable {
     let refresh_token: String?
 }
 
+/// SSE 来源引用
+struct SSESource: Decodable, Hashable {
+    let type: String?
+    let id: Int?
+    let title: String?
+}
+
 /// SSE 单个事件
 struct SSEEvent: Decodable {
-    let type: String          // content / done / error / warning
+    let type: String          // content / tool_call / tool_result / grounding / done / error / warning
     let text: String?
     let message: String?
+    let id: String?
+    let name: String?
+    let label: String?
+    let ok: Bool?
+    let summary: String?
+    let removed: Int?
+    let flagged: Int?
+    let conversationId: Int?
+    let sources: [SSESource]?
+    let suggestedFollowUps: [String]?
+    let isMock: Bool?
 }
 
 /// 需要解码 data 同级字段的响应。
