@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.116.0",
+  "latestVersion": "1.116.1",
   "releases": [
+    {
+      "version": "1.116.1",
+      "date": "2026-12-23",
+      "title": "POPO 机器人长连接加密事件兼容",
+      "changes": [
+        {
+          "type": "fix",
+          "module": "POPO 机器人",
+          "desc": "支持 POPO 机器人后台「事件订阅 → aesKey」的 32 位密钥（前 16 位 key、后 16 位 IV，AES-128-CBC/PKCS#7），修复长连接收到加密事件后无法解密、用户发消息无回复的问题。"
+        }
+      ]
+    },
     {
       "version": "1.116.0",
       "date": "2026-12-23",

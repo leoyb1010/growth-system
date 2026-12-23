@@ -292,6 +292,16 @@ test('AES-256-CBC 原始和带长度封装往返，拒绝错应用、明文降�
   assert.match(sends.at(-1).content, /增长业务助手/);
 });
 
+test('POPO 机器人后台 32 位 aesKey（前 16 位 key、后 16 位 IV）可解密长连接事件', () => {
+  const raw = Buffer.from('hyD3BykByAWBMCwrk8YAE1GQH8HScHiA');
+  const cipher = crypto.createCipheriv('aes-128-cbc', raw.subarray(0, 16), raw.subarray(16, 32));
+  const text = JSON.stringify(event);
+  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]).toString('base64');
+  assert.equal(incoming.aesKeyValid(raw.toString('utf8')), true);
+  assert.equal(incoming.decrypt(encrypted, { aesKey: raw.toString('utf8'), appKey: 'test-key' }), text);
+  assert.throws(() => incoming.decrypt(encrypted + 'a', { aesKey: raw.toString('utf8') }), /invalid ciphertext/);
+});
+
 test('仅登录管理员可查状态，不返回凭证、明文地址参数、用户身份或消息', async () => {
   process.env.APP_PUBLIC_URL = 'https://example.invalid/private?token=test-app-secret';
   const status = user => fetch(url + '/status', { headers: user ? { Authorization: 'Bearer ' + generateToken({ id: user.id }) } : {} });

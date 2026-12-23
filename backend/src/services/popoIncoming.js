@@ -15,17 +15,33 @@ function config(env = process.env) {
   };
 }
 
+// 43 位 Base64（长连接/回调通用）或 POPO 机器人后台「事件订阅 → aesKey」的 32 位字符串。
 function aesKeyValid(key) {
-  return /^[A-Za-z0-9+/]{43}$/.test(key) && Buffer.from(key + '=', 'base64').toString('base64') === key + '=';
+  if (typeof key !== 'string') return false;
+  if (/^[A-Za-z0-9+/]{43}$/.test(key) && Buffer.from(key + '=', 'base64').toString('base64') === key + '=') return true;
+  return /^[A-Za-z0-9+/=_-]{32}$/.test(key);
+}
+
+function base64Bytes(encrypt) {
+  const bytes = Buffer.from(encrypt, 'base64');
+  const canonical = bytes.toString('base64');
+  if (canonical !== encrypt && canonical !== encrypt.replace(/-/g, '+').replace(/_/g, '/')) throw new Error('invalid ciphertext');
+  if (bytes.length % 16) throw new Error('invalid ciphertext');
+  return bytes;
 }
 
 // 支持直接加密的 UTF-8 JSON 和 random(16) + uint32BE + JSON + appKey 封装。
 // 后者使用 32 字节 PKCS#7 填充，不能只让 OpenSSL 按 16 字节去填充。
 function decrypt(encrypt, { aesKey, appKey }) {
   if (!aesKeyValid(aesKey) || typeof encrypt !== 'string' || !encrypt || encrypt.length > 131072) throw new Error('invalid envelope');
+  const bytes = base64Bytes(encrypt);
+  if (!/^[A-Za-z0-9+/]{43}$/.test(aesKey)) {
+    // POPO 后台 32 位 aesKey：前 16 位作 key、后 16 位作 IV，AES-128-CBC + PKCS#7。
+    const raw = Buffer.from(aesKey, 'utf8');
+    const decipher = crypto.createDecipheriv('aes-128-cbc', raw.subarray(0, 16), raw.subarray(16, 32));
+    return Buffer.concat([decipher.update(bytes), decipher.final()]).toString();
+  }
   const key = Buffer.from(aesKey + '=', 'base64');
-  const bytes = Buffer.from(encrypt, 'base64');
-  if (bytes.toString('base64') !== encrypt || bytes.length % 16) throw new Error('invalid ciphertext');
   const decipher = crypto.createDecipheriv('aes-256-cbc', key, key.subarray(0, 16));
   decipher.setAutoPadding(false);
   const padded = Buffer.concat([decipher.update(bytes), decipher.final()]);
