@@ -1,6 +1,18 @@
 {
-  "latestVersion": "1.116.2",
+  "latestVersion": "1.116.3",
   "releases": [
+    {
+      "version": "1.116.3",
+      "date": "2026-12-23",
+      "title": "AI 助理思考过程覆盖全端",
+      "changes": [
+        {
+          "type": "feat",
+          "module": "AI 助理",
+          "desc": "iOS 副驾流式展示思考过程（思考中展开、正文开始后自动收起，可随时点开）；POPO 机器人回复附思考摘要（最多 200 字）。"
+        }
+      ]
+    },
     {
       "version": "1.116.2",
       "date": "2026-12-23",

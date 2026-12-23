@@ -92,6 +92,7 @@ async function ask(req, text, message = {}) {
   };
 
   let result;
+  let thinking = '';
   try {
     result = await agent.runAgent({
       query,
@@ -102,7 +103,8 @@ async function ask(req, text, message = {}) {
       access,
       req,
       userId,
-      send: () => {},
+      // POPO 只能发一条文本消息、不能流式：收集思考过程，回复时附一段摘要
+      send: (evt) => { if (evt && evt.type === 'thinking' && evt.text) thinking += evt.text; },
     });
   } catch (err) {
     if (err && err.toolsUnsupported) return null;
@@ -130,6 +132,8 @@ async function ask(req, text, message = {}) {
   }
 
   let out = result.text.trim();
+  const brief = thinking.replace(/\s+/g, ' ').trim();
+  if (brief) out += `\n\n思考：${brief.length > 200 ? `${brief.slice(0, 199)}…` : brief}`;
   const titles = (result.sources || []).map((s) => s && s.title).filter(Boolean).slice(0, 3);
   if (titles.length) out += `\n\n来源：${titles.join('、')}`;
   return out;

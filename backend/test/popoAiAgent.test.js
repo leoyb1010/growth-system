@@ -114,7 +114,7 @@ test('POPO 真实走通工具循环：带数据范围执行工具并落库会话
   replies = [
     {
       choices: [{
-        message: { content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_kpi_overview', arguments: JSON.stringify({ year: period.year, quarter: period.quarter }) } }] },
+        message: { content: '', reasoning_content: '先查本季度 KPI，再判断。', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_kpi_overview', arguments: JSON.stringify({ year: period.year, quarter: period.quarter }) } }] },
         finish_reason: 'tool_calls',
       }],
     },
@@ -122,6 +122,7 @@ test('POPO 真实走通工具循环：带数据范围执行工具并落库会话
   ];
   const text = await ask('本季度指标怎么样？', 'admin@example.org');
   assert.match(text, /本季度暂无 KPI 数据/);
+  assert.match(text, /思考：先查本季度 KPI，再判断。/);
   const conv = await db.AiConversation.findOne({ where: { user_id: admin.id }, raw: true });
   assert.ok(conv);
   const msgs = await db.AiMessage.findAll({ where: { conversation_id: conv.id }, order: [['id', 'ASC']], raw: true });
