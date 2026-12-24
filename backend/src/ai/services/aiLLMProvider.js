@@ -358,7 +358,7 @@ async function callOnce(target, messages, options) {
       notifyAdmin('llm_empty_content', 'LLM 返回空/截断内容', detail).catch(() => {});
     }
     markSuccess(target, options);
-    if (choice.finish_reason === 'length') options.__truncated = `[${target.model}] 输出被 max_tokens 截断（finish_reason=length）`;
+    if (choice.finish_reason === 'length' && options && typeof options === 'object') options.__truncated = `[${target.model}] 输出被 max_tokens 截断（finish_reason=length）`;
     return content;
   } catch (err) {
     if (err.llmReason) throw err;

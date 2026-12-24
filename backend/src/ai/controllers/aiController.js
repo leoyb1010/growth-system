@@ -559,9 +559,9 @@ async function streamChat(req, res) {
 
     // 流式调用 LLM，累积文本用于 source 提取。有历史时走多轮 messages，避免兜底链路每轮失忆。
     // 输出按句过数字核验：只有能在页面摘要里核实的句子才发给用户（与 Agent 链路同一道门）
-    const { contextNumbers, groundText } = require('../utils/numberGrounding');
+    const { contextNumbers, groundText, SENTENCE_BREAK } = require('../utils/numberGrounding');
     const gateCtx = contextNumbers(JSON.stringify(context));
-    const gate = { buf: '', carry: false };
+    const gate = { buf: '', extCarry: false };
     const gateFlush = (sentence) => {
       const r = groundText(sentence, gateCtx, null, gate);
       if (r.flagged || !r.text) return;
@@ -569,7 +569,6 @@ async function streamChat(req, res) {
       res.write(`data: ${JSON.stringify({ type: 'content', text: r.text })}\n\n`);
       res.flush?.();
     };
-    const { SENTENCE_BREAK } = require('../utils/numberGrounding');
     let fullText = '';
     const onChunk = (chunk) => {
       if (clientClosed || res.writableEnded) return;
@@ -601,6 +600,13 @@ async function streamChat(req, res) {
     }
     if (gate.buf) { gateFlush(gate.buf); gate.buf = ''; }
     if (clientClosed || res.writableEnded) return;
+    // 全部句子都没通过数字核验：如实告知，而不是发一个空回答
+    if (!fullText.trim()) {
+      const text = '回答中的数字无法在页面数据中核实，已隐藏未核实内容。请换个问法或到对应页面查看原始数据。';
+      fullText = text;
+      res.write(`data: ${JSON.stringify({ type: 'content', text })}\n\n`);
+      res.flush?.();
+    }
 
     // Best-effort: extract source references from accumulated text
     let extractedSources = [];
