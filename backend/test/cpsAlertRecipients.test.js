@@ -32,33 +32,44 @@ const EVENT = {
   message: 'refund_rate=0.1234, 阈值>0.05',
 };
 
-test('S-2 内部收件人词表与 middleware/auth 的 cps_role 取值一致', () => {
-  const where = __private.internalRecipientWhere();
-  const roles = where[Op.or][0].role[Op.in];
-  const cpsRoles = where[Op.or][1].cps_role[Op.in];
+test('S-2 内部收件人：CPS 内部经营角色 + 公司级负责人；叠加 channel_user 的账号按渠道口径', async () => {
+  const { User, sequelize } = require('../src/models');
+  const pushTarget = require('../src/services/pushTargetService');
+  const orig = pushTarget.resolveTargetUserId;
+  pushTarget.resolveTargetUserId = async () => 1;
+  try {
+    await sequelize.sync({ force: true });
+    const { Department } = require('../src/models');
+    const dept = await Department.create({ id: 2, name: '收件人测试部门' });
+    const mk = (attrs) => User.create({ password_hash: 'x'.repeat(20), status: 'active', ...attrs });
+    await mk({ id: 1, username: 'owner', name: '公司负责人', role: 'admin' });
+    await mk({ id: 2, username: 'ops_main', name: '主角色运营', role: 'cps_ops' });
+    await mk({ id: 3, username: 'ops_overlay', name: '叠加运营', role: 'dept_staff', dept_id: dept.id, cps_role: 'admin' });
+    await mk({ id: 4, username: 'dup_admin', name: '重复管理员', role: 'admin' });
+    await mk({ id: 5, username: 'overlay_channel', name: '叠加渠道', role: 'cps_ops', cps_role: 'channel_user', cps_channel_id: 3 });
+    await mk({ id: 6, username: 'ch_user', name: '渠道商', role: 'cps_channel_user', cps_channel_id: 3 });
+    await mk({ id: 7, username: 'ch_viewer', name: '观察者', role: 'cps_channel_viewer', cps_channel_id: 3 });
+    await mk({ id: 8, username: 'ch_white', name: '白名单渠道', role: 'cps_channel_user', cps_channel_id: 3, cps_product_ids: '[12]' });
+    await mk({ id: 9, username: 'ch_broken', name: '白名单损坏', role: 'cps_channel_user', cps_channel_id: 3, cps_product_ids: '[true]' });
 
-  // 主角色分支：把 CPS 角色写在 role 列上的账号。
-  // 2026-10 业务负责人路由：单纯 role=admin 不再是 CPS 负责人（公司级负责人由 notifyAlert 另行并入）
-  assert.deepEqual(roles.sort(), ['cps_admin', 'cps_ops']);
+    const evt = { ...EVENT, channel_id: 3, product_id: 12 };
+    const { internalIds, channelIds } = await __private.resolveAlertRecipients(evt);
+    assert.deepEqual(internalIds.sort(), [1, 2, 3], '内部组：公司负责人 + 主角色运营 + 叠加运营；重复 admin 不收');
+    assert.deepEqual(channelIds.sort(), [5, 6, 8], '渠道组：叠加 channel_user 的内部账号 + 本渠道账号 + 白名单含本产品的账号');
+    assert.ok(!channelIds.includes(7), '只读观察者不收运营预警');
+    assert.ok(!internalIds.includes(5) && channelIds.includes(5), '叠加 channel_user 的内部账号按渠道口径收，不进内部组');
+    assert.ok(!channelIds.includes(9), '白名单损坏的渠道账号不收');
 
-  // 叠加列分支：必须是 'admin'/'ops'，不能是不存在的 'cps_admin'/'cps_ops'
-  assert.deepEqual(cpsRoles.sort(), ['admin', 'ops']);
-  assert.equal(cpsRoles.includes('cps_admin'), false);
-  assert.equal(cpsRoles.includes('cps_ops'), false);
-
-  // 与权限矩阵对齐：这两个 cps_role 值确实存在且带 cps.write
-  const req = { user: { id: 1, role: 'dept_staff', cps_role: 'ops', roleLevel: 2, dept_id: 1 } };
-  auth.injectAccessContext(req, { status() { return this; }, json() { return this; } }, () => {});
-  assert.equal(req.access.permissions.includes('cps.write'), true);
-
-  assert.equal(where.status, 'active');
+    const other = await __private.resolveAlertRecipients({ ...evt, product_id: 13 });
+    assert.ok(!other.channelIds.includes(8), '白名单不含该产品的渠道账号不收');
+  } finally { pushTarget.resolveTargetUserId = orig; await sequelize.close(); }
 });
 
-test('S-2 渠道侧收件人排除只读观察者', () => {
-  const where = __private.channelRecipientWhere(3);
-  assert.equal(where.cps_channel_id, 3);
-  assert.equal(where.status, 'active');
-  assert.deepEqual(where.role[Op.notIn], ['cps_channel_viewer']);
+test('S-2 渠道侧收件人排除只读观察者：与权限上下文的 cpsCountOnly 同一口径', () => {
+  assert.deepEqual(__private.CHANNEL_EXCLUDED_ROLES, ['cps_channel_viewer']);
+  const a = auth.buildAccess({ id: 1, role: 'cps_channel_viewer', cps_channel_id: 3 });
+  assert.equal(a.cpsCountOnly, true);
+  assert.equal(a.cpsDataScopeType, 'cps_channel');
 });
 
 test('S-2 渠道侧正文不带阈值与金额，内部侧保留完整口径', () => {
@@ -74,23 +85,4 @@ test('S-2 渠道侧正文不带阈值与金额，内部侧保留完整口径', (
   const internal = __private.internalNotification(EVENT);
   assert.equal(internal.body, EVENT.message);
   assert.equal(internal.title, EVENT.title);
-});
-
-test('S-2 两组分开发送，同属两组的账号只收完整版', async () => {
-  // 用注入的假模型跑一遍 notifyAlert 的分组逻辑：
-  // 5 号既是运营又绑了渠道，只能出现在内部组里，不能被推两条
-  const internalRows = [{ id: 1 }, { id: 5 }];
-  const channelRows = [{ id: 5 }, { id: 8 }];
-  const internalIds = internalRows.map(u => u.id);
-  const internalSet = new Set(internalIds);
-  const channelIds = channelRows.map(u => u.id).filter(id => !internalSet.has(id));
-
-  assert.deepEqual(internalIds, [1, 5]);
-  assert.deepEqual(channelIds, [8]);
-
-  // 两份正文确实不同（不是同一条消息群发）
-  assert.notEqual(
-    __private.internalNotification(EVENT).body,
-    __private.channelSafeNotification(EVENT).body
-  );
 });

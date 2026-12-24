@@ -8,7 +8,7 @@
 const llmProvider = require('./aiLLMProvider');
 const { listToolDefs, getTool } = require('../tools/toolRegistry');
 const { runTools } = require('../tools/toolRunner');
-const { groundText, contextNumbers, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED, _internal: groundingInternal } = require('../utils/numberGrounding');
+const { groundText, contextNumbers, splitSentences, SENTENCE_BREAK, classifySentence } = require('../utils/numberGrounding');
 const { GLOSSARY } = require('../knowledge/metricGlossary');
 
 const MAX_TOOL_ROUNDS = 3;
@@ -63,7 +63,7 @@ function buildSystemPrompt({ currentPage, currentObject, currentUser, now = new 
 5. 多轮对话时结合上文理解指代（“它”“这个项目”）。
 6. 数据不足或工具失败时明确说明，不要猜测。
 7. 系统里已有的分析产出（项目体检、商机线索、周度洞察、预警、CPS 洞察）要优先用对应工具读取，不要自己重新推断。
-8. 联网检索（web_search）只在需要外部信息时用：行业动态、竞品、政策、市场数据。查询词只能写公开信息，不得包含内部项目名、人名、金额或编号。一次回答最多检索 3 次，拿到外部结果后不能再检索。引用外部信息时，句子里必须写明「外部检索显示」并附来源链接；外部数字不得与系统内部数字混在一起下结论，同一句里既讲内部数据又讲外部数字时，外部数字不会被放行。检索失败就如实说检索不可用，不要用内部数据冒充外部信息。
+8. 联网检索（web_search）只在需要外部信息时用：行业动态、竞品、政策、市场数据。查询词只能写公开信息，不得包含内部项目名、人名、金额或编号。一次回答最多检索 3 次，拿到外部结果后不能再检索。引用外部信息时，句子里必须写明「外部检索显示」并附来源链接；商机线索里来源为 web（联网）或 compass（罗盘）的也是外部内容，引用其数字时同样要写明「外部来源」；外部数字不得与系统内部数字混在一起下结论，同一句里既讲内部数据又讲外部数字时，外部数字不会被放行。检索失败就如实说检索不可用，不要用内部数据冒充外部信息。
 
 ${GLOSSARY}
 
@@ -206,16 +206,17 @@ async function runAgent({
   for (const m of normalizeHistory(history)) {
     // 客户端自己回传的历史（未落库）不可信：只用于理解指代，里面的数字不能当内部事实证据
     if (!trustedHistory) continue; // 客户端回传的历史（未落库）：只作对话上下文，不进核验集合
-    if (m.role !== 'assistant') { internalHist.push(m.content); continue; }
-    let carry = false;
+    if (m.role !== 'assistant') continue; // 用户消息里的数字是问题的一部分，不是系统数据
+    const state = {};
     for (const s of splitSentences(m.content)) {
-      const external = EXTERNAL_MARK.test(s) || (carry && groundingInternal.LIST_ITEM.test(s));
+      const external = classifySentence(s, state);
       (external ? externalHist : internalHist).push(s);
-      carry = EXTERNAL_MARK.test(s) && groundingInternal.LEAD_IN.test(s) && !INTERNAL_CLAIM.test(s);
     }
   }
   // 用户提问里的数字只是问题的一部分，不是系统数据：模型复述它不等于查过（否则「假设我们完成 5000 万」会被当成事实）
-  let ctxText = [...internalHist, JSON.stringify(currentObject || {})].join('\n');
+  // 页面锚点（项目 / 渠道 / 产品 ID、年份、季度）只用于理解指代，不当数字证据：
+  // 客户端能填的字段不能变成「系统里查得到这个数」的凭据
+  let ctxText = internalHist.join('\n');
   // 外部来源（联网检索）单独成集：只给标明「来自外部」的句子核验，不混进内部数据
   let extText = externalHist.join('\n');
   let webCalls = 0;
@@ -302,7 +303,8 @@ async function runAgent({
           } else {
             ctxText += '\n' + (typeof r.groundingText === 'string' ? r.groundingText : JSON.stringify(r.data ?? null)) + '\n' + (r.summary || '');
             // 工具标出的外部内容（如联网来源的商机）：进外部集合，读过之后不再联网
-            if (r.externalText) { extText += `\n${r.externalText}`; gotExternal = true; }
+            if (r.externalText) extText += `\n${r.externalText}`;
+            if (r.blocksWebSearch) gotExternal = true;
           }
         } catch (_) { /* ignore */ }
       }

@@ -17,8 +17,9 @@ const markdownStyles = {
  */
 const components = {
   // 段落
+  // pre-wrap：段内单个换行要保留（纯文本分支原本就保留，走 Markdown 后不能被吞）
   p: ({ children }) => (
-    <p style={{ margin: '4px 0', lineHeight: 1.7 }}>{children}</p>
+    <p style={{ margin: '4px 0', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{children}</p>
   ),
   // 粗体
   strong: ({ children }) => (
@@ -32,7 +33,7 @@ const components = {
     <ol style={{ margin: '4px 0', paddingLeft: 18 }}>{children}</ol>
   ),
   li: ({ children }) => (
-    <li style={{ margin: '2px 0', lineHeight: 1.6 }}>{children}</li>
+    <li style={{ margin: '2px 0', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{children}</li>
   ),
   // 标题（AI 输出中不常用但需兜底）
   h1: ({ children }) => (
@@ -81,11 +82,8 @@ const components = {
   ),
   // 图片不渲染：AI 回答里的图片链接可以把数据拼在 URL 上外带
   img: () => null,
-  // 链接（默认）：新窗口打开、不带 Referer；非 http(s) 协议（javascript: 等）降级为纯文本。
-  // 组件内传了 allowedUrls 时会换成更严格的版本（只放行实际检索到的来源 URL）
-  a: ({ href, children }) => (/^https?:\/\//i.test(String(href || ''))
-    ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
-    : <span>{children}</span>),
+  // 链接（默认）：不放行任何链接，显示为纯文本。组件内传了来源白名单时会换成放行白名单的版本。
+  a: ({ children }) => <span>{children}</span>,
   // 引用
   blockquote: ({ children }) => (
     <blockquote style={{
@@ -105,12 +103,13 @@ const components = {
  * @param {object} style - 额外样式覆盖
  * @param {boolean} compact - 紧凑模式（用于聊天气泡）
  */
-function AIMarkdownContent({ content, style = {}, compact = false, allowedUrls = null }) {
-  // allowedUrls 为 null：没有来源限制（历史回答、其它场景）；为空数组：本次没有外部来源，正文里不放链接。
-  // 模型不能在正文里造一个带内部数据的链接让用户点，所以只放行实际检索到的来源 URL
-  const allowed = Array.isArray(allowedUrls) ? new Set(allowedUrls.map(String)) : null;
+function AIMarkdownContent({ content, style = {}, compact = false, allowedUrls = [] }) {
+  // 只放行实际检索到的来源 URL（默认一个都不放行）：模型不能在正文里造一个带内部数据的链接让用户点。
+  // 简报、分析原文、洞察卡片这些没有来源清单的场景，正文里的链接一律显示为纯文本。
+  const allowedKey = Array.isArray(allowedUrls) ? allowedUrls.map(String).join('\n') : '';
   const mdComponents = useMemo(() => {
-    if (!allowed) return components;
+    const allowed = new Set(allowedKey ? allowedKey.split('\n') : []);
+    if (!allowed.size) return components;
     const isAllowed = (href) => /^https?:\/\//i.test(String(href || '')) && allowed.has(String(href));
     return {
       ...components,
@@ -118,11 +117,13 @@ function AIMarkdownContent({ content, style = {}, compact = false, allowedUrls =
         ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
         : <span>{children}</span>),
     };
-  }, [allowed]);
+  }, [allowedKey]);
   if (!content) return null;
 
-  // 纯文本检测：如果没有 Markdown 语法标记，直接渲染
-  const hasMarkdown = /[*#`>\-\[\]|]{2,}|```|\n{2,}/.test(content);
+  // 链接与加粗也要走 Markdown 渲染：否则单段回答里的 [来源](url) 会原样露出语法。
+  // 链接不区分协议与大小写：javascript: / HTTPS:// / 站内路径都先进 ReactMarkdown，再按白名单降级为纯文本。
+  const hasMarkdown = /[*#`>\-\[\]|]{2,}|```|\n{2,}|\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*\n]+\*\*/.test(content);
+
 
   if (!hasMarkdown) {
     return (

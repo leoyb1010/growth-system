@@ -56,7 +56,9 @@ function canModifyProject(project, user) {
   const roleLevel = user.roleLevel;
   if (roleLevel === 0) return true;
   if (roleLevel === 1) return project.dept_id === user.dept_id;
-  return project.dept_id === user.dept_id && (project.owner_user_id === user.id || project.creator_id === user.id || project.owner_name === user.name);
+  return !!user.dept_id && project.dept_id === user.dept_id &&
+    (project.owner_user_id === user.id || project.creator_id === user.id || (user.name && project.owner_name === user.name)
+      || require('../utils/projectMembers').isMember(project, user.id));
 }
 
 function appendTodayProgress(existing, incoming) {
@@ -142,10 +144,14 @@ async function executeProjectQuickUpdate(draft, user, transaction) {
 
 async function executeActionCreate(draft, user, transaction) {
   const payload = draft.payload || {};
+  // 负责人必须读得到行动项（渠道账号 / 专项账号不能被指派）：与其它指派入口同一份判定
+  const ownerId = payload.owner_id || user.id;
+  const { findAssignableOwner } = require('../utils/recipientEligibility');
+  if (!await findAssignableOwner(ownerId, 'action_item.read', transaction)) throw new Error('负责人没有行动项查看权限');
   const item = await ActionItem.create({
     title: String(payload.title || 'Agent 创建的行动项').slice(0, 200),
     description: payload.description ? String(payload.description).slice(0, 2000) : null,
-    owner_id: payload.owner_id || user.id,
+    owner_id: ownerId,
     priority: ['low', 'medium', 'high', 'urgent'].includes(payload.priority) ? payload.priority : 'medium',
     status: 'pending',
     due_date: payload.due_date || null,
@@ -164,6 +170,9 @@ async function executeActionCreate(draft, user, transaction) {
 
 async function executeRiskCreate(draft, user, transaction) {
   const payload = draft.payload || {};
+  const ownerId = payload.owner_id || user.id;
+  const { findAssignableOwner } = require('../utils/recipientEligibility');
+  if (!await findAssignableOwner(ownerId, 'risk_register.read', transaction)) throw new Error('负责人没有风险台账查看权限');
   const projectId = draft.target_type === 'project' ? draft.target_id : (payload.project_id || null);
 
   // 关联项目要过归属校验，口径同 riskRegisterController.validateRiskPayloadScope：
@@ -183,7 +192,7 @@ async function executeRiskCreate(draft, user, transaction) {
     impact: payload.impact || null,
     probability: ['low', 'medium', 'high'].includes(payload.probability) ? payload.probability : 'medium',
     mitigation_plan: payload.mitigation_plan || null,
-    owner_id: payload.owner_id || user.id,
+    owner_id: ownerId,
     project_id: projectId,
     status: 'open',
     detected_by: 'agent',

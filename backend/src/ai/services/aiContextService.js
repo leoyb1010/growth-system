@@ -109,7 +109,8 @@ async function fetchPageData(page, object, user) {
 
   const data = {};
   const perms = Array.isArray(user?.permissions) ? new Set(user.permissions) : null;
-  const canRead = (perm) => !perms || perms.has('*') || perms.has(perm);
+  // 没有权限清单 = 不确定能不能读：失败关闭（此前默认全放行，会把全公司数据喂给没有权限的调用方）
+  const canRead = (perm) => !!perms && (perms.has('*') || perms.has(perm));
   const projectScopeWhere = markScoped(buildScopeWhere(user, 'project'));
   const kpiScopeWhere = markScoped(buildScopeWhere(user, 'kpi'));
   const performanceScopeWhere = markScoped(buildScopeWhere(user, 'performance'));
@@ -202,7 +203,7 @@ async function fetchPageData(page, object, user) {
           // 部门/本人范围必须显式收窄；缺 deptId 时失败关闭，绝不拉全公司口径
           const forecastDept = user.dataScopeType === 'all'
             ? null
-            : (user.dataScopeType === 'department' && user.deptId ? user.deptId : undefined);
+            : ((user.dataScopeType === 'department' || user.dataScopeType === 'self') && user.deptId ? user.deptId : undefined);
           if (forecastDept !== undefined) {
             const dashboardForecastService = require('../../services/dashboardForecastService');
             const fc = await dashboardForecastService.getForecast({ year: targetYear, factors: { scenario: 'neutral' }, deptFilter: forecastDept });

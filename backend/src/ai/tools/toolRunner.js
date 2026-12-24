@@ -8,6 +8,9 @@
 const { requestScope, scopedWhere } = require('../../utils/scopeWhere');
 const { getTool, getHandler, EXTRA_PERMS } = require('./toolRegistry');
 
+// 工具数据里的外部来源（联网网页 web、商机罗盘 compass）：数字核验时只进外部集合
+const EXTERNAL_ITEM_SOURCES = new Set(['web', 'compass']);
+
 const TOOL_TIMEOUT_MS = 8000;
 const MAX_DATA_CHARS = 4000;
 
@@ -57,10 +60,13 @@ function finalize(result, maxChars = MAX_DATA_CHARS) {
     truncated: !!result.truncated,
     // 外部来源（联网检索）：数字落地校验时与内部数据分开处理
     ...(result.external === true ? { external: true } : {}),
+    // 读过外部内容后本次回答不再联网（只有 web_search 的结果会置位）
+    ...(result.blocksWebSearch === true ? { blocksWebSearch: true } : {}),
     // 混合结果：调用方指定哪些文本进内部 / 外部核验集合
     ...(typeof result.groundingText === 'string' ? { groundingText: result.groundingText } : {}),
     ...(typeof result.externalText === 'string' && result.externalText ? { externalText: result.externalText } : {}),
   };
+  let trimmed = false;
   try {
     let json = JSON.stringify(out.data);
     let guard = 0;
@@ -69,29 +75,38 @@ function finalize(result, maxChars = MAX_DATA_CHARS) {
       if (next === out.data) break;
       out.data = next;
       out.truncated = true;
+      trimmed = true;
       json = JSON.stringify(out.data);
       guard += 1;
     }
     if (json && json.length > maxChars) {
       out.data = { truncated: true, note: '结果过大已截断，请缩小查询范围' };
       out.truncated = true;
+      trimmed = true;
     }
   } catch (_) {
     out.data = null;
   }
-  // 核验文本必须按裁剪后的数据重算：被裁掉的记录不能继续充当数字证据
-  if (typeof out.groundingText === 'string' || typeof out.externalText === 'string') {
+  // 核验文本必须按裁剪后的数据重算：被裁掉的记录不能继续充当数字证据。
+  // 没裁剪就用 handler 给的文本（它已按来源分好内部 / 外部）；裁剪后按 source 重新分开——
+  // 外部来源（联网 web、罗盘 compass）永远不进内部集合，否则外部数字会被当成系统数据复述。
+  if (trimmed && (typeof out.groundingText === 'string' || typeof out.externalText === 'string')) {
     try {
       const data = out.data && typeof out.data === 'object' ? out.data : {};
+      const items = Array.isArray(data.items) ? data.items.filter((x) => x && typeof x === 'object') : [];
+      const slim = (x) => ({ title: x.title, summary: x.summary, action: x.action, source_type: x.source_type || null, source_id: x.source_id || null, project: x.project || null, id: x.id });
+      // 外部来源：商机的 web / compass，或 handler 明确标了 external 的条目（如来自外部商机的行动项）
+      const isExternal = (x) => x.external === true || EXTERNAL_ITEM_SOURCES.has(x.source);
       if (typeof out.groundingText === 'string') {
-        out.groundingText = JSON.stringify({ summary: out.summary, items: data.items || [], period: data.period || null, daily_brief: data.daily_brief || null });
+        out.groundingText = JSON.stringify({ summary: out.summary, items: items.filter((x) => !isExternal(x)).map(slim), period: data.period || null, daily_brief: data.daily_brief || null });
       }
       if (typeof out.externalText === 'string') {
-        const items = Array.isArray(data.items) ? data.items.filter((x) => x && x.source === 'web') : [];
-        out.externalText = items.length ? JSON.stringify(items) : '';
+        const external = items.filter(isExternal).map(slim);
+        out.externalText = external.length ? JSON.stringify(external) : '';
       }
     } catch (_) { /* 核验文本重建失败：宁可少给证据 */ out.groundingText = out.summary || ''; out.externalText = ''; }
   }
+
   return out;
 }
 

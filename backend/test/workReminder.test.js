@@ -13,13 +13,29 @@ test('督导(supervisor)在推送排除清单内,其余角色人人必发', () =
   assert.ok(!EXCLUDED_ROLES.includes('cps_channel_user'), '渠道账号收本渠道日报');
 });
 
-test('projectScope 归属范围:管理员全局/经理本部门/员工仅本人', () => {
-  assert.deepEqual(projectScope({ id: 1, role: 'admin' }), {}, '管理员无过滤=全局');
+// 只看字符串键（范围标记是 Symbol 键）；OR 条件从 Symbol(or) 里取
+const plain = (w) => Object.fromEntries(Object.entries(w));
+const orOf = (w) => w[Object.getOwnPropertySymbols(w).find((s) => String(s) === 'Symbol(or)')];
+
+test('projectScope 归属范围:管理员全局/经理本部门/员工仅本人/外部角色为空', () => {
+  assert.deepEqual(plain(projectScope({ id: 1, role: 'admin' })), {}, '管理员无过滤=全局');
+  assert.deepEqual(plain(projectScope({ id: 9, role: 'supervisor' })), {}, '督导是全量范围');
   const mgr = projectScope({ id: 2, role: 'dept_manager', dept_id: 5 });
   assert.equal(mgr.dept_id, 5, '部门经理限本部门');
+  assert.equal(orOf(mgr), undefined, '部门经理不带本人归属条件');
   const staff = projectScope({ id: 3, role: 'dept_staff', dept_id: 5 });
-  assert.ok(!staff.dept_id, '普通员工不能拿到整个部门范围');
-  assert.equal(Object.getOwnPropertySymbols(staff).length, 1, '员工范围应是 owner/creator/action_owner 的 OR 条件');
+  const or = orOf(staff);
+  assert.ok(Array.isArray(or), '员工范围必须是 owner/creator/协作人的 OR 条件');
+  assert.ok(or.some((c) => c.owner_user_id === 3) && or.some((c) => c.creator_id === 3), '员工只能看自己负责或创建的项目');
+  assert.ok(!or.some((c) => c.dept_id !== undefined), 'OR 条件里不能出现部门级条件');
+  // 没有 project.read 的外部角色：空集，不抛错（渠道范围对非 CPS 资源会退回部门范围，不能让它生效）
+  for (const u of [
+    { id: 4, role: 'cps_channel_user', dept_id: 2, cps_channel_id: 3 },
+    { id: 5, role: 'cps_channel_viewer', cps_channel_id: 1 },
+    { id: 6, role: 'cps_channel_user', dept_id: 2, cps_channel_id: 3, cps_role: 'admin' },
+    { id: 7, role: 'aso_viewer' },
+    { id: 8, role: 'cps_ops' },
+  ]) assert.deepEqual(plain(projectScope(u)), { id: -1 }, JSON.stringify(u));
 });
 
 test('roleBadge 职责标签因人而异,专属业务在前', () => {
@@ -109,6 +125,8 @@ test('cpsOpsKpiBlock:三行经营数据,落后即⚠️并产信号;本部门收
       { indicator_name: '学习会员GMV', dept_id: 2, target: 800, actual: 505 }, // 63% ✅
       { indicator_name: 'GMV', dept_id: 2, target: 240, actual: 510 },         // 213% ✅
       { indicator_name: 'GMV', dept_id: 1, target: 1976, actual: 748 },        // 他部门,不得出现
+      { indicator_name: 'CPS GMV', dept_id: 1, target: 9999, actual: 8888 },    // 他部门同名指标,不得出现
+      { indicator_name: '学习会员GMV', dept_id: 1, target: 7777, actual: 6666 }, // 他部门同名指标,不得出现
     ],
   };
   const b = cpsOpsKpiBlock({ id: 8, role: 'dept_staff', dept_id: 2, cps_role: 'admin' }, ctx);
@@ -117,6 +135,7 @@ test('cpsOpsKpiBlock:三行经营数据,落后即⚠️并产信号;本部门收
   assert.ok(b.lines[1].includes('学习会员GMV') && b.lines[1].includes('✅'));
   assert.ok(b.lines[2].includes('运营组GMV总览') && b.lines[2].includes('213%'));
   assert.ok(!b.lines.some((l) => l.includes('1976')), '不得泄露他部门数据');
+  assert.ok(!b.lines.some((l) => /9999|8888|7777|6666/.test(l)), '他部门的同名 CPS GMV / 学习会员GMV 不得跨部门汇总');
   assert.equal(b.signals.length, 1, '仅落后的 CPS GMV 产信号');
   assert.equal(b.signals[0].sev, 2);
 });

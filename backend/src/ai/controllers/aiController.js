@@ -16,9 +16,20 @@ const { scopedWhere, requestScope } = require('../../utils/scopeWhere');
 
 // 指派/关联校验（AI 生成行动项、风险入台账）。2026-10 M2：统一走 utils/scopeWhere；
 // 缺 req.dataScope 一律拒绝（旧写法 `!scope → null` 等于放行），项目可见性与项目列表同口径。
-async function validateAssignmentScope(req, payload = {}) {
+async function validateAssignmentScope(req, payload = {}, perm = 'action_item.read') {
   let scope;
   try { scope = requestScope(req); } catch (e) { return e.message; }
+  // 接收者必须自己读得到（渠道账号 / 专项账号不能被指派）：全范围也要查，不能直接放行
+  if (payload.owner_id) {
+    const { findAssignableOwner } = require('../../utils/recipientEligibility');
+    const recipient = await findAssignableOwner(payload.owner_id, perm);
+    if (!recipient) {
+      return '负责人不存在或没有查看权限（渠道账号 / 专项账号不能被指派）';
+    }
+    if (!await require('../../services/actionSourceService').canReadActionSource(recipient, payload)) {
+      return '负责人无权查看此来源';
+    }
+  }
   if (scope.type === 'all') return null;
 
   if (scope.type === 'self') {
@@ -417,6 +428,7 @@ async function streamChat(req, res) {
     cpsProductScopeInvalid: req.access?.cpsProductScopeInvalid,
   };
   const userId = currentUser.id || null;
+  const startedWith = require('../../utils/accessFingerprint').fingerprintOfAccess(req.access);
 
   try {
     const llmProvider = require('../services/aiLLMProvider');
@@ -449,13 +461,13 @@ async function streamChat(req, res) {
     try {
       const cid = Number(rawConversationId);
       if (userId && Number.isSafeInteger(cid) && cid > 0) {
-        const stored = await aiConversationService.getConversationMessages(cid, userId, { limit: 20 });
+        const stored = await aiConversationService.getConversationMessages(cid, userId, { limit: 20, startedWith });
         if (stored) {
           conv = stored.conversation;
           history = (stored.messages || []).map((m) => ({ role: m.role, content: m.content }));
         }
       }
-      if (!history.length && Array.isArray(rawMessages)) {
+      if (!rawConversationId && !history.length && Array.isArray(rawMessages)) {
         // 客户端回传的历史同样不可信：逐条过 promptSecurity 清洗，再截最近 8 条
         history = rawMessages
           .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
@@ -498,32 +510,29 @@ async function streamChat(req, res) {
       agentResult = null; // 网关不支持 tools：走旧链路
     }
 
+    const saveReply = async result => {
+      if (!userId || !startedWith) return null;
+      try {
+        const target = await aiConversationService.saveGeneratedTurn({
+          userId, conversationId: conv?.id, query: safeQuery, startedWith, result,
+        });
+        if (target?.unsaved) send({ type: 'warning', message: '本轮未保存到会话历史' });
+        if (target) return target.id;
+      } catch (e) {
+        console.error('[AI] 会话校验或保存失败:', e.message);
+      }
+      send({ type: 'error', message: '账号权限已变化或会话保存失败，请刷新后重新提问' });
+      finishResponse();
+      return false;
+    };
+
     if (agentResult) {
       if (clientClosed || res.writableEnded) return;
       if (agentResult.aborted) { finishResponse(); return; }
       const g = agentResult.grounding || { removed: 0, flagged: 0 };
       if (g.removed || g.flagged) send({ type: 'grounding', removed: g.removed, flagged: g.flagged });
-      let savedId = conv?.id || null;
-      if (userId) {
-        try {
-          const target = await aiConversationService.ensureConversation(userId, savedId, safeQuery);
-          if (target) {
-            conv = target;
-            savedId = target.id;
-            await aiConversationService.appendTurn({
-              conversationId: target.id,
-              userId,
-              userContent: safeQuery,
-              assistantContent: agentResult.text || '',
-              sources: agentResult.sources,
-              followUps: agentResult.suggestedFollowUps,
-              toolCalls: agentResult.toolCalls,
-            });
-          }
-        } catch (saveErr) {
-          console.error('[AI] 会话落库失败（不影响本次回答）:', saveErr && saveErr.message);
-        }
-      }
+      const savedId = await saveReply(agentResult);
+      if (savedId === false) return;
       send({
         type: 'done',
         isMock: false,
@@ -560,7 +569,8 @@ async function streamChat(req, res) {
     // 流式调用 LLM，累积文本用于 source 提取。有历史时走多轮 messages，避免兜底链路每轮失忆。
     // 输出按句过数字核验：只有能在页面摘要里核实的句子才发给用户（与 Agent 链路同一道门）
     const { contextNumbers, groundText, SENTENCE_BREAK } = require('../utils/numberGrounding');
-    const gateCtx = contextNumbers(JSON.stringify(context));
+    // 数字证据只取实际查回来的业务数据：页面锚点（currentObject 里的项目 / 渠道 / 产品 ID）不是事实证据
+    const gateCtx = contextNumbers(JSON.stringify({ pageData: context.pageData || {}, derivedSignals: context.derivedSignals || {} }));
     const gate = { buf: '', extCarry: false };
     const gateFlush = (sentence) => {
       const r = groundText(sentence, gateCtx, null, gate);
@@ -619,27 +629,8 @@ async function streamChat(req, res) {
     const llmInfo = llmProvider.getStatus ? llmProvider.getStatus() : {};
     const servedModel = llmInfo.lastServedBy || llmInfo.model || null;
     const isFallback = Boolean(servedModel && llmInfo.model && servedModel !== llmInfo.model);
-    let savedId = conv?.id || null;
-    if (userId) {
-      try {
-        const target = await aiConversationService.ensureConversation(userId, savedId, safeQuery);
-        if (target) {
-          conv = target;
-          savedId = target.id;
-          await aiConversationService.appendTurn({
-            conversationId: target.id,
-            userId,
-            userContent: safeQuery,
-            assistantContent: fullText,
-            sources: extractedSources,
-            followUps: [],
-            toolCalls: [],
-          });
-        }
-      } catch (saveErr) {
-        console.error('[AI] 会话落库失败（不影响本次回答）:', saveErr && saveErr.message);
-      }
-    }
+    const savedId = await saveReply({ text: fullText, sources: extractedSources });
+    if (savedId === false) return;
     send({
       type: 'done',
       isMock: false,
@@ -709,7 +700,7 @@ async function getConversationMessages(req, res) {
     if (!Number.isSafeInteger(id) || id <= 0) return error(res, '无效的会话 ID', 1, 400);
     const svc = require('../services/aiConversationService');
     const data = await svc.getConversationMessages(id, userId);
-    if (!data) return error(res, '会话不存在', 1, 404);
+    if (!data) return error(res, '会话不存在或当前账号权限已变更，无法查看历史会话', 1, 404);
     return success(res, data);
   } catch (err) {
     console.error('AI 会话消息失败:', err);
@@ -765,6 +756,11 @@ async function executeAction(req, res) {
 
     // 执行只读/导航类 Action
     let result;
+    // 涉及项目的操作要 project.read：只有 ai.use 的专项账号（aso_viewer / cps_ops 等）不能借这里枚举项目
+    const projectActions = ['view_project', 'flag_risk', 'set_reminder'];
+    if (projectActions.includes(actionKey) && !(req.access?.permissions || []).includes('project.read')) {
+      return error(res, '需要 project.read 权限', 403, 403);
+    }
     switch (actionKey) {
       case 'view_project': {
         const { projectId } = params || {};
@@ -846,7 +842,7 @@ async function materializeActions(req, res) {
     const created = [];
     for (const action of actions) {
       if (!action.title) continue;
-      const scopeError = await validateAssignmentScope(req, { owner_id: action.owner_id || null });
+      const scopeError = await validateAssignmentScope(req, { owner_id: action.owner_id || null, source_type, source_id });
       if (scopeError) return error(res, scopeError, 1, 403);
       const item = await ActionItem.create({
         title: String(action.title).slice(0, 200),
@@ -890,8 +886,9 @@ async function materializeRisks(req, res) {
       if (!risk.title && !risk.description) continue;
       const scopeError = await validateAssignmentScope(req, {
         owner_id: risk.owner_id || null,
+        source_type, source_id,
         project_id: risk.project_id || project_id || null
-      });
+      }, 'risk_register.read');
       if (scopeError) return error(res, scopeError, 1, 403);
       const item = await RiskRegister.create({
         title: String(risk.title || (risk.description || '')).slice(0, 200),

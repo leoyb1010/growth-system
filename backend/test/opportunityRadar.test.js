@@ -140,3 +140,43 @@ test('检索词只由公开的项目类别构成，不含项目名、目标与�
   assert.deepEqual(svc.buildQueries({ name: '某项目', type: '其他', goal: 'x' }), [], '类别为「其他」时不做联网检索');
   assert.deepEqual(svc.buildQueries({ name: '某项目', type: '', goal: 'x' }), []);
 });
+
+test('配额时机：越权拒绝与撞锁 409 都不扣次数；真正跑一次才扣；超额由控制器回 429', async () => {
+  const left = (uid) => { let n = 0; while (svc.checkDailyLimit(uid).ok) n += 1; return n; };
+  await assert.rejects(
+    svc.searchForProject({ project: p2, user: { id: 80001 }, scope: { type: 'self', userId: 80001, deptId: dept2.id, userName: '不存在' } }),
+    /无权分析/,
+  );
+  assert.equal(left(80001), svc.DAILY_LIMIT, '越权拒绝不扣次数');
+
+  const orig = aiOpp.suggestOpportunities;
+  let release; const gate = new Promise((r) => { release = r; });
+  aiOpp.suggestOpportunities = async (id) => { await gate; return { ok: true, context_project_ids: [id], opportunities: [] }; };
+  try {
+    const first = svc.searchForProject({ project: p1, user: { id: 80002 }, scope: { type: 'all' } });
+    await assert.rejects(svc.searchForProject({ project: p1, user: { id: 80003 }, scope: { type: 'all' } }), /正在搜商机/);
+    assert.equal(left(80003), svc.DAILY_LIMIT, '撞锁 409 不扣次数');
+    release();
+    await first;
+    assert.equal(left(80002), svc.DAILY_LIMIT - 1, '真正跑了一次才扣');
+  } finally { aiOpp.suggestOpportunities = orig; }
+
+  while (svc.checkDailyLimit(admin.id).ok) { /* 用完当日额度 */ }
+  const res = mockRes();
+  await ctl.search(reqOf(admin, { params: { id: p1.id } }), res);
+  assert.equal(res.statusCode, 429);
+  assert.match(res.body.message, /次数已用完/);
+});
+
+test('跨项目列表：intel 只给 CPS 内部经营角色，且在 SQL 层排除（不占分页名额）', async () => {
+  const intel = await ProjectOpportunity.create({ project_id: p1.id, dept_id: dept1.id, opportunity_type: 'policy', source_type: 'intel', title: '情报线索', confidence: 'medium', status: 'new', dedupe_hash: 'intel-1', found_at: new Date() });
+  const base = reqOf(admin);
+  let res = mockRes();
+  await ctl.listAll({ ...base, access: { ...base.access, permissions: ['ai.use', 'cps.read'] } }, res);
+  assert.ok(res.body.data.some((r) => r.id === intel.id), '内部经营角色看得到 intel');
+  res = mockRes();
+  await ctl.listAll(reqOf(admin, { query: { limit: 1 } }), res);
+  assert.equal(res.body.data.length, 1);
+  assert.notEqual(res.body.data[0].id, intel.id, '非内部角色：intel 在 SQL 层排除，不占分页名额');
+  assert.ok(!res.body.data.some((r) => r.source_type === 'intel'));
+});

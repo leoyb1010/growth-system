@@ -95,23 +95,29 @@ test('M-11 buildProjectWhere 失败关闭：非全局角色且无部门 → 空�
   const cpsAdmin = resolver.buildProjectWhere({ id: 5, role: 'cps_admin', roleLevel: 1, dept_id: null });
   assert.deepEqual(cpsAdmin, { id: null });
 
-  // 督导同理：数据范围是 all，但项目候选不能靠 Agent 通道敞开
-  const supervisor = resolver.buildProjectWhere({ id: 6, role: 'supervisor', roleLevel: 2, dept_id: null, name: '督导' });
-  assert.deepEqual(supervisor, { id: null });
+  // 无部门的部门经理 / 普通成员：没有可收窄的范围 → 空集
+  assert.deepEqual(resolver.buildProjectWhere({ id: 6, role: 'dept_manager', roleLevel: 1, dept_id: null, name: '经理' }), { id: null });
+  assert.deepEqual(resolver.buildProjectWhere({ id: 6, role: 'dept_staff', roleLevel: 2, dept_id: null, name: '成员' }), { id: null });
 
-  // 真正的全局角色才返回空 where
+  // 全量范围（管理员、督导）返回空 where：督导在权限表里就是 all，与网页端同一口径
   assert.deepEqual(resolver.buildProjectWhere({ id: 1, role: 'admin', roleLevel: 0 }), {});
   assert.deepEqual(resolver.buildProjectWhere({ id: 1, role: 'super_admin', roleLevel: 0 }), {});
+  assert.deepEqual(resolver.buildProjectWhere({ id: 6, role: 'supervisor', roleLevel: 2, dept_id: null, name: '督导' }), {});
+  // 没有 project.read 的专项账号 / 渠道账号：空集
+  assert.deepEqual(resolver.buildProjectWhere({ id: 7, role: 'aso_viewer', roleLevel: 2, dept_id: 3 }), { id: null });
+  assert.deepEqual(resolver.buildProjectWhere({ id: 8, role: 'cps_channel_user', roleLevel: 2, dept_id: 3, cps_channel_id: 1 }), { id: null });
 });
 
 test('M-11 buildProjectWhere 对有部门的角色保持原有收窄口径', () => {
+  const orOf = (w) => w[Object.getOwnPropertySymbols(w).find((s) => String(s) === 'Symbol(or)')];
   const manager = resolver.buildProjectWhere({ id: 7, role: 'dept_manager', roleLevel: 1, dept_id: 3 });
   assert.equal(manager.dept_id, 3);
-  assert.equal(Object.getOwnPropertySymbols(manager).length, 0, '部门经理只按部门收窄，不加归属条件');
+  assert.equal(orOf(manager), undefined, '部门经理只按部门收窄，不加归属条件');
 
   const staff = resolver.buildProjectWhere({ id: 8, role: 'dept_staff', roleLevel: 2, dept_id: 3, name: '小张' });
   assert.equal(staff.dept_id, 3);
-  assert.equal(Object.getOwnPropertySymbols(staff).length, 1, '普通成员在部门之上再加 owner/creator 收窄');
+  assert.ok(Array.isArray(orOf(staff)), '普通成员在部门之上再加 owner/creator 收窄');
+  assert.ok(orOf(staff).some((c) => c.owner_user_id === 8) && orOf(staff).some((c) => c.creator_id === 8));
 });
 
 test('M-11 没有 project.read 的账号不回显候选项目（且不查库）', async () => {

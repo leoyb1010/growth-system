@@ -15,6 +15,27 @@ const { Sequelize } = require('sequelize');
 
 const { runMigrations, helpers } = require('../src/migrations/run');
 
+test('会话、通知和 Agent 权限迁移可重跑，保留原记录，不按新权限为旧数据补签', async () => {
+  const db = new Sequelize('sqlite::memory:', { logging: false });
+  try {
+    const tables = ['ai_conversations', 'agent_requests', 'notifications'];
+    for (const table of tables) {
+      await db.query(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY, user_id INTEGER)`);
+      await db.query(`INSERT INTO ${table} VALUES (1, 8)`);
+    }
+    const migrations = require('../src/migrations/migrations');
+    for (const id of ['031_ai_conversation_access_fingerprint', '032_agent_notification_access']) {
+      const migration = migrations.find(m => m.id === id);
+      await migration.up(db, helpers);
+      await migration.up(db, helpers);
+    }
+    for (const table of tables) {
+      const [rows] = await db.query(`SELECT * FROM ${table}`);
+      assert.deepStrictEqual(rows, [{ id: 1, user_id: 8, access_fingerprint: null }]);
+    }
+  } finally { await db.close(); }
+});
+
 function tmpDbPath() {
   return path.join(os.tmpdir(), `mig_test_${Date.now()}_${Math.floor(process.hrtime()[1])}.sqlite`);
 }

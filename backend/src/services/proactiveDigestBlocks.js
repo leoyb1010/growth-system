@@ -18,10 +18,8 @@ const owners = require('./businessOwnerService');
 
 const UNTOUCHED_DAYS = 7;
 
-// 日报对象是否渠道侧 / 是否有 CPS 内部经营权限（与 workReminderService 同一口径）
-const isChannel = (u) => u.role === 'cps_channel_user' || u.cps_role === 'channel_user';
-const isAdminRole = (u) => ['admin', 'super_admin'].includes(u.role);
-const hasCpsOps = (u) => ['cps_admin', 'cps_ops', 'admin', 'ops'].includes(u.cps_role || '');
+// 日报对象的权限上下文：统一走 auth.js 的单一构造源（不在这里手写角色表）
+const accessOf = (u) => require('../middleware/auth').buildAccess(u);
 
 function isFirstWorkdayOfWeek(today = todayString()) {
   if (!isWorkday(today)) return false;
@@ -40,7 +38,7 @@ async function scopedProjects(scope, ctx) {
   });
 }
 
-async function healthBlock(projects, now) {
+async function healthBlock(projects, now, visCtx) {
   if (!projects.length) return null;
   const rows = await ProjectHealthCheck.findAll({
     where: { project_id: { [Op.in]: projects.map((p) => p.id) }, created_at: { [Op.gte]: weekStart(now) } },
@@ -49,16 +47,16 @@ async function healthBlock(projects, now) {
     raw: true,
   });
   if (!rows.length) return null;
-  // 全范围体检会喂入相似项目：推理用到的项目必须全部在日报对象可见的项目里，否则这条不展示
-  const allowed = new Set(projects.map((p) => Number(p.id)));
+  // 全范围体检会喂入相似项目：推理用到的项目必须全部在日报对象可见的项目里，否则这条不展示。
+  // 可见集合用完整范围（不限当期、不限未完成）：体检时的相似项目可能是往季或已完成的项目。
+  // 与体检详情同一判定函数 projectHealthCheckService.contextVisibleIn，全范围账号一律放行。
+  const { contextVisibleIn } = require('./projectHealthCheckService');
   const latest = new Map();
   for (const r of rows) {
     if (latest.has(r.project_id)) continue;
     let res = {};
     try { res = JSON.parse(r.result_json) || {}; } catch (e) { res = {}; }
-    const ids = res.context_project_ids;
-    // 没记来源的旧 AI 体检可能引用了别人的项目：受限收件人不展示（规则版不喂相似项目，照常展示）
-    if (ids === undefined ? r.generated_by === 'ai' : !(Array.isArray(ids) && ids.length && ids.every((id) => allowed.has(Number(id))))) continue;
+    if (!visCtx.allScope && !contextVisibleIn(res, visCtx.allowedIds, r.generated_by)) continue;
     latest.set(r.project_id, r);
   }
   if (!latest.size) return null;
@@ -109,7 +107,7 @@ async function untouchedOpportunityBlock(u, projects, now, visCtx) {
     where: { project_id: { [Op.in]: mine.map((p) => p.id) }, status: 'new', found_at: { [Op.lte]: cutoff } },
     attributes: ['project_id', 'title', 'source_type', 'context_project_ids'],
     raw: true,
-  }), { ...visCtx, allowedIds: new Set(mine.map((p) => Number(p.id))) });
+  }), { ...visCtx, allowedIds: visCtx.allowedIds }); // 可见性按完整可见集合判；催办对象仍只限本人负责的项目
   if (!rows.length) return null;
   const byProject = new Map();
   for (const r of rows) byProject.set(r.project_id, (byProject.get(r.project_id) || 0) + 1);
@@ -129,18 +127,21 @@ async function untouchedOpportunityBlock(u, projects, now, visCtx) {
  * @param {object} ctx buildRunContext 的上下文（取 quarter/year）
  * @param {{projectScope: object, now?: Date, today?: string}} opts
  */
-async function buildBlocks(u, ctx, { projectScope, allScope = false, now = new Date(), today = todayString() } = {}) {
+async function buildBlocks(u, ctx, { projectScope, now = new Date(), today = todayString() } = {}) {
   if (!projectScope) return [];
   const projects = await scopedProjects(projectScope, ctx);
+  if (!projects.length) return []; // 没有可见的当期项目：后续查询一律跳过
   const out = [];
-  // 日报收件人的可见性：全范围（空 where）看全部；其余按可见项目集合复核内部来源；intel 要内部经营角色
-  // allScope 必须显式传：本人范围的 projectScope 只有 Op.or 符号键，Object.keys() 看不到，会被误判成全量
+  // 日报收件人的可见性由权限上下文决定（不再手写角色表）：
+  // 全范围看全部；其余按完整可见项目集合复核内部来源；intel 要 CPS 内部经营角色
+  const a = accessOf(u);
+  const visibleAll = await Project.findAll({ where: markScoped({ ...projectScope }), attributes: ['id'], raw: true });
   const visCtx = {
-    allScope: allScope === true,
-    allowedIds: new Set(projects.map((p) => Number(p.id))),
-    cpsInternal: !isChannel(u) && (isAdminRole(u) || hasCpsOps(u) || ['cps_admin', 'cps_ops'].includes(u.role)),
+    allScope: a.dataScopeType === 'all',
+    allowedIds: new Set(visibleAll.map((p) => Number(p.id))),
+    cpsInternal: require('./opportunityVisibility').isCpsInternal(a),
   };
-  const hb = await healthBlock(projects, now); if (hb) out.push(hb);
+  const hb = await healthBlock(projects, now, visCtx); if (hb) out.push(hb);
   const nb = await newOpportunityBlock(projects, now, visCtx); if (nb) out.push(nb);
   if (isFirstWorkdayOfWeek(today)) {
     const ub = await untouchedOpportunityBlock(u, projects, now, visCtx); if (ub) out.push(ub);

@@ -2,11 +2,6 @@ const { Op } = require('sequelize');
 const { Project } = require('../models');
 const { agentHasPermission } = require('./agentIdentityService');
 
-// 真正的「全公司可见」角色只有系统管理员。
-// 不能用 roleLevel===0 之外的任何近似：middleware/auth.js 的 authenticate 把 cps_admin 也算成
-// roleLevel=1，而 cps_admin 通常没有 dept_id（它的数据范围是 CPS 资源的 all，不是项目的 all）。
-const GLOBAL_PROJECT_ROLES = new Set(['admin', 'super_admin']);
-
 // 永不匹配的 where：id 是自增主键非空，`id IS NULL` 恒假 → 空集。
 // 用它表达「失败关闭」，语义比 id:-1 更明确。
 const NEVER_MATCH_WHERE = Object.freeze({ id: null });
@@ -41,18 +36,18 @@ function currentQuarter() {
  *
  * 改为失败关闭：只有明确的全局角色返回空 where，其余账号没有部门就返回空集。
  */
+/**
+ * Agent 侧的项目可见范围 —— 与网页端同一份口径（auth.js 的 buildAccess + utils/scopeWhere）。
+ * 失败关闭：没有 project.read、渠道范围、或部门 / 本人范围却没有部门，一律空集。
+ */
 function buildProjectWhere(user) {
-  if (GLOBAL_PROJECT_ROLES.has(user?.role)) return {};
-  // 非全局角色而无部门归属 → 无法表达可见范围，返回空集而不是「不过滤」
-  if (!user?.dept_id) return { ...NEVER_MATCH_WHERE };
-
-  const where = { dept_id: user.dept_id };
-  if (user.roleLevel === 2) {
-    const or = [{ owner_user_id: user.id }, { creator_id: user.id }, ...require('../utils/projectMembers').memberLikeClauses(user.id)];
-    if (user.name) or.push({ owner_name: user.name });
-    where[Op.or] = or;
-  }
-  return where;
+  const { buildAccess } = require('../middleware/auth');
+  const { scopedWhere } = require('../utils/scopeWhere');
+  const a = buildAccess(user || {});
+  if (a.dataScopeType === 'cps_channel' || !a.permissions.includes('project.read')) return { ...NEVER_MATCH_WHERE };
+  if (a.dataScopeType === 'all') return {};
+  if ((a.dataScopeType === 'department' || a.dataScopeType === 'self') && !user.dept_id) return { ...NEVER_MATCH_WHERE };
+  return scopedWhere('project', { type: a.dataScopeType, deptId: user.dept_id, userId: user.id, userName: user.name });
 }
 
 function scoreProject(project, hint, fullText, user) {

@@ -99,14 +99,15 @@ async function identity(email) {
   const matches = await User.findAll({
     where: { status: 'active', [Op.and]: [where(fn('LOWER', col('email')), email.toLowerCase())] },
     attributes: ['id', 'name', 'username', 'role', 'dept_id', 'status', 'must_change_password',
-      'cps_role', 'aso_role', 'cps_channel_id', 'cps_product_ids'], raw: true, limit: 2,
+      'cps_role', 'aso_role', 'cps_channel_id', 'cps_product_ids', 'cps_import_create_product'], raw: true, limit: 2,
   });
   if (matches.length !== 1) return null;
   return matches[0];
 }
 
 async function ask(req, text, message = {}) {
-  const { userId, role, deptId, dataScopeType, dataScopeValue, permissions } = req.access;
+  const { userId, role, deptId, dataScopeType, dataScopeValue, permissions,
+    cpsDataScopeType, cpsDataScopeValue, cpsProductIds, cpsCountOnly, cpsProductScopeInvalid } = req.access;
   const has = permission => permissions.includes(permission);
   const { validateAiRequest } = require('../middleware/validateAiRequest');
   if (!await allowed({ body: { query: text } }, validateAiRequest('chat'))) return '请将问题控制在 2000 字以内。';
@@ -121,7 +122,11 @@ async function ask(req, text, message = {}) {
     try {
       const result = await require('../ai/services/aiOrchestrator').handleChat({
         query: text, currentPage: 'dashboard', currentObject: {},
-        currentUser: { id: userId, role, deptId, dataScopeType, dataScopeValue },
+        // 权限清单必须带上：aiContextService 按它判断能不能读，缺了就默认拒绝
+        currentUser: {
+          id: userId, role, deptId, dataScopeType, dataScopeValue, permissions,
+          cpsDataScopeType, cpsDataScopeValue, cpsProductIds, cpsCountOnly, cpsProductScopeInvalid,
+        },
       });
       if (result?.answer && !result.isMock) return result.answer;
     } catch (_) { /* 只降级到已授权的真实数据 */ }
@@ -140,7 +145,7 @@ async function ask(req, text, message = {}) {
         const answer = await llm.chatText({ taskType: 'free_ask', userId,
           systemPrompt: '仅根据提供的业务摘要回答问题。没有数据时明确说明，不得推断其他账号信息。直接输出简短纯文本。',
           userPrompt: '可见摘要\n' + summary + '\n问题\n' + safe });
-        if (answer) return answer;
+        if (answer) return require('../ai/utils/numberGrounding').verifiedAnswer(answer, summary);
       } catch (_) { /* 供应商不可用时返回同一摘要 */ }
     }
   }

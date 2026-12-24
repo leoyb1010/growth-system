@@ -5,6 +5,32 @@ const { logAudit } = require('../services/auditLogService');
 const { validateCpsUserPayload, ROLE_COMPAT } = require('../middleware/auth');
 const { validatePasswordStrength } = require('../utils/passwordPolicy');
 const { revokeAllUserTokens } = require('../services/refreshTokenService');
+const { parseCpsProductIds } = require('../utils/cpsProductIds');
+
+function validAsoRole(value) {
+  return value == null || value === '' || ['admin', 'ops', 'viewer'].includes(value);
+}
+
+// 账号和部门都按「先锁账号、再改部门」的顺序写。SQLite 在读资格前取得写锁。
+async function updateWithDepartments(user, patch, disable = false) {
+  return User.sequelize.transaction({ type: 'IMMEDIATE' }, async transaction => {
+    const locked = await User.findByPk(user.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!locked || ['role', 'cps_role', 'dept_id', 'cps_channel_id', 'status'].some(k => locked[k] !== user[k])) {
+      return '账号信息已变化，请刷新后再试';
+    }
+    if (disable) patch = { status: 'disabled', token_version: (locked.token_version || 0) + 1 };
+    const next = { ...locked.toJSON() };
+    for (const [key, value] of Object.entries(patch)) if (value !== undefined) next[key] = value;
+    const unlink = !require('../utils/recipientEligibility').canBeDeptManager(next);
+    const where = { manager_user_id: user.id };
+    if (unlink && next.status !== 'active' && await Department.findOne({ where, attributes: ['id'], transaction })) {
+      return '该账号仍是部门负责人，请先在部门设置里更换负责人再停用';
+    }
+    await locked.update(patch, { transaction });
+    if (unlink) await Department.update({ manager_user_id: null }, { where, transaction });
+    return null;
+  });
+}
 
 // department_manager / department_member 的数据范围完全由 dept_id 决定。
 // 建出 dept_id=NULL 的部门角色，会让全仓 `if (req.deptFilter) where.dept_id = ...` 这类写法
@@ -30,9 +56,9 @@ function normalizeCpsProductIds(raw) {
     try { arr = JSON.parse(raw); } catch (e) { return INVALID; }
   }
   if (!Array.isArray(arr)) return INVALID;
-  const ids = arr.map(Number).filter(Number.isFinite).map(n => Math.trunc(n)).filter(n => n > 0);
-  if (ids.length !== arr.length) return INVALID;
-  return ids.length ? JSON.stringify([...new Set(ids)]) : null;
+  const { ids, invalid } = parseCpsProductIds(arr);
+  if (invalid) return INVALID;
+  return ids.length ? JSON.stringify(ids) : null;
 }
 
 /**
@@ -60,6 +86,7 @@ async function getUsers(req, res) {
 async function createUser(req, res) {
   try {
     const { username, name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, cps_import_create_product, email, mobile, status, must_change_password, password } = req.body;
+    if (!validAsoRole(aso_role)) return error(res, 'ASO 角色无效', 400, 400);
 
     if (!username || !name || !password) {
       return error(res, '用户名、姓名和密码不能为空');
@@ -79,6 +106,9 @@ async function createUser(req, res) {
 
     const deptRequiredError = requireDeptForScopedRole(role || 'dept', dept_id);
     if (deptRequiredError) return error(res, deptRequiredError, 400, 400);
+    if (['cps_channel_user', 'cps_channel_viewer'].includes(role) && ['admin', 'ops'].includes(cps_role)) {
+      return error(res, '渠道账号不能叠加 CPS 内部运营角色', 400, 400);
+    }
 
     const existing = await User.findOne({ where: { username } });
     if (existing) {
@@ -125,6 +155,7 @@ async function updateUser(req, res) {
   try {
     const { id } = req.params;
     const { name, role, dept_id, cps_channel_id, cps_role, aso_role, cps_product_ids, cps_import_create_product, email, mobile, status, must_change_password } = req.body;
+    if (!validAsoRole(aso_role)) return error(res, 'ASO 角色无效', 400, 400);
 
     if (cps_import_create_product !== undefined && typeof cps_import_create_product !== 'boolean') {
       return error(res, '导入自动建产品权限必须为布尔值', 400, 400);
@@ -185,7 +216,8 @@ async function updateUser(req, res) {
     if (mobile !== undefined) updateData.mobile = mobile || null;
     if (status !== undefined) updateData.status = status;
     if (must_change_password !== undefined) updateData.must_change_password = must_change_password;
-    await user.update(updateData);
+    const conflict = await updateWithDepartments(user, updateData);
+    if (conflict) return error(res, conflict, 400, 400);
 
     const result = await User.findByPk(id, {
       include: [{ model: Department, attributes: ['id', 'name'] }],
@@ -217,10 +249,10 @@ async function deleteUser(req, res) {
     if (user.username === 'admin') {
       return error(res, '不能删除管理员账号');
     }
-
     const oldValues = user.toJSON();
     // 软删除：改为禁用而非物理删除，保留数据完整性
-    await user.update({ status: 'disabled', token_version: (user.token_version || 0) + 1 });
+    const conflict = await updateWithDepartments(user, {}, true);
+    if (conflict) return error(res, conflict, 400, 400);
     await revokeAllUserTokens(user.id, 'disabled');
     await logAudit('users', id, 'delete', { id: req.user.id, name: req.user.name || req.user.username }, oldValues, { soft_delete: true });
     success(res, null, '用户已禁用（软删除）');
@@ -297,9 +329,9 @@ async function disableUser(req, res) {
     if (user.username === 'admin') {
       return error(res, '不能禁用超级管理员账号');
     }
-
     const oldValues = user.toJSON();
-    await user.update({ status: 'disabled', token_version: (user.token_version || 0) + 1 });
+    const conflict = await updateWithDepartments(user, {}, true);
+    if (conflict) return error(res, conflict, 400, 400);
     await revokeAllUserTokens(user.id, 'disabled');
 
     await logAudit('users', user.id, 'update', { id: req.user.id, name: req.user.name }, oldValues, { status: 'disabled' });

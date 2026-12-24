@@ -66,12 +66,13 @@ async function ask(req, text, message = {}) {
   const agent = require('./aiAgentLoopService');
   const convSvc = require('./aiConversationService');
   const key = convKey(access, message);
+  const startedWith = require('../../utils/accessFingerprint').fingerprintOfAccess(access);
 
   let convId = getConv(key);
   let history = [];
   if (convId) {
     try {
-      const stored = await convSvc.getConversationMessages(convId, userId, { limit: 20 });
+      const stored = await convSvc.getConversationMessages(convId, userId, { limit: 20, startedWith });
       if (stored) history = (stored.messages || []).map((m) => ({ role: m.role, content: m.content }));
       else convId = null;
     } catch (_) { convId = null; }
@@ -114,21 +115,13 @@ async function ask(req, text, message = {}) {
   if (!result || !result.text || !result.text.trim()) return null;
 
   try {
-    const target = await convSvc.ensureConversation(userId, convId, query);
-    if (target) {
-      await convSvc.appendTurn({
-        conversationId: target.id,
-        userId,
-        userContent: query,
-        assistantContent: result.text,
-        sources: result.sources,
-        followUps: result.suggestedFollowUps,
-        toolCalls: result.toolCalls,
-      });
-      setConv(key, target.id);
-    }
+    const target = await convSvc.saveGeneratedTurn({ userId, conversationId: convId, query, startedWith, result });
+    if (!target) return '账号权限已变化或会话保存失败，请重新提问。';
+    if (target.id) setConv(key, target.id);
+    else convMap.delete(key);
   } catch (err) {
-    console.error('[POPO AI] 会话落库失败（不影响回答）:', err && err.message);
+    console.error('[POPO AI] 会话校验或落库失败:', err && err.message);
+    return '暂时无法确认账号权限，请稍后重新提问。';
   }
 
   let out = result.text.trim();

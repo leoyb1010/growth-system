@@ -44,16 +44,16 @@ const itemKey = (i) => `${i.source_type}:${i.source_id}:${i.type}`;
  */
 function accessContextForUser(u) {
   if (!u) return null;
-  const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../../middleware/auth');
-  const role = ROLE_COMPAT[u.role] || u.role;
-  if (!(ROLE_PERMISSIONS[role] || []).includes('ai.use')) return null;
-  const SCOPE = {
-    super_admin: 'all', supervisor: 'all', cps_admin: 'all', cps_ops: 'all',
-    aso_admin: 'all', aso_ops: 'all', aso_viewer: 'all', department_manager: 'department',
+  const { buildAccess } = require('../../middleware/auth');
+  const a = buildAccess(u);
+  if (!a.permissions.includes('ai.use')) return null;
+  // 与 req.access 同口径（权限 + 范围 + CPS 专用范围）：aiContextService 按 permissions 判断能不能读
+  return {
+    id: u.id, role: a.role, deptId: u.dept_id, dataScopeType: a.dataScopeType, dataScopeValue: a.dataScopeValue,
+    permissions: a.permissions,
+    cpsDataScopeType: a.cpsDataScopeType, cpsDataScopeValue: a.cpsDataScopeValue,
+    cpsProductIds: a.cpsProductIds, cpsCountOnly: a.cpsCountOnly, cpsProductScopeInvalid: a.cpsProductScopeInvalid,
   };
-  const dataScopeType = SCOPE[role] || 'self';
-  const dataScopeValue = dataScopeType === 'department' ? u.dept_id : dataScopeType === 'self' ? u.id : null;
-  return { id: u.id, role, deptId: u.dept_id, dataScopeType, dataScopeValue };
 }
 
 async function generateForUser(currentUser, opts = {}) {
@@ -208,7 +208,10 @@ async function buildRuleItems(context, currentUser) {
   });
 
   const dueLimit = moment().add(3, 'days').format('YYYY-MM-DD');
-  const actions = await ActionItem.findAll({
+  // 没有 action_item.read 的账号（渠道商、ASO 专项等）不给行动项：标题里常带项目名、人名与经营数字
+  const canReadActions = Array.isArray(currentUser.permissions)
+    && (currentUser.permissions.includes('*') || currentUser.permissions.includes('action_item.read'));
+  const actions = canReadActions ? await ActionItem.findAll({
     where: markScoped({
       owner_id: currentUser.id,
       status: { [Op.in]: ['pending', 'in_progress'] },
@@ -216,11 +219,13 @@ async function buildRuleItems(context, currentUser) {
     }),
     raw: true,
     limit: 10,
-  });
+  }) : [];
+  const external = await require('../../services/actionSourceService').externalActionSources(actions);
   actions.forEach(action => {
     items.push({
       type: 'action_item',
-      title: action.title,
+      // 邮件、周报和结构化润色只把内部数据当成数字证据，保留截止日与行动项链接。
+      title: external(action) ? '跟进外部商机' : action.title,
       description: action.due_date ? `截止日 ${action.due_date}` : '待办未设置截止日',
       priority: action.priority || 'medium',
       source_type: 'action_item',

@@ -26,6 +26,12 @@ const cpsCronService = require('../src/services/cpsCronService');
 
 const { buildRunContext, buildDailyReport, suppressReason, degradedBlock, startupCompensation, DAILY_CRON } = workReminderService._internal;
 
+// Node 22 的隔离测试进程用 stdout 传输二进制事件。两条启动补偿日志与事件落在同一批
+// 输出时会导致反序列化失败。改走测试诊断通道，保留日志和全部业务断言。
+test.beforeEach(t => {
+  t.mock.method(console, 'log', (...args) => t.diagnostic(require('node:util').format(...args)));
+});
+
 const alerts = [];
 const origNotifyAdmin = adminAlert.notifyAdmin;
 const origRunSentinel = cpsSentinelService.runSentinel;
@@ -166,4 +172,22 @@ test('日报标题：没有待办但有经营信号时不写「今日正常」',
   assert.match(dailyTitle({ focus: 2, signalCount: 5 }), /2 项需关注/);
   assert.match(dailyTitle({ focus: 0, signalCount: 3 }), /3 条经营信号/);
   assert.match(dailyTitle({ focus: 0, signalCount: 0 }), /今日正常/);
+});
+
+test('渠道账号的每日提醒：不给任何内部项目，也不报错；部门经理照常看到本部门项目', async () => {
+  const { Department, User, Project } = require('../src/models');
+  const m = new Date().getMonth();
+  const quarter = m < 3 ? 'Q1' : m < 6 ? 'Q2' : m < 9 ? 'Q3' : 'Q4';
+  const year = Number(todayString().slice(0, 4));
+  const dept = await Department.create({ name: '提醒测试部门' });
+  const owner = await User.create({ username: 'rem_owner', name: '内部负责人', password_hash: 'x', role: 'dept_manager', dept_id: dept.id, status: 'active' });
+  const channel = await User.create({ username: 'rem_channel', name: '渠道商', password_hash: 'x', role: 'cps_channel_user', dept_id: dept.id, status: 'active' });
+  await Project.create({ name: '内部风险项目', type: '渠道合作', dept_id: dept.id, quarter, year, status: '风险', owner_user_id: owner.id, creator_id: owner.id, owner_name: owner.name, updated_at: new Date() });
+
+  const out = await workReminderService.buildRemindersForUser(channel.toJSON());
+  assert.equal(out.count, 0);
+  assert.ok(!JSON.stringify(out).includes('内部风险项目'), '渠道账号不得看到内部项目名');
+
+  const mgr = await workReminderService.buildRemindersForUser(owner.toJSON());
+  assert.ok(JSON.stringify(mgr).includes('内部风险项目'), '部门经理照常看到本部门风险项目');
 });

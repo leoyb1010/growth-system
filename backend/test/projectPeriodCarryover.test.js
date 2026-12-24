@@ -136,7 +136,7 @@ test('dashboard, weekly focus, reminders and AI context include carried projects
   assert.ok(week.body.data.find(g => g.type === 'risk').items.some(x => x.id === p.id));
   const reminders = await require('../src/services/workReminderService').buildRemindersForUser({ ...user.toJSON(), role: 'dept_manager', dept_id: dept.id });
   assert.ok(JSON.stringify(reminders).includes('合成承接项目'));
-  const ai = await require('../src/ai/services/aiContextService').fetchPageData('projects', {}, { id: user.id, name: '本人', role: 'dept_manager', deptId: dept.id, dataScopeType: 'department' });
+  const ai = await require('../src/ai/services/aiContextService').fetchPageData('projects', {}, { id: user.id, name: '本人', role: 'dept_manager', deptId: dept.id, dataScopeType: 'department', permissions: ['project.read'] });
   assert.ok(ai.projects.some(x => x.id === p.id));
   assert.ok(ai.projects.every(x => x.dept_id === dept.id));
 });

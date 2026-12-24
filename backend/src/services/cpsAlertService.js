@@ -27,31 +27,39 @@ const INTERNAL_CPS_ROLES = ['admin', 'ops'];
 // 内部运营告警（尤其是带口径的那种）不该进它的手机。
 const CHANNEL_EXCLUDED_ROLES = ['cps_channel_viewer'];
 
-function internalRecipientWhere() {
-  return {
-    status: 'active',
-    [Op.or]: [
-      { role: { [Op.in]: INTERNAL_ROLES } },
-      { cps_role: { [Op.in]: INTERNAL_CPS_ROLES } },
-    ],
-  };
-}
-
-function channelRecipientWhere(channelId, productIds = null) {
-  // 产品白名单：只授权某系列产品的渠道账号，不该收到同渠道其他产品的预警
-  const where = {
-    status: 'active',
-    cps_channel_id: channelId,
-    role: { [Op.notIn]: CHANNEL_EXCLUDED_ROLES },
-  };
-  if (Array.isArray(productIds) && productIds.length) {
-    // 有白名单的账号：白名单里必须含这个产品（JSON 数组字符串用 %[id% 匹配，1 不会命中 11）
-    where[Op.or] = [
-      { cps_product_ids: null }, { cps_product_ids: '' }, { cps_product_ids: '[]' },
-      ...productIds.map((id) => ({ cps_product_ids: { [Op.like]: `%[${id}%` } })),
-    ];
+/**
+ * 预警收件人按权限上下文复核（不按原始角色列）：
+ *   · 内部组：CPS 内部经营角色（主角色 cps_admin / cps_ops，或叠加 cps_role=admin / ops）且 CPS 范围不是单渠道；
+ *     公司级负责人也在内部组——但它若被叠加成单渠道范围，同样按渠道口径收。
+ *   · 渠道组：绑定该渠道、不是只读观察者、产品白名单精确包含本产品（白名单损坏不给）。
+ * @returns {Promise<{ internalIds: number[], channelIds: number[] }>}
+ */
+async function resolveAlertRecipients(evt, expectedByUser = new Map()) {
+  const { buildAccess } = require('../middleware/auth');
+  const { parseCpsProductIds } = require('../utils/cpsProductIds');
+  const rows = await User.findAll({
+    where: { status: 'active' },
+    attributes: require('../utils/recipientEligibility').USER_ATTRS,
+    raw: true,
+  });
+  const companyOwners = new Set(await require('./businessOwnerService').companyOwnerIds().catch(() => []));
+  const internalIds = [];
+  const channelIds = [];
+  for (const u of rows) {
+    const a = buildAccess(u);
+    expectedByUser.set(u.id, require('../utils/accessFingerprint').fingerprintOfAccess(a));
+    if (a.cpsDataScopeType === 'cps_channel') {
+      if (a.cpsCountOnly || a.cpsProductScopeInvalid) continue; // 只读观察者不收运营预警
+      if (!evt.channel_id || Number(u.cps_channel_id) !== Number(evt.channel_id)) continue;
+      const { ids } = parseCpsProductIds(u.cps_product_ids);
+      if (ids.length && !(evt.product_id && ids.includes(Number(evt.product_id)))) continue;
+      channelIds.push(u.id);
+      continue;
+    }
+    if (a.cpsDataScopeType !== 'all' || !a.permissions.includes('cps.read')) continue;
+    if (INTERNAL_ROLES.includes(u.role) || INTERNAL_CPS_ROLES.includes(u.cps_role || '') || companyOwners.has(u.id)) internalIds.push(u.id);
   }
-  return where;
+  return { internalIds: [...new Set(internalIds)], channelIds: [...new Set(channelIds)] };
 }
 
 // 渠道侧正文：只说「你的渠道哪个指标触发了预警，去系统看详情」。
@@ -76,17 +84,8 @@ function internalNotification(evt) {
 
 async function notifyAlert(evt) {
   try {
-    const internal = await User.findAll({ where: internalRecipientWhere(), attributes: ['id'], raw: true });
-    const companyOwners = await require('./businessOwnerService').companyOwnerIds().catch(() => []);
-    const internalIds = [...new Set([...companyOwners, ...internal.map(u => u.id)])];
-    const internalIdSet = new Set(internalIds);
-
-    let channelIds = [];
-    if (evt.channel_id) {
-      const rows = await User.findAll({ where: channelRecipientWhere(evt.channel_id, evt.product_id ? [Number(evt.product_id)] : null), attributes: ['id'], raw: true });
-      // 同时属于内部组的账号（例如运营顺便绑了渠道）只收完整版，避免同一事件推两条
-      channelIds = rows.map(u => u.id).filter(id => !internalIdSet.has(id));
-    }
+    const expectedByUser = new Map();
+    const { internalIds, channelIds } = await resolveAlertRecipients(evt, expectedByUser);
 
     // 两组分别发送：一条消息塞两种正文做不到按人脱敏，只会退化成「按最宽的人群发最全的内容」
     //
@@ -95,6 +94,7 @@ async function notifyAlert(evt) {
     // 这条告警链路即使有规则也一条都发不出去。改走 notificationService，
     // 站内必达 + POPO 外发；APNs 由 notify 内部按设备存在与否自行处理。
     const toEvent = (n) => ({
+      expectedByUser,
       type: 'cps_alert',
       channels: ['inapp', 'popo', 'push'],
       level: evt.level === 'critical' ? 'critical' : 'warning',
@@ -215,8 +215,7 @@ module.exports = {
   __private: {
     alertKey,
     autoCloseRecovered,
-    internalRecipientWhere,
-    channelRecipientWhere,
+    resolveAlertRecipients,
     channelSafeNotification,
     internalNotification,
     INTERNAL_ROLES,

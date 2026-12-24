@@ -142,7 +142,8 @@ async function handleChat(params) {
     const parsed = parseChatOutput(llmOutput);
 
     const result = formatChatResponse({
-      answer: cleanLLMOutput(parsed.answer || llmOutput),
+      answer: require('../utils/numberGrounding').verifiedAnswer(cleanLLMOutput(parsed.answer || llmOutput),
+        JSON.stringify({ pageData: context.pageData || {}, derivedSignals: context.derivedSignals || {} })),
       sources: parsed.sources.length > 0 ? parsed.sources : ['AI 分析'],
       suggestedFollowUps: parsed.suggestedFollowUps || generateSuggestedFollowUps(context),
       confidence: parsed.confidence,

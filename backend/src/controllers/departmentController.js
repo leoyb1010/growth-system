@@ -110,19 +110,18 @@ async function updateDepartment(req, res) {
     }
 
     const patch = { name: name.trim() };
-    // 部门负责人（迁移 023）：显式配置，可为任意在职非渠道账号（含管理员角色）；传 null/'' 清空
-    if (rawManager !== undefined) {
-      if (rawManager === null || rawManager === '') {
-        patch.manager_user_id = null;
-      } else {
-        const mgr = await User.findOne({ where: { id: Number(rawManager), status: 'active' }, attributes: ['id', 'role'], raw: true });
-        if (!mgr || ['cps_channel_user', 'cps_channel_viewer'].includes(mgr.role)) {
-          return error(res, '部门负责人必须是在职的内部账号', 400, 400);
-        }
+    const updated = await sequelize.transaction({ type: 'IMMEDIATE' }, async transaction => {
+      if (rawManager !== undefined && rawManager !== null && rawManager !== '') {
+        const { USER_ATTRS, canBeDeptManager } = require('../utils/recipientEligibility');
+        const mgr = await User.findOne({ where: { id: Number(rawManager), status: 'active' }, attributes: USER_ATTRS,
+          raw: true, transaction, lock: transaction.LOCK.UPDATE });
+        if (!canBeDeptManager(mgr)) return false;
         patch.manager_user_id = mgr.id;
-      }
-    }
-    await department.update(patch);
+      } else if (rawManager !== undefined) patch.manager_user_id = null;
+      await department.update(patch, { transaction });
+      return true;
+    });
+    if (!updated) return error(res, '部门负责人必须是能查看项目与经营数据的在职内部账号（渠道账号 / 专项账号不能担任）', 400, 400);
     return success(res, department, '部门更新成功');
   } catch (err) {
     console.error('更新部门失败:', err);

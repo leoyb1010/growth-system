@@ -45,7 +45,7 @@ async function generateReport(req, res) {
     const permissions = req.access?.permissions || [];
     const reportData = await generateWeeklyReportData(start, end, deptFilter, isAdmin, {
       includeAso: permissions.includes('aso.read'),
-      includeCps: permissions.includes('cps.read'),
+      includeCps: deptViewOpts(req).canSeeCps,
       cpsChannelId: req.dataScope?.type === 'cps_channel' ? req.dataScope.value : null,
     });
 
@@ -760,7 +760,7 @@ function rebuildQuarterlyConclusionForDept(label, kpi) {
 // 取不到 req.access 时返回全 false（失败关闭）。
 function deptViewOpts(req) {
   const perms = req?.access?.permissions || [];
-  return { canSeeCps: perms.includes('cps.read'), canSeeAso: perms.includes('aso.read') };
+  return { canSeeCps: perms.includes('cps.read') && req.access.cpsDataScopeType === 'all', canSeeAso: perms.includes('aso.read') };
 }
 
 // 部门视角允许透出的顶层字段白名单。
@@ -996,10 +996,18 @@ async function filterReportContentForDept(content, deptId, deptNameHint, opts = 
   if (filtered.week_conclusion) {
     filtered.week_conclusion = regenerateConclusion(filtered);
   }
+  // 关键变化按结构化归属过滤：公司级条目不进部门视角；带 dept_id 的只留本部门；
+  // 旧周报没有该字段时才沿用文本匹配兜底（部门名取不到时不给，避免空串匹配放行全部）
   if (filtered.key_changes) {
-    filtered.key_changes = (filtered.key_changes || []).filter(c =>
-      c.text.includes(deptName) || (deptId && c.text.includes(`部门${deptId}`))
-    );
+    filtered.key_changes = (filtered.key_changes || []).filter((c) => {
+      if (!c || typeof c !== 'object') return false;
+      if (c.scope === 'company') return false;
+      if (c.dept_id !== undefined && c.dept_id !== null) return Number(c.dept_id) === Number(deptId);
+      const text = String(c.text || '');
+      // 只认历史生成器的「部门名·项目」和「部门名 指标」，项目名里也可能出现其他部门。
+      return [deptName, deptId && `部门${deptId}`].some(name => name &&
+        (text.startsWith(name + '·') || text.startsWith(name + ' ')));
+    });
   }
 
   // 本周关注：条目自带 dept_id / dept_name，与项目进展同口径收窄。

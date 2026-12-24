@@ -851,4 +851,24 @@ module.exports = [
       return undefined;
     },
   },
+  {
+    id: '031_ai_conversation_access_fingerprint',
+    description: 'AI 会话绑定权限指纹：账号的角色 / 部门 / 渠道 / 产品范围变化后，旧会话不再可读',
+    async up(sequelize, h) {
+      if (!(await h.tableExists(sequelize, 'ai_conversations'))) return false;
+      await h.addColumnIfMissing(sequelize, 'ai_conversations', 'access_fingerprint', 'VARCHAR(255)');
+      return undefined;
+    },
+  },
+  {
+    id: '032_agent_notification_access',
+    description: 'Agent 请求与通知保留生成时的权限范围，历史记录不按当前权限补签',
+    async up(sequelize, h) {
+      for (const table of ['agent_requests', 'notifications']) {
+        if (await h.tableExists(sequelize, table)) {
+          await h.addColumnIfMissing(sequelize, table, 'access_fingerprint', 'VARCHAR(80)');
+        }
+      }
+    },
+  },
 ];

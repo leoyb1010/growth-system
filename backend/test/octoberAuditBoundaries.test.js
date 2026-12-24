@@ -40,10 +40,22 @@ test('disabled and password-reset Agent identities cannot retrieve cached drafts
 });
 
 test('authenticated Agent deduplication is scoped to its current user', async (t) => {
-  t.mock.method(identity, 'resolveIdentity', async () => ({ User: { id: 12, role: 'admin', status: 'active' } }));
-  t.mock.method(models.AgentRequest, 'findOne', async ({ where }) => { assert.equal(where.user_id, 12); return { status: 'pending_confirm', Drafts: [{ id: 9, operation_type: 'action_item.create', payload: { title: 'own synthetic draft' } }] }; });
+  const user = { id: 12, role: 'admin', status: 'active' };
+  const fingerprint = require('../src/utils/accessFingerprint').accessFingerprint(user);
+  t.mock.method(identity, 'resolveIdentity', async () => ({ User: user }));
+  t.mock.method(models.AgentRequest, 'findOne', async ({ where }) => {
+    assert.equal(where.user_id, 12);
+    return { status: 'pending_confirm', access_fingerprint: fingerprint,
+      Drafts: [{ id: 9, operation_type: 'action_item.create', payload: { title: 'own synthetic draft' } }] };
+  });
   const res = response(); await controller.inbound(request(), res);
   assert.equal(res.statusCode, 200); assert.equal(res.body.data.duplicate, true);
+  assert.equal(res.body.data.draft.id, 9);
+  user.role = 'dept_manager';
+  user.dept_id = 2;
+  const changed = response(); await controller.inbound(request(), changed);
+  assert.equal(changed.statusCode, 403);
+  assert.equal(changed.body.data, null);
 });
 
 test('legacy weekly report file requires global data scope before filesystem access', async () => {
@@ -53,6 +65,9 @@ test('legacy weekly report file requires global data scope before filesystem acc
     const res = response(); handler({ params: { filename: 'synthetic-company.pdf' }, access: { dataScopeType } }, res);
     assert.equal(res.statusCode, 403, String(dataScopeType));
   }
+  const mixed = response();
+  handler({ params: { filename: 'synthetic-company.pdf' }, access: { dataScopeType: 'all', cpsDataScopeType: 'cps_channel' } }, mixed);
+  assert.equal(mixed.statusCode, 403);
 });
 
 test('new bcrypt passwords reject silently truncated suffixes including UTF-8 boundaries', () => {

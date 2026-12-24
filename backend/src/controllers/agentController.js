@@ -6,30 +6,12 @@ const { resolveIntent } = require('../services/agentIntentService');
 const { resolveProject, buildProjectWhere } = require('../services/agentResolverService');
 const { executeDraft, assertOperationPermission, __private: executorPrivate } = require('../services/agentExecutorService');
 const { revertDraft } = require('../services/agentRollbackService');
+const { accessFingerprint, currentFingerprint } = require('../utils/accessFingerprint');
 
-/** 与 injectAccessContext 同口径的权限上下文（Agent 入口没有 req.access，按角色表重建） */
+/** 与 injectAccessContext 同口径的权限上下文：直接用 auth.js 的单一构造源（Agent 入口没有 req.access） */
 function agentAccess(userModel) {
-  const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../middleware/auth');
-  const role = ROLE_COMPAT[userModel.role] || userModel.role;
-  const permissions = [...(ROLE_PERMISSIONS[role] || [])];
-  const CPS_ROLE_PERMS = {
-    admin: ['cps.read', 'cps.write', 'cps.admin', 'cps.channel_upload', 'cps.channel_read_own'],
-    ops: ['cps.read', 'cps.write', 'cps.channel_upload', 'cps.channel_read_own'],
-    channel_user: ['cps.read', 'cps.channel_upload', 'cps.channel_read_own'],
-  };
-  if (userModel.cps_role && CPS_ROLE_PERMS[userModel.cps_role]) {
-    for (const p of CPS_ROLE_PERMS[userModel.cps_role]) if (!permissions.includes(p)) permissions.push(p);
-  }
-  const isChannel = userModel.role === 'cps_channel_user' || userModel.cps_role === 'channel_user';
-  return {
-    userId: userModel.id,
-    role,
-    permissions,
-    dataScopeType: isChannel ? 'cps_channel' : (userModel.cps_role === 'admin' || userModel.cps_role === 'ops' ? 'all' : undefined),
-    cpsDataScopeType: isChannel ? 'cps_channel' : (userModel.cps_role === 'admin' || userModel.cps_role === 'ops' ? 'all' : undefined),
-    cpsDataScopeValue: isChannel ? userModel.cps_channel_id : null,
-    cpsCountOnly: role === 'cps_channel_viewer',
-  };
+  const { buildAccess } = require('../middleware/auth');
+  return buildAccess(userModel);
 }
 
 function isAgentEnabled() {
@@ -134,16 +116,13 @@ function buildPreview(operationType, target, payload) {
 const READ_INTENTS = ['project.diagnose', 'opportunity.search', 'risk.weekly'];
 
 function hasPerm(userModel, perm) {
-  const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../middleware/auth');
-  const role = ROLE_COMPAT[userModel.role] || userModel.role;
-  return (ROLE_PERMISSIONS[role] || []).includes(perm);
+  return agentAccess(userModel).permissions.includes(perm);
 }
 
 /** 与 injectAccessContext 同口径的项目范围（失败关闭：拿不到范围就当 self） */
 function projectScopeOf(userModel) {
-  const ctx = require('../ai/services/aiPersonalDigestService').accessContextForUser(userModel)
-    || { dataScopeType: 'self' };
-  return { type: ctx.dataScopeType || 'self', value: null, deptId: userModel.dept_id || -1, userId: userModel.id, userName: userModel.name || null };
+  const a = agentAccess(userModel);
+  return { type: a.dataScopeType || 'self', value: a.dataScopeValue ?? null, deptId: userModel.dept_id || -1, userId: userModel.id, userName: userModel.name || null };
 }
 
 async function resolveReadTarget(parsed, { user, userModel, text, selected_project_id }) {
@@ -196,6 +175,8 @@ async function answerReadIntent(parsed, { user, userModel, text, selected_projec
   if (!hasPerm(userModel, 'project.read')) return { status: 'rejected', httpStatus: 403, message: '当前账号无项目查看权限', error: 'no project.read' };
   const { project, matchResult, scope } = await resolveReadTarget(parsed, { user, userModel, text, selected_project_id });
   if (!project) {
+    // 明确指定了项目 ID 却读不到：是越权，直接 403（不是「没找到，请说具体些」）
+    if (selected_project_id) return { status: 'rejected', httpStatus: 403, message: matchResult?.message || '项目不存在或无权访问', error: 'project out of scope', match_result: matchResult };
     return { status: matchResult?.status === 'ambiguous' ? 'ambiguous' : 'needs_clarification', message: matchResult?.message || '没找到对应项目，请说得更具体些', candidates: matchResult?.candidates, match_result: matchResult };
   }
 
@@ -215,17 +196,28 @@ async function answerReadIntent(parsed, { user, userModel, text, selected_projec
 
   // opportunity.search
   const opp = require('../services/opportunitySearchService');
-  const lim = opp.checkDailyLimit(userModel.id);
-  if (!lim.ok) return { status: 'rejected', httpStatus: 429, message: `今天的商机搜索次数已用完（每人每日 ${opp.DAILY_LIMIT} 次）`, error: 'daily limit' };
-  // 传调用人的权限：没有 CPS 内部经营权限就不该把研究台情报搜进来
-  const r = await opp.searchForProject({ project, user: { id: userModel.id }, scope, access: agentAccess(userModel) });
+  let r;
+  try {
+    // 传调用人的权限：没有 CPS 内部经营权限就不该把研究台情报搜进来
+    r = await opp.searchForProject({ project, user: { id: userModel.id }, scope, access: agentAccess(userModel) });
+  } catch (e) {
+    // 越权 / 撞锁 / 超额都不是成功：各自按状态码如实回绝（此前一律 500）
+    if (e && e.dailyLimit) return { status: 'rejected', httpStatus: 429, message: e.message, error: 'daily limit' };
+    if (e && e.busy) return { status: 'rejected', httpStatus: 409, message: e.message, error: 'busy' };
+    if (e && e.scopeError) return { status: 'rejected', httpStatus: 403, message: '项目不存在或无权访问', error: 'scope' };
+    throw e;
+  }
   const { ProjectOpportunity } = require('../models');
   const fresh = await ProjectOpportunity.findAll({ where: { project_id: project.id, run_id: r.run_id }, attributes: ['id', 'title', 'confidence', 'source_type', 'project_id', 'context_project_ids'], order: [['id', 'ASC']], raw: true });
   // 返回前按统一可见性过滤（intel 要内部经营角色；本次搜索的内部来源上下文只含其可见项目）
   const oppVis = require('../services/opportunityVisibility');
-  const visible = oppVis.filterVisible(fresh, { allScope: scope.type === 'all', allowedIds: new Set([Number(project.id)]), cpsInternal: oppVis.isCpsInternal(agentAccess(userModel)) }).slice(0, 5);
+  // 可见性按完整可见项目集合判（与商机台账、日报同一口径）：内部商机会引用同范围的其他项目，
+  // 只放行目标项目自身会把本来可见的商机全过滤掉
+  const { projectWhere } = require('../utils/projectAnalysisScope');
+  const allowedIds = new Set((await Project.findAll({ where: projectWhere(scope), attributes: ['id'], raw: true })).map((p) => Number(p.id)));
+  const visible = oppVis.filterVisible(fresh, { allScope: scope.type === 'all', allowedIds, cpsInternal: oppVis.isCpsInternal(agentAccess(userModel)) }).slice(0, 5);
   const message = r.created
-    ? `为「${project.name}」找到 ${r.created} 条新商机：\n${visible.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}\n请到商机台账采纳或忽略`
+    ? `为「${project.name}」找到 ${r.created} 条新商机${visible.length ? `：\n${visible.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}` : ''}\n请到商机台账采纳或忽略`
     : `「${project.name}」这次没有新商机${r.skipped ? `（${r.skipped} 条与已有重复）` : ''}`;
   return { status: 'executed', message, data: { created: r.created, skipped: r.skipped, items: visible }, match_result: { status: 'matched', project_id: project.id } };
 }
@@ -261,6 +253,11 @@ async function inbound(req, res) {
     if (userModel.status !== 'active') {
       return error(res, '系统账号不可用', 1, 403);
     }
+    // 部门 / 本人范围却没有部门：与 injectAccessContext 同口径直接拒绝（Agent 链路不走那套中间件）
+    const inboundAccess = agentAccess(userModel);
+    if ((inboundAccess.dataScopeType === 'department' || inboundAccess.dataScopeType === 'self') && !userModel.dept_id) {
+      return error(res, '账号尚未分配部门，无法确定可见的数据范围，请联系管理员分配部门后再使用', 1, 403);
+    }
     // JWT 链路在 auth.js 里拦「首登必须改密」，agent_token 链路此前绕过了它（2026-09-11 审计 L-6）
     if (userModel.must_change_password) {
       return error(res, '系统账号需先登录网页修改初始密码后才能使用 Agent', 1, 403);
@@ -273,6 +270,8 @@ async function inbound(req, res) {
     // 幂等保护：同一外部消息（provider + external_user_id + message_id）若已被处理过，
     // 直接返回上次结果，避免外部 agent 重复投递（重试/网络抖动）导致重复建草稿或重复写入。
     // 仅在 message_id 存在时启用；只对"已产生持久结果"的状态去重，rejected/failed/received 允许重试。
+    const fingerprint = accessFingerprint(userModel);
+    if (!fingerprint) return error(res, '系统账号不可用', 1, 403);
     if (message_id) {
       const prior = await AgentRequest.findOne({
         where: {
@@ -286,6 +285,7 @@ async function inbound(req, res) {
         order: [['created_at', 'DESC']],
       });
       if (prior) {
+        if (prior.access_fingerprint !== fingerprint) return error(res, '权限已变化，请重新输入', 1, 403);
         const priorDrafts = prior.Drafts || [];
         const priorDraft = priorDrafts.length ? priorDrafts[priorDrafts.length - 1] : null;
         if (priorDraft && executorPrivate.OPERATION_PERMISSION[priorDraft.operation_type]) {
@@ -302,6 +302,8 @@ async function inbound(req, res) {
     }
 
     request = await AgentRequest.create({
+      access_fingerprint: fingerprint,
+      user_id: userModel.id,
       provider,
       external_user_id: String(external_user_id),
       external_username: external_username || null,
@@ -314,8 +316,8 @@ async function inbound(req, res) {
 
     const role = userModel.role || 'dept_staff';
     const roleLevel = (role === 'admin' || role === 'super_admin') ? 0 : (role === 'dept_manager' || role === 'dept' || role === 'cps_admin') ? 1 : 2;
-    const user = { id: userModel.id, name: userModel.name, username: userModel.username, role, roleLevel, dept_id: userModel.dept_id };
-    await request.update({ user_id: user.id });
+    const user = { id: userModel.id, name: userModel.name, username: userModel.username, role, roleLevel,
+      dept_id: userModel.dept_id, status: userModel.status, cps_role: userModel.cps_role, aso_role: userModel.aso_role };
 
     // 正则优先；兜不住时模型分类（2026-10，不开思考）
     const parsed = await resolveIntent(text, { user });
@@ -342,6 +344,12 @@ async function inbound(req, res) {
     if (executorPrivate.OPERATION_PERMISSION[operationType]) {
       try {
         assertOperationPermission(operationType, user);
+        if (operationType === 'action_item.create' || operationType === 'risk_register.create') {
+          const perm = operationType === 'action_item.create' ? 'action_item.read' : 'risk_register.read';
+          if (!await require('../utils/recipientEligibility').findAssignableOwner(parsed.payload?.owner_id || user.id, perm)) {
+            throw new Error('负责人没有对应业务的查看权限');
+          }
+        }
       } catch (permErr) {
         await request.update({ status: 'rejected', error_message: permErr.message });
         return error(res, permErr.message, 1, 403);
@@ -357,9 +365,8 @@ async function inbound(req, res) {
         // 也能把风险台账挂到别人部门的项目上。
         const projectId = Number(selected_project_id);
         if (Number.isInteger(projectId) && projectId > 0) {
-          const scopedWhere = buildProjectWhere(user);
-          scopedWhere.id = projectId;
-          targetProject = await Project.findOne({ where: scopedWhere });
+          // 范围条件与 id 取交集：不能先建范围 where 再用 where.id 覆盖掉（空集哨兵会被绕过）
+          targetProject = await Project.findOne({ where: { [Op.and]: [buildProjectWhere(user), { id: projectId }] } });
         }
         matchResult = targetProject
           ? { status: 'matched', selected_project_id }
@@ -370,7 +377,12 @@ async function inbound(req, res) {
       }
       await request.update({ match_result: matchResult });
       // 显式指定了项目却没匹配上：不能静默降级成「不关联项目」继续写，必须让对方重选
-      if (!targetProject && (parsed.intent === 'project.quick_update' || selected_project_id)) {
+      if (!targetProject && selected_project_id) {
+        // 明确指定了项目却读不到：是越权，403（不是「请重选」）
+        await request.update({ status: 'rejected', error_message: matchResult.message });
+        return error(res, matchResult.message || '项目不存在或无权操作', 1, 403);
+      }
+      if (!targetProject && parsed.intent === 'project.quick_update') {
         await request.update({ status: matchResult.status === 'ambiguous' ? 'ambiguous' : 'needs_clarification' });
         return success(res, { status: request.status, message: matchResult.message, candidates: matchResult.candidates });
       }
@@ -422,6 +434,7 @@ async function confirmDraft(req, res) {
     if (String(req.body.confirm_code || '') !== String(draft.confirm_code)) return error(res, '确认码错误', 1, 400);
     const user = await User.findByPk(draft.user_id);
     if (!user || user.status !== 'active') return error(res, '系统账号不可用', 1, 403);
+    if (!await draftInScope(draft, user.id)) return error(res, '权限已变化，请重新输入', 1, 403);
     if (user.must_change_password) return error(res, '系统账号需先登录网页修改初始密码后才能执行', 1, 403);
     const role = user.role || 'dept_staff';
     const execUser = { id: user.id, name: user.name, username: user.username, role, roleLevel: (role === 'admin' || role === 'super_admin') ? 0 : (role === 'dept_manager' || role === 'dept' || role === 'cps_admin') ? 1 : 2, dept_id: user.dept_id };
@@ -436,17 +449,28 @@ async function confirmDraft(req, res) {
   }
 }
 
+async function draftInScope(draft, userId) {
+  const fp = await currentFingerprint(userId);
+  return !!fp && !!await AgentRequest.findOne({
+    where: { id: draft.request_id, user_id: userId, access_fingerprint: fp }, attributes: ['id'],
+  });
+}
+
 async function listRequests(req, res) {
   try {
     const { status, provider, page = 1, pageSize = 20 } = req.query;
     const where = {};
     if (status) where.status = status;
     if (provider) where.provider = provider;
-    if (!isAdmin(req)) where.user_id = req.user.id;
+    if (!isAdmin(req)) {
+      where.user_id = req.user.id;
+      where.access_fingerprint = await currentFingerprint(req.user.id) || 'inactive';
+    }
     const limit = Math.min(Math.max(parseInt(pageSize), 1), 100);
     const offset = (Math.max(parseInt(page), 1) - 1) * limit;
     const { count, rows } = await AgentRequest.findAndCountAll({
       where,
+      attributes: { exclude: ['access_fingerprint'] },
       include: [{ model: User, attributes: ['id', 'name', 'username'] }],
       order: [['created_at', 'DESC']],
       limit,
@@ -466,9 +490,14 @@ async function listDrafts(req, res) {
     if (!isAdmin(req)) where.user_id = req.user.id;
     const limit = Math.min(Math.max(parseInt(pageSize), 1), 100);
     const offset = (Math.max(parseInt(page), 1) - 1) * limit;
+    const include = [{ model: AgentOperationEffect, as: 'Effects', attributes: { exclude: ['old_values', 'new_values'] } }];
+    if (!isAdmin(req)) include.push({
+      model: AgentRequest, required: true, attributes: [],
+      where: { user_id: req.user.id, access_fingerprint: await currentFingerprint(req.user.id) || 'inactive' },
+    });
     const { count, rows } = await AgentOperationDraft.findAndCountAll({
       where,
-      include: [{ model: AgentOperationEffect, as: 'Effects' }],
+      include, distinct: true,
       order: [['created_at', 'DESC']],
       limit,
       offset,
@@ -484,6 +513,7 @@ async function revert(req, res) {
     const draft = await AgentOperationDraft.findByPk(req.params.id);
     if (!draft) return error(res, '草稿不存在', 1, 404);
     if (!isAdmin(req) && draft.user_id !== req.user.id) return error(res, '无权撤销此操作', 1, 403);
+    if (!isAdmin(req) && !await draftInScope(draft, req.user.id)) return error(res, '当前权限无法撤销此操作', 1, 403);
     const effects = await revertDraft(draft, req.user);
     success(res, { count: effects.length }, '已撤销 Agent 输入影响');
   } catch (err) {

@@ -41,24 +41,37 @@ function isCpsOwner(u) {
 }
 
 /** 公司级负责人：唯一目标账号（不可解析时为空，绝不回退到「全部管理员」） */
-async function companyOwnerIds() {
+async function companyOwner() {
   const id = await pushTargetService.resolveTargetUserId().catch(() => null);
-  return id ? [id] : [];
+  if (!id) return null;
+  const { USER_ATTRS, canReadCompanyDigest } = require('../utils/recipientEligibility');
+  const target = await User.findByPk(id, { attributes: USER_ATTRS, raw: true });
+  return canReadCompanyDigest(target) ? target : null;
+}
+
+async function companyOwnerIds() {
+  const user = await companyOwner();
+  return user ? [user.id] : [];
 }
 
 /** 显式配置的部门负责人（departments.manager_user_id，在职才算） */
 async function configuredDeptManagerId(deptId) {
-  const dept = await Department.findByPk(Number(deptId), { attributes: ['id', 'manager_user_id'], raw: true }).catch(() => null);
+  const dept = await Department.findOne({ where: { id: Number(deptId), status: 'active' }, attributes: ['id', 'manager_user_id'], raw: true }).catch(() => null);
   const mid = Number(dept && dept.manager_user_id);
   if (!Number.isInteger(mid) || mid <= 0) return null;
-  const u = await User.findOne({ where: { id: mid, status: 'active' }, attributes: ['id'], raw: true });
-  return u ? u.id : null;
+  // 读取时也复核资格：存量配置可能指向已改成渠道 / 专项角色的账号
+  const { USER_ATTRS, canBeDeptManager } = require('../utils/recipientEligibility');
+  const u = await User.findOne({ where: { id: mid, status: 'active' }, attributes: USER_ATTRS, raw: true });
+  return u && canBeDeptManager(u) ? u.id : null;
 }
 
 /** userId → 其负责的部门 id（只认显式配置）；日报按部门经理视角出数用 */
 async function managedDeptMap() {
   const rows = await Department.findAll({ where: { status: 'active', manager_user_id: { [Op.ne]: null } }, attributes: ['id', 'manager_user_id'], raw: true }).catch(() => []);
-  return new Map(rows.map((r) => [Number(r.manager_user_id), r.id]));
+  const { USER_ATTRS, canBeDeptManager } = require('../utils/recipientEligibility');
+  const users = await User.findAll({ where: { id: { [Op.in]: rows.map((r) => r.manager_user_id) } }, attributes: USER_ATTRS, raw: true }).catch(() => []);
+  const eligible = new Set(users.filter((u) => canBeDeptManager(u)).map((u) => Number(u.id)));
+  return new Map(rows.filter((r) => eligible.has(Number(r.manager_user_id))).map((r) => [Number(r.manager_user_id), r.id]));
 }
 
 /** 部门负责人：显式配置的负责人 + 该部门在职经理角色；都没有则上卷公司级 */
@@ -110,6 +123,7 @@ async function forecastAlertOwnerIds(evt) {
 }
 
 module.exports = {
+  companyOwner,
   companyOwnerIds,
   deptOwnerIds,
   cpsOwnerIds,

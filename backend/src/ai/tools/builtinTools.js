@@ -10,7 +10,7 @@
 const { Op } = require('sequelize');
 const {
   Kpi, Project, ProjectUpdateLog, ActionItem, RiskRegister, WeeklyReport, Department, User,
-  ProjectOpportunity, ProjectHealthCheck, WeeklyInsight, ForecastAlertEvent, CpsAlertEvent,
+  ProjectHealthCheck, WeeklyInsight, ForecastAlertEvent, CpsAlertEvent,
   CpsInsight, CpsDailyBrief, CpsChannel, MonthlyTask, Achievement,
   AsoKeyword, AsoDailyKeywordMetric, AsoProduct,
 } = require('../../models');
@@ -73,13 +73,16 @@ function fmtDate(d) {
 function fmtPct(v) { return v == null || !Number.isFinite(Number(v)) ? '—' : `${(Number(v) * 100).toFixed(1)}%`; }
 
 /**
- * 经营预测/周报只支持 all（全公司）与 department（带 deptId）两种范围；
- * 其余范围（self / cps_channel / 缺 deptId）失败关闭，避免 deptFilter=null 放大成全公司口径。
+ * 部门收窄：all 看公司；department / self 看本部门（与网页 /dashboard/forecast、/forecast/alerts、
+ * /weekly-reports 同一口径——本人范围的账号在这些页面上看到的也是本部门数据）；
+ * 渠道范围与缺 deptId 一律失败关闭，避免 deptFilter=null 放大成全公司口径。
  */
 function resolveDeptFilter(scope) {
   if (!scope) return { error: '数据范围未初始化' };
   if (scope.type === 'all') return { deptFilter: null };
-  if (scope.type === 'department' && scope.deptId) return { deptFilter: scope.deptId };
+  // 本人范围（普通成员）看本部门：与网页 /dashboard/forecast、scopedWhere('dashboard') 同一口径，
+  // 同一批人本来就能在驾驶舱看到本部门预测，AI 助理不该比页面更严
+  if ((scope.type === 'department' || scope.type === 'self') && scope.deptId) return { deptFilter: scope.deptId };
   return { error: '当前账号的数据范围不支持该查询' };
 }
 
@@ -116,6 +119,28 @@ function buildCpsFakeReq(ctx, body = {}) {
   };
 }
 
+/** 公司 GMV：只汇总计入总计的部门（与周报 / 驾驶舱 / 预测同一份实现）。不给这一行，模型会把各部门 GMV 行自己相加。 */
+async function companyGmvFor(year, quarter, scope) {
+  if (!scope || scope.type !== 'all') return null;
+  const { summarizeGmvRollup } = require('../../services/weeklyReportService');
+  const all = await Kpi.findAll({
+    where: { year, quarter, indicator_name: 'GMV', ...scopedWhere('kpi', scope) },
+    attributes: ['dept_id', 'indicator_name', 'target', 'actual', 'unit'], raw: true,
+  });
+  // 单位一致性只看计入总计的部门：名单外部门单位不同（如「元」）不该让公司口径整块消失
+  const { isDeptInGmvTotal } = require('../../utils/gmvComposition');
+  const rows = all.filter((k) => isDeptInGmvTotal(k.dept_id));
+  const units = new Set(rows.map((k) => k.unit || '万元'));
+  if (!rows.length || units.size !== 1) return null;
+  const rollup = summarizeGmvRollup(rows, { companyView: true });
+  if (!rollup.has_data) return null; // 没有计入总计的部门：不给 0，免得被当成「公司 GMV 为 0」
+  return {
+    ...rollup,
+    unit: [...units][0],
+    note: '公司 GMV 只汇总计入总计的部门，不是各部门 GMV 行相加',
+  };
+}
+
 // ---------- 1. KPI 概览 ----------
 async function getKpiOverview(args, ctx) {
   const now = new Date();
@@ -134,6 +159,7 @@ async function getKpiOverview(args, ctx) {
     raw: true,
     nest: true,
   });
+  const companyGmv = await companyGmvFor(year, quarter, ctx.scope);
   const items = rows.map((k) => ({
     id: k.id,
     dept: (k.Department && k.Department.name) || '',
@@ -145,7 +171,10 @@ async function getKpiOverview(args, ctx) {
   }));
   return {
     summary: `${year} ${quarter} 共 ${items.length} 条 KPI`,
-    data: { year, quarter, time_progress_pct: getQuarterTimeProgress(quarter, year, now), items },
+    data: {
+      year, quarter, time_progress_pct: getQuarterTimeProgress(quarter, year, now), items,
+      ...(companyGmv ? { company_gmv: companyGmv } : {}),
+    },
     sources: rows.map((k) => ({ type: 'kpi', id: k.id, title: `${k.indicator_name} ${k.quarter}` })),
     truncated: rows.length >= 20,
   };
@@ -432,6 +461,9 @@ async function queryWeeklyReport(args, ctx) {
     return { ok: false, denied: true, summary: scopeCheck.error, data: { denied: true }, sources: [] };
   }
   const deptFilter = scopeCheck.deptFilter;
+  if (!deptFilter && ctx.access?.cpsDataScopeType === 'cps_channel') {
+    return { ok: false, denied: true, summary: '当前渠道范围不能查看公司周报', data: { denied: true }, sources: [] };
+  }
   const { filterReportContentForDept } = require('../../controllers/weeklyReportController').__private;
   let report = null;
   let content = null;
@@ -453,7 +485,7 @@ async function queryWeeklyReport(args, ctx) {
     const perms = (ctx.access && ctx.access.permissions) || [];
     for (const candidate of rows) {
       const filtered = await filterReportContentForDept(candidate.content_json || {}, deptFilter, dept ? dept.name : '', {
-        canSeeCps: perms.includes('cps.read') || perms.includes('*'),
+        canSeeCps: ctx.access?.cpsDataScopeType === 'all' && (perms.includes('cps.read') || perms.includes('*')),
         canSeeAso: perms.includes('aso.read') || perms.includes('*'),
       });
       if (filtered.hasData) {
@@ -489,10 +521,19 @@ async function queryActionsRisks(args, ctx) {
     const where = { ...scopedWhere('action_item', ctx.scope) };
     if (typeof args.status === 'string' && ACTION_STATUS.includes(args.status.trim())) where.status = args.status.trim();
     const rows = await ActionItem.findAll({ where, order: [['updated_at', 'DESC']], limit, raw: true });
+    // 采纳外部商机（web / compass）生成的行动项，标题直接取自外部建议：其中的数字是外部内容，
+    // 归外部核验集合（只对标明来自外部的句子放行）；行动项自身的状态、日期仍是内部事实。
+    const isExternalRow = await require('../../services/actionSourceService').externalActionSources(rows);
+    const internalRows = rows.filter((r) => !isExternalRow(r));
+    const externalRows = rows.filter(isExternalRow);
+    for (const r of externalRows) r.title = cleanText(r.title, 200);
     return {
       summary: `${rows.length} 条行动项`,
-      data: { items: rows.map((r) => ({ id: r.id, title: r.title, status: r.status, priority: r.priority, due_date: r.due_date, owner_id: r.owner_id })) },
+      data: { items: rows.map((r) => ({ id: r.id, title: r.title, status: r.status, priority: r.priority, due_date: r.due_date, owner_id: r.owner_id, source_type: r.source_type || null, source_id: r.source_id || null, ...(isExternalRow(r) ? { external: true } : {}) })) },
       sources: rows.map((r) => ({ type: 'action_item', id: r.id, title: r.title })),
+      blocksWebSearch: externalRows.some(r => isExternalRow(r) !== 'compass'),
+      groundingText: JSON.stringify(internalRows.map((r) => ({ id: r.id, title: r.title, status: r.status, due_date: r.due_date }))),
+      externalText: externalRows.length ? JSON.stringify(externalRows.map((r) => ({ id: r.id, title: r.title }))) : '',
     };
   }
   const where = { ...scopedWhere('risk_register', ctx.scope) };
@@ -589,12 +630,17 @@ async function queryOpportunities(args, ctx) {
   if (['new', 'seen', 'adopted', 'ignored'].includes(status)) where.status = status;
   const sourceType = typeof args.sourceType === 'string' ? args.sourceType.trim() : '';
   if (['web', 'compass', 'internal', 'intel'].includes(sourceType)) where.source_type = sourceType;
-  const rows = await ProjectOpportunity.findAll({ where, order: [['found_at', 'DESC'], ['id', 'DESC']], limit: 400, raw: true });
   // 可见性走共享判定（与商机台账列表同一口径）：内部来源看推理项目是否全在范围内，intel 要内部经营角色
   const vis = require('../../services/opportunityVisibility');
-  const visible = vis.filterVisible(rows, { allScope: ctx.scope.type === 'all', allowedIds: new Set(names.keys()), cpsInternal: vis.isCpsInternal(ctx.access) });
-  const count = visible.length;
-  const picked = visible.slice(0, limit);
+  const { picked, count } = await vis.findVisible({ where, limit, countAll: true,
+    ctx: { allScope: ctx.scope.type === 'all', allowedIds: new Set(names.keys()), cpsInternal: vis.isCpsInternal(ctx.access) } });
+  // 外部来源：web（联网网页）与 compass（罗盘读的公开信息）。内容不可信，进模型前过一遍注入清洗；
+  // 核验文本用同一份清洗后的文字——模型看到的和被核验的必须是同一串数字。
+  const isExternal = (r) => r.source_type === 'web' || r.source_type === 'compass';
+  const texts = new Map(picked.map((r) => {
+    const f = (s, n) => (isExternal(r) ? cleanText(s, n) : clip(s, n));
+    return [r.id, { title: f(r.title, 120), summary: f(r.summary, 160), action: f(r.action, 120) }];
+  }));
   const items = picked.map((r) => ({
     id: r.id,
     project: names.get(r.project_id) || `#${r.project_id}`,
@@ -602,22 +648,28 @@ async function queryOpportunities(args, ctx) {
     source: r.source_type,
     confidence: r.confidence,
     status: r.status,
-    title: clip(r.title, 120),
-    summary: clip(r.summary, 160),
-    action: clip(r.action, 120),
+    ...texts.get(r.id),
     source_url: r.source_url || null,
     found_at: fmtDateTime(r.found_at),
   }));
-  // 联网来源的商机是外部内容：数字核验时归入外部集合，读过之后本次回答不再联网
-  const webRows = picked.filter((r) => r.source_type === 'web');
-  const internalRows = picked.filter((r) => r.source_type !== 'web');
+  // 外部来源的商机归外部集合（数字核验只对标明来自外部的句子放行），读过之后本次回答不再联网
+  const externalRows = picked.filter(isExternal);
+  const internalRows = picked.filter((r) => !isExternal(r));
+  const evidence = (rows) => JSON.stringify(rows.map((r) => texts.get(r.id)));
   return {
     summary: `近 ${days} 天 ${count} 条商机${count > items.length ? `，返回前 ${items.length} 条` : ''}`,
     data: { total: count, items },
-    sources: picked.map((r) => ({ type: 'project', id: r.project_id, title: names.get(r.project_id) || `项目 #${r.project_id}` })),
-    truncated: count > items.length || rows.length >= 400,
-    groundingText: JSON.stringify(internalRows.map((r) => ({ title: r.title, summary: r.summary, action: r.action }))),
-    externalText: webRows.length ? JSON.stringify(webRows.map((r) => ({ title: r.title, summary: r.summary, action: r.action }))) : '',
+    // 外部来源（web / compass）另给一条 web 引用：前端只放行实际检索到的来源链接
+    sources: [
+      ...picked.map((r) => ({ type: 'project', id: r.project_id, title: names.get(r.project_id) || `项目 #${r.project_id}` })),
+      ...externalRows.filter((r) => /^https?:\/\//i.test(String(r.source_url || ''))).map((r) => ({ type: 'web', id: r.source_url, url: r.source_url, title: texts.get(r.id).title || '外部商机来源' })),
+    ],
+    truncated: count > items.length,
+    // 罗盘（compass）是系统内已存的扫描结果，读它不需要、也不应该禁止本次回答再联网；
+    // 只有联网抓回来的网页（web）才切断「读外部网页 → 取内部数 → 再出网」的链条
+    blocksWebSearch: picked.some((r) => r.source_type === 'web'),
+    groundingText: evidence(internalRows),
+    externalText: externalRows.length ? evidence(externalRows) : '',
   };
 }
 
@@ -717,7 +769,8 @@ async function queryAlerts(args, ctx) {
   if (domain !== 'cps') {
     if (!hasPerm(ctx.access, 'dashboard.read')) {
       if (domain === 'forecast') return { ok: false, denied: true, summary: '无权限查看预测预警', data: { denied: true }, sources: [] };
-    } else if (ctx.scope.type === 'department') {
+    } else if ((ctx.scope.type === 'department' || ctx.scope.type === 'self') && ctx.scope.deptId) {
+      // 本人范围看本部门预警（与网页 /forecast/alerts 同口径）；公司级的不给
       out.forecast = await forecastAlerts(forecastStatusWhere(status, { scope_type: 'dept', scope_id: ctx.scope.deptId }), limit);
       parts.push(`预测 ${out.forecast.length} 条`);
     } else if (ctx.scope.type === 'all') {

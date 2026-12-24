@@ -20,7 +20,8 @@ const UNVERIFIED = '（未核实）';
 const EXTERNAL_MARK = /外部(?:检索|公开|来源|数据|报道|信息|网页)|联网(?:检索|搜索)|公开(?:报道|资料|数据|信息)|据(?:外部|公开|联网)/;
 // 同一句里出现内部经营断言时，即使带了外部标记也不放行——外部数字不能顶替内部数据。
 // 只留第一人称与系统专有口径；「预测」「指标」这类词外部报道里也常见，不算内部断言
-const INTERNAL_CLAIM = /我司|本公司|我方|本部门|我们(?:公司|部门|团队)|实收|完成率|达成率|达成概率|缺口|台账|看板|系统(?:里|内)/;
+// 「商机台账」是外部来源的载体，不算内部断言；其它「台账」仍算
+const INTERNAL_CLAIM = /我司|本公司|我方|本部门|我们(?:公司|部门|团队)|实收|完成率|达成率|达成概率|缺口|(?<!商机)台账|看板|系统(?:里|内)/;
 
 /** 输入上下文里的全部数字 */
 function contextNumbers(text) {
@@ -122,28 +123,51 @@ const SENTENCE_BREAK = /[。；;！!？\n]|\?(?=\s|$)/;
  *        内部事实仍必须落在 ctx 里——防止外部网页里的数字被当成系统数据复述。
  * @returns {{ text: string, removed: number, flagged: number, unverified: string[] }}
  */
-const LIST_ITEM = /^\s*(?:[-*·]|\d+[.)、])\s/;
-const LEAD_IN = /[:：]\s*\n?\s*$/; // 「外部检索显示：」这样的引导句
+// 列表项：- / * / · 开头，或「1.」「1)」「1、」开头（后两者要求后面有空白或直接是文字，
+// 「500.5 万元」这种以小数开头的普通句子不能被当成列表项）
+const LIST_ITEM = /^\s*(?:[-*·]\s|\d+[.)]\s|\d+、\s*)/;
+const LEAD_IN = /[:：][*_]*\s*\n?\s*$/; // 「外部检索显示：」「**外部检索显示：**」这样的引导句
 
-/**
- * 逐句核验。state.extCarry 跨句保存「上一句是外部引导句」，流式门控与历史分类共用同一个解析器。
- * @param {{extCarry?: boolean}} state
- */
+// 核验和重读历史只按最终可见的分句推进状态，内部断言优先于外部列表。
+function classifySentence(s, state) {
+  if (!s.trim()) {
+    if (s.includes('\n')) state.listLine = false;
+    return false;
+  }
+  const list = LIST_ITEM.test(s) || state.listLine;
+  const internal = INTERNAL_CLAIM.test(s);
+  const explicit = EXTERNAL_MARK.test(s);
+  const inherited = !!state.extCarry && !!list;
+  state.extCarry = !internal && ((explicit && LEAD_IN.test(s)) || inherited);
+  state.listLine = !!list && !s.endsWith('\n');
+  return !internal && (explicit || inherited);
+}
+
 function groundText(text, ctx, extCtx = null, state = {}) {
   const sentences = splitSentences(text);
   const kept = [];
   const unverified = [];
   let removed = 0;
-  let extCarry = !!state.extCarry; // 上一句是外部引导句 → 紧随的列表项沿用外部来源
-  for (const s of sentences) {
-    const marked = extCtx && extCtx.length && !INTERNAL_CLAIM.test(s) && (EXTERNAL_MARK.test(s) || (extCarry && LIST_ITEM.test(s)));
+  for (const raw of sentences) {
+    // 首分句被删除时保留列表符号，否则下一轮会把同一项里留下的外部数字当作内部证据。
+    const s = state.missingBullet && raw.trim() && !LIST_ITEM.test(raw) ? '- ' + raw.trimStart() : raw;
+    const next = { extCarry: state.extCarry, listLine: state.listLine };
+    const marked = classifySentence(s, next);
     let bad = factNumbers(s).filter((n) => !groundNumber(n, ctx));
-    if (bad.length && marked) bad = bad.filter((n) => !groundNumber(n, extCtx));
-    extCarry = EXTERNAL_MARK.test(s) && LEAD_IN.test(s) && !INTERNAL_CLAIM.test(s);
-    if (bad.length) { removed += 1; unverified.push(...bad.map((b) => b.raw)); } else kept.push(s);
+    if (bad.length && marked && extCtx?.length) bad = bad.filter((n) => !groundNumber(n, extCtx));
+    if (bad.length) {
+      removed += 1;
+      unverified.push(...bad.map(b => b.raw));
+      // 分号后仍是同一项的分句。整句结束后不能凭空给下一句补项目符号。
+      state.missingBullet = !!state.extCarry && LIST_ITEM.test(s) && /[;；]$/.test(s);
+      if (EXTERNAL_MARK.test(s) && LEAD_IN.test(s)) state.extCarry = false;
+      if (s.endsWith('\n')) state.listLine = false;
+    } else {
+      Object.assign(state, next, { missingBullet: false });
+      kept.push(s);
+    }
   }
-  state.extCarry = extCarry;
-  if (!removed) return { text, removed: 0, flagged: 0, unverified };
+  if (!removed) return { text: kept.join(''), removed: 0, flagged: 0, unverified };
   const joined = kept.join('').trim();
   if (joined) return { text: joined, removed, flagged: 0, unverified };
   return { text: `${String(text).trim()}${UNVERIFIED}`, removed: 0, flagged: 1, unverified };
@@ -175,4 +199,9 @@ function groundStructured(value, contextText) {
   return { value: out, ...stats };
 }
 
-module.exports = { groundStructured, groundText, contextNumbers, factNumbers, groundNumber, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED, _internal: { LIST_ITEM, LEAD_IN } };
+function verifiedAnswer(answer, evidence) {
+  const r = groundText(answer, contextNumbers(evidence));
+  return r.flagged ? '回答中的数字无法在可见数据中核实，请查看对应页面的原始数据。' : r.text;
+}
+
+module.exports = { groundStructured, groundText, verifiedAnswer, classifySentence, contextNumbers, factNumbers, groundNumber, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED, _internal: { LIST_ITEM, LEAD_IN } };

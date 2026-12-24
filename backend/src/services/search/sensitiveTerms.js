@@ -12,11 +12,18 @@
 const TTL_MS = 60 * 1000;
 let cache = { at: 0, terms: null };
 
-const PUNCT = /[\s,，。.、·・\-—_~～:：;；'"“”‘’()（）[\]【】<>《》/\\|+*#@!！?？]/g;
+const PUNCT = /[\s,，。.、·・\-—_~～:：;；'"“”‘’「」『』`{}()（）[\]【】<>《》/\\|=+*#@!！?？]/g;
+/** 零宽字符：插入名字中间不能绕过 */
+const ZERO_WIDTH = /[\u200B-\u200D\uFEFF]/g;
 /** 紧凑形式：去掉所有空白与标点（防插空格、换全角符号绕过） */
-const compact = (s) => String(s || '').toLowerCase().normalize('NFKC').replace(PUNCT, '');
-/** 分词形式：标点变空格，保留英文单词边界（纯英文名按整词匹配，「Leo」不能挡住 leopard） */
-const words = (s) => String(s || '').toLowerCase().normalize('NFKC').replace(PUNCT, ' ').split(/\s+/).filter(Boolean);
+const compact = (s) => String(s || '').toLowerCase().normalize('NFKC').replace(ZERO_WIDTH, '').replace(PUNCT, '');
+/** 保留词边界的归一化：标点/空白变单空格，中英文交界处也切开
+ *  （「有道Echo进展」→「有道 echo 进展」），这样纯英文短名既能按整词命中，又不会把「Echo Q4」拼成 echoq4 漏掉 */
+const boundary = (s) => String(s || '').toLowerCase().normalize('NFKC')
+  .replace(ZERO_WIDTH, '')
+  .replace(PUNCT, ' ')
+  .replace(/([^\x00-\x7f])([a-z0-9])/g, '$1 $2')
+  .replace(/([a-z0-9])([^\x00-\x7f])/g, '$1 $2');
 
 function nameParts(raw) {
   const full = String(raw || '').trim();
@@ -28,30 +35,62 @@ function nameParts(raw) {
 
 async function loadTerms() {
   if (cache.terms && Date.now() - cache.at < TTL_MS) return cache.terms;
-  const { Project, User } = require('../../models');
+  const { Project, User, Department } = require('../../models');
   const bypass = '联网检索出网防泄漏：全库内部名称核对';
-  const [projects, users] = await Promise.all([
+  const [projects, users, depts] = await Promise.all([
     Project.findAll({ attributes: ['name', 'owner_name'], raw: true, systemBypass: bypass }),
-    User.findAll({ where: { status: 'active' }, attributes: ['name', 'username'], raw: true, systemBypass: bypass }),
+    // 停用员工也要拦：离职人员姓名仍是内部信息
+    User.findAll({ attributes: ['name', 'username'], raw: true, systemBypass: bypass }),
+    Department.findAll({ attributes: ['name'], raw: true, systemBypass: bypass }),
   ]);
-  const terms = new Map(); // 紧凑形式 → 是否只按完整名称匹配（短项目名）
-  const add = (s, min, exact = false) => { const c = compact(s); if (c.length >= min) terms.set(c, exact && c.length < 4); };
+  const terms = new Map(); // 紧凑形式 → { exact: 是否只按完整名称匹配（短项目名）, raw: 原词 }
+  const add = (s, min, exact = false) => {
+    const c = compact(s);
+    if (c.length < min) return;
+    const raw = String(s || '').trim();
+    const prev = terms.get(c);
+    // 同一个紧凑形式有多个原词时，保留带分隔符的那个（匹配更宽，失败关闭）
+    const keepRaw = prev && !/[.\-_\s]/.test(prev.raw) && /[.\-_\s]/.test(raw) ? raw : (prev ? prev.raw : raw);
+    // 同时是项目名和部门名时保留原有项目保护，部门名本身不扩展前缀。
+    terms.set(c, { exact: exact && (!prev || prev.exact), raw: keepRaw });
+  };
   for (const p of projects) {
-    // 项目名：≥4 字按原规则；2–3 字的短名按完整名称匹配（compact 子串，不做前缀放宽）
-    for (const part of nameParts(p.name)) add(part, 2, true);
+    // 完整项目名（含短名）按原规则；拆出来的前缀（分隔符前那段）要 ≥4 字，
+    // 且不收年份 / 季度这类公开词——「Q4 渠道拓展」不能把「Q4」变成拦截词
+    const [full, stripped, base] = nameParts(p.name);
+    add(full, 2, compact(full).length < 4);
+    add(stripped, 2, compact(stripped).length < 4);
+    if (base && !/^(?:19|20)\d{2}$/.test(base) && !/^q[1-4]$/i.test(base)) add(base, 4);
     for (const part of String(p.owner_name || '').split(/[/、,，\s]+/)) add(part, 2);
   }
   for (const u of users) { add(u.name, 2); add(u.username, 3); }
+  // 部门名（≥4 字）按完整名称匹配：不做前缀放宽，避免「用户增长部」把公开词「用户增长」拦掉
+  for (const d of depts) add(d.name, 4, true);
   cache = { at: Date.now(), terms: [...terms.entries()] };
   return cache.terms;
 }
 
-function contains(q, term, exact) {
-  const c = compact(q);
+/**
+ * @param {string} q 查询词
+ * @param {string} term 词表项（紧凑形式）
+ * @param {{exact?: boolean, raw?: string}} meta
+ */
+function contains(q, term, meta) {
+  const exact = !!(meta && meta.exact);
   if (/^[a-z0-9]+$/.test(term)) {
-    // 纯英文 / 数字：短的按整词（姓名「Al」不能挡住 algorithm）；长的按紧凑子串（「kevin chen」也能命中）
-    return term.length >= 6 ? c.includes(term) : words(q).includes(term);
+    const c = compact(q);
+    // 长的（≥6，如带点的登录名归一化后）：紧凑子串——「kevin chen」「kevinchen2026」都拦得住
+    if (term.length >= 6) return c.includes(term);
+    // 短的：按词边界，两端只认「字母」（数字紧贴不算：Echo2026 / Alice2026 要拦，leopard 不能误中 Leo）。
+    // 只在原名带分隔符的位置允许分隔符（li.wu / li wu / li-wu），不逐字符插——否则「A / B / C」会被 abc 误拦。
+    const b = boundary(q);
+    const bodies = new Set([term]);
+    const parts = boundary((meta && meta.raw) || term).split(/\s+/).filter(Boolean);
+    if (parts.length > 1 && parts.every(part => /^[a-z0-9]+$/.test(part))) bodies.add(parts.join('[\\s.\\-_]*'));
+    for (const body of bodies) if (new RegExp(`(?<![a-z])${body}(?![a-z])`).test(b)) return true;
+    return false;
   }
+  const c = compact(q);
   if (c.includes(term)) return true;
   // 查询词是名称的开头（≥4 字）也算命中：只写主干的前半段同样会暴露内部信息。短项目名不做前缀放宽
   return !exact && c.length >= 4 && term.startsWith(c);
@@ -60,7 +99,7 @@ function contains(q, term, exact) {
 /** 查询词是否带内部名称。读不到词表时抛错。 */
 async function findInternalLeak(q) {
   const terms = await loadTerms();
-  for (const [t, exact] of terms) if (contains(q, t, exact)) return true;
+  for (const [t, meta] of terms) if (contains(q, t, meta)) return true;
   return false;
 }
 
@@ -76,4 +115,4 @@ function hasSensitiveNumbers(q) {
 
 function resetCache() { cache = { at: 0, terms: null }; }
 
-module.exports = { findInternalLeak, hasSensitiveNumbers, resetCache, _internal: { compact, words, nameParts, contains, loadTerms } };
+module.exports = { findInternalLeak, hasSensitiveNumbers, resetCache, _internal: { compact, boundary, nameParts, contains, loadTerms } };

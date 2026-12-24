@@ -359,6 +359,7 @@ const AgentIdentity = sequelize.define('AgentIdentity', {
 
 // Agent 输入请求日志
 const AgentRequest = sequelize.define('AgentRequest', {
+  access_fingerprint: { type: DataTypes.STRING(80), allowNull: true },
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   provider: { type: DataTypes.STRING(50), allowNull: false },
   external_user_id: { type: DataTypes.STRING(100), allowNull: true },
@@ -614,7 +615,9 @@ const AiConversation = sequelize.define('AiConversation', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
   title: { type: DataTypes.STRING(200), allowNull: false, defaultValue: '' },
-  last_message_at: { type: DataTypes.DATE, allowNull: true }
+  last_message_at: { type: DataTypes.DATE, allowNull: true },
+  // 会话建立时的权限指纹：账号的角色 / 部门 / 渠道 / 产品范围变了，旧会话不再可读
+  access_fingerprint: { type: DataTypes.STRING(255), allowNull: true }
 }, {
   tableName: 'ai_conversations',
   timestamps: true,
@@ -1254,6 +1257,7 @@ ReportAsset.belongsTo(WeeklyReport, { foreignKey: 'report_id' });
 // ==================== 通知中枢与主动预测模块 ====================
 // 站内通知：每条通知一行，多通道分发的"必达"落点（邮件/推送为 best-effort 扇出）
 const Notification = sequelize.define('Notification', {
+  access_fingerprint: { type: DataTypes.STRING(80), allowNull: true },
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   user_id: { type: DataTypes.INTEGER, allowNull: false, references: { model: User, key: 'id' } },
   type: { type: DataTypes.STRING(50), allowNull: false, defaultValue: 'system' }, // forecast_alert / cps_alert / digest / system
@@ -1274,12 +1278,27 @@ const Notification = sequelize.define('Notification', {
   digest_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
 }, {
   tableName: 'notifications', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at',
+  hooks: {
+    beforeCreate: (row, options) => stampNewNotifications([row], options),
+    beforeBulkCreate: stampNewNotifications,
+  },
   indexes: [
     { fields: ['user_id', 'read_at'] }, { fields: ['user_id', 'created_at'] },
     { name: 'notifications_user_digest_key', fields: ['user_id', 'digest_key'] },
     { name: 'notifications_type_created_at', fields: ['type', 'created_at'] },
   ],
 });
+
+// 通知服务已经在解析收件人时取了快照。直接写入的通知也要记录当时的权限，不能回填历史记录。
+async function stampNewNotifications(rows, { transaction }) {
+  const pending = rows.filter(r => r.access_fingerprint == null);
+  if (!pending.length) return;
+  const { USER_ATTRS } = require('../utils/recipientEligibility');
+  const { accessFingerprint } = require('../utils/accessFingerprint');
+  const users = await User.findAll({ where: { id: [...new Set(pending.map(r => r.user_id))] }, attributes: USER_ATTRS, transaction, raw: true });
+  const byId = new Map(users.map(u => [Number(u.id), accessFingerprint(u)]));
+  for (const row of pending) row.access_fingerprint = byId.get(Number(row.user_id)) || null;
+}
 
 // 通知静音：用户对某条告警点「稍后提醒 / 误报」后，同一告警键在 until 之前不再作为新提醒出现。
 const NotificationMute = sequelize.define('NotificationMute', {

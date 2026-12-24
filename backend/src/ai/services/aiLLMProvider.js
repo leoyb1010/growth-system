@@ -156,6 +156,24 @@ function markFailure(err, target = LLM_TARGETS[0], options = null) {
   // 调用方临时指定的模型（options.model）与默认主模型不是一回事：它的失败不能把全站默认主模型熔断
   const override = !!(target && target.primary && options && options.model && options.model !== target.model);
   if (target && !failure.available && !override) target.disabledUntil = Date.now() + AUTH_FAILURE_COOLDOWN_MS;
+
+  // 致命计费/鉴权错误：主动告警（节流+best-effort），避免 AI 在生产静默烧失败无人知晓。
+  // 临时指定的模型同样要告警——它不会熔断，不告警就是每次调用都静默失败。
+  if (failure.reason === 'insufficient_balance' || failure.reason === 'auth_failed') {
+    const model = override ? options.model : (target ? target.model : LLM_CONFIG.model);
+    const title = failure.reason === 'insufficient_balance'
+      ? `[${model}] LLM 账户余额不足 (${failure.status})`
+      : `[${model}] LLM API Key 鉴权失败 (${failure.status})`;
+    notifyAdmin(
+      `llm_${failure.reason}_${override ? `override:${model}` : (target ? target.label : 'primary')}`,
+      title,
+      override
+        ? '本次调用临时指定的模型鉴权失败或余额不足；未因此停用默认主模型。请检查账户与该模型的网关配置。'
+        : LLM_TARGETS.length > 1
+          ? '该模型已暂停使用，AI 请求自动切到兜底模型。请尽快充值 / 更换 API Key。'
+          : 'AI 功能正在生产环境静默失败，已降级为规则分析。请尽快充值 / 更换 API Key。'
+    ).catch(() => {});
+  }
   if (override) { lastStatus.lastCheckedAt = new Date().toISOString(); return failure; }
   if (!target || target.primary) {
     const now = Date.now();
@@ -167,21 +185,6 @@ function markFailure(err, target = LLM_TARGETS[0], options = null) {
     lastStatus.lastCheckedAt = new Date().toISOString();
     lastStatus.lastError = failure.reason;
     lastStatus.lastHttpStatus = failure.status;
-  }
-
-  // 致命计费/鉴权错误：主动告警（节流+best-effort），避免 AI 在生产静默烧失败无人知晓。
-  if (failure.reason === 'insufficient_balance' || failure.reason === 'auth_failed') {
-    const who = target ? `[${target.model}] ` : '';
-    const title = failure.reason === 'insufficient_balance'
-      ? `${who}LLM 账户余额不足 (${failure.status})`
-      : `${who}LLM API Key 鉴权失败 (${failure.status})`;
-    notifyAdmin(
-      `llm_${failure.reason}_${target ? target.label : 'primary'}`,
-      title,
-      LLM_TARGETS.length > 1
-        ? '该模型已暂停使用，AI 请求自动切到兜底模型。请尽快充值 / 更换 API Key。'
-        : 'AI 功能正在生产环境静默失败，已降级为规则分析。请尽快充值 / 更换 API Key。'
-    ).catch(() => {});
   }
   return failure;
 }

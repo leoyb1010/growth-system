@@ -42,6 +42,9 @@ async function canAccessRisk(req, risk) {
 async function validateRiskPayloadScope(req, payload) {
   let scope;
   try { scope = requestScope(req); } catch (e) { return e.message; }
+  if (payload.owner_id && !await require('../utils/recipientEligibility').findAssignableOwner(payload.owner_id, 'risk_register.read')) {
+    return '负责人没有风险台账查看权限';
+  }
   if (scope.type === 'all') return null;
 
   if (scope.type === 'self') {

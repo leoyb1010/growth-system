@@ -360,10 +360,11 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
   const items = [];
   const W = { risk: 0, deviation: 1, growth: 2, milestone: 3, steady: 4 };
 
-  riskList.forEach((p) => items.push({ w: W.risk, type: 'risk', text: `${p.dept_name}·${p.name} 状态为风险` }));
+  // 每条都带结构化归属（dept_id / scope）：部门视角按它过滤，不靠「文本里有没有部门名」猜
+  riskList.forEach((p) => items.push({ w: W.risk, type: 'risk', dept_id: p.dept_id, text: `${p.dept_name}·${p.name} 状态为风险` }));
 
   (deptSummary.departments || []).forEach((d) => {
-    if (d.gmv && d.gmv.status === 'behind') items.push({ w: W.deviation, type: 'deviation', text: `${d.dept_name} GMV 完成率 ${d.gmv.rate}%，低于时间进度` });
+    if (d.gmv && d.gmv.status === 'behind') items.push({ w: W.deviation, type: 'deviation', dept_id: d.dept_id, text: `${d.dept_name} GMV 完成率 ${d.gmv.rate}%，低于时间进度` });
     (d.others || []).forEach((o) => {
       if (o.status === 'behind') {
         const flat = o.wow_rate_delta === 0 ? '，连续两周未动' : '';
@@ -373,20 +374,20 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
         const text = o.direction === 'lower_better'
           ? `${d.dept_name} ${o.indicator} ${o.actual}${o.unit || ''}，已超上限 ${o.target}${o.unit || ''}${flat}`
           : `${d.dept_name} ${o.indicator} 完成率 ${o.rate}%，低于时间进度${flat}`;
-        items.push({ w: W.deviation, type: 'deviation', text });
+        items.push({ w: W.deviation, type: 'deviation', dept_id: d.dept_id, text });
       }
     });
   });
 
   (deptSummary.departments || []).forEach((d) => {
     if (d.gmv && d.gmv.wow_actual_delta != null && d.gmv.wow_actual_delta >= 50) {
-      items.push({ w: W.growth, type: 'achieved', text: `${d.dept_name} GMV 环比 +${d.gmv.wow_actual_delta} 万（${d.gmv.actual} 万 / ${d.gmv.rate}%）` });
+      items.push({ w: W.growth, type: 'achieved', dept_id: d.dept_id, text: `${d.dept_name} GMV 环比 +${d.gmv.wow_actual_delta} 万（${d.gmv.actual} 万 / ${d.gmv.rate}%）` });
     }
   });
 
   (projectProgress || []).forEach((p) => {
     const pct = Number(p.progress_pct) || 0;
-    if (p.management_mode !== 'continuous' && pct >= PROJECT_HIGH_PROGRESS_PCT) items.push({ w: W.milestone, type: 'progress', text: `${p.dept_name}·${p.name} 进度达 ${pct}%` });
+    if (p.management_mode !== 'continuous' && pct >= PROJECT_HIGH_PROGRESS_PCT) items.push({ w: W.milestone, type: 'progress', dept_id: p.dept_id, text: `${p.dept_name}·${p.name} 进度达 ${pct}%` });
   });
 
   (deptSummary.departments || []).forEach((d) => {
@@ -397,23 +398,28 @@ function buildKeyChanges(deptSummary, projectProgress = [], riskList = [], busin
       const good = o.direction === 'lower_better' ? o.wow_actual_delta < 0 : o.wow_actual_delta > 0;
       if (!good) return;
       const sign = o.wow_actual_delta > 0 ? '+' : '';
-      items.push({ w: W.steady, type: 'progress', text: `${d.dept_name} ${o.indicator} 环比 ${sign}${o.wow_actual_delta}${o.unit || ''}` });
+      items.push({ w: W.steady, type: 'progress', dept_id: d.dept_id, text: `${d.dept_name} ${o.indicator} 环比 ${sign}${o.wow_actual_delta}${o.unit || ''}` });
     });
   });
 
   const cps = businessSummary.cps;
   if (cps && cps.enabled && cps.has_data && cps.delta && Math.abs(cps.delta.actual_amount || 0) > 0) {
     const up = cps.delta.actual_amount >= 0;
-    items.push({ w: up ? W.growth : W.deviation, type: up ? 'achieved' : 'deviation', text: `CPS 投流实收较上周${up ? '增加' : '减少'} ${Math.abs(Math.round(cps.delta.actual_amount))} 元` });
+    items.push({ w: up ? W.growth : W.deviation, type: up ? 'achieved' : 'deviation', scope: 'company', text: `CPS 投流实收较上周${up ? '增加' : '减少'} ${Math.abs(Math.round(cps.delta.actual_amount))} 元` });
   }
   const aso = businessSummary.aso;
   if (aso && aso.enabled && aso.has_data && aso.delta && Math.abs(aso.delta.t3_keywords || 0) > 0) {
     const up = aso.delta.t3_keywords >= 0;
-    items.push({ w: W.steady, type: 'progress', text: `ASO 到榜 T3 关键词较上周${up ? '增加' : '减少'} ${Math.abs(aso.delta.t3_keywords)} 个` });
+    items.push({ w: W.steady, type: 'progress', scope: 'company', text: `ASO 到榜 T3 关键词较上周${up ? '增加' : '减少'} ${Math.abs(aso.delta.t3_keywords)} 个` });
   }
 
   items.sort((a, b) => a.w - b.w);
-  return items.slice(0, 8).map((i) => ({ type: i.type, text: i.text }));
+  return items.slice(0, 8).map((i) => ({
+    type: i.type,
+    text: i.text,
+    ...(i.scope ? { scope: i.scope } : {}),
+    ...(i.dept_id !== undefined && i.dept_id !== null ? { dept_id: Number(i.dept_id) } : {}),
+  }));
 }
 
 // —— 审计 R4 P1-10：缺失的对照周期（上周/上月/上季没有 ASO/CPS 数据）保留 null ——

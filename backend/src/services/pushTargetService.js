@@ -80,6 +80,13 @@ async function warnMisconfiguredOnce(targetId) {
  */
 async function notifyTarget(event) {
   const userId = await resolveTargetUserId();
+  const { USER_ATTRS, canReadCompanyDigest } = require('../utils/recipientEligibility');
+  const user = await User.findByPk(userId, { attributes: USER_ATTRS, raw: true });
+  const access = user && require('../middleware/auth').buildAccess(user);
+  const allowed = event.type === 'cps_alert'
+    ? user?.status === 'active' && access.cpsDataScopeType === 'all' && access.permissions.includes('cps.read')
+    : canReadCompanyDigest(user);
+  if (!allowed) return { skipped: true, reason: 'target_out_of_scope', inapp: 0, emailed: 0, popo: 0, pushed: 0 };
   const wantsOutbound = !Array.isArray(event.channels)
     || event.channels.some((c) => OUTBOUND_CHANNELS.includes(c));
 
@@ -87,7 +94,7 @@ async function notifyTarget(event) {
   if (wantsOutbound && !(await hasOutboundReach(userId))) {
     warnMisconfiguredOnce(userId).catch(() => {});
   }
-  return notificationService.notify(userIds, event);
+  return notificationService.notify(userIds, { ...event, expectedAccess: require('../utils/accessFingerprint').accessFingerprint(user) });
 }
 
 module.exports = {

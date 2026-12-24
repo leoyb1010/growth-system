@@ -56,7 +56,7 @@ router.get('/exports/:filename', ...auth, requirePermission('export.data'), (req
 router.get('/weekly-reports/:filename', ...auth, requirePermission('weekly_report.read'), (req, res) => {
   // Legacy files are company-wide, pre-rendered artifacts with no enforceable department scope.
   // Scoped readers must use /weekly-reports/:id/png, which filters the report before rendering.
-  if (req.access?.dataScopeType !== 'all') {
+  if (req.access?.dataScopeType !== 'all' || req.access.cpsDataScopeType === 'cps_channel') {
     return error(res, '请从周报页面导出本部门周报', 1, 403);
   }
   const filename = req.params.filename;

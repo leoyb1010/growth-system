@@ -76,8 +76,10 @@ async function candidateOwners(project, scope) {
     const ids = [project.owner_user_id, project.action_owner_user_id].map(Number).filter((n) => Number.isInteger(n) && n > 0);
     where = { ...internal, [Op.or]: [{ dept_id: project.dept_id }, ...(ids.length ? [{ id: { [Op.in]: ids } }] : [])] };
   } else return [];
-  const rows = await User.findAll({ where, attributes: ['id', 'name', 'role', 'dept_id'], order: [['id', 'ASC']], limit: 20, raw: true });
-  return rows.map((u) => ({ id: u.id, name: u.name, role: u.role }));
+  const rows = await User.findAll({ where, attributes: [...require('../utils/recipientEligibility').USER_ATTRS], order: [['id', 'ASC']], limit: 40, raw: true });
+  // 候选必须是读得到行动项的内部账号（渠道账号、ASO / CPS 专项账号读不到）
+  const { canReceive } = require('../utils/recipientEligibility');
+  return rows.filter((u) => canReceive(u)).slice(0, 20).map((u) => ({ id: u.id, name: u.name, role: u.role }));
 }
 
 async function deptKpiContext(project, forecastCache, { includeForecast = true } = {}) {
@@ -431,12 +433,17 @@ async function adoptSuggestion(row, project, { index, req }) {
     return { ok: true, data: existing, existed: true };
   }
   const ownerId = Number(s.owner_user_id) || Number(project.owner_user_id) || req.user.id;
-  let owner = await User.findByPk(ownerId, { attributes: ['id', 'dept_id', 'status'] });
+  const { USER_ATTRS, canReceive } = require('../utils/recipientEligibility');
+  let owner = await User.findByPk(ownerId, { attributes: USER_ATTRS });
   const scopeType = req.dataScope?.type || req.access?.dataScopeType;
-  const allowed = (u) => u && u.status === 'active'
+  // 接收者要在操作者范围内、在职，且自己读得到行动项（渠道账号 / 专项账号不能被指派）
+  const allowed = (u) => !!u && canReceive(u.toJSON())
     && (scopeType === 'all' || (scopeType === 'department' && u.dept_id === req.user.dept_id) || (scopeType === 'self' && u.id === req.user.id));
-  if (!allowed(owner)) owner = await User.findByPk(req.user.id, { attributes: ['id', 'dept_id', 'status'] });
+  if (!allowed(owner)) owner = await User.findByPk(req.user.id, { attributes: USER_ATTRS });
   if (!allowed(owner)) return { ok: false, status: 403, message: '当前范围无法指派负责人' };
+  if (!await require('./actionSourceService').canReadActionSource(owner, { source_type: 'health_check' }, row)) {
+    return { ok: false, status: 403, message: '负责人无权查看体检引用的项目' };
+  }
   const today = todayString();
   const due = s.due_date && normalizeDate(s.due_date) && s.due_date >= today ? s.due_date : addDays(today, 7);
   // 认领 + 建行动项 + 回写映射放同一事务：并发采纳只有一个成功，不会留下孤立行动项

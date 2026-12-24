@@ -8,6 +8,7 @@
 process.env.DB_DIALECT = process.env.DB_DIALECT || 'sqlite';
 process.env.DB_STORAGE = process.env.DB_STORAGE || ':memory:';
 process.env.NODE_ENV = 'test';
+process.env.GROWTH_PUSH_TARGET_USERNAME = 'digest_admin';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -30,6 +31,7 @@ test.before(async () => {
   });
   // 只拦通知中枢：模拟真实落站内（数据面与生产一致），不碰邮件/POPO
   notificationService.notify = async (userIds, ev) => {
+    assert.deepEqual(userIds, [admin.id]);
     calls.push(ev);
     await Notification.create({ user_id: admin.id, type: ev.type, level: ev.level || 'info', title: ev.title, body: ev.body || null, data_json: ev.data ? JSON.stringify(ev.data) : null });
     return { inapp: 1, emailed: 0, pushed: 0, popo: 0 };

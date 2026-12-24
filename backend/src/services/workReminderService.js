@@ -63,13 +63,26 @@ function toMoment(v) {
 }
 
 function projectScope(user) {
-  const role = user.role;
-  // supervisor（督导）在 auth.js 的 DATA_SCOPE_MAP 里是 { type:'all' }，全站其余地方都按全量给它数据；
-  // 这里漏了它就会掉进最后那条「只看本人归属」，导致督导收到的每日提醒是空的——
-  // 而督导恰恰是最需要看全局待办的角色。
-  if (role === 'admin' || role === 'super_admin' || role === 'supervisor') return {};
-  if ((role === 'dept_manager' || role === 'dept') && user.dept_id) return { dept_id: user.dept_id };
-  return { [Op.or]: [{ owner_user_id: user.id }, { creator_id: user.id }, { action_owner_user_id: user.id }, ...require('../utils/projectMembers').memberLikeClauses(user.id)] };
+  // 与项目列表同一口径（utils/scopeWhere 的 project 资源）：all / department / self
+  const { scopedWhere, markScoped } = require('../utils/scopeWhere');
+  const a = accessOf(user);
+  // 没有 project.read 的账号（渠道商等外部角色）不给任何项目：渠道范围对非 CPS 资源会退回部门范围，
+  // 绝不能让外部账号因此看到内部项目名。返回空集而不是抛错——否则这类账号的日报与每日提醒会直接失败。
+  if (a.dataScopeType === 'cps_channel' || !a.permissions.includes('project.read')) return markScoped({ id: -1 });
+  // 部门 / 本人范围却没有部门（HTTP 入口会 403）：日报侧同样失败关闭。
+  // 不能只靠「部门没配」以外的推断——没有部门就没有可收窄的范围，dept_id IS NULL 会误匹配到无部门项目。
+  if ((a.dataScopeType === 'department' || a.dataScopeType === 'self') && !user.dept_id) {
+    // 被降格成普通成员视角的管理员（ownerView 标记 admin_account）没有部门：
+    // 只按本人负责 / 创建 / 协作收窄（v1.117.5 的口径），不能拼 dept_id: null（会误匹配到无部门项目）
+    if (user.admin_account) {
+      const { memberLikeClauses } = require('../utils/projectMembers');
+      const or = [{ owner_user_id: user.id }, { creator_id: user.id }, ...memberLikeClauses(user.id)];
+      if (user.name) or.push({ owner_name: user.name });
+      return markScoped({ [Op.or]: or });
+    }
+    return markScoped({ id: -1 });
+  }
+  return scopedWhere('project', { type: a.dataScopeType, deptId: user.dept_id, userId: user.id, userName: user.name });
 }
 
 /* ================= 登录弹窗用的每日提醒（保持原样,与 /me/daily-reminders 同源） ================= */
@@ -100,7 +113,7 @@ async function buildRemindersForUser(user) {
     limit: 30,
     systemBypass: 'workReminderService：按目标用户 scope 汇总停滞项目',
   });
-  const actionItems = await ActionItem.findAll({
+  const actionItems = accessOf(user).permissions.includes('action_item.read') ? (await ActionItem.findAll({
     where: {
       owner_id: user.id,
       status: { [Op.in]: ['pending', 'in_progress'] },
@@ -110,14 +123,15 @@ async function buildRemindersForUser(user) {
     order: [['due_date', 'ASC']],
     limit: 30,
     systemBypass: 'workReminderService：按目标用户 owner_id 汇总行动项',
-  });
+  })) : [];
 
   let cpsAlerts = [];
-  const cpsRole = user.cps_role;
-  const isCpsChannel = user.role === 'cps_channel_user' || cpsRole === 'channel_user';
-  const canSeeAllCps = ['admin', 'super_admin'].includes(user.role) || ['cps_admin', 'cps_ops', 'admin', 'ops'].includes(cpsRole);
+  // CPS 预警按 CPS 专用范围给：渠道口径只看绑定渠道（叠加 channel_user 的内部角色也一样），内部运营看全部
   const channelScope = channelCpsScope(user);
-  if (channelScope === false) {
+  // 只读观察者是给外部渠道看签约量的账号：内部运营告警不进它的每日提醒（与实时推送同一口径）
+  if (accessOf(user).cpsCountOnly) {
+    cpsAlerts = [];
+  } else if (channelScope === false) {
     cpsAlerts = []; // 渠道账号没绑渠道或白名单损坏：不给 CPS 内容
   } else if (channelScope) {
     cpsAlerts = await CpsAlertEvent.findAll({
@@ -127,7 +141,7 @@ async function buildRemindersForUser(user) {
       order: [['created_at', 'DESC']], limit: 30,
       systemBypass: 'workReminderService：按绑定渠道汇总 CPS 预警',
     });
-  } else if (canSeeAllCps) {
+  } else if (isAdminRole(user) || hasCpsOps(user)) {
     cpsAlerts = await CpsAlertEvent.findAll({
       where: { status: 'open' },
       include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
@@ -171,11 +185,22 @@ async function buildRemindersForUser(user) {
 }
 
 /* ================= 职责判定 ================= */
-function isAdminRole(u) { return ['admin', 'super_admin'].includes(u.role); }
-function isMgr(u) { return ['dept_manager', 'dept'].includes(u.role) && u.dept_id; }
-function hasAso(u) { return !!u.aso_role; }
-function hasCpsOps(u) { return ['cps_admin', 'cps_ops', 'admin', 'ops'].includes(u.cps_role || ''); }
-function isChannel(u) { return u.role === 'cps_channel_user' || u.cps_role === 'channel_user'; }
+// 角色判定统一走 auth.js 的 buildAccess（规范角色名、渠道只读观察者、主角色 cps_admin / cps_ops 都能正确识别）。
+// CPS 相关判定一律看「CPS 专用范围」：主角色是渠道账号、或内部角色叠加了 cps_role=channel_user 的，
+// CPS 数据范围都是 cps_channel——必须按本渠道收窄；看主业务范围会把这两类都误判成内部运营。
+function accessOf(u) {
+  const { buildAccess } = require('../middleware/auth');
+  return buildAccess(u);
+}
+function isAdminRole(u) { return accessOf(u).role === 'super_admin'; }
+function isMgr(u) { return accessOf(u).dataScopeType === 'department' && !!u.dept_id; }
+function hasAso(u) { return ['admin', 'ops', 'viewer'].includes(u.aso_role) && accessOf(u).permissions.includes('aso.read'); }
+function hasCpsOps(u) {
+  const a = accessOf(u);
+  if (a.cpsDataScopeType === 'cps_channel') return false; // CPS 范围是本渠道：按渠道口径出数，不看全部渠道
+  return a.permissions.includes('cps.write');
+}
+function isChannel(u) { return accessOf(u).cpsDataScopeType === 'cps_channel'; }
 
 /**
  * 渠道账号的 CPS 范围：{ channelId, productIds }；不是渠道账号返回 null（内部角色看全部）。
@@ -183,16 +208,10 @@ function isChannel(u) { return u.role === 'cps_channel_user' || u.cps_role === '
  */
 function channelCpsScope(u) {
   if (!isChannel(u)) return null;
-  if (!u.cps_channel_id) return false;
-  let productIds = null;
-  if (u.cps_product_ids) {
-    try {
-      const parsed = JSON.parse(u.cps_product_ids);
-      if (!Array.isArray(parsed) || parsed.some((v) => !Number.isInteger(Number(v)) || Number(v) <= 0)) return false;
-      productIds = parsed.map(Number);
-    } catch (e) { return false; }
-  }
-  return { channelId: Number(u.cps_channel_id), productIds };
+  const a = accessOf(u);
+  if (!u.cps_channel_id || a.cpsProductScopeInvalid) return false;
+  // 产品白名单以权限上下文为准（与 CPS 页面、AI 助理工具同一份解析结果），不自己再 parse 一遍
+  return { channelId: Number(u.cps_channel_id), productIds: a.cpsProductIds.length ? a.cpsProductIds : null };
 }
 const inCpsScope = (scope, row) => Number(row.channel_id) === scope.channelId && (!scope.productIds || scope.productIds.includes(Number(row.product_id)));
 
@@ -302,7 +321,7 @@ async function buildRunContext() {
   ctx.depts = await read('departments', '部门', 'all', Department.findAll({ raw: true }), []);
   ctx.deptName = new Map(ctx.depts.map((d) => [d.id, d.name]));
   // 显式配置的部门负责人（departments.manager_user_id）：userId → deptId，日报按部门经理视角出数
-  ctx.managedDept = new Map(ctx.depts.filter((d) => d.manager_user_id && d.status !== 'deleted').map((d) => [Number(d.manager_user_id), d.id]));
+  ctx.managedDept = await require('./businessOwnerService').managedDeptMap();
   ctx.kpis = await read('kpis', 'KPI', 'biz', Kpi.findAll({ where: { quarter, year }, raw: true, systemBypass: '日报共享上下文：按接收人部门筛选季度 KPI' }), []);
   // CPS 预警事件没有自动关闭：不限窗口的话，几个月前没人 ack 的事件会天天挂在日报里。
   // 更早的 open 事件仍在 CPS 预警页可见，日报只提醒近 14 天的。
@@ -485,10 +504,15 @@ async function asoBlock(u, ctx) {
  * 完成率 < 时间进度即⚠️并进结论。仅本部门,不跨部门。
  */
 function cpsOpsKpiBlock(u, ctx) {
+  // 经营 KPI 要 kpi.read：只持 CPS 权限的专项账号（cps_admin / cps_ops）不该从日报读到 KPI
+  const access = accessOf(u);
+  if (!access.permissions.includes('kpi.read')) return null;
+  // 按 KPI 数据范围收窄（部门 / 本人范围只看本部门），不直接用全公司共享上下文
+  const kpiWhere = (access.dataScopeType === 'all' || u.admin_account) ? {} : (u.dept_id ? { dept_id: u.dept_id } : { id: -1 });
   const lines = [];
   const signals = [];
   const sumInd = (name) => {
-    const ks = ctx.kpis.filter((k) => k.indicator_name === name);
+    const ks = ctx.kpis.filter((k) => k.indicator_name === name && Object.entries(kpiWhere).every(([col, v]) => k[col] === v));
     if (!ks.length) return null;
     return { t: ks.reduce((s, k) => s + Number(k.target), 0), a: ks.reduce((s, k) => s + Number(k.actual), 0) };
   };
@@ -649,13 +673,16 @@ async function projectsBlock(u, ctx) {
 }
 
 async function actionsBlock(u) {
-  const acts = await ActionItem.findAll({
-    systemBypass: '日报仅汇总接收人本人的行动项',
-    where: { owner_id: u.id, status: { [Op.in]: ['pending', 'in_progress'] } },
-    attributes: ['title', 'due_date', 'priority'],
-    order: [['due_date', 'ASC']],
-    raw: true,
-  }).catch(() => []);
+  // 没有 action_item.read 的账号（渠道商、ASO 专项等）不给行动项：标题里常带项目名、人名与经营数字
+  const acts = accessOf(u).permissions.includes('action_item.read')
+    ? await ActionItem.findAll({
+      systemBypass: '日报仅汇总接收人本人的行动项',
+      where: { owner_id: u.id, status: { [Op.in]: ['pending', 'in_progress'] } },
+      attributes: ['title', 'due_date', 'priority'],
+      order: [['due_date', 'ASC']],
+      raw: true,
+    }).catch(() => [])
+    : [];
   const due = acts.filter((a) => a.due_date && toMoment(a.due_date).isBefore(moment().add(3, 'days').endOf('day')));
   if (!due.length) return { icon: '⏰', heading: null, lines: [], signals: [], focus: 0, total: acts.length };
   const overdue = due.filter((a) => toMoment(a.due_date).isBefore(moment())).length;
@@ -669,6 +696,8 @@ async function actionsBlock(u) {
 
 function alertsBlock(u, ctx, muted = new Set()) {
   let alerts = [];
+  // 只读观察者不收运营预警（与 cpsAlertService / 每日提醒同一口径）
+  if (accessOf(u).cpsCountOnly) return null;
   const scope = channelCpsScope(u);
   if (scope === false) return null;
   if (scope) alerts = ctx.openAlerts.filter((a) => inCpsScope(scope, a));
@@ -687,7 +716,8 @@ function alertsBlock(u, ctx, muted = new Set()) {
   });
   if (alerts.length > 4) lines.push(`…等 ${alerts.length} 条`);
   const worst = alerts.reduce((m, c) => Math.max(m, Number(c.metric_value) || 0), 0);
-  const signals = [{ sev: 4, text: `CPS ${alerts.length} 条预警待处理${worst > 1 ? `(最高退款率 ${(worst * 100).toFixed(0)}%,建议优先核查)` : ''}` }];
+  // 渠道侧不显示具体数值（含结论行里的最高退款率）
+  const signals = [{ sev: 4, text: `CPS ${alerts.length} 条预警待处理${showNumbers && worst > 1 ? `(最高退款率 ${(worst * 100).toFixed(0)}%,建议优先核查)` : ''}` }];
   return { icon: '📉', heading: `CPS 预警(${alerts.length})——建议核查渠道售后`, lines, signals, focus: alerts.length };
 }
 
@@ -713,7 +743,8 @@ function forecastAlertWindowStart(now = new Date()) {
  * 「公司/部门 × 多条规则」下重复四五遍（今早实测：3 个问题刷出 12 条）。
  */
 async function forecastAlertsBlock(u, ctx) {
-  if (!pushTargetService.isTargetUser(u)) return null;
+  // 推送目标只决定「发给谁」：内容仍要这个账号真的看得到经营数据（专项账号 / 渠道账号不发）
+  if (!pushTargetService.isTargetUser(u) || !accessOf(u).permissions.includes('dashboard.read')) return null;
   const { ForecastAlertEvent } = require('../models');
   // 窗口从「昨天 00:00」起（2026-09-03 复审 H1）：预测评估在每天 18:30 跑、只落站内，
   // 日报是次日 09:40。按「今天 00:00」取，昨晚 18:30 建的事件永远进不了任何一份日报——
@@ -721,7 +752,12 @@ async function forecastAlertsBlock(u, ctx) {
   // 第三天的窗口已经越过它，不会重复。周一的起点见 forecastAlertWindowStart（上周五 00:00）。
   const { start: dayStart, days: windowDays } = forecastAlertWindowStart(ctx && ctx.now ? ctx.now : new Date());
   const where = { status: 'open', created_at: { [Op.gte]: dayStart } };
-  if (!isAdminRole(u)) where[Op.or] = [{ scope_type: 'dept', scope_id: u.dept_id }];
+  if (accessOf(u).dataScopeType !== 'all') {
+    if (!u.dept_id) return null;
+    where[Op.or] = [{ scope_type: 'dept', scope_id: u.dept_id }];
+  } else if (isChannel(u)) {
+    return null; // 叠加单渠道的全局账号不接收公司级预测摘要
+  }
   const muted = await alertMemory.activeMuteKeys(u.id);
   const rows = (await ForecastAlertEvent.findAll({ where, order: [['created_at', 'DESC']], raw: true }))
     .filter((a) => !muted.has(`forecast:${a.rule_code}:${a.scope_type}:${a.scope_id}:${a.indicator}`));
@@ -749,7 +785,8 @@ async function forecastAlertsBlock(u, ctx) {
  * 详情让人点进研究台 —— 日报是索引，不是全文。
  */
 function sentinelBlock(u, ctx) {
-  if (!pushTargetService.isTargetUser(u)) return null;
+  // 哨兵是全渠道投流数据：要 CPS 内部经营权限（渠道口径的账号不发全公司哨兵）
+  if (!pushTargetService.isTargetUser(u) || !hasCpsOps(u)) return null;
   const r = ctx.sentinel;
   if (!r) return null;
   if (r.no_data) {
@@ -810,9 +847,18 @@ function sentinelBlock(u, ctx) {
  */
 function ownerView(u, ctx) {
   if (pushTargetService.isTargetUser(u)) return u;
-  // 显式配置的部门负责人（可为管理员角色，如运营组刘姿婷）→ 按该部门经理视角出日报
+  // 显式配置的部门负责人（可为管理员角色，如运营组刘姿婷）→ 按该部门经理视角出日报。
+  // 只改「看哪个部门」：权限仍取账号真实权限。伪造 role='dept_manager' 会让没有 project.read / kpi.read 的
+  // 账号（ASO 专项、渠道商等）凭空拿到部门经营数据与项目名。
   const managed = ctx && ctx.managedDept && ctx.managedDept.get(Number(u.id));
-  if (managed) return { ...u, role: 'dept_manager', dept_id: managed, admin_account: isAdminRole(u) || undefined };
+  if (managed) {
+    // 只有本身就能读项目与 KPI 的内部账号才按部门经理视角出数；
+    // 外部角色（渠道商、ASO / CPS 专项）缺这些权限，不因负责人配置凭空获得部门经营数据与项目名
+    if (require('../utils/recipientEligibility').canBeDeptManager(u)) {
+      return { ...u, role: 'dept_manager', dept_id: managed, managedDeptId: managed, admin_account: isAdminRole(u) || undefined };
+    }
+    return u;
+  }
   if (isAdminRole(u)) return { ...u, role: 'dept_staff', admin_account: true };
   return u;
 }
@@ -834,8 +880,11 @@ async function buildDailyReport(rawUser, ctx) {
   if (isAdminRole(u)) {
     const c = companyKpiBlock(u, ctx);
     biz.lines.push(...c.lines); biz.signals.push(...c.signals);
-    const flow = cpsFlowLines(ctx.cpsYesterday, ctx.cps7, 'CPS ');
-    if (flow.hasData) { biz.lines.push(flow.lines[0]); biz.signals.push(...flow.signals); }
+    // 全渠道 CPS 流水只给 CPS 内部经营角色（渠道口径的账号不发全公司流水）
+    if (hasCpsOps(u)) {
+      const flow = cpsFlowLines(ctx.cpsYesterday, ctx.cps7, 'CPS ');
+      if (flow.hasData) { biz.lines.push(flow.lines[0]); biz.signals.push(...flow.signals); }
+    }
     biz.heading = `公司经营(${ctx.quarter} 时间进度 ${ctx.tp}%)`;
   } else if (isMgr(u)) {
     const d = deptKpiBlock(u, ctx);
@@ -850,7 +899,8 @@ async function buildDailyReport(rawUser, ctx) {
 
   // 当日预测告警（唯一外发出口；实时告警只落站内）
   const fa = await forecastAlertsBlock(u, ctx); if (fa) blocks.push(fa);
-  if (pushTargetService.isTargetUser(u)) {
+  const companyTarget = pushTargetService.isTargetUser(u) && require('../utils/recipientEligibility').canReadCompanyDigest(rawUser);
+  if (companyTarget) {
     // 不用 raw：raw 查询给的是 '2026-09-22 01:40:00.123 +00:00' 字符串，塞进 Op.gt 后 sequelize 会退回
     // moment 解析并在每次进程启动后打一条弃用告警（2026-09-23 日志 8 次）。模型实例上是真正的 Date。
     const previous = await Notification.findOne({ where: { user_id: u.id, type: 'work_reminder' }, order: [['created_at', 'DESC']], attributes: ['created_at'] });
@@ -858,7 +908,8 @@ async function buildDailyReport(rawUser, ctx) {
       ? previous.created_at
       : moment().subtract(7, 'days').toDate();
     const extra = await Notification.findAll({
-      where: { user_id: u.id, type: { [Op.in]: ['cps_alert', 'digest'] }, created_at: { [Op.gt]: since }, data_json: { [Op.like]: '%"summary_extra":true%' } },
+      where: { user_id: u.id, access_fingerprint: require('../utils/accessFingerprint').accessFingerprint(rawUser),
+        type: { [Op.in]: ['cps_alert', 'digest'] }, created_at: { [Op.gt]: since }, data_json: { [Op.like]: '%"summary_extra":true%' } },
       order: [['created_at', 'DESC']], limit: 10, attributes: ['title', 'body'], raw: true,
     });
     if (extra.length) blocks.push({ icon: '📌', heading: '待阅业务通知', lines: [...new Map(extra.map(r => [r.title, `${r.title}：${String(r.body || '').slice(0, 180)}`])).values()].slice(0, 3), signals: [] });
@@ -866,7 +917,7 @@ async function buildDailyReport(rawUser, ctx) {
   const sb = sentinelBlock(u, ctx); if (sb) blocks.push(sb);
 
   // 周一：附带经营预测周报的核心三条（周报本身不再单独 POPO 广播，避免与日报叠加成两条）
-  if (pushTargetService.isTargetUser(u) && isFirstWorkdayOfWeek()) {
+  if (companyTarget && isFirstWorkdayOfWeek()) {
     try {
       const fd = require('./forecastDigestService');
       const d = await fd.buildDigest();
@@ -888,8 +939,7 @@ async function buildDailyReport(rawUser, ctx) {
   // 主动能力（2026-10）：本周体检 / 本周新商机 / 商机待跟进（按项目负责人）
   if (!isChannel(u)) {
     try {
-      // allScope 由服务端判定：只有管理员 / 督导是全量范围（本人范围的 where 只有 Op.or 符号键）
-      const extra = await require('./proactiveDigestBlocks').buildBlocks(u, ctx, { projectScope: projectScope(u), allScope: u.role === 'admin' || u.role === 'super_admin' || u.role === 'supervisor' });
+      const extra = await require('./proactiveDigestBlocks').buildBlocks(u, ctx, { projectScope: projectScope(u) });
       blocks.push(...extra);
     } catch (e) { console.error('[工作日报] 主动能力板块失败(不影响其余):', e.message); }
   }
@@ -933,7 +983,7 @@ async function buildDailyReport(rawUser, ctx) {
   // 站内摘要
   const inappBody = `🎯 ${conclusion}\n${blocks.map((b) => `${b.icon} ${b.heading}`).join('、')}`;
 
-  return { focus, conclusion, popoText, emailHtml, inappBody, signalCount: signals.length, blockCount: blocks.length };
+  return { focus, conclusion, popoText, emailHtml, inappBody, signalCount: signals.length, blockCount: blocks.length, managedDeptId: u.managedDeptId };
 }
 
 // 标题只看 focus 会漏掉 KPI 落后 / CPS 低于均值这类经营信号：10 月有 43 条标题写「今日正常」、
@@ -991,7 +1041,7 @@ async function pushDailyWorkRemindersOnce() {
   const stats = { pushed: 0, skipped: 0, filtered: 0, popo: 0, emailed: 0 };
   const users = await User.findAll({
     where: { status: 'active', role: { [Op.notIn]: EXCLUDED_ROLES } },
-    attributes: ['id', 'username', 'name', 'role', 'dept_id', 'cps_role', 'cps_channel_id', 'cps_product_ids', 'aso_role'],
+    attributes: require('../utils/recipientEligibility').USER_ATTRS,
     raw: true,
   });
   const dayStart = moment().startOf('day').toDate();
@@ -1027,6 +1077,8 @@ async function pushDailyWorkRemindersOnce() {
           retriedEmails.add(email);
           const rep = await buildDailyReport(u, await getCtx());
           const r = await notificationService.notify([u.id], {
+            expectedAccess: require('../utils/accessFingerprint').accessFingerprint(u),
+            managedDeptId: rep.managedDeptId,
             type: 'work_reminder', externalOnly: true, channels: ['popo'], level: 'info',
             title: dailyTitle(rep),
             body: rep.inappBody, link: '/week', popo: { content: rep.popoText },
@@ -1055,6 +1107,8 @@ async function pushDailyWorkRemindersOnce() {
       const externalAllowed = !pk || !sentPerson.has(pk);
       if (pk) sentPerson.add(pk);
       const r = await notificationService.notify([u.id], {
+        expectedAccess: require('../utils/accessFingerprint').accessFingerprint(u),
+        managedDeptId: rep.managedDeptId,
         type: 'work_reminder',
         // 同一个人的第二个账号只落站内，不再重复外发
         channels: externalAllowed ? undefined : ['inapp'],
@@ -1188,7 +1242,7 @@ module.exports = {
     asoTierStats, asoTierChanges, fmtRankDelta, cpsOpsKpiBlock, cpsNewSignQualityBlock, sentinelBlock,
     buildRunContext, buildDailyReport, forecastAlertsBlock, forecastAlertWindowStart,
     missedSentinelDays, isFirstWorkdayOfWeek,
-    ownerView, suppressReason, suppressedToday,
+    ownerView, suppressReason, suppressedToday, channelCpsScope,
     degradedBlock, recordDegraded, dailyCronJob, startupCompensation, DAILY_CRON,
   },
 };

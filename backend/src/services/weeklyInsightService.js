@@ -111,9 +111,10 @@ async function projectDynamics(weekStart) {
 async function openActions(today) {
   const rows = await ActionItem.findAll({
     where: { status: { [Op.in]: ['pending', 'in_progress'] } },
-    attributes: ['title', 'due_date', 'owner_id', 'source_type'], order: [['due_date', 'ASC']], limit: 15, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合',
+    attributes: ['title', 'due_date', 'owner_id', 'source_type', 'source_id'], order: [['due_date', 'ASC']], limit: 15, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合',
   });
-  return rows.map((a) => ({ title: a.title, due_date: a.due_date, overdue: !!a.due_date && String(a.due_date) < today, source: a.source_type }));
+  const external = await require('./actionSourceService').externalActionSources(rows);
+  return rows.map((a) => ({ title: external(a) ? '跟进外部商机' : a.title, due_date: a.due_date, overdue: !!a.due_date && String(a.due_date) < today, source: a.source_type }));
 }
 
 async function candidateOwnerList() {
@@ -123,8 +124,10 @@ async function candidateOwnerList() {
     ...(await User.findAll({ where: { status: 'active', role: { [Op.in]: owners.DEPT_MANAGER_ROLES } }, attributes: ['id'], raw: true })).map((u) => u.id),
   ])];
   if (!ids.length) return [];
-  const rows = await User.findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'name', 'role', 'dept_id', 'cps_role'], raw: true });
-  return rows.map((u) => ({ id: u.id, name: u.name, duty: owners.isCpsOwner(u) ? 'CPS' : (owners.DEPT_MANAGER_ROLES.includes(u.role) ? '部门经理' : '公司') }));
+  const { USER_ATTRS, canReceive } = require('../utils/recipientEligibility');
+  const rows = await User.findAll({ where: { id: { [Op.in]: ids } }, attributes: USER_ATTRS, raw: true });
+  // 候选负责人必须读得到行动项：渠道账号与 ASO / CPS 专项账号不能被指派（含公司级经营数字的洞察不能发给它们）
+  return rows.filter((u) => canReceive(u)).map((u) => ({ id: u.id, name: u.name, duty: owners.isCpsOwner(u) ? 'CPS' : (owners.DEPT_MANAGER_ROLES.includes(u.role) ? '部门经理' : '公司') }));
 }
 
 async function buildInputs(week) {
@@ -274,13 +277,21 @@ async function confirmAndDistribute(row, { adminUser, actionIndexes = null } = {
   for (const a of picked) {
     let ownerId = Number(a.owner_user_id) || companyIds[0] || adminUser.id;
     // eslint-disable-next-line no-await-in-loop
-    const u = await User.findOne({ where: { id: ownerId, status: 'active' }, attributes: ['id'], raw: true });
-    if (!u) ownerId = companyIds[0] || adminUser.id;
+    const { findAssignableOwner } = require('../utils/recipientEligibility');
+    let u = await findAssignableOwner(ownerId);
+    if (!u) { ownerId = companyIds[0] || adminUser.id; u = await findAssignableOwner(ownerId); }
+    if (!u) { ownerId = adminUser.id; u = await findAssignableOwner(ownerId); }
+    if (!u) continue; // 兜底账号也不可指派（理论上不会发生）：宁可少建一条，不派给读不到的人
+    const canSeeFigures = require('../utils/recipientEligibility').canReadCompanyDigest(u);
+    // 行动项会被创建人、负责人所在部门共同读取。原始结论只留在洞察详情和有权限的个人通知中。
+    const task = owners.isCpsOwner(u) ? '核查本周 CPS 经营变化并反馈跟进计划'
+      : canSeeFigures ? '复核本周经营变化并确认跟进方案' : '核对本部门本周经营变化并反馈跟进计划';
+    const title = `${task}（行动 ${all.indexOf(a) + 1}）`;
     const due = normalizeDate(a.due_date) || addDays(todayString(), 7);
     // eslint-disable-next-line no-await-in-loop
     const item = await ActionItem.create({
-      title: String(a.title).slice(0, 200),
-      description: [`来自周度经营洞察（${row.week_start} 周）`, a.why ? `原因：${a.why}` : '', r.headline ? `结论：${r.headline}` : ''].filter(Boolean).join('\n'),
+      title,
+      description: `来自周度经营洞察（${row.week_start} 周），请更新进展、负责人和预计完成时间。`,
       owner_id: ownerId,
       priority: ['low', 'medium', 'high', 'urgent'].includes(a.priority) ? a.priority : 'medium',
       status: 'pending', due_date: due,
@@ -289,16 +300,17 @@ async function confirmAndDistribute(row, { adminUser, actionIndexes = null } = {
       created_by: adminUser.id, updated_by: adminUser.id,
     });
     created.push(item);
-    if (!byOwner.has(ownerId)) byOwner.set(ownerId, []);
-    byOwner.get(ownerId).push(item.title);
+    if (!byOwner.has(ownerId)) byOwner.set(ownerId, { titles: [], canSeeFigures, expectedAccess: require('../utils/accessFingerprint').accessFingerprint(u) });
+    byOwner.get(ownerId).titles.push(canSeeFigures ? [a.title, a.why].filter(Boolean).join('，').slice(0, 300) : item.title);
   }
   // 通知是尽力而为：发不出去不影响已建好的行动项
-  for (const [uid, titles] of byOwner) {
+  for (const [uid, { titles, canSeeFigures, expectedAccess }] of byOwner) {
     try {
       // eslint-disable-next-line no-await-in-loop
       await notificationService.notify([uid], {
-        type: 'weekly_insight', channels: ['inapp'], level: 'info',
-        title: `本周经营洞察：${String(r.headline || '').slice(0, 60)}`,
+        type: 'weekly_insight', channels: ['inapp'], level: 'info', expectedAccess,
+        // 标题含公司 / 部门全年预测数字：只给看得到经营数据的人，专项账号只收行动标题
+        title: canSeeFigures ? `本周经营洞察：${String(r.headline || '').slice(0, 60)}` : '本周经营洞察：分给你一条行动',
         body: `分给你的行动：\n${titles.map((t, i) => `${i + 1}. ${t}`).join('\n')}`,
         link: '/',  // 行动项在主控台与项目详情里看；/action-items 已重定向且部分负责人无闭环页权限
         data: { weekly_insight_id: row.id },

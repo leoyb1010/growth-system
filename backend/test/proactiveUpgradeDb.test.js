@@ -211,9 +211,20 @@ test('AI 个人提醒：每人每天一行；LLM 每天最多一次；输入变�
 
 test('accessContextForUser：与 injectAccessContext 同口径；渠道账号无 ai.use 返回 null', () => {
   const { accessContextForUser } = require('../src/ai/services/aiPersonalDigestService');
-  assert.deepEqual(accessContextForUser(mgr1.toJSON()), { id: mgr1.id, role: 'department_manager', deptId: dept1.id, dataScopeType: 'department', dataScopeValue: dept1.id });
+  const mgr = accessContextForUser(mgr1.toJSON());
+  assert.equal(mgr.id, mgr1.id);
+  assert.equal(mgr.role, 'department_manager');
+  assert.equal(mgr.deptId, dept1.id);
+  assert.equal(mgr.dataScopeType, 'department');
+  assert.equal(mgr.dataScopeValue, dept1.id);
+  // 必须带权限清单：aiContextService 按它判断能不能读，没有就默认拒绝
+  assert.ok(mgr.permissions.includes('project.read') && mgr.permissions.includes('kpi.read'));
   assert.equal(accessContextForUser(target.toJSON()).dataScopeType, 'all');
-  assert.equal(accessContextForUser(staff.toJSON()).dataScopeType, 'self');
+  const staffCtx = accessContextForUser(staff.toJSON());
+  assert.equal(staffCtx.dataScopeType, 'self');
+  assert.ok(staffCtx.permissions.includes('project.read'));
+  // 该测试账号叠加了 cps_role=admin：权限清单必须包含叠加出来的 cps.read
+  assert.ok(staffCtx.permissions.includes('cps.read'), '叠加的 cps_role 要体现在权限清单里');
   assert.equal(accessContextForUser(channelUser.toJSON()), null);
 });
 

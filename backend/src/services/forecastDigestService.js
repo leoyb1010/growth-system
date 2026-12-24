@@ -351,12 +351,14 @@ async function sendWeeklyDigest(date, opts = {}) {
     //
     // 业务通知仅保留唯一目标的站内版本，外发统一并入工作日摘要。
     // resolveFallbackUserIds 是兼容入口，现在也只会返回同一个目标账号。
-    const targetId = await pushTargetService.resolveTargetUserId().catch(() => null);
-    const adminIds = await pushTargetService.resolveFallbackUserIds();
-    const userIds = [...new Set([targetId, ...adminIds].filter((id) => Number.isInteger(id)))];
+    const owner = await require('./businessOwnerService').companyOwner();
+    if (!owner) return { skipped: true, reason: 'target_out_of_scope' };
+    const reachable = await pushTargetService.resolveFallbackUserIds();
+    const userIds = [owner.id];
     const res = await notificationService.notify(userIds, {
+      expectedAccess: require('../utils/accessFingerprint').accessFingerprint(owner),
       type: 'digest',
-      channels: ['inapp', 'email'],
+      channels: ['inapp', 'email'].filter(ch => ch === 'inapp' || reachable.includes(owner.id)),
       level: 'info',
       title: `经营预测周报 ${d.date}`,
       body,

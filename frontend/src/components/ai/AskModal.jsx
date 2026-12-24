@@ -20,7 +20,7 @@ export default function AskModal({ open, onClose, context, currentObject }) {
   const [failure, setFailure] = useState(null);
   const [conversationId, setConversationId] = useState(null);
   const { streamChat, content, isStreaming, meta: streamMeta, sources: streamSources, abort } = useAIStream();
-  const allowedUrls = React.useMemo(() => (streamSources || []).filter((s) => s?.type === 'web').map((s) => s.id), [streamSources]);
+  const allowedUrls = useMemo(() => (streamSources || []).filter((s) => s?.type === 'web').map((s) => s.id), [streamSources]);
   const inputRef = useRef(null);
 
   // 关闭即中止在途的流：别让看不见的回答继续吃配额

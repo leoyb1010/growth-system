@@ -421,7 +421,7 @@ test('出网防泄漏词表：全库名称、英文整词、金额与编号、�
   await User.create({ username: 'kevin.chen', name: '陈凯文', role: 'dept_staff', password_hash: 'x', status: 'active' });
   const leak = (q) => sensitiveTerms.findInternalLeak(q);
   try {
-    for (const q of ['星云渠道拓展计划 进展', '星云渠道拓展计划（二期）', '星云 渠道拓展计划', '星云渠道拓展', '张三', '李四 负责', 'Echo Q4', 'echo, market', 'Alice 2026', 'kevin.chen', '陈凯文']) {
+    for (const q of ['星云渠道拓展计划 进展', '星云渠道拓展计划（二期）', '星云 渠道拓展计划', '星云渠道拓展', '张三', '李四 负责', 'Echo Q4', 'echo, market', 'Alice 2026', 'kevin.chen', '陈凯文', '有道Echo进展', 'Alice负责的渠道', '词表部门']) {
       assert.equal(await leak(q), true, q);
     }
     for (const q of ['leopard 生态', 'algorithm 教育', '教育硬件 市场规模 2026', 'Q4 行业报告']) {

@@ -2,7 +2,7 @@
  * 站内通知 + 通知偏好（均为"本人"资源，不涉及跨用户数据）
  */
 const { Op } = require('sequelize');
-const { Notification, NotificationPreference, User } = require('../models');
+const { Notification, NotificationPreference, User, Department } = require('../models');
 const { success, error } = require('../utils/response');
 const { NOTIFICATION_TYPES } = require('../services/notificationService');
 
@@ -25,6 +25,7 @@ const notSnoozed = (now) => ({ [Op.or]: [{ snoozed_until: null }, { snoozed_unti
  */
 function serialize(row) {
   const o = typeof row.toJSON === 'function' ? row.toJSON() : { ...row };
+  delete o.access_fingerprint;
   o.critical = o.critical === true || o.critical === 1 || o.critical === '1';
   o.digest_count = Number(o.digest_count) > 0 ? Number(o.digest_count) : 1;
   o.reason = o.reason || null;
@@ -39,11 +40,28 @@ function serialize(row) {
  * 默认排除「稍后」未到期与已归档；按 coalesce(snoozed_until, created_at) 倒序（稍后到期的回到顶部）。
  * before_id 仍按 id 截断（保留兼容；Web / iOS 均只取首屏 50 条）。
  */
+async function inboxWhere(req) {
+  const id = req.user.id;
+  const { USER_ATTRS, canReadCompanyDigest, canBeDeptManager } = require('../utils/recipientEligibility');
+  const user = await User.findByPk(id, { attributes: USER_ATTRS, raw: true });
+  const { accessFingerprint, managedFingerprint } = require('../utils/accessFingerprint');
+  const fp = accessFingerprint(user);
+  if (!fp) return { user_id: id, id: -1 };
+  const managed = canBeDeptManager(user) ? await Department.findAll({
+    where: { manager_user_id: id, status: 'active' }, attributes: ['id'], raw: true,
+  }) : [];
+  const valid = [fp, ...managed.map(d => managedFingerprint(fp, d.id))];
+  // 旧记录不能证明其部门、渠道或产品范围，只允许仍有完整公司权限的管理员查看自己的旧通知。
+  const legacy = canReadCompanyDigest(user) && ['admin', 'super_admin'].includes(user.role);
+  if (legacy) valid.push(null);
+  return { user_id: id, access_fingerprint: { [Op.or]: valid } };
+}
+
 async function getNotifications(req, res) {
   try {
     const { unread_only, type, limit, before_id, include_snoozed, include_archived, archived_only } = req.query || {};
     const now = new Date();
-    const and = [{ user_id: req.user.id }];
+    const and = [await inboxWhere(req)];
     if (flag(unread_only)) and.push({ read_at: null });
     if (type) and.push({ type: String(type) });
     if (before_id && Number(before_id) > 0) and.push({ id: { [Op.lt]: Number(before_id) } });
@@ -64,7 +82,7 @@ async function getNotifications(req, res) {
 async function getUnreadCount(req, res) {
   try {
     const count = await Notification.count({
-      where: { [Op.and]: [{ user_id: req.user.id, read_at: null, archived_at: null }, notSnoozed(new Date())] },
+      where: { [Op.and]: [await inboxWhere(req), { read_at: null, archived_at: null }, notSnoozed(new Date())] },
     });
     return success(res, { count });
   } catch (err) {
@@ -97,7 +115,7 @@ async function snooze(req, res) {
     }
     if (until.getTime() <= now) return error(res, '稍后时间必须晚于现在', 400, 400);
     if (until.getTime() - now > SNOOZE_MAX_MS) return error(res, '最多稍后 7 天', 400, 400);
-    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), ...await inboxWhere(req) } });
     if (!row) return error(res, '通知不存在', 404, 404);
     await row.update({ snoozed_until: until });
     return success(res, serialize(row));
@@ -110,7 +128,7 @@ async function snooze(req, res) {
 /** POST /notifications/:id/archive（仅本人）：归档后默认列表与未读数都不再出现 */
 async function archive(req, res) {
   try {
-    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), ...await inboxWhere(req) } });
     if (!row) return error(res, '通知不存在', 404, 404);
     if (!row.archived_at) await row.update({ archived_at: new Date() });
     return success(res, serialize(row));
@@ -123,7 +141,7 @@ async function archive(req, res) {
 /** POST /notifications/:id/unarchive（仅本人） */
 async function unarchive(req, res) {
   try {
-    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), ...await inboxWhere(req) } });
     if (!row) return error(res, '通知不存在', 404, 404);
     if (row.archived_at) await row.update({ archived_at: null });
     return success(res, serialize(row));
@@ -148,7 +166,7 @@ async function getEffectiveness(req, res) {
 /** POST /notifications/:id/read 单条已读（仅本人） */
 async function markRead(req, res) {
   try {
-    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), ...await inboxWhere(req) } });
     if (!row) return error(res, '通知不存在', 404, 404);
     if (!row.read_at) await row.update({ read_at: new Date() });
     return success(res, { read: true });
@@ -170,7 +188,7 @@ async function markAllRead(req, res) {
       type = rawType;
     }
     const now = new Date();
-    const and = [{ user_id: req.user.id, read_at: null, archived_at: null }, notSnoozed(now)];
+    const and = [await inboxWhere(req), { read_at: null, archived_at: null }, notSnoozed(now)];
     if (type) and.push({ type });
     const [count] = await Notification.update(
       { read_at: now },
@@ -194,7 +212,7 @@ async function submitFeedback(req, res) {
   try {
     const kind = String((req.body || {}).kind || '');
     if (!FEEDBACK_KINDS.includes(kind)) return error(res, 'kind 取值不合法', 400, 400);
-    const row = await Notification.findOne({ where: { id: Number(req.params.id), user_id: req.user.id } });
+    const row = await Notification.findOne({ where: { id: Number(req.params.id), ...await inboxWhere(req) } });
     if (!row) return error(res, '通知不存在', 404, 404);
     let data = {};
     try { data = JSON.parse(row.data_json || '{}') || {}; } catch { data = {}; }

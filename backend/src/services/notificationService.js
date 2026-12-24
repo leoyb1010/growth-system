@@ -156,11 +156,12 @@ const MAX_DIGEST_ITEMS = 20;
  * 窗口从该行创建时刻起算（固定窗口），合并后重新置为未读，标题 / 正文 / 链接换成最新一条，
  * 历次标题留在 data_json.digest_items（最新在前，最多 20 条），静音键取并集。
  */
-async function mergeIntoDigest(userId, event, level, dataObj) {
+async function mergeIntoDigest(userId, event, level, dataObj, fingerprint) {
   const now = new Date();
   const row = await Notification.findOne({
     where: {
       user_id: userId,
+      access_fingerprint: fingerprint,
       digest_key: event.digestKey,
       archived_at: null,
       created_at: { [Op.gte]: new Date(now.getTime() - digestWindowMs()) },
@@ -229,12 +230,12 @@ async function workReminderPendingToday(recipients) {
 }
 
 // 取用户偏好（无行=全默认开）+ 有效邮箱（偏好.email 优先，回退 users.email）
-async function loadRecipients(userIds) {
+async function loadRecipients(userIds, event = {}) {
   const ids = [...new Set((Array.isArray(userIds) ? userIds : [userIds]).map(Number).filter(Boolean))];
   if (!ids.length) return [];
   const users = await User.findAll({
     where: { id: { [Op.in]: ids }, status: 'active' },
-    attributes: ['id', 'email', 'username', 'role', 'cps_role', 'dept_id'],
+    attributes: [...require('../utils/recipientEligibility').USER_ATTRS, 'email'],
     raw: true,
   });
   const prefs = await NotificationPreference.findAll({
@@ -242,10 +243,24 @@ async function loadRecipients(userIds) {
     raw: true,
   });
   const prefMap = new Map(prefs.map((p) => [p.user_id, p]));
+  const forecast = event.type === 'forecast_alert' ? event.data?.scope_type : null;
+  const deptId = forecast === 'dept' ? Number(event.data.scope_id) : event.managedDeptId;
+  const manager = deptId && await require('./businessOwnerService').configuredDeptManagerId(deptId);
+  const { accessFingerprint, managedFingerprint } = require('../utils/accessFingerprint');
   return users.map((u) => {
     const p = prefMap.get(u.id) || {};
+    const a = require('../middleware/auth').buildAccess(u);
+    const nativeDept = a.permissions.includes('dashboard.read') &&
+      (a.dataScopeType === 'all' || (a.dataScopeType === 'department' && Number(u.dept_id) === deptId));
+    const delegated = !!event.managedDeptId || (forecast === 'dept' && !nativeDept);
+    if (delegated && (!manager || manager !== u.id)) return null;
+    if (forecast === 'company' && !require('../utils/recipientEligibility').canReadCompanyDigest(u)) return null;
+    if (forecast === 'cps' && (a.cpsDataScopeType !== 'all' || !a.permissions.includes('cps.read'))) return null;
+    const fp = accessFingerprint(u);
     return {
       user_id: u.id,
+      access_fingerprint: fp,
+      inboxFingerprint: delegated ? managedFingerprint(fp, deptId) : fp,
       username: u.username,
       role: u.role,
       dept_id: u.dept_id,
@@ -259,7 +274,7 @@ async function loadRecipients(userIds) {
       digest_enabled: p.digest_enabled !== false && p.digest_enabled !== 0,
       min_level: p.min_level || 'info',
     };
-  });
+  }).filter(Boolean);
 }
 
 /**
@@ -280,7 +295,10 @@ async function notify(userIds, event) {
     const audit = process.env.AUDIT_MODE === '1';
     const allowOut = (ch) => !audit && allow(ch);
 
-    const recipients = await loadRecipients(userIds);
+    const recipients = (await loadRecipients(userIds, event)).filter(r => {
+      if (event.expectedByUser) return event.expectedByUser.get(r.user_id) === r.access_fingerprint;
+      return event.expectedAccess === undefined || event.expectedAccess === r.access_fingerprint;
+    });
     if (!recipients.length) return result;
 
     const level = event.level || 'info';
@@ -328,6 +346,7 @@ async function notify(userIds, event) {
       const reasons = await resolveReasons(event, targets);
       const rowFor = (r) => ({
         user_id: r.user_id,
+        access_fingerprint: r.inboxFingerprint,
         type: event.type || 'system',
         level,
         title: String(event.title || '').slice(0, 255),
@@ -344,7 +363,7 @@ async function notify(userIds, event) {
         if (digestKey) {
           // eslint-disable-next-line no-await-in-loop
           const merged = await withDigestLock(`${r.user_id}:${digestKey}`, async () => {
-            if (await mergeIntoDigest(r.user_id, event, level, data)) return true;
+            if (await mergeIntoDigest(r.user_id, event, level, data, r.inboxFingerprint)) return true;
             await Notification.create(rowFor(r));
             return false;
           }).catch((e) => { console.error('[通知] 摘要合并失败，按单条落库:', e.message); return null; });

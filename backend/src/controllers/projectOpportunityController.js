@@ -79,15 +79,14 @@ async function search(req, res) {
   try {
     const project = await loadProjectInScope(req, res, req.params.id);
     if (!project) return;
-    const lim = svc.checkDailyLimit(req.user.id);
-    if (!lim.ok) return error(res, `今天的商机搜索次数已用完（每人每日 ${svc.DAILY_LIMIT} 次），明天再试`, 429, 429);
     const r = await svc.searchForProject({ project, user: req.user, scope: scopeFromRequest(req), access: req.access });
     // 审计枚举只有 create/update/delete 且 record_id 非空：一次搜索按「为该项目创建了一次搜索记录」入账
     await logAudit('project_opportunity_searches', project.id, 'create', op(req), null, { project_id: project.id, run_id: r.run_id, created: r.created, skipped: r.skipped, dropped: r.dropped, sources: r.sources, errors: r.errors });
     const rows = await ProjectOpportunity.findAll({ where: { project_id: project.id }, order: [['status', 'ASC'], ['found_at', 'DESC'], ['id', 'DESC']] });
-    return success(res, { ...r, remaining: lim.remaining, rows: await visibleRows(rows, req) });
+    return success(res, { ...r, remaining: r.remaining ?? null, rows: await visibleRows(rows, req) });
   } catch (e) {
     if (e.busy) return error(res, e.message, 409, 409);
+    if (e.dailyLimit) return error(res, e.message, 429, 429);
     if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('商机搜索失败:', e);
     return error(res, clientErrorMessage(e, '商机搜索失败，请稍后重试'), 1, 500);
@@ -121,12 +120,13 @@ async function listAll(req, res) {
       const like = `%${escapeLike(String(q).trim().slice(0, 50))}%`;
       where[Op.and] = [...(where[Op.and] || []), { [Op.or]: [{ title: { [Op.like]: like } }, { summary: { [Op.like]: like } }, { evidence_quote: { [Op.like]: like } }] }];
     }
-    const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 200));
-    const rows = await ProjectOpportunity.findAll({
-      where, limit, order: [['found_at', 'DESC'], ['id', 'DESC']],
-      include: [{ model: Project, attributes: ['id', 'name', 'owner_name', 'dept_id', 'type', 'status'] }, { model: Project, as: 'RelatedProject', attributes: ['id', 'name'] }],
-    });
-    return success(res, await visibleRows(rows, req));
+    const limit = Math.min(300, Math.max(1, Math.floor(Number(req.query.limit) || 200)));
+    const include = [{ model: Project, attributes: ['id', 'name', 'owner_name', 'dept_id', 'type', 'status'] }, { model: Project, as: 'RelatedProject', attributes: ['id', 'name'] }];
+    const vis = require('../services/opportunityVisibility');
+    const ctx = { allScope: scopeFromRequest(req).type === 'all', allowedIds: new Set(where.project_id[Op.in].map(Number)),
+      cpsInternal: vis.isCpsInternal(req.access) };
+    const { picked } = await vis.findVisible({ where, ctx, limit, include });
+    return success(res, await visibleRows(picked, req));
   } catch (e) {
     if (e.scopeError) return error(res, '数据范围配置异常，请联系管理员', 403, 403);
     console.error('读取商机台账失败:', e);
@@ -163,8 +163,13 @@ async function update(req, res) {
       const title = String(req.body?.action_title || fallback).trim().slice(0, 200);
       if (title.length < 2) return error(res, '行动项标题不能为空', 400, 400);
       const ownerId = Number(req.body?.owner_id) || project.owner_user_id || req.user.id;
-      const owner = await User.findByPk(ownerId, { attributes: ['id', 'dept_id', 'status'] });
-      if (!owner || owner.status !== 'active') return error(res, '负责人不存在或不可用', 400, 400);
+      // 接收者要读得到行动项（与行动项接口同一道门）：渠道账号 / 专项账号不能被指派
+      const { findAssignableOwner } = require('../utils/recipientEligibility');
+      const owner = await findAssignableOwner(ownerId);
+      if (!owner) return error(res, '负责人不存在、已停用或没有行动项查看权限，请选择其他在职内部负责人', 400, 400);
+      if (!await require('../services/actionSourceService').canReadActionSource(owner, { source_type: 'opportunity' }, row)) {
+        return error(res, '负责人无权查看此商机来源，请选择有权限的负责人', 403, 403);
+      }
       // 负责人范围：self 只能派给自己；department 只能派本部门；all 不限（与 actionItemController 口径一致）
       const scopeType = req.dataScope?.type || req.access?.dataScopeType;
       if (scopeType === 'self' && owner.id !== req.user.id) return error(res, '当前范围只能把行动项派给自己', 403, 403);

@@ -8,12 +8,13 @@ const file = path.resolve(__dirname, '../src/ai/services/aiLLMProvider.js');
 
 function harness() {
   let now = 1000000, primaryOK = false, allFail = false, status = null;
+  const failModels = new Set();
   const alerts = [], requests = [];
   const requireActual = createRequire(file), module = { exports: {} };
   const mocks = {
     axios: { post: async (_url, body, options) => {
       requests.push({ model: body.model, timeout: options.timeout });
-      if (allFail || (body.model === 'primary' && !primaryOK)) {
+      if (allFail || failModels.has(body.model) || (body.model === 'primary' && !primaryOK)) {
         const error = Object.assign(new Error('synthetic error'), { code: 'ECONNABORTED' });
         if (status) error.response = { status, data: {} };
         throw error;
@@ -31,7 +32,8 @@ function harness() {
   }, { filename: file });
   return { provider: module.exports, alerts, requests,
     primary: value => { primaryOK = value; }, failAll: () => { allFail = true; },
-    status: value => { status = value; }, advance: value => { now += value; } };
+    status: value => { status = value; }, advance: value => { now += value; },
+    fail: model => { failModels.add(model); } };
 }
 
 test('occasional timeouts fall back silently; a primary success resets the streak', async () => {
@@ -86,4 +88,22 @@ test('replaying the observed nine-request batch does not emit a model-outage ale
   }
   assert.equal(h.alerts.length, 0);
   assert.equal(h.requests.filter(x => x.model === 'backup').length, 3);
+});
+
+test('临时指定的模型鉴权 / 余额失败：不熔断默认主模型，但仍然告警', async () => {
+  for (const code of [401, 402]) {
+    const h = harness(); h.status(code); h.fail('override-model');
+    assert.equal(await h.provider.call('s', 'u', { model: 'override-model' }), 'ok', '兜底模型照常返回');
+    const reason = code === 401 ? 'auth_failed' : 'insufficient_balance';
+    const alert = h.alerts.find((x) => x[0] === `llm_${reason}_override:override-model`);
+    assert.ok(alert, '临时模型失败必须告警');
+    assert.match(alert[1], /override-model/);
+    assert.doesNotMatch(alert[2], /已切回/, '告警不得声称已切回默认模型');
+    assert.match(alert[2], /未因此停用默认主模型/);
+    assert.equal(h.alerts.filter((x) => x[0].startsWith('llm_fallback_active')).length, 0);
+    // 默认主模型没有被连带停用
+    h.primary(true);
+    assert.equal(await h.provider.call('s', 'u'), 'ok');
+    assert.equal(h.requests.at(-1).model, 'primary');
+  }
 });

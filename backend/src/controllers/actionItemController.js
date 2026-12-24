@@ -102,13 +102,19 @@ async function list(req, res) {
  * 只锁 create 不锁 update，等于先建给自己再改指派就能绕过（2026-08-29 审计 AC-N1）。
  * @returns {{msg: string, code: number}|null} 违规时返回错误，通过返回 null
  */
-async function validateOwnerScope(req, owner_id) {
+async function validateOwnerScope(req, owner_id, source) {
   const scope = req.dataScope;
   // 缺范围 = 失败关闭（M2）：旧写法 `!scope → null` 等于放行任意指派
   if (!scope || !scope.type) return { msg: '数据范围未初始化，已拒绝访问', biz: 403, http: 403 };
-  if (!owner_id || scope.type === 'all') return null;
-  const target = await User.findByPk(owner_id, { attributes: ['id', 'dept_id'] });
-  if (!target) return { msg: '负责人不存在', biz: 1, http: 400 };
+  if (!owner_id) return null;
+  // 接收者必须自己读得到行动项（渠道账号 / 专项账号不能被指派）：与其它指派入口同一份判定
+  const { findAssignableOwner } = require('../utils/recipientEligibility');
+  const target = await findAssignableOwner(owner_id);
+  if (!target) return { msg: '负责人不存在或没有行动项查看权限（渠道账号 / 专项账号不能被指派行动项）', biz: 1, http: 400 };
+  if (!await require('../services/actionSourceService').canReadActionSource(target, source)) {
+    return { msg: '负责人无权查看此行动项的来源', biz: 403, http: 403 };
+  }
+  if (scope.type === 'all') return null;
   if (scope.type === 'self' && Number(owner_id) !== Number(req.user?.id)) {
     return { msg: '无权指派给其他负责人', biz: 403, http: 403 };
   }
@@ -132,7 +138,7 @@ async function create(req, res) {
     // owner_id 是客户端传的，必须按数据范围校验：路由虽然挂了 applyDataScope('action_item')，
     // 但 create 从来没读过 req.dataScope —— self 范围能指派给任何人，department 范围能指派到别的部门。
     // 读路径（:11-41 的 buildActionItemScopeWhere）是收窄的，写路径不能敞开。
-    const ownerErr = await validateOwnerScope(req, owner_id);
+    const ownerErr = await validateOwnerScope(req, owner_id, { source_type, source_id });
     if (ownerErr) return error(res, ownerErr.msg, ownerErr.biz, ownerErr.http);
 
     const operator = getOperator(req);
@@ -179,7 +185,7 @@ async function update(req, res) {
 
     // 改指派与新建指派走同一个数据范围闸门（AC-N1）
     if (req.body.owner_id !== undefined && Number(req.body.owner_id) !== Number(item.owner_id)) {
-      const ownerErr = await validateOwnerScope(req, req.body.owner_id);
+      const ownerErr = await validateOwnerScope(req, req.body.owner_id, item);
       if (ownerErr) return error(res, ownerErr.msg, ownerErr.biz, ownerErr.http);
     }
 

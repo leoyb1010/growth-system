@@ -220,7 +220,14 @@ async function searchForProject({ project, user, scope, access = null, skipWeb =
     const authorized = projectWhere(scope);
     const current = await Project.findOne({ where: { [Op.and]: [authorized, { id: project.id }] } });
     if (!current) { const err = new Error('项目不存在或无权分析'); err.scopeError = true; throw err; }
-    const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], errorCodes: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
+    // 配额在占锁、范围校验之后才扣：撞锁 409 与越权拒绝都不该白扣次数。系统巡查（user 为空）不占任何人的额度。
+    let remaining = null;
+    if (user && user.id) {
+      const lim = checkDailyLimit(user.id);
+      if (!lim.ok) { const e = new Error(`今天的商机搜索次数已用完（每人每日 ${DAILY_LIMIT} 次），明天再试`); e.dailyLimit = true; throw e; }
+      remaining = lim.remaining;
+    }
+    const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], errorCodes: [], query: null, run_id: crypto.randomBytes(8).toString('hex'), remaining };
     return await runSearch(current, user, scope, access, skipWeb, out, deadline);
   } finally {
     inFlight.delete(project.id);

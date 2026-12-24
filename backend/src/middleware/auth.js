@@ -107,11 +107,11 @@ const SCOPE_EXEMPT_PATHS = new Set(['/auth/me', '/auth/change-password', '/auth/
  * 统一注入访问上下文
  * 在 authenticate 之后使用，给 req.access 注入完整权限信息
  */
-async function injectAccessContext(req, res, next) {
-  const user = req.user;
-  if (!user) return error(res, '未认证', 401, 401);
-
-  // 兼容旧角色
+/**
+ * 由用户行构造访问上下文（权限 + 数据范围）——全仓唯一的构造源。
+ * 纯函数：HTTP 中间件、日报、Agent、个人摘要都用它，避免各模块手写副本导致口径漂移。
+ */
+function buildAccess(user) {
   const canonicalRole = ROLE_COMPAT[user.role] || user.role;
   // 请求级副本：CPS/ASO 叠加权限不能原地污染全局角色数组。
   const permissions = [...(ROLE_PERMISSIONS[canonicalRole] || [])];
@@ -130,7 +130,7 @@ async function injectAccessContext(req, res, next) {
   }
   // 独立账号授权仅允许渠道文件导入补建产品，不授予渠道/定价/研究台管理权限。
   if ((canonicalRole === 'cps_channel_user' || user.cps_role === 'channel_user')
-      && user.cps_import_create_product === true && user.cps_channel_id) {
+      && (user.cps_import_create_product === true || user.cps_import_create_product === 1) && user.cps_channel_id) {
     permissions.push('cps.import_create_product');
   }
   const ASO_ROLE_PERMS = {
@@ -141,7 +141,8 @@ async function injectAccessContext(req, res, next) {
   if (user.aso_role && ASO_ROLE_PERMS[user.aso_role]) {
     ASO_ROLE_PERMS[user.aso_role].forEach(p => { if (!permissions.includes(p)) permissions.push(p); });
   }
-  let scopeConfig = DATA_SCOPE_MAP[canonicalRole] || DATA_SCOPE_MAP.department_member;
+  // 未知角色按最窄的本人范围（失败关闭）：角色表与范围表一一对应，落不到表里的角色不该拿到部门数据
+  const scopeConfig = DATA_SCOPE_MAP[canonicalRole] || DATA_SCOPE_MAP.department_member;
   let cpsScopeConfig = scopeConfig;
 
   // CPS角色叠加时，数据范围必须切换为渠道范围（兼容 role=cps_channel_user 和 cps_role=channel_user）
@@ -165,22 +166,16 @@ async function injectAccessContext(req, res, next) {
 
   // CPS 产品级白名单：存 JSON 数组字符串，仅在 CPS 渠道范围内生效。
   // 非法 JSON / 非法元素必须失败关闭，不能把受限账号放大为全产品。
+  // 产品白名单只收明确的正整数：true / [7] / 1.9 这类值不能被隐式转成 1 / 7 / 1
   let cpsProductIds = [];
   let cpsProductScopeInvalid = false;
   if (cpsScopeConfig.type === 'cps_channel' && user.cps_product_ids) {
-    try {
-      const parsed = JSON.parse(user.cps_product_ids);
-      if (!Array.isArray(parsed) || parsed.some((value) => !Number.isInteger(Number(value)) || Number(value) <= 0)) {
-        cpsProductScopeInvalid = true;
-      } else {
-        cpsProductIds = parsed.map(Number);
-      }
-    } catch (e) {
-      cpsProductScopeInvalid = true;
-    }
+    const parsed = require('../utils/cpsProductIds').parseCpsProductIds(user.cps_product_ids);
+    cpsProductIds = parsed.ids;
+    cpsProductScopeInvalid = parsed.invalid;
   }
 
-  req.access = {
+  return {
     userId: user.id,
     username: user.username || user.name,
     role: canonicalRole,
@@ -197,6 +192,17 @@ async function injectAccessContext(req, res, next) {
     // 只读观察者：接口层屏蔽全部金额字段，只返回订单数
     cpsCountOnly: canonicalRole === 'cps_channel_viewer',
   };
+}
+
+/**
+ * 在 authenticate 之后使用，给 req.access 注入完整权限信息
+ */
+async function injectAccessContext(req, res, next) {
+  const user = req.user;
+  if (!user) return error(res, '未认证', 401, 401);
+
+  req.access = buildAccess(user);
+  const scopeConfig = { type: req.access.dataScopeType };
 
   // 部门/本人范围却没有部门（2026-10 M2）：老写法 `if (req.deptFilter) where.dept_id = …` 会把 null 当成
   // 「看全部」——非全量角色的无部门账号等于拿到了全公司数据。这里失败关闭。
@@ -336,6 +342,10 @@ function applyDataScope(resourceType) {
 
     const { dataScopeType, dataScopeValue, cpsDataScopeType, cpsDataScopeValue, deptId, userId, cpsProductIds, cpsCountOnly, cpsProductScopeInvalid } = req.access;
     const isCpsResource = ['cps', 'cps_metric', 'cps_alert'].includes(resourceType);
+    // 公司周报含全渠道文字与已生成的图片，无法安全地只裁掉单个渠道。
+    if (resourceType === 'weekly_report' && dataScopeType === 'all' && cpsDataScopeType === 'cps_channel') {
+      return error(res, '公司周报含全渠道数据，当前账号仅可查看指定渠道', 403, 403);
+    }
     if (isCpsResource && cpsProductScopeInvalid) {
       return error(res, 'CPS 产品范围配置损坏，请联系管理员修复', 403, 403);
     }
@@ -386,7 +396,7 @@ function requireAdmin(req, res, next) {
  * 渠道账号必须绑定 cps_channel_id
  */
 function validateCpsUserPayload(payload) {
-  const isChannel = payload.role === 'cps_channel_user' || payload.cps_role === 'channel_user';
+  const isChannel = payload.role === 'cps_channel_user' || payload.role === 'cps_channel_viewer' || payload.cps_role === 'channel_user';
   if (isChannel && !payload.cps_channel_id) {
     return 'CPS渠道账号必须绑定渠道';
   }
@@ -400,6 +410,7 @@ module.exports = {
   applyDataScope,
   requireAdmin,
   validateCpsUserPayload,
+  buildAccess,
   ROLE_PERMISSIONS,
   ROLE_COMPAT
 };

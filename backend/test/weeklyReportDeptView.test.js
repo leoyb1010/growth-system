@@ -121,3 +121,41 @@ test('M7 历史清单去重保留；库中不存在的新键算新增编辑', ()
   assert.deepEqual(computeManualEditedKeys(existing, incoming, ['week_conclusion', 'week_conclusion']), ['week_conclusion']);
   assert.deepEqual(computeManualEditedKeys(existing, { custom_note: 'x' }, []), ['custom_note']);
 });
+
+test('关键变化按结构化 dept_id 过滤：别的部门项目名里含本部门名称也不保留；公司级条目不进部门视角；旧数据沿用文本兜底', async () => {
+  const c = content();
+  c.key_changes = [
+    { type: 'risk', dept_id: 2, text: '私域组·拓展组联合项目 状态为风险' },        // 别的部门，名字里含「拓展组」
+    { type: 'deviation', dept_id: 1, text: '拓展组 GMV 完成率 40%，低于时间进度' },
+    { type: 'achieved', scope: 'company', text: 'CPS 投流实收较上周增加 1000 元' },
+    { type: 'progress', text: '拓展组·甲 进度达 80%' },                            // 旧数据：没有 dept_id
+    { type: 'risk', text: '私域组·乙 状态为风险' },                                  // 旧数据：别的部门
+    { type: 'risk', text: '私域组·拓展组联合项目 状态为风险' },
+    { type: 'progress', text: '部门10·跨部门项目 进度达 80%' },
+  ];
+  const out = await filterReportContentForDept(c, 1, '拓展组', {});
+  assert.deepEqual(out.content.key_changes.map((x) => x.text), [
+    '拓展组 GMV 完成率 40%，低于时间进度',
+    '拓展组·甲 进度达 80%',
+  ]);
+  // 部门名取不到时：旧数据不给（空串 includes 会放行全部）
+  const noName = await filterReportContentForDept(c, 1, '', {});
+  assert.deepEqual(noName.content.key_changes.map((x) => x.text), ['拓展组 GMV 完成率 40%，低于时间进度']);
+});
+
+test('buildKeyChanges：部门条目带 dept_id，CPS / ASO 公司级条目标 scope=company', () => {
+  const { _internal } = require('../src/services/weeklyReportService');
+  const changes = _internal.buildKeyChanges(
+    { departments: [{ dept_id: 1, dept_name: '拓展组', gmv: { status: 'behind', rate: 40 }, others: [] }] },
+    [{ dept_id: 2, dept_name: '私域组', name: '乙', progress_pct: 90, management_mode: 'delivery' }],
+    [{ dept_id: 2, dept_name: '私域组', name: '拓展组联合项目' }],
+    { cps: { enabled: true, has_data: true, delta: { actual_amount: 1000 } }, aso: { enabled: true, has_data: true, delta: { t3_keywords: 3 } } },
+  );
+  const byText = (re) => changes.find((c) => re.test(c.text));
+  assert.equal(byText(/GMV 完成率/).dept_id, 1);
+  assert.equal(byText(/进度达/).dept_id, 2);
+  assert.equal(byText(/状态为风险/).dept_id, 2);
+  assert.equal(byText(/CPS 投流实收/).scope, 'company');
+  assert.equal(byText(/CPS 投流实收/).dept_id, undefined);
+  assert.equal(byText(/ASO 到榜/).scope, 'company');
+});
