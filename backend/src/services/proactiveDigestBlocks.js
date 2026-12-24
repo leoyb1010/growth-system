@@ -129,13 +129,14 @@ async function untouchedOpportunityBlock(u, projects, now, visCtx) {
  * @param {object} ctx buildRunContext 的上下文（取 quarter/year）
  * @param {{projectScope: object, now?: Date, today?: string}} opts
  */
-async function buildBlocks(u, ctx, { projectScope, now = new Date(), today = todayString() } = {}) {
+async function buildBlocks(u, ctx, { projectScope, allScope = false, now = new Date(), today = todayString() } = {}) {
   if (!projectScope) return [];
   const projects = await scopedProjects(projectScope, ctx);
   const out = [];
   // 日报收件人的可见性：全范围（空 where）看全部；其余按可见项目集合复核内部来源；intel 要内部经营角色
+  // allScope 必须显式传：本人范围的 projectScope 只有 Op.or 符号键，Object.keys() 看不到，会被误判成全量
   const visCtx = {
-    allScope: Object.keys(projectScope || {}).length === 0,
+    allScope: allScope === true,
     allowedIds: new Set(projects.map((p) => Number(p.id))),
     cpsInternal: !isChannel(u) && (isAdminRole(u) || hasCpsOps(u) || ['cps_admin', 'cps_ops'].includes(u.role)),
   };

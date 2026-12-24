@@ -1,5 +1,5 @@
 import SurfaceModal from '../ui/SurfaceModal';
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Divider, Tag, Button, Space, message } from 'antd';
 import PanelModal from '../ui/PanelModal';
 import { useNavigate } from 'react-router-dom';
@@ -248,7 +248,8 @@ export default function AIAssistantDrawer({
   const navigate = useNavigate();
   const [rawExpanded, setRawExpanded] = useState(false);
   const [actionResults, setActionResults] = useState([]);
-  const { streamChat, content: streamContent, isStreaming, toolSteps, thinking: streamThinking, abort } = useAIStream();
+  const { streamChat, content: streamContent, isStreaming, toolSteps, thinking: streamThinking, sources: streamSourcesRaw, abort } = useAIStream();
+  const streamSources = React.useMemo(() => (streamSourcesRaw || []).filter((s) => s?.type === 'web').map((s) => s.id), [streamSourcesRaw]);
   const [showHistory, setShowHistory] = useState(false);
   const [wide, setWide] = useState(() => {
     try { return localStorage.getItem('ai_wide') === '1'; } catch { return false; }
@@ -700,7 +701,7 @@ export default function AIAssistantDrawer({
                   {msg.role === 'user' ? (
                     <span style={{ fontSize: 'var(--fs-4)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{msg.content}</span>
                   ) : (
-                    <AIMarkdownContent content={msg.content} compact />
+                    <AIMarkdownContent content={msg.content} compact allowedUrls={(msg.sources || []).filter((s) => s?.type === 'web').map((s) => s.id)} />
                   )}
                   {msg.isMock && <Tag style={{ marginLeft: 4, fontSize: 'var(--fs-6)', fontWeight: 600 }}>规则分析（非AI）</Tag>}
                   <AnswerDetails msg={msg} onNavigate={path => { onClose?.(); navigate(path); }}
@@ -733,7 +734,7 @@ export default function AIAssistantDrawer({
                   <ToolSteps steps={toolSteps} streaming />
                   <ThinkingBlock text={streamThinking} open={!streamContent} />
                   {streamContent ? (
-                    <AIMarkdownContent content={streamContent} compact />
+                    <AIMarkdownContent content={streamContent} compact allowedUrls={streamSources} />
                   ) : (
                     <span style={{ fontSize: 'var(--fs-4)', color: 'var(--dim)' }}>AI 正在思考<span className="streaming-cursor">▍</span></span>
                   )}

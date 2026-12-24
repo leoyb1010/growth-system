@@ -1,5 +1,5 @@
-const { markScoped } = require('../utils/scopeWhere');
-const { sequelize, Project, ProjectCycleGoal, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister } = require('../models');
+const { markScoped, scopedWhere, requestScope } = require('../utils/scopeWhere');
+const { sequelize, Project, ProjectCycleGoal, Department, ProjectUpdateLog, MonthlyTask, Achievement, ActionItem, RiskRegister, User } = require('../models');
 const { writeTx } = require('../utils/writeTx'); // 写事务统一 IMMEDIATE（M3）
 const { success, error } = require('../utils/response');
 const { Op } = require('sequelize');
@@ -678,10 +678,24 @@ async function getProjectRelations(req, res) {
       return error(res, '无权查看此项目', 403, 403);
     }
 
+    // 行动项与风险没有 dept_id 列：看得到项目不代表看得到别人负责的行动项 / 风险，按各自的数据范围收窄
+    const scope = requestScope(req);
+    const scopeOf = async (resourceType) => {
+      const s = { ...scope };
+      if (s.type === 'department') {
+        const users = await User.findAll({ where: { dept_id: s.deptId }, attributes: ['id'], raw: true });
+        s.deptUserIds = users.map((u) => u.id);
+        if (resourceType === 'risk_register') {
+          const ps = await Project.findAll({ where: scopedWhere('project', scope), attributes: ['id'], raw: true });
+          s.deptProjectIds = ps.map((p) => p.id);
+        }
+      }
+      return scopedWhere(resourceType, s);
+    };
     const [actionItems, risks, achievements, monthlyTasks, updateLogs] = await Promise.all([
       // ActionItem 通过 source_type='project' + source_id 关联项目（无 project_id 列）
-      ActionItem.findAll({ where: markScoped({ source_type: 'project', source_id: id }), order: [['created_at', 'DESC']] }),
-      RiskRegister.findAll({ where: markScoped({ project_id: id }), order: [['created_at', 'DESC']] }),
+      ActionItem.findAll({ where: { [Op.and]: [{ source_type: 'project', source_id: id }, await scopeOf('action_item')] }, order: [['created_at', 'DESC']] }),
+      RiskRegister.findAll({ where: { [Op.and]: [{ project_id: id }, await scopeOf('risk_register')] }, order: [['created_at', 'DESC']] }),
       Achievement.findAll({ where: markScoped({ project_id: id }), order: [['created_at', 'DESC']] }),
       MonthlyTask.findAll({ where: markScoped({ project_id: id }), order: [['month', 'DESC']] }),
       ProjectUpdateLog.findAll({ where: { project_id: id }, order: [['update_date', 'DESC'], ['created_at', 'DESC']], limit: 50 }),

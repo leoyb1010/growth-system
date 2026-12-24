@@ -104,9 +104,11 @@ const lastStatus = {
   lastServedBy: null,
 };
 
-function markSuccess(target) {
+function markSuccess(target, options = null) {
   if (target) target.disabledUntil = 0;
   lastStatus.lastServedBy = target ? target.model : LLM_CONFIG.model;
+  // 调用方临时指定的模型成功，不等于默认主模型恢复：不能清空默认主模型的失败计数
+  if (target && target.primary && options && options.model && options.model !== target.model) return;
   if (target && !target.primary) return;
   primaryFailures = 0;
   lastPrimaryFailureAt = 0;
@@ -355,7 +357,8 @@ async function callOnce(target, messages, options) {
       if (options && typeof options === 'object') options.__truncated = detail;
       notifyAdmin('llm_empty_content', 'LLM 返回空/截断内容', detail).catch(() => {});
     }
-    markSuccess(target);
+    markSuccess(target, options);
+    if (choice.finish_reason === 'length') options.__truncated = `[${target.model}] 输出被 max_tokens 截断（finish_reason=length）`;
     return content;
   } catch (err) {
     if (err.llmReason) throw err;
@@ -403,7 +406,7 @@ async function callOnceMessage(target, messages, options) {
     const reasoning = message.reasoning_content || '';
     const toolCalls = parseToolCalls(message);
     if (options && typeof options === 'object') options.__usage = (response.data && response.data.usage) || null;
-    markSuccess(target);
+    markSuccess(target, options);
     return { content, reasoning, toolCalls, finishReason: choice.finish_reason || null };
   } catch (err) {
     if (options && (options.signal?.aborted || err?.name === 'AbortError' || err?.code === 'ERR_CANCELED')) {
@@ -836,7 +839,7 @@ async function streamOnce(target, messages, options, onChunk) {
       responseType: 'stream',
       ...(options?.signal ? { signal: options.signal } : {}),
     });
-    markSuccess(target);
+    markSuccess(target, options);
 
     return new Promise((resolve, reject) => {
       let fullContent = '';
@@ -964,6 +967,8 @@ async function streamOnce(target, messages, options, onChunk) {
           reject(new Error('LLM 流式响应提前中断（未收到 [DONE] 或 finish_reason）'));
           return;
         }
+        // 被 max_tokens 截断：不是完整回答，标记出来由调用方处理
+        if (finishReason === 'length' && options && typeof options === 'object') options.__truncated = `[${target.model}] 流式输出被 max_tokens 截断（finish_reason=length）`;
         resolve(fullContent);
       });
 

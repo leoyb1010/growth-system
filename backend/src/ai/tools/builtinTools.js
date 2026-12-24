@@ -645,11 +645,11 @@ async function queryHealthChecks(args, ctx) {
     if (allowed && !contextVisibleIn(res, allowed, r.generated_by)) continue;
     seen.add(r.project_id);
     visible.push(r);
-    if (visible.length >= limit) break;
   }
-  // 总数只算看得见的项目：不能靠「共 N 个项目有体检」暴露不可见记录的存在
+  // 总数只算看得见的项目（不受 limit 截断）：不能靠「共 N 个项目有体检」暴露不可见记录的存在
   const total = visible.length;
-  const items = visible.map((r) => {
+  const shown = visible.slice(0, limit);
+  const items = shown.map((r) => {
     let res = {};
     try { res = JSON.parse(r.result_json) || {}; } catch (_) { res = {}; }
     const ft = res.followthrough || {};
@@ -668,10 +668,10 @@ async function queryHealthChecks(args, ctx) {
     };
   });
   return {
-    summary: `${items.length} 个项目的最新体检`,
+    summary: `${items.length} 个项目的最新体检${total > items.length ? `（共 ${total} 个项目有可见体检）` : ''}`,
     data: { total, items },
-    sources: visible.map((r) => ({ type: 'project', id: r.project_id, title: names.get(r.project_id) || `项目 #${r.project_id}` })),
-    truncated: rows.length >= 300,
+    sources: shown.map((r) => ({ type: 'project', id: r.project_id, title: names.get(r.project_id) || `项目 #${r.project_id}` })),
+    truncated: total > items.length || rows.length >= 300,
   };
 }
 
@@ -744,13 +744,11 @@ async function queryAlerts(args, ctx) {
         const rows = await CpsAlertEvent.findAll({ where, order: [['created_at', 'DESC']], limit, raw: true });
         const names = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((c) => [c.id, c.name]));
         // 渠道侧先剥掉内部报警阈值（message 里的「阈值>=x」）与内部字段，再过金额脱敏
-        const countOnly = !!(cpsScope.countOnly || (ctx.access && ctx.access.cpsCountOnly));
-        // 先让渠道侧剥阈值，再对只读观察者去掉金额类实测值（顺序反了会被覆盖回去）
+        // 渠道侧剥阈值、只读观察者屏蔽金额类实测值都由共享函数处理
         const stripped = stripAlertInternalForChannel(fakeReq, rows.map((r) => ({
           id: r.id, level: r.level, stat_date: r.stat_date, channel: r.channel_id ? (names.get(r.channel_id) || `#${r.channel_id}`) : null,
-          metric: r.metric, title: clip(r.title, 120), message: clip(r.message, 160), suggestion: clip(r.suggestion, 120), status: r.status,
-        }))).map((it) => (countOnly && /(amount|price|revenue|income|gmv)/i.test(it.metric || '')
-          ? { ...it, message: '触发预警' } : it));
+          metric: r.metric, metric_value: r.metric_value, title: clip(r.title, 120), message: clip(r.message, 160), suggestion: clip(r.suggestion, 120), status: r.status,
+        }))).map(({ metric_value, ...rest }) => rest); // 实测值只用于脱敏重建正文，不回传
         const masked = maskCpsAiResponse(fakeReq, { items: stripped });
         out.cps = masked.items || [];
         parts.push(`CPS ${out.cps.length} 条`);

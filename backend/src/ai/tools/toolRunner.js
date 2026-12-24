@@ -79,6 +79,19 @@ function finalize(result, maxChars = MAX_DATA_CHARS) {
   } catch (_) {
     out.data = null;
   }
+  // 核验文本必须按裁剪后的数据重算：被裁掉的记录不能继续充当数字证据
+  if (typeof out.groundingText === 'string' || typeof out.externalText === 'string') {
+    try {
+      const data = out.data && typeof out.data === 'object' ? out.data : {};
+      if (typeof out.groundingText === 'string') {
+        out.groundingText = JSON.stringify({ summary: out.summary, items: data.items || [], period: data.period || null, daily_brief: data.daily_brief || null });
+      }
+      if (typeof out.externalText === 'string') {
+        const items = Array.isArray(data.items) ? data.items.filter((x) => x && x.source === 'web') : [];
+        out.externalText = items.length ? JSON.stringify(items) : '';
+      }
+    } catch (_) { /* 核验文本重建失败：宁可少给证据 */ out.groundingText = out.summary || ''; out.externalText = ''; }
+  }
   return out;
 }
 

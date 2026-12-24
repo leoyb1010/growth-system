@@ -122,7 +122,11 @@ async function injectAccessContext(req, res, next) {
     channel_user: ['cps.read', 'cps.channel_upload', 'cps.channel_read_own'],
   };
   if (user.cps_role && CPS_ROLE_PERMS[user.cps_role]) {
-    CPS_ROLE_PERMS[user.cps_role].forEach(p => { if (!permissions.includes(p)) permissions.push(p); });
+    // 渠道主角色（渠道用户 / 只读观察者）叠加内部运营角色时只保留渠道权限：
+    // 否则观察者会被叠加 cps.write / cps.admin，范围也放大成全渠道
+    const channelMain = canonicalRole === 'cps_channel_user' || canonicalRole === 'cps_channel_viewer';
+    const perms = channelMain ? ['cps.read'] : CPS_ROLE_PERMS[user.cps_role];
+    perms.forEach(p => { if (!permissions.includes(p)) permissions.push(p); });
   }
   // 独立账号授权仅允许渠道文件导入补建产品，不授予渠道/定价/研究台管理权限。
   if ((canonicalRole === 'cps_channel_user' || user.cps_role === 'channel_user')
@@ -141,7 +145,8 @@ async function injectAccessContext(req, res, next) {
   let cpsScopeConfig = scopeConfig;
 
   // CPS角色叠加时，数据范围必须切换为渠道范围（兼容 role=cps_channel_user 和 cps_role=channel_user）
-  if (user.cps_role === 'channel_user' || user.role === 'cps_channel_user') {
+  if (user.cps_role === 'channel_user' || user.role === 'cps_channel_user' || user.role === 'cps_channel_viewer') {
+    // 两种渠道主角色都强制渠道范围（含叠加了内部运营角色的情况）
     cpsScopeConfig = { type: 'cps_channel', value: user.cps_channel_id };
   } else if (user.cps_role === 'admin' || user.cps_role === 'ops') {
     // CPS 叠加权限只扩大 CPS 资源，不得顺带放大全站项目/部门范围。

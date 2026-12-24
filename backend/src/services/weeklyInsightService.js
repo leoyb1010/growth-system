@@ -28,7 +28,7 @@ const PROFIT_RE = /利润/;
 const SYSTEM_PROMPT = `你是网易有道增长团队的经营分析助手。我会给你本周的经营数据拆解（公司/部门预测快照 7 日对比、CPS 分渠道周环比、项目动态）、上周周报结论、未关闭的行动项、上周洞察的行动，以及候选负责人名单（带 ID）。
 任务：写一份周度经营洞察，讲清「本周数字为什么这样变、变化落在哪个部门/渠道/项目、下周最该做哪三件事」。
 严格要求：
-1. 只引用给定数字，不许编造；同一个数字口径要一致。GMV 总计 = 各部门 GMV；学习会员GMV、CPS GMV 是独立指标，不得加进总计。cps_channels 里的金额是渠道「实收」（元），不是消耗。
+1. 只引用给定数字，不许编造；同一个数字口径要一致。公司 GMV 以 forecast 里 scope=公司 的 GMV 行为准（只汇总计入总计的部门），不要自己把各部门相加；学习会员GMV、CPS GMV 是独立指标，不得加进总计。cps_channels 里的金额是渠道「实收」（元），不是消耗。
 2. 不要出现「利润」「净利润」。
 3. attribution_chain 按从总到分排列（company → department → channel → project），每条 finding 写变化与原因，evidence 写依据数字。
 4. actions 恰好 3 条，具体可执行；owner_user_id 只能从候选负责人选，拿不准填 null；due_date 为 YYYY-MM-DD（下周内）或 null。
@@ -46,16 +46,16 @@ const r1 = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Math.round(
 
 /** 预测快照：最新一天 vs 7 天前（同 scope/指标），去掉利润类 */
 async function forecastDeltas(today) {
-  const latestRow = await ForecastSnapshot.findOne({ where: { snapshot_date: { [Op.lte]: today } }, order: [['snapshot_date', 'DESC']], attributes: ['snapshot_date'], raw: true });
+  const latestRow = await ForecastSnapshot.findOne({ where: { snapshot_date: { [Op.lte]: today } }, order: [['snapshot_date', 'DESC']], attributes: ['snapshot_date'], raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' });
   if (!latestRow) return { as_of: null, rows: [] };
   const day = latestRow.snapshot_date;
   const prevDay = addDays(day, -7);
-  const cur = await ForecastSnapshot.findAll({ where: { snapshot_date: day }, raw: true });
+  const cur = await ForecastSnapshot.findAll({ where: { snapshot_date: day }, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' });
   const prevRow = await ForecastSnapshot.findOne({ where: { snapshot_date: { [Op.lte]: prevDay } }, order: [['snapshot_date', 'DESC']], attributes: ['snapshot_date'], raw: true });
-  const prev = prevRow ? await ForecastSnapshot.findAll({ where: { snapshot_date: prevRow.snapshot_date }, raw: true }) : [];
+  const prev = prevRow ? await ForecastSnapshot.findAll({ where: { snapshot_date: prevRow.snapshot_date }, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' }) : [];
   const key = (s) => `${s.scope_type}|${s.scope_id}|${s.indicator}`;
   const prevMap = new Map(prev.map((s) => [key(s), s]));
-  const depts = new Map((await Department.findAll({ attributes: ['id', 'name'], raw: true })).map((d) => [d.id, d.name]));
+  const depts = new Map((await Department.findAll({ attributes: ['id', 'name'], raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' })).map((d) => [d.id, d.name]));
   const rows = cur
     .filter((s) => !PROFIT_RE.test(s.indicator) && s.scope_type !== 'cps')
     .map((s) => {
@@ -78,9 +78,9 @@ async function cpsChannelDeltas(today) {
   const d7 = addDays(today, -7); const d14 = addDays(today, -14);
   const rows = await CpsDailyMetric.findAll({
     where: { stat_date: { [Op.gte]: d14, [Op.lt]: today }, deleted_at: null },
-    attributes: ['channel_id', 'stat_date', 'actual_amount', 'new_sign_count'], raw: true,
+    attributes: ['channel_id', 'stat_date', 'actual_amount', 'new_sign_count'], raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合',
   }).catch(() => []);
-  const names = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true }).catch(() => [])).map((c) => [c.id, c.name]));
+  const names = new Map((await CpsChannel.findAll({ attributes: ['id', 'name'], raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' }).catch(() => [])).map((c) => [c.id, c.name]));
   const agg = new Map();
   for (const r of rows) {
     const a = agg.get(r.channel_id) || { cur: 0, prev: 0, sign_cur: 0, sign_prev: 0 };
@@ -99,8 +99,8 @@ async function cpsChannelDeltas(today) {
 
 async function projectDynamics(weekStart) {
   const since = new Date(`${weekStart}T00:00:00+08:00`);
-  const risky = await Project.findAll({ where: { status: { [Op.in]: ['风险', '阻塞中'] } }, attributes: ['id', 'name', 'status', 'management_mode', 'progress_pct', 'block_reason', 'risk_desc', 'dept_id'], limit: 10, raw: true });
-  const logs = await ProjectUpdateLog.findAll({ where: { created_at: { [Op.gte]: since } }, attributes: ['project_id', 'status', 'progress_pct'], raw: true });
+  const risky = await Project.findAll({ where: { status: { [Op.in]: ['风险', '阻塞中'] } }, attributes: ['id', 'name', 'status', 'management_mode', 'progress_pct', 'block_reason', 'risk_desc', 'dept_id'], limit: 10, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' });
+  const logs = await ProjectUpdateLog.findAll({ where: { created_at: { [Op.gte]: since } }, attributes: ['project_id', 'status', 'progress_pct'], raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' });
   const updated = new Set(logs.map((l) => l.project_id));
   return {
     risk_or_blocked: (await withProjectCycles(risky)).map((p) => ({ name: p.name, status: p.status, ...projectReportFields(p), progress_pct: p.management_mode === 'continuous' ? null : p.progress_pct, reason: String(p.block_reason || p.risk_desc || '').slice(0, 80) })),
@@ -111,7 +111,7 @@ async function projectDynamics(weekStart) {
 async function openActions(today) {
   const rows = await ActionItem.findAll({
     where: { status: { [Op.in]: ['pending', 'in_progress'] } },
-    attributes: ['title', 'due_date', 'owner_id', 'source_type'], order: [['due_date', 'ASC']], limit: 15, raw: true,
+    attributes: ['title', 'due_date', 'owner_id', 'source_type'], order: [['due_date', 'ASC']], limit: 15, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合',
   });
   return rows.map((a) => ({ title: a.title, due_date: a.due_date, overdue: !!a.due_date && String(a.due_date) < today, source: a.source_type }));
 }
@@ -135,7 +135,7 @@ async function buildInputs(week) {
   const prevInsight = await WeeklyInsight.findOne({ where: { week_start: { [Op.lt]: week.week_start } }, order: [['week_start', 'DESC']], raw: true });
   let prevActions = [];
   if (prevInsight) { try { prevActions = (JSON.parse(prevInsight.result_json).actions || []).map((a) => a.title); } catch (e) { prevActions = []; } }
-  const alerts = await ForecastAlertEvent.findAll({ where: { status: 'open' }, attributes: ['title', 'level', 'indicator'], order: [['created_at', 'DESC']], limit: 8, raw: true });
+  const alerts = await ForecastAlertEvent.findAll({ where: { status: 'open' }, attributes: ['title', 'level', 'indicator'], order: [['created_at', 'DESC']], limit: 8, raw: true, systemBypass: '周度洞察：管理员确认后才分发，系统级只读聚合' });
   const candidates = await candidateOwnerList();
   return {
     candidates,

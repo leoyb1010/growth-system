@@ -144,6 +144,8 @@ async function update(req, res) {
     if (!(await visibleRows([row], req)).length) return error(res, '商机不存在或无权访问', 403, 403);
     const next = String(req.body?.status || '');
     if (!STATUSES.includes(next) || next === 'new') return error(res, '不支持的状态', 400, 400);
+    // 处理商机是写操作：只读账号（督导等）不能把负责人眼里的商机标成已看 / 忽略
+    if (!(req.access?.permissions || []).includes('action_item.create')) return error(res, '需要 action_item.create 权限才能处理商机', 403, 403);
     if (row.status === 'adopted' || row.status === 'ignored') return error(res, '该商机已处理，不能再改', 409, 409);
     const before = row.toJSON();
     const patch = { status: next, updated_by: req.user.id };

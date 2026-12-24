@@ -82,8 +82,9 @@ function cacheKeyOf(req) {
   const uid = req?.user?.id || req?.access?.userId || 'anon';
   const role = req?.user?.role || '';
   const ds = req?.dataScope || {};
-  const perms = Array.isArray(req?.access?.permissions) ? [...req.access.permissions].sort().join(',') : '';
-  return `${uid}|${role}|${ds.type || ''}|${ds.deptId || ''}|${ds.value || ''}|${perms}`;
+  const a = req?.access || {};
+  const perms = Array.isArray(a.permissions) ? [...a.permissions].sort().join(',') : '';
+  return `${uid}|${role}|${ds.type || ''}|${ds.deptId || ''}|${ds.value || ''}|${a.cpsDataScopeType || ''}|${a.cpsDataScopeValue || ''}|${(a.cpsProductIds || []).join('.')}|${perms}`;
 }
 
 function readLatestBackupInfo(deps = {}) {
@@ -311,7 +312,8 @@ async function loadCpsWarRoomSection(req, { models, cpsFreshness }) {
 
 async function loadWeeklyInsightsSection(req, { models }) {
   const ds = req.dataScope || {};
-  if (!isAdminUser(req) && ds.type !== 'all') {
+  // 周度洞察是全公司口径，只给管理员（督导是全范围但不是管理员）
+  if (!isAdminUser(req)) {
     return { status: 'forbidden', draft_count: null, latest_week: null, candidates: [] };
   }
   try {
@@ -406,10 +408,14 @@ async function loadFreshness(req, { yesterday, models }, source) {
     const cps = source === 'cps';
     const model = cps ? models.CpsDailyMetric : models.AsoDailyKeywordMetric;
     const ds = req.dataScope || {};
+    const a = req.access || {};
     const where = { deleted_at: null };
-    if (cps && isChannelSide(req) && ds.value) {
-      where.channel_id = ds.value;
-      if (Array.isArray(ds.productIds) && ds.productIds.length) where.product_id = { [Op.in]: ds.productIds };
+    // 渠道侧用 CPS 专用范围（渠道 id 与产品白名单），不用主业务范围的值（部门 id / 用户 id）
+    if (cps && isChannelSide(req)) {
+      const channelId = a.cpsDataScopeType === 'cps_channel' ? a.cpsDataScopeValue : ds.value;
+      const productIds = a.cpsDataScopeType === 'cps_channel' ? a.cpsProductIds : ds.productIds;
+      if (channelId) where.channel_id = channelId;
+      if (Array.isArray(productIds) && productIds.length) where.product_id = { [Op.in]: productIds };
     }
     const row = await model.findOne({
       where: cps ? markScoped(where) : where,

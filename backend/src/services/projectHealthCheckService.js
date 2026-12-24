@@ -25,6 +25,8 @@ const {
 } = require('../models');
 const { projectWhere } = require('../utils/projectAnalysisScope');
 const { normalizeHealthCheck, normalizeDate } = require('../ai/utils/aiSchemas');
+const { contextNumbers, groundNumber } = require('../ai/utils/numberGrounding');
+const { writeTx } = require('../utils/writeTx');
 const { todayString, addDays } = require('../utils/businessDate');
 const { periodAt, inProjectPeriod } = require('../utils/projectPeriod');
 
@@ -219,6 +221,15 @@ async function runCheck(project, { scope, userId = null, trigger = 'manual', for
     // 截止日不得早于今天（模型偶尔给过去日期）
     const today = todayString();
     result.suggestions = result.suggestions.map((s) => ({ ...s, due_date: s.due_date && s.due_date >= today ? s.due_date : null }));
+    // 结构化金额不在文本核验范围内（groundStructured 只处理字符串）：输入里找不到依据就置空，不落库成「系统事实」
+    const amount = result.gap_contribution && result.gap_contribution.amount_wan;
+    if (amount != null) {
+      const ctx = contextNumbers(JSON.stringify(inputs.payload));
+      const fact = { value: Math.abs(Number(amount)), decimals: 1, unit: '万' };
+      if (!Number.isFinite(fact.value) || !groundNumber(fact, ctx)) {
+        result.gap_contribution = { ...result.gap_contribution, amount_wan: null, note: `${result.gap_contribution.note || ''}（模型给的金额在输入里找不到依据，未采纳）`.trim() };
+      }
+    }
   }
   const final = result || ruleCheck(project, inputs);
   const latestLogId = inputs.logs.length ? inputs.logs[inputs.logs.length - 1].id : 0;
@@ -350,9 +361,24 @@ async function latestFor(project, scope = null) {
   const allowed = scope && scope.type !== 'all' ? await allowedProjectIdSet(scope) : null;
   for (const row of rows) {
     if (allowed && !contextVisibleIn(parseResult(row), allowed, row.generated_by)) continue;
-    return present(row, project);
+    return present(row, project, scope); // 带上范围：关联行动项按调用人可见性过滤
   }
   return null;
+}
+
+// 额度预占：同一用户同一时刻只允许一次体检在跑；已落库的次数照算（重启后从库里补算）
+const quotaHolds = new Map(); // userId → { day, pending }
+async function reserveQuota(userId) {
+  const day = todayString();
+  const hold = quotaHolds.get(userId);
+  if (hold && hold.day === day && hold.pending > 0) return false;
+  if ((await usedToday(userId)) >= DAILY_LIMIT) return false;
+  quotaHolds.set(userId, { day, pending: 1 });
+  return true;
+}
+function releaseQuota(userId) {
+  const hold = quotaHolds.get(userId);
+  if (hold) hold.pending = 0;
 }
 
 async function usedToday(userId) {
@@ -366,15 +392,17 @@ async function usedToday(userId) {
  */
 async function runForUser(project, { scope, user, trigger = 'manual' }) {
   if (inFlight.has(project.id)) return { ok: false, status: 409, message: '这个项目正在体检，稍等片刻再看结果' };
-  // 先占锁再查额度：否则两个并发请求都会通过检查，各自跑一次模型
+  // 先占项目锁；额度按用户预占：同一用户并发请求不同项目也不能突破每日上限
   inFlight.add(project.id);
+  let quota = false;
   try {
-    const used = await usedToday(user.id);
-    if (used >= DAILY_LIMIT) return { ok: false, status: 429, message: `今天的体检次数已用完（每人每日 ${DAILY_LIMIT} 次），明天再试` };
+    quota = await reserveQuota(user.id);
+    if (!quota) return { ok: false, status: 429, message: `今天的体检次数已用完（每人每日 ${DAILY_LIMIT} 次），明天再试` };
     const row = await runCheck(project, { scope, userId: user.id, trigger });
-    return { ok: true, data: await present(row, project) };
+    return { ok: true, data: await present(row, project, scope) };
   } finally {
     inFlight.delete(project.id);
+    if (quota) releaseQuota(user.id);
   }
 }
 
@@ -402,12 +430,6 @@ async function adoptSuggestion(row, project, { index, req }) {
     if (visible && !visible.has(Number(existing.id))) return { ok: false, status: 403, message: '无权查看该行动项' };
     return { ok: true, data: existing, existed: true };
   }
-  // 原子占位：并发采纳同一条建议时只有一个成功，其余返回 409，不重复创建行动项
-  const [claimed] = await ProjectHealthCheck.update(
-    { result_json: JSON.stringify({ ...r, adopting: index }) },
-    { where: { id: row.id, result_json: row.result_json } },
-  );
-  if (claimed !== 1) return { ok: false, status: 409, message: '这条建议正在处理，请稍后再试' };
   const ownerId = Number(s.owner_user_id) || Number(project.owner_user_id) || req.user.id;
   let owner = await User.findByPk(ownerId, { attributes: ['id', 'dept_id', 'status'] });
   const scopeType = req.dataScope?.type || req.access?.dataScopeType;
@@ -417,23 +439,42 @@ async function adoptSuggestion(row, project, { index, req }) {
   if (!allowed(owner)) return { ok: false, status: 403, message: '当前范围无法指派负责人' };
   const today = todayString();
   const due = s.due_date && normalizeDate(s.due_date) && s.due_date >= today ? s.due_date : addDays(today, 7);
-  const item = await ActionItem.create({
-    title: String(s.title).slice(0, 200),
-    description: [`来自项目体检 #${row.id}（${project.name}）`, r.root_cause ? `根因：${r.root_cause}` : ''].filter(Boolean).join('\n'),
-    owner_id: owner.id,
-    priority: row.confidence === '高' ? 'high' : 'medium',
-    status: 'pending',
-    due_date: due,
-    source_type: 'health_check',
-    source_id: row.id,
-    created_by_ai: true,
-    confirmed_by_user: true,
-    created_by: req.user.id,
-    updated_by: req.user.id,
-  });
-  adopted[index] = item.id;
-  await row.update({ result_json: JSON.stringify({ ...r, adopted }) }); // r 不含 adopting 占位字段
-  return { ok: true, data: item };
+  // 认领 + 建行动项 + 回写映射放同一事务：并发采纳只有一个成功，不会留下孤立行动项
+  try {
+    const out = await writeTx(async (t) => {
+      const fresh = await ProjectHealthCheck.findOne({ where: { id: row.id }, transaction: t, lock: t.LOCK.UPDATE });
+      if (!fresh) return { missing: true };
+      const fr = parseResult(fresh);
+      const fadopted = fr.adopted && typeof fr.adopted === 'object' ? fr.adopted : {};
+      if (fadopted[index]) {
+        const ex = await ActionItem.findOne({ where: { id: fadopted[index] }, transaction: t });
+        if (ex) return { existing: ex };
+      }
+      const created = await ActionItem.create({
+        title: String(s.title).slice(0, 200),
+        description: [`来自项目体检 #${row.id}（${project.name}）`, r.root_cause ? `根因：${r.root_cause}` : ''].filter(Boolean).join('\n'),
+        owner_id: owner.id,
+        priority: row.confidence === '高' ? 'high' : 'medium',
+        status: 'pending',
+        due_date: due,
+        source_type: 'health_check',
+        source_id: row.id,
+        created_by_ai: true,
+        confirmed_by_user: true,
+        created_by: req.user.id,
+        updated_by: req.user.id,
+      }, { transaction: t });
+      fadopted[index] = created.id;
+      await fresh.update({ result_json: JSON.stringify({ ...fr, adopted: fadopted }) }, { transaction: t });
+      return { created };
+    });
+    if (out.missing) return { ok: false, status: 404, message: '体检记录不存在' };
+    if (out.existing) return { ok: true, data: out.existing, existed: true };
+    return { ok: true, data: out.created };
+  } catch (e) {
+    console.error('[项目体检] 采纳建议失败:', e.message);
+    return { ok: false, status: 500, message: '采纳失败，请稍后重试' };
+  }
 }
 
 /**
@@ -508,7 +549,8 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
     try {
       // 连续失败熔断：网关 / 模型出问题时，余下项目直接走规则版，不让整批卡住
       // eslint-disable-next-line no-await-in-loop
-      const row = await runCheck(p, { scope, userId: null, trigger: 'cron', forecastCache, forceRule: consecutiveFails >= CIRCUIT_BREAKER_FAILS });
+      // 剩余时间不够一次思考模型调用（超时下限 90s）时直接走规则版，保证整批按时收口
+      const row = await runCheck(p, { scope, userId: null, trigger: 'cron', forecastCache, forceRule: consecutiveFails >= CIRCUIT_BREAKER_FAILS || deadline - Date.now() < 120000 });
       stats.ok += 1;
       if (row.generated_by === 'ai') { stats.ai += 1; consecutiveFails = 0; } else if (llmAvailable()) consecutiveFails += 1;
     } catch (e) {
@@ -520,6 +562,8 @@ async function runWeeklyBatch({ now = new Date(), max = BATCH_MAX } = {}) {
     }
   }
   console.log(`[项目体检] 周一批量完成：${stats.ok}/${stats.total}（风险/停滞 ${stats.risky}，AI ${stats.ai}，失败 ${stats.failed}，未跳过 ${stats.skipped}，无变更跳过 ${stats.unchanged_skipped}）`);
+  // 一个都没处理成功：抛错让调度器记 failed 并重试，不能静默记成 done
+  if (stats.total > 0 && stats.ok === 0) throw new Error(`项目体检批量全部失败（${stats.failed} 个）`);
   return stats;
 }
 

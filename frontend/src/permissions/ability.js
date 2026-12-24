@@ -136,8 +136,12 @@ export function getPermissions(role) {
  */
 export function can(role, permission, cpsRole, asoRole) {
   const permissions = getPermissions(role);
-  // CPS权限叠加
-  if (cpsRole && CPS_ROLE_PERMS[cpsRole] && CPS_ROLE_PERMS[cpsRole].includes(permission)) {
+  // CPS权限叠加。渠道主角色（渠道用户 / 只读观察者）叠加内部运营角色时只保留渠道读取权限，
+  // 与后端 middleware/auth.js 同口径：否则观察者会被叠加出 cps.write / cps.admin。
+  const channelMain = role === 'cps_channel_user' || role === 'cps_channel_viewer';
+  if (channelMain) {
+    if (cpsRole && permission === 'cps.read') return true;
+  } else if (cpsRole && CPS_ROLE_PERMS[cpsRole] && CPS_ROLE_PERMS[cpsRole].includes(permission)) {
     return true;
   }
   // ASO权限叠加

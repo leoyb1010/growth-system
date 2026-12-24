@@ -140,6 +140,12 @@ async function updateUser(req, res) {
       cps_role: cps_role !== undefined ? cps_role : user.cps_role,
       cps_channel_id: cps_channel_id !== undefined ? cps_channel_id : user.cps_channel_id,
     });
+    // 渠道主角色不能叠加内部运营角色（观察者 + 运营 = 权限放大）；要内部权限就换主角色
+    const nextMainRole = role !== undefined ? role : user.role;
+    const nextCpsRole = cps_role !== undefined ? cps_role : user.cps_role;
+    if (['cps_channel_user', 'cps_channel_viewer'].includes(nextMainRole) && ['admin', 'ops'].includes(nextCpsRole)) {
+      return error(res, '渠道账号不能叠加 CPS 内部运营角色', 400, 400);
+    }
     if (cpsValidationError) return error(res, cpsValidationError, 400, 400);
 
     // 主管理员账号保护（2026-09-02 审计 L-5）：deleteUser / disableUser 早就堵了这条，

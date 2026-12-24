@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { Button, Input } from 'antd';
 import PanelModal from '../ui/PanelModal';
 import AIMarkdownContent from './AIMarkdownContent';
@@ -19,7 +19,8 @@ export default function AskModal({ open, onClose, context, currentObject }) {
   const [asked, setAsked] = useState('');
   const [failure, setFailure] = useState(null);
   const [conversationId, setConversationId] = useState(null);
-  const { streamChat, content, isStreaming, meta: streamMeta, abort } = useAIStream();
+  const { streamChat, content, isStreaming, meta: streamMeta, sources: streamSources, abort } = useAIStream();
+  const allowedUrls = React.useMemo(() => (streamSources || []).filter((s) => s?.type === 'web').map((s) => s.id), [streamSources]);
   const inputRef = useRef(null);
 
   // 关闭即中止在途的流：别让看不见的回答继续吃配额
@@ -77,7 +78,7 @@ export default function AskModal({ open, onClose, context, currentObject }) {
       {asked && (
         <div className="ask-answer" aria-live="polite" aria-busy={isStreaming}>
           {content
-            ? <AIMarkdownContent content={content} />
+            ? <AIMarkdownContent content={content} allowedUrls={allowedUrls} />
             : isStreaming ? <div className="ask-wait">正在分析…</div> : null}
           {content && !isStreaming && (
             <Button type="link" onClick={() => {

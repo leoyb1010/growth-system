@@ -382,7 +382,7 @@ test('闭环提醒：洞察待确认 / 商机未处理时告警管理员，节�
     assert.equal(sent.length, 1);
 
     // 发送失败：不算提醒过，窗口缩短到 5 分钟并抛错，让 safeCron 记 failed 并自动重试
-    await _internal.remindThrottle.setWindow('pending', 1, 'failed');
+    await _internal.remindThrottle.setWindow('pending', 0, 'failed'); // 窗口立即到期，避免同毫秒时序抖动
     alerts.notifyAdmin = async () => false;
     await assert.rejects(() => _internal.remindPending(), /发送失败/);
     assert.equal(sent.length, 1, '发送失败时不重复外发');

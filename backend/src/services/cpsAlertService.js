@@ -37,12 +37,21 @@ function internalRecipientWhere() {
   };
 }
 
-function channelRecipientWhere(channelId) {
-  return {
+function channelRecipientWhere(channelId, productIds = null) {
+  // 产品白名单：只授权某系列产品的渠道账号，不该收到同渠道其他产品的预警
+  const where = {
     status: 'active',
     cps_channel_id: channelId,
     role: { [Op.notIn]: CHANNEL_EXCLUDED_ROLES },
   };
+  if (Array.isArray(productIds) && productIds.length) {
+    // 有白名单的账号：白名单里必须含这个产品（JSON 数组字符串用 %[id% 匹配，1 不会命中 11）
+    where[Op.or] = [
+      { cps_product_ids: null }, { cps_product_ids: '' }, { cps_product_ids: '[]' },
+      ...productIds.map((id) => ({ cps_product_ids: { [Op.like]: `%[${id}%` } })),
+    ];
+  }
+  return where;
 }
 
 // 渠道侧正文：只说「你的渠道哪个指标触发了预警，去系统看详情」。
@@ -74,7 +83,7 @@ async function notifyAlert(evt) {
 
     let channelIds = [];
     if (evt.channel_id) {
-      const rows = await User.findAll({ where: channelRecipientWhere(evt.channel_id), attributes: ['id'], raw: true });
+      const rows = await User.findAll({ where: channelRecipientWhere(evt.channel_id, evt.product_id ? [Number(evt.product_id)] : null), attributes: ['id'], raw: true });
       // 同时属于内部组的账号（例如运营顺便绑了渠道）只收完整版，避免同一事件推两条
       channelIds = rows.map(u => u.id).filter(id => !internalIdSet.has(id));
     }

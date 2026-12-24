@@ -104,12 +104,22 @@ function isChannelSide(req) {
   const a = req?.access || {};
   return a.dataScopeType === 'cps_channel' || a.cpsDataScopeType === 'cps_channel' || isCountOnly(req);
 }
+const ALERT_AMOUNT_METRIC = /(amount|price|revenue|income|gmv)/i;
 function stripAlertInternalForChannel(req, data) {
   if (!isChannelSide(req)) return data;
+  const countOnly = isCountOnly(req);
   const strip = (row) => {
     if (!row || typeof row !== 'object') return row;
     const out = { ...row };
     for (const k of ALERT_INTERNAL_KEYS) delete out[k];
+    // 只读观察者只看订单数：金额类指标（金额存在通用的 metric_value 字段里，按键名识别不出来）连实测值也不给
+    const amountMetric = ALERT_AMOUNT_METRIC.test(String(out.metric || ''));
+    if (countOnly && amountMetric) {
+      delete out.metric_value;
+      if (out.message !== undefined) out.message = '触发预警';
+      if (out.title !== undefined) out.title = String(out.title).replace(/[\d][\d,.]*/g, '').trim() || 'CPS 预警';
+      return out;
+    }
     // message 正文由 cpsAlertService 拼成「metric=值, 阈值>=x」，阈值又从正文漏出去了
     // （r7 S-2 只改了推送出口）。渠道侧只留指标与实测值（2026-09-11 审计 M-3）。
     if (out.message !== undefined) {

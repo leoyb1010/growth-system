@@ -57,12 +57,15 @@ function dedupeHash(row) {
  * 商机雷达二期：按类别分别检索（合作方 / 渠道 / 政策 / 竞品），不再把名称+类型+目标拼成一条长查询——
  * 长查询在检索引擎里等于「全都要」，返回的多是泛泛的行业稿。每类一条短查询，结果带类别标签再合并去重。
  */
+// 允许外发的公开类别（服务端维护）：项目类型是自由文本，只有落在这张表里才拼检索词
+const PUBLIC_TYPES = new Set(['渠道合作', '运营优化', '新客拓展', '产品迭代', '品牌合作', '增长活动', '内容运营', '用户增长', '数据分析', '市场推广']);
+
 function buildQueries(project) {
   // 检索词只由公开的项目类别构成：项目名、目标、进展都是内部信息，不能发给外部检索服务
-  // （适配层出网前还会再过一遍内部名称词表，命中即拒绝）。类别为空或「其他」时不做联网检索。
+  // （适配层出网前还会再过一遍内部名称词表，命中即拒绝）。类别不在白名单或为「其他」时不做联网检索。
   const type = String(project.type || '').trim();
-  if (!type || type === '其他') return [];
-  const subject = type.slice(0, 20);
+  if (!PUBLIC_TYPES.has(type)) return [];
+  const subject = type;
   return [
     { category: 'partner', label: '合作方', q: `${subject} 合作 签约 合作方` },
     { category: 'channel', label: '渠道', q: `${subject} 渠道 投放 推广` },
@@ -85,8 +88,9 @@ function checkDailyLimit(userId) {
 }
 
 /** 联网来源：检索 → 提炼 → 依据校验（quote 必须是候选摘要/标题的子串，ref 必须存在） */
-async function collectWeb(project, user, out) {
+async function collectWeb(project, user, out, deadline = Infinity) {
   if (!webSearch.isConfigured()) { out.sources.web = 'not_configured'; return []; }
+  if (Date.now() >= deadline) { out.sources.web = 0; return []; } // 整批时间用尽：不再发起外部检索
   const queries = buildQueries(project);
   if (!queries.length) { out.sources.web = 0; return []; }
   // 分类别检索（二期）：每类一条短查询 + 时间窗（默认近 30 天），合并后按链接去重，最多 12 条进提炼
@@ -96,7 +100,7 @@ async function collectWeb(project, user, out) {
     let rows = [];
     try {
       // eslint-disable-next-line no-await-in-loop
-      rows = await webSearch.search(qy.q, { days: SEARCH_DAYS, maxResults: 5, timeoutMs: 8000, budgetMs: 15000 });
+      rows = await webSearch.search(qy.q, { days: SEARCH_DAYS, maxResults: 5, timeoutMs: 8000, budgetMs: Math.max(2000, Math.min(15000, deadline - Date.now())) });
     } catch (e) {
       out.errors.push(`web(${qy.label})：${e.message || e.code || '失败'}`);
       continue;
@@ -203,10 +207,12 @@ async function collectIntel(project, out) {
  * @returns {{ created, skipped, dropped, sources, errors, query, run_id }}
  */
 const inFlight = new Set(); // 项目级互斥：定时巡查与手动搜索不并发跑同一个项目
-const PATROL_MAX = 20;               // 周一巡查每轮最多 20 个项目（按最久没更新优先）
+// 定时巡查的系统身份：全范围 + 内部经营角色（与 cron 任务同一口径）
+const SYSTEM_ACCESS = Object.freeze({ userId: null, role: 'system', permissions: ['*'], dataScopeType: 'all', cpsDataScopeType: 'all' });
+const PATROL_MAX = 20;               // 周一巡查每轮最多 20 个项目（按最久没巡查优先）
 const PATROL_DEADLINE_MS = 15 * 60 * 1000; // 15 分钟内收口，赶在 09:40 日报之前
 
-async function searchForProject({ project, user, scope, access = null, skipWeb = false }) {
+async function searchForProject({ project, user, scope, access = null, skipWeb = false, deadline = Infinity }) {
   // 锁要在第一个 await 之前占住：否则两个并发请求都会通过检查
   if (inFlight.has(project.id)) { const e = new Error('这个项目正在搜商机，稍等片刻再试'); e.busy = true; throw e; }
   inFlight.add(project.id);
@@ -214,26 +220,26 @@ async function searchForProject({ project, user, scope, access = null, skipWeb =
     const authorized = projectWhere(scope);
     const current = await Project.findOne({ where: { [Op.and]: [authorized, { id: project.id }] } });
     if (!current) { const err = new Error('项目不存在或无权分析'); err.scopeError = true; throw err; }
-    const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
-    return await runSearch(current, user, scope, access, skipWeb, out);
+    const out = { created: 0, skipped: 0, dropped: 0, sources: {}, errors: [], errorCodes: [], query: null, run_id: crypto.randomBytes(8).toString('hex') };
+    return await runSearch(current, user, scope, access, skipWeb, out, deadline);
   } finally {
     inFlight.delete(project.id);
   }
 }
 
-async function runSearch(project, user, scope, access, skipWeb, out) {
+async function runSearch(project, user, scope, access, skipWeb, out, deadline) {
   // 四个来源并行（web 与 internal 各含一次 LLM 调用，串行实测 20s 上下；并行后取最慢的一路）。
   // 结果按固定顺序拼接，保证同一输入的入库顺序稳定。
   const step = async (name, fn) => {
     try { return await fn(); }
-    catch (e) { out.sources[name] = out.sources[name] ?? 0; out.errors.push(`${name}：${e.message || e.code || '失败'}`); return []; }
+    catch (e) { out.sources[name] = out.sources[name] ?? 0; out.errors.push(`${name}：${e.message || e.code || '失败'}`); if (e && e.code) out.errorCodes.push(e.code); return []; }
   };
   const parts = await Promise.all([
-    step('web', () => (skipWeb ? [] : collectWeb(project, user, out))),
+    step('web', () => (skipWeb ? [] : collectWeb(project, user, out, deadline))),
     step('compass', () => collectCompass(project, out)),
     step('internal', () => collectInternal(project, scope, out)),
-    // CPS 研究台情报只给内部经营角色；没传 access 的是定时巡查（系统身份），按内部处理
-    step('intel', () => (access && !require('./opportunityVisibility').isCpsInternal(access) ? [] : collectIntel(project, out))),
+    // CPS 研究台情报只给内部经营角色；没传 access（调用方没声明身份）一律不取
+    step('intel', () => (require('./opportunityVisibility').isCpsInternal(access) ? collectIntel(project, out) : [])),
   ]);
   const collected = parts.flat();
 
@@ -263,32 +269,45 @@ async function patrolInProgressProjects({ now = new Date(), max = PATROL_MAX, de
   const { periodAt, inProjectPeriod } = require('../utils/projectPeriod');
   const { quarter, year } = periodAt(now);
   const scope = { type: 'all', value: null, deptId: -1, userId: -1, userName: null };
-  const projects = await Project.findAll({
+  const all = await Project.findAll({
     where: inProjectPeriod({ ...projectWhere(scope), status: { [Op.in]: ['进行中', '合作中'] }, goal: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } }, quarter, year),
-    order: [['updated_at', 'ASC'], ['id', 'ASC']],
-    limit: max,
+    attributes: ['id'], raw: true,
   });
-  const stats = { projects: projects.length, created: 0, skipped: 0, failed: 0, partial: 0, deferred: 0, web_down: false };
+  // 按「最久没巡查过」轮转：从未巡查过的优先，其余按最近一次巡查时间升序——
+  // 固定截取最旧更新的项目会让后面的项目永远轮不到
+  const lastRows = await ProjectOpportunity.findAll({
+    where: { project_id: { [Op.in]: all.map((p) => p.id).concat([-1]) } },
+    attributes: ['project_id', [ProjectOpportunity.sequelize.fn('MAX', ProjectOpportunity.sequelize.col('found_at')), 'last_found']],
+    group: ['project_id'], raw: true,
+  });
+  const lastFound = new Map(lastRows.map((r) => [Number(r.project_id), new Date(r.last_found).getTime()]));
+  const ordered = all.map((p) => p.id).sort((a, b) => (lastFound.get(Number(a)) || 0) - (lastFound.get(Number(b)) || 0) || a - b).slice(0, max);
+  const projects = ordered.length ? await Project.findAll({ where: { id: { [Op.in]: ordered } } }) : [];
+  projects.sort((a, b) => ordered.indexOf(Number(a.id)) - ordered.indexOf(Number(b.id)));
+
+  const stats = { projects: projects.length, backlog: Math.max(0, all.length - projects.length), created: 0, skipped: 0, failed: 0, partial: 0, deferred: 0, web_down: false };
   const deadline = Date.now() + deadlineMs;
-  let webDown = 0;
+  let webDown = false; // 联网检索连续不可用：本轮余下项目只跑内部来源（状态保持到本轮结束）
+  let webFails = 0;
   for (let i = 0; i < projects.length; i += 1) {
     const project = projects[i];
-    if (Date.now() > deadline) { stats.deferred = projects.length - i; break; }
+    if (Date.now() > deadline) { stats.deferred += projects.length - i; break; }
     try {
       // eslint-disable-next-line no-await-in-loop
-      const r = await searchForProject({ project, user: null, scope, skipWeb: webDown >= 2 });
+      const r = await searchForProject({ project, user: null, scope, access: SYSTEM_ACCESS, skipWeb: webDown, deadline });
       stats.created += r.created; stats.skipped += r.skipped;
       if (r.errors && r.errors.length) stats.partial += 1;
-      // 连续两个项目联网检索不可用：本轮余下项目只跑内部来源，不空烧外部请求
-      webDown = (r.errors || []).some((e) => e.includes('SEARCH_UNAVAILABLE')) ? webDown + 1 : 0;
+      if ((r.errorCodes || []).includes('SEARCH_UNAVAILABLE')) { webFails += 1; if (webFails >= 2) webDown = true; }
     } catch (e) {
       if (e && e.busy) { stats.deferred += 1; continue; }
       stats.failed += 1;
       console.error(`[商机雷达] 巡查 项目 ${project.id} 失败:`, e.message);
     }
   }
-  stats.web_down = webDown >= 2;
-  console.log(`[商机雷达] 周一巡查完成：${stats.projects} 个项目，新增 ${stats.created}，重复 ${stats.skipped}，部分来源失败 ${stats.partial}，失败 ${stats.failed}，未处理 ${stats.deferred}${stats.web_down ? '（联网检索不可用，余下只跑内部来源）' : ''}`);
+  stats.web_down = webDown;
+  console.log(`[商机雷达] 周一巡查完成：${stats.projects} 个项目，新增 ${stats.created}，重复 ${stats.skipped}，部分来源失败 ${stats.partial}，失败 ${stats.failed}，未处理 ${stats.deferred}， backlog ${stats.backlog}${webDown ? '（联网检索不可用，余下只跑内部来源）' : ''}`);
+  // 一个项目都没处理成功：抛错让调度器记 failed 并重试
+  if (projects.length > 0 && stats.failed === projects.length) throw new Error(`商机巡查全部失败（${stats.failed} 个项目）`);
   return stats;
 }
 

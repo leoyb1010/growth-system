@@ -97,6 +97,24 @@ function extractSources(text, context) {
   }
 }
 
+/** 旧 AI 入口的 currentUser：必须带上 CPS 专用范围与产品白名单，否则叠加渠道账号会被当成全公司 */
+function aiUserContext(req) {
+  const a = req.access || {};
+  return {
+    id: a.userId,
+    role: a.role,
+    deptId: a.deptId,
+    dataScopeType: a.dataScopeType,
+    dataScopeValue: a.dataScopeValue,
+    permissions: a.permissions,
+    cpsDataScopeType: a.cpsDataScopeType,
+    cpsDataScopeValue: a.cpsDataScopeValue,
+    cpsProductIds: a.cpsProductIds,
+    cpsCountOnly: a.cpsCountOnly,
+    cpsProductScopeInvalid: a.cpsProductScopeInvalid,
+  };
+}
+
 /**
  * POST /api/ai/panel
  * 打开 AI 助手栏时获取结构化内容
@@ -104,14 +122,7 @@ function extractSources(text, context) {
 async function getPanel(req, res) {
   try {
     const { mode, currentPage, currentObject } = req.body;
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const result = await orchestrator.handlePanel({
       mode: mode || 'today_judgment',
@@ -136,14 +147,7 @@ async function analyze(req, res) {
     const { actionKey, currentPage, currentObject } = req.body;
     if (!actionKey) return error(res, '缺少 actionKey 参数');
 
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const result = await orchestrator.handleAnalyze({
       actionKey,
@@ -168,14 +172,7 @@ async function chat(req, res) {
     const { query, currentPage, currentObject } = req.body;
     if (!query || !query.trim()) return error(res, '请输入问题');
 
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const aiContextService = require('../services/aiContextService');
     const context = await aiContextService.assembleContext({
@@ -224,14 +221,7 @@ async function generateBriefing(req, res) {
   try {
     const { type, currentPage, currentObject } = req.body;
 
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const result = await orchestrator.handleBriefing({
       type: type || 'brief',
@@ -256,14 +246,7 @@ async function getBadgeSummary(req, res) {
     const currentPage = req.query.currentPage || 'dashboard';
     const currentObject = req.query.projectId ? { projectId: req.query.projectId } : {};
 
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const result = await orchestrator.handleBadgeSummary({
       currentPage,
@@ -281,14 +264,7 @@ async function getBadgeSummary(req, res) {
 async function generateWeeklyOperatingBrief(req, res) {
   try {
     const { currentPage, currentObject } = req.body || {};
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const result = await orchestrator.handleWeeklyOperatingBrief({
       currentPage: currentPage || 'weekly_reports',
@@ -304,14 +280,7 @@ async function generateWeeklyOperatingBrief(req, res) {
 
 async function getPersonalDigest(req, res) {
   try {
-    const currentUser = {
-      id: req.access?.userId,
-      role: req.access?.role,
-      deptId: req.access?.deptId,
-      dataScopeType: req.access?.dataScopeType,
-      dataScopeValue: req.access?.dataScopeValue,
-      permissions: req.access?.permissions,
-    };
+    const currentUser = aiUserContext(req);
 
     const result = await orchestrator.handlePersonalDigest({ currentUser });
     return success(res, result);
@@ -588,24 +557,49 @@ async function streamChat(req, res) {
       userQuery: safeQuery
     });
 
-    // 流式调用 LLM，累积文本用于 source 提取。有历史时走多轮 messages，避免兜底链路每轮失忆
+    // 流式调用 LLM，累积文本用于 source 提取。有历史时走多轮 messages，避免兜底链路每轮失忆。
+    // 输出按句过数字核验：只有能在页面摘要里核实的句子才发给用户（与 Agent 链路同一道门）
+    const { contextNumbers, groundText } = require('../utils/numberGrounding');
+    const gateCtx = contextNumbers(JSON.stringify(context));
+    const gate = { buf: '', carry: false };
+    const gateFlush = (sentence) => {
+      const r = groundText(sentence, gateCtx, null, gate);
+      if (r.flagged || !r.text) return;
+      fullText += r.text;
+      res.write(`data: ${JSON.stringify({ type: 'content', text: r.text })}\n\n`);
+      res.flush?.();
+    };
+    const { SENTENCE_BREAK } = require('../utils/numberGrounding');
     let fullText = '';
     const onChunk = (chunk) => {
       if (clientClosed || res.writableEnded) return;
       emittedAny = true;
-      fullText += chunk;
-      res.write(`data: ${JSON.stringify({ type: 'content', text: chunk })}\n\n`);
-      res.flush?.();
+      gate.buf += chunk;
+      let m;
+      while ((m = SENTENCE_BREAK.exec(gate.buf)) !== null) {
+        if (m[0] === '?' && m.index + 1 === gate.buf.length) break;
+        const end = m.index + m[0].length;
+        const sentence = gate.buf.slice(0, end);
+        gate.buf = gate.buf.slice(end);
+        gateFlush(sentence);
+      }
     };
-    if (history.length) {
-      await llmProvider.streamMessagesWithLog(
-        [{ role: 'system', content: systemPrompt }, ...history, { role: 'user', content: userPrompt }],
-        { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal, maxTokens: 4096, timeout: 60000 },
-        onChunk,
-      );
-    } else {
-      await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal }, onChunk);
+    try {
+      if (history.length) {
+        await llmProvider.streamMessagesWithLog(
+          [{ role: 'system', content: systemPrompt }, ...history, { role: 'user', content: userPrompt }],
+          { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal, maxTokens: 4096, timeout: 60000 },
+          onChunk,
+        );
+      } else {
+        await llmProvider.callStreamWithLog(systemPrompt, userPrompt, { taskType: 'free_ask_stream', userId: currentUser.id, signal: abortController.signal }, onChunk);
+      }
+    } catch (streamErr) {
+      // 流中断：缓冲里已核验的内容先发出去，再把错误交给外层（外层据此发 error(partial)）
+      if (gate.buf) { gateFlush(gate.buf); gate.buf = ''; }
+      throw streamErr;
     }
+    if (gate.buf) { gateFlush(gate.buf); gate.buf = ''; }
     if (clientClosed || res.writableEnded) return;
 
     // Best-effort: extract source references from accumulated text

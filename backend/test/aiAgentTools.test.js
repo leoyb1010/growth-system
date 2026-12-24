@@ -178,8 +178,9 @@ test('Agent 循环：助理走思考模型 + 高思考档，推理过程以 thin
     assert.equal(body.reasoning_effort, 'high');
     assert.equal(body.max_tokens, 4096);
   }
+  // 思考过程是未核验的原始推理：展示前数字被遮掉（正文已过核验，思考里的数字不能当事实给用户看）
   const thinking = events.filter((e) => e.type === 'thinking').map((e) => e.text).join('');
-  assert.equal(thinking, '先查一下 Q1 KPI。工具没数据，如实回答。');
+  assert.equal(thinking, '先查一下 Q· KPI。工具没数据，如实回答。');
   assert.ok(events.findIndex((e) => e.type === 'thinking') < events.findIndex((e) => e.type === 'content'));
 });
 

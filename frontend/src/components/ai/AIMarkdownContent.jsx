@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 
 /**
@@ -81,7 +81,8 @@ const components = {
   ),
   // 图片不渲染：AI 回答里的图片链接可以把数据拼在 URL 上外带
   img: () => null,
-  // 链接：新窗口打开、不带 Referer；非 http(s) 协议（javascript: 等）降级为纯文本
+  // 链接（默认）：新窗口打开、不带 Referer；非 http(s) 协议（javascript: 等）降级为纯文本。
+  // 组件内传了 allowedUrls 时会换成更严格的版本（只放行实际检索到的来源 URL）
   a: ({ href, children }) => (/^https?:\/\//i.test(String(href || ''))
     ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
     : <span>{children}</span>),
@@ -104,7 +105,20 @@ const components = {
  * @param {object} style - 额外样式覆盖
  * @param {boolean} compact - 紧凑模式（用于聊天气泡）
  */
-function AIMarkdownContent({ content, style = {}, compact = false }) {
+function AIMarkdownContent({ content, style = {}, compact = false, allowedUrls = null }) {
+  // allowedUrls 为 null：没有来源限制（历史回答、其它场景）；为空数组：本次没有外部来源，正文里不放链接。
+  // 模型不能在正文里造一个带内部数据的链接让用户点，所以只放行实际检索到的来源 URL
+  const allowed = Array.isArray(allowedUrls) ? new Set(allowedUrls.map(String)) : null;
+  const mdComponents = useMemo(() => {
+    if (!allowed) return components;
+    const isAllowed = (href) => /^https?:\/\//i.test(String(href || '')) && allowed.has(String(href));
+    return {
+      ...components,
+      a: ({ href, children }) => (isAllowed(href)
+        ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
+        : <span>{children}</span>),
+    };
+  }, [allowed]);
   if (!content) return null;
 
   // 纯文本检测：如果没有 Markdown 语法标记，直接渲染
@@ -129,7 +143,7 @@ function AIMarkdownContent({ content, style = {}, compact = false }) {
       ...(compact ? { fontSize: 'var(--fs-4)', lineHeight: 1.6 } : {}),
       ...style,
     }}>
-      <ReactMarkdown components={components}>{content}</ReactMarkdown>
+      <ReactMarkdown components={mdComponents}>{content}</ReactMarkdown>
     </div>
   );
 }

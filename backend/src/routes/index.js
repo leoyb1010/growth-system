@@ -264,7 +264,7 @@ router.get('/compass/status', ...auth, requirePermission('dashboard.read'), asyn
 
 // 发起市场验证。业务假设优先用项目目标(goal)——它写的就是"要做成什么"，
 // 正是罗盘要的那句假设；没填目标才退回项目名。
-router.post('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
+router.post('/projects/:id/market-scan', ...auth, requirePermission('project.read'), requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
   const { success, error } = require('../utils/response');
   const compass = require('../services/compassService');
   const { Project } = require('../models');
@@ -299,7 +299,7 @@ router.post('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), a
 });
 
 // 读取扫描结果。不传 task_id 时取该项目最近一次扫描。
-router.get('/projects/:id/market-scan', ...auth, requirePermission('ai.use'), applyDataScope('project'), async (req, res) => {
+router.get('/projects/:id/market-scan', ...auth, requirePermission('project.read'), applyDataScope('project'), async (req, res) => {
   const { success, error } = require('../utils/response');
   const compass = require('../services/compassService');
   const { createCacheKey, getCached, setCached } = require('../services/aiCacheService');
@@ -364,7 +364,7 @@ router.post('/projects/:id/opportunities', ...auth, requirePermission('project.r
 // 商机雷达一期（2026-09-15）：搜索落台账 / 项目内列表 / 跨项目台账 / 状态机。
 // 读写都挂 ai.use + 项目数据范围；控制器内每条再过 canReadProject，采纳还要 action_item.create。
 // /opportunities/status 必须排在 /opportunities/:id 前面，否则 "status" 会被当成 id。
-router.get('/opportunities/status', ...auth, requirePermission('ai.use'), projectOpportunityController.status);
+router.get('/opportunities/status', ...auth, requirePermission('project.read'), projectOpportunityController.status);
 // 读商机要 project.read（只有 ai.use 的专项账号——如 aso_viewer / cps_ops——不能借这些接口读全公司商机）；
 // 改状态另需 action_item.create（控制器内校验）。
 router.get('/opportunities', ...auth, requirePermission('project.read'), applyDataScope('project'), projectOpportunityController.listAll);
@@ -493,11 +493,12 @@ router.get('/cps/alerts', ...auth, requirePermission('cps.read'), applyDataScope
 router.post('/cps/alerts/:id/ack', ...auth, requirePermission('cps.write'), applyDataScope('cps_alert'), cpsController.ackAlert);
 	router.post('/cps/alerts/check', ...auth, requirePermission('cps.admin'), cpsController.checkAlertsNow);
 // CPS AI 洞察
-router.post('/cps/ai/daily-insight', ...auth, requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.dailyInsight);
-router.post('/cps/ai/period-analysis', ...auth, requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.periodAnalysis);
-router.post('/cps/ai/forecast-insight', ...auth, requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.forecastInsight);
+// CPS AI 洞察要 cps.read：只有 ai.use 的账号（部门成员 / ASO 专项）拿不到渠道数据
+router.post('/cps/ai/daily-insight', ...auth, requirePermission('cps.read'), requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.dailyInsight);
+router.post('/cps/ai/period-analysis', ...auth, requirePermission('cps.read'), requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.periodAnalysis);
+router.post('/cps/ai/forecast-insight', ...auth, requirePermission('cps.read'), requirePermission('ai.use'), applyDataScope('cps_metric'), cpsAiController.forecastInsight);
 // 经营预测 AI 诊断(二期):结论+归因+可落地行动(可 materialize 成行动项);dashboard 数据范围收窄
-router.post('/ai/forecast-diagnosis', ...auth, requirePermission('ai.use'), applyDataScope('dashboard'), forecastAiController.forecastDiagnosis);
+router.post('/ai/forecast-diagnosis', ...auth, requirePermission('dashboard.read'), requirePermission('ai.use'), applyDataScope('dashboard'), forecastAiController.forecastDiagnosis);
 
 // 设备推送（APNs）：登录用户注册/注销自己的设备 token；test 仅给自己发
 router.post('/push/devices', ...auth, pushController.registerDevice);

@@ -34,33 +34,33 @@ async function loadTerms() {
     Project.findAll({ attributes: ['name', 'owner_name'], raw: true, systemBypass: bypass }),
     User.findAll({ where: { status: 'active' }, attributes: ['name', 'username'], raw: true, systemBypass: bypass }),
   ]);
-  const terms = new Set();
-  const add = (s, min) => { const c = compact(s); if (c.length >= min) terms.add(c); };
+  const terms = new Map(); // 紧凑形式 → 是否只按完整名称匹配（短项目名）
+  const add = (s, min, exact = false) => { const c = compact(s); if (c.length >= min) terms.set(c, exact && c.length < 4); };
   for (const p of projects) {
-    for (const part of nameParts(p.name)) add(part, 4);
+    // 项目名：≥4 字按原规则；2–3 字的短名按完整名称匹配（compact 子串，不做前缀放宽）
+    for (const part of nameParts(p.name)) add(part, 2, true);
     for (const part of String(p.owner_name || '').split(/[/、,，\s]+/)) add(part, 2);
   }
   for (const u of users) { add(u.name, 2); add(u.username, 3); }
-  cache = { at: Date.now(), terms: [...terms] };
+  cache = { at: Date.now(), terms: [...terms.entries()] };
   return cache.terms;
 }
 
-function contains(q, term) {
-  if (/^[a-z0-9]+$/.test(term)) {
-    // 纯英文 / 数字：短的按整词（姓名「Al」不能挡住 algorithm）；
-    // 长的（≥6，如带点的登录名 kevin.chen 归一化后）按紧凑子串，否则「kevin chen」这种写法会漏
-    return term.length >= 6 ? compact(q).includes(term) : words(q).includes(term);
-  }
+function contains(q, term, exact) {
   const c = compact(q);
+  if (/^[a-z0-9]+$/.test(term)) {
+    // 纯英文 / 数字：短的按整词（姓名「Al」不能挡住 algorithm）；长的按紧凑子串（「kevin chen」也能命中）
+    return term.length >= 6 ? c.includes(term) : words(q).includes(term);
+  }
   if (c.includes(term)) return true;
-  // 查询词是名称的开头（≥4 字）也算命中：只写主干的前半段同样会暴露内部信息
-  return c.length >= 4 && term.startsWith(c);
+  // 查询词是名称的开头（≥4 字）也算命中：只写主干的前半段同样会暴露内部信息。短项目名不做前缀放宽
+  return !exact && c.length >= 4 && term.startsWith(c);
 }
 
 /** 查询词是否带内部名称。读不到词表时抛错。 */
 async function findInternalLeak(q) {
   const terms = await loadTerms();
-  for (const t of terms) if (contains(q, t)) return true;
+  for (const [t, exact] of terms) if (contains(q, t, exact)) return true;
   return false;
 }
 

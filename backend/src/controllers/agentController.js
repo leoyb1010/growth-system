@@ -7,6 +7,31 @@ const { resolveProject, buildProjectWhere } = require('../services/agentResolver
 const { executeDraft, assertOperationPermission, __private: executorPrivate } = require('../services/agentExecutorService');
 const { revertDraft } = require('../services/agentRollbackService');
 
+/** 与 injectAccessContext 同口径的权限上下文（Agent 入口没有 req.access，按角色表重建） */
+function agentAccess(userModel) {
+  const { ROLE_PERMISSIONS, ROLE_COMPAT } = require('../middleware/auth');
+  const role = ROLE_COMPAT[userModel.role] || userModel.role;
+  const permissions = [...(ROLE_PERMISSIONS[role] || [])];
+  const CPS_ROLE_PERMS = {
+    admin: ['cps.read', 'cps.write', 'cps.admin', 'cps.channel_upload', 'cps.channel_read_own'],
+    ops: ['cps.read', 'cps.write', 'cps.channel_upload', 'cps.channel_read_own'],
+    channel_user: ['cps.read', 'cps.channel_upload', 'cps.channel_read_own'],
+  };
+  if (userModel.cps_role && CPS_ROLE_PERMS[userModel.cps_role]) {
+    for (const p of CPS_ROLE_PERMS[userModel.cps_role]) if (!permissions.includes(p)) permissions.push(p);
+  }
+  const isChannel = userModel.role === 'cps_channel_user' || userModel.cps_role === 'channel_user';
+  return {
+    userId: userModel.id,
+    role,
+    permissions,
+    dataScopeType: isChannel ? 'cps_channel' : (userModel.cps_role === 'admin' || userModel.cps_role === 'ops' ? 'all' : undefined),
+    cpsDataScopeType: isChannel ? 'cps_channel' : (userModel.cps_role === 'admin' || userModel.cps_role === 'ops' ? 'all' : undefined),
+    cpsDataScopeValue: isChannel ? userModel.cps_channel_id : null,
+    cpsCountOnly: role === 'cps_channel_viewer',
+  };
+}
+
 function isAgentEnabled() {
   return process.env.AGENT_FEATURE_ENABLED !== 'false';
 }
@@ -129,8 +154,8 @@ async function resolveReadTarget(parsed, { user, userModel, text, selected_proje
   if (selected_project_id) {
     const id = Number(selected_project_id);
     if (Number.isInteger(id) && id > 0) {
-      const where = buildProjectWhere(user); where.id = id;
-      project = await Project.findOne({ where });
+      // 范围条件与 id 取交集：不能先建范围 where 再用 where.id 覆盖掉（无部门账号的「空集」会被绕过）
+      project = await Project.findOne({ where: { [Op.and]: [buildProjectWhere(user), { id }] } });
     }
     matchResult = project ? { status: 'matched', selected_project_id } : { status: 'no_match', selected_project_id, message: '选定的项目不存在或你无权操作' };
   } else {
@@ -167,6 +192,8 @@ async function answerReadIntent(parsed, { user, userModel, text, selected_projec
   }
 
   if (!hasPerm(userModel, 'ai.use')) return { status: 'rejected', httpStatus: 403, message: '当前账号无 AI 使用权限', error: 'no ai.use' };
+  // 体检与搜商机都是项目分析：统一要 project.read（指定项目 ID 也要过这道门）
+  if (!hasPerm(userModel, 'project.read')) return { status: 'rejected', httpStatus: 403, message: '当前账号无项目查看权限', error: 'no project.read' };
   const { project, matchResult, scope } = await resolveReadTarget(parsed, { user, userModel, text, selected_project_id });
   if (!project) {
     return { status: matchResult?.status === 'ambiguous' ? 'ambiguous' : 'needs_clarification', message: matchResult?.message || '没找到对应项目，请说得更具体些', candidates: matchResult?.candidates, match_result: matchResult };
@@ -190,11 +217,13 @@ async function answerReadIntent(parsed, { user, userModel, text, selected_projec
   const opp = require('../services/opportunitySearchService');
   const lim = opp.checkDailyLimit(userModel.id);
   if (!lim.ok) return { status: 'rejected', httpStatus: 429, message: `今天的商机搜索次数已用完（每人每日 ${opp.DAILY_LIMIT} 次）`, error: 'daily limit' };
-  const r = await opp.searchForProject({ project, user: { id: userModel.id }, scope });
+  // 传调用人的权限：没有 CPS 内部经营权限就不该把研究台情报搜进来
+  const r = await opp.searchForProject({ project, user: { id: userModel.id }, scope, access: agentAccess(userModel) });
   const { ProjectOpportunity } = require('../models');
-  const fresh = await ProjectOpportunity.findAll({ where: { project_id: project.id, run_id: r.run_id }, attributes: ['id', 'title', 'confidence', 'source_type'], order: [['id', 'ASC']], raw: true });
-  // 本次搜索就是按该账号的范围跑的（内部来源的上下文也只含其可见项目），无需再二次过滤
-  const visible = fresh.slice(0, 5);
+  const fresh = await ProjectOpportunity.findAll({ where: { project_id: project.id, run_id: r.run_id }, attributes: ['id', 'title', 'confidence', 'source_type', 'project_id', 'context_project_ids'], order: [['id', 'ASC']], raw: true });
+  // 返回前按统一可见性过滤（intel 要内部经营角色；本次搜索的内部来源上下文只含其可见项目）
+  const oppVis = require('../services/opportunityVisibility');
+  const visible = oppVis.filterVisible(fresh, { allScope: scope.type === 'all', allowedIds: new Set([Number(project.id)]), cpsInternal: oppVis.isCpsInternal(agentAccess(userModel)) }).slice(0, 5);
   const message = r.created
     ? `为「${project.name}」找到 ${r.created} 条新商机：\n${visible.map((o, i) => `${i + 1}. ${o.title}`).join('\n')}\n请到商机台账采纳或忽略`
     : `「${project.name}」这次没有新商机${r.skipped ? `（${r.skipped} 条与已有重复）` : ''}`;

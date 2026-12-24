@@ -72,6 +72,7 @@ const PROVIDERS = {
     const r = await postJson('https://api.tavily.com/search', { api_key: key, query, max_results: opt.maxResults, search_depth: 'basic', include_answer: false, ...(opt.days ? { time_range: timeRangeOf(opt.days) } : {}) }, {}, opt.timeoutMs);
     if (r.status !== 200) throw httpError(r.status);
     if (!r.json) throw badJson();
+    if (r.json.error) throw httpError(Number(r.json.error?.code) >= 400 ? Number(r.json.error.code) : 502);
     return requireArray(r.json.results, 'tavily.results').map((x) => ({ title: clean(x.title, 255), url: x.url, snippet: clean(x.content, 800), published: x.published_date || null }));
   },
   // https://open.bochaai.com  POST /v1/web-search（国内可直连）
@@ -94,8 +95,9 @@ const PROVIDERS = {
     if (r.status !== 200) throw httpError(r.status);
     if (!r.json) throw badJson();
     // 有 searchParameters 而没有 organic：正常「查无结果」；其余缺字段仍算结构异常
+    if (r.json.error) throw httpError(Number(r.json.error?.code) >= 400 ? Number(r.json.error.code) : 502); // 带错误字段的 200 不算「查无结果」
     const organic = r.json.organic;
-    if (organic == null && r.json.searchParameters && !r.json.error) return [];
+    if (organic == null && r.json.searchParameters) return [];
     return requireArray(organic, 'serper.organic').map((x) => ({ title: clean(x.title, 255), url: x.link, snippet: clean(x.snippet, 800), published: x.date || null }));
   },
   // https://exa.ai/docs/reference/search  POST /search（语义检索，摘要取页面正文）
@@ -105,6 +107,7 @@ const PROVIDERS = {
     const r = await postJson('https://api.exa.ai/search', body, { 'x-api-key': key }, opt.timeoutMs);
     if (r.status !== 200) throw httpError(r.status);
     if (!r.json) throw badJson();
+    if (r.json.error) throw httpError(Number(r.json.error?.code) >= 400 ? Number(r.json.error.code) : 502);
     return requireArray(r.json.results, 'exa.results').map((x) => ({
       title: clean(x.title, 255),
       url: x.url,

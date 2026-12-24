@@ -168,6 +168,7 @@ async function fetchPageData(page, object, user) {
           const cpsType = user.cpsDataScopeType || user.dataScopeType;
           const cpsValue = user.cpsDataScopeType ? user.cpsDataScopeValue : user.dataScopeValue;
           // 只允许全公司或已绑定渠道的账号；产品白名单由 resolveCpsScope 强制收窄，出口再脱敏
+          // 渠道账号缺渠道 id 一律不取（不回退到部门 / 用户 id）；非全范围也取不了渠道数据
           if (!user.cpsProductScopeInvalid && (cpsType === 'all' || (cpsType === 'cps_channel' && cpsValue))) {
             const fakeReq = {
               body: {},

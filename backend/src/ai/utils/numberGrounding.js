@@ -34,7 +34,8 @@ function contextNumbers(text) {
 
 // 先抹掉不算事实数字的片段（保留占位，避免把前后数字拼在一起）
 const NON_FACT_PATTERNS = [
-  /https?:\/\/[^\s)）\]】>，。；、]+/g, // 链接里的 id / 参数不是事实数字（到中文标点为止）
+  // 链接里的 id / 参数不是事实数字：只吃 URL 合法字符，遇到中文、全角标点、空白就停
+  /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g,
   /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g,
   /\d{4}\s*年(?:\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*[日号])?)?/g,
   /\d{1,2}\s*月\s*\d{1,2}\s*[日号]?/g,
@@ -124,12 +125,16 @@ const SENTENCE_BREAK = /[。；;！!？\n]|\?(?=\s|$)/;
 const LIST_ITEM = /^\s*(?:[-*·]|\d+[.)、])\s/;
 const LEAD_IN = /[:：]\s*\n?\s*$/; // 「外部检索显示：」这样的引导句
 
-function groundText(text, ctx, extCtx = null) {
+/**
+ * 逐句核验。state.extCarry 跨句保存「上一句是外部引导句」，流式门控与历史分类共用同一个解析器。
+ * @param {{extCarry?: boolean}} state
+ */
+function groundText(text, ctx, extCtx = null, state = {}) {
   const sentences = splitSentences(text);
   const kept = [];
   const unverified = [];
   let removed = 0;
-  let extCarry = false; // 上一句是外部引导句 → 紧随的列表项沿用外部来源
+  let extCarry = !!state.extCarry; // 上一句是外部引导句 → 紧随的列表项沿用外部来源
   for (const s of sentences) {
     const marked = extCtx && extCtx.length && !INTERNAL_CLAIM.test(s) && (EXTERNAL_MARK.test(s) || (extCarry && LIST_ITEM.test(s)));
     let bad = factNumbers(s).filter((n) => !groundNumber(n, ctx));
@@ -137,6 +142,7 @@ function groundText(text, ctx, extCtx = null) {
     extCarry = EXTERNAL_MARK.test(s) && LEAD_IN.test(s) && !INTERNAL_CLAIM.test(s);
     if (bad.length) { removed += 1; unverified.push(...bad.map((b) => b.raw)); } else kept.push(s);
   }
+  state.extCarry = extCarry;
   if (!removed) return { text, removed: 0, flagged: 0, unverified };
   const joined = kept.join('').trim();
   if (joined) return { text: joined, removed, flagged: 0, unverified };
@@ -169,4 +175,4 @@ function groundStructured(value, contextText) {
   return { value: out, ...stats };
 }
 
-module.exports = { groundStructured, groundText, contextNumbers, factNumbers, groundNumber, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED };
+module.exports = { groundStructured, groundText, contextNumbers, factNumbers, groundNumber, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED, _internal: { LIST_ITEM, LEAD_IN } };

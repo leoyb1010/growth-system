@@ -8,7 +8,7 @@
 const llmProvider = require('./aiLLMProvider');
 const { listToolDefs, getTool } = require('../tools/toolRegistry');
 const { runTools } = require('../tools/toolRunner');
-const { groundText, contextNumbers, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, UNVERIFIED } = require('../utils/numberGrounding');
+const { groundText, contextNumbers, splitSentences, SENTENCE_BREAK, EXTERNAL_MARK, INTERNAL_CLAIM, UNVERIFIED, _internal: groundingInternal } = require('../utils/numberGrounding');
 const { GLOSSARY } = require('../knowledge/metricGlossary');
 
 const MAX_TOOL_ROUNDS = 3;
@@ -124,9 +124,10 @@ function createSentenceGate(ctx, emit, extCtx = null) {
   let removed = 0;
   let flagged = 0;
   let emitted = false;
+  const state = { extCarry: false }; // 跨句的外部上下文（与整段核验同一套规则）
   const flushSentence = (sentence) => {
     if (!sentence) return;
-    const r = groundText(sentence, ctx, extCtx);
+    const r = groundText(sentence, ctx, extCtx, state);
     if (r.flagged) {
       // 整句数字都无法在工具结果里核实：直接丢弃，不把编造数字发给用户
       removed += 1;
@@ -189,12 +190,13 @@ async function runAgent({
   let servedModelName = null;
   // 思考过程以 thinking 事件透传给前端（仅展示用，不参与数字核验与落库）
   let thinkingChars = 0;
+  // 思考过程是未核验的原始推理：展示前去掉数字（正文已过数字核验，思考里的数字不能当事实给用户看）
   const emitThinking = (text) => {
     if (!text || thinkingChars >= MAX_THINKING_CHARS) return;
     const room = MAX_THINKING_CHARS - thinkingChars;
     const chunk = text.length > room ? text.slice(0, room) : text;
     thinkingChars += chunk.length;
-    send({ type: 'thinking', text: chunk });
+    send({ type: 'thinking', text: chunk.replace(/\d[\d,.]*/g, '·') });
   };
   // 数字核验的参照集合：用户问题、历史对话、当前对象锚点 + 本轮工具结果。
   // 历史里的助手回复：带外部引用说法的句子归入外部集合，其余才进内部集合——
@@ -203,10 +205,17 @@ async function runAgent({
   const externalHist = [];
   for (const m of normalizeHistory(history)) {
     // 客户端自己回传的历史（未落库）不可信：只用于理解指代，里面的数字不能当内部事实证据
-    if (m.role !== 'assistant') { if (trustedHistory) internalHist.push(m.content); continue; }
-    for (const s of splitSentences(m.content)) (EXTERNAL_MARK.test(s) ? externalHist : internalHist).push(s);
+    if (!trustedHistory) continue; // 客户端回传的历史（未落库）：只作对话上下文，不进核验集合
+    if (m.role !== 'assistant') { internalHist.push(m.content); continue; }
+    let carry = false;
+    for (const s of splitSentences(m.content)) {
+      const external = EXTERNAL_MARK.test(s) || (carry && groundingInternal.LIST_ITEM.test(s));
+      (external ? externalHist : internalHist).push(s);
+      carry = EXTERNAL_MARK.test(s) && groundingInternal.LEAD_IN.test(s) && !INTERNAL_CLAIM.test(s);
+    }
   }
-  let ctxText = [query, ...internalHist, JSON.stringify(currentObject || {})].join('\n');
+  // 用户提问里的数字只是问题的一部分，不是系统数据：模型复述它不等于查过（否则「假设我们完成 5000 万」会被当成事实）
+  let ctxText = [...internalHist, JSON.stringify(currentObject || {})].join('\n');
   // 外部来源（联网检索）单独成集：只给标明「来自外部」的句子核验，不混进内部数据
   let extText = externalHist.join('\n');
   let webCalls = 0;
@@ -239,6 +248,7 @@ async function runAgent({
       emitThinking(result.reasoning);
 
       if (!result.toolCalls || !result.toolCalls.length) {
+        if (result.finishReason === 'length') break; // 截断的半截正文不当作答案：交给流式终答重写
         if (result.content && result.content.trim()) {
           finalText = result.content.trim();
           directAnswer = true;
@@ -361,13 +371,22 @@ async function runAgent({
       timeout: 60000,
       ...(usedTools.length ? { tools, toolChoice: 'none' } : {}),
     };
-    await llmProvider.streamMessagesWithLog(messages, streamOptions, (chunk) => {
-      if (signal && signal.aborted) return;
-      gate.push(chunk);
-      if (onPartial) onPartial(chunk);
-    });
+    try {
+      await llmProvider.streamMessagesWithLog(messages, streamOptions, (chunk) => {
+        if (signal && signal.aborted) return;
+        gate.push(chunk);
+        if (onPartial) onPartial(chunk);
+      });
+    } catch (streamErr) {
+      gate.finish(); // 流中断：缓冲里已核验的内容先发出去，再抛错
+      throw streamErr;
+    }
     if (streamOptions.__servedBy) servedModel = streamOptions.__servedBy;
     if (streamOptions.__servedModel) servedModelName = streamOptions.__servedModel;
+    if (streamOptions.__truncated) {
+      send({ type: 'warning', message: '回答被长度限制截断，可能不完整' });
+      console.warn('[AI 助理] 流式终答被截断:', streamOptions.__truncated);
+    }
     const g = gate.finish();
     grounding.removed = g.removed;
     grounding.flagged = g.flagged;
@@ -381,7 +400,8 @@ async function runAgent({
 
   const status = llmProvider.getStatus ? llmProvider.getStatus() : {};
   const model = servedModel || status.model || null;
-  const isFallback = Boolean(servedModel && status.model && servedModel !== status.model);
+  // 兜底标记：实际服务的模型不是本次请求的模型（工具轮与终答轮都请求 ASSISTANT_MODEL）
+  const isFallback = Boolean(servedModelName && servedModelName !== ASSISTANT_MODEL);
 
   return {
     text: finalText,

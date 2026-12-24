@@ -116,9 +116,12 @@ async function buildRemindersForUser(user) {
   const cpsRole = user.cps_role;
   const isCpsChannel = user.role === 'cps_channel_user' || cpsRole === 'channel_user';
   const canSeeAllCps = ['admin', 'super_admin'].includes(user.role) || ['cps_admin', 'cps_ops', 'admin', 'ops'].includes(cpsRole);
-  if (isCpsChannel && user.cps_channel_id) {
+  const channelScope = channelCpsScope(user);
+  if (channelScope === false) {
+    cpsAlerts = []; // 渠道账号没绑渠道或白名单损坏：不给 CPS 内容
+  } else if (channelScope) {
     cpsAlerts = await CpsAlertEvent.findAll({
-      where: { status: 'open', channel_id: user.cps_channel_id },
+      where: { status: 'open', channel_id: channelScope.channelId, ...(channelScope.productIds ? { product_id: { [Op.in]: channelScope.productIds } } : {}) },
       include: [{ model: CpsChannel, as: 'channel', attributes: ['id', 'name'] }],
       attributes: ['id', 'title', 'level', 'channel_id', 'product_id', 'stat_date'],
       order: [['created_at', 'DESC']], limit: 30,
@@ -512,6 +515,7 @@ function cpsOpsKpiBlock(u, ctx) {
 function cpsNewSignQualityBlock(u, ctx) {
   const scope = channelCpsScope(u);
   if (scope === false) return null;
+  if (u.role === 'cps_channel_viewer' || u.cpsCountOnly === true) return null; // 只读观察者只看签约量
   const channelScoped = !!scope;
   let rows = ctx.cpsYesterday.filter((r) => Number(r.new_sign_count) > 0);
   if (scope) rows = rows.filter((r) => inCpsScope(scope, r));
@@ -553,6 +557,8 @@ function cpsFlowLines(rows, rows7, label = '') {
 function cpsBlock(u, ctx) {
   const scope = channelCpsScope(u);
   if (scope === false) return null;
+  // 只读观察者只看订单数：实收金额块不给
+  if (u.role === 'cps_channel_viewer' || u.cpsCountOnly === true) return null;
   const channelScoped = !!scope;
   const rows = scope ? ctx.cpsYesterday.filter((r) => inCpsScope(scope, r)) : ctx.cpsYesterday;
   const rows7 = scope ? ctx.cps7.filter((r) => inCpsScope(scope, r)) : ctx.cps7;
@@ -882,7 +888,8 @@ async function buildDailyReport(rawUser, ctx) {
   // 主动能力（2026-10）：本周体检 / 本周新商机 / 商机待跟进（按项目负责人）
   if (!isChannel(u)) {
     try {
-      const extra = await require('./proactiveDigestBlocks').buildBlocks(u, ctx, { projectScope: projectScope(u) });
+      // allScope 由服务端判定：只有管理员 / 督导是全量范围（本人范围的 where 只有 Op.or 符号键）
+      const extra = await require('./proactiveDigestBlocks').buildBlocks(u, ctx, { projectScope: projectScope(u), allScope: u.role === 'admin' || u.role === 'super_admin' || u.role === 'supervisor' });
       blocks.push(...extra);
     } catch (e) { console.error('[工作日报] 主动能力板块失败(不影响其余):', e.message); }
   }

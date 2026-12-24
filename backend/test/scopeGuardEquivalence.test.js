@@ -16,6 +16,8 @@ const ALLOWED_BYPASS_FILES = new Set([
   // 2026-12-24：联网检索的出网防泄漏词表要读全库项目名 / 负责人 / 员工姓名 / 登录名。
   // 按调用人范围收窄会让「别的部门项目名 / 同事姓名」直接漏给外部检索服务，所以显式声明系统级只读。
   'backend/src/services/search/sensitiveTerms.js',
+  // 2026-12-24：周度洞察由定时任务生成、管理员确认后才分发，生成阶段的聚合查询是系统级只读。
+  'backend/src/services/weeklyInsightService.js',
   'backend/src/controllers/cpsWarRoomController.js',
   'backend/src/controllers/projectController.js',
   'backend/src/controllers/riskRegisterController.js',
